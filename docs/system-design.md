@@ -96,8 +96,8 @@ Maven 之外的连接：
 
 ```text
 frontend ──REST 与 /ws/client 明文 Mux WebSocket──▶ web
-daemon/kk-studio-daemon ──每台主机一条 Noise IK + Mux WSS，承载 control 与 IDE 流──▶ platform/daemon-server
-daemon/kk-studio-daemon ──托管──▶ code-server（发行版包含受管 IDE 运行时）
+daemon/kk-cli daemon start ──每台主机一条 Noise IK + Mux WSS，承载 control 与 IDE 流──▶ platform/daemon-server
+daemon/kk-cli ──托管──▶ code-server（发行版包含受管 IDE 运行时）
 ```
 
 构建期生成物各有唯一来源：`web` 测试源码中的契约生成器产出前端的

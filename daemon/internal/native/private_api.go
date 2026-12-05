@@ -8,6 +8,9 @@ import (
 // EnsurePrivateDirectory creates or tightens an owner-only directory and verifies its ACL.
 func EnsurePrivateDirectory(path string) error { return ensurePrivateDirectory(path) }
 
+// VerifyPrivateFile checks that a regular file is owned by and accessible only to the current user.
+func VerifyPrivateFile(path string) error { return verifyPrivateFile(path) }
+
 // WritePrivateFile atomically writes a file using the platform's owner-only file protections.
 func WritePrivateFile(path string, data []byte) error { return writePrivateFile(path, data) }
 

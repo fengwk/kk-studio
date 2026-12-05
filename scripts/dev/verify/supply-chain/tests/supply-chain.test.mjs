@@ -171,7 +171,7 @@ case "\${1:-}" in
                 printf '%s\\n' 'sha256:1111111111111111111111111111111111111111111111111111111111111111'
             fi
         elif [[ "$image" == *daemon* ]]; then
-            printf '%s\\n' 'kk-studio-daemon@sha256:4444444444444444444444444444444444444444444444444444444444444444'
+            printf '%s\\n' 'kk-cli@sha256:4444444444444444444444444444444444444444444444444444444444444444'
         else
             printf '%s\\n' 'kk-studio-app@sha256:3333333333333333333333333333333333333333333333333333333333333333'
         fi
@@ -703,7 +703,7 @@ test('builds both current images and constructs a pinned proxy-aware Trivy scan'
     const toolchain = createFakeDockerToolchain()
     const reportRoot = path.join(toolchain.root, 'image-reports')
     const appImage = 'example/kk-studio-app:test'
-    const daemonImage = 'example/kk-studio-daemon:test'
+    const daemonImage = 'example/kk-cli:test'
     try {
         const result = runScript(['image'], {
             ...toolchain.env,
@@ -1061,7 +1061,7 @@ test('injects the real probe through stdin with no network, host mounts or user 
         const probeCalls = calls.split('\n')
             .filter(line => line.startsWith('run ') && line.includes('--input-type=module'))
         assert.deepEqual(probeCalls, [
-            'run --rm -i --network none --read-only --tmpfs /tmp --entrypoint node kk-studio-daemon:supply-chain --input-type=module',
+            'run --rm -i --network none --read-only --tmpfs /tmp --entrypoint node kk-cli:supply-chain --input-type=module',
         ])
         assert.doesNotMatch(probeCalls[0], /--env|-e |--volume|-v |--mount|--user|--privileged/)
         assert.equal(readFileSync(toolchain.env.FAKE_DOCKER_PROBE_STDIN_FILE, 'utf8'),

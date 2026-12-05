@@ -237,6 +237,10 @@ func (s *Service) ResolveView(ctx context.Context, request transport.ViewRequest
 		s.mu.Unlock()
 		return transport.ViewUpstream{}, NewError("view is not open for this binding epoch", "VIEW_GONE")
 	}
+	if !s.scheduler.Now().Before(view.bindingExpiresAt) {
+		s.mu.Unlock()
+		return transport.ViewUpstream{}, NewError("IDE binding authority has expired", "STALE_BINDING")
+	}
 	if s.manager.Session() == nil {
 		s.mu.Unlock()
 		return transport.ViewUpstream{}, NewError("code-server is not running", "UNAVAILABLE")

@@ -12,7 +12,8 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import java.util.UUID;
 
 /**
- * Generated installers fetch and verify only the binary, then leave binding as an explicit action.
+ * Generated installers fetch and verify the CLI distribution, then leave binding as an explicit
+ * action.
  */
 class EnvironmentInstallScriptsTest {
   private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
@@ -28,10 +29,12 @@ class EnvironmentInstallScriptsTest {
     assertTrue(command.contains("$RELEASE_BASE/$ASSET.sha256"));
     assertTrue(command.contains("sha256sum"));
     assertTrue(command.contains("shasum -a 256"));
-    assertTrue(command.contains("tar -xOf"));
+    assertTrue(command.contains("tar -xzf \"$stage/release.tar.gz\" -C \"$install_tmp\""));
     assertTrue(command.contains("$HOME/.local/bin"));
-    assertTrue(command.contains("$bin_dir/kk-studio-daemon"));
-    assertTrue(command.contains("kk-studio-daemon $VERSION"));
+    assertTrue(command.contains("$HOME/.local/lib/kk-cli"));
+    assertTrue(command.contains("$bin_dir/kk-cli"));
+    assertTrue(command.contains("ln -s \"$install_dir/kk-cli\""));
+    assertTrue(command.contains("kk-cli $VERSION"));
     assertTrue(command.contains("Next: run kk-cli daemon bind --studio"));
     assertTrue(command.contains(ORIGIN));
     assertTrue(command.contains(ENV_ID.toString()));
@@ -48,8 +51,10 @@ class EnvironmentInstallScriptsTest {
         EnvironmentInstallScripts.install(ENV_ID, ORIGIN, DaemonOperatingSystem.WINDOWS, RELEASE);
 
     assertTrue(command.contains("Get-FileHash -LiteralPath $archive -Algorithm SHA256"));
-    assertTrue(command.contains("kk-studio-daemon-v$version-windows-amd64.tar.gz"));
-    assertTrue(command.contains("kk-studio-daemon.exe"));
+    assertTrue(command.contains("kk-cli-v$version-windows-amd64.tar.gz"));
+    assertTrue(command.contains("kk-cli.exe"));
+    assertTrue(command.contains("Programs\\kk-cli"));
+    assertTrue(command.contains("runtime\\code-server\\out\\node\\entry.js"));
     assertTrue(command.contains("SetEnvironmentVariable('Path'"));
     assertTrue(command.contains("kk-cli daemon bind --studio"));
     assertTrue(command.contains(ORIGIN));

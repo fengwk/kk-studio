@@ -26,8 +26,8 @@ import java.util.concurrent.TimeoutException;
  * <p>Daemon 从可执行文件的父目录解析发行根。临时发行根包含 daemon 二进制、IDE 扩展副本，以及指向只读 code-server 产物的 {@code
  * runtime/code-server} 软链。
  *
- * <p>注册凭据只写进临时数据目录的 {@code daemon.token}（0600），进程 stdout/stderr 落在工作区 {@code records} 目录（0700）内的
- * 0600 文件里；夹具从不把凭据写进命令行、环境或异常消息。
+ * <p>Environment 卡片和注册凭据只写进私有临时 home 下的卡片目录（目录 0700、文件 0600）；运行配置单独位于私有发行数据目录。进程 stdout/stderr
+ * 落在工作区 {@code records} 目录（0700）内的 0600 文件里；夹具从不把凭据写进命令行、环境或异常消息。
  */
 final class ProductionDaemonFixture implements AutoCloseable {
 
@@ -78,20 +78,11 @@ final class ProductionDaemonFixture implements AutoCloseable {
    *
    * @param repoRoot 仓库根（提供 Go 源码与 {@code daemon/ide-extension}）
    * @param codeServerRelease 只读的已构建 code-server 发行目录
-   * @param environmentId 创建环境后由服务端返回的 canonical UUID
-   * @param configVersion 创建环境后由服务端返回的配置 CAS 版本
-   * @param daemonConfigJson 创建环境后由服务端返回的完整 daemonConfig JSON
-   * @param registrationToken 注册凭据明文；只写进 0600 的 {@code daemon.token}
+   * @param card 由 Studio 所有者绑定码兑换得到的本机卡片身份与凭据
    * @param recordsDir 私有日志目录（0700）
    */
   static ProductionDaemonFixture start(
-      Path repoRoot,
-      Path codeServerRelease,
-      String environmentId,
-      long configVersion,
-      String daemonConfigJson,
-      String registrationToken,
-      Path recordsDir)
+      Path repoRoot, Path codeServerRelease, DaemonBinary.BoundCard card, Path recordsDir)
       throws IOException {
     Path workspace = Files.createTempDirectory("kk-ide-acceptance-");
     List<Path> logs = new ArrayList<>();
@@ -103,9 +94,7 @@ final class ProductionDaemonFixture implements AutoCloseable {
       restrictDirectory(distributionDir);
 
       String binaryName =
-          System.getProperty("os.name").toLowerCase().contains("win")
-              ? "kk-studio-daemon.exe"
-              : "kk-studio-daemon";
+          System.getProperty("os.name").toLowerCase().contains("win") ? "kk-cli.exe" : "kk-cli";
       Path daemonBinary = DaemonBinary.build(repoRoot, distributionDir.resolve(binaryName));
       copyTree(
           repoRoot.resolve("daemon").resolve("ide-extension"),
@@ -118,21 +107,8 @@ final class ProductionDaemonFixture implements AutoCloseable {
 
       Path homeDir = Files.createDirectory(workspace.resolve("home"));
       restrictDirectory(homeDir);
-      Path dataDir = distributionDir.resolve("data");
-      Files.createDirectories(dataDir);
-      restrictDirectory(dataDir);
-      Path configFile = dataDir.resolve("daemon.json");
-      writePrivate(
-          configFile,
-          "{\"environmentId\":\""
-              + environmentId
-              + "\",\"version\":\""
-              + configVersion
-              + "\",\"daemonConfig\":"
-              + daemonConfigJson
-              + "}\n");
-      Path tokenFile = dataDir.resolve("daemon.token");
-      writePrivate(tokenFile, registrationToken + "\n");
+      Path cardRoot = homeDir.resolve(".kk-studio").resolve("environments");
+      Path dataDir = DaemonBinary.provisionCard(cardRoot, card);
 
       Files.createDirectories(recordsDir);
       restrictDirectory(recordsDir);
@@ -144,7 +120,15 @@ final class ProductionDaemonFixture implements AutoCloseable {
       restrictFile(stderrLog);
 
       ProcessBuilder builder =
-          new ProcessBuilder(daemonBinary.toString(), "--config", configFile.toString());
+          new ProcessBuilder(
+              daemonBinary.toString(),
+              "daemon",
+              "start",
+              card.environmentId(),
+              "--card-root",
+              cardRoot.toAbsolutePath().toString(),
+              "--runtime-dir",
+              distributionDir.toAbsolutePath().toString());
       builder.directory(distributionDir.toFile());
       builder.redirectOutput(stdoutLog.toFile());
       builder.redirectError(stderrLog.toFile());

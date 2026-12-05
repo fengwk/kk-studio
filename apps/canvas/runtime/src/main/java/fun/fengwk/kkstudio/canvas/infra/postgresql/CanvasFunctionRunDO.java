@@ -10,6 +10,7 @@ import java.util.UUID;
 public class CanvasFunctionRunDO {
   private UUID nodeId;
   private UUID requestId;
+  private UUID actorUserId;
   private String status;
   private int attempt;
   private String stateJson;

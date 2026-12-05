@@ -95,17 +95,14 @@ func TestResolveExecutableBranches(t *testing.T) {
 	}
 }
 
-// Configuration loading and validation do not depend on a sibling credential file.
-func TestLoadAndCheckConfigDoNotRequireTokenSidecar(t *testing.T) {
+// Cache loading does not depend on a sibling credential file.
+func TestLoadDaemonCacheDoesNotRequireTokenSidecar(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://localhost","lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`)
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "daemon.token")); !os.IsNotExist(err) {
 		t.Fatalf("fixture unexpectedly has a token sidecar: %v", err)
 	}
-	if _, err := LoadDaemonConfig(path); err != nil {
-		t.Fatalf("LoadDaemonConfig required a token sidecar: %v", err)
-	}
-	if err := CheckConfig(path); err != nil {
-		t.Fatalf("CheckConfig required a token sidecar: %v", err)
+	if _, err := LoadDaemonCache(path); err != nil {
+		t.Fatalf("LoadDaemonCache required a token sidecar: %v", err)
 	}
 }
 
@@ -127,7 +124,7 @@ func TestLoadRejectsInvalidConfigurationBranches(t *testing.T) {
 	}
 	for index, document := range cases {
 		path := writeConfigFixture(t, document)
-		if _, err := LoadDaemonConfig(path); err == nil {
+		if _, err := LoadDaemonCache(path); err == nil {
 			t.Errorf("case %d accepted invalid configuration", index)
 		}
 	}
@@ -142,7 +139,7 @@ func TestLoadOptionalFieldsAndDistributionPaths(t *testing.T) {
 	}
 	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"9","daemonConfig":{"studioUrl":"https://studio.example/","bashExecutable":` + string(bashJSON) + `,"proxyUrl":"http://proxy.example:8080","lsp":{"servers":{"go":{"command":["gopls"],"extensions":[".go"],"rootMarkers":["go.mod"],"firstMatchMarkers":["go.work"]}}}}}`
 	path := writeConfigFixture(t, document)
-	got, err := LoadDaemonConfig(path)
+	got, err := LoadDaemonCache(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +158,7 @@ func TestLoadOptionalFieldsAndDistributionPaths(t *testing.T) {
 // Rejects an oversized configuration before parsing it.
 func TestLoadRejectsOversizedConfig(t *testing.T) {
 	path := writeConfigFixture(t, strings.Repeat(" ", maxConfigBytes+1))
-	if _, err := LoadDaemonConfig(path); err == nil {
+	if _, err := LoadDaemonCache(path); err == nil {
 		t.Fatal("accepted oversized configuration")
 	}
 }
@@ -183,7 +180,7 @@ func TestLoadRejectsInvalidConfigShapes(t *testing.T) {
 	}
 	for index, document := range cases {
 		path := writeConfigFixture(t, document)
-		if _, err := LoadDaemonConfig(path); err == nil {
+		if _, err := LoadDaemonCache(path); err == nil {
 			t.Errorf("case %d accepted invalid configuration", index)
 		}
 	}

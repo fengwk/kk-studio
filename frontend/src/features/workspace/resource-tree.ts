@@ -59,10 +59,13 @@ export function groupThreads(rows: Iterable<TreeRow>) {
 export type TreeDrop = { parentId: string | null; beforeId: string | null; position: 'before' | 'after' | 'into' }
 
 /** Resolve the visible drop marker and the next sibling in server order, not display order. */
-export function resolveTreeDrop(roots: TreeRow[], index: ReadonlyMap<string, TreeRow>, sourceId: string, targetId: string,
+export function resolveTreeDrop(roots: TreeRow[], index: ReadonlyMap<string, TreeRow>, sourceId: string, targetId: string | null,
   relativeY: number): TreeDrop | undefined {
-  const source = index.get(sourceId), target = index.get(targetId)
-  if (!source || !target || source === target || source.kind === 'thread' || target.kind === 'thread') return
+  const source = index.get(sourceId)
+  if (!source || source.kind === 'thread') return
+  if (targetId === null) return source.parentId !== null ? { parentId: null, beforeId: null, position: 'into' } : undefined
+  const target = index.get(targetId)
+  if (!target || source === target || target.kind === 'thread') return
   const folder = source.kind === 'folder'
   if (folder && target.kind !== 'folder') return
   const into = target.kind === 'folder' && (!folder || relativeY >= 0.25 && relativeY <= 0.75)

@@ -41,5 +41,8 @@ describe('workspace tree projection', () => {
     expect(resolveTreeDrop(roots, index, 'canvas', 'root', 0.5)).toEqual({ parentId: 'root', beforeId: 'session', position: 'into' })
     expect(resolveTreeDrop(roots, index, 'canvas', 'other', 0.5)).toEqual({ parentId: 'other', beforeId: null, position: 'into' })
     expect(resolveTreeDrop(roots, index, 'thread', 'other', 0.5)).toBeUndefined()
+    // The top-level target is usable even when there are no root content rows yet.
+    expect(resolveTreeDrop(roots, index, 'session', null, 0.5)).toEqual({ parentId: null, beforeId: null, position: 'into' })
+    expect(resolveTreeDrop(roots, index, 'root', null, 0.5)).toBeUndefined()
   })
 })

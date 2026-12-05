@@ -47,6 +47,9 @@ import java.util.UUID;
     webEnvironment = SpringBootTest.WebEnvironment.NONE)
 public abstract class PostgresCanvasInfraTestSupport {
 
+  protected static final UUID ACTOR_USER_ID =
+      UUID.fromString("00000000-0000-0000-0000-000000000001");
+
   @SuppressWarnings("resource")
   private static final PostgreSQLContainer POSTGRES =
       new PostgreSQLContainer(DockerImageName.parse("postgres:17-alpine"))
@@ -87,6 +90,12 @@ public abstract class PostgresCanvasInfraTestSupport {
       resetDatabase(connection);
       migrateDatabase(connection);
     }
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, ?)",
+        ACTOR_USER_ID,
+        "canvas-runtime-test",
+        "test-only",
+        "USER");
   }
 
   protected UUID addDocument() {

@@ -496,6 +496,102 @@ func waitForNoStreams(t *testing.T, ctx context.Context, s *Session) {
 	}
 }
 
+func TestStreamContextCancellationLifecycle(t *testing.T) {
+	t.Run("FIN is not full termination", func(t *testing.T) {
+		client, server := pairedSessions(t)
+		ctx, cancel := context.WithTimeout(context.Background(), sessionTestTimeout)
+		defer cancel()
+		out, err := client.OpenStream(ctx, "ide", nil, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, err := server.AcceptStream(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := in.Accept(nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := out.WaitOpen(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := in.CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadAll(out); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-out.Context().Done():
+			t.Fatal("peer FIN canceled stream context before local FIN")
+		default:
+		}
+		if err := out.CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+		for _, stream := range []*Stream{out, in} {
+			select {
+			case <-stream.Context().Done():
+			case <-ctx.Done():
+				t.Fatal("stream context was not canceled after both FINs")
+			}
+		}
+	})
+
+	t.Run("local reset", func(t *testing.T) {
+		client, _ := pairedSessions(t)
+		ctx, cancel := context.WithTimeout(context.Background(), sessionTestTimeout)
+		defer cancel()
+		stream, err := client.OpenStream(ctx, "ide", nil, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := stream.Reset(Cancel); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-stream.Context().Done():
+		default:
+			t.Fatal("local reset did not immediately cancel stream context")
+		}
+	})
+
+	t.Run("peer reset and session close", func(t *testing.T) {
+		client, server := pairedSessions(t)
+		ctx, cancel := context.WithTimeout(context.Background(), sessionTestTimeout)
+		defer cancel()
+		out, err := client.OpenStream(ctx, "ide", nil, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, err := server.AcceptStream(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := in.Reset(Cancel); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-out.Context().Done():
+		case <-ctx.Done():
+			t.Fatal("peer reset did not cancel stream context")
+		}
+
+		out, err = client.OpenStream(ctx, "ide", nil, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := client.Close(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-out.Context().Done():
+		default:
+			t.Fatal("session close did not immediately cancel stream context")
+		}
+	})
+}
+
 func pairedSessions(t *testing.T) (*Session, *Session) {
 	t.Helper()
 	left, right := net.Pipe()

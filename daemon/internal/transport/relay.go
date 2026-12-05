@@ -1,0 +1,228 @@
+package transport
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"sync"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+	"github.com/flynn/noise"
+)
+
+const relayPriority = 1
+
+// RelayTicket is the issued one-use credential and independently pinned target identity.
+// Ticket is the unpadded base64url encoding of the 32-byte inner AUTH secret.
+type RelayTicket struct {
+	TicketRef           string
+	Ticket              string
+	TargetEnvironmentID string
+	TargetInstanceID    string
+	TargetGeneration    string
+	TargetPublicKey     string
+}
+
+type relayOpen struct {
+	TicketRef           string `json:"ticketRef"`
+	TargetEnvironmentID string `json:"targetEnvironmentId"`
+}
+
+type relayRequest struct {
+	TicketRef string      `json:"ticketRef"`
+	SourceKey string      `json:"sourceKey"`
+	Target    relayTarget `json:"target"`
+	Operation string      `json:"operation"`
+	ExpiresAt int64       `json:"expiresAt"`
+}
+
+type relayTarget struct {
+	EnvironmentID string `json:"environmentId"`
+	InstanceID    string `json:"instanceId"`
+	Generation    string `json:"generation"`
+	PublicKey     string `json:"publicKey"`
+}
+
+type relayReplayCache struct {
+	sync.Mutex
+	refs map[string]int64
+}
+
+var acceptedRelayTickets relayReplayCache
+
+// OpenRelay opens a Studio-routed relay and authenticates a new inner Noise session.
+// operation is grant-specific and must be FILE or EXEC.
+func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, operation string) (*mux.Session, error) {
+	if operation != "FILE" && operation != "EXEC" {
+		return nil, errors.New("invalid relay operation")
+	}
+	if !validTicketRef(ticket.TicketRef) || !uuid.Canonical(ticket.TargetEnvironmentID) ||
+		!uuid.Canonical(ticket.TargetInstanceID) || !uuid.Canonical(ticket.TargetGeneration) {
+		return nil, errors.New("invalid relay ticket target")
+	}
+	secret, err := base64.RawURLEncoding.Strict().DecodeString(ticket.Ticket)
+	if err != nil || len(secret) != 32 || base64.RawURLEncoding.EncodeToString(secret) != ticket.Ticket {
+		return nil, errors.New("invalid relay ticket secret")
+	}
+	if !digestMatches(ticket.TicketRef, secret) {
+		return nil, errors.New("relay ticket reference does not match secret")
+	}
+	peerKey, err := decodeRelayKey(ticket.TargetPublicKey)
+	if err != nil {
+		return nil, errors.New("invalid pinned relay target key")
+	}
+	params, err := json.Marshal(relayOpen{TicketRef: ticket.TicketRef, TargetEnvironmentID: ticket.TargetEnvironmentID})
+	if err != nil {
+		return nil, err
+	}
+	outer, err := c.session.OpenStream(ctx, "relay", params, relayPriority)
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = outer.Reset(mux.Cancel) })
+	defer stop()
+	ack, err := outer.WaitOpen(ctx)
+	if err != nil {
+		_ = outer.Reset(mux.Cancel)
+		return nil, err
+	}
+	if len(ack) != 0 {
+		_ = outer.Reset(mux.ProtocolError)
+		return nil, errors.New("unexpected relay acknowledgement")
+	}
+	localKey, err := processNoiseKey()
+	if err != nil {
+		_ = outer.Reset(mux.InternalError)
+		return nil, err
+	}
+	inner, err := mux.Dial(ctx, outer, mux.Config{
+		Noise: &mux.NoiseConfig{StaticKey: localKey, PeerStatic: peerKey}, AuthPayload: secret,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return inner, nil
+}
+
+func serveRelayOpen(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string) {
+	var request relayRequest
+	params := stream.Params()
+	if stream.Type() != "relay" || stream.Priority() != relayPriority || len(params) == 0 || len(params) > 16*1024 ||
+		json.Unmarshal(params, &request) != nil || !validTicketRef(request.TicketRef) ||
+		!uuid.Canonical(request.Target.EnvironmentID) || !uuid.Canonical(request.Target.InstanceID) ||
+		!uuid.Canonical(request.Target.Generation) || request.Target.EnvironmentID != environmentID ||
+		request.Target.InstanceID != instanceID || request.Target.Generation != generation ||
+		request.Operation != "FILE" && request.Operation != "EXEC" ||
+		request.ExpiresAt <= time.Now().UnixMilli() {
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
+	localPublic := base64.RawURLEncoding.EncodeToString(localKey.Public)
+	if request.Target.PublicKey != localPublic {
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
+	sourceKey, err := decodeRelayKey(request.SourceKey)
+	if err != nil {
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
+	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
+	defer stop()
+	if err := stream.Accept(nil); err != nil {
+		return
+	}
+	inner, err := mux.Accept(ctx, stream, mux.Config{
+		Noise: &mux.NoiseConfig{StaticKey: localKey},
+		Authenticate: func(_ context.Context, peer, payload []byte) ([]byte, error) {
+			if len(peer) != 32 || subtle.ConstantTimeCompare(peer, sourceKey) != 1 || len(payload) != 32 ||
+				!digestMatches(request.TicketRef, payload) || !consumeRelayTicket(request.TicketRef, request.ExpiresAt) {
+				return nil, errors.New("relay authentication rejected")
+			}
+			return nil, nil
+		},
+	})
+	if err != nil {
+		return
+	}
+	defer inner.Close()
+	for {
+		innerStream, err := inner.AcceptStream(ctx)
+		if err != nil {
+			return
+		}
+		if request.Operation == "FILE" && innerStream.Type() == "file" {
+			go echoRelayFile(ctx, innerStream)
+		} else if request.Operation == "EXEC" && innerStream.Type() == "exec" {
+			// T3 supplies the exec application protocol. No commands are run by this transport.
+			_ = innerStream.Reset(mux.UnsupportedStreamType)
+		} else {
+			_ = innerStream.Reset(mux.Unauthorized)
+		}
+	}
+}
+
+func echoRelayFile(ctx context.Context, stream *mux.Stream) {
+	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
+	defer stop()
+	if stream.Priority() != 2 || len(stream.Params()) != 0 || stream.Accept(nil) != nil {
+		_ = stream.Reset(mux.RefusedStream)
+		return
+	}
+	if _, err := io.Copy(stream, stream); err != nil {
+		_ = stream.Reset(mux.InternalError)
+		return
+	}
+	if err := stream.CloseWrite(); err != nil {
+		_ = stream.Reset(mux.InternalError)
+		return
+	}
+	_, _ = io.Copy(io.Discard, stream)
+}
+
+func validTicketRef(ref string) bool {
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(ref)
+	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == ref
+}
+
+func digestMatches(ref string, secret []byte) bool {
+	digest := sha256.Sum256(secret)
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(ref)
+	return err == nil && len(decoded) == len(digest) && subtle.ConstantTimeCompare(decoded, digest[:]) == 1
+}
+
+func decodeRelayKey(encoded string) ([]byte, error) {
+	key, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
+	if err != nil || len(key) != 32 || base64.RawURLEncoding.EncodeToString(key) != encoded {
+		return nil, errors.New("invalid relay public key")
+	}
+	return key, nil
+}
+
+func consumeRelayTicket(ref string, expiresAt int64) bool {
+	now := time.Now().UnixMilli()
+	acceptedRelayTickets.Lock()
+	defer acceptedRelayTickets.Unlock()
+	if acceptedRelayTickets.refs == nil {
+		acceptedRelayTickets.refs = make(map[string]int64)
+	}
+	for existing, expiry := range acceptedRelayTickets.refs {
+		if expiry <= now {
+			delete(acceptedRelayTickets.refs, existing)
+		}
+	}
+	if expiresAt <= now || len(acceptedRelayTickets.refs) >= 4096 {
+		return false
+	}
+	if _, exists := acceptedRelayTickets.refs[ref]; exists {
+		return false
+	}
+	acceptedRelayTickets.refs[ref] = expiresAt
+	return true
+}

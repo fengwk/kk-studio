@@ -127,7 +127,8 @@ final class DaemonConnectionSession implements DaemonSession {
     }
   }
 
-  boolean isReady() {
+  @Override
+  public boolean isReady() {
     synchronized (stateLock) {
       return ready && !cleaned;
     }

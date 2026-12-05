@@ -339,7 +339,7 @@ uid="$(id -u)"
 user="$(id -un)"
 printf 'uid=%s user=%s\n' "$uid" "$user"
 test "$uid" -ne 0
-daemon=/opt/kk-studio/daemon/kk-studio-daemon
+daemon=/opt/kk-studio/daemon/kk-cli
 frozen=/opt/kk-studio/daemon/runtime/code-server/lib/node
 test -x "$daemon"
 test -f /opt/kk-studio/daemon/runtime/code-server/out/node/entry.js
@@ -366,8 +366,8 @@ command -v git
 bash --version
 git --version
 reported_version="$("$daemon" --version)"
-printf 'daemon=%s\n' "$reported_version"
-if [[ ! "$reported_version" =~ ^kk-studio-daemon\ [0-9A-Za-z._+-]+$ ]]; then
+printf 'kk-cli=%s\n' "$reported_version"
+if [[ ! "$reported_version" =~ ^kk-cli\ [0-9A-Za-z._+-]+$ ]]; then
     printf 'unexpected daemon --version output: %s\n' "$reported_version" >&2
     exit 1
 fi

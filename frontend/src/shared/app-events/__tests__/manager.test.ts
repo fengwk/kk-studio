@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { relayPublicKey } from '@/platform/mux'
+import type { MuxSession } from '@/platform/mux'
 import { ApplicationEventManager } from '@/shared/app-events/manager'
 import { INVALID_EVENT_PAYLOAD } from '@/shared/app-events/protocol'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
@@ -16,6 +18,7 @@ const CONNECTION_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc'
 const BROWSER_SESSION_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const BROWSER_SESSION_B = 'dddddddd-dddd-4ddd-8ddd-ddddddddddde'
 const ENVIRONMENT_A = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+const ENVIRONMENT_B = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeef'
 const VIEW_A = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const CLAIM_A = '99999999-9999-4999-8999-999999999999'
 const CLAIM_B = '99999999-9999-4999-8999-999999999998'
@@ -75,6 +78,80 @@ describe('ApplicationEventManager', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it('requests and opens a relay ticket on the active application event channel', async () => {
+    const harness = new FakeApplicationEventChannelHarness()
+    const relaySession = { close: vi.fn() } as unknown as MuxSession
+    const openRelay = vi.fn().mockResolvedValue(relaySession)
+    const manager = new ApplicationEventManager({
+      url: URL,
+      channelFactory: (url, handlers) => {
+        const channel = harness.factory(url, handlers)
+        Object.assign(channel, { openRelay })
+        return channel
+      },
+    })
+    manager.connect()
+    const channel = harness.openLatest()
+    connectLatest(channel)
+    const pending = manager.openRelay(ENVIRONMENT_A, VIEW_A)
+    const [request] = channel.sentMessages()
+    expect(request).toMatchObject({
+      type: 'relay-ticket', environmentId: ENVIRONMENT_A, chatSpaceId: VIEW_A,
+      publicKey: relayPublicKey,
+    })
+    if (request.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
+    const issued = {
+      ticket: 'ticket', ticketRef: 'reference',
+      target: { environmentId: ENVIRONMENT_A, instanceId: DAEMON_A, generation: CLAIM_A, publicKey: 'target-key' },
+    }
+    channel.emitServer({ type: 'relay-ticket-result', requestId: request.requestId, issued })
+    await expect(pending).resolves.toBe(relaySession)
+    expect(openRelay).toHaveBeenCalledWith(issued)
+    manager.disconnect()
+  })
+
+  it('rejects denied and disconnected relay requests without retrying', async () => {
+    const { manager, harness } = setup()
+    const channel = harness.openLatest()
+    connectLatest(channel)
+    const denied = manager.openRelay(ENVIRONMENT_A)
+    const request = channel.sentMessages().at(-1)
+    if (request?.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
+    channel.emitServer({ type: 'relay-ticket-result', requestId: request.requestId })
+    await expect(denied).rejects.toThrow('relay ticket was denied')
+    expect(channel.sentMessages()).toHaveLength(1)
+
+    const mismatched = manager.openRelay(ENVIRONMENT_A)
+    const mismatchRequest = channel.sentMessages().at(-1)
+    if (mismatchRequest?.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
+    channel.emitServer({
+      type: 'relay-ticket-result', requestId: mismatchRequest.requestId,
+      issued: {
+        ticket: 'ticket', ticketRef: 'reference',
+        target: { environmentId: ENVIRONMENT_B, instanceId: DAEMON_A, generation: CLAIM_A, publicKey: 'target-key' },
+      },
+    })
+    await expect(mismatched).rejects.toThrow('relay ticket target did not match the request')
+
+    const disconnected = manager.openRelay(ENVIRONMENT_A)
+    manager.disconnect()
+    await expect(disconnected).rejects.toThrow('application event connection closed')
+    expect(channel.sentMessages()).toHaveLength(3)
+  })
+
+  it('bounds relay ticket waits', async () => {
+    vi.useFakeTimers()
+    const { manager, harness } = setup()
+    const channel = harness.openLatest()
+    connectLatest(channel)
+    const pending = manager.openRelay(ENVIRONMENT_A)
+    const rejected = expect(pending).rejects.toThrow('relay ticket request timed out')
+    await vi.advanceTimersByTimeAsync(15_000)
+    await rejected
+    expect(channel.sentMessages()).toHaveLength(1)
+    manager.disconnect()
   })
 
   it('refcounts listeners: one wire subscription per resource, unsubscribed on last release', () => {

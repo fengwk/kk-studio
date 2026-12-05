@@ -41,7 +41,7 @@ public final class DaemonUpdateArtifact {
         && architecture == DaemonArchitecture.ARM64);
   }
 
-  /** 制品文件名：{@code kk-studio-daemon-<tag>-<os>-<arch>.tar.gz}。 */
+  /** 制品文件名：{@code kk-cli-<tag>-<os>-<arch>.tar.gz}。 */
   public static String artifactName(
       String version, DaemonOperatingSystem operatingSystem, DaemonArchitecture architecture) {
     DaemonReadyMetadata.validateDaemonVersion(version);
@@ -53,7 +53,7 @@ public final class DaemonUpdateArtifact {
               + "-"
               + architecture.wireValue());
     }
-    return "kk-studio-daemon-"
+    return "kk-cli-"
         + tag(version)
         + "-"
         + osSegment(operatingSystem)
@@ -62,10 +62,10 @@ public final class DaemonUpdateArtifact {
         + ".tar.gz";
   }
 
-  /** 发布元数据文件名：{@code kk-studio-daemon-<tag>-<os>-<arch>.json}。 */
+  /** 发布元数据文件名：{@code kk-cli-<tag>-<os>-<arch>.json}。 */
   public static String metadataName(
       String version, DaemonOperatingSystem operatingSystem, DaemonArchitecture architecture) {
-    return "kk-studio-daemon-"
+    return "kk-cli-"
         + tag(version)
         + "-"
         + osSegment(operatingSystem)

@@ -138,7 +138,7 @@ describe('IdeViewsDialog', () => {
 
     mockWorkspace({
       views: {
-        'view-err': localView({ viewId: 'view-err', status: 'error', errorMessage: 'CLAIM_CONFLICT' }),
+        'view-err': localView({ viewId: 'view-err', status: 'error', errorMessage: 'VIEW_IN_USE' }),
         'view-ready': localView({ viewId: 'view-ready', status: 'ready' }),
       },
       retryClaim,
@@ -158,7 +158,7 @@ describe('IdeViewsDialog', () => {
     render(<IdeViewsDialog onResumeView={onResumeView} onClose={vi.fn()} />)
 
     const errRow = (await screen.findByText('view-err')).closest('li')!
-    expect(within(errRow).getByText('CLAIM_CONFLICT')).toBeInTheDocument()
+    expect(within(errRow).getByText('此 IDE 视图仍在其他位置运行。请等待其关闭后重试。')).toBeInTheDocument()
 
     fireEvent.click(within(errRow).getByRole('button', { name: '对账' }))
     expect(retryClaim).toHaveBeenCalledWith('view-err')

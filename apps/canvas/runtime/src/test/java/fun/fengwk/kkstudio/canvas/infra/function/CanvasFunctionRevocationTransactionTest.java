@@ -1,0 +1,149 @@
+package fun.fengwk.kkstudio.canvas.infra.function;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+
+import fun.fengwk.kkstudio.canvas.CanvasFunctionResourcePin;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
+import fun.fengwk.kkstudio.canvas.CanvasResource;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** 真实 PostgreSQL 验证撤销事务收敛、提示幂等性以及不确定提交时 OUTPUT pin 的保留。 */
+@Import(CanvasFunctionRuntimeTestSupport.FoundationConfiguration.class)
+class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestSupport {
+
+  /** 资格可用时提示无效；撤销后的 PENDING Run 失败一次，替换后旧 requestId 提示不能停止新 Run。 */
+  @Test
+  void pendingRevocationIsIdempotentAndIgnoresOutOfDateHint() {
+    AtomicBoolean eligible = new AtomicBoolean(true);
+    runtimeTransactions = transactionsFor(catalogSource.source(), chatSpaceAccess(eligible));
+    UUID canvasId = addDocument();
+    UUID nodeId = addFunctionNode(canvasId, "pending", configWithoutReferences());
+
+    startRun(canvasId, nodeId, REQUEST_1);
+    long startedRevision = version(canvasId);
+
+    stopIfRevoked(canvasId, nodeId, REQUEST_1);
+    assertEquals(CanvasFunctionRunStatus.READY, currentRun(nodeId).status());
+    assertEquals(startedRevision, version(canvasId), "an eligible actor must not be stopped");
+
+    eligible.set(false);
+    stopIfRevoked(canvasId, nodeId, REQUEST_1);
+    CanvasFunctionRun failed = currentRun(nodeId);
+    assertEquals(CanvasFunctionRunStatus.FAILED, failed.status());
+    assertEquals("Function Run actor no longer has access to this Canvas", failed.error());
+    assertTrue(pinRepository.findByRun(canvasId, nodeId, failed.requestId()).isEmpty());
+    long failedRevision = version(canvasId);
+    assertEquals(startedRevision + 1, failedRevision);
+
+    // 重复撤销提示不能再次写状态、推进版本或重复清理资源。
+    stopIfRevoked(canvasId, nodeId, REQUEST_1);
+    assertEquals(failedRevision, version(canvasId));
+    assertEquals(CanvasFunctionRunStatus.FAILED, currentRun(nodeId).status());
+
+    eligible.set(true);
+    startRun(canvasId, nodeId, REQUEST_2);
+    eligible.set(false);
+    long replacementRevision = version(canvasId);
+
+    // 旧 requestId 是过期提示，即使当前 actor 已失去资格也不能触碰替代 Run。
+    stopIfRevoked(canvasId, nodeId, REQUEST_1);
+    CanvasFunctionRun replacement = currentRun(nodeId);
+    assertEquals(REQUEST_2, replacement.requestId().toString());
+    assertEquals(CanvasFunctionRunStatus.READY, replacement.status());
+    assertEquals(replacementRevision, version(canvasId));
+  }
+
+  /** SUBMITTED 被撤销后进入 UNKNOWN 并保留已物化目标及 OUTPUT pin，其他 Run 不被该提示影响。 */
+  @Test
+  void revokedSubmittedRunRetainsMaterializedOutputPinAndLeavesOtherRunAlone() {
+    AtomicBoolean eligible = new AtomicBoolean(true);
+    runtimeTransactions = transactionsFor(catalogSource.source(), chatSpaceAccess(eligible));
+    UUID canvasId = addDocument();
+    UUID submittedNodeId = addFunctionNode(canvasId, "submitted", configWithoutReferences());
+    UUID otherNodeId = addFunctionNode(canvasId, "other", configWithoutReferences());
+
+    UUID submittedRequestId = UUID.fromString(REQUEST_1);
+    ClaimedRun claim = claimStartedRun(canvasId, submittedNodeId, REQUEST_1, UUID.randomUUID());
+    CanvasFunctionFrozenRun frozen = decode(claim.run());
+    CanvasFunctionFrozenRun submitting =
+        transactions.execute(status -> runtimeTransactions.beginSubmit(frozen, claim.leaseToken()));
+    CanvasFunctionFrozenRun submitted =
+        transactions.execute(
+            status -> runtimeTransactions.confirmSubmitted(submitting, claim.leaseToken()));
+    CanvasResource target =
+        materializeTarget(canvasId, submittedNodeId, submitted.requestId(), submitted.output(0));
+    startRun(canvasId, otherNodeId, REQUEST_2);
+    long beforeRevocation = version(canvasId);
+
+    eligible.set(false);
+    stopIfRevoked(canvasId, submittedNodeId, REQUEST_1);
+
+    CanvasFunctionRun unknown = currentRun(submittedNodeId);
+    assertEquals(CanvasFunctionRunStatus.UNKNOWN, unknown.status());
+    assertEquals("Function Run actor no longer has access to this Canvas", unknown.error());
+    assertFalse(runRepository.holdsLease(submittedNodeId, claim.leaseToken()));
+    CanvasResource retained = resourceRepository.findById(canvasId, target.id()).orElseThrow();
+    assertNull(retained.ownerNodeId());
+    assertEquals(1, pinRepository.findByRun(canvasId, submittedNodeId, submittedRequestId).size());
+    assertEquals(
+        CanvasFunctionResourcePin.Role.OUTPUT,
+        pinRepository.findByRun(canvasId, submittedNodeId, submittedRequestId).get(0).role());
+
+    // 撤销提示针对一个 request，不会联带停止同一画布上的另一个排队 request。
+    assertEquals(CanvasFunctionRunStatus.READY, currentRun(otherNodeId).status());
+    long unknownRevision = version(canvasId);
+    assertEquals(beforeRevocation + 1, unknownRevision);
+
+    // UNKNOWN 已退出活动态；重复提示不得清理保留的目标/pin 或再次推进版本。
+    stopIfRevoked(canvasId, submittedNodeId, REQUEST_1);
+    assertEquals(unknownRevision, version(canvasId));
+    assertEquals(1, pinRepository.findByRun(canvasId, submittedNodeId, submittedRequestId).size());
+    assertTrue(resourceRepository.findById(canvasId, target.id()).isPresent());
+    assertEquals(CanvasFunctionRunStatus.READY, currentRun(otherNodeId).status());
+  }
+
+  private ChatSpaceAccess chatSpaceAccess(AtomicBoolean eligible) {
+    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    when(access.visiblePlacement(any(), any(), any()))
+        .thenAnswer(
+            invocation ->
+                eligible.get()
+                    ? Optional.of(new ChatSpaceRelations.Placement(UUID.randomUUID(), null, null))
+                    : Optional.empty());
+    when(access.lockVisiblePlacement(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              if (!eligible.get()) {
+                throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
+              }
+              return new ChatSpaceRelations.Placement(UUID.randomUUID(), null, null);
+            });
+    return access;
+  }
+
+  private void stopIfRevoked(UUID canvasId, UUID nodeId, String requestId) {
+    transactions.executeWithoutResult(
+        status -> runtimeTransactions.stopIfRevoked(canvasId, nodeId, UUID.fromString(requestId)));
+  }
+
+  private CanvasFunctionRun currentRun(UUID nodeId) {
+    return runRepository.findByNodeId(nodeId).orElseThrow();
+  }
+}

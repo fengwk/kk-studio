@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.ide.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -22,14 +21,6 @@ class IdeDataPathsTest {
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
-
-  @Test
-  void daemonPathValidation() {
-    assertEquals("/ide/" + VIEW + "/1/workbench", IdeDataPaths.daemonPath(VIEW, 1L, "/workbench"));
-    assertThrows(IllegalArgumentException.class, () -> IdeDataPaths.daemonPath(VIEW, 0L, "/x"));
-    assertThrows(
-        IllegalArgumentException.class, () -> IdeDataPaths.daemonPath(VIEW, 1L, "no-slash"));
-  }
 
   @Test
   void internalDataPathsFormatting() {

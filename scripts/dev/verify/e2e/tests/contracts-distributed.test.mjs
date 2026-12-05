@@ -18,7 +18,7 @@ const RUN_SCRIPT = read(E2E_ROOT, 'distributed.sh')
 const E2E_ENTRY = read(E2E_ROOT, 'run.sh')
 const MATRIX_RUNNER = read(E2E_ROOT, 'run-matrix.mjs')
 
-test('test intent: daemon-c waits for a healthy card API before materializing its cache', () => {
+test('test intent: daemon-c waits for its isolated card and ingress prerequisites', () => {
   const daemon = COMPOSE.match(/^  daemon-c:\n([\s\S]*?)(?=^\S)/m)?.[1]
   assert.ok(daemon, 'daemon-c service must exist')
   assert.match(daemon, /depends_on:\n(?:[^\n]*\n)*?      app-a:\n        condition: service_healthy/)
@@ -68,7 +68,7 @@ test('test intent: distributed image reuse depends on the images existing, not o
   // would hide it and pay for an unnecessary image build on every broken start.
   assert.ok(E2E_ENTRY.includes('docker image inspect \\'))
   assert.ok(E2E_ENTRY.includes('"${DISTRIBUTED_APP_IMAGE:-kk-studio-app:distributed}"'))
-  assert.ok(E2E_ENTRY.includes('"${DISTRIBUTED_DAEMON_IMAGE:-kk-studio-daemon:distributed}"'))
+  assert.ok(E2E_ENTRY.includes('"${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}"'))
   assert.ok(E2E_ENTRY.includes('"$DISTRIBUTED_RUNNER" up --skip-build'))
   assert.ok(!E2E_ENTRY.includes('up --skip-build ||'))
 })
@@ -124,12 +124,16 @@ test('test intent: both apps share one PostgreSQL database and MinIO bucket', ()
   assert.ok(!COMPOSE.includes('app-b-db'))
 })
 
-test('test intent: workspace init prepares distinct daemon volumes for A/B owner isolation', () => {
-  assert.ok(COMPOSE.includes('daemon-workspace-a:/workspace-a'))
-  assert.ok(COMPOSE.includes('daemon-workspace-b:/workspace-b'))
-  assert.ok(COMPOSE.includes('chown -R 10001:10001'))
-  assert.ok(!COMPOSE.includes('distributed-a-only'))
-  assert.ok(!COMPOSE.includes('distributed-b-only'))
+test('test intent: workspace and card roots remain private and distinct per daemon', () => {
+  for (const suffix of ['a', 'b', 'c']) {
+    assert.ok(COMPOSE.includes(`daemon-workspace-${suffix}:/workspace-${suffix}`))
+    assert.ok(COMPOSE.includes(`DISTRIBUTED_CARD_ROOT_${suffix.toUpperCase()}`))
+    assert.ok(COMPOSE.includes(`target: /workspace/.kk-studio/environments`))
+  }
+  assert.ok(COMPOSE.includes('chmod 700 /workspace-a/.kk-studio /workspace-b/.kk-studio /workspace-c/.kk-studio'))
+  assert.ok(COMPOSE.includes('${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}'))
+  assert.ok(RUN_SCRIPT.includes('validate_card_roots'))
+  assert.ok(RUN_SCRIPT.includes('three distinct card-root directories'))
 })
 
 test('test intent: six L5 distributed cases are registered in the matrix', () => {
@@ -150,13 +154,13 @@ test('test intent: six L5 distributed cases are registered in the matrix', () =>
   assert.ok(content.includes("requires: ['distributed']"))
 })
 
-test('test intent: node identity defaults are fixed', () => {
-  assert.ok(COMPOSE.includes('${DISTRIBUTED_DAEMON_A_REGISTRATION_TOKEN:-e2e-token-dist-a}'))
-  assert.ok(COMPOSE.includes('${DISTRIBUTED_DAEMON_B_REGISTRATION_TOKEN:-e2e-token-dist-b}'))
-  assert.ok(COMPOSE.includes('${DISTRIBUTED_DAEMON_C_REGISTRATION_TOKEN:-e2e-token-dist-c}'))
-  assert.ok(COMPOSE.includes('KK_STUDIO_DAEMON_STUDIO_URL: http://app-a:8080'))
-  assert.ok(COMPOSE.includes('KK_STUDIO_DAEMON_STUDIO_URL: http://app-b:8080'))
-  assert.ok(COMPOSE.includes('KK_STUDIO_DAEMON_STUDIO_URL: http://daemon-ingress:8080'))
+test('test intent: daemon identities are fixed UUIDs and use native card roots, not legacy credentials', () => {
+  assert.ok(COMPOSE.includes('DISTRIBUTED_ENV_A_ID:-33333333-3333-3333-3333-333333333333'))
+  assert.ok(COMPOSE.includes('DISTRIBUTED_ENV_B_ID:-44444444-4444-4444-4444-444444444444'))
+  assert.ok(COMPOSE.includes('DISTRIBUTED_ENV_C_ID:-55555555-5555-5555-5555-555555555555'))
+  assert.ok(!COMPOSE.includes('REGISTRATION_TOKEN'))
+  assert.ok(!COMPOSE.includes('KK_STUDIO_DAEMON_STUDIO_URL'))
+  assert.ok(!RUN_SCRIPT.includes('REGISTRATION_TOKEN'))
 })
 
 test('test intent: the distributed node:test file lives where CI Node discovery looks for it', () => {

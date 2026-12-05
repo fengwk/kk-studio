@@ -229,6 +229,11 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   const showLoading = (busy && entryUrl == null) || (entryUrl != null && !workbenchReady)
   return (
     <div className="vscode-pane" ref={host}>
+      {window.isSecureContext === false && (
+        <div className="ide-panel-warning-banner" role="note" data-testid="ide-insecure-context-hint">
+          {t('ai.ide.insecureContextHint')}
+        </div>
+      )}
       <IdePanelStatusBanners
         storageUnavailable={ide.storageUnavailable}
         recoveryError={ide.recoveryError}

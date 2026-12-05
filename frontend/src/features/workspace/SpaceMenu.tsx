@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Archive, ChevronsUpDown } from 'lucide-react'
+import { Archive, ChevronsUpDown, Plus, Users } from 'lucide-react'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import '@/shared/ui/layout/list-row.css'
 import { useMenuKeyboard } from '@/shared/ui/overlays/useMenuKeyboard'
 
-export function SpaceMenu({ current, spaces, select }: {
+export function SpaceMenu({ current, spaces, select, create, members }: {
   current: ChatSpaceDTO
   spaces: ChatSpaceDTO[]
   select: (id: string) => void
+  create?: () => void
+  members?: () => void
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -42,6 +44,10 @@ export function SpaceMenu({ current, spaces, select }: {
       {inactive.length > 0 && <div className="workspace-menu-actions">
         <button type="button" role="menuitem" tabIndex={-1} aria-expanded={archived} onClick={() => setArchived(!archived)}><Archive />{t('workspace.archived')}</button>
         {archived && inactive.map(item)}
+      </div>}
+      {(create || members) && <div className="workspace-menu-actions">
+        {create && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { closeAndRestoreFocus(); create() }}><Plus />{t('workspace.newSpace')}</button>}
+        {members && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { closeAndRestoreFocus(); members() }}><Users />{t('workspace.members')}</button>}
       </div>}
     </div>}
   </div>

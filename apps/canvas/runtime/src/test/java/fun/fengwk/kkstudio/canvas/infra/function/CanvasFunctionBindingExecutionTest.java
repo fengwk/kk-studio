@@ -81,6 +81,7 @@ class CanvasFunctionBindingExecutionTest {
 
     verify(adapter).execute(any(), eq(frozen));
     verify(transactions).completeSuccess(any(), eq(claim.leaseToken()), eq(List.of(TARGET)));
+    assertEquals(claim.run().actorUserId(), catalogSource.lastOwnerUserId());
     assertEquals(0, catalogSource.openLeases());
   }
 
@@ -155,6 +156,7 @@ class CanvasFunctionBindingExecutionTest {
         new CanvasFunctionRun(
             NODE,
             REQUEST,
+            PRINCIPAL.userId(),
             CanvasFunctionRunStatus.CANCELLED,
             1,
             "CANCELLED",
@@ -166,7 +168,9 @@ class CanvasFunctionBindingExecutionTest {
     CanvasFunctionFrozenRun frozen = mock(CanvasFunctionFrozenRun.class);
     when(frozen.binding()).thenReturn(new CanvasFunctionBinding(definition));
     when(stateCodec.decode(cancelled.stateJson())).thenReturn(frozen);
+    when(frozen.canvasId()).thenReturn(CANVAS);
     CanvasFunctionRunTransactions transactions = mock(CanvasFunctionRunTransactions.class);
+    when(transactions.actorEligible(CANVAS, PRINCIPAL.userId())).thenReturn(true);
     when(transactions.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL)).thenReturn(cancelled);
     CanvasFunctionService service =
         new CanvasFunctionService(
@@ -179,6 +183,7 @@ class CanvasFunctionBindingExecutionTest {
     assertEquals(cancelled, service.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL));
 
     verify(currentAdapter).cancel(frozen);
+    assertEquals(cancelled.actorUserId(), catalogSource.lastOwnerUserId());
     assertEquals(0, catalogSource.openLeases());
   }
 
@@ -188,6 +193,7 @@ class CanvasFunctionBindingExecutionTest {
       CanvasFunctionRunTransactions transactions,
       ClaimedRun claim) {
     ScheduledThreadPoolExecutor scheduler = new ScheduledThreadPoolExecutor(1);
+    when(transactions.actorEligible(any(), any())).thenReturn(true);
     try {
       worker(catalogSource, stateCodec, transactions, scheduler).run(claim);
     } finally {
@@ -243,6 +249,7 @@ class CanvasFunctionBindingExecutionTest {
     return new CanvasFunctionRun(
         NODE,
         REQUEST,
+        PRINCIPAL.userId(),
         CanvasFunctionRunStatus.RUNNING,
         1,
         "SUBMITTED",

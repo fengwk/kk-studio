@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.canvas.CanvasResource;
 import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandService;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStore;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
@@ -43,6 +44,8 @@ import java.util.concurrent.TimeUnit;
 @Import({StorageS3TestConfiguration.class, CanvasPlatformTestConfiguration.class})
 class CanvasBlobResourceMaterializerIntegrationTest extends PostgresSpringTestSupport {
 
+  private static final UUID ACTOR_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
+
   @Autowired private CanvasBlobResourceMaterializer materializer;
   @Autowired private CanvasCommandService commands;
   @Autowired private CanvasDocuments documents;
@@ -55,6 +58,7 @@ class CanvasBlobResourceMaterializerIntegrationTest extends PostgresSpringTestSu
 
   @MockitoBean private StorageMaintenance maintenance;
   @MockitoBean private StorageBlobPreviewService previews;
+  @MockitoBean private ChatSpaceAccess chatSpaceAccess;
 
   private UUID canvasId;
   private UUID nodeId;
@@ -65,7 +69,13 @@ class CanvasBlobResourceMaterializerIntegrationTest extends PostgresSpringTestSu
   @BeforeEach
   void createRunningRequest() {
     s3.clear();
-    canvasId = documents.create(UUID.randomUUID(), "materialize-fence").id();
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, ?)",
+        ACTOR_USER_ID,
+        "canvas-materializer-test",
+        "test-only",
+        "USER");
+    canvasId = documents.create(ACTOR_USER_ID, "materialize-fence").id();
     nodeId = UUID.randomUUID();
     requestId = UUID.randomUUID();
     resourceId = UUID.randomUUID();
@@ -75,10 +85,11 @@ class CanvasBlobResourceMaterializerIntegrationTest extends PostgresSpringTestSu
         nodeId,
         canvasId);
     jdbc.update(
-        "insert into canvas_function_run (node_id, request_id, status, state_json)"
-            + " values (?, ?, 'READY', '{\"stage\":\"QUEUED\"}')",
+        "insert into canvas_function_run (node_id, request_id, actor_user_id, status, state_json)"
+            + " values (?, ?, ?, 'READY', '{\"stage\":\"QUEUED\"}')",
         nodeId,
-        requestId);
+        requestId,
+        ACTOR_USER_ID);
     jdbc.update(
         "insert into durable_work (target_type, target_id, available_at, wake_version)"
             + " values ('CANVAS_RUN', ?, clock_timestamp() - interval '1 second', 1)",

@@ -2,10 +2,12 @@ package fun.fengwk.kkstudio.ide.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -18,6 +20,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess.Proof;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess.Proofs;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -367,6 +371,82 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   }
 
   @Test
+  void bootstrapReturnsDefinitiveChatSpaceRevocationAfterCurrentBindingChecks() throws IOException {
+    Fixture fixture = fixture();
+    when(fixture.chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(false);
+    HttpServletRequest request = mock(HttpServletRequest.class);
+    when(request.getParameter("token")).thenReturn("valid-ticket");
+    when(request.getCookies())
+        .thenReturn(
+            new Cookie[] {new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, fixture.token)});
+    when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
+    when(request.getContextPath()).thenReturn("");
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    fixture.handler.handleBootstrap(ENV, VIEW, request, response);
+
+    assertEquals(HttpServletResponse.SC_FORBIDDEN, response.getStatus());
+    assertEquals("application/problem+json", response.getContentType());
+    assertTrue(response.getContentAsString().contains("CHAT_SPACE_ACCESS_REVOKED"));
+    assertTrue(response.getHeader("Set-Cookie").contains("Max-Age=0"));
+    assertTrue(fixture.sessions.lookup(fixture.token, ENV, VIEW.toString()).isEmpty());
+    verify(fixture.transport, times(2)).connectionIdentity(ENV);
+  }
+
+  @Test
+  void sessionRenewalRechecksChatSpaceAccessBeforeExtendingAndClearsDeniedCookie()
+      throws IOException {
+    Fixture fixture = fixture();
+    when(fixture.chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(true, false);
+    IdeBrowserUseAccess browserUse = mock(IdeBrowserUseAccess.class);
+    when(browserUse.activeBoundProofs(EVENT_NODE, CONNECTION, BROWSER_SESSION, USER_ID))
+        .thenReturn(
+            Optional.of(
+                new Proofs(
+                    BROWSER_SESSION,
+                    USER_ID,
+                    1L,
+                    List.of(new Proof(ENV, VIEW, BROWSER_SESSION, USER_ID, 1L)))));
+    IdeBrowserSessionHandler handler =
+        new IdeBrowserSessionHandler(
+            mock(IdeBootstrapTicketService.class),
+            fixture.sessions,
+            fixture.snapshots,
+            fixture.transport,
+            browserUse,
+            fixture.chatSpaceAccess);
+    HttpServletRequest request = mock(HttpServletRequest.class);
+    when(request.getMethod()).thenReturn("POST");
+    when(request.getCookies())
+        .thenReturn(
+            new Cookie[] {new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, fixture.token)});
+    when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
+    when(request.getContextPath()).thenReturn("");
+    when(request.isSecure()).thenReturn(true);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    handler.handleSession(ENV, VIEW, request, response);
+
+    assertEquals(HttpServletResponse.SC_FORBIDDEN, response.getStatus());
+    assertEquals("application/problem+json", response.getContentType());
+    assertTrue(response.getContentAsString().contains("CHAT_SPACE_ACCESS_REVOKED"));
+    assertTrue(response.getHeader("Set-Cookie").contains("Max-Age=0"));
+    assertTrue(response.getHeader("Set-Cookie").contains("; Secure"));
+    assertTrue(fixture.sessions.lookup(fixture.token, ENV, VIEW.toString()).isEmpty());
+
+    HttpServletRequest laterProbe = mock(HttpServletRequest.class);
+    when(laterProbe.getMethod()).thenReturn("GET");
+    when(laterProbe.getCookies())
+        .thenReturn(
+            new Cookie[] {new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, fixture.token)});
+    when(laterProbe.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
+    MockHttpServletResponse unauthorized = new MockHttpServletResponse();
+    handler.handleSession(ENV, VIEW, laterProbe, unauthorized);
+    assertEquals(HttpServletResponse.SC_UNAUTHORIZED, unauthorized.getStatus());
+    assertNull(unauthorized.getContentType());
+  }
+
+  @Test
   void sessionProbeChecksCookieSnapshotAndGeneration() throws IOException {
     Fixture fixture = fixture();
     HttpServletRequest request = mock(HttpServletRequest.class);
@@ -493,6 +573,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
             Optional.of(
                 new IdeBootstrapTicketService.Ticket(
                     IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID)));
+    ChatSpaceAccess chatSpaceAccess = allowedChatSpaceAccess();
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
             tickets,
@@ -500,16 +581,16 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
             snapshots,
             transport,
             mock(IdeBrowserUseAccess.class),
-            allowedChatSpaceAccess());
-    ChatSpaceAccess chatSpaceAccess = allowedChatSpaceAccess();
+            chatSpaceAccess);
     SessionIdeDataViewAuthorizer authorizer =
         new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, chatSpaceAccess);
-    return new Fixture(handler, authorizer, transport, snapshots, token, chatSpaceAccess);
+    return new Fixture(handler, authorizer, sessions, transport, snapshots, token, chatSpaceAccess);
   }
 
   private record Fixture(
       IdeBrowserSessionHandler handler,
       SessionIdeDataViewAuthorizer authorizer,
+      IdeBrowserSessionRegistry sessions,
       IdeCommandTransport transport,
       IdeViewSnapshotStore snapshots,
       String token,

@@ -24,9 +24,9 @@ const (
 	// ideRecoveryQuota mirrors the IDE service default so the command validates persisted
 	// records like the daemon without reading configuration or credentials.
 	ideRecoveryQuota = int64(16 << 20)
-	ideRecoveryUsage = "Usage: kk-studio-daemon ide-recovery list --data-dir <absolute-path>\n" +
-		"       kk-studio-daemon ide-recovery export <viewId>[.prior] <absolute-json> --data-dir <absolute-path>\n" +
-		"       kk-studio-daemon ide-recovery archive <viewId>[.prior] <new-absolute-output-json> --data-dir <absolute-path>\n"
+	ideRecoveryUsage = "Usage: kk-cli ide-recovery list --data-dir <absolute-path>\n" +
+		"       kk-cli ide-recovery export <viewId>[.prior] <absolute-json> --data-dir <absolute-path>\n" +
+		"       kk-cli ide-recovery archive <viewId>[.prior] <new-absolute-output-json> --data-dir <absolute-path>\n"
 	recoveryArchiveSupported = runtime.GOOS == "linux" || runtime.GOOS == "darwin"
 )
 

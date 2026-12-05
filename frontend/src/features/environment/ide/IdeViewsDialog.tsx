@@ -340,7 +340,11 @@ export function IdeViewsDialog({
                           <span>
                             {localView.errorMessage === 'IDE_CLOSING'
                               ? t('ai.ide.cleanupPending')
-                              : localView.errorMessage}
+                              : localView.errorMessage === 'VIEW_IN_USE'
+                                ? t('ai.ide.viewInUse')
+                                : localView.errorMessage === 'CHAT_SPACE_ACCESS_REVOKED'
+                                  ? t('ai.ide.chatSpaceAccessRevoked')
+                                  : localView.errorMessage}
                           </span>
                         </div>
                       )}

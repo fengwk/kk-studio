@@ -43,20 +43,31 @@ const commands = {
   },
   'daemon-mount'() {
     const mounts = container().Mounts ?? []
-    if (mounts.some((mount) => mount.Type === 'bind')) {
-      throw new ProbeError('daemon has a forbidden bind mount')
+    if (process.env.RELIABILITY_CARD_ROOT_VALIDATED !== 'true' || !process.env.RELIABILITY_CARD_ROOT) {
+      throw new ProbeError('reliability native card root was not validated before inspecting mounts')
     }
-    if (mounts.length !== 1) {
-      throw new ProbeError(`daemon expected exactly one mount, found ${mounts.length}`)
+    if (mounts.length !== 2) {
+      throw new ProbeError(`daemon expected one workspace volume and one validated card bind, found ${mounts.length} mounts`)
     }
-    const [mount] = mounts
-    if (mount.Type !== 'volume' || mount.Destination !== '/workspace') {
-      throw new ProbeError(`unexpected daemon mount: ${render(mount.Type)}:${render(mount.Destination)}`)
+    const workspace = mounts.find((mount) => mount.Destination === '/workspace')
+    if (!workspace || workspace.Type !== 'volume' || !workspace.Name) {
+      throw new ProbeError('daemon workspace must be a named volume mounted at /workspace')
     }
-    if (mount.RW !== true) {
+    if (workspace.RW !== true) {
       throw new ProbeError('daemon workspace volume is not writable')
     }
-    console.log('daemon_mount=volume:/workspace writable=true')
+    const card = mounts.find((mount) => mount.Type === 'bind')
+    if (
+      !card
+      || card.Source !== process.env.RELIABILITY_CARD_ROOT
+      || card.Destination !== '/workspace/.kk-studio/environments'
+    ) {
+      throw new ProbeError('daemon card bind does not match the validated native card root and target')
+    }
+    if (card.RW !== true) {
+      throw new ProbeError('daemon native card bind must be writable for its per-card lock')
+    }
+    console.log('daemon_mount=volume:/workspace bind:/workspace/.kk-studio/environments writable=true')
   },
   'compose-status'() {
     const raw = input.trim()

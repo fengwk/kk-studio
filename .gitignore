@@ -7,8 +7,8 @@ hs_err_pid*
 target/
 
 # Daemon build and release outputs
-/daemon/kk-studio-daemon
-/daemon/kk-studio-daemon.exe
+/daemon/kk-cli
+/daemon/kk-cli.exe
 /daemon/release/
 
 # Frontend

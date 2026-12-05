@@ -488,10 +488,11 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
     UUID requestId = UUID.randomUUID();
     jdbc.update(
         "insert into canvas_function_run"
-            + " (node_id, request_id, status, attempt, state_json, updated_at, created_at)"
-            + " values (?, ?, 'CANCELLED', 0, cast(? as jsonb), current_timestamp, current_timestamp)",
+            + " (node_id, request_id, actor_user_id, status, attempt, state_json, updated_at, created_at)"
+            + " values (?, ?, ?, 'CANCELLED', 0, cast(? as jsonb), current_timestamp, current_timestamp)",
         nodeId,
         requestId,
+        ACTOR_USER_ID,
         minimalRunState("CANCELLED"));
     jdbc.update(
         "insert into canvas_function_resource_pin"

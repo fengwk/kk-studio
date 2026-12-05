@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	stateDirPrefix = "kk-studio-daemon-process-scope-"
+	stateDirPrefix = "kk-cli-process-scope-"
 	scopeFile      = "scope"
 	permitFile     = "permit"
 	exitFile       = "exit"

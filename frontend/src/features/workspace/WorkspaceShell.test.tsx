@@ -97,7 +97,7 @@ describe('WorkspaceShell with ChatSpace data', () => {
     expect(canvasRow.querySelector('.lucide-palette')).not.toBeNull()
     expect(screen.queryByRole('tab', { name: 'Status' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Schedules' })).not.toBeInTheDocument()
-    expect(screen.getByRole('banner', { name: 'Resource unavailable' })).toBeInTheDocument()
+    expect(screen.getByRole('banner', { name: 'Empty pane' })).toBeInTheDocument()
   })
 
   it('cancels a new-group editor without sending a mutation', async () => {
@@ -225,6 +225,51 @@ describe('WorkspaceShell with ChatSpace data', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('treeitem', { name: 'Plans' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes(`/api/chat-spaces/${spaceId}/groups`))).toBe(true)
+  })
+
+  // DnD submits placement IDs in content order, and a stale drop must not overwrite a concurrent edit.
+  it('refreshes a conflicting session drag and uses the new revision for a subsequent drop', async () => {
+    const sessionId = id(60), placementId = id(61)
+    let snapshot: ChatSpaceTreeDTO = { ...tree, items: [...tree.items, {
+      id: placementId, groupId, position: 1, kind: 'SESSION', harnessSessionId: sessionId, cwd: '/project', createdByUserId: id(1),
+    }] }
+    const versions: string[] = []
+    setup(vi.fn(async (path, init) => {
+      if (String(path).endsWith('/tree')) return json(snapshot)
+      expect(path).toBe(`/api/chat-spaces/${spaceId}/items/${placementId}/position`)
+      const body = JSON.parse(String(init?.body))
+      versions.push(body.expectedTreeVersion)
+      expect(body).toEqual({ groupId, position: 0, expectedTreeVersion: versions.length === 1 ? '1' : '2' })
+      if (versions.length === 1) {
+        snapshot = { ...snapshot, treeVersion: '2', items: snapshot.items.map(item => item.canvasId ? { ...item, canvasTitle: 'Updated canvas' } : item) }
+        return new Response(JSON.stringify({ code: 'version_conflict' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+      }
+      snapshot = { ...snapshot, treeVersion: '3', items: snapshot.items.map(item => ({ ...item, position: item.id === placementId ? 0 : 1 })) }
+      return json({ treeVersion: '3' })
+    }))
+    const directory = await screen.findByRole('tree')
+    const source = within(directory).getByRole('treeitem', { name: '/project' })
+    let target = within(directory).getByRole('treeitem', { name: 'Architecture' })
+    const hitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => target })
+    function dropBeforeTarget() {
+      vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20))
+      fireEvent(source, Object.assign(new Event('dragstart', { bubbles: true, cancelable: true }), { dataTransfer: { setData: vi.fn() } }))
+      fireEvent(target, Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { clientX: 10, clientY: 2 }))
+    }
+    try {
+      dropBeforeTarget()
+      const conflict = await screen.findByRole('dialog', { name: /The workspace changed/ })
+      target = within(directory).getByRole('treeitem', { name: 'Updated canvas' })
+      fireEvent.click(within(conflict).getByRole('button', { name: 'Close' }))
+      dropBeforeTarget()
+      await waitFor(() => expect(within(directory).getAllByRole('treeitem').map(row => row.getAttribute('aria-label')))
+        .toEqual(['General', '/project', 'Updated canvas']))
+      expect(versions).toEqual(['1', '2'])
+    } finally {
+      if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
+      else Reflect.deleteProperty(document, 'elementFromPoint')
+    }
   })
 
   it('refreshes the ChatSpace tree after a per-space changed event', async () => {

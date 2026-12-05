@@ -291,9 +291,15 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 
 ## Daemon 端点
 
-`/ws/daemon?environmentId=<UUID>` 通过普通 HTTP 请求携带只读路由提示；它不授权连接，且请求不携带认证 header。端点升级为 WebSocket 后，双方使用 Noise IK；Daemon 使用卡片中固定的 Studio 公钥作为远端静态密钥。认证身份只在加密后的 Mux `AUTH` 载荷中提交 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`，三个字段均由受保护的注册消息承载。Studio 校验环境、令牌与握手公钥后接受登记，并以 `AUTH_ACK` 返回本次注册生成的 `routeGeneration` UUID；拒绝登记则关闭连接。完成认证后，Daemon 只开一个 `control` 流。
+`/ws/daemon?environmentId=<UUID>` 通过普通 HTTP 请求携带只读路由提示；它不授权连接，且请求不携带认证 header。端点升级为 WebSocket 后，双方使用 Noise IK；Daemon 使用卡片中固定的 Studio 公钥作为远端静态密钥。认证身份只在加密后的 Mux `AUTH` 载荷中提交 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`，三个字段均由受保护的注册消息承载。Studio 校验环境、令牌与握手公钥后接受登记，并以 `AUTH_ACK` 返回本次注册生成的 `routeGeneration` UUID；拒绝登记则关闭连接。完成认证后，Daemon 先打开唯一的 `control` 流，READY 后可以申请点对点中转。
 
-控制和 IDE 数据都在此 Mux WebSocket 上承载。所有 Mux 消息使用四字节长度前缀；控制流按 Protobuf 帧通信，IDE 数据使用优先级为 1、长度受限的 Protobuf 参数头，参数包含 `viewId`、binding epoch、method、path、headers、mode 和 body length。IDE `OPEN_ACK` 只确认流已打开，不是 HTTP 响应；应用随后发送真实状态码、响应头和 101 标志，再传输原始响应体或 WebSocket 字节并以 FIN 结束。预签名资源上传仍由 Daemon 直接 PUT，不经 Mux 数据流。归档 Environment 时关闭其活动连接。
+控制、IDE 与中转数据在此 Mux WebSocket 上承载。Mux 记录使用两字节长度前缀；控制流使用独立的四字节长度前缀定界 Protobuf 消息，IDE 数据使用优先级为 1、长度受限的 Protobuf 参数头，参数包含 `viewId`、binding epoch、method、path、headers、mode 和 body length。IDE `OPEN_ACK` 只确认流已打开，不是 HTTP 响应；应用随后发送真实状态码、响应头和 101 标志，再传输原始响应体或 WebSocket 字节并以 FIN 结束。预签名资源上传仍由 Daemon 直接 PUT，不经 Mux 数据流。归档 Environment 时关闭其活动连接。
+
+### 点对点中转
+
+浏览器在同一 `/ws/client` 的 `events` 流发送 `relay-ticket`，带 `requestId`、`environmentId`、`publicKey` 和可选 `chatSpaceId`；收到同一 `requestId` 的 `relay-ticket-result` 后，使用其中的 `issued` 打开优先级 1 的 `relay`，没有 `issued` 表示拒绝。其 OPEN 参数是 `{ticketRef,targetEnvironmentId}`。Studio 在目标 Daemon 的外层连接上打开另一条同级 `relay`，传入 `{ticketRef,sourceKey,target,operation,expiresAt}`。`target` 是 `{environmentId,instanceId,generation,publicKey}`，`expiresAt` 是毫秒时间戳，密钥和引用均采用无补位 Base64URL。源端仅在目标确认 OPEN 后收到 ACK。
+
+Studio 不解码内层 Noise 记录；两个方向独立泵送，任一端结束即关闭双向中转。跨节点只使用一次内部 WebSocket 升级路径：`GET /internal/relay/{environmentId}/{generation}/{instanceId}/{publicKey}?metadata=<Base64URL>`。HMAC 绑定完整路径（含 query）、目标节点、时间戳和 nonce；接收节点只查本机已注册的 READY 连接。只有明确的 `409 NOT_OWNER` 才允许刷新路由一次，且不接受变化后的代次。Studio 对活动中转设 15 秒复核期限，访问变更、归档和账号停用通知触发提前复核；复核失败时关闭两侧流。
 
 底层准入与会话裁决由 [Platform Daemon 连接服务](platform.md#daemon-连接服务)负责，协议细节见 [Harness Environment](harness-environment.md)。
 

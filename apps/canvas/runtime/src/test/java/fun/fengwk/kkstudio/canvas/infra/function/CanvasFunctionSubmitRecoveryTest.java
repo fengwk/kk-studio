@@ -354,7 +354,7 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
                 canvasId, nodeId, claim.requestId(), claim.leaseToken(), "LATE", Map.of()));
     jdbc.update("delete from canvas_document where id = ?", canvasId);
     assertThrows(
-        DomainException.class,
+        CanvasFunctionInternalCancellation.class,
         () ->
             runtimeTransactions.checkpoint(
                 canvasId, nodeId, claim.requestId(), claim.leaseToken(), "LATE", Map.of()));

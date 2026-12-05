@@ -206,7 +206,8 @@ class IdeBrowserSessionRenewalTest {
             mock(IdeDataViewAuthorizer.class),
             handler,
             mock(IdeRemoteDataPlaneForwarder.class),
-            mock(IdeStudioSessionMonitor.class));
+            mock(IdeStudioSessionMonitor.class),
+            mock(IdeStreamAuthorization.class));
     var unsupported = new MockHttpServletResponse();
     gateway.handleBrowserTraffic(
         ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, request("PUT"), unsupported);

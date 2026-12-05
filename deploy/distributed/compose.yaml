@@ -13,14 +13,11 @@ name: kk-studio-distributed
 # deploy/reliability/daemon.Dockerfile，HTTP mock 直接挂载 deploy/test/mock，
 # 不复制任何实现。两个 App 共享同一 PostgreSQL database 与 MinIO bucket。
 #
-# 身份变量（固定默认值，可由宿主环境覆盖；scripts/dev/verify/e2e/distributed.sh 导出同一组
-# 默认值）：
-#   DISTRIBUTED_ENV_A_NAME / DISTRIBUTED_ENV_B_NAME / DISTRIBUTED_ENV_C_NAME daemon 对应的 environment name
-#   DISTRIBUTED_DAEMON_A_REGISTRATION_TOKEN / DISTRIBUTED_DAEMON_B_REGISTRATION_TOKEN / DISTRIBUTED_DAEMON_C_REGISTRATION_TOKEN
-#   DISTRIBUTED_APP_A_PORT / DISTRIBUTED_APP_B_PORT 宿主 app 端口
-#
-# 全部凭据是固定、可丢弃的测试值；宿主 MiniMax 凭据不会被本栈读取，
-# 真实 Provider 仍只能通过 scripts/dev/verify/e2e/run.sh 显式 --real 同步。
+# daemon-a/b/c use host-provisioned native kk-cli cards. Each card root is validated and
+# mounted only into its owning Daemon; each card must contain a trusted HTTPS Studio origin
+# reachable from host and container. No bind code or token is exchanged over internal HTTP.
+# Host MiniMax credentials remain outside this stack; real providers are only synced by the
+# explicit --real path in scripts/dev/verify/e2e/run.sh.
 
 x-app-build: &app-build
   context: ../..
@@ -208,12 +205,12 @@ services:
     build:
       context: ../..
       dockerfile: deploy/reliability/daemon.Dockerfile
-    image: ${DISTRIBUTED_DAEMON_IMAGE:-kk-studio-daemon:distributed}
+    image: ${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}
     user: "0:0"
     entrypoint: ["/bin/bash", "-c"]
     command:
       [
-        "mkdir -p /workspace-a /workspace-b /workspace-c && chown -R 10001:10001 /workspace-a /workspace-b /workspace-c",
+        "mkdir -p /workspace-a/.kk-studio /workspace-b/.kk-studio /workspace-c/.kk-studio && chown -R ${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001} /workspace-a /workspace-b /workspace-c && chmod 700 /workspace-a/.kk-studio /workspace-b/.kk-studio /workspace-c/.kk-studio",
       ]
     volumes:
       - daemon-workspace-a:/workspace-a
@@ -225,36 +222,44 @@ services:
       - daemon-a
 
   daemon-a:
-    image: ${DISTRIBUTED_DAEMON_IMAGE:-kk-studio-daemon:distributed}
+    image: ${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}
     init: true
     depends_on:
       app-a:
         condition: service_healthy
       workspace-init:
         condition: service_completed_successfully
+    user: "${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}"
     environment:
-      KK_STUDIO_DAEMON_REGISTRATION_TOKEN: ${DISTRIBUTED_DAEMON_A_REGISTRATION_TOKEN:-e2e-token-dist-a}
-      KK_STUDIO_DAEMON_STUDIO_URL: http://app-a:8080
-      KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${DISTRIBUTED_ENV_A_NAME:-distributed-a}
+      KK_STUDIO_DAEMON_ENVIRONMENT_ID: ${DISTRIBUTED_ENV_A_ID:-33333333-3333-3333-3333-333333333333}
     volumes:
       - daemon-workspace-a:/workspace
+      - type: bind
+        source: ${DISTRIBUTED_CARD_ROOT_A:-/dev/null}
+        target: /workspace/.kk-studio/environments
+        bind:
+          create_host_path: false
     networks:
       - daemon-a
 
   daemon-b:
-    image: ${DISTRIBUTED_DAEMON_IMAGE:-kk-studio-daemon:distributed}
+    image: ${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}
     init: true
     depends_on:
       app-b:
         condition: service_healthy
       workspace-init:
         condition: service_completed_successfully
+    user: "${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}"
     environment:
-      KK_STUDIO_DAEMON_REGISTRATION_TOKEN: ${DISTRIBUTED_DAEMON_B_REGISTRATION_TOKEN:-e2e-token-dist-b}
-      KK_STUDIO_DAEMON_STUDIO_URL: http://app-b:8080
-      KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${DISTRIBUTED_ENV_B_NAME:-distributed-b}
+      KK_STUDIO_DAEMON_ENVIRONMENT_ID: ${DISTRIBUTED_ENV_B_ID:-44444444-4444-4444-4444-444444444444}
     volumes:
       - daemon-workspace-b:/workspace
+      - type: bind
+        source: ${DISTRIBUTED_CARD_ROOT_B:-/dev/null}
+        target: /workspace/.kk-studio/environments
+        bind:
+          create_host_path: false
     networks:
       - daemon-b
 
@@ -271,22 +276,26 @@ services:
       - daemon-c
 
   daemon-c:
-    image: ${DISTRIBUTED_DAEMON_IMAGE:-kk-studio-daemon:distributed}
+    image: ${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}
     init: true
     depends_on:
-      # Bootstrap reads the card through ingress before starting the control connection.
+      # daemon-c has its own host-provisioned card and uses the resilient control ingress.
       app-a:
         condition: service_healthy
       daemon-ingress:
         condition: service_started
       workspace-init:
         condition: service_completed_successfully
+    user: "${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}"
     environment:
-      KK_STUDIO_DAEMON_REGISTRATION_TOKEN: ${DISTRIBUTED_DAEMON_C_REGISTRATION_TOKEN:-e2e-token-dist-c}
-      KK_STUDIO_DAEMON_STUDIO_URL: http://daemon-ingress:8080
-      KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${DISTRIBUTED_ENV_C_NAME:-distributed-c}
+      KK_STUDIO_DAEMON_ENVIRONMENT_ID: ${DISTRIBUTED_ENV_C_ID:-55555555-5555-5555-5555-555555555555}
     volumes:
       - daemon-workspace-c:/workspace
+      - type: bind
+        source: ${DISTRIBUTED_CARD_ROOT_C:-/dev/null}
+        target: /workspace/.kk-studio/environments
+        bind:
+          create_host_path: false
     networks:
       - daemon-c
 

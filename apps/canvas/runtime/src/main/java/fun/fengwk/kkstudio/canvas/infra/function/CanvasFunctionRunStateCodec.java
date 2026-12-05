@@ -52,6 +52,9 @@ public final class CanvasFunctionRunStateCodec {
           "nodeName",
           "requestId",
           "definition",
+          "pluginId",
+          "pluginConfigRevision",
+          "pluginConfigFingerprint",
           "args",
           "manifest",
           "outputs",
@@ -101,6 +104,9 @@ public final class CanvasFunctionRunStateCodec {
     plan.put("nodeName", run.nodeName());
     plan.put("requestId", run.requestId().toString());
     plan.set("definition", definitionNode(run.binding().definition()));
+    plan.put("pluginId", run.binding().pluginId());
+    plan.put("pluginConfigRevision", run.binding().pluginConfigRevision());
+    plan.put("pluginConfigFingerprint", run.binding().pluginConfigFingerprint());
     plan.set("args", argsNode(run.args()));
     ArrayNode manifest = plan.putArray("manifest");
     for (CanvasFunctionFrozenReference reference : run.manifest()) {
@@ -153,7 +159,10 @@ public final class CanvasFunctionRunStateCodec {
       CanvasFunctionBinding binding =
           new CanvasFunctionBinding(
               definition(
-                  JsonCodecSupport.object(required(plan, "definition"), "state.plan.definition")));
+                  JsonCodecSupport.object(required(plan, "definition"), "state.plan.definition")),
+              nullableText(plan, "pluginId"),
+              nonnegativeLong(plan, "pluginConfigRevision"),
+              nullableText(plan, "pluginConfigFingerprint"));
       CanvasFunctionDefinition definition = binding.definition();
       // args 在 state 里是 JSON object（与 adapterState 一致），复用 CanvasJson 的严格解析与上限校验。
       JsonObject args =

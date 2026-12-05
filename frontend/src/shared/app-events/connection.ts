@@ -1,3 +1,4 @@
+import type { IssuedRelay, MuxSession } from '@/platform/mux'
 import type {
   ApplicationEventClientMessage,
   ApplicationEventServerMessage,
@@ -148,6 +149,14 @@ export class ApplicationEventConnection {
       if (!this.safeClose(channel)) this.abandonChannel(channel)
       return false
     }
+  }
+
+  openRelay(issued: IssuedRelay): Promise<MuxSession> {
+    const channel = this.channel
+    if (!this.channelOpen || channel == null || channel.openRelay == null) {
+      return Promise.reject(new Error('application event connection cannot open a relay'))
+    }
+    return channel.openRelay(issued)
   }
 
   private handleChannelClose(generation: number, code: number): void {

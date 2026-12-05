@@ -53,6 +53,7 @@ public class IdeGatewayDataPlane {
   private final IdeBrowserSessionHandler browserSessionHandler;
   private final IdeRemoteDataPlaneForwarder remoteForwarder;
   private final IdeStudioSessionMonitor sessionMonitor;
+  private final IdeStreamAuthorization streamAuthorization;
 
   public IdeGatewayDataPlane(
       ClusterNodeRegistry clusterNodeRegistry,
@@ -60,7 +61,8 @@ public class IdeGatewayDataPlane {
       IdeDataViewAuthorizer viewAuthorizer,
       IdeBrowserSessionHandler browserSessionHandler,
       IdeRemoteDataPlaneForwarder remoteForwarder,
-      IdeStudioSessionMonitor sessionMonitor) {
+      IdeStudioSessionMonitor sessionMonitor,
+      IdeStreamAuthorization streamAuthorization) {
     this.clusterNodeRegistry = Objects.requireNonNull(clusterNodeRegistry, "clusterNodeRegistry");
     this.environmentIdeStreams =
         Objects.requireNonNull(environmentIdeStreams, "environmentIdeStreams");
@@ -69,6 +71,7 @@ public class IdeGatewayDataPlane {
         Objects.requireNonNull(browserSessionHandler, "browserSessionHandler");
     this.remoteForwarder = Objects.requireNonNull(remoteForwarder, "remoteForwarder");
     this.sessionMonitor = Objects.requireNonNull(sessionMonitor, "sessionMonitor");
+    this.streamAuthorization = Objects.requireNonNull(streamAuthorization, "streamAuthorization");
   }
 
   /**
@@ -155,8 +158,7 @@ public class IdeGatewayDataPlane {
         request,
         response,
         access.get(),
-        principal.userId(),
-        true);
+        principal.userId());
   }
 
   /** 处理 owner 内部数据面请求（已校验 HMAC，来源为同集群其它节点）。 */
@@ -202,8 +204,7 @@ public class IdeGatewayDataPlane {
       return;
     }
 
-    executeLocal(
-        environmentId, viewId, rawPathAndQuery, request, response, access.get(), userId, false);
+    executeLocal(environmentId, viewId, rawPathAndQuery, request, response, access.get(), userId);
   }
 
   private void executeLocal(
@@ -213,8 +214,7 @@ public class IdeGatewayDataPlane {
       HttpServletRequest request,
       HttpServletResponse response,
       IdeDataViewAuthorizer.IdeDataViewAccess access,
-      UUID userId,
-      boolean verifyStudioLogin)
+      UUID userId)
       throws IOException {
     if (!workspaceQueryAllowed(access, rawPathAndQuery, request)) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_FORBIDDEN);
@@ -232,65 +232,60 @@ public class IdeGatewayDataPlane {
     }
 
     boolean isWs = StudioOriginPolicy.isWebSocketUpgrade(request);
-    if (isWs) {
-      String cookieHeader = request.getHeader("Cookie");
-      BooleanSupplier authorizationCheck =
-          () ->
-              viewAuthorizer
-                      .authorize(environmentId, viewId, cookieHeader)
-                      .filter(access::equals)
-                      .isPresent()
-                  && viewAuthorizer.belongsToUser(environmentId, viewId, cookieHeader, userId);
-      request.setAttribute(
-          IdeStudioSessionMonitor.LISTENER_ATTRIBUTE,
-          verifyStudioLogin
-              ? sessionMonitor.listener(
-                  StudioBrowserSession.token(request), userId, authorizationCheck)
-              : sessionMonitor.authorizationListener(authorizationCheck));
-    }
-    String daemonPath = IdeDataPaths.daemonPath(viewId, access.bindingEpoch(), rawPathAndQuery);
+    String cookieHeader = request.getHeader("Cookie");
+    BooleanSupplier authorizationCheck =
+        () ->
+            clusterNodeRegistry.route(environmentId).filter(ClusterOwnerRoute::local).isPresent()
+                && viewAuthorizer
+                    .authorize(environmentId, viewId, cookieHeader)
+                    .filter(access::equals)
+                    .isPresent()
+                && viewAuthorizer.belongsToUser(environmentId, viewId, cookieHeader, userId);
     Map<String, List<String>> forwardHeaders =
         IdeDataHeaderPolicy.forwardRequestHeaders(request, isWs);
 
     if (isWs) {
       dispatchLocalWebSocket(
           tunnel.get(),
-          daemonPath,
+          rawPathAndQuery,
           forwardHeaders,
           request,
           response,
           environmentId,
           viewId,
-          access.bindingEpoch());
+          access.bindingEpoch(),
+          authorizationCheck);
     } else {
       dispatchLocalHttp(
           tunnel.get(),
-          daemonPath,
+          rawPathAndQuery,
           forwardHeaders,
           request,
           response,
           environmentId,
           viewId,
-          access.bindingEpoch());
+          access.bindingEpoch(),
+          authorizationCheck);
     }
   }
 
   private void dispatchLocalHttp(
       EnvironmentIdeStream tunnel,
-      String daemonPath,
+      String rawPathAndQuery,
       Map<String, List<String>> forwardHeaders,
       HttpServletRequest request,
       HttpServletResponse response,
       EnvironmentId environmentId,
       UUID viewId,
-      long bindingEpoch)
+      long bindingEpoch,
+      BooleanSupplier authorizationCheck)
       throws IOException {
-    EnvironmentIdeStream.Exchange exchange =
+    EnvironmentIdeStream.Exchange opened =
         openLocalExchange(
             tunnel,
             ideRequest(
                 request.getMethod(),
-                daemonPath,
+                rawPathAndQuery,
                 forwardHeaders,
                 viewId,
                 bindingEpoch,
@@ -299,9 +294,10 @@ public class IdeGatewayDataPlane {
             response,
             environmentId,
             viewId);
-    if (exchange == null) {
+    if (opened == null) {
       return;
     }
+    var exchange = streamAuthorization.protect(environmentId, opened, authorizationCheck);
     AtomicBoolean pumpStopping = new AtomicBoolean();
     Thread pumpThread = pumpRequestBody(exchange, request, pumpStopping);
     try {
@@ -483,19 +479,22 @@ public class IdeGatewayDataPlane {
 
   private void dispatchLocalWebSocket(
       EnvironmentIdeStream tunnel,
-      String daemonPath,
+      String rawPathAndQuery,
       Map<String, List<String>> forwardHeaders,
       HttpServletRequest request,
       HttpServletResponse response,
       EnvironmentId environmentId,
       UUID viewId,
-      long bindingEpoch)
+      long bindingEpoch,
+      BooleanSupplier authorizationCheck)
       throws IOException {
     IdeStreamOpen tunnelRequest =
-        ideRequest("GET", daemonPath, forwardHeaders, viewId, bindingEpoch, -1, true);
+        ideRequest("GET", rawPathAndQuery, forwardHeaders, viewId, bindingEpoch, -1, true);
     EnvironmentIdeStream.Exchange exchange;
     try {
-      exchange = tunnel.open(tunnelRequest);
+      exchange =
+          streamAuthorization.protect(
+              environmentId, tunnel.open(tunnelRequest), authorizationCheck);
     } catch (IllegalStateException error) {
       log.info(
           "local tunnel open ws failed; phase=LOCAL_TUNNEL_OPEN_WS; environmentId={}; viewId={};"
@@ -568,7 +567,7 @@ public class IdeGatewayDataPlane {
 
   private static IdeStreamOpen ideRequest(
       String method,
-      String daemonPath,
+      String rawPathAndQuery,
       Map<String, List<String>> headers,
       UUID viewId,
       long bindingEpoch,
@@ -579,7 +578,7 @@ public class IdeGatewayDataPlane {
             .setViewId(viewId.toString())
             .setBindingEpoch(bindingEpoch)
             .setMethod(method)
-            .setPathAndQuery(daemonPath)
+            .setPathAndQuery(rawPathAndQuery)
             .setWebsocket(websocket);
     if (!websocket && contentLength >= 0) {
       builder.setContentLength(contentLength);

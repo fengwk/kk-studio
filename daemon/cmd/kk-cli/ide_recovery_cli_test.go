@@ -73,7 +73,10 @@ func seededBackup(viewID string, complete bool) ide.RecoveryBackup {
 func runRecovery(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := RunCLI(context.Background(), args, Dependencies{}, &stdout, &stderr)
+	handled, code := runMaintenance(context.Background(), args, &stdout, &stderr)
+	if !handled {
+		t.Fatalf("maintenance dispatcher did not handle arguments %q", args)
+	}
 	return code, stdout.String(), stderr.String()
 }
 
@@ -445,22 +448,22 @@ func TestIDERecoveryPermissionAndCleanup(t *testing.T) {
 
 // The command needs no daemon configuration and is advertised by help.
 func TestIDERecoveryIsLocalAndAdvertised(t *testing.T) {
-	code, stdout, stderr := runRecovery(t, "--help")
-	if code != 0 || stderr != "" || !strings.Contains(stdout, "ide-recovery list|export|archive") {
-		t.Fatalf("help code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	var helpOutput bytes.Buffer
+	if err := run(context.Background(), []string{"--help"}, &helpOutput, nil); err != nil || !strings.Contains(helpOutput.String(), "ide-recovery list|export|archive") {
+		t.Fatalf("help output=%q err=%v", helpOutput.String(), err)
 	}
 	dataDir := seedRecovery(t, seededBackup(recoveryViewA, true))
 	if _, err := os.Stat(filepath.Join(dataDir, "daemon.json")); !os.IsNotExist(err) {
 		t.Fatalf("fixture unexpectedly has daemon configuration: %v", err)
 	}
-	if code, _, stderr = runRecovery(t, "ide-recovery", "list", "--data-dir", dataDir); code != 0 || stderr != "" {
+	if code, _, stderr := runRecovery(t, "ide-recovery", "list", "--data-dir", dataDir); code != 0 || stderr != "" {
 		t.Fatalf("recovery required configuration: code=%d stderr=%q", code, stderr)
 	}
 }
 
 // Other daemon arguments are not claimed by the recovery command.
 func TestIDERecoveryLeavesOtherCommandsAlone(t *testing.T) {
-	for _, args := range [][]string{nil, {"--version"}, {"--config", "/x"}} {
+	for _, args := range [][]string{nil, {"--version"}, {"daemon", "start", "Worker"}} {
 		if handled, _ := runIDERecoveryCLI(args, &bytes.Buffer{}, &bytes.Buffer{}); handled {
 			t.Fatalf("%q was claimed", args)
 		}

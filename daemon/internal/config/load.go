@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -50,8 +51,8 @@ type wireLSPConfig struct {
 	FirstMatchMarkers []string `json:"firstMatchMarkers"`
 }
 
-// LoadDaemonConfig reads and validates a config file without creating any local resources.
-func LoadDaemonConfig(path string) (DaemonConfig, error) {
+// LoadDaemonCache reads and validates the private applied-configuration cache without creating resources.
+func LoadDaemonCache(path string) (DaemonConfig, error) {
 	if !filepath.IsAbs(path) {
 		return DaemonConfig{}, errors.New("config: path must be absolute")
 	}
@@ -97,6 +98,14 @@ func LoadDaemonConfig(path string) (DaemonConfig, error) {
 
 // readConfigDocument returns the raw bytes of the config file, bounded before parsing.
 func readConfigDocument(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("config: cannot read configuration file")
+	}
+	// Windows ACL validation belongs to native; Go's portable mode bits cannot represent it.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		return nil, errors.New("config: configuration file permissions are not private")
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, errors.New("config: cannot read configuration file")
@@ -219,12 +228,6 @@ func buildLSPConfig(servers map[string]wireLSPConfig, order []string) ([]LSPServ
 		lsp = append(lsp, LSPServerConfig{ID: id, Command: fields.command, Extensions: fields.extensions, RootMarkers: fields.rootMarkers, FirstMatchMarkers: fields.firstMatchMarkers})
 	}
 	return lsp, nil
-}
-
-// CheckConfig validates the applied daemon configuration without creating resources.
-func CheckConfig(path string) error {
-	_, err := LoadDaemonConfig(path)
-	return err
 }
 
 func parseStudioURL(s string) (string, error) {

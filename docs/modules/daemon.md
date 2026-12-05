@@ -2,25 +2,21 @@
 
 Environment Daemon 是部署在目标宿主上的 Go 独立进程，负责把 Platform 的能力调用安全地执行在该主机的文件系统、进程与工具链中，并托管 code-server IDE。控制连接只承载协议与数据；连接中断后，进程内已接受的任务仍由同一 Daemon 管理。每个 Environment 使用自己的配置、注册凭据、运行数据与 Daemon 实例。安装与运行入口见 [Environment Daemon 安装与运行](../operations/environment-daemon.md)；模型工具契约见 [内置工具](builtin-tools.md)。
 
-Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为独立可执行文件；扩展宿主桥接使用 JavaScript，随 IDE 扩展目录一起分发。发行归档中的 Node 和 ripgrep 属于受管 code-server，分别用于运行 IDE 和支持工作区搜索、快速打开。目标主机无需安装 Go、JDK、Node 或 ripgrep；Bash 与配置中的语言服务器由宿主提供。
+Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为唯一可执行文件 `kk-cli`；扩展宿主桥接使用 JavaScript，随 IDE 扩展目录一起分发。发行归档中的 Node 和 ripgrep 属于受管 code-server，分别用于运行 IDE 和支持工作区搜索、快速打开。目标主机无需安装 Go、JDK、Node 或 ripgrep；Bash 与配置中的语言服务器由宿主提供。
 
 ## 启动与本地状态
 
-入口为 [`cmd/kk-studio-daemon`](../../daemon/cmd/kk-studio-daemon/main.go)。Daemon 支持 `--help`、`--version`、只读 `--check-config <绝对路径>`、长驻服务 `--config <绝对路径>`，可选 LSP 的 `--lsp-profiles` / `--install-lsp` / `--lsp-config`，以及本地恢复 `ide-recovery list|export|archive`（导出与离线归档仅支持 Linux/macOS，见[本地 IDE 草稿恢复](../operations/environment-daemon.md#本地-ide-草稿恢复)）；未知或多余参数失败关闭。配置缓存包含 `{environmentId, version, daemonConfig}`，同目录 `daemon.token` 存放注册凭据。配置字段为 `studioUrl`、`bashExecutable`、`lsp` 与 `proxyUrl`；token 不写入配置 JSON，也不接受 token 命令行参数。配置读取会拒绝未知字段、重复 JSON 键和不符合约束的值。
-
-`daemon.json` 的父目录是运行数据目录。发行资源与 Daemon 可执行文件位于同一个发行目录，code-server 位于其中的 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`。Daemon 在启动时取得数据目录锁，避免同一 Environment 被多个进程同时运行；安装锁由独立安装 helper 管理。目录锁覆盖整个 Daemon 生命周期：退出时先收敛受管原生进程，最后释放目录锁。POSIX 下私有目录与敏感文件分别采用属主权限。运行数据包含配置和 token、锁、IDE 数据、Temp 清单与最近一次更新诊断；实际布局由发行版定义，参见 [安装与运行](../operations/environment-daemon.md)。
+唯一入口为 [`cmd/kk-cli`](../../daemon/cmd/kk-cli/main.go)。它负责卡片绑定、Daemon 启动及宿主侧短命令；具体卡片布局、选择规则与运行方式见下文。
 
 ## kk-cli 卡片与执行期入口
 
-[`kk-cli`](../../daemon/cmd/kk-cli/) 是独立的 Go 入口。`kk-cli daemon bind --studio <origin> --env <uuid>`
-只通过验证 Studio 身份的 HTTPS 或受信回环 HTTP 兑换一次性绑定码；不跟随重定向。终端输入不回显，无终端时从
-标准输入读一行。绑定码只进入 POST 请求体。兑换成功后，在 `~/.kk-studio/environments/<environmentId>/`
-一次发布整张卡片：`daemon.json` 保存 `studioOrigin`、`environmentId`、`environmentName` 和 `studioPublicKey`
-（base64 编码的 32 字节 X25519 公钥），`daemon.token` 单独保存凭据。POSIX 上目录为 `0700`、两份文件为
-`0600`；Windows 使用受保护的当前用户专用 ACL。已绑定的目录不会被覆盖。
+`kk-cli daemon bind --studio <origin> --env <uuid>` 通过验证 Studio 身份的 HTTPS 或受信回环 HTTP 兑换一次性绑定码；不跟随重定向。绑定码由私密提示读取，不回显；绑定码只进入 POST 请求体。卡片存于默认根 `~/.kk-studio/environments/<environmentId>/`。卡片 `daemon.json` 保存 `studioOrigin`、`environmentId`、`environmentName` 和 base64 编码的 32 字节 X25519 公钥 `studioPublicKey`，`daemon.token` 单独保存凭据。POSIX 卡片目录为 `0700`、两文件为 `0600`；Windows 使用受保护的当前用户专用 ACL。替代卡片根由 `--card-root <absolute-dir>` 指定，根目录及其父目录都必须对当前用户私有。
 
-`kk-cli daemon start <name|uuid>` 按 UUID 或精确名称查找卡片，重名时使用 UUID。该入口验证本地卡片并取得
-`daemon.lock`；常驻运行在此入口尚不可用。`kk-cli --help` 和各命令组的 `--help` 列出当前语法。
+Studio 是代理、Bash 与 LSP 配置的唯一来源；这些设置不是 Daemon 命令行或环境变量的手动选项。Daemon 从已认证控制连接接收并同步当前设置，在卡片目录内按 `settings-<issuer-digest>.json` 私有缓存已应用配置。digest 由 Studio origin 与公钥确定；重新绑定到不同 issuer 时不复用旧 issuer 的设置。`kk-cli daemon check <name|uuid>` 验证卡片与设置缓存，无需停止运行中的 Daemon。
+
+重新绑定会先取得卡片锁，兑换成功后原子替换绑定元数据与 token；正在运行的卡片被拒绝，先停止 Daemon 再重试。`kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 按 UUID 或精确名称选择卡片，重名时使用 UUID；选项都跟在 selector 后。启动取得 `daemon.lock` 后装配并常驻运行。状态与配置默认目录按卡片隔离；OS 服务调用同一 `kk-cli daemon start` 命令。
+
+发行资源与 `kk-cli` 位于同一个运行时发行目录；code-server 位于 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`。Standalone service installer 以已绑定卡片 UUID 管理发行版与 OS 服务。LSP 安装 helper 与 `ide-recovery list|export|archive` 保持 `kk-cli` 顶层 helper 命名空间，IDE 草稿导出与离线归档仅支持 Linux/macOS，见[本地 IDE 草稿恢复](../operations/environment-daemon.md#本地-ide-草稿恢复)。
 
 执行期命令包括 `space inspect`、`session history|export`、`env list|cp|exec`、`mcp list|call` 和
 `plugin list|call`。它们从 `KK_IPC_ADDR` 读取回环地址，从 `KK_EXECUTION_HANDLE` 读取执行句柄。客户端向
@@ -38,11 +34,15 @@ Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为独立�
 
 控制流的单次接收超时只结束本次等待；正在读取的帧由下一次接收继续取得，不重置控制流或并行的 IDE 流。Daemon 定期发送心跳；连接中断后按退避策略重连。能力调用通过 invocation journal 去重，并在重连后响应 RECOVER，使已受理任务可以恢复对账而不重复执行副作用。取消、超时和关停都由运行时协调执行器收敛；子进程只有在受管范围结束得到确认后才报告退出。运行状态通过 READY、HEARTBEAT 和 RUNTIME_STATUS 上报。
 
+### 点对点中转
+
+READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实例、路由代次和公钥，再在流内响应端到端 Noise IK。首个加密 `AUTH` 必须提交 32 字节秘密，并与 Studio 给出的引用及握手对端公钥匹配；过期或已消费的许可会被拒绝。内层 `file` 流以优先级 2 打开，空参数回显探针不访问宿主文件系统；未获准的流不受理。`ControlConnection.OpenRelay` 使用已签发的票据发起同样的内层连接。
+
 ### 能力装配与运行时调度
 
 `internal/runtime` 负责会话、能力调用、取消与终态对账；Transport 提供连接和资源端口，coding、LSP 与 IDE 实现各自的能力。配置更新只有在候选配置验证及资源准备成功后才发布为有效快照，旧资源代际继续服务已经接受的调用，直至调用结束。
 
-Studio 是卡片配置的权威，本地 JSON 是最后接受配置的缓存。候选快照按版本串行校验和应用；有效候选会更新缓存与运行快照，失败时保留已生效配置并报告对应错误。代理或 LSP 配置变化不会改变已受理调用正在使用的资源代际。
+Studio 是可编辑 Environment 配置的权威。候选快照按版本串行校验和应用；有效候选更新运行快照，失败时保留已生效配置并报告对应错误。卡片文件只保存绑定身份、Studio 公钥与注册凭据；代理或 LSP 配置变化不会改变已受理调用正在使用的资源代际。
 
 ## 能力与宿主资源
 

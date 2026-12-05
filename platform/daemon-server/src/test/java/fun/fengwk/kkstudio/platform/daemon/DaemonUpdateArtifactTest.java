@@ -20,23 +20,23 @@ class DaemonUpdateArtifactTest {
   @Test
   void namesMatchTheReleaseMatrix() {
     assertEquals(
-        "kk-studio-daemon-v1.0.14-linux-amd64.tar.gz",
+        "kk-cli-v1.0.14-linux-amd64.tar.gz",
         DaemonUpdateArtifact.artifactName(
             VERSION, DaemonOperatingSystem.LINUX, DaemonArchitecture.AMD64));
     assertEquals(
-        "kk-studio-daemon-v1.0.14-linux-arm64.tar.gz",
+        "kk-cli-v1.0.14-linux-arm64.tar.gz",
         DaemonUpdateArtifact.artifactName(
             VERSION, DaemonOperatingSystem.LINUX, DaemonArchitecture.ARM64));
     assertEquals(
-        "kk-studio-daemon-v1.0.14-macos-amd64.tar.gz",
+        "kk-cli-v1.0.14-macos-amd64.tar.gz",
         DaemonUpdateArtifact.artifactName(
             VERSION, DaemonOperatingSystem.MACOS, DaemonArchitecture.AMD64));
     assertEquals(
-        "kk-studio-daemon-v1.0.14-macos-arm64.tar.gz",
+        "kk-cli-v1.0.14-macos-arm64.tar.gz",
         DaemonUpdateArtifact.artifactName(
             VERSION, DaemonOperatingSystem.MACOS, DaemonArchitecture.ARM64));
     assertEquals(
-        "kk-studio-daemon-v1.0.14-windows-amd64.tar.gz",
+        "kk-cli-v1.0.14-windows-amd64.tar.gz",
         DaemonUpdateArtifact.artifactName(
             VERSION, DaemonOperatingSystem.WINDOWS, DaemonArchitecture.AMD64));
   }
@@ -56,15 +56,15 @@ class DaemonUpdateArtifactTest {
   @Test
   void urlsAndMetadataMatchThePublishedLayout() {
     assertEquals(
-        BASE + "kk-studio-daemon-v1.0.14-linux-arm64.tar.gz",
+        BASE + "kk-cli-v1.0.14-linux-arm64.tar.gz",
         DaemonUpdateArtifact.artifactUrl(
             VERSION, DaemonOperatingSystem.LINUX, DaemonArchitecture.ARM64));
     assertEquals(
-        BASE + "kk-studio-daemon-v1.0.14-linux-arm64.tar.gz.sha256",
+        BASE + "kk-cli-v1.0.14-linux-arm64.tar.gz.sha256",
         DaemonUpdateArtifact.checksumUrl(
             VERSION, DaemonOperatingSystem.LINUX, DaemonArchitecture.ARM64));
     assertEquals(
-        "kk-studio-daemon-v1.0.14-linux-arm64.json",
+        "kk-cli-v1.0.14-linux-arm64.json",
         DaemonUpdateArtifact.metadataName(
             VERSION, DaemonOperatingSystem.LINUX, DaemonArchitecture.ARM64));
   }

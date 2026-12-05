@@ -1,6 +1,6 @@
 # Daemon
 
-The Environment Daemon runs file, process, LSP and managed IDE capabilities on the host. Java integration tests and E2E fixtures build its binary directly; the IDE extension is JavaScript under `ide-extension/`. Protocol and runtime contracts are shared with Studio through generated protocol code. Capability schemas are copied from the Java classpath resources; the Java consistency test requires the copies to match byte for byte.
+The Environment Daemon runs file, process, LSP and managed IDE capabilities on the host. It is assembled into the sole Go executable, `kk-cli`, which also provides the host helper CLI; Java integration tests and E2E fixtures build that executable directly. The IDE extension is JavaScript under `ide-extension/`. Protocol and runtime contracts are shared with Studio through generated protocol code. Capability schemas are copied from the Java classpath resources; the Java consistency test requires the copies to match byte for byte.
 
 ## Development
 
@@ -25,7 +25,9 @@ CGO_ENABLED=0 go test ./...
 
 The standard-library protobuf representation is also tested against all 28 binary fixtures under `platform/daemon-server/src/main/protocol/golden/`. Linux/macOS CI additionally runs `go test -race ./...`. The six cross-build targets are Linux amd64/arm64, macOS amd64/arm64, and Windows amd64/arm64. The GitHub Actions workflow `.github/workflows/daemon-ci.yml` runs these checks on the supported platform matrix.
 
-The daemon executable retains CLI parsing, `--help`, `--version`, read-only `--check-config`, and internal helper commands. The `--config` production path assembles native supervision, the directory lock, LSP and IDE services, Mux control and IDE streams, runtime capabilities, resource transfer and update handling. `internal/runtime` owns configuration readiness, heartbeats, capability invocation, cancellation/replay, result encoding, and host facts; configuration candidates publish LSP generations before the new snapshot becomes active. Bash resolution uses the daemon process `PATH`, and each command still runs through `bash -lc`. The daemon samples the configured Bash login environment at startup and on every configuration application; LSP executable discovery, `read` support checks, and language-server launch use that environment, so commands and LSP see the same `PATH`, and lookups never fall back to the daemon environment. A failed startup sample only logs the reason locally and the daemon still starts, leaving LSP unavailable until a configuration application samples successfully; a failed sample during configuration application fails that application and is reported to Studio. Language-server children inherit the daemon environment with the sampled variables overlaid, matching the existing process `Env` behavior. Re-save the card or restart the daemon after editing shell login profiles to refresh the LSP side.
+`kk-cli` is the only executable and archive payload. `kk-cli daemon bind --studio <origin> --env <uuid>` privately prompts for the one-time binding code; successful rebinding atomically replaces the bound card under its lock and is refused while that card is running. `kk-cli daemon start <name|uuid>` resolves a card by exact name or UUID and runs its assembled Daemon while holding the per-card instance lock. `--card-root` selects an alternate card store; `--runtime-dir <path>` may follow the selector to locate the runtime distribution. State and configuration defaults are scoped to each card. OS services invoke the same `kk-cli daemon start` command. The card layout uses private files and permissions; see [Environment Daemon](../docs/modules/daemon.md) and [installation and operation](../docs/operations/environment-daemon.md).
+
+`internal/runtime` owns configuration readiness, heartbeats, capability invocation, cancellation/replay, result encoding, and host facts. Bash resolution uses the Daemon process `PATH`, and each command runs through `bash -lc`. Standalone LSP and IDE recovery helpers remain in the `kk-cli` top-level helper namespace.
 
 ### TypeScript LSP profile
 
@@ -43,7 +45,7 @@ Successful built-in `write` and `edit` operations notify LSP and queue a coalesc
 
 | Package | Responsibility and boundary |
 |---|---|
-| `cmd/kk-studio-daemon` | Executable entry point and CLI dispatch only. |
+| `cmd/kk-cli` | Sole executable entry point; dispatches the host CLI and assembles the long-running Daemon. |
 | `internal/config` | Startup configuration checks, environment snapshot validation, and daemon release version. |
 | `internal/protocol` | Generated protobuf messages; schema is `control.proto`, never edit generated Go directly. |
 | `internal/transport` | Network control channel, IDE data routing, and resource clients; implements runtime connection/resource ports and consumes IDE's view resolver. |

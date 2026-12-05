@@ -9,7 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -52,6 +55,7 @@ import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
@@ -116,6 +120,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -170,8 +175,12 @@ class IdeGatewayJettyIntegrationTest {
   private static IdeBrowserSessionHandler sessionHandler;
   private static ClusterInternalAuthentication signer;
   private static StudioAccountService accounts;
+  private static ChatSpaceAccess ownerChatSpaceAccess;
   private static IdeStudioSessionMonitor ownerSessions;
   private static IdeStudioSessionMonitor ingressSessions;
+  private static IdeStreamAuthorization streamAuthorization;
+  private static final AtomicReference<Consumer<String>> accessNotification =
+      new AtomicReference<>();
   private static final AtomicReference<String> internalCookie = new AtomicReference<>();
 
   private static SslBundles sslBundles;
@@ -189,6 +198,18 @@ class IdeGatewayJettyIntegrationTest {
     when(accounts.authenticate(null)).thenReturn(Optional.of(PRINCIPAL));
     ownerSessions = new IdeStudioSessionMonitor(accounts);
     ingressSessions = new IdeStudioSessionMonitor(accounts);
+    NotificationBus notificationBus = mock(NotificationBus.class);
+    doAnswer(
+            invocation -> {
+              if (invocation.getArgument(0).equals("chat_space_access")) {
+                accessNotification.set(invocation.getArgument(1));
+              }
+              return null;
+            })
+        .when(notificationBus)
+        .subscribe(any(), any(), any());
+    streamAuthorization = new IdeStreamAuthorization(notificationBus);
+    streamAuthorization.start();
     httpClient = HttpClient.newHttpClient();
     wsClient = new WebSocketCoreClient();
     wsClient.start();
@@ -214,9 +235,10 @@ class IdeGatewayJettyIntegrationTest {
 
     IdeCommandTransport transport = mock(IdeCommandTransport.class);
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
-    ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
-    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(true);
-    authorizer = new SessionIdeDataViewAuthorizer(registry, snapshots, transport, chatSpaceAccess);
+    ownerChatSpaceAccess = mock(ChatSpaceAccess.class);
+    when(ownerChatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(true);
+    authorizer =
+        new SessionIdeDataViewAuthorizer(registry, snapshots, transport, ownerChatSpaceAccess);
 
     ticketService = mock(IdeBootstrapTicketService.class);
     browserUseClient = mock(IdeBrowserUseClient.class);
@@ -227,7 +249,7 @@ class IdeGatewayJettyIntegrationTest {
             snapshots,
             transport,
             new IdeBrowserUseAccess(browserUseClient),
-            chatSpaceAccess);
+            ownerChatSpaceAccess);
     String testSecret = UUID.randomUUID().toString();
     signer = testAuthentication(testSecret, UUID.randomUUID());
     ClusterInternalAuthentication verifier = testAuthentication(testSecret, OWNER_NODE);
@@ -254,7 +276,8 @@ class IdeGatewayJettyIntegrationTest {
             authorizer,
             sessionHandler,
             node2Forwarder,
-            ownerSessions);
+            ownerSessions,
+            streamAuthorization);
 
     ServletContextHandler node2Context = new ServletContextHandler();
     node2Context.setContextPath("/");
@@ -294,7 +317,8 @@ class IdeGatewayJettyIntegrationTest {
             nonOwnerAuthorizer,
             sessionHandler,
             node1Forwarder,
-            ingressSessions);
+            ingressSessions,
+            streamAuthorization);
 
     ServletContextHandler node1Context = new ServletContextHandler();
     node1Context.setContextPath("/");
@@ -330,6 +354,9 @@ class IdeGatewayJettyIntegrationTest {
 
   @AfterAll
   static void stopServers() throws Exception {
+    if (streamAuthorization != null) {
+      streamAuthorization.stop();
+    }
     if (wsClient != null) {
       wsClient.stop();
     }
@@ -408,6 +435,51 @@ class IdeGatewayJettyIntegrationTest {
     HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
     assertEquals(200, response.statusCode());
     assertEquals(respPayload, response.body());
+  }
+
+  @Test
+  void authorizationNotificationClosesHttpExchangeWaitingForResponse() throws Exception {
+    CompletableFuture<SimpleIdeExchange> opened = new CompletableFuture<>();
+    ownerTunnels.setTunnel(
+        new SimpleEnvironmentIdeStream(
+            IDENTITY,
+            request -> {
+              SimpleIdeExchange exchange = new SimpleIdeExchange(request);
+              opened.complete(exchange);
+              return exchange;
+            },
+            request -> {
+              throw new UnsupportedOperationException();
+            }));
+    HttpRequest request =
+        HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + node2Port + "/ide/" + ENV + "/" + VIEW + "/data"))
+            .GET()
+            .header("Origin", "http://127.0.0.1:" + node2Port)
+            .header("Cookie", IdeGatewayConstants.SESSION_COOKIE_NAME + "=" + sessionCookie)
+            .build();
+    clearInvocations(ownerChatSpaceAccess);
+    CompletableFuture<HttpResponse<String>> response =
+        httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+    SimpleIdeExchange exchange = opened.get(5, TimeUnit.SECONDS);
+    await()
+        .atMost(5, TimeUnit.SECONDS)
+        .untilAsserted(
+            () ->
+                verify(ownerChatSpaceAccess, atLeastOnce()).canUseEnv(USER_ID, ENV.value(), null));
+    assertFalse(response.isDone());
+
+    // The owner notification bypasses the five-second refresh and ten-second authorization
+    // deadline.
+    try {
+      when(ownerChatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(false);
+      accessNotification.get().accept("membership-changed");
+
+      assertEquals(502, response.get(5, TimeUnit.SECONDS).statusCode());
+    } finally {
+      when(ownerChatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(true);
+      exchange.close();
+    }
   }
 
   @Test
@@ -526,7 +598,7 @@ class IdeGatewayJettyIntegrationTest {
       if (remote) {
         assertEquals(
             IdeGatewayConstants.SESSION_COOKIE_NAME + "=" + sessionCookie, internalCookie.get());
-        ownerSessions.tick();
+        accessNotification.get().accept("");
         verify(accounts)
             .authenticate(token); // Only the public handshake, not the internal upgrade.
       }
@@ -962,6 +1034,7 @@ class IdeGatewayJettyIntegrationTest {
             .getBytes(StandardCharsets.UTF_8);
     String rawPath = "/form-submit?workspace=%2Fmanaged%2Fworkspace&label=a%2bb+%E4%BD%A0";
     AtomicReference<IdeStreamOpen> receivedRequest = new AtomicReference<>();
+    AtomicReference<IdeStreamOpen> receivedWebSocketRequest = new AtomicReference<>();
     AtomicReference<byte[]> receivedBody = new AtomicReference<>();
     ownerTunnels.setTunnel(
         new SimpleEnvironmentIdeStream(
@@ -1009,6 +1082,7 @@ class IdeGatewayJettyIntegrationTest {
               return exchange;
             },
             req -> {
+              receivedWebSocketRequest.set(req);
               SimpleIdeExchange exchange = new SimpleIdeExchange(req);
               String accept = computeAcceptHeader(req);
               exchange.respond(
@@ -1038,7 +1112,7 @@ class IdeGatewayJettyIntegrationTest {
       assertEquals(200, postResponse.statusCode());
       assertEquals("ok", postResponse.body());
       assertEquals("POST", receivedRequest.get().getMethod());
-      assertEquals("/ide/" + VIEW + "/1" + rawPath, receivedRequest.get().getPathAndQuery());
+      assertEquals(rawPath, receivedRequest.get().getPathAndQuery());
       assertArrayEquals(formBody, receivedBody.get());
     }
 
@@ -1071,6 +1145,7 @@ class IdeGatewayJettyIntegrationTest {
       IdeRemoteDataPlaneForwarder.HttpResponseHeader head =
           IdeRemoteDataPlaneForwarder.readHeaderBlock(raw.getInputStream(), 8192);
       assertEquals(101, head.status());
+      assertEquals("/ws-headers", receivedWebSocketRequest.get().getPathAndQuery());
       boolean hasSetCookie =
           head.headers().keySet().stream().anyMatch(k -> "set-cookie".equalsIgnoreCase(k));
       boolean hasKeepAlive =
@@ -1607,6 +1682,7 @@ class IdeGatewayJettyIntegrationTest {
 
     @Override
     public void close() {
+      responseFuture.completeExceptionally(new IOException("exchange closed"));
       if (customStream != null) {
         customStream.close();
       } else {

@@ -10,7 +10,6 @@ import { REPOSITORY_ROOT, cleanEnvironment, functionBody, readText, runBash } fr
 
 const E2E_ROOT = path.join(REPOSITORY_ROOT, 'scripts/dev/verify/e2e')
 const E2E_LIB = path.join(E2E_ROOT, 'lib.sh')
-const E2E_DAEMON_BOOTSTRAP = path.join(E2E_ROOT, 'lib/daemon-bootstrap.sh')
 const E2E_ENTRY = path.join(E2E_ROOT, 'run.sh')
 const MATRIX_RUNNER = path.join(E2E_ROOT, 'run-matrix.mjs')
 
@@ -68,7 +67,7 @@ test('test intent: the daemon rebuild compiles the daemon and stages its extensi
   const body = functionBody(E2E_LIB, 'package_daemon')
   assert.ok(body.includes('Go 1.27.4'))
   assert.ok(body.includes('CGO_ENABLED=0'))
-  assert.ok(body.includes('"$GO_BIN" build -o "$DAEMON_BINARY" ./cmd/kk-studio-daemon'))
+  assert.ok(body.includes('"$GO_BIN" build -o "$DAEMON_BINARY" ./cmd/kk-cli'))
   assert.ok(body.includes('daemon/ide-extension'))
   assert.ok(!body.includes('mvn'))
 })
@@ -99,17 +98,17 @@ test('test intent: E2E Maven is online by default and offline only by opt-in', (
 
 test('test intent: the daemon distribution has no JVM or classpath machinery', () => {
   const lib = readText(E2E_LIB)
-  assert.ok(lib.includes('DAEMON_BINARY=${DAEMON_BINARY:-"$DAEMON_DIST/kk-studio-daemon"}'))
+  assert.ok(lib.includes('DAEMON_BINARY=${DAEMON_BINARY:-"$DAEMON_DIST/kk-cli"}'))
   for (const machinery of ['dependency:build-classpath', 'dependency:copy-dependencies']) {
     assert.ok(!lib.includes(machinery), machinery)
   }
 
-  const bootstrap = readText(E2E_DAEMON_BOOTSTRAP)
-  assert.ok(bootstrap.includes('exec "$daemon_binary" --config "$config_file"'))
-
   const startDaemon = functionBody(E2E_LIB, 'start_daemon')
-  assert.ok(startDaemon.includes('daemon-bootstrap.sh'))
-  assert.ok(startDaemon.includes('DAEMON_BINARY="$DAEMON_BINARY"'))
+  assert.ok(startDaemon.includes('daemon bind --studio'))
+  assert.ok(startDaemon.includes('issue-bind-code.mjs'))
+  assert.ok(startDaemon.includes('daemon start "$DAEMON_ENVIRONMENT_ID" --card-root "$DAEMON_CARD_ROOT"'))
+  assert.ok(!startDaemon.includes('DAEMON_REGISTRATION_TOKEN'))
+  assert.ok(!startDaemon.includes('daemon-bootstrap.sh'))
   assert.ok(!startDaemon.includes('JAVA_HOME'))
 
   assert.ok(!startDaemon.includes('kill_daemon'))

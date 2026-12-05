@@ -124,6 +124,7 @@ class CanvasJdbcRowMappingIntegrationTest extends PostgresCanvasInfraTestSupport
         new CanvasFunctionRun(
             node.id(),
             requestId,
+            ACTOR_USER_ID,
             CanvasFunctionRunStatus.READY,
             0,
             "QUEUED",
@@ -133,6 +134,7 @@ class CanvasJdbcRowMappingIntegrationTest extends PostgresCanvasInfraTestSupport
             T0));
 
     CanvasFunctionRun stored = runs.findByNodeId(node.id()).orElseThrow();
+    assertEquals(ACTOR_USER_ID, stored.actorUserId());
     assertEquals(0, stored.attempt());
     assertEquals("QUEUED", stored.stage());
     assertNull(stored.error());
@@ -148,6 +150,7 @@ class CanvasJdbcRowMappingIntegrationTest extends PostgresCanvasInfraTestSupport
         new CanvasFunctionRun(
             node.id(),
             requestId,
+            ACTOR_USER_ID,
             CanvasFunctionRunStatus.READY,
             0,
             "QUEUED",

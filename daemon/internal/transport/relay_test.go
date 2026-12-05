@@ -1,0 +1,233 @@
+package transport
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/flynn/noise"
+)
+
+func TestRelayNestedNoiseFileProbe(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sourceKey, targetKey := relayTestKey(t), relayTestKey(t)
+	secret := relayTestSecret(t)
+	request := relayTestRequest(sourceKey.Public, targetKey.Public, secret)
+	left, right := net.Pipe()
+	outer, studio := relayTestOuter(t, ctx, left, right)
+	defer outer.Close()
+	defer studio.Close()
+	go acceptRelayForTest(ctx, studio, targetKey, request)
+	params, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outerRelay, err := outer.OpenStream(ctx, "relay", params, relayPriority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := outerRelay.WaitOpen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	inner, err := mux.Dial(ctx, outerRelay, mux.Config{
+		Noise: &mux.NoiseConfig{StaticKey: sourceKey, PeerStatic: targetKey.Public}, AuthPayload: secret,
+	})
+	if err != nil {
+		t.Fatalf("inner Noise AUTH failed: %v", err)
+	}
+	defer inner.Close()
+	// A FILE grant may never open an exec stream, even on an authenticated inner session.
+	exec, err := inner.OpenStream(ctx, "exec", nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.WaitOpen(ctx); err == nil {
+		t.Fatal("FILE ticket accepted an exec stream")
+	}
+	file, err := inner.OpenStream(ctx, "file", nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WaitOpen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := []byte("relay-file-probe")
+	if _, err := file.Write(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("file echo = %q, want %q", got, want)
+	}
+	if err := inner.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRelayNestedNoiseRejectsWrongCredentialAndPeer(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		wrongSecret bool
+		wrongPeer   bool
+	}{
+		{name: "wrong secret", wrongSecret: true},
+		{name: "wrong peer", wrongPeer: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			sourceKey, targetKey := relayTestKey(t), relayTestKey(t)
+			presentedKey := sourceKey
+			if test.wrongPeer {
+				presentedKey = relayTestKey(t)
+			}
+			secret := relayTestSecret(t)
+			request := relayTestRequest(sourceKey.Public, targetKey.Public, secret)
+			left, right := net.Pipe()
+			outer, studio := relayTestOuter(t, ctx, left, right)
+			defer outer.Close()
+			defer studio.Close()
+			go acceptRelayForTest(ctx, studio, targetKey, request)
+			params, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			outerRelay, err := outer.OpenStream(ctx, "relay", params, relayPriority)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := outerRelay.WaitOpen(ctx); err != nil {
+				t.Fatal(err)
+			}
+			credential := secret
+			if test.wrongSecret {
+				credential = relayTestSecret(t)
+			}
+			inner, err := mux.Dial(ctx, outerRelay, mux.Config{
+				Noise: &mux.NoiseConfig{StaticKey: presentedKey, PeerStatic: targetKey.Public}, AuthPayload: credential,
+			})
+			if err == nil {
+				_ = inner.Close()
+				t.Fatal("accepted incorrect relay AUTH identity or secret")
+			}
+		})
+	}
+}
+
+func TestRelayRejectsInvalidTicketAndIdentity(t *testing.T) {
+	if validTicketRef("bad") {
+		t.Fatal("accepted malformed ticket reference")
+	}
+	ref := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	if consumeRelayTicket(ref, time.Now().Add(-time.Second).UnixMilli()) {
+		t.Fatal("reserved expired ticket")
+	}
+	if _, err := decodeRelayKey(base64.RawURLEncoding.EncodeToString(make([]byte, 31))); err == nil {
+		t.Fatal("accepted short relay public key")
+	}
+}
+
+func TestRelayRejectsStaleTargetGenerationBeforeAck(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	source, target := relayTestKey(t), relayTestKey(t)
+	request := relayTestRequest(source.Public, target.Public, relayTestSecret(t))
+	left, right := net.Pipe()
+	outer, studio := relayTestOuter(t, ctx, left, right)
+	defer outer.Close()
+	defer studio.Close()
+	go acceptRelayForTest(ctx, studio, target, request)
+	request.Target.Generation = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	params, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := outer.OpenStream(ctx, "relay", params, relayPriority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.WaitOpen(ctx); err == nil || ctx.Err() != nil {
+		t.Fatalf("stale generation was not promptly rejected: %v", err)
+	}
+}
+
+func TestRelayTicketReplayIsRejected(t *testing.T) {
+	secret := relayTestSecret(t)
+	digest := sha256.Sum256(secret)
+	ref := base64.RawURLEncoding.EncodeToString(digest[:])
+	expires := time.Now().Add(time.Minute).UnixMilli()
+	if !consumeRelayTicket(ref, expires) {
+		t.Fatal("first ticket reservation failed")
+	}
+	if consumeRelayTicket(ref, expires) {
+		t.Fatal("accepted repeated trusted relay OPEN")
+	}
+}
+
+func relayTestKey(t *testing.T) noise.DHKey {
+	t.Helper()
+	key, err := noise.DH25519.GenerateKeypair(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+func relayTestSecret(t *testing.T) []byte {
+	t.Helper()
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		t.Fatal(err)
+	}
+	return secret
+}
+
+func relayTestRequest(source, target []byte, secret []byte) relayRequest {
+	digest := sha256.Sum256(secret)
+	return relayRequest{
+		TicketRef: base64.RawURLEncoding.EncodeToString(digest[:]),
+		SourceKey: base64.RawURLEncoding.EncodeToString(source),
+		Target: relayTarget{
+			EnvironmentID: "123e4567-e89b-42d3-a456-426614174000",
+			InstanceID:    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+			Generation:    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+			PublicKey:     base64.RawURLEncoding.EncodeToString(target),
+		},
+		Operation: "FILE", ExpiresAt: time.Now().Add(time.Minute).UnixMilli(),
+	}
+}
+
+func relayTestOuter(t *testing.T, ctx context.Context, left, right net.Conn) (*mux.Session, *mux.Session) {
+	t.Helper()
+	outer, err := mux.Dial(ctx, left, mux.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	studio, err := mux.Accept(ctx, right, mux.Config{})
+	if err != nil {
+		_ = outer.Close()
+		t.Fatal(err)
+	}
+	return outer, studio
+}
+
+func acceptRelayForTest(ctx context.Context, studio *mux.Session, key noise.DHKey, request relayRequest) {
+	stream, err := studio.AcceptStream(ctx)
+	if err == nil {
+		serveRelayOpen(ctx, stream, key, request.Target.EnvironmentID, request.Target.InstanceID, request.Target.Generation)
+	}
+}

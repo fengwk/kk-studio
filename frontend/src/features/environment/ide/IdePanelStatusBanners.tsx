@@ -170,7 +170,15 @@ export function IdePanelStatusBanners({
       ) : null}
       {selectedView?.status === 'error' ? (
         <div className="ide-panel-error-banner" role="alert" data-testid="ide-error-banner">
-          <span>{claimError === 'IDE_CLOSING' ? t('ai.ide.cleanupPending') : claimError || t('ai.ide.error')}</span>
+          <span>
+            {claimError === 'IDE_CLOSING'
+              ? t('ai.ide.cleanupPending')
+              : claimError === 'VIEW_IN_USE'
+                ? t('ai.ide.viewInUse')
+                : claimError === 'CHAT_SPACE_ACCESS_REVOKED'
+                  ? t('ai.ide.chatSpaceAccessRevoked')
+                  : claimError || t('ai.ide.error')}
+          </span>
           <Button
             variant="secondary"
             size="compact"

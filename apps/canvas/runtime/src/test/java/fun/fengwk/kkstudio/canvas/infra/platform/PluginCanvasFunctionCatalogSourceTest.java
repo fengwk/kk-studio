@@ -1,11 +1,13 @@
 package fun.fengwk.kkstudio.canvas.infra.platform;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -80,6 +82,32 @@ class PluginCanvasFunctionCatalogSourceTest {
                           CanvasResourceKind.IMAGE,
                           DEFINITION.referencePolicy()))));
     }
+  }
+
+  /** Actor 必须存在，即使内置函数只需要宿主目录，也不能静默租用。 */
+  @Test
+  void rejectsMissingActorInsteadOfUsingHostCatalog() {
+    assertThrows(
+        NullPointerException.class,
+        () -> new PluginCanvasFunctionCatalogSource(runtime).acquire(null, null));
+
+    verifyNoInteractions(runtime);
+  }
+
+  /** 内置函数使用 Actor 校验后的宿主目录租约，绑定不带插件归属。 */
+  @Test
+  void acquiresAndBindsBuiltInFunctionForActor() {
+    try (PluginCanvasFunctionCatalogSource.Lease lease =
+        new PluginCanvasFunctionCatalogSource(runtime).acquire(OWNER_USER_ID, null)) {
+      CanvasFunctionCatalog.RegisteredFunction registered =
+          lease.catalog().find(DEFINITION.name()).orElseThrow();
+
+      assertEquals(new CanvasFunctionBinding(DEFINITION), lease.bind(registered));
+    }
+
+    verify(runtime).acquire();
+    verifyNoMoreInteractions(runtime);
+    verify(snapshotLease).close();
   }
 
   /** 用户目录租用必须把同一 owner UUID 传给插件宿主。 */
