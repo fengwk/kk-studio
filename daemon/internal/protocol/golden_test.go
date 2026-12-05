@@ -44,6 +44,36 @@ func TestProtocol_GoldenDecodeReencodeByteIdentical(t *testing.T) {
 	}
 }
 
+// Freeze the Local turn envelope discriminants and the separate stream framing payloads.
+func TestProtocol_LocalTurnGoldens(t *testing.T) {
+	const dir = "../../../platform/daemon-server/src/main/protocol/golden/local-turn"
+	for name, msg := range map[string]proto.Message{
+		"Envelope.start": new(Envelope), "Envelope.attach-result": new(Envelope),
+		"AgentTurnOpen.open": new(AgentTurnOpen), "AgentTurnEvent.exit": new(AgentTurnEvent), "AgentTurnAck.ack": new(AgentTurnAck),
+	} {
+		t.Run(name, func(t *testing.T) {
+			body, err := os.ReadFile(filepath.Join(dir, name+".bin"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := proto.Unmarshal(body, msg); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkUnknown(msg.ProtoReflect()); err != nil {
+				t.Fatal(err)
+			}
+			if envelope, ok := msg.(*Envelope); ok {
+				if err := ValidateEnvelope(envelope); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, err := proto.Marshal(msg); err != nil || !bytes.Equal(body, got) {
+				t.Fatalf("golden changed: %v", err)
+			}
+		})
+	}
+}
+
 func TestProtocol_RawRegisterGoldenDecodeReencodeByteIdentical(t *testing.T) {
 	const goldenDir = "../../../platform/daemon-server/src/main/protocol/golden/register"
 	for _, tc := range []struct {

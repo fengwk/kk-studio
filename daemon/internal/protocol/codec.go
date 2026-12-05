@@ -82,7 +82,7 @@ func toSnake(s string) string { return strings.ToLower(s) }
 
 func validateScope(e *Envelope) error {
 	switch e.MessageType {
-	case MessageType_SETTINGS, MessageType_READY, MessageType_HEARTBEAT, MessageType_RUNTIME_STATUS, MessageType_TEMPORARY_RESOURCE_POLICY, MessageType_UPDATE, MessageType_UPDATE_RESULT, MessageType_IDE_LEASE, MessageType_ENVIRONMENT_CONFIG:
+	case MessageType_SETTINGS, MessageType_READY, MessageType_HEARTBEAT, MessageType_RUNTIME_STATUS, MessageType_TEMPORARY_RESOURCE_POLICY, MessageType_UPDATE, MessageType_UPDATE_RESULT, MessageType_IDE_LEASE, MessageType_ENVIRONMENT_CONFIG, MessageType_LOCAL_TURN_CONTROL, MessageType_LOCAL_TURN_RESULT:
 		if e.InvocationId != nil {
 			return fmt.Errorf("%s must not declare invocationId", e.MessageType)
 		}

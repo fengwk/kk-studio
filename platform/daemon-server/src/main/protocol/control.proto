@@ -43,6 +43,8 @@ enum MessageType {
   EXECUTION_EXIT_ACK = 28;
   EXECUTION_CALL = 40;
   EXECUTION_RESULT = 41;
+  LOCAL_TURN_CONTROL = 70;
+  LOCAL_TURN_RESULT = 71;
 }
 
 enum ImageInputTier {
@@ -141,9 +143,146 @@ message Envelope {
     ExecutionExitAck execution_exit_ack = 31;
     ExecutionCall execution_call = 40;
     ExecutionResult execution_result = 41;
+    LocalTurnControl local_turn_control = 70;
+    LocalTurnResult local_turn_result = 71;
   }
   reserved 28, 29;
   reserved "resource_download_request", "resource_download_ticket";
+}
+
+// Local control is environment scoped. request_id identifies one interaction;
+// execution_id and the original authorization identify the execution, not the Worker.
+message LocalTurnControl {
+  string turn_id = 1;
+  string request_id = 2;
+  oneof action {
+    LocalRuntimeProbe probe = 70;
+    LocalTurnStart start = 71;
+    LocalTurnAttach attach = 72;
+    LocalTurnAbort abort = 73;
+    LocalTurnAnswer answer = 74;
+    LocalTurnSteer steer = 75;
+    LocalTurnStart compact = 76;
+    LocalNativeCommand native_command = 77;
+  }
+}
+
+message LocalRuntimeProbe { repeated string runtimes = 1; }
+message LocalRuntimeCapability {
+  string runtime = 1;
+  string version = 2;
+  bool installed = 3;
+  bool supported = 4;
+  bool native_agent = 5;
+  bool answer = 6;
+  bool compact = 7;
+  string steer = 8;
+  repeated string native_commands = 9;
+}
+message LocalTurnPlan {
+  string runtime = 1;
+  string model = 2;
+  string effort = 3;
+  string native_agent = 4;
+  repeated string launch_args = 5;
+  string cwd = 6;
+  string native_session_id = 7;
+  string injected_context = 8;
+  repeated string allowed_operations = 9;
+  string input = 10;
+}
+message LocalLaunchAuthorization {
+  string execution_id = 1;
+  string daemon_instance_id = 2;
+  string route_generation = 3;
+  int64 issued_at_millis = 4;
+}
+message LocalTurnStart {
+  LocalTurnPlan plan = 1;
+  LocalLaunchAuthorization authorization = 2;
+}
+message LocalTurnAttach {
+  LocalLaunchAuthorization authorization = 1;
+  string stream_epoch = 2;
+  uint64 committed_cursor = 3;
+}
+message LocalTurnAbort { string execution_id = 1; }
+message LocalTurnAnswer {
+  string execution_id = 1;
+  string question_id = 2;
+  string answer_json = 3;
+}
+message LocalTurnSteer {
+  string execution_id = 1;
+  string input = 2;
+}
+message LocalNativeCommand {
+  string execution_id = 1;
+  string name = 2;
+  repeated string arguments = 3;
+}
+
+enum LocalTurnState {
+  LOCAL_TURN_UNKNOWN = 0;
+  LOCAL_TURN_NOT_STARTED = 1;
+  LOCAL_TURN_ACCEPTED = 2;
+  LOCAL_TURN_RUNNING = 3;
+  LOCAL_TURN_LOGICAL_END = 4;
+  LOCAL_TURN_EXITED = 5;
+}
+enum LocalTurnHistory {
+  LOCAL_HISTORY_UNAVAILABLE = 0;
+  LOCAL_HISTORY_COMPLETE = 1;
+  LOCAL_HISTORY_TRIMMED = 2;
+  LOCAL_HISTORY_EXPIRED = 3;
+  LOCAL_HISTORY_EPOCH_MISMATCH = 4;
+}
+message LocalTurnResult {
+  string turn_id = 1;
+  string request_id = 2;
+  string execution_id = 3;
+  LocalTurnState state = 4;
+  LocalTurnHistory history = 5;
+  string stream_epoch = 6;
+  uint64 acked_cursor = 7;
+  uint64 last_cursor = 8;
+  string error_code = 9;
+  string control_receipt_json = 10;
+  repeated LocalRuntimeCapability capabilities = 11;
+  string question_id = 12;
+  LocalTurnTerminal terminal = 13;
+  LocalTurnExit exit = 14;
+}
+
+// agent-turn OPEN parameters and length-prefixed DATA. A cursor only advances
+// on an explicit ACK from the consuming Worker after committing its transaction.
+message AgentTurnOpen {
+  string turn_id = 1;
+  string execution_id = 2;
+  string stream_epoch = 3;
+  uint64 committed_cursor = 4;
+}
+message AgentTurnAck {
+  string turn_id = 1;
+  string stream_epoch = 2;
+  uint64 committed_cursor = 3;
+}
+message AgentTurnEvent {
+  string turn_id = 1;
+  string stream_epoch = 2;
+  uint64 cursor = 3;
+  oneof body {
+    // A1 bridge event (including native seq and typed OAR payload).
+    string runtime_event_json = 70;
+    LocalTurnTerminal terminal = 71;
+    LocalTurnExit exit = 72;
+  }
+}
+message LocalTurnTerminal { string event_json = 1; }
+message LocalTurnExit {
+  bool confirmed = 1;
+  optional int32 code = 2;
+  optional string signal = 3;
 }
 
 message Settings {
@@ -170,6 +309,11 @@ message DaemonConfiguration {
   optional string bash_executable = 2;
   LspConfiguration lsp = 3;
   optional string proxy_url = 4;
+  LocalAgentConfiguration local_agent = 5;
+}
+
+message LocalAgentConfiguration {
+  optional uint32 max_concurrent_sessions = 1;
 }
 
 // 保留配置中的服务器声明顺序；服务器不能退化为无序 map。

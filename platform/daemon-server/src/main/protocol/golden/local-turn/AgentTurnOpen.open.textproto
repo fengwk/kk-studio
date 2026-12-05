@@ -1,0 +1,4 @@
+turn_id: "44444444-4444-4444-8444-444444444444"
+execution_id: "55555555-5555-4555-8555-555555555555"
+stream_epoch: "fixture-epoch"
+committed_cursor: 40
