@@ -87,7 +87,7 @@ describe('SettingsPage general tab', () => {
       tool: dto.tool,
       aiRuntime: { ...dto.aiRuntime, retryBackoffStrategy: 'FIXED' },
       environment: dto.environment, backendNetwork: dto.backendNetwork,
-      storageMedia: dto.storageMedia, advanced: dto.advanced, expectedVersion: dto.version,
+      mux: dto.mux, storageMedia: dto.storageMedia, advanced: dto.advanced, expectedVersion: dto.version,
     })
     await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeDisabled())
     expect(screen.queryByText('有未保存的更改')).not.toBeInTheDocument()
@@ -98,7 +98,7 @@ describe('SettingsPage general tab', () => {
     await tabByName('后端网络')
     expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
       '偏好', 'Agent', '模型', '提供商', '环境',
-      '常规', '用户', '工作空间', '插件', 'AI 运行时', '工具与权限', '环境默认值', '后端网络', '存储与媒体', '高级', '同步',
+      '常规', '用户', '工作空间', '插件', 'AI 运行时', '工具与权限', '环境默认值', '后端网络', '存储与媒体', '网络穿透', '高级', '同步',
     ])
   })
 

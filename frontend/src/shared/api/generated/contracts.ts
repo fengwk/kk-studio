@@ -2418,6 +2418,7 @@ export interface SystemSettingsDTO {
   environment: SystemSettingsEnvironmentDTO
   backendNetwork: SystemSettingsBackendNetworkDTO
   storageMedia: SystemSettingsStorageMediaDTO
+  mux: SystemSettingsMuxDTO
   advanced: SystemSettingsAdvancedDTO
   version: string
   createdAt: number
@@ -2427,6 +2428,11 @@ export interface SystemSettingsDTO {
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsEnvironmentDTO */
 export interface SystemSettingsEnvironmentDTO {
   heartbeatTimeoutMillis: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsMuxDTO */
+export interface SystemSettingsMuxDTO {
+  stunUrls: string[]
 }
 
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSchemaDTO */
@@ -2453,6 +2459,7 @@ export type SystemSettingsSchemaFieldType =
   | 'INTEGER_LIST'
   | 'LONG'
   | 'TEXT'
+  | 'TEXT_LIST'
   | 'ENUM'
   | 'MODEL_SELECTION'
   | 'PERMISSION'
@@ -2463,6 +2470,7 @@ export const SYSTEM_SETTINGS_SCHEMA_FIELD_TYPE_VALUES: readonly SystemSettingsSc
   'INTEGER_LIST',
   'LONG',
   'TEXT',
+  'TEXT_LIST',
   'ENUM',
   'MODEL_SELECTION',
   'PERMISSION',
@@ -2525,6 +2533,7 @@ export interface SystemSettingsUpdateDTO {
   environment: SystemSettingsEnvironmentDTO
   backendNetwork: SystemSettingsBackendNetworkDTO
   storageMedia: SystemSettingsStorageMediaDTO
+  mux: SystemSettingsMuxDTO
   advanced: SystemSettingsAdvancedDTO
   expectedVersion: string
 }

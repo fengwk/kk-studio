@@ -16,6 +16,7 @@ const SECTION_NAMES = [
   'environment',
   'backendNetwork',
   'storageMedia',
+  'mux',
   'advanced',
 ]
 
@@ -26,6 +27,7 @@ function updateBody(settings, expectedVersion = settings.version) {
     environment: settings.environment,
     backendNetwork: settings.backendNetwork,
     storageMedia: settings.storageMedia,
+    mux: settings.mux,
     advanced: settings.advanced,
     expectedVersion,
   }
@@ -59,7 +61,7 @@ registerCase({
   level: 'L1',
   title: 'SystemSettings 完整聚合、严格校验、CAS 与恢复',
   docs:
-    'GET 六 section + decimal-string Long/version，aiRuntime.modelHttpRetryStatusCodes 为 400–599 整数数组，storageMedia 的 tmp TTL/扫描间隔为正整数字符串、imageTier 为 720P/1080P/ORIGINAL、maxImagesPerRequest 为正整数；Composer 图片输入接口只返回系统档位与有效数量上限（未指定模型时取系统上限）；PUT 全局代理与重试名单 roundtrip；非法代理/凭据/重试名单形状和缺 backendNetwork 400 fail-closed；严格权限和 CAS；finally 用最新版本恢复原值',
+    'GET 七 section + decimal-string Long/version，mux.stunUrls 为最多 16 个 stun:/stuns: 主机 URI 数组且精确去重保序（空数组允许）；aiRuntime.modelHttpRetryStatusCodes 为 400–599 整数数组，storageMedia 的 tmp TTL/扫描间隔为正整数字符串、imageTier 为 720P/1080P/ORIGINAL、maxImagesPerRequest 为正整数；Composer 图片输入接口只返回系统档位与有效数量上限（未指定模型时取系统上限）；PUT 全局代理、STUN 列表与重试名单 roundtrip；非法代理/凭据/重试名单形状和缺 backendNetwork 400 fail-closed；mux_static_key 不得出现在 HTTP 设置；严格权限和 CAS；finally 用最新版本恢复原值',
   async run(ctx) {
     const readSettings = async () => {
       const { json } = await ctx.call('GET', '/api/platform/settings')
@@ -76,6 +78,23 @@ registerCase({
       'aiRuntime.retryBaseDelayMillis',
     )
     assertExactFields(before, [...SECTION_NAMES, 'version', 'createdAt', 'updatedAt'], 'SystemSettings')
+    assertExactFields(before.mux, ['stunUrls'], 'SystemSettings.mux')
+    assert(
+      Array.isArray(before.mux.stunUrls) && before.mux.stunUrls.length <= 16,
+      `mux.stunUrls must be an array of at most 16 entries: ${JSON.stringify(before.mux.stunUrls)}`,
+    )
+    assert(
+      before.mux.stunUrls.every((url) => typeof url === 'string'),
+      `mux.stunUrls entries must be strings: ${JSON.stringify(before.mux.stunUrls)}`,
+    )
+    assert(
+      new Set(before.mux.stunUrls).size === before.mux.stunUrls.length,
+      'mux.stunUrls must contain no exact-string duplicates',
+    )
+    assert(
+      !JSON.stringify(before).includes('mux_static_key'),
+      'mux_static_key must never appear in the HTTP settings resource',
+    )
     assertExactFields(before.storageMedia, [
       'uploadExpiresSeconds', 's3PresignDefaultExpiresSeconds', 's3PresignMaxExpiresSeconds',
       'canvasMediaProcessTimeoutMillis', 'thumbnailMaxDimension', 'thumbnailQuality',
@@ -144,6 +163,10 @@ registerCase({
           JSON.stringify(actual.aiRuntime.modelHttpRetryStatusCodes) ===
             JSON.stringify(changedRetryCodes),
           'aiRuntime.modelHttpRetryStatusCodes did not roundtrip',
+        )
+        assert(
+          JSON.stringify(actual.mux) === JSON.stringify(update.mux),
+          'mux.stunUrls did not roundtrip unchanged',
         )
       }
       // 非法 URL / 凭据 / 缺 section 都不得推进版本或改变已保存代理。

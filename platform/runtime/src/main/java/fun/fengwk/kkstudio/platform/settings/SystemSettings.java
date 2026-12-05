@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionRule;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -19,9 +20,9 @@ import java.util.Objects;
 /**
  * 全局 system settings 的强类型聚合。
  *
- * <p>这是 {@code system_setting} 单行（{@code id=1}）中 {@code config} JSON 的唯一语义模型：六个必填 section （tool /
- * aiRuntime / environment / backendNetwork / storageMedia / advanced）完整携带，任何一个 section 缺失都失败。所有校验都在
- * canonical constructor 中执行：字段范围与跨字段约束（例如 retry maxDelay&gt;=baseDelay、processor
+ * <p>这是 {@code system_setting} 单行（{@code id=1}）中 {@code config} JSON 的唯一语义模型：七个必填 section （tool /
+ * aiRuntime / environment / backendNetwork / storageMedia / mux / advanced）完整携带，任何一个 section
+ * 缺失都失败。所有校验都在 canonical constructor 中执行：字段范围与跨字段约束（例如 retry maxDelay&gt;=baseDelay、processor
  * heartbeat&lt;lease）。permission 规则数组保序；不依赖 JSON 对象键顺序。
  *
  * <p>本聚合只承载可持久化的 非敏感配置。DB/server 连接、filesystem root/workdir/temp/二进制路径、daemon
@@ -33,6 +34,7 @@ public record SystemSettings(
     Environment environment,
     BackendNetwork backendNetwork,
     StorageMedia storageMedia,
+    Mux mux,
     Advanced advanced) {
 
   public SystemSettings {
@@ -41,7 +43,30 @@ public record SystemSettings(
     environment = Objects.requireNonNull(environment, "environment");
     backendNetwork = Objects.requireNonNull(backendNetwork, "backendNetwork");
     storageMedia = Objects.requireNonNull(storageMedia, "storageMedia");
+    mux = Objects.requireNonNull(mux, "mux");
     advanced = Objects.requireNonNull(advanced, "advanced");
+  }
+
+  /** Mux WebRTC 的 STUN 服务器；空列表表示不使用公网 STUN。 */
+  public record Mux(List<String> stunUrls) {
+
+    static final int MAX_STUN_URLS = 16;
+
+    public Mux {
+      if (stunUrls == null) {
+        throw new IllegalArgumentException("mux.stunUrls is required");
+      }
+      if (stunUrls.size() > MAX_STUN_URLS) {
+        throw new IllegalArgumentException(
+            "mux.stunUrls must contain at most " + MAX_STUN_URLS + " entries");
+      }
+      LinkedHashSet<String> unique = new LinkedHashSet<>();
+      for (String url : stunUrls) {
+        SystemSettingsValidation.requireStunUrl(url);
+        unique.add(url);
+      }
+      stunUrls = List.copyOf(unique);
+    }
   }
 
   /** tool section：权限规则（保序数组）+ 模型/工具 Gateway 重试预算。 */

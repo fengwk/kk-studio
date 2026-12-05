@@ -57,6 +57,10 @@ interface SystemSettingsBackendNetworkDraft {
   noProxyHosts: string
 }
 
+interface SystemSettingsMuxDraft {
+  stunUrls: string[]
+}
+
 interface SystemSettingsStorageMediaDraft {
   uploadExpiresSeconds: DraftNumericField
   s3PresignDefaultExpiresSeconds: DraftNumericField
@@ -90,6 +94,7 @@ export interface SystemSettingsSectionsDraft {
   aiRuntime: SystemSettingsAiRuntimeDraft
   environment: SystemSettingsEnvironmentDraft
   backendNetwork: SystemSettingsBackendNetworkDraft
+  mux: SystemSettingsMuxDraft
   storageMedia: SystemSettingsStorageMediaDraft
   advanced: SystemSettingsAdvancedDraft
 }
@@ -135,6 +140,9 @@ export function settingsSectionsToDraft(dto: SystemSettingsSectionsDTO): SystemS
     backendNetwork: {
       proxyUrl: dto.backendNetwork.proxyUrl ?? '',
       noProxyHosts: dto.backendNetwork.noProxyHosts,
+    },
+    mux: {
+      stunUrls: [...dto.mux.stunUrls],
     },
     storageMedia: {
       uploadExpiresSeconds: dto.storageMedia.uploadExpiresSeconds,
@@ -273,6 +281,9 @@ export function assembleSettingsUpdate(
     backendNetwork: {
       proxyUrl: nullableText(draft.backendNetwork.proxyUrl),
       noProxyHosts: draft.backendNetwork.noProxyHosts.trim(),
+    },
+    mux: {
+      stunUrls: [...draft.mux.stunUrls],
     },
     storageMedia: {
       uploadExpiresSeconds: requiredLong(draft.storageMedia.uploadExpiresSeconds),

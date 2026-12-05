@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsAdvancedDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsAiRuntimeDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsBackendNetworkDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsEnvironmentDTO;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsMuxDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsStorageMediaDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsToolDTO;
@@ -169,7 +170,7 @@ public class SystemSettingsCodec {
     }
   }
 
-  /** 校验并转换 PUT 请求的六个 section 为领域聚合；缺失字段给出 field 级错误。 */
+  /** 校验并转换 PUT 请求的七个 section 为领域聚合；缺失字段给出 field 级错误。 */
   public SystemSettings fromDto(SystemSettingsSectionsDTO sections) {
     if (sections == null) {
       throw new IllegalArgumentException("system settings are required");
@@ -180,10 +181,11 @@ public class SystemSettingsCodec {
         toEnvironment(sections.getEnvironment()),
         toBackendNetwork(sections.getBackendNetwork()),
         toStorageMedia(sections.getStorageMedia()),
+        toMux(sections.getMux()),
         toAdvanced(sections.getAdvanced()));
   }
 
-  /** 把领域聚合六个 section 映射为 DTO 载体（GET 响应 / 测试对比）。 */
+  /** 把领域聚合七个 section 映射为 DTO 载体（GET 响应 / 测试对比）。 */
   public SystemSettingsSectionsDTO toSections(SystemSettings settings) {
     return toSections(settings, new SystemSettingsSectionsDTO());
   }
@@ -197,6 +199,7 @@ public class SystemSettingsCodec {
     dto.setEnvironment(fromEnvironment(settings.environment()));
     dto.setBackendNetwork(fromBackendNetwork(settings.backendNetwork()));
     dto.setStorageMedia(fromStorageMedia(settings.storageMedia()));
+    dto.setMux(fromMux(settings.mux()));
     dto.setAdvanced(fromAdvanced(settings.advanced()));
     return dto;
   }
@@ -306,6 +309,13 @@ public class SystemSettingsCodec {
             dto.getTemporaryResourceCleanupIntervalSeconds(),
             "storageMedia.temporaryResourceCleanupIntervalSeconds"),
         requiredInt(dto.getMaxImagesPerRequest(), "storageMedia.maxImagesPerRequest"));
+  }
+
+  private static SystemSettings.Mux toMux(SystemSettingsMuxDTO dto) {
+    if (dto == null) {
+      throw new IllegalArgumentException("mux is required");
+    }
+    return new SystemSettings.Mux(dto.getStunUrls());
   }
 
   private static SystemSettings.Advanced toAdvanced(SystemSettingsAdvancedDTO dto) {
@@ -434,6 +444,12 @@ public class SystemSettingsCodec {
     dto.setTemporaryResourceCleanupIntervalSeconds(
         storageMedia.temporaryResourceCleanupIntervalSeconds());
     dto.setMaxImagesPerRequest(storageMedia.maxImagesPerRequest());
+    return dto;
+  }
+
+  private static SystemSettingsMuxDTO fromMux(SystemSettings.Mux mux) {
+    SystemSettingsMuxDTO dto = new SystemSettingsMuxDTO();
+    dto.setStunUrls(mux.stunUrls());
     return dto;
   }
 

@@ -24,6 +24,7 @@ describe('settings backend field contract', () => {
       ['aiRuntime', 'AiRuntime'],
       ['environment', 'Environment'],
       ['backendNetwork', 'BackendNetwork'],
+      ['mux', 'Mux'],
       ['storageMedia', 'StorageMedia'],
       ['advanced', 'Advanced'],
     ] as const) {
@@ -46,7 +47,7 @@ describe('settings backend field contract', () => {
     const provider = backendSource(`${settingsPackage}/SystemSettingsSchemaProvider.java`)
     // 只读取组合根实际注册的 section，避免扫描到未接线的定义后让测试假通过。
     const definitions = [...provider.matchAll(/\b(\w+SettingsSchema)\.definition\(/g)]
-    expect(definitions).toHaveLength(6)
+    expect(definitions).toHaveLength(7)
     const source = definitions
       .map((match) => backendSource(`${settingsPackage}/${match[1]}.java`))
       .join('\n')

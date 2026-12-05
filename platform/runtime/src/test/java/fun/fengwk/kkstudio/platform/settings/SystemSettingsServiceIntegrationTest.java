@@ -15,6 +15,8 @@ import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 
+import java.util.List;
+
 /** System settings 服务契约：GET 默认聚合、PUT 完整替换 CAS、陈旧版本 409、非法聚合 400、live 快照 afterCommit 替换。 */
 public class SystemSettingsServiceIntegrationTest extends PostgresSpringTestSupport {
 
@@ -45,6 +47,8 @@ public class SystemSettingsServiceIntegrationTest extends PostgresSpringTestSupp
     // 配置只持久化；此测试不连接代理或重启任何运行实例。
     update.getBackendNetwork().setProxyUrl("http://proxy:3128");
     update.getBackendNetwork().setNoProxyHosts("localhost,*.example.test");
+    // 清空 STUN 后必须把空数组持久化，而不是恢复 V1 默认服务器。
+    update.getMux().setStunUrls(List.of());
 
     SystemSettingsDTO updated = systemSettingsService.update(update);
     assertEquals(1L, updated.getVersion());
@@ -61,6 +65,7 @@ public class SystemSettingsServiceIntegrationTest extends PostgresSpringTestSupp
     SystemSettingsDTO reread = systemSettingsService.get();
     assertEquals(1L, reread.getVersion());
     assertEquals(updated.getBackendNetwork(), reread.getBackendNetwork());
+    assertEquals(List.of(), reread.getMux().getStunUrls());
   }
 
   /** PUT 成功后 live 快照必须在事务提交后替换为最新权威聚合；提交前仍是旧值。 */
@@ -125,6 +130,7 @@ public class SystemSettingsServiceIntegrationTest extends PostgresSpringTestSupp
     update.setEnvironment(current.getEnvironment());
     update.setBackendNetwork(current.getBackendNetwork());
     update.setStorageMedia(current.getStorageMedia());
+    update.setMux(current.getMux());
     update.setAdvanced(current.getAdvanced());
     return update;
   }
@@ -136,6 +142,7 @@ public class SystemSettingsServiceIntegrationTest extends PostgresSpringTestSupp
     sections.setEnvironment(dto.getEnvironment());
     sections.setBackendNetwork(dto.getBackendNetwork());
     sections.setStorageMedia(dto.getStorageMedia());
+    sections.setMux(dto.getMux());
     sections.setAdvanced(dto.getAdvanced());
     return sections;
   }

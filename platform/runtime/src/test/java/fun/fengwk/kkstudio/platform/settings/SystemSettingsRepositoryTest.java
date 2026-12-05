@@ -137,6 +137,7 @@ public class SystemSettingsRepositoryTest extends PostgresSpringTestSupport {
         SystemSettingsTestFixture.DEFAULT.environment(),
         SystemSettingsTestFixture.DEFAULT.backendNetwork(),
         SystemSettingsTestFixture.DEFAULT.storageMedia(),
+        SystemSettingsTestFixture.DEFAULT.mux(),
         SystemSettingsTestFixture.DEFAULT.advanced());
   }
 
@@ -155,6 +156,7 @@ public class SystemSettingsRepositoryTest extends PostgresSpringTestSupport {
         SystemSettingsTestFixture.DEFAULT.environment(),
         SystemSettingsTestFixture.DEFAULT.backendNetwork(),
         SystemSettingsTestFixture.DEFAULT.storageMedia(),
+        SystemSettingsTestFixture.DEFAULT.mux(),
         SystemSettingsTestFixture.DEFAULT.advanced());
   }
 }

@@ -471,7 +471,7 @@ SVG 裁到图形范围并与正文左对齐。`kchart` 是 JSON 数据图，图�
 
 应用根通过 `GET /api/auth/me` 判断登录状态，并在标签页生命周期内记录最近已登录的 `userId`。未登录时，登录页显示品牌及可编辑的默认用户名 `kkstudio`，不会读取部署时定制的管理员用户名。HTTP `NOT_AUTHENTICATED` 或事件连接关闭码 `4001` 触发原地重新登录；锁屏弹窗不显示品牌，预填当前账号的实际用户名。同一账号重新登录保留草稿，无论是会话过期后切换账号还是主动退出后登录其它账号，均触发整页重新加载以清空内存态。工作区通过 `useAccount` 读取账号，使用 `AccountMenu` 展示头像、修改密码和退出入口；有未发送内容时，退出前需要确认。
 
-[`SettingsRoute`](../../frontend/src/app/SettingsRoute.tsx) 在 `/settings/preferences` 为所有用户提供偏好与快捷键。管理员还可打开 Harness 资源和系统管理分类，例如 `/settings/environments` 与 `/settings/workspaces`；系统配置字段由 settings schema 驱动。确认分类不可用时，设置页返回 `/settings/preferences`。
+[`SettingsRoute`](../../frontend/src/app/SettingsRoute.tsx) 在 `/settings/preferences` 为所有用户提供偏好与快捷键。管理员还可打开 Harness 资源和系统管理分类，例如 `/settings/environments` 与 `/settings/workspaces`；系统配置字段由 settings schema 驱动。管理员可在“网络穿透”中添加或移除 STUN 地址；清空列表并保存表示不使用公网 STUN。确认分类不可用时，设置页返回 `/settings/preferences`。
 未编辑或改回编辑基线时，表单跟随最近读取的服务端设置。编辑后，完整聚合与首次编辑时所见版本一起提交（`expectedVersion`）。保存期间锁定字段和草稿；保存失败保留输入，字段错误显示在对应控件下方。后台回读不覆盖草稿，也不推进它的提交版本；重置丢弃草稿并显示最近读取的值。权限与 apply timing 按封闭类型渲染。
 
 ### 配置同步

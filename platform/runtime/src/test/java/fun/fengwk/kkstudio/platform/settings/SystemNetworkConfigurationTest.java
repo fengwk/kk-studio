@@ -156,6 +156,7 @@ class SystemNetworkConfigurationTest {
                             current.environment().heartbeatTimeoutMillis() + 1),
                         current.backendNetwork(),
                         current.storageMedia(),
+                        current.mux(),
                         current.advanced()));
                 assertSame(first, selector.select(TARGET).getFirst());
               });
@@ -237,6 +238,7 @@ class SystemNetworkConfigurationTest {
         defaults.environment(),
         new SystemSettings.BackendNetwork(proxyUrl, bypass),
         defaults.storageMedia(),
+        defaults.mux(),
         defaults.advanced());
   }
 

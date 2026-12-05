@@ -422,7 +422,7 @@ API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片�
 精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
 
 L1 `catalog.internal_tools_hidden` 核对 Agent 可选工具目录不包含内部 HOST Tool 或独立插件工具。
-L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系统设置，核对无已知模型上限时使用系统档位和数量预算；它不调用真实 Provider。真实图片识别属于 L2。
+L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系统设置，核对无已知模型上限时使用系统档位和数量预算，并检查必需的 mux STUN 设置 section；它不调用真实 Provider。真实图片识别属于 L2。
 
 阅读 case 结果时还需保留两个边界：
 
@@ -851,7 +851,7 @@ Environment 条目必须带完整卡片配置 `daemonConfig`，与可空 `note`�
 导出 Agent 时自动加入 Model、Provider 和 Subagent；源环境中真正缺失的依赖会阻止导出。
 Model 包含 Provider；插件条目只带 `pluginId` 与普通值，并按插件在代码里声明的所需 Agent 补齐依赖。
 系统持有身份的 Agent 只满足依赖，不作为条目导出。
-系统设置是有界的六节核心设置，不引用任何模型或提示词 Agent。
+系统设置是有界的七节核心设置，包含 mux 的 `stunUrls`（最多 16 个 `stun:` / `stuns:` 主机 URI，可带端口；空数组禁用公网 STUN，完全相同的字符串按首次出现去重并保序），不引用任何模型或提示词 Agent。V1 默认使用 `stun:stun.cloudflare.com:3478`。服务端 `mux_static_key` 不通过 HTTP 或 Config Sync 暴露。
 依赖只沿引用方向扩展，不包含无关的其它模型或 Agent，也不因选择 Agent 自动加入 Environment。
 
 导入选择 `.yaml` 或 `.yml` 文件后先检查，不写数据库。确认页分别列出将新增、将覆盖的配置，
@@ -863,7 +863,7 @@ YAML 结构、类型、有效值错误或当前必填字段缺失会直接拒绝
 条目名称须非空且没有首尾空白，重复名称不会依次覆盖；注册令牌摘要被不同 Environment 占用会整份拒绝。
 文件未包含的类别保持原样，但包含系统设置时必须提供当前完整设置结构，不能只提供局部字段。
 系统设置的 HTTP 写入携带未知字段一律 400；配置同步文件里的未知设置字段会被移除并作为跳过项列出，
-其余完整六节在用户明确选择“仅导入可用配置”时照常导入，而不是整份文件或整个 settings 条目被拒绝。
+其余完整七节在用户明确选择“仅导入可用配置”时照常导入，而不是整份文件或整个 settings 条目被拒绝。
 插件（如 ComfyUI 与 OpenCLI）的普通配置只有插件 Schema 一个来源，普通值随 plugins 条目导入导出，
 `apiKey` 等秘密与受保护身份走 Plugin Secret API 或登录流程。
 Provider 凭据按文件恢复；文件中的 Provider 没有凭据时，同名目标的旧凭据也会清空。

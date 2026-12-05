@@ -46,6 +46,9 @@ public final class SystemSettingsTestFixture {
       new SystemSettings.StorageMedia(
           86_400L, 1_800L, 3_600L, 30_000L, 512, 80, ImageInputTier.P1080, 259_200L, 1_800L, 20);
 
+  public static final SystemSettings.Mux MUX =
+      new SystemSettings.Mux(List.of("stun:stun.cloudflare.com:3478"));
+
   public static final SystemSettings.Advanced ADVANCED =
       new SystemSettings.Advanced(
           30_000L,
@@ -62,7 +65,8 @@ public final class SystemSettingsTestFixture {
           1_000L);
 
   public static final SystemSettings DEFAULT =
-      new SystemSettings(TOOL, AI_RUNTIME, ENVIRONMENT, BACKEND_NETWORK, STORAGE_MEDIA, ADVANCED);
+      new SystemSettings(
+          TOOL, AI_RUNTIME, ENVIRONMENT, BACKEND_NETWORK, STORAGE_MEDIA, MUX, ADVANCED);
 
   private SystemSettingsTestFixture() {}
 }

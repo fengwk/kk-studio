@@ -124,6 +124,7 @@ class BuiltinHarnessContributorConfigurationTest {
         SystemSettingsTestFixture.ENVIRONMENT,
         SystemSettingsTestFixture.BACKEND_NETWORK,
         SystemSettingsTestFixture.STORAGE_MEDIA,
+        SystemSettingsTestFixture.MUX,
         SystemSettingsTestFixture.ADVANCED);
   }
 }

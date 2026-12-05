@@ -45,9 +45,16 @@ class SystemSettingsSchemaProviderTest {
   @Test
   void sectionOrderMatchesTheBaselineSettingsTabs() {
     // 基线 settings-tabs 顺序（General 在前端本地）：aiRuntime -> tool -> environment
-    // -> backendNetwork -> storageMedia -> advanced；精确顺序断言防止重构破坏 tabs 布局。
+    // -> backendNetwork -> storageMedia -> mux -> advanced；精确顺序断言防止重构破坏 tabs 布局。
     assertEquals(
-        List.of("aiRuntime", "tool", "environment", "backendNetwork", "storageMedia", "advanced"),
+        List.of(
+            "aiRuntime",
+            "tool",
+            "environment",
+            "backendNetwork",
+            "storageMedia",
+            "mux",
+            "advanced"),
         new SystemSettingsSchemaProvider()
             .get().getSections().stream().map(SystemSettingsSchemaDTO.SectionDTO::getKey).toList());
   }
@@ -77,6 +84,23 @@ class SystemSettingsSchemaProviderTest {
     assertEquals("backendNetwork.noProxyHosts", group.getFields().get(1).getPath());
     assertEquals(false, group.getFields().get(1).isNullable());
     assertEquals(4096, group.getFields().get(1).getMax());
+  }
+
+  /** STUN 使用可留空但不可为 null 的有界文本列表。 */
+  @Test
+  void muxDescribesBoundedStunUrlList() {
+    SystemSettingsSchemaDTO.SectionDTO section =
+        new SystemSettingsSchemaProvider().get().getSections().get(5);
+    assertEquals("mux", section.getKey());
+    assertEquals(1, section.getGroups().size());
+    SystemSettingsSchemaDTO.GroupDTO group = section.getGroups().get(0);
+    assertEquals("stun", group.getKey());
+    assertEquals(1, group.getFields().size());
+    SystemSettingsSchemaDTO.FieldDTO field = group.getFields().get(0);
+    assertEquals("mux.stunUrls", field.getPath());
+    assertEquals(SystemSettingsSchemaDTO.FieldType.TEXT_LIST, field.getType());
+    assertEquals(false, field.isNullable());
+    assertEquals(16, field.getMax());
   }
 
   /** 上下文压缩组只暴露模型引用与保留最近 token 预算。 */

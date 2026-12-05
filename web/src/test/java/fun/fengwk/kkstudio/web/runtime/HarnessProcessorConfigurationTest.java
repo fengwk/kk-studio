@@ -83,6 +83,7 @@ class HarnessProcessorConfigurationTest {
         defaults.environment(),
         defaults.backendNetwork(),
         defaults.storageMedia(),
+        defaults.mux(),
         advanced);
   }
 }

@@ -63,6 +63,7 @@ function createBackend(initial: SystemSettingsDTO = makeSettingsDto()) {
       aiRuntime: update.aiRuntime,
       environment: update.environment,
       backendNetwork: update.backendNetwork,
+      mux: update.mux,
       storageMedia: update.storageMedia,
       advanced: update.advanced,
     }
@@ -139,6 +140,7 @@ describe('SettingsPage server editor', () => {
       tool: initial.tool,
       aiRuntime: initial.aiRuntime,
       environment: initial.environment,
+      mux: initial.mux,
       storageMedia: initial.storageMedia,
       advanced: initial.advanced,
     }
@@ -160,6 +162,37 @@ describe('SettingsPage server editor', () => {
       expectedVersion: '1',
     })
     expect(screen.getByLabelText('代理地址')).toHaveValue('')
+  })
+
+  it('saves and clears the STUN URL list through the settings editor', async () => {
+    const initial = makeSettingsDto()
+    const backend = createBackend(initial)
+    mocks.get.mockImplementation(backend.get)
+    mocks.update.mockImplementation(backend.update)
+    renderSettings()
+
+    await userEvent.click(await serverTab('网络穿透'))
+    const panel = screen.getByRole('region', { name: '设置内容' })
+    const input = within(panel).getByRole('textbox', { name: 'STUN 地址' })
+    expect(within(panel).getByText('stun:stun.cloudflare.com:3478')).toBeInTheDocument()
+
+    await userEvent.type(input, '  stun:relay.example.org:3478  ')
+    expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.getByText('所有更改已保存')).toBeInTheDocument())
+    expect(mocks.update.mock.calls[0]![0].mux.stunUrls).toEqual([
+      'stun:stun.cloudflare.com:3478',
+      'stun:relay.example.org:3478',
+    ])
+
+    await userEvent.click(within(panel).getByRole('button', { name: '移除 stun:stun.cloudflare.com:3478' }))
+    await userEvent.click(within(panel).getByRole('button', { name: '移除 stun:relay.example.org:3478' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.getByText('所有更改已保存')).toBeInTheDocument())
+
+    expect(mocks.update.mock.calls[1]![0].mux.stunUrls).toEqual([])
+    expect(within(panel).queryByText('stun:stun.cloudflare.com:3478')).not.toBeInTheDocument()
+    expect(within(panel).queryByText('stun:relay.example.org:3478')).not.toBeInTheDocument()
   })
 
   beforeEach(() => {
@@ -320,11 +353,12 @@ describe('SettingsPage server editor', () => {
     const sent = mocks.update.mock.calls[0]![0] as SystemSettingsUpdateDTO
     expect(sent.expectedVersion).toBe('0')
     expect(sent.aiRuntime.retryBaseDelayMillis).toBe('3000')
-    // 完整聚合：六个 section 全部在请求体中。
+    // 完整聚合：七个 section 全部在请求体中。
     expect(sent.tool).toBeDefined()
     expect(sent.aiRuntime).toBeDefined()
     expect(sent.environment).toBeDefined()
     expect(sent.backendNetwork).toBeDefined()
+    expect(sent.mux).toBeDefined()
     expect(sent.storageMedia).toBeDefined()
     expect(sent.advanced).toBeDefined()
     // 成功后 refetch：GET 至少被再次调用。

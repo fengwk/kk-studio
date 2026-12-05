@@ -703,8 +703,8 @@ configurationSchema 归一化普通值，非法值整份拒绝。普通值可随
 且导入会改变认证目标的插件 ID，不含凭据值。确认清除后将这些 ID 传入 `confirmedPluginCredentialResets`。
 执行时在配置 CAS 所在事务内重检；若仍有未经授权的凭据清除，返回 `PLUGIN_CREDENTIAL_RESET_CONFIRMATION` 并整体回滚。
 该授权与 `allowPartial` 独立。
-系统设置按当前完整六节契约直接校验，不合并局部字段；文件里的未知设置字段
-被移除并作为跳过项列出，不做别名或双读，其余六节按 `allowPartial` 语义导入；以执行准备时版本 CAS，
+系统设置按当前完整七节契约直接校验，不合并局部字段；文件里的未知设置字段
+被移除并作为跳过项列出，不做别名或双读，其余受支持字段按 `allowPartial` 语义导入；以执行准备时版本 CAS，
 提交后沿现有通知刷新快照。
 产品操作、恢复范围与保密要求见[配置导入与导出](../operations/development-and-testing.md#配置导入与导出)。
 
@@ -716,12 +716,16 @@ configurationSchema 归一化普通值，非法值整份拒绝。普通值可随
 时间字段为 `createdAt`/`updatedAt`（Instant），固定取值（如 `retryBackoffStrategy`）使用领域枚举。
 
 在线设置由单行 `system_setting` 保存，包含 tool、aiRuntime、environment、backendNetwork、
-storageMedia、advanced 六个 section。strict codec 与 record 校验完整聚合，
+storageMedia、mux、advanced 七个必需 section。strict codec 与 record 校验完整聚合，
 `expectedVersion` CAS 后提交通知驱动权威回读，内存快照按 version 替换。设置保存后立即生效；
 每个使用点从内存快照读取当前值，已经开始的调用继续使用启动时取得的值。`SystemSettingsSchemaProvider` 提供 UI 编辑 metadata。
 `tool.maxOutputMib`（默认 16，范围 1–100）是所有工具单次调用输出大小上限，单位 MiB，按 1,048,576 字节换算。
 aiRuntime 包含 `modelHttpRetryStatusCodes`（唯一可重试 HTTP 状态名单，默认 `[408,429,500,502,503,504]`，仅接受 400–599）、调用重试次数与退避、压缩保留量与 subagent 限额；Provider 可用同名字段覆盖该名单（null 继承、数组完全替代、空数组禁用 HTTP 重试），压缩执行使用 `compactionModel`，null 表示使用对话当前模型。
 storageMedia 持有临时资源保留期与扫描间隔（默认 3 天 / 30 分钟，热更经心跳通道作用于尚未回收的 Daemon workspace）、上传有效期与下载签名默认值。
+
+mux 的 `stunUrls` 是必需数组，最多 16 个 `stun:` / `stuns:` URI，每个 URI 必须含主机名，端口可选；
+完全相同的字符串只保留首次出现项并维持原顺序。空数组 `[]` 禁用公网 STUN；V1 默认使用 `stun:stun.cloudflare.com:3478`。
+`mux_static_key` 是服务端秘密，不属于 HTTP 设置或 Config Sync 数据，不能通过这些边界读取或写入。
 
 backendNetwork 只作用于 Backend 自身的 HTTP 请求：`proxyUrl` 为无认证的 `http://host:port`，
 null 表示强制直连；`noProxyHosts` 为逗号分隔绕过规则，默认 `localhost,127.*,::1`，

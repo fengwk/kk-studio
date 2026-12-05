@@ -211,6 +211,7 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
         SystemSettingsTestFixture.DEFAULT.environment(),
         SystemSettingsTestFixture.DEFAULT.backendNetwork(),
         SystemSettingsTestFixture.DEFAULT.storageMedia(),
+        SystemSettingsTestFixture.DEFAULT.mux(),
         SystemSettingsTestFixture.DEFAULT.advanced());
   }
 
@@ -223,6 +224,7 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
     update.setEnvironment(current.getEnvironment());
     update.setBackendNetwork(current.getBackendNetwork());
     update.setStorageMedia(current.getStorageMedia());
+    update.setMux(current.getMux());
     update.setAdvanced(current.getAdvanced());
     return update;
   }
