@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.postgresql.PGConnection;
 import org.postgresql.PGNotification;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -23,6 +24,7 @@ import java.util.List;
  * <p>通知由 Java 生产写入口在成功写事实的同一事务内发布。观察者使用一条独立的非池化 JDBC 连接 LISTEN 同一 channel，因此「提交后才可见」
  * 「回滚与未提交不可见」是被直接观测的事实；连接由每个测试关闭，不依赖连接池归还，避免残留 LISTEN 或未消费通知掩盖错误。
  */
+@Import(EnvironmentNotificationTestConfiguration.class)
 public abstract class EnvironmentNotificationTestSupport extends PostgresSpringTestSupport {
 
   protected static final String ENVIRONMENT_CHANNEL = EnvironmentChangeNotifications.CHANNEL;

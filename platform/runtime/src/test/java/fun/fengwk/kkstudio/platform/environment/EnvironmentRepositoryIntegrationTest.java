@@ -2,17 +2,15 @@ package fun.fengwk.kkstudio.platform.environment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
-import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import javax.sql.DataSource;
@@ -21,13 +19,12 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.UUID;
 
-/** {@code environment} 读取路径与行锁的真实 SQL 覆盖：按名/按注册令牌查询、排序与 FOR UPDATE 读取。 */
+/** PostgreSQL-backed owner-scoped environment reads and stable ordering. */
 class EnvironmentRepositoryIntegrationTest {
 
   private static JdbcClient jdbcClient;
-  private static TransactionTemplate transaction;
-
   private EnvironmentRepository repository;
+  private UUID owner;
 
   @BeforeAll
   static void beforeAll() {
@@ -38,7 +35,6 @@ class EnvironmentRepositoryIntegrationTest {
             PostgresSchemaSupport.POSTGRES.getUsername(),
             PostgresSchemaSupport.POSTGRES.getPassword());
     jdbcClient = JdbcClient.create(dataSource);
-    transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
   }
 
   @BeforeEach
@@ -47,12 +43,13 @@ class EnvironmentRepositoryIntegrationTest {
       PostgresSchemaSupport.resetDatabase(conn);
       PostgresSchemaSupport.applyBaseline(conn);
     }
-    repository = new EnvironmentRepository(jdbcClient, new EnvironmentChangeNotifier(jdbcClient));
+    repository = new EnvironmentRepository(jdbcClient, mock(EnvironmentChangeNotifier.class));
+    owner = insertOwner("environment-owner");
   }
 
-  /** listAll 按 name 升序；按主键/名称/注册令牌的读取与行锁返回权威行。 */
+  /** Name, registration-hash and id reads return authoritative data scoped to the inserted row. */
   @Test
-  void readPathsAndLocksReturnAuthoritativeRows() {
+  void readPathsReturnAuthoritativeRows() {
     UUID alpha = insert("alpha", "token-alpha");
     UUID beta = insert("beta", "token-beta");
 
@@ -63,103 +60,57 @@ class EnvironmentRepositoryIntegrationTest {
     assertThat(
             repository.getByRegistrationTokenHash(RegistrationTokens.hash("token-alpha")).getId())
         .isEqualTo(alpha);
-    assertThat(repository.lockById(beta).getName()).isEqualTo("beta");
-    assertThat(repository.existsByName("alpha")).isTrue();
-    assertThat(repository.existsByName("missing")).isFalse();
+    assertThat(repository.findOwned(owner, beta, true).getName()).isEqualTo("beta");
+    assertThat(repository.findOwned(UUID.randomUUID(), alpha, false)).isNull();
     assertThat(repository.listAll())
         .extracting(Environment::getName)
         .containsExactly("alpha", "beta");
   }
 
-  /** listNewestFirst 按 updated_at desc、created_at desc、name asc 排序。 */
+  /** Owner lists order by updated_at descending, then id for deterministic ties. */
   @Test
-  void listNewestFirstOrdersByUpdatedThenCreatedThenName() {
+  void listNewestFirstOrdersByUpdatedAt() {
     UUID alpha = insert("alpha", "token-alpha");
     insert("beta", "token-beta");
-    // 把 alpha 的时间戳整体推早，消除同一毫秒并列，得到确定顺序。
     jdbcClient
-        .sql(
-            "update environment set updated_at = updated_at - interval '1 hour',"
-                + " created_at = created_at - interval '1 hour' where id = :id")
+        .sql("update environment set updated_at = updated_at - interval '1 hour' where id = :id")
         .param("id", alpha)
         .update();
 
-    assertThat(repository.listNewestFirst())
+    assertThat(repository.listNewestFirst(owner))
         .extracting(Environment::getName)
         .containsExactly("beta", "alpha");
   }
 
-  /** 只有备注变化时保留未兑换安装码；完整配置或 token 变化时同一 CAS 语句撤销安装码。 */
-  @Test
-  void updateByIdClearsInstallCodeOnlyWhenConfigOrTokenChanges() {
-    UUID id = insert("gamma", "token-gamma");
-    setInstallCode(id, EnvironmentInstallCodes.hash("install-code"));
-
-    Environment noteUpdate = repository.getById(id);
-    noteUpdate.setNote("new note");
-    assertTrue(
-        Boolean.TRUE.equals(transaction.execute(status -> repository.updateById(noteUpdate, 0L))));
-    assertThat(readInstallCode(id)).isEqualTo(EnvironmentInstallCodes.hash("install-code"));
-
-    setInstallCode(id, EnvironmentInstallCodes.hash("install-code"));
-    Environment configUpdate = repository.getById(id);
-    DaemonConfigDTO config = configUpdate.getDaemonConfig();
-    config.setBashExecutable("/bin/bash");
-    configUpdate.setDaemonConfig(config);
-    assertTrue(
-        Boolean.TRUE.equals(
-            transaction.execute(status -> repository.updateById(configUpdate, 1L))));
-    assertThat(readInstallCode(id)).isNull();
-    assertThat(repository.getById(id).getDaemonConfig().getBashExecutable()).isEqualTo("/bin/bash");
-
-    setInstallCode(id, EnvironmentInstallCodes.hash("install-code"));
-    Environment tokenUpdate = repository.getById(id);
-    tokenUpdate.setRegistrationTokenHash(RegistrationTokens.hash("rotated-token"));
-    assertTrue(
-        Boolean.TRUE.equals(transaction.execute(status -> repository.updateById(tokenUpdate, 2L))));
-    assertThat(readInstallCode(id)).isNull();
-    assertThat(repository.getById(id).getVersion()).isEqualTo(3L);
-  }
-
-  private void setInstallCode(UUID id, String codeHash) {
+  private UUID insertOwner(String username) {
+    UUID id = UUID.randomUUID();
     jdbcClient
         .sql(
-            "update environment set install_code_hash = :codeHash,"
-                + " install_code_expires_at = current_timestamp + interval '5 minutes'"
-                + " where id = :id")
-        .param("codeHash", codeHash)
+            "insert into studio_user(id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
         .param("id", id)
+        .param("username", username)
         .update();
-  }
-
-  private String readInstallCode(UUID id) {
-    return jdbcClient
-        .sql(
-            "select install_code_hash from environment where id = :id"
-                + " and install_code_expires_at > current_timestamp")
-        .param("id", id)
-        .query(String.class)
-        .optional()
-        .orElse(null);
+    return id;
   }
 
   private UUID insert(String name, String token) {
     UUID id = UUID.randomUUID();
-    jdbcClient
-        .sql(
-            """
-            insert into environment (
-                id, name, note, registration_token_hash, daemon_config, created_at, updated_at, version
-            ) values (
-                :id, :name, null, :registrationTokenHash,
-                '{"studioUrl":"https://studio.example.com","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb,
-                current_timestamp, current_timestamp, 0
-            )
-            """)
-        .param("id", id)
-        .param("name", name)
-        .param("registrationTokenHash", RegistrationTokens.hash(token))
-        .update();
+    int inserted =
+        jdbcClient
+            .sql(
+                """
+        insert into environment (id, owner_user_id, name, note, registration_token_hash,
+          daemon_config, created_at, updated_at, version)
+        values (:id, :owner, :name, null, :hash,
+          '{"studioUrl":"https://studio.example.com"}'::jsonb,
+          current_timestamp, current_timestamp, 0)
+        """)
+            .param("id", id)
+            .param("owner", owner)
+            .param("name", name)
+            .param("hash", RegistrationTokens.hash(token))
+            .update();
+    assertTrue(inserted == 1);
     return id;
   }
 }

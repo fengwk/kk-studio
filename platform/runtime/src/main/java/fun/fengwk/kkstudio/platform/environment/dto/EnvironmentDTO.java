@@ -18,15 +18,10 @@ public class EnvironmentDTO {
   /** 卡片备注；保存后立即影响展示和提示词，不依赖 Daemon READY。 */
   private @Nullable String note;
 
-  /** 完整 Daemon 配置；GET 不回显 token。 */
+  /** Daemon configuration without MCP secrets. */
   private DaemonConfigDTO daemonConfig;
 
-  /**
-   * 仅在 create 与 rotate-token 响应返回新值；列表和详情省略该字段。安装通过一次性 code 兑换脚本，不读取现有 token。
-   *
-   * <p>缺省表示本次响应没有下发新 token；不存在「已下发但值为 null」的形态。
-   */
-  private @Nullable String registrationToken;
+  private @Nullable Instant archivedAt;
 
   /** 当前连接状态；租约或心跳窗口已过期的连接派生为 OFFLINE。 */
   private EnvironmentStatus status;

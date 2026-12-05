@@ -1,9 +1,9 @@
 import { request } from '@/shared/api/client'
 import type {
+  EnvironmentBindCodeDTO,
   EnvironmentCreateDTO,
   EnvironmentDTO,
   EnvironmentEventDTO,
-  EnvironmentInstallCodeDTO,
   EnvironmentRuntimeStatusDTO,
   EnvironmentSummaryDTO,
   EnvironmentUpdateDTO,
@@ -43,26 +43,26 @@ export const environmentService = {
       path: { environmentId: id },
     }),
 
-  /** 创建完整卡片：name、note 与 daemonConfig 一次提交；name 创建后不可变。 */
+  /** 创建完整卡片：name、note 与 daemonConfig 一次提交。 */
   createEnvironment: (data: EnvironmentCreateDTO): Promise<EnvironmentDTO> =>
     request('POST /api/platform/environments', { body: data }),
 
-  /** 整体替换可编辑属性；name 不属于更新请求，expectedVersion 参与 CAS。 */
+  /** 整体替换可编辑属性，expectedVersion 参与 CAS。 */
   updateEnvironment: (id: string, data: EnvironmentUpdateDTO): Promise<EnvironmentDTO> =>
     request('PUT /api/platform/environments/{environmentId}', {
       path: { environmentId: id },
       body: data,
     }),
 
-  /** 签发 5 分钟安装 code。签发不轮换 registrationToken；下载安装脚本时服务端签发新凭证，code 随即失效。 */
-  createInstallCode: (id: string, expectedVersion: string): Promise<EnvironmentInstallCodeDTO> =>
-    request('POST /api/platform/environments/{environmentId}/install-codes', {
+  /** 签发一次性绑定码。 */
+  createBindCode: (id: string, expectedVersion: string): Promise<EnvironmentBindCodeDTO> =>
+    request('POST /api/platform/environments/{environmentId}/bind-codes', {
       path: { environmentId: id },
       body: { expectedVersion },
     }),
 
-  rotateToken: (id: string, expectedVersion: string): Promise<EnvironmentDTO> =>
-    request('POST /api/platform/environments/{environmentId}/rotate-token', {
+  archiveEnvironment: (id: string, expectedVersion: string): Promise<EnvironmentDTO> =>
+    request('POST /api/platform/environments/{environmentId}/archive', {
       path: { environmentId: id },
       body: { expectedVersion },
     }),

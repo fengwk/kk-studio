@@ -20,9 +20,10 @@ try {
   Invoke-WebRequest -UseBasicParsing -Uri %s -OutFile $installer
   & powershell -NoProfile -ExecutionPolicy Bypass -File $installer %s
   if ($LASTEXITCODE -ne 0) { throw 'Installer failed' }
+%s
 }
 catch {
-  # Fixed message: never surface a staging exception that could quote credential-bearing source.
+  # Fixed message avoids surfacing an exception that could echo generated local bootstrap data.
   throw 'Daemon command failed; review installer output and host prerequisites.'
 }
 finally {

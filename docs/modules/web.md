@@ -85,7 +85,7 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | Storage | `/api/platform/storage/uploads` | 登录用户 reserve/complete/delete 自己的上传；不提供通用 Blob ID 下载或预览 URL |
 | Settings | `/api/platform/settings` | 聚合 GET/CAS PUT、编辑 schema |
 | Configuration sync | `/api/platform/config-sync` | 清单、选择导出、导入检查与确认执行；响应禁止缓存 |
-| Environment | `/api/platform/environments`、`/{id}/runtime`、`/{id}/install-codes`、`/{id}/install-script`、`/{id}/uninstall-script`、`/{id}/rotate-token`、`/{id}/update-daemon`、`/{id}/events` | 创建、读取与整体替换（`note` + `daemonConfig`）、当前 owner 运行快照、注册令牌轮换、一次性安装码与按卡片安装/卸载脚本、受管二进制在线更新、运维事件；创建和轮换响应及安装脚本含凭据 |
+| Environment | `/api/platform/environments`、`/{id}/runtime`、`/{id}/bind-codes`、`/{id}/install-script`、`/{id}/uninstall-script`、`/{id}/archive`、`/{id}/update-daemon`、`/{id}/events` | User 所有的环境卡片、整体替换（`note` + `daemonConfig`）、按 owner 授权的运行快照、一次性绑定码签发、仅按 OS 生成不含凭据的安装/卸载脚本、归档；绑定兑换由 `/api/daemon/bind` 处理 |
 | Environment IDE | `GET /api/ide/environments/{id}/views`、`PUT /api/ide/environments/{id}/views/{viewId}`、`/ide/{environmentId}/{viewId}/` | 窗口清单、开窗与绑定；同源 bootstrap 和 HTTP/WebSocket 数据面；关闭、目录等动作见 [IDE 管理 API](ide.md#管理-api) |
 | Environment Daemon | `/ws/daemon` | Daemon 准入裁决与 WebSocket 升级端点，承载控制与数据传输 |
 

@@ -134,7 +134,6 @@ const READY_ENVIRONMENT: EnvironmentDTO = {
   id: '8d347585-fd47-46da-9e0b-66d61e0ff21b',
   name: 'dev-box',
   daemonConfig: testDaemonConfig(),
-  registrationToken: null,
   status: 'READY',
   statusExpiresAt: null,
   ready: true,

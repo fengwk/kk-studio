@@ -246,8 +246,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   let note = null
   let daemonConfig = null
   let version = '0'
-  let registrationToken = 'token-0'
-  let tokenSequence = 0
+  let bindCodeSequence = 0
   let deleted = false
   const calls = []
   const artifacts = []
@@ -269,7 +268,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
     }
     assert.deepEqual(
       Object.keys(value).sort(),
-      ['bashExecutable', 'lsp', 'proxyUrl', 'studioUrl'],
+      ['bashExecutable', 'localAgent', 'lsp', 'proxyUrl', 'studioUrl'],
       'PUT daemonConfig must be the complete canonical object',
     )
     assert.equal(typeof value.studioUrl, 'string')
@@ -291,17 +290,15 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
         note = body.note
         daemonConfig = body.daemonConfig
         version = '0'
-        return { json: { ...snapshot(), registrationToken } }
+        return { json: snapshot() }
       }
       if (method === 'GET' && pathname === environmentPath) {
         if (deleted) throw problemError(404, 'not_found', 'environment not found', pathname)
         return { json: snapshot() }
       }
-      if (method === 'POST' && pathname === `${environmentPath}/rotate-token`) {
+      if (method === 'POST' && pathname === `${environmentPath}/bind-codes`) {
         requireExpectedVersion(body, pathname)
-        registrationToken = `token-${++tokenSequence}`
-        version = String(BigInt(version) + 1n)
-        return { json: { ...snapshot(), registrationToken } }
+        return { json: { code: `opaque-bind-code-${++bindCodeSequence}`, expiresAt: Date.now() + 300_000 } }
       }
       if (method === 'PUT' && pathname === environmentPath) {
         assert.equal(url.search, '', 'card PUT must not use query expectedVersion')
@@ -361,7 +358,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   assert.deepEqual(validPut.body.daemonConfig, daemonConfigFixture({ proxyUrl: 'http://127.0.0.1:7891' }))
   assert.deepEqual(
     Object.keys(validPut.body.daemonConfig).sort(),
-    ['bashExecutable', 'lsp', 'proxyUrl', 'studioUrl'],
+    ['bashExecutable', 'localAgent', 'lsp', 'proxyUrl', 'studioUrl'],
   )
 
   assert.equal(invalidPut.path, environmentPath)
@@ -386,7 +383,11 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   assert.equal(artifact.immutableName, environmentName)
   assert.equal(artifact.finalVersion, version)
   assert.equal(artifact.deleted, true)
-  assert.equal(artifacts[0].data.includes(registrationToken), false)
+  assert.equal(artifacts[0].data.includes('opaque-bind-code'), false)
+  const bindCodeCalls = calls.filter((call) => call.path === `${environmentPath}/bind-codes`)
+  assert.equal(bindCodeCalls.length, 3, 'case must issue replacement codes on both nodes and reject stale CAS')
+  assert.ok(bindCodeCalls.every((call) => call.method === 'POST'))
+  assert.equal(calls.some((call) => call.path.endsWith('/rotate-token')), false, 'retired token rotation route must not be used')
 })
 
 test('runDistributedCommand forwards whitelisted commands with exact arguments and repoRoot', () => {

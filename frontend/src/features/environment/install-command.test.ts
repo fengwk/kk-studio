@@ -12,20 +12,19 @@ import {
 
 const origin = 'https://studio.example.com'
 const environmentId = "env/汉字'$(touch NEVER)"
-const installCode = "code'$(touch NEVER)"
 
 function installScriptUrl(os: 'linux' | 'macos' | 'windows', id = environmentId) {
-  return `${origin}${url('GET /api/platform/environments/{environmentId}/install-script', {
+  return `${origin}${url('GET /api/platform/environments/{environmentId}/install-script' as never, {
     path: { environmentId: id },
-    query: { code: installCode, operatingSystem: os },
-  })}`
+    query: { os },
+  } as never)}`
 }
 
 function uninstallScriptUrl(os: 'linux' | 'macos' | 'windows', id = environmentId) {
-  return `${origin}${url('GET /api/platform/environments/{environmentId}/uninstall-script', {
+  return `${origin}${url('GET /api/platform/environments/{environmentId}/uninstall-script' as never, {
     path: { environmentId: id },
-    query: { operatingSystem: os },
-  })}`
+    query: { os },
+  } as never)}`
 }
 
 /** 用假 curl 执行实际粘贴的一行命令，记录请求 URL 并回放远端脚本。 */
@@ -71,12 +70,13 @@ describe('install command', () => {
   it.skipIf(process.platform === 'win32').each(['linux', 'macos'] as const)(
     'runs a one-line %s install that fetches the encoded environment URL with the target OS and executes the remote script',
     os => {
-      const command = generateInstallCommand(origin, environmentId, os, installCode)
+      const command = generateInstallCommand(origin, environmentId, os)
       const expected = installScriptUrl(os)
       expect(command).toBe(`(set -o pipefail; curl -fsSL $'${expected.replaceAll("'", "\\'")}' | bash)`)
       expect(command).not.toContain('\n')
       expect(command).not.toContain('registrationToken')
-      expect(command).toContain('operatingSystem=')
+      expect(command).not.toContain('code=')
+      expect(command).toContain('os=')
       const { run, url: fetched } = execute(command, 'echo installed\n')
       expect(run.status).toBe(0)
       expect(run.stdout.trim()).toBe('installed')
@@ -88,7 +88,7 @@ describe('install command', () => {
   it.skipIf(process.platform === 'win32')(
     'returns the remote script status and does not treat a curl failure as success',
     () => {
-      const command = generateInstallCommand(origin, 'env-1', 'linux', 'code-1')
+      const command = generateInstallCommand(origin, 'env-1', 'linux')
       const failed = execute(command, 'echo ran; exit 17\n')
       expect(failed.run.status).toBe(17)
       expect(failed.run.stdout).toContain('ran')
@@ -122,7 +122,7 @@ describe('install command', () => {
   )
 
   it('quotes the Windows download and does not stage credentials on the client', () => {
-    const command = generateInstallCommand(origin, environmentId, 'windows', installCode)
+    const command = generateInstallCommand(origin, environmentId, 'windows')
     const expected = installScriptUrl('windows').replaceAll("'", "''")
     expect(command).not.toContain('\n')
     expect(command.startsWith('& { Set-PSDebug -Off; ')).toBe(true)
@@ -146,28 +146,24 @@ describe('install command', () => {
   })
 
   it('bounds and validates identifiers and rejects control or origin injection', () => {
-    expect(() => generateInstallCommand(origin, "x\n$(touch NEVER)", 'linux', 'code-1'))
+    expect(() => generateInstallCommand(origin, "x\n$(touch NEVER)", 'linux'))
       .toThrow('environmentId')
-    expect(() => generateInstallCommand(origin, 'env-1', 'linux', "x\n$(touch NEVER)"))
-      .toThrow('installCode')
-    expect(() => generateInstallCommand('https://evil.example/path', 'env-1', 'linux', 'code-1'))
+    expect(() => generateInstallCommand(origin, 'env-1', 'linux')).not.toThrow()
+    expect(() => generateInstallCommand('https://evil.example/path', 'env-1', 'linux'))
       .toThrow('downloadOrigin')
-    expect(() => generateInstallCommand('https://user:pass@studio.example.com', 'env-1', 'linux', 'code-1'))
+    expect(() => generateInstallCommand('https://user:pass@studio.example.com', 'env-1', 'linux'))
       .toThrow('downloadOrigin')
-    expect(() => generateInstallCommand(origin, 'env-1', 'wrong' as 'linux', 'code-1')).toThrow('operatingSystem')
+    expect(() => generateInstallCommand(origin, 'env-1', 'wrong' as 'linux')).toThrow('operatingSystem')
     expect(() => generateUninstallCommand(origin, 'env-1', 'wrong' as 'linux')).toThrow('operatingSystem')
     expect(() => generateUninstallCommand(origin, '', 'linux')).toThrow('environmentId')
-    const injected = generateInstallCommand(origin, "a'$(touch NEVER)b", 'linux', "c'$(touch NEVER)")
+    const injected = generateInstallCommand(origin, "a'$(touch NEVER)b", 'linux')
     const injectedUrl = `${origin}${url(
-      'GET /api/platform/environments/{environmentId}/install-script',
-      {
-        path: { environmentId: "a'$(touch NEVER)b" },
-        query: { code: "c'$(touch NEVER)", operatingSystem: 'linux' },
-      },
+      'GET /api/platform/environments/{environmentId}/install-script' as never,
+      { path: { environmentId: "a'$(touch NEVER)b" }, query: { os: 'linux' } } as never,
     )}`
     expect(injected).toContain(injectedUrl.replaceAll("'", "\\'"))
     expect(injected).not.toContain('$(touch NEVER)')
-    expect(generateInstallCommand(origin, 'env-1', 'linux', 'code-1'))
-      .toBe(generateInstallCommand(origin, 'env-1', 'linux', 'code-1'))
+    expect(generateInstallCommand(origin, 'env-1', 'linux'))
+      .toBe(generateInstallCommand(origin, 'env-1', 'linux'))
   })
 })

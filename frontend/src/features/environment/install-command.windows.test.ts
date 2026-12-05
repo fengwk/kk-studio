@@ -20,8 +20,7 @@ it.skipIf(process.platform !== 'win32').each(['powershell.exe', 'pwsh.exe'])(
     const recordPath = join(dir, 'record.json')
     const scriptPath = join(dir, 'command.ps1')
     const environmentId = "env/汉字'\"$`$(New-Item NEVER)"
-    const installCode = "code'汉字"
-    const install = generateInstallCommand(origin, environmentId, 'windows', installCode)
+    const install = generateInstallCommand(origin, environmentId, 'windows')
     const uninstall = generateUninstallCommand(origin, environmentId, 'windows')
     function run(command: string, mode: 'ok' | 'download' | 'script') {
       rmSync(recordPath, { force: true })
@@ -57,10 +56,10 @@ if ($ErrorActionPreference -ne 'Continue' -or $script -ne 'outer') { throw 'call
       expect(record.marker).toBe('执行-汉字')
       expect(record.token).toBe('private-synthetic-token')
       expect(record.url).toBe(
-        `${origin}${url('GET /api/platform/environments/{environmentId}/install-script', {
+        `${origin}${url('GET /api/platform/environments/{environmentId}/install-script' as never, {
           path: { environmentId },
-          query: { code: installCode, operatingSystem: 'windows' },
-        })}`,
+          query: { os: 'windows' },
+        } as never)}`,
       )
       expect(downloaded.stdout + downloaded.stderr).not.toContain('private-synthetic-token')
       expect(existsSync(join(dir, 'NEVER'))).toBe(false)
@@ -76,10 +75,10 @@ if ($ErrorActionPreference -ne 'Continue' -or $script -ne 'outer') { throw 'call
       const removed = run(uninstall, 'ok')
       expect(removed.status).toBe(0)
       expect(JSON.parse(readFileSync(recordPath, 'utf8')).url).toBe(
-        `${origin}${url('GET /api/platform/environments/{environmentId}/uninstall-script', {
+        `${origin}${url('GET /api/platform/environments/{environmentId}/uninstall-script' as never, {
           path: { environmentId },
-          query: { operatingSystem: 'windows' },
-        })}`,
+          query: { os: 'windows' },
+        } as never)}`,
       )
     } finally {
       rmSync(dir, { recursive: true, force: true })

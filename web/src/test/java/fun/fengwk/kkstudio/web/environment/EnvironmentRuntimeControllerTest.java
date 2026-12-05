@@ -17,8 +17,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationErrorDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeDTO;
@@ -28,6 +33,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateProgressDTO
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
+import fun.fengwk.kkstudio.platform.orchestration.AssetAccessState;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 import fun.fengwk.kkstudio.web.environment.cluster.EnvironmentRuntimeOwnerClient;
 import fun.fengwk.kkstudio.web.environment.cluster.EnvironmentRuntimeRoutingService;
@@ -40,6 +46,9 @@ import java.util.UUID;
 class EnvironmentRuntimeControllerTest {
 
   private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(UUID.randomUUID(), "studio-user", StudioRole.USER);
+  private EnvironmentAccessQuery access;
   private EnvironmentUpdateService environmentUpdateService;
   private ClusterNodeRegistry clusterNodeRegistry;
   private EnvironmentRuntimeOwnerClient runtimeOwnerClient;
@@ -58,9 +67,16 @@ class EnvironmentRuntimeControllerTest {
     EnvironmentRuntimeRoutingService routingService =
         new EnvironmentRuntimeRoutingService(
             environmentUpdateService, clusterNodeRegistry, runtimeOwnerClient);
-    EnvironmentRuntimeController controller = new EnvironmentRuntimeController(routingService);
+    access = mock(EnvironmentAccessQuery.class);
+    when(access.find(ENV_ID))
+        .thenReturn(Optional.of(new AssetAccessState(PRINCIPAL.userId(), false, true)));
+    EnvironmentRuntimeController controller =
+        new EnvironmentRuntimeController(routingService, access);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
+            .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
+            .defaultRequest(
+                get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .build();
   }
@@ -142,6 +158,24 @@ class EnvironmentRuntimeControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.commandStatus").value("SENT_UNCONFIRMED"));
     verify(environmentUpdateService, never()).startUpdate(any());
+  }
+
+  /** Even a Studio administrator cannot read or update another user's Environment. */
+  @Test
+  void deniesCrossOwnerDiagnosticsAndUpdate() throws Exception {
+    StudioPrincipal admin = new StudioPrincipal(UUID.randomUUID(), "admin", StudioRole.ADMIN);
+    mockMvc
+        .perform(
+            get("/api/platform/environments/" + ENV_ID + "/runtime")
+                .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, admin))
+        .andExpect(status().isNotFound());
+    mockMvc
+        .perform(
+            post("/api/platform/environments/" + ENV_ID + "/update-daemon")
+                .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, admin))
+        .andExpect(status().isNotFound());
+    verify(clusterNodeRegistry, never()).runtimeRoute(any());
+    verify(clusterNodeRegistry, never()).route(any());
   }
 
   private static EnvironmentRuntimeStatusDTO runtimeStatus(

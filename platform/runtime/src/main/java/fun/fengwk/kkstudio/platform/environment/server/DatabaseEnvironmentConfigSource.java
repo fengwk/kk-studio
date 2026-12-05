@@ -26,7 +26,7 @@ public final class DatabaseEnvironmentConfigSource implements EnvironmentConfigS
   public Optional<EnvironmentConfigSnapshot> find(EnvironmentId environmentId) {
     Objects.requireNonNull(environmentId, "environmentId");
     Environment environment = environmentRepository.getById(environmentId.value());
-    if (environment == null) {
+    if (environment == null || environment.getArchivedAt() != null) {
       return Optional.empty();
     }
     return Optional.of(

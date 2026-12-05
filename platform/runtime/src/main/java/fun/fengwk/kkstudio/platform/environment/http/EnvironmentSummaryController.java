@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.LiveEnvironmentCapabilityDTO;
@@ -18,8 +19,9 @@ public class EnvironmentSummaryController {
   private final EnvironmentService environmentService;
 
   @GetMapping("/api/platform/environment-summaries")
-  public List<EnvironmentSummaryDTO> listEnvironmentSummaries() {
-    return environmentService.list().stream()
+  public List<EnvironmentSummaryDTO> listEnvironmentSummaries(StudioPrincipal principal) {
+    return environmentService.list(principal.userId()).stream()
+        .filter(environment -> environment.getArchivedAt() == null)
         .map(
             environment ->
                 new EnvironmentSummaryDTO(

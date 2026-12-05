@@ -302,9 +302,9 @@ Work 可领取时间和执行租约的最小值，不使用全局交互截止点
 或无未来边界时不定时。这四项是读取时 sidecar，不属于 Thread version 所保证的
 durable 快照，到期后同 version 重新 GET 会自然变化，无额外持久写入。
 
-数据库 `environment_changed` 同时失效环境与交互查询；channel 与订阅入口由
+`environment_changed` 的裸 Environment UUID 经 NotificationBus 使环境与交互查询失效；订阅入口由
 [`EnvironmentChangeNotifications`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentChangeNotifications.java)
-定义，写侧在同一事务内投递。连接认领、READY（包括宿主信息）、断线、释放及运维事件等事实变更仍在写事务内发布；围栏失败不发布，
+定义。连接认领、READY（包括宿主信息）、断线、释放及运维事件等事实变更仍在写事务内发布；围栏失败不发布，
 发布失败回滚对应状态写。心跳仅在既有 owner/token/有效期围栏下持久续租 `last_seen_at`
 和 `lease_until`，纯续租不产生即时失效提示。心跳中若携带实质变化的运行态，或独立运行态消息
 改变该状态，会先更新会话快照，再在有效 READY 租约的行锁下发布通知；重复、过期或仅
@@ -517,32 +517,36 @@ Session 资源取址由 `/api/harness/sessions/{sessionId}/blobs/{blobId}/downlo
 
 ## Environment
 
-Environment 的 name 创建后不可变，UUID 用于路由；`environment_connection` 以
-`environmentId + ownerNodeId + leaseToken` 围栏保存当前路由和租约。主动释放与零宽限期断线把
+Environment 归创建它的 User 所有，名称在该所有者内唯一；ADMIN 不具有额外访问权限。Environment 的
+name 创建后不可变，UUID 用于路由；`environment_connection` 以 `environmentId + ownerNodeId + leaseToken`
+围栏保存当前路由和租约。主动释放与零宽限期断线把
 `lease_until` 截断到语句时刻的毫秒边界，重复操作立即被围栏拒绝，其他节点可立即接管。
 READY 更新 `ready_metadata`：Daemon 上报的 `daemonVersion`（生产进程取自
 [`version.go`](../../daemon/internal/config/version.go) 的 `DaemonVersion`）与 `HostInfo`（OS、架构、时区、进程用户、
 HOME、临时目录），断线保留最后已接受的 metadata；`daemonVersion` 与 Environment 的 CAS 配置版本是两个不同事实。
 连接状态与运维事件按 owner/lease fence 写回；事件窗口有界并去敏。
 
-每张卡片的可编辑属性是 `note` 与 `daemonConfig`（`studioUrl` 必填，`bashExecutable`、`lsp`、`proxyUrl`
-可空）。`environment` 行的 `daemon_config` 是唯一配置权威，`version` 既是 CAS 版本也是完整配置快照版本；
+每张卡片的可编辑属性是 `note` 与 `daemonConfig`。除了 Studio 地址、Bash、LSP 和代理，配置还包括
+`builtinAgentsMdPath`、`mcpServers` 及 `localAgent.maxConcurrentSessions`（默认 4）。MCP 的环境变量和请求头通过
+`mcpSecretPatch` 的 `SecretUpdate`（`KEEP` / `SET` / `CLEAR`）写入，不进入普通读取、导出或诊断。
+`environment.daemon_config` 是配置权威，`version` 既是 CAS 版本也是配置快照版本；
 每次显式 `PUT` 推进版本并发出 `environment_changed`。`EnvironmentConfigSource` 只暴露
 `{version, config}` 窄端口，owner 节点据此向 Daemon 下发完整快照并把配置应用状态投影到
 `GET /api/platform/environments/{id}/runtime` 的 `configuration`。卡片备注只在 Studio 展示与提示词中
 使用，不由 Daemon 回报；运行快照允许 CONNECTING 的有效 owner 读取，执行与 IDE 路由仍严格使用 READY。
 
-### 安装 Code 与授权兑换
+### 一次性绑定码与安装指引
 
-`environment.install_code_hash` / `install_code_expires_at` 承载一次性安装授权：随机、高熵、五分钟有效、
-一次性兑换，两列同时有值或同时为空。签发和兑换在锁定同一 Environment 行的事务中执行：
+Environment 所有者通过 `POST /api/platform/environments/{id}/bind-codes` 使用 `expectedVersion` 签发
+五分钟有效的一次性绑定码。数据库只保存 SHA-256 摘要和截止时间；重签使旧码失效，签发不推进配置版本。
+`GET /api/platform/environments/{id}/install-script?os=...` 仅按目标 OS 返回安装指引，指引打印
+`kk-cli daemon bind --studio <origin> --env <uuid>`，不接收或包含绑定码、配置与注册凭据。
 
-1. 签发校验预期版本，覆盖原 code，不修改 `daemon_config`，也不递增 CAS 版本。
-2. 兑换校验摘要与数据库时间下的有效期；不匹配、到期或目标 OS 非法不产生安装授权。
-3. 成功兑换原子清空 code，生成新注册 token、更新其摘要并递增配置版本；安装脚本携带卡片 UUID、兑换后版本、完整配置、新 token 与目标 OS。
-4. 修改 `daemon_config` 或轮换 token 的路径（包括导入）在同一事务中清空 code；只修改 note 不清空。
-
-明文 token/code 不落库、不写日志，脚本响应使用 no-store。兑换响应丢失后 code 已被消费，用户重新签发。
+`POST /api/daemon/bind` 在单一事务中校验并消费绑定码、写入新的注册令牌摘要；不使用 Cookie 认证，所有失败
+均返回 `401 {"code":"BIND_CODE_INVALID"}`。`POST /api/platform/environments/{id}/archive` 在事务中作废令牌与绑定码并
+删除共享关联。提交后，连接管理方按失效提示回读归档状态并断开连接；IDE、Harness 可订阅 NotificationBus 的
+`environment_archived`（payload 为裸 Environment UUID）回读授权。
+普通环境变化仍使用 `environment_changed` 和裸 UUID payload。
 
 `platform-runtime` 适配注册、租约、官方发布版本短期内存缓存（`OfficialDaemonReleaseProvider` 按目标平台归档缓存完整 tag Release 与 SHA-256 校验探测结果）和资源票据；会话代际、在途调用和重连裁决由
 `platform-daemon-server` 拥有，细节见 [Harness Environment](harness-environment.md)。
