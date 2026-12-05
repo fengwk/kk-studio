@@ -181,6 +181,7 @@ services:
   reliability-minio-init:
     <<: *minio-init
     profiles: ["reliability"]
+    pull_policy: missing
     depends_on:
       reliability-minio:
         condition: service_healthy
@@ -196,13 +197,14 @@ services:
     build:
       context: ../..
       dockerfile: deploy/local/Dockerfile
-    image: kk-studio-app:reliability
+    image: ${RELIABILITY_APP_IMAGE:-kk-studio-app:reliability}
     init: true
     # Spring shutdown phase 100s; the container grants 120s so the bounded
     # drain (60s) + dispatcher lease (30s) can finish before SIGKILL.
     stop_grace_period: 120s
     environment:
       SPRING_PROFILES_ACTIVE: e2e
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
       SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 100s
       KK_STUDIO_DB_URL: jdbc:postgresql://postgres:5432/kk_studio_reliability
       KK_STUDIO_DB_USER: kk_studio
@@ -243,7 +245,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/reliability/daemon.Dockerfile
-    image: kk-cli:reliability
+    image: ${RELIABILITY_DAEMON_IMAGE:-kk-cli:reliability}
     user: "0:0"
     entrypoint: ["/bin/bash", "-c"]
     command: ["mkdir -p /workspace/.kk-studio && chown ${RELIABILITY_DAEMON_UID:-10001}:${RELIABILITY_DAEMON_GID:-10001} /workspace /workspace/.kk-studio && chmod 700 /workspace/.kk-studio"]
@@ -257,7 +259,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/reliability/daemon.Dockerfile
-    image: kk-cli:reliability
+    image: ${RELIABILITY_DAEMON_IMAGE:-kk-cli:reliability}
     init: true
     depends_on:
       reliability-app:
@@ -266,17 +268,37 @@ services:
         condition: service_completed_successfully
     user: "${RELIABILITY_DAEMON_UID:-10001}:${RELIABILITY_DAEMON_GID:-10001}"
     environment:
-      KK_STUDIO_DAEMON_ENVIRONMENT_ID: ${RELIABILITY_ENVIRONMENT_ID:-22222222-2222-2222-2222-222222222222}
+      HOME: /workspace
+      KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${RELIABILITY_ENV_NAME:-docker-reliability}
+      SSL_CERT_FILE: /run/kk-studio-ca/ca.crt
+      SSL_CERT_DIR: /run/kk-studio-ca
     volumes:
       - daemon-workspace:/workspace
       - type: bind
-        # Non-daemon profiles can resolve this file without a provisioned card.
-        source: ${RELIABILITY_CARD_ROOT:-/dev/null}
-        target: /workspace/.kk-studio/environments
+        source: ${STACK_TLS_DIR:-/dev}/ca.crt
+        target: /run/kk-studio-ca/ca.crt
+        read_only: true
         bind:
           create_host_path: false
     networks:
       - reliability
+
+  daemon-ingress:
+    profiles: ["reliability"]
+    image: nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    ports:
+      - "127.0.0.1:${RELIABILITY_INGRESS_PORT:-18443}:8443"
+    volumes:
+      - ../reliability/daemon-ingress.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${STACK_TLS_DIR:-/dev}/server.crt:/run/kk-studio-tls/server.crt:ro
+      - ${STACK_TLS_DIR:-/dev}/server.key:/run/kk-studio-tls/server.key:ro
+    depends_on:
+      reliability-app:
+        condition: service_healthy
+    networks:
+      reliability:
+        aliases: [daemon-ingress]
+      app-ingress:
 
 volumes:
   postgres-data:

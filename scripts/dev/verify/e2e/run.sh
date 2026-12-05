@@ -73,9 +73,6 @@ Options:
 Env:
   BACKEND_PORT=18081
   FRONTEND_PORT=5173
-  # --distributed requires three private, operator-provisioned kk-cli card-store roots:
-  # DISTRIBUTED_CARD_ROOT_A, DISTRIBUTED_CARD_ROOT_B, DISTRIBUTED_CARD_ROOT_C; each contains one seeded UUID card.
-  # Bind with kk-cli daemon bind under separate HOME directories and a trusted HTTPS Studio origin reachable from containers.
   # Real provider credential pairs are declared once by the synchronizer:
   #   node scripts/dev/verify/e2e/sync-provider-credentials.mjs --list-env
   # Add --real-model ID to list only that provider's pair. All listed names must be non-empty.
@@ -193,11 +190,15 @@ if [ "$DISTRIBUTED" = "true" ]; then
   FRONTEND_URL=""
   cleanup_distributed() {
     local status=$?
-    set +e
-    "$DISTRIBUTED_RUNNER" down --volumes >/dev/null 2>&1
-    exit $status
+    if ! "$DISTRIBUTED_RUNNER" down --volumes >/dev/null; then
+      printf 'ERROR: failed to clean the distributed test stack\n' >&2
+      if [ "$status" -eq 0 ]; then status=1; fi
+    fi
+    exit "$status"
   }
   trap cleanup_distributed EXIT
+  NODE_EXTRA_CA_CERTS=$("$DISTRIBUTED_RUNNER" tls-ca)
+  export NODE_EXTRA_CA_CERTS
 fi
 
 RESULTS_ARGS=()

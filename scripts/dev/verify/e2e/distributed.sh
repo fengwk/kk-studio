@@ -11,10 +11,6 @@
 #   verify      静态验证 Compose config 与网络不变量（不启动容器）
 #   down        停止并删除容器与网络；--volumes 连数据卷一起删除
 #
-# Daemon cards are provisioned by the operator on the host with kk-cli daemon bind and a
-# trusted HTTPS Studio origin reachable from both host and each daemon container. Bind each
-# Environment under a separate isolated HOME; this runner validates one private UUID card per root.
-
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -22,9 +18,15 @@ source "$SCRIPT_DIR/../../lib/repo-root.sh"
 resolve_repo_root "$SCRIPT_DIR"
 source "$SCRIPT_DIR/../../lib/compose-stack.sh"
 source "$SCRIPT_DIR/lib/studio-auth.sh"
+source "$SCRIPT_DIR/lib/stack-bind.sh"
 # Compose 与运行时资产属于 deploy/；本脚本只做宿主生命周期编排。
+PROJECT_NAME=z0-distributed-stack
 COMPOSE_FILE="$REPO_ROOT/deploy/distributed/compose.yaml"
-COMPOSE=(docker compose -f "$COMPOSE_FILE")
+COMPOSE=(docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE")
+
+compose() {
+  "${COMPOSE[@]}" "$@"
+}
 
 DISTRIBUTED_APP_A_PORT=${DISTRIBUTED_APP_A_PORT:-18082}
 DISTRIBUTED_APP_B_PORT=${DISTRIBUTED_APP_B_PORT:-18083}
@@ -33,22 +35,12 @@ APP_B_URL="http://127.0.0.1:$DISTRIBUTED_APP_B_PORT"
 DISTRIBUTED_ENV_A_NAME=${DISTRIBUTED_ENV_A_NAME:-distributed-a}
 DISTRIBUTED_ENV_B_NAME=${DISTRIBUTED_ENV_B_NAME:-distributed-b}
 DISTRIBUTED_ENV_C_NAME=${DISTRIBUTED_ENV_C_NAME:-distributed-c}
-DISTRIBUTED_ENV_A_ID=${DISTRIBUTED_ENV_A_ID:-33333333-3333-3333-3333-333333333333}
-DISTRIBUTED_ENV_B_ID=${DISTRIBUTED_ENV_B_ID:-44444444-4444-4444-4444-444444444444}
-DISTRIBUTED_ENV_C_ID=${DISTRIBUTED_ENV_C_ID:-55555555-5555-5555-5555-555555555555}
-DISTRIBUTED_CARD_ROOT_A=${DISTRIBUTED_CARD_ROOT_A:-}
-DISTRIBUTED_CARD_ROOT_B=${DISTRIBUTED_CARD_ROOT_B:-}
-DISTRIBUTED_CARD_ROOT_C=${DISTRIBUTED_CARD_ROOT_C:-}
-DISTRIBUTED_DAEMON_UID=$(id -u)
-DISTRIBUTED_DAEMON_GID=$(id -g)
+DISTRIBUTED_DAEMON_UID=${DISTRIBUTED_DAEMON_UID:-10001}
+DISTRIBUTED_DAEMON_GID=${DISTRIBUTED_DAEMON_GID:-10001}
 export DISTRIBUTED_APP_A_PORT DISTRIBUTED_APP_B_PORT DISTRIBUTED_ENV_A_NAME DISTRIBUTED_ENV_B_NAME DISTRIBUTED_ENV_C_NAME
-export DISTRIBUTED_ENV_A_ID DISTRIBUTED_ENV_B_ID DISTRIBUTED_ENV_C_ID
-export DISTRIBUTED_CARD_ROOT_A DISTRIBUTED_CARD_ROOT_B DISTRIBUTED_CARD_ROOT_C
 export DISTRIBUTED_DAEMON_UID DISTRIBUTED_DAEMON_GID
 
 SERVICES=(postgres minio minio-init http-mock app-a app-b workspace-init daemon-a daemon-b daemon-ingress daemon-c)
-NODE_A_DB_NETWORK=kk-studio-distributed_node-a-db
-APP_A_CONTAINER=kk-studio-distributed-app-a-1
 
 usage() {
   cat <<'EOF'
@@ -56,9 +48,8 @@ Usage: scripts/dev/verify/e2e/distributed.sh <command> [arguments]
 
 Commands:
   up [--skip-build]      Build images, start the stack and wait for both daemon READY projections.
-                         Requires three distinct operator-provisioned native card roots A/B/C,
-                         each containing only its seeded UUID card. Bind each under a separate HOME.
-                         --skip-build skips only app/daemon images; shared MinIO client is still built.
+                         Binds the seeded environments through the apps and starts private daemons.
+                         --skip-build skips app/daemon image builds.
   status                 Print container state, both app health endpoints and
                          the public Environment projections.
   logs [services...]     Print the last DISTRIBUTED_LOG_TAIL lines (default 200).
@@ -73,7 +64,8 @@ Commands:
   verify                 Validate Compose config and network invariants without
                          starting any container.
   down [--volumes]       Remove containers and networks; add --volumes to drop
-                         the PostgreSQL/MinIO/daemon workspace volumes.
+                         the PostgreSQL/MinIO/daemon workspace volumes and temporary TLS.
+  tls-ca                 Print the temporary CA certificate path used by the distributed stack.
   help                   Show this help.
 EOF
 }
@@ -87,27 +79,27 @@ die() {
   exit 1
 }
 
-validate_card_roots() {
-  local -a roots=("$DISTRIBUTED_CARD_ROOT_A" "$DISTRIBUTED_CARD_ROOT_B" "$DISTRIBUTED_CARD_ROOT_C")
-  local -a ids=("$DISTRIBUTED_ENV_A_ID" "$DISTRIBUTED_ENV_B_ID" "$DISTRIBUTED_ENV_C_ID")
-  local -a names=("$DISTRIBUTED_ENV_A_NAME" "$DISTRIBUTED_ENV_B_NAME" "$DISTRIBUTED_ENV_C_NAME")
-  local -a suffixes=(A B C)
-  local index other
-  for index in 0 1 2; do
-    case "${roots[$index]}" in
-      /*) ;;
-      *) die "DISTRIBUTED_CARD_ROOT_${suffixes[$index]} must be an absolute host card-root path" ;;
-    esac
-    for other in 0 1 2; do
-      if [ "$index" -lt "$other" ] && [ "${roots[$index]}" = "${roots[$other]}" ]; then
-        die "distributed daemons require three distinct card-root directories"
-      fi
-      if [ "$index" -lt "$other" ] && [ "${ids[$index]}" = "${ids[$other]}" ]; then
-        die "distributed daemons require three distinct Environment UUIDs"
-      fi
-    done
-    node "$REPO_ROOT/scripts/dev/verify/reliability/validate-card.mjs" "${roots[$index]}" "${ids[$index]}" "${names[$index]}"
+refuse_existing_project_resources() {
+  local resource
+  for resource in \
+    "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT_NAME")" \
+    "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT_NAME")" \
+    "$(docker network ls -q --filter "label=com.docker.compose.project=$PROJECT_NAME")"; do
+    if [ -n "$resource" ]; then
+      die "Compose project $PROJECT_NAME already has resources; inspect or explicitly tear it down before starting a new run"
+    fi
   done
+}
+
+cleanup_failed_up() {
+  local status=$1
+  if [ "$status" -ne 0 ]; then
+    step "Distributed startup failed; collecting diagnostics and removing this run"
+    stack_diagnose
+    stack_down true || true
+    stack_delete_tls || true
+  fi
+  return "$status"
 }
 
 build_images() {
@@ -165,8 +157,8 @@ cmd_up() {
     die "unknown up argument: $1"
   fi
   stack_require_docker
-  step "Validating operator-provisioned native daemon cards"
-  validate_card_roots
+  stack_check_local_docker
+  refuse_existing_project_resources
   step "Validating Compose configuration"
   stack_config_quiet
 
@@ -176,16 +168,30 @@ cmd_up() {
     step "Skipping app/daemon image builds (--skip-build)"
   fi
 
-  step "Building shared MinIO client image"
-  "${COMPOSE[@]}" build minio-init
-
-  step "Starting distributed stack"
-  stack_up_wait
+  if ! docker image inspect kk-studio-minio-client:RELEASE.2025-04-16T18-13-26Z >/dev/null 2>&1; then
+    compose build minio-init
+  fi
+  stack_create_tls
+  trap 'cleanup_failed_up $?' EXIT
+  step "Starting apps and daemon ingress"
+  compose up --detach --no-build app-a app-b daemon-ingress
   wait_http "$APP_A_URL/actuator/health" "app-a health"
   wait_http "$APP_B_URL/actuator/health" "app-b health"
+
+  step "Initializing private daemon workspaces"
+  compose up --no-build workspace-init
+  local https_a="https://127.0.0.1:${DISTRIBUTED_HTTPS_A_PORT:-18482}"
+  local https_b="https://127.0.0.1:${DISTRIBUTED_HTTPS_B_PORT:-18483}"
+  stack_bind_environment "$https_a" daemon-a https://daemon-ingress:8441 "$DISTRIBUTED_ENV_A_NAME"
+  stack_bind_environment "$https_b" daemon-b https://daemon-ingress:8442 "$DISTRIBUTED_ENV_B_NAME"
+  stack_bind_environment "$https_a" daemon-c https://daemon-ingress:8443 "$DISTRIBUTED_ENV_C_NAME"
+
+  step "Starting daemons"
+  compose up --detach --no-build daemon-a daemon-b daemon-c
   wait_environment_ready "$APP_A_URL" "$DISTRIBUTED_ENV_A_NAME" a
   wait_environment_ready "$APP_B_URL" "$DISTRIBUTED_ENV_B_NAME" b
   wait_environment_ready "$APP_A_URL" "$DISTRIBUTED_ENV_C_NAME" c
+  trap - EXIT
   step "Distributed stack is up"
   step "app-a: $APP_A_URL  app-b: $APP_B_URL"
 }
@@ -224,28 +230,50 @@ cmd_logs() {
 
 # 幂等 DB 故障注入：只把 app-a 容器从 node-a-db 网络断开/接回。
 # daemon-a 网络和 daemon workspace 不被触碰；app-a 继续通过 app-ingress-a 暴露。
+app_a_container() {
+  compose ps -q app-a
+}
+
+node_a_db_network() {
+  docker network ls -q \
+    --filter "label=com.docker.compose.project=$PROJECT_NAME" \
+    --filter 'label=com.docker.compose.network=node-a-db' | head -n 1
+}
+
 app_a_db_disconnect_state() {
+  local container network
+  container=$(app_a_container)
+  network=$(node_a_db_network)
+  [ -n "$container" ] && [ -n "$network" ] || return 0
   docker inspect -f '{{range $net, $conf := .NetworkSettings.Networks}}{{$net}} {{end}}' \
-    "$APP_A_CONTAINER" 2>/dev/null | tr ' ' '\n' | grep -Fx "$NODE_A_DB_NETWORK" || true
+    "$container" 2>/dev/null | tr ' ' '\n' | grep -Fx "$network" || true
 }
 
 cmd_disconnect_db_a() {
   stack_require_docker
+  local container network
+  container=$(app_a_container)
+  network=$(node_a_db_network)
+  [ -n "$container" ] && [ -n "$network" ] || die 'distributed app-a container or node-a-db network is not running'
   if [ -n "$(app_a_db_disconnect_state)" ]; then
-    step "Disconnecting $APP_A_CONTAINER from $NODE_A_DB_NETWORK"
-    docker network disconnect "$NODE_A_DB_NETWORK" "$APP_A_CONTAINER"
+    step "Disconnecting app-a from node-a-db"
+    docker network disconnect "$network" "$container"
   else
-    step "$APP_A_CONTAINER is already disconnected from $NODE_A_DB_NETWORK"
+    step "app-a is already disconnected from node-a-db"
   fi
 }
 
 cmd_reconnect_db_a() {
   stack_require_docker
+  local container network
+  container=$(app_a_container)
+  network=$(node_a_db_network)
+  [ -n "$container" ] && [ -n "$network" ] || die 'distributed app-a container or node-a-db network is not running'
   if [ -z "$(app_a_db_disconnect_state)" ]; then
-    step "Reconnecting $APP_A_CONTAINER to $NODE_A_DB_NETWORK"
-    docker network connect "$NODE_A_DB_NETWORK" "$APP_A_CONTAINER"
+    step "Reconnecting app-a to node-a-db"
+    docker network connect "$network" "$container"
   else
-    step "$APP_A_CONTAINER is already connected to $NODE_A_DB_NETWORK"
+    step "app-a is already connected to node-a-db"
   fi
 }
 
@@ -304,12 +332,13 @@ cmd_down() {
   fi
   step "Removing distributed stack"
   stack_down "$remove_volumes"
+  if [ "$remove_volumes" = true ]; then
+    stack_delete_tls
+  fi
 }
 
 cmd_verify() {
   stack_require_docker
-  step "Validating operator-provisioned native daemon cards"
-  validate_card_roots
   step "Validating Compose configuration"
   stack_config_quiet
   step "Validating network invariants"
@@ -324,6 +353,10 @@ case "${1:-help}" in
     ;;
   status)
     cmd_status
+    ;;
+  tls-ca)
+    stack_tls_path
+    printf '%s/ca.crt\n' "$STACK_TLS_DIR"
     ;;
   logs)
     shift

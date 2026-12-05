@@ -8,28 +8,42 @@ resolve_repo_root "$SCRIPT_DIR"
 source "$SCRIPT_DIR/../../lib/compose-stack.sh"
 source "$SCRIPT_DIR/../../lib/toolchain.sh"
 COMPOSE_FILE="$REPO_ROOT/deploy/test/compose.yaml"
-PROJECT_NAME=kk-studio-reliability
+PROJECT_NAME=${RELIABILITY_PROJECT_NAME:-kk-studio-reliability}
+source "$SCRIPT_DIR/../e2e/lib/stack-bind.sh"
 COMPOSE=(docker compose --project-name "$PROJECT_NAME" --file "$COMPOSE_FILE")
 SYNC_MINIMAX_CREDENTIALS="$REPO_ROOT/scripts/dev/verify/reliability/sync-minimax-credentials.mjs"
 RELIABILITY_APP_PORT=${RELIABILITY_APP_PORT:-18091}
 RELIABILITY_MINIO_PORT=${RELIABILITY_MINIO_PORT:-19002}
+RELIABILITY_INGRESS_PORT=${RELIABILITY_INGRESS_PORT:-18443}
 RELIABILITY_ENV_NAME=${RELIABILITY_ENV_NAME:-docker-reliability}
-RELIABILITY_ENVIRONMENT_ID=${RELIABILITY_ENVIRONMENT_ID:-22222222-2222-2222-2222-222222222222}
-RELIABILITY_CARD_ROOT=${RELIABILITY_CARD_ROOT:-}
 APP_URL="http://127.0.0.1:$RELIABILITY_APP_PORT"
+CONTAINER_HTTPS_ORIGIN=https://daemon-ingress:8443
 TMP_DIR=
+UP_OWNED_STACK=false
+TLS_CREATED=false
 
-export COMPOSE_PROFILES=reliability
-export RELIABILITY_APP_PORT RELIABILITY_MINIO_PORT RELIABILITY_ENV_NAME RELIABILITY_ENVIRONMENT_ID
-export RELIABILITY_CARD_ROOT
-RELIABILITY_DAEMON_UID=$(id -u)
-RELIABILITY_DAEMON_GID=$(id -g)
+export PROJECT_NAME COMPOSE_PROFILES=reliability
+export RELIABILITY_APP_PORT RELIABILITY_MINIO_PORT RELIABILITY_INGRESS_PORT RELIABILITY_ENV_NAME
+RELIABILITY_DAEMON_UID=10001
+RELIABILITY_DAEMON_GID=10001
 export RELIABILITY_DAEMON_UID RELIABILITY_DAEMON_GID
 
 cleanup() {
+  local status=$?
   if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
     rm -rf "$TMP_DIR"
   fi
+  if [ "$status" -ne 0 ]; then
+    if [ "$UP_OWNED_STACK" = true ]; then
+      compose ps -a >&2 || true
+      compose logs --no-color >&2 || true
+      compose down --volumes --remove-orphans >/dev/null 2>&1 || true
+    fi
+    if [ "$TLS_CREATED" = true ]; then
+      stack_delete_tls || true
+    fi
+  fi
+  return "$status"
 }
 trap cleanup EXIT
 
@@ -46,15 +60,16 @@ compose() {
   "${COMPOSE[@]}" "$@"
 }
 
+stack_tls_path
+
 usage() {
   cat <<'EOF'
 Usage: scripts/dev/verify/reliability/stack.sh <command> [arguments]
 
 Commands:
-  up
-      Build and start the isolated stack, wait for app health and daemon READY,
-      then synchronize the optional host MiniMax credential pair. Requires a host-provisioned
-      native kk-cli card store in RELIABILITY_CARD_ROOT (the card must trust an HTTPS Studio origin).
+  up [--skip-build] [--sync-minimax]
+      Build and start the isolated stack, bind the named Environment through the local TLS ingress,
+      and wait for daemon READY. MiniMax credentials are synchronized only when explicitly requested.
   snapshot
       Copy clean snapshots from the non-empty PI_ANCHOR and PI_BASE_ANCHOR
       Git worktrees into the named volume.
@@ -77,41 +92,27 @@ Commands:
       Show this help without contacting Docker.
 
 Environment:
-  RELIABILITY_CARD_ROOT=/absolute/path/to/.kk-studio/environments
-      One-card native kk-cli store provisioned under an isolated HOME with kk-cli daemon bind.
-      Use a trusted HTTPS Studio origin reachable from the container; the card root is mounted
-      read-write for its daemon lock and remains on the host after stack teardown.
+  RELIABILITY_PROJECT_NAME=name
+      Override the Compose project name (default: kk-studio-reliability).
+  RELIABILITY_APP_IMAGE / RELIABILITY_DAEMON_IMAGE
+      Use prebuilt images with up --skip-build.
   PI_ANCHOR=/path/to/pi
   PI_BASE_ANCHOR=/path/to/pi-base
 EOF
 }
 
 assert_safe_config() {
-  local config binds volumes
-  unset RELIABILITY_CARD_ROOT_VALIDATED
-  [ -n "$RELIABILITY_CARD_ROOT" ] || die "RELIABILITY_CARD_ROOT must point to a host-provisioned native kk-cli card store"
-  case "$RELIABILITY_CARD_ROOT" in
-    /*) ;;
-    *) die "RELIABILITY_CARD_ROOT must be absolute" ;;
-  esac
-  node "$REPO_ROOT/scripts/dev/verify/reliability/validate-card.mjs" \
-    "$RELIABILITY_CARD_ROOT" "$RELIABILITY_ENVIRONMENT_ID" "$RELIABILITY_ENV_NAME"
+  local config
   config=$(compose config)
   if grep -Eq 'TEST_MINIMAX|MINIMAX_(API_KEY|BASE_URL)' <<<"$config"; then
     die "expanded reliability Compose config contains a forbidden credential field"
   fi
-  binds=$(grep -c 'type: bind' <<<"$config" || true)
-  volumes=$(grep -c 'type: volume' <<<"$config" || true)
-  if [ "$binds" -ne 1 ] \
-    || ! grep -Fq "source: $RELIABILITY_CARD_ROOT" <<<"$config" \
-    || ! grep -Fq 'target: /workspace/.kk-studio/environments' <<<"$config" \
-    || [ "$volumes" -ne 1 ] \
-    || ! grep -Eq 'source: [^[:space:]]*daemon-workspace' <<<"$config" \
-    || ! grep -Fq 'target: /workspace' <<<"$config"; then
-    die "expanded reliability Compose config must contain only the named workspace volume and validated native card bind mount"
+  if ! grep -Fq "source: $STACK_TLS_DIR/ca.crt" <<<"$config" \
+    || ! grep -Fq 'target: /run/kk-studio-ca/ca.crt' <<<"$config" \
+    || ! grep -Fq 'target: /workspace' <<<"$config" \
+    || ! grep -Eq 'source: [^[:space:]]*daemon-workspace' <<<"$config"; then
+    die "expanded reliability Compose config must include the named daemon workspace and its read-only CA trust file"
   fi
-  RELIABILITY_CARD_ROOT_VALIDATED=true
-  export RELIABILITY_CARD_ROOT_VALIDATED
 }
 
 daemon_container_id() {
@@ -126,34 +127,101 @@ wait_app() {
   step "app healthy at $APP_URL"
 }
 
-print_environment_status() {
-  curl -fsS "$APP_URL/api/platform/environments" \
+studio_cookie() {
+  node --input-type=module -e '
+    const { loginStudio } = await import(process.argv[1]);
+    process.stdout.write(await loginStudio(process.argv[2]));
+  ' "$SCRIPT_DIR/../e2e/lib/http.mjs" "$APP_URL"
+}
+
+environment_status() {
+  local cookie=$1
+  printf 'Cookie: %s\n' "$cookie" \
+    | curl -fsS -H @- "$APP_URL/api/platform/environments" \
     | node "$REPO_ROOT/scripts/dev/verify/reliability/stack-probe.mjs" environment-status "$RELIABILITY_ENV_NAME"
 }
 
+environment_is_ready() {
+  local cookie=$1
+  printf 'Cookie: %s\n' "$cookie" \
+    | curl -fsS -H @- "$APP_URL/api/platform/environments" \
+    | node "$REPO_ROOT/scripts/dev/verify/reliability/stack-probe.mjs" environment-ready "$RELIABILITY_ENV_NAME"
+}
+
+print_environment_status() {
+  local cookie=$1
+  environment_status "$cookie"
+}
+
 wait_environment() {
-  stack_wait_environment \
-    "$APP_URL" \
-    "$RELIABILITY_ENV_NAME" \
-    "$REPO_ROOT/scripts/dev/verify/reliability/stack-probe.mjs" \
-    "Environment READY: $RELIABILITY_ENV_NAME" \
-    180 \
-    1
-  print_environment_status
+  local cookie=$1 attempt status
+  for ((attempt = 1; attempt <= ${RELIABILITY_WAIT_ATTEMPTS:-180}; attempt++)); do
+    if environment_is_ready "$cookie" >/dev/null 2>&1; then
+      print_environment_status "$cookie"
+      return 0
+    fi
+    status=$(environment_status "$cookie" 2>/dev/null || true)
+    sleep 1
+  done
+  die "timed out waiting for Environment READY: $RELIABILITY_ENV_NAME (last status='${status:-unknown}')"
 }
 
 up_stack() {
-  stack_require_docker
+  local skip_build=false sync_minimax=false arg cookie
+  while [ "$#" -gt 0 ]; do
+    arg=$1
+    shift
+    case "$arg" in
+      --skip-build) skip_build=true ;;
+      --sync-minimax) sync_minimax=true ;;
+      *) die "unknown up option: $arg" ;;
+    esac
+  done
+
+  # The bind helper also checks Docker locally; keep the named command check visible to this CLI.
+  require_cmd docker
+  stack_check_local_docker
   require_cmd curl
   require_cmd node
+  if [ -n "$(compose ps --all --quiet 2>/dev/null)" ]; then
+    die "Compose project $PROJECT_NAME already has containers; inspect it or select another RELIABILITY_PROJECT_NAME"
+  fi
+
+  stack_create_tls
+  TLS_CREATED=true
+  export STACK_TLS_DIR
   assert_safe_config
-  # 长期手工栈：由 Compose 构建 app/daemon，只有显式 down 才销毁；不套用一次性栈的删卷清理。
-  step "building and starting Compose project $PROJECT_NAME"
-  compose up --detach --build
+
+  if [ "$skip_build" = false ]; then
+    step "building reliability app and daemon images"
+    compose build reliability-app daemon
+  else
+    step "skipping app/daemon image builds (--skip-build)"
+  fi
+
+  UP_OWNED_STACK=true
+  step "starting reliability app and TLS ingress"
+  compose up --detach reliability-app daemon-ingress
   wait_app
-  wait_environment
-  step "synchronizing optional MiniMax E2E credentials (secret values are never printed)"
-  node "$SYNC_MINIMAX_CREDENTIALS" --backend-url "$APP_URL"
+  step "initializing private daemon workspace"
+  compose up workspace-init
+
+  step "binding Environment $RELIABILITY_ENV_NAME through $CONTAINER_HTTPS_ORIGIN"
+  stack_bind_environment "https://127.0.0.1:$RELIABILITY_INGRESS_PORT" daemon "$CONTAINER_HTTPS_ORIGIN" "$RELIABILITY_ENV_NAME"
+
+  step "starting reliability daemon"
+  compose up --detach daemon
+  cookie=$(studio_cookie)
+  wait_environment "$cookie"
+
+  if [ "$sync_minimax" = true ] \
+    && { [ -n "${TEST_MINIMAX_BASE_URL:-}" ] || [ -n "${TEST_MINIMAX_API_KEY:-}" ]; }; then
+    step "synchronizing requested MiniMax credentials (secret values are never printed)"
+    node "$SYNC_MINIMAX_CREDENTIALS" --backend-url "$APP_URL"
+  fi
+  UP_OWNED_STACK=false
+  TLS_CREATED=false
+  step "reliability stack is ready at $APP_URL"
 }
 
 require_clean_anchor() {
@@ -374,14 +442,14 @@ inspect_stack() {
   require_cmd node
   assert_safe_config
 
-  local container_id uid
+  local container_id uid cookie
   container_id=$(daemon_container_id)
   uid=$(compose exec --no-TTY --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" daemon id -u)
   [[ "$uid" =~ ^[0-9]+$ ]] || die "daemon uid is not numeric"
   [ "$uid" -ne 0 ] || die "daemon is running as root"
   printf 'daemon_uid=%s\n' "$uid"
 
-  docker inspect "$container_id" | node "$REPO_ROOT/scripts/dev/verify/reliability/stack-probe.mjs" daemon-mount
+  docker inspect "$container_id" | STACK_TLS_DIR="$STACK_TLS_DIR" node "$REPO_ROOT/scripts/dev/verify/reliability/stack-probe.mjs" daemon-mount
 
   compose exec --no-TTY --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" daemon bash -c '
 set -euo pipefail
@@ -405,7 +473,7 @@ daemon=/opt/kk-studio/daemon/kk-cli
 [ -x "$daemon" ] || { echo "ERROR: Daemon executable is missing: $daemon" >&2; exit 1; }
 [ -f /opt/kk-studio/daemon/runtime/code-server/out/node/entry.js ] \
   || { echo "ERROR: code-server runtime entry is missing" >&2; exit 1; }
-"$daemon" daemon check "$KK_STUDIO_DAEMON_ENVIRONMENT_ID" --card-root /workspace/.kk-studio/environments
+"$daemon" daemon check "$KK_STUDIO_DAEMON_ENVIRONMENT_NAME" --card-root /workspace/.kk-studio/environments
 command -v java >/dev/null 2>&1 && { echo "ERROR: the daemon image must not ship a JRE" >&2; exit 1; }
 printf "go-daemon=ready rg=absent fd=absent jre=absent workspace_writable=true\n"
 node --version
@@ -413,8 +481,9 @@ npm --version
 git --version
 bash --version | head -n 1
 '
-  environment_is_ready || die "public Environment API does not show READY"
-  print_environment_status
+  cookie=$(studio_cookie)
+  environment_is_ready "$cookie" || die "authenticated Environment API does not show READY"
+  print_environment_status "$cookie"
   step "isolation inspection passed"
 }
 
@@ -425,7 +494,7 @@ smoke_tools() {
   step "running Daemon CLI smoke inside the Daemon image"
   docker exec --interactive --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" \
     "$container_id" /opt/kk-studio/daemon/kk-cli \
-    daemon check "$RELIABILITY_ENVIRONMENT_ID" --card-root /workspace/.kk-studio/environments
+    daemon check "$RELIABILITY_ENV_NAME" --card-root /workspace/.kk-studio/environments
 }
 
 safe_status() {
@@ -438,7 +507,9 @@ status_stack() {
   safe_status
   if command -v curl >/dev/null 2>&1 \
     && curl -fsS "$APP_URL/actuator/health" >/dev/null 2>&1; then
-    print_environment_status
+    local cookie
+    cookie=$(studio_cookie)
+    print_environment_status "$cookie"
   fi
 }
 
@@ -457,6 +528,7 @@ logs_stack() {
 }
 
 down_stack() {
+  stack_check_local_docker
   # 与 up 不同，down 只要求 docker CLI：不为单条清理命令额外探测 daemon/Compose 状态。
   require_cmd docker
   case "${1-}" in
@@ -465,6 +537,7 @@ down_stack() {
       ;;
     --volumes)
       stack_down true
+      stack_delete_tls
       ;;
     *)
       die "down accepts only optional --volumes"
@@ -479,8 +552,7 @@ fi
 
 case "$command" in
   up)
-    [ "$#" -eq 0 ] || die "up accepts no arguments"
-    up_stack
+    up_stack "$@"
     ;;
   snapshot)
     [ "$#" -eq 0 ] || die "snapshot accepts no arguments"
@@ -504,6 +576,10 @@ case "$command" in
     ;;
   logs)
     logs_stack "$@"
+    ;;
+  tls-ca)
+    [ -f "$STACK_TLS_DIR/ca.crt" ] || die 'no running reliability test CA'
+    printf '%s\n' "$STACK_TLS_DIR/ca.crt"
     ;;
   status)
     [ "$#" -eq 0 ] || die "status accepts no arguments"

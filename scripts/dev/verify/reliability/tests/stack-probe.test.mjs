@@ -15,11 +15,11 @@ const probe = (args, input, env = {}) =>
     env: { ...process.env, ...env },
   })
 const workspace = { Type: 'volume', Destination: '/workspace', Name: 'vol', RW: true }
-const cardRoot = '/host/private/card-store'
-const cardMount = {
-  Type: 'bind', Source: cardRoot, Destination: '/workspace/.kk-studio/environments', RW: true,
+const tlsDirectory = '/tmp/reliability-tls'
+const caMount = {
+  Type: 'bind', Source: `${tlsDirectory}/ca.crt`, Destination: '/run/kk-studio-ca/ca.crt', RW: false,
 }
-const validatedCardEnv = { RELIABILITY_CARD_ROOT_VALIDATED: 'true', RELIABILITY_CARD_ROOT: cardRoot }
+const tlsEnv = { STACK_TLS_DIR: tlsDirectory }
 
 test('test intent: environment readiness needs READY and ready=true', () => {
   const rows = (row) => [{ name: 'env', ...row }]
@@ -43,17 +43,17 @@ test('test intent: the daemon workspace is exactly one named volume', () => {
   }
 })
 
-test('test intent: daemon mount guard allows only its validated card bind and named workspace volume', () => {
-  const valid = probe(['daemon-mount'], [{ Mounts: [workspace, cardMount] }], validatedCardEnv)
-  assert.equal(valid.stdout, 'daemon_mount=volume:/workspace bind:/workspace/.kk-studio/environments writable=true\n')
-  const failure = (mounts, env = validatedCardEnv) => probe(['daemon-mount'], [{ Mounts: mounts }], env).stderr
-  assert.equal(failure([workspace, cardMount], {}), 'reliability native card root was not validated before inspecting mounts\n')
-  assert.equal(failure([workspace, { ...cardMount, Source: '/other/cards' }]), 'daemon card bind does not match the validated native card root and target\n')
-  assert.equal(failure([workspace, { ...cardMount, Destination: '/other' }]), 'daemon card bind does not match the validated native card root and target\n')
-  assert.equal(failure([workspace, { ...cardMount, RW: false }]), 'daemon native card bind must be writable for its per-card lock\n')
-  assert.match(failure([workspace, cardMount, { ...cardMount, Source: '/extra' }]), /expected one workspace volume and one validated card bind, found 3 mounts/)
-  assert.equal(failure([{ ...workspace, Name: '' }, cardMount]), 'daemon workspace must be a named volume mounted at /workspace\n')
-  assert.equal(failure([{ ...workspace, RW: false }, cardMount]), 'daemon workspace volume is not writable\n')
+test('test intent: daemon mount guard permits only its named workspace and read-only generated CA', () => {
+  const valid = probe(['daemon-mount'], [{ Mounts: [workspace, caMount] }], tlsEnv)
+  assert.equal(valid.stdout, 'daemon_mount=volume:/workspace ca:/run/kk-studio-ca/ca.crt readonly=true\n')
+  const failure = (mounts, env = tlsEnv) => probe(['daemon-mount'], [{ Mounts: mounts }], env).stderr
+  assert.equal(failure([workspace, caMount], {}), 'daemon CA bind does not match the generated trust file\n')
+  assert.equal(failure([workspace, { ...caMount, Source: '/other/ca.crt' }]), 'daemon CA bind does not match the generated trust file\n')
+  assert.equal(failure([workspace, { ...caMount, Destination: '/other' }]), 'daemon CA bind does not match the generated trust file\n')
+  assert.equal(failure([workspace, { ...caMount, RW: true }]), 'daemon CA bind must be read-only\n')
+  assert.match(failure([workspace, caMount, { ...caMount, Source: '/extra' }]), /expected one named workspace and one CA bind, found 3 mounts/)
+  assert.equal(failure([{ ...workspace, Name: '' }, caMount]), 'daemon workspace must be a named volume mounted at /workspace\n')
+  assert.equal(failure([{ ...workspace, RW: false }, caMount]), 'daemon workspace volume is not writable\n')
 })
 
 test('test intent: compose status accepts an array, a single object or NDJSON, sorted by service', () => {

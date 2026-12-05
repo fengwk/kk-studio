@@ -1,23 +1,21 @@
-name: kk-studio-distributed
+name: z0-distributed-stack
 
 # 双节点分布式 E2E 测试栈（免费 mock topology）。
 #
 # 网络不变量（scripts/dev/verify/e2e/validate-distributed.mjs 静态验证）：
 # - postgres / minio / http-mock 同时加入 node-a-db 与 node-b-db 两个隔离网络；
-# - app-a 只加入 node-a-db + daemon-a + app-ingress-a，app-b 只加入 node-b-db
-#   + daemon-b + app-ingress-b；daemon-a / daemon-b 各只加入自己的 daemon 网络；
-# - 任何网络都不同时包含 app-a 与 app-b，两节点之间没有 DNS/IP 路径；
-# - 数据库网络是 internal，app 的宿主端口只通过各自的 ingress 网络发布。
+# - app-a / app-b remain on separate node DB, daemon, and app-ingress networks; only the
+#   TLS ingress joins both app-ingress networks and routes to each App on explicit listeners;
+# - daemon-a / daemon-b each join only their own daemon network; daemon-c has its own network;
+# - database networks are internal and published app ports bind only to loopback.
 #
 # 复用约束：app 镜像用 deploy/local/Dockerfile，daemon 镜像用
 # deploy/reliability/daemon.Dockerfile，HTTP mock 直接挂载 deploy/test/mock，
 # 不复制任何实现。两个 App 共享同一 PostgreSQL database 与 MinIO bucket。
 #
-# daemon-a/b/c use host-provisioned native kk-cli cards. Each card root is validated and
-# mounted only into its owning Daemon; each card must contain a trusted HTTPS Studio origin
-# reachable from host and container. No bind code or token is exchanged over internal HTTP.
-# Host MiniMax credentials remain outside this stack; real providers are only synced by the
-# explicit --real path in scripts/dev/verify/e2e/run.sh.
+# Daemons use named environments provisioned in their private workspace volumes. Host MiniMax
+# credentials remain outside this stack; real providers are only synced by the explicit --real
+# path in scripts/dev/verify/e2e/run.sh.
 
 x-app-build: &app-build
   context: ../..
@@ -78,7 +76,7 @@ services:
     build:
       context: ../dependencies/minio-client
     image: kk-studio-minio-client:RELEASE.2025-04-16T18-13-26Z
-    pull_policy: build
+    pull_policy: missing
     restart: "no"
     depends_on:
       minio:
@@ -143,6 +141,7 @@ services:
     stop_grace_period: 120s
     environment: &app-environment
       SPRING_PROFILES_ACTIVE: e2e
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
       SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 100s
       KK_STUDIO_DB_URL: jdbc:postgresql://postgres:5432/kk_studio_distributed
       KK_STUDIO_DB_USER: kk_studio
@@ -159,10 +158,14 @@ services:
       KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY: /app/execution-exits
       KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT: 10s
       KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION: 10s
+      SPRING_APPLICATION_JSON: >-
+        {"kk-studio":{"cluster":{"internal-url":"https://daemon-ingress:8444","secret":"${DISTRIBUTED_CLUSTER_TEST_SECRET:-distributed-cluster-test-only}"}}}
+      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/tls/truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit
     ports:
       - "127.0.0.1:${DISTRIBUTED_APP_A_PORT:-18082}:8080"
     volumes:
       - execution-exits-a:/app/execution-exits
+      - ${STACK_TLS_DIR:-/dev}/truststore.p12:/tls/truststore.p12:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -182,11 +185,15 @@ services:
     image: ${DISTRIBUTED_APP_IMAGE:-kk-studio-app:distributed}
     init: true
     stop_grace_period: 120s
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      SPRING_APPLICATION_JSON: >-
+        {"kk-studio":{"cluster":{"internal-url":"https://daemon-ingress:8445","secret":"${DISTRIBUTED_CLUSTER_TEST_SECRET:-distributed-cluster-test-only}"}}}
     ports:
       - "127.0.0.1:${DISTRIBUTED_APP_B_PORT:-18083}:8080"
     volumes:
       - execution-exits-b:/app/execution-exits
+      - ${STACK_TLS_DIR:-/dev}/truststore.p12:/tls/truststore.p12:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -231,14 +238,13 @@ services:
         condition: service_completed_successfully
     user: "${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}"
     environment:
-      KK_STUDIO_DAEMON_ENVIRONMENT_ID: ${DISTRIBUTED_ENV_A_ID:-33333333-3333-3333-3333-333333333333}
+      KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${DISTRIBUTED_ENV_A_NAME:-distributed-a}
+      SSL_CERT_FILE: /tls/ca.crt
+      SSL_CERT_DIR: /tls
+      HOME: /workspace
     volumes:
       - daemon-workspace-a:/workspace
-      - type: bind
-        source: ${DISTRIBUTED_CARD_ROOT_A:-/dev/null}
-        target: /workspace/.kk-studio/environments
-        bind:
-          create_host_path: false
+      - ${STACK_TLS_DIR:-/dev}/ca.crt:/tls/ca.crt:ro
     networks:
       - daemon-a
 
@@ -252,25 +258,31 @@ services:
         condition: service_completed_successfully
     user: "${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}"
     environment:
-      KK_STUDIO_DAEMON_ENVIRONMENT_ID: ${DISTRIBUTED_ENV_B_ID:-44444444-4444-4444-4444-444444444444}
+      KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${DISTRIBUTED_ENV_B_NAME:-distributed-b}
+      SSL_CERT_FILE: /tls/ca.crt
+      SSL_CERT_DIR: /tls
+      HOME: /workspace
     volumes:
       - daemon-workspace-b:/workspace
-      - type: bind
-        source: ${DISTRIBUTED_CARD_ROOT_B:-/dev/null}
-        target: /workspace/.kk-studio/environments
-        bind:
-          create_host_path: false
+      - ${STACK_TLS_DIR:-/dev}/ca.crt:/tls/ca.crt:ro
     networks:
       - daemon-b
 
-  # L4 TCP 转发中转：只接受来自 daemon-c 的连接，依次尝试连接 app-a、app-b，供 daemon-c 故障接管。
+  # TLS ingress bridges app-ingress-a/b on explicit HTTPS listeners. App containers do not
+  # join each other's app-ingress network; the proxy is the intentional shared route.
   daemon-ingress:
-    image: node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+    image: nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
     init: true
-    command: ["node", "/app/daemon-ingress.mjs"]
+    ports:
+      - "127.0.0.1:${DISTRIBUTED_HTTPS_A_PORT:-18482}:8446"
+      - "127.0.0.1:${DISTRIBUTED_HTTPS_B_PORT:-18483}:8447"
     volumes:
-      - ./daemon-ingress.mjs:/app/daemon-ingress.mjs:ro
+      - ./nginx.conf.template:/etc/nginx/conf.d/distributed.conf:ro
+      - ${STACK_TLS_DIR:-/dev}/server.crt:/tls/server.crt:ro
+      - ${STACK_TLS_DIR:-/dev}/server.key:/tls/server.key:ro
     networks:
+      - app-ingress-a
+      - app-ingress-b
       - daemon-a
       - daemon-b
       - daemon-c
@@ -279,7 +291,6 @@ services:
     image: ${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}
     init: true
     depends_on:
-      # daemon-c has its own host-provisioned card and uses the resilient control ingress.
       app-a:
         condition: service_healthy
       daemon-ingress:
@@ -288,14 +299,13 @@ services:
         condition: service_completed_successfully
     user: "${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}"
     environment:
-      KK_STUDIO_DAEMON_ENVIRONMENT_ID: ${DISTRIBUTED_ENV_C_ID:-55555555-5555-5555-5555-555555555555}
+      KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${DISTRIBUTED_ENV_C_NAME:-distributed-c}
+      SSL_CERT_FILE: /tls/ca.crt
+      SSL_CERT_DIR: /tls
+      HOME: /workspace
     volumes:
       - daemon-workspace-c:/workspace
-      - type: bind
-        source: ${DISTRIBUTED_CARD_ROOT_C:-/dev/null}
-        target: /workspace/.kk-studio/environments
-        bind:
-          create_host_path: false
+      - ${STACK_TLS_DIR:-/dev}/ca.crt:/tls/ca.crt:ro
     networks:
       - daemon-c
 

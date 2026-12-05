@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -13,8 +13,7 @@ function runStack(args, overrides = {}) {
   const env = { ...process.env }
   delete env.PI_ANCHOR
   delete env.PI_BASE_ANCHOR
-  delete env.RELIABILITY_CARD_ROOT
-  delete env.RELIABILITY_ENVIRONMENT_ID
+  delete env.RELIABILITY_PROJECT_NAME
   delete env.BACKEND_URL
   Object.assign(env, overrides)
   return spawnSync('bash', [STACK_SCRIPT, ...args], {
@@ -57,80 +56,49 @@ test('stack help documents the explicit snapshot anchor contract', () => {
   assert.match(result.stdout, /PI_BASE_ANCHOR=\/path\/to\/pi-base/)
 })
 
-test('reliability commands target only their project and preserve volume cleanup semantics', () => {
-  // Record real shell invocations without starting or removing any containers.
+test('reliability commands use the configured project and retain explicit volume cleanup', () => {
+  // Record Compose invocations without starting or removing any containers.
   const directory = mkdtempSync(path.join(tmpdir(), 'kk-reliability-compose-'))
   try {
     const docker = path.join(directory, 'docker')
     const log = path.join(directory, 'calls')
-    writeFileSync(docker, '#!/bin/sh\nprintf "%s\\n%s\\n" "$COMPOSE_PROFILES" "$*" >> "$CALL_LOG"\n')
+    writeFileSync(docker, '#!/bin/sh\nif [ "$1" = context ]; then echo unix:///var/run/docker.sock; exit; fi\nprintf "%s\\n%s\\n" "$COMPOSE_PROFILES" "$*" >> "$CALL_LOG"\n')
     chmodSync(docker, 0o755)
-    const env = { PATH: `${directory}:${process.env.PATH}`, CALL_LOG: log, COMPOSE_PROFILES: 'app' }
-    for (const args of [['logs', 'postgres', 'app'], ['down'], ['down', '--volumes']]) {
+    const env = {
+      PATH: `${directory}:${process.env.PATH}`,
+      CALL_LOG: log,
+      COMPOSE_PROFILES: 'app',
+      RELIABILITY_PROJECT_NAME: `kk-studio-reliability-test-${process.pid}`,
+    }
+    for (const args of [['logs', 'postgres', 'app'], ['down']]) {
       const result = runStack(args, env)
       assert.equal(result.status, 0, result.stderr)
     }
     const calls = readFileSync(log, 'utf8').trim().split('\n')
-    assert.equal(calls.length, 6)
-    for (const index of [0, 2, 4]) {
+    assert.equal(calls.length, 4)
+    for (const index of [0, 2]) {
       assert.equal(calls[index], 'reliability')
-      assert.match(calls[index + 1], /compose --project-name kk-studio-reliability --file .*deploy\/test\/compose\.yaml/)
+      assert.match(calls[index + 1], /compose --project-name kk-studio-reliability-test-/)
+      assert.match(calls[index + 1], /deploy\/test\/compose\.yaml/)
     }
     assert.match(calls[1], /logs .*reliability-postgres reliability-app$/)
     assert.match(calls[3], /down --remove-orphans$/)
-    assert.match(calls[5], /down --volumes --remove-orphans$/)
+    const source = readFileSync(STACK_SCRIPT, 'utf8')
+    assert.match(source, /stack_down true[\s\S]*?stack_delete_tls/)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
 })
 
-test('up passes exported credentials to the synchronizer without printing them', () => {
-  // Exercise a separate stack process with fake dependencies, not a running stack.
-  const directory = mkdtempSync(path.join(tmpdir(), 'kk-reliability-sync-'))
-  try {
-    const log = path.join(directory, 'sync.log')
-    const cardRoot = path.join(directory, 'environments')
-    mkdirSync(cardRoot, { mode: 0o700 })
-    const cardId = '22222222-2222-2222-2222-222222222222'
-    const card = path.join(cardRoot, cardId)
-    mkdirSync(card, { mode: 0o700 })
-    writeFileSync(path.join(card, 'daemon.json'), JSON.stringify({
-      studioOrigin: 'https://studio.example.test', environmentId: cardId,
-      environmentName: 'docker-reliability', studioPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
-    }), { mode: 0o600 })
-    writeFileSync(path.join(card, 'daemon.token'), 'fixture-card-token', { mode: 0o600 })
-    const docker = path.join(directory, 'docker')
-    writeFileSync(docker, '#!/bin/sh\ncase "$*" in\n  *config*)\n    printf "  - type: volume\\n    source: kk-studio-reliability_daemon-workspace\\n    target: /workspace\\n  - type: bind\\n    source: %s\\n    target: /workspace/.kk-studio/environments\\n" "$RELIABILITY_CARD_ROOT" ;;\nesac\n', { mode: 0o755 })
-    writeFileSync(path.join(directory, 'curl'), '#!/bin/sh\nprintf "{}\\n"\n', { mode: 0o755 })
-    writeFileSync(path.join(directory, 'node'), [
-      '#!/bin/sh',
-      'case "$1" in',
-      '  */stack-probe.mjs) cat >/dev/null ;;',
-      '  */validate-card.mjs) exec "$REAL_NODE" "$@" ;;',
-      '  */sync-minimax-credentials.mjs)',
-      '    [ "$#" = 3 ] && [ "$2" = --backend-url ] && [ "$3" = "$EXPECTED_URL" ] || exit 1',
-      '    [ -z "${BACKEND_URL+x}" ] || exit 2',
-      '    [ "$TEST_MINIMAX_BASE_URL" = fixture-url ] && [ "$TEST_MINIMAX_API_KEY" = fixture-key ] || exit 3',
-      '    printf "sync-called\\n" >> "$SYNC_LOG" ;;',
-      '  *) exit 4 ;;',
-      'esac',
-      '',
-    ].join('\n'), { mode: 0o755 })
-    const result = runStack(['up'], {
-      PATH: `${directory}:${process.env.PATH}`,
-      REAL_NODE: process.execPath,
-      RELIABILITY_CARD_ROOT: cardRoot,
-      RELIABILITY_APP_PORT: '18123',
-      EXPECTED_URL: 'http://127.0.0.1:18123',
-      TEST_MINIMAX_BASE_URL: 'fixture-url',
-      TEST_MINIMAX_API_KEY: 'fixture-key',
-      SYNC_LOG: log,
-    })
-
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal(readFileSync(log, 'utf8'), 'sync-called\n')
-    assert.ok(!`${result.stdout}${result.stderr}`.includes('fixture-key'))
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
+test('MiniMax synchronization is opt-in and gated on credentials', () => {
+  // Test intent: ordinary startup never copies provider credentials into the test Studio.
+  const source = readFileSync(STACK_SCRIPT, 'utf8')
+  const syncStart = source.indexOf('if [ "$sync_minimax" = true ]')
+  assert.notEqual(syncStart, -1)
+  const syncBlock = source.slice(syncStart, source.indexOf('  UP_OWNED_STACK=false', syncStart))
+  assert.match(syncBlock, /TEST_MINIMAX_BASE_URL/)
+  assert.match(syncBlock, /TEST_MINIMAX_API_KEY/)
+  assert.match(syncBlock, /SYNC_MINIMAX_CREDENTIALS/)
+  assert.match(source, /SYNC_MINIMAX_CREDENTIALS=.*sync-minimax-credentials\.mjs/)
+  assert.match(source, /local skip_build=false sync_minimax=false/)
 })

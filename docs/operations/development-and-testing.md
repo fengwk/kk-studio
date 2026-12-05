@@ -8,9 +8,9 @@
 
 | 工具 | 用途与约束 |
 | --- | --- |
-| JDK 21 | 所有 Maven 命令显式使用 `JAVA_HOME_21`；根 POM 的 `maven.compiler.release` 是 `21` |
+| JDK 21 | 所有 Maven 命令显式使用 `JAVA_HOME_21`；根 POM 的 `maven.compiler.release` 是 `21`。可靠性与分布式栈的 TLS truststore 使用 `JAVA_HOME`，运行前设为本机 JDK 21（例如 `/usr/local/opt/jdk21`） |
 | Maven | 通过 `mvn` 可用；[`scripts/dev/app.sh`](../../scripts/dev/app.sh)、[`scripts/dev/verify/e2e/lib.sh`](../../scripts/dev/verify/e2e/lib.sh)、[`scripts/dev/verify/supply-chain/run.sh`](../../scripts/dev/verify/supply-chain/run.sh) 优先取 `JAVA_HOME_21`，否则取 `JAVA_HOME`，检查 java 可执行但不检查版本号，调用方须确保为 21；[`regression.sh`](../../scripts/dev/verify/reliability/regression.sh) 只接受 `JAVA_HOME_21` 并校验版本 |
-| Node 与 npm | Frontend 依赖由 [`package-lock.json`](../../frontend/package-lock.json) 固定；`distribution` profile 会自动安装 Node `v24.21.0` 与 npm `11.9.0` |
+| Node 与 npm | Frontend 依赖由 [`package-lock.json`](../../frontend/package-lock.json) 固定；`distribution` profile 会自动安装 Node `v24.21.0` 与 npm `11.9.0`；运行可靠性/分布式栈前执行 `npm --prefix frontend ci`，安装 browser relay bundle 所需的链接包 |
 | Docker 与 Compose v2 | 本地栈、测试栈、性能基线和镜像扫描需要 |
 | 媒体工具 | 宿主运行媒体探针与上传测试时，PATH 需包含 `ffprobe` 和下方编译的 `kk-studio-heif-probe` |
 | `curl`、`jq`、`lsof` | [scripts/dev/app.sh](../../scripts/dev/app.sh) 的启动硬依赖；端口与健康探测使用 lsof/curl |
@@ -463,13 +463,19 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 | `--level L1\|L2\|L3\|L4\|L5` | 过滤 API level，可重复；UI 不受此过滤器影响 |
 | `--list` / `--docs` | 列出完整已注册的 API case、level 和 `requires`；`--docs` 另打印逐项契约。不启动栈或运行 case，也不列出 UI case。与 `--real-model` 并用时仍展示完整 inventory，不因模型选择裁剪清单 |
 
-### 双节点 `--distributed` 的卡片准备
+### 双节点 `--distributed` 栈
 
-分布式 Compose 需要由操作者在运行前准备三张已绑定卡片，分别指定 `DISTRIBUTED_CARD_ROOT_A`、`DISTRIBUTED_CARD_ROOT_B`、`DISTRIBUTED_CARD_ROOT_C`。每个根目录独立、owner-private，只包含各自 Environment UUID 的卡片；每张卡片在不同的隔离 HOME 下通过 `kk-cli daemon bind --studio <trusted-https-origin> --env <uuid> --card-root <absolute-root>` 预先绑定。origin 必须从宿主与对应容器可达，内部 Compose HTTP App 地址不属于可用于 bind 的可信 HTTPS 通道。不得配置或传递 registration token 环境变量。
+运行分布式用例前执行 `npm --prefix frontend ci` 并将 `JAVA_HOME=/usr/local/opt/jdk21`（或本机 JDK 21 路径）设为环境变量。`distributed.sh up` 为本次运行生成临时 CA 和服务端证书，经受信 HTTPS 申请绑定码，再通过标准输入交给真实 `kk-cli daemon bind`；三张卡片只写入各自的 Daemon 私有卷。普通 HTTP API 默认绑定 loopback `18082`/`18083`，独立 TLS 入口默认绑定 `18482`/`18483`。端口、TLS、named volume 与手动生命周期见[部署与运行](deployment.md#deploydistributed双节点零-app-to-app-网络栈)。
 
-对应身份变量为 `DISTRIBUTED_ENV_A_ID` / `_B_ID` / `_C_ID` 与 `DISTRIBUTED_ENV_A_NAME` / `_B_NAME` / `_C_NAME`；默认值分别是 ID `33333333-3333-3333-3333-333333333333`、`44444444-4444-4444-4444-444444444444`、`55555555-5555-5555-5555-555555555555`，名称 `distributed-a`、`distributed-b`、`distributed-c`。启动器先验证三份卡片 root、UUID/名称及 HTTPS trust anchor，再检查 Compose，按需构建镜像并启动服务，等待两个 App health 后等待三张卡片 READY。`--skip-build` 不跳过这些前置校验与就绪检查。完整端口与网络拓扑见[部署与运行](deployment.md#deploydistributed双节点零-app-to-app-网络栈)。
+API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、租约路由、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转和租约换主。可信中转用例在节点 A 签发票据，经节点 B 连接目标 Daemon，验证内层 Noise 的 `file` 回显。换主用例停止 Daemon C 的原所有者节点，检查新代次 READY、旧票据被拒绝和已受理 FILE 流中断，再显式申请新票据验证新路由。运行这两项 L5 回归：
 
-API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
+```bash
+./scripts/dev/verify/e2e/run.sh --distributed \
+  --only distributed-trusted-relay \
+  --only distributed-lease-generation-failover
+```
+
+API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
 
 默认 L1 覆盖工作区会话创建、同会话分支与跨会话分叉（`thread.workspace_session_branch_fork`），以及 Environment 绑定码签发、无 Cookie 的绑定兑换成功与同码重放拒绝（`environment.bind_code_install_scripts`）、定时任务立即运行与记录分页、Session/Canvas 附件持有校验、同源附件流及双用户隔离。共享 Workspace 的授权验收区分管理员、已分配成员和非成员，并核对成员变化后的列表刷新和撤权；具体已注册用例以矩阵输出为准。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。`thread.queued_command_batch` 使用本地受控 Provider mock 验证 workspace `threads` 事件的目录版本及公开 Thread 摘要。`canvas.storage_upload_contract` 还验证 MinIO 预签名响应的附件模式、UTF-8 文件名和拒绝未经授权的取址。L3 真实分支先在工作区创建空闲分支，再通过 Thread 命令批续写。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出
 精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
@@ -504,7 +510,7 @@ Backend 只连接本次 Compose 项目创建的数据库 `kk_studio_e2e_matrix` 
 `E2E_WORK_DIR` 默认 `runtime/e2e`；工具 case 的任务工作目录默认是其下的 `environment`（fixture
 路径与 Tool 调用的 `workdir` 都由它派生，不是 Daemon 配置），可由 `DAEMON_ENV_ROOT` 覆盖。
 
-`--with-tools` 会启动一个绑定卡片的 Daemon。每次 E2E run 使用独立 `DAEMON_CARD_HOME`（默认位于 `$E2E_WORK_DIR` 下）与原生卡片根；如果对应 UUID 卡片尚不存在，脚本先通过绑定码 helper 签发一次性码，再经 stdin 交给 `kk-cli daemon bind`，然后以前台管理之外的进程运行 `kk-cli daemon start <UUID> --card-root <card-root>` 并等待 READY。绑定使用当前本机 E2E Studio URL；这不是 distributed/reliability 容器的内部 HTTP bind 流程。
+`--with-tools` 会启动宿主单实例 E2E 使用的 Daemon。每次 E2E run 使用独立 `DAEMON_CARD_HOME`（默认位于 `$E2E_WORK_DIR` 下）与原生卡片根；如果对应 UUID 卡片尚不存在，脚本先通过绑定码 helper 签发一次性码，再经 stdin 交给 `kk-cli daemon bind`，然后运行 `kk-cli daemon start <UUID> --card-root <card-root>` 并等待 READY。此宿主单实例流程使用本机 E2E Studio URL；distributed/reliability 栈则在容器内创建 named-volume 卡片并通过栈内 HTTPS 绑定。
 
 | 变量 | 默认 | 作用 |
 | --- | --- | --- |
@@ -636,8 +642,7 @@ Seedance prepare-only smoke 不走 E2E 隔离栈，会访问真实 OpenCLI Hub�
 ### 分布式双节点栈
 
 `--distributed` 启停 [deploy/distributed](../../deploy/distributed/compose.yaml) 的双 App/三 Daemon
-栈（含 `daemon-ingress` L4 TCP 中转），并在适用 case 上启用 L5；它完全免费，不读取宿主真实 Provider 凭据，也不改变默认单实例路径。
-栈的手工命令、端口、故障注入与清理语义见
+栈（临时 CA、独立 TLS ingress 与 named volumes），并在适用 case 上启用 L5；它完全免费，不读取宿主真实 Provider 凭据，也不改变默认单实例路径。需要检查的 L5 用例由 `--only` 选择；case 描述定义检查目标，不代表已通过或已完成故障重试。栈的手工命令、端口、TLS、故障注入与清理语义见
 [部署与运行](deployment.md#deploydistributed双节点零-app-to-app-网络栈)。
 
 ## 可靠性
@@ -664,8 +669,14 @@ XML 检查不是通用语法验证器，不能把这道门禁称为任意畸形 
 ### 隔离栈与真实 Agent 矩阵
 
 栈的 `up`/`status`/`logs`/`inspect`/`down` 生命周期与端口见
-[部署与运行](deployment.md#deployreliabilityapp--environment-daemon)。`up` 在有宿主
-`TEST_MINIMAX_*` 时同步该 credential pair；工具隔离由 `inspect` 断言。矩阵专用的准备命令是：
+[部署与运行](deployment.md#deployreliabilityapp--environment-daemon)。运行前安装 browser relay bundle 所需链接依赖并准备 JDK 21 TLS 工具：
+
+```bash
+npm --prefix frontend ci
+export JAVA_HOME=/usr/local/opt/jdk21
+```
+
+`up` 默认不使用 Provider；只有显式传入 `--sync-minimax` 且提供宿主 `TEST_MINIMAX_*` 时才同步凭据。它在栈内生成临时 CA/TLS，通过 stdin 将 binding code 交给真实 `kk-cli daemon bind`，并把卡片与工作区写入 named volume；不需要预置 card-root 或 HTTPS 服务。`tls-ca` 用于查看本次运行的临时 CA；`down --volumes` 会删除 Compose 数据卷和临时 TLS 文件。工具隔离由 `inspect` 断言。矩阵专用的准备命令是：
 
 ```bash
 ./scripts/dev/verify/reliability/stack.sh snapshot
@@ -676,7 +687,7 @@ XML 检查不是通用语法验证器，不能把这道门禁称为任意畸形 
 
 先把 `<case-id>` 替换为 inventory 中的实际值；`case-reset` 最后一项可选 `pi` 或 `pi-base`。
 `snapshot` 不猜测宿主目录，`PI_ANCHOR` 和 `PI_BASE_ANCHOR` 都必须显式指向 clean Git worktree。
-`kk-cli` 是该栈唯一的 Daemon 可执行文件，服务入口使用卡片选择式 `kk-cli daemon start <name|uuid>`。容器内卡片创建与授权引导遵循私有卡片绑定流程。
+`kk-cli` 是该栈唯一的 Daemon 可执行文件，服务入口使用卡片选择式 `kk-cli daemon start <name|uuid>`。Environment 卡片在 named volume 内创建；binding code 只经 stdin 传给 CLI，不输出 REST 内容或 code。
 
 真实 Agent runner 只在显式执行时调用 Provider：
 

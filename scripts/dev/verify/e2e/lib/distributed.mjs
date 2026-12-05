@@ -13,6 +13,18 @@ export const ENV_A_ID = '33333333-3333-3333-3333-333333333333'
 export const ENV_B_ID = '44444444-4444-4444-4444-444444444444'
 export const ENV_C_ID = '55555555-5555-5555-5555-555555555555'
 
+// Read the committed lease; the browser projection intentionally hides owner and generation.
+export function readDistributedReadyLease(environmentId) {
+  const sql = `SELECT owner_node_id, route_generation FROM environment_connection
+    WHERE environment_id = :'environment_id' AND status = 'READY' AND lease_until > now();`
+  const result = execFileSync('docker', ['exec', '-i', 'z0-distributed-stack-postgres-1', 'psql',
+    '-XAt', '-v', 'ON_ERROR_STOP=1', '-v', `environment_id=${environmentId}`, '-U', 'kk_studio',
+    '-d', 'kk_studio_distributed'], { input: sql, encoding: 'utf8', timeout: 10_000 }).trim()
+  if (!result) return null
+  const [owner, generation] = result.split('|')
+  return { owner, generation }
+}
+
 /**
  * 查询分布式 PostgreSQL 中各 Environment 的 owner 与状态。
  * 返回各节点的实例 ID 映射以及各环境当前的持有节点（'a'|'b'|null）。
@@ -24,7 +36,7 @@ export function queryDistributedEnvironmentOwners(options = {}) {
       'docker',
       [
         'exec',
-        'kk-studio-distributed-postgres-1',
+        'z0-distributed-stack-postgres-1',
         'psql',
         '-U',
         'kk_studio',
