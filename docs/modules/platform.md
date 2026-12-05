@@ -39,7 +39,7 @@ Common 定义通用发布与订阅契约，Platform Runtime 提供 `PostgresNoti
 
 实现使用两条 LISTEN 连接：高频 `harness_realtime` 与 `harness_stream_catchup` 由专用连接承载，所有其它控制类 topic 共用另一条连接。Work dispatcher 的周期 poll 保持启用，通知只降低唤醒延迟。
 
-Work 和 Harness 通过总线发布；系统设置、Environment、Plugin 配置及 Workspace / Canvas 失效在各自写入事务中直接发布 PostgreSQL 通知，接收都走总线。
+系统设置、Work 和 Harness 通过总线发布。系统设置 CAS 成功时在同一写事务中发布控制 topic `system_settings_changed`，payload 为写后行版本的十进制字符串（例如 `42`）。陈旧 CAS 或回滚不投递。通知及重连对账均触发权威回读，不以 payload 替换快照；写入节点提交后立即回读，不等待通知回环。
 
 ## 按用例定位源码
 
