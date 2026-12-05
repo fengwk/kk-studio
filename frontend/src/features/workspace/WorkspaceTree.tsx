@@ -27,6 +27,7 @@ export function WorkspaceTree({
   toggle,
   open,
   create,
+  createSession,
   treeVersion,
   createDirectory,
   rename,
@@ -45,6 +46,7 @@ export function WorkspaceTree({
   toggle: (id: string, force?: boolean) => void
   open: (row: TreeRow, anchor: HTMLElement) => void
   create: (kind: 'canvas', parentId: string) => void
+  createSession: (parentId?: string) => void
   treeVersion: string
   createDirectory: (request: TreeCreation<string | undefined>) => Promise<string>
   rename: (row: TreeRow, name: string) => Promise<void>
@@ -224,7 +226,7 @@ export function WorkspaceTree({
   }
   function activate(row: TreeRow, anchor: HTMLElement) {
     if (row.kind === 'folder' || row.children.length) toggle(row.id)
-    else if (row.kind !== 'session') open(row, anchor)
+    else open(row, anchor)
   }
   const editorLocked = Boolean(editing?.pending || editing?.newFolder?.frozen)
   function startCreate(parentId?: string) {
@@ -269,8 +271,12 @@ export function WorkspaceTree({
   }
   function menuItems(row: TreeRow): MenuItem[] {
     return [
-      ...(row.kind === 'folder' ? ([['canvas', 'workspace.newCanvas'], ['folder', 'workspace.newFolder']] as const)
-        .map(([kind, label]) => ({ label: t(label), disabled: kind === 'folder' && editorLocked, onSelect: () => { if (kind === 'folder') startCreate(row.id); else { setFilter(''); create(kind, row.id) } } })) : []),
+      ...(row.kind === 'folder' ? ([['canvas', t('workspace.newCanvas')], ['folder', t('workspace.newFolder')], ['session', t('workspace.scheduleNewSession')]] as const)
+        .map(([kind, label]) => ({ label, disabled: kind === 'folder' && editorLocked, onSelect: () => {
+          if (kind === 'folder') startCreate(row.id)
+          else if (kind === 'session') createSession(row.id)
+          else { setFilter(''); create(kind, row.id) }
+        } })) : []),
       { label: t('workspace.rename'), disabled: editorLocked, onSelect: () => startRename(row) },
       { label: t('workspace.delete'), onSelect: () => remove(row) },
     ]
@@ -280,6 +286,7 @@ export function WorkspaceTree({
     <div className="workspace-tree-tools">
       <TextInput type="search" aria-label={t('workspace.filter')} placeholder={t('workspace.filter')} value={filter} onChange={event => setFilter(event.target.value)} />
       <IconButton ref={createButton} className="workspace-touch" label={t('workspace.newFolder')} disabled={editorLocked} onClick={() => startCreate()}><Plus /></IconButton>
+      <IconButton className="workspace-touch" label={t('workspace.scheduleNewSession')} onClick={() => createSession()}><MessageCircle /></IconButton>
     </div>
     <div className="workspace-tree" role="tree" aria-label={t('workspace.directory')} ref={list}
       onPointerMove={event => {

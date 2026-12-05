@@ -138,7 +138,7 @@ flowchart TD
 | [platform/plugin-api](../platform/plugin-api/pom.xml) | 插件 SPI：身份、配置、按 User 隔离的凭据、资源、`PluginTool` 与产品贡献 | 删除 `harnessContributors()`；插件工具改为 `PluginTool` 贡献，不再依赖 harness-runtime |
 | [platform/daemon-server](../platform/daemon-server/pom.xml) | Daemon 接入：`MuxChannel` 端点、控制协议、中转、IDE 与 LocalAgent 的 Daemon 侧调用 | 删除 HTTP/2-over-WebSocket 与 `EnvironmentTunnel` |
 | [platform/runtime](../platform/runtime/pom.xml) | 账号、个人目录（Provider/Model/Agent）、Environment、插件宿主、Storage、通知、集群、Harness 存储与 Driver 适配、配置同步、系统设置 | 资产按 User 所有 |
-| apps/chat-space/（新，取代 apps/workspace） | ChatSpace、成员、共享、目录与排序、会话放置、定时任务；实现平台定义的窄查询和使用资格锁定端口 | 重写 |
+| apps/chat-space/ | ChatSpace、成员、共享、目录与排序、会话放置、定时任务；实现平台定义的窄查询和使用资格锁定端口 | 重写 |
 | [apps/canvas](../apps/canvas/pom.xml) | Canvas 图谱、命令、Function Run | Function Run 记录 Actor，使用 Actor 自己的 Plugin |
 | [apps/ide](../apps/ide/pom.xml) | IDE 视图、快照、同源网关 | 网关到 Daemon 改用 `MuxStream(ide)` |
 | [plugins](../plugins/pom.xml) | comfyui、media、opencli 提供 Canvas 函数；minimax-mavis 提供 `PluginTool` | 不再依赖 harness-runtime |

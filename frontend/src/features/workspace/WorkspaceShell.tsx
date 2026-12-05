@@ -9,6 +9,8 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { CanvasCreationDialog } from './CanvasCreationDialog'
+import { SessionCreationDialog } from './SessionCreationDialog'
+import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
 import { isVersionConflict } from './workspace-action-retry'
 import type { PaneRenderers, PaneOpenTarget } from './pane-target'
 import { PaneLayout } from './panes'
@@ -18,11 +20,12 @@ import { adaptChatSpaceTree } from './chat-space-tree'
 import { SpaceMenu } from './SpaceMenu'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
 import { SpaceEnvironments } from './SpaceEnvironments'
+import { SchedulesPanel } from './SchedulesPanel'
 import { useWorkspaceRealtime } from './useWorkspaceRealtime'
 import { useWorkspacePanes, type OpenTarget } from './useWorkspacePanes'
 import { DEFAULT_SIDEBAR_WIDTH, WorkspaceSidebar, type SidebarTab } from './WorkspaceSidebar'
 import { WorkspaceTree } from './WorkspaceTree'
-import { createCanvas, createGroup, deleteTreeRow, moveTreeRow, readCanvasRevision, renameTreeRow, type TreeDeletion } from './workspace-api'
+import { createCanvas, createChatSpaceSession, createGroup, deleteTreeRow, moveTreeRow, readCanvasRevision, renameTreeRow, type TreeDeletion } from './workspace-api'
 import { workspaceTreeQuery } from './workspace-tree-query'
 import './workspace-shell.css'
 
@@ -111,6 +114,7 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
   const [notice, setNotice] = useState<{ title: string; detail?: string | null }>()
   const report = useCallback((title: string) => setNotice({ title }), [])
   const [creation, setCreation] = useState<string>()
+  const [sessionCreation, setSessionCreation] = useState<{ groupId?: string }>()
   const [deletion, setDeletion] = useState<{ row: TreeRow; request: TreeDeletion; busy?: boolean; error?: string }>()
   const narrowTrigger = useRef<HTMLButtonElement>(null)
   const drawerClose = useRef<HTMLButtonElement>(null)
@@ -266,6 +270,10 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
   }
   function openRow(row: TreeRow, anchor: HTMLElement) {
     if (row.kind === 'canvas') open({ kind: 'canvas', canvasId: row.id }, anchor)
+    if (row.kind === 'session') {
+      const first = tree.items.find(item => item.harnessSessionId === row.id)?.branches?.[0]
+      if (first) open({ kind: 'thread', threadId: first.id }, anchor)
+    }
   }
   const toggle = useCallback((id: string, force?: boolean) => expand(old => {
     const next = new Set(old)
@@ -313,6 +321,7 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
         members={refreshSpaces && (() => setMembers(true))} />}
       panels={{
         directory: <WorkspaceTree roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow} create={create}
+          createSession={groupId => setSessionCreation({ ...(groupId ? { groupId } : {}) })}
           treeVersion={tree.treeVersion} selectedId={selectedId} onSelect={handleTreeSelect}
           reveal={reveal} onRevealHandled={handleRevealHandled}
           focusRequest={focusTreeToken} onFocusRequestHandled={handleFocusTreeHandled}
@@ -323,6 +332,7 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
           rename={async (row, name) => { await write<unknown>(() => renameTreeRow(space.id, row, name, tree.treeVersion)) }} remove={remove} move={move} />,
         environments: <SpaceEnvironments spaceId={space.id} userId={userId} />,
       }}
+      schedules={<SchedulesPanel key={space.id} spaceId={space.id} userId={userId} tree={tree} />}
       environments={Environments && tab === 'directory' && <Environments open={open} />}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
     <main className="workspace-main" inert={drawer || undefined}>
@@ -336,6 +346,13 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
     {notice && <Dialog title={notice.title} onClose={() => setNotice(undefined)}>
       {notice.detail && <p className="modal-body">{notice.detail}</p>}
     </Dialog>}
+    {sessionCreation && <SessionCreationDialog spaceId={space.id} userId={userId} groupId={sessionCreation.groupId}
+      onCancel={() => setSessionCreation(undefined)} onCreate={async (body: ChatSpaceSessionCreateDTO, key) => {
+        const created = await createChatSpaceSession(space.id, body, key)
+        await refresh()
+        setSessionCreation(undefined)
+        open({ kind: 'thread', threadId: created.threadId })
+      }} />}
     {creation && <CanvasCreationDialog folderId={creation} treeVersion={tree.treeVersion}
       onCancel={() => setCreation(undefined)} onCreate={async ({ folderId, name, expectedTreeVersion, key }) => {
         const canvas = await write(() => createCanvas(space.id, { groupId: folderId, title: name, expectedTreeVersion }, key))

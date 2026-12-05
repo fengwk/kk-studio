@@ -11,6 +11,7 @@ import type {
   ChatSpaceItemPositionDTO,
   ChatSpaceMemberRequestDTO,
   ChatSpaceSessionPatchDTO,
+  ChatSpaceSessionCreateDTO,
   ChatSpaceTreeDTO,
 } from '@/shared/api/generated/contracts'
 import type { TreeDrop, TreeRow } from './resource-tree'
@@ -28,6 +29,8 @@ export const createGroup = (spaceId: string, body: ChatSpaceGroupCreateDTO) =>
   request('POST /api/chat-spaces/{spaceId}/groups', { path: { spaceId }, body })
 export const createCanvas = (spaceId: string, body: ChatSpaceCanvasCreateDTO, idempotencyKey: string) =>
   request('POST /api/chat-spaces/{spaceId}/canvases', { path: { spaceId }, body }, { idempotencyKey })
+export const createChatSpaceSession = (spaceId: string, body: ChatSpaceSessionCreateDTO, idempotencyKey: string) =>
+  request('POST /api/chat-spaces/{spaceId}/sessions', { path: { spaceId }, body }, { idempotencyKey })
 
 export async function renameTreeRow(spaceId: string, row: TreeRow, name: string, treeVersion: string) {
   if (row.kind === 'folder') {

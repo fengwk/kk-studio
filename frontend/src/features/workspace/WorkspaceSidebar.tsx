@@ -21,6 +21,7 @@ type WorkspaceSidebarProps = {
   drawer: { open: boolean; close: () => void; closeRef: Ref<HTMLButtonElement> }
   spaceMenu: ReactNode
   panels: { directory: ReactNode; environments?: ReactNode }
+  schedules?: ReactNode
   environments: ReactNode
   account: () => ReactNode
   goToSettings: () => void
@@ -30,7 +31,7 @@ type WorkspaceSidebarProps = {
 export function WorkspaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab, onTabChange,
   storage: { key, initialWidth, expanded },
   drawer: { open: drawerOpen, close: closeDrawer, closeRef: drawerCloseRef }, spaceMenu,
-  panels, environments, account, goToSettings, enabledTabs }: WorkspaceSidebarProps) {
+  panels, schedules, environments, account, goToSettings, enabledTabs }: WorkspaceSidebarProps) {
   const { t } = useI18n()
   const [width, setWidth] = useState(() => clampWidth(initialWidth))
   const resize = useRef<{ x: number; width: number }>(undefined)
@@ -62,6 +63,7 @@ export function WorkspaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab
       ].filter(item => !enabledTabs || enabledTabs.includes(item.id as SidebarTab))} activeId={tab} onChange={next => onTabChange(next as SidebarTab)} ariaLabel={t('workspace.sidebar')} className="workspace-tabs" panelClassName="workspace-tab-panel">
         {panels[tab]}
       </Tabs>
+      {schedules}
       {environments && <div className="workspace-environments">{environments}</div>}
       {footer(false)}
       <div className="workspace-side-resize" role="separator" data-ui-focus="row" aria-label={t('workspace.resizeSidebar')}

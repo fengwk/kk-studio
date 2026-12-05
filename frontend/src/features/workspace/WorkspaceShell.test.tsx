@@ -28,6 +28,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
   const consume = vi.fn()
   const selectSpace = vi.fn()
   const renderers: Partial<PaneRenderers> = {
+    thread: ({ target }) => <div data-testid={`thread-${target.threadId}`}>Thread view</div>,
     canvas: ({ target, openBeside }) => <div data-testid={`canvas-${target.canvasId}`}>Canvas view
       <button type="button" onClick={() => openBeside({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open VS Code beside</button>
     </div>,
@@ -98,6 +99,57 @@ describe('WorkspaceShell with ChatSpace data', () => {
     expect(screen.queryByRole('tab', { name: 'Status' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Schedules' })).not.toBeInTheDocument()
     expect(screen.getByRole('banner', { name: 'Empty pane' })).toBeInTheDocument()
+  })
+
+  it('creates a session from the root action, retries the identical request, refreshes the directory, and opens its thread', async () => {
+    const sessionId = id(70), threadId = id(71), placementId = id(72), environmentId = id(73), agentId = id(74)
+    let current = tree
+    let sessionAttempts = 0
+    const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) {
+        return json([{ id: environmentId, name: 'Local', ownerId: id(1), online: true, sharedInSpace: false }])
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) {
+        return json([{ id: agentId, name: 'Shared Agent', description: null, driver: 'local', runtime: null }])
+      }
+      if (url.pathname === '/api/platform/agents') {
+        return json([{ id: id(75), name: 'Own Agent', archived: false }])
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/sessions` && init?.method === 'POST') {
+        sessionAttempts++
+        expect(JSON.parse(String(init.body))).toEqual({
+          title: 'Planning', environmentId, cwd: '/project', agentId: id(75),
+          contents: [{ type: 'TEXT', text: 'Start here' }],
+        })
+        const key = new Headers(init.headers).get('Idempotency-Key')
+        expect(key).toBeTruthy()
+        if (sessionAttempts === 1) return json({ code: 'unavailable' }, 503)
+        current = { ...tree, treeVersion: '2', items: [...tree.items, {
+          id: placementId, groupId: null, position: 0, kind: 'SESSION', harnessSessionId: sessionId,
+          sessionTitle: 'Planning', environmentId, cwd: '/project', createdByUserId: id(1),
+        }] }
+        return json({ sessionId, threadId, treeVersion: '2' }, 201)
+      }
+      return json({}, 404)
+    })
+    setup(fetchMock)
+    await screen.findByRole('tree', { name: 'Directory' })
+    fireEvent.click(screen.getByRole('button', { name: 'New session' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New session' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Title' }), { target: { value: 'Planning' } })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Working directory' }), { target: { value: '/project' } })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'First message (optional)' }), { target: { value: 'Start here' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create session' }))
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Retry creation' }))
+    expect(await screen.findByTestId(`thread-${threadId}`)).toBeInTheDocument()
+    expect(sessionAttempts).toBe(2)
+    const requests = fetchMock.mock.calls.filter(([input, init]) => String(input).includes('/sessions') && init?.method === 'POST')
+    expect(requests).toHaveLength(2)
+    expect(new Headers(requests[0]?.[1]?.headers).get('Idempotency-Key'))
+      .toBe(new Headers(requests[1]?.[1]?.headers).get('Idempotency-Key'))
+    expect(await screen.findByRole('treeitem', { name: 'Planning' })).toBeInTheDocument()
   })
 
   it('cancels a new-group editor without sending a mutation', async () => {
