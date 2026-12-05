@@ -46,6 +46,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
@@ -217,7 +218,8 @@ class ClientWebSocketHandlerTest {
             accounts,
             access,
             workspaces,
-            chatSpaceAccess);
+            chatSpaceAccess,
+            mock(RelayRouter.class));
     recorder = new SentRecorder(capacity, maxBytes);
     sender = recorder.sender;
     connection = null;

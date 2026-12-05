@@ -1,0 +1,269 @@
+package fun.fengwk.kkstudio.web.daemon;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Bean;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxStream;
+import fun.fengwk.kkstudio.mux.MuxTransport;
+import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Source;
+
+import java.io.IOException;
+import java.time.Clock;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+/** Origin-node authority for carriers. No inner Mux or Noise state is held by Studio. */
+@Component
+@Slf4j
+public final class RelayRouter {
+  private static final ObjectMapper JSON = JsonMapper.builder().build();
+  private static final long REVIEW_NANOS = TimeUnit.SECONDS.toNanos(15);
+  private final RelayGrants grants;
+  private final RelayConnections connections;
+  private final ClusterNodeRegistry nodes;
+  private final RelayNodeClient remote;
+  private final ScheduledExecutorService timers;
+  private final Clock clock;
+  private final Set<Active> active = ConcurrentHashMap.newKeySet();
+
+  @Bean
+  public static RelayConnections relayConnections() {
+    return new RelayConnections();
+  }
+
+  @Bean(destroyMethod = "shutdownNow")
+  public static ScheduledExecutorService relayTimers() {
+    var scheduler =
+        new ScheduledThreadPoolExecutor(
+            1, Thread.ofPlatform().name("relay-timer").daemon(true).factory());
+    scheduler.setRemoveOnCancelPolicy(true);
+    return scheduler;
+  }
+
+  public RelayRouter(
+      RelayGrants grants,
+      RelayConnections connections,
+      ClusterNodeRegistry nodes,
+      RelayNodeClient remote,
+      NotificationBus bus,
+      Clock clock,
+      @Qualifier("relayTimers") ScheduledExecutorService timers) {
+    this.grants = grants;
+    this.connections = connections;
+    this.nodes = nodes;
+    this.remote = remote;
+    this.clock = clock;
+    this.timers = timers;
+    bus.subscribe("chat_space_access", ignored -> reviewActive(), this::reviewActive);
+    bus.subscribe("environment_archived", ignored -> reviewActive(), this::reviewActive);
+  }
+
+  public Issued issueBrowser(BrowserSource source, UUID space, UUID target, String key) {
+    return grants.issueBrowser(source, space, target, key);
+  }
+
+  public void serveDaemon(Daemon source, MuxStream stream) {
+    serve(new DaemonSource(source, null), stream, () -> connections.isReady(source));
+  }
+
+  public void serve(Source source, MuxStream stream, BooleanSupplier authenticated) {
+    try (stream) {
+      byte[] params = stream.parameters();
+      if (params.length > 512) {
+        stream.reset(MuxException.UNAUTHORIZED, "relay denied");
+        return;
+      }
+      Open open = JSON.readValue(params, Open.class);
+      Grant grant = grants.reserve(open.ticketRef(), open.targetEnvironmentId(), source);
+      if (grant == null) {
+        stream.reset(MuxException.UNAUTHORIZED, "relay denied");
+        return;
+      }
+      var relay = new Active(grant, stream, authenticated);
+      active.add(relay);
+      var review = timers.scheduleAtFixedRate(relay::tick, 1, 1, TimeUnit.SECONDS);
+      try {
+        if (!relay.allowed()) {
+          stream.reset(MuxException.UNAUTHORIZED, "relay denied");
+          return;
+        }
+        MuxTransport peer = openPeer(grant, relay);
+        if (peer == null || !relay.attach(peer)) {
+          stream.reset(MuxException.REFUSED_STREAM, "relay target unavailable");
+          return;
+        }
+        if (grant.expiresAt() <= clock.millis() || !relay.allowed()) {
+          stream.reset(MuxException.UNAUTHORIZED, "relay denied");
+          return;
+        }
+        stream.acknowledge(new byte[0]);
+        RelayBridge.run(stream, peer);
+      } finally {
+        active.remove(relay);
+        review.cancel(false);
+        relay.close();
+      }
+    } catch (IOException | RuntimeException failure) {
+      // OPEN parameters may contain credentials supplied by an untrusted peer. Never log them.
+      log.debug("Relay closed: {}", failure.getClass().getSimpleName());
+    }
+  }
+
+  private record Open(String ticketRef, UUID targetEnvironmentId) {}
+
+  private record TargetOpen(
+      String ticketRef, String sourceKey, Daemon target, Operation operation, long expiresAt) {}
+
+  private MuxTransport openPeer(Grant grant, Active activeRelay) throws IOException {
+    Daemon target = grant.target();
+    byte[] params =
+        JSON.writeValueAsBytes(
+            new TargetOpen(
+                grant.ticketRef(),
+                grant.sourceKey(),
+                target,
+                grant.operation(),
+                grant.expiresAt()));
+    var environment = new EnvironmentId(target.environmentId());
+    ClusterOwnerRoute route = nodes.route(environment).orElse(null);
+    for (int attempt = 0; attempt < 2 && route != null; attempt++) {
+      if (route.local()) {
+        MuxStream stream = connections.open(target, params);
+        if (stream != null) {
+          if (!activeRelay.attach(stream)) {
+            return null;
+          }
+          var timeout = timers.schedule(() -> RelayBridge.close(stream), 10, TimeUnit.SECONDS);
+          try {
+            if (stream.awaitAcknowledgment().length != 0) {
+              throw new IOException("Unexpected relay acknowledgement");
+            }
+            return stream;
+          } finally {
+            timeout.cancel(false);
+          }
+        }
+      } else {
+        MuxTransport peer = remote.open(route, target, params);
+        if (peer != null) {
+          return peer;
+        }
+      }
+      // Only absence before an OPEN was accepted is retryable. Never follow a changed generation.
+      ClusterOwnerRoute refreshed = nodes.route(environment).orElse(null);
+      if (route.equals(refreshed) || !grants.isCurrent(target)) {
+        return null;
+      }
+      route = refreshed;
+    }
+    return null;
+  }
+
+  private void reviewActive() {
+    active.forEach(Active::review);
+  }
+
+  private final class Active {
+    private final Grant grant;
+    private final MuxStream source;
+    private final BooleanSupplier authenticated;
+    private boolean checking;
+    private boolean reviewQueued;
+    private volatile long deadline = System.nanoTime() + REVIEW_NANOS;
+    private MuxTransport peer;
+    private boolean closed;
+
+    private Active(Grant grant, MuxStream source, BooleanSupplier authenticated) {
+      this.grant = grant;
+      this.source = source;
+      this.authenticated = authenticated;
+    }
+
+    private boolean allowed() {
+      return authenticated.getAsBoolean() && grants.allowed(grant);
+    }
+
+    private void tick() {
+      long remaining = deadline - System.nanoTime();
+      if (remaining <= 0) {
+        close();
+      } else if (remaining <= REVIEW_NANOS / 2) {
+        review();
+      }
+    }
+
+    private synchronized void review() {
+      if (closed) {
+        return;
+      }
+      if (checking) {
+        reviewQueued = true;
+        return;
+      }
+      checking = true;
+      Thread.startVirtualThread(
+          () -> {
+            long started = System.nanoTime();
+            try {
+              if (!allowed()) {
+                close();
+              } else {
+                deadline = started + REVIEW_NANOS;
+              }
+            } catch (RuntimeException failure) {
+              close();
+            } finally {
+              synchronized (this) {
+                checking = false;
+                if (reviewQueued) {
+                  reviewQueued = false;
+                  review();
+                }
+              }
+            }
+          });
+    }
+
+    private synchronized boolean attach(MuxTransport transport) {
+      if (closed) {
+        RelayBridge.close(transport);
+        return false;
+      }
+      peer = transport;
+      return true;
+    }
+
+    private synchronized void close() {
+      if (!closed) {
+        closed = true;
+        RelayBridge.close(source);
+        if (peer != null) {
+          RelayBridge.close(peer);
+        }
+      }
+    }
+  }
+}

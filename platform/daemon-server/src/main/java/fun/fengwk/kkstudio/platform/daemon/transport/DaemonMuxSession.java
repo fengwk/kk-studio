@@ -10,6 +10,9 @@ import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Register;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RegisterAck;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonAdmission;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
@@ -38,7 +41,9 @@ public final class DaemonMuxSession {
       PrivateKey studioKey,
       DaemonSessions sessions,
       EnvironmentId hintedEnvironment,
-      ScheduledExecutorService timers)
+      ScheduledExecutorService timers,
+      RelayConnections relays,
+      RelayConnections.Incoming incoming)
       throws IOException {
     UUID expectedGeneration = sessions.routeGeneration(hintedEnvironment).orElse(null);
     var closed = new CountDownLatch(1);
@@ -65,7 +70,13 @@ public final class DaemonMuxSession {
               .build()
               .toByteArray());
       mux.awaitReady();
-      runControl(mux, sessions, admitted, timers, closed);
+      var identity =
+          new Daemon(
+              hintedEnvironment.value(),
+              registration.daemonInstanceId(),
+              admitted.routeGeneration(),
+              RelayTickets.encode(registration.peerStatic()));
+      runControl(mux, sessions, admitted, timers, closed, identity, relays, incoming);
     } finally {
       if (!writerOwnsClose) {
         mux.close();
@@ -101,7 +112,10 @@ public final class DaemonMuxSession {
       DaemonSessions sessions,
       DaemonAdmission.Admitted admitted,
       ScheduledExecutorService timers,
-      CountDownLatch closed)
+      CountDownLatch closed,
+      Daemon relayIdentity,
+      RelayConnections relays,
+      RelayConnections.Incoming incoming)
       throws IOException {
     var deadline = timers.schedule(mux::close, CONTROL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     MuxStream control;
@@ -121,7 +135,8 @@ public final class DaemonMuxSession {
       channel.close();
       throw error;
     }
-    Thread.startVirtualThread(() -> rejectPeerStreams(mux));
+    Runnable unregister = relays.register(relayIdentity, mux, session::isReady);
+    Thread.startVirtualThread(() -> acceptPeerStreams(mux, session, relayIdentity, incoming));
     try {
       for (; ; ) {
         session.receive(ControlProtocolCodec.readFrame(control.input()));
@@ -135,6 +150,7 @@ public final class DaemonMuxSession {
         throw new IOException("Interrupted waiting for daemon drain", error);
       }
     } finally {
+      unregister.run();
       session.closed();
     }
   }
@@ -171,10 +187,16 @@ public final class DaemonMuxSession {
     }
   }
 
-  private static void rejectPeerStreams(MuxSession mux) {
+  private static void acceptPeerStreams(
+      MuxSession mux, DaemonSession session, Daemon identity, RelayConnections.Incoming incoming) {
     try {
       for (; ; ) {
-        mux.accept().reset(MuxException.REFUSED_STREAM, "daemon already has a control stream");
+        MuxStream stream = mux.accept();
+        if ("relay".equals(stream.name()) && session.isReady()) {
+          Thread.startVirtualThread(() -> incoming.serve(identity, stream));
+        } else {
+          stream.reset(MuxException.REFUSED_STREAM, "stream unavailable");
+        }
       }
     } catch (IOException ignored) {
       // Session ended or started draining.

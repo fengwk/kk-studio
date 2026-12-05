@@ -119,9 +119,6 @@ public final class HmacClusterInternalAuthentication implements ClusterInternalA
       throw authFailure("internal authentication header too large");
     }
     UUID targetNodeId = parseCanonicalUuid(target, "malformed internal authentication target");
-    if (!targetNodeId.equals(localNodeId)) {
-      throw authFailure("internal authentication target mismatch");
-    }
     long requestTimestamp = parseTimestamp(timestamp);
     long now = clock.millis();
     requireWithinWindow(now, requestTimestamp);
@@ -137,6 +134,9 @@ public final class HmacClusterInternalAuthentication implements ClusterInternalA
       throw authFailure("internal authentication signature mismatch");
     }
     recordNonce(nonceId.toString(), now);
+    if (!targetNodeId.equals(localNodeId)) {
+      throw new ClusterInternalAuthenticationException.WrongTarget();
+    }
   }
 
   private void requireWithinWindow(long now, long requestTimestamp) {

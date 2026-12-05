@@ -20,6 +20,11 @@ public final class RelayConnections {
     return () -> endpoints.remove(identity, endpoint);
   }
 
+  public boolean isReady(Daemon target) {
+    var endpoint = endpoints.get(target);
+    return endpoint != null && endpoint.ready().getAsBoolean();
+  }
+
   public MuxStream open(Daemon target, byte[] parameters) throws IOException {
     var endpoint = endpoints.get(target);
     return endpoint == null || !endpoint.ready().getAsBoolean()

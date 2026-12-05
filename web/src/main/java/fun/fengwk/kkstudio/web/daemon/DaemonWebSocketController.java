@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxTransport;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSessions;
 import fun.fengwk.kkstudio.platform.daemon.transport.DaemonMuxSession;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
@@ -38,14 +39,20 @@ public final class DaemonWebSocketController {
   private final StudioNoiseKeys noiseKeys;
   private final DaemonSessions sessions;
   private final ScheduledExecutorService timers;
+  private final RelayConnections relays;
+  private final RelayRouter relayService;
 
   public DaemonWebSocketController(
       StudioNoiseKeys noiseKeys,
       DaemonSessions sessions,
-      @Qualifier("daemonControlTimers") ScheduledExecutorService timers) {
+      @Qualifier("daemonControlTimers") ScheduledExecutorService timers,
+      RelayConnections relays,
+      RelayRouter relayService) {
     this.noiseKeys = Objects.requireNonNull(noiseKeys, "noiseKeys");
     this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.timers = Objects.requireNonNull(timers, "timers");
+    this.relays = relays;
+    this.relayService = relayService;
   }
 
   @GetMapping(PATH)
@@ -79,7 +86,8 @@ public final class DaemonWebSocketController {
     boolean upgraded =
         container.upgrade(
             (upgradeRequest, upgradeResponse) ->
-                new DaemonSocket(hint, noiseKeys, sessions, timers),
+                new DaemonSocket(
+                    hint, noiseKeys, sessions, timers, relays, relayService::serveDaemon),
             request,
             response);
     if (!upgraded && !response.isCommitted()) {
@@ -103,6 +111,8 @@ public final class DaemonWebSocketController {
     private final StudioNoiseKeys noiseKeys;
     private final DaemonSessions sessions;
     private final ScheduledExecutorService timers;
+    private final RelayConnections relays;
+    private final RelayConnections.Incoming incoming;
 
     private Session socket;
     private ByteBuffer pending;
@@ -113,11 +123,15 @@ public final class DaemonWebSocketController {
         EnvironmentId hint,
         StudioNoiseKeys noiseKeys,
         DaemonSessions sessions,
-        ScheduledExecutorService timers) {
+        ScheduledExecutorService timers,
+        RelayConnections relays,
+        RelayConnections.Incoming incoming) {
       this.hint = hint;
       this.noiseKeys = noiseKeys;
       this.sessions = sessions;
       this.timers = timers;
+      this.relays = relays;
+      this.incoming = incoming;
     }
 
     @Override
@@ -128,7 +142,8 @@ public final class DaemonWebSocketController {
       Thread.startVirtualThread(
           () -> {
             try {
-              DaemonMuxSession.run(this, noiseKeys.privateKey(), sessions, hint, timers);
+              DaemonMuxSession.run(
+                  this, noiseKeys.privateKey(), sessions, hint, timers, relays, incoming);
             } catch (Exception error) {
               log.debug("daemon Mux session ended: {}", error.toString());
               closeSocket(1011, "daemon session failed");

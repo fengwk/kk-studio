@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry.IntentRevision;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
@@ -97,7 +98,8 @@ final class EventFrameCodec {
   }
 
   /** 客户端帧：资源订阅、执行树 refresh 或完整 IDE 使用列表。 */
-  sealed interface ClientFrame permits SubscriptionFrame, RefreshFrame, IdeUseFrame {}
+  sealed interface ClientFrame
+      permits SubscriptionFrame, RefreshFrame, IdeUseFrame, RelayTicketFrame {}
 
   enum SubscriptionType {
     SUBSCRIBE,
@@ -114,6 +116,19 @@ final class EventFrameCodec {
   record RefreshFrame(ResourceKey resource) implements ClientFrame {}
 
   record IdeUseFrame(IdeBrowserUse use) implements ClientFrame {}
+
+  record RelayTicketFrame(UUID requestId, UUID environmentId, String publicKey, UUID chatSpaceId)
+      implements ClientFrame {}
+
+  String relayTicketResult(UUID requestId, Issued issued) {
+    ObjectNode node = NODES.objectNode();
+    node.put("type", "relay-ticket-result");
+    node.put("requestId", requestId.toString());
+    if (issued != null) {
+      node.set("issued", MAPPER.valueToTree(issued));
+    }
+    return write(node);
+  }
 
   /** 解析客户端帧；非法 JSON 或字段抛 {@link IllegalArgumentException}。 */
   ClientFrame decode(String json) {
@@ -157,8 +172,21 @@ final class EventFrameCodec {
         JsonCodecSupport.requireFields(node, IDE_USE_FIELDS, "frame");
         yield new IdeUseFrame(parseIdeUse(node));
       }
-      default -> throw new IllegalArgumentException(
-          "frame.type must be subscribe, unsubscribe, refresh, or ide-use");
+      case "relay-ticket" -> {
+        JsonCodecSupport.requireFields(
+            node,
+            Set.of("type", "requestId", "environmentId", "publicKey"),
+            Set.of("chatSpaceId"),
+            "frame");
+        yield new RelayTicketFrame(
+            parseUuid(requiredText(node, "requestId", "frame"), "frame.requestId"),
+            parseUuid(requiredText(node, "environmentId", "frame"), "frame.environmentId"),
+            requiredText(node, "publicKey", "frame"),
+            node.has("chatSpaceId")
+                ? parseUuid(requiredText(node, "chatSpaceId", "frame"), "frame.chatSpaceId")
+                : null);
+      }
+      default -> throw new IllegalArgumentException("Unknown client frame type");
     };
   }
 
