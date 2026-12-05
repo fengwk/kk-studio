@@ -4,7 +4,7 @@ import { TextInput } from '@/shared/ui/controls/TextInput'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { Select } from '@/shared/ui/controls/Select'
 import type { SelectOption } from '@/shared/ui/controls/Select'
-import { Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import type { VariantDraft } from '@/features/catalog/ai-console-types'
 import { newVariantDraft } from '@/features/catalog/ai-resource-draft-primitives'
 import type { ModelCapabilitiesDTO } from '@/shared/api/generated/contracts'
@@ -91,6 +91,14 @@ export function VariantListEditor({
       id,
       promptCacheRetention: defaultRetention ?? '',
     })])
+  }
+
+  function moveVariant(index: number, delta: -1 | 1) {
+    const target = index + delta
+    const reordered = [...variants]
+    const [variant] = reordered.splice(index, 1)
+    reordered.splice(target, 0, variant!)
+    onChange(reordered)
   }
 
   function removeVariant(index: number) {
@@ -207,7 +215,13 @@ export function VariantListEditor({
                 />
               </div>
 
-              <div>
+              <div className="structured-section-actions">
+                <Button variant="secondary" size="compact" aria-label={t('ai.catalog.form.moveVariantUp', { index: index + 1 })} disabled={index === 0} onClick={() => moveVariant(index, -1)}>
+                  <ArrowUp aria-hidden="true" />
+                </Button>
+                <Button variant="secondary" size="compact" aria-label={t('ai.catalog.form.moveVariantDown', { index: index + 1 })} disabled={index === variants.length - 1} onClick={() => moveVariant(index, 1)}>
+                  <ArrowDown aria-hidden="true" />
+                </Button>
                 <Button
                   variant="secondary"
                   danger

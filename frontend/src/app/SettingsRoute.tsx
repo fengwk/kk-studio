@@ -12,7 +12,7 @@ import { SettingsToolbar } from '@/features/settings/SettingsToolbar'
 import { SystemSettingsSchemaRenderer } from '@/features/settings/SystemSettingsSchemaRenderer'
 import { SyncTab } from '@/features/settings/sync/SyncTab'
 import { useSystemSettingsEditor } from '@/features/settings/useSystemSettingsEditor'
-import { WorkspacesPage } from '@/features/settings/workspaces/WorkspacesPage'
+import { PersonalSetupGuide } from './PersonalSetupGuide'
 import { useAccount } from '@/features/account/account-context'
 import { OverlayHost } from '@/platform/workbench/WorkbenchSlots'
 import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
@@ -24,10 +24,9 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { useUnsavedChangesConfirmation } from '@/shared/ui/overlays/useUnsavedChangesConfirmation'
 import '@/shared/ui/layout/list-row.css'
 import '@/features/settings/settings.css'
-import { SettingsPluginInbox } from './SettingsPluginInbox'
 import './SettingsRoute.css'
 
-const harness = [
+const catalog = [
   ['models', 'settings.sections.models', ModelsPage],
   ['providers', 'settings.sections.providers', ProvidersPage],
 ] as const
@@ -47,9 +46,9 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   const { requestClose, confirmation } = useUnsavedChangesConfirmation(editor.dirty, editor.saving, leave)
   const groups = [
     { title: t('settings.groups.interface'), options: [{ value: 'preferences', label: t('settings.sections.preferences') }] },
-    { title: t('settings.groups.harness'), options: [
+    { title: t('settings.groups.personal'), options: [
       { value: 'agents', label: t('settings.sections.agents') },
-      ...harness.map(([value, key]) => ({ value, label: t(key) })),
+      ...catalog.map(([value, key]) => ({ value, label: t(key) })),
       { value: 'environments', label: t('settings.sections.environments') },
       { value: 'plugins', label: t('settings.tabs.plugins') },
     ] },
@@ -57,7 +56,6 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
       { title: t('settings.groups.system'), options: [
         { value: 'general', label: t('settings.tabs.general') },
         { value: 'users', label: t('settings.sections.users') },
-        { value: 'workspaces', label: t('settings.sections.workspaces') },
         ...serverSections.map((item) => ({ value: item.key, label: item.key === 'environment' ? t('settings.sections.environmentDefaults') : t(requireTranslationKey(item.labelKey)) })),
         { value: 'sync', label: t('settings.tabs.sync') },
       ] },
@@ -74,16 +72,15 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   const selected = serverSections.find((item) => item.key === section)
   const CatalogPage = section === 'agents' ? AgentsPage
     : section === 'environments' ? EnvironmentsPage
-      : harness.find(([value]) => value === section)?.[2]
+      : catalog.find(([value]) => value === section)?.[2]
   let content
-  if (section === 'preferences') content = <GeneralTab />
+  if (section === 'preferences') content = <div className="settings-section-stack">
+    <PersonalSetupGuide />
+    <GeneralTab />
+  </div>
   else if (CatalogPage) content = <CatalogPage><OverlayHost /></CatalogPage>
   else if (section === 'users') content = <UsersPage />
-  else if (section === 'workspaces' && user?.role === 'ADMIN') content = <WorkspacesPage key={user.id} adminId={user.id} />
-  else if (section === 'plugins') content = <div className="settings-section-stack">
-    {user?.role === 'ADMIN' && <SettingsPluginInbox key={user.id} />}
-    <PluginsTab />
-  </div>
+  else if (section === 'plugins') content = <PluginsTab />
   else if (section === 'sync') content = <SyncTab reloadSettings={editor.reload} settingsDirty={editor.dirty} />
   else if (error) content = <div className="settings-error-state"><StateBlock title={error} tone="danger" /><Button onClick={editor.retryLoad}>{t('settings.retry')}</Button></div>
   else if (section === 'general') content = <section className="settings-card settings-deployment">

@@ -18,9 +18,9 @@ import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
 import { useI18n } from '@/shared/i18n'
 import type { AgentDTO, ModelDTO, ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
+import { LOCAL_RUNTIMES } from '@/features/catalog/ai-agent-draft-codec'
+import { variantOptionsFromModel } from '@/shared/lib/model-variant-options'
 import './capability-picker.css'
-
-const LOCAL_RUNTIMES = ['claude', 'codex', 'opencode', 'pi', 'antigravity'] as const
 
 function toggleValue(items: string[], value: string): string[] {
   return items.includes(value) ? items.filter((item) => item !== value) : [...items, value]
@@ -60,6 +60,12 @@ export function AgentForm({
   const nameErrorId = useFieldErrorId(fieldErrors.name)
   const modelErrorId = useFieldErrorId(fieldErrors.defaultModelId)
   const variantErrorId = useFieldErrorId(fieldErrors.variant)
+  const runtimeErrorId = useFieldErrorId(fieldErrors.runtime)
+  const variants = variantOptionsFromModel(models.find((model) => model.id === draft.defaultModelId))
+  const variantOptions = variants.map((value) => ({ value, label: value }))
+  if (draft.variant && !variants.includes(draft.variant)) {
+    variantOptions.unshift({ value: draft.variant, label: `${draft.variant} · ${t('ai.catalog.form.unavailable')}` })
+  }
   const modelOptions = models.map((model) => ({ value: model.id, label: model.name }))
   const modelUnavailable = isAgentModelUnavailable(draft, models, mode)
   const {
@@ -155,13 +161,14 @@ export function AgentForm({
             </div>
             <div className={`form-group${fieldErrors.variant ? ' is-error' : ''}`}>
               <FieldLabel htmlFor={variantId}>{t('ai.catalog.form.defaultVariantOverride')}</FieldLabel>
-              <TextInput
+              <Select
                 id={variantId}
-                invalid={Boolean(fieldErrors.variant)}
+                aria-invalid={Boolean(fieldErrors.variant)}
                 aria-describedby={variantErrorId}
                 value={draft.variant}
-                onChange={(event) => onChange({ ...draft, variant: event.target.value })}
-                placeholder={t('ai.catalog.form.useModelDefault')}
+                disabled={variantOptions.length === 0}
+                options={[{ value: '', label: t('ai.catalog.form.useModelDefault') }, ...variantOptions]}
+                onChange={(variant) => onChange({ ...draft, variant })}
               />
               {fieldErrors.variant ? <FieldError id={variantErrorId}>{fieldErrors.variant}</FieldError> : null}
             </div>
@@ -218,9 +225,17 @@ export function AgentForm({
               value={draft.runtime}
               placeholder={t('ai.catalog.form.agentRuntime')}
               options={LOCAL_RUNTIMES.map((runtime) => ({ value: runtime, label: runtime }))}
-              onChange={(runtime) => onChange({ ...draft, runtime })}
+              onChange={(runtime) => onChange({
+                ...draft,
+                runtime,
+                nativeAgent: runtime === 'claude' ? draft.nativeAgent : '',
+                launchArgs: runtime === 'pi' ? [] : draft.launchArgs,
+              })}
+              aria-invalid={Boolean(fieldErrors.runtime)}
+              aria-describedby={runtimeErrorId}
               required
             />
+            {fieldErrors.runtime ? <FieldError id={runtimeErrorId}>{fieldErrors.runtime}</FieldError> : null}
           </div>
           <div className="form-group">
             <FieldLabel htmlFor={runtimeModelId}>{t('ai.catalog.form.agentModel')}</FieldLabel>
@@ -238,7 +253,7 @@ export function AgentForm({
           ) : null}
           {draft.runtime !== 'pi' ? (
             <div className="form-group">
-              <FieldLabel htmlFor={launchArgsId}>{t('ai.catalog.form.agentLaunchArgs')}</FieldLabel>
+              <FieldLabel htmlFor={launchArgsId} help={t('ai.catalog.form.agentLaunchArgsHint')}>{t('ai.catalog.form.agentLaunchArgs')}</FieldLabel>
               <TextArea
                 id={launchArgsId}
                 value={draft.launchArgs.join('\n')}

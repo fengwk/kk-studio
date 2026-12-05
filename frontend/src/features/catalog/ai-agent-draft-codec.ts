@@ -8,6 +8,8 @@ import type {
   ModelDTO,
 } from '@/shared/api/generated/contracts'
 
+export const LOCAL_RUNTIMES = ['claude', 'codex', 'opencode', 'pi', 'antigravity'] as const
+
 function normalizeValues(items: string[] | null | undefined): string[] {
   if (!items?.length) return []
   return items.map((item) => item.trim()).filter(Boolean)
@@ -97,7 +99,17 @@ function editableProperties(draft: AgentDraft) {
   }
   if (driver !== 'local') throw new Error('driver must be builtin or local')
   const runtime = trimToNull(draft.runtime)
-  if (!runtime) throw new Error('runtime is required for local Agents')
+  if (!LOCAL_RUNTIMES.some((value) => value === runtime)) {
+    throw new Error(translate('ai.catalog.validation.localRuntime'))
+  }
+  const nativeAgent = trimToNull(draft.nativeAgent)
+  const launchArgs = [...draft.launchArgs]
+  if (nativeAgent && runtime !== 'claude') {
+    throw new Error(translate('ai.catalog.validation.nativeAgentUnsupported'))
+  }
+  if (launchArgs.length && runtime === 'pi') {
+    throw new Error(translate('ai.catalog.validation.launchArgsUnsupported'))
+  }
   return {
     name,
     description: trimToNull(draft.description),
@@ -111,8 +123,8 @@ function editableProperties(draft: AgentDraft) {
     runtime,
     model: trimToNull(draft.model),
     effort: trimToNull(draft.effort),
-    nativeAgent: trimToNull(draft.nativeAgent),
-    launchArgs: [...draft.launchArgs],
+    nativeAgent,
+    launchArgs,
   }
 }
 

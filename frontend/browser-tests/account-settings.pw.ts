@@ -1,4 +1,6 @@
 import type { Page, WebSocketRoute } from '@playwright/test'
+import type { AgentCreateDTO, AgentDTO, EnvironmentCreateDTO, EnvironmentDTO, ProviderCreateDTO, ProviderDTO } from '@/shared/api/generated/contracts'
+import { testEnvironment } from '@/test-support/environment-test-fixtures'
 import { makeSettingsDto, makeSettingsSchema } from '@/test-support/settings-test-fixtures'
 import { test, expect } from './fixture'
 import { createApplicationEventsMuxPeer } from './application-events-mux'
@@ -11,6 +13,9 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
   let current = initial
   let users = [admin, reader]
   let writes = 0
+  const providers: ProviderDTO[] = []
+  const agents: AgentDTO[] = []
+  const environments: EnvironmentDTO[] = []
   const sockets: WebSocketRoute[] = []
   await page.addInitScript(() => localStorage.setItem('kk-studio.locale', 'zh-CN'))
   await page.routeWebSocket('**/ws/client', (socket) => {
@@ -33,6 +38,36 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
     if (path === '/api/auth/logout') { current = null; return route.fulfill({ status: 204 }) }
     if (path === '/api/platform/settings/schema') return route.fulfill({ json: makeSettingsSchema() })
     if (path === '/api/platform/settings') return route.fulfill({ json: makeSettingsDto() })
+    if (path === '/api/platform/providers') {
+      if (req.method() === 'GET') return route.fulfill({ json: providers })
+      const body = req.postDataJSON() as ProviderCreateDTO
+      const provider: ProviderDTO = { ...body, credential: { configured: body.credential?.operation === 'SET' },
+        id: '00000000-0000-4000-8000-000000000001', version: '1', createdAt: 0, updatedAt: 0,
+        modelHttpRetryStatusCodes: body.modelHttpRetryStatusCodes ?? null,
+        modelCallTimeoutMillis: '1800000', modelCallIdleTimeoutMillis: '120000', promptCacheRetentions: ['NONE'] }
+      providers.push(provider)
+      return route.fulfill({ json: provider })
+    }
+    if (['/api/platform/models', '/api/platform/tools', '/api/me/plugins'].includes(path)) return route.fulfill({ json: [] })
+    if (path === '/api/platform/agents') {
+      if (req.method() === 'GET') return route.fulfill({ json: agents })
+      const body = req.postDataJSON() as AgentCreateDTO
+      const agent: AgentDTO = { ...body, id: '00000000-0000-4000-8000-000000000002', archived: false, version: '1', createdAt: 0, updatedAt: 0 }
+      agents.push(agent)
+      return route.fulfill({ json: agent })
+    }
+    if (path === '/api/platform/environments') {
+      if (req.method() === 'GET') return route.fulfill({ json: environments })
+      const body = req.postDataJSON() as EnvironmentCreateDTO
+      const card = testEnvironment({ id: '00000000-0000-4000-8000-000000000003', name: body.name, note: body.note,
+        daemonConfig: body.daemonConfig, status: 'OFFLINE', ready: false })
+      environments.push(card)
+      return route.fulfill({ json: card })
+    }
+    if (path === `/api/platform/environments/${environments[0]?.id}/bind-codes`) {
+      expect(req.postDataJSON()).toEqual({ expectedVersion: '1' })
+      return route.fulfill({ json: { code: 'mock-code', expiresAt: Date.now() + 300_000 } })
+    }
     if (path === '/api/users' && req.method() === 'GET') return route.fulfill({ json: users })
     if (path.startsWith('/api/users')) {
       const body = req.postDataJSON()
@@ -91,13 +126,89 @@ test('login, HTTP expiry retaining drafts, WS expiry switching accounts, and pas
   await expect(draft).toHaveValue('')
 })
 
-test('regular user only sees preferences and a direct admin address redirects', async ({ page }) => {
+test('regular user sees personal settings and a direct admin address redirects', async ({ page }) => {
   await mockServer(page, reader)
   await page.goto(`${harness}#/settings/users`)
   await expect(page).toHaveURL(/settings\/preferences$/)
   const nav = page.getByRole('navigation', { name: '设置分类' })
-  await expect(nav.getByRole('link')).toHaveCount(1)
-  await expect(nav.getByRole('link')).toHaveText('偏好')
+  await expect(nav.getByRole('link')).toHaveText(['偏好', 'Agent', '模型', '提供商', '环境', '插件'])
+})
+
+// Exercise the owner-only UI against the production settings route and redacted mock responses.
+for (const width of [1440, 390]) {
+  test(`personal setup, Provider, Local Agent and Environment at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 })
+    await mockServer(page, reader)
+    await page.goto(`${harness}#/settings/preferences`)
+    const capture = async (name: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      await page.screenshot({ path: info.outputPath(`${name}-${width}.png`) })
+    }
+    const category = async (name: string) => {
+      if (width > 640) await page.getByRole('navigation').getByRole('link', { name, exact: true }).click()
+      else {
+        await page.getByRole('button', { name: '设置分类' }).click()
+        await page.getByRole('option', { name, exact: true }).click()
+      }
+    }
+    await expect(page.getByRole('heading', { name: '配置你的第一个 Agent' })).toBeVisible()
+    await capture('first-use')
+    await page.getByRole('link', { name: '新建提供商' }).click()
+    await page.getByRole('button', { name: '新建提供商', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('Demo Provider')
+    await dialog.getByLabel('API Key', { exact: true }).fill('mock-value')
+    await dialog.getByRole('button', { name: '创建', exact: true }).click()
+    await page.getByRole('button', { name: '编辑 Demo Provider' }).click()
+    await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('')
+    await expect(dialog.getByText('清除已保存的凭据', { exact: true })).toBeVisible()
+    await capture('provider-write-only')
+    await dialog.getByRole('button', { name: '取消' }).click()
+
+    await category('Agent')
+    await page.getByRole('button', { name: '新建 Agent', exact: true }).click()
+    await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('Local Assistant')
+    await dialog.getByRole('button', { name: '驱动', exact: true }).click()
+    await page.getByRole('option', { name: '本地运行时' }).click()
+    await dialog.getByRole('button', { name: '运行时', exact: true }).click()
+    await page.getByRole('option', { name: 'pi', exact: true }).click()
+    await expect(dialog.getByLabel('启动参数')).toHaveCount(0)
+    await capture('local-agent')
+    await dialog.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(page.getByRole('button', { name: '编辑 Local Assistant' })).toBeVisible()
+    await category('偏好')
+    await expect(page.getByRole('heading', { name: '配置你的第一个 Agent' })).toHaveCount(0)
+
+    await category('环境')
+    await page.getByRole('button', { name: '新建环境' }).click()
+    await dialog.getByRole('textbox', { name: '环境名称', exact: true }).fill('demo-host')
+    await dialog.getByText('MCP 服务器', { exact: true }).click()
+    await dialog.getByRole('button', { name: '添加凭据更改' }).click()
+    await dialog.getByLabel('新凭据值').scrollIntoViewIfNeeded()
+    await capture('environment-mcp')
+    await dialog.getByRole('button', { name: '放弃此项更改' }).click()
+    await dialog.getByRole('button', { name: '创建', exact: true }).click()
+    await dialog.getByRole('button', { name: '签发绑定码' }).click()
+    await expect(dialog.getByText('mock-code', { exact: true })).toBeVisible()
+    await expect(dialog.getByRole('timer')).toContainText('秒后过期')
+    await expect(dialog.getByRole('button', { name: '复制绑定命令' })).toBeVisible()
+    await capture('environment-bind')
+  })
+}
+
+test('admin schema shows STUN and private destination editing hints', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockServer(page)
+  await page.goto(`${harness}#/settings/mux`)
+  await expect(page.getByRole('textbox', { name: 'STUN 地址' })).toBeVisible()
+  await page.getByRole('button', { name: '帮助：STUN 地址' }).click()
+  await expect(page.getByText(/留空表示不使用公网 STUN/)).toBeVisible()
+  await page.screenshot({ path: info.outputPath('admin-stun-1440.png') })
+  await page.getByRole('link', { name: '后端网络' }).click()
+  await expect(page.getByRole('textbox', { name: '允许的内网目的地' })).toBeVisible()
+  await page.getByRole('button', { name: '帮助：允许的内网目的地' }).click()
+  await expect(page.getByText(/留空表示不放行任何内网目的地/)).toBeVisible()
+  await page.screenshot({ path: info.outputPath('admin-private-destinations-1440.png') })
 })
 
 test('administrator creates, renames and disables users', async ({ page }) => {

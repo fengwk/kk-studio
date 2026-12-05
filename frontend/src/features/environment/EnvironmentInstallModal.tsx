@@ -18,7 +18,7 @@ import {
   type InstallOperatingSystem,
 } from './install-command'
 import './environment-install.css'
-import type { EnvironmentDTO } from '@/shared/api/generated/contracts'
+import type { EnvironmentBindCodeDTO, EnvironmentDTO } from '@/shared/api/generated/contracts'
 
 /** 选择器的操作系统取值来自生成契约；名称只属于界面展示。 */
 const OPERATING_SYSTEM_LABELS: Record<InstallOperatingSystem, string> = {
@@ -51,17 +51,32 @@ export function EnvironmentInstallModal({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
-  const [bindCode, setBindCode] = useState<string | null>(null)
+  const [bindCode, setBindCode] = useState<EnvironmentBindCodeDTO | null>(null)
+  const [secondsLeft, setSecondsLeft] = useState(0)
   const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
   const active = useRef(true)
   const busy = useRef(false)
   const disabled = pending
 
   useEffect(() => {
+    active.current = true
     return () => {
       active.current = false
     }
   }, [])
+
+  useEffect(() => {
+    if (!bindCode) return
+    const update = () => {
+      const remaining = Math.ceil((bindCode.expiresAt - Date.now()) / 1000)
+      if (remaining <= 0) {
+        setBindCode(null)
+        setFeedback(t('ai.environment.install.bindCodeExpired'))
+      } else setSecondsLeft(remaining)
+    }
+    const timer = window.setInterval(update, 1000)
+    return () => window.clearInterval(timer)
+  }, [bindCode, t])
 
   async function copyCommand(command: string) {
     if (!active.current) return
@@ -125,11 +140,15 @@ export function EnvironmentInstallModal({
     setPending(true)
     setError(null)
     setBindCode(null)
+    setFeedback(null)
     try {
       const issued = await environmentService.createBindCode(environment.id, version)
       if (!active.current) return
-      setBindCode(issued.code)
-      setFeedback(t('ai.environment.install.bindCodeIssued'))
+      const remaining = Math.ceil((issued.expiresAt - Date.now()) / 1000)
+      if (remaining > 0) {
+        setSecondsLeft(remaining)
+        setBindCode(issued)
+      } else setFeedback(t('ai.environment.install.bindCodeExpired'))
     } catch (err) {
       if (!active.current) return
       if (isConflictError(err)) setConflict(presentConflict(err))
@@ -199,14 +218,17 @@ export function EnvironmentInstallModal({
                 {t('ai.environment.install.issueBindCode')}
               </Button>
               {bindCode && (
-                <div className="field-help" role="status">
-                  <p>{t('ai.environment.install.bindCodeLabel')}: <code>{bindCode}</code></p>
-                  <p>{t('ai.environment.install.bindCommandLabel')}: <code>{generateBindCommand(window.location.origin, environment.id)}</code></p>
-                  <Button type="button" variant="secondary" onClick={() => void copyBindCommand()}>
-                    {t('ai.environment.install.copyBindCommand')}
-                  </Button>
+                <div className="field-help bind-code-details">
+                  <p>{t('ai.environment.install.bindCodeLabel')}: <code>{bindCode.code}</code></p>
+                  <p role="timer">{t('ai.environment.install.bindCodeCountdown', { seconds: secondsLeft })}</p>
                 </div>
               )}
+              <div className="field-help bind-code-details">
+                <p>{t('ai.environment.install.bindCommandLabel')}: <code>{generateBindCommand(window.location.origin, environment.id)}</code></p>
+                <Button type="button" variant="secondary" onClick={() => void copyBindCommand()}>
+                  {t('ai.environment.install.copyBindCommand')}
+                </Button>
+              </div>
             </>
           )}
         </div>

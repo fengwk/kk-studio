@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '@/shared/i18n'
@@ -43,7 +43,7 @@ function installCommandUrl(os: 'linux' | 'macos' | 'windows') {
 describe('EnvironmentInstallModal', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'bind-secret', expiresAt: 1_791_191_100_000 })
+    vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'bind-secret', expiresAt: Date.now() + 300_000 })
     vi.mocked(environmentService.getEnvironment).mockResolvedValue(card)
     vi.mocked(copyTextToClipboard).mockResolvedValue(true)
   })
@@ -75,6 +75,25 @@ describe('EnvironmentInstallModal', () => {
       `kk-cli daemon bind --studio ${window.location.origin} --env env-1`,
     )
     expect(await screen.findByText('绑定命令已复制。')).toBeInTheDocument()
+  })
+
+  // The code is ephemeral: the clock removes it without affecting the credential-free command.
+  it('counts down and removes the expired code', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(environmentService.createBindCode).mockResolvedValueOnce({ code: 'one-time', expiresAt: Date.now() + 2000 })
+      open()
+      await act(async () => { fireEvent.click(issueBindCode()) })
+      expect(screen.getByRole('timer')).toHaveTextContent('2 秒后过期')
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+      expect(screen.getByRole('timer')).toHaveTextContent('1 秒后过期')
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+      expect(screen.queryByText('one-time')).not.toBeInTheDocument()
+      expect(screen.getByText('绑定码已过期，请签发新码。')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '复制绑定命令' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('refreshes the expected version after a bind-code conflict', async () => {

@@ -391,9 +391,9 @@ describe('useAiConsoleResourceController', () => {
   })
 
   // 删除失败必须留在发起它的确认弹窗里：弹窗关闭前用户只看得到弹窗内容。
-  it('reports a failed delete inside the confirm modal and clears it on close', async () => {
+  it('shows the server reference conflict inside archive confirmation and clears it on close', async () => {
     const user = userEvent.setup()
-    vi.mocked(agentService.archiveAgent).mockRejectedValue(new ApiError('Conflict', 409))
+    vi.mocked(agentService.archiveAgent).mockRejectedValue(new ApiError('Conflict', 409, 'conflict', undefined, 'RESOURCE_IN_USE', 'Agent is referenced by another Agent as a subagent'))
 
     renderHarness()
     await ready()
@@ -403,7 +403,7 @@ describe('useAiConsoleResourceController', () => {
     await user.click(screen.getByRole('button', { name: 'confirm-delete' }))
 
     await waitFor(() => {
-      expect(screen.getByTestId('delete-confirm-error')).toHaveTextContent('资源冲突，请刷新后重试')
+      expect(screen.getByTestId('delete-confirm-error')).toHaveTextContent('Agent is referenced by another Agent as a subagent')
     })
     expect(screen.getByTestId('delete-confirm-open')).toBeInTheDocument()
 

@@ -24,14 +24,14 @@ test('retry backoff strategy options save and clear dirty state', async ({ page 
 
 /** en-US 页签文案最长，作为页签栏宽度的回归基准。 */
 const EN_TAB_LABELS = [
-  'Preferences', 'Agent', 'Models', 'Providers', 'Environments',
-  'General', 'Users', 'Workspaces',
-  'Plugins',
+  'Preferences', 'Agent', 'Models', 'Providers', 'Environments', 'Plugins',
+  'General', 'Users',
   'AI Runtime',
   'Tools & Permissions',
   'Environment defaults',
   'Backend Network',
   'Storage & Media',
+  'Network traversal',
   'Advanced',
   'Sync',
 ]
@@ -46,7 +46,7 @@ async function openEnSettingsTabs(page: Page, viewport: { width: number; height:
   await page.route('**/api/**', (route) => route.fulfill({ json: [] }))
   await page.goto(EN_SETTINGS_URL)
   // server 页签来自 settings schema，等全部页签渲染后再量宽度。
-  await expect(page.getByRole('link')).toHaveCount(EN_TAB_LABELS.length)
+  await expect(page.getByRole('navigation').getByRole('link')).toHaveCount(EN_TAB_LABELS.length)
   return page.getByRole('navigation')
 }
 
@@ -80,7 +80,7 @@ test('en-US settings categories can be selected without horizontal scrolling at 
   const categories = page.getByRole('button', { name: 'Settings categories' })
   await categories.click()
   await expect(page.getByRole('listbox')).toBeVisible()
-  await expect(page.getByRole('option', { name: 'Workspaces', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Users', exact: true })).toBeVisible()
   await page.getByRole('option', { name: 'Sync', exact: true }).click()
   await expect(categories).toHaveText('Sync')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(NARROW.width)
@@ -176,7 +176,7 @@ test('preferences tab keeps keyboard shortcut list and heading without read-only
   await expect(page.getByRole('heading', { name: '键盘快捷键' })).toBeVisible()
   await expect(page.getByText('Shift+Enter')).toBeVisible()
   await expect(page.getByText('本版本支持的键盘快捷键只读目录。')).toHaveCount(0)
-  await page.locator('.settings-card').screenshot({ path: info.outputPath('settings-preferences-zh-CN.png') })
+  await page.getByRole('region', { name: '键盘快捷键' }).screenshot({ path: info.outputPath('settings-preferences-zh-CN.png') })
 
   await page.goto(EN_SETTINGS_URL)
   await expect(page.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible()

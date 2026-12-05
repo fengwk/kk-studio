@@ -46,9 +46,10 @@ export function AgentResourceCard({
       icon="agent"
       title={agent.name}
       subtitle={agent.description || agent.systemPrompt || agent.name}
+      badge={agent.archived ? t('ai.catalog.card.agentArchived') : undefined}
       rows={rows}
-      onEdit={onEdit}
-      onDelete={onDelete}
+      onEdit={agent.archived ? undefined : onEdit}
+      onDelete={agent.archived ? undefined : onDelete}
       deletePending={deletePending}
       deleteLabel={t('ai.catalog.action.archive')}
       deleteIcon={Archive}

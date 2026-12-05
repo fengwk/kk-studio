@@ -511,6 +511,9 @@ describe('AiResourceForms', () => {
     expect(screen.getByDisplayValue('creative')).toBeInTheDocument()
 
     await selectFormOption(user, '默认预设', 'creative')
+    await user.click(screen.getByRole('button', { name: '上移变体 2' }))
+    expect(screen.getByLabelText('预设 ID 1')).toHaveValue('creative')
+    expect(screen.getByLabelText('思考强度 1')).toHaveValue('max')
     expect(screen.getByLabelText('默认预设')).toHaveAttribute('data-value', 'creative')
   })
 
@@ -894,7 +897,7 @@ describe('AiResourceForms', () => {
     expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '00000000-0000-4000-8000-000000000001')
     await selectFormOption(user, '默认模型', 'Claude-Sonnet-4.5')
     expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '00000000-0000-4000-8000-000000000002')
-    expect(screen.getByLabelText('模型预设覆盖')).toHaveValue('')
+    expect(screen.getByLabelText('模型预设覆盖')).toHaveAttribute('data-value', '')
     // 能力区默认收起：先展开 Tools 面板再确认空目录文案。
     expect(screen.getByText('目录还没有工具')).toBeInTheDocument()
   })

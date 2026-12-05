@@ -46,6 +46,23 @@
   opacity: 1;
 }
 
+.environment-config-modal .env-mcp-fields > summary {
+  cursor: pointer;
+}
+
+.environment-config-modal .env-mcp-fields > div {
+  margin-top: var(--space-2);
+}
+
+.environment-config-modal .env-mcp-secret {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
 @media (max-width: 420px), (max-height: 500px) {
   .environment-config-modal .modal-footer button {
     white-space: normal;

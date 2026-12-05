@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { makeSettingsDto, makeSettingsSchema } from '@/test-support/settings-test-fixtures'
 import { setLocale } from '@/shared/i18n'
+import { queryKeys } from '@/shared/lib/query-keys'
 import type { ConfigSyncImportCheckDTO } from '@/shared/api/generated/contracts'
 import { SettingsRoute } from '@/app/SettingsRoute'
 import { AccountContext } from '@/features/account/account-context'
@@ -19,6 +20,8 @@ vi.mock('@/shared/api/agent-service', () => ({
   agentService: {
     listTools: vi.fn(async () => []),
     listModels: vi.fn(async () => []),
+    listProviders: vi.fn(async () => []),
+    listAgents: vi.fn(async () => []),
   },
 }))
 
@@ -39,6 +42,8 @@ vi.mock('@/features/settings/config-sync-service', () => ({
 }))
 
 beforeEach(() => {
+  mocks.get.mockReset()
+  mocks.getSchema.mockReset()
   mocks.update.mockReset()
   localStorage.clear()
   // 清空存储会连带清掉测试基座写入的 locale；恢复默认测试语言。
@@ -48,17 +53,18 @@ beforeEach(() => {
   syncMocks.getInventory.mockResolvedValue({ items: [] })
 })
 
-function renderSettings() {
+function renderSettings(role: 'ADMIN' | 'USER' = 'ADMIN', path = '/settings/preferences') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
-      <AccountContext.Provider value={{ user: { id: 'admin', username: 'admin', role: 'ADMIN' }, refresh: async () => {}, signOut: async () => {} }}>
-        <MemoryRouter initialEntries={['/settings/preferences']}>
+      <AccountContext.Provider value={{ user: { id: 'account', username: 'tester', role }, refresh: async () => {}, signOut: async () => {} }}>
+        <MemoryRouter initialEntries={[path]}>
           <Routes><Route path="/settings/:section" element={<SettingsRoute />} /></Routes>
         </MemoryRouter>
       </AccountContext.Provider>
     </QueryClientProvider>,
   )
+  return { ...view, queryClient }
 }
 
 async function tabByName(name: string) {
@@ -96,10 +102,32 @@ describe('SettingsPage general tab', () => {
   it('renders every top-level settings tab with Sync after Advanced', async () => {
     renderSettings()
     await tabByName('后端网络')
-    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    expect(within(screen.getByRole('navigation')).getAllByRole('link').map((link) => link.textContent)).toEqual([
       '偏好', 'Agent', '模型', '提供商', '环境', '插件',
-      '常规', '用户', '工作空间', 'AI 运行时', '工具与权限', '环境默认值', '后端网络', '存储与媒体', '网络穿透', '高级', '同步',
+      '常规', '用户', 'AI 运行时', '工具与权限', '环境默认值', '后端网络', '存储与媒体', '网络穿透', '高级', '同步',
     ])
+  })
+
+  // Navigation follows the account role without treating the UI as an authorization boundary.
+  it('shows personal navigation and first-use links without loading system settings for a regular user', async () => {
+    renderSettings('USER', '/settings/users')
+    const nav = within(screen.getByRole('navigation'))
+    expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['偏好', 'Agent', '模型', '提供商', '环境', '插件'])
+    expect(await screen.findByRole('heading', { name: '配置你的第一个 Agent' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '新建提供商' })).toHaveAttribute('href', '/settings/providers')
+    expect(screen.getByRole('link', { name: '新建 Agent' })).toHaveAttribute('href', '/settings/agents')
+    expect(mocks.get).not.toHaveBeenCalled()
+    expect(mocks.getSchema).not.toHaveBeenCalled()
+  })
+
+  // A settings snapshot can arrive before the schema; keep the direct URL until both are available.
+  it('keeps a direct system section open while the schema is pending', async () => {
+    let resolveSchema!: (schema: ReturnType<typeof makeSettingsSchema>) => void
+    mocks.getSchema.mockReturnValue(new Promise((resolve) => { resolveSchema = resolve }))
+    const { queryClient } = renderSettings('ADMIN', '/settings/mux')
+    await waitFor(() => expect(queryClient.getQueryData(queryKeys.systemSettings.all)).toBeDefined())
+    await act(async () => { resolveSchema(makeSettingsSchema()) })
+    expect(await screen.findByRole('textbox', { name: 'STUN 地址' })).toBeInTheDocument()
   })
 
   it('renders the keyboard shortcut catalog section without redundant description text', () => {

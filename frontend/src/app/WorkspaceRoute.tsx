@@ -55,10 +55,10 @@ function WorkspacePage(props: Omit<WorkspaceShellProps, 'renderers' | 'account' 
 
 export function WorkspaceRoute() {
   const { user, expired } = useAccount()
-  return user && <WorkspaceAccess key={user.id} userId={user.id} admin={user.role === 'ADMIN'} expired={Boolean(expired)} />
+  return user && <WorkspaceAccess key={user.id} userId={user.id} expired={Boolean(expired)} />
 }
 
-function WorkspaceAccess({ userId, admin, expired }: { userId: string; admin: boolean; expired: boolean }) {
+function WorkspaceAccess({ userId, expired }: { userId: string; expired: boolean }) {
   const { t } = useI18n()
   const { workspaceId } = useParams()
   const location = useLocation()
@@ -114,8 +114,7 @@ function WorkspaceAccess({ userId, admin, expired }: { userId: string; admin: bo
   const { spaces, status } = membership
   const checking = expired || status !== 'ready'
   const storageKey = `workspace-last-active:${userId}`
-  const settingsPath = admin ? '/settings/workspaces' : '/settings/preferences'
-  const settings = <Link className="btn-primary" to={settingsPath}>{t('workspace.settings')}</Link>
+  const settings = <Link className="btn-primary" to="/settings/preferences">{t('workspace.settings')}</Link>
   const verification = status === 'failed'
     ? <StateBlock tone="danger" title={t('workspace.unavailable')} action={<>
       <Button onClick={() => void refreshMembership()}>{t('shared.retry')}</Button>

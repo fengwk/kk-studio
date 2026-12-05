@@ -197,12 +197,12 @@ describe('workspace routes', () => {
     expect(fetch).not.toHaveBeenCalledWith('/api/chat-spaces', expect.anything())
   })
 
-  it.each([['USER', '/settings/preferences'], ['ADMIN', '/settings/workspaces']] as const)('lets a %s without assignments reach settings', async (accountRole, path) => {
+  it.each(['USER', 'ADMIN'] as const)('lets a %s without assignments reach settings', async (accountRole) => {
     spaces = []
     role = accountRole
     renderApp('/')
     expect(await screen.findByText('No workspaces assigned')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', path)
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings/preferences')
     expect(screen.getByRole('button', { name: 'New space' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'member' }))
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()

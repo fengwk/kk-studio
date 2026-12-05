@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EnvironmentConfigModal } from './EnvironmentConfigModal'
 import { environmentService } from '@/features/environment/environment-service'
 import { ApiError } from '@/shared/api/client'
+import { chooseSelectOption } from '@/test-support/chooseSelectOption'
 import {
   testDaemonConfig,
   testEnvironment,
@@ -140,7 +141,7 @@ describe('EnvironmentConfigModal', () => {
     await waitFor(() => expect(close).toHaveBeenCalled())
   })
 
-  it('preserves configuration fields that are not exposed by the editor', async () => {
+  it('edits host rules and concurrency and sends MCP credentials only as explicit operations', async () => {
     const user = userEvent.setup()
     const mcpServers = {
       local: { type: 'stdio', command: 'node', args: ['server.js'] },
@@ -155,14 +156,39 @@ describe('EnvironmentConfigModal', () => {
       },
     }
     open(environmentWithNewFields)
+    fireEvent.change(screen.getByLabelText('全局 AGENTS.md 路径'), { target: { value: '/opt/kk/AGENTS.md' } })
+    fireEvent.change(screen.getByLabelText('本地会话并发数'), { target: { value: '6' } })
+    await user.click(screen.getByText('MCP 服务器'))
+    expect(screen.getByRole('textbox', { name: 'MCP 服务器' })).toHaveValue(JSON.stringify(mcpServers, null, 2))
+    await user.click(screen.getByRole('button', { name: '添加凭据更改' }))
+    const field = screen.getByLabelText('新凭据值')
+    expect(field).toHaveValue('')
+    expect(field).toHaveAttribute('type', 'password')
+    await user.type(screen.getByLabelText('服务器 ID'), 'local')
+    await user.type(screen.getByLabelText('键名'), 'CURRENT')
+    await user.type(field, 'test-value')
+
+    await user.click(screen.getByRole('button', { name: '添加凭据更改' }))
+    const [, clear] = screen.getAllByRole('group', { name: '凭据更改' })
+    await user.type(within(clear!).getByLabelText('服务器 ID'), 'local')
+    await user.type(within(clear!).getByLabelText('键名'), 'OLD')
+    await chooseSelectOption(user, '操作', '清除已保存的值', within(clear!))
+    expect(within(clear!).queryByLabelText('新凭据值')).not.toBeInTheDocument()
     await user.click(saveButton())
+    const confirmation = screen.getByRole('alertdialog', { name: '保存 MCP 更改？' })
+    expect(environmentService.updateEnvironment).not.toHaveBeenCalled()
+    await user.click(within(confirmation).getByRole('button', { name: '保存配置' }))
     await waitFor(() => expect(environmentService.updateEnvironment).toHaveBeenCalled())
-    expect(vi.mocked(environmentService.updateEnvironment).mock.calls[0]![1].daemonConfig)
-      .toMatchObject({
-        builtinAgentsMdPath: '/etc/kk/agents.md',
-        localAgent: { maxConcurrentSessions: 9 },
-        mcpServers,
-      })
+    const data = vi.mocked(environmentService.updateEnvironment).mock.calls[0]![1]
+    expect(data.daemonConfig).toMatchObject({
+      builtinAgentsMdPath: '/opt/kk/AGENTS.md',
+      localAgent: { maxConcurrentSessions: 6 },
+      mcpServers,
+    })
+    expect(JSON.stringify(data.daemonConfig)).not.toContain('test-value')
+    expect(data.mcpSecretPatch).toEqual({ local: { env: {
+      CURRENT: { operation: 'SET', value: 'test-value' }, OLD: { operation: 'CLEAR' },
+    } } })
   })
 
   it('preserves the draft across a CAS conflict and saves again with the refreshed version', async () => {

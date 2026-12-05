@@ -382,6 +382,10 @@ export const resourcesCatalog = {
   'ai.catalog.form.agentEffort': { 'en-US': 'Effort', 'zh-CN': '推理强度' },
   'ai.catalog.form.agentNativeAgent': { 'en-US': 'Native agent', 'zh-CN': '原生 Agent' },
   'ai.catalog.form.agentLaunchArgs': { 'en-US': 'Launch arguments', 'zh-CN': '启动参数' },
+  'ai.catalog.form.agentLaunchArgsHint': { 'en-US': 'One argument per line. Keep secrets out of arguments.', 'zh-CN': '每行一个参数，请勿在参数中填写秘密。' },
+  'ai.catalog.form.moveVariantUp': { 'en-US': 'Move variant {{index}} up', 'zh-CN': '上移变体 {{index}}' },
+  'ai.catalog.form.moveVariantDown': { 'en-US': 'Move variant {{index}} down', 'zh-CN': '下移变体 {{index}}' },
+  'ai.catalog.card.agentArchived': { 'en-US': 'Archived', 'zh-CN': '已归档' },
   'ai.catalog.form.defaultVariantOverride': {
     'en-US': 'Default Variant Override',
     'zh-CN': '模型预设覆盖',
@@ -975,6 +979,8 @@ export const resourcesCatalog = {
     'zh-CN': '请选择模型',
   },
   'ai.catalog.validation.localRuntime': { 'en-US': 'Select a local runtime', 'zh-CN': '请选择本地运行时' },
+  'ai.catalog.validation.nativeAgentUnsupported': { 'en-US': 'Native agents are available with Claude.', 'zh-CN': 'Claude 支持设置原生 Agent。' },
+  'ai.catalog.validation.launchArgsUnsupported': { 'en-US': 'Clear launch arguments to use pi.', 'zh-CN': '清除启动参数后即可使用 pi。' },
   'ai.catalog.validation.groupMembers': {
     'en-US': 'Add at least one model',
     'zh-CN': '请至少添加一个模型',
