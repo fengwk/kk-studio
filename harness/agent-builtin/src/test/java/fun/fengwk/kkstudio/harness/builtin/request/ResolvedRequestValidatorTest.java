@@ -78,6 +78,26 @@ class ResolvedRequestValidatorTest {
   }
 
   @Test
+  void validatesBranchNameRatherThanRoutingIdentity() {
+    // The Catalog display name and the frozen routing identity are different coordinates.
+    var routingSpec =
+        normalSpec(ModelSelection.model("owner:model-id", "v1"), List.of(), List.of());
+    var selection = ModelSelection.model("model", "v1");
+    assertDoesNotThrow(
+        () ->
+            ResolvedRequestValidator.validate(
+                normalPath(SETTINGS),
+                new TurnResolver.Resolved(routingSpec, 100_000, 16_384, selection)));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            ResolvedRequestValidator.validate(
+                normalPath(SETTINGS),
+                new TurnResolver.Resolved(
+                    routingSpec, 100_000, 16_384, ModelSelection.model("other-model", "v1"))));
+  }
+
+  @Test
   void rejectsNormalTurnThatCarriesCompactionMetadata() {
     CompactionStart start = CompactionStart.pending(CompactionTrigger.THRESHOLD, CUT_ENTRY_ID);
     EntryPath path = compactionPath(SETTINGS, start);

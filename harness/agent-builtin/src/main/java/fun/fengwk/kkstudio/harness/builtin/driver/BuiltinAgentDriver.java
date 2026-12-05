@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.builtin.driver;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
@@ -197,7 +196,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
         resolved.contextWindow(),
         maxOutputTokens,
         new TurnCapabilities(spec.subagentBindings(), mediaCapabilities(spec)),
-        BuiltinExecution.of(executedSelection(spec)),
+        BuiltinExecution.of(resolved.selection()),
         systemChange(thread, candidatePath, spec));
   }
 
@@ -225,12 +224,6 @@ public final class BuiltinAgentDriver implements AgentDriver {
         spec.model().inputModalities(),
         spec.providerType().mediaCapabilities().userModalities(),
         spec.providerType().mediaCapabilities().toolResultModalities());
-  }
-
-  private static ModelSelection executedSelection(ModelRequestSpec spec) {
-    return spec.groupExecution() == null
-        ? ModelSelection.model(spec.model().modelName(), spec.variant().id())
-        : ModelSelection.group(spec.groupExecution().groupName());
   }
 
   static SystemPayload systemChange(ThreadState thread, EntryPath path, ModelRequestSpec spec) {
