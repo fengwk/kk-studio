@@ -278,6 +278,7 @@ class ConfigSyncParserTest {
     Map<String, Object> settings =
         (Map<String, Object>) yaml.toMap(ConfigSyncFixtures.defaultSettings(), "settings");
     ((Map<String, Object>) settings.get("tool")).put("bogus", 1);
+    ((Map<String, Object>) settings.get("mux")).put("unknown", true);
     settings.put("unknownSection", Map.of("x", 1));
     // 未知设置段与其它未知字段同规则：明确报告为 unsupported field，绝不静默忽略。
     settings.put("extraSection", Map.of("comfyui", Map.of("enabled", true)));
@@ -286,14 +287,26 @@ class ConfigSyncParserTest {
 
     assertNotNull(document.settings());
     assertNotNull(document.settings().getTool());
+    assertEquals(
+        List.of("stun:stun.cloudflare.com:3478"), document.settings().getMux().getStunUrls());
     List<ConfigSyncSkipped> settingsSkips =
         document.skipped().stream()
             .filter(skip -> skip.getKind() == ConfigSyncKind.SETTINGS)
             .toList();
-    assertEquals(3, settingsSkips.size());
+    assertEquals(4, settingsSkips.size());
     assertTrue(
         settingsSkips.stream().anyMatch(skip -> skip.getReason().contains("extraSection")),
         document.skipped().toString());
+  }
+
+  @Test
+  void settingsInvalidMuxValueIsRejectedDuringParsing() {
+    Map<String, Object> settings =
+        (Map<String, Object>) yaml.toMap(ConfigSyncFixtures.defaultSettings(), "settings");
+    ((Map<String, Object>) settings.get("mux")).put("stunUrls", List.of("https://invalid.example"));
+
+    assertThrows(
+        DomainException.class, () -> parser.parse(yaml.dump(Map.of("settings", settings))));
   }
 
   @Test

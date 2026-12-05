@@ -45,6 +45,7 @@ class SystemSettingsServiceTest {
           SystemSettingsTestFixture.ENVIRONMENT,
           SystemSettingsTestFixture.BACKEND_NETWORK,
           SystemSettingsTestFixture.STORAGE_MEDIA,
+          SystemSettingsTestFixture.MUX,
           SystemSettingsTestFixture.ADVANCED);
 
   private final SystemSettingsCodec codec = new SystemSettingsCodec();
@@ -215,6 +216,7 @@ class SystemSettingsServiceTest {
     update.setEnvironment(sections.getEnvironment());
     update.setBackendNetwork(sections.getBackendNetwork());
     update.setStorageMedia(sections.getStorageMedia());
+    update.setMux(sections.getMux());
     update.setAdvanced(sections.getAdvanced());
     return update;
   }

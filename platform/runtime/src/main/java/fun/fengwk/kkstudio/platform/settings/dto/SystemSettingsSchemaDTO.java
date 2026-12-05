@@ -76,6 +76,7 @@ public class SystemSettingsSchemaDTO {
     INTEGER_LIST,
     LONG,
     TEXT,
+    TEXT_LIST,
     ENUM,
     MODEL_SELECTION,
     PERMISSION

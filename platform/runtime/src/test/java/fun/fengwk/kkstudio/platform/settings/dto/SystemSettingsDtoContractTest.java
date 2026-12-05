@@ -32,6 +32,7 @@ class SystemSettingsDtoContractTest {
     assertTrue(json.contains("\"backendNetwork\""));
     assertTrue(json.contains("\"proxyUrl\""));
     assertTrue(json.contains("\"noProxyHosts\":\"localhost,127.*,::1\""));
+    assertTrue(json.contains("\"stunUrls\":[\"stun:stun.cloudflare.com:3478\"]"));
   }
 
   @Test
@@ -48,6 +49,7 @@ class SystemSettingsDtoContractTest {
             SystemSettingsEnvironmentDTO.class,
             SystemSettingsBackendNetworkDTO.class,
             SystemSettingsStorageMediaDTO.class,
+            SystemSettingsMuxDTO.class,
             SystemSettingsAdvancedDTO.class);
     List<String> forbidden =
         List.of(
@@ -156,6 +158,9 @@ class SystemSettingsDtoContractTest {
     SystemSettingsBackendNetworkDTO backendNetwork = new SystemSettingsBackendNetworkDTO();
     backendNetwork.setNoProxyHosts("localhost,127.*,::1");
     dto.setBackendNetwork(backendNetwork);
+    SystemSettingsMuxDTO mux = new SystemSettingsMuxDTO();
+    mux.setStunUrls(List.of("stun:stun.cloudflare.com:3478"));
+    dto.setMux(mux);
     return dto;
   }
 }

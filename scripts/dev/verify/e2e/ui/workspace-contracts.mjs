@@ -661,7 +661,7 @@ export async function runWorkspaceContractMatrix(ui) {
 
   await run(
     'ui.settings.system_contract_cas',
-    'Settings server tab 与 /api/platform/settings 契约：完整聚合 CAS、冲突确认后刷新，并在收尾恢复全局状态',
+    'Settings server tab 与 /api/platform/settings 契约：完整七节聚合 CAS（含 mux）、冲突确认后刷新，并在收尾恢复全局状态',
     async (caseArt) => {
       await ensureSignedIn?.()
       const readSettings = async () => (await apiCtx.call('GET', '/api/platform/settings')).json
@@ -693,8 +693,8 @@ export async function runWorkspaceContractMatrix(ui) {
         const after = await readSettings()
         assert(after.version !== before.version, 'CAS PUT must advance the version')
         assert(after.aiRuntime.retryBaseDelayMillis === changed, `change not persisted: ${after.aiRuntime.retryBaseDelayMillis}`)
-        // 完整聚合六 section + wire 形态（Long 字符串 / version 字符串）。
-        for (const section of ['tool', 'aiRuntime', 'environment', 'backendNetwork', 'storageMedia', 'advanced']) {
+        // 完整聚合七 section + wire 形态（Long 字符串 / version 字符串）。
+        for (const section of ['tool', 'aiRuntime', 'environment', 'backendNetwork', 'storageMedia', 'mux', 'advanced']) {
           assert(after[section] != null, `missing section ${section} in GET response`)
         }
         assert(typeof after.version === 'string' && /^\d+$/.test(after.version), 'version must be a decimal string')
@@ -709,6 +709,7 @@ export async function runWorkspaceContractMatrix(ui) {
           environment: after.environment,
           backendNetwork: after.backendNetwork,
           storageMedia: after.storageMedia,
+          mux: after.mux,
           advanced: after.advanced,
           expectedVersion: after.version,
         }
@@ -752,6 +753,7 @@ export async function runWorkspaceContractMatrix(ui) {
             environment: latest.environment,
             backendNetwork: latest.backendNetwork,
             storageMedia: latest.storageMedia,
+            mux: latest.mux,
             advanced: latest.advanced,
             expectedVersion: latest.version,
           }

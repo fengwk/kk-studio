@@ -351,6 +351,7 @@ public class S3PresignServiceTest {
         SystemSettingsTestFixture.DEFAULT.environment(),
         SystemSettingsTestFixture.DEFAULT.backendNetwork(),
         storageMedia,
+        SystemSettingsTestFixture.DEFAULT.mux(),
         SystemSettingsTestFixture.DEFAULT.advanced());
   }
 

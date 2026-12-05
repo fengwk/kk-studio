@@ -15,6 +15,7 @@ const FIELD_TYPES = new Set<SystemSettingsSchemaFieldType>([
   'INTEGER',
   'LONG',
   'TEXT',
+  'TEXT_LIST',
   'ENUM',
   'MODEL_SELECTION',
   'PERMISSION',
@@ -157,6 +158,8 @@ function matchesFieldType(type: SystemSettingsSchemaFieldType, value: unknown): 
       return typeof value === 'string'
     case 'TEXT':
       return typeof value === 'string'
+    case 'TEXT_LIST':
+      return Array.isArray(value) && value.every((item) => typeof item === 'string')
     case 'ENUM':
       return typeof value === 'string'
     case 'MODEL_SELECTION':

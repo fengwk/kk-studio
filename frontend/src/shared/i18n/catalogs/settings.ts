@@ -625,6 +625,30 @@ export const settingsCatalog = {
     'en-US': 'Comma-separated rules, e.g. localhost,127.*,::1,192.168.0.0/16,minio,*.internal. IPv4/IPv6 CIDR matches only the target URL numeric IP, not resolved hostnames.',
     'zh-CN': '绕过规则以逗号分隔，例如 localhost,127.*,::1,192.168.0.0/16,minio,*.internal；IPv4/IPv6 CIDR 只匹配目标 URL 中的数值 IP，不解析主机名。',
   },
+  'settings.section.mux.title': {
+    'en-US': 'Network traversal',
+    'zh-CN': '网络穿透',
+  },
+  'settings.section.mux.description': {
+    'en-US': 'Configure STUN servers used for public connectivity.',
+    'zh-CN': '配置用于公网连通性的 STUN 服务器。',
+  },
+  'settings.group.mux.stun.title': {
+    'en-US': 'STUN servers',
+    'zh-CN': 'STUN 服务器',
+  },
+  'settings.group.mux.stun.description': {
+    'en-US': 'Add the STUN endpoints available to clients.',
+    'zh-CN': '添加客户端可使用的 STUN 服务地址。',
+  },
+  'settings.field.mux.stunUrls': {
+    'en-US': 'STUN URLs',
+    'zh-CN': 'STUN 地址',
+  },
+  'settings.field.mux.stunUrls.hint': {
+    'en-US': 'One URL per entry, e.g. stun:stun.example.com:3478 or stuns:stun.example.com:5349. Add up to 16 URLs; leave empty to disable public STUN.',
+    'zh-CN': '每项填写一个地址，例如 stun:stun.example.com:3478 或 stuns:stun.example.com:5349。最多 16 项；留空表示不使用公网 STUN。',
+  },
   'settings.tabs.storageMedia': {
     'en-US': 'Storage & Media',
     'zh-CN': '存储与媒体',

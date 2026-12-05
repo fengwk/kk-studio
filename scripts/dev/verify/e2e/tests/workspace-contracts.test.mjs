@@ -5,10 +5,10 @@ import { runWorkspaceContractMatrix } from '../ui/workspace-contracts.mjs'
 
 // 直接执行真实 UI case ui.settings.system_contract_cas，只把 HTTP 与页面替换成纯内存替身，
 // 从而在任何环境（无网络、无服务、无 Playwright）下锁住 externalUpdate / finally restore
-// 两个显式 PUT 是否完整携带六个必填 section（含 backendNetwork）并 CAS 到正确版本。
+// 两个显式 PUT 是否完整携带七个必填 section（含 backendNetwork 与 mux）并 CAS 到正确版本。
 
 const CASE_ID = 'ui.settings.system_contract_cas'
-const SECTIONS = ['advanced', 'aiRuntime', 'environment', 'backendNetwork', 'storageMedia', 'tool']
+const SECTIONS = ['advanced', 'aiRuntime', 'environment', 'backendNetwork', 'storageMedia', 'mux', 'tool']
 const EXPECTED_KEYS = [...SECTIONS, 'expectedVersion'].sort()
 const ORIGINAL_DELAY = '2501'
 const CHANGED_DELAY = '2502'
@@ -28,6 +28,7 @@ function createSettingsWorld(backendNetwork) {
     environment: { heartbeatTimeoutMillis: '60000' },
     backendNetwork,
     storageMedia: { maxBytes: '1000000' },
+    mux: { stunUrls: ['stun:stun.cloudflare.com:3478'] },
     advanced: {},
   }
   const world = {
@@ -40,7 +41,7 @@ function createSettingsWorld(backendNetwork) {
     advanceVersion() {
       version += 1n
     },
-    // 严守六 section + expectedVersion：键缺失/多余一律 400，CAS 不匹配 409。
+    // 严守七 section + expectedVersion：键缺失/多余一律 400，CAS 不匹配 409。
     put(body) {
       world.puts.push({ body: structuredClone(body), versionAtCall: String(version) })
       const keys = Object.keys(body).sort()
@@ -101,6 +102,7 @@ function createSettingsPage(world) {
       environment: snapshot.environment,
       backendNetwork: snapshot.backendNetwork,
       storageMedia: snapshot.storageMedia,
+      mux: snapshot.mux,
       advanced: snapshot.advanced,
       expectedVersion: view.knownVersion,
     }
@@ -224,6 +226,8 @@ function assertFullContract(body, label) {
     `${label} must carry exactly the seven sections`,
   )
   assert.match(body.expectedVersion, /^(0|[1-9][0-9]*)$/, `${label} expectedVersion must be canonical decimal`)
+  assert.deepEqual(body.mux, { stunUrls: ['stun:stun.cloudflare.com:3478'] }, `${label} must preserve mux settings`)
+  assert.equal(JSON.stringify(body).includes('mux_static_key'), false, `${label} must not expose mux_static_key`)
 }
 
 for (const scenario of [

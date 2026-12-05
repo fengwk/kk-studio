@@ -53,6 +53,61 @@ class SystemSettingsCodecTest {
   }
 
   @Test
+  void muxStunUrlsPreserveOrderDeduplicateAndRejectInvalidCanonicalValues() throws Exception {
+    ObjectNode root = (ObjectNode) mapper.readTree(codec.encode(SystemSettingsTestFixture.DEFAULT));
+    ObjectNode mux = (ObjectNode) root.get("mux");
+
+    mux.putArray("stunUrls");
+    assertEquals(List.of(), codec.decode(root.toString()).mux().stunUrls());
+
+    mux.putArray("stunUrls")
+        .add("stun:first.example")
+        .add("stuns:secure.example:443")
+        .add("stun:[2001:db8::1]:3478")
+        .add("stun:first.example");
+    assertEquals(
+        List.of("stun:first.example", "stuns:secure.example:443", "stun:[2001:db8::1]:3478"),
+        codec.decode(root.toString()).mux().stunUrls());
+
+    for (String invalid :
+        List.of(
+            "http://stun.example:3478",
+            "stun://stun.example:3478",
+            "stun:host/path",
+            "stuns:user@host",
+            "stun:host:0",
+            "stun:host:65536",
+            "stun:[2001:db8::1",
+            "stun:host#fragment")) {
+      mux.putArray("stunUrls").add(invalid);
+      assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()), invalid);
+    }
+
+    mux.putArray("stunUrls").addNull();
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    mux.putArray("stunUrls").add(42);
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    mux.put("stunUrls", "stun:host");
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    mux.putNull("stunUrls");
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    mux.remove("stunUrls");
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    root.putNull("mux");
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    root.put("mux", "wrong type");
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    root.set("mux", mux);
+
+    List<String> tooMany = new ArrayList<>();
+    for (int i = 0; i < 17; i++) {
+      tooMany.add("stun:server" + i + ".example");
+    }
+    mapper.valueToTree(tooMany).forEach(mux.putArray("stunUrls")::add);
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+  }
+
+  @Test
   void backendNetworkRoundTripsAndRejectsIncompleteOrNonTextCanonicalFields() throws Exception {
     // proxyUrl 可省略/null；noProxyHosts 必须存在且为字符串，空字符串保留。
     SystemSettingsSectionsDTO dto = codec.toSections(SystemSettingsTestFixture.DEFAULT);
@@ -101,18 +156,22 @@ class SystemSettingsCodecTest {
   @Test
   void canonicalJsonIsSortedAndOmitsNulls() {
     String canonical = codec.encode(SystemSettingsTestFixture.DEFAULT);
-    // 六个 section 按字母序输出。
+    // 七个 section 按字母序输出。
     int advanced = canonical.indexOf("\"advanced\"");
     int aiRuntime = canonical.indexOf("\"aiRuntime\"");
     int environment = canonical.indexOf("\"environment\"");
     int backendNetwork = canonical.indexOf("\"backendNetwork\"");
+    int mux = canonical.indexOf("\"mux\"");
     int storageMedia = canonical.indexOf("\"storageMedia\"");
     int tool = canonical.indexOf("\"tool\"");
     assertTrue(
         advanced >= 0 && aiRuntime > advanced && backendNetwork > aiRuntime,
         "sections must be sorted: " + canonical);
     assertTrue(
-        environment > backendNetwork && storageMedia > environment && tool > storageMedia,
+        environment > backendNetwork
+            && mux > environment
+            && storageMedia > mux
+            && tool > storageMedia,
         "sections must be sorted: " + canonical);
     // 规则对象键与工具名 key 也排序。
     assertTrue(canonical.indexOf("\"action\":\"ask\",\"pattern\":\"*\"") >= 0, canonical);
@@ -125,7 +184,7 @@ class SystemSettingsCodecTest {
   @Test
   void decodingDoesNotDependOnObjectKeyOrdering() throws Exception {
     String canonical = codec.encode(SystemSettingsTestFixture.DEFAULT);
-    // 反转六个 section 的声明顺序，解码结果必须与顺序无关。
+    // 反转七个 section 的声明顺序，解码结果必须与顺序无关。
     String reordered = reverseTopLevelKeys(canonical);
     assertEquals(SystemSettingsTestFixture.DEFAULT, codec.decode(reordered));
   }
@@ -303,6 +362,7 @@ class SystemSettingsCodecTest {
             SystemSettingsTestFixture.DEFAULT.environment(),
             new SystemSettings.BackendNetwork(null, "localhost,127.*,::1"),
             SystemSettingsTestFixture.DEFAULT.storageMedia(),
+            SystemSettingsTestFixture.DEFAULT.mux(),
             SystemSettingsTestFixture.DEFAULT.advanced());
     String canonical = codec.encode(settings);
     assertTrue(!canonical.contains("proxyUrl"), canonical);
@@ -320,6 +380,7 @@ class SystemSettingsCodecTest {
             SystemSettingsTestFixture.DEFAULT.environment(),
             SystemSettingsTestFixture.DEFAULT.backendNetwork(),
             SystemSettingsTestFixture.DEFAULT.storageMedia(),
+            SystemSettingsTestFixture.DEFAULT.mux(),
             SystemSettingsTestFixture.DEFAULT.advanced());
     String canonical = codec.encode(withModel);
     assertTrue(
@@ -334,6 +395,7 @@ class SystemSettingsCodecTest {
             SystemSettingsTestFixture.DEFAULT.environment(),
             SystemSettingsTestFixture.DEFAULT.backendNetwork(),
             SystemSettingsTestFixture.DEFAULT.storageMedia(),
+            SystemSettingsTestFixture.DEFAULT.mux(),
             SystemSettingsTestFixture.DEFAULT.advanced());
     String groupCanonical = codec.encode(withGroup);
     assertTrue(
@@ -499,6 +561,14 @@ class SystemSettingsCodecTest {
         missingSection.getMessage().contains("backendNetwork is required"),
         missingSection.getMessage());
     sections.setBackendNetwork(backendNetwork);
+
+    var mux = sections.getMux();
+    sections.setMux(null);
+    IllegalArgumentException missingMux =
+        assertThrows(IllegalArgumentException.class, () -> codec.fromDto(sections));
+    assertTrue(missingMux.getMessage().contains("mux is required"), missingMux.getMessage());
+    sections.setMux(mux);
+
     assertThrows(IllegalArgumentException.class, () -> codec.fromDto(null));
     assertEquals(SystemSettingsTestFixture.DEFAULT, codec.fromDto(sections));
   }
@@ -524,10 +594,11 @@ class SystemSettingsCodecTest {
         SystemSettingsTestFixture.DEFAULT.environment(),
         SystemSettingsTestFixture.DEFAULT.backendNetwork(),
         SystemSettingsTestFixture.DEFAULT.storageMedia(),
+        SystemSettingsTestFixture.DEFAULT.mux(),
         SystemSettingsTestFixture.DEFAULT.advanced());
   }
 
-  /** 反转顶层六个 section 的声明顺序（保持 JSON 合法），验证解码不依赖键序。 */
+  /** 反转顶层七个 section 的声明顺序（保持 JSON 合法），验证解码不依赖键序。 */
   private static String reverseTopLevelKeys(String json) throws Exception {
     ObjectMapper mapper = JsonMapper.builder().build();
     ObjectNode root = (ObjectNode) mapper.readTree(json);

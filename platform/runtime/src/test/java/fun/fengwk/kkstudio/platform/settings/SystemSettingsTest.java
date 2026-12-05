@@ -69,6 +69,8 @@ class SystemSettingsTest {
     assertEquals(259_200L, storageMedia.temporaryResourceTtlSeconds());
     assertEquals(1_800L, storageMedia.temporaryResourceCleanupIntervalSeconds());
 
+    assertEquals(List.of("stun:stun.cloudflare.com:3478"), defaults.mux().stunUrls());
+
     SystemSettings.Advanced advanced = defaults.advanced();
     assertEquals(16, defaults.tool().maxOutputMib());
     assertEquals(30_000L, advanced.processorLeaseDurationMillis());

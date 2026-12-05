@@ -8,6 +8,7 @@ interface TagInputFieldProps {
   inputValue: string
   isInvalid: boolean
   disabled: boolean
+  inputDisabled?: boolean
   inputId: string
   inputRef: RefObject<HTMLInputElement | null>
   placeholder?: string
@@ -17,14 +18,15 @@ interface TagInputFieldProps {
   onInputChange: (nextText: string) => void
   onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => void
   onBlur: () => void
-  onPaste: (event: React.ClipboardEvent<HTMLInputElement>) => void
+  onPaste?: (event: React.ClipboardEvent<HTMLInputElement>) => void
+  describedBy?: string
   onRemove: (index: number) => void
 }
 
 /**
  * TagInput 的呈现：已提交标签、移除按钮、单行输入与本地校验提示。
  *
- * <p>点击容器空白处把焦点交给输入框；禁用时不渲染移除按钮。
+ * <p>点击容器空白处把焦点交给输入框；disabled 隐藏移除按钮，inputDisabled 只禁用输入框。
  */
 export function TagInputField({
   containerClassName,
@@ -32,6 +34,7 @@ export function TagInputField({
   inputValue,
   isInvalid,
   disabled,
+  inputDisabled,
   inputId,
   inputRef,
   placeholder,
@@ -42,6 +45,7 @@ export function TagInputField({
   onKeyDown,
   onBlur,
   onPaste,
+  describedBy,
   onRemove,
 }: TagInputFieldProps) {
   const { t } = useI18n()
@@ -84,9 +88,10 @@ export function TagInputField({
           onBlur={onBlur}
           onPaste={onPaste}
           placeholder={committed.length === 0 ? placeholder : undefined}
-          disabled={disabled}
+          disabled={inputDisabled ?? disabled}
           aria-label={ariaLabel}
           aria-invalid={isInvalid}
+          aria-describedby={describedBy}
         />
       </div>
 

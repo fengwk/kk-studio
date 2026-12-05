@@ -31,6 +31,7 @@ public class SystemSettingsSchemaProvider {
             EnvironmentSettingsSchema.definition(),
             BackendNetworkSettingsSchema.definition(),
             StorageMediaSettingsSchema.definition(),
+            MuxSettingsSchema.definition(),
             AdvancedSettingsSchema.definition()));
     return schema;
   }

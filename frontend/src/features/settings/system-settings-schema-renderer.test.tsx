@@ -91,6 +91,46 @@ describe('system settings schema renderer', () => {
     expect(screen.getByText('权限规则')).toBeInTheDocument()
   })
 
+  it('reads, edits, and clears the STUN URL list', async () => {
+    const dto = makeSettingsDto()
+    const schema = makeSettingsSchema()
+    const mux = renderSection(schema, 'mux')
+    const currentDraft: { value: SystemSettingsSectionsDraft } = {
+      value: settingsSectionsToDraft(dto),
+    }
+    function StatefulMuxRenderer() {
+      const [draft, setDraft] = useState(currentDraft.value)
+      return (
+        <SystemSettingsSchemaRenderer
+          schema={{ sections: [mux] }}
+          draft={draft}
+          fieldErrors={{ 'mux.stunUrls': 'invalid STUN URL' }}
+          onChange={(next) => {
+            currentDraft.value = next
+            setDraft(next)
+          }}
+        />
+      )
+    }
+
+    const user = userEvent.setup()
+    renderRenderer(<StatefulMuxRenderer />)
+    const field = document.querySelector<HTMLElement>('[data-settings-field-path="mux.stunUrls"]')!
+    const input = within(field).getByRole('textbox', { name: 'STUN 地址' })
+    expect(within(field).getByText('stun:stun.cloudflare.com:3478')).toBeInTheDocument()
+    expect(within(field).getByRole('alert')).toHaveTextContent('invalid STUN URL')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+
+    await user.type(input, 'stun:example.org:3478{Enter}')
+    expect(within(field).getByText('stun:example.org:3478')).toBeInTheDocument()
+    await user.click(within(field).getByRole('button', { name: '移除 stun:stun.cloudflare.com:3478' }))
+    await user.click(within(field).getByRole('button', { name: '移除 stun:example.org:3478' }))
+
+    expect(within(field).queryByText('stun:stun.cloudflare.com:3478')).not.toBeInTheDocument()
+    expect(within(field).queryByText('stun:example.org:3478')).not.toBeInTheDocument()
+    expect(assembleSettingsUpdate(currentDraft.value, dto.version).mux.stunUrls).toEqual([])
+  })
+
   it('shows a server field validation error on the matching field', () => {
     const schema = makeSettingsSchema()
     const draft = settingsSectionsToDraft(makeSettingsDto())
@@ -162,7 +202,7 @@ describe('system settings schema renderer', () => {
   })
 
   it('consumes BOOLEAN hints through the switch row description', () => {
-    // 六节 fixture 已不含 BOOLEAN 字段：用合成 BOOLEAN leaf 覆盖 renderer 的 switch row hint→description 消费路径。
+    // Fixture 已不含 BOOLEAN 字段：用合成 BOOLEAN leaf 覆盖 renderer 的 switch row hint→description 消费路径。
     const baseDraft = settingsSectionsToDraft(makeSettingsDto())
     const draft = {
       ...baseDraft,

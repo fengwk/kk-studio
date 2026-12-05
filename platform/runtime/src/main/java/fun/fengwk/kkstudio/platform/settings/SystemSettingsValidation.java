@@ -2,6 +2,9 @@ package fun.fengwk.kkstudio.platform.settings;
 
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionPathPattern;
 
+import java.net.URI;
+import java.net.URISyntaxException;
+
 /**
  * {@link SystemSettings} 各 section 共享的字段级校验工具。
  *
@@ -26,6 +29,33 @@ final class SystemSettingsValidation {
           "tool.permission pattern must not contain surrounding whitespace");
     }
     PermissionPathPattern.validate(pattern);
+  }
+
+  /** RFC 7064 uses an opaque URI with a host and optional port, not a URL with a path. */
+  static void requireStunUrl(String value) {
+    if (value != null) {
+      try {
+        URI uri = new URI(value);
+        if (uri.isOpaque()
+            && ("stun".equalsIgnoreCase(uri.getScheme())
+                || "stuns".equalsIgnoreCase(uri.getScheme()))
+            && uri.getRawFragment() == null) {
+          URI server = new URI("//" + uri.getRawSchemeSpecificPart()).parseServerAuthority();
+          if (server.getHost() != null
+              && server.getRawUserInfo() == null
+              && server.getRawPath().isEmpty()
+              && server.getRawQuery() == null
+              && !server.getRawAuthority().endsWith(":")
+              && server.getPort() != 0
+              && server.getPort() <= 65535) {
+            return;
+          }
+        }
+      } catch (URISyntaxException ignored) {
+        // Do not echo the supplied value in the validation error.
+      }
+    }
+    throw new IllegalArgumentException("mux.stunUrls entries must be valid stun: or stuns: URIs");
   }
 
   /** 单位由调用点的字段名表达（{@code ...Millis} / {@code ...Seconds}），检查本身与单位无关。 */

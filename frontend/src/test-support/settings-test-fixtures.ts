@@ -43,6 +43,9 @@ export function makeSettingsDto(overrides: { version?: string } = {}): SystemSet
       proxyUrl: null,
       noProxyHosts: 'localhost,127.*,::1',
     },
+    mux: {
+      stunUrls: ['stun:stun.cloudflare.com:3478'],
+    },
     storageMedia: {
       uploadExpiresSeconds: '3600',
       s3PresignDefaultExpiresSeconds: '600',
@@ -488,6 +491,30 @@ export function makeSettingsSchema(): SystemSettingsSchemaDTO {
                 nullable: false,
                 min: 1,
                 max: null,
+                options: null,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        key: 'mux',
+        labelKey: 'settings.section.mux.title',
+        descriptionKey: 'settings.section.mux.description',
+        groups: [
+          {
+            key: 'stun',
+            labelKey: 'settings.group.mux.stun.title',
+            descriptionKey: 'settings.group.mux.stun.description',
+            fields: [
+              {
+                path: 'mux.stunUrls',
+                labelKey: 'settings.field.mux.stunUrls',
+                hintKey: 'settings.field.mux.stunUrls.hint',
+                type: 'TEXT_LIST',
+                nullable: false,
+                min: null,
+                max: 16,
                 options: null,
               },
             ],

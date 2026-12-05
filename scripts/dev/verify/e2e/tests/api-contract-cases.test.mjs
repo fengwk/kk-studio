@@ -88,6 +88,7 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
       temporaryResourceCleanupIntervalSeconds: '1800',
       maxImagesPerRequest: 20,
     },
+    mux: { stunUrls: [] },
     advanced: {},
   }
   const mutationError = new Error('synthetic update failure')

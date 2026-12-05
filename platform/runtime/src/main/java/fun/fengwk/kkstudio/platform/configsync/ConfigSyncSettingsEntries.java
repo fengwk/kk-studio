@@ -16,7 +16,7 @@ import java.util.Map;
 /**
  * settings 段落的读取与解析期契约检查。
  *
- * <p>settings 是单例段落而不是条目列表：未知字段逐项上报为 skip，而剩余结构必须在解析期满足当前完整六节契约。
+ * <p>settings 是单例段落而不是条目列表：未知字段逐项上报为 skip，而剩余结构必须在解析期满足当前完整设置契约。
  */
 final class ConfigSyncSettingsEntries {
 
@@ -44,7 +44,7 @@ final class ConfigSyncSettingsEntries {
     for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
       raw.put(String.valueOf(entry.getKey()), entry.getValue());
     }
-    // 未知字段移除并报告；剩余结构必须满足当前完整六节契约。
+    // 未知字段移除并报告；剩余结构必须满足当前完整设置契约。
     List<String> removed = new ArrayList<>();
     Object cleaned =
         yaml.removeUnknownProperties(SystemSettingsSectionsDTO.class, raw, key, removed);

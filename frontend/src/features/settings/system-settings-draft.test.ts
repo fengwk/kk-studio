@@ -43,6 +43,25 @@ describe('system settings draft codec', () => {
     expect(draft.storageMedia.thumbnailQuality).toBe('80')
   })
 
+  it('preserves STUN URL entries for server-side exact-string deduplication', () => {
+    const draft = settingsSectionsToDraft(makeSettingsDto())
+    draft.mux.stunUrls = [
+      'stun:one.example:3478',
+      'stun:two.example:3478',
+      'stun:one.example:3478',
+      ' stun:one.example:3478',
+    ]
+
+    expect(assembleSettingsUpdate(draft, '0').mux.stunUrls).toEqual([
+      'stun:one.example:3478',
+      'stun:two.example:3478',
+      'stun:one.example:3478',
+      ' stun:one.example:3478',
+    ])
+    draft.mux.stunUrls = []
+    expect(assembleSettingsUpdate(draft, '0').mux.stunUrls).toEqual([])
+  })
+
   it('assembles a complete update with expectedVersion and correct wire types', () => {
     const draft = settingsSectionsToDraft(makeSettingsDto())
     draft.tool.modelGatewayBusyRetryMillis = '6000'
@@ -57,9 +76,9 @@ describe('system settings draft codec', () => {
     expect(update.aiRuntime.retryMaxDelayMillis).toBe('60000')
     expect(update.tool.maxOutputMib).toBe(16)
     expect(update.advanced.processorLeaseDurationMillis).toBe('30000')
-    // 六个 section 全部完整存在于请求体。
+    // 七个 section 全部完整存在于请求体。
     expect(Object.keys(update).sort()).toEqual(
-      ['advanced', 'aiRuntime', 'backendNetwork', 'environment', 'expectedVersion', 'storageMedia', 'tool'].sort(),
+      ['advanced', 'aiRuntime', 'backendNetwork', 'environment', 'expectedVersion', 'mux', 'storageMedia', 'tool'].sort(),
     )
   })
 
@@ -73,6 +92,7 @@ describe('system settings draft codec', () => {
       aiRuntime: dto.aiRuntime,
       environment: dto.environment,
       backendNetwork: dto.backendNetwork,
+      mux: dto.mux,
       storageMedia: dto.storageMedia,
       advanced: dto.advanced,
       expectedVersion: dto.version,
@@ -96,7 +116,7 @@ describe('system settings draft codec', () => {
   })
 
   it('normalizes blank optional text to null', () => {
-    // 六节中唯一的 nullable 文本字段是 Backend 代理地址：空白必须序列化为 null，非空保留 trim 后的值。
+    // 唯一的 nullable 文本字段是 Backend 代理地址：空白必须序列化为 null，非空保留 trim 后的值。
     const blank = setDraftValue(
       settingsSectionsToDraft(makeSettingsDto()),
       'backendNetwork.proxyUrl',

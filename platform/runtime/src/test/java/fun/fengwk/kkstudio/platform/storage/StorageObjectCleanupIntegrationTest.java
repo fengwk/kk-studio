@@ -821,6 +821,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
                 base.temporaryResourceTtlSeconds(),
                 base.temporaryResourceCleanupIntervalSeconds(),
                 base.maxImagesPerRequest()),
+            SystemSettingsTestFixture.DEFAULT.mux(),
             SystemSettingsTestFixture.DEFAULT.advanced()));
   }
 

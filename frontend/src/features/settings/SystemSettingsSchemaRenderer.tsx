@@ -7,6 +7,7 @@ import {
   SettingsSelectField,
   SettingsSwitchRow,
   SettingsTextField,
+  SettingsTextListField,
 } from '@/features/settings/settings-primitives'
 import { PermissionEditor } from '@/features/settings/permission/PermissionEditor'
 import { SettingsModelSelectionField } from '@/features/settings/SettingsModelSelectionField'
@@ -161,6 +162,19 @@ function SchemaField({
             onChange={update}
           />
         </div>
+      )
+    case 'TEXT_LIST':
+      return (
+        <SettingsTextListField
+          fieldPath={field.path}
+          nullable={field.nullable}
+          label={label}
+          value={value as string[]}
+          max={field.max ?? undefined}
+          hint={hint}
+          error={error}
+          onChange={update}
+        />
       )
     case 'INTEGER_LIST':
       return (

@@ -153,6 +153,7 @@ class SystemSettingsChangedNotificationIntegrationTest extends WebPostgresTestSu
         base.environment(),
         base.backendNetwork(),
         base.storageMedia(),
+        base.mux(),
         base.advanced());
   }
 

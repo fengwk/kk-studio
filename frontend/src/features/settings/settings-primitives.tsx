@@ -1,8 +1,9 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Switch } from '@/shared/ui/controls/Switch'
 import { NumberInput } from '@/shared/ui/controls/NumberInput'
 import { Select } from '@/shared/ui/controls/Select'
 import { TagInput } from '@/shared/ui/controls/TagInput'
+import { TagInputField } from '@/shared/ui/controls/TagInputField'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { HelpHint } from '@/shared/ui/controls/HelpHint'
@@ -229,6 +230,83 @@ export function SettingsSelectField({
         placeholder={placeholder}
         onChange={onChange}
       />
+    </div>
+  )
+}
+
+export function SettingsTextListField({
+  label,
+  value,
+  onChange,
+  max,
+  disabled = false,
+  hint,
+  fieldPath,
+  nullable = false,
+  error,
+}: {
+  label: string
+  value: string[]
+  onChange: (next: string[]) => void
+  max?: number
+  disabled?: boolean
+  hint?: string
+  fieldPath?: string
+  nullable?: boolean
+  error?: string
+}) {
+  const fieldId = useId()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [pending, setPending] = useState('')
+  const errorId = `${fieldId}-error`
+  // Keep pending text in the draft so saving directly from the input includes it.
+  const committed = pending.trim() === '' ? value : value.slice(0, -1)
+  const commit = () => setPending('')
+  const updatePending = (raw: string) => {
+    const entry = raw.trim()
+    setPending(raw)
+    onChange(entry === '' ? committed : [...committed, entry])
+  }
+
+  return (
+    <div
+      className="settings-field"
+      data-settings-field-path={fieldPath}
+      data-settings-nullable={nullable}
+      data-settings-max={max}
+    >
+      <FieldLabel htmlFor={fieldId} help={hint}>{label}</FieldLabel>
+      <TagInputField
+        containerClassName={['ui-tag-input', disabled && 'is-disabled'].filter(Boolean).join(' ')}
+        committed={committed}
+        inputValue={pending}
+        isInvalid={Boolean(error)}
+        disabled={disabled}
+        inputDisabled={disabled || (max != null && committed.length >= max)}
+        inputId={fieldId}
+        inputRef={inputRef}
+        ariaLabel={label}
+        localError={null}
+        describedBy={error ? errorId : undefined}
+        onContainerClick={() => inputRef.current?.focus()}
+        onInputChange={updatePending}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.key === 'Process') {
+            return
+          }
+          if (event.key === 'Enter' || event.key === ',') {
+            event.preventDefault()
+            commit()
+          }
+        }}
+        onBlur={commit}
+        onRemove={(index) => onChange(value.filter((_, position) => position !== index))}
+      />
+      {error ? (
+        <span id={errorId} className="settings-field-error" role="alert">
+          {error}
+        </span>
+      ) : null}
     </div>
   )
 }

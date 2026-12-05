@@ -57,6 +57,7 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.environment.heartbeatTimeoutMillis").value("60000"))
         .andExpect(jsonPath("$.backendNetwork.proxyUrl").doesNotExist())
         .andExpect(jsonPath("$.backendNetwork.noProxyHosts").value("localhost,127.*,::1"))
+        .andExpect(jsonPath("$.mux.stunUrls[0]").value("stun:stun.cloudflare.com:3478"))
         .andExpect(jsonPath("$.advanced.applicationEventQueueCapacity").value(512))
         .andExpect(jsonPath("$.createdAt").exists())
         .andExpect(jsonPath("$.updatedAt").exists());
@@ -102,14 +103,15 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
     mockMvc
         .perform(get("/api/platform/settings/schema"))
         .andExpect(status().isOk())
-        // section 顺序：aiRuntime -> tool -> environment -> backendNetwork -> storageMedia
+        // section 顺序：aiRuntime -> tool -> environment -> backendNetwork -> storageMedia -> mux
         // -> advanced（General 是前端本地 tab，不在 server schema）。
         .andExpect(jsonPath("$.sections[0].key").value("aiRuntime"))
         .andExpect(jsonPath("$.sections[1].key").value("tool"))
         .andExpect(jsonPath("$.sections[2].key").value("environment"))
         .andExpect(jsonPath("$.sections[3].key").value("backendNetwork"))
         .andExpect(jsonPath("$.sections[4].key").value("storageMedia"))
-        .andExpect(jsonPath("$.sections[5].key").value("advanced"))
+        .andExpect(jsonPath("$.sections[5].key").value("mux"))
+        .andExpect(jsonPath("$.sections[6].key").value("advanced"))
         // 精确顺序断言：每个 section 的完整 key 序列必须与基线 tabs 完全一致。
         .andExpect(
             jsonPath("$.sections[*].key")
@@ -120,6 +122,7 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
                         "environment",
                         "backendNetwork",
                         "storageMedia",
+                        "mux",
                         "advanced")))
         // custom atomic leaf、HTTP 名单和自动压缩组的顺序与路径。
         .andExpect(jsonPath("$.sections[1].groups[0].fields[0].path").value("tool.permission"))
@@ -163,7 +166,11 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.sections[1].groups[1].fields[0].min").value(1))
         .andExpect(jsonPath("$.sections[1].groups[1].fields[0].max").value(100))
         .andExpect(jsonPath("$.sections[0].groups[2].fields.length()").value(2))
-        .andExpect(jsonPath("$.sections[2].groups[0].fields[0].min").value(30000));
+        .andExpect(jsonPath("$.sections[2].groups[0].fields[0].min").value(30000))
+        .andExpect(jsonPath("$.sections[5].groups[0].key").value("stun"))
+        .andExpect(jsonPath("$.sections[5].groups[0].fields[0].path").value("mux.stunUrls"))
+        .andExpect(jsonPath("$.sections[5].groups[0].fields[0].type").value("TEXT_LIST"))
+        .andExpect(jsonPath("$.sections[5].groups[0].fields[0].max").value(16));
   }
 
   @Test
@@ -173,13 +180,15 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
             body -> {
               body.put("expectedVersion", "0");
               body.withObject("tool").put("modelGatewayBusyRetryMillis", "6000");
+              body.withObject("mux").putArray("stunUrls").add("stuns:turn.example:5349");
             });
     mockMvc
         .perform(
             put("/api/platform/settings").contentType(MediaType.APPLICATION_JSON).content(first))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.version").value("1"))
-        .andExpect(jsonPath("$.tool.modelGatewayBusyRetryMillis").value("6000"));
+        .andExpect(jsonPath("$.tool.modelGatewayBusyRetryMillis").value("6000"))
+        .andExpect(jsonPath("$.mux.stunUrls[0]").value("stuns:turn.example:5349"));
 
     // 再次 PUT 必须使用最新版本。
     String second =

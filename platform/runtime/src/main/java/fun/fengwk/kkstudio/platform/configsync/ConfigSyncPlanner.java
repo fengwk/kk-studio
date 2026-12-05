@@ -25,7 +25,7 @@ import java.util.Set;
 /**
  * 导入计划：在事务外完成配置依赖判定。
  *
- * <p>文件条目的静态输入校验（缺必填、类型、有效值、未知字段与 settings 完整六节）已在 {@link ConfigSyncParser} 解析期完成；Planner
+ * <p>文件条目的静态输入校验（缺必填、类型、有效值、未知字段与 settings 完整性）已在 {@link ConfigSyncParser} 解析期完成；Planner
  * 只负责与快照相关的依赖判定。
  *
  * <p>只做确定性决策，不写数据库；真正写入交给事务内 {@link ConfigSyncApplier}。
@@ -194,7 +194,7 @@ public final class ConfigSyncPlanner {
     return null;
   }
 
-  /** 设置按当前完整六节直接生效；携带计划期读到的版本，apply 时以 CAS 写入。 */
+  /** 设置按完整聚合直接生效；携带计划期读到的版本，apply 时以 CAS 写入。 */
   private static ConfigSyncPlan.SettingsUpdate planSettings(
       ConfigSyncParser.ParsedDocument document,
       ConfigSyncSnapshot snapshot,

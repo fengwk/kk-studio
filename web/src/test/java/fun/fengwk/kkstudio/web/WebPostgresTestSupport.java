@@ -134,7 +134,6 @@ public abstract class WebPostgresTestSupport {
     registry.add("spring.datasource.password", POSTGRES::getPassword);
     registry.add("spring.flyway.enabled", () -> FLYWAY_DISABLED);
     registry.add("kk-studio.harness.runtime.workers-enabled", () -> WORKERS_DISABLED);
-    // Skill 缓存默认落在工作目录；测试上下文改用 target 目录，不在模块根目录留下缓存。
   }
 
   @BeforeEach
@@ -269,6 +268,5 @@ public abstract class WebPostgresTestSupport {
         .validateMigrationNaming(true)
         .load()
         .migrate();
-    WebAccountTestFixture.seed(dataSource);
   }
 }
