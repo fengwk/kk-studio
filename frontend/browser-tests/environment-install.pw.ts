@@ -163,7 +163,7 @@ async function api(page: Page) {
     if (path.endsWith('/bind-codes')) {
       expect(request.postDataJSON()).toEqual({ expectedVersion: card.version })
       return route.fulfill({
-        json: { code: 'browser-install-code', expiresAt: 1_791_191_100_000 } satisfies EnvironmentBindCodeDTO,
+        json: { code: 'browser-install-code', expiresAt: Date.now() + 300_000 } satisfies EnvironmentBindCodeDTO,
       })
     }
     if (method === 'POST') {

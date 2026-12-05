@@ -69,7 +69,7 @@
 | `Menu` | 操作菜单：方向键、Home/End、字母快捷键，Esc 关闭并归还焦点，Tab 关闭。 |
 | `PaneLayout`、`PaneHeader`、`PanePicker` | 拆分树与分隔线、窗格标题与布局操作、打开时的目标选择层。 |
 | `LoadingSpinner` | 目录、状态和执行树的运行标识共用黄色旋转图标；减少动态效果时停转。等待始终静止。 |
-| `NameDialog` | 管理员在 `/settings/workspaces` 创建 Workspace 时确认名称；Workspace 元数据与成员也在该页管理。 |
+| `NameDialog` | 在工作区入口创建空间或在侧栏新建分组时填写名称。 |
 | `CanvasCreationDialog` | 从目录菜单新建画布时填写名称。 |
 | `TurnCutDialog` | 从已完成回合分支或新建会话时填写名称；有未发送内容时须确认不带入新 Thread。 |
 | `DateInput`、`TimeInput` | 日期和时间选择：触发器与 `Select` 同外观，焦点留在触发器上。日期是月历；时间是时、分两列，费率结束时间的小时列末尾多一项 24，只能配 00 分。需要日期和时间时两者并排。 |

@@ -218,12 +218,12 @@ export function EnvironmentInstallModal({
                 {t('ai.environment.install.issueBindCode')}
               </Button>
               {bindCode && (
-                <div className="field-help">
+                <div className="field-help bind-code-details">
                   <p>{t('ai.environment.install.bindCodeLabel')}: <code>{bindCode.code}</code></p>
                   <p role="timer">{t('ai.environment.install.bindCodeCountdown', { seconds: secondsLeft })}</p>
                 </div>
               )}
-              <div className="field-help">
+              <div className="field-help bind-code-details">
                 <p>{t('ai.environment.install.bindCommandLabel')}: <code>{generateBindCommand(window.location.origin, environment.id)}</code></p>
                 <Button type="button" variant="secondary" onClick={() => void copyBindCommand()}>
                   {t('ai.environment.install.copyBindCommand')}

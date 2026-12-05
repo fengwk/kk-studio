@@ -387,20 +387,18 @@ assistantMetadata 缺失或为 null 的人工 ASSISTANT 消息不计用量；显
 
 ## 功能入口
 
-AI feature 维护 Catalog 与 Environment 管理页面；工作区草稿（[`DraftPaneRenderer`](../../frontend/src/features/thread/workspace/DraftPaneRenderer.tsx)）在没有可用 Agent 时提示配置或跳转 `/settings/agents`（管理员）与空间默认设置。
+Catalog 与 Environment 管理页只读取当前用户的资产。工作区草稿没有可用 Agent 时，提供个人 Agent 设置入口。Provider 卡片只展示凭据是否配置；编辑不回填密钥，可显式替换或清除。删除受引用的资源时，确认框显示服务端的冲突说明。
 新建 Model 时可从已保存的 Provider 拉取上游模型 ID 作为 Model ID 候选，Name 默认跟随 Model ID，
 上游失败时就地展示状态与原因。
-Agent 目录不区分所有权类型：每个 Agent 都可编辑与删除。表单选择 execution Driver，当前提供
-Builtin 的模型与 Variant 配置，Agent 必须配置 execution。无法编辑的其他 Driver 保留原始
-settings，不静默改写。
-Model 目录在同一列表中区分 `MODEL` 与 `GROUP`，二者共用全局逻辑名称空间；Group 表单按顺序维护
+Agent 表单根据 Driver 展开不同选项。Builtin 配置系统提示词、默认模型及变体、工具、技能名与自己的子 Agent；Local 配置宿主运行时及其支持的选项。Local 启动参数按行编辑为数组，不经过 shell；pi 不接受启动参数，只有 Claude 支持原生 Agent。归档需要确认，已归档卡片保留状态但不可编辑。
+Model 目录在同一列表中区分 `MODEL` 与 `GROUP`，名称在本人范围内唯一；Group 表单按顺序维护
 Fill First 成员，并编辑 `fallbackStatusCodes`（HTTP 400–599，可为空）与 `cooldownSeconds`
-（非负，0 表示仅本次降级）。单模型表单编辑 `modelId`、limit、abilities、variants 与结构化
+（非负，0 表示仅本次降级）。每个成员单独选择变体；单模型表单可调整变体顺序，并编辑 `modelId`、limit、abilities 与结构化
 pricing；金额输入按十进制字符串提交，不引入 currency 或独立 unpriced 开关，`pricing: null` 表示未定价。
 模型和 Agent 的编辑器在宽屏提供区块导航，在窄屏提供单栏和区块跳转；保存按整张表单提交，错误就地定位。
 Provider、模型、模型组和 Agent 的新建或编辑弹窗在关闭时会确认是否放弃未保存的修改。
 选择继续编辑会保留草稿；草稿与打开时一致或保存成功时，无需确认即可关闭。
-Agent 的工具、技能和子代理在对应区块展开多选；搜索和「已选」只筛选，不改变已选集合。对话和工作流的 Agent 单选可搜索，
+Builtin Agent 的工具和子代理在对应区块展开多选；搜索和「已选」只筛选，不改变已选集合。技能名每行填写一个。对话和工作流的 Agent 单选可搜索，
 选中后只更新表单，保存时才提交。会话内切换 Agent 先校验模型和预设，失败保留已编辑内容。
 已配置价格以基础费率、固定三类互斥规则和 ISO 日期调价计划组成；同组规则互斥、组间倍率相乘。
 价格编辑器一次编辑一套方案，默认显示当前生效方案。规则收起时显示条件和覆盖摘要；服务端按整份草稿试算费率，不保存草稿。
@@ -414,10 +412,8 @@ Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本
 能力键是完整标识符，按整键换行。事件级别、类型和说明按当前语言显示，原始协议码留在 `title` 提示。
 事件区在读取中显示加载状态，失败时可就地重试，仅在读取成功且无记录时显示空态。列表首载失败在内容区重试，
 后台列表刷新失败时保留卡片，在工具栏提示并重试；单卡运行快照读取失败不会把缓存中的配置或进度当成当前结果。
-创建/编辑复用同一表单：名称仅创建时可改，备注、Studio 地址、Bash、LSP 与代理都属于卡片配置；保存整体提交
-`{expectedVersion, note, daemonConfig}`，已安装的 Daemon 热应用，不要求重装。安装弹窗选择目标 OS 并签发
-五分钟有效的一次性绑定码；安装指引只打印 `kk-cli daemon bind --studio <origin> --env <uuid>`，下载不传递
-绑定码或注册凭据。卸载命令只按卡片与目标 OS 生成，不需要绑定码或注册凭证。前端不读取长期注册凭据，保存只写配置、不代表已连接。
+创建/编辑复用同一表单，可编辑备注、Studio 地址、Bash、LSP、代理、宿主全局规则文件路径（AGENTS.md）、本地会话并发上限和 MCP 服务器。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除，不随配置回显。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
+安装弹窗选择目标 OS。签发后一次性绑定码只在弹窗显示，倒计时结束自动隐藏。复制的 `kk-cli daemon bind --studio <origin> --env <uuid>` 命令不含绑定码，按宿主提示输入；请通过可信 HTTPS 或本机连接绑定。安装和卸载命令均不传递注册凭据。删除遇到引用冲突时，确认框显示服务端说明。
 配置状态由服务端卡片版本与当前 owner 运行快照派生，展示“已应用 / 待应用 / 待连接 / 应用失败 / 未知”，
 应用失败时附稳定的 `error.code` 与可空 `field`；配置状态与连接 READY 无关，READY 不代表最新配置已应用。
 管理面按 Environment 读取当前运行快照 `{daemonVersion, update, configuration}`：没有本代 owner 快照时服务端返回
@@ -472,7 +468,8 @@ SVG 裁到图形范围并与正文左对齐。`kchart` 是 JSON 数据图，图�
 
 应用根通过 `GET /api/auth/me` 判断登录状态，并在标签页生命周期内记录最近已登录的 `userId`。未登录时，登录页显示品牌及可编辑的默认用户名 `kkstudio`，不会读取部署时定制的管理员用户名。HTTP `NOT_AUTHENTICATED` 或事件连接关闭码 `4001` 触发原地重新登录；锁屏弹窗不显示品牌，预填当前账号的实际用户名。同一账号重新登录保留草稿，无论是会话过期后切换账号还是主动退出后登录其它账号，均触发整页重新加载以清空内存态。工作区通过 `useAccount` 读取账号，使用 `AccountMenu` 展示头像、修改密码和退出入口；有未发送内容时，退出前需要确认。
 
-[`SettingsRoute`](../../frontend/src/app/SettingsRoute.tsx) 在 `/settings/preferences` 为所有用户提供偏好与快捷键。管理员还可打开 Harness 资源和系统管理分类，例如 `/settings/environments` 与 `/settings/workspaces`；系统配置字段由 settings schema 驱动。管理员可在“网络穿透”中添加或移除 STUN 地址；清空列表并保存表示不使用公网 STUN。确认分类不可用时，设置页返回 `/settings/preferences`。
+[`SettingsRoute`](../../frontend/src/app/SettingsRoute.tsx) 为所有用户提供偏好与个人资源分类：Agent、模型、提供商、环境、插件。偏好页列出快捷键；还没有 Agent 时，引导用户配置提供商、模型和 Builtin Agent，或直接创建 Local Agent。管理员另有账号与系统设置分类；显示哪些分类不改变服务端授权规则。确认分类不可用时，设置页返回 `/settings/preferences`。
+系统配置沿用 settings schema。在“网络穿透”中清空 STUN 地址列表并保存表示不使用公网 STUN；“后端网络”中用逗号分隔允许的精确内网主机名或 CIDR 网段，留空表示不额外放行内网目的地。
 未编辑或改回编辑基线时，表单跟随最近读取的服务端设置。编辑后，完整聚合与首次编辑时所见版本一起提交（`expectedVersion`）。保存期间锁定字段和草稿；保存失败保留输入，字段错误显示在对应控件下方。后台回读不覆盖草稿，也不推进它的提交版本；重置丢弃草稿并显示最近读取的值。权限与 apply timing 按封闭类型渲染。
 
 ### 配置同步
@@ -494,14 +491,12 @@ SVG 裁到图形范围并与正文左对齐。`kchart` 是 JSON 数据图，图�
 `/settings/plugins` 挂载
 [`PluginsTab`](../../frontend/src/features/extensions/PluginsTab.tsx)，调用唯一管理路由 `/api/me/plugins`。GET 与配置/认证响应禁止缓存；接口按当前登录用户隔离，ADMIN 与 USER 都只管理自己的配置。
 卡片展示已安装 Plugin 的身份与版本、配置应用状态、能力、region、认证状态和刷新摘要；缺少配置行时读取 Schema 默认值，不因此创建持久配置。
-认证 contract 当前为 DEEP_LINK：选 region、打开官方链接、粘贴 callback、提交后清空 password 输入、
-重新读取安全状态。callback 不写浏览器 storage，同一请求保持单次提交。
+静态凭据在配置弹窗中只写；Deep Link 认证选择区域、打开官方链接并粘贴回调地址，提交后清空输入并重新读取状态。回调地址不写浏览器存储。是否提供配置项或认证动作由相应插件的 Schema 和认证类型决定。
 弹窗随 Plugin 身份重新挂载，关闭或换插件后迟到的认证与保存结果不写回新实例。
 REFRESH_UNCERTAIN/REAUTH_REQUIRED 要求重新连接，Disconnect 二次确认。
 保存时根据插件提供的认证目标字段与已配置凭据判断影响。更改目标会清除旧凭据，
 弹窗列出未重新录入的凭据字段，不展示旧值或新值；用户必须勾选确认，切换目标后须重新确认。
-新增认证形态须同步静态组件、领域 DTO、生成契约、i18n 与测试；
-后端 authKind:null 的管理形态需要先定义对应前端状态。
+没有认证方式的插件不显示认证动作。
 
 ## 视觉与交互语言
 

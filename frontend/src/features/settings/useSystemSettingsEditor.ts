@@ -208,7 +208,7 @@ export function useSystemSettingsEditor(enabled = true) {
   }, [draft, rawSchema, schema, schemaQuery.isError, t])
 
   return {
-    loading: (query.isLoading || schemaQuery.isLoading) && draft === null,
+    loading: enabled && (query.isPending || schemaQuery.isPending),
     loadError,
     schemaError,
     retryLoad,

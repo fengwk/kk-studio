@@ -1,7 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRoot } from 'react-dom/client'
 import { HashRouter, Link, Route, Routes, useLocation } from 'react-router'
-import { AccountProvider } from '@/features/account/AccountProvider'
+import { AppProviders } from '@/app/providers'
 import { AccountMenu } from '@/features/account/AccountMenu'
 import { SettingsRoute } from '@/app/SettingsRoute'
 import { request } from '@/shared/api/client'
@@ -19,16 +18,13 @@ export function DraftPage() {
   </div>
 }
 
-const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 createRoot(document.getElementById('root')!).render(
-  <QueryClientProvider client={client}>
-    <AccountProvider>
-      <HashRouter>
-        <Routes>
-          <Route path="/settings/:section" element={<SettingsRoute />} />
-          <Route path="/" element={<DraftPage />} />
-        </Routes>
-      </HashRouter>
-    </AccountProvider>
-  </QueryClientProvider>,
+  <AppProviders>
+    <HashRouter>
+      <Routes>
+        <Route path="/settings/:section" element={<SettingsRoute />} />
+        <Route path="/" element={<DraftPage />} />
+      </Routes>
+    </HashRouter>
+  </AppProviders>,
 )

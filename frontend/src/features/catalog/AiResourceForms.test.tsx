@@ -511,6 +511,9 @@ describe('AiResourceForms', () => {
     expect(screen.getByDisplayValue('creative')).toBeInTheDocument()
 
     await selectFormOption(user, '默认预设', 'creative')
+    await user.click(screen.getByRole('button', { name: '上移变体 2' }))
+    expect(screen.getByLabelText('预设 ID 1')).toHaveValue('creative')
+    expect(screen.getByLabelText('思考强度 1')).toHaveValue('max')
     expect(screen.getByLabelText('默认预设')).toHaveAttribute('data-value', 'creative')
   })
 
