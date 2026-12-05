@@ -12,9 +12,13 @@ ChatSpace 的成员可共同维护目录。OWNER 管理空间和成员，至少�
 
 `GET /api/chat-spaces` 列出当前账号的空间并确保默认空间存在。`POST /api/chat-spaces` 新建空间，`PATCH /{spaceId}` 改名，`PUT /{spaceId}/archive` 切换归档状态（以上相对 `/api/chat-spaces`）。改名和归档校验 `expectedVersion`。`GET /{spaceId}/members` 列出成员及角色，`PUT` / `DELETE /{spaceId}/members/{userId}` 管理成员，`DELETE /{spaceId}/membership` 退出；`GET /{spaceId}/user-directory` 只返回启用账号的 `id` 与 `username`。
 
-`GET /{spaceId}/environments` 列出自有及已共享的可用环境，返回 `id`、名称、所有者和在线状态；`GET /{spaceId}/agents` 的共享投影返回 `id` 和所有者，不返回配置。对 `/environments/{id}` 或 `/agents/{id}` 执行 `PUT` / `DELETE` 以共享或撤回本人资产。独立 IDE 使用自有环境；在 IDE open 请求中显式指定 `chatSpaceId` 可使用该空间的共享环境，视图数据授权按绑定的空间复核。
+`GET /{spaceId}/environments` 列出自有及已共享的可用环境，返回 `id`、名称、所有者、在线状态和 `sharedInSpace`。`GET /{spaceId}/agents` 只列出本空间共享且可用的 Agent，返回 `id`、`name`、`description`、`driver`、`runtime`，不返回所有者或私有配置。对 `/environments/{id}` 或 `/agents/{id}` 执行 `PUT` / `DELETE` 以共享或撤回本人资产。独立 IDE 使用自有环境；在 IDE open 请求中显式指定 `chatSpaceId` 可使用该空间的共享环境，视图数据授权按绑定的空间复核。
 
 `GET /{spaceId}/tree` 返回 `treeVersion` 以及扁平 `groups`、`items`，由 `parentId` / `groupId` 与 `position` 还原分组和内容序列。通过 `/groups` 及 `/groups/{groupId}` 创建、改名、删除分组，通过 `/groups/{groupId}/position` 或 `/items/{id}/position` 移动和排序（`PUT`、零基同级索引）。`/canvases` 创建需要 `Idempotency-Key`；`PATCH` / `DELETE /canvases/{id}` 同时校验 `expectedTreeVersion` 与 `expectedRevision`。版本使用十进制字符串，过期版本返回 HTTP 409。
+
+## 执行目录
+
+执行中的 `kk-cli space inspect` 查看本次执行的空间、`environmentId`、`cwd` 及顶层目录。传入 `--cursor <childrenCursor>` 展开分组或会话；展开会话只显示公开执行分支。每页最多 100 行，`parentId` 表示当前展开的对象；传入 `--cursor <nextCursor>` 继续同级目录，`nextCursor` 为 `null` 表示已读完。展开和翻页都须有当前空间的有效执行与访问资格。
 
 ## 失效通知
 

@@ -13,7 +13,7 @@ public class ChatSpaceDirectoryInputs {
 
   public record Environment(UUID id, String name, UUID ownerId, boolean online) {}
 
-  public record Agent(UUID id, UUID ownerId) {}
+  public record AgentCandidate(UUID id, UUID ownerId) {}
 
   private final JdbcClient jdbc;
 
@@ -58,7 +58,7 @@ public class ChatSpaceDirectoryInputs {
     return query.query(Environment.class).list();
   }
 
-  public List<Agent> agents(List<UUID> sharedIds) {
+  public List<AgentCandidate> sharedAgentCandidates(List<UUID> sharedIds) {
     if (sharedIds.isEmpty()) {
       return List.of();
     }
@@ -70,7 +70,7 @@ public class ChatSpaceDirectoryInputs {
             order by a.id
             """)
         .param("shared", sharedIds)
-        .query(Agent.class)
+        .query(AgentCandidate.class)
         .list();
   }
 

@@ -26,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.canvas.CanvasDocuments;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec;
@@ -47,13 +48,18 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
@@ -106,6 +112,7 @@ class ChatSpacePostgresIntegrationTest {
         AgentAccessQuery.class,
         EnvironmentAccessQuery.class,
         ChatSpaceDirectoryInputs.class,
+        HarnessPlacementQuery.class,
         CanvasDocuments.class,
         CanvasDocumentJdbcStore.class,
         CanvasNodeJdbcStore.class,
@@ -124,6 +131,7 @@ class ChatSpacePostgresIntegrationTest {
     context.registerBean(
         JdbcTransactionManager.class, () -> new JdbcTransactionManager(dataSource));
     context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
+    context.registerBean(AgentService.class, () -> mock(AgentService.class));
     context.registerBean(
         CanvasFunctionRunStateCodec.class, () -> mock(CanvasFunctionRunStateCodec.class));
     context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
@@ -688,6 +696,108 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         original, access.visiblePlacement(member, ItemKind.SESSION, session).orElseThrow());
     assertEquals(moved, directory.list(member, space).treeVersion());
+  }
+
+  @Test
+  void inspectPagesDirectoryAndStopsDisclosingItWhenMembershipIsRevoked() {
+    UUID owner = user("inspect-owner", false);
+    UUID member = user("inspect-member", false);
+    UUID space = spaces.create(owner, "Inspect").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    UUID environment = environment(owner, "inspect-env");
+    UUID session = UUID.randomUUID();
+    UUID head = UUID.randomUUID();
+    UUID root = UUID.randomUUID();
+    UUID group = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
+    UUID privateThread = UUID.randomUUID();
+    // Seed a second root page with the group that contains the Session.
+    jdbc.sql(
+            """
+        insert into chat_space_group(id, chat_space_id, name, position)
+        select gen_random_uuid(), :space, 'Group ' || n, n from generate_series(0, 99) n
+        union all select :group, :space, 'Placed here', 100
+        """)
+        .param("space", space)
+        .param("group", group)
+        .update();
+    jdbc.sql(
+            "insert into harness_session(id, name, created_at) values (:session, 'Session', current_timestamp)")
+        .param("session", session)
+        .update();
+    jdbc.sql(
+            """
+        insert into chat_space_item(chat_space_id,group_id,position,harness_session_id,environment_id,cwd,created_by_user_id)
+        values (:space,:group,0,:session,:environment,'/workspace/project',:owner)
+        """)
+        .param("space", space)
+        .param("group", group)
+        .param("session", session)
+        .param("environment", environment)
+        .param("owner", owner)
+        .update();
+    jdbc.sql(
+            """
+        insert into harness_entry(id, session_id, entry_type, payload, created_at)
+        values (:head,:session,'ROOT','{}',current_timestamp)
+        """)
+        .param("head", head)
+        .param("session", session)
+        .update();
+    jdbc.sql(
+            """
+        insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name,
+          root_thread_id, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at)
+        values (:root,:session,:head,repeat('0',64),'Public',:root,'USER','{}','RUNNABLE',1,0,current_timestamp,current_timestamp),
+               (:private,:session,:head,repeat('1',64),'Private',:private,'PLUGIN_TASK','{}','RUNNABLE',1,0,current_timestamp,current_timestamp)
+        """)
+        .param("root", root)
+        .param("private", privateThread)
+        .param("session", session)
+        .param("head", head)
+        .update();
+    var inspect =
+        context.getBeansOfType(Operation.class).values().stream()
+            .filter(operation -> operation.name().equals("space.inspect"))
+            .findFirst()
+            .orElseThrow();
+    var execution =
+        new Execution(
+            UUID.randomUUID(), member, session, root, space, environment, "/workspace/project");
+    var json = new ObjectMapper();
+    var first = json.readTree(inspect.execute(execution, List.of()).getResultJson());
+    assertEquals(space.toString(), first.path("space").path("id").asText());
+    assertEquals(environment.toString(), first.path("environmentId").asText());
+    assertEquals("/workspace/project", first.path("cwd").asText());
+    assertEquals(100, first.path("entries").size());
+    String cursor = first.path("nextCursor").asText();
+    assertFalse(cursor.isEmpty());
+    var next =
+        json.readTree(inspect.execute(execution, List.of("--cursor", cursor)).getResultJson());
+    assertEquals(1, next.path("entries").size());
+    var groupEntry = next.path("entries").get(0);
+    assertEquals(group.toString(), groupEntry.path("id").asText());
+    assertTrue(next.path("nextCursor").isNull());
+
+    var groupPage =
+        json.readTree(
+            inspect
+                .execute(execution, List.of("--cursor", groupEntry.path("childrenCursor").asText()))
+                .getResultJson());
+    assertEquals(group.toString(), groupPage.path("parentId").asText());
+    assertEquals(1, groupPage.path("entries").size());
+    var sessionEntry = groupPage.path("entries").get(0);
+    assertEquals(session.toString(), sessionEntry.path("id").asText());
+    assertEquals("Session", sessionEntry.path("title").asText());
+    var expandBranches = List.of("--cursor", sessionEntry.path("childrenCursor").asText());
+    var branches = json.readTree(inspect.execute(execution, expandBranches).getResultJson());
+    assertEquals(session.toString(), branches.path("parentId").asText());
+    assertEquals(1, branches.path("entries").size());
+    assertEquals(root.toString(), branches.path("entries").get(0).path("id").asText());
+
+    spaces.removeMember(owner, space, member);
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        inspect.execute(execution, expandBranches).getErrorCode());
   }
 
   private boolean departAfter(CyclicBarrier barrier, UUID actor, UUID space) throws Exception {
