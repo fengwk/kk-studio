@@ -17,6 +17,8 @@ Node and bridge after READY. No host HOME or Docker socket is mounted into teste
 Requires Linux/amd64, local Docker/Compose v2, curl, Node, OpenSSL, JDK 21 keytool, and the Z0
 images z0-distributed-stack-app:local and z0-distributed-stack-daemon:entrypoint. Set JAVA_HOME
 if JDK 21 is not at /usr/local/opt/jdk21. Override the tool image with X2A_DEV_IMAGE.
+Set KK_LOCALAGENT_TEST_BINARY to the Linux/amd64 binary from CGO_ENABLED=0 go test -c
+./internal/localagent (run from daemon/ in a build container).
 EOF
 }
 
@@ -40,6 +42,9 @@ VERSION=${BASH_REMATCH[1]}
 [ -s "$ARCHIVE_A" ] && [ -s "$ARCHIVE_B" ] || fail 'a candidate archive is missing or empty'
 [ -s "$ARCHIVE_A.sha256" ] && [ -s "$ARCHIVE_B.sha256" ] || fail 'an adjacent candidate SHA256 file is missing'
 
+A1_TEST=${KK_LOCALAGENT_TEST_BINARY:-}
+[ -x "$A1_TEST" ] || fail 'set KK_LOCALAGENT_TEST_BINARY to the compiled Linux A1 test'
+A1_TEST=$(realpath "$A1_TEST")
 TOOL_IMAGE=${X2A_DEV_IMAGE:-my-cc-env/dev:latest}
 for image in "$TOOL_IMAGE" z0-distributed-stack-app:local z0-distributed-stack-daemon:entrypoint; do
   docker image inspect "$image" >/dev/null 2>&1 || fail "required local image unavailable: $image"
@@ -81,14 +86,14 @@ trap cleanup EXIT
 
 # Verify checksums, archive structure, candidate versions and a changed installed member inside
 # the approved dev image. No candidate executable or archive is run/extracted on the host.
-validation=$(docker run --rm --network none --tmpfs /tmp:rw,nosuid,size=2g \
+validation=$(docker run --rm --network none --tmpfs /tmp:rw,exec,nosuid,size=2g \
   --mount "type=bind,source=$WORK/candidates,target=/candidate,readonly" \
   --mount "type=bind,source=$SCRIPT_DIR,target=/scripts/daemon,readonly" \
   --env HOME=/tmp/empty-home --entrypoint /bin/bash "$TOOL_IMAGE" -c '
 set -euo pipefail
 mkdir -p /tmp/empty-home /tmp/a /tmp/b
 for side in a b; do
-  archive=$(printf "/candidate/%s/" "$side")$(basename "$(find "/candidate/$side" -maxdepth 1 -type f -name "*.tar.gz" -print -quit)")
+  archive=/candidate/$side/$1
   name=${archive##*/}
   read -r digest checksum_name _ <"$archive.sha256"
   case "$checksum_name" in \**) checksum_name=${checksum_name#?} ;; esac
@@ -96,11 +101,9 @@ for side in a b; do
   actual=$(sha256sum "$archive")
   [ "${actual%% *}" = "${digest,,}" ]
   bash /scripts/daemon/smoke-archive.sh "$archive"
-  version=${name#kk-cli-v}; version=${version%-linux-amd64.tar.gz}
   tar -xzf "$archive" -C "/tmp/$side"
-  [ "$("/tmp/$side/kk-cli" --version)" = "kk-cli $version" ]
 done
-[ "$(sha256sum "$(find /candidate/a -type f -name "*.tar.gz" -print -quit)" | cut -d" " -f1)" != "$(sha256sum "$(find /candidate/b -type f -name "*.tar.gz" -print -quit)" | cut -d" " -f1)" ]
+[ "$(sha256sum "/candidate/a/$1" | cut -d" " -f1)" != "$(sha256sum "/candidate/b/$1" | cut -d" " -f1)" ]
 if cmp -s /tmp/a/kk-cli /tmp/b/kk-cli; then
   member=
   while IFS= read -r -d "" file; do
@@ -116,7 +119,7 @@ fi
 [[ $member =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "ERROR: cannot safely address differing member" >&2; exit 1; }
 member_sha=$(sha256sum "/tmp/b/$member"); member_sha=${member_sha%% *}
 printf "DISTINCT_MEMBER=%s\nDISTINCT_SHA256=%s\n" "$member" "$member_sha"
-')
+' _ "$ASSET_A")
 DISTINCT_MEMBER=$(printf '%s\n' "$validation" | awk -F= '/^DISTINCT_MEMBER=/ {print $2}' | tail -n 1)
 DISTINCT_SHA256=$(printf '%s\n' "$validation" | awk -F= '/^DISTINCT_SHA256=/ {print $2}' | tail -n 1)
 [[ $DISTINCT_MEMBER =~ ^[A-Za-z0-9._/-]+$ && $DISTINCT_SHA256 =~ ^[0-9a-f]{64}$ ]] || fail 'dev-container archive validation did not report a differing installed member'
@@ -206,8 +209,12 @@ case $action in
     starts_file=$state/start-count
     starts=$(cat "$starts_file" 2>/dev/null || printf '0')
     if [ "$starts" -gt 0 ]; then
-      # Keep update's old lease observable as disconnected before the replacement connects.
-      sleep 35
+      # Start the replacement only once the caller has observed the old session go offline.
+      for ((i=0; i<180; i++)); do
+        [ ! -f "$state/restart-permitted" ] || break
+        sleep 1
+      done
+      [ -f "$state/restart-permitted" ] || exit 1
     fi
     printf '%s' "$((starts+1))" >"$starts_file"
     [[ $service =~ ^kk-cli-([0-9a-f-]+)\.service$ ]] || exit 1
@@ -243,7 +250,7 @@ export RELIABILITY_APP_PORT RELIABILITY_MINIO_PORT RELIABILITY_INGRESS_PORT
 export RELIABILITY_ENV_NAME="x2a-$euid-$random"
 STACK_ATTEMPTED=true
 bash "$REPO_ROOT/scripts/dev/verify/reliability/stack.sh" up --skip-build
-mkdir -m 0755 "$WORK/ca"
+export STACK_TLS_DIR="$TLS_DIR"
 cp "$TLS_DIR/ca.crt" "$WORK/ca/ca.crt"
 chmod 0644 "$WORK/ca/ca.crt"
 
@@ -259,17 +266,18 @@ network="${PROJECT}_reliability"
 docker volume inspect "$workspace_volume" >/dev/null || fail 'Z0 daemon workspace volume was not created'
 docker network inspect "$network" >/dev/null || fail 'Z0 reliability network was not created'
 
-# The runner sees only the temporary card volume, checked archives, the Daemon source required by
-# TestNodeBridgeIntegration, installer/test scripts and this run's CA. It has no Docker socket.
+# The runner sees the temporary card volume and only the inputs required by the installer
+# and the A1 fake-CLI test. It has no Docker socket.
 docker run --detach --init --name "$RUNNER" --network "$network" \
   --mount "type=volume,source=$workspace_volume,target=/workspace" \
   --mount "type=bind,source=$WORK/candidates,target=/candidate,readonly" \
   --mount "type=bind,source=$WORK/shims,target=/candidate-shims,readonly" \
   --mount "type=bind,source=$SCRIPT_DIR,target=/source/scripts/daemon,readonly" \
-  --mount "type=bind,source=$REPO_ROOT/daemon,target=/source/daemon,readonly" \
+  --mount "type=bind,source=$REPO_ROOT/daemon/localagent-bridge/fake-claude.mjs,target=/source/daemon/localagent-bridge/fake-claude.mjs,readonly" \
+  --mount "type=bind,source=$A1_TEST,target=/a1.test,readonly" \
   --mount "type=bind,source=$WORK/ca,target=/run/kk-studio-ca,readonly" \
-  --tmpfs /tmp:rw,nosuid,size=2g \
-  --env HOME=/workspace --env PATH=/candidate-shims:/usr/local/bin:/usr/bin:/bin \
+  --tmpfs /tmp:rw,exec,nosuid,size=2g \
+  --env HOME=/workspace --env PATH=/candidate-shims:/workspace/.local/bin:/usr/local/bin:/usr/bin:/bin \
   --env SSL_CERT_FILE=/run/kk-studio-ca/ca.crt --env SSL_CERT_DIR=/run/kk-studio-ca \
   --entrypoint /bin/bash "$TOOL_IMAGE" -c 'sleep infinity' >/dev/null
 RUNNER_STARTED=true
@@ -311,16 +319,15 @@ wait_not_ready
 printf '\n==> installer install using candidate A and the real packaged kk-cli\n'
 docker exec --user 10001:10001 "$RUNNER" /source/scripts/daemon/install.sh install --env "$daemon_id" --version "$VERSION"
 wait_ready
-# Compile from the mounted source tree, then execute the test only after READY with Node and
-# bridge taken from the installed lib. The test binary cannot pass by skipping: the override is set.
-docker exec --workdir /source/daemon "$RUNNER" go test -c -o /tmp/localagent.test ./internal/localagent
+[ "$(docker exec --user 10001:10001 "$RUNNER" kk-cli --version)" = "kk-cli $VERSION" ] || fail 'kk-cli is not on PATH'
+# Execute A1 only after READY, using Node and bridge from the installed lib.
 installed_node="$card_dir/lib/runtime/code-server/lib/node"
 installed_bridge="$card_dir/lib/runtime/localagent/bridge.mjs"
-[ "$(docker exec "$RUNNER" "$installed_node" --version)" != '' ] || fail 'installed Node probe failed'
+docker exec "$RUNNER" mkdir -p /source/daemon/internal/localagent
 docker exec --workdir /source/daemon/internal/localagent --user 10001:10001 \
   --env KK_LOCALAGENT_TEST_NODE="$installed_node" \
   --env KK_LOCALAGENT_TEST_BUNDLE="$installed_bridge" "$RUNNER" \
-  /tmp/localagent.test -test.run='^TestNodeBridgeIntegration$' -test.count=1 -test.v \
+  /a1.test -test.run='^TestNodeBridgeIntegration$' -test.count=1 -test.v \
   | tee "$WORK/a1-test.log"
 grep -q '^--- PASS: TestNodeBridgeIntegration' "$WORK/a1-test.log" || fail 'A1 integration test did not report PASS'
 
@@ -328,6 +335,7 @@ printf '\n==> installer update to candidate B (same version)\n'
 docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/install.sh update --env "$daemon_id" --version "$VERSION" >"$WORK/update.log" 2>&1 &
 update_pid=$!
 wait_not_ready
+docker exec --user 10001:10001 "$RUNNER" touch /tmp/x2a-candidate-manager/restart-permitted
 wait "$update_pid" || { cat "$WORK/update.log" >&2; fail 'installer update failed'; }
 installed_digest=$(docker exec "$RUNNER" sha256sum "$card_dir/lib/$DISTINCT_MEMBER" | cut -d' ' -f1)
 [ "$installed_digest" = "$DISTINCT_SHA256" ] || fail "updated distinct member does not match candidate B: $DISTINCT_MEMBER"
@@ -338,4 +346,5 @@ docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/instal
 [ "$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.json" | cut -d' ' -f1)" = "$config_before" ] || fail 'uninstall changed bound card configuration'
 [ "$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.token" | cut -d' ' -f1)" = "$token_before" ] || fail 'uninstall changed bound card credential'
 docker exec "$RUNNER" test ! -e "$card_dir/lib" || fail 'uninstall left the managed program directory'
+docker exec "$RUNNER" test ! -L /workspace/.local/bin/kk-cli || fail 'uninstall left the managed PATH link'
 printf '\nCandidate smoke completed: version=%s, archives verified and installed member %s changed.\n' "$VERSION" "$DISTINCT_MEMBER"
