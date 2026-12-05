@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.plugin.comfyui.ComfyuiAutoConfiguration;
 import fun.fengwk.kkstudio.plugin.media.MediaAutoConfiguration;
@@ -45,6 +46,7 @@ import fun.fengwk.kkstudio.plugin.opencli.OpenCliAutoConfiguration;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
+import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 import fun.fengwk.kkstudio.workspace.WorkspaceAutoConfiguration;
 import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
@@ -68,6 +70,8 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(
           UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), "test", StudioRole.ADMIN);
+  private static final UUID INTERACTION_ROOT =
+      UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
   private static ServletWebServerApplicationContext context;
@@ -114,12 +118,11 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
       assertEquals("0", ack.path("cursor").asText());
       assertTrue(sink.get() != null, "valid subscription must reach the event hub");
 
-      UUID rootThreadId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-      sink.get().accept(new ApplicationEventHub.Signal.InteractionsChanged(rootThreadId));
+      sink.get().accept(new ApplicationEventHub.Signal.InteractionsChanged(INTERACTION_ROOT));
       JsonNode event = MAPPER.readTree(socket.nextText());
       assertEquals("event", event.path("type").asText());
       assertEquals("changed", event.path("name").asText());
-      assertEquals(rootThreadId.toString(), event.path("data").path("rootThreadId").asText());
+      assertEquals(INTERACTION_ROOT.toString(), event.path("data").path("rootThreadId").asText());
 
       MuxException unsupported =
           assertThrows(
@@ -270,9 +273,20 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
 
     @Bean
     ResourceAccess resourceAccess() {
-      ResourceAccess access = mock(ResourceAccess.class);
-      when(access.allowInteractionRoot(any(), any())).thenReturn(true);
-      return access;
+      return mock(ResourceAccess.class);
+    }
+
+    // This test exercises frame delivery, not the database-backed visibility policy.
+    @Bean
+    HarnessVisibility harnessVisibility() {
+      HarnessVisibility visibility = mock(HarnessVisibility.class);
+      when(visibility.allowsInteractionRoot(PRINCIPAL, INTERACTION_ROOT)).thenReturn(true);
+      return visibility;
+    }
+
+    @Bean
+    RelayRouter relayRouter() {
+      return mock(RelayRouter.class);
     }
 
     @Bean
