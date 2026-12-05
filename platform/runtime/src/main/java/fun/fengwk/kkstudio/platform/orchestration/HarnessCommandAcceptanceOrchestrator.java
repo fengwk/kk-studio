@@ -132,7 +132,8 @@ public class HarnessCommandAcceptanceOrchestrator {
       BranchSettings initialSettings,
       OpeningTurn firstTurn,
       Consumer<UUID> insertPlacement,
-      Integer protocolMaxImages) {
+      Integer protocolMaxImages,
+      Binding creation) {
     return requireRuntime()
         .createSession(
             sessionId,
@@ -141,7 +142,7 @@ public class HarnessCommandAcceptanceOrchestrator {
             initialSettings,
             firstTurn,
             insertPlacement,
-            openingPreflight(firstTurn, protocolMaxImages));
+            openingPreflight(firstTurn, protocolMaxImages, creation));
   }
 
   /** Joins the product transaction; the caller has already authorized the source and assets. */
@@ -162,14 +163,29 @@ public class HarnessCommandAcceptanceOrchestrator {
             threadId,
             name,
             firstTurn,
-            openingPreflight(firstTurn, protocolMaxImages));
+            openingPreflight(firstTurn, protocolMaxImages, null));
   }
 
-  private AcceptancePreflight openingPreflight(OpeningTurn firstTurn, Integer protocolMaxImages) {
+  private AcceptancePreflight openingPreflight(
+      OpeningTurn firstTurn, Integer protocolMaxImages, Binding creation) {
     return firstTurn == null
         ? AcceptancePreflight.IDENTITY
         : (session, commands, copiedEntries, branchSettings) ->
-            contentPreparer.prepare(firstTurn.actorId(), session.id(), commands, protocolMaxImages);
+            contentPreparer.prepare(
+                firstTurn.actorId(),
+                session.id(),
+                TempMessageAttachments.consume(
+                    tempReceipts,
+                    commands,
+                    () ->
+                        creation != null
+                            ? creation
+                            : sessionBinding(
+                                firstTurn.actorId(),
+                                session.id(),
+                                firstTurn.placement(),
+                                firstTurn.authorizationSource())),
+                protocolMaxImages);
   }
 
   /**
@@ -204,10 +220,15 @@ public class HarnessCommandAcceptanceOrchestrator {
       placement = appendTarget.placement();
       source = appendTarget.authorizationSource();
     }
+    return sessionBinding(command.actorId(), sessionId, placement, source);
+  }
+
+  private static Binding sessionBinding(
+      UUID actor, UUID sessionId, TurnIdentity.Placement placement, String source) {
     return placement == null
         ? null
         : new Binding(
-            command.actorId(),
+            actor,
             HarnessTurnAuthorization.authorizedSpace(source),
             sessionId,
             null,

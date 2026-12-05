@@ -15,6 +15,6 @@ public record ChatSpaceScheduleDTO(
     String timeZone,
     UUID ownerUserId,
     UUID agentId,
-    UUID threadId,
+    ChatSpaceScheduleTargetDTO target,
     @Nullable Instant nextDueAt,
     long version) {}

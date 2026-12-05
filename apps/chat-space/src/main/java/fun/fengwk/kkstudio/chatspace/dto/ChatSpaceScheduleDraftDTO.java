@@ -9,4 +9,4 @@ public record ChatSpaceScheduleDraftDTO(
     ScheduleTriggerDTO trigger,
     String timeZone,
     UUID agentId,
-    UUID threadId) {}
+    ChatSpaceScheduleTargetDTO target) {}

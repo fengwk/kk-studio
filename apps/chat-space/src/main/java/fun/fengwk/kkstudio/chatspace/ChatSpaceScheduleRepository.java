@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunPageDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.StrictJson;
@@ -25,7 +26,8 @@ import java.util.UUID;
 class ChatSpaceScheduleRepository {
   private static final String SCHEDULE_COLUMNS =
       "s.id,s.chat_space_id,s.title,s.message,s.enabled,s.trigger::text trigger,s.time_zone,"
-          + "s.owner_user_id,s.agent_id,s.thread_id,s.version,w.available_at next_due_at";
+          + "s.owner_user_id,s.agent_id,s.target_type,s.thread_id,s.group_id,s.environment_id,s.cwd,"
+          + "s.version,w.available_at next_due_at";
 
   private final JdbcClient jdbc;
 
@@ -82,9 +84,9 @@ class ChatSpaceScheduleRepository {
   boolean insert(ChatSpaceScheduleDTO schedule, String hash, UUID sessionId) {
     return jdbc.sql(
                 "insert into chat_space_schedule(id,chat_space_id,title,message,enabled,trigger,time_zone,"
-                    + "owner_user_id,version,create_request_hash,target_type,agent_id,harness_session_id,thread_id)"
+                    + "owner_user_id,version,create_request_hash,target_type,agent_id,harness_session_id,thread_id,group_id,environment_id,cwd)"
                     + " values(:id,:space,:title,:message,:enabled,cast(:trigger as jsonb),:zone,:owner,1,"
-                    + ":hash,'CONTINUE',:agent,:session,:thread) on conflict (id) do nothing")
+                    + ":hash,:type,:agent,:session,:thread,:group,:environment,:cwd) on conflict (id) do nothing")
             .param("id", schedule.id())
             .param("space", schedule.chatSpaceId())
             .param("title", schedule.title())
@@ -96,7 +98,11 @@ class ChatSpaceScheduleRepository {
             .param("hash", hash)
             .param("agent", schedule.agentId())
             .param("session", sessionId)
-            .param("thread", schedule.threadId())
+            .param("thread", schedule.target().threadId())
+            .param("type", schedule.target().type().name())
+            .param("group", schedule.target().groupId())
+            .param("environment", schedule.target().environmentId())
+            .param("cwd", schedule.target().cwd())
             .update()
         == 1;
   }
@@ -106,14 +112,19 @@ class ChatSpaceScheduleRepository {
         jdbc.sql(
                 "update chat_space_schedule set title=:title,message=:message,enabled=:enabled,"
                     + "trigger=cast(:trigger as jsonb),time_zone=:zone,agent_id=:agent,thread_id=:thread,"
-                    + "harness_session_id=:session,version=version+1 where id=:id and version=:previous")
+                    + "harness_session_id=:session,target_type=:type,group_id=:group,environment_id=:environment,cwd=:cwd,"
+                    + "version=version+1 where id=:id and version=:previous")
             .param("title", schedule.title())
             .param("message", schedule.message())
             .param("enabled", schedule.enabled())
             .param("trigger", StrictJson.standard().write(schedule.trigger(), "schedule trigger"))
             .param("zone", schedule.timeZone())
             .param("agent", schedule.agentId())
-            .param("thread", schedule.threadId())
+            .param("thread", schedule.target().threadId())
+            .param("type", schedule.target().type().name())
+            .param("group", schedule.target().groupId())
+            .param("environment", schedule.target().environmentId())
+            .param("cwd", schedule.target().cwd())
             .param("session", sessionId)
             .param("id", schedule.id())
             .param("previous", schedule.version() - 1)
@@ -238,7 +249,12 @@ class ChatSpaceScheduleRepository {
         result.getString("time_zone"),
         result.getObject("owner_user_id", UUID.class),
         result.getObject("agent_id", UUID.class),
-        result.getObject("thread_id", UUID.class),
+        new ChatSpaceScheduleTargetDTO(
+            ChatSpaceScheduleTargetDTO.Type.valueOf(result.getString("target_type")),
+            result.getObject("thread_id", UUID.class),
+            result.getObject("group_id", UUID.class),
+            result.getObject("environment_id", UUID.class),
+            result.getString("cwd")),
         instant(result, "next_due_at"),
         result.getLong("version"));
   }

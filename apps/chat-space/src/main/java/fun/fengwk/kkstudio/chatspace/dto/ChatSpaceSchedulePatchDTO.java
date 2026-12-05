@@ -12,4 +12,4 @@ public record ChatSpaceSchedulePatchDTO(
     @Nullable ScheduleTriggerDTO trigger,
     @Nullable String timeZone,
     @Nullable UUID agentId,
-    @Nullable UUID threadId) {}
+    @Nullable ChatSpaceScheduleTargetDTO target) {}

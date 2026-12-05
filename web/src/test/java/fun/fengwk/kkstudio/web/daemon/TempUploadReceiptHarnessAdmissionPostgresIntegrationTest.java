@@ -16,13 +16,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -52,6 +49,7 @@ import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /** Real PostgreSQL coverage for Temp receipt consumption inside Harness session-send admission. */
 class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgresTestSupport {
@@ -84,36 +82,67 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     Binding binding = new Binding(actor, space, null, CREATE_REQUEST_HASH, environment, CWD);
     UUID receiptId = register(binding);
 
-    NewThreadCommand rawCommand =
-        new NewThreadCommand(
-            new UserMessageCommandPayload(
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(
-                        new TempReceiptMessageContent(receiptId),
-                        new TextMessageContent("Read the attached note")))),
-            idempotencyKey);
-    AcceptCommandsCommand request =
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.NewRootSession(session, thread, SETTINGS, false),
-            List.of(rawCommand));
+    jdbc.update(
+        "insert into chat_space_member(chat_space_id,user_id,role) values (?,?,'OWNER')",
+        space,
+        actor);
+    UUID agent =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = ?", UUID.class, actor, AGENT);
+    var snapshot =
+        new TurnIdentity.AgentSnapshot(agent, actor, "fixture", "builtin", SETTINGS, "{}");
     TransactionTemplate writes = new TransactionTemplate(transactionManager);
+    Supplier<TurnReceipt> create =
+        () -> {
+          var grant = authorization.lockNewSession(actor, space, environment, CWD, agent);
+          var opening =
+              new OpeningTurn(
+                  actor,
+                  idempotencyKey,
+                  null,
+                  new AgentMessage(
+                      AgentMessageRole.USER,
+                      List.of(
+                          new TempReceiptMessageContent(receiptId),
+                          new TextMessageContent("Read the attached note"))),
+                  snapshot,
+                  grant.placement(),
+                  grant.authorizationSource());
+          return acceptance
+              .createSession(
+                  session,
+                  thread,
+                  "With attachment",
+                  SETTINGS,
+                  opening,
+                  id ->
+                      jdbc.update(
+                          """
+               insert into chat_space_item(chat_space_id,position,harness_session_id,created_by_user_id,environment_id,cwd)
+               values (?,0,?,?,?,?)
+               """,
+                          space,
+                          id,
+                          actor,
+                          environment,
+                          CWD),
+                  null,
+                  binding)
+              .orElseThrow();
+        };
 
     // A failure by the placement owner after admission must roll the receipt back too.
     writes.executeWithoutResult(
         status -> {
-          acceptance.createSession(actor, request, binding);
+          create.get();
           status.setRollbackOnly();
         });
     assertFalse(receiptRepository.find(receiptId).orElseThrow().consumed());
-    AcceptedCommands accepted =
-        writes.execute(status -> acceptance.createSession(actor, request, binding));
-
-    assertFalse(accepted.replayed());
-    assertEquals(1, accepted.acceptedCommands().size());
+    TurnReceipt accepted = writes.execute(status -> create.get());
+    var queued = store.transaction(tx -> tx.commands().listQueued(thread));
+    assertEquals(1, queued.size());
     List<AgentMessageContent> durableContents =
-        assertInstanceOf(
-                UserMessageCommandPayload.class, accepted.acceptedCommands().getFirst().payload())
+        assertInstanceOf(UserMessageCommandPayload.class, queued.getFirst().payload())
             .message()
             .contents();
     assertEquals(
@@ -146,11 +175,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     OffsetDateTime expiredConsumedAt =
         jdbc.queryForObject(
             "select consumed_at from storage_upload where id = ?", OffsetDateTime.class, receiptId);
-    AcceptedCommands replayed =
-        writes.execute(status -> acceptance.createSession(actor, request, binding));
-
-    assertTrue(replayed.replayed());
-    assertEquals(accepted.acceptedCommands(), replayed.acceptedCommands());
+    assertEquals(accepted, writes.execute(status -> create.get()));
     assertTrue(receiptRepository.find(receiptId).orElseThrow().consumed());
     assertEquals(
         expiredConsumedAt,

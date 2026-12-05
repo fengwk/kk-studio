@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -19,6 +20,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -43,21 +45,36 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO.Type;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.Session;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -67,10 +84,13 @@ import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
@@ -80,6 +100,8 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Testcontainers
@@ -99,6 +121,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   private UUID space;
   private UUID agent;
   private UUID thread;
+  private UUID environment;
   private UUID rootEntry;
 
   @BeforeAll
@@ -165,6 +188,23 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
     context.registerBean(
         CanvasBlobReleaser.class, () -> new CanvasBlobReleaser(mock(StorageBlobManager.class)));
+    context.registerBean(
+        SessionCwdProbe.class,
+        () -> {
+          var probe = mock(SessionCwdProbe.class);
+          try {
+            when(probe.probe(any(), any()))
+                .thenAnswer(
+                    invocation -> {
+                      assertEquals(
+                          false, TransactionSynchronizationManager.isActualTransactionActive());
+                      return SessionCwdProbe.Outcome.VALID;
+                    });
+          } catch (InterruptedException unexpected) {
+            throw new AssertionError(unexpected);
+          }
+          return probe;
+        });
     context.registerBean(SessionInitialSettings.class, this::mockSettings);
     context.registerBean(BuiltinHostPreparation.class, this::mockHostPreparation);
     context.registerBean(HarnessCommandAcceptanceOrchestrator.class, this::mockAcceptance);
@@ -178,7 +218,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     actor = user("schedule-owner");
     space = spaces.create(actor, "Schedules").id();
     agent = agent(actor);
-    UUID environment = environment(actor);
+    environment = environment(actor);
     thread = UUID.randomUUID();
     rootEntry = UUID.randomUUID();
     BranchSettings branch =
@@ -214,7 +254,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             "* * * * *");
     var draft =
         new ChatSpaceScheduleDraftDTO(
-            "Continue later", "scheduled input", true, trigger, "UTC", agent, thread);
+            "Continue later",
+            "scheduled input",
+            true,
+            trigger,
+            "UTC",
+            agent,
+            new ChatSpaceScheduleTargetDTO(Type.CONTINUE, thread, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
 
     jdbc.sql(
@@ -271,7 +317,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             "* * * * *");
     var draft =
         new ChatSpaceScheduleDraftDTO(
-            "Pause later", "scheduled input", true, trigger, "UTC", agent, thread);
+            "Pause later",
+            "scheduled input",
+            true,
+            trigger,
+            "UTC",
+            agent,
+            new ChatSpaceScheduleTargetDTO(Type.CONTINUE, thread, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
 
     var paused =
@@ -290,6 +342,174 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .param("id", schedule.id())
             .query(Long.class)
             .single());
+  }
+
+  /**
+   * A create receipt can be replayed without touching the Environment or admitting a second turn.
+   */
+  @Test
+  void createsSessionWithOpeningTurnAndReplaysPlacement() {
+    var service = context.getBean(ChatSpaceSessionCreation.class);
+    var key = UUID.randomUUID();
+    var request =
+        new ChatSpaceSessionCreateDTO(
+            "New session",
+            null,
+            environment,
+            "/schedule-work",
+            agent,
+            List.of(new HarnessUserMessageContentDTO.TextDTO("first")));
+    var created = service.create(actor, space, key, request);
+    assertEquals(created, service.create(actor, space, key, request));
+    assertEquals(key, created.initialCommandId());
+    assertEquals(
+        "IDEMPOTENCY_KEY_REUSED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    service.create(
+                        actor,
+                        space,
+                        key,
+                        new ChatSpaceSessionCreateDTO(
+                            "Different", null, environment, "/different", agent, null)))
+            .reason());
+    var placement =
+        context
+            .getBean(ChatSpaceRelations.class)
+            .placement(ItemKind.SESSION, created.sessionId())
+            .orElseThrow();
+    assertEquals(environment, placement.environmentId());
+    assertEquals("/schedule-work", placement.cwd());
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from harness_thread_command where thread_id=:thread")
+            .param("thread", created.threadId())
+            .query(Long.class)
+            .single());
+  }
+
+  @Test
+  void newSessionScheduleUsesCreatorAndReplayDoesNotCreateAnotherRoot() {
+    var target =
+        new ChatSpaceScheduleTargetDTO(Type.NEW_SESSION, null, null, environment, "/schedule-work");
+    var schedule =
+        schedules.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceScheduleDraftDTO(
+                "Fresh session",
+                "scheduled input",
+                false,
+                new ScheduleTriggerDTO(
+                    ScheduleTriggerDTO.Type.REPEAT,
+                    ScheduleTriggerDTO.Frequency.CRON,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "* * * * *"),
+                "UTC",
+                agent,
+                target));
+    var key = UUID.randomUUID();
+    var run = schedules.run(actor, space, schedule.id(), key);
+    assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, run.result(), run::reason);
+    assertEquals(run, schedules.run(actor, space, schedule.id(), key));
+    var state = harness.findThreadState(run.outputThreadId()).orElseThrow();
+    var placement =
+        context
+            .getBean(ChatSpaceRelations.class)
+            .placement(ItemKind.SESSION, state.sessionId())
+            .orElseThrow();
+    assertEquals(environment, placement.environmentId());
+    assertEquals(actor, run.actorUserId());
+  }
+
+  @Test
+  void branchScheduleOpensNewRootAtTheClosedSourceHead() {
+    UUID head =
+        harnessStore.transaction(
+            tx -> {
+              var source = tx.threads().lock(thread).orElseThrow();
+              var settings =
+                  ((RootPayload) tx.entries().find(rootEntry).orElseThrow().payload()).settings();
+              UUID start = tx.nextId();
+              UUID end = tx.nextId();
+              var now = tx.now();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          start,
+                          source.sessionId(),
+                          rootEntry,
+                          new TurnStartPayload(TurnStartReason.INPUT, settings, thread),
+                          now));
+              UUID user = tx.nextId();
+              UUID assistant = tx.nextId();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          user,
+                          source.sessionId(),
+                          start,
+                          new MessagePayload(AgentMessage.user("Question"), null, null),
+                          now));
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          assistant,
+                          source.sessionId(),
+                          user,
+                          new MessagePayload(
+                              new AgentMessage(
+                                  AgentMessageRole.ASSISTANT,
+                                  List.of(new TextMessageContent("Answer"))),
+                              new AssistantMessageMetadata(
+                                  GenerationStopReason.COMPLETE,
+                                  new ModelUsage(1L, 1L, 0L, 0L, Map.of(), 0L, 2L)),
+                              null),
+                          now));
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          end,
+                          source.sessionId(),
+                          assistant,
+                          new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null, null),
+                          now));
+              tx.threads().update(source.advanceHead(end, now));
+              return end;
+            });
+    var schedule =
+        schedules.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceScheduleDraftDTO(
+                "Branch from source",
+                "scheduled input",
+                false,
+                new ScheduleTriggerDTO(
+                    ScheduleTriggerDTO.Type.REPEAT,
+                    ScheduleTriggerDTO.Frequency.CRON,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "* * * * *"),
+                "UTC",
+                agent,
+                new ChatSpaceScheduleTargetDTO(Type.BRANCH, thread, null, null, null)));
+    var run = schedules.run(actor, space, schedule.id(), UUID.randomUUID());
+    assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, run.result(), run::reason);
+    var source = harness.findThreadState(thread).orElseThrow();
+    var branch = harness.findThreadState(run.outputThreadId()).orElseThrow();
+    assertEquals(source.sessionId(), branch.sessionId());
+    assertEquals(head, source.headEntryId());
+    assertEquals(head, branch.headEntryId());
+    assertEquals(branch.id(), branch.rootThreadId());
   }
 
   private SessionInitialSettings mockSettings() {
@@ -324,6 +544,28 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         .thenAnswer(
             invocation ->
                 harness.submitTurn(invocation.getArgument(0), AcceptancePreflight.IDENTITY));
+    when(acceptance.createSession(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            call ->
+                harness.createSession(
+                    call.getArgument(0),
+                    call.getArgument(1),
+                    call.getArgument(2),
+                    call.getArgument(3),
+                    call.getArgument(4),
+                    call.getArgument(5),
+                    AcceptancePreflight.IDENTITY));
+    when(acceptance.createExecutionBranch(any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            call ->
+                harness.createExecutionBranch(
+                    call.getArgument(0),
+                    call.getArgument(1),
+                    call.getArgument(2),
+                    call.getArgument(3),
+                    call.getArgument(4),
+                    call.getArgument(5),
+                    AcceptancePreflight.IDENTITY));
     return acceptance;
   }
 

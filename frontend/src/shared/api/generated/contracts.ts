@@ -562,6 +562,15 @@ export interface ChatSpaceAssetDTO {
   sharedInSpace: boolean
 }
 
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO */
+export interface ChatSpaceBranchCreateDTO {
+  title: string
+  expectedHeadEntryId?: string | null
+  turnEndEntryId?: string | null
+  agentId: string
+  contents: HarnessUserMessageContentDTO[]
+}
+
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreateDTO */
 export interface ChatSpaceCanvasCreateDTO {
   groupId?: string | null
@@ -675,7 +684,7 @@ export interface ChatSpaceScheduleDTO {
   timeZone: string
   ownerUserId: string
   agentId: string
-  threadId: string
+  target: ChatSpaceScheduleTargetDTO
   nextDueAt?: number | null
   version: string
 }
@@ -688,7 +697,7 @@ export interface ChatSpaceScheduleDraftDTO {
   trigger: ScheduleTriggerDTO
   timeZone: string
   agentId: string
-  threadId: string
+  target: ChatSpaceScheduleTargetDTO
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO */
@@ -700,7 +709,7 @@ export interface ChatSpaceSchedulePatchDTO {
   trigger?: ScheduleTriggerDTO | null
   timeZone?: string | null
   agentId?: string | null
-  threadId?: string | null
+  target?: ChatSpaceScheduleTargetDTO | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePreviewDTO */
@@ -744,10 +753,55 @@ export const CHAT_SPACE_SCHEDULE_RUN_RESULT_VALUES: readonly ChatSpaceScheduleRu
   'NOT_SUBMITTED',
 ]
 
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO */
+export interface ChatSpaceScheduleTargetDTO {
+  type: ChatSpaceScheduleTargetType
+  threadId?: string | null
+  groupId?: string | null
+  environmentId?: string | null
+  cwd?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO.Type */
+export type ChatSpaceScheduleTargetType =
+  | 'NEW_SESSION'
+  | 'CONTINUE'
+  | 'BRANCH'
+
+export const CHAT_SPACE_SCHEDULE_TARGET_TYPE_VALUES: readonly ChatSpaceScheduleTargetType[] = [
+  'NEW_SESSION',
+  'CONTINUE',
+  'BRANCH',
+]
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO */
+export interface ChatSpaceSessionCreateDTO {
+  title: string
+  groupId?: string | null
+  environmentId: string
+  cwd: string
+  agentId: string
+  contents?: HarnessUserMessageContentDTO[] | null
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO */
+export interface ChatSpaceSessionCreatedDTO {
+  sessionId: string
+  threadId: string
+  treeVersion: string
+  initialCommandId?: string | null
+}
+
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPatchDTO */
 export interface ChatSpaceSessionPatchDTO {
   title: string
   expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Branch */
+export interface ChatSpaceTreeBranch {
+  id: string
+  title: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO */
@@ -775,6 +829,7 @@ export interface ChatSpaceTreeItem {
   canvasId?: string | null
   canvasTitle?: string | null
   sessionTitle?: string | null
+  branches?: ChatSpaceTreeBranch[] | null
   environmentId?: string | null
   cwd?: string | null
   createdByUserId: string
@@ -3181,9 +3236,19 @@ export interface ApiRoutes {
     path: { id: string; spaceId: string }
     response: ChatSpaceScheduleRunDTO
   }
+  'POST /api/chat-spaces/{spaceId}/sessions': {
+    path: { spaceId: string }
+    body: ChatSpaceSessionCreateDTO
+    response: ChatSpaceSessionCreatedDTO
+  }
   'POST /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive': {
     path: { receiptId: string; sessionId: string; spaceId: string }
     response: TempAttachmentArchiveControllerArchiveStatus
+  }
+  'POST /api/chat-spaces/{spaceId}/threads/{sourceId}/branches': {
+    path: { sourceId: string; spaceId: string }
+    body: ChatSpaceBranchCreateDTO
+    response: HarnessTurnReceiptDTO
   }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO
