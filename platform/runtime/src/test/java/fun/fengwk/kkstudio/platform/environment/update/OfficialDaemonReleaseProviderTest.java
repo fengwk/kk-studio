@@ -29,7 +29,7 @@ class OfficialDaemonReleaseProviderTest {
   private static final String SHA = "a".repeat(64);
   private static final DaemonOperatingSystem OS = DaemonOperatingSystem.LINUX;
   private static final DaemonArchitecture ARCH = DaemonArchitecture.AMD64;
-  private static final String ARTIFACT = "kk-studio-daemon-v1.0.9-linux-amd64.tar.gz";
+  private static final String ARTIFACT = "kk-cli-v1.0.9-linux-amd64.tar.gz";
   private static final String ARTIFACT_URL = DaemonUpdateArtifact.artifactUrl(VERSION, OS, ARCH);
   private static final String DOWNLOAD_BASE =
       "https://github.com/fengwk/kk-studio/releases/download/v1.0.9/";
@@ -38,7 +38,7 @@ class OfficialDaemonReleaseProviderTest {
       List.of(
           ARTIFACT,
           ARTIFACT + ".sha256",
-          "kk-studio-daemon-v1.0.9-linux-amd64.json",
+          "kk-cli-v1.0.9-linux-amd64.json",
           "LICENSE",
           "THIRD_PARTY_NOTICES");
 

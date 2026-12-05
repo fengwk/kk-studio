@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -13,6 +13,8 @@ function runStack(args, overrides = {}) {
   const env = { ...process.env }
   delete env.PI_ANCHOR
   delete env.PI_BASE_ANCHOR
+  delete env.RELIABILITY_CARD_ROOT
+  delete env.RELIABILITY_ENVIRONMENT_ID
   delete env.BACKEND_URL
   Object.assign(env, overrides)
   return spawnSync('bash', [STACK_SCRIPT, ...args], {
@@ -87,12 +89,24 @@ test('up passes exported credentials to the synchronizer without printing them',
   const directory = mkdtempSync(path.join(tmpdir(), 'kk-reliability-sync-'))
   try {
     const log = path.join(directory, 'sync.log')
-    writeFileSync(path.join(directory, 'docker'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    const cardRoot = path.join(directory, 'environments')
+    mkdirSync(cardRoot, { mode: 0o700 })
+    const cardId = '22222222-2222-2222-2222-222222222222'
+    const card = path.join(cardRoot, cardId)
+    mkdirSync(card, { mode: 0o700 })
+    writeFileSync(path.join(card, 'daemon.json'), JSON.stringify({
+      studioOrigin: 'https://studio.example.test', environmentId: cardId,
+      environmentName: 'docker-reliability', studioPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    }), { mode: 0o600 })
+    writeFileSync(path.join(card, 'daemon.token'), 'fixture-card-token', { mode: 0o600 })
+    const docker = path.join(directory, 'docker')
+    writeFileSync(docker, '#!/bin/sh\ncase "$*" in\n  *config*)\n    printf "  - type: volume\\n    source: kk-studio-reliability_daemon-workspace\\n    target: /workspace\\n  - type: bind\\n    source: %s\\n    target: /workspace/.kk-studio/environments\\n" "$RELIABILITY_CARD_ROOT" ;;\nesac\n', { mode: 0o755 })
     writeFileSync(path.join(directory, 'curl'), '#!/bin/sh\nprintf "{}\\n"\n', { mode: 0o755 })
     writeFileSync(path.join(directory, 'node'), [
       '#!/bin/sh',
       'case "$1" in',
       '  */stack-probe.mjs) cat >/dev/null ;;',
+      '  */validate-card.mjs) exec "$REAL_NODE" "$@" ;;',
       '  */sync-minimax-credentials.mjs)',
       '    [ "$#" = 3 ] && [ "$2" = --backend-url ] && [ "$3" = "$EXPECTED_URL" ] || exit 1',
       '    [ -z "${BACKEND_URL+x}" ] || exit 2',
@@ -104,6 +118,8 @@ test('up passes exported credentials to the synchronizer without printing them',
     ].join('\n'), { mode: 0o755 })
     const result = runStack(['up'], {
       PATH: `${directory}:${process.env.PATH}`,
+      REAL_NODE: process.execPath,
+      RELIABILITY_CARD_ROOT: cardRoot,
       RELIABILITY_APP_PORT: '18123',
       EXPECTED_URL: 'http://127.0.0.1:18123',
       TEST_MINIMAX_BASE_URL: 'fixture-url',

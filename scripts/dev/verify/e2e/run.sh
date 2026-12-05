@@ -73,6 +73,9 @@ Options:
 Env:
   BACKEND_PORT=18081
   FRONTEND_PORT=5173
+  # --distributed requires three private, operator-provisioned kk-cli card-store roots:
+  # DISTRIBUTED_CARD_ROOT_A, DISTRIBUTED_CARD_ROOT_B, DISTRIBUTED_CARD_ROOT_C; each contains one seeded UUID card.
+  # Bind with kk-cli daemon bind under separate HOME directories and a trusted HTTPS Studio origin reachable from containers.
   # Real provider credential pairs are declared once by the synchronizer:
   #   node scripts/dev/verify/e2e/sync-provider-credentials.mjs --list-env
   # Add --real-model ID to list only that provider's pair. All listed names must be non-empty.
@@ -178,7 +181,7 @@ if [ "$DISTRIBUTED" = "true" ]; then
   # 两个镜像都已存在才复用；任一缺失就完整构建，不用「失败后重建」掩盖真实启动错误。
   if docker image inspect \
     "${DISTRIBUTED_APP_IMAGE:-kk-studio-app:distributed}" \
-    "${DISTRIBUTED_DAEMON_IMAGE:-kk-studio-daemon:distributed}" >/dev/null 2>&1; then
+    "${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}" >/dev/null 2>&1; then
     "$DISTRIBUTED_RUNNER" up --skip-build
   else
     "$DISTRIBUTED_RUNNER" up

@@ -16,7 +16,7 @@ func TestLoadOptionalLSPAndUnavailableBash(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"https://studio.example","bashExecutable":`+string(configuredJSON)+`}}`)
-	got, err := LoadDaemonConfig(path)
+	got, err := LoadDaemonCache(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestLoadOptionalLSPAndUnavailableBash(t *testing.T) {
 // Normalizes extension case and surrounding whitespace in file configuration.
 func TestLoadNormalizesLSPLists(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"https://studio.example","lsp":{"servers":{"go":{"command":["gopls"],"extensions":[" .GO "],"rootMarkers":[" go.mod "],"firstMatchMarkers":[" go.work "]}}}}}`)
-	got, err := LoadDaemonConfig(path)
+	got, err := LoadDaemonCache(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,14 +65,14 @@ func TestStudioURLPortBounds(t *testing.T) {
 	}
 }
 
-// Confirms check-config does not require Bash to resolve at startup.
-func TestCheckConfigAllowsUnresolvedBash(t *testing.T) {
+// Cache loading preserves an unresolved Bash setting without requiring it at startup.
+func TestLoadDaemonCacheAllowsUnresolvedBash(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"https://studio.example","bashExecutable":"/no/such/bash"}}`)
 	t.Setenv("PATH", t.TempDir())
-	if err := CheckConfig(path); err != nil {
+	if _, err := LoadDaemonCache(path); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "daemon.lock")); !os.IsNotExist(err) {
-		t.Fatal("check-config created daemon.lock")
+		t.Fatal("cache loading created daemon.lock")
 	}
 }

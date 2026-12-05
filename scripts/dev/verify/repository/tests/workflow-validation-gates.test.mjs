@@ -27,7 +27,7 @@ test('Java integration tests build their own daemon with the configured Go toolc
   assert.match(docker, /uses: actions\/setup-go@/)
   assert.match(docker, /go-version-file: daemon\/go\.mod/)
   assert.match(docker, /mvn -B -ntp -Pdistribution verify/)
-  assert.doesNotMatch(docker, /-Ddaemon\.bin|RUNNER_TEMP\/kk-studio-daemon/)
+  assert.doesNotMatch(docker, /-Ddaemon\.bin/)
 })
 
 test('Docker pull requests reuse Java gates without entering the publish path', () => {

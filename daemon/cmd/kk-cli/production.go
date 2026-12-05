@@ -5,13 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/capability"
-	"github.com/fengwk/kk-studio/daemon/internal/card"
 	"github.com/fengwk/kk-studio/daemon/internal/coding"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/ide"
@@ -32,40 +30,18 @@ type productionRuntime struct {
 	studioOrigin string
 }
 
-func (r productionRuntime) Run(ctx context.Context, initial config.DaemonConfig) (runErr error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return productionFailure("daemon environment card is unavailable", err)
-	}
-	store, err := card.NewStore(home)
-	if err != nil {
-		return productionFailure("daemon environment card is unavailable", err)
-	}
-	running, err := store.Open(initial.EnvironmentID)
-	if err != nil {
-		return productionFailure("daemon environment card is unavailable", err)
-	}
-	defer func() { runErr = errors.Join(runErr, running.Close()) }()
-	if running.Metadata.EnvironmentID != initial.EnvironmentID {
-		return productionFailure("daemon environment card does not match configuration", errors.New("environment identity mismatch"))
-	}
-	r.token = running.Token()
-	r.studioKey = running.Metadata.StudioPublicKey
-	r.studioOrigin = running.Metadata.StudioOrigin
-	return r.run(ctx, initial, startProcessSupervision)
-}
-
 func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig, startSupervision func(*error) (native.UpdateSupervisor, func(), error)) (runErr error) {
 	if _, err := config.ReleaseKey(runtime.GOOS, runtime.GOARCH); err != nil {
 		return productionFailure("daemon platform is unsupported", err)
 	}
-	// The directory lock is held for the whole daemon lifetime: it is acquired before process
-	// supervision starts and released after the supervisor's shutdown attempt.
-	temporaryResources, cleanupDataDirectory, err := prepareDataDirectory(initial, &runErr)
-	if err != nil {
-		return err
+	// The caller holds the card lock until every service below has stopped.
+	if hasPossibleIDEOrphan(initial.DataDir) {
+		slog.Info("Possible IDE orphan descriptors retained", "resource", "ide/views", "reason", "previous process exit and draft safety are not proven")
 	}
-	defer cleanupDataDirectory()
+	temporaryResources, err := temp.Open(initial.DataDir, initial.EnvironmentID)
+	if err != nil {
+		return productionFailure("temporary resource storage is unavailable", err)
+	}
 	cleanupCtx, stopTempCleanup := context.WithCancel(ctx)
 	tempDone := make(chan struct{})
 	go func() {
@@ -136,31 +112,6 @@ func startProcessSupervision(runErr *error) (native.UpdateSupervisor, func(), er
 	return processes, func() {
 		recordCleanupFailure(runErr, "native process supervision shutdown failed", processes.Close(context.Background()))
 	}, nil
-}
-
-// prepareDataDirectory creates the private data directory, holds its single-instance lock, and opens the managed temporary resource store.
-func prepareDataDirectory(initial config.DaemonConfig, runErr *error) (*temp.Manager, func(), error) {
-	if err := native.EnsurePrivateDirectory(initial.DataDir); err != nil {
-		return nil, nil, productionFailure("daemon data directory is unavailable", err)
-	}
-	directoryLock, err := native.AcquireDirectoryLock(initial.DataDir, native.DaemonLockFileName)
-	if err != nil {
-		return nil, nil, productionFailure("daemon directory lock is unavailable", err)
-	}
-	releaseLock := func() {
-		recordCleanupFailure(runErr, "daemon directory lock release failed", directoryLock.Close())
-	}
-	// The lock can be released by a crash or after a failed supervisor shutdown. Even a clean
-	// process shutdown does not persist proof that the editor no longer needs its descriptors.
-	if hasPossibleIDEOrphan(initial.DataDir) {
-		slog.Info("Possible IDE orphan descriptors retained", "resource", "ide/views", "reason", "previous process exit and draft safety are not proven")
-	}
-	temporaryResources, err := temp.Open(initial.DataDir, initial.EnvironmentID)
-	if err != nil {
-		releaseLock()
-		return nil, nil, productionFailure("temporary resource storage is unavailable", err)
-	}
-	return temporaryResources, releaseLock, nil
 }
 
 // startNetworks binds the outbound client to the initially applied proxy policy.

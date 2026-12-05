@@ -44,58 +44,48 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the compiled-daemon lifecycle fixture requires POSIX SIGTERM semantics")
 	}
-	binary := buildDaemonForTest(t)
-	dataDir := filepath.Join(t.TempDir(), "daemon")
-	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
-		t.Fatal(err)
-	}
+	binary := buildCLIForTest(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	if err := installLifecycleCard(home); err != nil {
 		t.Fatal(err)
 	}
-	configPath := filepath.Join(dataDir, "daemon.json")
-	configBody := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://127.0.0.1:1"}}`
-	if err := native.WritePrivateFile(configPath, []byte(configBody)); err != nil {
-		t.Fatal(err)
-	}
+	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
+	cardRoot := filepath.Join(home, ".kk-studio", "environments")
+	dataDir := filepath.Join(cardRoot, environmentID)
 
 	for _, tc := range []struct {
 		name string
 		args []string
 		want string
 	}{
-		{"version", []string{"--version"}, "kk-studio-daemon " + config.DaemonVersion},
+		{"version", []string{"--version"}, "kk-cli " + config.DaemonVersion},
 		{"help", []string{"--help"}, "Usage:"},
-		{"check-config", []string{"--check-config", configPath}, "Daemon configuration is valid"},
+		{"daemon-check-name", []string{"daemon", "check", "Lifecycle", "--card-root", cardRoot}, ""},
+		{"daemon-check-uuid", []string{"daemon", "check", environmentID, "--card-root", cardRoot}, ""},
 	} {
 		output, err := exec.Command(binary, tc.args...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s command failed: %v, output=%q", tc.name, err, output)
 		}
-		if !strings.Contains(string(output), tc.want) {
+		if tc.want != "" && !strings.Contains(string(output), tc.want) {
 			t.Fatalf("%s output=%q, want substring %q", tc.name, output, tc.want)
 		}
 	}
 
-	invalidConfig := filepath.Join(dataDir, "invalid.json")
-	if err := native.WritePrivateFile(invalidConfig, []byte(`{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"invalid"}}`)); err != nil {
-		t.Fatal(err)
-	}
-	var checkStderr bytes.Buffer
-	invalid := exec.Command(binary, "--check-config", invalidConfig)
-	invalid.Stderr = &checkStderr
-	checkErr := invalid.Run()
-	var checkExit *exec.ExitError
-	if !errors.As(checkErr, &checkExit) || checkExit.ExitCode() != 1 {
-		t.Fatalf("compiled --check-config accepted an invalid configuration: err=%v stderr=%q", checkErr, checkStderr.String())
-	}
-	if !strings.HasPrefix(checkStderr.String(), "Invalid daemon configuration: ") {
-		t.Fatalf("compiled --check-config diagnostic=%q", checkStderr.String())
+	for _, selector := range []string{"missing-lifecycle-card", "323e4567-e89b-42d3-a456-426614174003"} {
+		missing := exec.Command(binary, "daemon", "check", selector, "--card-root", cardRoot)
+		var stderr bytes.Buffer
+		missing.Stderr = &stderr
+		err := missing.Run()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			t.Fatalf("daemon check selector %q error=%v stderr=%q, want exit code 1", selector, err, stderr.String())
+		}
 	}
 
-	first := exec.Command(binary, "--config", configPath)
+	first := exec.Command(binary, "daemon", "start", "Lifecycle", "--card-root", cardRoot, "--runtime-dir", filepath.Dir(binary))
 	first.Dir = dataDir
 	var firstStderr bytes.Buffer
 	first.Stderr = &firstStderr
@@ -116,13 +106,10 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 
 	waitForDaemonLock(t, dataDir, firstDone, &firstStderr, &exited)
 	if info, err := os.Stat(dataDir); err != nil || info.Mode().Perm() != 0o700 {
-		t.Fatalf("private data directory mode = %v, err=%v", info, err)
-	}
-	if info, err := os.Stat(configPath); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("private config mode = %v, err=%v", info, err)
+		t.Fatalf("private card data directory mode = %v, err=%v", info, err)
 	}
 
-	second := exec.Command(binary, "--config", configPath)
+	second := exec.Command(binary, "daemon", "start", environmentID, "--card-root", cardRoot, "--runtime-dir", filepath.Dir(binary))
 	var secondStderr bytes.Buffer
 	second.Stderr = &secondStderr
 	err := second.Run()
@@ -179,13 +166,13 @@ func stopDaemonProcess(t *testing.T, command *exec.Cmd, done <-chan error) {
 	}
 }
 
-func buildDaemonForTest(t *testing.T) string {
+func buildCLIForTest(t *testing.T) string {
 	t.Helper()
 	goTool, err := exec.LookPath("go")
 	if err != nil {
 		t.Skipf("the Go toolchain is unavailable: %v", err)
 	}
-	binary := filepath.Join(t.TempDir(), "kk-studio-daemon")
+	binary := filepath.Join(t.TempDir(), "kk-cli")
 	build := exec.Command(goTool, "build", "-o", binary, ".")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	var output bytes.Buffer

@@ -116,8 +116,7 @@ func (r *InstallerRunner) prepare(ctx context.Context, command Command, daemonCo
 	installerConfig := InstallerConfig{
 		EnvironmentID:   daemonConfig.EnvironmentID,
 		ProxyURL:        daemonConfig.ProxyURL,
-		ConfigPath:      daemonConfig.ConfigPath,
-		CardTokenPath:   filepath.Join(managedEnvironmentRoot(r.options.Home, daemonConfig.EnvironmentID), "daemon.token"),
+		DataDir:         daemonConfig.DataDir,
 		DistributionDir: daemonConfig.DistributionDir,
 	}
 	if err := requireManagedInstallation(installerConfig, r.options.Home, r.options.Platform); err != nil {
@@ -133,12 +132,12 @@ func (r *InstallerRunner) prepare(ctx context.Context, command Command, daemonCo
 			cleanupWork(&resultErr)
 		}
 	}()
-	environmentRoot := managedEnvironmentRoot(r.options.Home, daemonConfig.EnvironmentID)
+	environmentRoot := installerConfig.DataDir
 	installer := filepath.Join(work, installerFileName(r.options.Platform))
 	if err := r.downloadInstaller(ctx, installerURL(r.options.Platform, command.TargetVersion), installer, daemonConfig.ProxyURL, report); err != nil {
 		return Outcome{}, err
 	}
-	unit := "kk-studio-daemon-update-" + command.OperationID
+	unit := "kk-cli-update-" + command.OperationID
 	launchCtx, cancel := context.WithTimeout(ctx, jobReadyTimeout)
 	defer cancel()
 	if err := r.launchJob(launchCtx, jobFiles{
@@ -259,8 +258,7 @@ func requireManagedInstallation(value InstallerConfig, home, platform string) er
 		return errors.New("online update requires the official managed installation")
 	}
 	root := managedEnvironmentRoot(home, value.EnvironmentID)
-	if !equalPath(platform, value.ConfigPath, filepath.Join(root, "daemon.json")) ||
-		!equalPath(platform, value.CardTokenPath, filepath.Join(root, "daemon.token")) ||
+	if !equalPath(platform, value.DataDir, root) ||
 		!equalPath(platform, value.DistributionDir, filepath.Join(root, "lib")) {
 		return errors.New("online update requires the official managed installation")
 	}
@@ -491,7 +489,7 @@ func unixInvocation(work, installer, environmentRoot string, value InstallerConf
 	if timeout := environment["KK_UPDATE_PERMIT_TIMEOUT_SECONDS"]; permitTimeoutPattern.MatchString(timeout) {
 		args = append(args, "KK_UPDATE_PERMIT_TIMEOUT_SECONDS="+timeout)
 	}
-	return append(args, "bash", filepath.Join(work, "run.sh"), work, installer, environmentRoot, operationID, targetVersion, "update", "--environment-id", value.EnvironmentID, "--version", targetVersion)
+	return append(args, "bash", filepath.Join(work, "run.sh"), work, installer, environmentRoot, operationID, targetVersion, "update", "--env", value.EnvironmentID, "--version", targetVersion)
 }
 
 var permitTimeoutPattern = regexp.MustCompile(`^[0-9]{1,4}$`)
@@ -569,7 +567,7 @@ try {
   [IO.File]::WriteAllText(%s, '')
   $deadline = (Get-Date).AddSeconds($permitSeconds)
   while (-not (Test-Path -LiteralPath %s)) { if ((Get-Date) -ge $deadline) { throw 'update receipt permit timed out' }; Start-Sleep -Seconds 1 }
-  & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %s update -EnvironmentId %s -Version %s
+  & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %s update -Env %s -Version %s
   if ($LASTEXITCODE -ne 0) { throw 'installer failed; see local last-operation.json' }
   $failed = $false
 } finally {
@@ -624,7 +622,6 @@ func environmentMap(values []string) map[string]string {
 type InstallerConfig struct {
 	EnvironmentID   string
 	ProxyURL        *string
-	ConfigPath      string
-	CardTokenPath   string
+	DataDir         string
 	DistributionDir string
 }

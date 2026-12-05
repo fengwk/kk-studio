@@ -25,7 +25,7 @@ TRIVY_JAVA_DB_REPOSITORY=public.ecr.aws/aquasecurity/trivy-java-db:1
 TRIVY_CACHE_VOLUME=${SUPPLY_CHAIN_TRIVY_CACHE_VOLUME:-kk-studio-trivy-cache}
 TRIVY_NETWORK=${SUPPLY_CHAIN_TRIVY_NETWORK:-}
 APP_IMAGE=${SUPPLY_CHAIN_APP_IMAGE:-kk-studio-app:supply-chain}
-DAEMON_IMAGE=${SUPPLY_CHAIN_DAEMON_IMAGE:-kk-studio-daemon:supply-chain}
+DAEMON_IMAGE=${SUPPLY_CHAIN_DAEMON_IMAGE:-kk-cli:supply-chain}
 TRIVY_SKIP_DB_UPDATE=${TRIVY_SKIP_DB_UPDATE:-false}
 
 MODE=
@@ -90,7 +90,7 @@ Environment:
                             Maven command line
   JAVA_HOME_21               JDK 21 used for Maven (JAVA_HOME is a fallback)
   SUPPLY_CHAIN_APP_IMAGE    App image tag (default: kk-studio-app:supply-chain)
-  SUPPLY_CHAIN_DAEMON_IMAGE Daemon image tag (default: kk-studio-daemon:supply-chain)
+  SUPPLY_CHAIN_DAEMON_IMAGE Daemon image tag (default: kk-cli:supply-chain)
   SUPPLY_CHAIN_MAVEN_BUILD_OPTS
                             Extra Maven options for the App image build,
                             forwarded as KK_STUDIO_MAVEN_BUILD_OPTS; never printed

@@ -20,14 +20,14 @@ func runLSPCLI(ctx context.Context, args []string, stdout, stderr io.Writer) (bo
 	switch args[0] {
 	case "--lsp-profiles":
 		if len(args) != 1 {
-			fmt.Fprintln(stderr, "Usage: kk-studio-daemon --lsp-profiles")
+			fmt.Fprintln(stderr, "Usage: kk-cli --lsp-profiles")
 			return true, 1
 		}
 		fmt.Fprintf(stdout, "%s\tLinux/amd64; installation requires npm; runtime requires Node.js 18 or later\n", lsp.TypeScriptProfileID)
 		return true, 0
 	case "--install-lsp", "--lsp-config":
 		if len(args) != 3 {
-			fmt.Fprintf(stderr, "Usage: kk-studio-daemon %s <profile> <absolute-library>\n", args[0])
+			fmt.Fprintf(stderr, "Usage: kk-cli %s <profile> <absolute-library>\n", args[0])
 			return true, 1
 		}
 	default:

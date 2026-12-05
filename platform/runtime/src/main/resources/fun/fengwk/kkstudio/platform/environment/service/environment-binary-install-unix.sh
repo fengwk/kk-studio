@@ -9,13 +9,15 @@ RELEASE_BASE=@@RELEASE_BASE@@
 case "$(uname -m)" in
   x86_64|amd64) RELEASE_ARCH=amd64 ;;
   arm64|aarch64) RELEASE_ARCH=arm64 ;;
-  *) printf '%s\n' 'Unsupported Daemon architecture.' >&2; exit 1 ;;
+  *) printf '%s\n' 'Unsupported kk-cli architecture.' >&2; exit 1 ;;
 esac
-ASSET="kk-studio-daemon-v${VERSION}-${RELEASE_OS}-${RELEASE_ARCH}.tar.gz"
+ASSET="kk-cli-v${VERSION}-${RELEASE_OS}-${RELEASE_ARCH}.tar.gz"
 stage="$(mktemp -d)"
-target_tmp=
+install_tmp=
+link_tmp=
 cleanup() {
-  if [ -n "$target_tmp" ]; then rm -f -- "$target_tmp"; fi
+  if [ -n "$install_tmp" ]; then rm -rf -- "$install_tmp"; fi
+  if [ -n "$link_tmp" ]; then rm -f -- "$link_tmp"; fi
   rm -rf -- "$stage"
 }
 trap cleanup EXIT
@@ -39,36 +41,44 @@ actual=${actual%% *}
 expected=$(printf '%s' "$expected" | tr 'A-F' 'a-f')
 [ "$actual" = "$expected" ] || { printf '%s\n' 'Release SHA256 verification failed.' >&2; exit 1; }
 tar -tzf "$stage/release.tar.gz" > "$stage/archive.list"
-grep -Fxq './kk-studio-daemon' "$stage/archive.list" || {
-  printf '%s\n' 'Release archive has no kk-studio-daemon binary.' >&2
+grep -Fxq './kk-cli' "$stage/archive.list" || {
+  printf '%s\n' 'Release archive has no kk-cli executable.' >&2
   exit 1
 }
-tar -xOf "$stage/release.tar.gz" './kk-studio-daemon' > "$stage/kk-studio-daemon"
-chmod 700 "$stage/kk-studio-daemon"
-[ "$("$stage/kk-studio-daemon" --version)" = "kk-studio-daemon $VERSION" ] || {
-  printf '%s\n' 'Downloaded daemon version does not match the selected release.' >&2
+grep -Fxq './runtime/code-server/out/node/entry.js' "$stage/archive.list" || {
+  printf '%s\n' 'Release archive has no adjacent code-server runtime.' >&2
   exit 1
 }
+install_root="$HOME/.local/lib/kk-cli"
 bin_dir="$HOME/.local/bin"
-[ ! -L "$HOME/.local" ] && [ ! -L "$bin_dir" ] || {
-  printf '%s\n' 'Refusing a symbolic-link binary installation directory.' >&2
+for protected in "$HOME/.local" "$HOME/.local/lib" "$install_root" "$bin_dir"; do
+  [ ! -L "$protected" ] || { printf '%s\n' 'Refusing a symbolic-link binary installation directory.' >&2; exit 1; }
+done
+mkdir -p "$install_root" "$bin_dir"
+install_dir="$install_root/$VERSION"
+[ ! -e "$install_dir" ] && [ ! -L "$install_dir" ] || {
+  printf '%s\n' 'Refusing to replace an existing kk-cli distribution.' >&2
   exit 1
 }
-mkdir -p "$bin_dir"
-[ -d "$bin_dir" ] || { printf '%s\n' 'Cannot create the user binary directory.' >&2; exit 1; }
-target="$bin_dir/kk-studio-daemon"
-if [ -e "$target" ] || [ -L "$target" ]; then
-  [ -f "$target" ] && [ ! -L "$target" ] || {
-    printf '%s\n' 'Refusing to replace a non-regular daemon path.' >&2
-    exit 1
-  }
+install_tmp="$(mktemp -d "$install_root/.${VERSION}.XXXXXXXX")"
+tar -xzf "$stage/release.tar.gz" -C "$install_tmp"
+chmod 700 "$install_tmp/kk-cli"
+[ "$("$install_tmp/kk-cli" --version)" = "kk-cli $VERSION" ] || {
+  printf '%s\n' 'Downloaded kk-cli version does not match the selected release.' >&2
+  exit 1
+}
+mv -- "$install_tmp" "$install_dir"
+install_tmp=
+link="$bin_dir/kk-cli"
+if [ -e "$link" ] || [ -L "$link" ]; then
+  [ ! -d "$link" ] || { printf '%s\n' 'Refusing to replace a directory at the kk-cli PATH entry.' >&2; exit 1; }
 fi
-target_tmp="$(mktemp "$bin_dir/.kk-studio-daemon.XXXXXXXX")"
-cp "$stage/kk-studio-daemon" "$target_tmp"
-chmod 755 "$target_tmp"
-mv -f -- "$target_tmp" "$target"
-target_tmp=
-printf 'Daemon binary installed at %s. No configuration, token, or service was created.\n' "$target"
+link_tmp="$(mktemp "$bin_dir/.kk-cli.XXXXXXXX")"
+rm -f -- "$link_tmp"
+ln -s "$install_dir/kk-cli" "$link_tmp"
+mv -f -- "$link_tmp" "$link"
+link_tmp=
+printf 'kk-cli distribution installed at %s. No configuration, token, or service was created.\n' "$install_dir"
 case ":${PATH:-}:" in
   *":$bin_dir:"*) ;;
   *) printf 'Add %s to PATH before binding if it is not already configured.\n' "$bin_dir" ;;

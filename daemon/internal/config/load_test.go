@@ -19,7 +19,7 @@ func writeConfigFixture(t *testing.T, document string) string {
 // Validates the canonical envelope and derives local data and gateway locations without a token sidecar.
 func TestLoadCanonicalConfiguration(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"4","daemonConfig":{"studioUrl":"https://studio.example/","bashExecutable":null,"lsp":{"servers":{"ts":{"command":["tsls"],"extensions":[".ts"],"rootMarkers":["package.json"],"firstMatchMarkers":[]},"go":{"command":["gopls","serve"],"extensions":[".go"],"rootMarkers":[],"firstMatchMarkers":[]}}},"proxyUrl":null}}`)
-	got, err := LoadDaemonConfig(path)
+	got, err := LoadDaemonCache(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestLoadCanonicalConfiguration(t *testing.T) {
 
 func TestLoadNormalizesBackslashMarkers(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"4","daemonConfig":{"studioUrl":"https://studio.example","lsp":{"servers":{"ts":{"command":["tsls"],"extensions":[".ts"],"rootMarkers":["folder\\README.md"],"firstMatchMarkers":[]}}}}}`)
-	got, err := LoadDaemonConfig(path)
+	got, err := LoadDaemonCache(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,26 +45,26 @@ func TestLoadNormalizesBackslashMarkers(t *testing.T) {
 // Rejects duplicate keys rather than silently accepting a normalized JSON object.
 func TestLoadRejectsDuplicateKeys(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{}}`)
-	if _, err := LoadDaemonConfig(path); err == nil {
+	if _, err := LoadDaemonCache(path); err == nil {
 		t.Fatal("expected duplicate key rejection")
 	}
 }
 
-// Confirms check-config validates configuration without requiring credentials or creating resources.
-func TestCheckConfigIsReadOnly(t *testing.T) {
+// Cache loading validates configuration without creating local resources.
+func TestLoadDaemonCacheIsReadOnly(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://localhost","lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`)
-	if err := CheckConfig(path); err != nil {
+	if _, err := LoadDaemonCache(path); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "daemon.lock")); !os.IsNotExist(err) {
-		t.Fatal("check-config created daemon.lock")
+		t.Fatal("cache loading created daemon.lock")
 	}
 }
 
 // Confirms invalid configuration diagnostics do not echo configuration contents.
 func TestLoadDiagnosticDoesNotEchoSecret(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"secret-url-token","version":"0","daemonConfig":{}}`)
-	_, err := LoadDaemonConfig(path)
+	_, err := LoadDaemonCache(path)
 	if err == nil || strings.Contains(err.Error(), "secret-url-token") {
 		t.Fatalf("unsafe diagnostic: %v", err)
 	}

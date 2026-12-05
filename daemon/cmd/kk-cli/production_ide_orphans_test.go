@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -21,8 +22,11 @@ const (
 	orphanViewID     = "123e4567-e89b-42d3-a456-426614174000"
 )
 
-// The single-instance lock gates the diagnostic, but does not authorize file deletion.
-func TestPrepareDataDirectoryPreservesUnprovenIDEOrphans(t *testing.T) {
+// The runtime reports a possible orphan without deleting descriptors or editor data.
+func TestProductionRuntimeReportsAndPreservesUnprovenIDEOrphans(t *testing.T) {
+	if _, err := config.ReleaseKey(runtime.GOOS, runtime.GOARCH); err != nil {
+		t.Skip(err)
+	}
 	cfg := config.DaemonConfig{DataDir: t.TempDir(), EnvironmentID: e2eEnvironmentID}
 	files := map[string]string{
 		filepath.Join(cfg.DataDir, "ide", "views", orphanViewID+".code-workspace"): ide.WorkspaceFileContent(""),
@@ -39,33 +43,21 @@ func TestPrepareDataDirectoryPreservesUnprovenIDEOrphans(t *testing.T) {
 	}
 
 	logs := captureIDEOrphanLogs(t)
-	var runErr error
-	func() {
-		lock, err := native.AcquireDirectoryLock(cfg.DataDir, native.DaemonLockFileName)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() {
-			if err := lock.Close(); err != nil {
-				t.Error(err)
-			}
-		}()
-		_, cleanup, err := prepareDataDirectory(cfg, &runErr)
-		if cleanup != nil {
-			cleanup()
-		}
-		if !errors.Is(err, native.ErrDirectoryLockBusy) || strings.Contains(logs.String(), orphanDiagnostic) {
-			t.Fatalf("startup with a busy lock: err=%v logs=%q", err, logs.String())
-		}
-	}()
-	logs.Reset()
-	_, cleanup, err := prepareDataDirectory(cfg, &runErr)
+	lock, err := native.AcquireDirectoryLock(cfg.DataDir, native.DaemonLockFileName)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cleanup()
-	if runErr != nil || !strings.Contains(logs.String(), orphanDiagnostic) || strings.Contains(logs.String(), orphanViewID) {
-		t.Fatalf("expected a category-only diagnostic, got err=%v logs=%q", runErr, logs.String())
+	err = (productionRuntime{}).run(context.Background(), cfg, func(*error) (native.UpdateSupervisor, func(), error) {
+		return inertSupervisor{}, func() {}, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "descendant tracking") {
+		t.Fatalf("expected startup to stop at the missing descendant tracker, got %v", err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), orphanDiagnostic) || strings.Contains(logs.String(), orphanViewID) {
+		t.Fatalf("expected a category-only diagnostic, got err=%v logs=%q", err, logs.String())
 	}
 	for path, want := range files {
 		got, err := os.ReadFile(path)
@@ -75,12 +67,10 @@ func TestPrepareDataDirectoryPreservesUnprovenIDEOrphans(t *testing.T) {
 	}
 }
 
-// Missing, empty and unmanaged views directories must not produce orphan diagnostics.
-func TestPrepareDataDirectoryQuietWithoutIDEOrphan(t *testing.T) {
-	logs := captureIDEOrphanLogs(t)
+// Missing, empty and unmanaged views directories are not possible orphan descriptors.
+func TestIDEOrphanProbeQuietWithoutManagedDescriptor(t *testing.T) {
 	for _, fixture := range []string{"missing", "empty", "unmanaged"} {
 		t.Run(fixture, func(t *testing.T) {
-			logs.Reset()
 			cfg := config.DaemonConfig{DataDir: t.TempDir(), EnvironmentID: e2eEnvironmentID}
 			views := filepath.Join(cfg.DataDir, "ide", "views")
 			if fixture != "missing" {
@@ -96,14 +86,8 @@ func TestPrepareDataDirectoryQuietWithoutIDEOrphan(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var runErr error
-			_, cleanup, err := prepareDataDirectory(cfg, &runErr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			cleanup()
-			if runErr != nil || strings.Contains(logs.String(), orphanDiagnostic) {
-				t.Fatalf("unexpected orphan diagnostic: err=%v logs=%q", runErr, logs.String())
+			if hasPossibleIDEOrphan(cfg.DataDir) {
+				t.Fatal("orphan probe accepted a directory without a managed descriptor")
 			}
 		})
 	}

@@ -33,7 +33,7 @@ public final class EnvironmentInstallScripts {
 
   private EnvironmentInstallScripts() {}
 
-  /** Install only the named daemon executable; binding remains an explicit separate CLI action. */
+  /** Install the CLI distribution without binding; binding remains an explicit CLI action. */
   public static String install(
       UUID environmentId,
       String studioOrigin,

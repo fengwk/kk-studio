@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -26,10 +27,9 @@ const (
 )
 
 var (
-	ErrNotFound     = errors.New("environment card not found; bind it first")
-	ErrAmbiguous    = errors.New("environment card name is ambiguous; use its UUID")
-	ErrAlreadyBound = errors.New("environment card already exists")
-	ErrRunning      = errors.New("this environment card already has a running daemon")
+	ErrNotFound  = errors.New("environment card not found; bind it first")
+	ErrAmbiguous = errors.New("environment card name is ambiguous; use its UUID")
+	ErrRunning   = errors.New("this environment card already has a running daemon")
 )
 
 // Metadata is the local card identity and its Studio trust anchor. It contains no token.
@@ -46,26 +46,48 @@ type Running struct {
 	DataDir  string
 	token    string
 	lock     native.DirectoryLock
+	mu       sync.Mutex
+	closed   bool
 }
 
 // Token returns the credential for the Studio handshake only.
-func (r *Running) Token() string { return r.token }
-func (r *Running) Close() error  { return r.lock.Close() }
+func (r *Running) Token() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.token
+}
 
-type Store struct{ home string }
+func (r *Running) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	r.closed = true
+	return r.lock.Close()
+}
+
+type Store struct{ directory string }
 
 // NewStore locates cards below the current user's absolute home directory.
 func NewStore(home string) (Store, error) {
 	if !filepath.IsAbs(home) {
 		return Store{}, errors.New("an absolute user home directory is required")
 	}
-	return Store{home: filepath.Clean(home)}, nil
+	return NewStoreAt(filepath.Join(home, ".kk-studio", "environments"))
+}
+
+// NewStoreAt uses an explicit card root whose parent must be private.
+func NewStoreAt(root string) (Store, error) {
+	if !filepath.IsAbs(root) || filepath.Dir(root) == filepath.Clean(root) {
+		return Store{}, errors.New("an absolute card storage directory is required")
+	}
+	return Store{directory: filepath.Clean(root)}, nil
 }
 
 func (s Store) root(create bool) (string, error) {
-	state := filepath.Join(s.home, ".kk-studio")
-	root := filepath.Join(state, "environments")
-	for _, path := range []string{state, root} {
+	root := s.directory
+	for _, path := range []string{filepath.Dir(root), root} {
 		err := verifyPrivate(path, true)
 		if errors.Is(err, os.ErrNotExist) {
 			if !create {
@@ -93,6 +115,10 @@ func (s Store) Open(selector string) (*Running, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.openID(root, id)
+}
+
+func (s Store) openID(root, id string) (*Running, error) {
 	dir := filepath.Join(root, id)
 	if err := verifyPrivate(dir, true); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -107,11 +133,147 @@ func (s Store) Open(selector string) (*Running, error) {
 	if err != nil {
 		return nil, fmt.Errorf("card daemon.lock: %w", err)
 	}
+	if err := recoverReplacement(dir); err != nil {
+		return nil, errors.Join(err, lock.Close())
+	}
 	running, err := openLocked(dir, id, lock)
 	if err != nil {
 		return nil, errors.Join(err, lock.Close())
 	}
 	return running, nil
+}
+
+// Replace publishes a new credential pair under the run lock. The metadata rename
+// is the commit point; an interrupted replacement is recovered on the next open.
+func (s Store) Replace(existing *Running, replacement Metadata, token string) (err error) {
+	if existing == nil {
+		return errors.New("an open, locked environment card is required")
+	}
+	existing.mu.Lock()
+	defer existing.mu.Unlock()
+	if existing.closed || existing.lock == nil {
+		return errors.New("an open, locked environment card is required")
+	}
+	id := existing.Metadata.EnvironmentID
+	if !uuid.Canonical(id) {
+		return errors.New("invalid existing environment card")
+	}
+	root, err := s.root(false)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(root, id)
+	if filepath.Clean(existing.DataDir) != dir {
+		return errors.New("environment card belongs to a different store")
+	}
+	if err := verifyPrivate(dir, true); err != nil {
+		return fmt.Errorf("card directory: %w", err)
+	}
+	if err := replacement.validate(id); err != nil {
+		return fmt.Errorf("replacement metadata: %w", err)
+	}
+	if !validToken(token) {
+		return errors.New("replacement token has invalid format")
+	}
+	current, err := readMetadata(dir, id)
+	if err != nil {
+		return err
+	}
+	currentToken, err := readPrivateFile(dir, tokenFile, maxToken)
+	if err != nil {
+		return err
+	}
+	if current != existing.Metadata || string(currentToken) != existing.token {
+		return errors.New("environment card changed since it was opened")
+	}
+
+	stage := filepath.Join(dir, ".replace-"+uuid.New())
+	if err := makePrivateDirectory(stage); err != nil {
+		return fmt.Errorf("stage environment card replacement: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(stage)) }()
+	data, err := json.Marshal(replacement)
+	if err != nil {
+		return errors.New("cannot encode replacement card metadata")
+	}
+	if err := native.WritePrivateFile(filepath.Join(stage, metadataFile), append(data, '\n')); err != nil {
+		return fmt.Errorf("stage daemon.json: %w", err)
+	}
+	if err := native.WritePrivateFile(filepath.Join(stage, tokenFile), []byte(token)); err != nil {
+		return fmt.Errorf("stage daemon.token: %w", err)
+	}
+	if err := native.WritePrivateFile(filepath.Join(stage, "previous.token"), currentToken); err != nil {
+		return fmt.Errorf("stage previous daemon.token: %w", err)
+	}
+	pending := filepath.Join(dir, pendingReplacement)
+	if err := publishDirectory(stage, pending); err != nil {
+		return fmt.Errorf("stage replacement journal: %w", err)
+	}
+	if err := os.Rename(filepath.Join(pending, tokenFile), filepath.Join(dir, tokenFile)); err != nil {
+		return errors.Join(fmt.Errorf("publish daemon.token: %w", err), recoverReplacement(dir))
+	}
+	if err := os.Rename(filepath.Join(pending, metadataFile), filepath.Join(dir, metadataFile)); err != nil {
+		return errors.Join(fmt.Errorf("publish daemon.json: %w", err), recoverReplacement(dir))
+	}
+	if err := os.RemoveAll(pending); err != nil {
+		return fmt.Errorf("clean up committed replacement journal: %w", err)
+	}
+	existing.Metadata = replacement
+	existing.token = token
+	return nil
+}
+
+const pendingReplacement = ".rebind"
+
+func recoverReplacement(dir string) error {
+	pending := filepath.Join(dir, pendingReplacement)
+	if err := verifyPrivate(pending, true); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("read replacement journal: %w", err)
+	}
+	if _, err := os.Lstat(filepath.Join(pending, metadataFile)); err == nil {
+		previous, err := readPrivateFile(pending, "previous.token", maxToken)
+		if err != nil {
+			return err
+		}
+		if err := native.WritePrivateFile(filepath.Join(dir, tokenFile), previous); err != nil {
+			return fmt.Errorf("restore previous daemon.token: %w", err)
+		}
+		// Once the old token is restored, removing the staged metadata makes cleanup restartable.
+		if err := os.Remove(filepath.Join(pending, metadataFile)); err != nil {
+			return fmt.Errorf("finish restoring previous credentials: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect replacement journal: %w", err)
+	}
+	return os.RemoveAll(pending)
+}
+
+// Check validates a card for installation without requiring a running daemon to stop.
+func (s Store) Check(selector string) (err error) {
+	root, err := s.root(false)
+	if err != nil {
+		return err
+	}
+	lock, err := lockBindings(root)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
+	id, err := resolve(root, selector)
+	if err != nil {
+		return err
+	}
+	running, err := s.openID(root, id)
+	if !errors.Is(err, ErrRunning) {
+		if err != nil {
+			return err
+		}
+		return running.Close()
+	}
+	_, err = openLocked(filepath.Join(root, id), id, nil)
+	return err
 }
 
 func resolve(root, selector string) (string, error) {

@@ -52,7 +52,7 @@ func TestEnvironmentConfigCacheKeepsServerSnapshotIdentity(t *testing.T) {
 		}}},
 	}
 	for attempt := range 2 {
-		initial, err := config.LoadDaemonConfig(configPath)
+		initial, err := config.LoadDaemonCache(configPath)
 		if err != nil {
 			t.Fatalf("attempt %d: reload configuration cache: %v", attempt, err)
 		}
@@ -148,7 +148,7 @@ func TestEnvironmentConfigRestartAcceptsNormalizedEquivalentSnapshot(t *testing.
 			RootMarkers: []string{" pom.xml "}, FirstMatchMarkers: []string{" .git "},
 		}}},
 	}
-	initial, err := config.LoadDaemonConfig(configPath)
+	initial, err := config.LoadDaemonCache(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestEnvironmentConfigRestartAcceptsNormalizedEquivalentSnapshot(t *testing.
 	}
 	manager.Close()
 
-	reloaded, err := config.LoadDaemonConfig(configPath)
+	reloaded, err := config.LoadDaemonCache(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,8 +5,45 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
+
+// A fresh daemon accepts Studio's initial version-zero snapshot even when its local baseline differs.
+func TestEnvironmentConfigInitialVersionZeroReplacesFreshBaseline(t *testing.T) {
+	cache := &testCacheWriter{}
+	initial, err := config.LoadCardConfig(t.TempDir(), t.TempDir(), "env", "https://card-origin.example", "test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
+		Initial: initial,
+		Cache:   cache,
+		Prepare: (&testConfigurationPreparer{}).prepare,
+		Status:  NewStatusTracker(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+
+	result, err := manager.Submit(context.Background(), 0, &protocol.DaemonConfiguration{StudioUrl: "https://configured.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Kind != ConfigApplied || result.Config.ConfigVersion != 0 || result.Config.StudioURL != "https://configured.example" {
+		t.Fatalf("initial version-zero snapshot result = %+v", result)
+	}
+	if !manager.HasAppliedConfiguration() || manager.Current().StudioURL != "https://configured.example" {
+		t.Fatalf("version-zero snapshot was not initialized: %+v", manager.Current())
+	}
+	cache.mu.Lock()
+	writes := len(cache.writes)
+	cache.mu.Unlock()
+	if writes != 1 {
+		t.Fatalf("version-zero snapshot cache writes = %d, want 1", writes)
+	}
+}
 
 // Keeps the session CONNECTING after initial validation failure and becomes READY after a repaired snapshot.
 func TestRuntimeReportsInitialConfigurationFailureBeforeReady(t *testing.T) {

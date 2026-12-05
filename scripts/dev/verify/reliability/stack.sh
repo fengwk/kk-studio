@@ -14,13 +14,17 @@ SYNC_MINIMAX_CREDENTIALS="$REPO_ROOT/scripts/dev/verify/reliability/sync-minimax
 RELIABILITY_APP_PORT=${RELIABILITY_APP_PORT:-18091}
 RELIABILITY_MINIO_PORT=${RELIABILITY_MINIO_PORT:-19002}
 RELIABILITY_ENV_NAME=${RELIABILITY_ENV_NAME:-docker-reliability}
-RELIABILITY_REGISTRATION_TOKEN=${RELIABILITY_REGISTRATION_TOKEN:-e2e-token-reliability}
+RELIABILITY_ENVIRONMENT_ID=${RELIABILITY_ENVIRONMENT_ID:-22222222-2222-2222-2222-222222222222}
+RELIABILITY_CARD_ROOT=${RELIABILITY_CARD_ROOT:-}
 APP_URL="http://127.0.0.1:$RELIABILITY_APP_PORT"
 TMP_DIR=
 
 export COMPOSE_PROFILES=reliability
-export RELIABILITY_APP_PORT RELIABILITY_MINIO_PORT RELIABILITY_ENV_NAME
-export RELIABILITY_REGISTRATION_TOKEN
+export RELIABILITY_APP_PORT RELIABILITY_MINIO_PORT RELIABILITY_ENV_NAME RELIABILITY_ENVIRONMENT_ID
+export RELIABILITY_CARD_ROOT
+RELIABILITY_DAEMON_UID=$(id -u)
+RELIABILITY_DAEMON_GID=$(id -g)
+export RELIABILITY_DAEMON_UID RELIABILITY_DAEMON_GID
 
 cleanup() {
   if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
@@ -49,7 +53,8 @@ Usage: scripts/dev/verify/reliability/stack.sh <command> [arguments]
 Commands:
   up
       Build and start the isolated stack, wait for app health and daemon READY,
-      then synchronize the optional host MiniMax credential pair.
+      then synchronize the optional host MiniMax credential pair. Requires a host-provisioned
+      native kk-cli card store in RELIABILITY_CARD_ROOT (the card must trust an HTTPS Studio origin).
   snapshot
       Copy clean snapshots from the non-empty PI_ANCHOR and PI_BASE_ANCHOR
       Git worktrees into the named volume.
@@ -71,18 +76,42 @@ Commands:
   help
       Show this help without contacting Docker.
 
-Snapshot environment:
+Environment:
+  RELIABILITY_CARD_ROOT=/absolute/path/to/.kk-studio/environments
+      One-card native kk-cli store provisioned under an isolated HOME with kk-cli daemon bind.
+      Use a trusted HTTPS Studio origin reachable from the container; the card root is mounted
+      read-write for its daemon lock and remains on the host after stack teardown.
   PI_ANCHOR=/path/to/pi
   PI_BASE_ANCHOR=/path/to/pi-base
 EOF
 }
 
 assert_safe_config() {
-  local config
+  local config binds volumes
+  unset RELIABILITY_CARD_ROOT_VALIDATED
+  [ -n "$RELIABILITY_CARD_ROOT" ] || die "RELIABILITY_CARD_ROOT must point to a host-provisioned native kk-cli card store"
+  case "$RELIABILITY_CARD_ROOT" in
+    /*) ;;
+    *) die "RELIABILITY_CARD_ROOT must be absolute" ;;
+  esac
+  node "$REPO_ROOT/scripts/dev/verify/reliability/validate-card.mjs" \
+    "$RELIABILITY_CARD_ROOT" "$RELIABILITY_ENVIRONMENT_ID" "$RELIABILITY_ENV_NAME"
   config=$(compose config)
-  if grep -Eq 'TEST_MINIMAX|MINIMAX_(API_KEY|BASE_URL)|type:[[:space:]]*bind' <<<"$config"; then
-    die "expanded reliability Compose config contains a forbidden credential field or bind mount"
+  if grep -Eq 'TEST_MINIMAX|MINIMAX_(API_KEY|BASE_URL)' <<<"$config"; then
+    die "expanded reliability Compose config contains a forbidden credential field"
   fi
+  binds=$(grep -c 'type: bind' <<<"$config" || true)
+  volumes=$(grep -c 'type: volume' <<<"$config" || true)
+  if [ "$binds" -ne 1 ] \
+    || ! grep -Fq "source: $RELIABILITY_CARD_ROOT" <<<"$config" \
+    || ! grep -Fq 'target: /workspace/.kk-studio/environments' <<<"$config" \
+    || [ "$volumes" -ne 1 ] \
+    || ! grep -Eq 'source: [^[:space:]]*daemon-workspace' <<<"$config" \
+    || ! grep -Fq 'target: /workspace' <<<"$config"; then
+    die "expanded reliability Compose config must contain only the named workspace volume and validated native card bind mount"
+  fi
+  RELIABILITY_CARD_ROOT_VALIDATED=true
+  export RELIABILITY_CARD_ROOT_VALIDATED
 }
 
 daemon_container_id() {
@@ -201,7 +230,7 @@ snapshot_anchors() {
 
   step "copying detached Git snapshots into the daemon named volume"
   tar -C "$TMP_DIR" -cf - pi pi-base \
-    | compose exec --no-TTY --user 10001:10001 daemon bash -c '
+    | compose exec --no-TTY --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" daemon bash -c '
 set -euo pipefail
 next=/workspace/anchors.next
 previous=/workspace/anchors.previous
@@ -222,9 +251,9 @@ fi
 '
 
   local pi_volume_sha pi_base_volume_sha
-  pi_volume_sha=$(compose exec --no-TTY --user 10001:10001 daemon \
+  pi_volume_sha=$(compose exec --no-TTY --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" daemon \
     git -C /workspace/anchors/pi rev-parse HEAD)
-  pi_base_volume_sha=$(compose exec --no-TTY --user 10001:10001 daemon \
+  pi_base_volume_sha=$(compose exec --no-TTY --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" daemon \
     git -C /workspace/anchors/pi-base rev-parse HEAD)
   [ "$pi_volume_sha" = "$pi_sha_before" ] \
     || die "pi volume snapshot HEAD mismatch: expected $pi_sha_before, got $pi_volume_sha"
@@ -263,7 +292,7 @@ reset_case() {
 
   require_cmd docker
   daemon_container_id >/dev/null
-  compose exec --no-TTY --user 10001:10001 daemon bash -s -- "$case_id" "$anchor" <<'EOF'
+  compose exec --no-TTY --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" daemon bash -s -- "$case_id" "$anchor" <<'EOF'
 set -euo pipefail
 case_id=$1
 anchor=$2
@@ -316,7 +345,7 @@ install_case_dependencies() {
   network_name="${PROJECT_NAME}_app-ingress"
   docker network inspect "$network_name" >/dev/null 2>&1 \
     || die "reliability egress network is missing: $network_name"
-  compose exec --no-TTY --user 10001:10001 daemon bash -s -- "$case_id" <<'EOF'
+  compose exec --no-TTY --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" daemon bash -s -- "$case_id" <<'EOF'
 set -euo pipefail
 case_id=$1
 test -d "/workspace/cases/$case_id" \
@@ -326,7 +355,7 @@ EOF
 
   step "installing dependencies for case=$case_id in an ephemeral helper"
   docker run --rm --init \
-    --user 10001:10001 \
+    --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" \
     --network "$network_name" \
     --mount "type=volume,src=$workspace_volume,dst=/workspace" \
     --workdir "/workspace/cases/$case_id" \
@@ -347,14 +376,14 @@ inspect_stack() {
 
   local container_id uid
   container_id=$(daemon_container_id)
-  uid=$(compose exec --no-TTY daemon id -u)
+  uid=$(compose exec --no-TTY --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" daemon id -u)
   [[ "$uid" =~ ^[0-9]+$ ]] || die "daemon uid is not numeric"
   [ "$uid" -ne 0 ] || die "daemon is running as root"
   printf 'daemon_uid=%s\n' "$uid"
 
   docker inspect "$container_id" | node "$REPO_ROOT/scripts/dev/verify/reliability/stack-probe.mjs" daemon-mount
 
-  compose exec --no-TTY daemon bash -c '
+  compose exec --no-TTY --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" daemon bash -c '
 set -euo pipefail
 for command in rg fd; do
   if command -v "$command" >/dev/null 2>&1; then
@@ -372,11 +401,11 @@ frozen=/opt/kk-studio/daemon/runtime/code-server/lib/node
 [ -x "$frozen" ] || { echo "ERROR: frozen runtime is missing: $frozen" >&2; exit 1; }
 [ "$(readlink -f "$(command -v node)")" = "$(readlink -f "$frozen")" ] \
   || { echo "ERROR: node on PATH is not the frozen runtime" >&2; exit 1; }
-daemon=/opt/kk-studio/daemon/kk-studio-daemon
+daemon=/opt/kk-studio/daemon/kk-cli
 [ -x "$daemon" ] || { echo "ERROR: Daemon executable is missing: $daemon" >&2; exit 1; }
 [ -f /opt/kk-studio/daemon/runtime/code-server/out/node/entry.js ] \
   || { echo "ERROR: code-server runtime entry is missing" >&2; exit 1; }
-"$daemon" --check-config /workspace/.kk-studio/daemon.json
+"$daemon" daemon check "$KK_STUDIO_DAEMON_ENVIRONMENT_ID" --card-root /workspace/.kk-studio/environments
 command -v java >/dev/null 2>&1 && { echo "ERROR: the daemon image must not ship a JRE" >&2; exit 1; }
 printf "go-daemon=ready rg=absent fd=absent jre=absent workspace_writable=true\n"
 node --version
@@ -394,9 +423,9 @@ smoke_tools() {
   local container_id
   container_id=$(daemon_container_id)
   step "running Daemon CLI smoke inside the Daemon image"
-  docker exec --interactive --user 10001:10001 \
-    "$container_id" /opt/kk-studio/daemon/kk-studio-daemon \
-    --check-config /workspace/.kk-studio/daemon.json
+  docker exec --interactive --user "$RELIABILITY_DAEMON_UID:$RELIABILITY_DAEMON_GID" \
+    "$container_id" /opt/kk-studio/daemon/kk-cli \
+    daemon check "$RELIABILITY_ENVIRONMENT_ID" --card-root /workspace/.kk-studio/environments
 }
 
 safe_status() {

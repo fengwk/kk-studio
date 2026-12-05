@@ -71,6 +71,128 @@ func TestOpenEnforcesSingleInstanceAndCanReopen(t *testing.T) {
 	}
 }
 
+func TestReplacePublishesMetadataAndTokenWhileHoldingCardLock(t *testing.T) {
+	store := newTestStore(t)
+	createTestCard(t, store, testEnvironmentID, "Before")
+	existing, err := store.Open(testEnvironmentID)
+	if err != nil {
+		t.Fatalf("Open(): %v", err)
+	}
+	replacement := Metadata{
+		StudioOrigin: "https://studio.example", EnvironmentID: testEnvironmentID,
+		EnvironmentName: "After", StudioPublicKey: testPublicKey,
+	}
+	if err := store.Replace(existing, replacement, "replacement-token"); err != nil {
+		t.Fatalf("Replace(): %v", err)
+	}
+	if _, err := store.Open(testEnvironmentID); !errors.Is(err, ErrRunning) {
+		t.Fatalf("Open() while replacement lock is held = %v, want ErrRunning", err)
+	}
+	if err := existing.Close(); err != nil {
+		t.Fatalf("Close(): %v", err)
+	}
+	updated, err := store.Open(testEnvironmentID)
+	if err != nil {
+		t.Fatalf("Open() after replacement: %v", err)
+	}
+	defer updated.Close()
+	if updated.Metadata != replacement || updated.Token() != "replacement-token" {
+		t.Fatalf("replacement card = (%#v, token present %v)", updated.Metadata, updated.Token() == "replacement-token")
+	}
+}
+
+func TestReplaceRejectsInvalidOrStaleReplacementWithoutChangingCard(t *testing.T) {
+	store := newTestStore(t)
+	createTestCard(t, store, testEnvironmentID, "Before")
+	existing, err := store.Open(testEnvironmentID)
+	if err != nil {
+		t.Fatalf("Open(): %v", err)
+	}
+	defer existing.Close()
+	invalid := Metadata{
+		StudioOrigin: "https://studio.example", EnvironmentID: testEnvironmentID,
+		EnvironmentName: "After", StudioPublicKey: "invalid-key",
+	}
+	if err := store.Replace(existing, invalid, "replacement-token"); err == nil {
+		t.Fatal("Replace() accepted invalid metadata")
+	}
+	valid := Metadata{
+		StudioOrigin: "https://studio.example", EnvironmentID: testEnvironmentID,
+		EnvironmentName: "After", StudioPublicKey: testPublicKey,
+	}
+	if err := store.Replace(existing, valid, "invalid token\n"); err == nil {
+		t.Fatal("Replace() accepted an invalid token")
+	}
+	if err := store.Replace(nil, valid, "replacement-token"); err == nil {
+		t.Fatal("Replace() accepted a nil existing card")
+	}
+	if existing.Metadata.EnvironmentName != "Before" || existing.Token() != testBindToken {
+		t.Fatalf("replacement failure changed open card state: %#v", existing.Metadata)
+	}
+	if err := existing.Close(); err != nil {
+		t.Fatalf("Close(): %v", err)
+	}
+	if err := store.Replace(existing, valid, "replacement-token"); err == nil {
+		t.Fatal("Replace() accepted a closed card")
+	}
+	unchanged, err := store.Open(testEnvironmentID)
+	if err != nil {
+		t.Fatalf("Open() after rejected replacement: %v", err)
+	}
+	defer unchanged.Close()
+	if unchanged.Metadata.EnvironmentName != "Before" || unchanged.Token() != testBindToken {
+		t.Fatalf("rejected replacement changed persisted card: %#v", unchanged.Metadata)
+	}
+}
+
+// An interrupted writer must never leave the Daemon with credentials from two exchanges.
+func TestOpenRecoversInterruptedReplacement(t *testing.T) {
+	for _, committed := range []bool{false, true} {
+		phase := "before metadata commit"
+		if committed {
+			phase = "after metadata commit"
+		}
+		t.Run(phase, func(t *testing.T) {
+			store := newTestStore(t)
+			dir := createTestCard(t, store, testEnvironmentID, "Before")
+			pending := filepath.Join(dir, pendingReplacement)
+			if err := makePrivateDirectory(pending); err != nil {
+				t.Fatal(err)
+			}
+			if err := native.WritePrivateFile(filepath.Join(pending, "previous.token"), []byte(testBindToken)); err != nil {
+				t.Fatal(err)
+			}
+			const replacement = "replacement-token"
+			if err := native.WritePrivateFile(filepath.Join(dir, tokenFile), []byte(replacement)); err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(Metadata{StudioOrigin: "https://studio.example", EnvironmentID: testEnvironmentID,
+				EnvironmentName: "After", StudioPublicKey: testPublicKey})
+			if err != nil {
+				t.Fatal(err)
+			}
+			metaDir, name, token := pending, "Before", testBindToken
+			if committed {
+				metaDir, name, token = dir, "After", replacement
+			}
+			if err := native.WritePrivateFile(filepath.Join(metaDir, metadataFile), data); err != nil {
+				t.Fatal(err)
+			}
+			got, err := store.Open(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer got.Close()
+			if got.Metadata.EnvironmentName != name || got.Token() != token {
+				t.Fatal("startup read a mixed credential pair")
+			}
+			if _, err := os.Lstat(pending); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("replacement journal was not cleaned: %v", err)
+			}
+		})
+	}
+}
+
 func TestOpenRejectsCorruptCardFiles(t *testing.T) {
 	for _, corrupt := range []string{"metadata", "token"} {
 		t.Run(corrupt, func(t *testing.T) {

@@ -18,13 +18,9 @@ param(
     [string] $Command = "install",
 
     [AllowEmptyString()]
-    [string] $EnvironmentId,
+    [Alias("Env")][string] $EnvironmentId,
     [AllowEmptyString()]
-    [string] $Version,
-    [AllowEmptyString()]
-    [string] $ConfigFile,
-    [AllowEmptyString()]
-    [string] $TokenFile
+    [string] $Version
 )
 
 Set-StrictMode -Version Latest
@@ -36,7 +32,7 @@ foreach ($key in $PSBoundParameters.Keys) {
 }
 
 $script:ManagedBy = "scripts/daemon/install.ps1"
-$script:InstallParameterNames = @("EnvironmentId", "Version", "ConfigFile", "TokenFile")
+$script:InstallParameterNames = @("EnvironmentId", "Version")
 $script:UpdateParameterNames = @("EnvironmentId", "Version")
 $script:EnvironmentIdPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 $script:VersionPattern = "^[0-9A-Za-z._+-]{1,64}$"
@@ -48,10 +44,9 @@ $script:EnvironmentsRoot = $null
 $script:EnvironmentRoot = $null
 $script:InstalledLib = $null
 $script:InstalledDaemon = $null
-$script:InstalledConfig = $null
-$script:InstalledToken = $null
 $script:WorkDirectory = $null
 $script:LastOperation = $null
+$script:PathEntryMarker = $null
 $script:CurrentSid = $null
 $script:TargetEnvironmentId = $null
 $script:TargetVersion = $null
@@ -73,34 +68,28 @@ $script:CleanupFailed = $false
 $script:WorkOwned = $false
 # 成功文案由命令填入、由 Invoke-Main 在清理与诊断记录都成功后输出。
 $script:SuccessOutput = $null
-# The core preflight prints one trusted, value-free line for an invalid configuration;
-# only that bounded marker is surfaced, never raw diagnostics that could echo secrets.
-$script:ConfigFailureMarker = "Invalid daemon configuration: "
-$script:ConfigFailureMaxLength = 512
 function Write-Usage {
     @'
-Usage: .\install.ps1 install -EnvironmentId <UUID> -Version <version> -ConfigFile <absolute daemon.json> -TokenFile <absolute daemon.token>
-       .\install.ps1 update -EnvironmentId <UUID> -Version <version>
-       .\install.ps1 status -EnvironmentId <UUID>
-       .\install.ps1 uninstall -EnvironmentId <UUID>
+Usage: .\install.ps1 install -Env <UUID> -Version <version>
+       .\install.ps1 update -Env <UUID> -Version <version>
+       .\install.ps1 status -Env <UUID>
+       .\install.ps1 uninstall -Env <UUID>
        .\install.ps1 help
 
 One Studio card is one installation. The canonical -EnvironmentId UUID scopes the task, the
 program directory and the operation lock; two cards of the same user stay independent.
 
-install is the only bootstrap/overwrite command. update replaces only the program and the task
-definition of an existing installation: it reads the current daemon.json, re-validates it after
-the task has stopped and never accepts or writes a configuration or token. The official release
-must be named explicitly by -Version; no mutable "latest" release is resolved.
+install and update replace only the program and task definition after `kk-cli daemon check <UUID>`
+validates the already-bound card. The installer never accepts or writes card configuration or credentials.
+The official release must be named explicitly by -Version; no mutable "latest" release is resolved.
 
 Fixed layout under %USERPROFILE%\.kk-studio\environments\<environment-id>:
   daemon.json, daemon.token, daemon.lock, install.lock, lib, ide, skills, .work,
   last-operation.json
-Task: kk-studio-daemon-<current-user-SID>-<environment-id>
+Task: kk-cli-<current-user-SID>-<environment-id>
 
-Inputs must be sibling, nonempty regular files with current-user-only protected ACLs. Token
-bytes are copied only; they never enter task arguments or environment variables.
-The release archive bundles a static Daemon executable; code-server retains its own Node runtime.
+The already-bound card files remain in place; no credentials enter task arguments or environment variables.
+The release archive bundles kk-cli and the code-server runtime.
 
 Installation operations are serialized by a kernel lock (install.lock) held by a separate
 temporary helper copy: no PID guessing, stale lock directory or loaded library is reused. A busy
@@ -109,8 +98,8 @@ operation log history and no automatic rollback: a failure after publication can
 service unavailable and is recovered by running install again. .work is the only staging area
 and last-operation.json holds at most one bounded diagnostic record without secrets.
 
-The task executes kk-studio-daemon.exe directly with only --config and its absolute path.
-It uses AtLogOn, Interactive logon and Limited run level: only while this user is logged in.
+The task executes kk-cli.exe daemon start <UUID> --runtime-dir <absolute distribution directory>.
+Its working directory is the distribution directory for the bundled runtime resources. It uses AtLogOn, Interactive logon and Limited run level: only while this user is logged in.
 Task Scheduler does not capture daemon stdout/stderr; task state is not connection health.
 RestartCount/RestartInterval are best effort settings, not Windows Service/systemd supervision.
 
@@ -450,7 +439,7 @@ function Initialize-HostContext {
         $script:OperationId = $env:KK_STUDIO_UPDATE_OPERATION_ID
     }
     $script:TaskName =
-        "kk-studio-daemon-$($script:CurrentSid)-$($script:TargetEnvironmentId)"
+        "kk-cli-$($script:CurrentSid)-$($script:TargetEnvironmentId)"
     $script:TaskDescription =
         "Managed by $($script:ManagedBy); ownerSid=$($script:CurrentSid); environmentId=$($script:TargetEnvironmentId)"
 
@@ -461,11 +450,10 @@ function Initialize-HostContext {
     $script:EnvironmentsRoot = Join-Path $script:InstallRoot "environments"
     $script:EnvironmentRoot = Join-Path $script:EnvironmentsRoot $script:TargetEnvironmentId
     $script:InstalledLib = Join-Path $script:EnvironmentRoot "lib"
-    $script:InstalledDaemon = Join-Path $script:InstalledLib "kk-studio-daemon.exe"
-    $script:InstalledConfig = Join-Path $script:EnvironmentRoot "daemon.json"
-    $script:InstalledToken = Join-Path $script:EnvironmentRoot "daemon.token"
+    $script:InstalledDaemon = Join-Path $script:InstalledLib "kk-cli.exe"
     $script:WorkDirectory = Join-Path $script:EnvironmentRoot ".work"
     $script:LastOperation = Join-Path $script:EnvironmentRoot "last-operation.json"
+    $script:PathEntryMarker = Join-Path $script:EnvironmentRoot ".kk-cli-path-entry"
     Assert-ScheduledTasksAvailable
 }
 
@@ -522,9 +510,13 @@ function Assert-ManagedLayout {
         Assert-NoReparseAncestors -Path $directory
         if (Test-Path -LiteralPath $directory) { Assert-PrivateDirectory -Path $directory }
     }
-    foreach ($file in @($script:InstalledConfig, $script:InstalledToken, $script:LastOperation)) {
+    foreach ($file in @($script:LastOperation, $script:PathEntryMarker)) {
         if (Test-Path -LiteralPath $file) {
             $null = Assert-PrivateFile -Path $file -ExpectedOwnerSid $script:CurrentSid
+            if ($file -eq $script:PathEntryMarker -and
+                [IO.File]::ReadAllText($file) -cne $script:InstalledLib) {
+                Throw-Failure "refusing to remove a user PATH entry not owned by this card"
+            }
         }
     }
 }
@@ -581,8 +573,8 @@ function ConvertTo-WindowsCommandLine {
 }
 
 function New-DaemonArgumentList {
-    # The executable receives the absolute config path directly, without a shell or wrapper.
-    return @("--config", $script:InstalledConfig)
+    # The daemon resolves the existing bound card and its runtime resources from an explicit distribution path.
+    return @("daemon", "start", $script:TargetEnvironmentId, "--runtime-dir", $script:InstalledLib)
 }
 
 function New-DaemonScheduledTaskDefinition {
@@ -757,96 +749,14 @@ function Assert-OptionSet {
     }
 }
 
-# 配置信封检查：旧平铺 JSON 与其它卡片的配置都必须在停止服务前被拒绝。退出码 3 专门表示
-# UUID 不匹配；daemonConfig 的内部规则由发行归档的 --check-config 负责。
-function Assert-ConfigEnvelope {
-    param([Parameter(Mandatory = $true)][string] $ConfigPath)
-    try {
-        $value = [IO.File]::ReadAllText($ConfigPath) | ConvertFrom-Json -ErrorAction Stop
-        $keys = @($value.PSObject.Properties.Name | Sort-Object) -join ","
-        if ($null -eq $value -or $keys -cne "daemonConfig,environmentId,version" -or
-            $value.daemonConfig -isnot [pscustomobject] -or
-            $value.version -cnotmatch "^(0|[1-9][0-9]*)$") {
-            Throw-Failure "配置格式不是当前版本；未改动现有安装。"
-        }
-        if ($value.environmentId -cne $script:TargetEnvironmentId) {
-            Throw-Failure "配置属于另一张环境卡片；未改动现有安装。"
-        }
-    }
-    catch {
-        if ($_.Exception.Message -like "*配置属于另一张环境卡片*") { throw }
-        Throw-Failure "配置格式不是当前版本；未改动现有安装。"
-    }
-}
-
-function Assert-EarlyEnvelope {
-    param([Parameter(Mandatory = $true)][string] $ConfigPath)
-    $content = [IO.File]::ReadAllText($ConfigPath)
-    if ($content -notmatch '"environmentId"' -or
-        $content -notmatch '"daemonConfig"' -or
-        $content -notmatch '"version"') {
-        Throw-Failure "配置格式不是当前版本；未改动现有安装。"
-    }
-}
-
-function Get-TrustedConfigFailureDetail {
-    # Surface only the core's fixed, value-free marker line. Every other outcome (e.g. a
-    # stack trace) stays generic so nothing can echo a secret.
-    param(
-        [AllowEmptyString()][string] $Stdout,
-        [AllowEmptyString()][string] $Stderr
-    )
-    foreach ($stream in @($Stderr, $Stdout)) {
-        if ([string]::IsNullOrEmpty($stream)) {
-            continue
-        }
-        foreach ($line in ($stream -split "\r?\n")) {
-            $candidate = $line.Trim()
-            if (-not $candidate.StartsWith($script:ConfigFailureMarker, [StringComparison]::Ordinal)) {
-                continue
-            }
-            if ($candidate.Length -gt $script:ConfigFailureMaxLength -or
-                $candidate -match "[\x00-\x1F\x7F]") {
-                return $null
-            }
-            return $candidate
-        }
-    }
-    return $null
-}
-
-function Invoke-CheckConfig {
-    param(
-        [Parameter(Mandatory = $true)][string] $ConfigPath,
-        [Parameter(Mandatory = $true)][string] $StagedLib
-    )
-    $daemon = Join-Path $StagedLib "kk-studio-daemon.exe"
+function Invoke-DaemonCheck {
+    param([Parameter(Mandatory = $true)][string] $StagedLib)
+    $daemon = Join-Path $StagedLib "kk-cli.exe"
     $result = Invoke-NativeProcess -Executable $daemon `
-        -Arguments @("--check-config", $ConfigPath) `
+        -Arguments @("daemon", "check", $script:TargetEnvironmentId) `
         -WorkingDirectory $StagedLib
-    if ($result.ExitCode -eq 0 -and
-        $result.Stdout.TrimEnd([char[]] @("`r", "`n")) -ceq "Daemon configuration is valid") {
-        return
-    }
-    $detail = Get-TrustedConfigFailureDetail -Stdout $result.Stdout -Stderr $result.Stderr
-    if ($null -ne $detail) {
-        Throw-Failure "配置校验失败：$detail 现有安装未改动。"
-    }
-    Throw-Failure (
-        "配置校验失败：--check-config 未通过（退出码 $($result.ExitCode)），且输出无法识别。现有安装未改动。"
-    )
-}
-
-function Resolve-InstallInputs {
-    $config = Assert-PrivateFile -Path $ConfigFile -ExpectedOwnerSid $script:CurrentSid `
-        -Name "-ConfigFile" -MaximumBytes 1048576
-    $token = Assert-PrivateFile -Path $TokenFile -ExpectedOwnerSid $script:CurrentSid `
-        -Name "-TokenFile" -MaximumBytes 16384
-    if (-not [string]::Equals((Split-Path -Parent $config), (Split-Path -Parent $token),
-        [StringComparison]::OrdinalIgnoreCase) -or
-        (Split-Path -Leaf $config) -cne "daemon.json" -or
-        (Split-Path -Leaf $token) -cne "daemon.token") {
-        Throw-Failure "-ConfigFile and -TokenFile must be siblings named daemon.json and daemon.token"
+    if ($result.ExitCode -ne 0) {
+        Throw-Failure "kk-cli daemon check $($script:TargetEnvironmentId) failed; the existing service and program are unchanged."
     }
 }
 
@@ -896,7 +806,7 @@ function Get-ReleaseArchive {
         $script:ResolvedReleaseTag = $tag
         # The release matrix publishes windows for amd64 only; the fixed asset name is the
         # Windows daemon distribution for this host.
-        $asset = "kk-studio-daemon-$tag-windows-amd64.tar.gz"
+        $asset = "kk-cli-$tag-windows-amd64.tar.gz"
         $baseUri = "https://github.com/fengwk/kk-studio/releases/download/$tag"
         $proxyArguments = Get-ManagedProxyArguments -Uri $baseUri
         $script:DownloadDirectory = Join-Path ([IO.Path]::GetTempPath()) (
@@ -954,9 +864,9 @@ function Assert-DownloadedArchive {
     if ($unpack.ExitCode -ne 0) {
         Throw-Failure "downloaded daemon archive could not be unpacked (exit code $($unpack.ExitCode))"
     }
-    $daemon = Join-Path $script:StagedLib "kk-studio-daemon.exe"
+    $daemon = Join-Path $script:StagedLib "kk-cli.exe"
     if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) {
-        Throw-Failure "downloaded daemon archive is missing kk-studio-daemon.exe"
+        Throw-Failure "downloaded daemon archive is missing kk-cli.exe"
     }
     foreach ($requiredPath in @(
         "runtime\code-server\lib\node.exe",
@@ -976,21 +886,9 @@ function Assert-DownloadedArchive {
     }
     $output = $result.Stdout
     if ($output.TrimEnd([char[]] @("`r", "`n")) -cne
-        ("kk-studio-daemon " + $script:TargetVersion)) {
+        ("kk-cli " + $script:TargetVersion)) {
         Throw-Failure "daemon --version does not match resolved release tag"
     }
-}
-
-function Prepare-StagedArchive {
-    # Copy inputs to the private download directory, independent of any live installation.
-    # Revalidate after the download; never copy from a path that became unsafe during preflight.
-    $null = Assert-PrivateFile -Path $ConfigFile -ExpectedOwnerSid $script:CurrentSid -MaximumBytes 1048576
-    $null = Assert-PrivateFile -Path $TokenFile -ExpectedOwnerSid $script:CurrentSid -MaximumBytes 16384
-    Copy-PrivateFile -Source $ConfigFile -Destination (Join-Path $script:DownloadDirectory "daemon.json")
-    Copy-PrivateFile -Source $TokenFile -Destination (Join-Path $script:DownloadDirectory "daemon.token")
-    $stagedConfig = Join-Path $script:DownloadDirectory "daemon.json"
-    Assert-ConfigEnvelope -ConfigPath $stagedConfig
-    Invoke-CheckConfig -ConfigPath $stagedConfig -StagedLib $script:StagedLib
 }
 
 function New-ManagementCopy {
@@ -999,9 +897,9 @@ function New-ManagementCopy {
         "kk-studio-managed-" + [Guid]::NewGuid().ToString("N"))
     New-PrivateDirectory -Path $directory
     try {
-        Copy-Item -LiteralPath (Join-Path $SourceRoot "kk-studio-daemon.exe") `
-            -Destination (Join-Path $directory "kk-studio-daemon.exe")
-        if (-not (Test-Path -LiteralPath (Join-Path $directory "kk-studio-daemon.exe") -PathType Leaf)) {
+        Copy-Item -LiteralPath (Join-Path $SourceRoot "kk-cli.exe") `
+            -Destination (Join-Path $directory "kk-cli.exe")
+        if (-not (Test-Path -LiteralPath (Join-Path $directory "kk-cli.exe") -PathType Leaf)) {
             Throw-Failure "独立管理副本不完整。"
         }
         $script:ManagementDirectory = $directory
@@ -1017,11 +915,11 @@ function New-ManagementCopy {
 
 function Start-InstallLockHelper {
     param([Parameter(Mandatory = $true)][string] $HelperRoot)
-    $daemon = Join-Path $HelperRoot "kk-studio-daemon.exe"
+    $daemon = Join-Path $HelperRoot "kk-cli.exe"
     $startInfo = [Diagnostics.ProcessStartInfo]::new()
     $startInfo.FileName = $daemon
     $startInfo.Arguments = ConvertTo-WindowsCommandLine -Arguments @(
-        "__lock-helper", "hold", $script:EnvironmentRoot)
+        "install-lock", "hold", $script:EnvironmentRoot)
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $true
     $startInfo.RedirectStandardInput = $true
@@ -1091,9 +989,9 @@ function Stop-InstallLockHelper {
 
 function Invoke-LockWait {
     param([Parameter(Mandatory = $true)][string] $HelperRoot)
-    $daemon = Join-Path $HelperRoot "kk-studio-daemon.exe"
+    $daemon = Join-Path $HelperRoot "kk-cli.exe"
     $result = Invoke-NativeProcess -Executable $daemon -Arguments @(
-        "__lock-helper", "wait", $script:EnvironmentRoot, [string] $script:VerifyTimeoutSeconds)
+        "install-lock", "wait", $script:EnvironmentRoot, [string] $script:VerifyTimeoutSeconds)
     switch ($result.ExitCode) {
         0 { return }
         76 { Throw-Failure "服务停止后仍持有运行锁，未替换或删除任何受管文件。" }
@@ -1192,7 +1090,7 @@ function Stage-WorkProgram {
     if ($unpack.ExitCode -ne 0) {
         Throw-Failure "无法在卡片暂存区解包发行归档（exit code $($unpack.ExitCode)）。"
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $lib "kk-studio-daemon.exe") -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $lib "kk-cli.exe") -PathType Leaf)) {
         Throw-Failure "暂存程序不完整。"
     }
     return $lib
@@ -1216,14 +1114,43 @@ function Stop-DaemonTaskAndWait {
     Invoke-LockWait -HelperRoot $HelperRoot
 }
 
+function Add-InstalledProgramToUserPath {
+    $existing = [Environment]::GetEnvironmentVariable("Path", "User")
+    $paths = @()
+    if (-not [string]::IsNullOrEmpty($existing)) { $paths = @($existing -split ";") }
+    $matchingPaths = @($paths | Where-Object { $_.TrimEnd("\") -ieq $script:InstalledLib.TrimEnd("\") })
+    if ($matchingPaths.Count -eq 0) {
+        $stream = [IO.File]::Open($script:PathEntryMarker, [IO.FileMode]::CreateNew)
+        $stream.Dispose()
+        Set-Acl -LiteralPath $script:PathEntryMarker -AclObject (New-PrivateAcl)
+        [IO.File]::WriteAllText($script:PathEntryMarker, $script:InstalledLib, [Text.UTF8Encoding]::new($false))
+        $paths += $script:InstalledLib
+        [Environment]::SetEnvironmentVariable("Path", ($paths -join ";"), "User")
+    }
+}
+
+function Remove-InstalledProgramFromUserPath {
+    if (-not (Test-Path -LiteralPath $script:PathEntryMarker -PathType Leaf)) { return }
+    $null = Assert-PrivateFile -Path $script:PathEntryMarker -ExpectedOwnerSid $script:CurrentSid
+    if ([IO.File]::ReadAllText($script:PathEntryMarker) -cne $script:InstalledLib) {
+        Throw-Failure "refusing to remove a user PATH entry not owned by this card"
+    }
+    $existing = [Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not [string]::IsNullOrEmpty($existing)) {
+        $paths = @($existing -split ";" | Where-Object {
+            $_.TrimEnd("\") -ine $script:InstalledLib.TrimEnd("\")
+        })
+        [Environment]::SetEnvironmentVariable("Path", ($paths -join ";"), "User")
+    }
+    Remove-Item -LiteralPath $script:PathEntryMarker -Force
+}
+
 function Invoke-InstallCommon {
     param([Parameter(Mandatory = $true)][ValidateSet("install", "update")][string] $Operation)
     Initialize-HostContext
     Assert-Version -Value $Version
     if ($Operation -eq "install") {
         Assert-OptionSet -ForCommand "install" -Allowed $script:InstallParameterNames
-        Resolve-InstallInputs
-        Assert-EarlyEnvelope -ConfigPath $ConfigFile
     }
     else {
         Assert-OptionSet -ForCommand "update" -Allowed $script:UpdateParameterNames
@@ -1233,13 +1160,6 @@ function Invoke-InstallCommon {
         if (-not (Test-Path -LiteralPath $script:InstalledLib -PathType Container)) {
             Throw-Failure "未安装：缺少受管程序目录。"
         }
-        foreach ($file in @($script:InstalledConfig, $script:InstalledToken)) {
-            if (-not (Test-Path -LiteralPath $file)) {
-                Throw-Failure "缺少当前环境配置或凭据；update 不会创建它们。"
-            }
-            $null = Assert-PrivateFile -Path $file -ExpectedOwnerSid $script:CurrentSid
-        }
-        Assert-EarlyEnvelope -ConfigPath $script:InstalledConfig
     }
 
     $existing = Find-DaemonTask
@@ -1252,14 +1172,9 @@ function Invoke-InstallCommon {
     $script:Phase = "3/7 下载归档"
     $script:PhaseCode = "download"
     Assert-DownloadedArchive
-    $script:Phase = "4/7 校验解包配置"
+    $script:Phase = "4/7 校验归档与绑定卡片"
     $script:PhaseCode = "verify"
-    if ($Operation -eq "install") {
-        Prepare-StagedArchive
-    }
-    else {
-        Assert-ConfigEnvelope -ConfigPath $script:InstalledConfig
-    }
+    Invoke-DaemonCheck -StagedLib $script:StagedLib
     $helperRoot = New-ManagementCopy -SourceRoot $script:StagedLib
     $definition = New-DaemonScheduledTaskDefinition `
         -DaemonExecutable $script:InstalledDaemon -DaemonArguments (New-DaemonArgumentList) `
@@ -1286,35 +1201,19 @@ function Invoke-InstallCommon {
     $script:Phase = "6/7 暂存并停止发布启动"
     $script:PhaseCode = "stage"
     $stagedLib = Stage-WorkProgram
-    # Staging and its expected entries are verified before the old task is stopped. A preparation
-    # failure must therefore leave the running service, config, token and old program untouched.
+    # Verify the bound card and staged program before stopping the existing task.
     $script:PhaseCode = "stop"
     Stop-DaemonTaskAndWait -HelperRoot $helperRoot
 
-    # Final checks after the service is stopped: install validates the exact snapshot that will be
-    # published; update re-validates the current configuration against the new program.
     $script:PhaseCode = "validate"
-    if ($Operation -eq "install") {
-        $stagedConfig = Join-Path $script:DownloadDirectory "daemon.json"
-        Assert-ConfigEnvelope -ConfigPath $stagedConfig
-        Invoke-CheckConfig -ConfigPath $stagedConfig -StagedLib $stagedLib
-    }
-    else {
-        Assert-ConfigEnvelope -ConfigPath $script:InstalledConfig
-        Invoke-CheckConfig -ConfigPath $script:InstalledConfig -StagedLib $stagedLib
-    }
+    Invoke-DaemonCheck -StagedLib $stagedLib
 
     $script:PhaseCode = "publish"
     Publish-Program -StagedLib $stagedLib
-    if ($Operation -eq "install") {
-        Publish-PrivateFile -Source (Join-Path $script:DownloadDirectory "daemon.json") `
-            -Destination $script:InstalledConfig
-        Publish-PrivateFile -Source (Join-Path $script:DownloadDirectory "daemon.token") `
-            -Destination $script:InstalledToken
-    }
     $existing = Find-DaemonTask
     if ($null -ne $existing) { Assert-ManagedTask -Task $existing }
     Register-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -InputObject $definition -Force | Out-Null
+    Add-InstalledProgramToUserPath
     $script:Phase = "7/7 稳定性验证"
     $script:PhaseCode = "start"
     Start-AndVerifyDaemonTask
@@ -1336,7 +1235,7 @@ function Invoke-Update {
     Assert-OptionSet -ForCommand "update" -Allowed $script:UpdateParameterNames
     Invoke-InstallCommon -Operation "update"
     $script:SuccessOutput = @(
-        "KK Studio 环境更新完成：程序/任务定义已替换；配置与凭据未改动。"
+        "KK Studio 环境更新完成：程序/任务定义已替换；卡片数据未改动。"
         ""
         "请返回 Studio，确认环境状态为 READY。"
     )
@@ -1421,6 +1320,7 @@ function Invoke-Uninstall {
         Unregister-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -Confirm:$false
     }
     Remove-Item -LiteralPath $script:InstalledLib -Recurse -Force
+    Remove-InstalledProgramFromUserPath
     $script:PhaseCode = "done"
     Write-Host "KK Studio 环境已卸载，受管服务和程序已移除。"
     Write-Host ""

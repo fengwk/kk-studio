@@ -296,23 +296,31 @@ fake Function 与工作区的应用契约检查。一次运行的通过范围以
 ./scripts/dev/verify/e2e/distributed.sh down --volumes
 ```
 
-`node-a-db`、`node-b-db`、`daemon-a`、`daemon-b`、`daemon-c` 都是 `internal: true`，没有任何网络同时包含
-App-A 与 App-B；宿主只经 `app-ingress-a`/`app-ingress-b` 发布 loopback 端口（默认 app-a
-`18082`、app-b `18083`，PostgreSQL `15433`、MinIO `19001`、mock `18090`）。受控中转服务
-`daemon-ingress` 同时接入 `daemon-a`、`daemon-b` 与 `daemon-c`，只接受经 DNS 校验源地址来自
-`daemon-c` 的 L4 TCP 连接，并按 `app-a` -> `app-b` 顺序故障重试，不连通两个 App。两个 App 共享同一
-PostgreSQL database 与 MinIO bucket，节点身份用可覆盖的 disposable 变量表达：
+`node-a-db`、`node-b-db`、`daemon-a`、`daemon-b`、`daemon-c` 都是 `internal: true`，没有任何网络同时包含 App-A 与 App-B；宿主只经 `app-ingress-a`/`app-ingress-b` 发布 loopback 端口（默认 app-a `18082`、app-b `18083`，PostgreSQL `15433`、MinIO `19001`、mock `18090`）。受控中转服务 `daemon-ingress` 同时接入 `daemon-a`、`daemon-b` 与 `daemon-c`，只接受经 DNS 校验源地址来自 `daemon-c` 的 L4 TCP 连接，并按 `app-a` -> `app-b` 顺序故障重试，不连通两个 App。两个 App 共享同一 PostgreSQL database 与 MinIO bucket。
+
+首次运行先启动 App 与依赖，并为对应 App 配置从宿主和 Daemon 网络均可访问的受信 HTTPS 入口；该入口不由 Compose 提供。Environment 所有者签发绑定码后，为三张卡片分别建立三个私有卡片根，每个根只含对应 UUID 的卡片。Daemon 使用卡片里的 HTTPS origin 建立控制连接；若验证 C 的故障接管，C 的 HTTPS 入口须覆盖两台 App。
 
 ```text
+DISTRIBUTED_CARD_ROOT_A=/absolute/private/card-store-a
+DISTRIBUTED_CARD_ROOT_B=/absolute/private/card-store-b
+DISTRIBUTED_CARD_ROOT_C=/absolute/private/card-store-c
+DISTRIBUTED_ENV_A_ID=33333333-3333-3333-3333-333333333333
+DISTRIBUTED_ENV_B_ID=44444444-4444-4444-4444-444444444444
+DISTRIBUTED_ENV_C_ID=55555555-5555-5555-5555-555555555555
 DISTRIBUTED_ENV_A_NAME=distributed-a
 DISTRIBUTED_ENV_B_NAME=distributed-b
 DISTRIBUTED_ENV_C_NAME=distributed-c
-DISTRIBUTED_DAEMON_A_REGISTRATION_TOKEN=e2e-token-dist-a
-DISTRIBUTED_DAEMON_B_REGISTRATION_TOKEN=e2e-token-dist-b
-DISTRIBUTED_DAEMON_C_REGISTRATION_TOKEN=e2e-token-dist-c
 DISTRIBUTED_APP_A_PORT=18082
 DISTRIBUTED_APP_B_PORT=18083
 ```
+
+卡片根及其父目录都须仅当前用户可访问。对每张卡片执行：
+
+```sh
+kk-cli daemon bind --studio https://studio.example.com --env <environment-uuid> --card-root <absolute-card-root>
+```
+
+`distributed.sh up` 先校验三份卡片根、UUID、名称与 HTTPS trust anchor，再校验 Compose 配置；随后构建所需镜像、启动依赖和 App，等待两个 App health 后等待 A/B/C 三张卡片 READY。`--skip-build` 只跳过 App/Daemon 镜像构建，不跳过卡片校验或就绪检查。
 
 两节点配置 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT=10s`、`KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION=10s`、
 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s` 与 `stop_grace_period: 120s`，支持在优雅停止时主动排空在途工具并释放路由租约。
@@ -324,10 +332,7 @@ distributed.sh 提供受控命令集：`disconnect-db-a` / `reconnect-db-a` 注�
 
 ### [`deploy/reliability`](../../deploy/reliability)：App + Environment Daemon
 
-`kk-studio-reliability` project 运行 `e2e` profile 的 App 与容器内 Daemon，用于 Environment
-工具隔离、S3 和显式可靠性矩阵。`reliability` network 是 `internal: true`，App 另加入
-`app-ingress` 发布 loopback API（默认 `RELIABILITY_APP_PORT=18091`，MinIO
-`RELIABILITY_MINIO_PORT=19002`）。
+`kk-studio-reliability` project 运行 `e2e` profile 的 App 与容器内 Daemon，用于 Environment 工具隔离、S3 和显式可靠性矩阵。`reliability` network 是 `internal: true`，App 另加入 `app-ingress` 发布 loopback API（默认 `RELIABILITY_APP_PORT=18091`，MinIO `RELIABILITY_MINIO_PORT=19002`）。
 
 ```bash
 ./scripts/dev/verify/reliability/stack.sh up
@@ -337,40 +342,21 @@ distributed.sh 提供受控命令集：`disconnect-db-a` / `reconnect-db-a` 注�
 ./scripts/dev/verify/reliability/stack.sh down --volumes
 ```
 
-Daemon 不发布宿主端口，只经 `ws://app:8080/ws/daemon` 连接 App。
+Daemon 不发布宿主端口，按卡片中的 Studio HTTPS origin 连接 App。首次运行先启动 App 与依赖；还需在宿主和 `reliability` 网络配置可达的受信 HTTPS 入口，Compose 不提供此入口。
 
-每个容器只承载一张卡片。容器入口先物化本地配置缓存与凭证：由发行归档内的冻结 Node
-调用 `daemon-config-cache.mjs`，按 `KK_STUDIO_DAEMON_ENVIRONMENT_ID`（或
-`KK_STUDIO_DAEMON_ENVIRONMENT_NAME`）从 Studio 读取卡片。容器只用于一次性测试栈：
-通过 `e2e` profile 预置的管理员账号登录，再用返回的会话和 Studio 精确 Origin 调用卡片 API。
-会话仅留在引导进程中，不写入文件、不传给 Daemon。必要时把 `studioUrl` 修正为
-`http://app:8080`，写出 `{environmentId, version, daemonConfig}` 形式的
-`/workspace/.kk-studio/daemon.json`；注册凭证单独写入同目录的 `daemon.token`
-（目录 0700、文件 0600），随后直接启动 Daemon，并只传入
-`--config /workspace/.kk-studio/daemon.json`。凭证文本既不进入 argv（`ps` 不可见），也不残留在
-`/proc/<pid>/environ`；Daemon 从配置的 `studioUrl` 派生 gateway。数据目录取配置文件的父目录。
-相关入口环境变量为 `KK_STUDIO_DAEMON_STUDIO_URL`、`KK_STUDIO_DAEMON_ENVIRONMENT_ID` / `_NAME`、
-`KK_STUDIO_DAEMON_REGISTRATION_TOKEN`、可选的 `KK_STUDIO_DAEMON_ROOT` 与
-`KK_STUDIO_DAEMON_DIST`。
+可靠性栈要求操作者预先以 `kk-cli daemon bind` 准备一张卡片，并在启动前传入 `RELIABILITY_CARD_ROOT`。它必须是私有、绝对路径的 native card root，父目录同样 owner-private；目录中仅放所需 UUID 卡片。卡片须绑定到可从宿主与容器访问的受信 HTTPS Studio origin。可靠性网络内部的 `http://app:8080` 是普通 HTTP，不能作为绑定信任通道；栈不接受 token 或配置 envelope 环境变量。
 
-[daemon.Dockerfile](../../deploy/reliability/daemon.Dockerfile) 使用 Go 1.27.4 构建静态 Daemon，
-并用与发布相同的 [`prepare-release.sh`](../../scripts/daemon/prepare-release.sh) 在本地打包：校验固定的上游
-code-server 后应用受管启动与工作台 overlay，再暂存最终归档；这一步不上传发行资产。Node 24.21.0 builder
-负责归档与 npm CLI 依赖准备。运行镜像基于 `debian:bookworm-slim`，安装 bash、
-ca-certificates、git、libstdc++，**不安装系统 Node 或 JRE**。唯一的 Node 二进制来自归档内冻结的
-code-server 运行时（`runtime/code-server/lib/node`，链接为 `/usr/local/bin/node`）；`npm`/`npx`
-包装脚本也使用该运行时。Daemon 位于 `/opt/kk-studio/daemon/kk-studio-daemon`，归档运行时和 IDE
-扩展与二进制并列，容器用户为 uid/gid `10001`。Daemon 只挂载一个 `/workspace` named volume，
-`workspace-init` 完成 owner 初始化（`chown 10001:10001`）后才启动。
+```text
+RELIABILITY_CARD_ROOT=/absolute/private/card-store
+RELIABILITY_ENVIRONMENT_ID=22222222-2222-2222-2222-222222222222
+RELIABILITY_ENV_NAME=docker-reliability
+RELIABILITY_APP_PORT=18091
+RELIABILITY_MINIO_PORT=19002
+```
 
-`up` 等待 PostgreSQL health、App `/actuator/health` 和公共 `GET /api/platform/environments` 的
-`status=READY`。`inspect` fail closed 检查：
+`stack.sh up` 先验证卡片 root、身份与 HTTPS origin 和展开后的 Compose 挂载，再构建并启动依赖、App 与 Daemon；等待 App health、Environment READY 后才同步可选的宿主 MiniMax 测试凭据。容器使用同一 `kk-cli daemon start <UUID> --card-root <...>` 入口。
 
-- Daemon uid 不是 root（10001）；
-- mount 只有 `volume -> /workspace` 且可写、没有 bind mount，且恰好只有一个挂载卷；
-- Daemon 可执行，code-server Node 是归档内的冻结运行时，`rg`/`fd` 不存在，且**不含任何 JRE**；
-- workspace 可写、Environment `READY`；
-- Compose config 不含 provider credential 或 bind mount。
+`inspect` 检查栈声明的隔离、服务状态、已绑定卡片挂载与 Environment READY。它要求 `RELIABILITY_CARD_ROOT` 已通过校验，并确认容器只有可写的 named `/workspace` volume 和一个可写的 bind mount：来源须与已校验的 host card root 完全一致，目标为 `/workspace/.kk-studio/environments`；不匹配、缺少或不可写时检查失败。它不是对所有容器内运行时行为、所有 OS 服务集成或完整生产链路的验收。可靠性栈的用例与定向 smoke 只覆盖各自明示范围。
 
 向 Daemon named volume 写入跨仓基线是独立的显式操作，必须给出 clean Git worktree：
 
@@ -399,7 +385,7 @@ PI_BASE_ANCHOR=/path/to/pi-base \
 | test | ports/build/mock | `CANVAS_TEST_*` |
 | test | S3/media/fake runtime | `KK_STUDIO_STORAGE_S3_*`、`KK_STUDIO_STORAGE_MEDIA_*`、`KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED`（仅测试栈使用；生产部署不得设置） |
 | distributed | node identity/ports | `DISTRIBUTED_*` |
-| reliability | stack identity | `RELIABILITY_APP_PORT`、`RELIABILITY_MINIO_PORT`、`RELIABILITY_ENV_NAME`、`RELIABILITY_REGISTRATION_TOKEN` |
+| reliability | stack identity | `RELIABILITY_APP_PORT`、`RELIABILITY_MINIO_PORT`、`RELIABILITY_ENV_NAME` |
 | supply-chain | reports/images/cache/network | `SUPPLY_CHAIN_REPORT_ROOT`、`SUPPLY_CHAIN_APP_IMAGE`、`SUPPLY_CHAIN_DAEMON_IMAGE`、`SUPPLY_CHAIN_MAVEN_BUILD_OPTS`、`SUPPLY_CHAIN_TRIVY_CACHE_VOLUME`、`SUPPLY_CHAIN_TRIVY_NETWORK`、`TRIVY_SKIP_DB_UPDATE` |
 | 显式真实模式 E2E（`--real` / `--real-model <idSuffix>`） | 仅宿主 credential 同步；`--real` 默认使用全部四组，指定模型时只使用对应 pair | `TEST_GOOGLE_*`、`TEST_OPENAI_RESPONSES_*`、`TEST_ANTHROPIC_*`、`TEST_OPENAI_*` |
 | reliability Agent 矩阵 | 仅宿主 credential 同步 | `TEST_MINIMAX_BASE_URL`、`TEST_MINIMAX_API_KEY` |
@@ -597,12 +583,7 @@ Frontend 与五平台 Daemon 门禁，再发布 `<namespace>/kk-studio:main`。J
 镜像摘要：基础镜像按 tag 解析，运行阶段执行 `apt-get upgrade`，因此同一次提交在不同日期构建
 可能得到不同镜像。Docker Hub 凭据只来自 Actions secrets，不作为 build arg 或 image layer。
 
-外部 Compose 和 Gateway 配置只引用环境变量名。真实 database、S3、Provider、Gateway、
-registration credential 不进入本仓库、Docker build context、image layer、日志
-或报告；registration token 只经 owner-only 的 `daemon.token` 兄弟文件传递，由 `install` 的
-`--config-file` / `--token-file` 读取，不出现在 Daemon argv 或环境变量中。本机 preview 的配置文件同样
-留在仓库之外、只有 owner 可读，脚本
-只把它当作数据面输入，不打印其中的值。共享数据库维护流程（产品导出配置、重建空库、当前 Schema 初始化与产品导入）见
+外部 Compose 和 Gateway 配置只引用环境变量名。真实 database、S3、Provider、Gateway、registration credential 不进入本仓库、Docker build context、image layer、日志或报告。Daemon 的注册 token 保存在当前用户私有卡片目录中，不写入命令行或环境变量。本机 preview 的配置文件同样留在仓库之外、只有 owner 可读，脚本只把它当作数据面输入，不打印其中的值。共享数据库维护流程（产品导出配置、重建空库、当前 Schema 初始化与产品导入）见
 [开发与测试](development-and-testing.md#共享数据库重建)。
 
 ---

@@ -55,13 +55,11 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
       'help',
       '-EnvironmentId',
       '-Version',
-      '-ConfigFile',
-      '-TokenFile',
       '%USERPROFILE%\\.kk-studio\\environments\\<environment-id>',
       'daemon.json, daemon.token, daemon.lock, install.lock, lib, ide, skills, .work',
       'last-operation.json',
       'install.lock',
-      'static Daemon executable',
+      'kk-cli and the code-server runtime',
       'no mutable "latest" release',
       'no backup',
       'no automatic rollback',
@@ -76,7 +74,7 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
       '[ValidateSet("install", "update", "status", "uninstall", "help")]',
       '[string] $EnvironmentId',
       '$script:EnvironmentIdPattern = "^[0-9a-f]{8}-',
-      '$script:InstallParameterNames = @("EnvironmentId", "Version", "ConfigFile", "TokenFile")',
+      '$script:InstallParameterNames = @("EnvironmentId", "Version")',
       '$script:UpdateParameterNames = @("EnvironmentId", "Version")',
     ])
     assertIncludesAll(functionBody('Assert-EnvironmentId'), [
@@ -87,7 +85,7 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
     assertIncludesAll(functionBody('Get-ReleaseArchive'), [
       'Assert-Version -Value $Version',
       '$tag = "v$($script:TargetVersion)"',
-      '$asset = "kk-studio-daemon-$tag-windows-amd64.tar.gz"',
+      '$asset = "kk-cli-$tag-windows-amd64.tar.gz"',
     ])
     // No mutable latest release may be resolved.
     assert.ok(!scriptText().includes('releases/latest'))
@@ -96,7 +94,7 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
   it('needs no user JRE or Node to execute the daemon', () => {
     const text = scriptText()
     assert.ok(!text.includes('Get-Command "node.exe"'))
-    assert.ok(text.includes('kk-studio-daemon.exe'))
+    assert.ok(text.includes('kk-cli.exe'))
   })
 
   it('can be dot-sourced without running the installer entrypoint', () => {
@@ -107,7 +105,7 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
 describe('Windows installer security: card isolation, credentials and task ownership fail closed', () => {
   it('scopes the task and every managed path by the environment UUID', () => {
     assertIncludesAll(scriptText(), [
-      '"kk-studio-daemon-$($script:CurrentSid)-$($script:TargetEnvironmentId)"',
+      '"kk-cli-$($script:CurrentSid)-$($script:TargetEnvironmentId)"',
       'Managed by $($script:ManagedBy); ownerSid=$($script:CurrentSid); environmentId=$($script:TargetEnvironmentId)',
       '$script:EnvironmentsRoot = Join-Path $script:InstallRoot "environments"',
       '$script:EnvironmentRoot = Join-Path $script:EnvironmentsRoot $script:TargetEnvironmentId',
@@ -120,11 +118,12 @@ describe('Windows installer security: card isolation, credentials and task owner
       '未自动回滚，未知文件未变更',
       'Assert-PrivateDirectory',
       '$script:LastOperation',
+      '$script:PathEntryMarker',
     ])
     assertIncludesNone(body, ['Remove-Item', 'Move-Item', 'Set-Acl'])
   })
 
-  it('validates the token by metadata only and requires a private ACL', () => {
+  it('validates managed files by metadata only and requires a private ACL', () => {
     const body = functionBody('Assert-PrivateFile')
     assertIncludesAll(body, [
       'Get-Item -LiteralPath',
@@ -147,13 +146,27 @@ describe('Windows installer security: card isolation, credentials and task owner
     assert.ok(!body.includes('Get-ScheduledTask -TaskName'))
   })
 
-  it('keeps install inputs private siblings and rejects unknown or misplaced options', () => {
-    const body = functionBody('Resolve-InstallInputs')
-    assertIncludesAll(body, [
-      'Assert-PrivateFile -Path $ConfigFile',
-      'Assert-PrivateFile -Path $TokenFile',
-      'must be siblings named daemon.json and daemon.token',
+  it('adds and removes only the per-card PATH entry this installer recorded', () => {
+    const add = functionBody('Add-InstalledProgramToUserPath')
+    assertIncludesAll(add, [
+      'GetEnvironmentVariable("Path", "User")',
+      '$script:InstalledLib',
+      '$script:PathEntryMarker',
+      '[IO.FileMode]::CreateNew',
+      'New-PrivateAcl',
+      'SetEnvironmentVariable("Path", ($paths -join ";"), "User")',
     ])
+    const remove = functionBody('Remove-InstalledProgramFromUserPath')
+    assertIncludesAll(remove, [
+      '$script:PathEntryMarker',
+      'Assert-PrivateFile',
+      'refusing to remove a user PATH entry not owned by this card',
+      '$_.TrimEnd',
+      'Remove-Item -LiteralPath $script:PathEntryMarker -Force',
+    ])
+  })
+
+  it('rejects removed config inputs and unknown or misplaced options', () => {
     assertIncludesAll(functionBody('Assert-OptionSet'), [
       '$script:InstallParameterNames',
       '$Allowed -notcontains $name',
@@ -166,41 +179,7 @@ describe('Windows installer security: card isolation, credentials and task owner
     for (const name of ['Invoke-Status', 'Invoke-Uninstall']) {
       assertIncludesAll(functionBody(name), [`Assert-OptionSet -ForCommand `, '-Allowed @("EnvironmentId")'])
     }
-  })
-
-  it('rejects the old flat JSON and another card configuration before stopping', () => {
-    assertIncludesAll(functionBody('Assert-EarlyEnvelope'), [
-      '"environmentId"',
-      '"daemonConfig"',
-      '"version"',
-      '配置格式不是当前版本',
-    ])
-    const envelope = functionBody('Assert-ConfigEnvelope')
-    assertIncludesAll(envelope, [
-      'ConvertFrom-Json -ErrorAction Stop',
-      '$keys -cne "daemonConfig,environmentId,version"',
-      '$value.environmentId -cne $script:TargetEnvironmentId',
-      '-like "*配置属于另一张环境卡片*"',
-      '配置格式不是当前版本',
-    ])
-    assertIncludesNone(envelope, ['-like "配置属于另一张环境卡片*"'])
-  })
-
-  it('surfaces only the bounded trusted config marker from the preflight', () => {
-    assertIncludesAll(scriptText(), ['$script:ConfigFailureMarker = "Invalid daemon configuration: "', '$script:ConfigFailureMaxLength'])
-    assertIncludesAll(functionBody('Get-TrustedConfigFailureDetail'), [
-      'StartsWith($script:ConfigFailureMarker',
-      '$candidate.Length -gt $script:ConfigFailureMaxLength',
-      '$candidate -match',
-    ])
-    const check = functionBody('Invoke-CheckConfig')
-    assertIncludesAll(check, [
-      'Get-TrustedConfigFailureDetail -Stdout $result.Stdout -Stderr $result.Stderr',
-      '输出无法识别',
-      '"Daemon configuration is valid"',
-    ])
-    // Raw streams must never be interpolated into the user-visible failure.
-    assertIncludesNone(check, ['$($result.Stdout', '$($result.Stderr'])
+    assert.doesNotMatch(scriptText(), /ConfigFile|TokenFile/)
   })
 
   it('owns the task through an exact per-user, per-card marker', () => {
@@ -257,9 +236,11 @@ describe('Windows installer security: card isolation, credentials and task owner
     assertIncludesNone(serializer, ['notmatch', 'return $Argument'])
   })
 
-  it('passes the config path directly to the Daemon executable without a wrapper', () => {
-    assertIncludesAll(functionBody('New-DaemonArgumentList'), ['return @("--config", $script:InstalledConfig)'])
-    assertIncludesNone(functionBody('New-DaemonArgumentList'), ['ToBase64String'])
+  it('starts the bound card directly and supplies the staged distribution directory', () => {
+    assertIncludesAll(functionBody('New-DaemonArgumentList'), [
+      'return @("daemon", "start", $script:TargetEnvironmentId, "--runtime-dir", $script:InstalledLib)',
+    ])
+    assertIncludesNone(functionBody('New-DaemonArgumentList'), ['ToBase64String', 'daemon.json', 'daemon.token'])
     assertIncludesAll(functionBody('Invoke-InstallCommon'), ['-WorkingDirectory $script:InstalledLib', '-DaemonExecutable $script:InstalledDaemon'])
   })
 
@@ -287,7 +268,7 @@ describe('Windows installer security: card isolation, credentials and task owner
       '$archiveName = Split-Path -Leaf $script:DownloadedArchive',
       '-Arguments @("-xzf", $archiveName, "-C", "lib")',
       'exit code $($unpack.ExitCode)',
-      'kk-studio-daemon.exe',
+      'kk-cli.exe',
       'runtime\\code-server\\lib\\node.exe',
       'runtime\\code-server\\out\\node\\entry.js',
       'ide-extension\\extension.cjs',
@@ -310,17 +291,15 @@ describe('Windows installer security: card isolation, credentials and task owner
 })
 
 describe('Windows installer lifecycle: validation and lock ownership precede every destructive transition', () => {
-  it('validates ownership and inputs before downloading, and publishes only after the lock', () => {
+  it('checks the bound card before task transitions and publishes only after the card run lock releases', () => {
     assertInOrder(
       functionBody('Invoke-InstallCommon'),
       'Initialize-HostContext',
       'Assert-Version -Value $Version',
-      'Resolve-InstallInputs',
-      'Assert-EarlyEnvelope',
       'Assert-ManagedLayout',
       'Get-ReleaseArchive',
       'Assert-DownloadedArchive',
-      'Prepare-StagedArchive',
+      'Invoke-DaemonCheck -StagedLib $script:StagedLib',
       'New-ManagementCopy',
       'New-DaemonScheduledTaskDefinition',
       'New-PrivateDirectory -Path $directory',
@@ -329,25 +308,23 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'Stage-WorkProgram',
       '$script:PhaseCode = "stop"',
       'Stop-DaemonTaskAndWait',
+      'Invoke-DaemonCheck -StagedLib $stagedLib',
       'Publish-Program',
-      'Publish-PrivateFile',
       'Register-ScheduledTask',
+      'Add-InstalledProgramToUserPath',
       'Start-AndVerifyDaemonTask',
     )
-    // The lock helper only protects its final directory; all three roots must be created first.
     assert.match(
       functionBody('Invoke-InstallCommon'),
       /foreach \(\$directory in @\(\$script:InstallRoot, \$script:EnvironmentsRoot, \$script:EnvironmentRoot\)\) \{/,
     )
-    // Only the bootstrap install writes config/token; update never does.
-    assert.ok(functionBody('Invoke-InstallCommon').includes('if ($Operation -eq "install") {'))
   })
 
   it('holds install.lock from a separate helper copy and waits for daemon.lock', () => {
     const start = functionBody('Start-InstallLockHelper')
     assertIncludesAll(start, [
       'ConvertTo-WindowsCommandLine -Arguments @(',
-      '"__lock-helper", "hold", $script:EnvironmentRoot',
+      '"install-lock", "hold", $script:EnvironmentRoot',
       'RedirectStandardInput = $true',
       '$process.StandardOutput.ReadLineAsync()',
       '$code -eq 75',
@@ -360,12 +337,12 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       '锁由进程退出释放',
     ])
     assertIncludesAll(functionBody('Invoke-LockWait'), [
-      '"__lock-helper", "wait", $script:EnvironmentRoot',
+      '"install-lock", "wait", $script:EnvironmentRoot',
       '76 {',
     ])
     const copy = functionBody('New-ManagementCopy')
     assertIncludesAll(copy, [
-      'kk-studio-daemon.exe',
+      'kk-cli.exe',
       '独立管理副本不完整',
     ])
     // The helper copy is cleaned only by a bounded temporary-directory remover after it exits.
@@ -441,7 +418,7 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     assertIncludesNone(body, ['$args', '$Command'])
   })
 
-  it('uninstall takes the helper copy, stops and unregisters before removing the program', () => {
+  it('uninstall takes the helper copy, stops and unregisters before removing the program and owned PATH entry', () => {
     assertInOrder(
       functionBody('Invoke-Uninstall'),
       'New-ManagementCopy -SourceRoot $script:InstalledLib',
@@ -449,6 +426,7 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'Stop-DaemonTaskAndWait',
       'Unregister-ScheduledTask',
       'Remove-Item -LiteralPath $script:InstalledLib -Recurse -Force',
+      'Remove-InstalledProgramFromUserPath',
       '配置、凭据、技能与用户数据已保留。',
     )
     // An absent task reports success without deleting anything.
@@ -470,29 +448,29 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     assert.ok(!body.includes('SilentlyContinue'))
   })
 
-  it('downloads an explicit official release and checks the staged config', () => {
+  it('downloads an explicit official release and checks the bound card before task transitions', () => {
     assertIncludesAll(functionBody('Get-ReleaseArchive'), [
-      '$asset = "kk-studio-daemon-$tag-windows-amd64.tar.gz"',
+      '$asset = "kk-cli-$tag-windows-amd64.tar.gz"',
       'https://github.com/fengwk/kk-studio/releases/download/$tag',
       '[Net.SecurityProtocolType]::Tls12',
       'Get-FileHash',
       'New-PrivateDirectory',
       'Assert-Version',
     ])
-    assertInOrder(
-      functionBody('Prepare-StagedArchive'),
-      'Copy-PrivateFile -Source $ConfigFile',
-      'Copy-PrivateFile -Source $TokenFile',
-      'Assert-ConfigEnvelope',
-      'Invoke-CheckConfig',
-    )
+    assertIncludesAll(functionBody('Invoke-DaemonCheck'), [
+      '@("daemon", "check", $script:TargetEnvironmentId)',
+      '$result.ExitCode -ne 0',
+    ])
+    const install = functionBody('Invoke-InstallCommon')
+    assert.ok(install.indexOf('Invoke-DaemonCheck -StagedLib $script:StagedLib') < install.indexOf('Stop-DaemonTaskAndWait'))
+    assert.ok(install.indexOf('Stop-DaemonTaskAndWait') < install.indexOf('Invoke-DaemonCheck -StagedLib $stagedLib'))
   })
 })
 
 test('Windows installer fails closed on missing archive members and directly launches the Daemon executable', () => {
   const archive = functionBody('Assert-DownloadedArchive')
   assertIncludesAll(archive, [
-    'kk-studio-daemon.exe',
+    'kk-cli.exe',
     'runtime\\code-server\\lib\\node.exe',
     'runtime\\code-server\\out\\node\\entry.js',
     'ide-extension\\extension.cjs',
@@ -501,6 +479,6 @@ test('Windows installer fails closed on missing archive members and directly lau
   ])
   assertIncludesAll(functionBody('Start-InstallLockHelper'), [
     '$startInfo.FileName = $daemon',
-    '"__lock-helper", "hold", $script:EnvironmentRoot',
+    '"install-lock", "hold", $script:EnvironmentRoot',
   ])
 })

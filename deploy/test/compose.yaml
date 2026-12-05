@@ -243,10 +243,10 @@ services:
     build:
       context: ../..
       dockerfile: deploy/reliability/daemon.Dockerfile
-    image: kk-studio-daemon:reliability
+    image: kk-cli:reliability
     user: "0:0"
     entrypoint: ["/bin/bash", "-c"]
-    command: ["chown 10001:10001 /workspace"]
+    command: ["mkdir -p /workspace/.kk-studio && chown ${RELIABILITY_DAEMON_UID:-10001}:${RELIABILITY_DAEMON_GID:-10001} /workspace /workspace/.kk-studio && chmod 700 /workspace/.kk-studio"]
     volumes:
       - daemon-workspace:/workspace
     networks:
@@ -257,19 +257,24 @@ services:
     build:
       context: ../..
       dockerfile: deploy/reliability/daemon.Dockerfile
-    image: kk-studio-daemon:reliability
+    image: kk-cli:reliability
     init: true
     depends_on:
       reliability-app:
         condition: service_healthy
       workspace-init:
         condition: service_completed_successfully
+    user: "${RELIABILITY_DAEMON_UID:-10001}:${RELIABILITY_DAEMON_GID:-10001}"
     environment:
-      KK_STUDIO_DAEMON_REGISTRATION_TOKEN: ${RELIABILITY_REGISTRATION_TOKEN:-e2e-token-reliability}
-      KK_STUDIO_DAEMON_STUDIO_URL: http://app:8080
-      KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${RELIABILITY_ENV_NAME:-docker-reliability}
+      KK_STUDIO_DAEMON_ENVIRONMENT_ID: ${RELIABILITY_ENVIRONMENT_ID:-22222222-2222-2222-2222-222222222222}
     volumes:
       - daemon-workspace:/workspace
+      - type: bind
+        # Non-daemon profiles can resolve this file without a provisioned card.
+        source: ${RELIABILITY_CARD_ROOT:-/dev/null}
+        target: /workspace/.kk-studio/environments
+        bind:
+          create_host_path: false
     networks:
       - reliability
 

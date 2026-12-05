@@ -85,7 +85,7 @@ test('prepare-release gates reproducible archives on the managed overlay and pre
   write('bin/python3', `#!/usr/bin/env bash
 set -eu
 [[ "$#" -eq 4 && "$1" = -B && "$2" = "$KK_STUDIO_REPO_ROOT/scripts/dev/preview/vscode-theme/build_managed.py" ]]
-[[ "$3" = --staged-runtime && "$4" = "$KK_STUDIO_REPO_ROOT/daemon/.kk-studio-daemon-stage."*/runtime/code-server ]]
+[[ "$3" = --staged-runtime && "$4" = "$KK_STUDIO_REPO_ROOT/daemon/.kk-cli-stage."*/runtime/code-server ]]
 [[ "$(<"$4/entry.js")" = 'fixture entry.js' && ! -e "$4/overlay.marker" ]]
 printf 'overlay applied\\n' > "$4/overlay.marker"
 [ "$FIXTURE_OVERLAY_FAIL" != yes ] || { echo 'fixture overlay failed' >&2; exit 42; }
@@ -110,14 +110,15 @@ printf '{"mappedColors":1}\\n'
   assert.match(failedOverlay.stderr, /fixture overlay failed/)
   const daemon = path.join(fixture, 'daemon')
   assert.equal(existsSync(path.join(daemon, 'release')), false)
-  assert.ok(readdirSync(daemon).every((entry) => !entry.startsWith('.kk-studio-daemon-stage.')))
+  assert.ok(readdirSync(daemon).every((entry) => !entry.startsWith('.kk-cli-stage.')))
 
   const stage = (env) => {
     const result = build(env)
     assert.equal(result.status, 0, result.stderr)
-    const name = `kk-studio-daemon-v${version}-windows-amd64.tar.gz`
+    const name = `kk-cli-v${version}-windows-amd64.tar.gz`
     const output = path.join(daemon, 'release/windows-amd64', name)
     const members = tarNames(output)
+    assert.ok(members.includes('kk-cli.exe'), 'archive is missing the kk-cli Windows executable')
     for (const file of [...runtimeFiles, 'overlay.marker']) {
       assert.ok(members.includes(`runtime/code-server/${file}`), `archive is missing ${file}`)
     }

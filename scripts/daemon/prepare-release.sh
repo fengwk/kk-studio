@@ -55,17 +55,17 @@ main() {
   local commit epoch artifact checksum metadata bin_name
   commit=$(git -C "$REPO_ROOT" rev-parse --verify 'HEAD^{commit}') || die 'cannot resolve Git HEAD'
   epoch=$(git -C "$REPO_ROOT" show -s --format=%ct "$commit") || die 'cannot resolve commit timestamp'
-  artifact="kk-studio-daemon-${tag}-${os}-${arch}.tar.gz"
+  artifact="kk-cli-${tag}-${os}-${arch}.tar.gz"
   checksum="$artifact.sha256"
-  metadata="kk-studio-daemon-${tag}-${os}-${arch}.json"
-  if [ "$os" = windows ]; then bin_name=kk-studio-daemon.exe; else bin_name=kk-studio-daemon; fi
-  WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kk-studio-daemon-release.XXXXXX")
-  STAGING_DIR=$(mktemp -d "$(dirname "$RELEASE_ROOT")/.kk-studio-daemon-stage.XXXXXX")
+  metadata="kk-cli-${tag}-${os}-${arch}.json"
+  if [ "$os" = windows ]; then bin_name=kk-cli.exe; else bin_name=kk-cli; fi
+  WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kk-cli-release.XXXXXX")
+  STAGING_DIR=$(mktemp -d "$(dirname "$RELEASE_ROOT")/.kk-cli-stage.XXXXXX")
   mkdir -p "$STAGING_DIR/runtime/code-server" "$STAGING_DIR/ide-extension"
-  (cd "$DAEMON_DIR" && GOOS="$goos" GOARCH="$arch" CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-X github.com/fengwk/kk-studio/daemon/internal/config.DaemonVersion=$version" -o "$WORK_DIR/$bin_name" ./cmd/kk-studio-daemon)
+  (cd "$DAEMON_DIR" && GOOS="$goos" GOARCH="$arch" CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-X github.com/fengwk/kk-studio/daemon/internal/config.DaemonVersion=$version" -o "$WORK_DIR/$bin_name" ./cmd/kk-cli)
   [ -x "$WORK_DIR/$bin_name" ] || die 'daemon build is not executable'
   if [ "$goos" = "linux" ] && [ "$arch" = "$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')" ]; then
-    [ "$("$WORK_DIR/$bin_name" --version)" = "kk-studio-daemon $version" ] || die '--version mismatch'
+    [ "$("$WORK_DIR/$bin_name" --version)" = "kk-cli $version" ] || die '--version mismatch'
   fi
   local runtime_archive
   runtime_archive="$WORK_DIR/code-server.tar.gz"

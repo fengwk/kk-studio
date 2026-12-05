@@ -30,15 +30,11 @@ BACKEND_URL=${BACKEND_URL:-"http://$BACKEND_HOST:$BACKEND_PORT"}
 FRONTEND_URL=${FRONTEND_URL:-"http://$FRONTEND_HOST:$FRONTEND_PORT"}
 SPRING_PROFILE=${SPRING_PROFILES_ACTIVE:-e2e}
 DAEMON_ENV_NAME=${DAEMON_ENV_NAME:-tool-e2e}
-DAEMON_REGISTRATION_TOKEN=${DAEMON_REGISTRATION_TOKEN:-e2e-token-host-tool}
 DAEMON_ENV_ROOT=${DAEMON_ENV_ROOT:-"$WORK_DIR/environment"}
-# DAEMON_ROOT 是本次 E2E 隔离的 Daemon 根：daemon.json 与同目录 daemon.token 都在这里，
-# 其父目录即 Daemon 运行数据目录。DAEMON_ENV_ROOT 只是 E2E case 使用的任务工作目录
-# （fixture 路径与 Tool 调用的 workdir 都由它派生），两者互不影响。
-DAEMON_ROOT=${DAEMON_ROOT:-"$WORK_DIR/daemon"}
-# 卡片由 name 或 UUID 定位；默认使用 e2e seed 中的 tool-e2e 卡片。
-DAEMON_ENVIRONMENT_NAME=${DAEMON_ENVIRONMENT_NAME:-$DAEMON_ENV_NAME}
-DAEMON_ENVIRONMENT_ID=${DAEMON_ENVIRONMENT_ID:-}
+# Each E2E run owns its HOME and native card store; cards are direct UUID children of CARD_ROOT.
+DAEMON_CARD_HOME=${DAEMON_CARD_HOME:-"$WORK_DIR/daemon-home-${STACK_PROJECT##*-}"}
+DAEMON_CARD_ROOT="$DAEMON_CARD_HOME/.kk-studio/environments"
+DAEMON_ENVIRONMENT_ID=${DAEMON_ENVIRONMENT_ID:-11111111-1111-1111-1111-111111111111}
 
 export DAEMON_ENV_ROOT
 
@@ -52,7 +48,7 @@ STORAGE_S3_SECRET_KEY=kk-studio
 
 STORAGE_S3_BUCKET=kk-studio-e2e-matrix
 DAEMON_DIST=${DAEMON_DIST:-"$WORK_DIR/daemon-distribution"}
-DAEMON_BINARY=${DAEMON_BINARY:-"$DAEMON_DIST/kk-studio-daemon"}
+DAEMON_BINARY=${DAEMON_BINARY:-"$DAEMON_DIST/kk-cli"}
 GO_BIN=${GO_BIN:-/usr/local/opt/go/bin/go}
 
 # E2E 拥有固定专用的独立数据库与 S3 bucket，绝不触碰开发应用的 kk_studio_e2e 或 kk_studio
@@ -142,14 +138,14 @@ package_backend() {
 
 package_daemon() {
   mkdir -p "$DAEMON_DIST"
-  step "Building the Go 1.27.4 daemon ($DAEMON_BINARY)"
+  step "Building the Go 1.27.4 kk-cli ($DAEMON_BINARY)"
   [ -x "$GO_BIN" ] || die "Go compiler not executable: $GO_BIN"
   local version
   version=$("$GO_BIN" version)
   [[ "$version" == *"go1.27.4"* ]] || die "Go 1.27.4 is required; found: $version"
   (
     cd "$REPO_ROOT/daemon"
-    CGO_ENABLED=0 "$GO_BIN" build -o "$DAEMON_BINARY" ./cmd/kk-studio-daemon
+    CGO_ENABLED=0 "$GO_BIN" build -o "$DAEMON_BINARY" ./cmd/kk-cli
   )
   rm -rf "$DAEMON_DIST/ide-extension"
   cp -R "$REPO_ROOT/daemon/ide-extension" "$DAEMON_DIST/ide-extension"
@@ -302,33 +298,29 @@ start_frontend() {
 }
 
 start_daemon() {
-  mkdir -p "$WORK_DIR" "$DAEMON_ENV_ROOT"
+  case "$DAEMON_CARD_HOME" in
+    /*) ;;
+    *) die "DAEMON_CARD_HOME must be absolute: $DAEMON_CARD_HOME" ;;
+  esac
+  mkdir -p "$WORK_DIR" "$DAEMON_ENV_ROOT" "$DAEMON_CARD_HOME"
   package_daemon
   local log_file
   log_file=$(runtime_log_target daemon)
   : >"$log_file"
   step "Starting daemon env=$DAEMON_ENV_NAME"
-  if [ -z "$DAEMON_REGISTRATION_TOKEN" ]; then
-    die "DAEMON_REGISTRATION_TOKEN is required to start the daemon"
+  if [ ! -d "$DAEMON_CARD_ROOT/$DAEMON_ENVIRONMENT_ID" ]; then
+    # The owner session issues a genuine one-time code; only the CLI consumes it on stdin.
+    printf '%s\n' "$E2E_STUDIO_COOKIE" \
+      | node "$SCRIPT_DIR/lib/issue-bind-code.mjs" --studio "$BACKEND_URL" --env "$DAEMON_ENVIRONMENT_ID" \
+      | HOME="$DAEMON_CARD_HOME" "$DAEMON_BINARY" daemon bind --studio "$BACKEND_URL" --env "$DAEMON_ENVIRONMENT_ID"
   fi
   local -a test_env_unsets=()
   mapfile -d '' -t test_env_unsets < <(test_env_unset_args)
-  # 只有 bootstrap helper 物化 daemon.json/daemon.token；daemon 只接收 --config。
-  # 凭证经 assignment 前缀进入子进程环境（不出现在任何 argv），helper 在 exec 前 unset。
-  local -a environment_selector=()
-  if [ -n "$DAEMON_ENVIRONMENT_ID" ]; then
-    environment_selector=(DAEMON_ENVIRONMENT_ID="$DAEMON_ENVIRONMENT_ID")
-  else
-    environment_selector=(DAEMON_ENVIRONMENT_NAME="$DAEMON_ENVIRONMENT_NAME")
-  fi
-  DAEMON_REGISTRATION_TOKEN="$DAEMON_REGISTRATION_TOKEN" nohup env \
+  HOME="$DAEMON_CARD_HOME" nohup env \
     "${test_env_unsets[@]}" \
-    DAEMON_ROOT="$DAEMON_ROOT" \
-    DAEMON_STUDIO_URL="$BACKEND_URL" \
-    "${environment_selector[@]}" \
-    DAEMON_BINARY="$DAEMON_BINARY" \
-    bash "$SCRIPT_DIR/lib/daemon-bootstrap.sh" \
-    >"$log_file" 2>&1 <<<"$E2E_STUDIO_COOKIE" &
+    HOME="$DAEMON_CARD_HOME" \
+    "$DAEMON_BINARY" daemon start "$DAEMON_ENVIRONMENT_ID" --card-root "$DAEMON_CARD_ROOT" \
+    >"$log_file" 2>&1 &
   OWNED_DAEMON_PID=$!
   echo "$OWNED_DAEMON_PID" >"$WORK_DIR/daemon.pid"
   local _ env_status=""

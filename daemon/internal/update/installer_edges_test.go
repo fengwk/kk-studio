@@ -175,10 +175,10 @@ func TestInstallerDiagnosticReadBoundsAndSuccess(t *testing.T) {
 func TestManagedUpdatePathValidation(t *testing.T) {
 	home := t.TempDir()
 	value := installerConfig(home)
-	if err := requireManagedInstallation(InstallerConfig{EnvironmentID: value.EnvironmentID, ConfigPath: strings.ToUpper(value.ConfigPath), CardTokenPath: filepath.Join(home, ".kk-studio", "environments", value.EnvironmentID, "daemon.token"), DistributionDir: value.DistributionDir}, home, "windows"); err != nil {
-		t.Fatalf("Windows case-insensitive managed paths = %v", err)
+	if err := requireManagedInstallation(InstallerConfig{EnvironmentID: value.EnvironmentID, DataDir: strings.ToUpper(value.DataDir), DistributionDir: strings.ToUpper(value.DistributionDir)}, home, "windows"); err != nil {
+		t.Fatalf("Windows case-insensitive card paths = %v", err)
 	}
-	if err := requireManagedInstallation(InstallerConfig{EnvironmentID: value.EnvironmentID, ConfigPath: value.ConfigPath, CardTokenPath: filepath.Join(home, ".kk-studio", "environments", value.EnvironmentID, "daemon.token"), DistributionDir: value.DistributionDir}, "relative-home", "linux"); err == nil {
+	if err := requireManagedInstallation(InstallerConfig{EnvironmentID: value.EnvironmentID, DataDir: value.DataDir, DistributionDir: value.DistributionDir}, "relative-home", "linux"); err == nil {
 		t.Fatal("relative home directory was accepted")
 	}
 	if installerURL("windows", "1.0.0") != "https://raw.githubusercontent.com/fengwk/kk-studio/v1.0.0/scripts/daemon/install.ps1" {
@@ -231,7 +231,7 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 		t.Fatal(err)
 	}
 	operationID := installerTestEnvironmentID
-	command := exec.Command(bash, "-c", unixRunner, "runner", work, installer, environmentRoot, operationID, "2.0.0", "update", "--environment-id", operationID, "--version", "2.0.0")
+	command := exec.Command(bash, "-c", unixRunner, "runner", work, installer, environmentRoot, operationID, "2.0.0", "update", "--env", operationID, "--version", "2.0.0")
 	command.Env = append(os.Environ(), "KK_UPDATE_PERMIT_TIMEOUT_SECONDS=0")
 	if err := command.Run(); err == nil {
 		t.Fatal("failed installer was reported as successful")
@@ -260,7 +260,7 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 	if err := os.WriteFile(filepath.Join(work, "permit"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	command = exec.Command(bash, "-c", unixRunner, "runner", work, installer, environmentRoot, operationID, "2.0.0", "update", "--environment-id", operationID, "--version", "2.0.0")
+	command = exec.Command(bash, "-c", unixRunner, "runner", work, installer, environmentRoot, operationID, "2.0.0", "update", "--env", operationID, "--version", "2.0.0")
 	command.Env = append(os.Environ(), "KK_UPDATE_PERMIT_TIMEOUT_SECONDS=0")
 	if err := command.Run(); err == nil {
 		t.Fatal("failed installer was reported as successful with an existing operation record")
