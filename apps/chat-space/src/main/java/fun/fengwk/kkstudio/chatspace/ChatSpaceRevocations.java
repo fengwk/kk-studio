@@ -14,12 +14,15 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -120,15 +123,17 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
 
     List<UUID> schedules = lockAccountSchedules(userId, environments, agents);
     disableWrite.run();
-    List<UUID> stoppedCanvas = stopCanvasRuns(userId, spaces);
+    var stoppedCanvas = stopCanvasRuns(userId, spaces);
     stopTurns(
         spaces,
+        stoppedCanvas,
         identity ->
             identity.actorId().equals(userId)
                 || identity.agent().ownerId().equals(userId)
                 || (identity.placement() != null
                     && currentEnvironments.contains(identity.placement().environmentId())));
-    canvasRuns.deleteRevokedWork(stoppedCanvas);
+    canvasRuns.deleteRevokedWork(
+        stoppedCanvas.stream().map(PluginPromptTaskOrigin::nodeId).toList());
     suspend(schedules);
     notifications.publish(ACCESS_TOPIC, "disabled:" + userId);
     publishChanged(spaces);
@@ -163,16 +168,18 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     }
     List<UUID> schedules = query.query(UUID.class).list();
     List<UUID> scope = List.of(spaceId);
-    List<UUID> stoppedCanvas = stopCanvasRuns(memberId, scope);
+    var stoppedCanvas = stopCanvasRuns(memberId, scope);
     stopTurns(
         scope,
+        stoppedCanvas,
         identity ->
             identity.actorId().equals(memberId)
                 || HarnessTurnAuthorization.dependsOnShare(
                     identity, spaceId, AssetKind.AGENT, memberId, agents)
                 || HarnessTurnAuthorization.dependsOnShare(
                     identity, spaceId, AssetKind.ENVIRONMENT, memberId, environments));
-    canvasRuns.deleteRevokedWork(stoppedCanvas);
+    canvasRuns.deleteRevokedWork(
+        stoppedCanvas.stream().map(PluginPromptTaskOrigin::nodeId).toList());
     suspend(schedules);
     notifications.publish(ACCESS_TOPIC, spaceId + ":member:" + memberId);
   }
@@ -208,7 +215,7 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
         ACCESS_TOPIC, spaceId + (environment ? ":environment:" : ":agent:") + assetId);
   }
 
-  private List<UUID> stopCanvasRuns(UUID actor, List<UUID> spaces) {
+  private List<PluginPromptTaskOrigin> stopCanvasRuns(UUID actor, List<UUID> spaces) {
     if (spaces.isEmpty()) {
       return List.of();
     }
@@ -225,6 +232,13 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
   }
 
   private void stopTurns(List<UUID> spaces, Predicate<TurnIdentity> revoked) {
+    stopTurns(spaces, List.of(), revoked);
+  }
+
+  private void stopTurns(
+      List<UUID> spaces,
+      List<PluginPromptTaskOrigin> promptOrigins,
+      Predicate<TurnIdentity> revoked) {
     if (spaces.isEmpty()) {
       return;
     }
@@ -237,7 +251,10 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
             .param("spaces", spaces)
             .query(UUID.class)
             .list();
-    harness.stopRevokedTurns(harness.findExecutionRoots(sessions), revoked);
+    // Prompt roots have no ChatSpace placement. Include them before the kernel locks any tree.
+    var roots = new ArrayList<>(harness.findExecutionRoots(sessions));
+    promptOrigins.stream().map(PluginPromptTaskService::taskId).forEach(roots::add);
+    harness.stopRevokedTurns(roots, revoked);
   }
 
   private static boolean usesAsset(

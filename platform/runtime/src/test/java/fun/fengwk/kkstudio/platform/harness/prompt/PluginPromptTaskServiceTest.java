@@ -33,10 +33,6 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
-import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -46,11 +42,7 @@ import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
@@ -598,7 +590,7 @@ class PluginPromptTaskServiceTest {
     UUID taskId = newTaskId();
     when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
         .thenReturn(Optional.empty());
-    when(runtime.getThreadSnapshot(taskId)).thenReturn(idle(taskId));
+    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
 
     assertThrows(
         IllegalStateException.class, () -> awaitTask(taskId, Duration.ofNanos(1), () -> true));
@@ -622,7 +614,7 @@ class PluginPromptTaskServiceTest {
               firstRead.countDown();
               return Optional.empty();
             });
-    when(runtime.getThreadSnapshot(taskId)).thenReturn(idle(taskId));
+    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
     AtomicBoolean keepWaiting = new AtomicBoolean(true);
     CompletableFuture<String> awaited =
         CompletableFuture.supplyAsync(
@@ -644,7 +636,7 @@ class PluginPromptTaskServiceTest {
   @Test
   void revokedCallerStopsBeforeReadingCompletedReceipt() {
     UUID taskId = newTaskId();
-    when(runtime.getThreadSnapshot(taskId)).thenReturn(idle(taskId));
+    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
     when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
         .thenReturn(Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "must not leak", null, null)));
 
@@ -664,7 +656,7 @@ class PluginPromptTaskServiceTest {
     UUID taskId = newTaskId();
     when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
         .thenReturn(Optional.empty());
-    when(runtime.getThreadSnapshot(taskId)).thenReturn(idle(taskId));
+    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
     AtomicReference<Throwable> failure = new AtomicReference<>();
     CountDownLatch done = new CountDownLatch(1);
     Thread awaiter =
@@ -720,17 +712,17 @@ class PluginPromptTaskServiceTest {
     assertThrows(NullPointerException.class, () -> service.stop(ORIGIN, null));
 
     UUID gone = newTaskId();
-    when(runtime.getThreadSnapshot(gone)).thenThrow(DomainException.notFound("thread", "gone"));
+    when(origins.taskExists(gone)).thenReturn(false);
     stopTask(gone);
     verify(runtime, never()).stop(any(StopCommand.class));
 
     UUID live = newTaskId();
-    when(runtime.getThreadSnapshot(live)).thenReturn(idle(live));
+    when(runtime.findThreadVersion(live)).thenReturn(Optional.of(1L));
     stopTask(live);
     InOrder lockBeforeHarness = inOrder(origins, runtime);
     lockBeforeHarness.verify(origins).lockAcceptedActor(taskOrigins.get(live));
     lockBeforeHarness.verify(origins).taskExists(live);
-    lockBeforeHarness.verify(runtime).getThreadSnapshot(live);
+    lockBeforeHarness.verify(runtime).findThreadVersion(live);
     ArgumentCaptor<StopCommand> stop = ArgumentCaptor.forClass(StopCommand.class);
     verify(runtime).stop(stop.capture());
     assertEquals(live, stop.getValue().threadId());
@@ -740,7 +732,7 @@ class PluginPromptTaskServiceTest {
   @Test
   void stopRetriesOnlyStaleVersionConflict() {
     UUID taskId = newTaskId();
-    when(runtime.getThreadSnapshot(taskId)).thenReturn(idle(taskId));
+    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
     // stop 返回 StopResult：第一次 CAS 撞上 stale version，重读后第二次成功。
     when(runtime.stop(any(StopCommand.class)))
         .thenThrow(DomainException.conflict("STALE_VERSION", "stale"))
@@ -749,14 +741,14 @@ class PluginPromptTaskServiceTest {
     stopTask(taskId);
 
     verify(runtime, times(2)).stop(any(StopCommand.class));
-    verify(runtime, times(2)).getThreadSnapshot(taskId);
+    verify(runtime, times(2)).findThreadVersion(taskId);
   }
 
   /** stale 重试耗尽必须受控失败，绝不静默返回成功。 */
   @Test
   void stopFailsControlledWhenStaleRetriesAreExhausted() {
     UUID taskId = newTaskId();
-    when(runtime.getThreadSnapshot(taskId)).thenReturn(idle(taskId));
+    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
     doThrow(DomainException.conflict("STALE_VERSION", "stale"))
         .when(runtime)
         .stop(any(StopCommand.class));
@@ -771,7 +763,7 @@ class PluginPromptTaskServiceTest {
   @Test
   void stopPropagatesNonStaleConflictsWithoutRetry() {
     UUID taskId = newTaskId();
-    when(runtime.getThreadSnapshot(taskId)).thenReturn(idle(taskId));
+    when(runtime.findThreadVersion(taskId)).thenReturn(Optional.of(1L));
     DomainException conflict = DomainException.conflict("STOP_REQUEST_ID_REUSED", "reused");
     doThrow(conflict).when(runtime).stop(any(StopCommand.class));
 
@@ -801,45 +793,5 @@ class PluginPromptTaskServiceTest {
         report,
         partialResult,
         error);
-  }
-
-  private static ThreadSnapshot idle(UUID threadId) {
-    UUID sessionId = UUID.randomUUID();
-    UUID headEntryId = UUID.randomUUID();
-    BranchSettings settings =
-        new BranchSettings("prompt-agent", BuiltinExecution.of(ModelSelection.group("gpt-4o")));
-    Entry root = new Entry(headEntryId, sessionId, null, new RootPayload(settings), NOW);
-    ThreadState thread =
-        new ThreadState(
-            threadId,
-            sessionId,
-            null,
-            headEntryId,
-            "0".repeat(64),
-            "prompt-task",
-            threadId,
-            false,
-            ThreadKind.USER,
-            ThreadConstraints.NONE,
-            ThreadExecutionControl.RUNNABLE,
-            0L,
-            1L,
-            0L,
-            NOW,
-            NOW);
-    return new ThreadSnapshot(
-        thread,
-        new EntryCurrentState(root, root, null, null, settings),
-        new EntrySlice(null, List.of(root)),
-        List.of(),
-        null,
-        List.of(),
-        Map.of(),
-        ThreadLiveState.IDLE_OR_HISTORICAL,
-        List.of(),
-        0,
-        false,
-        List.of(),
-        false);
   }
 }

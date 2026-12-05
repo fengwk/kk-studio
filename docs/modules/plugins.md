@@ -41,11 +41,12 @@ Agent 在持有有效执行句柄时用 `kk-cli plugin list [<plugin>]` 查阅�
   - `baseUrl`：ComfyUI 服务的 HTTP(S) 地址（默认 `http://127.0.0.1:8188`）；
   - `authMode`：认证头模式（`NONE` 或 `BEARER`，默认 `NONE`）；
   - `connectTimeoutMillis`、`requestTimeoutMillis`、`pollIntervalMillis`、`maxWaitMillis`：连接、请求与轮询超时控制；
-  - `promptAgentId`、`promptMaxWaitMillis`：H3 策略使用的个人 Builtin Agent UUID 与等待超时；Agent UUID 按当前所有者解析，配置同步文件中以 Agent 名称导入/导出并映射为目标所有者 UUID；
+  - `promptAgentId`、`promptMaxWaitMillis`：H3 策略使用的个人、零工具 Builtin Agent UUID 与等待超时；Actor 来自已接受的 Canvas Function Run，提示任务不绑定 Environment。配置同步文件使用 Agent 名称，导入时映射为目标所有者的 UUID；
   - `workflows`：受控 ComfyUI 工作流定义列表，默认包含内置的 MiniMax H3 视频生成工作流。
 - **内置 H3 视频生成**：
   - 内置工作流模板：[`minimax-h3-ref2va-workflow.json`](../../plugins/comfyui/src/main/resources/fun/fengwk/kkstudio/plugin/comfyui/minimax-h3-ref2va-workflow.json)，基于 MiniMax H3 架构实现参考图加音频生成视频；
   - 执行流程：由 [`ComfyuiCanvasFunctionAdapter`](../../plugins/comfyui/src/main/java/fun/fengwk/kkstudio/plugin/comfyui/ComfyuiCanvasFunctionAdapter.java) 校验入参，前置下载或读取引用的图像/音频资源，通过 [`StandardComfyuiClient`](../../plugins/comfyui/src/main/java/fun/fengwk/kkstudio/plugin/comfyui/StandardComfyuiClient.java) 上传素材至 ComfyUI 输入目录，提交 Prompt 队列并通过 `/history/{promptId}` 轮询结果；路径段与 query 值统一经 `common.uri.UrlEncoding` 编码；
+  - 提示任务：等待按原任务 ID 读取固定结果回执；取消或撤权按 Canvas 节点和请求 ID 定位任务，无需依赖插件进程中的状态。成员撤权或停用账号时，提示任务与受影响的会话执行树在同一个事务批次内停止。
   - 产物物化：解析输出节点中的视频文件，下载并写入 Storage 形成不可变 `Blob`，返回 Canvas 节点执行结果。
 - **出站目标策略**：启用配置在保存/实例装配时校验目标，Config Sync 的预检与应用也执行目的地校验；DNS 校验覆盖目标的全部实际解析地址，连接固定使用同一次解析的已校验 IP。请求不会自动跟随重定向；若响应包含重定向目标，只校验该目标是否符合策略，不连接目标，也不向其转发凭据。ComfyUI API 不经系统 HTTP 代理，以保证连接可固定到已校验 IP。
 

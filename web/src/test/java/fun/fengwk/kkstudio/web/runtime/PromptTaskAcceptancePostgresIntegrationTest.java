@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunction;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
@@ -26,13 +28,14 @@ import fun.fengwk.kkstudio.canvas.infra.function.fake.FakeCanvasFunctionConfigur
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceRevocations;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -44,6 +47,7 @@ import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -63,6 +67,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -96,6 +101,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   @Autowired private PluginPromptTaskService promptTasks;
   @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private ChatSpaceRevocations revocations;
   @Autowired private ChatSpaceCanvases chatSpaceCanvases;
   @Autowired private PostgresqlCanvasStore canvasStore;
   @Autowired private PluginCanvasFunctionCatalogSource canvasCatalog;
@@ -105,6 +111,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private AgentBranchSettingsMaterializer settingsMaterializer;
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   private UUID actorUserId;
   private UUID configuredAgentId;
@@ -214,6 +221,42 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(staged.blobId(), media.blobId());
     assertEquals(MEDIA_NAME, media.name());
     assertNull(media.totalBytes(), "staged media must not be recorded as externalized text");
+  }
+
+  @Test
+  void revocationStopsTheAcceptedTaskWithoutAnAdapterCheckpointAndSharesItsTransaction() {
+    UUID taskId =
+        promptTasks.submit(
+            origin,
+            configuredAgentId,
+            SYSTEM_TEXT,
+            List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
+    var transaction = new TransactionTemplate(transactionManager);
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+
+    transaction.executeWithoutResult(
+        status -> {
+          revocations.disableAccount(actorUserId, () -> {});
+          assertEquals(
+              ThreadExecutionControl.STOPPED,
+              runtime.getThreadSnapshot(taskId).thread().executionControl());
+          status.setRollbackOnly();
+        });
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+
+    transaction.executeWithoutResult(status -> revocations.disableAccount(actorUserId, () -> {}));
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+    promptTasks.stop(origin, taskId);
+    assertEquals(
+        1,
+        count(
+            "harness_thread_join", "invocation_id", PluginPromptTaskService.invocationId(taskId)));
   }
 
   @Test

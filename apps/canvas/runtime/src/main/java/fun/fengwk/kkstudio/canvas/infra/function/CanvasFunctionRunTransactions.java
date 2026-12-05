@@ -576,12 +576,12 @@ public class CanvasFunctionRunTransactions {
 
   /**
    * Stop all actor runs in the supplied canvases before broader Harness revocation work. Lock order
-   * is every affected document (sorted), then every node, then every Run; each private prompt task
-   * is stopped only after those locks are held, while Canvas Work is left for {@link
-   * #deleteRevokedWork(List)} after broader Harness revocation completes.
+   * is every affected document (sorted), then every node, then every Run. The caller stops the
+   * returned prompt origins together with other revoked Harness trees in this transaction, then
+   * deletes Canvas Work.
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public List<UUID> stopRevokedActorRuns(UUID actorId, List<UUID> canvasIds) {
+  public List<PluginPromptTaskOrigin> stopRevokedActorRuns(UUID actorId, List<UUID> canvasIds) {
     if (canvasIds.isEmpty()) {
       return List.of();
     }
@@ -613,7 +613,7 @@ public class CanvasFunctionRunTransactions {
               }
             });
 
-    List<UUID> stopped = new ArrayList<>();
+    List<PluginPromptTaskOrigin> stopped = new ArrayList<>();
     Set<UUID> changedCanvases = new HashSet<>();
     for (RevokedRunTarget target : lockedTargets) {
       CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(target.nodeId()).orElse(null);
@@ -626,7 +626,7 @@ public class CanvasFunctionRunTransactions {
       }
       if (current.status() == CanvasFunctionRunStatus.UNKNOWN
           && ACTOR_REVOKED.equals(current.error())) {
-        stopped.add(current.nodeId());
+        stopped.add(new PluginPromptTaskOrigin(current.nodeId(), current.requestId()));
         continue;
       }
 
@@ -636,7 +636,6 @@ public class CanvasFunctionRunTransactions {
                   || frozen.submitState() != CanvasFunctionSubmitState.PENDING
               ? CanvasFunctionRunStatus.UNKNOWN
               : CanvasFunctionRunStatus.FAILED;
-      stopLinkedPromptTask(current);
       CanvasFunctionRun terminal = stopRevokedRun(current, frozen, status);
       if (!runRepository.stopRevoked(terminal)) {
         throw new IllegalStateException("FunctionRun revocation stop failed after row lock");
@@ -645,7 +644,7 @@ public class CanvasFunctionRunTransactions {
         resourceLifecycle.releaseRunPins(target.canvasId(), current.nodeId(), current.requestId());
         resourceLifecycle.discardUnownedTargets(target.canvasId(), frozen.outputResourceIds());
       }
-      stopped.add(current.nodeId());
+      stopped.add(new PluginPromptTaskOrigin(current.nodeId(), current.requestId()));
       changedCanvases.add(target.canvasId());
     }
 

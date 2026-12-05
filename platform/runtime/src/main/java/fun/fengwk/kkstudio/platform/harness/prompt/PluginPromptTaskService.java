@@ -226,7 +226,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
         status -> {
           origins.lockAcceptedActor(origin);
           if (origins.taskExists(taskId)) {
-            agentTasks.stopThread(taskId);
+            agentTasks.stopRoot(taskId);
           }
           return null;
         });
@@ -332,7 +332,6 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     return SystemReminder.wrap(systemText) + "\n\n";
   }
 
-  /** 媒体占位：只由暂存句柄的 durable 身份构成，同一内容永远得到同一 request hash。 */
   private UUID requireActor(PluginPromptTaskOrigin origin) {
     return origins.actor(origin);
   }
@@ -348,7 +347,8 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     return agent;
   }
 
-  static UUID taskId(PluginPromptTaskOrigin origin) {
+  /** Candidate execution root for the accepted origin; the task need not have been submitted. */
+  public static UUID taskId(PluginPromptTaskOrigin origin) {
     return derivedId(
         derivedId(origin.nodeId(), origin.requestId().toString()), "plugin-prompt-task");
   }
@@ -369,6 +369,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     }
   }
 
+  /** 媒体占位：只由暂存句柄的 durable 身份构成，同一内容永远得到同一 request hash。 */
   private static String mediaPlaceholder(PluginPromptResources.StagedResource resource) {
     return "<staged-media uploadId=" + resource.uploadId() + " blobId=" + resource.blobId() + ">";
   }
