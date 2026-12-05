@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 import fun.fengwk.kkstudio.canvas.infra.platform.PlatformCanvasFunctionBlobAccess;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunJdbcStore.RevokedRunTarget;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceLifecycle;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResourcePinRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
@@ -36,9 +37,14 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -361,6 +367,10 @@ public class CanvasFunctionRunTransactions {
     }
     requireRunActor(current, principal);
     CanvasFunctionFrozenRun frozen = persistence.decode(current);
+    if (resolution == CanvasFunctionUnknownResolution.RESUME
+        && ACTOR_REVOKED.equals(current.error())) {
+      throw CanvasFunctionRunErrors.conflict("revoked FunctionRun cannot be resumed");
+    }
     return switch (resolution) {
       case RESUME -> resumeUnknown(document, current, frozen);
       case FAILED -> resolveUnknownTerminal(
@@ -558,6 +568,93 @@ public class CanvasFunctionRunTransactions {
     }
   }
 
+  /**
+   * Stop all actor runs in the supplied canvases before Harness revocation work. Lock order is
+   * every affected document (sorted), then every node, then every Run; Work is left untouched for
+   * {@link #deleteRevokedWork(List)} after Harness has completed.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public List<UUID> stopRevokedActorRuns(UUID actorId, List<UUID> canvasIds) {
+    if (canvasIds.isEmpty()) {
+      return List.of();
+    }
+
+    List<RevokedRunTarget> candidates = runRepository.findRevokedActorTargets(actorId, canvasIds);
+    if (candidates.isEmpty()) {
+      return List.of();
+    }
+
+    Map<UUID, CanvasDocument> documents = new HashMap<>();
+    candidates.stream()
+        .map(RevokedRunTarget::canvasId)
+        .distinct()
+        .sorted(Comparator.comparing(UUID::toString))
+        .forEach(
+            canvasId ->
+                canvasStore
+                    .lockDocument(canvasId)
+                    .ifPresent(document -> documents.put(canvasId, document)));
+
+    List<RevokedRunTarget> lockedTargets = new ArrayList<>();
+    candidates.stream()
+        .filter(target -> documents.containsKey(target.canvasId()))
+        .sorted(Comparator.comparing(target -> target.nodeId().toString()))
+        .forEach(
+            target -> {
+              if (canvasStore.lockNode(target.canvasId(), target.nodeId()).isPresent()) {
+                lockedTargets.add(target);
+              }
+            });
+
+    List<UUID> stopped = new ArrayList<>();
+    Set<UUID> changedCanvases = new HashSet<>();
+    for (RevokedRunTarget target : lockedTargets) {
+      CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(target.nodeId()).orElse(null);
+      if (current == null
+          || !actorId.equals(current.actorUserId())
+          || (current.status() != CanvasFunctionRunStatus.READY
+              && current.status() != CanvasFunctionRunStatus.RUNNING
+              && current.status() != CanvasFunctionRunStatus.UNKNOWN)) {
+        continue;
+      }
+      if (current.status() == CanvasFunctionRunStatus.UNKNOWN
+          && ACTOR_REVOKED.equals(current.error())) {
+        stopped.add(current.nodeId());
+        continue;
+      }
+
+      CanvasFunctionFrozenRun frozen = persistence.decode(current);
+      CanvasFunctionRunStatus status =
+          current.status() == CanvasFunctionRunStatus.UNKNOWN
+                  || frozen.submitState() != CanvasFunctionSubmitState.PENDING
+              ? CanvasFunctionRunStatus.UNKNOWN
+              : CanvasFunctionRunStatus.FAILED;
+      CanvasFunctionRun terminal = stopRevokedRun(current, frozen, status);
+      if (!runRepository.stopRevoked(terminal)) {
+        throw new IllegalStateException("FunctionRun revocation stop failed after row lock");
+      }
+      if (status == CanvasFunctionRunStatus.FAILED) {
+        resourceLifecycle.releaseRunPins(target.canvasId(), current.nodeId(), current.requestId());
+        resourceLifecycle.discardUnownedTargets(target.canvasId(), frozen.outputResourceIds());
+      }
+      stopped.add(current.nodeId());
+      changedCanvases.add(target.canvasId());
+    }
+
+    changedCanvases.stream()
+        .sorted()
+        .forEach(canvasId -> persistence.bumpVersion(documents.get(canvasId)));
+    return List.copyOf(stopped);
+  }
+
+  /** Delete revoked runs' queue rows only after the caller has completed Harness revocation. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void deleteRevokedWork(List<UUID> nodeIds) {
+    for (UUID nodeId : nodeIds) {
+      runRepository.deleteWork(nodeId);
+    }
+  }
+
   /** 系统停止不生成用户 principal，也不调用外部插件；重复提示和过期 requestId 无效。 */
   @Transactional
   public void stopIfRevoked(UUID canvasId, UUID nodeId, UUID requestId) {
@@ -580,6 +677,13 @@ public class CanvasFunctionRunTransactions {
         && run.requestId().equals(requestId)
         && (run.status() == CanvasFunctionRunStatus.READY
             || run.status() == CanvasFunctionRunStatus.RUNNING);
+  }
+
+  private CanvasFunctionRun stopRevokedRun(
+      CanvasFunctionRun current, CanvasFunctionFrozenRun frozen, CanvasFunctionRunStatus status) {
+    CanvasFunctionFrozenRun stopped =
+        stateCodec.transition(frozen, frozen.submitState(), status.name(), frozen.adapterState());
+    return persistence.terminal(current, status, stopped, ACTOR_REVOKED);
   }
 
   private CanvasFunctionRun stopRevoked(

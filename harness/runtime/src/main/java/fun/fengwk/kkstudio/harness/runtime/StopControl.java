@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -38,6 +39,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * 特性本地的同步 Stop transaction。
@@ -82,6 +84,77 @@ final class StopControl {
         command.actorId(),
         command.turnId(),
         afterCommit);
+  }
+
+  private record RevokedRoot(StopCommand command, StopTreeCollector.Tree tree) {}
+
+  void stopRevokedTurns(
+      Collection<UUID> rootIds, Predicate<TurnIdentity> revoked, Consumer<Commit> afterCommit) {
+    store.transaction(
+        tx -> {
+          List<RevokedRoot> roots = new ArrayList<>();
+          for (UUID rootId : rootIds.stream().distinct().sorted(UuidOrder.COMPARATOR).toList()) {
+            tx.threads().lockTree(rootId);
+            tx.threads()
+                .find(rootId)
+                .ifPresent(
+                    root -> {
+                      if (!rootId.equals(root.rootThreadId())) {
+                        throw new IllegalArgumentException(
+                            "revocation target must be an execution root");
+                      }
+                      var command = new StopCommand(rootId, tx.nextId(), root.version());
+                      roots.add(new RevokedRoot(command, StopTreeCollector.collect(tx, command)));
+                    });
+          }
+          // Acquire each rank across the whole batch. Sequential stopTurn calls would try to
+          // take the second tree's row locks after locking Work for the first tree.
+          for (UUID sessionId :
+              roots.stream()
+                  .flatMap(root -> root.tree().sessionIds().stream())
+                  .distinct()
+                  .sorted(UuidOrder.COMPARATOR)
+                  .toList()) {
+            tx.sessions().lockForKeyShare(sessionId).orElseThrow();
+          }
+          Map<UUID, ThreadState> locked = new HashMap<>();
+          for (UUID threadId :
+              roots.stream()
+                  .flatMap(root -> root.tree().threadIds().stream())
+                  .distinct()
+                  .sorted(UuidOrder.COMPARATOR)
+                  .toList()) {
+            locked.put(threadId, tx.threads().lock(threadId).orElseThrow());
+          }
+          Map<UUID, TurnIdentity> identities = new HashMap<>();
+          List<StopTreeCollector.Candidate> candidates = new ArrayList<>();
+          for (RevokedRoot root : roots) {
+            ThreadState target = locked.get(root.command().threadId());
+            TurnIdentity identity = TurnAdmission.current(tx, target);
+            if (identity != null && revoked.test(identity)) {
+              identities.put(target.id(), identity);
+              candidates.addAll(requireUnusedStopIdentities(tx, root.tree(), locked));
+            }
+          }
+          Map<UUID, List<ThreadStopContext>> byRoot = new HashMap<>();
+          for (ThreadStopContext ctx : lockStopRows(tx, candidates)) {
+            byRoot.computeIfAbsent(ctx.thread().rootThreadId(), id -> new ArrayList<>()).add(ctx);
+          }
+          for (RevokedRoot root : roots) {
+            UUID rootId = root.command().threadId();
+            if (identities.containsKey(rootId)) {
+              Commit commit =
+                  converge(
+                      tx,
+                      root.command(),
+                      locked.get(rootId),
+                      byRoot.get(rootId),
+                      identities.get(rootId));
+              store.afterCommit(() -> afterCommit.accept(commit));
+            }
+          }
+          return null;
+        });
   }
 
   private Commit stop(

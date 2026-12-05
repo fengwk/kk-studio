@@ -6,22 +6,25 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
- * Coordinates access revocation under the §5.4 lock order. Product-only schedules and share edges
- * are changed in the same transaction as the platform archive/disable write; hints are after-commit
- * notifications. Unit compositions without ChatSpace do not register this port, but production Web
- * composition must register it whenever ChatSpace is enabled.
+ * Coordinates access revocation under the §5.4 lock order. Changes to qualification, execution and
+ * schedules share one transaction. Notifications are after-commit hints, not stop requests.
  */
 @Component
 public class ChatSpaceRevocations implements ProductAccessRevocation {
@@ -32,6 +35,8 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
   private final StudioUserLock users;
   private final ChatSpaceDirectoryInputs assets;
   private final DurableWorkStore scheduleWork;
+  private final HarnessRuntime harness;
+  private final CanvasFunctionRunTransactions canvasRuns;
   private final NotificationBus notifications;
 
   public ChatSpaceRevocations(
@@ -39,11 +44,15 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
       StudioUserLock users,
       ChatSpaceDirectoryInputs assets,
       PlatformTransactionManager transactions,
-      NotificationBus notifications) {
+      NotificationBus notifications,
+      HarnessRuntime harness,
+      CanvasFunctionRunTransactions canvasRuns) {
     this.jdbc = jdbc;
     this.users = users;
     this.assets = assets;
     this.notifications = notifications;
+    this.harness = harness;
+    this.canvasRuns = canvasRuns;
     this.scheduleWork = new DurableWorkStore(SCHEDULE_WORK_TYPE, jdbc, transactions, notifications);
   }
 
@@ -51,9 +60,9 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
   @Transactional(propagation = Propagation.MANDATORY)
   public void archiveAsset(UUID ownerId, AssetKind kind, UUID assetId, Runnable archiveWrite) {
     users.acquire(ownerId);
-    List<UUID> spaces = discoverArchiveSpaces(kind, assetId);
+    List<UUID> spaces = discoverArchiveSpaces(ownerId, kind, assetId);
     lockSpaces(spaces);
-    requireStableScope(spaces, discoverArchiveSpaces(kind, assetId));
+    requireStableScope(spaces, discoverArchiveSpaces(ownerId, kind, assetId));
 
     // The callback takes the asset row lock and performs the successful archive write only after
     // owner and all affected-space locks are held.
@@ -61,6 +70,7 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     deleteShare(kind, assetId);
 
     List<UUID> schedules = lockArchiveSchedules(kind, assetId);
+    stopTurns(spaces, identity -> usesAsset(identity, kind, assetId));
     suspend(schedules);
     notifications.publish(ACCESS_TOPIC, "archive:" + assetType(kind) + ":" + assetId);
     publishChanged(spaces);
@@ -83,6 +93,15 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
 
     List<UUID> schedules = lockAccountSchedules(userId, environments, agents);
     disableWrite.run();
+    List<UUID> stoppedCanvas = stopCanvasRuns(userId, spaces);
+    stopTurns(
+        spaces,
+        identity ->
+            identity.actorId().equals(userId)
+                || identity.agent().ownerId().equals(userId)
+                || (identity.placement() != null
+                    && currentEnvironments.contains(identity.placement().environmentId())));
+    canvasRuns.deleteRevokedWork(stoppedCanvas);
     suspend(schedules);
     notifications.publish(ACCESS_TOPIC, "disabled:" + userId);
     publishChanged(spaces);
@@ -115,7 +134,19 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     if (!agents.isEmpty()) {
       query = query.param("agents", agents);
     }
-    suspend(query.query(UUID.class).list());
+    List<UUID> schedules = query.query(UUID.class).list();
+    List<UUID> scope = List.of(spaceId);
+    List<UUID> stoppedCanvas = stopCanvasRuns(memberId, scope);
+    stopTurns(
+        scope,
+        identity ->
+            identity.actorId().equals(memberId)
+                || HarnessTurnAuthorization.dependsOnShare(
+                    identity, spaceId, AssetKind.AGENT, memberId, agents)
+                || HarnessTurnAuthorization.dependsOnShare(
+                    identity, spaceId, AssetKind.ENVIRONMENT, memberId, environments));
+    canvasRuns.deleteRevokedWork(stoppedCanvas);
+    suspend(schedules);
     notifications.publish(ACCESS_TOPIC, spaceId + ":member:" + memberId);
   }
 
@@ -139,12 +170,58 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
             .param("asset", assetId)
             .query(UUID.class)
             .list();
+    AssetKind kind = environment ? AssetKind.ENVIRONMENT : AssetKind.AGENT;
+    stopTurns(
+        List.of(spaceId),
+        identity ->
+            HarnessTurnAuthorization.dependsOnShare(
+                identity, spaceId, kind, ownerId, List.of(assetId)));
     suspend(schedules);
     notifications.publish(
         ACCESS_TOPIC, spaceId + (environment ? ":environment:" : ":agent:") + assetId);
   }
 
-  private List<UUID> discoverArchiveSpaces(AssetKind kind, UUID assetId) {
+  private List<UUID> stopCanvasRuns(UUID actor, List<UUID> spaces) {
+    if (spaces.isEmpty()) {
+      return List.of();
+    }
+    var canvasIds =
+        jdbc.sql(
+                """
+        select canvas_id from chat_space_item
+        where chat_space_id in (:spaces) and canvas_id is not null
+        """)
+            .param("spaces", spaces)
+            .query(UUID.class)
+            .list();
+    return canvasRuns.stopRevokedActorRuns(actor, canvasIds);
+  }
+
+  private void stopTurns(List<UUID> spaces, Predicate<TurnIdentity> revoked) {
+    if (spaces.isEmpty()) {
+      return;
+    }
+    List<UUID> sessions =
+        jdbc.sql(
+                """
+        select harness_session_id from chat_space_item
+        where chat_space_id in (:spaces) and harness_session_id is not null
+        """)
+            .param("spaces", spaces)
+            .query(UUID.class)
+            .list();
+    harness.stopRevokedTurns(harness.findExecutionRoots(sessions), revoked);
+  }
+
+  private static boolean usesAsset(TurnIdentity identity, AssetKind kind, UUID assetId) {
+    return switch (kind) {
+      case AGENT -> identity.agent().agentId().equals(assetId);
+      case ENVIRONMENT -> identity.placement() != null
+          && identity.placement().environmentId().equals(assetId);
+    };
+  }
+
+  private List<UUID> discoverArchiveSpaces(UUID ownerId, AssetKind kind, UUID assetId) {
     String relation = kind == AssetKind.ENVIRONMENT ? "chat_space_environment" : "chat_space_agent";
     String dependency =
         kind == AssetKind.ENVIRONMENT
@@ -159,10 +236,15 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
                 + " where "
                 + (kind == AssetKind.ENVIRONMENT ? "environment_id" : "agent_id")
                 + "=:asset"
+                + " union select chat_space_id from chat_space_member where user_id=:owner"
+                + (kind == AssetKind.ENVIRONMENT
+                    ? " union select chat_space_id from chat_space_item where environment_id=:asset"
+                    : "")
                 + " union select s.chat_space_id as space_id from chat_space_schedule s where s.enabled and ("
                 + dependency
                 + ")) affected order by space_id")
         .param("asset", assetId)
+        .param("owner", ownerId)
         .query(UUID.class)
         .list();
   }
@@ -202,7 +284,8 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
                     + "select chat_space_id as space_id from chat_space_member where user_id=:user"
                     + (environments.isEmpty()
                         ? ""
-                        : " union select chat_space_id as space_id from chat_space_environment where environment_id in (:environments)")
+                        : " union select chat_space_id from chat_space_environment where environment_id in (:environments)"
+                            + " union select chat_space_id from chat_space_item where environment_id in (:environments)")
                     + (agents.isEmpty()
                         ? ""
                         : " union select chat_space_id as space_id from chat_space_agent where agent_id in (:agents)")

@@ -66,6 +66,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Root Harness command/control/query 平面：durable Agent Runtime 的同步公共入口。
@@ -187,6 +188,19 @@ public final class HarnessRuntime {
                 .find(rootThreadId)
                 .filter(thread -> thread.id().equals(thread.rootThreadId()))
                 .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
+  }
+
+  /** Discovers roots in the given sessions without taking business row locks. */
+  public List<UUID> findExecutionRoots(Collection<UUID> sessionIds) {
+    return store.transaction(
+        tx ->
+            sessionIds.stream()
+                .flatMap(sessionId -> tx.threads().listUserBySession(sessionId).stream())
+                .filter(thread -> thread.id().equals(thread.rootThreadId()))
+                .map(ThreadState::id)
+                .distinct()
+                .sorted(UuidOrder.COMPARATOR)
+                .toList());
   }
 
   /** Pre-reads frozen authorization for an accepted append even after the target turn has ended. */
@@ -566,6 +580,23 @@ public final class HarnessRuntime {
               cancelLocalExecutions(toolExecutionCanceller, "Tool", stopped.toolExecutionIds());
             });
     return commit.result();
+  }
+
+  /**
+   * System-only revocation entry point. The caller must already hold the product qualification
+   * guards. The selector examines the current frozen turn under its root lock; it must not acquire
+   * product locks or perform I/O.
+   */
+  public void stopRevokedTurns(Collection<UUID> rootThreadIds, Predicate<TurnIdentity> revoked) {
+    if (!rootThreadIds.isEmpty()) {
+      stopControl.stopRevokedTurns(
+          rootThreadIds,
+          revoked,
+          stopped -> {
+            cancelLocalExecutions(driverExecutionCanceller, "Driver", stopped.driverExecutionIds());
+            cancelLocalExecutions(toolExecutionCanceller, "Tool", stopped.toolExecutionIds());
+          });
+    }
   }
 
   /** Stops only the specified actor-owned turn; its stopRequestId replay is turn-checked. */

@@ -16,11 +16,15 @@ ChatSpace 的成员可共同维护目录。OWNER 管理空间和成员，至少�
 
 `GET /{spaceId}/tree` 返回 `treeVersion` 以及扁平 `groups`、`items`，由 `parentId` / `groupId` 与 `position` 还原分组和内容序列。通过 `/groups` 及 `/groups/{groupId}` 创建、改名、删除分组，通过 `/groups/{groupId}/position` 或 `/items/{id}/position` 移动和排序（`PUT`、零基同级索引）。`/canvases` 创建需要 `Idempotency-Key`；`PATCH` / `DELETE /canvases/{id}` 同时校验 `expectedTreeVersion` 与 `expectedRevision`。版本使用十进制字符串，过期版本返回 HTTP 409。
 
-## 失效通知
+## 撤权与失效通知
+
+撤权与执行准入在账号、空间、资产及共享关系的锁上串行。撤权事务直接停止依赖失效资格的 Harness 回合和 Canvas Function Run，暂停依赖失效资格的启用排期并删除排期 Work。重新加入、重新共享或重新启用账号不会恢复已停止的执行。
+
+成员退出同时失去本人在该空间的执行资格和他人经其共享获得的资格。取消共享仅停止依赖该共享的执行，不影响资产所有者自用；归档停止使用该资产的执行。停用账号影响所有空间中该账号作为 Actor 的执行，以及使用其 Agent 或 Environment 的 Harness 回合。Canvas Run 依赖 Actor 的账号与 Canvas 所在空间的成员资格，不依赖 Agent 或 Environment 共享。
 
 - `chat_space_changed`：载荷是空间 UUID。Web 事件流在 `chat-space`（指定空间 ID）和 `chat-spaces`（当前账号的列表，不携带空间 ID）资源上发送 `changed`，数据为空对象；消费端重新读取授权视图。
 - `chat_space_access`：成员退出或移除为 `<space UUID>:member:<user UUID>`；取消共享为 `<space UUID>:environment:<environment UUID>` 或 `<space UUID>:agent:<agent UUID>`；资产归档为 `archive:<environment|agent>:<asset UUID>`，账号停用为 `disabled:<user UUID>`。订阅方需要复核所依赖的资格，而不是只按通知中的用户过滤。
 
-成员退出、移除、取消共享、资产归档或账号停用时，在同一事务中暂停依赖失效资格的启用排期并删除 SCHEDULE Work，保留运行历史。`ProductAccessRevocation` 在执行平台写入前取得账号和受影响空间锁；归档删除共享边，停用保留共享边但不再授权。通知由 `NotificationBus` 在提交后投递，仅用于加快失效；重连或检测到缺口时重新读取当前状态。
+`ProductAccessRevocation` 在执行平台写入前取得账号和受影响空间锁；归档删除共享边，停用保留共享边但不再授权。通知由 `NotificationBus` 在提交后投递，仅用于加快失效；重连或检测到缺口时重新读取当前状态。
 
 上级：[系统设计](../system-design.md)。

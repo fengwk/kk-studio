@@ -59,6 +59,11 @@ public class PostgresqlCanvasFunctionRunRepository {
     return runStore.holdsLease(nodeId, leaseToken);
   }
 
+  public List<CanvasFunctionRunJdbcStore.RevokedRunTarget> findRevokedActorTargets(
+      UUID actorId, List<UUID> canvasIds) {
+    return runStore.findRevokedActorTargets(actorId, canvasIds);
+  }
+
   public List<CanvasFunctionRun> findByCanvasId(UUID canvasId) {
     List<CanvasFunctionRun> runs = new ArrayList<>();
     for (CanvasFunctionRunDO run : runStore.listByCanvas(canvasId)) {
@@ -160,6 +165,21 @@ public class PostgresqlCanvasFunctionRunRepository {
     }
     canvasRunWorkQueue.delete(run.nodeId());
     return true;
+  }
+
+  /**
+   * Stop revoked runs without locking/deleting Work; the coordinator deletes Work after Harness.
+   */
+  public boolean stopRevoked(CanvasFunctionRun run) {
+    if (run.status() != CanvasFunctionRunStatus.FAILED
+        && run.status() != CanvasFunctionRunStatus.UNKNOWN) {
+      throw new IllegalArgumentException("revoked FunctionRun must be FAILED or UNKNOWN");
+    }
+    return runStore.stopRevoked(toData(run)) == 1;
+  }
+
+  public void deleteWork(UUID nodeId) {
+    canvasRunWorkQueue.delete(nodeId);
   }
 
   /** 在 document、node 和 Run 之后锁定该节点的 Work（若存在）。 */

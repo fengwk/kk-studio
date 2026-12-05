@@ -121,6 +121,29 @@ public class CanvasFunctionRunJdbcStore {
         .single();
   }
 
+  /** Candidate runs in the canvases selected by the product's placement owner. */
+  public List<RevokedRunTarget> findRevokedActorTargets(UUID actorId, List<UUID> canvasIds) {
+    return jdbc.sql(
+            """
+            select n.canvas_id, r.node_id
+            from canvas_function_run r
+            join canvas_node n on n.id = r.node_id
+            where r.actor_user_id = :actorId
+              and n.canvas_id in (:canvasIds)
+              and r.status in ('READY', 'RUNNING', 'UNKNOWN')
+            order by n.canvas_id, r.node_id
+            """)
+        .param("actorId", actorId)
+        .param("canvasIds", canvasIds)
+        .query(
+            (row, index) ->
+                new RevokedRunTarget(
+                    row.getObject("canvas_id", UUID.class), row.getObject("node_id", UUID.class)))
+        .list();
+  }
+
+  public record RevokedRunTarget(UUID canvasId, UUID nodeId) {}
+
   public List<CanvasFunctionRunDO> listByCanvas(UUID canvasId) {
     return jdbc.sql(
             """
@@ -263,6 +286,26 @@ public class CanvasFunctionRunJdbcStore {
             where node_id = :nodeId
               and request_id = :requestId
               and status in ('READY', 'RUNNING')
+            """)
+        .param("nodeId", run.getNodeId())
+        .param("requestId", run.getRequestId())
+        .param("status", run.getStatus())
+        .param("stateJson", run.getStateJson())
+        .param("error", run.getError())
+        .param("updatedAt", run.getUpdatedAt())
+        .update();
+  }
+
+  /** Revocation stop deliberately leaves durable Work for the later post-Harness cleanup phase. */
+  public int stopRevoked(CanvasFunctionRunDO run) {
+    return jdbc.sql(
+            """
+            update canvas_function_run
+            set status = :status, state_json = cast(:stateJson as jsonb), error = :error,
+                updated_at = :updatedAt
+            where node_id = :nodeId
+              and request_id = :requestId
+              and status in ('READY', 'RUNNING', 'UNKNOWN')
             """)
         .param("nodeId", run.getNodeId())
         .param("requestId", run.getRequestId())
