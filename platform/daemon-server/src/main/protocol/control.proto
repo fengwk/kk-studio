@@ -170,6 +170,26 @@ message DaemonConfiguration {
   optional string bash_executable = 2;
   LspConfiguration lsp = 3;
   optional string proxy_url = 4;
+  // Includes credentials; delivered only in the authenticated control stream.
+  repeated McpServer mcp_servers = 60;
+}
+
+message McpServer {
+  string id = 60;
+  oneof transport {
+    McpStdio stdio = 62;
+    McpHttp http = 63;
+  }
+}
+
+message McpStdio {
+  repeated string command = 60;
+  map<string, string> env = 61;
+}
+
+message McpHttp {
+  string url = 60;
+  map<string, string> headers = 61;
 }
 
 // 保留配置中的服务器声明顺序；服务器不能退化为无序 map。

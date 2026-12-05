@@ -1306,8 +1306,10 @@ type DaemonConfiguration struct {
 	BashExecutable *string                `protobuf:"bytes,2,opt,name=bash_executable,json=bashExecutable,proto3,oneof" json:"bash_executable,omitempty"`
 	Lsp            *LspConfiguration      `protobuf:"bytes,3,opt,name=lsp,proto3" json:"lsp,omitempty"`
 	ProxyUrl       *string                `protobuf:"bytes,4,opt,name=proxy_url,json=proxyUrl,proto3,oneof" json:"proxy_url,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Includes credentials; delivered only in the authenticated control stream.
+	McpServers    []*McpServer `protobuf:"bytes,60,rep,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DaemonConfiguration) Reset() {
@@ -1368,6 +1370,207 @@ func (x *DaemonConfiguration) GetProxyUrl() string {
 	return ""
 }
 
+func (x *DaemonConfiguration) GetMcpServers() []*McpServer {
+	if x != nil {
+		return x.McpServers
+	}
+	return nil
+}
+
+type McpServer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,60,opt,name=id,proto3" json:"id,omitempty"`
+	// Types that are valid to be assigned to Transport:
+	//
+	//	*McpServer_Stdio
+	//	*McpServer_Http
+	Transport     isMcpServer_Transport `protobuf_oneof:"transport"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *McpServer) Reset() {
+	*x = McpServer{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *McpServer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*McpServer) ProtoMessage() {}
+
+func (x *McpServer) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use McpServer.ProtoReflect.Descriptor instead.
+func (*McpServer) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *McpServer) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *McpServer) GetTransport() isMcpServer_Transport {
+	if x != nil {
+		return x.Transport
+	}
+	return nil
+}
+
+func (x *McpServer) GetStdio() *McpStdio {
+	if x != nil {
+		if x, ok := x.Transport.(*McpServer_Stdio); ok {
+			return x.Stdio
+		}
+	}
+	return nil
+}
+
+func (x *McpServer) GetHttp() *McpHttp {
+	if x != nil {
+		if x, ok := x.Transport.(*McpServer_Http); ok {
+			return x.Http
+		}
+	}
+	return nil
+}
+
+type isMcpServer_Transport interface {
+	isMcpServer_Transport()
+}
+
+type McpServer_Stdio struct {
+	Stdio *McpStdio `protobuf:"bytes,62,opt,name=stdio,proto3,oneof"`
+}
+
+type McpServer_Http struct {
+	Http *McpHttp `protobuf:"bytes,63,opt,name=http,proto3,oneof"`
+}
+
+func (*McpServer_Stdio) isMcpServer_Transport() {}
+
+func (*McpServer_Http) isMcpServer_Transport() {}
+
+type McpStdio struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Command       []string               `protobuf:"bytes,60,rep,name=command,proto3" json:"command,omitempty"`
+	Env           map[string]string      `protobuf:"bytes,61,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *McpStdio) Reset() {
+	*x = McpStdio{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *McpStdio) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*McpStdio) ProtoMessage() {}
+
+func (x *McpStdio) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use McpStdio.ProtoReflect.Descriptor instead.
+func (*McpStdio) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *McpStdio) GetCommand() []string {
+	if x != nil {
+		return x.Command
+	}
+	return nil
+}
+
+func (x *McpStdio) GetEnv() map[string]string {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
+type McpHttp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,60,opt,name=url,proto3" json:"url,omitempty"`
+	Headers       map[string]string      `protobuf:"bytes,61,rep,name=headers,proto3" json:"headers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *McpHttp) Reset() {
+	*x = McpHttp{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *McpHttp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*McpHttp) ProtoMessage() {}
+
+func (x *McpHttp) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use McpHttp.ProtoReflect.Descriptor instead.
+func (*McpHttp) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *McpHttp) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *McpHttp) GetHeaders() map[string]string {
+	if x != nil {
+		return x.Headers
+	}
+	return nil
+}
+
 // 保留配置中的服务器声明顺序；服务器不能退化为无序 map。
 type LspConfiguration struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1378,7 +1581,7 @@ type LspConfiguration struct {
 
 func (x *LspConfiguration) Reset() {
 	*x = LspConfiguration{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[5]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1390,7 +1593,7 @@ func (x *LspConfiguration) String() string {
 func (*LspConfiguration) ProtoMessage() {}
 
 func (x *LspConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[5]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1403,7 +1606,7 @@ func (x *LspConfiguration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LspConfiguration.ProtoReflect.Descriptor instead.
 func (*LspConfiguration) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{5}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *LspConfiguration) GetServers() []*LspServer {
@@ -1426,7 +1629,7 @@ type LspServer struct {
 
 func (x *LspServer) Reset() {
 	*x = LspServer{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[6]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1438,7 +1641,7 @@ func (x *LspServer) String() string {
 func (*LspServer) ProtoMessage() {}
 
 func (x *LspServer) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[6]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1451,7 +1654,7 @@ func (x *LspServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LspServer.ProtoReflect.Descriptor instead.
 func (*LspServer) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{6}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *LspServer) GetId() string {
@@ -1500,7 +1703,7 @@ type Ready struct {
 
 func (x *Ready) Reset() {
 	*x = Ready{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[7]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1512,7 +1715,7 @@ func (x *Ready) String() string {
 func (*Ready) ProtoMessage() {}
 
 func (x *Ready) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[7]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1525,7 +1728,7 @@ func (x *Ready) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ready.ProtoReflect.Descriptor instead.
 func (*Ready) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{7}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Ready) GetDaemonVersion() string {
@@ -1563,7 +1766,7 @@ type HostInfo struct {
 
 func (x *HostInfo) Reset() {
 	*x = HostInfo{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[8]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1575,7 +1778,7 @@ func (x *HostInfo) String() string {
 func (*HostInfo) ProtoMessage() {}
 
 func (x *HostInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[8]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1588,7 +1791,7 @@ func (x *HostInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostInfo.ProtoReflect.Descriptor instead.
 func (*HostInfo) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{8}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *HostInfo) GetOperatingSystem() OperatingSystem {
@@ -1643,7 +1846,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[9]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1655,7 +1858,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[9]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1668,7 +1871,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{9}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Heartbeat) GetRuntimeStatus() *RuntimeSnapshot {
@@ -1694,7 +1897,7 @@ type RuntimeStatus struct {
 
 func (x *RuntimeStatus) Reset() {
 	*x = RuntimeStatus{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[10]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1706,7 +1909,7 @@ func (x *RuntimeStatus) String() string {
 func (*RuntimeStatus) ProtoMessage() {}
 
 func (x *RuntimeStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[10]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1719,7 +1922,7 @@ func (x *RuntimeStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeStatus.ProtoReflect.Descriptor instead.
 func (*RuntimeStatus) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{10}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RuntimeStatus) GetRuntimeStatus() *RuntimeSnapshot {
@@ -1739,7 +1942,7 @@ type RuntimeSnapshot struct {
 
 func (x *RuntimeSnapshot) Reset() {
 	*x = RuntimeSnapshot{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[11]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1751,7 +1954,7 @@ func (x *RuntimeSnapshot) String() string {
 func (*RuntimeSnapshot) ProtoMessage() {}
 
 func (x *RuntimeSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[11]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1764,7 +1967,7 @@ func (x *RuntimeSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeSnapshot.ProtoReflect.Descriptor instead.
 func (*RuntimeSnapshot) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{11}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RuntimeSnapshot) GetRevision() int64 {
@@ -1792,7 +1995,7 @@ type RuntimeBody struct {
 
 func (x *RuntimeBody) Reset() {
 	*x = RuntimeBody{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[12]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1804,7 +2007,7 @@ func (x *RuntimeBody) String() string {
 func (*RuntimeBody) ProtoMessage() {}
 
 func (x *RuntimeBody) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[12]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1817,7 +2020,7 @@ func (x *RuntimeBody) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeBody.ProtoReflect.Descriptor instead.
 func (*RuntimeBody) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{12}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RuntimeBody) GetDaemonVersion() string {
@@ -1852,7 +2055,7 @@ type ConfigurationStatus struct {
 
 func (x *ConfigurationStatus) Reset() {
 	*x = ConfigurationStatus{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[13]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1864,7 +2067,7 @@ func (x *ConfigurationStatus) String() string {
 func (*ConfigurationStatus) ProtoMessage() {}
 
 func (x *ConfigurationStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[13]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1877,7 +2080,7 @@ func (x *ConfigurationStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigurationStatus.ProtoReflect.Descriptor instead.
 func (*ConfigurationStatus) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{13}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ConfigurationStatus) GetAppliedVersion() int64 {
@@ -1913,7 +2116,7 @@ type ConfigurationError struct {
 
 func (x *ConfigurationError) Reset() {
 	*x = ConfigurationError{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[14]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1925,7 +2128,7 @@ func (x *ConfigurationError) String() string {
 func (*ConfigurationError) ProtoMessage() {}
 
 func (x *ConfigurationError) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[14]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1938,7 +2141,7 @@ func (x *ConfigurationError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigurationError.ProtoReflect.Descriptor instead.
 func (*ConfigurationError) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{14}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ConfigurationError) GetVersion() int64 {
@@ -1973,7 +2176,7 @@ type UpdateProgress struct {
 
 func (x *UpdateProgress) Reset() {
 	*x = UpdateProgress{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[15]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1985,7 +2188,7 @@ func (x *UpdateProgress) String() string {
 func (*UpdateProgress) ProtoMessage() {}
 
 func (x *UpdateProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[15]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1998,7 +2201,7 @@ func (x *UpdateProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateProgress.ProtoReflect.Descriptor instead.
 func (*UpdateProgress) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{15}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UpdateProgress) GetTargetVersion() string {
@@ -2037,7 +2240,7 @@ type Invoke struct {
 
 func (x *Invoke) Reset() {
 	*x = Invoke{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[16]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2049,7 +2252,7 @@ func (x *Invoke) String() string {
 func (*Invoke) ProtoMessage() {}
 
 func (x *Invoke) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[16]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2062,7 +2265,7 @@ func (x *Invoke) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Invoke.ProtoReflect.Descriptor instead.
 func (*Invoke) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{16}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Invoke) GetCapabilityId() string {
@@ -2125,7 +2328,7 @@ type ExecutionIdentity struct {
 
 func (x *ExecutionIdentity) Reset() {
 	*x = ExecutionIdentity{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[17]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2137,7 +2340,7 @@ func (x *ExecutionIdentity) String() string {
 func (*ExecutionIdentity) ProtoMessage() {}
 
 func (x *ExecutionIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[17]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2150,7 +2353,7 @@ func (x *ExecutionIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionIdentity.ProtoReflect.Descriptor instead.
 func (*ExecutionIdentity) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{17}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ExecutionIdentity) GetExecutionId() string {
@@ -2179,7 +2382,7 @@ type ExecutionCall struct {
 
 func (x *ExecutionCall) Reset() {
 	*x = ExecutionCall{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[18]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2191,7 +2394,7 @@ func (x *ExecutionCall) String() string {
 func (*ExecutionCall) ProtoMessage() {}
 
 func (x *ExecutionCall) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[18]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2204,7 +2407,7 @@ func (x *ExecutionCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionCall.ProtoReflect.Descriptor instead.
 func (*ExecutionCall) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{18}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ExecutionCall) GetExecution() *ExecutionIdentity {
@@ -2241,7 +2444,7 @@ type ExecutionResult struct {
 
 func (x *ExecutionResult) Reset() {
 	*x = ExecutionResult{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[19]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2253,7 +2456,7 @@ func (x *ExecutionResult) String() string {
 func (*ExecutionResult) ProtoMessage() {}
 
 func (x *ExecutionResult) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[19]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2266,7 +2469,7 @@ func (x *ExecutionResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionResult.ProtoReflect.Descriptor instead.
 func (*ExecutionResult) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{19}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ExecutionResult) GetOutcome() isExecutionResult_Outcome {
@@ -2320,7 +2523,7 @@ type ExpectedFile struct {
 
 func (x *ExpectedFile) Reset() {
 	*x = ExpectedFile{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[20]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2332,7 +2535,7 @@ func (x *ExpectedFile) String() string {
 func (*ExpectedFile) ProtoMessage() {}
 
 func (x *ExpectedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[20]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2345,7 +2548,7 @@ func (x *ExpectedFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExpectedFile.ProtoReflect.Descriptor instead.
 func (*ExpectedFile) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{20}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ExpectedFile) GetPath() string {
@@ -2371,7 +2574,7 @@ type Started struct {
 
 func (x *Started) Reset() {
 	*x = Started{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[21]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2383,7 +2586,7 @@ func (x *Started) String() string {
 func (*Started) ProtoMessage() {}
 
 func (x *Started) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[21]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2396,7 +2599,7 @@ func (x *Started) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Started.ProtoReflect.Descriptor instead.
 func (*Started) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{21}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Started) GetReplayed() bool {
@@ -2415,7 +2618,7 @@ type Progress struct {
 
 func (x *Progress) Reset() {
 	*x = Progress{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[22]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2427,7 +2630,7 @@ func (x *Progress) String() string {
 func (*Progress) ProtoMessage() {}
 
 func (x *Progress) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[22]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2440,7 +2643,7 @@ func (x *Progress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Progress.ProtoReflect.Descriptor instead.
 func (*Progress) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{22}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Progress) GetResult() *CapabilityResult {
@@ -2459,7 +2662,7 @@ type Completed struct {
 
 func (x *Completed) Reset() {
 	*x = Completed{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[23]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2471,7 +2674,7 @@ func (x *Completed) String() string {
 func (*Completed) ProtoMessage() {}
 
 func (x *Completed) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[23]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2484,7 +2687,7 @@ func (x *Completed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Completed.ProtoReflect.Descriptor instead.
 func (*Completed) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{23}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Completed) GetResult() *CapabilityResult {
@@ -2506,7 +2709,7 @@ type CapabilityResult struct {
 
 func (x *CapabilityResult) Reset() {
 	*x = CapabilityResult{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[24]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2518,7 +2721,7 @@ func (x *CapabilityResult) String() string {
 func (*CapabilityResult) ProtoMessage() {}
 
 func (x *CapabilityResult) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[24]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2531,7 +2734,7 @@ func (x *CapabilityResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CapabilityResult.ProtoReflect.Descriptor instead.
 func (*CapabilityResult) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{24}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *CapabilityResult) GetCallId() string {
@@ -2576,7 +2779,7 @@ type Content struct {
 
 func (x *Content) Reset() {
 	*x = Content{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[25]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2588,7 +2791,7 @@ func (x *Content) String() string {
 func (*Content) ProtoMessage() {}
 
 func (x *Content) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[25]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2601,7 +2804,7 @@ func (x *Content) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Content.ProtoReflect.Descriptor instead.
 func (*Content) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{25}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *Content) GetBody() isContent_Body {
@@ -2669,7 +2872,7 @@ type TextContent struct {
 
 func (x *TextContent) Reset() {
 	*x = TextContent{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[26]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2681,7 +2884,7 @@ func (x *TextContent) String() string {
 func (*TextContent) ProtoMessage() {}
 
 func (x *TextContent) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[26]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2694,7 +2897,7 @@ func (x *TextContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TextContent.ProtoReflect.Descriptor instead.
 func (*TextContent) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{26}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *TextContent) GetText() string {
@@ -2713,7 +2916,7 @@ type JsonContent struct {
 
 func (x *JsonContent) Reset() {
 	*x = JsonContent{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[27]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2725,7 +2928,7 @@ func (x *JsonContent) String() string {
 func (*JsonContent) ProtoMessage() {}
 
 func (x *JsonContent) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[27]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2738,7 +2941,7 @@ func (x *JsonContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JsonContent.ProtoReflect.Descriptor instead.
 func (*JsonContent) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{27}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *JsonContent) GetJson() string {
@@ -2762,7 +2965,7 @@ type ResourceContent struct {
 
 func (x *ResourceContent) Reset() {
 	*x = ResourceContent{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[28]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2774,7 +2977,7 @@ func (x *ResourceContent) String() string {
 func (*ResourceContent) ProtoMessage() {}
 
 func (x *ResourceContent) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[28]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2787,7 +2990,7 @@ func (x *ResourceContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceContent.ProtoReflect.Descriptor instead.
 func (*ResourceContent) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{28}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ResourceContent) GetUploadId() string {
@@ -2841,7 +3044,7 @@ type Failed struct {
 
 func (x *Failed) Reset() {
 	*x = Failed{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[29]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2853,7 +3056,7 @@ func (x *Failed) String() string {
 func (*Failed) ProtoMessage() {}
 
 func (x *Failed) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[29]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2866,7 +3069,7 @@ func (x *Failed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Failed.ProtoReflect.Descriptor instead.
 func (*Failed) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{29}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Failed) GetMessage() string {
@@ -2884,7 +3087,7 @@ type Cancel struct {
 
 func (x *Cancel) Reset() {
 	*x = Cancel{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[30]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2896,7 +3099,7 @@ func (x *Cancel) String() string {
 func (*Cancel) ProtoMessage() {}
 
 func (x *Cancel) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[30]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2909,7 +3112,7 @@ func (x *Cancel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cancel.ProtoReflect.Descriptor instead.
 func (*Cancel) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{30}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{33}
 }
 
 type Cancelled struct {
@@ -2921,7 +3124,7 @@ type Cancelled struct {
 
 func (x *Cancelled) Reset() {
 	*x = Cancelled{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[31]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2933,7 +3136,7 @@ func (x *Cancelled) String() string {
 func (*Cancelled) ProtoMessage() {}
 
 func (x *Cancelled) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[31]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2946,7 +3149,7 @@ func (x *Cancelled) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cancelled.ProtoReflect.Descriptor instead.
 func (*Cancelled) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{31}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *Cancelled) GetReason() string {
@@ -2964,7 +3167,7 @@ type Recover struct {
 
 func (x *Recover) Reset() {
 	*x = Recover{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[32]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2976,7 +3179,7 @@ func (x *Recover) String() string {
 func (*Recover) ProtoMessage() {}
 
 func (x *Recover) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[32]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2989,7 +3192,7 @@ func (x *Recover) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Recover.ProtoReflect.Descriptor instead.
 func (*Recover) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{32}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{35}
 }
 
 type RecoverNotFound struct {
@@ -3000,7 +3203,7 @@ type RecoverNotFound struct {
 
 func (x *RecoverNotFound) Reset() {
 	*x = RecoverNotFound{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[33]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3012,7 +3215,7 @@ func (x *RecoverNotFound) String() string {
 func (*RecoverNotFound) ProtoMessage() {}
 
 func (x *RecoverNotFound) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[33]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3025,7 +3228,7 @@ func (x *RecoverNotFound) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverNotFound.ProtoReflect.Descriptor instead.
 func (*RecoverNotFound) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{33}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{36}
 }
 
 type ExecutionExited struct {
@@ -3036,7 +3239,7 @@ type ExecutionExited struct {
 
 func (x *ExecutionExited) Reset() {
 	*x = ExecutionExited{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[34]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3048,7 +3251,7 @@ func (x *ExecutionExited) String() string {
 func (*ExecutionExited) ProtoMessage() {}
 
 func (x *ExecutionExited) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[34]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3061,7 +3264,7 @@ func (x *ExecutionExited) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionExited.ProtoReflect.Descriptor instead.
 func (*ExecutionExited) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{34}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{37}
 }
 
 // Studio 已持久接受该调用的执行退出事实；不表示调用结果已被消费。
@@ -3073,7 +3276,7 @@ type ExecutionExitAck struct {
 
 func (x *ExecutionExitAck) Reset() {
 	*x = ExecutionExitAck{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[35]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3085,7 +3288,7 @@ func (x *ExecutionExitAck) String() string {
 func (*ExecutionExitAck) ProtoMessage() {}
 
 func (x *ExecutionExitAck) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[35]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3098,7 +3301,7 @@ func (x *ExecutionExitAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionExitAck.ProtoReflect.Descriptor instead.
 func (*ExecutionExitAck) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{35}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{38}
 }
 
 type ResourceUploadRequest struct {
@@ -3114,7 +3317,7 @@ type ResourceUploadRequest struct {
 
 func (x *ResourceUploadRequest) Reset() {
 	*x = ResourceUploadRequest{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[36]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3126,7 +3329,7 @@ func (x *ResourceUploadRequest) String() string {
 func (*ResourceUploadRequest) ProtoMessage() {}
 
 func (x *ResourceUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[36]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3139,7 +3342,7 @@ func (x *ResourceUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceUploadRequest.ProtoReflect.Descriptor instead.
 func (*ResourceUploadRequest) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{36}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ResourceUploadRequest) GetTransferId() string {
@@ -3190,7 +3393,7 @@ type ResourceUploadTicket struct {
 
 func (x *ResourceUploadTicket) Reset() {
 	*x = ResourceUploadTicket{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[37]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3202,7 +3405,7 @@ func (x *ResourceUploadTicket) String() string {
 func (*ResourceUploadTicket) ProtoMessage() {}
 
 func (x *ResourceUploadTicket) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[37]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3215,7 +3418,7 @@ func (x *ResourceUploadTicket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceUploadTicket.ProtoReflect.Descriptor instead.
 func (*ResourceUploadTicket) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{37}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ResourceUploadTicket) GetTransferId() string {
@@ -3265,7 +3468,7 @@ type PresignedPut struct {
 
 func (x *PresignedPut) Reset() {
 	*x = PresignedPut{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[38]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3277,7 +3480,7 @@ func (x *PresignedPut) String() string {
 func (*PresignedPut) ProtoMessage() {}
 
 func (x *PresignedPut) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[38]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3290,7 +3493,7 @@ func (x *PresignedPut) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PresignedPut.ProtoReflect.Descriptor instead.
 func (*PresignedPut) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{38}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *PresignedPut) GetMethod() string {
@@ -3331,7 +3534,7 @@ type ResourceUploadCommit struct {
 
 func (x *ResourceUploadCommit) Reset() {
 	*x = ResourceUploadCommit{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[39]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3343,7 +3546,7 @@ func (x *ResourceUploadCommit) String() string {
 func (*ResourceUploadCommit) ProtoMessage() {}
 
 func (x *ResourceUploadCommit) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[39]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3356,7 +3559,7 @@ func (x *ResourceUploadCommit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceUploadCommit.ProtoReflect.Descriptor instead.
 func (*ResourceUploadCommit) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{39}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ResourceUploadCommit) GetTransferId() string {
@@ -3383,7 +3586,7 @@ type TemporaryResourcePolicy struct {
 
 func (x *TemporaryResourcePolicy) Reset() {
 	*x = TemporaryResourcePolicy{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[40]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3395,7 +3598,7 @@ func (x *TemporaryResourcePolicy) String() string {
 func (*TemporaryResourcePolicy) ProtoMessage() {}
 
 func (x *TemporaryResourcePolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[40]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3408,7 +3611,7 @@ func (x *TemporaryResourcePolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TemporaryResourcePolicy.ProtoReflect.Descriptor instead.
 func (*TemporaryResourcePolicy) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{40}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *TemporaryResourcePolicy) GetTemporaryResourceTtlSeconds() int64 {
@@ -3435,7 +3638,7 @@ type Update struct {
 
 func (x *Update) Reset() {
 	*x = Update{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[41]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3447,7 +3650,7 @@ func (x *Update) String() string {
 func (*Update) ProtoMessage() {}
 
 func (x *Update) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[41]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3460,7 +3663,7 @@ func (x *Update) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update.ProtoReflect.Descriptor instead.
 func (*Update) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{41}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *Update) GetOperationId() string {
@@ -3488,7 +3691,7 @@ type UpdateResult struct {
 
 func (x *UpdateResult) Reset() {
 	*x = UpdateResult{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[42]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3500,7 +3703,7 @@ func (x *UpdateResult) String() string {
 func (*UpdateResult) ProtoMessage() {}
 
 func (x *UpdateResult) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[42]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3513,7 +3716,7 @@ func (x *UpdateResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResult.ProtoReflect.Descriptor instead.
 func (*UpdateResult) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{42}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *UpdateResult) GetOperationId() string {
@@ -3561,7 +3764,7 @@ type IdeCommand struct {
 
 func (x *IdeCommand) Reset() {
 	*x = IdeCommand{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[43]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3573,7 +3776,7 @@ func (x *IdeCommand) String() string {
 func (*IdeCommand) ProtoMessage() {}
 
 func (x *IdeCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[43]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3586,7 +3789,7 @@ func (x *IdeCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeCommand.ProtoReflect.Descriptor instead.
 func (*IdeCommand) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{43}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *IdeCommand) GetAction() IdeAction {
@@ -3709,7 +3912,7 @@ type IdeResult struct {
 
 func (x *IdeResult) Reset() {
 	*x = IdeResult{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[44]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3721,7 +3924,7 @@ func (x *IdeResult) String() string {
 func (*IdeResult) ProtoMessage() {}
 
 func (x *IdeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[44]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3734,7 +3937,7 @@ func (x *IdeResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeResult.ProtoReflect.Descriptor instead.
 func (*IdeResult) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{44}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *IdeResult) GetOk() bool {
@@ -3847,7 +4050,7 @@ type IdeViewSummary struct {
 
 func (x *IdeViewSummary) Reset() {
 	*x = IdeViewSummary{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[45]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3859,7 +4062,7 @@ func (x *IdeViewSummary) String() string {
 func (*IdeViewSummary) ProtoMessage() {}
 
 func (x *IdeViewSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[45]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3872,7 +4075,7 @@ func (x *IdeViewSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeViewSummary.ProtoReflect.Descriptor instead.
 func (*IdeViewSummary) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{45}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *IdeViewSummary) GetViewId() string {
@@ -3955,7 +4158,7 @@ type IdeLease struct {
 
 func (x *IdeLease) Reset() {
 	*x = IdeLease{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3967,7 +4170,7 @@ func (x *IdeLease) String() string {
 func (*IdeLease) ProtoMessage() {}
 
 func (x *IdeLease) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3980,7 +4183,7 @@ func (x *IdeLease) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeLease.ProtoReflect.Descriptor instead.
 func (*IdeLease) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{46}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *IdeLease) GetRound() int64 {
@@ -4008,7 +4211,7 @@ type IdeLeaseBinding struct {
 
 func (x *IdeLeaseBinding) Reset() {
 	*x = IdeLeaseBinding{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[47]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4020,7 +4223,7 @@ func (x *IdeLeaseBinding) String() string {
 func (*IdeLeaseBinding) ProtoMessage() {}
 
 func (x *IdeLeaseBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[47]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4033,7 +4236,7 @@ func (x *IdeLeaseBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeLeaseBinding.ProtoReflect.Descriptor instead.
 func (*IdeLeaseBinding) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{47}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *IdeLeaseBinding) GetViewId() string {
@@ -4066,7 +4269,7 @@ type Error struct {
 
 func (x *Error) Reset() {
 	*x = Error{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[48]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4078,7 +4281,7 @@ func (x *Error) String() string {
 func (*Error) ProtoMessage() {}
 
 func (x *Error) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[48]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4091,7 +4294,7 @@ func (x *Error) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Error.ProtoReflect.Descriptor instead.
 func (*Error) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{48}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *Error) GetMessage() string {
@@ -4114,7 +4317,7 @@ type Register struct {
 
 func (x *Register) Reset() {
 	*x = Register{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4126,7 +4329,7 @@ func (x *Register) String() string {
 func (*Register) ProtoMessage() {}
 
 func (x *Register) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4139,7 +4342,7 @@ func (x *Register) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Register.ProtoReflect.Descriptor instead.
 func (*Register) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{49}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *Register) GetEnvironmentId() string {
@@ -4179,7 +4382,7 @@ type RegisterAck struct {
 
 func (x *RegisterAck) Reset() {
 	*x = RegisterAck{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[50]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4191,7 +4394,7 @@ func (x *RegisterAck) String() string {
 func (*RegisterAck) ProtoMessage() {}
 
 func (x *RegisterAck) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[50]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4204,7 +4407,7 @@ func (x *RegisterAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterAck.ProtoReflect.Descriptor instead.
 func (*RegisterAck) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{50}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *RegisterAck) GetRouteGeneration() string {
@@ -4231,7 +4434,7 @@ type IdeStreamOpen struct {
 
 func (x *IdeStreamOpen) Reset() {
 	*x = IdeStreamOpen{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[51]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4243,7 +4446,7 @@ func (x *IdeStreamOpen) String() string {
 func (*IdeStreamOpen) ProtoMessage() {}
 
 func (x *IdeStreamOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[51]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4256,7 +4459,7 @@ func (x *IdeStreamOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeStreamOpen.ProtoReflect.Descriptor instead.
 func (*IdeStreamOpen) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{51}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *IdeStreamOpen) GetViewId() string {
@@ -4318,7 +4521,7 @@ type IdeStreamHeader struct {
 
 func (x *IdeStreamHeader) Reset() {
 	*x = IdeStreamHeader{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[52]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4330,7 +4533,7 @@ func (x *IdeStreamHeader) String() string {
 func (*IdeStreamHeader) ProtoMessage() {}
 
 func (x *IdeStreamHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[52]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4343,7 +4546,7 @@ func (x *IdeStreamHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeStreamHeader.ProtoReflect.Descriptor instead.
 func (*IdeStreamHeader) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{52}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *IdeStreamHeader) GetName() string {
@@ -4373,7 +4576,7 @@ type IdeStreamResponse struct {
 
 func (x *IdeStreamResponse) Reset() {
 	*x = IdeStreamResponse{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[53]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4385,7 +4588,7 @@ func (x *IdeStreamResponse) String() string {
 func (*IdeStreamResponse) ProtoMessage() {}
 
 func (x *IdeStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[53]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4398,7 +4601,7 @@ func (x *IdeStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeStreamResponse.ProtoReflect.Descriptor instead.
 func (*IdeStreamResponse) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{53}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *IdeStreamResponse) GetStatus() uint32 {
@@ -4476,16 +4679,35 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\aversion\x18\x01 \x01(\x03H\x00R\aversion\x88\x01\x01\x12I\n" +
 	"\x06config\x18\x02 \x01(\v21.kkstudio.environment.control.DaemonConfigurationR\x06configB\n" +
 	"\n" +
-	"\b_version\"\xe8\x01\n" +
+	"\b_version\"\xb2\x02\n" +
 	"\x13DaemonConfiguration\x12\x1d\n" +
 	"\n" +
 	"studio_url\x18\x01 \x01(\tR\tstudioUrl\x12,\n" +
 	"\x0fbash_executable\x18\x02 \x01(\tH\x00R\x0ebashExecutable\x88\x01\x01\x12@\n" +
 	"\x03lsp\x18\x03 \x01(\v2..kkstudio.environment.control.LspConfigurationR\x03lsp\x12 \n" +
-	"\tproxy_url\x18\x04 \x01(\tH\x01R\bproxyUrl\x88\x01\x01B\x12\n" +
+	"\tproxy_url\x18\x04 \x01(\tH\x01R\bproxyUrl\x88\x01\x01\x12H\n" +
+	"\vmcp_servers\x18< \x03(\v2'.kkstudio.environment.control.McpServerR\n" +
+	"mcpServersB\x12\n" +
 	"\x10_bash_executableB\f\n" +
 	"\n" +
-	"_proxy_url\"U\n" +
+	"_proxy_url\"\xa5\x01\n" +
+	"\tMcpServer\x12\x0e\n" +
+	"\x02id\x18< \x01(\tR\x02id\x12>\n" +
+	"\x05stdio\x18> \x01(\v2&.kkstudio.environment.control.McpStdioH\x00R\x05stdio\x12;\n" +
+	"\x04http\x18? \x01(\v2%.kkstudio.environment.control.McpHttpH\x00R\x04httpB\v\n" +
+	"\ttransport\"\x9f\x01\n" +
+	"\bMcpStdio\x12\x18\n" +
+	"\acommand\x18< \x03(\tR\acommand\x12A\n" +
+	"\x03env\x18= \x03(\v2/.kkstudio.environment.control.McpStdio.EnvEntryR\x03env\x1a6\n" +
+	"\bEnvEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa5\x01\n" +
+	"\aMcpHttp\x12\x10\n" +
+	"\x03url\x18< \x01(\tR\x03url\x12L\n" +
+	"\aheaders\x18= \x03(\v22.kkstudio.environment.control.McpHttp.HeadersEntryR\aheaders\x1a:\n" +
+	"\fHeadersEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"U\n" +
 	"\x10LspConfiguration\x12A\n" +
 	"\aservers\x18\x01 \x03(\v2'.kkstudio.environment.control.LspServerR\aservers\"\xa8\x01\n" +
 	"\tLspServer\x12\x0e\n" +
@@ -4929,7 +5151,7 @@ func file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP() [
 }
 
 var file_platform_daemon_server_src_main_protocol_control_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_platform_daemon_server_src_main_protocol_control_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
+var file_platform_daemon_server_src_main_protocol_control_proto_msgTypes = make([]protoimpl.MessageInfo, 60)
 var file_platform_daemon_server_src_main_protocol_control_proto_goTypes = []any{
 	(MessageType)(0),                // 0: kkstudio.environment.control.MessageType
 	(ImageInputTier)(0),             // 1: kkstudio.environment.control.ImageInputTier
@@ -4946,128 +5168,138 @@ var file_platform_daemon_server_src_main_protocol_control_proto_goTypes = []any{
 	(*ResourceBudgets)(nil),         // 12: kkstudio.environment.control.ResourceBudgets
 	(*EnvironmentConfig)(nil),       // 13: kkstudio.environment.control.EnvironmentConfig
 	(*DaemonConfiguration)(nil),     // 14: kkstudio.environment.control.DaemonConfiguration
-	(*LspConfiguration)(nil),        // 15: kkstudio.environment.control.LspConfiguration
-	(*LspServer)(nil),               // 16: kkstudio.environment.control.LspServer
-	(*Ready)(nil),                   // 17: kkstudio.environment.control.Ready
-	(*HostInfo)(nil),                // 18: kkstudio.environment.control.HostInfo
-	(*Heartbeat)(nil),               // 19: kkstudio.environment.control.Heartbeat
-	(*RuntimeStatus)(nil),           // 20: kkstudio.environment.control.RuntimeStatus
-	(*RuntimeSnapshot)(nil),         // 21: kkstudio.environment.control.RuntimeSnapshot
-	(*RuntimeBody)(nil),             // 22: kkstudio.environment.control.RuntimeBody
-	(*ConfigurationStatus)(nil),     // 23: kkstudio.environment.control.ConfigurationStatus
-	(*ConfigurationError)(nil),      // 24: kkstudio.environment.control.ConfigurationError
-	(*UpdateProgress)(nil),          // 25: kkstudio.environment.control.UpdateProgress
-	(*Invoke)(nil),                  // 26: kkstudio.environment.control.Invoke
-	(*ExecutionIdentity)(nil),       // 27: kkstudio.environment.control.ExecutionIdentity
-	(*ExecutionCall)(nil),           // 28: kkstudio.environment.control.ExecutionCall
-	(*ExecutionResult)(nil),         // 29: kkstudio.environment.control.ExecutionResult
-	(*ExpectedFile)(nil),            // 30: kkstudio.environment.control.ExpectedFile
-	(*Started)(nil),                 // 31: kkstudio.environment.control.Started
-	(*Progress)(nil),                // 32: kkstudio.environment.control.Progress
-	(*Completed)(nil),               // 33: kkstudio.environment.control.Completed
-	(*CapabilityResult)(nil),        // 34: kkstudio.environment.control.CapabilityResult
-	(*Content)(nil),                 // 35: kkstudio.environment.control.Content
-	(*TextContent)(nil),             // 36: kkstudio.environment.control.TextContent
-	(*JsonContent)(nil),             // 37: kkstudio.environment.control.JsonContent
-	(*ResourceContent)(nil),         // 38: kkstudio.environment.control.ResourceContent
-	(*Failed)(nil),                  // 39: kkstudio.environment.control.Failed
-	(*Cancel)(nil),                  // 40: kkstudio.environment.control.Cancel
-	(*Cancelled)(nil),               // 41: kkstudio.environment.control.Cancelled
-	(*Recover)(nil),                 // 42: kkstudio.environment.control.Recover
-	(*RecoverNotFound)(nil),         // 43: kkstudio.environment.control.RecoverNotFound
-	(*ExecutionExited)(nil),         // 44: kkstudio.environment.control.ExecutionExited
-	(*ExecutionExitAck)(nil),        // 45: kkstudio.environment.control.ExecutionExitAck
-	(*ResourceUploadRequest)(nil),   // 46: kkstudio.environment.control.ResourceUploadRequest
-	(*ResourceUploadTicket)(nil),    // 47: kkstudio.environment.control.ResourceUploadTicket
-	(*PresignedPut)(nil),            // 48: kkstudio.environment.control.PresignedPut
-	(*ResourceUploadCommit)(nil),    // 49: kkstudio.environment.control.ResourceUploadCommit
-	(*TemporaryResourcePolicy)(nil), // 50: kkstudio.environment.control.TemporaryResourcePolicy
-	(*Update)(nil),                  // 51: kkstudio.environment.control.Update
-	(*UpdateResult)(nil),            // 52: kkstudio.environment.control.UpdateResult
-	(*IdeCommand)(nil),              // 53: kkstudio.environment.control.IdeCommand
-	(*IdeResult)(nil),               // 54: kkstudio.environment.control.IdeResult
-	(*IdeViewSummary)(nil),          // 55: kkstudio.environment.control.IdeViewSummary
-	(*IdeLease)(nil),                // 56: kkstudio.environment.control.IdeLease
-	(*IdeLeaseBinding)(nil),         // 57: kkstudio.environment.control.IdeLeaseBinding
-	(*Error)(nil),                   // 58: kkstudio.environment.control.Error
-	(*Register)(nil),                // 59: kkstudio.environment.control.Register
-	(*RegisterAck)(nil),             // 60: kkstudio.environment.control.RegisterAck
-	(*IdeStreamOpen)(nil),           // 61: kkstudio.environment.control.IdeStreamOpen
-	(*IdeStreamHeader)(nil),         // 62: kkstudio.environment.control.IdeStreamHeader
-	(*IdeStreamResponse)(nil),       // 63: kkstudio.environment.control.IdeStreamResponse
-	nil,                             // 64: kkstudio.environment.control.PresignedPut.HeadersEntry
+	(*McpServer)(nil),               // 15: kkstudio.environment.control.McpServer
+	(*McpStdio)(nil),                // 16: kkstudio.environment.control.McpStdio
+	(*McpHttp)(nil),                 // 17: kkstudio.environment.control.McpHttp
+	(*LspConfiguration)(nil),        // 18: kkstudio.environment.control.LspConfiguration
+	(*LspServer)(nil),               // 19: kkstudio.environment.control.LspServer
+	(*Ready)(nil),                   // 20: kkstudio.environment.control.Ready
+	(*HostInfo)(nil),                // 21: kkstudio.environment.control.HostInfo
+	(*Heartbeat)(nil),               // 22: kkstudio.environment.control.Heartbeat
+	(*RuntimeStatus)(nil),           // 23: kkstudio.environment.control.RuntimeStatus
+	(*RuntimeSnapshot)(nil),         // 24: kkstudio.environment.control.RuntimeSnapshot
+	(*RuntimeBody)(nil),             // 25: kkstudio.environment.control.RuntimeBody
+	(*ConfigurationStatus)(nil),     // 26: kkstudio.environment.control.ConfigurationStatus
+	(*ConfigurationError)(nil),      // 27: kkstudio.environment.control.ConfigurationError
+	(*UpdateProgress)(nil),          // 28: kkstudio.environment.control.UpdateProgress
+	(*Invoke)(nil),                  // 29: kkstudio.environment.control.Invoke
+	(*ExecutionIdentity)(nil),       // 30: kkstudio.environment.control.ExecutionIdentity
+	(*ExecutionCall)(nil),           // 31: kkstudio.environment.control.ExecutionCall
+	(*ExecutionResult)(nil),         // 32: kkstudio.environment.control.ExecutionResult
+	(*ExpectedFile)(nil),            // 33: kkstudio.environment.control.ExpectedFile
+	(*Started)(nil),                 // 34: kkstudio.environment.control.Started
+	(*Progress)(nil),                // 35: kkstudio.environment.control.Progress
+	(*Completed)(nil),               // 36: kkstudio.environment.control.Completed
+	(*CapabilityResult)(nil),        // 37: kkstudio.environment.control.CapabilityResult
+	(*Content)(nil),                 // 38: kkstudio.environment.control.Content
+	(*TextContent)(nil),             // 39: kkstudio.environment.control.TextContent
+	(*JsonContent)(nil),             // 40: kkstudio.environment.control.JsonContent
+	(*ResourceContent)(nil),         // 41: kkstudio.environment.control.ResourceContent
+	(*Failed)(nil),                  // 42: kkstudio.environment.control.Failed
+	(*Cancel)(nil),                  // 43: kkstudio.environment.control.Cancel
+	(*Cancelled)(nil),               // 44: kkstudio.environment.control.Cancelled
+	(*Recover)(nil),                 // 45: kkstudio.environment.control.Recover
+	(*RecoverNotFound)(nil),         // 46: kkstudio.environment.control.RecoverNotFound
+	(*ExecutionExited)(nil),         // 47: kkstudio.environment.control.ExecutionExited
+	(*ExecutionExitAck)(nil),        // 48: kkstudio.environment.control.ExecutionExitAck
+	(*ResourceUploadRequest)(nil),   // 49: kkstudio.environment.control.ResourceUploadRequest
+	(*ResourceUploadTicket)(nil),    // 50: kkstudio.environment.control.ResourceUploadTicket
+	(*PresignedPut)(nil),            // 51: kkstudio.environment.control.PresignedPut
+	(*ResourceUploadCommit)(nil),    // 52: kkstudio.environment.control.ResourceUploadCommit
+	(*TemporaryResourcePolicy)(nil), // 53: kkstudio.environment.control.TemporaryResourcePolicy
+	(*Update)(nil),                  // 54: kkstudio.environment.control.Update
+	(*UpdateResult)(nil),            // 55: kkstudio.environment.control.UpdateResult
+	(*IdeCommand)(nil),              // 56: kkstudio.environment.control.IdeCommand
+	(*IdeResult)(nil),               // 57: kkstudio.environment.control.IdeResult
+	(*IdeViewSummary)(nil),          // 58: kkstudio.environment.control.IdeViewSummary
+	(*IdeLease)(nil),                // 59: kkstudio.environment.control.IdeLease
+	(*IdeLeaseBinding)(nil),         // 60: kkstudio.environment.control.IdeLeaseBinding
+	(*Error)(nil),                   // 61: kkstudio.environment.control.Error
+	(*Register)(nil),                // 62: kkstudio.environment.control.Register
+	(*RegisterAck)(nil),             // 63: kkstudio.environment.control.RegisterAck
+	(*IdeStreamOpen)(nil),           // 64: kkstudio.environment.control.IdeStreamOpen
+	(*IdeStreamHeader)(nil),         // 65: kkstudio.environment.control.IdeStreamHeader
+	(*IdeStreamResponse)(nil),       // 66: kkstudio.environment.control.IdeStreamResponse
+	nil,                             // 67: kkstudio.environment.control.McpStdio.EnvEntry
+	nil,                             // 68: kkstudio.environment.control.McpHttp.HeadersEntry
+	nil,                             // 69: kkstudio.environment.control.PresignedPut.HeadersEntry
 }
 var file_platform_daemon_server_src_main_protocol_control_proto_depIdxs = []int32{
 	0,  // 0: kkstudio.environment.control.Envelope.message_type:type_name -> kkstudio.environment.control.MessageType
 	11, // 1: kkstudio.environment.control.Envelope.settings:type_name -> kkstudio.environment.control.Settings
-	17, // 2: kkstudio.environment.control.Envelope.ready:type_name -> kkstudio.environment.control.Ready
-	19, // 3: kkstudio.environment.control.Envelope.heartbeat:type_name -> kkstudio.environment.control.Heartbeat
-	20, // 4: kkstudio.environment.control.Envelope.runtime_status:type_name -> kkstudio.environment.control.RuntimeStatus
-	26, // 5: kkstudio.environment.control.Envelope.invoke:type_name -> kkstudio.environment.control.Invoke
-	31, // 6: kkstudio.environment.control.Envelope.started:type_name -> kkstudio.environment.control.Started
-	32, // 7: kkstudio.environment.control.Envelope.progress:type_name -> kkstudio.environment.control.Progress
-	33, // 8: kkstudio.environment.control.Envelope.completed:type_name -> kkstudio.environment.control.Completed
-	39, // 9: kkstudio.environment.control.Envelope.failed:type_name -> kkstudio.environment.control.Failed
-	40, // 10: kkstudio.environment.control.Envelope.cancel:type_name -> kkstudio.environment.control.Cancel
-	41, // 11: kkstudio.environment.control.Envelope.cancelled:type_name -> kkstudio.environment.control.Cancelled
-	42, // 12: kkstudio.environment.control.Envelope.recover:type_name -> kkstudio.environment.control.Recover
-	43, // 13: kkstudio.environment.control.Envelope.recover_not_found:type_name -> kkstudio.environment.control.RecoverNotFound
-	44, // 14: kkstudio.environment.control.Envelope.execution_exited:type_name -> kkstudio.environment.control.ExecutionExited
-	46, // 15: kkstudio.environment.control.Envelope.resource_upload_request:type_name -> kkstudio.environment.control.ResourceUploadRequest
-	47, // 16: kkstudio.environment.control.Envelope.resource_upload_ticket:type_name -> kkstudio.environment.control.ResourceUploadTicket
-	49, // 17: kkstudio.environment.control.Envelope.resource_upload_commit:type_name -> kkstudio.environment.control.ResourceUploadCommit
-	50, // 18: kkstudio.environment.control.Envelope.temporary_resource_policy:type_name -> kkstudio.environment.control.TemporaryResourcePolicy
-	51, // 19: kkstudio.environment.control.Envelope.update:type_name -> kkstudio.environment.control.Update
-	52, // 20: kkstudio.environment.control.Envelope.update_result:type_name -> kkstudio.environment.control.UpdateResult
-	53, // 21: kkstudio.environment.control.Envelope.ide_command:type_name -> kkstudio.environment.control.IdeCommand
-	54, // 22: kkstudio.environment.control.Envelope.ide_result:type_name -> kkstudio.environment.control.IdeResult
-	56, // 23: kkstudio.environment.control.Envelope.ide_lease:type_name -> kkstudio.environment.control.IdeLease
-	58, // 24: kkstudio.environment.control.Envelope.error:type_name -> kkstudio.environment.control.Error
+	20, // 2: kkstudio.environment.control.Envelope.ready:type_name -> kkstudio.environment.control.Ready
+	22, // 3: kkstudio.environment.control.Envelope.heartbeat:type_name -> kkstudio.environment.control.Heartbeat
+	23, // 4: kkstudio.environment.control.Envelope.runtime_status:type_name -> kkstudio.environment.control.RuntimeStatus
+	29, // 5: kkstudio.environment.control.Envelope.invoke:type_name -> kkstudio.environment.control.Invoke
+	34, // 6: kkstudio.environment.control.Envelope.started:type_name -> kkstudio.environment.control.Started
+	35, // 7: kkstudio.environment.control.Envelope.progress:type_name -> kkstudio.environment.control.Progress
+	36, // 8: kkstudio.environment.control.Envelope.completed:type_name -> kkstudio.environment.control.Completed
+	42, // 9: kkstudio.environment.control.Envelope.failed:type_name -> kkstudio.environment.control.Failed
+	43, // 10: kkstudio.environment.control.Envelope.cancel:type_name -> kkstudio.environment.control.Cancel
+	44, // 11: kkstudio.environment.control.Envelope.cancelled:type_name -> kkstudio.environment.control.Cancelled
+	45, // 12: kkstudio.environment.control.Envelope.recover:type_name -> kkstudio.environment.control.Recover
+	46, // 13: kkstudio.environment.control.Envelope.recover_not_found:type_name -> kkstudio.environment.control.RecoverNotFound
+	47, // 14: kkstudio.environment.control.Envelope.execution_exited:type_name -> kkstudio.environment.control.ExecutionExited
+	49, // 15: kkstudio.environment.control.Envelope.resource_upload_request:type_name -> kkstudio.environment.control.ResourceUploadRequest
+	50, // 16: kkstudio.environment.control.Envelope.resource_upload_ticket:type_name -> kkstudio.environment.control.ResourceUploadTicket
+	52, // 17: kkstudio.environment.control.Envelope.resource_upload_commit:type_name -> kkstudio.environment.control.ResourceUploadCommit
+	53, // 18: kkstudio.environment.control.Envelope.temporary_resource_policy:type_name -> kkstudio.environment.control.TemporaryResourcePolicy
+	54, // 19: kkstudio.environment.control.Envelope.update:type_name -> kkstudio.environment.control.Update
+	55, // 20: kkstudio.environment.control.Envelope.update_result:type_name -> kkstudio.environment.control.UpdateResult
+	56, // 21: kkstudio.environment.control.Envelope.ide_command:type_name -> kkstudio.environment.control.IdeCommand
+	57, // 22: kkstudio.environment.control.Envelope.ide_result:type_name -> kkstudio.environment.control.IdeResult
+	59, // 23: kkstudio.environment.control.Envelope.ide_lease:type_name -> kkstudio.environment.control.IdeLease
+	61, // 24: kkstudio.environment.control.Envelope.error:type_name -> kkstudio.environment.control.Error
 	13, // 25: kkstudio.environment.control.Envelope.environment_config:type_name -> kkstudio.environment.control.EnvironmentConfig
-	45, // 26: kkstudio.environment.control.Envelope.execution_exit_ack:type_name -> kkstudio.environment.control.ExecutionExitAck
-	28, // 27: kkstudio.environment.control.Envelope.execution_call:type_name -> kkstudio.environment.control.ExecutionCall
-	29, // 28: kkstudio.environment.control.Envelope.execution_result:type_name -> kkstudio.environment.control.ExecutionResult
+	48, // 26: kkstudio.environment.control.Envelope.execution_exit_ack:type_name -> kkstudio.environment.control.ExecutionExitAck
+	31, // 27: kkstudio.environment.control.Envelope.execution_call:type_name -> kkstudio.environment.control.ExecutionCall
+	32, // 28: kkstudio.environment.control.Envelope.execution_result:type_name -> kkstudio.environment.control.ExecutionResult
 	12, // 29: kkstudio.environment.control.Settings.resource_budgets:type_name -> kkstudio.environment.control.ResourceBudgets
 	14, // 30: kkstudio.environment.control.EnvironmentConfig.config:type_name -> kkstudio.environment.control.DaemonConfiguration
-	15, // 31: kkstudio.environment.control.DaemonConfiguration.lsp:type_name -> kkstudio.environment.control.LspConfiguration
-	16, // 32: kkstudio.environment.control.LspConfiguration.servers:type_name -> kkstudio.environment.control.LspServer
-	18, // 33: kkstudio.environment.control.Ready.host_info:type_name -> kkstudio.environment.control.HostInfo
-	21, // 34: kkstudio.environment.control.Ready.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
-	2,  // 35: kkstudio.environment.control.HostInfo.operating_system:type_name -> kkstudio.environment.control.OperatingSystem
-	3,  // 36: kkstudio.environment.control.HostInfo.architecture:type_name -> kkstudio.environment.control.Architecture
-	21, // 37: kkstudio.environment.control.Heartbeat.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
-	21, // 38: kkstudio.environment.control.RuntimeStatus.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
-	22, // 39: kkstudio.environment.control.RuntimeSnapshot.status:type_name -> kkstudio.environment.control.RuntimeBody
-	25, // 40: kkstudio.environment.control.RuntimeBody.update:type_name -> kkstudio.environment.control.UpdateProgress
-	23, // 41: kkstudio.environment.control.RuntimeBody.configuration:type_name -> kkstudio.environment.control.ConfigurationStatus
-	24, // 42: kkstudio.environment.control.ConfigurationStatus.error:type_name -> kkstudio.environment.control.ConfigurationError
-	30, // 43: kkstudio.environment.control.Invoke.expected_file:type_name -> kkstudio.environment.control.ExpectedFile
-	1,  // 44: kkstudio.environment.control.Invoke.image_input_tier:type_name -> kkstudio.environment.control.ImageInputTier
-	27, // 45: kkstudio.environment.control.Invoke.execution:type_name -> kkstudio.environment.control.ExecutionIdentity
-	27, // 46: kkstudio.environment.control.ExecutionCall.execution:type_name -> kkstudio.environment.control.ExecutionIdentity
-	9,  // 47: kkstudio.environment.control.ExecutionResult.error_code:type_name -> kkstudio.environment.control.ExecutionErrorCode
-	34, // 48: kkstudio.environment.control.Progress.result:type_name -> kkstudio.environment.control.CapabilityResult
-	34, // 49: kkstudio.environment.control.Completed.result:type_name -> kkstudio.environment.control.CapabilityResult
-	35, // 50: kkstudio.environment.control.CapabilityResult.contents:type_name -> kkstudio.environment.control.Content
-	36, // 51: kkstudio.environment.control.Content.text:type_name -> kkstudio.environment.control.TextContent
-	37, // 52: kkstudio.environment.control.Content.json:type_name -> kkstudio.environment.control.JsonContent
-	38, // 53: kkstudio.environment.control.Content.resource:type_name -> kkstudio.environment.control.ResourceContent
-	4,  // 54: kkstudio.environment.control.ResourceUploadTicket.state:type_name -> kkstudio.environment.control.TicketState
-	48, // 55: kkstudio.environment.control.ResourceUploadTicket.presigned_put:type_name -> kkstudio.environment.control.PresignedPut
-	64, // 56: kkstudio.environment.control.PresignedPut.headers:type_name -> kkstudio.environment.control.PresignedPut.HeadersEntry
-	5,  // 57: kkstudio.environment.control.UpdateResult.phase:type_name -> kkstudio.environment.control.UpdatePhase
-	6,  // 58: kkstudio.environment.control.IdeCommand.action:type_name -> kkstudio.environment.control.IdeAction
-	7,  // 59: kkstudio.environment.control.IdeCommand.mode:type_name -> kkstudio.environment.control.IdeOpenMode
-	55, // 60: kkstudio.environment.control.IdeResult.views:type_name -> kkstudio.environment.control.IdeViewSummary
-	8,  // 61: kkstudio.environment.control.IdeViewSummary.state:type_name -> kkstudio.environment.control.IdeViewState
-	57, // 62: kkstudio.environment.control.IdeLease.bindings:type_name -> kkstudio.environment.control.IdeLeaseBinding
-	62, // 63: kkstudio.environment.control.IdeStreamOpen.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
-	62, // 64: kkstudio.environment.control.IdeStreamResponse.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
-	65, // [65:65] is the sub-list for method output_type
-	65, // [65:65] is the sub-list for method input_type
-	65, // [65:65] is the sub-list for extension type_name
-	65, // [65:65] is the sub-list for extension extendee
-	0,  // [0:65] is the sub-list for field type_name
+	18, // 31: kkstudio.environment.control.DaemonConfiguration.lsp:type_name -> kkstudio.environment.control.LspConfiguration
+	15, // 32: kkstudio.environment.control.DaemonConfiguration.mcp_servers:type_name -> kkstudio.environment.control.McpServer
+	16, // 33: kkstudio.environment.control.McpServer.stdio:type_name -> kkstudio.environment.control.McpStdio
+	17, // 34: kkstudio.environment.control.McpServer.http:type_name -> kkstudio.environment.control.McpHttp
+	67, // 35: kkstudio.environment.control.McpStdio.env:type_name -> kkstudio.environment.control.McpStdio.EnvEntry
+	68, // 36: kkstudio.environment.control.McpHttp.headers:type_name -> kkstudio.environment.control.McpHttp.HeadersEntry
+	19, // 37: kkstudio.environment.control.LspConfiguration.servers:type_name -> kkstudio.environment.control.LspServer
+	21, // 38: kkstudio.environment.control.Ready.host_info:type_name -> kkstudio.environment.control.HostInfo
+	24, // 39: kkstudio.environment.control.Ready.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
+	2,  // 40: kkstudio.environment.control.HostInfo.operating_system:type_name -> kkstudio.environment.control.OperatingSystem
+	3,  // 41: kkstudio.environment.control.HostInfo.architecture:type_name -> kkstudio.environment.control.Architecture
+	24, // 42: kkstudio.environment.control.Heartbeat.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
+	24, // 43: kkstudio.environment.control.RuntimeStatus.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
+	25, // 44: kkstudio.environment.control.RuntimeSnapshot.status:type_name -> kkstudio.environment.control.RuntimeBody
+	28, // 45: kkstudio.environment.control.RuntimeBody.update:type_name -> kkstudio.environment.control.UpdateProgress
+	26, // 46: kkstudio.environment.control.RuntimeBody.configuration:type_name -> kkstudio.environment.control.ConfigurationStatus
+	27, // 47: kkstudio.environment.control.ConfigurationStatus.error:type_name -> kkstudio.environment.control.ConfigurationError
+	33, // 48: kkstudio.environment.control.Invoke.expected_file:type_name -> kkstudio.environment.control.ExpectedFile
+	1,  // 49: kkstudio.environment.control.Invoke.image_input_tier:type_name -> kkstudio.environment.control.ImageInputTier
+	30, // 50: kkstudio.environment.control.Invoke.execution:type_name -> kkstudio.environment.control.ExecutionIdentity
+	30, // 51: kkstudio.environment.control.ExecutionCall.execution:type_name -> kkstudio.environment.control.ExecutionIdentity
+	9,  // 52: kkstudio.environment.control.ExecutionResult.error_code:type_name -> kkstudio.environment.control.ExecutionErrorCode
+	37, // 53: kkstudio.environment.control.Progress.result:type_name -> kkstudio.environment.control.CapabilityResult
+	37, // 54: kkstudio.environment.control.Completed.result:type_name -> kkstudio.environment.control.CapabilityResult
+	38, // 55: kkstudio.environment.control.CapabilityResult.contents:type_name -> kkstudio.environment.control.Content
+	39, // 56: kkstudio.environment.control.Content.text:type_name -> kkstudio.environment.control.TextContent
+	40, // 57: kkstudio.environment.control.Content.json:type_name -> kkstudio.environment.control.JsonContent
+	41, // 58: kkstudio.environment.control.Content.resource:type_name -> kkstudio.environment.control.ResourceContent
+	4,  // 59: kkstudio.environment.control.ResourceUploadTicket.state:type_name -> kkstudio.environment.control.TicketState
+	51, // 60: kkstudio.environment.control.ResourceUploadTicket.presigned_put:type_name -> kkstudio.environment.control.PresignedPut
+	69, // 61: kkstudio.environment.control.PresignedPut.headers:type_name -> kkstudio.environment.control.PresignedPut.HeadersEntry
+	5,  // 62: kkstudio.environment.control.UpdateResult.phase:type_name -> kkstudio.environment.control.UpdatePhase
+	6,  // 63: kkstudio.environment.control.IdeCommand.action:type_name -> kkstudio.environment.control.IdeAction
+	7,  // 64: kkstudio.environment.control.IdeCommand.mode:type_name -> kkstudio.environment.control.IdeOpenMode
+	58, // 65: kkstudio.environment.control.IdeResult.views:type_name -> kkstudio.environment.control.IdeViewSummary
+	8,  // 66: kkstudio.environment.control.IdeViewSummary.state:type_name -> kkstudio.environment.control.IdeViewState
+	60, // 67: kkstudio.environment.control.IdeLease.bindings:type_name -> kkstudio.environment.control.IdeLeaseBinding
+	65, // 68: kkstudio.environment.control.IdeStreamOpen.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
+	65, // 69: kkstudio.environment.control.IdeStreamResponse.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
+	70, // [70:70] is the sub-list for method output_type
+	70, // [70:70] is the sub-list for method input_type
+	70, // [70:70] is the sub-list for extension type_name
+	70, // [70:70] is the sub-list for extension extendee
+	0,  // [0:70] is the sub-list for field type_name
 }
 
 func init() { file_platform_daemon_server_src_main_protocol_control_proto_init() }
@@ -5108,37 +5340,38 @@ func file_platform_daemon_server_src_main_protocol_control_proto_init() {
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[2].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[3].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[4].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[7].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[8].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[9].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[5].OneofWrappers = []any{
+		(*McpServer_Stdio)(nil),
+		(*McpServer_Http)(nil),
+	}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[10].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[11].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[12].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[13].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[14].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[15].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[16].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[19].OneofWrappers = []any{
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[17].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[18].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[19].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[22].OneofWrappers = []any{
 		(*ExecutionResult_ResultJson)(nil),
 		(*ExecutionResult_ErrorCode)(nil),
 	}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[20].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[21].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[22].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[23].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[24].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[25].OneofWrappers = []any{
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[25].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[26].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[27].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[28].OneofWrappers = []any{
 		(*Content_Text)(nil),
 		(*Content_Json)(nil),
 		(*Content_Resource)(nil),
 	}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[26].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[27].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[28].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[29].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[30].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[31].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[36].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[37].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[38].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[32].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[34].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[39].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[40].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[41].OneofWrappers = []any{}
@@ -5149,14 +5382,17 @@ func file_platform_daemon_server_src_main_protocol_control_proto_init() {
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[47].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[48].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[50].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[51].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[54].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_platform_daemon_server_src_main_protocol_control_proto_rawDesc), len(file_platform_daemon_server_src_main_protocol_control_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   55,
+			NumMessages:   60,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

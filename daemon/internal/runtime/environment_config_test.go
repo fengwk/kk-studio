@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"google.golang.org/protobuf/proto"
 )
 
 // Passes nil as the preparation predecessor until the first cache candidate is applied.
@@ -109,6 +111,77 @@ func TestEnvironmentConfigSameContentPreparesEachNewVersion(t *testing.T) {
 	}
 	if _, err := manager.Submit(context.Background(), 2, changedConfiguration(initial, "https://drift.example")); err == nil || err.Error() != "the same environment config version must not change its content" {
 		t.Fatalf("same-version content drift error = %v", err)
+	}
+}
+
+// Applies authenticated MCP data omitted from the bootstrap cache without persisting its credentials.
+func TestEnvironmentConfigSameVersionBootstrapAppliesMCPWithoutCachingSecrets(t *testing.T) {
+	initial := initialRuntimeConfig()
+	cache := &testCacheWriter{}
+	var published []*protocol.DaemonConfiguration
+	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
+		Initial: initial,
+		Cache:   cache,
+		Prepare: (&testConfigurationPreparer{}).prepare,
+		Status:  NewStatusTracker(),
+		PublishMCP: func(servers []*protocol.McpServer) {
+			published = append(published, proto.Clone(&protocol.DaemonConfiguration{McpServers: servers}).(*protocol.DaemonConfiguration))
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The restart cache has the same version but intentionally has no MCP fields.
+	bootstrap := configurationOf(initial)
+	if len(bootstrap.GetMcpServers()) != 0 {
+		t.Fatalf("bootstrap configuration unexpectedly contains MCP servers: %+v", bootstrap.GetMcpServers())
+	}
+	const secret = "mcp-test-secret-do-not-cache"
+	authenticated := proto.Clone(bootstrap).(*protocol.DaemonConfiguration)
+	authenticated.McpServers = []*protocol.McpServer{{
+		Id: "private-tools",
+		Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{
+			Url:     "https://mcp.example/tools",
+			Headers: map[string]string{"Authorization": "Bearer " + secret},
+		}},
+	}}
+	wantMCP := proto.Clone(authenticated).(*protocol.DaemonConfiguration)
+
+	result, err := manager.Submit(context.Background(), initial.ConfigVersion, authenticated)
+	if err != nil || result.Kind != ConfigApplied {
+		t.Fatalf("same-version authenticated MCP configuration = %+v, %v", result, err)
+	}
+	if len(published) != 1 || !proto.Equal(published[0], &protocol.DaemonConfiguration{McpServers: wantMCP.GetMcpServers()}) {
+		t.Fatal("published MCP configuration did not match the authenticated snapshot")
+	}
+
+	cache.mu.Lock()
+	if len(cache.writes) != 1 {
+		cache.mu.Unlock()
+		t.Fatalf("cache writes = %d, want 1", len(cache.writes))
+	}
+	cacheBytes := append([]byte(nil), cache.writes[0]...)
+	cache.mu.Unlock()
+	if bytes.Contains(cacheBytes, []byte(secret)) || bytes.Contains(cacheBytes, []byte("mcpServers")) {
+		t.Fatal("bootstrap cache contains MCP configuration or its secret")
+	}
+
+	result, err = manager.Submit(context.Background(), initial.ConfigVersion, authenticated)
+	if err != nil || result.Kind != ConfigConfirmed {
+		t.Fatalf("same-version MCP confirmation = %+v, %v", result, err)
+	}
+	if len(published) != 1 {
+		t.Fatalf("PublishMCP calls after confirmation = %d, want 1", len(published))
+	}
+
+	changed := proto.Clone(authenticated).(*protocol.DaemonConfiguration)
+	changed.McpServers[0].GetHttp().Headers["Authorization"] = "Bearer changed-mcp-test-secret"
+	if _, err := manager.Submit(context.Background(), initial.ConfigVersion, changed); err == nil {
+		t.Fatal("same-version MCP secret change was accepted")
+	}
+	if len(published) != 1 {
+		t.Fatalf("PublishMCP calls after rejected secret change = %d, want 1", len(published))
 	}
 }
 

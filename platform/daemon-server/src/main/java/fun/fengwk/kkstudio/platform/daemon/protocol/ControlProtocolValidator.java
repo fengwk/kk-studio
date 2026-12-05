@@ -21,8 +21,11 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -49,6 +52,11 @@ public final class ControlProtocolValidator {
 
   /** 卡片 Daemon 配置中 LSP 单个列表项的字符上限。 */
   public static final int MAX_LSP_ITEM_CHARS = 4096;
+
+  public static final int MAX_MCP_SERVERS = 128;
+  public static final int MAX_MCP_COMMAND_PARTS = 128;
+  public static final int MAX_MCP_SECRET_ENTRIES = 64;
+  public static final int MAX_MCP_SECRET_KEY_CHARS = 256;
 
   private static final Pattern LSP_SERVER_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+$");
   private static final Pattern CONFIG_ERROR_CODE_PATTERN =
@@ -331,6 +339,93 @@ public final class ControlProtocolValidator {
           path + ".proxyUrl",
           true);
     }
+    validateMcpServers(config.getMcpServersList(), path + ".mcpServers");
+  }
+
+  private static void validateMcpServers(List<McpServer> servers, String path) {
+    if (servers.size() > MAX_MCP_SERVERS) {
+      throw new ControlProtocolException(path + " exceeds " + MAX_MCP_SERVERS + " servers");
+    }
+    Set<String> ids = new HashSet<>();
+    for (int index = 0; index < servers.size(); index++) {
+      McpServer server = servers.get(index);
+      String serverPath = path + "[" + index + "]";
+      String id =
+          requireText(true, server.getId(), serverPath + ".id", MAX_LSP_SERVER_ID_CHARS, true);
+      if (!LSP_SERVER_ID_PATTERN.matcher(id).matches()) {
+        throw new ControlProtocolException(serverPath + ".id has invalid syntax");
+      }
+      if (!ids.add(id)) {
+        throw new ControlProtocolException(path + " must not repeat id");
+      }
+      switch (server.getTransportCase()) {
+        case STDIO -> validateMcpStdio(server.getStdio(), serverPath + ".stdio");
+        case HTTP -> validateMcpHttp(server.getHttp(), serverPath + ".http");
+        case TRANSPORT_NOT_SET -> throw new ControlProtocolException(
+            serverPath + ".transport is required");
+      }
+    }
+  }
+
+  private static void validateMcpStdio(McpStdio stdio, String path) {
+    List<String> command = stdio.getCommandList();
+    if (command.isEmpty() || command.size() > MAX_MCP_COMMAND_PARTS) {
+      throw new ControlProtocolException(
+          path + ".command must contain 1.." + MAX_MCP_COMMAND_PARTS + " items");
+    }
+    for (int index = 0; index < command.size(); index++) {
+      String item =
+          requireText(
+              true, command.get(index), path + ".command[" + index + "]", MAX_LSP_ITEM_CHARS, true);
+      if (hasMcpControls(item)) {
+        throw new ControlProtocolException(path + ".command contains control characters");
+      }
+    }
+    validateMcpSecrets(stdio.getEnvMap(), path + ".env");
+  }
+
+  private static void validateMcpHttp(McpHttp http, String path) {
+    String url = requireText(true, http.getUrl(), path + ".url", MAX_CONFIG_URL_CHARS, true);
+    URI uri;
+    try {
+      uri = new URI(url);
+    } catch (URISyntaxException error) {
+      throw new ControlProtocolException(path + ".url must be an HTTP(S) URL");
+    }
+    String scheme = uri.getScheme();
+    if (scheme == null
+        || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))
+        || uri.getHost() == null
+        || uri.getRawUserInfo() != null
+        || uri.getRawQuery() != null
+        || uri.getRawFragment() != null
+        || (uri.getPort() != -1 && (uri.getPort() < 1 || uri.getPort() > 65535))
+        || uri.getRawAuthority().endsWith(":")) {
+      throw new ControlProtocolException(
+          path + ".url must be an HTTP(S) URL without credentials, query or fragment");
+    }
+    validateMcpSecrets(http.getHeadersMap(), path + ".headers");
+  }
+
+  private static void validateMcpSecrets(Map<String, String> values, String path) {
+    if (values.size() > MAX_MCP_SECRET_ENTRIES) {
+      throw new ControlProtocolException(path + " exceeds " + MAX_MCP_SECRET_ENTRIES + " entries");
+    }
+    values.forEach(
+        (key, value) -> {
+          String secretKey =
+              requireText(true, key, path + ".<key>", MAX_MCP_SECRET_KEY_CHARS, true);
+          String secretValue = requireText(true, value, path, MAX_LSP_ITEM_CHARS, false);
+          if (hasMcpControls(secretKey) || hasMcpControls(secretValue)) {
+            throw new ControlProtocolException(path + " contains control characters");
+          }
+        });
+  }
+
+  private static boolean hasMcpControls(String value) {
+    return value.codePoints().anyMatch(Character::isISOControl)
+        || value.indexOf('\u2028') >= 0
+        || value.indexOf('\u2029') >= 0;
   }
 
   private static void validateLspConfiguration(LspConfiguration lsp, String path) {
@@ -570,9 +665,16 @@ public final class ControlProtocolValidator {
     if (call.getArgsCount() > 256) {
       throw new ControlProtocolException("executionCall.args exceeds its limit");
     }
-    for (String argument : call.getArgsList()) {
+    for (int i = 0; i < call.getArgsCount(); i++) {
+      String argument = call.getArgs(i);
       requireText(true, argument, "executionCall.args", 4096, false);
-      if (argument.codePoints().anyMatch(Character::isISOControl)) {
+      boolean multiline = i > 0 && "plugin.call".equals(call.getOperation());
+      if (argument
+          .codePoints()
+          .anyMatch(
+              c ->
+                  Character.isISOControl(c)
+                      && !(multiline && (c == '\r' || c == '\n' || c == '\t')))) {
         throw new ControlProtocolException("executionCall.args contains an invalid argument");
       }
     }

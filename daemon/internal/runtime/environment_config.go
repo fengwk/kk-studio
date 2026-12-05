@@ -1,10 +1,7 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"log/slog"
 	"sync"
@@ -58,29 +55,30 @@ type EnvironmentConfigOptions struct {
 	OnCandidate func(config.DaemonConfig, config.DaemonConfig)
 	OnAborted   func(config.DaemonConfig, config.DaemonConfig)
 	OnApplied   func(config.DaemonConfig, config.DaemonConfig)
-	Report      func(error)
+	// PublishMCP swaps in-memory MCP settings only after the snapshot commits.
+	PublishMCP func([]*protocol.McpServer)
+	Report     func(error)
 }
 
 type configRequest struct {
 	version int64
 	wire    *protocol.DaemonConfiguration
-	content []byte
 	waiters []chan ConfigApplyResult
 }
 
 // EnvironmentConfigRuntime serializes server snapshots and publishes only candidates whose private cache is durable.
 type EnvironmentConfigRuntime struct {
-	options       EnvironmentConfigOptions
-	mu            sync.Mutex
-	current       config.DaemonConfig
-	acceptedBytes []byte
-	initialized   bool
-	closed        bool
-	processing    bool
-	active        *configRequest
-	pending       *configRequest
-	workerDone    chan struct{}
-	cleanupWG     sync.WaitGroup
+	options     EnvironmentConfigOptions
+	mu          sync.Mutex
+	current     config.DaemonConfig
+	accepted    *protocol.DaemonConfiguration
+	initialized bool
+	closed      bool
+	processing  bool
+	active      *configRequest
+	pending     *configRequest
+	workerDone  chan struct{}
+	cleanupWG   sync.WaitGroup
 }
 
 func NewEnvironmentConfigRuntime(options EnvironmentConfigOptions) (*EnvironmentConfigRuntime, error) {
@@ -97,11 +95,7 @@ func NewEnvironmentConfigRuntime(options EnvironmentConfigOptions) (*Environment
 		options.Report = func(error) {}
 	}
 	initial := config.CanonicalConfiguration(configurationOf(options.Initial))
-	content, err := configContent(initial)
-	if err != nil {
-		return nil, err
-	}
-	return &EnvironmentConfigRuntime{options: options, current: options.Initial, acceptedBytes: content}, nil
+	return &EnvironmentConfigRuntime{options: options, current: options.Initial, accepted: initial}, nil
 }
 
 func (r *EnvironmentConfigRuntime) Current() config.DaemonConfig {
@@ -154,16 +148,12 @@ func (r *EnvironmentConfigRuntime) Submit(ctx context.Context, version int64, wi
 		return ConfigApplyResult{Kind: ConfigFailed, Version: version, Code: "VALIDATION_FAILED", Field: "config"}, nil
 	}
 	wire = config.CanonicalConfiguration(wire)
-	content, err := configContent(wire)
-	if err != nil {
-		return ConfigApplyResult{}, err
-	}
 	waiter := make(chan ConfigApplyResult, 1)
 	r.mu.Lock()
-	submission := r.admitSubmissionLocked(version, content, wire, waiter)
+	submission := r.admitSubmissionLocked(version, wire, waiter)
 	r.mu.Unlock()
-	if submission.mismatch != nil {
-		logConfigContentMismatch(version, submission.mismatch, content)
+	if submission.mismatch {
+		slog.Debug("same-version environment configuration content mismatch", "version", version)
 		return ConfigApplyResult{}, errors.New("the same environment config version must not change its content")
 	}
 	if submission.settled {
@@ -182,24 +172,24 @@ func (r *EnvironmentConfigRuntime) Submit(ctx context.Context, version int64, wi
 type submissionOutcome struct {
 	result   ConfigApplyResult
 	settled  bool
-	mismatch []byte
+	mismatch bool
 }
 
 // admitSubmissionLocked answers one snapshot inline when the accepted version already decides it, or
 // attaches its waiter to the in-flight request that will answer it.
-func (r *EnvironmentConfigRuntime) admitSubmissionLocked(version int64, content []byte, wire *protocol.DaemonConfiguration, waiter chan ConfigApplyResult) submissionOutcome {
+func (r *EnvironmentConfigRuntime) admitSubmissionLocked(version int64, wire *protocol.DaemonConfiguration, waiter chan ConfigApplyResult) submissionOutcome {
 	if r.closed {
 		return submissionOutcome{result: ConfigApplyResult{Kind: ConfigFatal, Message: "configuration runtime is closed"}, settled: true}
 	}
-	if version == r.current.ConfigVersion && !bytes.Equal(content, r.acceptedBytes) {
-		return submissionOutcome{mismatch: append([]byte(nil), r.acceptedBytes...)}
+	if version == r.current.ConfigVersion && !matchesAccepted(r.accepted, wire, r.initialized) {
+		return submissionOutcome{mismatch: true}
 	}
 	if result, decided := r.answerFromAcceptedLocked(version); decided {
 		return submissionOutcome{result: result, settled: true}
 	}
 	if request := sameRequest(r.active, r.pending, version); request != nil {
-		if !bytes.Equal(request.content, content) {
-			return submissionOutcome{mismatch: append([]byte(nil), request.content...)}
+		if !proto.Equal(request.wire, wire) {
+			return submissionOutcome{mismatch: true}
 		}
 		request.waiters = append(request.waiters, waiter)
 		return submissionOutcome{}
@@ -218,7 +208,7 @@ func (r *EnvironmentConfigRuntime) admitSubmissionLocked(version int64, content 
 		r.active.waiters = append(r.active.waiters, waiter)
 		return submissionOutcome{}
 	}
-	request := &configRequest{version: version, wire: wire, content: content, waiters: []chan ConfigApplyResult{waiter}}
+	request := &configRequest{version: version, wire: wire, waiters: []chan ConfigApplyResult{waiter}}
 	if r.pending != nil {
 		if r.initialized {
 			r.settleLocked(r.pending, ConfigApplyResult{Kind: ConfigStale, Config: cloneDaemonConfig(r.current)})
@@ -297,14 +287,14 @@ func (r *EnvironmentConfigRuntime) apply(request *configRequest) ConfigApplyResu
 	current := cloneDaemonConfig(r.current)
 	initialized := r.initialized
 	acceptedVersion := r.current.ConfigVersion
-	acceptedBytes := append([]byte(nil), r.acceptedBytes...)
+	accepted := r.accepted
 	closed := r.closed
 	r.mu.Unlock()
 	if closed {
 		return ConfigApplyResult{Kind: ConfigFatal, Message: "configuration runtime is closed"}
 	}
 	if request.version == acceptedVersion {
-		if !bytes.Equal(request.content, acceptedBytes) {
+		if !matchesAccepted(accepted, request.wire, initialized) {
 			return ConfigApplyResult{Kind: ConfigFatal, Message: "the same environment config version must not change its content"}
 		}
 		if initialized {
@@ -385,8 +375,11 @@ func (r *EnvironmentConfigRuntime) persistAndPublish(request *configRequest, pre
 		return ConfigApplyResult{Kind: ConfigFatal, Message: "prepared environment resources could not be published"}
 	}
 	r.current = cloneDaemonConfig(candidate)
-	r.acceptedBytes = append([]byte(nil), request.content...)
+	r.accepted = request.wire
 	r.initialized = true
+	if r.options.PublishMCP != nil {
+		r.options.PublishMCP(request.wire.GetMcpServers())
+	}
 	r.mu.Unlock()
 	r.trackCleanup(cleanup)
 	if err := r.options.Status.ApplyConfiguration(request.version, candidate.ProxyURL); err != nil {
@@ -462,18 +455,14 @@ func (r *EnvironmentConfigRuntime) Close() {
 	r.cleanupWG.Wait()
 }
 
-func configContent(configuration *protocol.DaemonConfiguration) ([]byte, error) {
-	return proto.MarshalOptions{Deterministic: true}.Marshal(configuration)
-}
-
-func logConfigContentMismatch(version int64, accepted, received []byte) {
-	acceptedHash := sha256.Sum256(accepted)
-	receivedHash := sha256.Sum256(received)
-	slog.Debug("same-version environment configuration content mismatch",
-		"version", version,
-		"accepted_sha256", hex.EncodeToString(acceptedHash[:]),
-		"received_sha256", hex.EncodeToString(receivedHash[:]),
-	)
+func matchesAccepted(accepted, incoming *protocol.DaemonConfiguration, initialized bool) bool {
+	if !initialized && len(incoming.GetMcpServers()) != 0 {
+		// The restart cache purposely contains no MCP configuration. Compare
+		// everything else against the cache until the first authenticated snapshot.
+		incoming = proto.Clone(incoming).(*protocol.DaemonConfiguration)
+		incoming.McpServers = nil
+	}
+	return proto.Equal(accepted, incoming)
 }
 
 func configurationOf(value config.DaemonConfig) *protocol.DaemonConfiguration {

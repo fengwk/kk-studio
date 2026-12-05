@@ -332,6 +332,11 @@ public final class DaemonConfigCodec {
     if (servers == null) {
       return null;
     }
+    if (servers.size() > ControlProtocolValidator.MAX_MCP_SERVERS) {
+      throw invalid(
+          "daemonConfig.mcpServers",
+          "must not exceed " + ControlProtocolValidator.MAX_MCP_SERVERS + " servers");
+    }
     Map<String, DaemonMcpServerConfiguration> result = new LinkedHashMap<>();
     servers.forEach(
         (id, server) -> {
@@ -349,12 +354,26 @@ public final class DaemonConfigCodec {
             if (server.getUrl() != null) {
               throw invalid(path + ".url", "is only valid for http servers");
             }
+            if (server.getHeaders() != null) {
+              throw invalid(path + ".headers", "is only valid for http servers");
+            }
+            if (server.getArgs() != null
+                && server.getArgs().size() + 1 > ControlProtocolValidator.MAX_MCP_COMMAND_PARTS) {
+              throw invalid(
+                  path + ".args",
+                  "command must not exceed "
+                      + ControlProtocolValidator.MAX_MCP_COMMAND_PARTS
+                      + " items");
+            }
             validated.setType(type);
             validated.setCommand(command);
             validated.setArgs(list(server.getArgs(), path + ".args", false, false, false));
           } else if ("http".equals(type)) {
             if (server.getCommand() != null || server.getArgs() != null) {
               throw invalid(path, "http servers must not define command or args");
+            }
+            if (server.getEnv() != null) {
+              throw invalid(path + ".env", "is only valid for stdio servers");
             }
             validated.setType(type);
             validated.setUrl(mcpUrl(server.getUrl(), path + ".url"));
@@ -372,11 +391,15 @@ public final class DaemonConfigCodec {
     if (values == null) {
       return null;
     }
+    if (values.size() > ControlProtocolValidator.MAX_MCP_SECRET_ENTRIES) {
+      throw invalid(
+          path, "must not exceed " + ControlProtocolValidator.MAX_MCP_SECRET_ENTRIES + " entries");
+    }
     Map<String, String> result = new LinkedHashMap<>();
     values.forEach(
         (key, value) -> {
           nonblank(key, path + ".<key>");
-          bounded(key, path + ".<key>", 256);
+          bounded(key, path + ".<key>", ControlProtocolValidator.MAX_MCP_SECRET_KEY_CHARS);
           if (value == null) {
             throw invalid(path, "secret values must not be null");
           }
@@ -401,7 +424,9 @@ public final class DaemonConfigCodec {
         || (!uri.getScheme().equalsIgnoreCase("http") && !uri.getScheme().equalsIgnoreCase("https"))
         || uri.getRawUserInfo() != null
         || uri.getRawQuery() != null
-        || uri.getRawFragment() != null) {
+        || uri.getRawFragment() != null
+        || (uri.getPort() != -1 && (uri.getPort() < 1 || uri.getPort() > 65535))
+        || uri.getRawAuthority().endsWith(":")) {
       throw invalid(path, "must be an HTTP(S) URL without credentials, query or fragment");
     }
     bounded(value, path, ControlProtocolValidator.MAX_CONFIG_URL_CHARS);

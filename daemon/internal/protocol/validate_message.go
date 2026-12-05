@@ -1,5 +1,7 @@
 package protocol
 
+import "unicode"
+
 // validateMessage dispatches one envelope payload to the validator for its message family. Case
 // order and rejection messages mirror the control protocol contract shared with Studio.
 func validateMessage(e *Envelope) error {
@@ -95,12 +97,23 @@ func validateExecutionCall(v *ExecutionCall) error {
 	default:
 		return invalid("executionCall.operation is not allowed")
 	}
-	if len(v.Args) > 256 {
+	return ValidateExecutionArguments(v.GetOperation(), v.GetArgs())
+}
+
+// ValidateExecutionArguments checks the control envelope's text argument bounds.
+func ValidateExecutionArguments(operation string, args []string) error {
+	if len(args) > 256 {
 		return invalid("executionCall.args exceeds its limit")
 	}
-	for _, arg := range v.Args {
-		if utf16Length(arg) > 4096 || hasControl(arg) {
-			return invalid("executionCall.args contains an invalid argument")
+	for i, arg := range args {
+		if utf16Length(arg) > 4096 {
+			return invalid("executionCall.args exceeds its limit")
+		}
+		multiline := operation == "plugin.call" && i > 0
+		for _, c := range arg {
+			if unicode.IsControl(c) && !(multiline && (c == '\r' || c == '\n' || c == '\t')) {
+				return invalid("executionCall.args contains an invalid argument")
+			}
 		}
 	}
 	return nil
