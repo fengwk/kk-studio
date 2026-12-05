@@ -8,11 +8,13 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/fengwk/kk-studio/daemon/internal/card"
+	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 )
 
@@ -24,11 +26,14 @@ const help = `Usage: kk-cli <command>
   env      List Environments, copy files or run a command
   mcp      Discover or call host MCP tools
   plugin   Discover or call Plugin tools
+  ide-recovery list|export|archive   Inspect or recover managed IDE drafts
+  --lsp-profiles, --install-lsp, --lsp-config   Manage language servers
+  --version   Print the installed version
 
 Use kk-cli <command> --help for usage.`
 
 var groups = map[string][]string{
-	"daemon":  {"bind --studio <origin> --env <uuid>", "start <name|uuid>"},
+	"daemon":  {"bind --studio <origin> --env <uuid> [--card-root <absolute-dir>]", "start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]", "check <name|uuid> [--card-root <absolute-dir>]"},
 	"space":   {"inspect [--cursor <cursor>]"},
 	"session": {"history [--thread <id>] [--cursor <cursor>]", "export [<session-id>]"},
 	"env":     {"list", "cp --from <env> --to <env> <src> <dst>", "exec --env <env> --workdir <dir> -- <cmd...>"},
@@ -37,7 +42,14 @@ var groups = map[string][]string{
 }
 
 func main() {
+	if code, handled := runInternalCommand(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	if handled, code := runMaintenance(ctx, os.Args[1:], os.Stdout, os.Stderr); handled {
+		stop()
+		os.Exit(code)
+	}
 	err := run(ctx, os.Args[1:], os.Stdout, func() (string, error) {
 		return readBindingCode(ctx, os.Stdin, os.Stderr)
 	})
@@ -51,6 +63,10 @@ func main() {
 func run(ctx context.Context, args []string, out io.Writer, readCode func() (string, error)) error {
 	if len(args) == 0 || (len(args) == 1 && wantsHelp(args[0])) {
 		_, err := fmt.Fprintln(out, help)
+		return err
+	}
+	if len(args) == 1 && args[0] == "--version" {
+		_, err := fmt.Fprintln(out, "kk-cli", config.DaemonVersion)
 		return err
 	}
 	group := args[0]
@@ -87,10 +103,11 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 	case "daemon.bind":
 		flags := quietFlags()
 		studio, id := flags.String("studio", "", ""), flags.String("env", "", "")
+		root := flags.String("card-root", "", "")
 		if err := flags.Parse(operands); err != nil || flags.NArg() != 0 || *studio == "" || *id == "" {
 			return invalid
 		}
-		store, err := userStore()
+		store, err := userStore(*root)
 		if err != nil {
 			return err
 		}
@@ -99,20 +116,27 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 		}
 		_, err = fmt.Fprintln(out, "Environment card bound.")
 		return err
-	case "daemon.start":
-		if len(operands) != 1 || !positional(operands[0]) {
+	case "daemon.start", "daemon.check":
+		if len(operands) == 0 || !positional(operands[0]) {
 			return invalid
 		}
-		store, err := userStore()
+		flags := quietFlags()
+		root := flags.String("card-root", "", "")
+		var distribution string
+		if op == "daemon.start" {
+			flags.StringVar(&distribution, "runtime-dir", "", "")
+		}
+		if err := flags.Parse(operands[1:]); err != nil || flags.NArg() != 0 || (distribution != "" && !filepath.IsAbs(distribution)) {
+			return invalid
+		}
+		store, err := userStore(*root)
 		if err != nil {
 			return err
 		}
-		card, err := store.Open(operands[0])
-		if err != nil {
-			return err
+		if op == "daemon.check" {
+			return store.Check(operands[0])
 		}
-		// The assembled Daemon must hold this lock until all runtime resources have stopped.
-		return errors.Join(errors.New("daemon start is not available yet"), card.Close())
+		return startDaemon(ctx, store, operands[0], distribution)
 	}
 	if !validOperands(op, operands) {
 		return invalid
@@ -135,7 +159,10 @@ func quietFlags() *flag.FlagSet {
 	return flags
 }
 
-func userStore() (card.Store, error) {
+func userStore(root string) (card.Store, error) {
+	if root != "" {
+		return card.NewStoreAt(root)
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return card.Store{}, errors.New("cannot locate the user home directory")

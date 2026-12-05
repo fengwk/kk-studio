@@ -28,7 +28,8 @@ func TestLSPConfigCommandEmitsConfigurationSection(t *testing.T) {
 
 	var out, stderr bytes.Buffer
 	args := []string{"--lsp-config", lsp.TypeScriptProfileID, library}
-	if code := RunCLI(context.Background(), args, Dependencies{}, &out, &stderr); code != 0 || stderr.Len() != 0 {
+	handled, code := runMaintenance(context.Background(), args, &out, &stderr)
+	if !handled || code != 0 || stderr.Len() != 0 {
 		t.Fatalf("lsp config code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
 	}
 	var generated struct {
@@ -66,7 +67,8 @@ func TestLSPConfigCommandRejectsMissingLoginTool(t *testing.T) {
 
 	var out, stderr bytes.Buffer
 	args := []string{"--lsp-config", lsp.TypeScriptProfileID, library}
-	if code := RunCLI(context.Background(), args, Dependencies{}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "LSP configuration unavailable") {
+	handled, code := runMaintenance(context.Background(), args, &out, &stderr)
+	if !handled || code != 1 || !strings.Contains(stderr.String(), "LSP configuration unavailable") {
 		t.Fatalf("lsp config code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "Node.js 18 or later") {
@@ -96,7 +98,8 @@ func TestInstallLSPCommandUsesLoginEnvironmentNPM(t *testing.T) {
 	library := t.TempDir()
 	var out, stderr bytes.Buffer
 	args := []string{"--install-lsp", lsp.TypeScriptProfileID, library}
-	if code := RunCLI(context.Background(), args, Dependencies{}, &out, &stderr); code != 0 || stderr.Len() != 0 {
+	handled, code := runMaintenance(context.Background(), args, &out, &stderr)
+	if !handled || code != 0 || stderr.Len() != 0 {
 		t.Fatalf("lsp install code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
 	}
 	if !strings.Contains(out.String(), "Installed "+lsp.TypeScriptProfileID) {

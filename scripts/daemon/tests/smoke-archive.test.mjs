@@ -13,7 +13,7 @@ const SCRIPT = path.join(ROOT, 'scripts/daemon/smoke-archive.sh')
 const WINDOWS_SCRIPT = path.join(ROOT, 'scripts/daemon/smoke-archive.ps1')
 const HOST = os.platform() === 'darwin' ? 'macos' : 'linux'
 const ARCH = ['arm64', 'aarch64'].includes(os.arch()) ? 'arm64' : 'amd64'
-const ARCHIVE_NAME = `kk-studio-daemon-v1.0.0-${HOST}-${ARCH}.tar.gz`
+const ARCHIVE_NAME = `kk-cli-v1.0.0-${HOST}-${ARCH}.tar.gz`
 const UNIX_HOST = ['linux', 'darwin'].includes(os.platform())
 const EXTENSION_FILES = ['extension.cjs', 'bridge.cjs', 'documents.cjs', 'framing.cjs', 'host-actions.cjs', 'package.json']
 const RIPGREP_PACKAGE = 'runtime/code-server/lib/vscode/node_modules/@vscode/ripgrep-universal'
@@ -57,8 +57,8 @@ function withArchive(body, {
     ]
     if (binary) {
       members.push({
-        name: 'kk-studio-daemon',
-        content: '#!/bin/sh\ncase "$1" in --version) echo "kk-studio-daemon 1.0.0";; --check-config) echo "ok";; *) exit 2;; esac\n',
+        name: 'kk-cli',
+        content: '#!/bin/sh\ncase "$1" in --version) echo "kk-cli 1.0.0";; --help) exit 0;; *) exit 2;; esac\n',
         mode: 0o755,
       })
     }
@@ -167,7 +167,7 @@ test('Unix smoke rejects absent or incorrect managed contributions and wiring', 
 test('Unix smoke still requires the Daemon executable and IDE extension runtime files', { skip: !UNIX_HOST }, () => {
   withArchive(({ archive }) => {
     const result = run(archive)
-    assert.match(result.stderr, /archive is missing executable kk-studio-daemon/)
+    assert.match(result.stderr, /archive is missing executable kk-cli/)
   }, { binary: false })
   withArchive(({ archive }) => {
     const result = run(archive)

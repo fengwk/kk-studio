@@ -171,8 +171,7 @@ bin 目录置于 PATH 首位，不依赖 runner 默认版本。本地运行 [scr
 在仓库根运行 `node --test scripts/daemon/tests/*.test.mjs`，覆盖 Unix/Windows 安装器契约、受管更新、
 下载校验、发布打包和归档验收。Unix PTY 用例需要宿主 `python3`：它只用标准库 `pty` 让安装器在真实
 TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行时不依赖 Python。Fixtures 替代网络与服务管理命令，
-验证 SHA256 校验、文件替换、暂存输入校验、显式版本与归档版本匹配、daemon `--check-config` 失败时保留
-现有安装、受管身份判定、覆盖安装替换，以及卸载只移除受管服务与程序。安装器不构建 Daemon。
+验证 SHA256 校验、文件替换、显式版本与归档版本匹配、按卡片 UUID 管理安装、受管身份判定、覆盖安装替换，以及卸载只移除受管服务与程序。安装器不构建 Daemon；发行版以唯一可执行文件 `kk-cli` 为载荷，安装后绑定卡片并由 `kk-cli daemon start <name|uuid>` 启动。
 
 [scripts/daemon/prepare-release.sh](../../scripts/daemon/prepare-release.sh) 根据[运行时清单](../../daemon/runtime-manifest.json)
 选择固定的 code-server `4.146.0-kk.1` 上游资产：Linux AMD64/ARM64、macOS AMD64/ARM64、Windows AMD64。
@@ -448,6 +447,12 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 | `--level L1\|L2\|L3\|L4\|L5` | 过滤 API level，可重复；UI 不受此过滤器影响 |
 | `--list` / `--docs` | 列出完整已注册的 API case、level 和 `requires`；`--docs` 另打印逐项契约。不启动栈或运行 case，也不列出 UI case。与 `--real-model` 并用时仍展示完整 inventory，不因模型选择裁剪清单 |
 
+### 双节点 `--distributed` 的卡片准备
+
+分布式 Compose 需要由操作者在运行前准备三张已绑定卡片，分别指定 `DISTRIBUTED_CARD_ROOT_A`、`DISTRIBUTED_CARD_ROOT_B`、`DISTRIBUTED_CARD_ROOT_C`。每个根目录独立、owner-private，只包含各自 Environment UUID 的卡片；每张卡片在不同的隔离 HOME 下通过 `kk-cli daemon bind --studio <trusted-https-origin> --env <uuid> --card-root <absolute-root>` 预先绑定。origin 必须从宿主与对应容器可达，内部 Compose HTTP App 地址不属于可用于 bind 的可信 HTTPS 通道。不得配置或传递 registration token 环境变量。
+
+对应身份变量为 `DISTRIBUTED_ENV_A_ID` / `_B_ID` / `_C_ID` 与 `DISTRIBUTED_ENV_A_NAME` / `_B_NAME` / `_C_NAME`；默认值分别是 ID `33333333-3333-3333-3333-333333333333`、`44444444-4444-4444-4444-444444444444`、`55555555-5555-5555-5555-555555555555`，名称 `distributed-a`、`distributed-b`、`distributed-c`。启动器先验证三份卡片 root、UUID/名称及 HTTPS trust anchor，再检查 Compose，按需构建镜像并启动服务，等待两个 App health 后等待三张卡片 READY。`--skip-build` 不跳过这些前置校验与就绪检查。完整端口与网络拓扑见[部署与运行](deployment.md#deploydistributed双节点零-app-to-app-网络栈)。
+
 API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
 
 默认 L1 覆盖工作区会话创建、同会话分支与跨会话分叉（`thread.workspace_session_branch_fork`），以及 Environment 绑定码签发、无 Cookie 的绑定兑换成功与同码重放拒绝（`environment.bind_code_install_scripts`）、定时任务立即运行与记录分页、Session/Canvas 附件持有校验、同源附件流及双用户隔离。共享 Workspace 的授权验收区分管理员、已分配成员和非成员，并核对成员变化后的列表刷新和撤权；具体已注册用例以矩阵输出为准。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。`thread.queued_command_batch` 使用本地受控 Provider mock 验证 workspace `threads` 事件的目录版本及公开 Thread 摘要。`canvas.storage_upload_contract` 还验证 MinIO 预签名响应的附件模式、UTF-8 文件名和拒绝未经授权的取址。L3 真实分支先在工作区创建空闲分支，再通过 Thread 命令批续写。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出
@@ -483,18 +488,16 @@ Backend 只连接本次 Compose 项目创建的数据库 `kk_studio_e2e_matrix` 
 `E2E_WORK_DIR` 默认 `runtime/e2e`；工具 case 的任务工作目录默认是其下的 `environment`（fixture
 路径与 Tool 调用的 `workdir` 都由它派生，不是 Daemon 配置），可由 `DAEMON_ENV_ROOT` 覆盖。
 
-`--with-tools` 会启动一个绑定卡片的 Daemon，卡片选择器与矩阵参数是两个开关：
+`--with-tools` 会启动一个绑定卡片的 Daemon。每次 E2E run 使用独立 `DAEMON_CARD_HOME`（默认位于 `$E2E_WORK_DIR` 下）与原生卡片根；如果对应 UUID 卡片尚不存在，脚本先通过绑定码 helper 签发一次性码，再经 stdin 交给 `kk-cli daemon bind`，然后以前台管理之外的进程运行 `kk-cli daemon start <UUID> --card-root <card-root>` 并等待 READY。绑定使用当前本机 E2E Studio URL；这不是 distributed/reliability 容器的内部 HTTP bind 流程。
 
 | 变量 | 默认 | 作用 |
 | --- | --- | --- |
-| `DAEMON_ENV_NAME` | `tool-e2e` | 矩阵的 `--daemon-env`：tool case 断言卡片名，并作为未显式指定选择器时的默认卡片名 |
-| `DAEMON_ENVIRONMENT_NAME` | `$DAEMON_ENV_NAME` | Daemon 启动时按名字定位卡片 |
-| `DAEMON_ENVIRONMENT_ID` | 空 | 按卡片 UUID 定位；与 `DAEMON_ENVIRONMENT_NAME` 同时给出时以它为准 |
+| `DAEMON_ENV_NAME` | `tool-e2e` | 矩阵的 `--daemon-env`，供 Tool case 按卡片名称匹配 |
+| `DAEMON_ENVIRONMENT_ID` | `11111111-1111-1111-1111-111111111111` | 原生卡片 UUID selector |
+| `DAEMON_CARD_HOME` | `$E2E_WORK_DIR/daemon-home-<stack-suffix>` | 本次 E2E 使用的隔离 HOME；可覆盖 |
+| `DAEMON_ENV_ROOT` | `$E2E_WORK_DIR/environment` | Tool case 工作目录，不是卡片数据根 |
 
-三者指向同一张卡片才能让 `daemon.ready` 与真实 Tool case 对上；只改 `DAEMON_ENV_NAME` 而不改
-选择器，Daemon 会从另一张卡片启动，矩阵读不到 READY。Daemon 的配置缓存由
-`lib/daemon-bootstrap.sh` 在 `runtime/e2e/daemon` 物化，安装与容器内选择器的区别见
-[Environment Daemon](environment-daemon.md)。
+`DAEMON_ENV_NAME` 与 UUID 对应同一张已绑定卡片；否则 `daemon.ready` 与 Tool case 无法对上。CLI 的 `--card-root` 跟在 selector 后。
 
 `--ui` 除执行工作区 smoke（`ui.workspace.smoke`）、环境管理页契约（`ui.environments.page_loads`）及带参数门禁的 Canvas/真实模型用例（`--with-canvas-function` / `--real` / `--with-tools`）外，还运行覆盖 Composer、Thread 重载恢复、Debug、Footer、多窗格隔离与 Settings CAS 的工作区 UI 回归矩阵。
 其中 `ui.workspace.smoke` 通过登录表单以 E2E 管理员账号登录（不打印密码），进入工作区并在默认新会话窗格配置临时默认 Agent（绑定本地离线
@@ -657,8 +660,7 @@ XML 检查不是通用语法验证器，不能把这道门禁称为任意畸形 
 
 先把 `<case-id>` 替换为 inventory 中的实际值；`case-reset` 最后一项可选 `pi` 或 `pi-base`。
 `snapshot` 不猜测宿主目录，`PI_ANCHOR` 和 `PI_BASE_ANCHOR` 都必须显式指向 clean Git worktree。
-`tool-smoke` 在 Daemon 容器内用发行的 Daemon 可执行文件对入口物化的配置运行
-`--check-config`，验证镜像中的可执行文件和运行配置；find/grep 与子进程行为由 daemon 单元测试覆盖。
+`kk-cli` 是该栈唯一的 Daemon 可执行文件，服务入口使用卡片选择式 `kk-cli daemon start <name|uuid>`。容器内卡片创建与授权引导遵循私有卡片绑定流程。
 
 真实 Agent runner 只在显式执行时调用 Provider：
 
@@ -781,7 +783,7 @@ Netty、Jackson 2/3 与 Kotlin BOM 在 Boot BOM 前导入，以 Maven 首次声�
 | 镜像 | Dockerfile | 默认 tag | 覆盖变量 |
 | --- | --- | --- | --- |
 | App | [`deploy/local/Dockerfile`](../../deploy/local/Dockerfile) | `kk-studio-app:supply-chain` | `SUPPLY_CHAIN_APP_IMAGE` |
-| Daemon | [`deploy/reliability/daemon.Dockerfile`](../../deploy/reliability/daemon.Dockerfile) | `kk-studio-daemon:supply-chain` | `SUPPLY_CHAIN_DAEMON_IMAGE` |
+| Daemon | [`deploy/reliability/daemon.Dockerfile`](../../deploy/reliability/daemon.Dockerfile) | `kk-cli:supply-chain` | `SUPPLY_CHAIN_DAEMON_IMAGE` |
 
 App 镜像 smoke 在默认 non-root user 下检查 Java、`ffmpeg`、`ffprobe`、`kk-studio-heif-probe` 与 `curl`。Daemon 的多平台编译、单元测试与 IDE 扩展测试见 [`daemon/README.md`](../../daemon/README.md) 和上方定向检查表。Daemon 发布归档、容器镜像与供应链 gate 由发布流程维护；其镜像资产和扫描报告不能替代当前 Go 源码树中的测试结果。
 

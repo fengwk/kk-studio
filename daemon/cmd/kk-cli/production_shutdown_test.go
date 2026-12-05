@@ -6,24 +6,32 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/card"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 )
 
 // The directory lock protects the whole daemon lifetime, so a second daemon must still fail to take
 // over the environment while the process supervisor is stopping managed children.
 func TestProductionShutdownReleasesDirectoryLockAfterProcessSupervision(t *testing.T) {
-	directory := filepath.Join(t.TempDir(), "daemon")
+	home := t.TempDir()
+	if err := installLifecycleCard(home); err != nil {
+		t.Fatal(err)
+	}
+	cardRoot := filepath.Join(home, ".kk-studio", "environments")
+	directory := filepath.Join(cardRoot, "123e4567-e89b-42d3-a456-426614174000")
+	store, err := card.NewStoreAt(cardRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var probeErr error
 	startSupervision := func(*error) (native.UpdateSupervisor, func(), error) {
 		return inertSupervisor{}, func() { probeErr = probeDirectoryLock(directory) }, nil
 	}
-	// An invalid proxy fails startup right after both process-lifetime resources are held, so the
-	// release order is observable without starting a managed service.
-	invalidProxy := "http://127.0.0.1"
-	err := (productionRuntime{}).run(context.Background(), config.DaemonConfig{DataDir: directory, EnvironmentID: "123e4567-e89b-42d3-a456-426614174000", ProxyURL: &invalidProxy}, startSupervision)
+	// This supervisor intentionally lacks DescendantTracker: startup fails after it and the card
+	// lock have been acquired, allowing cleanup to probe the lock before it is released.
+	err = runCard(context.Background(), store, "Lifecycle", "", startSupervision)
 	if err == nil {
-		t.Fatal("production startup accepted an invalid proxy configuration")
+		t.Fatal("production startup unexpectedly passed the missing descendant tracker")
 	}
 	if !errors.Is(probeErr, native.ErrDirectoryLockBusy) {
 		t.Fatalf("directory lock probe during process supervision shutdown = %v, want the lock to still be held", probeErr)

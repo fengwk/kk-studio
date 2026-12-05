@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Official-release-only, per-environment installer for the Environment Daemon.
 # One installation is one Studio card: every managed path and OS service is scoped by its
-# canonical environment UUID. Bash 3.2 / GNU and BSD utilities. JSON semantics belong to the
-# downloaded daemon preflight; this script enforces the installation envelope only.
+# canonical environment UUID. Bash 3.2 / GNU and BSD utilities. Card semantics are validated by
+# the downloaded kk-cli daemon check command.
 set -euo pipefail
 umask 077
 
 RELEASE_BASE=https://github.com/fengwk/kk-studio/releases
-SERVICE_PREFIX=kk-studio-daemon
-LAUNCHD_PREFIX=fun.fengwk.kkstudio.environment-daemon
+SERVICE_PREFIX=kk-cli
+LAUNCHD_PREFIX=fun.fengwk.kkstudio.kk-cli
 UNIT_MARKER='# Managed by scripts/daemon/install.sh'
 PLIST_MARKER='<!-- Managed by scripts/daemon/install.sh -->'
 UUID_PATTERN='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -19,15 +19,11 @@ ACTION_LABEL=安装
 ENV_ID=
 VERSION=
 VERSION_JSON=null
-CONFIG_FILE=
-TOKEN_FILE=
 SEEN_OPTIONS=
 HOST_OS=
 INSTALL_ROOT=
 ENV_ROOT=
 INSTALLED_LIB=
-INSTALLED_CONFIG=
-INSTALLED_TOKEN=
 WORK_DIR=
 PREVIOUS_LIB=
 WORK_STARTED=false
@@ -61,27 +57,25 @@ VERIFY_STABLE_SECONDS=${DAEMON_VERIFY_STABLE_SECONDS:-3}
 
 usage() {
   cat <<'EOF'
-Usage: bash install.sh install --environment-id <UUID> --version <version> \
-                                --config-file <absolute daemon.json> --token-file <absolute daemon.token>
-       bash install.sh update --environment-id <UUID> --version <version>
-       bash install.sh status --environment-id <UUID>
-       bash install.sh uninstall --environment-id <UUID>
+Usage: bash install.sh install --env <UUID> --version <version>
+       bash install.sh update --env <UUID> --version <version>
+       bash install.sh status --env <UUID>
+       bash install.sh uninstall --env <UUID>
        bash install.sh help
 
 Installs, updates, inspects or removes the official Environment Daemon of exactly one Studio
-card. The canonical --environment-id UUID scopes the installation directory and the OS service;
-two cards of the same user never share a service, a program directory or an operation lock.
+card. The canonical --env UUID scopes the installation directory and the OS service; two cards
+of the same user never share a service, a program directory or an operation lock.
 
-install is the only bootstrap/overwrite command. update replaces only the program and the
-service definition of an existing installation: it reads the current daemon.json, re-validates
-it after the service has stopped and never accepts or writes a configuration or token.
+install and update replace only the program and service definition after `kk-cli daemon check`
+validates the already-bound card. No card configuration or credentials are accepted or written.
 The release must be named explicitly by --version; no mutable "latest" release is resolved.
 
 Fixed layout (0700 directories, 0600 files):
-  ~/.kk-studio/environments/<environment-id>/{daemon.json,daemon.token,daemon.lock,install.lock,
+  ~/.kk-studio/environments/<environment-id>/{daemon.lock,install.lock,
   lib/,ide/,skills/,.work/,last-operation.json}
 
-Service logs on Linux: journalctl --user -u kk-studio-daemon-<environment-id>.service
+Service logs on Linux: journalctl --user -u kk-cli-<environment-id>.service
 Service logs on macOS: daemon.stdout.log and daemon.stderr.log in the environment directory.
 
 Installation operations are serialized by a kernel lock (install.lock) held through a separate
@@ -146,17 +140,6 @@ check_file() {
   mode=$(file_mode "$path")
   (( (8#$mode & 8#400) != 0 )) || fail "must be readable by its owner: $path"
 }
-check_input() {
-  local path=$1 maximum=$2 size
-  check_private_directory "${path%/*}"
-  check_file "$path" true
-  check_input_size "$path" "$maximum"
-}
-check_input_size() {
-  local size
-  size=$(wc -c <"$1")
-  (( size > 0 && size <= $2 )) || fail "input is empty or exceeds size limit: $1"
-}
 ensure_private_root() {
   local path=$1
   if [ ! -e "$path" ]; then mkdir -m 0700 "$path" || fail "无法创建受管目录。"; fi
@@ -170,14 +153,14 @@ check_managed_paths() {
   for path in "$INSTALLED_LIB" "$ENV_ROOT/ide" "$ENV_ROOT/skills" "$WORK_DIR"; do
     check_private_directory "$path"
   done
-  for path in "$INSTALLED_CONFIG" "$INSTALLED_TOKEN" "$LAST_OPERATION" "$STDOUT_LOG" "$STDERR_LOG"; do
+  for path in "$LAST_OPERATION" "$STDOUT_LOG" "$STDERR_LOG"; do
     if [ -e "$path" ] || [ -L "$path" ]; then check_file "$path" true; fi
   done
 }
 
 validate_environment_id_value() {
   [[ $1 =~ $UUID_PATTERN ]] ||
-    fail "--environment-id must be a canonical lowercase UUID (value not echoed)"
+    fail "--env must be a canonical lowercase UUID (value not echoed)"
   ENV_ID=$1
 }
 validate_version() { [[ $VERSION =~ $VERSION_PATTERN ]] || fail "invalid version"; }
@@ -304,7 +287,7 @@ cleanup() {
     echo "${ACTION_LABEL}失败 [${PHASE}]：${failure:-该阶段操作未完成。}" >&2
     if [ "$RECOVERY_REQUIRED" = true ] && needs_program_restore; then
       echo "当前程序目录缺失，未清理恢复目录：$PREVIOUS_LIB" >&2
-      printf '下一步：修正恢复目录或其父目录的问题后，重新执行 bash install.sh update --environment-id %s --version <version>；不要删除 .work。\n' "$ENV_ID" >&2
+      printf '下一步：修正恢复目录或其父目录的问题后，重新执行 bash install.sh update --env %s --version <version>；不要删除 .work。\n' "$ENV_ID" >&2
     elif [ "$published" = true ]; then
       echo "新程序已发布；未自动回滚，请检查服务状态。" >&2
     elif [ "$STOP_ATTEMPTED" = true ]; then
@@ -367,10 +350,8 @@ require_ownership() {
     case "$mode" in '' | *[!0-7]*) ownership_conflict "cannot interpret definition permissions" ;; esac
     (( (8#$mode & 8#022) == 0 )) || ownership_conflict "definition is group/other writable"
     check_file "$SERVICE_PATH" false
-    grep -Fq -- "$INSTALLED_LIB/kk-studio-daemon" "$SERVICE_PATH" ||
+    grep -Fq -- "$INSTALLED_LIB/kk-cli" "$SERVICE_PATH" ||
       ownership_conflict "definition does not run this environment program"
-    grep -Fq -- "$INSTALLED_CONFIG" "$SERVICE_PATH" ||
-      ownership_conflict "definition does not use this environment configuration"
   elif [ "$HOST_OS" = Darwin ] && launchd_loaded; then
     ownership_conflict "job is loaded but its definition is absent"
   elif [ "$HOST_OS" = Linux ] && [ -n "$fragment" ]; then
@@ -429,7 +410,7 @@ download_daemon() {
   echo "版本：${RELEASE_TAG}；平台：${RELEASE_OS}-${RELEASE_ARCH}" >&2
   stage '3/7 下载归档' download
   bootstrap_directory
-  asset="kk-studio-daemon-$RELEASE_TAG-$RELEASE_OS-$RELEASE_ARCH.tar.gz"
+  asset="kk-cli-$RELEASE_TAG-$RELEASE_OS-$RELEASE_ARCH.tar.gz"
   DOWNLOADED_ARCHIVE="$BOOTSTRAP_DIR/$asset"
   checksum="$DOWNLOADED_ARCHIVE.sha256"
   release_curl --archive --output "$DOWNLOADED_ARCHIVE" "$RELEASE_BASE/download/$RELEASE_TAG/$asset" ||
@@ -448,45 +429,10 @@ download_daemon() {
   expected=$(printf '%s' "$expected" | tr 'A-F' 'a-f')
   [ "${actual%% *}" = "$expected" ] || fail "校验失败：SHA256 与正式版本不一致。"
 }
-# 配置信封检查：旧平铺 JSON 与其它卡片的配置都必须在停止服务前被拒绝。退出码 3 专门表示
-# UUID 不匹配；daemonConfig 的内部规则由发行归档的 --check-config 负责。
-check_config_envelope() {
-  local file=$1
-  early_input_check "$file"
-  grep -Eq "\"environmentId\"[[:space:]]*:[[:space:]]*\"$ENV_ID\"" "$file" ||
-    fail "配置属于另一张环境卡片；未改动现有安装。"
-}
-early_input_check() {
-  local file=$1
-  grep -Fq '"environmentId"' "$file" && grep -Fq '"daemonConfig"' "$file" &&
-    grep -Fq '"version"' "$file" ||
-    fail "配置格式不是当前版本；未改动现有安装。"
-}
-preflight_failure_detail() {
-  local line
-  while IFS= read -r line; do
-    case "$line" in
-      'Invalid daemon configuration:'*)
-        line=${line%$'\r'}
-        case "$line" in *[[:cntrl:]]*) return 1 ;; esac
-        (( ${#line} <= 512 )) || line=${line:0:512}
-        printf '%s' "$line"
-        return 0
-        ;;
-    esac
-  done <"$BOOTSTRAP_DIR/preflight.log"
-  return 1
-}
-run_check_config() {
-  local binary=$1 config=$2 output detail
-  if ! "$binary" --check-config "$config" >"$BOOTSTRAP_DIR/preflight.log" 2>&1; then
-    detail=$(preflight_failure_detail) &&
-      fail "配置校验失败：$detail 现有安装未改动。"
-    fail "配置校验失败：daemon.json 与同目录 daemon.token 未通过校验。现有安装未改动。"
-  fi
-  output=$(cat "$BOOTSTRAP_DIR/preflight.log")
-  [ "$output" = "Daemon configuration is valid" ] ||
-    fail "配置校验失败：--check-config 输出无法识别。现有安装未改动。"
+run_daemon_check() {
+  local binary=$1
+  "$binary" daemon check "$ENV_ID" >"$BOOTSTRAP_DIR/preflight.log" 2>&1 ||
+    fail "kk-cli daemon check $ENV_ID failed; the existing service and program are unchanged."
 }
 extract_release() {
   local paths path version_output
@@ -499,34 +445,18 @@ extract_release() {
   done <<<"$paths"
   mkdir -p "$BOOTSTRAP_DIR/extract"
   tar -xzf "$DOWNLOADED_ARCHIVE" -C "$BOOTSTRAP_DIR/extract" || fail "校验失败：发行归档无法解包。"
-  STAGED_BINARY="$BOOTSTRAP_DIR/extract/kk-studio-daemon"
+  STAGED_BINARY="$BOOTSTRAP_DIR/extract/kk-cli"
   [ -x "$STAGED_BINARY" ] || fail "校验失败：发行归档缺少 Daemon 可执行文件。"
   [ -f "$BOOTSTRAP_DIR/extract/runtime/code-server/out/node/entry.js" ] ||
     fail "校验失败：发行归档缺少 code-server 入口。"
   [ -f "$BOOTSTRAP_DIR/extract/runtime-manifest.json" ] || fail "校验失败：发行归档缺少运行时清单。"
   version_output=$("$STAGED_BINARY" --version 2>&1) || fail "校验失败：下载的发行归档无法执行。"
-  [ "$version_output" = "kk-studio-daemon $VERSION" ] || fail "daemon --version does not match resolved release tag"
-}
-stage_release_inputs() {
-  local source_config=$1 source_token=$2
-  check_input "$source_config" 1048576
-  check_input "$source_token" 16384
-  mkdir -p "$BOOTSTRAP_DIR/inputs"
-  chmod 0700 "$BOOTSTRAP_DIR/inputs"
-  cp "$source_config" "$BOOTSTRAP_DIR/inputs/daemon.json" || fail "无法暂存环境配置。"
-  cp "$source_token" "$BOOTSTRAP_DIR/inputs/daemon.token" || fail "无法暂存环境凭据。"
-  chmod 0600 "$BOOTSTRAP_DIR/inputs/daemon.json" "$BOOTSTRAP_DIR/inputs/daemon.token"
-  STAGED_CONFIG="$BOOTSTRAP_DIR/inputs/daemon.json"
-  STAGED_TOKEN="$BOOTSTRAP_DIR/inputs/daemon.token"
-  check_input_size "$STAGED_CONFIG" 1048576
-  check_input_size "$STAGED_TOKEN" 16384
-  check_config_envelope "$STAGED_CONFIG"
-  run_check_config "$STAGED_BINARY" "$STAGED_CONFIG"
+  [ "$version_output" = "kk-cli $VERSION" ] || fail "kk-cli --version does not match resolved release tag"
 }
 # 独立管理副本让安装操作锁 helper 在可执行文件被替换时仍能存活。
 prepare_management_copy() {
-  local source=$1 binary=kk-studio-daemon
-  if [ "$RELEASE_OS" = windows ]; then binary=kk-studio-daemon.exe; fi
+  local source=$1 binary=kk-cli
+  if [ "$RELEASE_OS" = windows ]; then binary=kk-cli.exe; fi
   MGMT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kk-studio-managed.XXXXXXXX") ||
     fail "无法创建独立管理副本。"
   chmod 0700 "$MGMT_DIR"
@@ -543,7 +473,7 @@ hold_install_lock() {
   errors="$BOOTSTRAP_DIR/helper.err"
   HELPER_FIFO="$BOOTSTRAP_DIR/helper.stdin"
   mkfifo -m 600 "$HELPER_FIFO" || fail "无法创建安装操作锁管道。"
-  "$MGMT_DIR/kk-studio-daemon" __lock-helper hold "$ENV_ROOT" \
+  "$MGMT_DIR/kk-cli" install-lock hold "$ENV_ROOT" \
     <"$HELPER_FIFO" >"$ready" 2>"$errors" &
   HELPER_PID=$!
   exec 9>"$HELPER_FIFO" || fail "无法打开安装操作锁管道。"
@@ -597,7 +527,7 @@ stop_service_and_wait() {
     fi
   fi
   PHASE_CODE=wait-lock
-  "$MGMT_DIR/kk-studio-daemon" __lock-helper wait "$ENV_ROOT" "$VERIFY_TIMEOUT_SECONDS" ||
+  "$MGMT_DIR/kk-cli" install-lock wait "$ENV_ROOT" "$VERIFY_TIMEOUT_SECONDS" ||
     status=$?
   case "$status" in
     0) ;;
@@ -625,9 +555,31 @@ escape_exec_argument() {
   value=${value//\$/$dollar_escape}
   printf '"%s"' "$value"
 }
+check_path_directory() {
+  local path=$1
+  [ ! -L "$path" ] || fail "symbolic link PATH directory is unsafe: $path"
+  [ -d "$path" ] || fail "must be a PATH directory: $path"
+  check_metadata "$path" 8#022
+}
+install_path_link() {
+  local directory="$HOME/.local/bin" link="$HOME/.local/bin/kk-cli" target="$INSTALLED_LIB/kk-cli"
+  if [ -e "$HOME/.local" ] || [ -L "$HOME/.local" ]; then check_path_directory "$HOME/.local"; fi
+  mkdir -p "$directory" || fail "无法创建用户 PATH 目录。"
+  check_path_directory "$HOME/.local"
+  check_path_directory "$directory"
+  if [ -L "$link" ]; then
+    [ "$(readlink "$link")" = "$target" ] || return 0
+  elif [ -e "$link" ]; then
+    return 0
+  fi
+  if ! ln -s "$target" "$link" 2>/dev/null; then
+    if [ -L "$link" ] || [ -e "$link" ]; then return 0; fi
+    fail "无法创建 kk-cli PATH 链接。"
+  fi
+}
 stage_service() {
-  local daemon_binary="$INSTALLED_LIB/kk-studio-daemon"
-  local arguments=("$daemon_binary" --config "$INSTALLED_CONFIG") argument line=
+  local daemon_binary="$INSTALLED_LIB/kk-cli"
+  local arguments=("$daemon_binary" daemon start "$ENV_ID" --runtime-dir "$INSTALLED_LIB") argument line=
   if [ "$HOST_OS" = Linux ]; then
     for argument in "${arguments[@]}"; do line="$line $(escape_exec_argument "$argument")"; done
     cat >"$BOOTSTRAP_DIR/service" <<EOF
@@ -649,7 +601,7 @@ TimeoutStopSec=30
 KillMode=mixed
 UMask=0077
 NoNewPrivileges=yes
-SyslogIdentifier=kk-studio-daemon-$ENV_ID
+SyslogIdentifier=kk-cli-$ENV_ID
 
 [Install]
 WantedBy=default.target
@@ -680,17 +632,6 @@ stage_publish_file() {
   cp "$source" "$STAGED_FILE" || fail "无法复制待发布文件。"
   chmod "$mode" "$STAGED_FILE" || fail "无法设置待发布文件权限。"
 }
-# 配置与凭据必须按最终文件名成对暂存在同一个私有目录：真实 daemon 预检从配置同目录读取
-# daemon.token，临时文件名会让它读到旧凭据（重装）或不存在（首装）。
-stage_named_file() {
-  local source=$1 directory=$2 name=$3 mode=$4
-  mkdir -p "$directory"
-  chmod 0700 "$directory" || fail "无法设置待发布目录权限。"
-  STAGED_FILE="$directory/$name"
-  TEMP_PATHS+=("$STAGED_FILE")
-  cp "$source" "$STAGED_FILE" || fail "无法复制待发布文件。"
-  chmod "$mode" "$STAGED_FILE" || fail "无法设置待发布文件权限。"
-}
 # .work 是本卡片唯一暂存区。清理残留前必须在锁内恢复尚未被替换的旧程序。
 # 新旧 lib 位于同一文件系统，发布和恢复都使用 rename。
 stage_program() {
@@ -703,7 +644,7 @@ stage_program() {
   tar -xzf "$WORK_DIR/archive.tar.gz" -C "$WORK_DIR/lib" ||
     fail "无法在卡片暂存区解包发行归档。"
   rm -f "$WORK_DIR/archive.tar.gz"
-  [ -x "$WORK_DIR/lib/kk-studio-daemon" ] ||
+  [ -x "$WORK_DIR/lib/kk-cli" ] ||
     fail "暂存程序不完整。"
 }
 publish_program() {
@@ -754,48 +695,23 @@ cmd_install_arguments() {
   local option value
   while [ $# -gt 0 ]; do
     option=$1
-    case "$option" in
-      --environment-id | --version | --config-file | --token-file) ;;
-      *) fail "unknown option (value not echoed)" ;;
-    esac
+    case "$option" in --env | --version) ;; *) fail "unknown option (value not echoed)" ;; esac
     case "$SEEN_OPTIONS" in *"|$option|"*) fail "duplicate option: $option" ;; esac
     SEEN_OPTIONS="$SEEN_OPTIONS|$option|"
     [ $# -ge 2 ] || fail "missing value for $option"
     value=$2
     [ -n "$value" ] || fail "missing value for $option"
     case "$option" in
-      --environment-id) validate_environment_id_value "$value" ;;
+      --env) validate_environment_id_value "$value" ;;
       --version) VERSION=$value ;;
-      --config-file) absolute_path "$value" "$option"; CONFIG_FILE=$value ;;
-      --token-file) absolute_path "$value" "$option"; TOKEN_FILE=$value ;;
     esac
     shift 2
   done
-  [ -n "$ENV_ID" ] && [ -n "$VERSION" ] && [ -n "$CONFIG_FILE" ] && [ -n "$TOKEN_FILE" ] ||
-    fail "install requires --environment-id, --version, --config-file and --token-file"
+  [ -n "$ENV_ID" ] && [ -n "$VERSION" ] || fail "install requires --env and --version"
   validate_version
-  [ "${CONFIG_FILE##*/}" = daemon.json ] && [ "${TOKEN_FILE##*/}" = daemon.token ] &&
-    [ "${CONFIG_FILE%/*}" = "${TOKEN_FILE%/*}" ] || fail "inputs must be sibling daemon.json and daemon.token"
 }
 cmd_update_arguments() {
-  local option value
-  while [ $# -gt 0 ]; do
-    option=$1
-    case "$option" in --environment-id | --version) ;; *) fail "unknown option (value not echoed)" ;; esac
-    case "$SEEN_OPTIONS" in *"|$option|"*) fail "duplicate option: $option" ;; esac
-    SEEN_OPTIONS="$SEEN_OPTIONS|$option|"
-    [ $# -ge 2 ] || fail "missing value for $option"
-    value=$2
-    [ -n "$value" ] || fail "missing value for $option"
-    case "$option" in
-      --environment-id) validate_environment_id_value "$value" ;;
-      --version) VERSION=$value ;;
-    esac
-    shift 2
-  done
-  [ -n "$ENV_ID" ] && [ -n "$VERSION" ] ||
-    fail "update requires --environment-id and --version (it never accepts configuration or token)"
-  validate_version
+  cmd_install_arguments "$@"
 }
 check_existing_program() {
   if [ "$ACTION" = install ]; then
@@ -808,42 +724,23 @@ check_existing_program() {
   fi
 }
 cmd_install_or_update() {
-  local operation=$1 staged_config= staged_token= staged_service path
-  if [ "$operation" = install ]; then
-    ACTION_LABEL=安装
-    stage '1/7 检查环境与输入' input
-    require_manager
-    require_ownership
-    check_input "$CONFIG_FILE" 1048576
-    check_input "$TOKEN_FILE" 16384
-    early_input_check "$CONFIG_FILE"
-    check_existing_program
-  else
-    ACTION_LABEL=更新
-    stage '1/7 检查环境与输入' input
-    require_manager
-    require_ownership
+  local operation=$1 staged_service
+  ACTION_LABEL=安装
+  if [ "$operation" = update ]; then ACTION_LABEL=更新; fi
+  stage '1/7 检查环境与输入' input
+  require_manager
+  require_ownership
+  if [ "$operation" = update ]; then
     [ -d "$ENV_ROOT" ] || fail "未安装：update 只能更新已有的受管安装。"
-    check_existing_program
-    for path in "$INSTALLED_CONFIG" "$INSTALLED_TOKEN"; do
-      [ -f "$path" ] || fail "缺少当前环境配置或凭据；update 不会创建它们。"
-      check_file "$path" true
-    done
-    grep -Fq '"environmentId"' "$INSTALLED_CONFIG" ||
-      fail "现有配置不是当前版本；请重新执行 install。"
   fi
+  check_existing_program
   check_managed_paths
   stage '2/7 解析版本' version
   resolve_release_platform
   download_daemon
   extract_release
-  if [ "$operation" = install ]; then
-    stage_release_inputs "$CONFIG_FILE" "$TOKEN_FILE"
-  else
-    # update 在停服前先做当前配置预检，并在停机之后用新程序完成最终复检。
-    check_config_envelope "$INSTALLED_CONFIG"
-    run_check_config "$STAGED_BINARY" "$INSTALLED_CONFIG"
-  fi
+  # Check is read-only and does not acquire the daemon run lock. It must succeed before service changes.
+  run_daemon_check "$STAGED_BINARY"
   prepare_management_copy "$BOOTSTRAP_DIR/extract"
   stage_service
   hold_install_lock '5/7 取得操作锁'
@@ -857,53 +754,34 @@ cmd_install_or_update() {
     PHASE_CODE=restore
     RECOVERY_REQUIRED=true
     check_private_directory "$PREVIOUS_LIB"
-    [ -f "$PREVIOUS_LIB/kk-studio-daemon" ] && [ -x "$PREVIOUS_LIB/kk-studio-daemon" ] &&
-      [ ! -L "$PREVIOUS_LIB/kk-studio-daemon" ] || fail "恢复目录缺少受管可执行文件。"
+    [ -f "$PREVIOUS_LIB/kk-cli" ] && [ -x "$PREVIOUS_LIB/kk-cli" ] &&
+      [ ! -L "$PREVIOUS_LIB/kk-cli" ] || fail "恢复目录缺少受管可执行文件。"
     restore_program || fail "无法恢复旧程序目录。"
     PHASE_CODE=lock
   fi
   stage_program
-  if [ "$operation" = install ]; then
-    # 校验与发布使用同一份同名配对文件：.work/inputs/daemon.json + daemon.token。
-    stage_named_file "$STAGED_CONFIG" "$WORK_DIR/inputs" daemon.json 0600
-    staged_config=$STAGED_FILE
-    stage_named_file "$STAGED_TOKEN" "$WORK_DIR/inputs" daemon.token 0600
-    staged_token=$STAGED_FILE
-  fi
   stage_publish_file "$BOOTSTRAP_DIR/service" "${SERVICE_PATH%/*}" service 0644
   staged_service=$STAGED_FILE
   stop_service_and_wait '6/7 停止发布启动'
-  # Final checks after the service is stopped: install validates the exact snapshot that will be
-  # published; update re-validates the current configuration against the new program and never
-  # accepts another one.
   PHASE_CODE=validate
-  if [ "$operation" = install ]; then
-    check_config_envelope "$staged_config"
-    run_check_config "$STAGED_BINARY" "$staged_config"
-  else
-    check_config_envelope "$INSTALLED_CONFIG"
-    run_check_config "$STAGED_BINARY" "$INSTALLED_CONFIG"
-  fi
+  run_daemon_check "$STAGED_BINARY"
   PHASE_CODE=publish
   publish_program
   mv -f "$staged_service" "$SERVICE_PATH" || fail "无法发布受管服务定义。"
-  if [ "$operation" = install ]; then
-    mv -f "$staged_config" "$INSTALLED_CONFIG" || fail "无法发布环境配置。"
-    mv -f "$staged_token" "$INSTALLED_TOKEN" || fail "无法发布环境凭据。"
-  fi
   if [ "$HOST_OS" = Darwin ]; then
     : >>"$STDOUT_LOG"
     : >>"$STDERR_LOG"
     chmod 0600 "$STDOUT_LOG" "$STDERR_LOG"
   fi
+  install_path_link
   start_and_verify
   PHASE_CODE=done
   if [ "$operation" = install ]; then
-    SUCCESS_OUTPUT="KK Studio 环境安装完成：程序/配置已写入；服务已运行。
+    SUCCESS_OUTPUT="KK Studio 环境安装完成：程序已验证并启动。
 
 请返回 Studio，确认环境状态为 READY。"
   else
-    SUCCESS_OUTPUT="KK Studio 环境更新完成：程序/服务定义已替换；配置与凭据未改动。
+    SUCCESS_OUTPUT="KK Studio 环境更新完成：程序/服务定义已替换；卡片数据未改动。
 
 请返回 Studio，确认环境状态为 READY。"
   fi
@@ -953,6 +831,11 @@ cmd_uninstall() {
     RECOVERY_REQUIRED=true
     fail "找不到当前安装程序；请先恢复程序再卸载。"
   fi
+  if [ -L "$HOME/.local/bin/kk-cli" ] &&
+    [ "$(readlink "$HOME/.local/bin/kk-cli")" = "$INSTALLED_LIB/kk-cli" ]; then
+    check_path_directory "$HOME/.local"
+    check_path_directory "$HOME/.local/bin"
+  fi
   # 只有配置/数据而没有服务定义或程序时无事可做；服务已被移除但 lib 仍残留时仍要完成清理。
   if [ "$has_service" = false ] && [ ! -d "$INSTALLED_LIB" ]; then
     echo "KK Studio 环境未安装受管服务。配置、凭据与用户数据均已保留。"
@@ -981,6 +864,12 @@ cmd_uninstall() {
   rm -rf "$WORK_DIR" || fail "无法清理受管暂存。"
   rm -f "$SERVICE_PATH" || fail "无法移除受管服务定义。"
   rm -rf "$INSTALLED_LIB" || fail "无法移除受管程序目录。"
+  if [ -L "$HOME/.local/bin/kk-cli" ] &&
+    [ "$(readlink "$HOME/.local/bin/kk-cli")" = "$INSTALLED_LIB/kk-cli" ]; then
+    check_path_directory "$HOME/.local"
+    check_path_directory "$HOME/.local/bin"
+    rm -f "$HOME/.local/bin/kk-cli" || fail "无法移除本卡片的 PATH 链接。"
+  fi
   if [ "$HOST_OS" = Linux ]; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
   PHASE_CODE=done
   SUCCESS_OUTPUT="KK Studio 环境已卸载，受管服务和程序已移除。
@@ -1020,15 +909,13 @@ main() {
       ACTION=update
       cmd_update_arguments "$@" ;;
     status | uninstall)
-      [ $# -eq 2 ] && [ "$1" = --environment-id ] || fail "$action requires exactly --environment-id <UUID>"
+      [ $# -eq 2 ] && [ "$1" = --env ] || fail "$action requires exactly --env <UUID>"
       validate_environment_id_value "$2"
       ACTION=$action ;;
   esac
   INSTALL_ROOT="$HOME/.kk-studio"
   ENV_ROOT="$INSTALL_ROOT/environments/$ENV_ID"
   INSTALLED_LIB="$ENV_ROOT/lib"
-  INSTALLED_CONFIG="$ENV_ROOT/daemon.json"
-  INSTALLED_TOKEN="$ENV_ROOT/daemon.token"
   WORK_DIR="$ENV_ROOT/.work"
   PREVIOUS_LIB="$WORK_DIR/previous-lib"
   LAST_OPERATION="$ENV_ROOT/last-operation.json"

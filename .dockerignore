@@ -14,9 +14,9 @@ frontend/coverage/
 
 # Daemon release and staging outputs (rebuilt from source)
 daemon/release/
-daemon/kk-studio-daemon
-daemon/kk-studio-daemon.exe
-daemon/.kk-studio-daemon-stage.*/
+daemon/kk-cli
+daemon/kk-cli.exe
+daemon/.kk-cli-stage.*/
 
 # Local reports and artifacts (never required for build)
 reports/

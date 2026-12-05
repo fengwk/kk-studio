@@ -38,6 +38,19 @@ if (args[0] === 'compose' && args.includes('exec') && args.includes('postgres'))
 }
 `
 
+function provisionNativeCard(root, id, name) {
+  const cardDirectory = path.join(root, id)
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  mkdirSync(cardDirectory, { mode: 0o700 })
+  writeFileSync(path.join(cardDirectory, 'daemon.json'), JSON.stringify({
+    studioOrigin: 'https://studio.example.test',
+    environmentId: id,
+    environmentName: name,
+    studioPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+  }), { mode: 0o600 })
+  writeFileSync(path.join(cardDirectory, 'daemon.token'), 'fixture-token', { mode: 0o600 })
+}
+
 function runEntrypoint(script, args, fail = false) {
   const directory = mkdtempSync(path.join(tmpdir(), 'kk-isolated-build-contract-'))
   try {
@@ -47,7 +60,7 @@ function runEntrypoint(script, args, fail = false) {
     // (`json-probe.mjs environment-status`) answers READY.
     const tools = {
       docker: DOCKER,
-      node: '#!/usr/bin/env bash\nif [[ "${1:-}" == *json-probe.mjs && "${2:-}" == "environment-status" ]]; then\n  printf "READY\\n"\nfi\n',
+      node: '#!/usr/bin/env bash\nif [[ "${1:-}" == *validate-card.mjs ]]; then exec "$REAL_NODE" "$@"; fi\nif [[ "${1:-}" == *json-probe.mjs && "${2:-}" == "environment-status" ]]; then\n  printf "READY\\n"\nfi\n',
       curl: '#!/usr/bin/env bash\nexit 0\n',
     }
     for (const [name, content] of Object.entries(tools)) {
@@ -68,7 +81,20 @@ function runEntrypoint(script, args, fail = false) {
       KK_STUDIO_REPO_ROOT: REPOSITORY_ROOT,
       FAKE_DOCKER_LOG: log,
       FAIL_MC_BUILD: String(fail),
+      REAL_NODE: process.execPath,
     })
+    if (script === 'e2e/distributed.sh') {
+      const cards = [
+        ['33333333-3333-3333-3333-333333333333', 'distributed-a'],
+        ['44444444-4444-4444-4444-444444444444', 'distributed-b'],
+        ['55555555-5555-5555-5555-555555555555', 'distributed-c'],
+      ]
+      for (let index = 0; index < cards.length; index += 1) {
+        const root = path.join(directory, `card-${index}`)
+        provisionNativeCard(root, ...cards[index])
+        env[`DISTRIBUTED_CARD_ROOT_${String.fromCharCode(65 + index)}`] = root
+      }
+    }
     const argv = [path.join(REPOSITORY_ROOT, 'scripts/dev/verify', script), ...args]
     if (script === 'performance/run.sh') {
       argv.push('--duration-seconds', '1', '--report-root', path.join(directory, 'report'))

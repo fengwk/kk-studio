@@ -43,6 +43,7 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 import fun.fengwk.kkstudio.web.storage.StorageUploadTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -1635,24 +1636,18 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             201);
     JsonNode card = created;
     String environmentId = card.path("id").asText();
-    String registrationToken = card.path("registrationToken").asText();
-    JsonNode daemonConfig = card.path("daemonConfig");
-    long configVersion = Long.parseLong(card.path("version").asText());
+    String version = card.path("version").asText();
     assertFalse(environmentId.isBlank(), "environment creation must return an id");
-    assertFalse(
-        registrationToken.isBlank(), "environment creation must return a registration token");
-    assertTrue(
-        daemonConfig.isObject(), "environment creation must return the complete daemonConfig");
-
-    daemon =
-        ProductionDaemonFixture.start(
-            repoRoot(),
-            release,
+    assertFalse(version.isBlank(), "environment creation must return a version");
+    DaemonBinary.BoundCard boundCard =
+        DaemonBinary.bind(
+            HttpClient.newHttpClient(),
+            URI.create(baseUrl()),
+            adminCookieHeader(),
             environmentId,
-            configVersion,
-            daemonConfig.toString(),
-            registrationToken,
-            recordsDir());
+            version);
+
+    daemon = ProductionDaemonFixture.start(repoRoot(), release, boundCard, recordsDir());
     awaitReady(environmentId);
     return environmentId;
   }

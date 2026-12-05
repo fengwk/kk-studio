@@ -11,8 +11,9 @@
 #   verify      静态验证 Compose config 与网络不变量（不启动容器）
 #   down        停止并删除容器与网络；--volumes 连数据卷一起删除
 #
-# 该栈不读取宿主 MiniMax 凭据；真实 Provider 仍只能经 scripts/dev/verify/e2e/run.sh
-# 显式 --real 同步。全部凭据是固定、可丢弃的测试值。
+# Daemon cards are provisioned by the operator on the host with kk-cli daemon bind and a
+# trusted HTTPS Studio origin reachable from both host and each daemon container. Bind each
+# Environment under a separate isolated HOME; this runner validates one private UUID card per root.
 
 set -euo pipefail
 
@@ -32,10 +33,18 @@ APP_B_URL="http://127.0.0.1:$DISTRIBUTED_APP_B_PORT"
 DISTRIBUTED_ENV_A_NAME=${DISTRIBUTED_ENV_A_NAME:-distributed-a}
 DISTRIBUTED_ENV_B_NAME=${DISTRIBUTED_ENV_B_NAME:-distributed-b}
 DISTRIBUTED_ENV_C_NAME=${DISTRIBUTED_ENV_C_NAME:-distributed-c}
-DISTRIBUTED_DAEMON_A_REGISTRATION_TOKEN=${DISTRIBUTED_DAEMON_A_REGISTRATION_TOKEN:-e2e-token-dist-a}
-DISTRIBUTED_DAEMON_B_REGISTRATION_TOKEN=${DISTRIBUTED_DAEMON_B_REGISTRATION_TOKEN:-e2e-token-dist-b}
-DISTRIBUTED_DAEMON_C_REGISTRATION_TOKEN=${DISTRIBUTED_DAEMON_C_REGISTRATION_TOKEN:-e2e-token-dist-c}
-export DISTRIBUTED_APP_A_PORT DISTRIBUTED_APP_B_PORT DISTRIBUTED_ENV_A_NAME DISTRIBUTED_ENV_B_NAME DISTRIBUTED_ENV_C_NAME DISTRIBUTED_DAEMON_A_REGISTRATION_TOKEN DISTRIBUTED_DAEMON_B_REGISTRATION_TOKEN DISTRIBUTED_DAEMON_C_REGISTRATION_TOKEN
+DISTRIBUTED_ENV_A_ID=${DISTRIBUTED_ENV_A_ID:-33333333-3333-3333-3333-333333333333}
+DISTRIBUTED_ENV_B_ID=${DISTRIBUTED_ENV_B_ID:-44444444-4444-4444-4444-444444444444}
+DISTRIBUTED_ENV_C_ID=${DISTRIBUTED_ENV_C_ID:-55555555-5555-5555-5555-555555555555}
+DISTRIBUTED_CARD_ROOT_A=${DISTRIBUTED_CARD_ROOT_A:-}
+DISTRIBUTED_CARD_ROOT_B=${DISTRIBUTED_CARD_ROOT_B:-}
+DISTRIBUTED_CARD_ROOT_C=${DISTRIBUTED_CARD_ROOT_C:-}
+DISTRIBUTED_DAEMON_UID=$(id -u)
+DISTRIBUTED_DAEMON_GID=$(id -g)
+export DISTRIBUTED_APP_A_PORT DISTRIBUTED_APP_B_PORT DISTRIBUTED_ENV_A_NAME DISTRIBUTED_ENV_B_NAME DISTRIBUTED_ENV_C_NAME
+export DISTRIBUTED_ENV_A_ID DISTRIBUTED_ENV_B_ID DISTRIBUTED_ENV_C_ID
+export DISTRIBUTED_CARD_ROOT_A DISTRIBUTED_CARD_ROOT_B DISTRIBUTED_CARD_ROOT_C
+export DISTRIBUTED_DAEMON_UID DISTRIBUTED_DAEMON_GID
 
 SERVICES=(postgres minio minio-init http-mock app-a app-b workspace-init daemon-a daemon-b daemon-ingress daemon-c)
 NODE_A_DB_NETWORK=kk-studio-distributed_node-a-db
@@ -46,10 +55,10 @@ usage() {
 Usage: scripts/dev/verify/e2e/distributed.sh <command> [arguments]
 
 Commands:
-  up [--skip-build]      Build images, start the stack and
-                         wait for dependency health, both app healthchecks and
-                         both daemon READY projections. --skip-build skips only
-                         app/daemon images; the shared MinIO client is still built.
+  up [--skip-build]      Build images, start the stack and wait for both daemon READY projections.
+                         Requires three distinct operator-provisioned native card roots A/B/C,
+                         each containing only its seeded UUID card. Bind each under a separate HOME.
+                         --skip-build skips only app/daemon images; shared MinIO client is still built.
   status                 Print container state, both app health endpoints and
                          the public Environment projections.
   logs [services...]     Print the last DISTRIBUTED_LOG_TAIL lines (default 200).
@@ -78,6 +87,29 @@ die() {
   exit 1
 }
 
+validate_card_roots() {
+  local -a roots=("$DISTRIBUTED_CARD_ROOT_A" "$DISTRIBUTED_CARD_ROOT_B" "$DISTRIBUTED_CARD_ROOT_C")
+  local -a ids=("$DISTRIBUTED_ENV_A_ID" "$DISTRIBUTED_ENV_B_ID" "$DISTRIBUTED_ENV_C_ID")
+  local -a names=("$DISTRIBUTED_ENV_A_NAME" "$DISTRIBUTED_ENV_B_NAME" "$DISTRIBUTED_ENV_C_NAME")
+  local -a suffixes=(A B C)
+  local index other
+  for index in 0 1 2; do
+    case "${roots[$index]}" in
+      /*) ;;
+      *) die "DISTRIBUTED_CARD_ROOT_${suffixes[$index]} must be an absolute host card-root path" ;;
+    esac
+    for other in 0 1 2; do
+      if [ "$index" -lt "$other" ] && [ "${roots[$index]}" = "${roots[$other]}" ]; then
+        die "distributed daemons require three distinct card-root directories"
+      fi
+      if [ "$index" -lt "$other" ] && [ "${ids[$index]}" = "${ids[$other]}" ]; then
+        die "distributed daemons require three distinct Environment UUIDs"
+      fi
+    done
+    node "$REPO_ROOT/scripts/dev/verify/reliability/validate-card.mjs" "${roots[$index]}" "${ids[$index]}" "${names[$index]}"
+  done
+}
+
 build_images() {
   step "Building app image"
   docker build \
@@ -91,7 +123,7 @@ build_images() {
   step "Building daemon image"
   docker build \
     --file "$REPO_ROOT/deploy/reliability/daemon.Dockerfile" \
-    --tag "${DISTRIBUTED_DAEMON_IMAGE:-kk-studio-daemon:distributed}" \
+    --tag "${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}" \
     "$REPO_ROOT"
 }
 
@@ -133,6 +165,8 @@ cmd_up() {
     die "unknown up argument: $1"
   fi
   stack_require_docker
+  step "Validating operator-provisioned native daemon cards"
+  validate_card_roots
   step "Validating Compose configuration"
   stack_config_quiet
 
@@ -274,6 +308,8 @@ cmd_down() {
 
 cmd_verify() {
   stack_require_docker
+  step "Validating operator-provisioned native daemon cards"
+  validate_card_roots
   step "Validating Compose configuration"
   stack_config_quiet
   step "Validating network invariants"

@@ -120,25 +120,30 @@ class StorageDaemonResourceTicketIntegrationTest extends WebPostgresTestSupport 
       assertEquals(201, response.statusCode());
       var card = mapper.readTree(response.body());
       var id = EnvironmentId.parse(card.path("id").asText());
-      var config = mapper.createObjectNode();
-      config.put("environmentId", id.value().toString());
-      config.put("version", card.path("version").asText());
-      config.set("daemonConfig", card.path("daemonConfig"));
-      Path daemonConfig =
-          Files.writeString(temp.resolve("daemon.json"), mapper.writeValueAsString(config));
-      Path daemonToken =
-          Files.writeString(temp.resolve("daemon.token"), card.path("registrationToken").asText());
       if (Files.getFileStore(temp).supportsFileAttributeView("posix")) {
         Files.setPosixFilePermissions(temp, PosixFilePermissions.fromString("rwx------"));
-        Files.setPosixFilePermissions(daemonConfig, PosixFilePermissions.fromString("rw-------"));
-        Files.setPosixFilePermissions(daemonToken, PosixFilePermissions.fromString("rw-------"));
       }
+      Path cardRoot = temp.resolve("cards");
+      DaemonBinary.BoundCard boundCard =
+          DaemonBinary.bind(
+              HttpClient.newHttpClient(),
+              URI.create(studio),
+              adminCookieHeader(),
+              id.value().toString(),
+              card.path("version").asText());
+      DaemonBinary.provisionCard(cardRoot, boundCard);
       String suffix = System.getProperty("os.name").startsWith("Windows") ? ".exe" : "";
       Path binary =
           DaemonBinary.build(
-              Path.of("..").toAbsolutePath().normalize(),
-              temp.resolve("kk-studio-daemon" + suffix));
-      var builder = new ProcessBuilder(binary.toString(), "--config", daemonConfig.toString());
+              Path.of("..").toAbsolutePath().normalize(), temp.resolve("kk-cli" + suffix));
+      var builder =
+          new ProcessBuilder(
+              binary.toString(),
+              "daemon",
+              "start",
+              id.value().toString(),
+              "--card-root",
+              cardRoot.toAbsolutePath().toString());
       builder.directory(temp.toFile());
       builder.environment().put("HOME", temp.toString());
       builder.environment().put("USERPROFILE", temp.toString());

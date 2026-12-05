@@ -44,7 +44,7 @@ test('release tag gate accepts the installer version alphabet and length limit',
 test('Unix installer help distinguishes the Linux journal from macOS log files', () => {
   const result = spawnSync('bash', [path.join(ROOT, 'scripts/daemon/install.sh'), 'help'], { encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /Service logs on Linux: journalctl --user -u kk-studio-daemon-<environment-id>\.service/)
+  assert.match(result.stdout, /Service logs on Linux: journalctl --user -u kk-cli-<environment-id>\.service/)
   assert.match(result.stdout, /Service logs on macOS: daemon\.stdout\.log and daemon\.stderr\.log in the environment directory/)
 })
 
@@ -54,7 +54,7 @@ test('release reruns verify GitHub digests before making any writes', { skip: pr
   t.after(() => rmSync(stage, { recursive: true, force: true }))
   const platform = 'linux-amd64'
   const tag = 'v1.3.1+test'
-  const stem = `kk-studio-daemon-${tag}-${platform}`
+  const stem = `kk-cli-${tag}-${platform}`
   const names = ['LICENSE', 'THIRD_PARTY_NOTICES', `${stem}.tar.gz`, `${stem}.tar.gz.sha256`, `${stem}.json`]
   mkdirSync(path.join(stage, platform))
   const assets = names.map((name) => {

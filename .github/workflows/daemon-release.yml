@@ -202,7 +202,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          archive="daemon/release/${{ matrix.platform }}/kk-studio-daemon-${RELEASE_TAG}-${{ matrix.platform }}.tar.gz"
+          archive="daemon/release/${{ matrix.platform }}/kk-cli-${RELEASE_TAG}-${{ matrix.platform }}.tar.gz"
           test -f "${archive}"
           case "${{ matrix.platform }}" in
             windows-*)
@@ -257,9 +257,9 @@ jobs:
             os=${platform%-*}
             arch=${platform#*-}
             platform_expected=$(printf '%s\n' \
-              "kk-studio-daemon-${RELEASE_TAG}-${os}-${arch}.tar.gz" \
-              "kk-studio-daemon-${RELEASE_TAG}-${os}-${arch}.tar.gz.sha256" \
-              "kk-studio-daemon-${RELEASE_TAG}-${os}-${arch}.json" \
+              "kk-cli-${RELEASE_TAG}-${os}-${arch}.tar.gz" \
+              "kk-cli-${RELEASE_TAG}-${os}-${arch}.tar.gz.sha256" \
+              "kk-cli-${RELEASE_TAG}-${os}-${arch}.json" \
               LICENSE THIRD_PARTY_NOTICES | LC_ALL=C sort)
             if [ "${actual}" != "${platform_expected}" ]; then
               echo "staged assets for ${platform} do not match the release contract" >&2
@@ -276,7 +276,7 @@ jobs:
             os=${platform%-*}
             arch=${platform#*-}
             for suffix in ".tar.gz" ".tar.gz.sha256" ".json"; do
-              name="kk-studio-daemon-${RELEASE_TAG}-${os}-${arch}${suffix}"
+              name="kk-cli-${RELEASE_TAG}-${os}-${arch}${suffix}"
               assets+=("${RELEASE_ROOT}/${platform}/${name}")
             done
           done

@@ -55,9 +55,9 @@ RUN set -eux; \
     test -n "$version"; \
     GO_BIN=/usr/local/go/bin/go scripts/daemon/prepare-release.sh "v$version" linux "$arch"; \
     mkdir -p /distribution; \
-    tar -xzf "daemon/release/linux-$arch/kk-studio-daemon-v$version-linux-$arch.tar.gz" \
+    tar -xzf "daemon/release/linux-$arch/kk-cli-v$version-linux-$arch.tar.gz" \
       -C /distribution; \
-    test -x /distribution/kk-studio-daemon; \
+    test -x /distribution/kk-cli; \
     test -x /distribution/runtime/code-server/lib/node
 
 # npm CLI 取自官方 Node 镜像，运行期由冻结 Node 执行，因此不在镜像里引入第二个 Node；
@@ -111,12 +111,9 @@ RUN set -eux; \
 
 COPY --from=builder --chown=kkdaemon:kkdaemon /distribution /opt/kk-studio/daemon
 COPY --from=builder --chown=root:root /npm-payload /usr/local/lib/node_modules/npm
-COPY deploy/reliability/daemon-entrypoint.sh /usr/local/bin/kk-studio-daemon-entrypoint
-COPY deploy/reliability/daemon-config-cache.mjs /usr/local/bin/daemon-config-cache.mjs
-COPY deploy/reliability/e2e-studio-login.mjs /usr/local/bin/e2e-studio-login.mjs
-
+COPY deploy/reliability/daemon-entrypoint.sh /usr/local/bin/kk-cli-entrypoint
 RUN set -eux; \
-    chmod 0755 /usr/local/bin/kk-studio-daemon-entrypoint; \
+    chmod 0755 /usr/local/bin/kk-cli-entrypoint; \
     ln -s /opt/kk-studio/daemon/runtime/code-server/lib/node /usr/local/bin/node; \
     printf '%s\n' '#!/bin/sh' \
       'exec /usr/local/bin/node /usr/local/lib/node_modules/npm/bin/npm-cli.js "$@"' >/usr/local/bin/npm; \
@@ -125,10 +122,10 @@ RUN set -eux; \
     chmod 0755 /usr/local/bin/npm /usr/local/bin/npx; \
     node --version; \
     npm --version; \
-    test -x /opt/kk-studio/daemon/kk-studio-daemon; \
+    test -x /opt/kk-studio/daemon/kk-cli; \
     test -w /workspace
 
 WORKDIR /workspace
 USER 10001:10001
 
-ENTRYPOINT ["/usr/local/bin/kk-studio-daemon-entrypoint"]
+ENTRYPOINT ["/usr/local/bin/kk-cli-entrypoint"]

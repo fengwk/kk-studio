@@ -178,7 +178,7 @@ export class DockerCaseHarness {
         'exec',
         '--no-TTY',
         '--user',
-        '10001:10001',
+        `${process.getuid()}:${process.getgid()}`,
         '--workdir',
         testCase.casePath,
         'daemon',

@@ -25,12 +25,6 @@ const SCRIPTS_DIR = path.join(REPOSITORY_ROOT, 'scripts/daemon')
 
 export const ENVIRONMENT_ID = '11111111-1111-4111-8111-111111111111'
 export const SECOND_ENVIRONMENT_ID = '22222222-2222-4222-8222-222222222222'
-export const ENVIRONMENT_VERSION = '0'
-
-/** The current daemon.json envelope: a bare object with the card UUID, config version and daemonConfig. */
-export function daemonJson({ environmentId = ENVIRONMENT_ID, version = ENVIRONMENT_VERSION, studioUrl = 'https://studio.example.com' } = {}) {
-  return JSON.stringify({ environmentId, version, daemonConfig: { studioUrl } })
-}
 
 export function writeExecutable(file, content) {
   mkdirSync(path.dirname(file), { recursive: true })
@@ -97,8 +91,8 @@ const asResult = (completed) => ({ status: completed.status, stdout: completed.s
  * A fake host for `scripts/daemon/install.sh`.
  *
  * The installer still performs its real ownership/permission checks, SHA256 verification,
- * `--check-config` preflight and atomic program publication; only the network and service managers
- * are local shims, so no real service is registered or touched.
+ * bound-card check ordering and atomic program publication; only network and service managers are
+ * local shims, so no real service is registered or touched.
  */
 export class InstallFixture {
   constructor(root, { hostOs = 'Linux', machine = 'x86_64' } = {}) {
@@ -135,7 +129,7 @@ exit 0
       writeExecutable(path.join(this.bindir, 'plutil'), PLUTIL_SHIM)
     }
 
-    this.asset = `kk-studio-daemon-${RELEASE_TAG}-${this.releaseOs}-${this.releaseArch}.tar.gz`
+    this.asset = `kk-cli-${RELEASE_TAG}-${this.releaseOs}-${this.releaseArch}.tar.gz`
     const archive = path.join(this.httpDir, this.asset)
     this.buildArchive(archive)
     writeText(path.join(this.httpDir, `${this.asset}.sha256`), `${sha256Of(archive)}  ${this.asset}\n`, 0o644)
@@ -151,16 +145,25 @@ exit 0
 
   buildArchive(file, platform = null, version = DAEMON_VERSION, binaryPath = null) {
     const key = platform ?? `${this.releaseOs}-${this.releaseArch}`
-    const binary = key.startsWith('windows-') ? 'kk-studio-daemon.exe' : 'kk-studio-daemon'
+    const binary = key.startsWith('windows-') ? 'kk-cli.exe' : 'kk-cli'
     const work = mkdtempSync(path.join(this.root, 'archive-src-'))
     try {
       const fakeDaemon = `#!/bin/sh
 case "$1" in
-  --version) printf 'kk-studio-daemon %s\\n' "\${FAKE_DAEMON_VERSION:-${version}}" ;;
-  --check-config)
-    if grep -Eq '"invalid"[[:space:]]*:[[:space:]]*true|"studioUrl"[[:space:]]*:[[:space:]]*"invalid"' "$2"; then printf 'Invalid daemon configuration: invalid test config\\n' >&2; exit 1; fi
-    printf 'Daemon configuration is valid\\n' ;;
-  __lock-helper)
+  --version) printf 'kk-cli %s\\n' "\${FAKE_DAEMON_VERSION:-${version}}" ;;
+  daemon)
+    case "$2" in
+      check)
+        [ "$#" -eq 3 ] || exit 2
+        printf '%s\\n' "$3" >> "$FAKE_SERVICE_STATE/checks"
+        [ "$FAKE_CHECK_FAIL" = 1 ] && exit 1
+        [ -f "$HOME/.kk-studio/environments/$3/daemon.json" ] &&
+          [ ! -L "$HOME/.kk-studio/environments/$3/daemon.json" ] &&
+          [ -f "$HOME/.kk-studio/environments/$3/daemon.token" ] &&
+          [ ! -L "$HOME/.kk-studio/environments/$3/daemon.token" ] || exit 1 ;;
+      *) exit 2 ;;
+    esac ;;
+  install-lock)
     case "$2" in
       hold)
         if [ "$FAKE_DAEMON_BUSY" = 1 ]; then exit 75; fi
@@ -196,16 +199,18 @@ esac
 `
   }
 
-  makeInputs({ environmentId = ENVIRONMENT_ID, version = ENVIRONMENT_VERSION, config = null, token = 'token-value' } = {}) {
-    const directory = path.join(this.root, 'inputs')
+  bindCard(environmentId = ENVIRONMENT_ID) {
+    this.environmentId = environmentId
+    const directory = path.join(this.installRoot, 'environments', environmentId)
     mkdirSync(directory, { recursive: true, mode: 0o700 })
-    const configFile = path.join(directory, 'daemon.json')
-    const tokenFile = path.join(directory, 'daemon.token')
-    writeText(configFile, config ?? daemonJson({ environmentId, version }), 0o600)
-    writeText(tokenFile, token, 0o600)
-    // 预检必须看到即将发布的凭据；fixture 检查器按此断言同目录 daemon.token 的字节。
-    this.expectedToken = token
-    return [configFile, tokenFile]
+    for (const privateDirectory of [this.installRoot, path.join(this.installRoot, 'environments'), directory]) {
+      chmodSync(privateDirectory, 0o700)
+    }
+    writeText(path.join(directory, 'daemon.json'), JSON.stringify({
+      studioOrigin: 'https://studio.example.com', environmentId, environmentName: 'test',
+      studioPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    }), 0o600)
+    writeText(path.join(directory, 'daemon.token'), 'daemon-token-for-tests', 0o600)
   }
 
   run(args, { extraEnv = {}, stderrTTY = false } = {}) {
@@ -218,7 +223,6 @@ esac
       FAKE_TAG: RELEASE_TAG,
       FAKE_HTTP_DIR: this.httpDir,
       FAKE_SERVICE_STATE: this.state,
-      FAKE_EXPECTED_TOKEN: this.expectedToken,
       FAKE_KICKSTART_PID: String(process.pid),
       DAEMON_VERIFY_TIMEOUT_SECONDS: '1',
       DAEMON_VERIFY_STABLE_SECONDS: '0',
@@ -244,8 +248,8 @@ esac
 
   get unitPath() {
     return this.hostOs === 'Linux'
-      ? path.join(this.home, `.config/systemd/user/kk-studio-daemon-${this.environmentId ?? ENVIRONMENT_ID}.service`)
-      : path.join(this.home, `Library/LaunchAgents/fun.fengwk.kkstudio.environment-daemon.${this.environmentId ?? ENVIRONMENT_ID}.plist`)
+      ? path.join(this.home, `.config/systemd/user/kk-cli-${this.environmentId ?? ENVIRONMENT_ID}.service`)
+      : path.join(this.home, `Library/LaunchAgents/fun.fengwk.kkstudio.kk-cli.${this.environmentId ?? ENVIRONMENT_ID}.plist`)
   }
 }
 

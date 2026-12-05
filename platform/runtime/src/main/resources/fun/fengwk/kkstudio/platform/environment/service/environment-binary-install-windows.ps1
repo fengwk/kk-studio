@@ -3,9 +3,9 @@ Set-PSDebug -Off
 $ErrorActionPreference = 'Stop'
 $version = @@VERSION@@
 $releaseBase = @@RELEASE_BASE@@
-$asset = "kk-studio-daemon-v$version-windows-amd64.tar.gz"
-$stage = Join-Path ([IO.Path]::GetTempPath()) ("kk-studio-binary-" + [Guid]::NewGuid().ToString('N'))
-$targetTemporary = $null
+$asset = "kk-cli-v$version-windows-amd64.tar.gz"
+$stage = Join-Path ([IO.Path]::GetTempPath()) ("kk-cli-binary-" + [Guid]::NewGuid().ToString('N'))
+$installTemporary = $null
 try {
   New-Item -ItemType Directory -Path $stage | Out-Null
   $archive = Join-Path $stage $asset
@@ -22,57 +22,54 @@ try {
 
   $tar = Get-Command 'tar.exe' -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1
-  if ($null -eq $tar) { throw 'tar.exe is required to extract the daemon binary.' }
-  $extract = Join-Path $stage 'binary'
-  New-Item -ItemType Directory -Path $extract | Out-Null
-  & $tar.Source -xzf $archive -C $extract './kk-studio-daemon.exe' 2>$null
+  if ($null -eq $tar) { throw 'tar.exe is required to extract the daemon distribution.' }
+  $distribution = Join-Path $stage 'distribution'
+  New-Item -ItemType Directory -Path $distribution | Out-Null
+  & $tar.Source -xzf $archive -C $distribution
   if ($LASTEXITCODE -ne 0) { throw 'Release archive extraction failed.' }
-  $daemon = Join-Path $extract 'kk-studio-daemon.exe'
-  if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { throw 'Release archive has no daemon binary.' }
+  $daemon = Join-Path $distribution 'kk-cli.exe'
+  foreach ($required in @($daemon, (Join-Path $distribution 'runtime\code-server\out\node\entry.js'), (Join-Path $distribution 'ide-extension\extension.cjs'), (Join-Path $distribution 'runtime-manifest.json'))) {
+    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { throw "Release distribution entry missing: $required" }
+  }
   $daemonItem = Get-Item -LiteralPath $daemon -Force
-  if ($daemonItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Release daemon is not a regular file.' }
+  if ($daemonItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Release kk-cli is not a regular file.' }
   $versionOutput = & $daemon --version
   $versionExitCode = $LASTEXITCODE
   $reportedVersion = ($versionOutput -join "`n").Trim()
-  if ($versionExitCode -ne 0 -or $reportedVersion -cne "kk-studio-daemon $version") {
-    throw 'Downloaded daemon version does not match the selected release.'
+  if ($versionExitCode -ne 0 -or $reportedVersion -cne "kk-cli $version") {
+    throw 'Downloaded kk-cli version does not match the selected release.'
   }
 
-  $binDirectory = Join-Path $env:LOCALAPPDATA 'Programs\kk-studio\bin'
-  if (-not (Test-Path -LiteralPath $binDirectory -PathType Container)) {
-    New-Item -ItemType Directory -Path $binDirectory -Force | Out-Null
+  $programsDirectory = Join-Path $env:LOCALAPPDATA 'Programs\kk-cli'
+  if (-not (Test-Path -LiteralPath $programsDirectory -PathType Container)) {
+    New-Item -ItemType Directory -Path $programsDirectory -Force | Out-Null
   }
-  $binItem = Get-Item -LiteralPath $binDirectory -Force
-  if ($binItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Binary directory is a reparse point.' }
-  $target = Join-Path $binDirectory 'kk-studio-daemon.exe'
-  if (Test-Path -LiteralPath $target) {
-    $existing = Get-Item -LiteralPath $target -Force
-    if ($existing.PSIsContainer -or ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-      throw 'Refusing to replace a non-regular daemon path.'
-    }
-  }
-  $targetTemporary = Join-Path $binDirectory ('.kk-studio-daemon-' + [Guid]::NewGuid().ToString('N') + '.tmp')
-  Copy-Item -LiteralPath $daemon -Destination $targetTemporary
-  Move-Item -LiteralPath $targetTemporary -Destination $target -Force
-  $targetTemporary = $null
+  $programsItem = Get-Item -LiteralPath $programsDirectory -Force
+  if ($programsItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'kk-cli installation directory is a reparse point.' }
+  $installDirectory = Join-Path $programsDirectory $version
+  if (Test-Path -LiteralPath $installDirectory) { throw 'Refusing to replace an existing kk-cli distribution.' }
+  $installTemporary = Join-Path $programsDirectory ('.kk-cli-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+  Move-Item -LiteralPath $distribution -Destination $installTemporary
+  Move-Item -LiteralPath $installTemporary -Destination $installDirectory
+  $installTemporary = $null
 
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   $entries = @($userPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-  if (-not ($entries | Where-Object { [string]::Equals($_.TrimEnd('\'), $binDirectory.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) })) {
-    [Environment]::SetEnvironmentVariable('Path', (($entries + $binDirectory) -join ';'), 'User')
+  if (-not ($entries | Where-Object { [string]::Equals($_.TrimEnd('\'), $installDirectory.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) })) {
+    [Environment]::SetEnvironmentVariable('Path', (($entries + $installDirectory) -join ';'), 'User')
   }
-  if ($env:Path -notmatch ('(?i)(^|;)' + [regex]::Escape($binDirectory.TrimEnd('\')) + '(;|$)')) {
-    $env:Path = "$binDirectory;$env:Path"
+  if ($env:Path -notmatch ('(?i)(^|;)' + [regex]::Escape($installDirectory.TrimEnd('\')) + '(;|$)')) {
+    $env:Path = "$installDirectory;$env:Path"
   }
-  Write-Host "Daemon binary installed at $target. No configuration, token, or service was created."
+  Write-Host "kk-cli distribution installed at $installDirectory. No configuration, token, or service was created."
   @@BIND_COMMAND@@
 }
 catch {
-  throw 'Daemon binary installation failed; no daemon service or credentials were configured.'
+  throw 'kk-cli binary installation failed; no daemon service or credentials were configured.'
 }
 finally {
-  if ($targetTemporary -and (Test-Path -LiteralPath $targetTemporary)) {
-    Remove-Item -LiteralPath $targetTemporary -Force
+  if ($installTemporary -and (Test-Path -LiteralPath $installTemporary)) {
+    Remove-Item -LiteralPath $installTemporary -Recurse -Force
   }
   if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }

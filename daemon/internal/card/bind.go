@@ -23,8 +23,8 @@ import (
 
 var ErrBindCodeInvalid = errors.New("BIND_CODE_INVALID: ask Studio for a new binding code")
 
-// Bind validates the channel and checks the local destination before requesting the code.
-// Publication creates an entire card or nothing; an existing card is never rebound in place.
+// Bind validates the channel and locks an existing card before requesting the code.
+// A successful exchange creates the card or replaces its credentials.
 func (s Store) Bind(ctx context.Context, studio, id string, readCode func() (string, error)) (err error) {
 	origin, err := trustedOrigin(studio)
 	if err != nil {
@@ -38,20 +38,22 @@ func (s Store) Bind(ctx context.Context, studio, id string, readCode func() (str
 	if err != nil {
 		return err
 	}
-	lock, err := native.AcquireDirectoryLock(root, native.InstallLockFileName)
-	if errors.Is(err, native.ErrDirectoryLockBusy) {
-		return errors.New("another local environment binding is in progress")
-	}
+	lock, err := lockBindings(root)
 	if err != nil {
-		return fmt.Errorf("lock local card storage: %w", err)
+		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
 
 	target := filepath.Join(root, id)
-	if _, err := os.Lstat(target); err == nil {
-		return ErrAlreadyBound
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("check card destination: %w", err)
+	existing, err := s.openID(root, id)
+	switch {
+	case errors.Is(err, ErrRunning):
+		return fmt.Errorf("stop the daemon before rebinding: %w", err)
+	case errors.Is(err, ErrNotFound):
+	case err != nil:
+		return err
+	default:
+		defer func() { err = errors.Join(err, existing.Close()) }()
 	}
 	code, err := readCode()
 	if err != nil {
@@ -61,6 +63,13 @@ func (s Store) Bind(ctx context.Context, studio, id string, readCode func() (str
 		return errors.New("enter one non-empty binding code")
 	}
 
+	metadata, token, err := exchange(ctx, *origin, id, code)
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		return s.Replace(existing, metadata, token)
+	}
 	stage := filepath.Join(root, ".bind-"+uuid.New())
 	if err := makePrivateDirectory(stage); err != nil {
 		return fmt.Errorf("stage environment card: %w", err)
@@ -68,10 +77,6 @@ func (s Store) Bind(ctx context.Context, studio, id string, readCode func() (str
 	defer func() { err = errors.Join(err, os.RemoveAll(stage)) }()
 	if err := verifyPrivate(stage, true); err != nil {
 		return fmt.Errorf("stage environment card: %w", err)
-	}
-	metadata, token, err := exchange(ctx, *origin, id, code)
-	if err != nil {
-		return err
 	}
 	data, err := json.Marshal(metadata)
 	if err != nil {
@@ -87,6 +92,17 @@ func (s Store) Bind(ctx context.Context, studio, id string, readCode func() (str
 		return fmt.Errorf("publish environment card: %w", err)
 	}
 	return nil
+}
+
+func lockBindings(root string) (native.DirectoryLock, error) {
+	lock, err := native.AcquireDirectoryLock(root, native.InstallLockFileName)
+	if errors.Is(err, native.ErrDirectoryLockBusy) {
+		return nil, errors.New("another local environment binding is in progress")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock local card storage: %w", err)
+	}
+	return lock, nil
 }
 
 func trustedOrigin(value string) (*url.URL, error) {

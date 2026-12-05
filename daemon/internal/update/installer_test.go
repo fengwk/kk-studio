@@ -60,7 +60,7 @@ func TestInstallerRunnerPreparesAndGatesOfficialJob(t *testing.T) {
 	if len(progress) == 0 || progress[len(progress)-1].DownloadedBytes != int64(len(body)) || progress[len(progress)-1].TotalBytes == nil || *progress[len(progress)-1].TotalBytes != int64(len(body)) {
 		t.Fatalf("download progress=%+v", progress)
 	}
-	if launcher.executable != "systemd-run" || !containsArg(launcher.args, "--user") || !containsArg(launcher.args, "KK_STUDIO_UPDATE_OPERATION_ID="+installerTestEnvironmentID) {
+	if launcher.executable != "systemd-run" || !containsArg(launcher.args, "--user") || !containsArg(launcher.args, "--unit=kk-cli-update-"+installerTestEnvironmentID) || !containsArg(launcher.args, "KK_STUDIO_UPDATE_OPERATION_ID="+installerTestEnvironmentID) {
 		t.Fatalf("OS job launch=%+v", launcher)
 	}
 	for _, arg := range launcher.args {
@@ -123,9 +123,9 @@ func TestInstallerRunnerRejectsUnsupportedAndUnmanagedUpdate(t *testing.T) {
 		{"unsupported OS", Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, installerConfig(home), "plan9", "amd64"},
 		{"unsupported architecture", Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, installerConfig(home), "linux", "386"},
 		{"unpublished Windows ARM", Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, installerConfig(home), "windows", "arm64"},
-		{"unmanaged config", Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, func() config.DaemonConfig {
+		{"unmanaged card state", Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, func() config.DaemonConfig {
 			cfg := installerConfig(home)
-			cfg.ConfigPath = filepath.Join(home, "unmanaged.json")
+			cfg.DataDir = filepath.Join(home, "unmanaged")
 			return cfg
 		}(), "linux", "amd64"},
 	} {
@@ -184,7 +184,7 @@ func TestInstallerJobArgumentConstruction(t *testing.T) {
 	args := unixInvocation("/tmp/work", "/tmp/work/install.sh", "/home/user/.kk-studio/environments/env", value, "2.0.0", installerTestEnvironmentID, "/home/user", map[string]string{
 		"PATH": "/bin", "XDG_RUNTIME_DIR": "/run/user/1", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1/bus", "KK_UPDATE_PERMIT_TIMEOUT_SECONDS": "45", "SECRET": "not forwarded",
 	})
-	for _, expected := range []string{"env", "-i", "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "no_proxy=", "NO_PROXY=", "XDG_RUNTIME_DIR=/run/user/1", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1/bus", "KK_UPDATE_PERMIT_TIMEOUT_SECONDS=45", "update", "--environment-id", installerTestEnvironmentID, "--version", "2.0.0"} {
+	for _, expected := range []string{"env", "-i", "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "no_proxy=", "NO_PROXY=", "XDG_RUNTIME_DIR=/run/user/1", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1/bus", "KK_UPDATE_PERMIT_TIMEOUT_SECONDS=45", "update", "--env", installerTestEnvironmentID, "--version", "2.0.0"} {
 		if !containsArg(args, expected) {
 			t.Errorf("Unix invocation omitted %q: %v", expected, args)
 		}
@@ -197,13 +197,14 @@ func TestInstallerJobArgumentConstruction(t *testing.T) {
 	if !strings.Contains(psQuote("a'b"), "a''b") || encodePowerShell("abc") == "" {
 		t.Fatal("PowerShell quoting or UTF-16 encoding was empty")
 	}
-	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestEnvironmentID, "kk-studio-daemon-update-"+installerTestEnvironmentID)
-	for _, expected := range []string{"HTTP_PROXY", "NO_PROXY = ''", "update receipt permit timed out", "last-operation.json", "install.ps1"} {
+	unit := "kk-cli-update-" + installerTestEnvironmentID
+	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestEnvironmentID, unit)
+	for _, expected := range []string{"HTTP_PROXY", "NO_PROXY = ''", "update receipt permit timed out", "last-operation.json", "install.ps1' update -Env", "-Version '2.0.0'", unit} {
 		if !strings.Contains(action, expected) {
 			t.Errorf("Windows updater action omitted %q", expected)
 		}
 	}
-	registration := windowsRegistrationScript(action, "kk-studio-daemon-update-"+installerTestEnvironmentID)
+	registration := windowsRegistrationScript(action, unit)
 	if !strings.Contains(registration, "Register-ScheduledTask") || !strings.Contains(registration, "Start-ScheduledTask") {
 		t.Fatalf("Windows scheduled task registration incomplete: %s", registration)
 	}
@@ -221,7 +222,7 @@ func installerFixture(t *testing.T) (string, string, string) {
 
 func installerConfig(home string) config.DaemonConfig {
 	root := filepath.Join(home, ".kk-studio", "environments", installerTestEnvironmentID)
-	return config.DaemonConfig{EnvironmentID: installerTestEnvironmentID, ConfigPath: filepath.Join(root, "daemon.json"), DistributionDir: filepath.Join(root, "lib")}
+	return config.DaemonConfig{EnvironmentID: installerTestEnvironmentID, DataDir: root, DistributionDir: filepath.Join(root, "lib")}
 }
 
 type executableCall struct {

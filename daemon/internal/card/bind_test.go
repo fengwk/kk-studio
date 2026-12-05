@@ -80,10 +80,50 @@ func TestBindPostsTrustedRequestAndCreatesCard(t *testing.T) {
 		t.Error("card did not persist the issued token")
 	}
 	if err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
-		t.Fatal("must not redeem a binding code for an existing card")
+		t.Fatal("must not redeem a binding code for a running card")
 		return "", nil
-	}); !errors.Is(err, ErrAlreadyBound) {
-		t.Fatalf("rebinding an existing card: %v", err)
+	}); !errors.Is(err, ErrRunning) || !strings.Contains(err.Error(), "stop the daemon") {
+		t.Fatalf("rebinding a running card: %v", err)
+	}
+	if err := store.Check(testEnvironmentID); err != nil {
+		t.Fatalf("installer could not check a running card: %v", err)
+	}
+	if err := running.Close(); err != nil {
+		t.Fatal(err)
+	}
+	const replacement = "rotated-test-token"
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body["bindCode"] != "new-bind-code" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write(bindResponse(testEnvironmentID, "Renamed", replacement))
+	}))
+	defer issuer.Close()
+	if err := store.Bind(context.Background(), issuer.URL, testEnvironmentID, func() (string, error) { return "invalid", nil }); !errors.Is(err, ErrBindCodeInvalid) {
+		t.Fatalf("expected invalid-code error, got %v", err)
+	}
+	unchanged, err := store.Open("Production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unchanged.Token() != testBindToken {
+		t.Error("an unsuccessful exchange changed the token")
+	}
+	if err := unchanged.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Bind(context.Background(), issuer.URL, testEnvironmentID, func() (string, error) { return "new-bind-code", nil }); err != nil {
+		t.Fatal(err)
+	}
+	rebound, err := store.Open("Renamed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rebound.Close()
+	if rebound.Metadata.StudioOrigin != issuer.URL || rebound.Token() != replacement || rebound.DataDir != running.DataDir {
+		t.Fatal("successful rebind did not replace metadata and token in the same card")
 	}
 }
 
