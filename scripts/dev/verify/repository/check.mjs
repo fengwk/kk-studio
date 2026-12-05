@@ -405,7 +405,7 @@ const moduleDependencies = {
   'harness/runtime': ['common', 'harness-environment', 'harness-model'],
   'harness/agent-builtin': ['common', 'harness-model', 'harness-runtime'],
   'platform/plugin-api': ['common'],
-  'platform/daemon-server': ['common', 'harness-environment'],
+  'platform/daemon-server': ['common', 'harness-environment', 'mux'],
   'platform/runtime': [
     'common',
     'work',

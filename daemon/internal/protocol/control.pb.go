@@ -3849,6 +3849,319 @@ func (x *Error) GetMessage() string {
 	return ""
 }
 
+// The authenticated Noise handshake supplies the daemon public key, not this payload.
+type Register struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	EnvironmentId    string                 `protobuf:"bytes,1,opt,name=environment_id,json=environmentId,proto3" json:"environment_id,omitempty"`
+	DaemonInstanceId string                 `protobuf:"bytes,2,opt,name=daemon_instance_id,json=daemonInstanceId,proto3" json:"daemon_instance_id,omitempty"`
+	Token            string                 `protobuf:"bytes,3,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *Register) Reset() {
+	*x = Register{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Register) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Register) ProtoMessage() {}
+
+func (x *Register) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Register.ProtoReflect.Descriptor instead.
+func (*Register) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *Register) GetEnvironmentId() string {
+	if x != nil {
+		return x.EnvironmentId
+	}
+	return ""
+}
+
+func (x *Register) GetDaemonInstanceId() string {
+	if x != nil {
+		return x.DaemonInstanceId
+	}
+	return ""
+}
+
+func (x *Register) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+type RegisterAck struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	RouteGeneration string                 `protobuf:"bytes,1,opt,name=route_generation,json=routeGeneration,proto3" json:"route_generation,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *RegisterAck) Reset() {
+	*x = RegisterAck{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegisterAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegisterAck) ProtoMessage() {}
+
+func (x *RegisterAck) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegisterAck.ProtoReflect.Descriptor instead.
+func (*RegisterAck) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *RegisterAck) GetRouteGeneration() string {
+	if x != nil {
+		return x.RouteGeneration
+	}
+	return ""
+}
+
+// The payload of an ide OPEN (priority 1). OPEN_ACK is empty and is not an HTTP response.
+type IdeStreamOpen struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	ViewId       string                 `protobuf:"bytes,1,opt,name=view_id,json=viewId,proto3" json:"view_id,omitempty"`
+	BindingEpoch int64                  `protobuf:"varint,2,opt,name=binding_epoch,json=bindingEpoch,proto3" json:"binding_epoch,omitempty"`
+	Method       string                 `protobuf:"bytes,3,opt,name=method,proto3" json:"method,omitempty"`
+	PathAndQuery string                 `protobuf:"bytes,4,opt,name=path_and_query,json=pathAndQuery,proto3" json:"path_and_query,omitempty"`
+	Headers      []*IdeStreamHeader     `protobuf:"bytes,5,rep,name=headers,proto3" json:"headers,omitempty"`
+	Websocket    bool                   `protobuf:"varint,6,opt,name=websocket,proto3" json:"websocket,omitempty"`
+	// Absent means an unknown body length; zero means no HTTP request body.
+	ContentLength *int64 `protobuf:"varint,7,opt,name=content_length,json=contentLength,proto3,oneof" json:"content_length,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IdeStreamOpen) Reset() {
+	*x = IdeStreamOpen{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IdeStreamOpen) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IdeStreamOpen) ProtoMessage() {}
+
+func (x *IdeStreamOpen) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IdeStreamOpen.ProtoReflect.Descriptor instead.
+func (*IdeStreamOpen) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *IdeStreamOpen) GetViewId() string {
+	if x != nil {
+		return x.ViewId
+	}
+	return ""
+}
+
+func (x *IdeStreamOpen) GetBindingEpoch() int64 {
+	if x != nil {
+		return x.BindingEpoch
+	}
+	return 0
+}
+
+func (x *IdeStreamOpen) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *IdeStreamOpen) GetPathAndQuery() string {
+	if x != nil {
+		return x.PathAndQuery
+	}
+	return ""
+}
+
+func (x *IdeStreamOpen) GetHeaders() []*IdeStreamHeader {
+	if x != nil {
+		return x.Headers
+	}
+	return nil
+}
+
+func (x *IdeStreamOpen) GetWebsocket() bool {
+	if x != nil {
+		return x.Websocket
+	}
+	return false
+}
+
+func (x *IdeStreamOpen) GetContentLength() int64 {
+	if x != nil && x.ContentLength != nil {
+		return *x.ContentLength
+	}
+	return 0
+}
+
+type IdeStreamHeader struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Values        []string               `protobuf:"bytes,2,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IdeStreamHeader) Reset() {
+	*x = IdeStreamHeader{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IdeStreamHeader) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IdeStreamHeader) ProtoMessage() {}
+
+func (x *IdeStreamHeader) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IdeStreamHeader.ProtoReflect.Descriptor instead.
+func (*IdeStreamHeader) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *IdeStreamHeader) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *IdeStreamHeader) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// First application message from Daemon: u32 BE payload size, followed by this protobuf.
+// Subsequent DATA is the raw HTTP response body, or raw WebSocket bytes for an upgrade.
+type IdeStreamResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Status            uint32                 `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`
+	Headers           []*IdeStreamHeader     `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty"`
+	WebsocketAccepted bool                   `protobuf:"varint,3,opt,name=websocket_accepted,json=websocketAccepted,proto3" json:"websocket_accepted,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *IdeStreamResponse) Reset() {
+	*x = IdeStreamResponse{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IdeStreamResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IdeStreamResponse) ProtoMessage() {}
+
+func (x *IdeStreamResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IdeStreamResponse.ProtoReflect.Descriptor instead.
+func (*IdeStreamResponse) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *IdeStreamResponse) GetStatus() uint32 {
+	if x != nil {
+		return x.Status
+	}
+	return 0
+}
+
+func (x *IdeStreamResponse) GetHeaders() []*IdeStreamHeader {
+	if x != nil {
+		return x.Headers
+	}
+	return nil
+}
+
+func (x *IdeStreamResponse) GetWebsocketAccepted() bool {
+	if x != nil {
+		return x.WebsocketAccepted
+	}
+	return false
+}
+
 var File_platform_daemon_server_src_main_protocol_control_proto protoreflect.FileDescriptor
 
 const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
@@ -4216,7 +4529,29 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x05Error\x12\x1d\n" +
 	"\amessage\x18\x01 \x01(\tH\x00R\amessage\x88\x01\x01B\n" +
 	"\n" +
-	"\b_message*\xbd\x04\n" +
+	"\b_message\"u\n" +
+	"\bRegister\x12%\n" +
+	"\x0eenvironment_id\x18\x01 \x01(\tR\renvironmentId\x12,\n" +
+	"\x12daemon_instance_id\x18\x02 \x01(\tR\x10daemonInstanceId\x12\x14\n" +
+	"\x05token\x18\x03 \x01(\tR\x05token\"8\n" +
+	"\vRegisterAck\x12)\n" +
+	"\x10route_generation\x18\x01 \x01(\tR\x0frouteGeneration\"\xb1\x02\n" +
+	"\rIdeStreamOpen\x12\x17\n" +
+	"\aview_id\x18\x01 \x01(\tR\x06viewId\x12#\n" +
+	"\rbinding_epoch\x18\x02 \x01(\x03R\fbindingEpoch\x12\x16\n" +
+	"\x06method\x18\x03 \x01(\tR\x06method\x12$\n" +
+	"\x0epath_and_query\x18\x04 \x01(\tR\fpathAndQuery\x12G\n" +
+	"\aheaders\x18\x05 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheaders\x12\x1c\n" +
+	"\twebsocket\x18\x06 \x01(\bR\twebsocket\x12*\n" +
+	"\x0econtent_length\x18\a \x01(\x03H\x00R\rcontentLength\x88\x01\x01B\x11\n" +
+	"\x0f_content_length\"=\n" +
+	"\x0fIdeStreamHeader\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06values\x18\x02 \x03(\tR\x06values\"\xa3\x01\n" +
+	"\x11IdeStreamResponse\x12\x16\n" +
+	"\x06status\x18\x01 \x01(\rR\x06status\x12G\n" +
+	"\aheaders\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheaders\x12-\n" +
+	"\x12websocket_accepted\x18\x03 \x01(\bR\x11websocketAccepted*\xbd\x04\n" +
 	"\vMessageType\x12\x1c\n" +
 	"\x18MESSAGE_TYPE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bSETTINGS\x10\x01\x12\t\n" +
@@ -4312,7 +4647,7 @@ func file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP() [
 }
 
 var file_platform_daemon_server_src_main_protocol_control_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_platform_daemon_server_src_main_protocol_control_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
+var file_platform_daemon_server_src_main_protocol_control_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
 var file_platform_daemon_server_src_main_protocol_control_proto_goTypes = []any{
 	(MessageType)(0),                // 0: kkstudio.environment.control.MessageType
 	(ImageInputTier)(0),             // 1: kkstudio.environment.control.ImageInputTier
@@ -4370,7 +4705,12 @@ var file_platform_daemon_server_src_main_protocol_control_proto_goTypes = []any{
 	(*IdeLease)(nil),                // 53: kkstudio.environment.control.IdeLease
 	(*IdeLeaseBinding)(nil),         // 54: kkstudio.environment.control.IdeLeaseBinding
 	(*Error)(nil),                   // 55: kkstudio.environment.control.Error
-	nil,                             // 56: kkstudio.environment.control.PresignedPut.HeadersEntry
+	(*Register)(nil),                // 56: kkstudio.environment.control.Register
+	(*RegisterAck)(nil),             // 57: kkstudio.environment.control.RegisterAck
+	(*IdeStreamOpen)(nil),           // 58: kkstudio.environment.control.IdeStreamOpen
+	(*IdeStreamHeader)(nil),         // 59: kkstudio.environment.control.IdeStreamHeader
+	(*IdeStreamResponse)(nil),       // 60: kkstudio.environment.control.IdeStreamResponse
+	nil,                             // 61: kkstudio.environment.control.PresignedPut.HeadersEntry
 }
 var file_platform_daemon_server_src_main_protocol_control_proto_depIdxs = []int32{
 	0,  // 0: kkstudio.environment.control.Envelope.message_type:type_name -> kkstudio.environment.control.MessageType
@@ -4424,18 +4764,20 @@ var file_platform_daemon_server_src_main_protocol_control_proto_depIdxs = []int3
 	35, // 48: kkstudio.environment.control.Content.resource:type_name -> kkstudio.environment.control.ResourceContent
 	4,  // 49: kkstudio.environment.control.ResourceUploadTicket.state:type_name -> kkstudio.environment.control.TicketState
 	45, // 50: kkstudio.environment.control.ResourceUploadTicket.presigned_put:type_name -> kkstudio.environment.control.PresignedPut
-	56, // 51: kkstudio.environment.control.PresignedPut.headers:type_name -> kkstudio.environment.control.PresignedPut.HeadersEntry
+	61, // 51: kkstudio.environment.control.PresignedPut.headers:type_name -> kkstudio.environment.control.PresignedPut.HeadersEntry
 	5,  // 52: kkstudio.environment.control.UpdateResult.phase:type_name -> kkstudio.environment.control.UpdatePhase
 	6,  // 53: kkstudio.environment.control.IdeCommand.action:type_name -> kkstudio.environment.control.IdeAction
 	7,  // 54: kkstudio.environment.control.IdeCommand.mode:type_name -> kkstudio.environment.control.IdeOpenMode
 	52, // 55: kkstudio.environment.control.IdeResult.views:type_name -> kkstudio.environment.control.IdeViewSummary
 	8,  // 56: kkstudio.environment.control.IdeViewSummary.state:type_name -> kkstudio.environment.control.IdeViewState
 	54, // 57: kkstudio.environment.control.IdeLease.bindings:type_name -> kkstudio.environment.control.IdeLeaseBinding
-	58, // [58:58] is the sub-list for method output_type
-	58, // [58:58] is the sub-list for method input_type
-	58, // [58:58] is the sub-list for extension type_name
-	58, // [58:58] is the sub-list for extension extendee
-	0,  // [0:58] is the sub-list for field type_name
+	59, // 58: kkstudio.environment.control.IdeStreamOpen.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
+	59, // 59: kkstudio.environment.control.IdeStreamResponse.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
+	60, // [60:60] is the sub-list for method output_type
+	60, // [60:60] is the sub-list for method input_type
+	60, // [60:60] is the sub-list for extension type_name
+	60, // [60:60] is the sub-list for extension extendee
+	0,  // [0:60] is the sub-list for field type_name
 }
 
 func init() { file_platform_daemon_server_src_main_protocol_control_proto_init() }
@@ -4512,13 +4854,14 @@ func file_platform_daemon_server_src_main_protocol_control_proto_init() {
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[44].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[45].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_platform_daemon_server_src_main_protocol_control_proto_rawDesc), len(file_platform_daemon_server_src_main_protocol_control_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   48,
+			NumMessages:   53,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

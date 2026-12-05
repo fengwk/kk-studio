@@ -172,23 +172,33 @@ func validHeaderName(s string) bool {
 
 type ideUpstreamAddressKey struct{}
 
-func (c *ControlConnection) proxyIDEHTTP(w http.ResponseWriter, r *http.Request, up ViewUpstream) {
+func newIDEUpstreamRequest(ctx context.Context, method string, headers http.Header, body io.Reader, up ViewUpstream) (*http.Request, error) {
 	addr := net.JoinHostPort(strings.Trim(up.Host, "[]"), strconv.Itoa(up.Port))
-	ctx := context.WithValue(r.Context(), ideUpstreamAddressKey{}, addr)
-	req, err := http.NewRequestWithContext(ctx, r.Method, "http://"+addr+up.Path, r.Body)
+	ctx = context.WithValue(ctx, ideUpstreamAddressKey{}, addr)
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+addr+up.Path, body)
 	if err != nil || req.URL.Host != addr {
-		http.Error(w, "invalid IDE request", http.StatusBadRequest)
-		return
+		return nil, fmt.Errorf("invalid IDE request")
 	}
-	req.Header = cloneEndToEndHeaders(r.Header)
+	req.Header = cloneEndToEndHeaders(headers)
 	for k, vals := range up.Headers {
 		for _, v := range vals {
 			req.Header.Add(k, v)
 		}
 	}
+	req.Header.Del("Content-Length")
 	if up.Cookie != "" {
 		req.Header.Set("Cookie", up.Cookie)
 	}
+	return req, nil
+}
+
+func (c *ControlConnection) proxyIDEHTTP(w http.ResponseWriter, r *http.Request, up ViewUpstream) {
+	req, err := newIDEUpstreamRequest(r.Context(), r.Method, r.Header, r.Body, up)
+	if err != nil {
+		http.Error(w, "invalid IDE request", http.StatusBadRequest)
+		return
+	}
+	req.ContentLength = r.ContentLength
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		http.Error(w, "IDE upstream unavailable", http.StatusBadGateway)
@@ -304,7 +314,7 @@ func writeUpgradeRequest(upstream io.Writer, r *http.Request, up ViewUpstream, a
 	}
 	for _, name := range []string{"Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Protocol", "Sec-WebSocket-Extensions"} {
 		if values := r.Header.Values(name); len(values) > 0 {
-			req.Header[name] = append([]string(nil), values...)
+			req.Header[http.CanonicalHeaderKey(name)] = append([]string(nil), values...)
 		}
 	}
 	if len(up.Protocols) > 0 && req.Header.Get("Sec-WebSocket-Protocol") == "" {

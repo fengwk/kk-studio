@@ -433,3 +433,39 @@ message IdeLeaseBinding {
 message Error {
   optional string message = 1;
 }
+
+// The authenticated Noise handshake supplies the daemon public key, not this payload.
+message Register {
+  string environment_id = 1;
+  string daemon_instance_id = 2;
+  string token = 3;
+}
+
+message RegisterAck {
+  string route_generation = 1;
+}
+
+// The payload of an ide OPEN (priority 1). OPEN_ACK is empty and is not an HTTP response.
+message IdeStreamOpen {
+  string view_id = 1;
+  int64 binding_epoch = 2;
+  string method = 3;
+  string path_and_query = 4;
+  repeated IdeStreamHeader headers = 5;
+  bool websocket = 6;
+  // Absent means an unknown body length; zero means no HTTP request body.
+  optional int64 content_length = 7;
+}
+
+message IdeStreamHeader {
+  string name = 1;
+  repeated string values = 2;
+}
+
+// First application message from Daemon: u32 BE payload size, followed by this protobuf.
+// Subsequent DATA is the raw HTTP response body, or raw WebSocket bytes for an upgrade.
+message IdeStreamResponse {
+  uint32 status = 1;
+  repeated IdeStreamHeader headers = 2;
+  bool websocket_accepted = 3;
+}
