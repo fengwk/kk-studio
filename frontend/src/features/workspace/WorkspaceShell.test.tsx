@@ -204,6 +204,44 @@ describe('WorkspaceShell with ChatSpace data', () => {
     expect(await within(directory).findByRole('treeitem', { name: 'Reference' })).toBeInTheDocument()
   })
 
+  it('renames and deletes a session through the versioned session endpoints', async () => {
+    const sessionId = id(60), placementId = id(61)
+    let current: ChatSpaceTreeDTO = { ...tree, items: [...tree.items, {
+      id: placementId, groupId, position: 1, kind: 'SESSION', harnessSessionId: sessionId, sessionTitle: 'Before', cwd: '/project', createdByUserId: id(1),
+    }] }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
+      if (url.pathname === `/api/chat-spaces/${spaceId}/sessions/${sessionId}` && init?.method === 'PATCH') {
+        expect(JSON.parse(String(init.body))).toEqual({ title: 'After', expectedTreeVersion: current.treeVersion })
+        current = { ...current, treeVersion: '2', items: current.items.map(item => item.harnessSessionId === sessionId ? { ...item, sessionTitle: 'After' } : item) }
+        return json({ treeVersion: '2' })
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/sessions/${sessionId}` && init?.method === 'DELETE') {
+        expect(url.searchParams.get('expectedTreeVersion')).toBe('2')
+        current = { ...current, treeVersion: '3', items: current.items.filter(item => item.harnessSessionId !== sessionId) }
+        return json({ treeVersion: '3' })
+      }
+      return json({}, 404)
+    })
+    setup(fetchMock)
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+    const row = within(directory).getByRole('treeitem', { name: 'Before' })
+    fireEvent.keyDown(row, { key: 'F2' })
+    const input = screen.getByRole('textbox', { name: 'Rename Before' })
+    fireEvent.change(input, { target: { value: 'After' } })
+    fireEvent.submit(input.closest('form')!)
+    expect(await within(directory).findByRole('treeitem', { name: 'After' })).toBeInTheDocument()
+    const renamed = within(directory).getByRole('treeitem', { name: 'After' })
+    fireEvent.click(within(renamed).getByRole('button', { name: 'Actions for After' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const confirmation = await screen.findByRole('alertdialog', { name: 'Delete After?' })
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(within(directory).queryByRole('treeitem', { name: 'After' })).not.toBeInTheDocument())
+    expect(fetchMock.mock.calls.map(([input, init]) => [String(input), init?.method ?? 'GET']).filter(([path]) => String(path).includes('/sessions/')))
+      .toEqual([[`/api/chat-spaces/${spaceId}/sessions/${sessionId}`, 'PATCH'], [`/api/chat-spaces/${spaceId}/sessions/${sessionId}?expectedTreeVersion=2`, 'DELETE']])
+  })
+
   it('creates a group through the ChatSpace group endpoint using the current tree version', async () => {
     let current = tree
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

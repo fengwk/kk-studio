@@ -233,7 +233,7 @@ export function WorkspaceTree({
     if (parentId) toggle(parentId, true)
     setEditing({ id: createUuid(), value: '', newFolder: { parentId } })
   }
-  function startRename(row: TreeRow) { if (!editorLocked && row.kind !== 'session') setEditing({ id: row.id, value: row.name }) }
+  function startRename(row: TreeRow) { if (!editorLocked) setEditing({ id: row.id, value: row.name }) }
   function keys(event: KeyboardEvent<HTMLDivElement>, row: TreeRow) {
     if (editing?.newFolder && row.id === editing.id) return
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
@@ -255,7 +255,7 @@ export function WorkspaceTree({
         break
       case 'Enter': case ' ': activate(row, event.currentTarget); break
       case 'r': case 'F2': startRename(row); break
-      case 'd': case 'Delete': if (row.kind !== 'session') remove(row); break
+      case 'd': case 'Delete': remove(row); break
       case 'ContextMenu': case 'F10': {
         if (event.key === 'F10' && !event.shiftKey) return
         const anchor = event.currentTarget.querySelector('button')
@@ -357,7 +357,7 @@ export function WorkspaceTree({
               <Button type="submit" size="compact" className="workspace-touch" loading={editor.pending}>{t(frozen ? 'workspace.retryCreation' : 'workspace.save')}</Button>
             </div>}
           </form> : <span className="ui-list-row-label" title={row.name}>{row.name}</span>}
-          {!editor && row.kind !== 'session' && <div className="workspace-row-menu">
+          {!editor && <div className="workspace-row-menu">
             <IconButton className="workspace-more workspace-touch" label={t('workspace.actions', { name: row.name })} size="compact"
               aria-haspopup="menu" aria-expanded={menu?.id === row.id} tabIndex={-1}
               onClick={event => setMenu(menu?.id === row.id ? undefined : { id: row.id, anchor: event.currentTarget })}><MoreHorizontal /></IconButton>

@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceInput;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAgentDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO;
@@ -35,10 +36,13 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceItemPositionDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberRequestDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpacePatchDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.SessionTitle;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 
@@ -60,6 +64,8 @@ public class ChatSpaceController {
   private final ChatSpaceCanvases canvases;
   private final ChatSpaceDirectoryInputs directoryInputs;
   private final AgentService agentService;
+  private final ChatSpaceSessions sessions;
+  private final HarnessPlacementQuery harness;
 
   public ChatSpaceController(
       ChatSpaceService spaces,
@@ -67,13 +73,17 @@ public class ChatSpaceController {
       ChatSpaceShares shares,
       ChatSpaceCanvases canvases,
       ChatSpaceDirectoryInputs directoryInputs,
-      AgentService agentService) {
+      AgentService agentService,
+      ChatSpaceSessions sessions,
+      HarnessPlacementQuery harness) {
     this.spaces = spaces;
     this.directory = directory;
     this.shares = shares;
     this.canvases = canvases;
     this.directoryInputs = directoryInputs;
     this.agentService = agentService;
+    this.sessions = sessions;
+    this.harness = harness;
   }
 
   @GetMapping
@@ -220,6 +230,15 @@ public class ChatSpaceController {
             .filter(id -> id != null)
             .toList();
     Map<UUID, String> titles = canvases.findTitles(canvasIds);
+    var sessionTitles =
+        harness
+            .sessions(
+                raw.items().stream()
+                    .map(ChatSpaceDirectory.Item::harnessSessionId)
+                    .filter(Objects::nonNull)
+                    .toList())
+            .stream()
+            .collect(Collectors.toMap(SessionTitle::id, SessionTitle::title));
     return new ChatSpaceTreeDTO(
         Long.toString(raw.treeVersion()),
         raw.groups().stream()
@@ -239,6 +258,9 @@ public class ChatSpaceController {
                         item.harnessSessionId(),
                         item.canvasId(),
                         item.canvasId() == null ? null : titles.get(item.canvasId()),
+                        item.harnessSessionId() == null
+                            ? null
+                            : sessionTitles.get(item.harnessSessionId()),
                         item.environmentId(),
                         item.cwd(),
                         item.createdByUserId()))
@@ -317,6 +339,31 @@ public class ChatSpaceController {
             request.groupId(),
             request.position(),
             ChatSpaceInput.version(request.expectedTreeVersion())));
+  }
+
+  @PatchMapping("/{spaceId}/sessions/{id}")
+  public ChatSpaceTreeVersionDTO renameSession(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @PathVariable UUID id,
+      @RequestBody ChatSpaceSessionPatchDTO request) {
+    return ChatSpaceTreeVersionDTO.of(
+        sessions.rename(
+            actor.userId(),
+            spaceId,
+            id,
+            request.title(),
+            ChatSpaceInput.version(request.expectedTreeVersion())));
+  }
+
+  @DeleteMapping("/{spaceId}/sessions/{id}")
+  public ChatSpaceTreeVersionDTO deleteSession(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @PathVariable UUID id,
+      @RequestParam String expectedTreeVersion) {
+    return ChatSpaceTreeVersionDTO.of(
+        sessions.delete(actor.userId(), spaceId, id, ChatSpaceInput.version(expectedTreeVersion)));
   }
 
   @PostMapping("/{spaceId}/canvases")

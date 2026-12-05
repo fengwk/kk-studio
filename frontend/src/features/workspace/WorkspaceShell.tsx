@@ -290,7 +290,7 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
         queryFn: ({ signal }) => readCanvasRevision(id, signal),
       }).then(expectedRevision => setDeletion({ row, request: { kind, id, expectedTreeVersion, expectedRevision } }))
         .catch(error => report(errorText(error)))
-    } else if (kind === 'folder') setDeletion({ row, request: { kind, id, expectedTreeVersion } })
+    } else if (kind === 'folder' || kind === 'session') setDeletion({ row, request: { kind, id, expectedTreeVersion } })
   }
   return <div className="workspace-shell" data-fullscreen={fullscreen || undefined} data-drawer={drawer || undefined}
     onKeyDown={event => {

@@ -16,6 +16,7 @@ public record ChatSpaceTreeDTO(String treeVersion, List<Group> groups, List<Item
       @Nullable UUID harnessSessionId,
       @Nullable UUID canvasId,
       @Nullable String canvasTitle,
+      @Nullable String sessionTitle,
       @Nullable UUID environmentId,
       @Nullable String cwd,
       UUID createdByUserId) {}

@@ -1,0 +1,403 @@
+package fun.fengwk.kkstudio.chatspace;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.FilterType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import fun.fengwk.kkstudio.canvas.CanvasDocuments;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
+import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobReleaser;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandDedupJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocumentJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionResourcePinJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasGroupJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasNodeJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceLifecycle;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasChangeNotifier;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResourcePinRepository;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.session.Session;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
+import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.work.DurableWorkStore;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Testcontainers
+class ChatSpaceSchedulesPostgresIntegrationTest {
+  @Container
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+
+  private static DriverManagerDataSource dataSource;
+
+  private AnnotationConfigApplicationContext context;
+  private JdbcClient jdbc;
+  private HarnessStore harnessStore;
+  private HarnessRuntime harness;
+  private ChatSpaceService spaces;
+  private ChatSpaceSchedules schedules;
+  private UUID actor;
+  private UUID space;
+  private UUID agent;
+  private UUID thread;
+  private UUID rootEntry;
+
+  @BeforeAll
+  static void migrate() {
+    Flyway.configure()
+        .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+        .load()
+        .migrate();
+    dataSource =
+        new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+  }
+
+  @BeforeEach
+  void openContextAndSeedContinueTarget() {
+    context = new AnnotationConfigApplicationContext();
+    context.register(
+        ScheduleTestConfiguration.class,
+        StudioUserLock.class,
+        AgentAccessQuery.class,
+        EnvironmentAccessQuery.class,
+        ChatSpaceDirectoryInputs.class,
+        ChatSpaceAccess.class,
+        HarnessPlacementQuery.class,
+        HarnessTurnAuthorization.class,
+        CanvasDocuments.class,
+        CanvasDocumentJdbcStore.class,
+        CanvasNodeJdbcStore.class,
+        CanvasGroupJdbcStore.class,
+        CanvasCommandDedupJdbcStore.class,
+        PostgresqlCanvasChangeNotifier.class,
+        PostgresqlCanvasStore.class,
+        CanvasResourceJdbcStore.class,
+        PostgresqlCanvasResourceRepository.class,
+        CanvasFunctionRunJdbcStore.class,
+        CanvasFunctionResourcePinJdbcStore.class,
+        PostgresqlCanvasFunctionResourcePinRepository.class,
+        PostgresqlCanvasFunctionRunRepository.class,
+        CanvasResourceLifecycle.class);
+    JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
+    context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
+    context.registerBean(JdbcTransactionManager.class, () -> transactions);
+    context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
+    harnessStore =
+        new PostgresqlBuiltinHarnessStore(
+            dataSource, transactions, UUID::randomUUID, mock(NotificationBus.class));
+    harness =
+        new HarnessRuntime(
+            harnessStore,
+            new DriverRegistry(
+                new BuiltinAgentDriver((threadId, sessionId, path, preparation) -> null)),
+            () -> new CompactionConfig(20_000));
+    context.registerBean(HarnessRuntime.class, () -> harness);
+    context.registerBean(
+        SessionDeletionOrchestrator.class, () -> mock(SessionDeletionOrchestrator.class));
+    context.registerBean(HarnessStore.class, () -> harnessStore);
+    context.registerBean(
+        EnvironmentCapabilityTransport.class, () -> mock(EnvironmentCapabilityTransport.class));
+    context.registerBean(
+        CanvasFunctionRunTransactions.class, () -> mock(CanvasFunctionRunTransactions.class));
+    context.registerBean(AgentService.class, () -> mock(AgentService.class));
+    context.registerBean(
+        CanvasFunctionRunStateCodec.class, () -> mock(CanvasFunctionRunStateCodec.class));
+    context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
+    context.registerBean(
+        CanvasBlobReleaser.class, () -> new CanvasBlobReleaser(mock(StorageBlobManager.class)));
+    context.registerBean(SessionInitialSettings.class, this::mockSettings);
+    context.registerBean(BuiltinHostPreparation.class, this::mockHostPreparation);
+    context.registerBean(HarnessCommandAcceptanceOrchestrator.class, this::mockAcceptance);
+    context.refresh();
+
+    jdbc = context.getBean(JdbcClient.class);
+    spaces = context.getBean(ChatSpaceService.class);
+    schedules = context.getBean(ChatSpaceSchedules.class);
+    actor = user("schedule-owner");
+    space = spaces.create(actor, "Schedules").id();
+    agent = agent(actor);
+    UUID environment = environment(actor);
+    thread = UUID.randomUUID();
+    rootEntry = UUID.randomUUID();
+    BranchSettings branch =
+        new BranchSettings(
+            "scheduled-agent",
+            new ExecutionSelection("builtin", "{\"modelName\":\"test\",\"variant\":null}"));
+    seedRoot(thread, rootEntry, branch);
+    jdbc.sql(
+            "insert into chat_space_item(chat_space_id,group_id,position,harness_session_id,environment_id,cwd,created_by_user_id)"
+                + " values(:space,null,0,:session,:environment,'/schedule-work',:actor)")
+        .param("space", space)
+        .param("session", harness.findThreadState(thread).orElseThrow().sessionId())
+        .param("environment", environment)
+        .param("actor", actor)
+        .update();
+  }
+
+  @AfterEach
+  void closeContext() {
+    context.close();
+  }
+
+  @Test
+  void automaticContinueSubmitsAndManualRunRecordsBusyWithoutAppending() {
+    var trigger =
+        new ScheduleTriggerDTO(
+            ScheduleTriggerDTO.Type.REPEAT,
+            ScheduleTriggerDTO.Frequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "* * * * *");
+    var draft =
+        new ChatSpaceScheduleDraftDTO(
+            "Continue later", "scheduled input", true, trigger, "UTC", agent, thread);
+    var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
+
+    jdbc.sql(
+            "update durable_work set available_at=date_trunc('minute',statement_timestamp()) - interval '1 minute'"
+                + " where target_type='SCHEDULE' and target_id=:schedule")
+        .param("schedule", schedule.id())
+        .update();
+    var claim = schedules.claim().orElseThrow();
+    schedules.dispatch(claim);
+    var submitted = schedules.runs(actor, space, schedule.id(), null).items().getFirst();
+    var busy = schedules.run(actor, space, schedule.id(), UUID.randomUUID());
+
+    assertEquals(
+        ChatSpaceScheduleRunDTO.Result.SUBMITTED,
+        submitted.result(),
+        () -> "first run reason=" + submitted.reason());
+    assertEquals(thread, submitted.outputThreadId());
+    assertEquals(actor, submitted.actorUserId());
+    assertEquals(ChatSpaceScheduleRunDTO.Result.SKIPPED, busy.result());
+    assertEquals("BUSY", busy.reason());
+    assertEquals(actor, busy.actorUserId());
+    assertEquals(
+        2L,
+        jdbc.sql("select count(*) from chat_space_schedule_run where schedule_id=:schedule")
+            .param("schedule", schedule.id())
+            .query(Long.class)
+            .single());
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from harness_thread_command where thread_id=:thread")
+            .param("thread", thread)
+            .query(Long.class)
+            .single());
+    assertEquals(
+        1L,
+        jdbc.sql(
+                "select count(*) from durable_work where target_type='SCHEDULE' and target_id=:schedule"
+                    + " and lease_token is null and available_at > statement_timestamp()")
+            .param("schedule", schedule.id())
+            .query(Long.class)
+            .single());
+  }
+
+  @Test
+  void ownerCanPauseWithVersionAndRemovesScheduleWork() {
+    var trigger =
+        new ScheduleTriggerDTO(
+            ScheduleTriggerDTO.Type.REPEAT,
+            ScheduleTriggerDTO.Frequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "* * * * *");
+    var draft =
+        new ChatSpaceScheduleDraftDTO(
+            "Pause later", "scheduled input", true, trigger, "UTC", agent, thread);
+    var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
+
+    var paused =
+        schedules.patch(
+            actor,
+            space,
+            schedule.id(),
+            new ChatSpaceSchedulePatchDTO(
+                Long.toString(schedule.version()), null, null, false, null, null, null, null));
+
+    assertEquals(false, paused.enabled());
+    assertEquals(schedule.version() + 1, paused.version());
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+            .param("id", schedule.id())
+            .query(Long.class)
+            .single());
+  }
+
+  private SessionInitialSettings mockSettings() {
+    SessionInitialSettings settings = mock(SessionInitialSettings.class);
+    BranchSettings agentSettings =
+        new BranchSettings(
+            "scheduled-agent",
+            new ExecutionSelection("builtin", "{\"modelName\":\"test\",\"variant\":null}"));
+    when(settings.resolve(any(), any(), isNull()))
+        .thenAnswer(
+            invocation ->
+                new TurnIdentity.AgentSnapshot(
+                    invocation.getArgument(0),
+                    invocation.getArgument(1),
+                    "v1",
+                    "builtin",
+                    agentSettings,
+                    "{}"));
+    return settings;
+  }
+
+  private BuiltinHostPreparation mockHostPreparation() {
+    BuiltinHostPreparation host = mock(BuiltinHostPreparation.class);
+    when(host.prepare(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    return host;
+  }
+
+  private HarnessCommandAcceptanceOrchestrator mockAcceptance() {
+    HarnessCommandAcceptanceOrchestrator acceptance =
+        mock(HarnessCommandAcceptanceOrchestrator.class);
+    when(acceptance.submitTurn(any(), any()))
+        .thenAnswer(
+            invocation ->
+                harness.submitTurn(invocation.getArgument(0), AcceptancePreflight.IDENTITY));
+    return acceptance;
+  }
+
+  private void seedRoot(UUID threadId, UUID head, BranchSettings branch) {
+    UUID sessionId = UUID.randomUUID();
+    harnessStore.transaction(
+        tx -> {
+          Instant now = tx.now();
+          tx.sessions().insert(new Session(sessionId, "Scheduled", now));
+          tx.entries().insert(new Entry(head, sessionId, null, new RootPayload(branch), now));
+          tx.threads()
+              .insert(
+                  new ThreadState(
+                      threadId,
+                      sessionId,
+                      null,
+                      head,
+                      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                      "main",
+                      threadId,
+                      false,
+                      ThreadKind.USER,
+                      ThreadConstraints.NONE,
+                      ThreadExecutionControl.RUNNABLE,
+                      0,
+                      1,
+                      0,
+                      now,
+                      now));
+          return null;
+        });
+  }
+
+  private UUID user(String username) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            "insert into studio_user(id,username,password_hash,role) values(:id,:username,'x','USER')")
+        .param("id", id)
+        .param("username", username + "-" + id.toString().substring(0, 8))
+        .update();
+    return id;
+  }
+
+  private UUID agent(UUID owner) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            "insert into agent(id,owner_user_id,name,driver,config) values(:id,:owner,:name,'local','{}'::jsonb)")
+        .param("id", id)
+        .param("owner", owner)
+        .param("name", "scheduled-agent-" + id.toString().substring(0, 8))
+        .update();
+    return id;
+  }
+
+  private UUID environment(UUID owner) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            "insert into environment(id,owner_user_id,name,daemon_config) values(:id,:owner,:name,'{}'::jsonb)")
+        .param("id", id)
+        .param("owner", owner)
+        .param("name", "scheduled-environment-" + id.toString().substring(0, 8))
+        .update();
+    return id;
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @EnableTransactionManagement(proxyTargetClass = true)
+  @ComponentScan(
+      basePackages = "fun.fengwk.kkstudio.chatspace",
+      excludeFilters =
+          @ComponentScan.Filter(
+              type = FilterType.ASSIGNABLE_TYPE,
+              classes = {
+                ChatSpaceConfiguration.class,
+                SessionCwdProbe.class,
+                ChatSpacePostgresIntegrationTest.TestConfiguration.class,
+                ScheduleTestConfiguration.class
+              }))
+  static class ScheduleTestConfiguration {}
+}

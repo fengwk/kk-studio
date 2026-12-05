@@ -10,6 +10,7 @@ import type {
   ChatSpaceGroupPositionDTO,
   ChatSpaceItemPositionDTO,
   ChatSpaceMemberRequestDTO,
+  ChatSpaceSessionPatchDTO,
   ChatSpaceTreeDTO,
 } from '@/shared/api/generated/contracts'
 import type { TreeDrop, TreeRow } from './resource-tree'
@@ -39,6 +40,12 @@ export async function renameTreeRow(spaceId: string, row: TreeRow, name: string,
     const expectedRevision = await readCanvasRevision(row.id)
     const body: ChatSpaceCanvasPatchDTO = { title: name, expectedTreeVersion: treeVersion, expectedRevision }
     return request('PATCH /api/chat-spaces/{spaceId}/canvases/{id}', {
+      path: { spaceId, id: row.id }, body,
+    })
+  }
+  if (row.kind === 'session') {
+    const body: ChatSpaceSessionPatchDTO = { title: name, expectedTreeVersion: treeVersion }
+    return request('PATCH /api/chat-spaces/{spaceId}/sessions/{id}', {
       path: { spaceId, id: row.id }, body,
     })
   }
@@ -89,6 +96,11 @@ export function deleteTreeRow(spaceId: string, deletion: TreeDeletion, itemId?: 
     return request('DELETE /api/chat-spaces/{spaceId}/canvases/{id}', {
       path: { spaceId, id: deletion.id },
       query: { expectedTreeVersion: deletion.expectedTreeVersion, expectedRevision: deletion.expectedRevision },
+    })
+  }
+  if (deletion.kind === 'session') {
+    return request('DELETE /api/chat-spaces/{spaceId}/sessions/{id}', {
+      path: { spaceId, id: deletion.id }, query: { expectedTreeVersion: deletion.expectedTreeVersion },
     })
   }
   throw new Error('This directory item cannot be deleted yet')

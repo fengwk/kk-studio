@@ -664,6 +664,92 @@ export const CHAT_SPACE_RELATIONS_ROLE_VALUES: readonly ChatSpaceRelationsRole[]
   'MEMBER',
 ]
 
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO */
+export interface ChatSpaceScheduleDTO {
+  id: string
+  chatSpaceId: string
+  title: string
+  message: string
+  enabled: boolean
+  trigger: ScheduleTriggerDTO
+  timeZone: string
+  ownerUserId: string
+  agentId: string
+  threadId: string
+  nextDueAt?: number | null
+  version: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO */
+export interface ChatSpaceScheduleDraftDTO {
+  title: string
+  message: string
+  enabled: boolean
+  trigger: ScheduleTriggerDTO
+  timeZone: string
+  agentId: string
+  threadId: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO */
+export interface ChatSpaceSchedulePatchDTO {
+  expectedVersion: string
+  title?: string | null
+  message?: string | null
+  enabled?: boolean | null
+  trigger?: ScheduleTriggerDTO | null
+  timeZone?: string | null
+  agentId?: string | null
+  threadId?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePreviewDTO */
+export interface ChatSpaceSchedulePreviewDTO {
+  next: number[]
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePreviewRequestDTO */
+export interface ChatSpaceSchedulePreviewRequestDTO {
+  trigger: ScheduleTriggerDTO
+  timeZone: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO */
+export interface ChatSpaceScheduleRunDTO {
+  id: string
+  scheduledAt: number
+  startedAt?: number | null
+  timeZone: string
+  actorUserId: string
+  result: ChatSpaceScheduleRunResult
+  reason?: string | null
+  outputThreadId?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunPageDTO */
+export interface ChatSpaceScheduleRunPageDTO {
+  items: ChatSpaceScheduleRunDTO[]
+  olderCursor?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO.Result */
+export type ChatSpaceScheduleRunResult =
+  | 'SUBMITTED'
+  | 'SKIPPED'
+  | 'NOT_SUBMITTED'
+
+export const CHAT_SPACE_SCHEDULE_RUN_RESULT_VALUES: readonly ChatSpaceScheduleRunResult[] = [
+  'SUBMITTED',
+  'SKIPPED',
+  'NOT_SUBMITTED',
+]
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPatchDTO */
+export interface ChatSpaceSessionPatchDTO {
+  title: string
+  expectedTreeVersion: string
+}
+
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO */
 export interface ChatSpaceTreeDTO {
   treeVersion: string
@@ -688,6 +774,7 @@ export interface ChatSpaceTreeItem {
   harnessSessionId?: string | null
   canvasId?: string | null
   canvasTitle?: string | null
+  sessionTitle?: string | null
   environmentId?: string | null
   cwd?: string | null
   createdByUserId: string
@@ -2245,6 +2332,43 @@ export interface ProviderUpdateDTO {
   expectedVersion: string
 }
 
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO */
+export interface ScheduleTriggerDTO {
+  type: ScheduleTriggerType
+  frequency?: ScheduleTriggerFrequency | null
+  localDate?: string | null
+  time?: string | null
+  weekday?: string | null
+  minute?: number | null
+  cron?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Frequency */
+export type ScheduleTriggerFrequency =
+  | 'DAILY'
+  | 'WEEKDAYS'
+  | 'WEEKLY'
+  | 'HOURLY'
+  | 'CRON'
+
+export const SCHEDULE_TRIGGER_FREQUENCY_VALUES: readonly ScheduleTriggerFrequency[] = [
+  'DAILY',
+  'WEEKDAYS',
+  'WEEKLY',
+  'HOURLY',
+  'CRON',
+]
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Type */
+export type ScheduleTriggerType =
+  | 'REPEAT'
+  | 'ONCE'
+
+export const SCHEDULE_TRIGGER_TYPE_VALUES: readonly ScheduleTriggerType[] = [
+  'REPEAT',
+  'ONCE',
+]
+
 /** Java：fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO */
 export interface SecretConfiguredDTO {
   configured: boolean
@@ -2722,6 +2846,16 @@ export interface ApiRoutes {
     path: { spaceId: string }
     response: void
   }
+  'DELETE /api/chat-spaces/{spaceId}/schedules/{id}': {
+    path: { id: string; spaceId: string }
+    query: { expectedVersion: string }
+    response: void
+  }
+  'DELETE /api/chat-spaces/{spaceId}/sessions/{id}': {
+    path: { id: string; spaceId: string }
+    query: { expectedTreeVersion: string }
+    response: ChatSpaceTreeVersionDTO
+  }
   'DELETE /api/me/plugins/{pluginId}/auth': {
     path: { pluginId: string }
     response: void
@@ -2778,6 +2912,15 @@ export interface ApiRoutes {
   'GET /api/chat-spaces/{spaceId}/members': {
     path: { spaceId: string }
     response: ChatSpaceMemberDTO[]
+  }
+  'GET /api/chat-spaces/{spaceId}/schedules': {
+    path: { spaceId: string }
+    response: ChatSpaceScheduleDTO[]
+  }
+  'GET /api/chat-spaces/{spaceId}/schedules/{id}/runs': {
+    path: { id: string; spaceId: string }
+    query: { before?: string }
+    response: ChatSpaceScheduleRunPageDTO
   }
   'GET /api/chat-spaces/{spaceId}/tree': {
     path: { spaceId: string }
@@ -2925,6 +3068,16 @@ export interface ApiRoutes {
     body: ChatSpaceGroupPatchDTO
     response: ChatSpaceTreeVersionDTO
   }
+  'PATCH /api/chat-spaces/{spaceId}/schedules/{id}': {
+    path: { id: string; spaceId: string }
+    body: ChatSpaceSchedulePatchDTO
+    response: ChatSpaceScheduleDTO
+  }
+  'PATCH /api/chat-spaces/{spaceId}/sessions/{id}': {
+    path: { id: string; spaceId: string }
+    body: ChatSpaceSessionPatchDTO
+    response: ChatSpaceTreeVersionDTO
+  }
   'PATCH /api/users/{id}': {
     path: { id: string }
     body: UpdateStudioUserRequestDTO
@@ -2979,6 +3132,20 @@ export interface ApiRoutes {
     path: { spaceId: string }
     body: ChatSpaceGroupCreateDTO
     response: ChatSpaceGroupCreatedDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/schedules': {
+    path: { spaceId: string }
+    body: ChatSpaceScheduleDraftDTO
+    response: ChatSpaceScheduleDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/schedules/preview': {
+    path: { spaceId: string }
+    body: ChatSpaceSchedulePreviewRequestDTO
+    response: ChatSpaceSchedulePreviewDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/schedules/{id}/runs': {
+    path: { id: string; spaceId: string }
+    response: ChatSpaceScheduleRunDTO
   }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO
