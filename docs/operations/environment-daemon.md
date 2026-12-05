@@ -216,13 +216,13 @@ SHA-256 摘要与数据库时间下的 5 分钟有效期。每个环境最多保
 
 ### 配置同步
 
-“设置 → 同步”导出的 `environments` 条目把完整卡片配置与 `name`、可空 `note`、注册令牌摘要并列：
+Environment 是个人 Config Sync 中可选的可移植资产。其 YAML 条目只携带卡片显示名、可选备注与普通 `daemonConfig`：
 
 ```yaml
+format: kk-studio-user-config-v1
 environments:
   - name: env
     note: 日常开发环境
-    registrationTokenHash: f21d92ece713505af79fce6804dafd72b239be0d023924c022006c892bdf4d42
     daemonConfig:
       studioUrl: https://studio.example.com
       bashExecutable: /bin/bash
@@ -235,10 +235,7 @@ environments:
             firstMatchMarkers: [".git"]
 ```
 
-导入按 name 匹配新增或覆盖，保留 UUID，并走与 HTTP 相同的配置写入与版本推进；文件省略 `note` 即
-清空备注。每个条目只接受 `name`、可空 `note`、`daemonConfig` 与 `registrationTokenHash`；结构、必填
-字段、长度、URL、命令数组与根标记均按同一 codec 严格校验，非法条目在预检阶段整份拒绝，不因条目级
-跳过而忽略。文件只含令牌摘要，不能用来冒充 Daemon；导入后已安装的 Daemon 用原令牌继续连接。
+配置同步不携带卡片 UUID、注册令牌摘要、连接身份，也会移除 MCP server 的 `env` 和 `headers`。导入在当前用户命名空间按 name 新建；同名卡片是冲突，只有在明确确认冲突后才保留目标现有卡片，不会覆盖或接管其身份。新建卡片在目标实例获得自己的本地身份，Daemon 需通过正常绑定流程取得新凭据。文件省略 `note` 即清空新卡片备注；`daemonConfig` 必须完整并通过同一 codec 的结构、必填字段、长度、URL、命令数组与根标记校验，非法配置在预检查阶段硬拒绝。
 
 ## 可选 LSP
 
