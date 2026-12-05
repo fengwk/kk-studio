@@ -83,7 +83,8 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 		}
 		return nil, fmt.Errorf("daemon Noise registration failed: %w", err)
 	}
-	if err := validateRegistrationAck(session.AuthAck()); err != nil {
+	generation, err := parseRegistrationAck(session.AuthAck())
+	if err != nil {
 		_ = session.Close()
 		client.CloseIdleConnections()
 		return nil, err
@@ -107,19 +108,21 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 	connection := &ControlConnection{
 		session: session, control: control, client: client, observer: c.Observer,
 		resolver: c.Resolver, ready: make(chan struct{}), done: make(chan struct{}),
+		environmentID: c.Applied.EnvironmentID, instanceID: c.InstanceID,
+		generation: generation, localKey: localKey,
 		ctx: connectionCtx, cancel: cancel,
 	}
-	go connection.acceptIDE()
+	go connection.acceptPeerStreams()
 	go connection.watchSession()
 	return connection, nil
 }
 
-func validateRegistrationAck(payload []byte) error {
+func parseRegistrationAck(payload []byte) (string, error) {
 	var ack protocol.RegisterAck
 	if err := proto.Unmarshal(payload, &ack); err != nil || !uuid.Canonical(ack.GetRouteGeneration()) {
-		return errors.New("invalid registration acknowledgement")
+		return "", errors.New("invalid registration acknowledgement")
 	}
-	return nil
+	return ack.GetRouteGeneration(), nil
 }
 
 func registrationPayload(environmentID, instanceID, token string) ([]byte, error) {
@@ -164,17 +167,21 @@ const controlStreamTimeout = 10 * time.Second
 var _ runtimeapi.Connection = (*ControlConnection)(nil)
 
 type ControlConnection struct {
-	session   *mux.Session
-	control   *mux.Stream
-	client    *http.Client
-	observer  runtimeapi.ControlObserver
-	resolver  ViewResolver
-	ready     chan struct{}
-	done      chan struct{}
-	ctx       context.Context
-	cancel    context.CancelFunc
-	writeMu   sync.Mutex
-	closeOnce sync.Once
+	session       *mux.Session
+	control       *mux.Stream
+	client        *http.Client
+	observer      runtimeapi.ControlObserver
+	resolver      ViewResolver
+	ready         chan struct{}
+	done          chan struct{}
+	ctx           context.Context
+	cancel        context.CancelFunc
+	writeMu       sync.Mutex
+	closeOnce     sync.Once
+	environmentID string
+	instanceID    string
+	generation    string
+	localKey      noise.DHKey
 }
 
 func cancelMuxStreamOnContext(ctx context.Context, stream *mux.Stream) func() {
@@ -267,7 +274,7 @@ func (c *ControlConnection) Close() error {
 	return err
 }
 
-func (c *ControlConnection) acceptIDE() {
+func (c *ControlConnection) acceptPeerStreams() {
 	for {
 		stream, err := c.session.AcceptStream(context.Background())
 		if err != nil {
@@ -277,6 +284,8 @@ func (c *ControlConnection) acceptIDE() {
 		case <-c.ready:
 			if stream.Type() == "ide" && stream.Priority() == 1 {
 				go serveIDEMuxStream(c.ctx, stream, c.resolver, c.client)
+			} else if stream.Type() == "relay" && stream.Priority() == relayPriority {
+				go serveRelayOpen(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation)
 			} else {
 				_ = stream.Reset(mux.RefusedStream)
 			}

@@ -192,6 +192,32 @@ describe('connection identity and ide-use', () => {
   })
 })
 
+describe('relay ticket protocol', () => {
+  const requestId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  const issued = {
+    ticket: 'ticket', ticketRef: 'reference',
+    target: {
+      environmentId: ENVIRONMENT_ID,
+      instanceId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      generation: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      publicKey: 'target-key',
+    },
+  }
+
+  it('decodes issued and denied ticket results with exact fields', () => {
+    expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId, issued })))
+      .toEqual({ type: 'relay-ticket-result', requestId, issued })
+    expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId })))
+      .toEqual({ type: 'relay-ticket-result', requestId })
+    expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId, issued, extra: true })))
+      .toBeNull()
+    expect(decodeServerMessage(JSON.stringify({
+      type: 'relay-ticket-result', requestId,
+      issued: { ...issued, target: { ...issued.target, generation: 'not-a-uuid' } },
+    }))).toBeNull()
+  })
+})
+
 describe('decodeServerMessage', () => {
   it('decodes the connection-level heartbeat with an exact field set', () => {
     expect(

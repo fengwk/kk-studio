@@ -14,6 +14,9 @@ public interface DaemonSession {
    */
   void receive(Envelope envelope);
 
+  /** Whether the registered connection is ready to accept application streams. */
+  boolean isReady();
+
   /** 主动关闭会话。 */
   void close();
 

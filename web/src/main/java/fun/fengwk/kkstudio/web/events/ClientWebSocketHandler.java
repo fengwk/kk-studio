@@ -24,11 +24,14 @@ import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Placement;
+import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
@@ -36,6 +39,7 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.ClientFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.IdeUseFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.RefreshFrame;
+import fun.fengwk.kkstudio.web.events.EventFrameCodec.RelayTicketFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
 import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
@@ -57,6 +61,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -87,6 +92,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   private final WorkspaceService spaces;
   private final ChatSpaceAccess chatSpaces;
   private final ScheduledFuture<?> heartbeatTask;
+  private final RelayRouter relays;
 
   @Autowired
   public ClientWebSocketHandler(
@@ -99,7 +105,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       StudioAccountService accounts,
       ResourceAccess access,
       WorkspaceService spaces,
-      ChatSpaceAccess chatSpaces) {
+      ChatSpaceAccess chatSpaces,
+      RelayRouter relays) {
     this(
         hub,
         codec,
@@ -111,7 +118,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         accounts,
         access,
         spaces,
-        chatSpaces);
+        chatSpaces,
+        relays);
   }
 
   ClientWebSocketHandler(
@@ -125,7 +133,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       StudioAccountService accounts,
       ResourceAccess access,
       WorkspaceService spaces,
-      ChatSpaceAccess chatSpaces) {
+      ChatSpaceAccess chatSpaces,
+      RelayRouter relays) {
     this.hub = Objects.requireNonNull(hub, "hub");
     this.codec = Objects.requireNonNull(codec, "codec");
     this.eventNodeId = Objects.requireNonNull(eventNodeId, "eventNodeId");
@@ -136,6 +145,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     this.access = Objects.requireNonNull(access, "access");
     this.spaces = Objects.requireNonNull(spaces, "spaces");
     this.chatSpaces = Objects.requireNonNull(chatSpaces, "chatSpaces");
+    this.relays = relays;
     sendScheduler.setRemoveOnCancelPolicy(true);
     this.heartbeatTask =
         heartbeatScheduler.scheduleAtFixedRate(
@@ -156,7 +166,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       StudioAccountService accounts,
       ResourceAccess access,
       WorkspaceService spaces,
-      ChatSpaceAccess chatSpaces) {
+      ChatSpaceAccess chatSpaces,
+      RelayRouter relays) {
     this(
         hub,
         codec,
@@ -168,7 +179,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         accounts,
         access,
         spaces,
-        chatSpaces);
+        chatSpaces,
+        relays);
   }
 
   @Override
@@ -194,15 +206,26 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       String token,
       StudioPrincipal principal,
       ApplicationEventSettings settings) {
+    var browser = new BrowserSource(principal.userId(), UUID.randomUUID());
+    BooleanSupplier authenticated =
+        () ->
+            accounts
+                .authenticate(token)
+                .filter(actor -> actor.userId().equals(browser.userId()))
+                .isPresent();
     try (MuxSession mux = MuxSession.plaintext(carrier, false)) {
       while (true) {
         MuxStream stream = mux.accept();
-        if (!stream.name().equals("events")) {
+        if (stream.name().equals("relay")) {
+          Thread.startVirtualThread(() -> relays.serve(browser, stream, authenticated));
+        } else if (!stream.name().equals("events")) {
           stream.reset(MuxException.UNSUPPORTED_STREAM_TYPE, "Unsupported stream type");
         } else if (stream.parameters().length != 0) {
           stream.reset(MuxException.PROTOCOL_ERROR, "events does not take parameters");
         } else {
-          Thread.startVirtualThread(() -> serveEvents(stream, carrier, token, principal, settings));
+          Thread.startVirtualThread(
+              () ->
+                  serveEvents(stream, carrier, token, principal, settings, browser, authenticated));
         }
       }
     } catch (IOException ended) {
@@ -218,7 +241,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ClientWebSocketTransport carrier,
       String token,
       StudioPrincipal principal,
-      ApplicationEventSettings settings) {
+      ApplicationEventSettings settings,
+      BrowserSource browser,
+      BooleanSupplier authenticated) {
     var sender = new EventStreamSender(stream, settings, sendScheduler, Thread.currentThread());
     ConnectionState state = null;
     try {
@@ -252,7 +277,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         }
         String json =
             StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
-        state.handle(json);
+        state.handle(json, request -> issueRelay(browser, authenticated, request, sender));
       }
     } catch (EOFException | CharacterCodingException invalid) {
       if (state != null) {
@@ -273,6 +298,29 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       }
       // A terminal application error, if queued, is written before FIN by the sender.
       sender.finish();
+    }
+  }
+
+  private void issueRelay(
+      BrowserSource browser,
+      BooleanSupplier authenticated,
+      RelayTicketFrame request,
+      EventStreamSender sender) {
+    Issued issued = null;
+    try {
+      if (authenticated.getAsBoolean()) {
+        issued =
+            relays.issueBrowser(
+                browser, request.chatSpaceId(), request.environmentId(), request.publicKey());
+      }
+    } catch (RuntimeException failure) {
+      log.debug("Relay ticket denied: {}", failure.getClass().getSimpleName());
+    }
+    if (!sender.enqueue(codec.relayTicketResult(request.requestId(), issued))) {
+      sender.fail(
+          codec.error(EventFrameCodec.BACKPRESSURE, "event queue is full"),
+          StatusCode.TRY_AGAIN_LATER,
+          "BACKPRESSURE");
     }
   }
 
@@ -480,6 +528,10 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     void handle(String payload) {
+      handle(payload, request -> {});
+    }
+
+    void handle(String payload, Consumer<RelayTicketFrame> relayIssuer) {
       if (closed) {
         return;
       }
@@ -504,6 +556,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         }
         case RefreshFrame refresh -> refresh(bindResource(refresh.resource()));
         case IdeUseFrame ideUse -> acceptIdeUse(ideUse.use());
+        case RelayTicketFrame request -> relayIssuer.accept(request);
       }
     }
 

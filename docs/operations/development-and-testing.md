@@ -216,6 +216,13 @@ export JAVA_HOME=/usr/local/opt/jdk21  # 或本机 JDK 21 路径
 两组测试覆盖明文、Noise 双角色与认证、双向开流、大载荷流控、半关闭及 `RST` / `GOAWAY`；还验证慢消费者和 `relay` 内嵌 Noise 会话。
 单独运行 Java 或前端测试且未设置 `MUX_INTEROP_PEER` 时，仅跳过需要 Go 对端的用例，仍校验共享确定性向量。
 
+点对点 `file` 探针另由 `RelayBridgeCrossLanguageTest` 验证：Go 和浏览器 TypeScript 分别经 Java 中转泵与 Go 响应方完成内层 Noise 认证和回显。夹具使用随机回环端口和测试票据，不需要数据库。在安装前端依赖、设置 `JAVA_HOME` 并执行上面的 Mux 互操作后运行：
+
+```bash
+KK_RELAY_CROSS_LANGUAGE=1 mvn -q -pl platform/daemon-server -am \
+  -Dtest=RelayBridgeCrossLanguageTest -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
 ## Java 质量检查
 
 ### Spotless

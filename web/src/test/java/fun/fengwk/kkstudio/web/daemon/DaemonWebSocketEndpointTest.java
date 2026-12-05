@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonLeaseStore;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentConfigSnapshot;
@@ -114,7 +115,9 @@ class DaemonWebSocketEndpointTest {
             Clock.systemUTC());
 
     timers = Executors.newSingleThreadScheduledExecutor();
-    controller = new DaemonWebSocketController(noiseKeys, sessions, timers);
+    controller =
+        new DaemonWebSocketController(
+            noiseKeys, sessions, timers, new RelayConnections(), mock(RelayRouter.class));
     server = new Server();
     connector = new ServerConnector(server);
     connector.setPort(0);
