@@ -104,6 +104,95 @@ class ModelsDevCatalogParserTest {
   }
 
   @Test
+  void importsLunaWithoutApplyingTheBatchDiscountToOrdinaryRequests() {
+    ModelCatalogCandidateDTO luna =
+        index(parser.parse(resource("models-dev-gpt-6-luna.json"))).get("openai/gpt-6-luna");
+    assertTrue(luna.isPricingSupported());
+    assertEquals(
+        List.of(
+            "non-token cost is not included: web_search",
+            "ignored region multiplier",
+            "ignored cost.multipliers[3] with unknown pricing condition(s): batch; estimated costs may differ from upstream"),
+        luna.getSupportIssues());
+    ModelPricingDTO imported = luna.getPricing();
+    assertDecimal("0.10", imported.getBase().getInput());
+    assertDecimal("0.50", imported.getBase().getOutput());
+
+    // Count uncached, cache-read and both TTL writes toward the 272,000-token boundary.
+    ModelPricing pricing = ModelPricingCodec.parsePricing(imported);
+    Instant requestTime = Instant.parse("2026-12-01T12:00:00Z");
+    Map<Long, Long> ttlWrites = Map.of(1800L, 500L, 43200L, 500L);
+    ModelUsage atThreshold = new ModelUsage(270_000, 100_000, 1000, 1000, ttlWrites, null, null);
+    ModelUsage aboveThreshold = new ModelUsage(270_001, 100_000, 1000, 1000, ttlWrites, null, null);
+    ModelCost ordinary = ModelCost.calculate(pricing, atThreshold, requestTime, "default");
+    assertDecimal("0.027", ordinary.input());
+    assertDecimal("0.05", ordinary.output());
+    assertDecimal("0.00001", ordinary.cacheRead());
+    assertDecimal("0.0001875", ordinary.cacheWrite());
+    ModelCost longContext = ModelCost.calculate(pricing, aboveThreshold, requestTime, "default");
+    assertDecimal("0.0540002", longContext.input());
+    assertDecimal("0.075", longContext.output());
+    assertDecimal("0.00002", longContext.cacheRead());
+    assertDecimal("0.000375", longContext.cacheWrite());
+    assertDecimal(
+        "0.10", ModelCost.calculate(pricing, atThreshold, requestTime, "priority").output());
+    assertDecimal("0.025", ModelCost.calculate(pricing, atThreshold, requestTime, "flex").output());
+  }
+
+  @Test
+  void skipsWholeRulesWithNestedUnknownConditionsAndKeepsFollowingRules() {
+    ModelCatalogCandidateDTO candidate =
+        index(parser.parse(resource("models-dev-pricing-exclusions.json")))
+            .get("fixture/nested-unknown-conditions");
+    assertTrue(candidate.isPricingSupported());
+    assertEquals(2, candidate.getSupportIssues().size());
+    assertTrue(candidate.getSupportIssues().get(0).contains("cost.text.output.overrides[0]"));
+    assertTrue(candidate.getSupportIssues().get(1).contains("cost.multipliers[0]"));
+    assertTrue(candidate.getSupportIssues().stream().allMatch(issue -> issue.contains("batch")));
+
+    // The first branch of each skipped OR would match. Only the later rules may change the price.
+    ModelPricing pricing = ModelPricingCodec.parsePricing(candidate.getPricing());
+    ModelCost cost =
+        ModelCost.calculate(
+            pricing,
+            new ModelUsage(1_000_000, 1_000_000, 0, 0, Map.of(), null, null),
+            null,
+            "priority");
+    assertDecimal("2", cost.input());
+    assertDecimal("4", cost.output());
+    ModelCost longContext =
+        ModelCost.calculate(
+            pricing,
+            new ModelUsage(1_000_001, 1_000_000, 0, 0, Map.of(), null, null),
+            null,
+            "priority");
+    assertDecimal("8", longContext.output());
+  }
+
+  @Test
+  void excludesIndependentFeesButRejectsMalformedTextPricing() {
+    Map<String, ModelCatalogCandidateDTO> candidates =
+        index(parser.parse(resource("models-dev-pricing-exclusions.json")));
+    ModelCatalogCandidateDTO independent = candidates.get("fixture/independent-fee");
+    assertTrue(independent.isPricingSupported());
+    assertDecimal("2", independent.getPricing().getBase().getInput());
+    assertDecimal("4", independent.getPricing().getBase().getOutput());
+    assertTrue(independent.getPricing().getRules().isEmpty());
+    assertTrue(independent.getSupportIssues().contains("non-token cost is not included: document"));
+    assertTrue(
+        independent.getSupportIssues().contains("non-token multiplier is not included: document"));
+
+    // Neither a new fee nor an unknown condition excuses invalid recognized text data.
+    assertRejected(
+        candidates.get("fixture/negative-text-rate"), "cost.text.input.price must not be negative");
+    assertRejected(
+        candidates.get("fixture/negative-multiplier"), "factor.text must not be negative");
+    assertRejected(
+        candidates.get("fixture/malformed-known-condition"),
+        "condition.service_tier requires equals or an in array");
+  }
+
+  @Test
   void schedulesDateRatesAndDateConditionedTierRulesAsCompleteDefinitions() {
     ModelPricingDTO pricing =
         index(parser.parse(resource("models-dev-pricing-exact.json")))
@@ -246,7 +335,7 @@ class ModelsDevCatalogParserTest {
   }
 
   @Test
-  void importsContextCacheFeesAndRejectsUnknownOverrideShapes() {
+  void importsContextCacheFees() {
     Map<String, ModelCatalogCandidateDTO> candidates =
         index(parser.parse(resource("models-dev-pricing-exact.json")));
     ModelCatalogCandidateDTO cacheOverride =
@@ -269,7 +358,7 @@ class ModelsDevCatalogParserTest {
   }
 
   @Test
-  void importsSimpleTokenPricesAndCacheWriteTtl() {
+  void importsSimpleTokenAndTtlPricesAndSkipsUnknownOverrides() {
     Map<String, ModelCatalogCandidateDTO> candidates =
         index(parser.parse(resource("models-dev.json")));
     ModelCatalogCandidateDTO sonnet = candidates.get("opencode/claude-sonnet-4-6");
@@ -277,8 +366,15 @@ class ModelsDevCatalogParserTest {
     assertDecimal("3.75", sonnet.getPricing().getBase().getCacheWriteByTtl().get("300"));
     assertDecimal("6", sonnet.getPricing().getBase().getCacheWriteByTtl().get("3600"));
 
-    ModelCatalogCandidateDTO unsupported = candidates.get("opencode/unsupported-override");
-    assertRejected(unsupported);
+    ModelCatalogCandidateDTO unknownOverride = candidates.get("opencode/unsupported-override");
+    assertTrue(unknownOverride.isPricingSupported());
+    assertDecimal("1", unknownOverride.getPricing().getBase().getInput());
+    assertTrue(unknownOverride.getPricing().getRules().isEmpty());
+    assertTrue(
+        unknownOverride.getSupportIssues().stream().anyMatch(issue -> issue.contains("thinking")));
+    assertRejected(
+        candidates.get("opencode/character-priced"),
+        "unsupported v2 price unit at cost.text.input.unit");
   }
 
   private static ModelPricingRuleDTO rule(ModelPricingDTO pricing, String type) {
@@ -294,6 +390,11 @@ class ModelsDevCatalogParserTest {
         .findFirst()
         .orElseThrow()
         .getFactor();
+  }
+
+  private static void assertRejected(ModelCatalogCandidateDTO candidate, String reason) {
+    assertRejected(candidate);
+    assertTrue(candidate.getSupportIssues().stream().anyMatch(issue -> issue.contains(reason)));
   }
 
   private static void assertRejected(ModelCatalogCandidateDTO candidate) {

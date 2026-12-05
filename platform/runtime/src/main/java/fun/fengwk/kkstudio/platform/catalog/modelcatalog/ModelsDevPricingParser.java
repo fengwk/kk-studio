@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,8 +21,6 @@ import java.util.TreeSet;
 /** Strict models.dev token-price conversion to the fixed pricing rule contract. */
 final class ModelsDevPricingParser {
 
-  private static final Set<String> COST_KEYS =
-      Set.of("text", "multipliers", "audio", "image", "video", "web_search");
   private static final Set<String> TEXT_KEYS = Set.of("input", "output");
   private static final Set<String> INPUT_KEYS = Set.of("price", "cache", "overrides", "unit");
   private static final Set<String> OUTPUT_KEYS = Set.of("price", "reasoning", "overrides", "unit");
@@ -32,17 +31,14 @@ final class ModelsDevPricingParser {
 
   private ModelsDevPricingParser() {}
 
-  /** Rejects the complete candidate if any token price cannot be represented exactly. */
+  /** Imports supported text prices, reporting excluded components and rules. */
   static ModelPricingDTO parse(JsonNode node, List<String> issues) {
     if (node == null || node.isNull()) {
       throw noPrice();
     }
     JsonNode cost = CatalogJson.requireObject(node, "cost");
     for (String key : cost.propertyNames()) {
-      if (!COST_KEYS.contains(key)) {
-        throw new CatalogPriceException("unsupported v2 cost field: " + key);
-      }
-      if (!Set.of("text", "multipliers").contains(key) && !cost.get(key).isNull()) {
+      if (!"text".equals(key) && !"multipliers".equals(key) && !cost.get(key).isNull()) {
         issues.add("non-token cost is not included: " + key);
       }
     }
@@ -126,12 +122,14 @@ final class ModelsDevPricingParser {
     if (!source.isArray()) {
       throw new CatalogPriceException("text price overrides must be an array");
     }
-    for (JsonNode override : source) {
-      JsonNode item = CatalogJson.requireObject(override, "text price override");
+    for (int i = 0; i < source.size(); i++) {
+      JsonNode item = CatalogJson.requireObject(source.get(i), "text price override");
       Set<String> allowed =
           input ? Set.of("when", "price", "cache") : Set.of("when", "price", "reasoning");
       validateKeys(item, allowed, "text price override");
-      Bound bound = contextBound(item.get("when"));
+      JsonNode when = CatalogJson.requireObject(item.get("when"), "price override.when");
+      Set<String> unknownKeys = new LinkedHashSet<>();
+      validateCondition(when, unknownKeys);
       BigDecimal price = CatalogJson.decimal(item.get("price"), "text price override.price");
       BigDecimal cacheRead = null;
       BigDecimal cacheWrite = null;
@@ -173,6 +171,13 @@ final class ModelsDevPricingParser {
           && !reasoningSpecified) {
         throw unsupportedRules("price override without a token fee patch");
       }
+      if (!unknownKeys.isEmpty()) {
+        String side = input ? "input" : "output";
+        reportSkippedRule("cost.text." + side + ".overrides[" + i + "]", unknownKeys, issues);
+        continue;
+      }
+      validateKeys(when, Set.of("context"), "price override.when");
+      Bound bound = contextBound(when.get("context"));
       target.add(
           new Override(
               bound.min(),
@@ -203,10 +208,8 @@ final class ModelsDevPricingParser {
     return Map.copyOf(rates);
   }
 
-  private static Bound contextBound(JsonNode whenNode) {
-    JsonNode when = CatalogJson.requireObject(whenNode, "price override.when");
-    validateKeys(when, Set.of("context"), "price override.when");
-    JsonNode context = CatalogJson.requireObject(when.get("context"), "condition.context");
+  private static Bound contextBound(JsonNode node) {
+    JsonNode context = CatalogJson.requireObject(node, "condition.context");
     validateKeys(context, Set.of("gt", "gte", "lt", "lte"), "condition.context");
     Integer gt = CatalogJson.nonNegativeInt(context.get("gt"), "condition.context.gt");
     Integer gte = CatalogJson.nonNegativeInt(context.get("gte"), "condition.context.gte");
@@ -279,17 +282,21 @@ final class ModelsDevPricingParser {
       throw unsupportedRules("multipliers must be an array");
     }
     List<SourceMultiplier> result = new ArrayList<>();
-    for (JsonNode multiplier : source) {
-      JsonNode item = CatalogJson.requireObject(multiplier, "cost.multipliers[]");
+    for (int i = 0; i < source.size(); i++) {
+      JsonNode item = CatalogJson.requireObject(source.get(i), "cost.multipliers[]");
       validateKeys(item, Set.of("when", "factor"), "cost multiplier");
+      Factor factor = factors(item.get("factor"), issues);
       JsonNode when = CatalogJson.requireObject(item.get("when"), "cost multiplier.when");
-      if (containsRegion(when)) {
-        validateRegionCondition(when);
-        validateFactor(item.get("factor"));
+      Set<String> unknownKeys = new LinkedHashSet<>();
+      boolean hasRegion = validateCondition(when, unknownKeys);
+      if (!unknownKeys.isEmpty()) {
+        reportSkippedRule("cost.multipliers[" + i + "]", unknownKeys, issues);
+        continue;
+      }
+      if (hasRegion) {
         issues.add("ignored region multiplier");
         continue;
       }
-      Factor factor = factors(item.get("factor"), issues);
       if (factor == null || isIdentity(factor)) {
         continue;
       }
@@ -321,8 +328,6 @@ final class ModelsDevPricingParser {
     }
 
     List<List<ConditionBranch>> parts = new ArrayList<>();
-    boolean hasHours = condition.has("utc_hours");
-    boolean hasDays = condition.has("utc_days");
     boolean timeAdded = false;
     for (String key : condition.propertyNames()) {
       JsonNode value = condition.get(key);
@@ -348,10 +353,6 @@ final class ModelsDevPricingParser {
         }
         case "utc_hours", "utc_days" -> {
           if (!timeAdded) {
-            if ((hasHours && condition.get("utc_hours").isNull())
-                || (hasDays && condition.get("utc_days").isNull())) {
-              throw unsupportedRules("UTC time condition must not be null");
-            }
             TimeWindow window = timeWindow(condition.get("utc_hours"), condition.get("utc_days"));
             parts.add(timeBranches(window, negated));
             timeAdded = true;
@@ -912,9 +913,12 @@ final class ModelsDevPricingParser {
   }
 
   private static TimeWindow timeWindow(JsonNode hours, JsonNode days) {
+    if ((hours != null && hours.isNull()) || (days != null && days.isNull())) {
+      throw unsupportedRules("UTC time condition must not be null");
+    }
     String start = "00:00";
     String end = "24:00";
-    if (hours != null && !hours.isNull()) {
+    if (hours != null) {
       JsonNode range = CatalogJson.requireObject(hours, "condition.utc_hours");
       validateKeys(range, Set.of("gte", "lt"), "condition.utc_hours");
       if (range.isEmpty()) {
@@ -927,7 +931,7 @@ final class ModelsDevPricingParser {
       throw unsupportedRules("UTC time condition crosses midnight or is empty");
     }
     List<Integer> weekdays = List.of();
-    if (days != null && !days.isNull()) {
+    if (days != null) {
       JsonNode dayFilter = CatalogJson.requireObject(days, "condition.utc_days");
       validateKeys(dayFilter, Set.of("in", "equals"), "condition.utc_days");
       if (dayFilter.has("equals") && dayFilter.has("in")) {
@@ -997,12 +1001,7 @@ final class ModelsDevPricingParser {
     }
     JsonNode factor = CatalogJson.requireObject(node, "cost multiplier.factor");
     for (String key : factor.propertyNames()) {
-      if (!Set.of("text", "audio", "image", "video", "web_search").contains(key)) {
-        throw new CatalogPriceException("unsupported multiplier factor: " + key);
-      }
-    }
-    for (String key : Set.of("audio", "image", "video", "web_search")) {
-      if (factor.has(key) && !factor.get(key).isNull()) {
+      if (!"text".equals(key) && !factor.get(key).isNull()) {
         issues.add("non-token multiplier is not included: " + key);
       }
     }
@@ -1053,31 +1052,15 @@ final class ModelsDevPricingParser {
     return new Factor(BigDecimal.ONE, input, output, cacheRead, cacheWrite, reasoning);
   }
 
-  private static boolean containsRegion(JsonNode node) {
-    if (node.has("region")) {
-      return true;
-    }
-    for (String key : List.of("all", "any")) {
-      JsonNode children = node.get(key);
-      if (children != null && children.isArray()) {
-        for (JsonNode child : children) {
-          if (child.isObject() && containsRegion(child)) {
-            return true;
-          }
-        }
-      }
-    }
-    JsonNode not = node.get("not");
-    return not != null && not.isObject() && containsRegion(not);
-  }
-
-  private static void validateRegionCondition(JsonNode when) {
-    // Region pricing is deliberately ignored, but its external structure must not hide unknown
-    // syntax.
+  /** Checks known syntax throughout the rule before deciding whether to compile it. */
+  private static boolean validateCondition(JsonNode node, Set<String> unknownKeys) {
+    JsonNode when = CatalogJson.requireObject(node, "pricing condition");
+    boolean hasRegion = when.has("region");
     for (String key : when.propertyNames()) {
+      JsonNode value = when.get(key);
       switch (key) {
         case "region" -> {
-          JsonNode region = CatalogJson.requireObject(when.get(key), "condition.region");
+          JsonNode region = CatalogJson.requireObject(value, "condition.region");
           validateKeys(region, Set.of("equals", "in"), "condition.region");
           JsonNode values = region.get("in");
           if (values == null) {
@@ -1086,38 +1069,31 @@ final class ModelsDevPricingParser {
           stringValues(values, "condition.region");
         }
         case "all", "any" -> {
-          JsonNode children = when.get(key);
-          if (!children.isArray()) {
-            throw unsupportedRules("invalid compound region condition");
+          if (!value.isArray()) {
+            throw unsupportedRules("compound pricing condition must be an array");
           }
-          for (JsonNode child : children) {
-            validateRegionCondition(CatalogJson.requireObject(child, "region condition"));
+          for (JsonNode child : value) {
+            hasRegion |= validateCondition(child, unknownKeys);
           }
         }
-        case "not" -> validateRegionCondition(
-            CatalogJson.requireObject(when.get(key), "region condition.not"));
-        case "service_tier" -> serviceTiers(when.get(key));
-        case "context" -> {
-          JsonNode context = CatalogJson.requireObject(when.get(key), "condition.context");
-          validateKeys(context, Set.of("gt", "gte", "lt", "lte"), "condition.context");
-          // Also validate conflicting/empty numeric ranges.
-          contextBound(CatalogJson.parse("{\"context\":" + context.toString() + "}"));
-        }
-        case "date" -> dateRange(when.get(key));
-        case "utc_hours", "utc_days" -> {
-          if ((when.has("utc_hours") && when.get("utc_hours").isNull())
-              || (when.has("utc_days") && when.get("utc_days").isNull())) {
-            throw unsupportedRules("UTC time condition must not be null");
-          }
-          timeWindow(when.get("utc_hours"), when.get("utc_days"));
-        }
-        default -> throw new CatalogPriceException("unsupported pricing condition: " + key);
+        case "not" -> hasRegion |= validateCondition(value, unknownKeys);
+        case "service_tier" -> serviceTiers(value);
+        case "context" -> contextBound(value);
+        case "date" -> dateRange(value);
+        case "utc_hours", "utc_days" -> timeWindow(when.get("utc_hours"), when.get("utc_days"));
+        default -> unknownKeys.add(key);
       }
     }
+    return hasRegion;
   }
 
-  private static void validateFactor(JsonNode node) {
-    factors(node, new ArrayList<>());
+  private static void reportSkippedRule(String rule, Set<String> unknownKeys, List<String> issues) {
+    issues.add(
+        "ignored "
+            + rule
+            + " with unknown pricing condition(s): "
+            + String.join(", ", unknownKeys)
+            + "; estimated costs may differ from upstream");
   }
 
   private static void setCacheWrite(ModelRateSetDTO base, JsonNode write) {
