@@ -55,7 +55,7 @@ func TestRelayCrossLanguageFileProbe(t *testing.T) {
 			targetDone <- acceptErr
 			return
 		}
-		serveRelay(ctx, stream, targetKey, environmentID, instanceID, generation, echoRelayFile)
+		serveRelay(ctx, stream, targetKey, environmentID, instanceID, generation, echoRelayFile, nil)
 		targetDone <- nil
 	}()
 

@@ -51,13 +51,13 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
       ...catalog.map(([value, key]) => ({ value, label: t(key) })),
       { value: 'environments', label: t('settings.sections.environments') },
       { value: 'plugins', label: t('settings.tabs.plugins') },
+      { value: 'sync', label: t('settings.tabs.sync') },
     ] },
     ...(admin ? [
       { title: t('settings.groups.system'), options: [
         { value: 'general', label: t('settings.tabs.general') },
         { value: 'users', label: t('settings.sections.users') },
         ...serverSections.map((item) => ({ value: item.key, label: item.key === 'environment' ? t('settings.sections.environmentDefaults') : t(requireTranslationKey(item.labelKey)) })),
-        { value: 'sync', label: t('settings.tabs.sync') },
       ] },
     ] : []),
   ]
@@ -81,7 +81,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   else if (CatalogPage) content = <CatalogPage><OverlayHost /></CatalogPage>
   else if (section === 'users') content = <UsersPage />
   else if (section === 'plugins') content = <PluginsTab />
-  else if (section === 'sync') content = <SyncTab reloadSettings={editor.reload} settingsDirty={editor.dirty} />
+  else if (section === 'sync') content = <SyncTab />
   else if (error) content = <div className="settings-error-state"><StateBlock title={error} tone="danger" /><Button onClick={editor.retryLoad}>{t('settings.retry')}</Button></div>
   else if (section === 'general') content = <section className="settings-card settings-deployment">
     <header className="settings-card-header"><h2>{t('settings.about.title')}</h2></header>

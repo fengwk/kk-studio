@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriUtils;
@@ -62,6 +63,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
 
   @Autowired private MockMvc mockMvc;
   @Autowired private ObjectMapper objectMapper;
+  @Autowired private JdbcClient jdbc;
 
   /** 远端模型发现：成功返回排序 id，缺少 baseUrl 为 400，上游非 2xx 为 502。 */
   @Test
@@ -830,6 +832,108 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
           .andExpect(jsonPath("$.code").value("validation"))
           .andExpect(jsonPath("$.detail").value("credential must use the SET operation on create"));
     }
+  }
+
+  /** Owner-only restore checks the archived version and does not recreate revoked shares. */
+  @Test
+  void shouldRestoreOnlyAtCurrentVersionAndCountVisibleActiveSharedSpaces() throws Exception {
+    String name = "restore-" + System.nanoTime();
+    AgentCreateDTO create = new AgentCreateDTO();
+    create.setName(name);
+    create.setDriver("local");
+    create.setRuntime("pi");
+    JsonNode agent =
+        data(
+            mockMvc
+                .perform(
+                    post("/api/platform/agents")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(create)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sharedSpaceCount").value(0))
+                .andReturn());
+    UUID agentId = UUID.fromString(agent.path("id").asText());
+    UUID ownerId =
+        jdbc.sql("select id from studio_user where username='kkstudio'").query(UUID.class).single();
+    UUID activeSpace = insertSharedSpace(ownerId, agentId, false);
+    insertSharedSpace(ownerId, agentId, true);
+    UUID otherOwner = UUID.randomUUID();
+    jdbc.sql(
+            "insert into studio_user(id,username,password_hash,role) values (:id,:username,'unused','USER')")
+        .param("id", otherOwner)
+        .param("username", "not-owner-" + otherOwner.toString().substring(0, 8))
+        .update();
+    UUID otherAgent = UUID.randomUUID();
+    jdbc.sql(
+            "insert into agent(id,owner_user_id,name,driver,config,archived_at,version)"
+                + " values (:id,:owner,'foreign','local',cast(:config as jsonb),current_timestamp,1)")
+        .param("id", otherAgent)
+        .param("owner", otherOwner)
+        .param("config", "{\"tools\":[],\"skills\":[],\"variant\":null,\"runtime\":\"pi\"}")
+        .update();
+    mockMvc
+        .perform(
+            post("/api/platform/agents/{agentId}/restore", otherAgent)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":\"1\"}"))
+        .andExpect(status().isNotFound());
+
+    JsonNode listedAgents =
+        data(mockMvc.perform(get("/api/platform/agents")).andExpect(status().isOk()).andReturn());
+    JsonNode listed = findAgent(listedAgents, name);
+    assertEquals(1, listed.path("sharedSpaceCount").asInt());
+    assertFalse(listed.toString().contains("restore-test-"));
+    mockMvc
+        .perform(post("/api/platform/agents/{name}/archive", name).param("expectedVersion", "0"))
+        .andExpect(status().isNoContent());
+
+    mockMvc
+        .perform(
+            post("/api/platform/agents/{agentId}/restore", agentId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":\"0\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("version_conflict"));
+    mockMvc
+        .perform(
+            post("/api/platform/agents/{agentId}/restore", agentId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":\"1\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.archived").value(false))
+        .andExpect(jsonPath("$.version").value("2"))
+        .andExpect(jsonPath("$.sharedSpaceCount").value(0));
+
+    assertEquals(
+        0,
+        jdbc.sql("select count(*) from chat_space_agent where chat_space_id=:space")
+            .param("space", activeSpace)
+            .query(Integer.class)
+            .single());
+  }
+
+  private UUID insertSharedSpace(UUID ownerId, UUID agentId, boolean archived) {
+    UUID spaceId = UUID.randomUUID();
+    jdbc.sql(
+            "insert into chat_space(id,title,archived_at)"
+                + " values (:id,:title,case when :archived then current_timestamp end)")
+        .param("id", spaceId)
+        .param("title", "restore-test-" + spaceId)
+        .param("archived", archived)
+        .update();
+    jdbc.sql(
+            "insert into chat_space_member(chat_space_id,user_id,role) values (:space,:owner,'OWNER')")
+        .param("space", spaceId)
+        .param("owner", ownerId)
+        .update();
+    jdbc.sql(
+            "insert into chat_space_agent(chat_space_id,agent_id,shared_by_user_id)"
+                + " values (:space,:agent,:owner)")
+        .param("space", spaceId)
+        .param("agent", agentId)
+        .param("owner", ownerId)
+        .update();
+    return spaceId;
   }
 
   private JsonNode data(MvcResult result) throws Exception {

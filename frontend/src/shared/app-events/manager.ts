@@ -1,4 +1,5 @@
 import { relayPublicKey } from '@/platform/mux'
+import { openWithRelayRelocation } from '@/platform/mux/relay'
 import type { MuxSession } from '@/platform/mux'
 import { TempFileError, type TempFileIntent } from '@/platform/mux/tempFile'
 import {
@@ -279,6 +280,16 @@ export class ApplicationEventManager {
     if (this.connectionIdentity == null || this.connection.getStatus() !== 'ready') {
       return Promise.reject(new Error('application event connection is not ready'))
     }
+    const connection = this.connectionIdentity
+    return openWithRelayRelocation(() => {
+      if (this.connectionIdentity !== connection || this.connection.getStatus() !== 'ready') {
+        return Promise.reject(new Error('application event connection changed'))
+      }
+      return this.requestRelay(intent, environmentId)
+    })
+  }
+
+  private requestRelay(intent: TempFileIntent, environmentId: string | undefined): Promise<MuxSession> {
     const requestId = createUuid()
     let resolve!: (session: MuxSession) => void
     let reject!: (error: Error) => void
@@ -465,7 +476,7 @@ export class ApplicationEventManager {
       }
       return
     }
-    if (message.type === 'heartbeat') {
+    if (message.type === 'heartbeat' || message.type === 'relay-rtc-answer') {
       return
     }
     if (message.type === 'error') {

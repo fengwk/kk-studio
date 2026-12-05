@@ -17,6 +17,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
+import fun.fengwk.kkstudio.platform.settings.SystemSettings;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -30,6 +32,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -51,6 +54,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StudioNoiseKeys noise;
   @Autowired private ObjectMapper json;
+  @Autowired private SystemSettingsSnapshot settings;
 
   @Test
   void transfersAndReconcilesTempThroughProductionEndpoints(@TempDir Path files) throws Exception {
@@ -142,6 +146,9 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
               .resolve(receipt.toString());
       assertTrue(Files.isRegularFile(entry.resolve("attachment.txt")));
       assertFalse(Files.exists(entry.resolve("attachment.txt.part")));
+      if ("1".equals(System.getenv("KK_RTC_INTEROP"))) {
+        verifyRtc(root, files, browser);
+      }
       Path attachment = entry.resolve("attachment.txt");
       byte[] original = Files.readAllBytes(attachment);
       String sessionPath = "/api/chat-spaces/" + space + "/sessions/" + session;
@@ -224,6 +231,29 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             .method(method, HttpRequest.BodyPublishers.noBody())
             .build();
     return http.send(input, HttpResponse.BodyHandlers.ofByteArray());
+  }
+
+  private void verifyRtc(Path root, Path files, Map<String, String> browser) throws Exception {
+    var previous = settings.get();
+    settings.replace(
+        new SystemSettings(
+            previous.tool(),
+            previous.aiRuntime(),
+            previous.environment(),
+            previous.backendNetwork(),
+            previous.storageMedia(),
+            new SystemSettings.Mux(List.of()),
+            previous.advanced()));
+    try {
+      runBrowser(root, files, browser, "rtc", "");
+      assertEquals(
+          3,
+          jdbc.queryForObject(
+              "select count(*) from storage_upload where upload_kind = 'TEMP'", Integer.class),
+          "Only the successful direct and fallback transfers may add Temp rows");
+    } finally {
+      settings.replace(previous);
+    }
   }
 
   private boolean isReady(UUID environment) {

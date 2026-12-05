@@ -275,6 +275,7 @@ const MINIMAL_AGENT: AgentDTO = {
   nativeAgent: null,
   launchArgs: [],
   archived: false,
+  sharedSpaceCount: 0,
   version: '1',
   createdAt: 0,
   updatedAt: 0,
@@ -301,6 +302,7 @@ const FULL_AGENT: AgentDTO = {
   nativeAgent: null,
   launchArgs: [],
   archived: false,
+  sharedSpaceCount: 0,
   version: '1',
   createdAt: 0,
   updatedAt: 0,
@@ -374,6 +376,8 @@ function PanelsHarness() {
           agents={[MINIMAL_AGENT, FULL_AGENT, EXTRA_AGENT]}
           models={[SAMPLE_MODEL, LONG_MODEL, GROUP_MODEL]}
           deletePending={false}
+          restorePending={false}
+          onRestore={() => {}}
           onCreate={() => setLastAction('create-agent-populated')}
           onEdit={() => {}}
           onDelete={() => {}}

@@ -98,24 +98,43 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
         .andExpect(status().isBadRequest());
     assertNull(agent(destination.cookie(), name + "_invalid"));
 
-    // The interactive Local runtime constraints still apply inside the import transaction.
-    String incompatibleArgs =
-        """
-        format: kk-studio-user-config-v1
-        agents:
-          - name: portable-pi-invalid
-            driver: local
-            runtime: pi
-            launchArgs: [--verbose]
-        """;
-    mockMvc
-        .perform(
-            post("/api/me/config-sync/import")
-                .cookie(destination.cookie())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("yaml", incompatibleArgs))))
-        .andExpect(status().isBadRequest());
-    assertNull(agent(destination.cookie(), "portable-pi-invalid"));
+    // Each case violates a different runtime rule, with the other fields valid.
+    Map<String, Map<String, Object>> invalidLocalAgents =
+        Map.of(
+            "portable-unknown-runtime", Map.of("runtime", "unknown-runtime"),
+            "portable-pi-args", Map.of("runtime", "pi", "launchArgs", List.of("--verbose")),
+            "portable-native-agent", Map.of("runtime", "codex", "nativeAgent", "reviewer"));
+    for (var entry : invalidLocalAgents.entrySet()) {
+      String invalidName = entry.getKey();
+      Map<String, Object> fields = new LinkedHashMap<>(entry.getValue());
+      fields.put("name", invalidName);
+      fields.put("driver", "local");
+      String invalidYaml =
+          new ConfigSyncYaml()
+              .dump(Map.of("format", "kk-studio-user-config-v1", "agents", List.of(fields)));
+      var previewError =
+          mockMvc
+              .perform(
+                  post("/api/me/config-sync/check-import")
+                      .cookie(destination.cookie())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(objectMapper.writeValueAsString(Map.of("yaml", invalidYaml))))
+              .andExpect(status().isBadRequest())
+              .andReturn();
+      var applicationError =
+          mockMvc
+              .perform(
+                  post("/api/me/config-sync/import")
+                      .cookie(destination.cookie())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(objectMapper.writeValueAsString(Map.of("yaml", invalidYaml))))
+              .andExpect(status().isBadRequest())
+              .andReturn();
+      String safeDetail = "agents entry is invalid: " + invalidName;
+      assertEquals(safeDetail, envelope(previewError).path("detail").asText());
+      assertEquals(safeDetail, envelope(applicationError).path("detail").asText());
+      assertNull(agent(destination.cookie(), invalidName));
+    }
   }
 
   @Test

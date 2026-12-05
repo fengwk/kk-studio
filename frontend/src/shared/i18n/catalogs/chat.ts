@@ -1336,8 +1336,8 @@ export const chatCatalog = {
     'zh-CN': '说明',
   },
   'ai.runtime.debug.inspector.requestBodyJson': {
-    'en-US': 'Provider Request Body · JSON',
-    'zh-CN': '提供商请求体 · JSON',
+    'en-US': 'Request History Summary · JSON',
+    'zh-CN': '请求历史摘要 · JSON',
   },
   'ai.runtime.debug.previewLoading': {
     'en-US': 'Loading request preview...',
@@ -1346,10 +1346,6 @@ export const chatCatalog = {
   'ai.runtime.debug.previewLoadFailed': {
     'en-US': 'Failed to load request preview',
     'zh-CN': '请求预览加载失败',
-  },
-  'ai.runtime.debug.historicalNotice': {
-    'en-US': 'Reconstructed from the recorded history under current catalog, provider and model definitions; not the original request sent at the time.',
-    'zh-CN': '基于已记录历史，按当前目录、提供商与模型定义重建；不是当时实际发送的原文。',
   },
   'ai.runtime.debug.frozenNotice': {
     'en-US': 'Frozen canonical ProviderRequest for this invocation, not the provider HTTP body. It is readable at READY and does not prove a request has been sent.',
