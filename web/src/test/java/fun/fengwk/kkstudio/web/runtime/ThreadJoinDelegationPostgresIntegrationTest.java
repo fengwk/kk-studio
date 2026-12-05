@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -20,6 +21,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -29,17 +32,17 @@ import org.xml.sax.InputSource;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -59,7 +62,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
@@ -75,6 +77,7 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnInputs.AgentSnapshotResolver;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -134,12 +137,7 @@ import java.util.stream.Collectors;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport {
 
-  private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          "default-assistant",
-          BuiltinExecution.of(new ModelSelection("acceptance-stub", "default")));
-
-  private static final String AGENT = "default-assistant";
+  private static final String AUTHORIZATION_SOURCE = "{}";
 
   private static final int MAX_TURNS = 5;
 
@@ -159,6 +157,18 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private Clock clock;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private AgentSnapshotResolver agentSnapshots;
+  @Autowired private PlatformTransactionManager transactionManager;
+  private TurnIdentity.AgentSnapshot frozenAgent;
+
+  @BeforeEach
+  void freezeFixtureAgent() {
+    UUID agentId =
+        jdbc.queryForObject("select md5('kkstudio:agent:default-assistant')::uuid", UUID.class);
+    frozenAgent =
+        new TransactionTemplate(transactionManager)
+            .execute(status -> agentSnapshots.resolve(agentId, null));
+  }
 
   private final List<HarnessWorkDispatcher> testDispatchers = new ArrayList<>();
 
@@ -577,7 +587,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     awaitTrue(
         () -> runtime.projectJoinReceipt(invocationId).isPresent(),
         "durable work must be recovered without any notification");
-    assertEquals(ThreadJoinOutcome.COMPLETED, receiptOf(invocationId).outcome());
+    assertEquals(
+        ThreadJoinOutcome.COMPLETED,
+        receiptOf(invocationId).outcome(),
+        () -> "Child receipt: " + receiptOf(invocationId));
     assertNotNull(joinOf(invocationId).deliveryCommandSequence());
     assertEquals(1, resultCommands(parentThreadId).size());
   }
@@ -763,7 +776,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         () -> runtime.projectJoinReceipt(childInvocationId).isPresent(),
         "child must freeze its own final");
     ThreadJoinReceipt childReceipt = receiptOf(childInvocationId);
-    assertEquals(ThreadJoinOutcome.COMPLETED, childReceipt.outcome());
+    assertEquals(ThreadJoinOutcome.COMPLETED, childReceipt.outcome(), childReceipt::error);
     // 子执行的上游 final 来自消费孙报告之后的新回合：报告携带孙身份与孙报告，证明结果自底向上传播；
     // 子执行在仍欠孙 Join 时产生的过早 final 绝不作为委派回执交付给父。
     assertTrue(
@@ -1038,16 +1051,26 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   // ------------------------------------------------------------------ fixture
 
   /** 接受一个根 Session（无执行父关系）。 */
-  private AcceptedCommands acceptRootSession(UUID sessionId, UUID threadId, String prompt) {
-    AcceptedCommands accepted =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.NewRootSession(sessionId, threadId, SETTINGS, false),
-                List.of(promptCommand(UUID.randomUUID(), prompt))),
-            AcceptancePreflight.IDENTITY);
-    assertEquals(threadId, accepted.thread().id());
-    assertFalse(accepted.replayed());
-    return accepted;
+  private void acceptRootSession(UUID sessionId, UUID threadId, String prompt) {
+    var accepted =
+        runtime
+            .createSession(
+                sessionId,
+                threadId,
+                "Join test",
+                frozenAgent.settings(),
+                new OpeningTurn(
+                    frozenAgent.ownerId(),
+                    UUID.randomUUID(),
+                    null,
+                    AgentMessage.user(prompt),
+                    frozenAgent,
+                    null,
+                    AUTHORIZATION_SOURCE),
+                ignored -> {},
+                AcceptancePreflight.IDENTITY)
+            .orElseThrow();
+    assertEquals(threadId, accepted.threadId());
   }
 
   /** 以真实 join 接受一个新子 Session：子命令与 join 必须在同一事务内建立。 */
@@ -1098,12 +1121,14 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   /** 单条纯 USER_MESSAGE 续写：不带 cursor。 */
   private AcceptedCommands acceptOnThread(UUID threadId, NewThreadCommand command) {
     return runtime.acceptCommands(
-        new AcceptCommandsCommand(new AcceptCommandsTarget.Thread(threadId), List.of(command)),
+        new AcceptCommandsCommand(
+            new AcceptCommandsTarget.Thread(threadId),
+            List.of(withFrozenIdentity(command, headEntryId(threadId)))),
         AcceptancePreflight.IDENTITY);
   }
 
   /** 模型发起的新子代理：通知父 Thread、计入额度，票据哈希取自提示词。 */
-  private static SpawnRequest childTask(
+  private SpawnRequest childTask(
       UUID sessionId,
       UUID threadId,
       UUID parentThreadId,
@@ -1115,8 +1140,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     return new SpawnRequest(
         threadId,
         sessionId,
-        SETTINGS,
-        List.of(source),
+        frozenAgent.settings(),
+        List.of(withFrozenIdentity(source, expectedParentHeadEntryId)),
         parentThreadId,
         expectedParentHeadEntryId,
         null,
@@ -1131,7 +1156,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   /** 续接既有子 Thread：追加输入并以新票据取代未完成票据。 */
-  private static SpawnRequest resumeTask(
+  private SpawnRequest resumeTask(
       UUID threadId,
       UUID parentThreadId,
       SpawnRequest.Continuation continuation,
@@ -1142,8 +1167,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     return new SpawnRequest(
         threadId,
         null,
-        SETTINGS,
-        List.of(source),
+        frozenAgent.settings(),
+        List.of(withFrozenIdentity(source, expectedParentHeadEntryId)),
         parentThreadId,
         expectedParentHeadEntryId,
         continuation,
@@ -1160,6 +1185,20 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   private static SpawnRequest.Budget taskBudget(int maxDepth) {
     return new SpawnRequest.Budget(
         MAX_TURNS, maxDepth, MAX_CONCURRENT_CHILDREN, MAX_CONCURRENT_THREADS);
+  }
+
+  // The test acts as the already-authorized delegation caller; Catalog still supplies the snapshot.
+  private NewThreadCommand withFrozenIdentity(NewThreadCommand command, UUID admittedAtEntryId) {
+    var message = (UserMessageCommandPayload) command.payload();
+    var identity =
+        new TurnIdentity(
+            command.idempotencyKey(),
+            frozenAgent.ownerId(),
+            frozenAgent,
+            null,
+            AUTHORIZATION_SOURCE,
+            admittedAtEntryId);
+    return command.withPayload(new UserMessageCommandPayload(message.message(), identity, null));
   }
 
   private static NewThreadCommand promptCommand(UUID idempotencyKey, String prompt) {

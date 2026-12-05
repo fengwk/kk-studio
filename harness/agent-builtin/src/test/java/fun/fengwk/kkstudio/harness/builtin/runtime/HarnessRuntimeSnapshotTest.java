@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.time.Clock;
 import java.time.ZoneOffset;
@@ -315,7 +316,24 @@ class HarnessRuntimeSnapshotTest {
     assertEquals(full.entrySlice().entries().size(), fallback.entrySlice().entries().size());
   }
 
-  /** 仅测试用的委托 store：其事务拒绝锁定任何 Model 行。 */
+  private static BuiltinStore.PrivateModels withoutModelLock(BuiltinStore.PrivateModels models) {
+    return (BuiltinStore.PrivateModels)
+        Proxy.newProxyInstance(
+            BuiltinStore.PrivateModels.class.getClassLoader(),
+            new Class<?>[] {BuiltinStore.PrivateModels.class},
+            (proxy, method, args) -> {
+              if (method.getName().equals("lockModelInvocation")) {
+                return Optional.empty();
+              }
+              try {
+                return method.invoke(models, args);
+              } catch (InvocationTargetException error) {
+                throw error.getCause();
+              }
+            });
+  }
+
+  /** 仅测试用的委托 store：其 Driver 私有视图拒绝锁定 Model 行。 */
   private static HarnessStore sabotagedStoreLockingNoModel(InMemoryBuiltinHarnessStore delegate) {
     return (HarnessStore)
         Proxy.newProxyInstance(
@@ -332,8 +350,9 @@ class HarnessRuntimeSnapshotTest {
                           wrap(
                               tx,
                               (call, next) -> {
-                                if (call.operation().equals("lockModelInvocation")) {
-                                  return Optional.empty();
+                                if (call.operation().equals("driverStorage")) {
+                                  var models = (BuiltinStore.PrivateModels) next.invoke();
+                                  return withoutModelLock(models);
                                 }
                                 return next.invoke();
                               });
