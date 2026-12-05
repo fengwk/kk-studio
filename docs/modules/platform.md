@@ -317,15 +317,7 @@ revision 不同但状态内容相同的快照不发布。发布失败或围栏�
 
 ## Catalog
 
-Provider 与 Agent 以不可变 `name` 寻址。Provider 的 `name` 与 `providerType` 只在创建时设置，
-更新请求不携带二者；换协议必须新建 Provider，再让模型改指向它。MODEL 与 MODEL GROUP 共用全局唯一的逻辑 `name`
-命名空间，并以 `type`（`MODEL`/`GROUP`）判别：MODEL 另以 `providerName` 指向 Provider，用独立的 `modelId` 保存发往上游的 wire
-模型标识；GROUP 只保存有序成员、`fallbackStatusCodes` 与 `cooldownSeconds`，不得携带
-`providerName`、`modelId` 或单模型配置。两类资源都通过 `/api/platform/models` 创建和查询，
-PUT/DELETE 使用 `/api/platform/models/{*name}`；列表直接返回数组。名称可以包含斜杠，客户端必须把逻辑名作为
-路径 tail 按 `/` 分段编码，保留层级分隔。变更携带 `expectedVersion`。PUT 整体替换可编辑属性；MODEL 更新请求体的 `name` 支持改名，同一事务更新
-引用，任何 CAS、类型变更或引用校验失败整体回滚。删除 MODEL 前校验 Agent 与 GROUP 入边，
-删除 GROUP 前校验 Agent 入边；Builtin Agent 引用由应用在持有模型行锁的同一事务中校验和更新。
+[个人目录](catalog.md)中的 Provider、Model、Model Group 与 Agent 按所有者隔离；数据库用 UUID 保存同所有者引用。模型改名不改变引用 ID。HTTP 变更使用 `expectedVersion`；模型逻辑名允许包含斜杠，客户端按 `/` 分段编码路径。
 
 GROUP 的成员顺序就是 Fill First 顺序，成员只能是 MODEL 且其 Variant 必须已在该 MODEL 声明；
 禁止重复成员和嵌套组。`fallbackStatusCodes` 是必需但可为空的 HTTP 400–599 集合，元素去重；
@@ -333,10 +325,10 @@ GROUP 的成员顺序就是 Fill First 顺序，成员只能是 MODEL 且其 Var
 冻结的组版本隔离成员列表与冷却状态，调用开始后的组更新不混入本次调用。GROUP 的公开
 `config` 只是成员能力的只读派生摘要：上下文/输出取最小值（输出再受上下文约束），工具与推理
 能力取与、输入模态取交集；它不包含组级 pricing、variants 或 defaultVariant。
-Agent 被其它 Agent 的 subagents、插件普通配置、Workspace 默认设置、Session 或定时任务引用时不能删除，返回 `409 RESOURCE_IN_USE`。前两类引用在 Catalog 删除事务内核验；Workspace、Session 与定时任务由数据库外键约束并发写入。
+Agent 被其它 Agent 委派或被定时任务引用时不能硬删除，返回 `409 RESOURCE_IN_USE`。
 
 Provider credential 通过创建请求的可空 `SecretUpdate`（只接受 `SET`）或 PUT 的必填
-`SecretUpdate`（`KEEP`/`SET`/`CLEAR`）写入，常规响应只给 `{configured}` 安全投影；配置同步导出显式包含原值。`promptCacheRetentions` 由 `providerType` 派生且只读。运行时类型取自
+`SecretUpdate`（`KEEP`/`SET`/`CLEAR`）写入；目录响应只给 `{configured}` 安全投影。`promptCacheRetentions` 由 `providerType` 派生且只读。运行时类型取自
 [`ProviderType`](../../harness/model/src/main/java/fun/fengwk/kkstudio/harness/model/provider/ProviderType.java)：
 `openai`、`openai_responses`、`anthropic`、`google`，按精确 wire value 解析。`GET /api/platform/models/capabilities?providerName&modelId` 以 Provider 当前协议与端点、草稿 wire model ID 返回缓存选项、已知 TTL/写入倍率、默认档位及 `promptCacheState`（可配置、上游管理、由端点决定或不支持）；查询不要求先保存模型。模型创建、更新和配置导入均要求每个 variant 使用当前能力返回的可选档位；没有可选档位时，只接受能力返回的默认档位。切换 Provider 或模型后，编辑器保留草稿值，由用户明确选择有效档位；新变体使用当前默认档位。
 Provider 改址时，PUT 拒绝使已保存模型的档位失效的地址；配置同步的检查与导入按最终配置校验，可在同一份 YAML 中更新端点并修正受影响的模型。
@@ -368,15 +360,7 @@ TTL 缓存价和其他有效倍率，并提示统计费用可能低于实际账�
 非法价格与倍率仍拒绝整份候选价格；`region` 规则不支持。价格不支持的候选仍可填入其他模型信息，
 并保留已有价格，不用零价覆盖。
 
-Agent 定义以 `execution: {driver, settings}` 选择执行后端，格式与 Thread 的
-`ExecutionSelection` 相同。写入和导入预检先根据实际注册的 Driver 校验 settings；
-当前提供 `builtin`，其 settings 精确为 `{modelName, variant}`，`variant: null` 表示
-使用单 MODEL 的默认 Variant，GROUP 不允许指定组级 Variant。Builtin 适配在写事务中
-锁定并校验模型和显式 Variant；模型改名仅更新指向它的 Builtin Agent 并推进其版本，
-模型或 Variant 被引用时阻止删除，不解释其他 Driver 的 settings。
-Agent 的 `config` 另保存工具名、Agent Skills 名称列表和 subagents；工具候选在写入时校验，技能名称只校验格式和唯一性。子 Agent 使用执行根当前 Environment。
-
-Agent 没有系统持有的所有权类型：目录中的每个 Agent 都由用户创建、编辑与删除，`execution` 必须配置。
+Builtin Agent 写入时按所有者锁定并验证默认模型、可选 Variant 与子 Agent；引用 Model Group 时无组级 Variant。Local Agent 保存运行时和可选启动参数，不包含 Builtin 指令或委派。归档的 Agent 不再进入选择或共享投影。
 
 ## 命令接受、产品归属与派发
 

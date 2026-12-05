@@ -60,6 +60,7 @@ function fullConfig(): ModelConfigDTO {
 
 function model(overrides: Partial<SingleModelDTO> = {}): SingleModelDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000001',
     providerName: 'minimax',
     type: 'MODEL',
     name: 'MiniMax-M2.7',
@@ -90,7 +91,7 @@ describe('catalog utils', () => {
     })
     expect(emptyModelDraft().inputModalities).toEqual(['TEXT'])
     expect(emptyAgentDraft(model())).toMatchObject({
-      model: 'MiniMax-M2.7',
+      defaultModelId: '00000000-0000-4000-8000-000000000001',
       variant: '',
     })
 
@@ -150,24 +151,18 @@ describe('catalog utils', () => {
 
     expect(
       toAgentDraft({
-        name: 'assistant',
-        description: 'desc',
-        systemPrompt: 'prompt',
-        execution: { driver: 'builtin', settings: { modelName: 'MiniMax-M2.7', variant: 'default' } },
-        config: {
-          tools: ['search'],
-          skills: [],
-          subagents: [],
-        },
-        version: '1',
-        createdAt: 1781920800,
-        updatedAt: 1781920800,
+        id: '00000000-0000-4000-8000-000000000010',
+        name: 'assistant', description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
+        defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
+        tools: ['search'], skills: [], subagentIds: [], runtime: null, model: null, effort: null,
+        nativeAgent: null, launchArgs: [], archived: false,
+        version: '1', createdAt: 1781920800, updatedAt: 1781920800,
       }),
     ).toMatchObject({
       name: 'assistant',
-      model: 'MiniMax-M2.7',
+      defaultModelId: '00000000-0000-4000-8000-000000000001',
       tools: ['search'],
-      subagents: [],
+      subagentIds: [],
     })
   })
 
@@ -282,58 +277,37 @@ describe('catalog utils', () => {
     })
 
     const agentInput = {
-      name: ' assistant ',
-      description: ' desc ',
-      systemPrompt: ' prompt ',
-      model: ' MiniMax-M2.7 ',
-      variant: ' default ',
-      tools: [' search ', ''],
-      skills: [],
-      subagents: [' helper '],
+      name: ' assistant ', description: ' desc ', driver: 'builtin', systemPrompt: ' prompt ',
+      defaultModelId: '00000000-0000-4000-8000-000000000001', variant: ' default ',
+      tools: [' search ', ''], skills: [], subagentIds: ['00000000-0000-4000-8000-000000000011'],
+      runtime: 'stale', model: 'stale', effort: 'stale', nativeAgent: 'stale', launchArgs: ['stale'],
     }
     const expectedAgent = {
-      name: 'assistant',
-      description: 'desc',
-      systemPrompt: 'prompt',
-      execution: { driver: 'builtin', settings: { modelName: 'MiniMax-M2.7', variant: 'default' } },
-      config: {
-        tools: ['search'],
-        skills: [],
-        subagents: ['helper'],
-      },
+      name: 'assistant', description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
+      defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
+      tools: ['search'], skills: [], subagentIds: ['00000000-0000-4000-8000-000000000011'],
+      runtime: null, model: null, effort: null, nativeAgent: null, launchArgs: [],
     }
     expect(toEditableAgent(agentInput)).toEqual(expectedAgent)
     expect(toEditableAgentUpdate(agentInput)).toEqual({
-      description: 'desc',
-      systemPrompt: 'prompt',
-      execution: { driver: 'builtin', settings: { modelName: 'MiniMax-M2.7', variant: 'default' } },
-      config: {
-        tools: ['search'],
-        skills: [],
-        subagents: ['helper'],
-      },
+      description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
+      defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
+      tools: ['search'], skills: [], subagentIds: ['00000000-0000-4000-8000-000000000011'],
+      runtime: null, model: null, effort: null, nativeAgent: null, launchArgs: [],
     })
-    expect(toEditableAgent({ ...agentInput, variant: ' ' }).execution).toEqual({
-      driver: 'builtin', settings: { modelName: 'MiniMax-M2.7', variant: null },
-    })
+    expect(toEditableAgent({ ...agentInput, variant: ' ' }).variant).toBe(null)
   })
 
   /** 搜索与展示辅助函数覆盖结构化的 model 默认值。 */
   it('filters resources and formats helper values', () => {
     const agents = [
       {
-        name: 'assistant',
-        description: 'Cloud agent',
-        systemPrompt: null,
-        execution: { driver: 'builtin', settings: { modelName: 'MiniMax-M2.7', variant: 'default' } },
-        config: {
-          tools: [],
-          skills: [],
-          subagents: [],
-        },
-        version: '1',
-        createdAt: 1781920800,
-        updatedAt: 1781920800,
+        id: '00000000-0000-4000-8000-000000000010',
+        name: 'assistant', description: 'Cloud agent', driver: 'builtin', systemPrompt: null,
+        defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
+        tools: [], skills: [], subagentIds: [], runtime: null, model: null, effort: null,
+        nativeAgent: null, launchArgs: [], archived: false,
+        version: '1', createdAt: 1781920800, updatedAt: 1781920800,
       },
     ]
     const models: ModelDTO[] = [
@@ -433,25 +407,19 @@ describe('catalog utils', () => {
 
     expect(
       toAgentDraft({
-        name: 'fallback-agent',
-        description: null,
-        systemPrompt: null,
-        execution: { driver: 'builtin', settings: { modelName: 'gpt-5.4', variant: 'default' } },
-        config: {
-          tools: [],
-          skills: [],
-          subagents: [],
-        },
-        version: '1',
-        createdAt: 1781920800,
-        updatedAt: 1781920800,
+        id: '00000000-0000-4000-8000-000000000012',
+        name: 'fallback-agent', description: null, driver: 'builtin', systemPrompt: null,
+        defaultModelId: '00000000-0000-4000-8000-000000000003', variant: 'default',
+        tools: [], skills: [], subagentIds: [], runtime: null, model: null, effort: null,
+        nativeAgent: null, launchArgs: [], archived: false,
+        version: '1', createdAt: 1781920800, updatedAt: 1781920800,
       }),
     ).toMatchObject({
       description: '',
       systemPrompt: '',
       variant: 'default',
       tools: [],
-      subagents: [],
+      subagentIds: [],
     })
 
     expect(

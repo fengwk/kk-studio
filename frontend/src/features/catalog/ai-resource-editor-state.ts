@@ -100,18 +100,22 @@ export function useResourceDeleteConfirm() {
   const [deleteConfirm, setDeleteConfirm] = useState<ConfirmModalState | null>(null)
 
   function requestDelete(options: {
-    titleKey: 'ai.catalog.deleteProviderTitle' | 'ai.catalog.deleteModelTitle' | 'ai.catalog.deleteAgentTitle'
+    titleKey:
+      | 'ai.catalog.deleteProviderTitle'
+      | 'ai.catalog.deleteModelTitle'
+      | 'ai.catalog.archiveAgentTitle'
     descriptionKey:
       | 'ai.catalog.deleteProviderDescription'
       | 'ai.catalog.deleteModelDescription'
-      | 'ai.catalog.deleteAgentDescription'
+      | 'ai.catalog.archiveAgentDescription'
+    confirmLabelKey: 'ai.catalog.action.confirmDelete' | 'ai.catalog.action.confirmArchive'
     name: string
     onConfirm: () => void
   }) {
     setDeleteConfirm({
       title: t(options.titleKey, { name: options.name }),
       description: t(options.descriptionKey, { name: options.name }),
-      confirmLabel: t('ai.catalog.action.confirmDelete'),
+      confirmLabel: t(options.confirmLabelKey),
       tone: 'danger',
       onConfirm: () => {
         setDeleteConfirm((modal) => modal ? { ...modal, error: null } : null)

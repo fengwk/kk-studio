@@ -33,7 +33,7 @@ vi.mock('@/shared/api/agent-service', () => ({
     deleteModel: vi.fn(),
     createAgent: vi.fn(),
     updateAgent: vi.fn(),
-    deleteAgent: vi.fn(),
+    archiveAgent: vi.fn(),
   },
 }))
 
@@ -57,7 +57,7 @@ describe('useAiConsoleResourceController', () => {
     vi.mocked(agentService.createModel).mockResolvedValue(currentModel)
     vi.mocked(agentService.deleteModel).mockResolvedValue(undefined)
     vi.mocked(agentService.createAgent).mockResolvedValue(currentAgent)
-    vi.mocked(agentService.deleteAgent).mockResolvedValue(undefined)
+    vi.mocked(agentService.archiveAgent).mockResolvedValue(undefined)
     vi.mocked(agentService.updateProvider).mockImplementation(async (_name, data) => {
       currentProvider = {
         ...currentProvider,
@@ -74,7 +74,7 @@ describe('useAiConsoleResourceController', () => {
         modelHttpRetryStatusCodes: data.modelHttpRetryStatusCodes !== undefined ? data.modelHttpRetryStatusCodes : currentProvider.modelHttpRetryStatusCodes,
       }
       currentModel = { ...currentModel, providerName: currentProvider.name }
-      currentAgent = { ...currentAgent, execution: { driver: 'builtin', settings: { modelName: currentModel.name, variant: 'default' } } }
+      currentAgent = { ...currentAgent, defaultModelId: currentModel.id, variant: 'default' }
       return currentProvider
     })
     vi.mocked(agentService.updateModel).mockImplementation(async (_modelName, data) => {
@@ -88,7 +88,7 @@ describe('useAiConsoleResourceController', () => {
           config: data.config,
         }
       }
-      currentAgent = { ...currentAgent, execution: { driver: 'builtin', settings: { modelName: currentModel.name, variant: 'default' } } }
+      currentAgent = { ...currentAgent, defaultModelId: currentModel.id, variant: 'default' }
       return currentModel
     })
     vi.mocked(agentService.updateAgent).mockImplementation(async (_name, data) => {
@@ -97,7 +97,7 @@ describe('useAiConsoleResourceController', () => {
         ...data,
         description: data.description !== undefined ? data.description : currentAgent.description,
         systemPrompt: data.systemPrompt !== undefined ? data.systemPrompt : currentAgent.systemPrompt,
-        execution: data.execution !== undefined ? data.execution : currentAgent.execution,
+        name: currentAgent.name,
       }
       return currentAgent
     })
@@ -149,7 +149,7 @@ describe('useAiConsoleResourceController', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'open-agent' }))
-    expect(screen.getByTestId('agent-model')).toHaveValue('acceptance-stub')
+    expect(screen.getByTestId('agent-model')).toHaveValue('00000000-0000-4000-8000-000000000020')
   })
 
   it('keeps unsaved Agent fields and the persisted model binding across query refreshes', async () => {
@@ -168,12 +168,12 @@ describe('useAiConsoleResourceController', () => {
       queryClient.setQueryData(queryKeys.models.list, [{ ...currentModel, providerName: 'stub-v2', name: 'acceptance-stub-v2' }])
       queryClient.setQueryData(
         queryKeys.agents.list,
-        [{ ...currentAgent, execution: { driver: 'builtin', settings: { modelName: 'acceptance-stub-v2', variant: 'default' } } }],
+        [{ ...currentAgent, defaultModelId: currentModel.id, variant: 'default' }],
       )
     })
 
     await waitFor(() => {
-      expect(screen.getByTestId('agent-model')).toHaveValue('acceptance-stub')
+      expect(screen.getByTestId('agent-model')).toHaveValue('00000000-0000-4000-8000-000000000020')
     })
     expect(screen.getByTestId('agent-description')).toHaveValue('edited description')
   })
@@ -218,7 +218,7 @@ describe('useAiConsoleResourceController', () => {
     await user.click(screen.getByRole('button', { name: 'submit' }))
     await waitFor(() => {
       expect(agentService.createAgent).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'new-agent', execution: { driver: 'builtin', settings: { modelName: 'acceptance-stub', variant: null } } }),
+        expect.objectContaining({ name: 'new-agent', driver: 'builtin', defaultModelId: currentModel.id }),
       )
       expect(screen.getByTestId('modal-open')).toHaveTextContent('closed')
     })
@@ -349,7 +349,7 @@ describe('useAiConsoleResourceController', () => {
     })
   })
 
-  it('confirms provider, model, and agent deletes with identity and version and closes the confirm modal', async () => {
+  it('confirms provider/model deletes and Agent archive with identity/version', async () => {
     const user = userEvent.setup()
     renderHarness()
     await ready()
@@ -371,7 +371,7 @@ describe('useAiConsoleResourceController', () => {
     await user.click(screen.getByRole('button', { name: 'delete-agent' }))
     await user.click(screen.getByRole('button', { name: 'confirm-delete' }))
     await waitFor(() => {
-      expect(agentService.deleteAgent).toHaveBeenCalledWith('default-assistant', '0')
+      expect(agentService.archiveAgent).toHaveBeenCalledWith('default-assistant', '0')
       expect(screen.queryByTestId('delete-confirm-open')).not.toBeInTheDocument()
     })
   })
@@ -387,13 +387,13 @@ describe('useAiConsoleResourceController', () => {
     expect(screen.queryByTestId('delete-confirm-open')).not.toBeInTheDocument()
     expect(agentService.deleteProvider).not.toHaveBeenCalled()
     expect(agentService.deleteModel).not.toHaveBeenCalled()
-    expect(agentService.deleteAgent).not.toHaveBeenCalled()
+    expect(agentService.archiveAgent).not.toHaveBeenCalled()
   })
 
   // 删除失败必须留在发起它的确认弹窗里：弹窗关闭前用户只看得到弹窗内容。
   it('reports a failed delete inside the confirm modal and clears it on close', async () => {
     const user = userEvent.setup()
-    vi.mocked(agentService.deleteAgent).mockRejectedValue(new ApiError('Conflict', 409))
+    vi.mocked(agentService.archiveAgent).mockRejectedValue(new ApiError('Conflict', 409))
 
     renderHarness()
     await ready()
@@ -534,7 +534,7 @@ function ResourceControllerHarness() {
 
       {modal?.kind === 'agent' && (
         <>
-          <input data-testid="agent-model" value={editor.agentDraft.model} readOnly />
+          <input data-testid="agent-model" value={editor.agentDraft.defaultModelId} readOnly />
           <input
             data-testid="agent-name"
             value={editor.agentDraft.name}
@@ -607,6 +607,7 @@ function renderHarness() {
 
 function provider(): ProviderDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000040',
     name: 'stub',
     description: 'Local deterministic provider',
     providerType: 'openai',
@@ -624,6 +625,7 @@ function provider(): ProviderDTO {
 
 function model(): SingleModelDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000020',
     providerName: 'stub',
     type: 'MODEL',
     name: 'acceptance-stub',
@@ -648,15 +650,11 @@ function model(): SingleModelDTO {
 
 function agent(): AgentDTO {
   return {
-    name: 'default-assistant',
-    description: 'Cloud agent',
-    systemPrompt: 'You are helpful',
-    execution: { driver: 'builtin', settings: { modelName: 'acceptance-stub', variant: 'default' } },
-    config: {
-      tools: [],
-      skills: [],
-      subagents: [],
-    },
+    id: '00000000-0000-4000-8000-000000000010',
+    name: 'default-assistant', description: 'Cloud agent', driver: 'builtin',
+    systemPrompt: 'You are helpful', defaultModelId: '00000000-0000-4000-8000-000000000020',
+    variant: 'default', tools: [], skills: [], subagentIds: [], runtime: null, model: null,
+    effort: null, nativeAgent: null, launchArgs: [], archived: false,
     version: '0',
     createdAt: 1781920800,
     updatedAt: 1781920800,

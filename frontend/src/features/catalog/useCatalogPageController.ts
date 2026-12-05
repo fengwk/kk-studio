@@ -49,7 +49,7 @@ export function useCatalogPageController(scope: CatalogPageScope) {
   /** 页面级加载/失败只由当前作用域的主列表决定；附属目录失败由对应面板就地降级。 */
   const primaryQuery = queryByScope(scope, queries)
   const agents = useMemo(
-    () => filterAgents(resources.agents, deferredSearch),
+    () => filterAgents(resources.agents.filter((agent) => !agent.archived), deferredSearch),
     [deferredSearch, resources.agents],
   )
   const models = useMemo(

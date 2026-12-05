@@ -58,7 +58,8 @@ describe('ai-resource-editor-submit-plans', () => {
         ...drafts(),
         agentDraft: {
           ...emptyAgentDraft(),
-          model: 'unrelated/model',
+          name: 'assistant',
+          defaultModelId: '00000000-0000-4000-8000-000000000001',
           description: 'updated description',
         },
       },
@@ -71,7 +72,8 @@ describe('ai-resource-editor-submit-plans', () => {
       data: {
         expectedVersion: '8',
         description: 'updated description',
-        execution: { driver: 'builtin', settings: { modelName: 'unrelated/model', variant: null } },
+        driver: 'builtin',
+        defaultModelId: '00000000-0000-4000-8000-000000000001',
       },
     })
     if (plan.kind !== 'agent' || plan.mode !== 'edit') return

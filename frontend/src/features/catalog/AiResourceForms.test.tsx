@@ -877,13 +877,11 @@ describe('AiResourceForms', () => {
     const user = userEvent.setup()
     render(<AgentFormHarness />)
 
-    expect(screen.getByRole('button', { name: '使用第一个模型' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '使用第一个模型' }))
-    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', 'MiniMax-M2.7')
-    expect(screen.getByLabelText('模型预设覆盖')).toHaveAttribute('data-value', '')
-
+    await selectFormOption(user, '默认模型', 'MiniMax-M2.7')
+    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '00000000-0000-4000-8000-000000000001')
     await selectFormOption(user, '默认模型', 'Claude-Sonnet-4.5')
-    expect(screen.getByLabelText('模型预设覆盖')).toHaveAttribute('data-value', '')
+    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '00000000-0000-4000-8000-000000000002')
+    expect(screen.getByLabelText('模型预设覆盖')).toHaveValue('')
     // 能力区默认收起：先展开 Tools 面板再确认空目录文案。
     expect(screen.getByText('目录还没有工具')).toBeInTheDocument()
   })
@@ -893,13 +891,9 @@ describe('AiResourceForms', () => {
       <AgentForm
         draft={{
           name: '',
-          description: '',
-          systemPrompt: '',
-          model: '',
-          variant: 'default',
-          tools: [],
-          skills: [],
-          subagents: [],
+          description: '', driver: 'builtin', systemPrompt: '', defaultModelId: '',
+          variant: 'default', tools: [], skills: [], subagentIds: [], runtime: '',
+          model: '', effort: '', nativeAgent: '', launchArgs: [],
         }}
         models={[]}
         onChange={() => undefined}
@@ -991,22 +985,17 @@ function EditModelFormHarness() {
 
 function AgentFormHarness() {
   const [draft, setDraft] = useState<AgentDraft>({
-    name: '',
-    description: '',
-    systemPrompt: '',
-    model: '',
-    variant: 'default',
-    tools: [],
-    skills: [],
-    subagents: [],
+    name: '', description: '', driver: 'builtin', systemPrompt: '', defaultModelId: '',
+    variant: 'default', tools: [], skills: [], subagentIds: [], runtime: '', model: '',
+    effort: '', nativeAgent: '', launchArgs: [],
   })
   return (
     <AgentForm
       draft={draft}
       models={[
         {
+          id: '00000000-0000-4000-8000-000000000001',
           providerName: 'minimax',
-          type: 'MODEL',
           name: 'MiniMax-M2.7',
           modelId: 'minimax-m2.7',
           description: null,
@@ -1026,8 +1015,8 @@ function AgentFormHarness() {
           updatedAt: 1781920800,
         },
         {
+          id: '00000000-0000-4000-8000-000000000002',
           providerName: 'anthropic',
-          type: 'MODEL',
           name: 'Claude-Sonnet-4.5',
           modelId: 'claude-sonnet-4.5',
           description: null,

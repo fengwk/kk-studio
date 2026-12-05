@@ -1,33 +1,16 @@
-import { ResourceCardLayout } from '@/features/catalog/AiResourceCardLayout'
-import {
-  formatModelLabel,
-} from '@/features/catalog/model-labels'
+import { Archive } from 'lucide-react'
+import { ResourceCardLayout, type ResourceCardRow } from '@/features/catalog/AiResourceCardLayout'
+import { formatModelLabel } from '@/features/catalog/model-labels'
 import { translate, useI18n } from '@/shared/i18n'
 import type { AgentDTO, ModelDTO } from '@/shared/api/generated/contracts'
-import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
 
-/**
- * Agent 展示实际生效的 model + variant：显式 override 优先，否则使用 model 的 defaultVariant。model 未加载且没有
- * override 时标注未解析，不编造 variant。缺模型引用时明确显示未配置，
- * 不回退父模型或 catalog 中的第一个 model。
- */
-function formatEffectiveModel(
-  model: ModelDTO | undefined,
-  modelRefValue: string,
-  variantOverride: string | null,
-): string {
-  if (!modelRefValue) {
-    return translate('ai.catalog.card.modelUnconfigured')
-  }
-  const label = model?.name || modelRefValue
-  if (model?.type === 'GROUP') {
-    return label
-  }
-  const override = variantOverride?.trim()
-  if (override) {
-    return formatModelLabel(label, override)
-  }
-  const defaultVariant = model?.config?.defaultVariant?.trim()
+function formatEffectiveModel(model: ModelDTO | undefined, modelId: string, variant: string | null): string {
+  if (!modelId) return translate('ai.catalog.card.modelUnconfigured')
+  const label = model?.name ?? modelId
+  if (model?.type === 'GROUP') return label
+  const override = variant?.trim()
+  if (override) return formatModelLabel(label, override)
+  const defaultVariant = model?.type === 'MODEL' ? model.config.defaultVariant?.trim() : ''
   return defaultVariant
     ? `${formatModelLabel(label, defaultVariant)}${translate('ai.catalog.card.modelDefaultSuffix')}`
     : `${label} · ${translate('ai.catalog.card.unknownVariant')}`
@@ -47,32 +30,29 @@ export function AgentResourceCard({
   deletePending: boolean
 }) {
   const { t } = useI18n()
-  const selection = getBuiltinModelSelection(agent.execution)
-  const modelRefValue = (selection?.modelName ?? '').trim()
-  const model = models.find((item) => item.name === modelRefValue)
-  const effectiveModel = agent.execution && agent.execution.driver !== 'builtin'
-    ? agent.execution.driver
-    : formatEffectiveModel(model, modelRefValue, selection?.variant ?? null)
-  const tools = agent.config.tools
-  const skillTags = agent.config.skills ?? []
-  const subagents = agent.config.subagents
+  const model = models.find((item) => item.id === agent.defaultModelId)
+  const rows: ResourceCardRow[] = [
+    [t('ai.catalog.form.agentDriver'), agent.driver],
+    [t('ai.catalog.card.effectiveModel'), formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
+  ]
+  if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
+  if (agent.model) rows.push([t('ai.catalog.form.agentModel'), agent.model])
+  if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })
+  if (agent.skills.length) rows.push({ label: t('ai.catalog.form.agentSkills'), tags: agent.skills, limit: 2 })
+  if (agent.subagentIds.length) rows.push({ label: t('ai.catalog.form.agentSubagents'), tags: agent.subagentIds, limit: 2 })
 
   return (
     <ResourceCardLayout
       icon="agent"
       title={agent.name}
       subtitle={agent.description || agent.systemPrompt || agent.name}
-      rows={[
-        [t(agent.execution && agent.execution.driver !== 'builtin'
-          ? 'ai.catalog.form.executionDriver'
-          : 'ai.catalog.card.effectiveModel'), effectiveModel],
-        ...(tools.length ? [{ label: t('ai.catalog.form.agentTools'), tags: tools, limit: 2 }] : []),
-        ...(skillTags.length ? [{ label: t('ai.catalog.form.agentSkills'), tags: skillTags, limit: 2 }] : []),
-        ...(subagents.length ? [{ label: t('ai.catalog.form.agentSubagents'), tags: subagents, limit: 2 }] : []),
-      ]}
+      rows={rows}
       onEdit={onEdit}
       onDelete={onDelete}
       deletePending={deletePending}
+      deleteLabel={t('ai.catalog.action.archive')}
+      deleteIcon={Archive}
+      deleteAriaLabel={`${t('ai.catalog.action.archive')} ${agent.name}`}
     />
   )
 }

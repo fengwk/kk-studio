@@ -231,10 +231,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     MvcResult user = createUser(adminCookie, "http-user", "USER");
     String userCookieValue = sessionCookie(login("http-user", "password-123"));
     var userCookie = MockCookie.parse("studio_session=" + userCookieValue);
-    for (String route :
-        new String[] {
-          "settings", "config-sync", "plugins", "providers", "agents", "models", "environments"
-        }) {
+    for (String route : new String[] {"settings", "config-sync", "plugins", "environments"}) {
       mvc.perform(get("/api/platform/" + route).cookie(userCookie))
           .andExpect(status().isForbidden())
           .andExpect(jsonPath("$.reason").value("ADMIN_REQUIRED"));
@@ -242,6 +239,9 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     mvc.perform(get("/api/users").cookie(userCookie))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.reason").value("ADMIN_REQUIRED"));
+    for (String route : new String[] {"providers", "agents", "models"}) {
+      mvc.perform(get("/api/platform/" + route).cookie(userCookie)).andExpect(status().isOk());
+    }
     for (String route : new String[] {"agent", "model", "environment"}) {
       mvc.perform(get("/api/platform/" + route + "-summaries").cookie(userCookie))
           .andExpect(status().isOk());

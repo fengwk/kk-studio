@@ -160,11 +160,11 @@ describe('Catalog 表单字段错误的可访问关联', () => {
   it('关联 Agent 表单的名称、模型、预设覆盖与能力目录错误', () => {
     render(
       <AgentForm
-        draft={{ ...emptyAgentDraft(), model: 'MiniMax' }}
+        draft={{ ...emptyAgentDraft(), defaultModelId: '00000000-0000-4000-8000-000000000001' }}
         models={[modelFixture()]}
         fieldErrors={{
           name: '请填写名称',
-          model: '请选择默认模型',
+          defaultModelId: '请选择默认模型',
           variant: '请选择预设覆盖',
           tools: '请选择工具',
         }}

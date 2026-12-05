@@ -28,7 +28,6 @@ import { SettingsPluginInbox } from './SettingsPluginInbox'
 import './SettingsRoute.css'
 
 const harness = [
-  ['agents', 'settings.sections.agents', AgentsPage],
   ['models', 'settings.sections.models', ModelsPage],
   ['providers', 'settings.sections.providers', ProvidersPage],
   ['environments', 'settings.sections.environments', EnvironmentsPage],
@@ -48,7 +47,10 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   const leave = () => navigate(backTo, { replace: true })
   const { requestClose, confirmation } = useUnsavedChangesConfirmation(editor.dirty, editor.saving, leave)
   const groups = [
-    { title: t('settings.groups.interface'), options: [{ value: 'preferences', label: t('settings.sections.preferences') }] },
+    { title: t('settings.groups.interface'), options: [
+      { value: 'preferences', label: t('settings.sections.preferences') },
+      ...(user ? [{ value: 'agents', label: t('settings.sections.agents') }] : []),
+    ] },
     ...(admin ? [
       { title: t('settings.groups.harness'), options: harness.map(([value, key]) => ({ value, label: t(key) })) },
       { title: t('settings.groups.system'), options: [
@@ -70,7 +72,9 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   const back = <IconButton className="settings-back" label={t('settings.back')} onClick={requestClose}><ArrowLeft aria-hidden="true" /></IconButton>
   const category = t('settings.categories')
   const selected = serverSections.find((item) => item.key === section)
-  const CatalogPage = harness.find(([value]) => value === section)?.[2]
+  const CatalogPage = section === 'agents'
+    ? AgentsPage
+    : harness.find(([value]) => value === section)?.[2]
   let content
   if (section === 'preferences') content = <GeneralTab />
   else if (CatalogPage) content = <CatalogPage><OverlayHost /></CatalogPage>

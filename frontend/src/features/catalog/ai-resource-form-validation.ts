@@ -32,10 +32,12 @@ export type ResourceFieldKey =
   | 'fallbackStatusCodes'
   | 'cooldownSeconds'
   | 'model'
+  | 'defaultModelId'
+  | 'runtime'
   | 'variant'
   | 'tools'
   | 'skills'
-  | 'subagents'
+  | 'subagentIds'
   | 'general'
 
 export interface ResourceFormValidationResult {
@@ -56,6 +58,12 @@ function mapError(error: unknown): ResourceFormValidationResult {
   }
   if (/^variant must not be blank$/i.test(raw)) {
     return { ok: false, message, fields: { variant: message } }
+  }
+  if (/defaultModelId/i.test(raw)) {
+    return { ok: false, message, fields: { defaultModelId: message } }
+  }
+  if (/runtime/i.test(raw)) {
+    return { ok: false, message, fields: { runtime: message } }
   }
   if (/modelId/i.test(raw)) {
     return { ok: false, message, fields: { modelId: message } }
@@ -102,8 +110,8 @@ function mapError(error: unknown): ResourceFormValidationResult {
     return { ok: false, message, fields: { skills: message } }
   }
   // subagents 必须先于通用 name 匹配命中：duplicate 文案包含英文 "names"。
-  if (/subagents/i.test(raw)) {
-    return { ok: false, message, fields: { subagents: message } }
+  if (/subagentIds|subagents/i.test(raw)) {
+    return { ok: false, message, fields: { subagentIds: message } }
   }
   if (/name/i.test(raw) && !/variant/i.test(raw)) {
     return { ok: false, message, fields: { name: message } }
@@ -222,7 +230,7 @@ function validateModelDraft(draft: ModelDraft): ResourceFormValidationResult {
   return { ok: true, message: '', fields: {} }
 }
 
-/** Agent：名称必填；builtin driver（或未设 execution）必须有默认模型。 */
+/** Agent：名称必填；builtin driver 必须有默认模型。 */
 function validateAgentDraft(
   modal: ResourceModal,
   draft: AgentDraft,
@@ -234,11 +242,18 @@ function validateAgentDraft(
       fields: { name: translate('ai.catalog.validation.name') },
     }
   }
-  if ((!draft.execution || draft.execution.driver === 'builtin') && !draft.model.trim()) {
+  if (draft.driver.trim() === 'builtin' && !draft.defaultModelId.trim()) {
     return {
       ok: false,
       message: translate('ai.catalog.validation.agentModel'),
-      fields: { model: translate('ai.catalog.validation.agentModel') },
+      fields: { defaultModelId: translate('ai.catalog.validation.agentModel') },
+    }
+  }
+  if (draft.driver.trim() === 'local' && !draft.runtime.trim()) {
+    return {
+      ok: false,
+      message: translate('ai.catalog.validation.localRuntime'),
+      fields: { runtime: translate('ai.catalog.validation.localRuntime') },
     }
   }
   if (modal.mode === 'edit') {

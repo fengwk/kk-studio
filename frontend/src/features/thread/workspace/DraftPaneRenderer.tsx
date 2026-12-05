@@ -228,7 +228,7 @@ function DraftPane({
     </div>
     : !retryRecord && agents.data && availableAgents.length === 0 && <div className="thread-draft-notice" role="status">
       {t('ai.chat.noAgents')}
-      {user?.role === 'ADMIN' && <Link className="btn-secondary" to="/settings/agents">{t('ai.runtime.draft.agentSettings')}</Link>}
+      {user && <Link className="btn-secondary" to="/settings/agents">{t('ai.runtime.draft.agentSettings')}</Link>}
     </div>
   const conflicted = stored.record?.value.conflicted || isConflictReason(send.error, 'IDEMPOTENCY_KEY_REUSED')
   const actionError = storageError ?? (stored.unreadable ? t('ai.runtime.action.storageFailed') : null) ?? (

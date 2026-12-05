@@ -29,7 +29,7 @@ vi.mock('@/shared/api/agent-service', () => ({
     deleteModel: vi.fn(),
     createAgent: vi.fn(),
     updateAgent: vi.fn(),
-    deleteAgent: vi.fn(),
+    archiveAgent: vi.fn(),
   },
 }))
 vi.mock('@/features/environment/environment-service', () => ({
@@ -130,8 +130,8 @@ describe('useCatalogPageController', () => {
   })
 
   // 删除失败发生在确认弹窗内：错误随弹窗就地呈现，页面横幅不再承担它。
-  it('keeps a failed delete inside the confirm modal instead of the page banner', async () => {
-    vi.mocked(agentService.deleteAgent).mockRejectedValue(
+  it('keeps a failed Agent archive inside its confirm modal instead of the page banner', async () => {
+    vi.mocked(agentService.archiveAgent).mockRejectedValue(
       new ApiError('Conflict', 409),
     )
 
@@ -151,7 +151,7 @@ describe('useCatalogPageController', () => {
     expect(result.current.mutationError).toBeNull()
   })
 
-  it('keeps provider, model, and agent editor and delete interactions in the Catalog runtime', async () => {
+  it('keeps provider/model delete and Agent archive interactions in the Catalog runtime', async () => {
     const { result } = renderHook(() => useCatalogPageController('agents'), {
       wrapper: queryWrapper(new QueryClient(queryClientOptions)),
     })
@@ -219,7 +219,7 @@ describe('useCatalogPageController', () => {
       ),
     )
     expect(result.current.resourceDeleteConfirmModal.modal?.title).toBe(
-      '删除 Agent：default-assistant',
+      '归档 Agent：default-assistant',
     )
   })
 })
@@ -243,6 +243,7 @@ function queryWrapper(queryClient: QueryClient) {
 
 function provider(): ProviderDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000040',
     name: 'stub',
     description: 'Local provider',
     providerType: 'openai',
@@ -260,6 +261,7 @@ function provider(): ProviderDTO {
 
 function model(): ModelDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000020',
     providerName: 'stub',
     type: 'MODEL',
     name: 'model',
@@ -284,15 +286,11 @@ function model(): ModelDTO {
 
 function agent(): AgentDTO {
   return {
-    name: 'default-assistant',
-    description: null,
-    systemPrompt: null,
-    execution: { driver: 'builtin', settings: { modelName: 'model-1', variant: 'default' } },
-    config: {
-      tools: [],
-      skills: [],
-      subagents: [],
-    },
+    id: '00000000-0000-4000-8000-000000000010',
+    name: 'default-assistant', description: null, driver: 'builtin', systemPrompt: null,
+    defaultModelId: '00000000-0000-4000-8000-000000000020', variant: 'default',
+    tools: [], skills: [], subagentIds: [], runtime: null, model: null, effort: null,
+    nativeAgent: null, launchArgs: [], archived: false,
     version: '1',
     createdAt: 0,
     updatedAt: 0,
