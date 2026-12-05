@@ -31,6 +31,7 @@ class IdeBrowserSessionRegistryTest {
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
 
   private IdeBrowserSessionRegistry registry() {
     return registry(new MutableClock(Instant.parse("2026-01-01T00:00:00Z")), Duration.ofHours(1));
@@ -82,6 +83,21 @@ class IdeBrowserSessionRegistryTest {
         registry.lookup(first, ENV, viewId).isPresent(),
         "同一 view 换代后旧 epoch 的 cookie 不再登记，避免历史 epoch 永久滞留");
     assertTrue(registry.lookup(nextEpoch, ENV, viewId).isPresent());
+  }
+
+  @Test
+  void sessionCookieBindingRetainsItsSpaceAndCannotBeReusedInAnotherScope() {
+    IdeBrowserSessionRegistry registry = registry();
+    String viewId = UUID.randomUUID().toString();
+    String token = registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
+
+    assertEquals(CHAT_SPACE_ID, registry.lookup(token, ENV, viewId).orElseThrow().chatSpaceId());
+    assertThrows(
+        IllegalStateException.class,
+        () -> registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID, null));
+    assertThrows(
+        IllegalStateException.class,
+        () -> registry.open(IDENTITY, viewId, 1L, "/elsewhere", USER_ID, null));
   }
 
   @Test

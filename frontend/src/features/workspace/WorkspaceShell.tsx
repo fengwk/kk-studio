@@ -2,7 +2,7 @@ import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PanelLeftOpen } from 'lucide-react'
 import { ApiError, apiErrorDetail, isConflictReason, isNotFoundError } from '@/shared/api/client'
-import type { WorkspaceDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
@@ -10,38 +10,36 @@ import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { CanvasCreationDialog } from './CanvasCreationDialog'
 import { isVersionConflict } from './workspace-action-retry'
-import { newDraft } from './pane-bindings'
 import type { PaneRenderers, PaneOpenTarget } from './pane-target'
 import { PaneLayout } from './panes'
 import { workspaceKeys } from './queries'
-import { indexRows, treeRows, type TreeDrop, type TreeRow } from './resource-tree'
+import { indexRows, type TreeDrop, type TreeRow } from './resource-tree'
+import { adaptChatSpaceTree } from './chat-space-tree'
 import { SpaceMenu } from './SpaceMenu'
 import { useWorkspaceRealtime } from './useWorkspaceRealtime'
 import { useWorkspacePanes, type OpenTarget } from './useWorkspacePanes'
-import { WorkspaceInbox } from './WorkspaceInbox'
-import { useWorkspaceInboxState } from './workspace-inbox-query'
-import { WorkspaceSchedules } from './WorkspaceSchedules'
 import { DEFAULT_SIDEBAR_WIDTH, WorkspaceSidebar, type SidebarTab } from './WorkspaceSidebar'
-import { WorkspaceStatus, WorkspaceTree } from './WorkspaceTree'
-import { createCanvas, createFolder, deleteTreeRow, getThreadPlacement, moveTreeRow, readCanvasRevision, renameTreeRow, type TreeDeletion } from './workspace-api'
+import { WorkspaceTree } from './WorkspaceTree'
+import { createCanvas, createGroup, deleteTreeRow, moveTreeRow, readCanvasRevision, renameTreeRow, type TreeDeletion } from './workspace-api'
 import { workspaceTreeQuery } from './workspace-tree-query'
 import './workspace-shell.css'
 
 const workspaceErrors = {
+  duplicate: 'workspace.nameExists',
   FOLDER_NAME_EXISTS: 'workspace.nameExists',
   THREAD_NAME_EXISTS: 'workspace.nameExists',
   THREAD_RENAME_RETRY: 'workspace.versionConflict',
   FOLDER_NOT_EMPTY: 'workspace.folderNotEmpty',
+  GROUP_NOT_EMPTY: 'workspace.folderNotEmpty',
   LAST_ROOT_FOLDER: 'workspace.lastRoot', RESOURCE_IN_USE: 'workspace.inUse',
   EXECUTION_NOT_SETTLED: 'workspace.notSettled',
 } as const
 
 export type WorkspaceShellProps = {
   userId: string
-  space: WorkspaceDTO
-  spaces: WorkspaceDTO[]
+  space: ChatSpaceDTO
+  spaces: ChatSpaceDTO[]
   selectSpace: (id: string) => void
-  openInteraction: (spaceId: string, threadId: string) => void
   goToSettings: () => void
   onAccessLost?: () => void
   verifyingAccess?: boolean
@@ -87,11 +85,11 @@ function isNarrowViewport() {
     || window.innerWidth <= 640
 }
 
-function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteraction, goToSettings, renderers, account, environments: Environments,
-  closeView, wrapPanes, link }: WorkspaceShellProps & { tree: WorkspaceTreeDTO }) {
+function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings, renderers, account, environments: Environments,
+  closeView, wrapPanes, link }: WorkspaceShellProps & { tree: ChatSpaceTreeDTO }) {
   const { t } = useI18n()
   const query = useQueryClient()
-  const roots = useMemo(() => treeRows(tree), [tree])
+  const roots = useMemo(() => adaptChatSpaceTree(tree), [tree])
   const index = useMemo(() => indexRows(roots), [roots])
   const key = `workspace-sidebar:${JSON.stringify([userId, space.id])}`
   const [stored] = useState(() => loadSidebar(key))
@@ -113,7 +111,6 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
   const drawerOpenedForTreeRef = useRef(false)
   const drawerRef = useRef(drawer)
   const consumed = useRef('')
-  const inboxState = useWorkspaceInboxState(userId, spaces)
   const revealSeqRef = useRef(0)
   const focusTreeSeqRef = useRef(0)
   const exitFullscreenRef = useRef<() => void>(() => {})
@@ -133,7 +130,7 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
 
   const panes = useWorkspacePanes({
     userId,
-    space,
+    space: { ...space, defaultYoloEnabled: false },
     rows: index,
     roots,
     renderers,
@@ -253,23 +250,16 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
   }, [drawer])
 
   const params = new URLSearchParams(link.search)
-  const threadId = params.get('thread'), canvasId = params.get('canvas')
-  const threadLink = useQuery({
-    queryKey: [...workspaceKeys.tree(space.id), 'placement', threadId],
-    queryFn: ({ signal }) => getThreadPlacement(space.id, threadId!, signal),
-    enabled: Boolean(threadId && !canvasId), staleTime: 0,
-  })
+  const canvasId = params.get('canvas')
+  const threadId = params.get('thread')
   useEffect(() => {
-    if (!threadId && !canvasId) { consumed.current = ''; return }
-    if (consumed.current === link.search || (threadId && !canvasId && threadLink.isFetching)) return
+    if (!canvasId && !threadId) { consumed.current = ''; return }
+    if (consumed.current === link.search) return
     consumed.current = link.search
-    const target: PaneOpenTarget | undefined = threadId && !canvasId && threadLink.data && !threadLink.isError
-      ? { kind: 'thread', threadId }
-      : canvasId && !threadId && index.get(canvasId)?.kind === 'canvas' ? { kind: 'canvas', canvasId } : undefined
-    if (target) openPane(target)
+    if (canvasId && !threadId && index.get(canvasId)?.kind === 'canvas') openPane({ kind: 'canvas', canvasId })
     else report(t('workspace.unavailable'))
     link.consume()
-  }, [canvasId, index, link, openPane, report, t, threadId, threadLink.data, threadLink.isError, threadLink.isFetching])
+  }, [canvasId, index, link, openPane, report, t, threadId])
 
   function closeDrawer() { restoreDrawerFocus.current = true; setDrawer(false) }
   function open(target: PaneOpenTarget, anchor?: HTMLElement | null) {
@@ -292,12 +282,11 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
     else next.delete(id)
     return next
   }), [])
-  function create(kind: 'canvas' | 'session', parentId?: string) {
-    if (kind === 'session') { if (parentId) toggle(parentId, true); open(newDraft(parentId)); return }
+  function create(_kind: 'canvas', parentId?: string) {
     if (parentId) setCreation(parentId)
   }
   function move(row: TreeRow, drop: TreeDrop) {
-    void write(() => moveTreeRow(space.id, row, drop, tree.treeVersion)).then(() => {
+    void write(() => moveTreeRow(space.id, row, drop, tree, index)).then(() => {
       if (drop.parentId) toggle(drop.parentId, true)
     }).catch((error: Error) => report(error.message))
   }
@@ -310,12 +299,8 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
         queryFn: ({ signal }) => readCanvasRevision(id, signal),
       }).then(expectedRevision => setDeletion({ row, request: { kind, id, expectedTreeVersion, expectedRevision } }))
         .catch(error => report(errorText(error)))
-    } else if (kind === 'thread') {
-      const parent = row.parentId && index.get(row.parentId)
-      setDeletion({ row, request: parent && parent.children.length === 1
-        ? { kind: 'session', id: parent.id, expectedTreeVersion }
-        : { kind, id, expectedTreeVersion, expectedVersion: row.thread.version } })
-    } else setDeletion({ row, request: { kind, id, expectedTreeVersion } })
+    } else if (kind === 'folder') setDeletion({ row, request: { kind, id, expectedTreeVersion } })
+    else report(t('workspace.unavailable'))
   }
   return <div className="workspace-shell" data-fullscreen={fullscreen || undefined} data-drawer={drawer || undefined}
     onKeyDown={event => {
@@ -335,21 +320,22 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
       storage={{ key, initialWidth: stored.width, expanded }}
       drawer={{ open: drawer, close: closeDrawer, closeRef: drawerClose }}
       spaceMenu={<SpaceMenu current={space} spaces={spaces} select={selectSpace} />}
-      inbox={<WorkspaceInbox userId={userId} spaces={spaces} state={inboxState} onOpen={(spaceId, threadId) => { if (drawer) closeDrawer(); openInteraction(spaceId, threadId) }} />}
+      inbox={null}
       needsAttention={[...index.values()].some(row => row.kind === 'thread' && row.thread.state === 'NEEDS_YOU')}
       panels={{
         directory: <WorkspaceTree roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow} create={create}
           treeVersion={tree.treeVersion} selectedId={selectedId} onSelect={handleTreeSelect}
           reveal={reveal} onRevealHandled={handleRevealHandled}
           focusRequest={focusTreeToken} onFocusRequestHandled={handleFocusTreeHandled}
-          createDirectory={async ({ name, folderId, expectedTreeVersion, key }) => {
-            const result = await write(() => createFolder(space.id, { parentId: folderId, name, expectedTreeVersion }, key))
+          createDirectory={async ({ name, folderId, expectedTreeVersion }) => {
+            const result = await write(() => createGroup(space.id, { parentId: folderId ?? null, name, expectedTreeVersion }))
             return result.id
           }}
-          rename={async (row, name) => { await write<unknown>(() => renameTreeRow(space.id, row, name)) }} remove={remove} move={move} />,
-        status: <WorkspaceStatus index={index} open={openRow} />,
-        schedules: <WorkspaceSchedules userId={userId} space={space} tree={tree} open={open} report={report} />,
+          rename={async (row, name) => { await write<unknown>(() => renameTreeRow(space.id, row, name, tree.treeVersion)) }} remove={remove} move={move} />,
+        status: null,
+        schedules: null,
       }}
+      enabledTabs={['directory']}
       environments={Environments && <Environments open={open} />}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
     <main className="workspace-main" inert={drawer || undefined}>
@@ -363,14 +349,14 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
     </Dialog>}
     {creation && <CanvasCreationDialog folderId={creation} treeVersion={tree.treeVersion}
       onCancel={() => setCreation(undefined)} onCreate={async ({ folderId, name, expectedTreeVersion, key }) => {
-        const canvas = await write(() => createCanvas(space.id, { folderId, title: name, expectedTreeVersion }, key))
-        toggle(folderId, true); setCreation(undefined); open({ kind: 'canvas', canvasId: canvas.id })
+        const canvas = await write(() => createCanvas(space.id, { groupId: folderId, title: name, expectedTreeVersion }, key))
+        toggle(folderId, true); setCreation(undefined); open({ kind: 'canvas', canvasId: canvas.canvasId })
       }} />}
     <ConfirmActionModal pending={Boolean(deletion?.busy)} error={deletion?.error} onClose={() => setDeletion(undefined)} modal={deletion ? {
       title: t('workspace.deleteItem', { name: deletion.row.name }), description: t('workspace.deletePrompt'), tone: 'danger',
       onConfirm: () => {
         setDeletion({ ...deletion, busy: true })
-        void write(() => deleteTreeRow(space.id, deletion.request)).then(() => setDeletion(undefined))
+        void write(() => deleteTreeRow(space.id, deletion.request, deletion.row.itemId)).then(() => setDeletion(undefined))
           .catch((error: Error) => {
             const cause = error.cause
             if (cause instanceof ApiError && (cause.reason ?? cause.code) === 'RESOURCE_IN_USE') {

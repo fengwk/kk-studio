@@ -25,8 +25,8 @@ import fun.fengwk.kkstudio.canvas.CanvasUploadOwnership;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -46,7 +46,7 @@ class CanvasCommandUploadAuthorizationTest {
     UUID nodeId = UUID.randomUUID();
     PostgresqlCanvasStore canvasStore = mock(PostgresqlCanvasStore.class);
     CanvasUploadOwnership uploadOwnership = mock(CanvasUploadOwnership.class);
-    ResourceAccess resourceAccess = mock(ResourceAccess.class);
+    ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
     StudioPrincipal principal = new StudioPrincipal(userId, "user", StudioRole.USER);
     @SuppressWarnings("unchecked")
     ObjectProvider<CanvasUploadOwnership> ownershipProvider = mock(ObjectProvider.class);
@@ -63,7 +63,7 @@ class CanvasCommandUploadAuthorizationTest {
             mock(CanvasResourceLifecycle.class),
             mock(CanvasCommandPlanner.class),
             ownershipProvider,
-            resourceAccess);
+            chatSpaceAccess);
 
     assertThrows(
         DomainException.class,
@@ -79,8 +79,8 @@ class CanvasCommandUploadAuthorizationTest {
                         List.of(new CanvasResourceInput.Blob("image.png", uploadId)))),
                 principal));
 
-    var inOrder = inOrder(resourceAccess, canvasStore, uploadOwnership);
-    inOrder.verify(resourceAccess).lock(principal, Kind.CANVAS, canvasId);
+    var inOrder = inOrder(chatSpaceAccess, canvasStore, uploadOwnership);
+    inOrder.verify(chatSpaceAccess).lockVisiblePlacement(userId, ItemKind.CANVAS, canvasId);
     inOrder.verify(canvasStore).requireLockedDocument(canvasId);
     inOrder.verify(canvasStore).findCommandDedup(canvasId, idempotencyKey);
     inOrder.verify(uploadOwnership).lockReady(eq(uploadId), eq(userId));
@@ -102,7 +102,7 @@ class CanvasCommandUploadAuthorizationTest {
     PostgresqlCanvasFunctionRunRepository runRepository =
         mock(PostgresqlCanvasFunctionRunRepository.class);
     CanvasUploadOwnership uploadOwnership = mock(CanvasUploadOwnership.class);
-    ResourceAccess resourceAccess = mock(ResourceAccess.class);
+    ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
     StudioPrincipal principal = new StudioPrincipal(userId, "user", StudioRole.USER);
     @SuppressWarnings("unchecked")
     ObjectProvider<CanvasUploadOwnership> ownershipProvider = mock(ObjectProvider.class);
@@ -127,7 +127,7 @@ class CanvasCommandUploadAuthorizationTest {
             mock(CanvasResourceLifecycle.class),
             new CanvasCommandPlanner(Clock.systemUTC(), UUID::randomUUID),
             ownershipProvider,
-            resourceAccess);
+            chatSpaceAccess);
 
     var result =
         service.applyCommandsFromUploads(

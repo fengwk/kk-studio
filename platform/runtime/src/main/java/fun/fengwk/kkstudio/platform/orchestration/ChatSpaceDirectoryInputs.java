@@ -1,0 +1,79 @@
+package fun.fengwk.kkstudio.platform.orchestration;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.UUID;
+
+/** Read-only platform projections for the ChatSpace directory. No configuration or secrets. */
+@Component
+public class ChatSpaceDirectoryInputs {
+  public record User(UUID id, String username) {}
+
+  public record Environment(UUID id, String name, UUID ownerId, boolean online) {}
+
+  public record Agent(UUID id, UUID ownerId) {}
+
+  private final JdbcClient jdbc;
+
+  public ChatSpaceDirectoryInputs(JdbcClient jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  public List<User> enabledUsers() {
+    return jdbc.sql(
+            "select id, username from studio_user where disabled_at is null order by username, id")
+        .query(User.class)
+        .list();
+  }
+
+  public List<Environment> environments(UUID actor, List<UUID> sharedIds) {
+    var query =
+        jdbc.sql(
+                """
+            select e.id, e.name, e.owner_user_id as owner_id, exists (
+              select 1 from environment_connection c where c.environment_id = e.id
+                and c.status = 'READY' and c.lease_until > statement_timestamp()) as online
+            from environment e join studio_user u on u.id = e.owner_user_id
+            where e.archived_at is null and u.disabled_at is null and (e.owner_user_id = :actor
+            """
+                    + (sharedIds.isEmpty() ? "" : " or e.id in (:shared)")
+                    + ") order by e.name, e.id")
+            .param("actor", actor);
+    if (!sharedIds.isEmpty()) {
+      query = query.param("shared", sharedIds);
+    }
+    return query.query(Environment.class).list();
+  }
+
+  public List<Agent> agents(List<UUID> sharedIds) {
+    if (sharedIds.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.sql(
+            """
+            select a.id, a.owner_user_id as owner_id from agent a
+            join studio_user u on u.id = a.owner_user_id
+            where a.archived_at is null and u.disabled_at is null and a.id in (:shared)
+            order by a.id
+            """)
+        .param("shared", sharedIds)
+        .query(Agent.class)
+        .list();
+  }
+
+  public List<UUID> ownedEnvironments(UUID owner) {
+    return jdbc.sql("select id from environment where owner_user_id = :owner order by id")
+        .param("owner", owner)
+        .query(UUID.class)
+        .list();
+  }
+
+  public List<UUID> ownedAgents(UUID owner) {
+    return jdbc.sql("select id from agent where owner_user_id = :owner order by id")
+        .param("owner", owner)
+        .query(UUID.class)
+        .list();
+  }
+}

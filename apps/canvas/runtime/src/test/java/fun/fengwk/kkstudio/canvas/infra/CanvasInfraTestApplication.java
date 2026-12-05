@@ -23,7 +23,7 @@ import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.PlatformAutoConfiguration;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
 import java.time.Clock;
@@ -55,8 +55,8 @@ public class CanvasInfraTestApplication {
 
   /** 宿主负责成员授权；独立 Canvas 测试只验证领域事务。 */
   @Bean
-  ResourceAccess resourceAccess() {
-    return mock(ResourceAccess.class);
+  ChatSpaceAccess chatSpaceAccess() {
+    return mock(ChatSpaceAccess.class);
   }
 
   /**

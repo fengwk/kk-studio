@@ -6,9 +6,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.canvas.CanvasValidation;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasQueryService;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -25,17 +26,17 @@ public class CanvasResourceUrlService {
   private final CanvasQueryService queryService;
   private final StorageBlobRepository blobRepository;
   private final StorageBlobManager blobManager;
-  private final ResourceAccess resourceAccess;
+  private final ChatSpaceAccess chatSpaceAccess;
 
   public CanvasResourceUrlService(
       CanvasQueryService queryService,
       StorageBlobRepository blobRepository,
       StorageBlobManager blobManager,
-      ResourceAccess resourceAccess) {
+      ChatSpaceAccess chatSpaceAccess) {
     this.queryService = Objects.requireNonNull(queryService, "queryService");
     this.blobRepository = Objects.requireNonNull(blobRepository, "blobRepository");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
-    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
+    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -64,13 +65,16 @@ public class CanvasResourceUrlService {
   }
 
   private void requireHeldBlob(StudioPrincipal principal, UUID canvasId, UUID blobId) {
-    resourceAccess.require(principal, Kind.CANVAS, canvasId);
+    chatSpaceAccess
+        .visiblePlacement(principal.userId(), ItemKind.CANVAS, canvasId)
+        .orElseThrow(
+            () -> DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found"));
     if (!queryService.containsHeldBlob(canvasId, blobId)) {
-      throw ResourceAccess.notFound();
+      throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
     }
     StorageBlob blob = blobRepository.getById(blobId);
     if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
-      throw ResourceAccess.notFound();
+      throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
     }
   }
 }

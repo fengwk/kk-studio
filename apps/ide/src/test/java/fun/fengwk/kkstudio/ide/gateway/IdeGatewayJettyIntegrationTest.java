@@ -78,6 +78,7 @@ import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnels;
 import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelExchange;
 import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelHttpRequest;
 import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelStream;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -211,7 +212,9 @@ class IdeGatewayJettyIntegrationTest {
 
     IdeCommandTransport transport = mock(IdeCommandTransport.class);
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
-    authorizer = new SessionIdeDataViewAuthorizer(registry, snapshots, transport);
+    ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
+    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(true);
+    authorizer = new SessionIdeDataViewAuthorizer(registry, snapshots, transport, chatSpaceAccess);
 
     ticketService = mock(IdeBootstrapTicketService.class);
     browserUseClient = mock(IdeBrowserUseClient.class);
@@ -221,7 +224,8 @@ class IdeGatewayJettyIntegrationTest {
             registry,
             snapshots,
             transport,
-            new IdeBrowserUseAccess(browserUseClient));
+            new IdeBrowserUseAccess(browserUseClient),
+            chatSpaceAccess);
     String testSecret = UUID.randomUUID().toString();
     signer = testAuthentication(testSecret, UUID.randomUUID());
     ClusterInternalAuthentication verifier = testAuthentication(testSecret, OWNER_NODE);
@@ -279,7 +283,8 @@ class IdeGatewayJettyIntegrationTest {
     IdeRemoteDataPlaneForwarder node1Forwarder =
         new IdeRemoteDataPlaneForwarder(httpClient, signer);
     IdeDataViewAuthorizer nonOwnerAuthorizer =
-        new SessionIdeDataViewAuthorizer(new IdeBrowserSessionRegistry(), snapshots, transport);
+        new SessionIdeDataViewAuthorizer(
+            new IdeBrowserSessionRegistry(), snapshots, transport, mock(ChatSpaceAccess.class));
     IdeGatewayDataPlane node1DataPlane =
         new IdeGatewayDataPlane(
             node1ClusterRegistry,

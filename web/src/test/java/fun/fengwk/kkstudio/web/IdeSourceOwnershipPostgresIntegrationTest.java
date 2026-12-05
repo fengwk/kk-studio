@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -18,7 +18,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
@@ -33,9 +34,10 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
-import fun.fengwk.kkstudio.workspace.WorkspaceService;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 
 import java.io.IOException;
 import java.util.List;
@@ -56,9 +58,10 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
       new DaemonConnectionIdentity(ENV, "test-daemon");
 
   @Autowired private StudioAccountService accounts;
-  @Autowired private WorkspaceService workspaces;
+  @Autowired private ChatSpaceService spaces;
+  @Autowired private ChatSpaceShares shares;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private ResourceAccess resourceAccess;
+  @Autowired private ChatSpaceAccess chatSpaceAccess;
 
   /** Each logged-in user bootstraps a view; neither can use the other's view cookie. */
   @Test
@@ -72,23 +75,37 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(DAEMON));
     IdeViewSnapshotStore snapshots = new IdeViewSnapshotStore(environmentId -> Optional.of(DAEMON));
     snapshots.accept(DAEMON, 1L, List.of(view(VIEW_A), view(VIEW_B)));
+    createEnvironment(ENV.value(), first.userId());
+    UUID spaceId = spaces.create(first.userId(), "IDE sharing").id();
+    spaces.putMember(first.userId(), spaceId, second.userId(), Role.MEMBER);
+    shares.share(first.userId(), spaceId, AssetKind.ENVIRONMENT, ENV.value());
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
-            tickets, sessions, snapshots, transport, mock(IdeBrowserUseAccess.class));
+            tickets,
+            sessions,
+            snapshots,
+            transport,
+            mock(IdeBrowserUseAccess.class),
+            chatSpaceAccess);
 
-    String firstCookie = bootstrap(handler, tickets, first, VIEW_A, "/workspaces/first");
-    String secondCookie = bootstrap(handler, tickets, second, VIEW_B, "/workspaces/second");
+    String firstCookie = bootstrap(handler, tickets, first, VIEW_A, "/workspaces/first", null);
+    String secondCookie =
+        bootstrap(handler, tickets, second, VIEW_B, "/workspaces/second", spaceId);
     assertNotEquals(firstCookie, secondCookie);
 
     assertSession(handler, first, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
     assertSession(handler, second, VIEW_B, secondCookie, HttpServletResponse.SC_OK);
     assertSession(handler, first, VIEW_B, secondCookie, HttpServletResponse.SC_UNAUTHORIZED);
     assertSession(handler, second, VIEW_A, firstCookie, HttpServletResponse.SC_UNAUTHORIZED);
+
+    shares.unshare(first.userId(), spaceId, AssetKind.ENVIRONMENT, ENV.value());
+    assertSession(handler, second, VIEW_B, secondCookie, HttpServletResponse.SC_FORBIDDEN);
+    assertSession(handler, first, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
   }
 
-  /** The source gate resolves session ownership through the real PostgreSQL workspace relation. */
+  /** Session visibility for IDE attachment sources is independent of host-use permission. */
   @Test
-  void sourceGateUsesPersistedWorkspaceOwner() {
+  void sourceGateUsesPersistedChatSpaceMembership() {
     StudioPrincipal first = authenticate("ide-source-owner-a");
     StudioPrincipal second = authenticate("ide-source-owner-b");
     UUID sessionId = UUID.randomUUID();
@@ -97,34 +114,34 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
         "insert into harness_session (id, name, created_at) values (?, ?, current_timestamp)",
         sessionId,
         title);
-    StudioPrincipal admin =
-        accounts
-            .authenticate(
-                accounts
-                    .login(
-                        WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
-                    .token())
-            .orElseThrow();
-    var space =
-        workspaces.create(
-            admin,
-            UUID.randomUUID(),
-            new WorkspaceService.Create(title, "root", "default-assistant", null, false));
-    workspaces.addMember(admin, space.id(), first.userId());
+    var space = spaces.create(first.userId(), title);
+    UUID environmentId = UUID.randomUUID();
+    createEnvironment(environmentId, first.userId());
     jdbc.update(
         """
-        insert into workspace_resource (workspace_id, folder_id, session_id, position, agent_name)
-        select workspace_id, id, ?, 0, ? from workspace_folder where workspace_id = ?
+        insert into chat_space_item (chat_space_id, harness_session_id, position, environment_id, cwd, created_by_user_id)
+        values (?, ?, 0, ?, '/work', ?)
         """,
+        space.id(),
         sessionId,
-        "default-assistant",
-        space.id());
+        environmentId,
+        first.userId());
 
-    resourceAccess.require(first, Kind.SESSION, sessionId);
-    DomainException error =
-        assertThrows(
-            DomainException.class, () -> resourceAccess.require(second, Kind.SESSION, sessionId));
-    assertEquals("RESOURCE_NOT_FOUND", error.reason());
+    assertTrue(
+        chatSpaceAccess.visiblePlacement(first.userId(), ItemKind.SESSION, sessionId).isPresent());
+    assertFalse(
+        chatSpaceAccess.visiblePlacement(second.userId(), ItemKind.SESSION, sessionId).isPresent());
+    spaces.putMember(first.userId(), space.id(), second.userId(), Role.MEMBER);
+    assertTrue(
+        chatSpaceAccess.visiblePlacement(second.userId(), ItemKind.SESSION, sessionId).isPresent());
+    assertFalse(chatSpaceAccess.canUseEnv(second.userId(), environmentId, space.id()));
+  }
+
+  private void createEnvironment(UUID id, UUID owner) {
+    jdbc.update(
+        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, 'test', '{}'::jsonb)",
+        id,
+        owner);
   }
 
   private StudioPrincipal authenticate(String username) {
@@ -152,9 +169,11 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
       IdeBootstrapTicketService tickets,
       StudioPrincipal principal,
       UUID viewId,
-      String workspacePath)
+      String workspacePath,
+      UUID spaceId)
       throws IOException {
-    String ticket = tickets.issue(DAEMON, viewId.toString(), 1L, workspacePath, principal.userId());
+    String ticket =
+        tickets.issue(DAEMON, viewId.toString(), 1L, workspacePath, principal.userId(), spaceId);
     HttpServletRequest request = mock(HttpServletRequest.class);
     when(request.getParameter("token")).thenReturn(ticket);
     when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(principal);

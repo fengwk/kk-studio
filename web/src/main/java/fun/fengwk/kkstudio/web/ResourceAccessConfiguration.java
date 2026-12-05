@@ -43,7 +43,6 @@ class ResourceAccessConfiguration implements WebMvcConfigurer {
             })
         .addPathPatterns(
             "/api/harness/**",
-            "/api/ide/environments/{environmentId}/views/{viewId}/attachments/{sessionId}/{resourceId}",
             "/api/canvas/canvases/{canvasId}",
             "/api/canvas/canvases/{canvasId}/**");
   }
@@ -55,12 +54,13 @@ class ResourceAccessConfiguration implements WebMvcConfigurer {
     }
     Object attributes = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
     var path = attributes instanceof Map<?, ?> values ? values : Map.of();
-    if (path.get("threadId") instanceof String thread) {
+    if (path.get("canvasId") instanceof String canvas) {
+      // Canvas authorizes in its own services. Preserve the canonical path-ID check here.
+      id(canvas);
+    } else if (path.get("threadId") instanceof String thread) {
       access.requireThread(principal, id(thread));
     } else if (path.get("sessionId") instanceof String session) {
       access.require(principal, Kind.SESSION, id(session));
-    } else if (path.get("canvasId") instanceof String canvas) {
-      access.require(principal, Kind.CANVAS, id(canvas));
     } else if ("/api/harness/interactions"
             .equals(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))
         && request.getParameter("rootThreadId") != null) {

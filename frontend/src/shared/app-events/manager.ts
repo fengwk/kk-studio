@@ -4,6 +4,7 @@ import {
 } from '@/shared/app-events/connection'
 import type { ApplicationEventChannelFactory } from '@/shared/app-events/channel'
 import type {
+  ApplicationEventChatSpaceResource,
   ApplicationEventConnectionIdentity,
   ApplicationEventIdeUse,
   ApplicationEventIdeUseIntentRevision,
@@ -229,6 +230,15 @@ export class ApplicationEventManager {
 
   /** 请求已订阅 Thread 的强制权威快照；不增减本地或 wire refcount。 */
   requestThreadRefresh(resource: Extract<ApplicationEventResource, { kind: 'thread' }>): boolean {
+    const entry = this.subscriptions.get(resourceKey(resource))
+    if (entry == null || entry.refs.size === 0 || entry.suspended) {
+      return false
+    }
+    return this.connection.send({ type: 'refresh', resource })
+  }
+
+  /** Request a subscribed ChatSpace invalidation hint; the feature rereads its HTTP source. */
+  requestChatSpaceRefresh(resource: ApplicationEventChatSpaceResource): boolean {
     const entry = this.subscriptions.get(resourceKey(resource))
     if (entry == null || entry.refs.size === 0 || entry.suspended) {
       return false

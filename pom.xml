@@ -193,6 +193,11 @@
             </dependency>
             <dependency>
                 <groupId>fun.fengwk.kk-studio</groupId>
+                <artifactId>kk-studio-chat-space</artifactId>
+                <version>${kk-studio.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>fun.fengwk.kk-studio</groupId>
                 <artifactId>kk-studio-workspace</artifactId>
                 <version>${kk-studio.version}</version>
             </dependency>

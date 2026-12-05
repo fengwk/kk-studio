@@ -132,6 +132,21 @@ describe('ApplicationEventManager', () => {
     expect(manager.requestResourceRefresh(TREE_A)).toBe(false)
   })
 
+  it('refreshes subscribed ChatSpace hints for authoritative HTTP rereads', () => {
+    const { manager, harness } = setup()
+    const socket = harness.openLatest()
+    const resource = { kind: 'chat-space', id: THREAD_A.id } as const
+    const release = manager.subscribe(resource, {})
+
+    expect(manager.requestChatSpaceRefresh(resource)).toBe(true)
+    expect(socket.sentMessages()).toEqual([
+      { type: 'subscribe', resource },
+      { type: 'refresh', resource },
+    ])
+    release()
+    expect(manager.requestChatSpaceRefresh(resource)).toBe(false)
+  })
+
   it('refcounts the same listener on one resource: first release keeps the wire subscription', () => {
     const { manager, harness } = setup()
     const socket = harness.openLatest()

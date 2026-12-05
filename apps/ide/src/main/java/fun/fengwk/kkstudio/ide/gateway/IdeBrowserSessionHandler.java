@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 
 import java.io.IOException;
 import java.util.Objects;
@@ -38,18 +39,21 @@ public final class IdeBrowserSessionHandler {
   private final IdeViewSnapshotStore snapshots;
   private final IdeCommandTransport transport;
   private final IdeBrowserUseAccess browserUse;
+  private final ChatSpaceAccess chatSpaceAccess;
 
   public IdeBrowserSessionHandler(
       IdeBootstrapTicketService bootstrapTickets,
       IdeBrowserSessionRegistry sessions,
       IdeViewSnapshotStore snapshots,
       IdeCommandTransport transport,
-      IdeBrowserUseAccess browserUse) {
+      IdeBrowserUseAccess browserUse,
+      ChatSpaceAccess chatSpaceAccess) {
     this.bootstrapTickets = Objects.requireNonNull(bootstrapTickets, "bootstrapTickets");
     this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
     this.transport = Objects.requireNonNull(transport, "transport");
     this.browserUse = Objects.requireNonNull(browserUse, "browserUse");
+    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
   }
 
   /** 消费一次性 bootstrap ticket 并设置 view 作用域 cookie。 */
@@ -73,7 +77,8 @@ public final class IdeBrowserSessionHandler {
     if (userId == null
         || !ticket.userId().equals(userId)
         || !ticket.environmentId().equals(environmentId)
-        || !ticket.viewId().equals(viewId.toString())) {
+        || !ticket.viewId().equals(viewId.toString())
+        || !chatSpaceAccess.canUseEnv(userId, environmentId.value(), ticket.chatSpaceId())) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
     }
@@ -89,17 +94,26 @@ public final class IdeBrowserSessionHandler {
             .filter(view -> view.bindingEpoch() == ticket.bindingEpoch())
             .filter(view -> view.workspacePath().equals(ticket.workspacePath()))
             .isPresent();
-    if (!current) {
+    if (!current
+        || !chatSpaceAccess.canUseEnv(
+            ticket.userId(), environmentId.value(), ticket.chatSpaceId())) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
     }
-    String cookieValue =
-        sessions.open(
-            ticket.identity(),
-            ticket.viewId(),
-            ticket.bindingEpoch(),
-            ticket.workspacePath(),
-            ticket.userId());
+    String cookieValue;
+    try {
+      cookieValue =
+          sessions.open(
+              ticket.identity(),
+              ticket.viewId(),
+              ticket.bindingEpoch(),
+              ticket.workspacePath(),
+              ticket.userId(),
+              ticket.chatSpaceId());
+    } catch (IllegalStateException scopeChanged) {
+      response.sendError(HttpServletResponse.SC_GONE);
+      return;
+    }
 
     String base = IdeDataPaths.viewBase(request, environmentId, viewId);
     setSessionCookie(response, base, cookieValue, request.isSecure());
@@ -159,6 +173,10 @@ public final class IdeBrowserSessionHandler {
       return;
     }
     Session binding = active.binding();
+    if (!chatSpaceAccess.canUseEnv(userId, environmentId.value(), binding.chatSpaceId())) {
+      response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+      return;
+    }
     IdeViewSnapshotStore.View view = currentView(binding, viewId).orElse(null);
     if (view == null) {
       response.setStatus(HttpServletResponse.SC_CONFLICT);
@@ -199,6 +217,10 @@ public final class IdeBrowserSessionHandler {
       rejection = generationRejection(IdeGenerationState.of(transport, binding.identity()));
       if (rejection != 0) {
         response.setStatus(rejection);
+        return;
+      }
+      if (!chatSpaceAccess.canUseEnv(userId, environmentId.value(), binding.chatSpaceId())) {
+        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         return;
       }
       timing = sessions.renew(token, binding).orElse(null);

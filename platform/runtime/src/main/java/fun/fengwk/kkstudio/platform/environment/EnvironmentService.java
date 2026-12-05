@@ -1,8 +1,11 @@
 package fun.fengwk.kkstudio.platform.environment;
 
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -24,6 +27,8 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -46,18 +51,32 @@ public class EnvironmentService {
   private final SystemSettingsSnapshot snapshot;
   private final Clock clock;
   private final StudioNoiseKeys noiseKeys;
+  private final ProductAccessRevocation revocation;
 
+  @Autowired
+  public EnvironmentService(
+      EnvironmentRepository repository,
+      EnvironmentRegistry registry,
+      SystemSettingsSnapshot snapshot,
+      Clock clock,
+      StudioNoiseKeys noiseKeys,
+      @Nullable ProductAccessRevocation revocation) {
+    this.repository = repository;
+    this.registry = registry;
+    this.snapshot = snapshot;
+    this.clock = clock;
+    this.noiseKeys = noiseKeys;
+    this.revocation = revocation;
+  }
+
+  /** Constructor for isolated platform unit contexts which intentionally omit ChatSpace. */
   public EnvironmentService(
       EnvironmentRepository repository,
       EnvironmentRegistry registry,
       SystemSettingsSnapshot snapshot,
       Clock clock,
       StudioNoiseKeys noiseKeys) {
-    this.repository = repository;
-    this.registry = registry;
-    this.snapshot = snapshot;
-    this.clock = clock;
-    this.noiseKeys = noiseKeys;
+    this(repository, registry, snapshot, clock, noiseKeys, null);
   }
 
   @Transactional
@@ -178,10 +197,19 @@ public class EnvironmentService {
             });
   }
 
-  @Transactional
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public EnvironmentDTO archive(UUID owner, EnvironmentId id, long expectedVersion) {
-    requireActive(lockVersion(owner, id, expectedVersion));
-    repository.archive(owner, id.value());
+    Runnable archiveWrite =
+        () -> {
+          requireActive(lockVersion(owner, id, expectedVersion));
+          repository.archive(owner, id.value());
+        };
+    if (revocation == null) {
+      // Isolated platform-only tests omit ChatSpace; production composition must provide the port.
+      archiveWrite.run();
+    } else {
+      revocation.archiveAsset(owner, AssetKind.ENVIRONMENT, id.value(), archiveWrite);
+    }
     return get(owner, id);
   }
 

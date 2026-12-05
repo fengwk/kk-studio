@@ -187,6 +187,7 @@ public class ApplicationEventConfiguration {
       HarnessThreadService threadService,
       HarnessRuntime runtime,
       WorkspaceNotifications workspace,
+      ChatSpaceNotifications chatSpaceNotifications,
       @Qualifier("applicationEventAdmissionExecutor") Executor eventWorker) {
     return new ApplicationEventHub(
         harnessChanges,
@@ -209,6 +210,7 @@ public class ApplicationEventConfiguration {
           }
         },
         workspace,
+        chatSpaceNotifications,
         threadId -> realtimeSubscriptions.unregister(threadId, eventWorker));
   }
 

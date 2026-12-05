@@ -19,8 +19,8 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandService;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasQueryService;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 
 import java.util.List;
 import java.util.Map;
@@ -42,24 +42,26 @@ public class CanvasController {
   private final CanvasQueryService canvasQueryService;
   private final CanvasCommandService canvasCommandService;
   private final CanvasDtoMapper mapper;
-  private final ResourceAccess resourceAccess;
+  private final ChatSpaceAccess chatSpaceAccess;
 
   public CanvasController(
       CanvasQueryService canvasQueryService,
       CanvasCommandService canvasCommandService,
       CanvasDtoMapper mapper,
-      ResourceAccess resourceAccess) {
+      ChatSpaceAccess chatSpaceAccess) {
     this.canvasQueryService = Objects.requireNonNull(canvasQueryService, "canvasQueryService");
     this.canvasCommandService =
         Objects.requireNonNull(canvasCommandService, "canvasCommandService");
     this.mapper = Objects.requireNonNull(mapper, "mapper");
-    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
+    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
   }
 
   @GetMapping("/{canvasId}")
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public CanvasSnapshotDTO get(@PathVariable UUID canvasId, StudioPrincipal principal) {
-    resourceAccess.require(principal, Kind.CANVAS, canvasId);
+    chatSpaceAccess
+        .visiblePlacement(principal.userId(), ItemKind.CANVAS, canvasId)
+        .orElseThrow(() -> DomainException.notFound("canvas", "unknown canvas: " + canvasId));
     return canvasQueryService
         .findSnapshot(canvasId)
         .map(mapper::toDto)

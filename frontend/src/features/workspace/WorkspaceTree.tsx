@@ -97,7 +97,7 @@ export function WorkspaceTree({
   expanded: ReadonlySet<string>
   toggle: (id: string, force?: boolean) => void
   open: (row: TreeRow, anchor: HTMLElement) => void
-  create: (kind: 'session' | 'canvas', parentId: string) => void
+  create: (kind: 'canvas', parentId: string) => void
   treeVersion: string
   createDirectory: (request: TreeCreation<string | undefined>) => Promise<string>
   rename: (row: TreeRow, name: string) => Promise<void>
@@ -322,7 +322,7 @@ export function WorkspaceTree({
   }
   function menuItems(row: TreeRow): MenuItem[] {
     return [
-      ...(row.kind === 'folder' ? ([['session', 'pane.newSession'], ['canvas', 'workspace.newCanvas'], ['folder', 'workspace.newFolder']] as const)
+      ...(row.kind === 'folder' ? ([['canvas', 'workspace.newCanvas'], ['folder', 'workspace.newFolder']] as const)
         .map(([kind, label]) => ({ label: t(label), disabled: kind === 'folder' && editorLocked, onSelect: () => { if (kind === 'folder') startCreate(row.id); else { setFilter(''); create(kind, row.id) } } })) : []),
       { label: t('workspace.rename'), disabled: editorLocked, onSelect: () => startRename(row) },
       { label: t('workspace.delete'), onSelect: () => remove(row) },

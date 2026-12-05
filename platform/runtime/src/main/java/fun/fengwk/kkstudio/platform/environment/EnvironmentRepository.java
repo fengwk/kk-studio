@@ -165,9 +165,6 @@ public class EnvironmentRepository {
         .param("id", id)
         .param("owner", owner)
         .update();
-    jdbc.sql("delete from chat_space_environment where environment_id = :id")
-        .param("id", id)
-        .update();
     notifier.environmentArchived(id);
   }
 

@@ -124,9 +124,11 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
         .isEmpty();
   }
 
-  /** Archive atomically revokes credentials and shares; durable work prevents physical deletion. */
+  /**
+   * Archive clears platform credentials; product share revocation is owned by the optional port.
+   */
   @Test
-  void archiveClearsCredentialsAndSharesAndReferencedEnvironmentCannotBeDeleted() throws Exception {
+  void archiveClearsCredentialsAndReferencedEnvironmentCannotBeDeleted() throws Exception {
     UUID owner = createOwner("archive-owner");
     try (EnvironmentChannelListener listener = listen();
         ArchivedTopicListener archivedTopic = new ArchivedTopicListener()) {
@@ -226,7 +228,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
                   .param("id", id.value())
                   .query(Long.class)
                   .single())
-          .isZero();
+          .isEqualTo(1L);
       assertThat(service.redeemBindCode(created.getId(), code.getCode())).isEmpty();
       assertThrows(DomainException.class, () -> service.delete(owner, id, archived.getVersion()));
     }

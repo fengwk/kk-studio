@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeGenerationState;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -20,14 +21,17 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
   private final IdeBrowserSessionRegistry sessions;
   private final IdeViewSnapshotStore snapshots;
   private final IdeCommandTransport transport;
+  private final ChatSpaceAccess chatSpaceAccess;
 
   public SessionIdeDataViewAuthorizer(
       IdeBrowserSessionRegistry sessions,
       IdeViewSnapshotStore snapshots,
-      IdeCommandTransport transport) {
+      IdeCommandTransport transport,
+      ChatSpaceAccess chatSpaceAccess) {
     this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
     this.transport = Objects.requireNonNull(transport, "transport");
+    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
   }
 
   @Override
@@ -50,6 +54,7 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
     return sessions
         .lookup(token, environmentId, viewId.toString())
         .filter(session -> session.userId().equals(userId))
+        .filter(session -> canUseEnvironment(userId, environmentId, session.chatSpaceId()))
         .isPresent();
   }
 
@@ -76,6 +81,9 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
       return Optional.empty();
     }
     IdeBrowserSessionRegistry.Session value = session.get();
+    if (!canUseEnvironment(value.userId(), environmentId, value.chatSpaceId())) {
+      return Optional.empty();
+    }
     if (IdeGenerationState.of(transport, value.identity()) == IdeGenerationState.REPLACED) {
       return Optional.empty();
     }
@@ -89,5 +97,9 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
             view ->
                 new IdeDataViewAccess(
                     value.identity(), viewId, value.bindingEpoch(), Set.of(view.workspacePath())));
+  }
+
+  private boolean canUseEnvironment(UUID userId, EnvironmentId environmentId, UUID chatSpaceId) {
+    return chatSpaceAccess.canUseEnv(userId, environmentId.value(), chatSpaceId);
   }
 }

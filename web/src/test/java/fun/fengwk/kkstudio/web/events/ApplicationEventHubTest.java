@@ -661,6 +661,47 @@ class ApplicationEventHubTest {
   }
 
   @Test
+  void chatSpaceNotificationsInvalidateSpaceAndListsWithoutExposingListIds() {
+    UUID spaceId = UUID.randomUUID();
+    ChatSpaceNotifications notifications = new ChatSpaceNotifications();
+    ApplicationEventHub chatSpaceHub =
+        new ApplicationEventHub(
+            harnessChanges,
+            realtimeSource,
+            realtimeSubscriptions,
+            canvasVersionSource,
+            environmentChangeSource,
+            () -> BUFFER_CAPACITY,
+            treePublisher(),
+            null,
+            null,
+            null,
+            new WorkspaceNotifications(),
+            notifications);
+    List<Signal> spaceSignals = new ArrayList<>();
+    List<Signal> listSignals = new ArrayList<>();
+    Subscription space =
+        chatSpaceHub.subscribe(
+            new ResourceKey(ResourceKind.CHAT_SPACE, spaceId), spaceSignals::add);
+    Subscription list =
+        chatSpaceHub.subscribe(
+            new ResourceKey(ResourceKind.CHAT_SPACES, UUID.randomUUID()), listSignals::add);
+    space.activate();
+    list.activate();
+
+    notifications.onNotification(spaceId.toString());
+    assertEquals(List.of(new Signal.ChatSpaceChanged()), spaceSignals);
+    assertEquals(List.of(new Signal.ChatSpacesChanged()), listSignals);
+    notifications.onResync();
+    assertEquals(List.of(new Signal.ChatSpaceChanged(), new Signal.Resync()), spaceSignals);
+    assertEquals(List.of(new Signal.ChatSpacesChanged(), new Signal.Resync()), listSignals);
+
+    space.close();
+    list.close();
+    chatSpaceHub.close();
+  }
+
+  @Test
   void hintResourcesReleaseUpstreamsWhenLastSubscriberCloses() throws Exception {
     AutoCloseable handle = mock(AutoCloseable.class);
     when(interactionChangeSource.subscribe(any(), any())).thenReturn(subscribed(0L, handle));

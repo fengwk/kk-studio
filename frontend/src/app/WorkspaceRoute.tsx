@@ -8,12 +8,11 @@ import { EnvironmentList } from '@/features/environment/ide/EnvironmentList'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
-import { DraftPaneRenderer, ThreadPaneRenderer } from '@/features/thread/workspace'
 import { WorkspaceShell, type WorkspaceShellProps } from '@/features/workspace/WorkspaceShell'
 import type { PaneRendererProps, PaneRenderers, PaneTarget } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
-import { listWorkspaces } from '@/features/workspace/workspace-api'
-import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
+import { listChatSpaces } from '@/features/workspace/workspace-api'
+import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -24,7 +23,7 @@ function CanvasPane({ target }: PaneRendererProps<Extract<PaneTarget, { kind: 'c
   if (!user) return null
   return <CanvasWorkbench canvasId={target.canvasId} viewSlot={target.viewSlot} userId={user.id} />
 }
-const renderers = { canvas: CanvasPane, vscode: VsCodePaneRenderer, thread: ThreadPaneRenderer, draft: DraftPaneRenderer } satisfies PaneRenderers
+const renderers: Partial<PaneRenderers> = { canvas: CanvasPane, vscode: VsCodePaneRenderer }
 const account = (hasUnsentContent: boolean) => <AccountMenu hasUnsentContent={hasUnsentContent} />
 const pathToWorkspace = (id: string) => `/workspaces/${id}`
 
@@ -62,9 +61,9 @@ function WorkspaceAccess({ userId, admin, expired }: { userId: string; admin: bo
   const { workspaceId } = useParams()
   const query = useQueryClient()
   const { refetch } = useQuery({
-    queryKey: workspaceKeys.spaces(userId), queryFn: ({ signal }) => listWorkspaces(signal), enabled: false,
+    queryKey: workspaceKeys.spaces(userId), queryFn: ({ signal }) => listChatSpaces(signal), enabled: false,
   })
-  const [membership, setMembership] = useState<{ spaces?: WorkspaceDTO[]; status: 'checking' | 'ready' | 'failed' }>({ status: 'checking' })
+  const [membership, setMembership] = useState<{ spaces?: ChatSpaceDTO[]; status: 'checking' | 'ready' | 'failed' }>({ status: 'checking' })
   const [showArchived, setShowArchived] = useState(false)
   const sequence = useRef(0)
   const refreshMembership = useCallback(async () => {
@@ -85,7 +84,7 @@ function WorkspaceAccess({ userId, admin, expired }: { userId: string; admin: bo
       if (check === sequence.current) setMembership(previous => ({ ...previous, status: 'failed' }))
     }
   }, [expired, query, refetch, userId])
-  useResourceSync({ kind: 'workspaces' }, { sync: refreshMembership, syncOn: name => name === 'changed' })
+  useResourceSync({ kind: 'chat-spaces' }, { sync: refreshMembership, syncOn: name => name === 'changed' })
   useLayoutEffect(() => {
     sequence.current += 1
     if (expired) {
@@ -138,7 +137,7 @@ function WorkspaceAccess({ userId, admin, expired }: { userId: string; admin: bo
 }
 
 function WorkspaceSelection({ id, userId, storageKey, spaces, unavailable, verifyingAccess, onAccessLost }: {
-  id: string; userId: string; storageKey: string; spaces: WorkspaceDTO[]; unavailable: ReactNode
+  id: string; userId: string; storageKey: string; spaces: ChatSpaceDTO[]; unavailable: ReactNode
   verifyingAccess: boolean; onAccessLost: () => Promise<void>
 }) {
   const location = useLocation()
@@ -158,7 +157,6 @@ function WorkspaceSelection({ id, userId, storageKey, spaces, unavailable, verif
   if (!current || rejected) return unavailable
   return <WorkspacePage userId={userId} space={current} spaces={spaces} verifyingAccess={verifyingAccess} onAccessLost={lost}
     selectSpace={id => { void navigate(pathToWorkspace(id)) }}
-    openInteraction={(id, threadId) => { if (spaces.some(space => space.id === id)) void navigate({ pathname: pathToWorkspace(id), search: new URLSearchParams({ thread: threadId }).toString() }) }}
     goToSettings={() => { void navigate('/settings/preferences', { state: { from: `${location.pathname}${location.search}${location.hash}` } }) }}
     link={{ search: location.search, consume: () => { void navigate({ pathname: location.pathname, hash: location.hash }, { replace: true }) } }} />
 }
