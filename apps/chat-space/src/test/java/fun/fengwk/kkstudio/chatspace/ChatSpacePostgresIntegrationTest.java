@@ -91,6 +91,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrches
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -171,6 +172,7 @@ class ChatSpacePostgresIntegrationTest {
     context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
     context.registerBean(
         EnvironmentCapabilityTransport.class, () -> mock(EnvironmentCapabilityTransport.class));
+    context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     context.registerBean(SessionInitialSettings.class, () -> mock(SessionInitialSettings.class));
     context.registerBean(BuiltinHostPreparation.class, () -> mock(BuiltinHostPreparation.class));
     context.registerBean(

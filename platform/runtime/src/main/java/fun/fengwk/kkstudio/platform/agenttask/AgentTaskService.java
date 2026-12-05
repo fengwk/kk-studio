@@ -13,9 +13,9 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -79,22 +79,18 @@ public class AgentTaskService {
     return requireRuntime().projectJoinReceipt(Objects.requireNonNull(ticketId, "ticketId"));
   }
 
-  /** 停止指定 Thread（含其子树）：Thread 已不存在时容忍，stale version 在有界次数内重读重试。 */
-  public void stopThread(UUID threadId) {
+  /** 在调用方事务内停止任务执行根；持树锁读取版本，不提前获取 Thread 行锁。 */
+  public void stopRoot(UUID threadId) {
     Objects.requireNonNull(threadId, "threadId");
     HarnessRuntime runtime = requireRuntime();
+    runtime.lockExecutionTrees(List.of(threadId));
     for (int attempt = 0; attempt < STOP_ATTEMPTS; attempt++) {
-      ThreadSnapshot snapshot;
-      try {
-        snapshot = runtime.getThreadSnapshot(threadId);
-      } catch (DomainException gone) {
-        if (gone.code() != DomainErrorCode.NOT_FOUND || !"thread".equals(gone.resource())) {
-          throw gone;
-        }
+      Optional<Long> version = runtime.findThreadVersion(threadId);
+      if (version.isEmpty()) {
         return;
       }
       try {
-        runtime.stop(new StopCommand(threadId, UUID.randomUUID(), snapshot.thread().version()));
+        runtime.stop(new StopCommand(threadId, UUID.randomUUID(), version.orElseThrow()));
         return;
       } catch (DomainException failure) {
         if (failure.code() == DomainErrorCode.NOT_FOUND && "thread".equals(failure.resource())) {

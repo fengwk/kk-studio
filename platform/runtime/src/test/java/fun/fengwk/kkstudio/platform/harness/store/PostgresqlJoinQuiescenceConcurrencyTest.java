@@ -456,6 +456,11 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                             wrap(
                                 ((BuiltinStore) delegate).in(tx),
                                 (call, next) -> {
+                                  // Runtime owns driver-storage lookup, not the Builtin view.
+                                  if ("driverStorage".equals(call.operation())) {
+                                    return tx.driverStorage(
+                                        (String) call.argument(0), (Class<?>) call.argument(1));
+                                  }
                                   Object result = next.invoke();
                                   if ("joins.update".equals(call.operation())
                                       && paused.compareAndSet(false, true)) {

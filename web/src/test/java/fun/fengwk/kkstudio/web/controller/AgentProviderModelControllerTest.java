@@ -68,6 +68,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   /** 远端模型发现：成功返回排序 id，缺少 baseUrl 为 400，上游非 2xx 为 502。 */
   @Test
   public void shouldListProviderRemoteModels() throws Exception {
+    String originalAllowedDestinations = allowedPrivateDestinations();
     HttpServer upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     AtomicInteger upstreamStatus = new AtomicInteger(200);
     upstream.createContext(
@@ -82,6 +83,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         });
     upstream.start();
     try {
+      setAllowedPrivateDestinations("127.0.0.1");
       String suffix = Long.toString(System.nanoTime());
       String reachable = "remote-" + suffix;
       createProvider(reachable, "http://127.0.0.1:" + upstream.getAddress().getPort() + "/v1");
@@ -105,7 +107,33 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
           .andExpect(jsonPath("$.code").value("validation"));
     } finally {
       upstream.stop(0);
+      setAllowedPrivateDestinations(originalAllowedDestinations);
     }
+  }
+
+  private String allowedPrivateDestinations() throws Exception {
+    MvcResult result =
+        mockMvc.perform(get("/api/platform/settings")).andExpect(status().isOk()).andReturn();
+    JsonNode settings = objectMapper.readTree(result.getResponse().getContentAsString());
+    return settings.path("backendNetwork").path("allowedPrivateDestinations").asText();
+  }
+
+  private void setAllowedPrivateDestinations(String destinations) throws Exception {
+    MvcResult settingsResult =
+        mockMvc.perform(get("/api/platform/settings")).andExpect(status().isOk()).andReturn();
+    ObjectNode settings =
+        (ObjectNode) objectMapper.readTree(settingsResult.getResponse().getContentAsString());
+    String version = settings.path("version").asText();
+    settings.remove(List.of("version", "createdAt", "updatedAt"));
+    settings.put("expectedVersion", version);
+    settings.withObject("backendNetwork").put("allowedPrivateDestinations", destinations);
+    mockMvc
+        .perform(
+            put("/api/platform/settings")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(settings.toString()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.backendNetwork.allowedPrivateDestinations").value(destinations));
   }
 
   private void createProvider(String name, String baseUrl) throws Exception {
@@ -455,6 +483,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     body.putArray("tools");
     body.putArray("skills");
     body.putArray("subagentIds");
+    body.putArray("launchArgs");
     JsonNode created =
         data(
             mockMvc
@@ -464,7 +493,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                         .content(body.toString()))
                 .andExpect(status().isCreated())
                 .andReturn());
-    assertTrue(created.path("variant").isNull());
+    assertFalse(created.has("variant"), "wire responses omit unset local Agent variants");
     assertTrue(created.path("id").isTextual());
     assertFalse(created.has("execution"));
     assertFalse(created.has("config"));
@@ -473,6 +502,10 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     update.put("driver", "local");
     update.put("runtime", "claude");
     update.putNull("variant");
+    update.putArray("tools");
+    update.putArray("skills");
+    update.putArray("subagentIds");
+    update.putArray("launchArgs");
     update.put("expectedVersion", created.path("version").asText());
     JsonNode updated =
         data(
@@ -483,7 +516,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                         .content(update.toString()))
                 .andExpect(status().isOk())
                 .andReturn());
-    assertTrue(updated.path("variant").isNull());
+    assertFalse(updated.has("variant"));
     assertEquals(created.path("id").asText(), updated.path("id").asText());
   }
 
@@ -548,8 +581,9 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .content(idBasedProviderBody.toString()))
         .andExpect(status().isBadRequest());
 
+    // Only Models expose a GET by name; no endpoint interprets the numeric segment as a DB ID.
     mockMvc.perform(get("/api/platform/providers/1")).andExpect(status().isMethodNotAllowed());
-    mockMvc.perform(get("/api/platform/models/1")).andExpect(status().isMethodNotAllowed());
+    mockMvc.perform(get("/api/platform/models/1")).andExpect(status().isNotFound());
     mockMvc.perform(get("/api/platform/agents/1")).andExpect(status().isMethodNotAllowed());
     mockMvc
         .perform(
@@ -561,7 +595,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   }
 
   @Test
-  void shouldRenameModelAndCascadeToReferencingAgents() throws Exception {
+  void shouldRenameModelWithoutChangingReferencingAgent() throws Exception {
     String suffix = String.valueOf(System.nanoTime());
     String providerName = "provider-rename-" + suffix;
     String oldModelName = "vendor/old model-" + suffix;
@@ -645,13 +679,13 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     assertEquals(providerName, listedRenamedModel.path("providerName").asText());
     assertEquals("1", listedRenamedModel.path("version").asText());
 
-    // 4. Agent keeps its model UUID after model rename, and its version increments to 1.
+    // 4. Agent references the stable model UUID, so a name-only model rename does not update it.
     JsonNode agentPage =
         data(mockMvc.perform(get("/api/platform/agents")).andExpect(status().isOk()).andReturn());
     JsonNode listedAgent = findAgent(agentPage, agentName);
     assertEquals(modelId.toString(), listedAgent.path("defaultModelId").asText());
     assertEquals("default", listedAgent.path("variant").asText());
-    assertEquals("1", listedAgent.path("version").asText());
+    assertEquals("0", listedAgent.path("version").asText());
 
     // 5. 即使目标 Model 属于另一个 Provider，rename 仍返回 409 duplicate。
     String otherModelName = "vendor/other-model-" + suffix;
@@ -723,7 +757,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         data(mockMvc.perform(get("/api/platform/agents")).andExpect(status().isOk()).andReturn());
     JsonNode agentAfterConflict = findAgent(agentPageAfterConflict, agentName);
     assertEquals(modelId.toString(), agentAfterConflict.path("defaultModelId").asText());
-    assertEquals("1", agentAfterConflict.path("version").asText());
+    assertEquals("0", agentAfterConflict.path("version").asText());
 
     // 6. 验证 expectedVersion 过期时触发 CAS 版本冲突 409
     SingleModelUpdateDTO staleRename = new SingleModelUpdateDTO();
@@ -761,11 +795,38 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   /** Invalid flat Agent tool selections are rejected at the HTTP boundary. */
   @Test
   void shouldRejectUnknownAgentToolsAtTheHttpBoundary() throws Exception {
-    String agentName = "config-boundary-" + System.nanoTime();
+    String suffix = Long.toString(System.nanoTime());
+    String providerName = "config-boundary-provider-" + suffix;
+    ProviderCreateDTO provider = new ProviderCreateDTO();
+    provider.setName(providerName);
+    provider.setProviderType(ProviderType.OPENAI);
+    mockMvc
+        .perform(
+            post("/api/platform/providers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(provider)))
+        .andExpect(status().isCreated());
+
+    SingleModelCreateDTO model = new SingleModelCreateDTO();
+    model.setProviderName(providerName);
+    model.setName("config-boundary-model-" + suffix);
+    configureExecutableModel(model);
+    JsonNode modelData =
+        data(
+            mockMvc
+                .perform(
+                    post("/api/platform/models")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(model)))
+                .andExpect(status().isCreated())
+                .andReturn());
+
+    String agentName = "config-boundary-agent-" + suffix;
     AgentCreateDTO create = new AgentCreateDTO();
     create.setName(agentName);
-    create.setDriver("local");
-    create.setRuntime("claude");
+    create.setDriver("builtin");
+    create.setDefaultModelId(UUID.fromString(modelData.path("id").asText()));
+    create.setVariant("default");
     mockMvc
         .perform(
             post("/api/platform/agents")
@@ -775,8 +836,9 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
 
     AgentUpdateDTO update = new AgentUpdateDTO();
     update.setExpectedVersion(0L);
-    update.setDriver("local");
-    update.setRuntime("claude");
+    update.setDriver("builtin");
+    update.setDefaultModelId(create.getDefaultModelId());
+    update.setVariant("default");
     update.setTools(List.of("missing_tool"));
 
     mockMvc

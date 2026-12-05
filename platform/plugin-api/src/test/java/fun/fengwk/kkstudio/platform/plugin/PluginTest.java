@@ -82,7 +82,7 @@ class PluginTest {
     assertTrue(plugin.refresher().isEmpty());
     assertEquals(new PluginAuthSpec.None(), plugin.authenticationSpec());
     assertSame(SCHEMA, plugin.configurationSchema());
-    assertEquals(Set.of(), plugin.requiredAgentNames(new PluginConfig(0, SCHEMA.defaultsJson())));
+    assertEquals(Set.of(), plugin.agentIdFields(new PluginConfig(0, SCHEMA.defaultsJson())));
   }
 
   /** configure 产出的实例是可关闭的，且未贡献任何能力。 */

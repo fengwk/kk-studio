@@ -11,7 +11,7 @@ import { useI18n } from '@/shared/i18n'
  * 始终写回原始调用；环境等待是 `(真实执行根, 所需环境)` 聚合，没有可回写的调用主键，
  * 因此只展示等待的环境与调用数，不渲染任何允许/拒绝/作答入口，也不接收 onSuccess。
  *
- * 生成契约用判别联合表达三种条目：每个分支只声明该形态存在的字段，因此无需运行时解码。
+ * Local 原生问题共用问卷界面，但按原回合及问题身份直接提交，不经过 ToolInvocation。
  */
 export function InteractionCardBody({
   item,
@@ -32,6 +32,17 @@ export function InteractionCardBody({
           })}
         </span>
       </div>
+    )
+  }
+  if (item.type === 'LOCAL_QUESTION') {
+    return (
+      <QuestionnaireCard
+        interactionId={item.interactionId}
+        threadId={item.threadId}
+        argumentsJson={item.argumentsJson}
+        localQuestion={{ turnId: item.turnId, questionId: item.questionId }}
+        onSuccess={onSuccess}
+      />
     )
   }
   if (item.type === 'INPUT') {

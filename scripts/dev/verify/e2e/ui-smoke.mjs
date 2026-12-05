@@ -3,8 +3,8 @@
  * Playwright UI E2E smoke（L5，可选）。
  *
  * - 登录：通过登录表单使用 runner 种入的管理员账号登录（绝不打印密码）
- * - 工作区：进入空间、必要时配置默认 Agent（不隐式绑定环境）、首条消息创建会话（离线 mock Provider）
- * - 目录与窗格：校验目录出现会话且窗格标题切换为会话线程标题
+ * - 工作区：配置离线 mock Provider，以显式 Agent/Environment 创建空 Session 并在浏览器发送首条消息
+ * - 目录与窗格：校验显式创建的 Session 可在目录打开、首次发送后标题保留
  * - 设置往返：打开设置路由（含环境动作契约校验）并返回工作区
  * - 截图/结果写入 --report-dir（通常是 reports/e2e/<runId>）
  *
@@ -23,9 +23,16 @@ import { MINIMAX_ANTHROPIC_M3, resolveRealModelSelection } from './lib/real-mode
 import { createDurationTimer } from './lib/time.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
 import { baseModelConfig, encodePathTail } from './lib/fixtures.mjs'
-import { archiveWorkspaceSpace, createWorkspaceSpace } from './lib/harness.mjs'
+import {
+  archiveChatSpace,
+  createChatSpace,
+  createChatSpaceSession,
+  deleteChatSpaceSession,
+  getChatSpaceTree,
+  waitForQuiescentThread,
+} from './lib/harness.mjs'
 import { cid, httpJson, HttpError, loginStudio } from './lib/http.mjs'
-import { authenticatedApiUserId, UI_LABELS } from './ui/workspace-helpers.mjs'
+import { resolveSessionPlacement, UI_LABELS } from './ui/workspace-helpers.mjs'
 import { ENVIRONMENT_CARD_ACTIONS } from './ui/environment-actions.mjs'
 import { waitForSettledAssistantText } from './ui/assertions.mjs'
 import { runComposerMatrix } from './ui/composer-matrix.mjs'
@@ -128,10 +135,12 @@ async function requireRealUiModel(backendUrl, modelDef) {
       && provider.credential?.configured === true
       && typeof provider.baseUrl === 'string'
       && provider.baseUrl.trim().length > 0
-      && model?.name === modelDef.modelName
+      && typeof model?.id === 'string'
+      && model.name === modelDef.modelName
       && model.config?.variants?.some((variant) => variant.id === modelDef.variant),
     `real UI test requires model ${modelDef.modelName} on configured provider ${modelDef.providerName} with variant ${modelDef.variant}`,
   )
+  return model
 }
 
 async function requireProviderExecutionBoundary(backendUrl, real) {
@@ -312,31 +321,16 @@ class MockCompletionsServer {
 }
 
 async function getSpaceTree(apiCtx, spaceId) {
-  const { status, json } = await apiCtx.call('GET', `/api/workspaces/${encodeURIComponent(spaceId)}/tree`)
-  assert(status === 200 && json && Array.isArray(json.folders), `failed to load workspace tree: HTTP ${status}`)
-  return json
+  return getChatSpaceTree(apiCtx, spaceId)
 }
 
 async function deleteWorkspaceSession(apiCtx, spaceId, sessionId) {
-  const tree = await getSpaceTree(apiCtx, spaceId)
-  const { status } = await apiCtx.call(
-    'DELETE',
-    `/api/workspaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
-  )
-  assert(status === 200 || status === 204, `delete workspace session failed: HTTP ${status}`)
+  await deleteChatSpaceSession(apiCtx, spaceId, sessionId)
 }
 
-function findSessionInTree(folders, titleQuery) {
-  for (const folder of folders || []) {
-    for (const resource of folder.resources || []) {
-      if (resource.kind === 'SESSION' && String(resource.title || '').includes(titleQuery)) {
-        return resource
-      }
-    }
-    const nested = findSessionInTree(folder.children, titleQuery)
-    if (nested) return nested
-  }
-  return null
+function findSessionInTree(items, titleQuery) {
+  return items.find((item) => item.harnessSessionId
+    && String(item.sessionTitle || '').includes(titleQuery)) ?? null
 }
 
 async function main(argv) {
@@ -363,7 +357,7 @@ async function main(argv) {
     request: (requestPath, { method = 'GET', body, headers } = {}) =>
       apiJson(args.backendUrl, method, requestPath, body, headers),
   }
-  if (args.real) await requireRealUiModel(args.backendUrl, args.realModel)
+  const realModel = args.real ? await requireRealUiModel(args.backendUrl, args.realModel) : null
 
   const browserEnv = { ...process.env }
   if (!args.headed) {
@@ -592,8 +586,8 @@ async function main(argv) {
           name: tempAgentName,
           description: `Temporary e2e agent for ${args.daemonEnv}`,
           systemPrompt: 'Reply concisely with the mock output.',
-          execution: { driver: 'builtin', settings: { modelName: tempModelName, variant: 'default' } },
-          config: { tools: [], skills: [], subagents: [] },
+          driver: 'builtin', defaultModelId: modelCreateRes.json.id, variant: 'default',
+          tools: [], skills: [], subagentIds: [],
         })
         assert(
           agentCreateRes.status === 201,
@@ -610,74 +604,78 @@ async function main(argv) {
         const signedIn = await signInViaForm(caseArt)
         assert(signedIn, 'expected SignInForm on initial unauthenticated visit')
 
-        // 2. 管理员创建 Workspace 并显式分配登录用户，再从新路由进入
-        const userId = await authenticatedApiUserId(apiCtx)
-        const workspace = await createWorkspaceSpace(apiCtx, {
-          title: `E2E Smoke ${stamp}`,
-          defaultAgentName: tempAgentName,
-          userId,
+        // 2. Create an explicitly placed empty Session, then exercise its first turn in the browser.
+        const placement = await resolveSessionPlacement(apiCtx)
+        const space = await createChatSpace(apiCtx, { title: `E2E Smoke ${stamp}` })
+        spaceId = space.id
+        const agent = agentCreateRes.json
+        const sessionTitle = `E2E Smoke Session ${stamp}`
+        const emptySession = await createChatSpaceSession(apiCtx, spaceId, {
+          idempotencyKey: cid(),
+          title: sessionTitle,
+          environmentId: placement.environmentId,
+          cwd: placement.cwd,
+          agentId: agent.id,
+          contents: null,
         })
-        spaceId = workspace.id
-        assert(workspace.defaultAgentName === tempAgentName && workspace.defaultEnvironmentId == null,
-          `Workspace defaults must use the mock Agent without an Environment: ${JSON.stringify(workspace)}`)
+        createdSessionId = emptySession.sessionId
         await landInWorkspaceSpace(spaceId)
-        const paneTitle = page.locator('[data-pane-header] .ws-pane-title').first()
+        const activePane = page.locator('[data-pane-active]').first()
+        const paneTitle = activePane.locator('[data-pane-header] .ws-pane-title')
         await paneTitle.waitFor({ state: 'visible', timeout: 15_000 })
         const initialPaneTitle = (await paneTitle.innerText()).trim()
         assert(
-          /^(?:New session|新会话)$/.test(initialPaneTitle),
-          `expected default new-session pane title, got: ${initialPaneTitle}`,
+          UI_LABELS.emptyPaneTitle.test(initialPaneTitle),
+          `expected the initial empty-pane title, got: ${initialPaneTitle}`,
         )
         await shot(caseArt, 'workspace-landed')
 
-        // 3. 使用 Workspace 默认 Agent（不隐式分配环境）发送首条消息
-        const statusFooter = page.getByLabel(/^(?:Thread status|Thread 状态)$/)
+        // 3. Select the explicit Session placement and send its first message in the UI.
+        const directory = page.getByRole('tree', { name: /^(?:Directory|目录)$/ })
+        await directory.waitFor({ state: 'visible', timeout: 15_000 })
+        const sessionItem = directory.locator(`[data-tree-row="${emptySession.sessionId}"]`)
+        await sessionItem.waitFor({ state: 'visible', timeout: 15_000 })
+        await sessionItem.click()
+        await activePane.locator('.thread-dialogue').waitFor({ state: 'visible', timeout: 15_000 })
+        const paneThreadTitle = (await paneTitle.innerText()).trim()
+        assert(UI_LABELS.threadPaneTitle.test(paneThreadTitle),
+          `expected Thread pane title after selecting the Session, got: ${paneThreadTitle}`)
+        const statusFooter = activePane.getByLabel(UI_LABELS.threadStatusFooter)
         await statusFooter.waitFor({ state: 'visible', timeout: 15_000 })
         const footerEnvText = (await statusFooter.locator('.thread-status-line span').first().innerText()).trim()
-        assert(
-          /^(?:No environment|未选择环境)$/.test(footerEnvText),
-          `Draft footer inferred an implicit Environment: ${footerEnvText}`,
-        )
+        assert(footerEnvText.includes(placement.environment.name),
+          `Session footer must show its explicit Environment ${placement.environment.name}: ${footerEnvText}`)
 
-        const composer = page.getByRole('textbox', { name: /^(?:Send a message to AI|给 AI 发送消息)$/ })
+        const composer = activePane.getByRole('textbox', { name: UI_LABELS.composerInput })
         await composer.waitFor({ state: 'visible', timeout: 15_000 })
         await composer.fill(promptText)
-        const sendButton = page.getByRole('button', { name: /^(?:Send message|发送消息)$/ })
-        await sendButton.click()
+        const sendButton = activePane.getByRole('button', { name: UI_LABELS.sendButton })
+        const [turnResponse] = await Promise.all([
+          page.waitForResponse(response => response.request().method() === 'POST'
+            && new URL(response.url()).pathname === `/api/harness/threads/${emptySession.threadId}/turns`),
+          sendButton.click(),
+        ])
+        assert(turnResponse.ok(), `start Thread turn returned ${turnResponse.status()}`)
 
-        // 4. 校验回复收敛、目录出现 Session、窗格标题显示该会话线程标题
-        const assistantReply = await waitForSettledAssistantText(page)
+        // 4. Wait for stable backend completion before asserting the rendered assistant reply.
+        await waitForQuiescentThread(apiCtx, emptySession.threadId)
+        const assistantReply = await waitForSettledAssistantText(activePane)
         assert(
           assistantReply.includes(mockReply),
           `expected mock reply '${mockReply}', got: ${assistantReply}`,
         )
 
-        const directory = page.getByRole('tree', { name: /^(?:Directory|目录)$/ })
-        await directory.waitFor({ state: 'visible', timeout: 15_000 })
-        const sessionItem = directory.locator('[role="treeitem"][aria-level="2"]').filter({ hasText: promptText }).first()
-        await sessionItem.waitFor({ state: 'visible', timeout: 15_000 })
-        createdSessionId = await sessionItem.getAttribute('data-tree-row')
-
         const tree = await getSpaceTree(apiCtx, spaceId)
-        const createdSession = findSessionInTree(tree.folders, promptText)
-        assert(createdSession?.id, `created session not found in workspace tree: ${JSON.stringify(tree)}`)
-        createdSessionId ||= createdSession.id
-        const expectedThreadTitle = createdSession.threads?.[0]?.title
-        assert(expectedThreadTitle, `created session missing thread title: ${JSON.stringify(createdSession)}`)
+        const createdSession = findSessionInTree(tree.items, sessionTitle)
+        assert(createdSession?.harnessSessionId === emptySession.sessionId,
+          `created session not found in ChatSpace directory: ${JSON.stringify(tree)}`)
+        const persistedSessionTitle = createdSession.sessionTitle
+        assert(persistedSessionTitle === sessionTitle, `created Session title mismatch: ${JSON.stringify(createdSession)}`)
 
-        await page.waitForFunction(
-          (expected) => {
-            const titleEl = document.querySelector('[data-pane-header] .ws-pane-title')
-            const text = titleEl?.textContent?.trim() || ''
-            return text === expected && !/^(?:New session|新会话)$/.test(text)
-          },
-          expectedThreadTitle,
-          { timeout: 15_000 },
-        )
         const updatedPaneTitle = (await paneTitle.innerText()).trim()
         assert(
-          updatedPaneTitle === expectedThreadTitle,
-          `pane title must show created session thread '${expectedThreadTitle}', got '${updatedPaneTitle}'`,
+          UI_LABELS.threadPaneTitle.test(updatedPaneTitle),
+          `Thread pane title changed unexpectedly after the first turn: ${updatedPaneTitle}`,
         )
         await shot(caseArt, 'workspace-session-created')
 
@@ -698,7 +696,7 @@ async function main(argv) {
         if (spaceId && createdSessionId) {
           await deleteWorkspaceSession(apiCtx, spaceId, createdSessionId).catch(() => undefined)
         }
-        if (spaceId) await archiveWorkspaceSpace(apiCtx, spaceId).catch(() => undefined)
+        if (spaceId) await archiveChatSpace(apiCtx, spaceId).catch(() => undefined)
         await apiDeleteByName(args.backendUrl, 'agents', tempAgentName).catch(() => undefined)
         await apiDeleteByName(args.backendUrl, 'models', tempModelName).catch(() => undefined)
         await apiDeleteByName(args.backendUrl, 'providers', tempProviderName).catch(() => undefined)
@@ -760,24 +758,18 @@ async function main(argv) {
       assert(defaultImage?.name === fakeImage.name, `refusing to run non-fake image Function: ${defaultImage?.name}`)
       await goto('/')
       await signInViaForm()
-      const userId = await authenticatedApiUserId(apiCtx)
-      const workspace = await createWorkspaceSpace(apiCtx, {
-        title: `E2E Canvas ${stamp}`,
-        defaultAgentName: null,
-        userId,
-      })
-      const { spaceId } = await landInWorkspaceSpace(workspace.id)
+      const space = await createChatSpace(apiCtx, { title: `E2E Canvas ${stamp}` })
+      const { spaceId } = await landInWorkspaceSpace(space.id)
       const tree = await getSpaceTree(apiCtx, spaceId)
-      const rootFolderId = tree.folders[0]?.id
-      assert(rootFolderId, `workspace tree missing root folder: ${JSON.stringify(tree)}`)
-      const createdCanvas = await apiJson(args.backendUrl, 'POST', `/api/workspaces/${encodeURIComponent(spaceId)}/canvases`, {
-        folderId: rootFolderId,
+      const rootGroupId = tree.groups.find((group) => group.parentId == null)?.id ?? null
+      const createdCanvas = await apiJson(args.backendUrl, 'POST', `/api/chat-spaces/${encodeURIComponent(spaceId)}/canvases`, {
+        groupId: rootGroupId,
         title: `E2E Canvas ${stamp}`,
         expectedTreeVersion: tree.treeVersion,
       }, { 'Idempotency-Key': cid() })
-      assert(createdCanvas.status === 200 || createdCanvas.status === 201, JSON.stringify(createdCanvas))
-      const canvasId = createdCanvas.json.id
-      assert(canvasId && createdCanvas.json.kind === 'CANVAS', JSON.stringify(createdCanvas))
+      assert(createdCanvas.status === 200, JSON.stringify(createdCanvas))
+      const canvasId = createdCanvas.json.canvasId
+      assert(canvasId, JSON.stringify(createdCanvas))
       await goto(`/workspaces/${spaceId}`)
       await page.getByRole('treeitem', { name: `E2E Canvas ${stamp}`, exact: true }).click({ timeout: 15_000 })
       const stage = page.locator('#canvasStage')
@@ -814,7 +806,7 @@ async function main(argv) {
         `fake-image run did not persist the edited prompt and publish one image: ${JSON.stringify(snapshot.json.nodes)}`,
       )
       await shot(caseArt, 'workspace-canvas')
-      await archiveWorkspaceSpace(apiCtx, spaceId)
+      await archiveChatSpace(apiCtx, spaceId)
       expectNoFatal(pageErrors, consoleErrors)
     },
     { requiresCanvasFunction: true },
@@ -828,8 +820,8 @@ async function main(argv) {
         name: realAgentName,
         description: 'Temporary real UI E2E agent.',
         systemPrompt: 'Reply concisely and never call tools.',
-        execution: { driver: 'builtin', settings: { modelName: args.realModel.modelName, variant: args.realModel.variant } },
-        config: { tools: [], skills: [], subagents: [] },
+        driver: 'builtin', defaultModelId: realModel.id, variant: args.realModel.variant,
+        tools: [], skills: [], subagentIds: [],
       })
       assert(
         agentCreateRes.status === 201,
@@ -840,16 +832,26 @@ async function main(argv) {
       try {
         await goto('/')
         await signInViaForm()
-        const userId = await authenticatedApiUserId(apiCtx)
-        const workspace = await createWorkspaceSpace(apiCtx, {
-          title: `E2E Real ${stamp}`,
-          defaultAgentName: realAgentName,
-          userId,
+        const placement = await resolveSessionPlacement(apiCtx)
+        const space = await createChatSpace(apiCtx, { title: `E2E Real ${stamp}` })
+        spaceId = space.id
+        const agent = agentCreateRes.json
+        const sessionTitle = `E2E Real Session ${stamp}`
+        const emptySession = await createChatSpaceSession(apiCtx, spaceId, {
+          idempotencyKey: cid(),
+          title: sessionTitle,
+          environmentId: placement.environmentId,
+          cwd: placement.cwd,
+          agentId: agent.id,
+          contents: null,
         })
-        spaceId = workspace.id
+        createdSessionId = emptySession.sessionId
         await landInWorkspaceSpace(spaceId)
+        const sessionItem = page.locator(`[data-tree-row="${emptySession.sessionId}"]`)
+        await sessionItem.waitFor({ state: 'visible', timeout: 15_000 })
+        await sessionItem.click()
 
-        const composer = page.getByRole('textbox', { name: /^(?:Send a message to AI|给 AI 发送消息)$/ })
+        const composer = page.getByRole('textbox', { name: UI_LABELS.composerInput })
         await composer.waitFor({ state: 'visible', timeout: 15_000 })
         await composer.fill(promptText)
         await page.getByRole('button', { name: /^(?:Send message|发送消息)$/ }).click()
@@ -862,13 +864,15 @@ async function main(argv) {
         await shot(caseArt, 'first-send-done')
         assert(/\bOK\b/i.test(assistantText), `expected assistant reply containing OK, got: ${assistantText || '(empty)'}`)
         const tree = await getSpaceTree(apiCtx, spaceId)
-        createdSessionId = findSessionInTree(tree.folders, promptText)?.id ?? null
+        const createdSession = findSessionInTree(tree.items, sessionTitle)
+        assert(createdSession?.harnessSessionId === emptySession.sessionId,
+          `created Session missing from ChatSpace directory: ${JSON.stringify(tree)}`)
         expectNoFatal(pageErrors, consoleErrors)
       } finally {
         if (spaceId && createdSessionId) {
           await deleteWorkspaceSession(apiCtx, spaceId, createdSessionId).catch(() => undefined)
         }
-        if (spaceId) await archiveWorkspaceSpace(apiCtx, spaceId).catch(() => undefined)
+        if (spaceId) await archiveChatSpace(apiCtx, spaceId).catch(() => undefined)
         await apiDeleteByName(args.backendUrl, 'agents', realAgentName).catch(() => undefined)
       }
     })

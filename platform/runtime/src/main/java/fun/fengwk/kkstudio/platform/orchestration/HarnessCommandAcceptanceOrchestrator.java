@@ -18,12 +18,14 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
 import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
 
@@ -71,33 +73,24 @@ public class HarnessCommandAcceptanceOrchestrator {
             () -> settingsSnapshot.get().storageMedia().maxImagesPerRequest());
   }
 
-  /** The caller locks the workspace and records the new placement in this physical transaction. */
-  @Transactional(propagation = Propagation.MANDATORY)
-  public AcceptedCommands createSession(UUID userId, AcceptCommandsCommand command) {
-    return createSession(userId, command, null);
-  }
+  /** Typed placement inputs supplied by the product creation transaction. */
+  private record CreationBinding(UUID chatSpaceId, UUID createKey, UUID environmentId, String cwd) {
+    public CreationBinding {
+      Objects.requireNonNull(chatSpaceId, "chatSpaceId");
+      Objects.requireNonNull(createKey, "createKey");
+      Objects.requireNonNull(environmentId, "environmentId");
+      Objects.requireNonNull(cwd, "cwd");
+    }
 
-  /** The ChatSpace caller supplies its locked placement and canonical create-request digest. */
-  @Transactional(propagation = Propagation.MANDATORY)
-  public AcceptedCommands createSession(
-      UUID userId, AcceptCommandsCommand command, Binding creation) {
-    if (creation != null
-        && (!userId.equals(creation.userId()) || creation.createRequestHash() == null)) {
-      throw new IllegalArgumentException(
-          "Temp creation binding must match the authenticated actor and request");
+    private Binding forActor(UUID actorId) {
+      return new Binding(
+          actorId,
+          chatSpaceId,
+          null,
+          TempCreationBindingHash.sha256(actorId, chatSpaceId, createKey),
+          environmentId,
+          cwd);
     }
-    if (!(command.target() instanceof AcceptCommandsTarget.NewRootSession)) {
-      throw new IllegalArgumentException("session creation requires a new root target");
-    }
-    return requireRuntime()
-        .acceptCommands(
-            command.withSubmitter(userId),
-            (session, commands, copiedEntries, branchSettings) ->
-                prepareUserContents(
-                    userId,
-                    session.id(),
-                    TempMessageAttachments.consume(tempReceipts, commands, () -> creation),
-                    branchSettings));
   }
 
   /**
@@ -132,8 +125,40 @@ public class HarnessCommandAcceptanceOrchestrator {
       BranchSettings initialSettings,
       OpeningTurn firstTurn,
       Consumer<UUID> insertPlacement,
+      Integer protocolMaxImages) {
+    return createSession(
+        sessionId,
+        threadId,
+        name,
+        initialSettings,
+        firstTurn,
+        insertPlacement,
+        protocolMaxImages,
+        null);
+  }
+
+  /** Consumes creation-bound Temp receipts under the caller's locked ChatSpace placement. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Optional<TurnReceipt> createSession(
+      UUID sessionId,
+      UUID threadId,
+      String name,
+      BranchSettings initialSettings,
+      OpeningTurn firstTurn,
+      Consumer<UUID> insertPlacement,
       Integer protocolMaxImages,
-      Binding creation) {
+      UUID chatSpaceId) {
+    Binding binding = null;
+    if (chatSpaceId != null && firstTurn != null && firstTurn.placement() != null) {
+      var placement = firstTurn.placement();
+      binding =
+          new CreationBinding(
+                  chatSpaceId,
+                  firstTurn.idempotencyKey(),
+                  placement.environmentId(),
+                  placement.cwd())
+              .forActor(firstTurn.actorId());
+    }
     return requireRuntime()
         .createSession(
             sessionId,
@@ -142,7 +167,33 @@ public class HarnessCommandAcceptanceOrchestrator {
             initialSettings,
             firstTurn,
             insertPlacement,
-            openingPreflight(firstTurn, protocolMaxImages, creation));
+            openingPreflight(firstTurn, protocolMaxImages, binding));
+  }
+
+  /** Joins the product transaction and copies only visible history into the new session. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public ThreadState createForkedSession(
+      UUID sessionId,
+      UUID threadId,
+      String name,
+      UUID sourceSessionId,
+      UUID sourceThreadId,
+      UUID turnEndEntryId,
+      Consumer<UUID> insertPlacement) {
+    var runtime = requireRuntime();
+    runtime
+        .findThreadState(sourceThreadId)
+        .filter(source -> sourceSessionId.equals(source.sessionId()))
+        .orElseThrow(() -> DomainException.notFound("thread"));
+    return runtime.createForkedSession(
+        sessionId,
+        threadId,
+        name,
+        sourceThreadId,
+        turnEndEntryId,
+        insertPlacement,
+        (target, entries) ->
+            SessionEntryResources.retainCopied(refManager, sourceSessionId, target, entries));
   }
 
   /** Joins the product transaction; the caller has already authorized the source and assets. */
@@ -163,28 +214,31 @@ public class HarnessCommandAcceptanceOrchestrator {
             threadId,
             name,
             firstTurn,
-            openingPreflight(firstTurn, protocolMaxImages, null));
+            (session, commands, copiedEntries, settings) ->
+                contentPreparer.prepare(
+                    firstTurn.actorId(),
+                    session.id(),
+                    TempMessageAttachments.consume(
+                        tempReceipts,
+                        commands,
+                        () ->
+                            sessionBinding(
+                                firstTurn.actorId(),
+                                session.id(),
+                                firstTurn.placement(),
+                                firstTurn.authorizationSource())),
+                    protocolMaxImages));
   }
 
   private AcceptancePreflight openingPreflight(
-      OpeningTurn firstTurn, Integer protocolMaxImages, Binding creation) {
+      OpeningTurn firstTurn, Integer protocolMaxImages, Binding tempBinding) {
     return firstTurn == null
         ? AcceptancePreflight.IDENTITY
         : (session, commands, copiedEntries, branchSettings) ->
             contentPreparer.prepare(
                 firstTurn.actorId(),
                 session.id(),
-                TempMessageAttachments.consume(
-                    tempReceipts,
-                    commands,
-                    () ->
-                        creation != null
-                            ? creation
-                            : sessionBinding(
-                                firstTurn.actorId(),
-                                session.id(),
-                                firstTurn.placement(),
-                                firstTurn.authorizationSource())),
+                TempMessageAttachments.consume(tempReceipts, commands, () -> tempBinding),
                 protocolMaxImages);
   }
 

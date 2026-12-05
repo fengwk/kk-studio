@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 
 // 直接运行 case，只替换 HTTP/事件边界。
-import { createWorkspaceSpace } from '../lib/harness.mjs'
+import { createChatSpace } from '../lib/harness.mjs'
 import { getCase } from '../run-matrix.mjs'
 
 const CASE_ID = 'real.stop_partial_continue'
@@ -92,7 +92,9 @@ function installFakeApplicationEvents(t) {
  */
 function createStopCaseContext({ exitConverges = true } = {}) {
   const spaceId = randomUUID()
-  const userId = randomUUID()
+  const environmentId = randomUUID()
+  const agentId = randomUUID()
+  const modelId = randomUUID()
   let sessionId = randomUUID()
   let threadId = randomUUID()
   const rootEntryId = randomUUID()
@@ -155,24 +157,6 @@ function createStopCaseContext({ exitConverges = true } = {}) {
     }
   }
 
-  function acceptedResponse(commands, status = 202) {
-    return {
-      status,
-      json: {
-        session: { sessionId, name: 'stop-partial-session' },
-        rootEntry: { entryId: rootEntryId, sessionId, entryType: 'ROOT' },
-        thread: { ...thread },
-        acceptedCommands: commands.map((command, index) => ({
-          type: command.type,
-          idempotencyKey: command.idempotencyKey,
-          threadId,
-          sequence: String(index + 1),
-        })),
-        replayed: false,
-      },
-    }
-  }
-
   function stopReceipt() {
     return {
       threadId,
@@ -201,7 +185,6 @@ function createStopCaseContext({ exitConverges = true } = {}) {
     thread = {
       ...thread,
       headEntryId: turnEnd.entryId,
-      nextCommandSequence: (BigInt(thread.nextCommandSequence) + 1n).toString(),
       status: 'IDLE',
       version: (BigInt(thread.version) + 1n).toString(),
     }
@@ -233,93 +216,41 @@ function createStopCaseContext({ exitConverges = true } = {}) {
       assert.equal(path, '/ws/client')
       return new FakeApplicationEventSocket(`ws://mock.invalid${path}`)
     },
-    userId,
-    async createSpace(title, { defaultAgentName }) {
-      return (await createWorkspaceSpace(this, { title, defaultAgentName, userId: this.userId })).id
+    async createSpace(title) {
+      return (await createChatSpace(this, { title })).id
     },
     async request(url, options = {}) {
       const method = options.method || 'GET'
-      if (url === '/api/admin/workspaces' && method === 'POST') {
-        return {
-          status: 201,
-          json: {
-            id: spaceId,
-            title: options.body.title,
-            version: '0',
-            defaultAgentName: options.body.defaultAgentName,
-          },
-        }
+      if (url === '/api/chat-spaces' && method === 'POST') {
+        return { status: 201, json: { id: spaceId, title: options.body.title } }
       }
-      if (method === 'PUT' && url === `/api/admin/workspaces/${spaceId}/members/${userId}`) {
-        return { status: 204, json: null }
-      }
-      if (url === `/api/workspaces/${spaceId}/sessions` && method === 'POST') {
+      if (url === `/api/chat-spaces/${spaceId}/sessions` && method === 'POST') {
+        assert.equal(options.body.agentId, agentId)
+        assert.equal(options.body.environmentId, environmentId)
+        assert.equal(options.body.contents, null)
         sessionId = randomUUID()
         threadId = randomUUID()
         thread = { ...thread, threadId, sessionId, rootThreadId: threadId }
         entries[0].sessionId = sessionId
-        return {
-          status: 201,
-          json: { sessionId, threadId, commandId: randomUUID(), treeVersion: '1' },
-        }
+        return { status: 201, json: { sessionId, threadId, treeVersion: '1' } }
       }
-      throw new Error(`Unexpected mock request: ${method} ${url}`)
-    },
-    async call(method, url, body) {
-      if (method === 'DELETE') {
-        deleted.push(url)
-        return { status: 204, json: null }
-      }
-      if (method === 'GET' && url === `/api/workspaces/${spaceId}/tree`) {
-        return { status: 200, json: { treeVersion: '2' } }
-      }
-      if (method === 'GET' && url === '/api/admin/workspaces') {
-        return { status: 200, json: [{ id: spaceId, version: '3', defaultAgentName: 'e2e-stop-agent' }] }
-      }
-      if (method === 'PATCH' && url === `/api/admin/workspaces/${spaceId}`) {
-        assert.equal(body.expectedVersion, '3')
-        assert.equal(body.defaultAgentName, null)
-        return { status: 200, json: { id: spaceId, version: '4', defaultAgentName: null } }
-      }
-      if (method === 'GET' && url === '/api/platform/providers') {
-        return {
-          status: 200,
-          json: [{
-            name: MODEL.providerName,
-            providerType: MODEL.providerType,
-            credential: { configured: true },
-            baseUrl: 'https://mock.invalid',
-          }],
-        }
-      }
-      if (method === 'GET' && url === '/api/platform/models') {
-        return {
-          status: 200,
-          json: [{
-            name: MODEL.modelName,
-            providerName: MODEL.providerName,
-            config: { variants: MODEL.variants.map((id) => ({ id })) },
-          }],
-        }
-      }
-      if (method === 'POST' && url === '/api/platform/agents') {
-        assert.deepEqual(body.execution, {
-          driver: 'builtin', settings: { modelName: MODEL.modelName, variant: MODEL.variant },
-        })
-        return { status: 201, json: { name: body.name, execution: body.execution, version: '0' } }
-      }
-      if (method === 'POST' && url === `/api/harness/threads/${threadId}/command-batches`) {
+      if (url === `/api/harness/threads/${threadId}/turns` && method === 'POST') {
+        assert.match(options.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/i)
+        assert.equal(options.body.agentId, agentId)
+        assert.equal(options.body.expectedHeadEntryId, thread.headEntryId)
+        assert.equal(Object.hasOwn(options.body, 'turnId'), false)
+        assert.equal(options.body.contents.length, 1)
+        const text = options.body.contents[0].text
+        const sequence = thread.nextCommandSequence
         if (phase === 'idle') {
-          assert.deepEqual(Object.keys(body).sort(), ['commands', 'expectedHeadEntryId', 'expectedNextCommandSequence'])
-          assert.equal(body.expectedHeadEntryId, thread.headEntryId)
-          assert.equal(body.expectedNextCommandSequence, thread.nextCommandSequence)
-          const user = messageEntry('USER', body.commands.at(-1).contents[0].text)
+          assert.match(text, /STOP-PARTIAL-/)
+          const user = messageEntry('USER', text)
           entries.push(user)
           thread = {
             ...thread,
             headEntryId: user.entryId,
-            nextCommandSequence: '2',
-            version: '1',
+            nextCommandSequence: (BigInt(sequence) + 1n).toString(),
+            version: (BigInt(thread.version) + 1n).toString(),
             status: 'RUNNING',
           }
           phase = 'initial-running'
@@ -337,26 +268,94 @@ function createStopCaseContext({ exitConverges = true } = {}) {
               payload: { kind: 'TEXT_DELTA', text: 'streaming partial' },
             },
           })
-          return acceptedResponse(body.commands)
-        }
-        if (phase === 'stopped-confirmed' && followUpMarker === null) {
-          assert.deepEqual(Object.keys(body), ['commands'])
-          assert.equal(body.commands.length, 1)
-          followUpMarker = body.commands[0].contents[0].text
+        } else if (phase === 'stopped-confirmed' && followUpMarker === null) {
+          assert.match(text, /FOLLOW-UP-/)
+          followUpMarker = text
           followUpAfterConvergence = true
           const user = messageEntry('USER', followUpMarker)
           entries.push(user)
           thread = {
             ...thread,
             headEntryId: user.entryId,
+            nextCommandSequence: (BigInt(sequence) + 1n).toString(),
             executionControl: 'RUNNABLE',
             status: 'RUNNING',
             version: (BigInt(thread.version) + 1n).toString(),
           }
           phase = 'followup-running'
-          return acceptedResponse(body.commands)
+        } else {
+          throw new Error(`unexpected turn submission in phase ${phase}`)
         }
-        throw new Error(`unexpected command batch in phase ${phase}`)
+        return {
+          status: 200,
+          json: { sessionId, threadId, turnId: randomUUID(), commandSequence: sequence },
+        }
+      }
+      throw new Error(`Unexpected mock request: ${method} ${url}`)
+    },
+    async call(method, url, body) {
+      if (method === 'DELETE') {
+        deleted.push(url)
+        return { status: 204, json: null }
+      }
+      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/agents/${agentId}`) {
+        return { status: 204, json: null }
+      }
+      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/environments/${environmentId}`) {
+        return { status: 204, json: null }
+      }
+      if (method === 'GET' && url === '/api/platform/environments') {
+        return {
+          status: 200,
+          json: [{ id: environmentId, name: 'mock-env', ready: true, status: 'READY', statusExpiresAt: null }],
+        }
+      }
+      if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) {
+        return { status: 200, json: { treeVersion: '2' } }
+      }
+      if (method === 'GET' && url === '/api/chat-spaces') {
+        return { status: 200, json: [{ id: spaceId, version: '3', archivedAt: null }] }
+      }
+      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/archive`) {
+        assert.equal(body.expectedVersion, '3')
+        assert.equal(body.archived, true)
+        return { status: 200, json: { id: spaceId, version: '4' } }
+      }
+      if (method === 'GET' && url === '/api/platform/providers') {
+        return {
+          status: 200,
+          json: [{
+            name: MODEL.providerName,
+            providerType: MODEL.providerType,
+            credential: { configured: true },
+            baseUrl: 'https://mock.invalid',
+          }],
+        }
+      }
+      if (method === 'GET' && url === '/api/platform/models') {
+        return {
+          status: 200,
+          json: [{
+            id: modelId,
+            name: MODEL.modelName,
+            providerName: MODEL.providerName,
+            config: { variants: MODEL.variants.map((id) => ({ id })) },
+          }],
+        }
+      }
+      if (method === 'POST' && url === '/api/platform/agents') {
+        assert.deepEqual(body, {
+          name: body.name,
+          description: 'Temporary agent for stop partial test.',
+          systemPrompt: 'Follow instructions strictly.',
+          driver: 'builtin',
+          defaultModelId: modelId,
+          variant: MODEL.variant,
+          tools: [],
+          skills: [],
+          subagentIds: [],
+        })
+        return { status: 201, json: { id: agentId, name: body.name, version: '0' } }
       }
       if (method === 'GET' && url === `/api/harness/threads/${threadId}`) {
         if (phase === 'stopped-unconfirmed') {

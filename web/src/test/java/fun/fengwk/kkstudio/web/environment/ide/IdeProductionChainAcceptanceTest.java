@@ -422,51 +422,39 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             .asText();
     uploads.putUploadContent(uploadId, attachment, "text/plain");
     postJson(uploadPath + "/" + uploadId + "/complete", "", 200);
-    String workspaceId =
-        postJson(
-                "/api/admin/workspaces",
-                """
-                {"title":"IDE attachment","rootFolderName":"Root","defaultAgentName":"default-assistant"}
-                """,
-                200)
-            .get("id")
-            .asText();
-    UUID adminId =
-        jdbc.queryForObject(
-            "select id from studio_user where username = ?",
-            UUID.class,
-            WebAccountTestFixture.ADMIN_USERNAME);
-    Response memberResponse =
-        browser
-            .newCall(
-                new Request.Builder()
-                    .url(baseUrl() + "/api/admin/workspaces/" + workspaceId + "/members/" + adminId)
-                    .put(RequestBody.create("", JSON))
-                    .build())
-            .execute();
-    try (memberResponse) {
-      assertEquals(204, memberResponse.code(), memberResponse.body().string());
-    }
-    UUID sessionId =
-        UUID.fromString(
-            postJson(
-                    "/api/workspaces/" + workspaceId + "/sessions",
-                    """
-                    {"message":[{"type":"ATTACHMENT","uploadId":"%s"}]}
-                    """
-                        .formatted(uploadId),
-                    200)
-                .get("sessionId")
-                .asText());
-    UUID resourceId =
-        jdbc.queryForObject(
-            "select blob_id from session_blob_ref where session_id = ?", UUID.class, sessionId);
-
     Path playwright = explicitPlaywrightModule();
     Path node = nodeBinary();
     browserTempDir = Files.createTempDirectory("kk-ide-br-");
     Files.setPosixFilePermissions(browserTempDir, PosixFilePermissions.fromString("rwx------"));
     String environmentId = startEnvironmentAndDaemon();
+    String cwd = daemon.workspaceDirectory().toString();
+    UUID agentId = defaultAgentId();
+    String chatSpaceId = createChatSpace("IDE attachment", environmentId, agentId);
+    UUID sessionId =
+        UUID.fromString(
+            postJson(
+                    "/api/chat-spaces/" + chatSpaceId + "/sessions",
+                    JsonMapper.builder()
+                        .build()
+                        .writeValueAsString(
+                            Map.of(
+                                "title",
+                                "IDE attachment",
+                                "environmentId",
+                                environmentId,
+                                "cwd",
+                                cwd,
+                                "agentId",
+                                agentId,
+                                "contents",
+                                List.of(Map.of("type", "ATTACHMENT", "uploadId", uploadId)))),
+                    200)
+                .path("sessionId")
+                .asText());
+    UUID resourceId =
+        jdbc.queryForObject(
+            "select blob_id from session_blob_ref where session_id = ?", UUID.class, sessionId);
+
     UUID browserSessionId = UUID.randomUUID();
     try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
@@ -1468,8 +1456,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     Path playwright = explicitPlaywrightModule();
     Path node = nodeBinary();
     String environmentId = startEnvironmentAndDaemon();
-    String firstSpace = createBrowserWorkspace("IDE benchmark");
-    String resumeSpace = createBrowserWorkspace("IDE resume");
+    String firstSpace = createBrowserChatSpace("IDE benchmark", environmentId);
+    String resumeSpace = createBrowserChatSpace("IDE resume", environmentId);
     assertFalse(daemon.hasCodeServer(), "cold open must begin before code-server starts");
 
     browserDriver = BrowserDriver.start(node, recordsDir(), "ide-studio-ui-browser.mjs");
@@ -1529,31 +1517,46 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         .writeValue(evidence.toFile(), timings);
   }
 
-  private String createBrowserWorkspace(String title) throws IOException {
-    String workspaceId =
+  private String createBrowserChatSpace(String title, String environmentId) throws IOException {
+    return createChatSpace(title, environmentId, defaultAgentId());
+  }
+
+  private String createChatSpace(String title, String environmentId, UUID agentId)
+      throws IOException {
+    String chatSpaceId =
         postJson(
-                "/api/admin/workspaces",
-                """
-                {"title":"%s","rootFolderName":"Root","defaultAgentName":"default-assistant"}
-                """
-                    .formatted(title),
+                "/api/chat-spaces",
+                JsonMapper.builder().build().writeValueAsString(Map.of("title", title)),
                 200)
             .path("id")
             .asText();
+    shareChatSpaceAsset(chatSpaceId, "environments", environmentId);
+    shareChatSpaceAsset(chatSpaceId, "agents", agentId.toString());
+    return chatSpaceId;
+  }
+
+  private UUID defaultAgentId() {
     UUID adminId =
         jdbc.queryForObject(
             "select id from studio_user where username = ?",
             UUID.class,
             WebAccountTestFixture.ADMIN_USERNAME);
+    return jdbc.queryForObject(
+        "select id from agent where owner_user_id = ? and name = 'default-assistant'",
+        UUID.class,
+        adminId);
+  }
+
+  private void shareChatSpaceAsset(String chatSpaceId, String assetPath, String assetId)
+      throws IOException {
     Request request =
         new Request.Builder()
-            .url(baseUrl() + "/api/admin/workspaces/" + workspaceId + "/members/" + adminId)
+            .url(baseUrl() + "/api/chat-spaces/" + chatSpaceId + "/" + assetPath + "/" + assetId)
             .put(RequestBody.create("", JSON))
             .build();
     try (Response response = browser.newCall(request).execute()) {
-      assertEquals(204, response.code(), "fixture must grant Studio workspace access");
+      assertEquals(200, response.code(), "fixture must share ChatSpace " + assetPath);
     }
-    return workspaceId;
   }
 
   private static Map<String, String> nativeEntry(JsonNode opened, UUID viewId, long epoch) {

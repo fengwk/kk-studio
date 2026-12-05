@@ -74,6 +74,12 @@ test('真实用例矩阵 capability 声明严格对齐规范（text_cache/reason
   assert.ok(stopCase, 'real.stop_partial_continue missing')
   assert.deepEqual([...stopCase.requires].sort(), ['real'])
 
+  const daemonReadyCase = ALL_CASES.find((c) => c.id === 'daemon.ready')
+  assert.ok(daemonReadyCase, 'daemon.ready missing')
+  assert.deepEqual([...daemonReadyCase.requires].sort(), ['tools'])
+  assert.ok(daemonReadyCase.docs.includes('--with-tools'))
+  assert.ok(daemonReadyCase.docs.includes('--daemon-env NAME'))
+
   const readTurnCase = ALL_CASES.find((c) => c.id === 'tool.read_turn')
   assert.ok(readTurnCase, 'tool.read_turn missing')
   assert.deepEqual([...readTurnCase.requires].sort(), ['canvas-storage', 'real', 'tools'])

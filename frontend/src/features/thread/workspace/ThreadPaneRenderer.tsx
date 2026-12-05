@@ -4,6 +4,7 @@ import { useAccount } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
 import { RootInteractionsProvider } from '@/features/thread/runtime/interactions/root-interactions'
+import { EntryForkContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
 import { ActiveThreadTree } from '@/features/thread/runtime/panes/ActiveThreadTree'
 import { ConnectedThreadView } from '@/features/thread/runtime/panes/ChildThreadView'
 import { CompactionBranchView } from '@/features/thread/runtime/panes/CompactionBranchView'
@@ -22,7 +23,7 @@ import {
 } from '@/features/thread/runtime/thread-panel/thread-commands'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import { TempAttachmentContext } from '@/features/thread/runtime/thread-panel/messages/TempAttachmentChip'
-import { bindTempAttachmentUpload } from '@/features/thread/composer/temp-attachments'
+import { bindTempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
@@ -38,6 +39,7 @@ import { Button } from '@/shared/ui/controls/Button'
 import { Select } from '@/shared/ui/controls/Select'
 import { hasActiveUiOverlay, isExternalFocusedElement, usePaneFocusIntentGuard } from './pane-focus-guard'
 import { useComposerModels } from './useComposerModels'
+import { ForkSessionDialog } from './ForkSessionDialog'
 import './thread-workspace.css'
 
 type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
@@ -122,6 +124,7 @@ function RootPane({
   focusIntent,
   onConsumeFocusIntent,
   focusTree,
+  replace,
   rootRef,
 }: Props & {
   projection: ThreadProjection
@@ -138,6 +141,9 @@ function RootPane({
     select: snapshot => snapshot.items?.find(item => item.harnessSessionId === sessionId) ?? null,
     enabled: sessionId != null,
   }).data
+  const forkPlacement = placement?.environmentId && placement.cwd
+    ? { environmentId: placement.environmentId, cwd: placement.cwd }
+    : null
   const tempUpload = useMemo(() => {
     if (!sessionId || !placement?.environmentId || !placement.cwd) return null
     return bindTempAttachmentUpload(applicationEvents, {
@@ -152,6 +158,7 @@ function RootPane({
   const models = useComposerModels()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [agentPickerOpen, setAgentPickerOpen] = useState(false)
+  const [fork, setFork] = useState<{ endEntryId: string; title: string }>()
   const [inspections, setInspections] = useState<({ threadId: string } & ThreadNavigationOptions)[]>([])
   const inspection = inspections.at(-1)
   const covered = inspection != null
@@ -230,6 +237,10 @@ function RootPane({
   function back() {
     setInspections((previous) => previous.slice(0, -1))
   }
+  function startFork(endEntryId: string) {
+    const sessionTitle = placement?.sessionTitle ?? projection.thread?.name ?? ''
+    setFork({ endEntryId, title: t('ai.runtime.branch.suggestedFork', { title: sessionTitle }) })
+  }
   function handleCommand({ id }: ThreadCommand) {
     if (id === 'agent') setAgentPickerOpen((open) => !open)
     if (id === 'debug') views.switchMode('debug')
@@ -252,6 +263,7 @@ function RootPane({
       }
     }}>
       <RootInteractionsProvider rootThreadId={threadId} approvalsVisible={!debug && !covered}>
+        <EntryForkContext.Provider value={forkPlacement ? startFork : null}>
             {debug && (
               <header className="workspace-thread-debug-header">
                 <h2 className="workspace-thread-debug-title">{t('ai.runtime.debug.title')}</h2>
@@ -311,12 +323,17 @@ function RootPane({
                   },
                 }} />}
             />
+        </EntryForkContext.Provider>
       </RootInteractionsProvider>
     </div>
     {inspection && (inspection.afterEntryId
       ? <CompactionBranchView key={inspection.afterEntryId} {...inspection} afterEntryId={inspection.afterEntryId} onBack={back} />
       : <ConnectedThreadView key={inspection.threadId} threadId={inspection.threadId} environments={environments} active={active}
         onParent={back} navigation={<Button variant="secondary" onClick={back}>{t('ai.runtime.childThread.back')}</Button>} />)}
+    {fork && sessionId && forkPlacement && <ForkSessionDialog title={fork.title} spaceId={space.id}
+      sourceSessionId={sessionId} sourceThreadId={threadId} turnEndEntryId={fork.endEntryId}
+      placement={forkPlacement} hasUnsent={unsent} onClose={() => setFork(undefined)}
+      onCreated={createdThreadId => replace({ kind: 'thread', threadId: createdThreadId })} />}
     <ConflictPresenter
       className="modal-touch-target"
       conflict={combinedConflict}

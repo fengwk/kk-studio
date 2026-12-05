@@ -20,7 +20,7 @@
 
 | 边界 | 现在的依赖及后果 |
 | --- | --- |
-| Catalog 与 Harness | [组冷却仓储](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/GroupCooldownRepository.java)接收通用事务，却只接受具体的 PostgreSQL Harness 事务。模型组需要与执行共用连接、时钟和版本锁；需要保留的是这些语义，而不是 Catalog 对该事务类的类型断言。 |
+| Catalog 与 Harness | [Builtin 私有模型事务](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/PostgresqlModelTransaction.java)通过同一 PostgreSQL 事务连接组冷却与模型状态提交；[组冷却仓储](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/GroupCooldownRepository.java)只接收平台适配层的具体事务类型，不将通用 Harness 事务下传到 Builtin 实现。 |
 | Catalog 与 ChatSpace | [删除 Agent](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentService.java)按 ChatSpace 相关外键约束把数据库拒绝映射为资源占用。即使引用关系不变，单独改约束名也会让本应返回的 409 变成未处理异常。调整映射不能去掉数据库对并发删除的保护。 |
 | Driver 与内核 | [Driver 回调](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/driver/AgentDriver.java)同时收到 `DriverCommit` 和完整事务；[Builtin 响应写入](../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelOutcomeAppender.java)直接通过事务插入公共 Entry。两条入口在同一事务内，提交接口本身却无法限制写入范围。注册表可容纳多个 Driver；[生产 PostgreSQL Store](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlHarnessStore.java)只装配一个 Driver 私有存储工厂。 |
 | 插件 SPI 与 Harness 解耦 | [PluginInstance](../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginInstance.java)通过类型化贡献提供独立 `PluginTool` 与产品能力，不依赖 Harness Runtime。Media、OpenCLI、ComfyUI 只声明其 Canvas 能力；MiniMax Mavis 的 PluginTool 由平台按插件 ID 管理，不并入 Harness Contributor 目录。 |

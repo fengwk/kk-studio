@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { getCase, parseArgs } from '../run-matrix.mjs'
+import { submitTurn } from '../lib/harness.mjs'
 
 const identity = {
   type: 'connected',
@@ -28,6 +29,61 @@ async function heartbeat(frames) {
   await getCase('events.heartbeat_keepalive').run(ctx)
   assert.equal(requestedPath, '/ws/client')
 }
+
+test('migrated ChatSpace cases require tools and submit Start/Append using production turn bodies', async () => {
+  // 测试意图：这三个模型/API 场景退出默认 daemonless L1；Start 与 Append 都必须走 turn endpoint 的显式身份。
+  for (const id of [
+    'thread.queued_command_batch',
+    'model.attempt_failure_visibility',
+    'interaction.pending_input_contract',
+  ]) {
+    assert.ok(getCase(id).requires.has('tools'), `${id} must require --with-tools`)
+  }
+
+  const threadId = '33333333-3333-4333-8333-333333333333'
+  const agentId = '44444444-4444-4444-8444-444444444444'
+  const turnId = '55555555-5555-4555-8555-555555555555'
+  const calls = []
+  const ctx = {
+    async request(path, options) {
+      calls.push({ path, options })
+      return {
+        status: 200,
+        json: {
+          sessionId: identity.eventNodeId,
+          threadId,
+          turnId,
+          commandSequence: String(calls.length),
+        },
+      }
+    },
+  }
+  const startBody = {
+    idempotencyKey: '66666666-6666-4666-8666-666666666666',
+    expectedHeadEntryId: identity.connectionId,
+    agentId,
+    contents: [{ type: 'TEXT', text: 'start' }],
+  }
+  const appendBody = {
+    idempotencyKey: '77777777-7777-4777-8777-777777777777',
+    turnId,
+    contents: [{ type: 'TEXT', text: 'append' }],
+  }
+  await submitTurn(ctx, threadId, startBody)
+  await submitTurn(ctx, threadId, appendBody)
+  assert.deepEqual(calls.map(({ path }) => path), [
+    `/api/harness/threads/${threadId}/turns`,
+    `/api/harness/threads/${threadId}/turns`,
+  ])
+  assert.deepEqual(calls.map(({ options }) => options.body), [
+    { expectedHeadEntryId: identity.connectionId, agentId, contents: startBody.contents },
+    { turnId, contents: appendBody.contents },
+  ])
+  assert.deepEqual(calls.map(({ options }) => options.headers['Idempotency-Key']), [
+    startBody.idempotencyKey,
+    appendBody.idempotencyKey,
+  ])
+})
 
 test('heartbeat case accepts production connected identity followed by heartbeat', async (t) => {
   await heartbeat([identity, { type: 'heartbeat' }])
@@ -92,11 +148,18 @@ test('tool.read_turn uses the explicit model after the fixture daemon is ready',
         return { json: [{ name: realModel.providerName, providerType: realModel.providerType, baseUrl: 'http://fixture.invalid', credential: { configured: true } }] }
       }
       if (method === 'GET' && route === '/api/platform/models') {
-        return { json: [{ name: realModel.modelName, config: { variants: realModel.variants.map((id) => ({ id })) } }] }
+        return { json: [{ id: identity.eventNodeId, name: realModel.modelName, config: { variants: realModel.variants.map((id) => ({ id })) } }] }
       }
       assert.equal(method, 'POST')
       assert.equal(route, '/api/platform/agents')
-      assert.deepEqual(body.execution.settings, { modelName: realModel.modelName, variant: realModel.variant })
+      assert.equal(body.driver, 'builtin')
+      assert.equal(body.defaultModelId, identity.eventNodeId)
+      assert.equal(body.variant, realModel.variant)
+      assert.deepEqual(body.tools, ['read'])
+      assert.deepEqual(body.skills, [])
+      assert.deepEqual(body.subagentIds, [])
+      assert.ok(!Object.hasOwn(body, 'execution'))
+      assert.ok(!Object.hasOwn(body, 'config'))
       throw stopBeforeExecution
     },
   }), (error) => error === stopBeforeExecution)

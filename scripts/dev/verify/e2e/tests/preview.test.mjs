@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createWorkspaceSpace } from '../lib/harness.mjs'
+import { createChatSpace } from '../lib/harness.mjs'
 import { getCase } from '../run-matrix.mjs'
 import { problemError } from './fixtures/problem.mjs'
 
@@ -47,10 +47,14 @@ test('seed case reads the execution contract, including a null builtin variant',
  */
 function modelRequestDebugFixture() {
   const agent = {
+    id: id(10),
     name: 'fixture-agent',
-    execution: { driver: 'builtin', settings: { modelName: 'fixture-model', variant: 'default' } },
+    driver: 'builtin',
+    defaultModelId: id(12),
+    variant: 'default',
   }
   const model = {
+    id: id(12),
     providerName: 'fixture-provider',
     name: 'fixture-model',
     config: { defaultVariant: 'default' },
@@ -69,15 +73,24 @@ function modelRequestDebugFixture() {
     if (method === 'GET' && pathname === '/api/platform/models') {
       return { status: 200, json: [model] }
     }
-    if (method === 'POST' && pathname === '/api/admin/workspaces') {
-      space = { id: id(1), title: body.title, defaultAgentName: body.defaultAgentName, version: '0' }
-      return { status: 201, json: { ...space } }
+    if (method === 'GET' && pathname === '/api/platform/environments') {
+      return { status: 200, json: [{ id: id(11), name: 'fixture-env', ready: true, status: 'READY', statusExpiresAt: null }] }
     }
-    if (method === 'PUT' && pathname === `/api/admin/workspaces/${space?.id}/members/${userId}`) {
-      return { status: 204, json: null }
+    if (method === 'POST' && pathname === '/api/chat-spaces') {
+      space = { id: id(1), title: body.title, version: '0', treeVersion: '0', archivedAt: null }
+      return { status: 200, json: { ...space } }
     }
-    if (method === 'POST' && pathname === `/api/workspaces/${space?.id}/sessions`) {
-      session = { sessionId: id(3), threadId: id(4), commandId: id(5), treeVersion: '1' }
+    if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/agents/${agent.id}`) {
+      return { status: 200, json: null }
+    }
+    if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/environments/${id(11)}`) {
+      return { status: 200, json: null }
+    }
+    if (method === 'POST' && pathname === `/api/chat-spaces/${space?.id}/sessions`) {
+      assert.deepEqual(body, {
+        title: 'model request debug', groupId: null, environmentId: id(11), cwd: '/', agentId: agent.id, contents: null,
+      })
+      session = { sessionId: id(3), threadId: id(4), initialCommandId: null, treeVersion: '1' }
       const { threadId, sessionId } = session
       thread = {
         threadId,
@@ -86,7 +99,7 @@ function modelRequestDebugFixture() {
         parentThreadId: null,
         name: 'main',
         version: '1',
-        nextCommandSequence: '2',
+        nextCommandSequence: '1',
         status: 'IDLE',
         executionControl: 'RUNNABLE',
         rootThreadId: threadId, yoloEnabled: false,
@@ -140,28 +153,23 @@ function modelRequestDebugFixture() {
         },
       }
     }
-    if (method === 'GET' && pathname === `/api/workspaces/${space?.id}/tree`) {
-      return { status: 200, json: { treeVersion: '1' } }
+    if (method === 'GET' && pathname === `/api/chat-spaces/${space?.id}/tree`) {
+      return { status: 200, json: { treeVersion: '1', groups: [], items: [] } }
     }
-    if (method === 'DELETE' && pathname === `/api/workspaces/${space?.id}/sessions/${session?.sessionId}`) {
-      return { status: 204, json: null }
-    }
-    if (method === 'GET' && pathname === '/api/admin/workspaces') {
-      return { status: 200, json: [space] }
-    }
-    if (method === 'PATCH' && pathname === `/api/admin/workspaces/${space?.id}`) {
-      Object.assign(space, body)
-      return { status: 200, json: space }
+    if (method === 'DELETE' && pathname === `/api/chat-spaces/${space?.id}/sessions/${session?.sessionId}`) {
+      return { status: 200, json: { treeVersion: '2' } }
     }
     throw new Error(`unexpected call ${method} ${pathname}`)
   }
-  const request = async (path, options = {}) => call(options.method || 'GET', path, options.body)
+  const request = async (path, options = {}) => {
+    requests.push({ method: options.method || 'GET', path, body: options.body, headers: options.headers })
+    return call(options.method || 'GET', path, options.body)
+  }
   const ctx = {
     call,
     request,
-    userId,
-    async createSpace(title, { defaultAgentName }) {
-      return (await createWorkspaceSpace(this, { title, defaultAgentName, userId: this.userId })).id
+    async createSpace(title) {
+      return (await createChatSpace(this, { title })).id
     },
   }
   return { ctx, requests }

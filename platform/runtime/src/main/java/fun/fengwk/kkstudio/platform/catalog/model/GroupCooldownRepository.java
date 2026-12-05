@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.catalog.model;
 
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
 
 import java.sql.Timestamp;
@@ -12,12 +11,11 @@ public final class GroupCooldownRepository {
 
   public boolean isCooling(
       UUID ownerUserId,
-      HarnessStore.Transaction transaction,
+      PostgresqlHarnessTransaction tx,
       UUID groupModelId,
       long groupVersion,
       UUID memberModelId,
       String memberVariant) {
-    PostgresqlHarnessTransaction tx = requireTransaction(transaction);
     return tx.queryOne(
             """
             select exists (
@@ -41,13 +39,12 @@ public final class GroupCooldownRepository {
 
   public void freeze(
       UUID ownerUserId,
-      HarnessStore.Transaction transaction,
+      PostgresqlHarnessTransaction tx,
       UUID groupModelId,
       long groupVersion,
       UUID memberModelId,
       String memberVariant,
       Instant cooldownUntil) {
-    PostgresqlHarnessTransaction tx = requireTransaction(transaction);
     Instant now = tx.now();
     Long currentVersion =
         tx.queryOne(
@@ -80,13 +77,5 @@ public final class GroupCooldownRepository {
         Timestamp.from(cooldownUntil),
         Timestamp.from(now),
         Timestamp.from(now));
-  }
-
-  private static PostgresqlHarnessTransaction requireTransaction(HarnessStore.Transaction tx) {
-    if (!(tx instanceof PostgresqlHarnessTransaction transaction)) {
-      throw new IllegalArgumentException("cooldown requires a PostgreSQL Harness transaction");
-    }
-    transaction.checkOpen();
-    return transaction;
   }
 }

@@ -2,22 +2,29 @@ package fun.fengwk.kkstudio.platform.harness.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
@@ -26,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -47,12 +55,16 @@ import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskAcceptance;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * 平台侧 task 委派接受的回归基线：权限校验、稳定身份、幂等回放、忙碌子线程追加与错误收敛。
@@ -72,12 +84,18 @@ class SubagentTaskRunnerTest {
   private final BranchSettings target = new BranchSettings(AGENT, BuiltinExecution.of(MODEL));
 
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
-  private final AgentBranchSettingsMaterializer materializer =
-      mock(AgentBranchSettingsMaterializer.class);
+  private final SubagentTurnAdmission admission = mock(SubagentTurnAdmission.class);
+  private final UUID parentActorId = UUID.randomUUID();
+  private final TurnIdentity.Placement parentPlacement =
+      new TurnIdentity.Placement(UUID.randomUUID(), "/parent/workspace");
+  private static final String AUTHORIZATION_SOURCE = "delegation-policy";
 
   private SubagentTaskRunner runner(SubagentConfig config) {
+    doAnswer(invocation -> ((Supplier<?>) invocation.getArgument(3)).get())
+        .when(admission)
+        .commit(any(), any(), any(), any());
     return new SubagentTaskRunner(
-        () -> runtime, new AgentTaskService(provider(runtime)), materializer, () -> config);
+        () -> runtime, new AgentTaskService(provider(runtime)), admission, () -> config);
   }
 
   private static SubagentTaskAcceptance acceptAsync(
@@ -133,7 +151,7 @@ class SubagentTaskRunnerTest {
         .thenReturn(
             new TurnIdentity(
                 UUID.randomUUID(),
-                UUID.randomUUID(),
+                parentActorId,
                 new TurnIdentity.AgentSnapshot(
                     UUID.randomUUID(),
                     OWNER_ID,
@@ -145,12 +163,18 @@ class SubagentTaskRunnerTest {
                         + "\",\"name\":\""
                         + AGENT
                         + "\",\"description\":\"alpha\"}]}"),
-                null,
+                parentPlacement,
                 "test",
                 UUID.randomUUID()));
     when(parentState.openTurnStart()).thenReturn(Optional.of(turnStartEntry));
     when(runtime.getThreadSnapshot(parentThreadId)).thenReturn(parent);
-    when(materializer.materialize(OWNER_ID, TARGET_AGENT_ID, AGENT)).thenReturn(target);
+    TurnIdentity.AgentSnapshot childSnapshot =
+        new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "builtin", target, "{}");
+    when(admission.prepare(any(), any(), any(), any()))
+        .thenReturn(
+            new SubagentTurnAdmission.Prepared(
+                new SubagentTurnAdmission.Selection(childSnapshot, AUTHORIZATION_SOURCE),
+                childSnapshot));
   }
 
   private static AcceptedCommands accepted(UUID sessionId, UUID threadId, boolean replayed) {
@@ -163,6 +187,36 @@ class SubagentTaskRunnerTest {
     when(accepted.thread()).thenReturn(thread);
     when(accepted.replayed()).thenReturn(replayed);
     return accepted;
+  }
+
+  @Test
+  void rejectsLocalDelegationBeforeHostPreparationOrSpawn() {
+    stubParent(List.of(AGENT));
+    var authorization = mock(HarnessTurnAuthorization.class);
+    var agents = mock(SessionInitialSettings.class);
+    var host = mock(BuiltinHostPreparation.class);
+    var transactions = mock(PlatformTransactionManager.class);
+    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(authorization.lockDelegation(eq(parentThreadId), any(), eq(TARGET_AGENT_ID)))
+        .thenReturn(AUTHORIZATION_SOURCE);
+    when(agents.resolve(TARGET_AGENT_ID, OWNER_ID, null))
+        .thenReturn(
+            new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "local", target, "{}"));
+    var runner =
+        new SubagentTaskRunner(
+            () -> runtime,
+            new AgentTaskService(provider(runtime)),
+            new SubagentTurnAdmission(
+                authorization, agents, host, mock(JdbcClient.class), transactions),
+            SubagentTaskRunnerTest::config);
+
+    var rejected =
+        assertThrows(
+            SubagentTaskRejectedException.class, () -> acceptAsync(runner, request(null, null)));
+    assertEquals("Delegation to a Local Agent is not supported yet", rejected.getMessage());
+    verify(authorization).lockDelegation(eq(parentThreadId), any(), eq(TARGET_AGENT_ID));
+    verifyNoInteractions(host);
+    verify(runtime, never()).spawn(any(SpawnRequest.class), any(AcceptancePreflight.class));
   }
 
   private SubagentTaskRequest request(Integer maxTurns, UUID resumeThreadId) {
@@ -182,7 +236,11 @@ class SubagentTaskRunnerTest {
 
     SubagentTaskAcceptance result = runner(config()).accept(request(null, null), ignored -> {});
 
-    verify(materializer).materialize(OWNER_ID, TARGET_AGENT_ID, AGENT);
+    ArgumentCaptor<TurnIdentity> parentIdentity = ArgumentCaptor.forClass(TurnIdentity.class);
+    verify(admission)
+        .prepare(eq(parentThreadId), parentIdentity.capture(), eq(TARGET_AGENT_ID), eq(AGENT));
+    assertEquals(parentActorId, parentIdentity.getValue().actorId());
+    assertEquals(parentPlacement, parentIdentity.getValue().placement());
     assertEquals(childThreadId, result.childThreadId());
     verify(runtime, never()).projectJoinReceipt(invocationId);
     ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
@@ -206,7 +264,9 @@ class SubagentTaskRunnerTest {
     assertEquals(childThreadId, acceptance.childThreadId());
     assertFalse(acceptance.replayed());
     ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
-    verify(runtime).spawn(spawn.capture(), any());
+    ArgumentCaptor<AcceptancePreflight> preflight =
+        ArgumentCaptor.forClass(AcceptancePreflight.class);
+    verify(runtime).spawn(spawn.capture(), preflight.capture());
 
     SpawnRequest accepted1 = spawn.getValue();
     assertEquals(childThreadId, accepted1.threadId());
@@ -229,6 +289,21 @@ class SubagentTaskRunnerTest {
     assertEquals(AGENT, accepted1.agent());
     assertEquals(10, accepted1.budget().maxTurns().intValue());
     assertEquals(request(null, null).requestHash(), accepted1.requestHash());
+    when(admission.newThreadHead(childThreadId)).thenReturn(UUID.randomUUID());
+    List<NewThreadCommand> prepared =
+        preflight
+            .getValue()
+            .prepare(mock(Session.class), accepted1.commands(), List.of(), accepted1.settings());
+    UserMessageCommandPayload payload =
+        assertInstanceOf(UserMessageCommandPayload.class, prepared.getFirst().payload());
+    TurnIdentity childIdentity = payload.identity();
+    assertEquals(parentActorId, childIdentity.actorId());
+    assertEquals(parentPlacement, childIdentity.placement());
+    assertEquals(AUTHORIZATION_SOURCE, childIdentity.authorizationSource());
+    assertEquals(
+        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/turn/"),
+        childIdentity.turnId());
+    assertEquals(accepted1.commands().getFirst().requestHash(), prepared.getFirst().requestHash());
     assertEquals(3, accepted1.budget().maxDepth());
     assertEquals(4, accepted1.budget().maxConcurrentChildren());
     assertEquals(Integer.MAX_VALUE, accepted1.budget().maxConcurrentThreads());
@@ -755,11 +830,11 @@ class SubagentTaskRunnerTest {
   }
 
   @Test
-  void materializerDomainErrorsPropagateUnchanged() {
-    // 物化配置不属于 Harness 控制面，其他领域失败不能包装成 task 拒绝。
+  void admissionPreparationDomainErrorsPropagateUnchanged() {
+    // Admission 的准备阶段错误不能被包装成 task 拒绝。
     stubParent(List.of(AGENT));
     DomainException failure = DomainException.notFound("model", "model missing");
-    doThrow(failure).when(materializer).materialize(OWNER_ID, TARGET_AGENT_ID, AGENT);
+    doThrow(failure).when(admission).prepare(any(), any(), any(), any());
     assertSame(
         failure,
         assertThrows(
@@ -807,7 +882,7 @@ class SubagentTaskRunnerTest {
         new SubagentTaskRunner(
             () -> null,
             new AgentTaskService(provider(null)),
-            materializer,
+            admission,
             SubagentTaskRunnerTest::config);
     SubagentTaskRejectedException unavailable =
         assertThrows(

@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinConfigSyncAdapter;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -40,6 +41,7 @@ public final class ConfigSyncExporter {
   private final ModelRuntimeConfigParser modelConfigParser;
   private final ModelGroupConfigCodec modelGroupConfigCodec;
   private final ConfigSyncYaml yaml;
+  private final PluginAgentDependencies pluginAgentDependencies;
 
   /** 按已补齐闭包的引用集合构建 YAML 文本。 */
   public String export(ConfigSyncSnapshot snapshot, List<ConfigSyncRef> refs) {
@@ -82,7 +84,7 @@ public final class ConfigSyncExporter {
     List<Object> plugins = new ArrayList<>();
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
       if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.PLUGINS, plugin.pluginId()))) {
-        plugins.add(exportPlugin(plugin));
+        plugins.add(exportPlugin(plugin, snapshot.agents()));
       }
     }
     putIfNotEmpty(document, ConfigSyncKind.PLUGINS, plugins);
@@ -95,14 +97,17 @@ public final class ConfigSyncExporter {
    *
    * <p>秘密、受保护 instanceId 与凭据状态都不属于普通值，绝不进入文件。
    */
-  private Map<String, Object> exportPlugin(PluginConfigurationRow plugin) {
+  private Map<String, Object> exportPlugin(PluginConfigurationRow plugin, List<Agent> agents) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("pluginId", plugin.pluginId());
     if (ConfigSyncOutboundValidation.hasConfigurableOutboundDestination(plugin.pluginId())) {
       var values = JsonValues.readTree(plugin.valuesJson());
       ConfigSyncOutboundValidation.portableUrl(values.path("baseUrl").asText(null));
     }
-    map.put("valuesJson", plugin.valuesJson());
+    map.put(
+        "valuesJson",
+        pluginAgentDependencies.exportPortableValues(
+            plugin.pluginId(), plugin.version(), plugin.valuesJson(), agents));
     return map;
   }
 

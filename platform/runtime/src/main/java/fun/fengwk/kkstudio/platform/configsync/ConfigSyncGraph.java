@@ -23,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** 基于一次快照构建配置引用依赖图并计算传递闭包。 */
 @Component
@@ -57,7 +58,7 @@ public final class ConfigSyncGraph {
       edges.put(environmentRef(env), List.of());
     }
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
-      edges.put(pluginRef(plugin), pluginDependencies(plugin));
+      edges.put(pluginRef(plugin), pluginDependencies(plugin, snapshot.agents()));
     }
     return new Graph(edges);
   }
@@ -142,12 +143,19 @@ public final class ConfigSyncGraph {
     return List.copyOf(deps);
   }
 
-  private List<ConfigSyncRef> pluginDependencies(PluginConfigurationRow plugin) {
+  private List<ConfigSyncRef> pluginDependencies(
+      PluginConfigurationRow plugin, List<Agent> agents) {
     Set<ConfigSyncRef> deps = new LinkedHashSet<>();
-    for (String agent :
-        pluginAgentDependencies.declaredAgentNames(
+    for (UUID agentId :
+        pluginAgentDependencies.declaredAgentIds(
             plugin.pluginId(), plugin.version(), plugin.valuesJson())) {
-      deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, agent));
+      Agent agent =
+          agents.stream()
+              .filter(candidate -> agentId.equals(candidate.id()))
+              .findFirst()
+              .orElse(null);
+      String name = agent == null || agent.archived() ? agentId.toString() : agent.name();
+      deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, name));
     }
     return List.copyOf(deps);
   }

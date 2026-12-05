@@ -174,7 +174,8 @@ public final class ConfigSyncPlanner {
   private String pluginUnsatisfiedReason(
       ConfigSyncParser.PluginSpec spec, long version, Set<String> agentPool) {
     for (String agent :
-        pluginAgentDependencies.declaredAgentNames(spec.pluginId(), version, spec.valuesJson())) {
+        pluginAgentDependencies.declaredPortableAgentNames(
+            spec.pluginId(), version, spec.valuesJson())) {
       if (!agentPool.contains(agent)) {
         return "missing agent: " + agent;
       }

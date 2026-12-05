@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.events;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -201,6 +202,38 @@ class EventFrameCodecTest {
         IllegalArgumentException.class, () -> CODEC.decode("{\"version\":2," + base + "}"));
     assertThrows(
         IllegalArgumentException.class, () -> CODEC.decode("{\"version\":1," + base + "}"));
+  }
+
+  @Test
+  void relayUploadUsesCreateKeyInsteadOfTrustedCreateRequestHash() {
+    UUID createKey = UUID.fromString("00000000-0000-0000-0000-000000000007");
+    UUID operationId = UUID.fromString("00000000-0000-0000-0000-000000000008");
+    UUID environmentId = UUID.fromString("00000000-0000-0000-0000-000000000009");
+    String prefix =
+        "{\"type\":\"relay-ticket\",\"mode\":\"upload\",\"requestId\":\""
+            + THREAD
+            + "\",\"chatSpaceId\":\""
+            + CHAT_SPACE
+            + "\",\"publicKey\":\"key\",\"environmentId\":\""
+            + environmentId
+            + "\",\"cwd\":\"/repo\",\"operationId\":\""
+            + operationId
+            + "\"";
+    var frame =
+        assertInstanceOf(
+            EventFrameCodec.RelayTicketFrame.class,
+            CODEC.decode(prefix + ",\"createKey\":\"" + createKey + "\"}"));
+    assertEquals(createKey, frame.file().createKey());
+    assertNull(frame.file().sessionId());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(prefix + ",\"createRequestHash\":\"" + "12".repeat(32) + "\"}"));
+    assertThrows(IllegalArgumentException.class, () -> CODEC.decode(prefix + "}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                prefix + ",\"sessionId\":\"" + THREAD + "\",\"createKey\":\"" + createKey + "\"}"));
   }
 
   /** 测试意图：游标与前进坐标在 wire 上是 canonical 十进制字符串；极值（long 上限、超过 double 精确整数范围的值）逐字符保留， 不经任何浮点往返。 */

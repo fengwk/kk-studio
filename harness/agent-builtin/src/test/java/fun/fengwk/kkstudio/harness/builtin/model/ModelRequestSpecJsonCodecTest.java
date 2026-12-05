@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupMemberExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpecJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.ProviderProtocolOptions;
@@ -61,7 +62,7 @@ class ModelRequestSpecJsonCodecTest {
             + requestSpec.systemInstruction()
             + "\"},\"toolBindings\":["
             + bindingCodec.encode(requestSpec.toolBindings().getFirst())
-            + "],\"subagentBindings\":[]}";
+            + "],\"subagentBindings\":[],\"imageInputTier\":\"1080P\"}";
 
     assertEquals(expected, codec.encode(requestSpec));
     assertEquals(requestSpec, codec.decode(expected));
@@ -93,7 +94,7 @@ class ModelRequestSpecJsonCodecTest {
     ModelGroupExecution group =
         new ModelGroupExecution("fallback-group", 9L, List.of(first, second), Set.of(429, 503), 45);
     ModelRequestSpec spec =
-        spec(
+        new ModelRequestSpec(
             first.providerType(),
             first.model(),
             first.variant(),
@@ -101,13 +102,16 @@ class ModelRequestSpecJsonCodecTest {
             single.systemInstruction(),
             single.toolBindings(),
             single.subagentBindings(),
-            group);
+            group,
+            single.systemSections(),
+            ImageInputTier.ORIGINAL);
 
     String encoded = codec.encode(spec);
     ModelRequestSpec decoded = codec.decode(encoded);
     assertEquals(spec, decoded);
     assertEquals("second-model", decoded.forMember(1).model().modelName());
     assertEquals(secondVariant, decoded.forMember(1).variant());
+    assertEquals(ImageInputTier.ORIGINAL, decoded.forMember(1).imageInputTier());
     assertFalse(
         ((ObjectNode) codec.encodeNode(spec).path("groupExecution").path("members").get(1))
             .has("modelVariants"));
@@ -176,7 +180,8 @@ class ModelRequestSpecJsonCodecTest {
             "systemInstruction",
             "systemSections",
             "toolBindings",
-            "subagentBindings"),
+            "subagentBindings",
+            "imageInputTier"),
         fieldNames);
   }
 

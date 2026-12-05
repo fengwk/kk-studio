@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Container Canvas and offline Workspace smoke against a running application.
+ * Container Canvas smoke against a running application, with an optional daemon-backed Chat Space Session check.
  *
- * Driven by `offline-workspace.sh --with-app`; reads `CANVAS_TEST_APP_URL` and `CANVAS_TEST_IMAGE_FIXTURE`.
+ * Driven by `offline-workspace.sh --with-app` (or `--with-session`); reads `CANVAS_TEST_APP_URL` and
+ * `CANVAS_TEST_IMAGE_FIXTURE`. The Session check is opt-in because it requires a READY daemon Environment.
  * The reusable steps take an injectable client (`jsonCall`, `newId`, `sleep`) so their wire payloads,
  * revision progression and replay idempotency are exercised for real by the contract tests.
  */
@@ -228,31 +229,41 @@ export async function createStubCatalog({ jsonCall }) {
       variants: [{ id: 'default', promptCacheRetention: 'NONE' }],
     },
   })
-  await jsonCall('POST', '/api/platform/agents', {
+  const agent = await jsonCall('POST', '/api/platform/agents', {
     name: 'default-assistant',
     description: 'offline smoke stub agent',
     systemPrompt: 'You are the offline smoke assistant.',
     execution: { driver: 'builtin', settings: { modelName: 'acceptance-stub', variant: 'default' } },
     config: { tools: [], skills: [], subagents: [] },
   })
+  canonicalUuid(agent?.id, 'agentId')
+  return agent
 }
 
 const entryPayload = (entry) => entry.payload
 const isMessage = (entry, role) =>
   entry.entryType.toUpperCase() === 'MESSAGE' && entryPayload(entry).message.role === role
 
-/** Offline Workspace smoke: create a session with its first user message, then wait for quiescence. */
-async function offlineWorkspaceSession(client, workspaceId) {
-  const { jsonCall, sleep: wait } = client
-  const marker = `offline-workspace-smoke-${randomUUID().replaceAll('-', '').slice(0, 8)}`
-  const accepted = await jsonCall(
+export async function createOfflineChatSpaceSession(client, { spaceId, environmentId, cwd, agentId, marker }) {
+  const accepted = await client.jsonCall(
     'POST',
-    `/api/workspaces/${workspaceId}/sessions`,
-    buildOfflineSessionRequest({ marker }),
-    { 'Idempotency-Key': randomUUID() },
+    `/api/chat-spaces/${spaceId}/sessions`,
+    buildOfflineSessionRequest({ title: 'offline-smoke-session', environmentId, cwd, agentId, marker }),
+    { 'Idempotency-Key': client.newId() },
   )
+  canonicalUuid(accepted?.sessionId, 'sessionId')
+  canonicalUuid(accepted?.threadId, 'threadId')
+  canonicalUuid(accepted?.initialCommandId, 'initialCommandId')
+  assert.match(accepted?.treeVersion, /^(0|[1-9][0-9]*)$/)
+  return accepted
+}
+
+/** Offline Chat Space smoke: create a session with its first user message, then wait for quiescence. */
+async function offlineChatSpaceSession(client, { spaceId, environmentId, cwd, agentId }) {
+  const { jsonCall, sleep: wait } = client
+  const marker = `offline-chat-space-smoke-${randomUUID().replaceAll('-', '').slice(0, 8)}`
+  const accepted = await createOfflineChatSpaceSession(client, { spaceId, environmentId, cwd, agentId, marker })
   const threadId = accepted.threadId
-  canonicalUuid(threadId, 'threadId')
   let current
   let quiescent = false
   for (let attempt = 0; attempt < 240 && !quiescent; attempt += 1) {
@@ -267,7 +278,7 @@ async function offlineWorkspaceSession(client, workspaceId) {
       await wait(250)
     }
   }
-  assert.ok(quiescent, `offline workspace thread did not become quiescent: ${JSON.stringify(current)}`)
+  assert.ok(quiescent, `offline Chat Space thread did not become quiescent: ${JSON.stringify(current)}`)
   assert.equal(current.thread.status, 'IDLE', JSON.stringify(current))
   assert.ok(
     !current.entries.some((entry) => entry.entryType.toUpperCase() === 'ASSISTANT_ERROR'),
@@ -288,42 +299,63 @@ async function offlineWorkspaceSession(client, workspaceId) {
   assert.equal(entryPayload(turnEnd).outcome, 'COMPLETED', JSON.stringify(turnEnd))
 }
 
-export async function createAssignedWorkspace({ jsonCall }) {
-  const workspace = await jsonCall('POST', '/api/admin/workspaces', {
-    title: 'offline-smoke',
-    rootFolderName: 'Root',
-    defaultAgentName: 'default-assistant',
-    defaultYoloEnabled: false,
-  }, { 'Idempotency-Key': randomUUID() })
-  canonicalUuid(workspace?.id, 'workspaceId')
+export async function runChatSpaceSessionSmoke(client, { spaceId, agentId, withSession }) {
+  if (!withSession) {
+    process.stdout.write('SKIP: daemon-backed Chat Space Session smoke (requires --with-session and a READY Environment).\n')
+    return
+  }
 
-  const identity = await jsonCall('GET', '/api/auth/me')
-  assert.equal(identity?.username, 'kkstudio')
-  assert.equal(identity.role, 'ADMIN')
-  canonicalUuid(identity.id, 'userId')
-  await jsonCall('PUT', `/api/admin/workspaces/${workspace.id}/members/${identity.id}`, null, {}, 204)
-
-  const workspaces = await jsonCall('GET', '/api/workspaces')
-  assert.ok(workspaces.some((memberWorkspace) => memberWorkspace.id === workspace.id), JSON.stringify(workspaces))
-  return workspace
+  const environments = await client.jsonCall('GET', '/api/platform/environments')
+  assert.ok(Array.isArray(environments), JSON.stringify(environments))
+  const environment = environments.find((candidate) => candidate.ready === true && candidate.status === 'READY')
+  assert.ok(environment, 'no READY Environment is available for the explicitly requested Session smoke')
+  canonicalUuid(environment.id, 'environmentId')
+  await offlineChatSpaceSession(client, {
+    spaceId,
+    environmentId: environment.id,
+    cwd: '/workspace',
+    agentId,
+  })
+  process.stdout.write('PASS: daemon-backed Chat Space Session smoke completed.\n')
 }
 
-export async function runSmoke({ baseUrl, imageFixture }) {
+export async function listChatSpaces({ jsonCall }) {
+  const spaces = await jsonCall('GET', '/api/chat-spaces')
+  assert.ok(Array.isArray(spaces), JSON.stringify(spaces))
+  return spaces
+}
+
+export async function createChatSpace({ jsonCall }) {
+  const space = await jsonCall('POST', '/api/chat-spaces', { title: 'offline-smoke' })
+  canonicalUuid(space?.id, 'spaceId')
+  assert.equal(space.title, 'offline-smoke')
+  return space
+}
+
+export async function runSmoke({ baseUrl, imageFixture, withSession = false }) {
   const client = createClient(baseUrl)
   const { jsonCall, newId, sleep: wait } = client
   await client.login('kkstudio', 'kkstudio')
   const image = readFileSync(imageFixture)
-  await createStubCatalog(client)
-  const workspace = await createAssignedWorkspace(client)
-  const tree = await jsonCall('GET', `/api/workspaces/${workspace.id}/tree`)
-  const canvasRef = await jsonCall('POST', `/api/workspaces/${workspace.id}/canvases`, {
-    folderId: null,
+  const identity = await jsonCall('GET', '/api/auth/me')
+  assert.equal(identity?.username, 'kkstudio')
+  assert.equal(identity.role, 'ADMIN')
+  canonicalUuid(identity.id, 'userId')
+  const defaults = await listChatSpaces(client)
+  assert.ok(defaults.some((space) => space.defaultForUserId === identity.id), JSON.stringify(defaults))
+  const agent = await createStubCatalog(client)
+  const space = await createChatSpace(client)
+  const tree = await jsonCall('GET', `/api/chat-spaces/${space.id}/tree`)
+  assert.ok(Array.isArray(tree.groups) && Array.isArray(tree.items), JSON.stringify(tree))
+  const canvasRef = await jsonCall('POST', `/api/chat-spaces/${space.id}/canvases`, {
+    groupId: null,
     title: 'container-resource-smoke',
     expectedTreeVersion: tree.treeVersion,
   }, { 'Idempotency-Key': randomUUID() })
-  const canvas = await jsonCall('GET', `/api/canvas/canvases/${canvasRef.id}`)
+  canonicalUuid(canvasRef?.canvasId, 'canvasId')
+  const canvas = await jsonCall('GET', `/api/canvas/canvases/${canvasRef.canvasId}`)
   canonicalUuid(canvas.document.id, 'canvasId')
-  assert.equal(canvas.document.id, canvasRef.id)
+  assert.equal(canvas.document.id, canvasRef.canvasId)
   assert.equal(documentRevision(canvas.document), 0)
   const completed = await uploadBlob(client, image)
 
@@ -419,7 +451,11 @@ export async function runSmoke({ baseUrl, imageFixture }) {
   assert.equal(seedanceNode.resources.length, 1)
   assert.equal(seedanceNode.resources[0].kind, 'VIDEO')
 
-  await offlineWorkspaceSession(client, workspace.id)
+  await runChatSpaceSessionSmoke(client, {
+    spaceId: space.id,
+    agentId: agent.id,
+    withSession,
+  })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
@@ -427,6 +463,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     await runSmoke({
       baseUrl: process.env.CANVAS_TEST_APP_URL,
       imageFixture: process.env.CANVAS_TEST_IMAGE_FIXTURE,
+      withSession: process.argv.includes('--with-session'),
     })
   } catch (error) {
     process.stderr.write(`${error.stack ?? error}\n`)

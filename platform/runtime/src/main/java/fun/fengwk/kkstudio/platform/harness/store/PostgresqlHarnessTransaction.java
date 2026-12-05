@@ -258,7 +258,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   /**
    * 待处理交互失效：payload 为真实执行根 id；来源 Thread 已不可解析时为空 payload，由 listener 全量 resync； 数据库故障与祖先链异常不在此吞掉。
    */
-  void notifyToolInteraction(UUID rootThreadId) {
+  public void notifyToolInteraction(UUID rootThreadId) {
     notifyChannel(
         HarnessNotificationChannel.TOOL_INTERACTION,
         rootThreadId == null ? "" : rootThreadId.toString());

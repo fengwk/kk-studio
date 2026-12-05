@@ -153,6 +153,7 @@ comment on column storage_upload.cleanup_requested_at is 'Durable explicit clean
 comment on column storage_upload.cleanup_token is 'Cleanup ownership token UUID; NULL when unclaimed and fenced on finalize/release.';
 comment on column storage_upload.cleanup_until is 'Cleanup lease deadline paired with cleanup_token; an expired lease is reclaimable.';
 comment on column storage_upload.created_at is 'BLOB creation time (implicit upload TTL); TEMP receipt publication time (explicit expires_at).';
+comment on column storage_upload.create_request_hash is 'New-session creation binding digest: SHA-256(Actor UUID 16-byte network order || space UUID 16-byte network order || UTF-8 canonical Idempotency-Key); distinct from the full creation request digest.';
 
 comment on index uk_storage_upload_candidate is 'Every upload pre-assigns a distinct candidate blob id so PENDING rows can never collide on the future blob identity.';
 comment on index idx_storage_upload_cleanup_claim is 'Storage Maintenance claim scan: requested, claimed or expired uploads with absent/expired leases; expiry compares created_at against now minus current TTL.';
@@ -1323,7 +1324,7 @@ create table local_turn_execution (
     daemon_instance_id   uuid,
     route_generation     uuid,
     native_session_id    text check (btrim(native_session_id) <> ''),
-    stream_epoch         uuid,
+    stream_epoch         text check (btrim(stream_epoch) <> ''),
     event_cursor         bigint check (event_cursor >= 0),
     start_state          varchar(16) not null default 'READY',
     terminal_status      varchar(16),

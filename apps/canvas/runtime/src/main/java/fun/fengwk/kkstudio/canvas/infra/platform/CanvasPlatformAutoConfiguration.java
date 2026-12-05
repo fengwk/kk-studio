@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.canvas.infra.platform;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.canvas.CanvasUploadOwnership;
@@ -28,6 +29,11 @@ import java.time.Duration;
  */
 @AutoConfiguration
 public class CanvasPlatformAutoConfiguration {
+
+  @Bean
+  public CanvasPluginPromptTaskOriginAccess canvasPluginPromptTaskOriginAccess(JdbcClient jdbc) {
+    return new CanvasPluginPromptTaskOriginAccess(jdbc);
+  }
 
   @Bean
   public CanvasUploadOwnership canvasUploadOwnership(

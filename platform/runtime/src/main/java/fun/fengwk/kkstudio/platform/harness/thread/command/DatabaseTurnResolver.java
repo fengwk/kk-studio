@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -36,6 +37,7 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinModelBudget;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.MemberRuntime;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.SelectionSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.util.List;
 import java.util.Map;
@@ -53,6 +55,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
   private final CompactionConfigProvider compactionConfigProvider;
   private final DatabaseAgentTurnContextResolver contextResolver;
   private final RequestTokenEstimator requestTokenEstimator;
+  private final SystemSettingsSnapshot systemSettings;
 
   public DatabaseTurnResolver(
       AgentRepository agentRepository,
@@ -64,7 +67,8 @@ public final class DatabaseTurnResolver implements TurnResolver {
       CompactionConfigProvider compactionConfigProvider,
       CompactionModelProvider compactionModelProvider,
       DatabaseAgentTurnContextResolver contextResolver,
-      RequestTokenEstimator requestTokenEstimator) {
+      RequestTokenEstimator requestTokenEstimator,
+      SystemSettingsSnapshot systemSettings) {
     this.selectionResolver =
         new TurnModelSelectionResolver(modelConfigParser, groupConfigCodec, providerFactories);
     this.compactionConfigProvider =
@@ -72,6 +76,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
     this.contextResolver = Objects.requireNonNull(contextResolver, "contextResolver");
     this.requestTokenEstimator =
         Objects.requireNonNull(requestTokenEstimator, "requestTokenEstimator");
+    this.systemSettings = Objects.requireNonNull(systemSettings, "systemSettings");
   }
 
   @Override
@@ -95,7 +100,11 @@ public final class DatabaseTurnResolver implements TurnResolver {
       if (request.estimatedInputTokens() + reserve > budget) {
         return new CompactionRequired(planned.contextWindow());
       }
-      return resolved(planned);
+      return new TurnResolver.Resolved(
+          planned.spec(),
+          planned.contextWindow(),
+          planned.spec().outputTokens(),
+          request.selection());
     } catch (TurnRejection | AgentTurnContextException rejection) {
       // 只把显式构造的确定性拒绝转为 typed Rejected；repository/registry 等基础设施异常按类型分别处理。
       return rejected(rejection.getMessage());
@@ -181,10 +190,6 @@ public final class DatabaseTurnResolver implements TurnResolver {
         && start.reason() == TurnStartReason.COMPACTION;
   }
 
-  private static TurnResolver.Resolved resolved(LiveTurnPlan.Planned plan) {
-    return new TurnResolver.Resolved(plan.spec(), plan.contextWindow(), plan.spec().outputTokens());
-  }
-
   private LiveTurnPlan.Planned plan(
       UUID threadId, UUID rootSessionId, EntryPath path, BranchSettings settings) {
     return planRequest(threadId, rootSessionId, path, settings).planned();
@@ -193,6 +198,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
   /** 普通请求的完整规划事实：冻结 spec 与触发阈值判定所需的输入/输出估算。 */
   private record RequestPlan(
       LiveTurnPlan.Planned planned,
+      ModelSelection selection,
       long estimatedInputTokens,
       long conversationMaxOutputTokens,
       int conversationContextWindow) {}
@@ -203,8 +209,8 @@ public final class DatabaseTurnResolver implements TurnResolver {
     JsonNode parameters = parameters(identity);
     AgentTurnContext context =
         contextResolver.resolve(threadId, rootSessionId, path, identity, parameters);
-    SelectionSnapshot resolved =
-        selectionResolver.resolveFrozen(identity.agent().ownerId(), parameters.path("model"));
+    JsonNode model = parameters.path("model");
+    SelectionSnapshot resolved = selectionResolver.resolveFrozen(identity.agent().ownerId(), model);
     MemberRuntime first = resolved.members().getFirst();
     EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() != null);
 
@@ -249,9 +255,13 @@ public final class DatabaseTurnResolver implements TurnResolver {
                 context.toolBindings(),
                 context.subagentBindings(),
                 resolved.group(),
-                context.systemSections()),
+                context.systemSections(),
+                systemSettings.get().storageMedia().imageTier()),
             contextWindow,
             context.candidateTools()),
+        resolved.group() == null
+            ? ModelSelection.model(first.modelName(), first.variant().id())
+            : ModelSelection.group(model.path("name").asText()),
         estimatedInputTokens,
         conversationMaxOutputTokens,
         contextWindow);
@@ -346,7 +356,8 @@ public final class DatabaseTurnResolver implements TurnResolver {
             List.of(),
             List.of(),
             resolved.group(),
-            inherited.sections()),
+            inherited.sections(),
+            systemSettings.get().storageMedia().imageTier()),
         resolved.contextWindow(),
         outputTokens);
   }

@@ -1,4 +1,6 @@
-import { Coins } from 'lucide-react'
+import { Coins, MessageSquarePlus } from 'lucide-react'
+import { useEntryForkRequest } from '@/features/thread/runtime/thread-panel/entry-branch-context'
+import { IconButton } from '@/shared/ui/controls/IconButton'
 import type { MetaDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { formatUsageDetails } from '@/features/thread/runtime/thread-panel/thread-status-format'
 import { useI18n } from '@/shared/i18n'
@@ -16,12 +18,15 @@ import '@/features/thread/runtime/thread-panel/messages/meta-message-block.css'
  */
 export function MetaMessageBlock({ message }: { message: MetaDialogueMessage }) {
   const { t } = useI18n()
+  const requestFork = useEntryForkRequest()
   const title = message.turnUsage != null
     ? formatUsageDetails(message.turnUsage, t)
     : undefined
   // 回合 footer 的 kind 只有 turn_usage；缺失 usage 事实时投影的 text 为空，
   // 文案在这里本地化，避免把占位符写进时间线数据。
   const text = message.turnUsage == null ? t('ai.runtime.message.noUsage') : message.text
+  const endEntryId = message.endEntryId ?? null
+  const forkLabel = t('ai.chat.branch.forkSession')
   return (
     <section
       className={`thread-block thread-block-meta kind-${message.kind}`}
@@ -35,6 +40,10 @@ export function MetaMessageBlock({ message }: { message: MetaDialogueMessage }) 
         <div className="thread-block-body thread-meta-text" title={title}>
           {text}
         </div>
+        {endEntryId != null && requestFork != null && <IconButton className="thread-meta-branch-btn"
+          label={forkLabel} title={forkLabel} onClick={() => requestFork(endEntryId)}>
+          <MessageSquarePlus aria-hidden="true" />
+        </IconButton>}
       </div>
     </section>
   )

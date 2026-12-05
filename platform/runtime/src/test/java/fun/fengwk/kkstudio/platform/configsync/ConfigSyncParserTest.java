@@ -567,11 +567,11 @@ class ConfigSyncParserTest {
   @Test
   void installedPluginEntryIsParsedAndNormalized() {
     var document =
-        pluginParser().parse(pluginYaml("    valuesJson: '{\"promptAgentName\":\"h3\"}'\n"));
+        pluginParser().parse(pluginYaml("    valuesJson: '{\"promptAgentId\":\"h3\"}'\n"));
 
     assertEquals(1, document.plugins().size());
     assertEquals(PLUGIN_ID, document.plugins().get(0).pluginId());
-    assertEquals("{\"promptAgentName\":\"h3\"}", document.plugins().get(0).valuesJson());
+    assertEquals("{\"promptAgentId\":\"h3\"}", document.plugins().get(0).valuesJson());
     assertTrue(document.skipped().isEmpty());
   }
 
@@ -601,12 +601,12 @@ class ConfigSyncParserTest {
   void pluginEntryRejectsWrongFieldType() {
     assertThrows(
         DomainException.class,
-        () -> pluginParser().parse(pluginYaml("    valuesJson: '{\"promptAgentName\":5}'\n")));
+        () -> pluginParser().parse(pluginYaml("    valuesJson: '{\"promptAgentId\":5}'\n")));
     assertThrows(
         DomainException.class,
         () ->
             pluginParser()
-                .parse(pluginYaml("    revision: 5\n    valuesJson: '{\"promptAgentName\":5}'\n")));
+                .parse(pluginYaml("    revision: 5\n    valuesJson: '{\"promptAgentId\":5}'\n")));
   }
 
   /** 未声明（含秘密）字段不得借插件条目夹带：schema 拒绝额外字段，且错误文本不回显输入值。 */
@@ -629,14 +629,14 @@ class ConfigSyncParserTest {
         DomainException.class, () -> pluginParser().parse(pluginYaml("    valuesJson: '[1,2]'\n")));
     assertThrows(
         DomainException.class,
-        () -> pluginParser().parse(pluginYaml("    valuesJson: '{\"promptAgentName\":1}'\n")));
+        () -> pluginParser().parse(pluginYaml("    valuesJson: '{\"promptAgentId\":1}'\n")));
     String oversized = "x".repeat(66 * 1024);
     assertThrows(
         DomainException.class,
         () ->
             pluginParser()
                 .parse(
-                    pluginYaml("    valuesJson: '{\"promptAgentName\":\"" + oversized + "\"}'\n")));
+                    pluginYaml("    valuesJson: '{\"promptAgentId\":\"" + oversized + "\"}'\n")));
   }
 
   /** 文件内重复 pluginId（含被 skip 的条目）是硬错误。 */

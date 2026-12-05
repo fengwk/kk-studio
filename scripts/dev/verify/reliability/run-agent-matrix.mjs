@@ -276,7 +276,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
   const startedAt = new Date().toISOString()
   const result = baseResult(testCase, startedAt)
   const artifacts = {}
-  let workspace = null
+  let space = null
   let sessionId = null
   let threadId = null
   let latestSnapshot = null
@@ -287,18 +287,16 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     result.tests.precheck =
       testCase.taskClass === 'repair' ? 'expected-fail-confirmed' : 'clean-read-only'
 
-    workspace = await createReliabilityWorkspace(ctx, testCase, agent, environmentId)
-    await assignCurrentAdminToWorkspace(ctx, workspace)
-    const request = buildNewSessionRequest({ testCase, prompt: buildUserPrompt(testCase) })
-    const accepted = await ctx.call(
-      'POST',
-      `/api/workspaces/${workspace.id}/sessions`,
-      request,
-      undefined,
-      { 'Idempotency-Key': cid() },
-    )
-    sessionId = accepted.json.sessionId
-    threadId = accepted.json.threadId
+    space = await createReliabilitySpace(ctx, testCase)
+    const accepted = await createReliabilitySession(ctx, {
+      spaceId: space.id,
+      testCase,
+      prompt: buildUserPrompt(testCase),
+      agent,
+      environmentId,
+    })
+    sessionId = accepted.sessionId
+    threadId = accepted.threadId
     const acceptedSnapshot = await getThreadSnapshot(ctx, threadId)
     assertThreadSettings(
       { thread: acceptedSnapshot.thread, acceptedCommands: [{ threadId }] },
@@ -410,26 +408,26 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
         // Preserve the primary failure while still attempting cleanup.
       }
     }
-    if (workspace?.id) {
+    if (space?.id) {
       try {
         if (sessionId) {
-          const tree = (await ctx.call('GET', `/api/workspaces/${workspace.id}/tree`)).json
+          const tree = (await ctx.call('GET', `/api/chat-spaces/${space.id}/tree`)).json
+          assert(Array.isArray(tree.groups) && Array.isArray(tree.items), 'Chat Space tree must expose flat groups and items')
+          canonicalDecimal(tree.treeVersion, 'treeVersion')
           await ctx.call(
             'DELETE',
-            `/api/workspaces/${workspace.id}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
+            `/api/chat-spaces/${space.id}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
           )
         }
-        await ctx.call('PATCH', `/api/admin/workspaces/${workspace.id}`, {
-          expectedVersion: workspace.version,
+        await ctx.call('PUT', `/api/chat-spaces/${space.id}/archive`, {
+          expectedVersion: space.version,
           archived: true,
-          defaultAgentName: null,
-          defaultEnvironmentId: null,
         })
       } catch (error) {
         if (result.status !== 'fail') {
           result.status = 'fail'
           result.failureCategory = 'setup'
-          result.error = `Workspace cleanup failed: ${error.message}`
+          result.error = `Chat Space cleanup failed: ${error.message}`
         }
       }
     }
@@ -587,50 +585,56 @@ async function postcheckCase(docker, testCase, precheck) {
   }
 }
 
-/** Build the initial Session request with an explicit model selection and user message. */
-export function buildNewSessionRequest({ testCase, prompt }) {
+/** Build the initial Chat Space Session request with an explicit Agent and probed placement. */
+export function buildNewSessionRequest({ testCase, prompt, agentId, environmentId, cwd }) {
+  assert(path.isAbsolute(cwd) || path.win32.isAbsolute(cwd), 'Session cwd must be absolute')
   return {
-    folderId: null,
-    message: [{ type: 'TEXT', text: prompt }],
-    modelSelection: { modelName: testCase.model.modelName, variant: VARIANT },
-    yoloEnabled: true,
+    title: `reliability-${testCase.id}`,
+    groupId: null,
+    environmentId,
+    cwd,
+    agentId,
+    contents: [{ type: 'TEXT', text: prompt }],
   }
 }
 
-export async function createReliabilityWorkspace(ctx, testCase, agent, environmentId) {
-  const { status, json } = await ctx.call(
-    'POST',
-    '/api/admin/workspaces',
-    {
-      title: `reliability-${testCase.id}-${cid().slice(0, 8)}`,
-      rootFolderName: 'Root',
-      defaultAgentName: agent.name,
-      defaultEnvironmentId: environmentId,
-      defaultYoloEnabled: true,
-    },
-    undefined,
-    { 'Idempotency-Key': cid() },
-  )
-  assert(status === 200, `create Workspace status ${status}`)
-  canonicalUuid(json?.id, 'workspaceId')
-  assert(json.defaultAgentName === agent.name, `created Workspace identity mismatch: ${JSON.stringify(json)}`)
+export async function createReliabilitySpace(ctx, testCase) {
+  const title = `reliability-${testCase.id}-${cid().slice(0, 8)}`
+  const { status, json } = await ctx.call('POST', '/api/chat-spaces', { title })
+  assert(status === 200, `create Chat Space status ${status}`)
+  canonicalUuid(json?.id, 'spaceId')
+  assert(json.title === title, `created Chat Space title mismatch: ${JSON.stringify(json)}`)
+  canonicalDecimal(json.version, 'version')
+  canonicalDecimal(json.treeVersion, 'treeVersion')
   return json
 }
 
-export async function assignCurrentAdminToWorkspace(ctx, workspace) {
-  const { status, json: currentUser } = await ctx.call('GET', '/api/auth/me')
-  assert(status === 200 && currentUser?.username === 'kkstudio' && currentUser.role === 'ADMIN',
-    'current identity must be the reliability administrator')
-  const userId = canonicalUuid(currentUser.id, 'userId')
-  const memberPath = `/api/admin/workspaces/${workspace.id}/members/${userId}`
-  const assignment = await ctx.call('PUT', memberPath)
-  assert(assignment.status === 204, `assign current admin to Workspace status ${assignment.status}`)
-
-  const workspaces = listResults((await ctx.call('GET', '/api/workspaces')).json)
-  assert(
-    workspaces.some((candidate) => candidate.id === workspace.id),
-    `assigned Workspace is not available to current member: ${workspace.id}`,
+export async function createReliabilitySession(ctx, { spaceId, testCase, prompt, agent, environmentId }) {
+  const request = buildNewSessionRequest({
+    testCase,
+    prompt,
+    agentId: agent.id,
+    environmentId,
+    cwd: testCase.casePath,
+  })
+  const { status, json } = await ctx.call(
+    'POST',
+    `/api/chat-spaces/${spaceId}/sessions`,
+    request,
+    undefined,
+    { 'Idempotency-Key': cid() },
   )
+  assert(status === 200, `create Chat Space Session status ${status}`)
+  canonicalUuid(json?.sessionId, 'sessionId')
+  canonicalUuid(json?.threadId, 'threadId')
+  canonicalUuid(json?.initialCommandId, 'initialCommandId')
+  canonicalDecimal(json?.treeVersion, 'treeVersion')
+  return json
+}
+
+function canonicalDecimal(value, label) {
+  assert(typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value), `${label} must be a canonical decimal string`)
+  return value
 }
 
 export function assertThreadSettings(accepted, testCase, agentName) {

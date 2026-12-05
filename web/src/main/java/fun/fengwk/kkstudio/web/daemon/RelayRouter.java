@@ -20,10 +20,10 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserFileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Source;
@@ -97,7 +97,7 @@ public final class RelayRouter {
   }
 
   public Issued issueBrowser(
-      BrowserSource source, UUID space, UUID target, String key, FileIntent file) {
+      BrowserSource source, UUID space, UUID target, String key, BrowserFileIntent file) {
     return grants.issueBrowser(source, space, target, key, file);
   }
 

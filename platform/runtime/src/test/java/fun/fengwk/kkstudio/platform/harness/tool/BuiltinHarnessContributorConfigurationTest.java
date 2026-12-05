@@ -1,12 +1,14 @@
 package fun.fengwk.kkstudio.platform.harness.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
@@ -15,12 +17,18 @@ import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
+import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfigProvider;
+import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentRunner;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.TaskTool;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessExecutionAdmissionProperties;
+import fun.fengwk.kkstudio.platform.harness.task.SubagentTaskRunner;
+import fun.fengwk.kkstudio.platform.harness.task.SubagentTurnAdmission;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
@@ -89,11 +97,28 @@ class BuiltinHarnessContributorConfigurationTest {
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
     assertEquals(
-        ToolVisibility.INTERNAL,
+        ToolVisibility.SELECTABLE,
         catalog.findTool(TaskTool.NAME).orElseThrow().definition().visibility());
+    assertEquals(
+        ToolVisibility.INTERNAL,
+        catalog.findTool("compact").orElseThrow().definition().visibility());
     assertEquals(
         ToolVisibility.SELECTABLE,
         catalog.findTool(FileTool.READ_NAME).orElseThrow().definition().visibility());
+  }
+
+  @Test
+  void subagentRunnerBeanWiresTurnAdmission() {
+    ObjectProvider<HarnessRuntime> runtimeProvider = mock(ObjectProvider.class);
+    AgentTaskService agentTasks = mock(AgentTaskService.class);
+    SubagentTurnAdmission admission = mock(SubagentTurnAdmission.class);
+    SubagentConfigProvider configProvider = () -> new SubagentConfig(3, 4, 0, 10);
+
+    SubagentRunner runner =
+        new BuiltinHarnessContributorConfiguration()
+            .subagentRunner(runtimeProvider, agentTasks, admission, configProvider);
+
+    assertInstanceOf(SubagentTaskRunner.class, runner);
   }
 
   @Test

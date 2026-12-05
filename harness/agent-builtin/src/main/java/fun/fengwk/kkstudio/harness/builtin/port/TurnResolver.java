@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.builtin.port;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
@@ -49,10 +50,23 @@ public interface TurnResolver {
           TurnResolver.CompactionResolved,
           TurnResolver.CompactionRequired {}
 
-  /** 解析成功：紧凑 spec 已冻结，contextWindow 与 maxOutputTokens 为本次 turn 冻结的正整数。 */
-  record Resolved(ModelRequestSpec spec, int contextWindow, int maxOutputTokens) implements Result {
+  /** The selection describes the branch choice; the spec carries the frozen routing identities. */
+  record Resolved(
+      ModelRequestSpec spec, int contextWindow, int maxOutputTokens, ModelSelection selection)
+      implements Result {
+    public Resolved(ModelRequestSpec spec, int contextWindow, int maxOutputTokens) {
+      this(
+          spec,
+          contextWindow,
+          maxOutputTokens,
+          spec.groupExecution() == null
+              ? ModelSelection.model(spec.model().modelName(), spec.variant().id())
+              : ModelSelection.group(spec.groupExecution().groupName()));
+    }
+
     public Resolved {
       spec = Objects.requireNonNull(spec, "spec");
+      selection = Objects.requireNonNull(selection, "selection");
       if (contextWindow <= 0) {
         throw new IllegalArgumentException("contextWindow must be positive");
       }

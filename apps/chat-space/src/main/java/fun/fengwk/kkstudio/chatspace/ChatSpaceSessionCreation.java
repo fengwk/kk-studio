@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrches
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
-import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -166,8 +165,7 @@ public class ChatSpaceSessionCreation {
                   grant.placement(),
                   prepared.settings(),
                   opening,
-                  opening == null ? null : limits.getObject().resolve(prepared),
-                  new Binding(actor, space, null, sha256(scope), environment, cwd));
+                  opening == null ? null : limits.getObject().resolve(prepared));
             }));
   }
 
@@ -260,8 +258,7 @@ public class ChatSpaceSessionCreation {
       TurnIdentity.Placement placement,
       BranchSettings settings,
       @Nullable OpeningTurn opening,
-      @Nullable Integer imageLimit,
-      @Nullable Binding binding) {
+      @Nullable Integer imageLimit) {
     requireGroup(space, group);
     int position =
         jdbc.sql(
@@ -303,7 +300,7 @@ public class ChatSpaceSessionCreation {
                     .param("command", commandId)
                     .update(),
             imageLimit,
-            binding);
+            space);
     return new ChatSpaceSessionCreatedDTO(sessionId, threadId, Long.toString(version), commandId);
   }
 

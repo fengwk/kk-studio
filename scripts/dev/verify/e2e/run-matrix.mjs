@@ -31,7 +31,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { createHttpClient, httpJson, httpJsonAnonymous, listResults, loginStudio, setStudioCookie, studioAuthHeaders, openStudioWebSocket } from './lib/http.mjs'
-import { canonicalUuid, createWorkspaceSpace } from './lib/harness.mjs'
+import { canonicalUuid, createChatSpace } from './lib/harness.mjs'
 import { assertProviderExecutionBoundary } from './lib/provider-boundary.mjs'
 import { copyDistributedAppLogs, createBaseUrls, createNodeCall, runDistributedCommand } from './lib/distributed.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
@@ -133,9 +133,9 @@ class CaseContext {
     return this.request(requestPath, { method, body, timeoutMs })
   }
 
-  async createSpace(title = `E2E ${randomUUID()}`, { defaultAgentName = 'default-assistant' } = {}) {
-    const workspace = await createWorkspaceSpace(this, { title, defaultAgentName, userId: this.user.id })
-    return workspace.id
+  async createSpace(title = `E2E ${randomUUID()}`) {
+    const space = await createChatSpace(this, { title })
+    return space.id
   }
 
   async createUser() {

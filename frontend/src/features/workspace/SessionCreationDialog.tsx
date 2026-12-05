@@ -1,6 +1,9 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createUuid } from '@/shared/lib/uuid'
+import { bindTempAttachmentUpload } from '@/platform/mux/temp-attachments'
+import { TempFileError } from '@/platform/mux/tempFile'
+import { useApplicationEvents } from '@/shared/app-events'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
@@ -14,6 +17,17 @@ import { workspaceKeys } from './queries'
 import { isAbsoluteSessionCwd } from './session-creation'
 import { listChatSpaceAgents, listChatSpaceEnvironments } from './workspace-api'
 
+type SessionAttachment = {
+  operationId: string
+  file: File
+  environmentId: string
+  cwd: string
+  status: 'uploading' | 'ready' | 'failed'
+  progress: number
+  receiptId?: string
+  error?: string
+}
+
 export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCancel }: {
   spaceId: string
   userId: string
@@ -22,7 +36,10 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   onCancel: () => void
 }) {
   const { t } = useI18n()
+  const events = useApplicationEvents()
   const errorId = useId()
+  const creationKey = useRef(createUuid())
+  const uploadControllers = useRef(new Map<string, AbortController>())
   const environments = useQuery({
     queryKey: [...workspaceKeys.space(spaceId), 'environments'],
     queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal),
@@ -48,6 +65,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   const [agentId, setAgentId] = useState('')
   const [cwd, setCwd] = useState('/')
   const [firstMessage, setFirstMessage] = useState('')
+  const [attachments, setAttachments] = useState<SessionAttachment[]>([])
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [frozen, setFrozen] = useState<{ body: ChatSpaceSessionCreateDTO; key: string }>()
@@ -58,14 +76,63 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   useEffect(() => {
     if (!agentId && agents.size > 0) setAgentId(agents.keys().next().value ?? '')
   }, [agentId, agents])
+  useEffect(() => () => {
+    for (const controller of uploadControllers.current.values()) controller.abort()
+    uploadControllers.current.clear()
+  }, [])
+
+  function updateAttachment(operationId: string, update: Partial<SessionAttachment>) {
+    setAttachments(current => current.map(item => item.operationId === operationId ? { ...item, ...update } : item))
+  }
+
+  async function uploadAttachment(item: SessionAttachment, reconcile: boolean) {
+    if (uploadControllers.current.has(item.operationId)) return
+    const controller = new AbortController()
+    uploadControllers.current.set(item.operationId, controller)
+    updateAttachment(item.operationId, { status: 'uploading', progress: 0, error: undefined })
+    try {
+      const upload = bindTempAttachmentUpload(events, {
+        chatSpaceId: spaceId,
+        environmentId: item.environmentId,
+        cwd: item.cwd,
+        createKey: creationKey.current!,
+      })
+      const receiptId = await upload(item.operationId, item.file, progress => {
+        if (!controller.signal.aborted) updateAttachment(item.operationId, { progress })
+      }, controller.signal, reconcile)
+      if (!controller.signal.aborted) updateAttachment(item.operationId, { status: 'ready', progress: 1, receiptId })
+    } catch (failure) {
+      if (!controller.signal.aborted) updateAttachment(item.operationId, {
+        status: 'failed', error: failure instanceof TempFileError ? failure.status : t('shared.requestFailed'),
+      })
+    } finally {
+      uploadControllers.current.delete(item.operationId)
+    }
+  }
+
+  function addAttachments(files: File[]) {
+    const selected = files.map(file => ({
+      operationId: createUuid(), file, environmentId, cwd: cwd.trim(), status: 'uploading' as const, progress: 0,
+    }))
+    setAttachments(current => [...current, ...selected])
+    for (const item of selected) void uploadAttachment(item, false)
+  }
+
+  function removeAttachment(operationId: string) {
+    uploadControllers.current.get(operationId)?.abort()
+    uploadControllers.current.delete(operationId)
+    setAttachments(current => current.filter(item => item.operationId !== operationId))
+  }
 
   const unavailable = environments.isError || sharedAgents.isError || ownAgents.isError
   const loading = environments.isPending || sharedAgents.isPending || ownAgents.isPending
   const disabled = pending || Boolean(frozen) || loading || unavailable
-  const submitDisabled = pending || (!frozen && (loading || unavailable))
+  const placementDisabled = disabled || attachments.length > 0
+  const attachmentsReady = attachments.every(item => item.status === 'ready' && item.receiptId)
+  const submitDisabled = pending || (!frozen && (loading || unavailable || !attachmentsReady))
 
   async function submit() {
-    if (pending || (!frozen && (loading || unavailable))) return
+    if (pending || (!frozen && (loading || unavailable || !attachmentsReady))) return
     if (!frozen && !title.trim()) { setError(t('controls.nameRequired')); return }
     if (!frozen && (!environmentId || !onlineEnvironments.some(environment => environment.id === environmentId))) {
       setError(t('workspace.scheduleChooseEnvironment'))
@@ -85,9 +152,12 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
       environmentId,
       cwd: cwd.trim(),
       agentId,
-      ...(firstMessage.trim() ? { contents: [{ type: 'TEXT', text: firstMessage.trim() }] } : {}),
+      ...(firstMessage.trim() || attachments.length > 0 ? { contents: [
+        ...(firstMessage.trim() ? [{ type: 'TEXT' as const, text: firstMessage.trim() }] : []),
+        ...attachments.map(item => ({ type: 'TEMP_ATTACHMENT' as const, receiptId: item.receiptId! })),
+      ] } : {}),
     }
-    const key = frozen?.key ?? createUuid()
+    const key = frozen?.key ?? creationKey.current!
     setPending(true)
     setError('')
     try {
@@ -126,13 +196,31 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
         placeholder={loading ? t('workspace.loading') : t('workspace.scheduleChooseAgent')} disabled={disabled} onChange={setAgentId} />
       <label htmlFor={`${errorId}-environment`}>{t('workspace.scheduleEnvironment')}</label>
       <Select id={`${errorId}-environment`} aria-label={t('workspace.scheduleEnvironment')} value={environmentId} options={environmentOptions}
-        placeholder={loading ? t('workspace.loading') : t('workspace.scheduleChooseEnvironment')} disabled={disabled} onChange={setEnvironmentId} />
+        placeholder={loading ? t('workspace.loading') : t('workspace.scheduleChooseEnvironment')} disabled={placementDisabled} onChange={setEnvironmentId} />
       <label htmlFor={`${errorId}-cwd`}>{t('workspace.scheduleCwd')}</label>
-      <TextInput id={`${errorId}-cwd`} value={cwd} readOnly={disabled} placeholder="/path/to/project"
+      <TextInput id={`${errorId}-cwd`} value={cwd} readOnly={placementDisabled} placeholder="/path/to/project"
         onChange={event => setCwd(event.target.value)} />
       <label htmlFor={`${errorId}-message`}>{t('workspace.sessionFirstMessage')}</label>
       <TextInput id={`${errorId}-message`} value={firstMessage} readOnly={disabled}
         onChange={event => setFirstMessage(event.target.value)} />
+      <label htmlFor={`${errorId}-attachments`}>{t('workspace.sessionAttachments')}</label>
+      <input id={`${errorId}-attachments`} aria-label={t('workspace.sessionAttachments')} type="file" multiple
+        disabled={disabled || !environmentId || !isAbsoluteSessionCwd(cwd.trim())}
+        onChange={event => {
+          const files = Array.from(event.currentTarget.files ?? [])
+          event.currentTarget.value = ''
+          if (files.length > 0) addAttachments(files)
+        }} />
+      {attachments.map(item => <div key={item.operationId} className="workspace-space-hint">
+        <span>{item.file.name} {item.status === 'uploading' ? `${Math.round(item.progress * 100)}%` : ''}</span>
+        {item.status === 'failed' && <><span role="status">{item.error}</span>
+          <Button type="button" variant="secondary" disabled={disabled} onClick={() => void uploadAttachment(item, true)}>{t('ai.runtime.composer.retryUpload', { name: item.file.name })}</Button></>}
+        {item.status === 'ready' && <span role="status">{t('workspace.sessionUploadReady')}</span>}
+        {item.status === 'uploading' && <progress aria-label={t('ai.runtime.composer.uploading')} value={item.progress} max={1} />}
+        <Button type="button" variant="secondary" disabled={disabled}
+          aria-label={t('workspace.sessionRemoveAttachment', { name: item.file.name })}
+          onClick={() => removeAttachment(item.operationId)}>{t('shared.cancel')}</Button>
+      </div>)}
       {loading && <p className="workspace-space-hint">{t('workspace.loading')}</p>}
       {unavailable && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
       {onlineEnvironments.length === 0 && environments.isSuccess && <FieldError role="alert">{t('workspace.sessionNoEnvironment')}</FieldError>}

@@ -1,5 +1,5 @@
 import type { Ref } from 'react'
-import type { TempAttachmentUpload } from '@/features/thread/composer/temp-attachments'
+import type { TempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import type { StorageService } from '@/features/thread/composer'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import type { ThreadComposerSettingsInput } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'

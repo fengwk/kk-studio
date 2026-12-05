@@ -59,7 +59,7 @@ describe('useInteractionsController', () => {
 
   /** 环境等待没有可操作调用，因此只对手工等待取回写主键。 */
   function toolInvocationId(item: InteractionDTO): string | null {
-    return item.type === 'ENVIRONMENT_WAIT' ? null : item.toolInvocationId
+    return item.type === 'INPUT' || item.type === 'APPROVAL' ? item.toolInvocationId : null
   }
 
   function mockPage(

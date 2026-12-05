@@ -9,12 +9,13 @@ import { createServer } from 'node:http'
 
 import { assert, assertExactFields, cid, expectHttpError, sleep } from '../lib/http.mjs'
 import {
-  createWorkspaceSession,
-  deleteWorkspaceSession,
+  createChatSpaceSession,
+  deleteChatSpaceSession,
   getThreadSnapshot,
+  listEnvironments,
   previewHistoricalRequest,
   stopThread,
-  userMessageCommand,
+  submitTurn,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
 import { baseModelConfig, encodePathTail } from '../lib/fixtures.mjs'
@@ -50,9 +51,16 @@ const ENVIRONMENT_WAIT_FIELDS = [
   'createdAt',
 ]
 
+const LOCAL_QUESTION_FIELDS = [
+  'type', 'interactionId', 'threadId', 'sessionId', 'rootThreadId',
+  'source', 'turnId', 'questionId', 'argumentsJson', 'createdAt',
+]
+
 /** 按判别属性返回该条目必须精确出现的字段。 */
 function interactionFields(item) {
-  return item.type === 'ENVIRONMENT_WAIT' ? ENVIRONMENT_WAIT_FIELDS : INPUT_FIELDS
+  if (item.type === 'ENVIRONMENT_WAIT') return ENVIRONMENT_WAIT_FIELDS
+  if (item.type === 'LOCAL_QUESTION') return LOCAL_QUESTION_FIELDS
+  return INPUT_FIELDS
 }
 
 /**
@@ -162,7 +170,9 @@ async function collectInteractions(ctx, { pageSize = 100, maxPages = 20, rootThr
       assertExactFields(interaction, interactionFields(interaction), 'interaction')
       const identity = interaction.type === 'ENVIRONMENT_WAIT'
         ? `environment:${interaction.rootThreadId}:${interaction.environmentId}`
-        : `invocation:${interaction.toolInvocationId}`
+        : interaction.type === 'LOCAL_QUESTION'
+          ? `local-question:${interaction.interactionId}`
+          : `invocation:${interaction.toolInvocationId}`
       assert(!seen.has(identity), `duplicate interaction across pages: ${identity}`)
       seen.add(identity)
       if (index > 0) {
@@ -218,9 +228,9 @@ registerCase({
   id: 'interaction.pending_input_contract',
   level: 'L1',
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；distributed 容器内无法回连宿主 loopback。
-  requires: ['host-mock'],
+  requires: ['host-mock', 'tools'],
   title: '统一人工交互 API：ask_user 待处理列表、答案物化与门禁',
-  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按 provenance 冻结为 WAITING_INPUT，不进审批）：GET /api/harness/interactions 按当前用户可见的 Workspace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页内含与分页位置无关的真实可见待处理总数 total，并携带可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 或缺省过滤下的 total 与可见集一致；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），source 展示名取自 Workspace 与执行根 Thread 的权威数据；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的请求体是 ANSWER / DECLINE 联合（未知字段、缺失 submissionId/answers、DECLINE 携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
+  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按 provenance 冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 Workspace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页内含与分页位置无关的真实可见待处理总数 total，并携带可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 或缺省过滤下的 total 与可见集一致；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），source 展示名取自 Workspace 与执行根 Thread 的权威数据；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的请求体是 ANSWER / DECLINE 联合（未知字段、缺失 submissionId/answers、DECLINE 携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const marker = `INTERACTION-PENDING-${suffix}`
@@ -256,6 +266,10 @@ registerCase({
     }
 
     try {
+      const environment = (await listEnvironments(ctx)).find(
+        (item) => item.ready && item.status === 'READY',
+      )
+      assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
       await mock.start()
       const providerResponse = await ctx.call('POST', '/api/platform/providers', {
         name: `e2e-provider-interaction-${suffix}`,
@@ -282,21 +296,25 @@ registerCase({
         }),
       })
       model = modelResponse.json
-      assert(model?.providerName === provider.name, JSON.stringify(modelResponse.json))
+      assert(model?.providerName === provider.name && model?.id, JSON.stringify(modelResponse.json))
 
       const agentResponse = await ctx.call('POST', '/api/platform/agents', {
         name: `e2e-agent-interaction-${suffix}`,
         description: 'Local pending input E2E agent.',
         systemPrompt: 'Ask the user with ask_user, then report the accepted answer.',
-        execution: { driver: 'builtin', settings: { modelName: model.name, variant: 'default' } },
+        driver: 'builtin',
+        defaultModelId: model.id,
+        variant: 'default',
         // ask_user 是内置 SELECTABLE 工具：只有显式声明的 Agent 才把问卷工具暴露给模型。
-        config: { tools: ['ask_user'], skills: [], subagents: [] },
+        tools: ['ask_user'],
+        skills: [],
+        subagentIds: [],
       })
       agent = agentResponse.json
       assert(agent?.name, JSON.stringify(agentResponse.json))
 
       const title = `e2e-interaction-${suffix}`
-      space = { id: await ctx.createSpace(title, { defaultAgentName: agent.name }), title }
+      space = { id: await ctx.createSpace(title), title }
 
       // 分页参数边界：limit 必须落在 [1,100]，cursor 必须是服务端给出的 keyset。
       for (const query of ['?limit=0', '?limit=101', '?limit=abc', '?cursor=not-a-cursor']) {
@@ -306,14 +324,27 @@ registerCase({
         })
       }
 
-      const created = await createWorkspaceSession(ctx, space.id, {
+      const created = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
-        message: [{ type: 'TEXT', text: marker }],
-        modelSelection: agent.execution.settings,
-        yoloEnabled: false,
+        title,
+        environmentId: environment.id,
+        cwd: '/',
+        agentId: agent.id,
+        contents: null,
       })
       sessionId = created.sessionId
       threadId = String(created.threadId)
+      const emptyThread = await getThreadSnapshot(ctx, threadId)
+      const startReceipt = await submitTurn(ctx, threadId, {
+        idempotencyKey: cid(),
+        expectedHeadEntryId: emptyThread.thread.headEntryId,
+        agentId: agent.id,
+        contents: [{ type: 'TEXT', text: marker }],
+      })
+      assert(
+        startReceipt.threadId === threadId && startReceipt.sessionId === sessionId,
+        `interaction Start receipt: ${JSON.stringify(startReceipt)}`,
+      )
 
       const pending = assertInteraction(
         await waitForPendingInteraction(ctx, { threadId }),
@@ -534,7 +565,7 @@ registerCase({
       await cleanup('mock server', () => mock.close())
       await cleanup('workspace Session', async () => {
         if (space?.id && sessionId) {
-          await deleteWorkspaceSession(ctx, space.id, sessionId)
+          await deleteChatSpaceSession(ctx, space.id, sessionId)
         }
       })
       await cleanup('agent', async () => {

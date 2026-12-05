@@ -46,8 +46,7 @@ class StudioAccountFilterTest {
     "/api/platform/config-sync/import,500",
     "/api/platform/config-sync/check-import,200",
     "/api/platform/config-sync/check-import,400",
-    "/api/platform/settings,200",
-    "/api/admin/workspaces,200"
+    "/api/platform/settings,200"
   })
   void apiPolicyIsPresentBeforeDownstreamProcessing(String path, int status) throws Exception {
     authorizeAdmin();
@@ -168,8 +167,8 @@ class StudioAccountFilterTest {
   }
 
   @Test
-  void adminApiRejectsAuthenticatedNonAdmin() throws Exception {
-    var request = new MockHttpServletRequest("GET", "/api/admin/workspaces");
+  void adminPlatformApiRejectsAuthenticatedNonAdmin() throws Exception {
+    var request = new MockHttpServletRequest("GET", "/api/platform/settings");
     var response = new MockHttpServletResponse();
     when(accounts.authenticate(null))
         .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), "user", StudioRole.USER)));

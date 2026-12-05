@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InteractionDTO } from '@/shared/api/generated/contracts'
 import { interactionService } from '@/shared/api/interaction-service'
 import { readInteractionsChangedRoot, useApplicationEvents } from '@/shared/app-events'
-import { interactionIdentity } from '@/shared/lib/interactions'
+import { interactionActionId, interactionIdentity } from '@/shared/lib/interactions'
 import { useReadModelFreshnessRecheck } from '@/shared/lib/useReadModelFreshnessRecheck'
 import { queryKeys } from '@/shared/lib/query-keys'
 
@@ -17,7 +17,7 @@ export interface UseInteractionsControllerResult {
   hasMore: boolean
   refresh: () => Promise<void>
   loadMore: () => Promise<void>
-  removeItem: (toolInvocationId: string) => void
+  removeItem: (interactionId: string | null) => void
 }
 
 export function useInteractionsController(
@@ -190,10 +190,10 @@ export function useInteractionsController(
   }, [scopedCursor, limit, rootThreadId])
 
   // 某项交互完成后的乐观移除：环境等待没有可操作调用，不会被移除。
-  const removeItem = useCallback((toolInvocationId: string) => {
-    setAccumulatedItems((prev) =>
-      prev.filter((it) => it.type === 'ENVIRONMENT_WAIT' || it.toolInvocationId !== toolInvocationId),
-    )
+  const removeItem = useCallback((interactionId: string | null) => {
+    if (interactionId !== null) {
+      setAccumulatedItems((prev) => prev.filter((it) => interactionActionId(it) !== interactionId))
+    }
   }, [])
 
   return {

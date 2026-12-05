@@ -61,9 +61,7 @@ public final class ModelProcessor implements ModelCheckpointRequester, AutoClose
     ModelGateway requiredGateway = Objects.requireNonNull(gateway, "gateway");
     this.config = Objects.requireNonNull(config, "config");
     this.executions = new ClaimedExecutionSupport<>(requiredStore, BuiltinWorkType.MODEL);
-    this.preparer =
-        new ModelClaimPreparer(
-            requiredStore, builtinStore, requiredGateway, this.config, executions);
+    this.preparer = new ModelClaimPreparer(requiredStore, builtinStore, this.config, executions);
     this.launcher =
         new ModelExecutionLauncher(
             requiredStore,

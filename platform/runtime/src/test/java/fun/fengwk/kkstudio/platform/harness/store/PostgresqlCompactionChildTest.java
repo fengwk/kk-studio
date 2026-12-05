@@ -97,6 +97,7 @@ import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessorConfig;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelStreamConfig;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
@@ -1738,7 +1739,8 @@ class PostgresqlCompactionChildTest {
         base.toolBindings(),
         base.subagentBindings(),
         base.groupExecution(),
-        base.systemSections());
+        base.systemSections(),
+        base.imageInputTier());
   }
 
   /** 父路径上冻结的压缩输出预算。 */
@@ -2439,6 +2441,7 @@ class PostgresqlCompactionChildTest {
         List.of(),
         List.of(),
         null,
-        Map.of("system", "Test system instruction."));
+        Map.of("system", "Test system instruction."),
+        ImageInputTier.P1080);
   }
 }

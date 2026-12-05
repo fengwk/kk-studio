@@ -738,8 +738,7 @@ public class ChatSpaceSchedules {
               grant.placement(),
               agent.settings(),
               opening,
-              limit,
-              null)
+              limit)
           .threadId();
     };
   }

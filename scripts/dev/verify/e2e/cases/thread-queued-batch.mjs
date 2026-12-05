@@ -14,13 +14,12 @@ import {
   waitForSocketOpen,
 } from './app-events.mjs'
 import {
-  acceptCommandBatch,
   getThreadSnapshot,
-  createWorkspaceSession,
-  deleteWorkspaceSession,
+  listEnvironments,
+  createChatSpaceSession,
+  deleteChatSpaceSession,
   stopThread,
-  threadTarget,
-  userMessageCommand,
+  submitTurn,
 } from '../lib/harness.mjs'
 import { baseModelConfig, encodePathTail } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
@@ -31,11 +30,11 @@ const registerCase = createCaseAdder(cases)
 registerCase({
   id: 'thread.queued_command_batch',
   level: 'L1',
-  title: '运行中连续两批 USER 由同一 INPUT 快照按 sequence 收割',
+  title: '运行中连续 Append 两条 USER 由同一 INPUT 快照按序收割',
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；App 在
   // distributed 容器内无法回连宿主 loopback，因此必须排除 host-mock capability。
-  requires: ['host-mock'],
-  docs: '本地受控 OpenAI chat-completions SSE hold mock（免费确定性，不调用真实 Provider）：GET Thread 初始快照后订阅 thread 资源，验证 ACK cursor=0 与紧随其后的 snapshot；首个 USER 启动后 mock 保持响应 open，连续接受两条 THREAD batch 并确认同时 QUEUED 且 sequence 连续；release 首响应后 INPUT 一次性消费冻结 cutoff 内的完整排队快照，request#2 同时携带 first 与 second 且历史顺序 first->second；保留 realtime，连续 snapshot 从初始 head 自行追到闭合 TURN_END，无 HTTP 追更；最终用初始 afterEntryId 增量核对收到的 Entry；最终 entry 顺序 initial USER->assistant->first USER->second USER->assistant，两条 USER 同属一个 TURN_START、head 收敛到闭合 TURN_END、queuedCommands 清空',
+  requires: ['host-mock', 'tools'],
+  docs: '本地受控 OpenAI chat-completions SSE hold mock（免费确定性，不调用真实 Provider）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：创建空 Session 后订阅 Thread，验证 ACK cursor=0 与紧随其后的 snapshot，再以 head 开启首个 Turn 并从回执取得活动 turnId；首个 USER 启动后 mock 保持响应 open，在同一 turnId 下连续 Append 两条 USER 并确认同时 QUEUED、receipt commandSequence 连续；release 首响应后 INPUT 一次性消费冻结 cutoff 内的完整排队快照，request#2 同时携带 first 与 second 且历史顺序 first->second；保留 realtime，连续 snapshot 从初始 head 自行追到闭合 TURN_END，无 HTTP 追更；最终用初始 afterEntryId 增量核对收到的 Entry；最终 entry 顺序 initial USER->assistant->first USER->second USER->assistant，两条 USER 同属一个 TURN_START、head 收敛到闭合 TURN_END、queuedCommands 清空',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const initialMarker = `QUEUE-INITIAL-${suffix}`
@@ -87,6 +86,10 @@ registerCase({
       }
     }
     try {
+      const environment = (await listEnvironments(ctx)).find(
+        (item) => item.ready && item.status === 'READY',
+      )
+      assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
       await mock.start()
       const providerResponse = await ctx.call('POST', '/api/platform/providers', {
         name: `e2e-provider-queue-${suffix}`,
@@ -113,27 +116,33 @@ registerCase({
       })
       model = modelResponse.json
       assert(
-        model?.providerName === provider.name && model?.name,
+        model?.providerName === provider.name && model?.id && model?.name,
         JSON.stringify(modelResponse.json),
       )
       const agentResponse = await ctx.call('POST', '/api/platform/agents', {
         name: `e2e-agent-queue-${suffix}`,
         description: 'Local queued command batch E2E agent.',
         systemPrompt: 'Reply with the exact mock response. Do not call tools.',
-        execution: { driver: 'builtin', settings: { modelName: model.name, variant: 'default' } },
-        config: { tools: [], skills: [], subagents: [] },
+        driver: 'builtin',
+        defaultModelId: model.id,
+        variant: 'default',
+        tools: [],
+        skills: [],
+        subagentIds: [],
       })
       agent = agentResponse.json
       assert(
-        agent?.name && agent.execution?.driver === 'builtin' && agent.execution.settings?.modelName === model.name,
+        agent?.name && agent.driver === 'builtin' && agent.defaultModelId === model.id,
         JSON.stringify(agentResponse.json),
       )
-      space = { id: await ctx.createSpace(`e2e-queue-batch-${suffix}`, { defaultAgentName: agent.name }) }
-      const created = await createWorkspaceSession(ctx, space.id, {
+      space = { id: await ctx.createSpace(`e2e-queue-batch-${suffix}`) }
+      const created = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
-        message: [{ type: 'TEXT', text: initialPrompt }],
-        modelSelection: agent.execution.settings,
-        yoloEnabled: false,
+        title: `e2e-queue-batch-${suffix}`,
+        environmentId: environment.id,
+        cwd: '/',
+        agentId: agent.id,
+        contents: null,
       })
       sessionId = created.sessionId
       threadId = String(created.threadId)
@@ -170,30 +179,37 @@ registerCase({
       const pushedEntries = []
       const initialPush = await takeFrame(socketFrames, isSnapshot, 10_000)
       let pushedHead = appendSnapshotDelta(initialPush, threadId, initialHeadEntryId, pushedEntries)
-      // 首个 Provider request 到达后保持 open；确认 model active 后再入队，确保运行中 cursor 有效。
+      // 显式 Start 回执提供 active turnId；随后在该回合内 Append 两条 USER。
+      const started = await submitTurn(ctx, threadId, {
+        idempotencyKey: cid(),
+        expectedHeadEntryId: initialHeadEntryId,
+        agentId: agent.id,
+        contents: [{ type: 'TEXT', text: initialPrompt }],
+      })
+      // 首个 Provider request 到达后保持 open；确认 model active 后再入队，确保 Append 命中活动 turn。
       await mock.waitForRequests(1, { timeoutMs: 30_000 })
       assert(mock.requests[0].state === 'held', JSON.stringify(mock.requests[0]))
       const activeSnapshot = await waitForActiveModel(ctx, threadId, { timeoutMs: 30_000 })
       assert(activeSnapshot.activeAssistantOutput !== null, JSON.stringify(activeSnapshot))
 
-      // 运行中入队两条 THREAD batch：各一条 USER_MESSAGE。cursor 在入队时推进。
-      const firstQueued = await acceptCommandBatch(ctx, {
-        target: threadTarget({
-          threadId,
-        }),
-        commands: [userMessageCommand(firstPrompt, cid())],
+      // 运行中的同一 Turn 内 Append 两条 USER；receipt commandSequence 必须连续。
+      const firstQueued = await submitTurn(ctx, threadId, {
+        idempotencyKey: cid(),
+        turnId: started.turnId,
+        contents: [{ type: 'TEXT', text: firstPrompt }],
       })
-      const secondQueued = await acceptCommandBatch(ctx, {
-        target: threadTarget({
-          threadId,
-        }),
-        commands: [userMessageCommand(secondPrompt, cid())],
+      const secondQueued = await submitTurn(ctx, threadId, {
+        idempotencyKey: cid(),
+        turnId: started.turnId,
+        contents: [{ type: 'TEXT', text: secondPrompt }],
       })
-      const queued = [...firstQueued.acceptedCommands, ...secondQueued.acceptedCommands]
-      assert(queued.length === 2, JSON.stringify(queued))
       assert(
-        BigInt(queued[1].sequence) === BigInt(queued[0].sequence) + 1n,
-        `queued sequences must be contiguous: ${JSON.stringify(queued)}`,
+        firstQueued.turnId === started.turnId && secondQueued.turnId === started.turnId,
+        `appends must target the active turn: ${JSON.stringify({ started, firstQueued, secondQueued })}`,
+      )
+      assert(
+        BigInt(secondQueued.commandSequence) === BigInt(firstQueued.commandSequence) + 1n,
+        `append receipt command sequences must be contiguous: ${JSON.stringify({ firstQueued, secondQueued })}`,
       )
       // 轮询确认两条命令同时处于 QUEUED（未开始消费、未产生 assistant）。
       const queuedSnapshot = await waitForQueuedCommandCount(ctx, threadId, 2, {
@@ -378,7 +394,7 @@ registerCase({
       await cleanup('mock server', cleanupErrors, () => mock.close())
       await cleanup('workspace Session', cleanupErrors, async () => {
         if (space?.id && sessionId) {
-          await deleteWorkspaceSession(ctx, space.id, sessionId)
+          await deleteChatSpaceSession(ctx, space.id, sessionId)
         }
       })
       await cleanup('agent', cleanupErrors, async () => {

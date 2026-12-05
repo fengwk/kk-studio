@@ -11,6 +11,12 @@ import {
 import { runRelayProbe } from '../lib/relay-probe.mjs'
 import { createDurationTimer } from '../lib/time.mjs'
 import { baseModelConfig, daemonConfigFixture, environmentCreateBody } from '../lib/fixtures.mjs'
+import {
+  archiveChatSpace,
+  createChatSpaceSession,
+  deleteChatSpaceSession,
+  setThreadYolo,
+} from '../lib/harness.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -107,30 +113,49 @@ registerCase({
   },
 })
 
-async function createDistributedSession(ctx, suffix, agentName, message) {
-  const workspaceId = await ctx.createSpace(`e2e-dist-${suffix}`)
-  const spacesResponse = await ctx.request('/api/admin/workspaces', { method: 'GET' })
-  assert(spacesResponse.status === 200, `list workspaces status ${spacesResponse.status}`)
-  const space = spacesResponse.json.find((item) => item.id === workspaceId)
-  assert(space, `workspace ${workspaceId} missing from admin list`)
-  const patchResponse = await ctx.request(`/api/admin/workspaces/${workspaceId}`, {
-    method: 'PATCH',
+async function createDistributedSession(ctx, suffix, agent, message) {
+  const spaceId = await ctx.createSpace(`e2e-dist-${suffix}`)
+  const created = await createChatSpaceSession(ctx, spaceId, {
+    idempotencyKey: randomUUID(),
+    title: `e2e-dist-${suffix}`,
+    environmentId: ENV_C_ID,
+    cwd: '/workspace',
+    agentId: agent.id,
+    contents: null,
+  })
+  await setThreadYolo(ctx, created.threadId, { yoloEnabled: true })
+  const threadPath = `/api/harness/threads/${encodeURIComponent(created.threadId)}`
+  const { json: snapshot } = await ctx.call('GET', threadPath)
+  assert(snapshot?.thread?.threadId === created.threadId, `read distributed Thread: ${JSON.stringify(snapshot)}`)
+  assert(typeof snapshot.thread.headEntryId === 'string', `distributed Thread has no head: ${JSON.stringify(snapshot)}`)
+  const idempotencyKey = randomUUID()
+  const response = await ctx.request(`${threadPath}/turns`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
     body: {
-      expectedVersion: space.version,
-      defaultAgentName: agentName,
-      defaultEnvironmentId: ENV_C_ID,
-      defaultYoloEnabled: true,
+      expectedHeadEntryId: snapshot.thread.headEntryId,
+      agentId: agent.id,
+      contents: [{ type: 'TEXT', text: message }],
     },
   })
-  assert(patchResponse.status === 200, `patch Workspace status ${patchResponse.status}`)
-  const created = await ctx.request(`/api/workspaces/${workspaceId}/sessions`, {
-    method: 'POST',
-    headers: { 'Idempotency-Key': randomUUID() },
-    body: { message: [{ type: 'TEXT', text: message }], environmentId: ENV_C_ID, yoloEnabled: true },
-  })
-  assert(created.status === 201, `create Session status ${created.status}`)
-  assert(created.json?.threadId, `invalid Session creation: ${JSON.stringify(created.json)}`)
-  return created.json.threadId
+  assert(response.status === 200, `start distributed Turn status ${response.status}: ${JSON.stringify(response.json)}`)
+  const receipt = response.json
+  assert(receipt?.sessionId === created.sessionId, `start distributed Turn returned wrong Session: ${JSON.stringify(receipt)}`)
+  assert(receipt?.threadId === created.threadId, `start distributed Turn returned wrong Thread: ${JSON.stringify(receipt)}`)
+  assert(typeof receipt?.turnId === 'string', `start distributed Turn returned no turnId: ${JSON.stringify(receipt)}`)
+  return { spaceId, sessionId: created.sessionId, threadId: created.threadId }
+}
+
+async function cleanupDistributedSession(ctx, session) {
+  if (!session?.spaceId) return
+  try {
+    if (session.sessionId) {
+      await deleteChatSpaceSession(ctx, session.spaceId, session.sessionId)
+    }
+  } catch {
+    // Best-effort cleanup must not replace the case result.
+  }
+  await archiveChatSpace(ctx, session.spaceId).catch(() => undefined)
 }
 
 /**
@@ -580,15 +605,15 @@ async function setupDistributedHarness(ctx, suffix) {
     name: `e2e-dist-agent-${suffix}`,
     description: 'Distributed test agent',
     systemPrompt: 'You are an agent with shell tools.',
-    execution: { driver: 'builtin', settings: { modelName: model.name, variant: 'default' } },
-    config: {
-      tools: ['shell'],
-      skills: [],
-      subagents: [],
-    },
+    driver: 'builtin',
+    defaultModelId: model.id,
+    variant: 'default',
+    tools: ['shell'],
+    skills: [],
+    subagentIds: [],
   })
   const agent = agentRes.json
-  assert(agent?.name, 'agent creation failed')
+  assert(agent?.id && agent?.name, 'agent creation failed')
 
   return { provider, model, agent }
 }
@@ -719,15 +744,17 @@ registerCase({
 
     const suffix = randomUUID().slice(0, 8)
     let harness = null
+    let session = null
     let runError = null
     try {
       harness = await setupDistributedHarness(ctx, suffix)
-      const threadId = await createDistributedSession(
+      session = await createDistributedSession(
         ctx,
         `handover-${suffix}`,
-        harness.agent.name,
+        harness.agent,
         'Please run sleep 20 && echo handover-done on the environment.',
       )
+      const { threadId } = session
 
       let toolId = null
       for (let i = 0; i < 60; i++) {
@@ -808,6 +835,7 @@ registerCase({
         }
         throw restoreErr
       } finally {
+        await cleanupDistributedSession(ctx, session)
         if (harness) await cleanupDistributedHarness(ctx, harness)
       }
     }
@@ -829,15 +857,17 @@ registerCase({
 
     const suffix = randomUUID().slice(0, 8)
     let harness = null
+    let session = null
     let runError = null
     try {
       harness = await setupDistributedHarness(ctx, suffix)
-      const threadId = await createDistributedSession(
+      session = await createDistributedSession(
         ctx,
         `crash-${suffix}`,
-        harness.agent.name,
+        harness.agent,
         'Please run sleep 20 && echo handover-done on the environment.',
       )
+      const { threadId } = session
 
       let toolId = null
       for (let i = 0; i < 60; i++) {
@@ -926,6 +956,7 @@ registerCase({
         }
         throw restoreErr
       } finally {
+        await cleanupDistributedSession(ctx, session)
         if (harness) await cleanupDistributedHarness(ctx, harness)
       }
     }
@@ -946,15 +977,17 @@ registerCase({
 
     const suffix = randomUUID().slice(0, 8)
     let harness = null
+    let session = null
     let runError = null
     try {
       harness = await setupDistributedHarness(ctx, suffix)
-      const threadId = await createDistributedSession(
+      session = await createDistributedSession(
         ctx,
         `restart-${suffix}`,
-        harness.agent.name,
+        harness.agent,
         'Please run sleep 20 && echo handover-done on the environment.',
       )
+      const { threadId } = session
 
       let toolId = null
       for (let i = 0; i < 60; i++) {
@@ -1040,6 +1073,7 @@ registerCase({
         }
         throw restoreErr
       } finally {
+        await cleanupDistributedSession(ctx, session)
         if (harness) await cleanupDistributedHarness(ctx, harness)
       }
     }

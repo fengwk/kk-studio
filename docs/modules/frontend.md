@@ -175,6 +175,9 @@ Thread 异步操作按 `(threadId, binding epoch)` 隔离；即使 A → B → A
 Session 的完整 Entry 历史是一棵树，Thread 只是树上一条已命名的分支；窗格自身只保存
 view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状态。
 
+已关闭 `TURN_END` 回合可打开 [Fork 对话框](../../frontend/src/features/thread/workspace/ForkSessionDialog.tsx)，以 `Idempotency-Key` 提交 `POST /api/chat-spaces/{spaceId}/forks`。工作台选择当前会话的 Environment 与 cwd 作为目标放置；没有完整放置时不显示入口。HTTP 支持独立的来源 Session 与目标空间。
+
+新建会话对话框选择 Environment 和绝对 cwd 后，可将首条消息附件的原字节上传到该宿主的 Temp。附件回执绑定同一个创建键和放置，携带回执的会话创建重试沿用原请求。
 隐藏或窄屏位置有在途接受、队列或未发送附件时，
 其控制层保持挂载但不可聚焦、不可响应快捷键，隐藏布局不解除 busy 门禁。缩小布局不改变同一页面内的草稿：
 已就绪附件可直接发送，在途上传继续；若失败，可在恢复 pane 后从附件条重试。附件草稿只在当前页面有效，

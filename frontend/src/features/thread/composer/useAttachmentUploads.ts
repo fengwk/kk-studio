@@ -2,7 +2,6 @@ import { useCallback, useContext, useLayoutEffect } from 'react'
 import { AttachmentDraftContext } from '@/features/thread/composer/attachment-draft-context'
 import {
   createPreviewUrl,
-  revokePreviewUrl,
   type AttachmentUpload,
   type AttachmentUploadError,
 } from '@/features/thread/composer/attachment-uploads'
@@ -11,8 +10,7 @@ import {
   type ComposerPart,
   type ImageInputTier,
 } from '@/features/thread/composer/composer-parts'
-import { removeStoredUnknownUpload } from '@/features/thread/composer/composer-draft'
-import type { TempAttachmentUpload } from '@/features/thread/composer/temp-attachments'
+import type { TempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import { TempFileError } from '@/platform/mux/tempFile'
 import { useUploadPipeline } from '@/features/thread/composer/useUploadPipeline'
 import { useUploadRegistry } from '@/features/thread/composer/useUploadRegistry'
@@ -65,7 +63,6 @@ export function useAttachmentUploads(options?: {
     previewUrlsRef,
     activeRef,
     abortControllersRef,
-    scopeRef,
     patchUpload,
     releaseUpload,
     updateUploads,
@@ -143,7 +140,6 @@ export function useAttachmentUploads(options?: {
           progress: 0,
           previewUrl,
           detached: false,
-          sourceFileAvailable: !tempUpload && mediaKindOf(file.type) === 'image',
           ...(tempUpload ? { temp: {} } : {}),
         }
         created.push(record)
@@ -190,57 +186,16 @@ export function useAttachmentUploads(options?: {
     [updateUploads],
   )
 
-  /** 更新档位时总是从保留的源文件重新缩放并上传，旧句柄走既有 discard 路径。 */
+  /** 更新服务端采用的图片档位，不重新上传图片字节。 */
   const updateImageTier = useCallback(
     (localId: string, imageTier: ImageInputTier) => {
       const record = uploadsRef.current.find((upload) => upload.localId === localId)
-      const source = filesRef.current.get(localId)
       if (!record || record.imageTier === imageTier) {
         return
       }
-      if (!source) {
-        return
-      }
-      activeRef.current.add(localId)
-      abortControllersRef.current.get(localId)?.abort()
-      const controller = new AbortController()
-      abortControllersRef.current.set(localId, controller)
-      if (record.uploadId && !record.detached) {
-        void service.deleteUpload(record.uploadId).catch(() => undefined)
-      }
-      if (scopeRef.current) {
-        removeStoredUnknownUpload(scopeRef.current, localId)
-      }
-      revokePreviewUrl(localId, previewUrlsRef.current)
-      const next: AttachmentUpload = {
-        ...record,
-        uploadId: null,
-        mediaType: source.type,
-        sizeBytes: source.size,
-        sha256: null,
-        status: 'uploading',
-        progress: 0,
-        previewUrl: null,
-        imageTier,
-        originalWidth: undefined,
-        originalHeight: undefined,
-        storedWidth: undefined,
-        storedHeight: undefined,
-      }
-      patchUpload(localId, next)
-      void runPipeline(next, source)
+      patchUpload(localId, { imageTier })
     },
-    [
-      abortControllersRef,
-      activeRef,
-      filesRef,
-      patchUpload,
-      previewUrlsRef,
-      runPipeline,
-      scopeRef,
-      service,
-      uploadsRef,
-    ],
+    [patchUpload, uploadsRef],
   )
 
   return {

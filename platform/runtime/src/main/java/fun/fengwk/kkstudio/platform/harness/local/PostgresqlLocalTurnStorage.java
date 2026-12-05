@@ -1,10 +1,12 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
 import org.springframework.jdbc.core.RowMapper;
+import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverWorkStorage;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
@@ -139,7 +141,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void advance(UUID id, UUID epoch, long cursor, String nativeSessionId) {
+  public void advance(UUID id, String epoch, long cursor, String nativeSessionId) {
     tx.checkOpen();
     Objects.requireNonNull(epoch, "epoch");
     Turn turn = requireLockedTurn(id);
@@ -191,7 +193,9 @@ public final class PostgresqlLocalTurnStorage
 
   @Override
   public void journal(UUID id, String json) {
-    requireLockedTurn(id);
+    Turn turn = requireLockedTurn(id);
+    var before = HarnessJson.STRICT_DECIMAL.readTree(turn.frozenPlan()).path("journal");
+    var after = HarnessJson.STRICT_DECIMAL.readTree(json);
     PostgresqlHarnessTransaction.requireSingleUpdate(
         tx.updateJdbc(
             """
@@ -202,6 +206,15 @@ public final class PostgresqlLocalTurnStorage
             id),
         "local turn",
         id);
+    if (!Objects.equals(pendingQuestion(before), pendingQuestion(after))) {
+      tx.notifyToolInteraction(tx.threads().find(turn.threadId()).orElseThrow().rootThreadId());
+    }
+  }
+
+  private static String pendingQuestion(JsonNode journal) {
+    return journal.has("question") && !journal.has("answer")
+        ? journal.path("questionInteractionId").asString(null)
+        : null;
   }
 
   @Override
@@ -312,7 +325,7 @@ public final class PostgresqlLocalTurnStorage
         resultSet.getObject("daemon_instance_id", UUID.class),
         resultSet.getObject("route_generation", UUID.class),
         "ACCEPTED".equals(resultSet.getString("start_state")),
-        resultSet.getObject("stream_epoch", UUID.class),
+        resultSet.getString("stream_epoch"),
         cursor == null ? 0 : cursor,
         resultSet.getString("native_session_id"),
         resultSet.getObject("turn_end_entry_id", UUID.class),

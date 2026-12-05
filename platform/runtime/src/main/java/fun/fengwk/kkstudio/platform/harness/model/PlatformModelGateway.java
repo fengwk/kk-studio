@@ -9,13 +9,9 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
-import fun.fengwk.kkstudio.platform.catalog.model.GroupCooldownRepository;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -42,7 +38,6 @@ public final class PlatformModelGateway implements ModelGateway {
   private final ProviderResolutionService providerResolution;
   private final Supplier<Duration> busyRetryDelay;
   private final ConcurrencyAdmission admission;
-  private final GroupCooldownRepository cooldowns = new GroupCooldownRepository();
 
   /**
    * 生产与测试共用的唯一构造器。{@code busyRetryDelay} 在每次 {@code Busy} 判定时现读，由装配方决定来源——生产装配传入
@@ -56,47 +51,6 @@ public final class PlatformModelGateway implements ModelGateway {
     this.providerResolution = Objects.requireNonNull(providerResolution, "providerResolution");
     this.busyRetryDelay = Objects.requireNonNull(busyRetryDelay, "busyRetryDelay");
     this.admission = Objects.requireNonNull(admission, "admission");
-  }
-
-  @Override
-  public boolean isGroupMemberCooling(
-      HarnessStore.Transaction tx,
-      String groupName,
-      long groupVersion,
-      String memberModelName,
-      String memberVariant) {
-    FrozenModelIdentity group = FrozenModelIdentity.decode(groupName);
-    FrozenModelIdentity member = FrozenModelIdentity.decode(memberModelName);
-    requireSameOwner(group, member);
-    return cooldowns.isCooling(
-        group.ownerUserId(), tx, group.assetId(), groupVersion, member.assetId(), memberVariant);
-  }
-
-  @Override
-  public void freezeGroupMember(
-      HarnessStore.Transaction tx,
-      String groupName,
-      long groupVersion,
-      String memberModelName,
-      String memberVariant,
-      Instant cooldownUntil) {
-    FrozenModelIdentity group = FrozenModelIdentity.decode(groupName);
-    FrozenModelIdentity member = FrozenModelIdentity.decode(memberModelName);
-    requireSameOwner(group, member);
-    cooldowns.freeze(
-        group.ownerUserId(),
-        tx,
-        group.assetId(),
-        groupVersion,
-        member.assetId(),
-        memberVariant,
-        cooldownUntil);
-  }
-
-  private static void requireSameOwner(FrozenModelIdentity group, FrozenModelIdentity member) {
-    if (!group.ownerUserId().equals(member.ownerUserId())) {
-      throw new IllegalArgumentException("model group and member owners do not match");
-    }
   }
 
   @Override

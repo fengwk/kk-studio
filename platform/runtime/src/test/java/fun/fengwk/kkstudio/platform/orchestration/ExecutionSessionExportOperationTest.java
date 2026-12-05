@@ -1,0 +1,101 @@
+package fun.fengwk.kkstudio.platform.orchestration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.platform.harness.HistoryTempMaterializer;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory.FixedThreadHistory;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+class ExecutionSessionExportOperationTest {
+  @Test
+  void markdownUsesVisiblePayloadAndContainsOnlyTheCapturedPrefix() {
+    UUID session = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
+    Entry root =
+        new Entry(UUID.randomUUID(), session, null, new RootPayload(settings()), Instant.EPOCH);
+    Entry user =
+        new Entry(
+            UUID.randomUUID(),
+            session,
+            root.id(),
+            new MessagePayload(
+                AgentMessage.user("visible text"),
+                null,
+                null,
+                "private injected context",
+                List.of()),
+            Instant.EPOCH.plusSeconds(1));
+    ThreadState thread =
+        new ThreadState(
+            threadId,
+            session,
+            null,
+            user.id(),
+            "0".repeat(64),
+            "main",
+            threadId,
+            false,
+            ThreadKind.USER,
+            ThreadConstraints.NONE,
+            ThreadExecutionControl.RUNNABLE,
+            0,
+            1,
+            0,
+            Instant.EPOCH,
+            Instant.EPOCH);
+
+    var execution =
+        new Execution(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            session,
+            threadId,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "/work");
+    var histories = mock(ExecutionSessionHistory.class);
+    when(histories.fixedSessionHistories(execution, session))
+        .thenReturn(List.of(new FixedThreadHistory(thread, List.of(root, user))));
+    String path = "/work/managed/history.md";
+    var materializer =
+        new HistoryTempMaterializer(
+            null,
+            (placement, name, content) -> {
+              assertThat(placement).isEqualTo(execution);
+              assertThat(name).isEqualTo("session-" + session + "-history.md");
+              assertThat(new String(content, StandardCharsets.UTF_8))
+                  .contains("visible text")
+                  .doesNotContain("private injected context");
+              return path;
+            });
+    var json = JsonMapper.builder().build();
+    var result =
+        new ExecutionSessionExportOperation(histories, materializer, json)
+            .execute(execution, List.of());
+    assertThat(json.readTree(result.getResultJson()).path("path").asString()).isEqualTo(path);
+  }
+
+  private static BranchSettings settings() {
+    return new BranchSettings("agent", new ExecutionSelection("local", "{}"));
+  }
+}

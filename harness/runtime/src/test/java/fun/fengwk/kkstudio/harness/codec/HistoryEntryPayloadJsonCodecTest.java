@@ -51,6 +51,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -59,6 +60,7 @@ import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -623,7 +625,7 @@ class HistoryEntryPayloadJsonCodecTest {
   }
 
   @Test
-  void turnCapabilitiesStoreSubagentsAndMediaCapabilities() {
+  void turnCapabilitiesStoreTheFrozenImageInputTier() {
     TurnStartPayload payload =
         new TurnStartPayload(
             TurnStartReason.INPUT,
@@ -633,11 +635,12 @@ class HistoryEntryPayloadJsonCodecTest {
             1024,
             null,
             null,
-            new TurnCapabilities(List.of()));
+            new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P720));
 
     String encoded = CODEC.encode(payload);
     assertFalse(encoded.contains("toolNames"));
     assertFalse(encoded.contains("toolBindings"));
+    assertTrue(encoded.contains("\"imageInputTier\":\"720P\""));
     assertEquals(payload, CODEC.decode(EntryType.TURN_START, encoded));
   }
 

@@ -16,8 +16,6 @@ import { runWorkspaceContractMatrix, waitForThreadSnapshot } from './workspace-c
 export { expectStorage } from './workspace-helpers.mjs'
 import {
   activeOptionText,
-  authenticatedApiUserId,
-  bindBlankComposer as bindWorkspaceBlankComposer,
   bindThreadComposer as bindWorkspaceThreadComposer,
   caretOffset,
   cleanupWorkspaceFixtureState,
@@ -30,18 +28,16 @@ import {
   UI_LABELS,
   waitForActiveModel as waitForWorkspaceActiveModel,
   waitForComposer as waitForWorkspaceComposer,
+  resolveSessionPlacement,
   waitForPlaceholder as waitForWorkspacePlaceholder,
   waitForQueuedMessages as waitForWorkspaceQueuedMessages,
   withUiFixture as withWorkspaceUiFixture,
 } from './workspace-helpers.mjs'
 import {
-  acceptCommandBatch,
-  createWorkspaceSession,
-  createWorkspaceSpace,
+  createChatSpaceSession,
+  createChatSpace,
   getThreadSnapshot,
-  setExecutionCommand,
-  threadTarget,
-  userMessageCommand,
+  submitTurn,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
 
@@ -302,16 +298,17 @@ export async function runComposerMatrix(ui) {
 
   await run(
     'ui.workspace.composer.draft_persistence_boundaries',
-    '空 Pane 草稿精确刷新恢复，空白内容清存储且无历史时上键不变',
+    '空 ChatSpace Session 草稿精确刷新恢复，空白内容清存储且无历史时上键不变',
     async (caseArt) => {
       await ensureSignedIn?.()
       await withWorkspaceUiFixture(
         page,
-        () => createBlankWorkspaceFixture(apiCtx, {
+        () => createEmptySessionFixture(apiCtx, {
           title: `e2e-ui-composer-persistence-${stamp}`,
         }),
         async (fixture) => {
-          let { composer, draftKey } = await bindWorkspaceBlankComposer(page, goto, fixture)
+          let composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const draftKey = { threadId: fixture.threadId }
           const exactDraft = '  first line\nsecond line  '
 
           await composer.fill(`no history ${stamp}`)
@@ -1013,8 +1010,12 @@ async function createWorkspaceHoldingQueueFixture(
         name: `e2e-ui-hold-agent-${suffix}`,
         description: 'Local hold agent for free UI queue tests.',
         systemPrompt: 'Wait for the local E2E stream.',
-        execution: { driver: 'builtin', settings: { modelName: state.model.name, variant: 'default' } },
-        config: { tools: [], skills: [], subagents: [] },
+        driver: 'builtin',
+        defaultModelId: state.model.id,
+        variant: 'default',
+        tools: [],
+        skills: [],
+        subagentIds: [],
       },
     )
     assert(
@@ -1023,45 +1024,51 @@ async function createWorkspaceHoldingQueueFixture(
     )
     state.agent = agentResponse.json
 
-    state.space = await createWorkspaceSpace(apiCtx, {
-      title,
-      defaultAgentName: state.agent.name,
-      userId: await authenticatedApiUserId(apiCtx),
-    })
-    const created = await createWorkspaceSession(apiCtx, state.space.id, {
+    const placement = await resolveSessionPlacement(apiCtx)
+    state.space = await createChatSpace(apiCtx, { title })
+    const created = await createChatSpaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
-      message: [{ type: 'TEXT', text: state.bootstrapMessage }],
-      modelSelection: {
-        modelName: `${state.model.name}-missing`,
-        variant: 'default',
-      },
-      yoloEnabled: false,
+      title: `hold ${suffix}`,
+      environmentId: placement.environmentId,
+      cwd: placement.cwd,
+      agentId: state.agent.id,
+      contents: null,
     })
     state.threadId = String(created.threadId)
     state.sessionId = String(created.sessionId)
-    const idle = await waitForQuiescentThread(apiCtx, state.threadId, {
+
+    // Start the fixture's first turn only after the controlled Provider observer is armed.
+    const initialHead = await getThreadSnapshot(apiCtx, state.threadId)
+    const bootstrapHold = mock.waitForRequest(state.bootstrapMessage)
+    await submitTurn(apiCtx, state.threadId, {
+      idempotencyKey: cid(),
+      expectedHeadEntryId: initialHead.thread.headEntryId,
+      agentId: state.agent.id,
+      contents: [{ type: 'TEXT', text: state.bootstrapMessage }],
+    })
+    mock.release(await bootstrapHold, `Bootstrap reply ${suffix}`)
+    await waitForQuiescentThread(apiCtx, state.threadId, {
       timeoutMs: 60_000,
       intervalMs: 100,
     })
-    await acceptCommandBatch(apiCtx, {
-      target: threadTarget({
-        threadId: state.threadId,
-        expectedHeadEntryId: idle.headEntryId,
-        expectedNextCommandSequence: idle.nextCommandSequence,
-      }),
-      commands: [
-        setExecutionCommand(state.agent.execution.settings, cid()),
-        userMessageCommand(historicalMessage, cid()),
-      ],
+
+    const idle = await getThreadSnapshot(apiCtx, state.threadId)
+    const historicalHold = mock.waitForRequest(historicalMessage)
+    const historicalTurn = await submitTurn(apiCtx, state.threadId, {
+      idempotencyKey: cid(),
+      expectedHeadEntryId: idle.thread.headEntryId,
+      agentId: state.agent.id,
+      contents: [{ type: 'TEXT', text: historicalMessage }],
     })
-    await mock.waitForRequest(historicalMessage)
+    await historicalHold
 
     if (queuedMessages.length > 0) {
       await waitForWorkspaceActiveModel(apiCtx, state.threadId)
       for (const message of queuedMessages) {
-        await acceptCommandBatch(apiCtx, {
-          target: threadTarget({ threadId: state.threadId }),
-          commands: [userMessageCommand(message, cid())],
+        await submitTurn(apiCtx, state.threadId, {
+          idempotencyKey: cid(),
+          turnId: historicalTurn.turnId,
+          contents: [{ type: 'TEXT', text: message }],
         })
       }
       await waitForWorkspaceQueuedMessages(apiCtx, state.threadId, queuedMessages.length)
@@ -1076,20 +1083,27 @@ async function createWorkspaceHoldingQueueFixture(
   }
 }
 
-async function createBlankWorkspaceFixture(apiCtx, { title }) {
+async function createEmptySessionFixture(apiCtx, { title }) {
   const target = await resolveWorkspaceCatalogTarget(apiCtx)
+  const placement = await resolveSessionPlacement(apiCtx)
   const state = {
     apiCtx,
     space: null,
+    sessionId: null,
     threadId: null,
   }
   try {
-    state.space = await createWorkspaceSpace(apiCtx, {
-      title,
-      defaultAgentName: target.agent.name,
-      defaultYoloEnabled: false,
-      userId: await authenticatedApiUserId(apiCtx),
+    state.space = await createChatSpace(apiCtx, { title })
+    const created = await createChatSpaceSession(apiCtx, state.space.id, {
+      idempotencyKey: cid(),
+      title: `empty session ${title}`,
+      environmentId: placement.environmentId,
+      cwd: placement.cwd,
+      agentId: target.agent.id,
+      contents: null,
     })
+    state.sessionId = String(created.sessionId)
+    state.threadId = String(created.threadId)
     return {
       ...state,
       dispose: () => cleanupWorkspaceFixtureState(state),
@@ -1109,6 +1123,7 @@ async function createWorkspaceDurableHistoryFixture(
     'durable history messages required',
   )
   const target = await resolveWorkspaceCatalogTarget(apiCtx)
+  const placement = await resolveSessionPlacement(apiCtx)
   const state = {
     apiCtx,
     space: null,
@@ -1116,17 +1131,14 @@ async function createWorkspaceDurableHistoryFixture(
     threadId: null,
   }
   try {
-    state.space = await createWorkspaceSpace(apiCtx, {
-      title,
-      defaultAgentName: target.agent.name,
-      defaultYoloEnabled: false,
-      userId: await authenticatedApiUserId(apiCtx),
-    })
-    const created = await createWorkspaceSession(apiCtx, state.space.id, {
+    state.space = await createChatSpace(apiCtx, { title })
+    const created = await createChatSpaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
-      message: [{ type: 'TEXT', text: messages[0] }],
-      modelSelection: target.model,
-      yoloEnabled: false,
+      title: messages[0],
+      environmentId: placement.environmentId,
+      cwd: placement.cwd,
+      agentId: target.agent.id,
+      contents: [{ type: 'TEXT', text: messages[0] }],
     })
     state.threadId = String(created.threadId)
     state.sessionId = String(created.sessionId)
@@ -1134,16 +1146,16 @@ async function createWorkspaceDurableHistoryFixture(
       let accepted
       for (let attempt = 0; attempt < 5; attempt += 1) {
         if (attempt > 0) await sleep(80)
-        await waitForQuiescentThread(apiCtx, state.threadId, {
-          timeoutMs: 30_000,
-          intervalMs: 50,
-        }).catch(() => {})
         try {
-          accepted = await acceptCommandBatch(apiCtx, {
-            target: threadTarget({
-              threadId: state.threadId,
-            }),
-            commands: [userMessageCommand(message, cid())],
+          const idle = await waitForQuiescentThread(apiCtx, state.threadId, {
+            timeoutMs: 30_000,
+            intervalMs: 50,
+          })
+          accepted = await submitTurn(apiCtx, state.threadId, {
+            idempotencyKey: cid(),
+            expectedHeadEntryId: idle.headEntryId,
+            agentId: target.agent.id,
+            contents: [{ type: 'TEXT', text: message }],
           })
           break
         } catch (error) {

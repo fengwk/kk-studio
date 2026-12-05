@@ -143,8 +143,7 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
   private static final String ROOT_PAYLOAD_JSON =
       """
       {"settings": {"agentName": "lifecycle-test", "execution": \
-      {"driver": "builtin", "settings": {"modelName": "gpt-test", "variant": "default"}}, \
-      "environmentName": null}}
+      {"driver": "builtin", "settings": {"modelName": "gpt-test", "variant": "default"}}}}
       """;
 
   private void seedDueThreadWork() {

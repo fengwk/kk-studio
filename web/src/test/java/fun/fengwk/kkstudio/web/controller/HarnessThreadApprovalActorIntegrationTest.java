@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.controller;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -36,6 +37,7 @@ class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
   private static final String THREAD = "00000000-0000-0000-0000-0000000000a1";
   private static final String INVOCATION = "00000000-0000-0000-0000-0000000000a2";
   private static final String DECISION_ID = "00000000-0000-0000-0000-0000000000d1";
+  private static final String TURN = "00000000-0000-0000-0000-000000000002";
 
   @Autowired private MockMvc mockMvc;
   @MockitoSpyBean private HarnessVisibility visibility;
@@ -70,13 +72,15 @@ class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
                         + DECISION_ID
+                        + "\",\"turnId\":\""
+                        + TURN
                         + "\",\"actor\":\"forged\",\"reason\":null}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.status").value(400))
         .andExpect(jsonPath("$.code").value("validation"))
         .andExpect(jsonPath("$.type").value("about:blank"))
-        .andExpect(jsonPath("$.code").value("validation"))
         .andExpect(jsonPath("$.detail").value("actor is not allowed"));
+    verify(visibility).requireThread(any(), eq(UUID.fromString(THREAD)));
   }
 
   /** 合法形状也必须通过归属准入；不存在的 Thread 返回统一的 404，不回显目标 ID。 */
@@ -91,6 +95,8 @@ class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
                         + DECISION_ID
+                        + "\",\"turnId\":\""
+                        + TURN
                         + "\",\"reason\":null}"))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.status").value(404))

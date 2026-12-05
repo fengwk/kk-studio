@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest.Execution;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
@@ -623,7 +622,7 @@ public final class EnvironmentDaemonServer
             .setArgumentsJson(request.call().argumentsJson())
             .setTimeoutMillis(request.timeout().toMillis())
             .setMaxOutputBytes(currentSettings.maxOutputBytes())
-            .setImageInputTier(invokeImageInputTier(descriptor.id(), currentSettings));
+            .setImageInputTier(invokeImageInputTier(request, currentSettings));
     Execution execution = request.execution();
     if (execution != null) {
       invoke.setExecution(
@@ -649,17 +648,22 @@ public final class EnvironmentDaemonServer
   }
 
   /**
-   * INVOKE 的图片档位：受信能力 {@link EnvironmentCapabilityIds#FS_READ} 读图固定使用协议 {@code
-   * P1080}，其余能力沿用当前系统图片档位。
-   *
-   * <p>调用方传入的 descriptor 已在 {@link #invoke} 中与 {@link EnvironmentCapabilityCatalog} 核对，因此此处按
-   * canonical capability 身份判定，不依赖调用方自报的展示标识。
+   * {@code fs.read} uses the tier frozen with the model call. Other capabilities keep the live
+   * system tier. A read without a frozen tier retains the historical 1080P behavior.
    */
   private static ImageInputTier invokeImageInputTier(
-      EnvironmentCapabilityId capabilityId, EnvironmentServerSettings currentSettings) {
-    return EnvironmentCapabilityIds.FS_READ.equals(capabilityId)
-        ? ImageInputTier.P1080
-        : currentSettings.imageInputTier();
+      EnvironmentCapabilityExecutionRequest request, EnvironmentServerSettings currentSettings) {
+    if (!EnvironmentCapabilityIds.FS_READ.equals(request.descriptor().id())) {
+      return currentSettings.imageInputTier();
+    }
+    String frozen = request.imageInputTier();
+    if ("720P".equals(frozen)) {
+      return ImageInputTier.P720;
+    }
+    if ("ORIGINAL".equals(frozen)) {
+      return ImageInputTier.ORIGINAL;
+    }
+    return ImageInputTier.P1080;
   }
 
   @Override

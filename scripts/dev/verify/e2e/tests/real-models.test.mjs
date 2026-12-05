@@ -116,7 +116,7 @@ test('ui-smoke 必须引用共享契约且杜绝硬编码裸露的 MiniMax 供�
 
   // 3. 预检、Agent 配置和 selector 都从已解析的 UI 模型派生。
   assert.match(content, /requireRealUiModel\(args\.backendUrl, args\.realModel\)/)
-  assert.match(content, /settings: \{ modelName: args\.realModel\.modelName, variant: args\.realModel\.variant \}/)
+  assert.match(content, /defaultModelId: realModel\.id, variant: args\.realModel\.variant/)
   assert.match(content, /hasText: `\$\{args\.realModel\.modelName\} \(\$\{args\.realModel\.variant\}\)`/)
 })
 
@@ -149,6 +149,7 @@ test('shared branch, stop and task use the UI-selected model when creating their
   const selected = parseUiArgs(['--real-model', 'openai_responses']).realModel
   const { realModel } = parseApiArgs(['--real-model', selected.idSuffix])
   const stopBeforeExecution = new Error('fixture stops at agent creation')
+  const modelId = '00000000-0000-4000-8000-000000000001'
   // Only return the selected catalog rows; intercept the first write before any model turn.
   for (const id of sharedRealIds.filter((id) => id !== 'tool.read_turn')) {
     await assert.rejects(getCase(id).run({
@@ -158,11 +159,20 @@ test('shared branch, stop and task use the UI-selected model when creating their
           return { json: [{ name: selected.providerName, providerType: selected.providerType, baseUrl: 'http://fixture.invalid', credential: { configured: true } }] }
         }
         if (method === 'GET' && route === '/api/platform/models') {
-          return { json: [{ name: selected.modelName, config: { variants: selected.variants.map((id) => ({ id })) } }] }
+          return { json: [{ id: modelId, name: selected.modelName, config: { variants: selected.variants.map((id) => ({ id })) } }] }
         }
         assert.equal(method, 'POST')
         assert.equal(route, '/api/platform/agents')
-        assert.deepEqual(body.execution.settings, { modelName: selected.modelName, variant: selected.variant })
+        assert.equal(body.driver, 'builtin')
+        assert.equal(body.defaultModelId, modelId)
+        assert.equal(body.variant, selected.variant)
+        assert.deepEqual(body.tools, [])
+        assert.deepEqual(body.skills, [])
+        assert.ok(Array.isArray(body.subagentIds))
+        if (id !== 'real.stop_partial_continue') {
+          assert.ok(!Object.hasOwn(body, 'execution'))
+          assert.ok(!Object.hasOwn(body, 'config'))
+        }
         throw stopBeforeExecution
       },
     }), (error) => error === stopBeforeExecution, id)

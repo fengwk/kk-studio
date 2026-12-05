@@ -188,6 +188,15 @@ public final class HarnessRuntime {
                 .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
   }
 
+  /** Reads the active identity of the exact tool-owning Thread, including delegated children. */
+  public Optional<TurnIdentity> findActiveThreadTurn(UUID threadId) {
+    return store.readSnapshot(
+        tx ->
+            tx.threads()
+                .find(threadId)
+                .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
+  }
+
   /** Discovers roots in the given sessions without taking business row locks. */
   public List<UUID> findExecutionRoots(Collection<UUID> sessionIds) {
     return store.transaction(
@@ -250,6 +259,33 @@ public final class HarnessRuntime {
                 insertPlacement,
                 preflight,
                 driverRegistry));
+  }
+
+  /**
+   * Creates a new idle session from the source turn's visible history. The placement hook runs only
+   * for a new session, after its row exists and before copied entries are retained.
+   */
+  public ThreadState createForkedSession(
+      UUID sessionId,
+      UUID threadId,
+      String sessionName,
+      UUID sourceThreadId,
+      UUID turnEndEntryId,
+      Consumer<UUID> insertPlacement,
+      BiConsumer<UUID, List<Entry>> retainCopied) {
+    Objects.requireNonNull(insertPlacement, "insertPlacement");
+    Objects.requireNonNull(retainCopied, "retainCopied");
+    return store.transaction(
+        tx ->
+            NewExecutionRoots.createForkedSession(
+                tx,
+                sessionId,
+                threadId,
+                sessionName,
+                sourceThreadId,
+                turnEndEntryId,
+                insertPlacement,
+                retainCopied));
   }
 
   /** Creates a same-session execution root at the specified cut and accepts its first turn. */

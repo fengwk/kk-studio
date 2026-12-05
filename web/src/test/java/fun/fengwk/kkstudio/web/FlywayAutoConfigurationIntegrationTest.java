@@ -101,20 +101,25 @@ class FlywayAutoConfigurationIntegrationTest {
               SQLException.class,
               () ->
                   st.executeUpdate(
-                      "insert into model(name,kind,provider_name,config)"
-                          + " values ('missing-wire','MODEL','stub','{}'::jsonb)"));
+                      "insert into model(id,owner_user_id,name,kind,provider_id,config)"
+                          + " values (md5('kkstudio:test:missing-wire')::uuid,"
+                          + " '00000000-0000-0000-0000-000000000001', 'missing-wire', 'MODEL',"
+                          + " md5('kkstudio:fixture:provider:stub')::uuid, '{}'::jsonb)"));
       assertEquals("23514", invalidModel.getSQLState());
       assertTrue(invalidModel.getMessage().contains("ck_model_shape"));
       try {
         assertEquals(
             1,
             st.executeUpdate(
-                "insert into model(name,kind,group_config)"
-                    + " values ('group-without-wire','GROUP','{}'::jsonb)"));
+                "insert into model(id,owner_user_id,name,kind,group_config)"
+                    + " values (md5('kkstudio:test:group-without-wire')::uuid,"
+                    + " '00000000-0000-0000-0000-000000000001', 'group-without-wire', 'GROUP',"
+                    + " '{}'::jsonb)"));
         try (ResultSet group =
             st.executeQuery(
                 "select count(*) from model where name='group-without-wire'"
-                    + " and kind='GROUP' and model_id is null and provider_name is null and config is null")) {
+                    + " and kind='GROUP' and model_id is null and provider_id is null"
+                    + " and config is null")) {
           assertTrue(group.next());
           assertEquals(1L, group.getLong(1));
         }
@@ -138,9 +143,12 @@ class FlywayAutoConfigurationIntegrationTest {
           st.executeQuery(
               "select count(*) from information_schema.tables"
                   + " where table_schema = 'public' and table_type = 'BASE TABLE'"
-                  + " and table_name in ('cluster_node', 'workspace_member')")) {
+                  + " and table_name in ('cluster_node', 'chat_space_member')")) {
         assertTrue(tables.next());
-        assertEquals(2L, tables.getLong(1), "V1 must create cluster routing and membership tables");
+        assertEquals(
+            2L,
+            tables.getLong(1),
+            "V1 must create cluster routing and chat-space membership tables");
       }
     }
   }

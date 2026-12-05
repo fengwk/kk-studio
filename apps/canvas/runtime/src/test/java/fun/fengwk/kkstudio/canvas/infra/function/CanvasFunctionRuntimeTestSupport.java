@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -43,6 +44,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -126,6 +128,7 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
   @Autowired private Clock clock;
 
   protected CanvasFunctionRunTransactions runtimeTransactions;
+  protected PluginPromptTasks promptTasks;
 
   /** Runtime foundation 使用真实 pin/owner 生命周期，只把 Blob ref_count 释放替换为无副作用替身。 */
   @BeforeEach
@@ -159,6 +162,10 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
       PluginCanvasFunctionCatalogSource catalogSource,
       Clock clock,
       ChatSpaceAccess chatSpaceAccess) {
+    promptTasks = mock(PluginPromptTasks.class);
+    @SuppressWarnings("unchecked")
+    ObjectProvider<PluginPromptTasks> promptTaskProvider = mock(ObjectProvider.class);
+    when(promptTaskProvider.getIfAvailable()).thenReturn(promptTasks);
     return new CanvasFunctionRunTransactions(
         canvasStore,
         resourceRepository,
@@ -171,7 +178,8 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
             resourceRepository, pinRepository, mock(CanvasBlobReleaser.class)),
         blobAccess.access(),
         clock,
-        chatSpaceAccess);
+        chatSpaceAccess,
+        promptTaskProvider);
   }
 
   private static ChatSpaceAccess chatSpaceAccess() {

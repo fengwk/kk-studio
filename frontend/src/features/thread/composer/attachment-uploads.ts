@@ -32,14 +32,12 @@ export interface AttachmentUpload {
   previewUrl: string | null
   /** 提交后等待发送结果期间隐藏（发送失败恢复时重新挂载）。 */
   detached: boolean
-  /** 图片输入档位（仅图片有效；读取系统默认设置；其它媒体为 undefined）。 */
+  /** 图片输入档位（仅图片有效；缺省时服务端使用系统默认值）。 */
   imageTier?: ImageInputTier
   originalWidth?: number
   originalHeight?: number
   storedWidth?: number
   storedHeight?: number
-  /** 原始文件仅在当前 composer 生命周期内可用时才能支持重新缩放。 */
-  sourceFileAvailable?: boolean
 }
 
 /** 服务端是否可能已经接受了这次调用：只有确定未被接受的错误才允许丢弃句柄。 */
@@ -124,6 +122,10 @@ export function unknownUploadsAsRecords(scope: string | undefined): AttachmentUp
     previewUrl: null,
     detached: false,
     ...(item.imageTier ? { imageTier: item.imageTier } : {}),
+    ...(item.originalWidth !== undefined ? { originalWidth: item.originalWidth } : {}),
+    ...(item.originalHeight !== undefined ? { originalHeight: item.originalHeight } : {}),
+    ...(item.storedWidth !== undefined ? { storedWidth: item.storedWidth } : {}),
+    ...(item.storedHeight !== undefined ? { storedHeight: item.storedHeight } : {}),
   }))
 }
 

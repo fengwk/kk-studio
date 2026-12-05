@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.builtin.port.PortTestData;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.ExpectedFile;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -326,7 +327,8 @@ class ToolGatewayTest {
         UUID.fromString("00000000-0000-0000-0000-0000000000c4"),
         TurnMediaCapabilities.NONE,
         null,
-        UUID.fromString("00000000-0000-0000-0000-0000000000c5"));
+        UUID.fromString("00000000-0000-0000-0000-0000000000c5"),
+        ImageInputTier.P1080);
   }
 
   /** 测试显式提供的观察者，不代替生产登记实现。 */

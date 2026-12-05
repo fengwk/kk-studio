@@ -73,6 +73,7 @@ import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -1571,7 +1572,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         List.of(binding),
         List.of(),
         null,
-        Map.of("system", "Test system instruction."));
+        Map.of("system", "Test system instruction."),
+        ImageInputTier.P1080);
   }
 
   private static ProviderResponse toolCallResponse(

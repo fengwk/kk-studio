@@ -2,6 +2,7 @@ import type {
   InteractionApproval,
   InteractionDTO,
   InteractionInput,
+  InteractionLocalQuestion,
 } from '@/shared/api/generated/contracts'
 
 /**
@@ -11,18 +12,21 @@ import type {
 export function interactionIdentity(item: InteractionDTO): string {
   return item.type === 'ENVIRONMENT_WAIT'
     ? `environment:${item.rootThreadId}:${item.environmentId}`
-    : `invocation:${item.toolInvocationId}`
+    : `${item.type === 'LOCAL_QUESTION' ? 'local-question' : 'invocation'}:${interactionActionId(item)}`
 }
 
-/**
- * 只保留可操作的人工等待。环境等待是 `(真实执行根, 所需环境)` 聚合，没有可回写的调用，
- * 只在全局待处理页与工具状态行呈现；根面板据此不再重复渲染第二张环境提醒卡。
- */
+/** 可作答或审批的条目身份；环境等待没有回写身份。 */
+export function interactionActionId(item: InteractionDTO): string | null {
+  if (item.type === 'ENVIRONMENT_WAIT') return null
+  return item.type === 'LOCAL_QUESTION' ? item.interactionId : item.toolInvocationId
+}
+
+/** 根面板仅显示可操作的人工等待；环境等待另在工具状态行呈现。 */
 export function manualInteractions(
   items: InteractionDTO[],
-): (InteractionInput | InteractionApproval)[] {
+): (InteractionInput | InteractionApproval | InteractionLocalQuestion)[] {
   return items.filter(
-    (item): item is InteractionInput | InteractionApproval =>
+    (item): item is InteractionInput | InteractionApproval | InteractionLocalQuestion =>
       item.type !== 'ENVIRONMENT_WAIT',
   )
 }

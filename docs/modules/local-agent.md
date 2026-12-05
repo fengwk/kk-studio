@@ -10,10 +10,10 @@ Agent-turn 流的 ACK 表示 Studio 已提交这一事件对应的 Entry、状�
 
 ## 实现位置
 
-[`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动，由 Web 组合根注册。`PostgresqlLocalTurnJournal` 在同一事务验证 READY 路由、锁定 Thread 和私有行，并在提交前复核 Work 租约。增量只聚合到有界私有 checkpoint，用于接管后生成完整的历史消息，不逐条生成 Entry。流正文缺失时保留游标不动，逻辑终态可记录为历史缺口；独立退出回执仍按原代次结算。
+[`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动，由 Web 组合根注册。`PostgresqlLocalTurnJournal` 在同一事务验证 READY 路由、锁定 Thread 和私有行，并在提交前复核 Work 租约。增量在提交游标后通过助手输出实时通道发送，并聚合到有界私有 checkpoint，供断线回读和接管后生成完整的历史消息；不逐条生成 Entry。流正文缺失时保留游标不动，逻辑终态可记录为历史缺口；独立退出回执仍按原代次结算。
 
-挂起原生问题通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。读写都复核冻结 Actor 和当前授权。Stop 后不再接受回答；已派出的操作仍须对账。未证实 steer 的追加由 Studio 排队，进程退出后才恢复收割。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
+挂起的原生问题对原 Actor 显示在会话待办和全局待办，按 `LOCAL_QUESTION` 区别于工具问卷。支持普通回答和拒答；要求保密的问卷只提供拒答，不把秘密写入执行 journal。也可通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。读写都复核冻结 Actor 和当前授权。Stop 后不再接受回答；已派出的操作仍须对账。未证实 steer 的追加由 Studio 排队，进程退出后才恢复收割。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
 
-原生历史绑定只从成功且已确认退出的回合建立。复用还要求线程、Actor、Agent、Environment、cwd、runtime、有效配置指纹及接纳前历史 head 匹配，并有运行时版本证据；没有版本证据时冻结新会话与 reminder。Daemon 端的安全模型、打包路径和调试入口见 [Daemon](daemon.md)。
+原生历史绑定只从成功且已确认退出的回合建立；Stop 清除绑定。接纳时从本节点的 READY Daemon 读取可用的运行时版本，作为有效配置指纹的一部分。版本探测只证明 CLI 可用，不证明某个原生历史仍可恢复。缺少可恢复性证据时，新开会话并注入 reminder，不传旧原生会话 ID。Daemon 端的安全模型、打包路径和调试入口见 [Daemon](daemon.md)。
 
 上级：[System](../system-design.md)。

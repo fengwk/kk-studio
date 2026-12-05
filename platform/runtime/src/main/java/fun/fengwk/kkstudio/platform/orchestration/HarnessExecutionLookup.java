@@ -6,9 +6,11 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.api.ActiveToolExecution;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.AuthorizationSource;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -50,12 +52,22 @@ class HarnessExecutionLookup implements ExecutionLookup {
         || !access.canUseEnv(actor, environment, current.spaceId())) {
       return Optional.empty();
     }
-    var agent = turn.agent();
-    if (agents
-            .find(agent.agentId())
-            .filter(asset -> agent.ownerId().equals(asset.ownerUserId()))
-            .isEmpty()
-        || !access.canUseAgent(actor, agent.agentId(), current.spaceId())) {
+    var delegated = HarnessTurnAuthorization.delegatedSource(turn);
+    var agentId = turn.agent().agentId();
+    var ownerId = turn.agent().ownerId();
+    if (delegated != null) {
+      var root =
+          HarnessJson.STRICT.readValue(delegated.rootAuthorization(), AuthorizationSource.class);
+      if (!current.spaceId().equals(root.spaceId())
+          || !access.canUseDelegations(delegated.delegations())) {
+        return Optional.empty();
+      }
+      agentId = root.agent().asset().id();
+      ownerId = root.agent().ownerId();
+    }
+    UUID expectedOwner = ownerId;
+    if (agents.find(agentId).filter(asset -> expectedOwner.equals(asset.ownerUserId())).isEmpty()
+        || !access.canUseAgent(actor, agentId, current.spaceId())) {
       return Optional.empty();
     }
     return Optional.of(

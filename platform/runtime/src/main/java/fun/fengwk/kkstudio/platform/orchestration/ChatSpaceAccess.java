@@ -35,6 +35,8 @@ public class ChatSpaceAccess {
 
   public record Qualification(Asset asset, UUID ownerId, Source source) {}
 
+  public record Delegation(UUID ownerId, UUID parentAgentId, UUID subagentId) {}
+
   private final ChatSpaceRelations relations;
   private final StudioUserLock users;
   private final JdbcClient jdbc;
@@ -85,11 +87,55 @@ public class ChatSpaceAccess {
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public List<Qualification> lockUse(
       UUID actor, @Nullable UUID space, Collection<Asset> assets, boolean exclusiveSpace) {
+    return lockUse(actor, space, assets, exclusiveSpace, List.of(), null);
+  }
+
+  /** Also guards the frozen delegation edges of a parent turn, after their assets. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public List<Qualification> lockUse(
+      UUID actor,
+      @Nullable UUID space,
+      Collection<Asset> assets,
+      boolean exclusiveSpace,
+      List<Delegation> delegations) {
+    return lockUse(actor, space, assets, exclusiveSpace, delegations, null);
+  }
+
+  /** Locks both memberships before target assets and the source placement. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public void lockFork(
+      UUID actor, UUID sourceSpace, UUID sourceSession, UUID targetSpace, UUID targetEnvironment) {
+    lockUse(
+        actor,
+        targetSpace,
+        List.of(new Asset(AssetKind.ENVIRONMENT, targetEnvironment)),
+        true,
+        List.of(),
+        sourceSpace);
+    relations
+        .lockPlacement(sourceSpace, ItemKind.SESSION, sourceSession)
+        .orElseThrow(ChatSpaceAccess::notFound);
+  }
+
+  private List<Qualification> lockUse(
+      UUID actor,
+      @Nullable UUID space,
+      Collection<Asset> assets,
+      boolean exclusiveSpace,
+      List<Delegation> delegations,
+      @Nullable UUID sourceSpace) {
     if (!enabled(actor) || (space != null && relations.membership(space, actor).isEmpty())) {
       throw notFound();
     }
     var ordered = new LinkedHashMap<Asset, UUID>();
-    assets.stream()
+    Stream.concat(
+            assets.stream(),
+            delegations.stream()
+                .flatMap(
+                    edge ->
+                        Stream.of(
+                            new Asset(AssetKind.AGENT, edge.parentAgentId()),
+                            new Asset(AssetKind.AGENT, edge.subagentId()))))
         .distinct()
         .sorted(Comparator.comparing(Asset::kind).thenComparing(asset -> asset.id().toString()))
         .forEach(
@@ -101,9 +147,19 @@ public class ChatSpaceAccess {
         .distinct()
         .sorted(Comparator.comparing(UUID::toString))
         .forEach(id -> accounts.put(id, users.shareEnabled(id)));
-    if (!accounts.get(actor)
-        || (space != null && relations.lockMembership(space, actor, exclusiveSpace).isEmpty())) {
+    if (!accounts.get(actor)) {
       throw notFound();
+    }
+    var spaces =
+        Stream.of(space, sourceSpace)
+            .filter(id -> id != null)
+            .distinct()
+            .sorted(Comparator.comparing(UUID::toString))
+            .toList();
+    for (UUID id : spaces) {
+      if (relations.lockMembership(id, actor, exclusiveSpace && id.equals(space)).isEmpty()) {
+        throw notFound();
+      }
     }
     var qualifications = new ArrayList<Qualification>();
     for (var entry : ordered.entrySet()) {
@@ -122,6 +178,21 @@ public class ChatSpaceAccess {
               state.ownerUserId(),
               actor.equals(state.ownerUserId()) ? Source.OWNED : Source.SHARED));
     }
+    // Guard edges after their assets and before any share relation.
+    for (var edge :
+        delegations.stream()
+            .distinct()
+            .sorted(
+                Comparator.comparing((Delegation edge) -> edge.parentAgentId().toString())
+                    .thenComparing(edge -> edge.subagentId().toString()))
+            .toList()) {
+      if (!edge.ownerId().equals(ordered.get(new Asset(AssetKind.AGENT, edge.parentAgentId())))
+          || !edge.ownerId().equals(ordered.get(new Asset(AssetKind.AGENT, edge.subagentId())))
+          || !edgeExists(edge, true)) {
+        throw notFound();
+      }
+    }
+    qualifications.removeIf(qualification -> !assets.contains(qualification.asset()));
     // All asset rows precede all share rows, including when both Environment and Agent are used.
     for (var qualification : qualifications) {
       var asset = qualification.asset();
@@ -161,6 +232,28 @@ public class ChatSpaceAccess {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public boolean isMember(UUID actor, UUID space) {
     return enabled(actor) && relations.membership(space, actor).isPresent();
+  }
+
+  /** Read-only edge revalidation for an already admitted execution. */
+  public boolean canUseDelegations(List<Delegation> edges) {
+    return edges.stream()
+        .allMatch(
+            edge ->
+                activeOwnedAgent(edge.ownerId(), edge.parentAgentId())
+                    && activeOwnedAgent(edge.ownerId(), edge.subagentId())
+                    && edgeExists(edge, false));
+  }
+
+  private boolean activeOwnedAgent(UUID owner, UUID agent) {
+    return agents
+        .find(agent)
+        .filter(
+            state -> owner.equals(state.ownerUserId()) && !state.archived() && state.ownerEnabled())
+        .isPresent();
+  }
+
+  private boolean edgeExists(Delegation edge, boolean lock) {
+    return agents.hasDelegation(edge.ownerId(), edge.parentAgentId(), edge.subagentId(), lock);
   }
 
   private boolean enabled(UUID user) {

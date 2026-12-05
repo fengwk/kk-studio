@@ -13,9 +13,38 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
+import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
@@ -34,7 +63,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -53,6 +85,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @Autowired private IdeBrowserUseClient browserUseClient;
   @Autowired private StudioAccountService accounts;
   @Autowired private JdbcClient jdbc;
+  @Autowired private HarnessRuntime runtime;
+  @Autowired private ChatSpaceService chatSpaces;
 
   @BeforeEach
   void resolveAdminId() {
@@ -107,6 +141,62 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(
         "INVALID_FRAME", MAPPER.readTree(missingIdCollector.nextText()).path("code").asText());
     assertTrue(missingIdCollector.awaitEventsEnd());
+
+    FrameCollector unknownCollector = new FrameCollector();
+    MuxWebSocketTestClient unknownSocket = connect(unknownCollector);
+    assertConnected(unknownCollector);
+    unknownSocket
+        .sendText(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"unknown-kind\",\"id\":\"11111111-1111-1111-1111-111111111111\"}}",
+            true)
+        .get(10, TimeUnit.SECONDS);
+    assertEquals(
+        "INVALID_FRAME", MAPPER.readTree(unknownCollector.nextText()).path("code").asText());
+    assertTrue(unknownCollector.awaitEventsEnd());
+  }
+
+  @Test
+  void chatSpaceChangeNotifiesScopedAndListResourcesOverRealJetty() throws Exception {
+    ChatSpaceService.Space space = chatSpaces.create(adminId, "WebSocket notifications");
+    FrameCollector collector = new FrameCollector();
+    MuxWebSocketTestClient socket = connect(collector);
+    assertConnected(collector);
+
+    socket
+        .sendText(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+                + space.id()
+                + "\"}}",
+            true)
+        .get(10, TimeUnit.SECONDS);
+    assertEquals(
+        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+            + space.id()
+            + "\"},\"cursor\":\"0\"}",
+        collector.nextText());
+
+    socket
+        .sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\"}}", true)
+        .get(10, TimeUnit.SECONDS);
+    assertEquals(
+        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-spaces\"},\"cursor\":\"0\"}",
+        collector.nextText());
+
+    chatSpaces.rename(adminId, space.id(), space.version(), "Renamed notifications");
+
+    JsonNode scoped = MAPPER.readTree(collector.nextText());
+    JsonNode list = MAPPER.readTree(collector.nextText());
+    assertEquals("event", scoped.path("type").asText());
+    assertEquals("changed", scoped.path("name").asText());
+    assertEquals("chat-space", scoped.path("resource").path("kind").asText());
+    assertEquals(space.id().toString(), scoped.path("resource").path("id").asText());
+    assertEquals(MAPPER.createObjectNode(), scoped.path("data"));
+    assertEquals("event", list.path("type").asText());
+    assertEquals("changed", list.path("name").asText());
+    assertEquals("chat-spaces", list.path("resource").path("kind").asText());
+    assertFalse(list.path("resource").has("id"));
+    assertEquals(MAPPER.createObjectNode(), list.path("data"));
+    socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
   }
 
   @Test
@@ -365,6 +455,461 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
           collector.nextText());
     }
     socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+  }
+
+  @Test
+  void realWebSocketSnapshotHidesPrivateDataAcrossMixedHistorySources() throws Exception {
+    HttpClient http = HttpClient.newHttpClient();
+    var spaceResponse =
+        http.send(
+            adminRequest(uri("/api/chat-spaces"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"title\":\"History privacy\"}"))
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, spaceResponse.statusCode(), spaceResponse.body());
+    UUID space = UUID.fromString(MAPPER.readTree(spaceResponse.body()).path("id").asText());
+    UUID actor =
+        jdbc.sql("select user_id from chat_space_member where chat_space_id = :space")
+            .param("space", space)
+            .query(UUID.class)
+            .single();
+    UUID environment = UUID.randomUUID();
+    jdbc.sql(
+            "insert into environment(id, owner_user_id, name, daemon_config) values (:id, :actor, 'History host', '{}'::jsonb)")
+        .param("id", environment)
+        .param("actor", actor)
+        .update();
+    UUID threadId = UUID.randomUUID();
+    UUID sessionId = UUID.randomUUID();
+    UUID rootId = UUID.randomUUID();
+    jdbc.sql(
+            "insert into harness_session(id, name, created_at) values (:id, 'History', current_timestamp)")
+        .param("id", sessionId)
+        .update();
+    jdbc.sql(
+            """
+        insert into chat_space_item(chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+        values (:space, 0, :session, :environment, '/history', :actor)
+        """)
+        .param("space", space)
+        .param("session", sessionId)
+        .param("environment", environment)
+        .param("actor", actor)
+        .update();
+    var settings = new BranchSettings("history-agent", new ExecutionSelection("local", "{}"));
+    var codec = new HistoryEntryPayloadJsonCodec();
+    UUID systemId = UUID.randomUUID();
+    UUID turnId = UUID.randomUUID();
+    UUID userId = UUID.randomUUID();
+    UUID assistantId = UUID.randomUUID();
+    UUID endId = UUID.randomUUID();
+    UUID followupStart = UUID.randomUUID();
+    UUID followupMessage = UUID.randomUUID();
+    var historical =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            new TurnIdentity.AgentSnapshot(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "v1",
+                "local",
+                settings,
+                "{\"marker\":\"private frozen snapshot\"}"),
+            null,
+            "test",
+            systemId);
+    var current =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            actor,
+            new TurnIdentity.AgentSnapshot(UUID.randomUUID(), actor, "v2", "local", settings, "{}"),
+            null,
+            "test",
+            endId);
+    var entries =
+        List.of(
+            new TestHistoryEntry(rootId, null, new RootPayload(settings)),
+            new TestHistoryEntry(
+                systemId,
+                rootId,
+                new SystemPayload(
+                    Map.of("agent", "private system instruction"), List.of(), List.of(), true)),
+            new TestHistoryEntry(
+                turnId,
+                systemId,
+                new TurnStartPayload(
+                    TurnStartReason.INPUT,
+                    settings,
+                    threadId,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    historical)),
+            new TestHistoryEntry(
+                userId,
+                turnId,
+                new MessagePayload(
+                    AgentMessage.user("shared question"),
+                    null,
+                    null,
+                    "private injected context",
+                    List.of())),
+            new TestHistoryEntry(
+                assistantId,
+                userId,
+                new MessagePayload(
+                    new AgentMessage(
+                        AgentMessageRole.ASSISTANT,
+                        List.of(new TextMessageContent("shared answer"))),
+                    new AssistantMessageMetadata(
+                        GenerationStopReason.COMPLETE,
+                        new ModelUsage(1, 1, 0, 0, Map.of(), null, null),
+                        null,
+                        ModelSelection.model("test-model", "default"),
+                        null,
+                        null),
+                    null,
+                    null,
+                    List.of(
+                        new NativeToolCall(
+                            "shell",
+                            "private native input",
+                            "private native output",
+                            "completed",
+                            0,
+                            List.of("private path"))))),
+            new TestHistoryEntry(
+                endId,
+                assistantId,
+                new TurnEndPayload(turnId, TurnEndOutcome.COMPLETED, false, null, null)),
+            new TestHistoryEntry(
+                followupStart,
+                endId,
+                new TurnStartPayload(
+                    TurnStartReason.INPUT,
+                    settings,
+                    threadId,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    current)),
+            new TestHistoryEntry(
+                followupMessage,
+                followupStart,
+                new MessagePayload(AgentMessage.user("shared follow-up"), null, null)));
+    for (TestHistoryEntry entry : entries) {
+      String payload = codec.encodeNode(entry.payload()).toString();
+      jdbc.sql(
+              "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at) "
+                  + "values (:id, :sessionId, :parentId, :type, cast(:payload as jsonb), clock_timestamp())")
+          .param("id", entry.id())
+          .param("sessionId", sessionId)
+          .param("parentId", entry.parentId())
+          .param("type", entry.payload().type().name())
+          .param("payload", payload)
+          .update();
+    }
+    jdbc.sql(
+            """
+        insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name, root_thread_id,
+            yolo_enabled, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at)
+        values (:thread, :session, :head, repeat('a',64), 'main', :thread, false, 'USER',
+            '{"maxOutputTokens":null,"allowAutoCompaction":true}'::jsonb, 'RUNNABLE', 1, 1, current_timestamp, current_timestamp)
+        """)
+        .param("thread", threadId)
+        .param("session", sessionId)
+        .param("head", followupMessage)
+        .update();
+
+    FrameCollector collector = new FrameCollector();
+    MuxWebSocketTestClient socket = connect(collector);
+    assertConnected(collector);
+    socket
+        .sendText(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+                + threadId
+                + "\"},\"afterEntryId\":\""
+                + rootId
+                + "\"}",
+            true)
+        .get(10, TimeUnit.SECONDS);
+    assertEquals(
+        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+            + threadId
+            + "\"},\"cursor\":\"0\"}",
+        collector.nextText());
+    JsonNode snapshot = MAPPER.readTree(collector.nextText());
+    assertEquals("event", snapshot.path("type").asText(), snapshot::toString);
+    assertEquals("snapshot", snapshot.path("name").asText());
+    assertEquals(
+        threadId.toString(), snapshot.path("data").path("thread").path("threadId").asText());
+    assertEquals(rootId.toString(), snapshot.path("data").path("baseEntryId").asText());
+    assertTrue(snapshot.path("data").path("entries").isArray());
+    assertEquals(7, snapshot.path("data").path("entries").size());
+    String serialized = snapshot.path("data").path("entries").toString();
+    assertTrue(serialized.contains("shared question"));
+    assertTrue(serialized.contains("shared answer"));
+    assertTrue(serialized.contains("shared follow-up"));
+    assertFalse(serialized.contains("private frozen snapshot"));
+    assertFalse(serialized.contains(historical.agent().ownerId().toString()));
+    assertTrue(serialized.contains("Native tool operations: 1"));
+    assertFalse(serialized.contains("private system instruction"));
+    assertFalse(serialized.contains("private injected context"));
+    assertFalse(serialized.contains("private native input"));
+    assertFalse(serialized.contains("private native output"));
+    assertFalse(serialized.contains("private path"));
+    HttpResponse<String> delta =
+        http.send(
+            adminRequest(uri("/api/harness/threads/" + threadId + "?afterEntryId=" + rootId))
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, delta.statusCode());
+    assertEquals(MAPPER.readTree(delta.body()), snapshot.path("data"));
+    socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+  }
+
+  private record TestHistoryEntry(UUID id, UUID parentId, EntryPayload payload) {}
+
+  @Test
+  void subscribeExistingThreadAcknowledgesBeforeDurableCatchUp() throws Exception {
+    // 走真实 HTTP 首载和 WS 续接，验证 ACK 先于权威 snapshot，而不是 Thread version 通知。
+    HttpClient http = HttpClient.newHttpClient();
+    String threadId = createChatSpaceThread("hello");
+    HttpResponse<String> initial =
+        http.send(
+            adminRequest(uri("/api/harness/threads/" + threadId)).GET().build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, initial.statusCode());
+    String base = MAPPER.readTree(initial.body()).path("thread").path("headEntryId").asText();
+    assertEquals(base, UUID.fromString(base).toString());
+
+    FrameCollector collector = new FrameCollector();
+    MuxWebSocketTestClient socket = connect(collector);
+    assertConnected(collector);
+    socket
+        .sendText(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+                + threadId
+                + "\"},\"afterEntryId\":\""
+                + base
+                + "\"}",
+            true)
+        .get(10, TimeUnit.SECONDS);
+
+    assertEquals(
+        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+            + threadId
+            + "\"},\"cursor\":\"0\"}",
+        collector.nextText());
+    JsonNode snapshot = MAPPER.readTree(collector.nextText());
+    assertEquals("event", snapshot.path("type").asText());
+    assertEquals("snapshot", snapshot.path("name").asText());
+    assertFalse(snapshot.has("cursor"));
+    assertEquals(threadId, snapshot.path("data").path("thread").path("threadId").asText());
+    assertEquals(base, snapshot.path("data").path("baseEntryId").asText());
+    assertTrue(snapshot.path("data").path("entries").isArray());
+    socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+
+    // Compare actual JSON types, not asText(): the browser requires decimal strings for bigint.
+    HttpResponse<String> delta =
+        http.send(
+            adminRequest(uri("/api/harness/threads/" + threadId + "?afterEntryId=" + base))
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, delta.statusCode());
+    JsonNode httpSnapshot = MAPPER.readTree(delta.body());
+    assertTrue(httpSnapshot.path("queuedCommands").path(0).path("sequence").isString());
+    assertEquals(httpSnapshot, snapshot.path("data"));
+  }
+
+  /**
+   * 测试意图：真实 Jetty + PG 上，超出本连接单帧 UTF-8 预算的 Thread 快照不再拖垮 socket，而是改发带真实 DTO version 的 {@code
+   * snapshot-ref}；同一物理连接随后仍能收到另一资源的健康快照。
+   */
+  @Test
+  void oversizedThreadSnapshotBecomesSnapshotRefAndKeepsTheRealSocketHealthy() throws Exception {
+    HttpClient http = HttpClient.newHttpClient();
+    String oversizedThread = createChatSpaceThread("o".repeat(20_000));
+    String healthyThread = createChatSpaceThread("hello");
+    JsonNode oversizedSnapshot = getThreadSnapshot(http, oversizedThread);
+    JsonNode healthySnapshot = getThreadSnapshot(http, healthyThread);
+
+    // 预算由真实 HTTP 快照体积推导：健康快照放得下，超限快照严格放不下（不硬编码字节数）。
+    int healthyBytes = utf8(healthySnapshot);
+    int oversizedBytes = utf8(oversizedSnapshot);
+    assertTrue(
+        oversizedBytes > healthyBytes * 2,
+        "the oversized fixture must really be much larger than the healthy one");
+    long maxBytes = healthyBytes + (oversizedBytes - healthyBytes) / 2L;
+    assertTrue(maxBytes > healthyBytes, "the budget must still accept the healthy snapshot");
+    assertTrue(maxBytes < oversizedBytes, "the budget must reject the oversized snapshot");
+    long originalMaxBytes = updateApplicationEventMaxBytes(http, maxBytes);
+    try {
+      FrameCollector collector = new FrameCollector();
+      MuxWebSocketTestClient socket = connect(collector);
+      assertConnected(collector);
+
+      socket.sendText(subscribeThreadFrame(oversizedThread), true).get(10, TimeUnit.SECONDS);
+      assertEquals(subscribedFrame(oversizedThread), collector.nextText());
+
+      JsonNode ref = MAPPER.readTree(collector.nextText());
+      assertEquals("snapshot-ref", ref.path("type").asText());
+      assertEquals("thread", ref.path("resource").path("kind").asText());
+      assertEquals(oversizedThread, ref.path("resource").path("id").asText());
+      // version 是顶层字段且等于权威 HTTP 快照的真实 DTO version，不是合成 cursor。
+      assertEquals(oversizedSnapshot.path("version").asText(), ref.path("version").asText());
+      assertEquals(
+          oversizedSnapshot.path("version").asText(),
+          oversizedSnapshot.path("thread").path("version").asText());
+      assertTrue(ref.path("version").isString());
+      assertFalse(ref.has("name"));
+      assertFalse(ref.has("data"));
+
+      // 同一物理连接继续可用：另一 Thread 的健康快照照常作为普通 event 投递。
+      socket.sendText(subscribeThreadFrame(healthyThread), true).get(10, TimeUnit.SECONDS);
+      assertEquals(subscribedFrame(healthyThread), collector.nextText());
+      JsonNode healthyEvent = MAPPER.readTree(collector.nextText());
+      assertEquals("event", healthyEvent.path("type").asText());
+      assertEquals("snapshot", healthyEvent.path("name").asText());
+      assertEquals(
+          healthyThread, healthyEvent.path("data").path("thread").path("threadId").asText());
+      assertEquals(healthySnapshot, healthyEvent.path("data"));
+      socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+    } finally {
+      updateApplicationEventMaxBytes(http, originalMaxBytes);
+    }
+  }
+
+  private static String subscribeThreadFrame(String threadId) {
+    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+        + threadId
+        + "\"}}";
+  }
+
+  private static String subscribedFrame(String threadId) {
+    return "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+        + threadId
+        + "\"},\"cursor\":\"0\"}";
+  }
+
+  private static int utf8(JsonNode node) {
+    return node.toString().getBytes(StandardCharsets.UTF_8).length;
+  }
+
+  /** Creates a Thread whose Session placement uses ChatSpace rather than P2c Workspace storage. */
+  private String createChatSpaceThread(String userText) {
+    String title = "event-thread-" + UUID.randomUUID();
+    UUID spaceId = chatSpaces.create(adminId, title).id();
+    UUID environmentId = UUID.randomUUID();
+    jdbc.sql(
+            """
+            insert into environment(id, owner_user_id, name, daemon_config)
+            values (:id, :owner, :name, '{}'::jsonb)
+            """)
+        .param("id", environmentId)
+        .param("owner", adminId)
+        .param("name", title)
+        .update();
+
+    UUID sessionId = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
+    UUID commandId = UUID.randomUUID();
+    BranchSettings settings =
+        new BranchSettings(
+            "default-assistant", BuiltinExecution.of(ModelSelection.group("event-test")));
+    runtime.createSession(
+        sessionId,
+        threadId,
+        title,
+        settings,
+        null,
+        placedSessionId ->
+            jdbc.sql(
+                    """
+                    insert into chat_space_item (
+                        chat_space_id, harness_session_id, position, environment_id, cwd,
+                        created_by_user_id)
+                    values (:space, :session, 0, :environment, '/workspace', :creator)
+                    """)
+                .param("space", spaceId)
+                .param("session", placedSessionId)
+                .param("environment", environmentId)
+                .param("creator", adminId)
+                .update(),
+        AcceptancePreflight.IDENTITY);
+    runtime.acceptCommands(
+        new AcceptCommandsCommand(
+            new AcceptCommandsTarget.Thread(threadId),
+            List.of(
+                new NewThreadCommand(
+                    new UserMessageCommandPayload(AgentMessage.user(userText)), commandId))),
+        AcceptancePreflight.IDENTITY);
+    return threadId.toString();
+  }
+
+  private JsonNode getThreadSnapshot(HttpClient http, String threadId) throws Exception {
+    HttpResponse<String> response =
+        http.send(
+            adminRequest(uri("/api/harness/threads/" + threadId))
+                .timeout(Duration.ofSeconds(10))
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, response.statusCode());
+    return MAPPER.readTree(response.body());
+  }
+
+  /**
+   * 通过公开设置端点调整后续连接的发送字节预算：完整回送当前聚合，只改一个 advanced 字段。
+   *
+   * <p>每条连接在建立时冻结当时的设置快照，因此调整必须在 {@link #connect} 之前完成。
+   */
+  private long updateApplicationEventMaxBytes(HttpClient http, long maxBytes) throws Exception {
+    HttpResponse<String> current =
+        http.send(
+            adminRequest(uri("/api/platform/settings"))
+                .timeout(Duration.ofSeconds(10))
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, current.statusCode());
+    ObjectNode body = (ObjectNode) MAPPER.readTree(current.body());
+    // version / createdAt / updatedAt 是只读输出，写请求 DTO 没有这些字段。
+    long version = Long.parseLong(body.get("version").asString());
+    long previousMaxBytes =
+        Long.parseLong(
+            ((ObjectNode) body.get("advanced")).get("applicationEventMaxBytes").asString());
+    body.remove("version");
+    body.remove("createdAt");
+    body.remove("updatedAt");
+    body.put("expectedVersion", Long.toString(version));
+    ((ObjectNode) body.get("advanced")).put("applicationEventMaxBytes", Long.toString(maxBytes));
+
+    HttpResponse<String> response =
+        http.send(
+            adminRequest(uri("/api/platform/settings"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(body.toString()))
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, response.statusCode(), response.body());
+    assertEquals(
+        Long.toString(maxBytes),
+        MAPPER
+            .readTree(response.body())
+            .path("advanced")
+            .path("applicationEventMaxBytes")
+            .asText());
+    return previousMaxBytes;
   }
 
   private ConnectionIdentity assertConnected(FrameCollector collector) throws Exception {

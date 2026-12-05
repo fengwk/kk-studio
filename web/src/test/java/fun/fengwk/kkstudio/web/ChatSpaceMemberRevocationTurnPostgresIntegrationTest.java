@@ -1,11 +1,12 @@
 package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
@@ -14,23 +15,31 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.chatspace.SessionCwdProbe;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,21 +47,28 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Real PostgreSQL ordering contract for Thread command acceptance versus Workspace member
+ * Real PostgreSQL ordering contract for Thread command acceptance versus ChatSpace member
  * revocation.
  */
-class ThreadCommandBatchWorkspaceMemberRevocationPostgresIntegrationTest
-    extends WebPostgresTestSupport {
+class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTestSupport {
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
   private static final long LOCK_WAIT_TIMEOUT_SECONDS = 20;
   private static final String ORIGIN = "http://localhost";
   private static final String PASSWORD = "thread-revoke-http-test-password";
+  private static final String CWD = "/workspace";
+  private static final UUID ENVIRONMENT_ID =
+      UUID.fromString("11111111-1111-4111-8111-111111111111");
 
   @Autowired private WebApplicationContext context;
   @Autowired private StudioAccountFilter filter;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StudioAccountService accounts;
   @Autowired private ObjectMapper mapper;
+  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private ChatSpaceShares chatSpaceShares;
+
+  @MockitoBean private SessionCwdProbe sessionCwdProbe;
+  @MockitoBean private BuiltinHostPreparation hostPreparation;
 
   private MockMvc mvc;
   private Cookie adminCookie;
@@ -80,8 +96,8 @@ class ThreadCommandBatchWorkspaceMemberRevocationPostgresIntegrationTest
       threadBarrier.setAutoCommit(false);
       threadBarrier.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
       try (PreparedStatement lock =
-          threadBarrier.prepareStatement("select id from harness_thread where id = ? for update")) {
-        lock.setObject(1, scenario.threadId());
+          threadBarrier.prepareStatement("select id from environment where id = ? for update")) {
+        lock.setObject(1, ENVIRONMENT_ID);
         try (ResultSet result = lock.executeQuery()) {
           assertTrue(result.next());
         }
@@ -92,40 +108,38 @@ class ThreadCommandBatchWorkspaceMemberRevocationPostgresIntegrationTest
           requests.submit(
               () ->
                   mvc.perform(
-                          post(commandPath(scenario.threadId()))
+                          post(turnPath(scenario.threadId()))
                               .cookie(scenario.memberCookie())
                               .header("Origin", ORIGIN)
                               .header("Idempotency-Key", idempotencyKey.toString())
                               .contentType("application/json")
-                              .content(commandBody(idempotencyKey)))
+                              .content(appendBody(scenario.turnId())))
                       .andReturn());
-      int commandPid = awaitBlockedQuery("harness_thread%for update", threadBarrierPid);
+      int commandPid = awaitBlockedQuery("from environment where id =", threadBarrierPid);
 
       revoke =
           requests.submit(
               () ->
                   mvc.perform(
-                          delete(memberPath(scenario.workspaceId(), scenario.memberId()))
+                          delete(memberPath(scenario.spaceId(), scenario.memberId()))
                               .cookie(adminCookie)
                               .header("Origin", ORIGIN))
                       .andReturn());
-      awaitBlockedQuery("delete from workspace_member", commandPid);
+      awaitBlockedQuery("from chat_space where id =", commandPid);
 
       threadBarrier.commit();
       assertEquals(
-          202,
+          200,
           command.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS).getResponse().getStatus());
       assertEquals(
-          204, revoke.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS).getResponse().getStatus());
+          200, revoke.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS).getResponse().getStatus());
       assertMembershipRemoved(scenario);
       assertAcceptedCommand(scenario.threadId(), before, idempotencyKey);
       ThreadState after = threadState(scenario.threadId());
       assertEquals(before.nextCommandSequence() + 1, after.nextCommandSequence());
-      assertEquals(before.version() + 1, after.version());
+      assertEquals(before.version() + 2, after.version());
       assertEquals(before.commandCount() + 1, after.commandCount());
-      assertEquals(before.entryCount(), after.entryCount());
-      assertEquals(before.headEntryId(), after.headEntryId());
-      assertEquals(before.threadWakeVersion() + 1, after.threadWakeVersion());
+      assertRevocationStoppedTurn(before, after);
     } finally {
       if (command != null && !command.isDone()) {
         command.cancel(true);
@@ -155,8 +169,8 @@ class ThreadCommandBatchWorkspaceMemberRevocationPostgresIntegrationTest
       membershipBarrier.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
       try (PreparedStatement lock =
           membershipBarrier.prepareStatement(
-              "select user_id from workspace_member where workspace_id = ? and user_id = ? for update")) {
-        lock.setObject(1, scenario.workspaceId());
+              "select user_id from chat_space_member where chat_space_id = ? and user_id = ? for update")) {
+        lock.setObject(1, scenario.spaceId());
         lock.setObject(2, scenario.memberId());
         try (ResultSet result = lock.executeQuery()) {
           assertTrue(result.next());
@@ -167,34 +181,38 @@ class ThreadCommandBatchWorkspaceMemberRevocationPostgresIntegrationTest
           requests.submit(
               () ->
                   mvc.perform(
-                          delete(memberPath(scenario.workspaceId(), scenario.memberId()))
+                          delete(memberPath(scenario.spaceId(), scenario.memberId()))
                               .cookie(adminCookie)
                               .header("Origin", ORIGIN))
                       .andReturn());
-      int revokePid = awaitBlockedQuery("delete from workspace_member", membershipBarrierPid);
+      int revokePid = awaitBlockedQuery("delete from chat_space_member", membershipBarrierPid);
 
       UUID idempotencyKey = UUID.randomUUID();
       command =
           requests.submit(
               () ->
                   mvc.perform(
-                          post(commandPath(scenario.threadId()))
+                          post(turnPath(scenario.threadId()))
                               .cookie(scenario.memberCookie())
                               .header("Origin", ORIGIN)
                               .header("Idempotency-Key", idempotencyKey.toString())
                               .contentType("application/json")
-                              .content(commandBody(idempotencyKey)))
+                              .content(appendBody(scenario.turnId())))
                       .andReturn());
-      awaitBlockedQuery("workspace_member%for share", revokePid);
+      awaitBlockedQuery("from chat_space where id =", revokePid);
 
       membershipBarrier.commit();
       assertEquals(
-          204, revoke.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS).getResponse().getStatus());
+          200, revoke.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS).getResponse().getStatus());
       assertEquals(
           404,
           command.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS).getResponse().getStatus());
       assertMembershipRemoved(scenario);
-      assertEquals(before, threadState(scenario.threadId()));
+      ThreadState after = threadState(scenario.threadId());
+      assertEquals(before.nextCommandSequence(), after.nextCommandSequence());
+      assertEquals(before.commandCount(), after.commandCount());
+      assertEquals(before.version() + 1, after.version());
+      assertRevocationStoppedTurn(before, after);
       assertEquals(
           0,
           jdbc.queryForObject(
@@ -218,41 +236,62 @@ class ThreadCommandBatchWorkspaceMemberRevocationPostgresIntegrationTest
     String username = "thread-revoke-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, PASSWORD, StudioRole.USER);
     Cookie memberCookie = cookie(accounts.login(username, PASSWORD).token());
-    JsonNode workspace =
-        json(
-            mvc.perform(
-                    write(
-                        post("/api/admin/workspaces"),
-                        UUID.randomUUID().toString(),
-                        "{\"title\":\"Thread race\",\"rootFolderName\":\"Root\","
-                            + "\"defaultAgentName\":\"default-assistant\"}"))
-                .andExpect(status().isOk())
-                .andReturn());
-    UUID workspaceId = UUID.fromString(workspace.path("id").asText());
-    mvc.perform(admin(put(memberPath(workspaceId, member.id())))).andExpect(status().isNoContent());
+    UUID administratorId = WebAccountTestFixture.adminUserId(jdbc);
+    UUID agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = 'default-assistant'",
+            UUID.class,
+            administratorId);
+    jdbc.update(
+        "insert into environment (id, owner_user_id, name, daemon_config) values (?, ?, 'thread-race', '{\"studioUrl\":\"https://studio.example.com\"}'::jsonb)",
+        ENVIRONMENT_ID,
+        administratorId);
+    var space = chatSpaces.create(administratorId, "Thread race");
+    chatSpaces.putMember(administratorId, space.id(), member.id(), Role.MEMBER);
+    chatSpaceShares.share(administratorId, space.id(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+    chatSpaceShares.share(administratorId, space.id(), AssetKind.AGENT, agentId);
+    when(sessionCwdProbe.probe(EnvironmentId.of(ENVIRONMENT_ID), CWD))
+        .thenReturn(SessionCwdProbe.Outcome.VALID);
 
-    String workspacePath = "/api/workspaces/" + workspaceId;
-    JsonNode tree =
-        json(
-            mvc.perform(get(workspacePath + "/tree").cookie(memberCookie))
-                .andExpect(status().isOk())
-                .andReturn());
-    String folderId = tree.at("/folders/0/id").asText();
+    String sessionBody =
+        mapper.writeValueAsString(
+            Map.of(
+                "title", "Thread session",
+                "environmentId", ENVIRONMENT_ID,
+                "cwd", CWD,
+                "agentId", agentId));
     JsonNode session =
         json(
             mvc.perform(
-                    post(workspacePath + "/sessions")
+                    post("/api/chat-spaces/" + space.id() + "/sessions")
                         .cookie(memberCookie)
                         .header("Origin", ORIGIN)
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType("application/json")
-                        .content(
-                            "{\"folderId\":\"%s\",\"message\":[{\"type\":\"TEXT\",\"text\":\"Initial\"}]}"
-                                .formatted(folderId)))
+                        .content(sessionBody))
                 .andExpect(status().isOk())
                 .andReturn());
     UUID threadId = UUID.fromString(session.path("threadId").asText());
-    return new Scenario(workspaceId, member.id(), memberCookie, threadId);
+    UUID headEntryId =
+        jdbc.queryForObject(
+            "select head_entry_id from harness_thread where id = ?", UUID.class, threadId);
+    when(hostPreparation.prepare(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    MvcResult turnResponse =
+        mvc.perform(
+                post(turnPath(threadId))
+                    .cookie(memberCookie)
+                    .header("Origin", ORIGIN)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType("application/json")
+                    .content(startBody(headEntryId, agentId)))
+            .andReturn();
+    assertEquals(
+        200,
+        turnResponse.getResponse().getStatus(),
+        turnResponse.getResponse().getContentAsString());
+    JsonNode turn = json(turnResponse);
+    UUID turnId = UUID.fromString(turn.path("turnId").asText());
+    return new Scenario(space.id(), member.id(), memberCookie, threadId, turnId);
   }
 
   private void assertAcceptedCommand(UUID threadId, ThreadState before, UUID idempotencyKey) {
@@ -285,12 +324,17 @@ class ThreadCommandBatchWorkspaceMemberRevocationPostgresIntegrationTest
             from harness_thread_command
             where thread_id = ? and sequence = ?
               and applied_entry_id is null
-              and stop_request_id is null
-              and cancelled_at is null
+              and cancelled_at is not null
             """,
             Integer.class,
             threadId,
             sequence));
+  }
+
+  private static void assertRevocationStoppedTurn(ThreadState before, ThreadState after) {
+    assertTrue(after.entryCount() > before.entryCount());
+    assertFalse(before.headEntryId().equals(after.headEntryId()));
+    assertEquals(0, after.threadWakeVersion());
   }
 
   private ThreadState threadState(UUID threadId) {
@@ -334,9 +378,9 @@ class ThreadCommandBatchWorkspaceMemberRevocationPostgresIntegrationTest
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from workspace_member where workspace_id = ? and user_id = ?",
+            "select count(*) from chat_space_member where chat_space_id = ? and user_id = ?",
             Integer.class,
-            scenario.workspaceId(),
+            scenario.spaceId(),
             scenario.memberId()));
   }
 
@@ -388,30 +432,22 @@ class ThreadCommandBatchWorkspaceMemberRevocationPostgresIntegrationTest
     return DriverManager.getConnection(sharedJdbcUrl(), sharedJdbcUsername(), sharedJdbcPassword());
   }
 
-  private MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
-    return request.cookie(adminCookie).header("Origin", ORIGIN);
+  private static String turnPath(UUID threadId) {
+    return "/api/harness/threads/" + threadId + "/turns";
   }
 
-  private MockHttpServletRequestBuilder write(
-      MockHttpServletRequestBuilder request, String key, String body) {
-    return admin(request)
-        .header("Idempotency-Key", key)
-        .contentType("application/json")
-        .content(body);
+  private static String memberPath(UUID spaceId, UUID memberId) {
+    return "/api/chat-spaces/" + spaceId + "/members/" + memberId;
   }
 
-  private static String commandPath(UUID threadId) {
-    return "/api/harness/threads/" + threadId + "/command-batches";
+  private static String startBody(UUID headEntryId, UUID agentId) {
+    return "{\"expectedHeadEntryId\":\"%s\",\"agentId\":\"%s\",".formatted(headEntryId, agentId)
+        + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"Initial turn\"}]}";
   }
 
-  private static String memberPath(UUID workspaceId, UUID memberId) {
-    return "/api/admin/workspaces/" + workspaceId + "/members/" + memberId;
-  }
-
-  private static String commandBody(UUID idempotencyKey) {
-    return "{\"commands\":[{\"type\":\"USER_MESSAGE\",\"idempotencyKey\":\"%s\","
-            .formatted(idempotencyKey)
-        + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"Concurrent input\"}]}]}";
+  private static String appendBody(UUID turnId) {
+    return "{\"turnId\":\"%s\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Concurrent input\"}]}"
+        .formatted(turnId);
   }
 
   private JsonNode json(MvcResult result) throws Exception {
@@ -422,7 +458,8 @@ class ThreadCommandBatchWorkspaceMemberRevocationPostgresIntegrationTest
     return new Cookie(StudioBrowserSession.COOKIE, token);
   }
 
-  private record Scenario(UUID workspaceId, UUID memberId, Cookie memberCookie, UUID threadId) {}
+  private record Scenario(
+      UUID spaceId, UUID memberId, Cookie memberCookie, UUID threadId, UUID turnId) {}
 
   private record ThreadRow(long nextCommandSequence, long version, UUID headEntryId) {}
 

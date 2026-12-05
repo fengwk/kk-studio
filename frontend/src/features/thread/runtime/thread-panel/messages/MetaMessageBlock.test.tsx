@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import { MetaMessageBlock } from '@/features/thread/runtime/thread-panel/messages/MetaMessageBlock'
+import { EntryForkContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
 import type { MetaDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { setLocale } from '@/shared/i18n'
 
@@ -64,6 +65,19 @@ describe('MetaMessageBlock', () => {
     expect(block).not.toHaveAttribute('title')
     expect(document.querySelector('.thread-block-meta'))
       .toHaveAttribute('data-turn-end', 'end-nousage')
+  })
+
+  // The fork action is offered only for a real turn end when the current root supports session forks.
+  it('requests a fork using the turn end entry id', () => {
+    const requestFork = vi.fn()
+    const message: MetaDialogueMessage = {
+      id: 'meta-msg-fork', role: 'meta', kind: 'turn_usage', subjectEntryId: null, text: '',
+      endEntryId: 'turn-end-id', createdAt: 1000,
+    }
+
+    render(<EntryForkContext.Provider value={requestFork}><MetaMessageBlock message={message} /></EntryForkContext.Provider>)
+    fireEvent.click(screen.getByRole('button', { name: '从此处新建会话' }))
+    expect(requestFork).toHaveBeenCalledWith('turn-end-id')
   })
 
   // 意图：无用量占位是本地化文案，不得回落到孤立符号或英文原样。

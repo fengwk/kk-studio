@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -35,7 +36,8 @@ public record ModelRequestSpec(
     List<ToolBinding> toolBindings,
     List<SubagentBinding> subagentBindings,
     ModelGroupExecution groupExecution,
-    Map<String, String> systemSections) {
+    Map<String, String> systemSections,
+    ImageInputTier imageInputTier) {
 
   public ModelRequestSpec {
     providerType = Objects.requireNonNull(providerType, "providerType");
@@ -68,6 +70,7 @@ public record ModelRequestSpec(
     requireUniqueToolBindings(toolBindings);
     requireUniqueSubagentNames(subagentBindings);
     requireConsistentEnvironments(toolBindings);
+    imageInputTier = Objects.requireNonNull(imageInputTier, "imageInputTier");
   }
 
   /** 模型组在指定 durable 成员游标处应使用的执行快照；顶层字段被替换为该成员的真实身份。 */
@@ -88,7 +91,8 @@ public record ModelRequestSpec(
         toolBindings,
         subagentBindings,
         groupExecution,
-        systemSections);
+        systemSections,
+        imageInputTier);
   }
 
   private static void requireUniqueToolBindings(List<ToolBinding> toolBindings) {

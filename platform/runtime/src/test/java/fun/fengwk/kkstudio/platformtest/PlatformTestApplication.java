@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.HeadBucketResponse;
@@ -20,7 +21,13 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.ToStringSerializer;
 
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 
 import java.time.Duration;
 
@@ -54,6 +61,28 @@ public class PlatformTestApplication {
         .disable(DateTimeFeature.READ_DATE_TIMESTAMPS_AS_NANOSECONDS)
         .addModule(longToStringModule)
         .build();
+  }
+
+  /** Platform 测试保留真实的个人资产授权，不装配 ChatSpace 共享关系。 */
+  @Bean
+  ChatSpaceAccess chatSpaceAccess(
+      ChatSpaceRelations relations,
+      StudioUserLock users,
+      JdbcClient jdbc,
+      EnvironmentAccessQuery environments,
+      AgentAccessQuery agents) {
+    return new ChatSpaceAccess(relations, users, jdbc, environments, agents);
+  }
+
+  @Bean
+  ChatSpaceRelations chatSpaceRelations() {
+    return mock(ChatSpaceRelations.class);
+  }
+
+  /** 插件执行目录由 Web 组合根装配；Platform 测试宿主不执行插件调用。 */
+  @Bean
+  PluginCatalogRuntime pluginCatalogRuntime() {
+    return mock(PluginCatalogRuntime.class);
   }
 
   /** 使用真实事务通知发布器，使 settings 写入与通知共用 PostgreSQL 事务。 */

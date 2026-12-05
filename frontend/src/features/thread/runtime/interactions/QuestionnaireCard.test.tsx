@@ -83,6 +83,35 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     } as never))
   })
 
+  it('submits Local answers against the original turn, question and native item IDs', async () => {
+    const submit = vi.spyOn(interactionService, 'submitLocalQuestion').mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    render(
+      <QuestionnaireCard
+        interactionId="local-item"
+        threadId="thread-1"
+        localQuestion={{ turnId: 'local-turn', questionId: 'native-question' }}
+        argumentsJson={JSON.stringify({ questions: [
+          { id: 'native-choice', question: 'Pick one', options: [{ label: 'Yes' }], allowOther: false },
+          { id: 'native-text', question: 'Explain', options: [{ label: 'Context' }], allowOther: true },
+        ] })}
+      />,
+      { wrapper },
+    )
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
+    await user.click(screen.getByRole('radio', { name: 'Yes' }))
+    await user.type(screen.getByRole('textbox', { name: 'Explain' }), 'Context')
+    await user.click(screen.getByRole('button', { name: '提交回答' }))
+    await waitFor(() => expect(submit).toHaveBeenCalledWith('thread-1', 'local-turn', {
+      questionId: 'native-question',
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+      answer: { kind: 'answered', answers: {
+        'native-choice': { selected: ['Yes'] },
+        'native-text': { text: 'Context' },
+      } },
+    }))
+  })
+
   it('单选选项是单选组里唯一 Tab 停靠点，方向键移动焦点，空格与回车完成选择', async () => {
     const user = userEvent.setup()
     renderCard({ argumentsJson: SINGLE_ARGUMENTS })

@@ -63,7 +63,6 @@ final class ModelTerminalCommitter {
   ModelTerminalCommitter(
       HarnessStore store,
       BuiltinStore builtinStore,
-      ModelGateway gateway,
       ModelProcessorConfig config,
       ClaimedWork claim,
       UUID threadId,
@@ -89,7 +88,6 @@ final class ModelTerminalCommitter {
         new ModelGroupFailureCommitter(
             this.store,
             builtinStore,
-            Objects.requireNonNull(gateway, "gateway"),
             config,
             this.claim,
             threadId,

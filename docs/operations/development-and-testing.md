@@ -92,6 +92,7 @@ Vite 默认只监听 `127.0.0.1` 并使用自带 Host allowlist。需要容器�
 | 空库启动与基线不一致数据库的拒绝验收（classpath 模式） | `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am test -Dtest=WebApplicationStartupSubprocessTest -Dsurefire.failIfNoSpecifiedTests=false` |
 | 当前启动验收（Fat JAR 产物模式） | 同上追加 `'-Dkkstudio.startup.test.jar=<absolute web/target/kk-studio-web-<version>.jar>'`；两种模式都要求全部用例真实通过 |
 | Studio 与 Daemon 的 Mux IDE 跨语言测试 | 从仓库根目录使用 JDK 21 编译 Go transport 测试 peer，并执行 Java 测试：`peer_dir=$(mktemp -d); trap 'rm -rf "$peer_dir"' EXIT; (cd daemon && CGO_ENABLED=0 go test -c ./internal/transport -o "$peer_dir/peer"); IDE_MUX_TEST_PEER="$peer_dir/peer" env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl platform/daemon-server -am test -Dtest=GoldenTest,SessionTest,SessionRevisionTest,SessionWireTest,ControlProtocolCodecTest,MuxIdeCrossLanguageTest -Dsurefire.failIfNoSpecifiedTests=false`。该测试覆盖真实 Java ↔ Go Noise Mux 与 IDE 数据交换，不覆盖生产注册准入。 |
+| Web → Local Worker → PostgreSQL → Go Daemon（A1 假 CLI，默认跳过） | 设置 `KK_LOCALAGENT_PRODUCTION_TEST=1` 和 `KK_LOCALAGENT_TEST_NODE=<absolute-Node-24-binary>`，安装 `daemon/localagent-bridge` 的锁定依赖后运行 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am test -Dtest=LocalTurnProductionChainTest -Dsurefire.failIfNoSpecifiedTests=false`。测试使用 Docker PostgreSQL，覆盖待办、回答、未证实可恢复时新开会话、Stop 与确认退出，不调用真实 CLI。 |
 | Daemon IDE 协议与视图生命周期 | `cd daemon && CGO_ENABLED=0 go test ./internal/protocol ./internal/ide`；扩展宿主测试运行 `node --test daemon/ide-extension/extension.test.cjs` |
 | Studio → Daemon → code-server 真实链路（需 Docker、受管 code-server 发行目录；默认跳过） | `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am test -Dtest=IdeProductionChainAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false -Dkk-studio.it.ide.node=<absolute-Node-24-binary> -Dkk-studio.it.ide.code-server-release=<absolute-release-dir>`；追加 `-Dkk-studio.it.ide.playwright-module=<absolute-Playwright-module>` 运行真实 Chromium，再追加 `-Dkk-studio.it.ide.records-dir=<private-records-dir>` 保留日志；未设置发行目录时整组跳过 |
 | IDE 后端快照与服务定向测试 | `env JAVA_HOME="$JAVA_HOME_21" mvn -pl apps/ide -am test -Dtest=IdeViewSnapshotStoreTest,IdeViewServiceTest` |
@@ -466,7 +467,7 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 | `--real` | 启用可能计费的真实 Provider case；默认同步并检查全部四组完整 `TEST_*_BASE_URL` / `TEST_*_API_KEY` |
 | `--real-model <idSuffix>` | 隐含 `--real`，只同步并检查所选模型对应的一组 credential pair，并将所选模型用于真实模型 case，包括 UI、stop、branch 与 Tool；可用值见「真实 Provider 与付费边界」。该选择不绕过 Tool、UI、存储等 capability 前置条件 |
 | `--results-only` | 隔离付费验收只保留固定 case ID、状态、耗时和计数；须与真实模式并用，可叠加 `--ui` |
-| `--with-tools` | 启用 Daemon/Tool case；`daemon.ready` 校验能力目录，包括 `find` 对应的 `fs.find-files` |
+| `--with-tools` | 启动 Daemon，启用依赖 READY Environment 的 case（包含 ChatSpace 会话创建及 cwd 探测）；`daemon.ready` 校验能力目录，包括 `find` 对应的 `fs.find-files` |
 | `--with-branch` | 启用 branch case，并自动打开 `--real`；与 `--real-model` 并用时 branch 使用所选模型 |
 | `--with-canvas-storage` | 打开附件存储用例的能力门槛，不隐含 `--real`。`real.image_input.*` 另需 `--real`，`tool.read_turn` 还需 `--with-tools`；默认 L1 的 Session/Canvas Blob 契约不需要此开关 |
 | `--with-canvas-function` | 启用 fake Canvas Function，隐含 storage、rebuild 与 `KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true`；与 `--ui` 组合时同时启用 ChatSpace Canvas fake 链路 UI 用例，该用例在 UI 添加 `fake-image` 节点、编辑提示词并运行，验证保存与生成图片，不会提交付费 Function |
@@ -503,7 +504,7 @@ L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系
 - `node --test scripts/dev/verify/e2e/tests/*.test.mjs` 只验证 case 与 HTTP mock 的脚本契约，
   不能替代对真实服务执行对应 case。
 
-更改 API 契约、首发顺序或 usage 语义时，同步 case、fixture、生成的前端契约与本节的分类说明。L1 `thread.queued_command_batch` 以本地受控 Provider mock 验证 Thread GET 基线、WebSocket `subscribed` ACK cursor `0`、后续初始 `snapshot`、`realtime` 提示与不依赖 HTTP 追更的连续快照；完成后用 `afterEntryId` 增量核对持久化 Entry 链。不调用真实 Provider，但需要宿主 mock，双节点 `--distributed` 不运行它。
+更改 API 契约、首发顺序或 usage 语义时，同步 case、fixture、生成的前端契约与本节的分类说明。L1 `thread.queued_command_batch` 以本地受控 Provider mock 验证 Thread GET 基线、WebSocket `subscribed` ACK cursor `0`、后续初始 `snapshot`、`realtime` 提示与不依赖 HTTP 追更的连续快照；完成后用 `afterEntryId` 增量核对持久化 Entry 链。`thread.queued_command_batch`、`model.attempt_failure_visibility` 与 `interaction.pending_input_contract` 不调用真实 Provider；它们需要宿主 mock 和 READY Environment，单实例通过 `--with-tools` 启用，双节点 `--distributed` 不运行它们。
 
 默认 backend URL 是 `http://127.0.0.1:18081`，frontend URL 是 `http://127.0.0.1:5173`。单实例 runner
 每次启动自己管理的 Backend、Vite 和独立 Compose 依赖栈；不会复用已有 Backend/Frontend，也不会杀占用端口的进程。
@@ -524,7 +525,7 @@ Backend 只连接本次 Compose 项目创建的数据库 `kk_studio_e2e_matrix` 
 `E2E_WORK_DIR` 默认 `runtime/e2e`；工具 case 的任务工作目录默认是其下的 `environment`（fixture
 路径与 Tool 调用的 `workdir` 都由它派生，不是 Daemon 配置），可由 `DAEMON_ENV_ROOT` 覆盖。
 
-`--with-tools` 会启动宿主单实例 E2E 使用的 Daemon。每次 E2E run 使用独立 `DAEMON_CARD_HOME`（默认位于 `$E2E_WORK_DIR` 下）与原生卡片根；如果对应 UUID 卡片尚不存在，脚本先通过绑定码 helper 签发一次性码，再经 stdin 交给 `kk-cli daemon bind`，然后运行 `kk-cli daemon start <UUID> --card-root <card-root>` 并等待 READY。此宿主单实例流程使用本机 E2E Studio URL；distributed/reliability 栈则在容器内创建 named-volume 卡片并通过栈内 HTTPS 绑定。
+宿主单实例在使用 `--with-tools`、`--real` 或 `--ui` 时启动 Daemon；真实模型和浏览器用例需要 READY Environment 来创建 Session，但不会因此启用额外的 Tool case。每次 E2E run 使用独立 `DAEMON_CARD_HOME`（默认位于 `$E2E_WORK_DIR` 下）与原生卡片根；如果对应 UUID 卡片尚不存在，脚本先通过绑定码 helper 签发一次性码，再经 stdin 交给 `kk-cli daemon bind`，然后运行 `kk-cli daemon start <UUID> --card-root <card-root>` 并等待 READY。此宿主单实例流程使用本机 E2E Studio URL；distributed/reliability 栈则在容器内创建 named-volume 卡片并通过栈内 HTTPS 绑定。
 
 | 变量 | 默认 | 作用 |
 | --- | --- | --- |

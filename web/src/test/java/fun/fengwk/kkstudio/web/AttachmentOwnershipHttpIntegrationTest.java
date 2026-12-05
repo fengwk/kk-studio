@@ -5,11 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
@@ -24,6 +25,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -33,6 +35,13 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.chatspace.SessionCwdProbe;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -58,6 +67,9 @@ import java.util.UUID;
     })
 class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   private static final String ORIGIN = "http://localhost";
+  private static final UUID ENVIRONMENT_ID =
+      UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final String CWD = "/workspace";
   private static final byte[] CONTENT = "real attachment bytes".getBytes(StandardCharsets.UTF_8);
 
   @Autowired private WebApplicationContext context;
@@ -65,10 +77,17 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ObjectMapper mapper;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private InMemoryS3StorageService s3;
+  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private ChatSpaceShares chatSpaceShares;
+
+  @MockitoBean private SessionCwdProbe sessionCwdProbe;
+  @MockitoBean private BuiltinHostPreparation hostPreparation;
+
   private MockMvc mvc;
   private Cookie administrator;
   private Cookie alice;
   private Cookie bob;
+  private UUID agentId;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -80,6 +99,19 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     createUser("attach-owner-b");
     alice = login("attach-owner-a", "password-123");
     bob = login("attach-owner-b", "password-123");
+    UUID administratorId = WebAccountTestFixture.adminUserId(jdbc);
+    agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = 'default-assistant'",
+            UUID.class,
+            administratorId);
+    jdbc.update(
+        "insert into environment (id, owner_user_id, name, daemon_config) values (?, ?, 'attachment-test', '{}'::jsonb)",
+        ENVIRONMENT_ID,
+        administratorId);
+    when(sessionCwdProbe.probe(EnvironmentId.of(ENVIRONMENT_ID), CWD))
+        .thenReturn(SessionCwdProbe.Outcome.VALID);
+    when(hostPreparation.prepare(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
   }
 
   @Test
@@ -102,16 +134,13 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     source = complete(alice, source);
     String blobId = source.blobId();
     String aliceSpace = createSpace("Alice", "attach-owner-a");
-    String aliceFolder = rootFolder(alice, aliceSpace);
     String bobSpace = createSpace("Bob", "attach-owner-b");
-    String bobFolder = rootFolder(bob, bobSpace);
-    String bobSession = createSession(bob, bobSpace, bobFolder, "Bob's own session");
+    String bobSession = createdSessionId(bob, bobSpace, "Bob's own session");
 
     // Cross-user Session attachment is rejected before a session/reference edge is created.
     long refCountBeforeMessageAttempt = blobRefCount(blobId);
-    String badBobMessage = attachmentMessage(bobFolder, source.id());
-    postJson("/api/workspaces/" + bobSpace + "/sessions", bob, badBobMessage)
-        .andExpect(status().isBadRequest());
+    String badBobMessage = attachmentMessage(source.id());
+    createSession(bob, bobSpace, badBobMessage).andExpect(status().isBadRequest());
     assertEquals(refCountBeforeMessageAttempt, blobRefCount(blobId));
     assertEquals(
         0,
@@ -121,8 +150,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
             UUID.fromString(blobId)));
 
     // The same upload remains consumable by its owner after the rejected cross-user attempt.
-    String aliceSession =
-        createSession(alice, aliceSpace, aliceFolder, attachmentMessage(aliceFolder, source.id()));
+    String aliceSession = createdSessionId(alice, aliceSpace, attachmentMessage(source.id()));
     assertEquals(
         1,
         count(
@@ -155,12 +183,12 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(status().isOk())
         .andExpect(content().bytes(CONTENT));
     getResource(bob, bobSession, blobId).andExpect(status().isNotFound());
-    deleteWithOrigin("/api/admin/workspaces/" + aliceSpace + "/members/" + bobId, administrator)
-        .andExpect(status().isNoContent());
+    deleteWithOrigin("/api/chat-spaces/" + aliceSpace + "/members/" + bobId, administrator)
+        .andExpect(status().isOk());
     signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
     getResource(bob, aliceSession, blobId).andExpect(status().isNotFound());
 
-    assertCanvasOwnership(alice, bob, aliceSpace, aliceFolder, bobSpace, bobFolder);
+    assertCanvasOwnership(alice, bob, aliceSpace, bobSpace);
 
     Upload disposable = complete(alice, upload(alice, "delete-me.txt"));
     deleteWithOrigin(uploadPath(disposable.id()), alice).andExpect(status().isNoContent());
@@ -189,9 +217,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(2, blobRefCount(blobId));
 
     String aliceSpace = createSpace("Alice", "attach-owner-a");
-    String aliceFolder = rootFolder(alice, aliceSpace);
-    String aliceSession =
-        createSession(alice, aliceSpace, aliceFolder, attachmentMessage(aliceFolder, source.id()));
+    String aliceSession = createdSessionId(alice, aliceSpace, attachmentMessage(source.id()));
     // Alice's consumed upload no longer proves a current holding even though the Blob remains live.
     pendingId(reserve(alice, "consumed-proof.txt", source.id()));
     signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
@@ -208,24 +234,16 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(3, blobRefCount(blobId));
 
     String bobSpace = createSpace("Bob", "attach-owner-b");
-    String bobFolder = rootFolder(bob, bobSpace);
-    String bobSession =
-        createSession(bob, bobSpace, bobFolder, attachmentMessage(bobFolder, bobUpload.id()));
+    String bobSession = createdSessionId(bob, bobSpace, attachmentMessage(bobUpload.id()));
     assertEquals(3, blobRefCount(blobId));
     signSession(bob, bobSession, blobId, "download-url").andExpect(status().isOk());
     signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
   }
 
   private void assertCanvasOwnership(
-      Cookie owner,
-      Cookie other,
-      String ownerSpace,
-      String ownerFolder,
-      String otherSpace,
-      String otherFolder)
-      throws Exception {
-    String canvasId = createCanvas(owner, ownerSpace, ownerFolder, "Owner canvas");
-    String otherCanvas = createCanvas(other, otherSpace, otherFolder, "Other canvas");
+      Cookie owner, Cookie other, String ownerSpace, String otherSpace) throws Exception {
+    String canvasId = createCanvas(owner, ownerSpace, "Owner canvas");
+    String otherCanvas = createCanvas(other, otherSpace, "Other canvas");
     Upload source = complete(owner, upload(owner, "canvas-source.txt"));
     String blobId = source.blobId();
 
@@ -322,24 +340,13 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     return new Upload(pending.id(), ready.get("blobId").asText());
   }
 
-  private String createSpace(String title, String username) throws Exception {
-    String body =
-        mapper.writeValueAsString(
-            Map.of(
-                "title",
-                title + " workspace",
-                "rootFolderName",
-                "Root",
-                "defaultAgentName",
-                "default-assistant"));
-    String workspaceId =
-        json(postJson("/api/admin/workspaces", administrator, body)
-                .andExpect(status().isOk())
-                .andReturn())
-            .get("id")
-            .asText();
-    addMember(workspaceId, userId(username));
-    return workspaceId;
+  private String createSpace(String title, String username) {
+    UUID administratorId = WebAccountTestFixture.adminUserId(jdbc);
+    var space = chatSpaces.create(administratorId, title + " chat");
+    chatSpaces.putMember(administratorId, space.id(), userId(username), Role.OWNER);
+    chatSpaceShares.share(administratorId, space.id(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+    chatSpaceShares.share(administratorId, space.id(), AssetKind.AGENT, agentId);
+    return space.id().toString();
   }
 
   private UUID userId(String username) {
@@ -347,38 +354,35 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         "select id from studio_user where username = ?", UUID.class, username);
   }
 
-  private void addMember(String workspaceId, UUID userId) throws Exception {
-    mvc.perform(
-            put("/api/admin/workspaces/{workspaceId}/members/{userId}", workspaceId, userId)
-                .cookie(administrator)
-                .header("Origin", ORIGIN))
-        .andExpect(status().isNoContent());
+  private void addMember(String spaceId, UUID userId) {
+    chatSpaces.putMember(
+        WebAccountTestFixture.adminUserId(jdbc), UUID.fromString(spaceId), userId, Role.MEMBER);
   }
 
-  private String rootFolder(Cookie owner, String spaceId) throws Exception {
-    return json(mvc.perform(
-                get("/api/workspaces/{id}/tree", spaceId).cookie(owner).header("Origin", ORIGIN))
-            .andExpect(status().isOk())
-            .andReturn())
-        .at("/folders/0/id")
+  private ResultActions createSession(Cookie owner, String spaceId, String message)
+      throws Exception {
+    String contents = message.startsWith("[") ? message : textMessage(message);
+    String body =
+        mapper.writeValueAsString(
+            Map.of(
+                "title", "Attachment session",
+                "environmentId", ENVIRONMENT_ID,
+                "cwd", CWD,
+                "agentId", agentId,
+                "contents", mapper.readTree(contents)));
+    return postJson("/api/chat-spaces/" + spaceId + "/sessions", owner, body);
+  }
+
+  private String createdSessionId(Cookie owner, String spaceId, String contents) throws Exception {
+    return json(createSession(owner, spaceId, contents).andExpect(status().isOk()).andReturn())
+        .path("sessionId")
         .asText();
   }
 
-  private String createSession(Cookie owner, String spaceId, String folderId, String message)
-      throws Exception {
-    String body = message.startsWith("{") ? message : textMessage(folderId, message);
-    return json(postJson("/api/workspaces/" + spaceId + "/sessions", owner, body)
-            .andExpect(status().isOk())
-            .andReturn())
-        .get("sessionId")
-        .asText();
-  }
-
-  private String createCanvas(Cookie owner, String spaceId, String folderId, String title)
-      throws Exception {
+  private String createCanvas(Cookie owner, String spaceId, String title) throws Exception {
     String treeVersion =
         json(mvc.perform(
-                    get("/api/workspaces/{id}/tree", spaceId)
+                    get("/api/chat-spaces/{id}/tree", spaceId)
                         .cookie(owner)
                         .header("Origin", ORIGIN))
                 .andExpect(status().isOk())
@@ -386,12 +390,11 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
             .get("treeVersion")
             .asText();
     String body =
-        mapper.writeValueAsString(
-            Map.of("folderId", folderId, "title", title, "expectedTreeVersion", treeVersion));
-    return json(postJson("/api/workspaces/" + spaceId + "/canvases", owner, body)
+        mapper.writeValueAsString(Map.of("title", title, "expectedTreeVersion", treeVersion));
+    return json(postJson("/api/chat-spaces/" + spaceId + "/canvases", owner, body)
             .andExpect(status().isOk())
             .andReturn())
-        .get("id")
+        .get("canvasId")
         .asText();
   }
 
@@ -401,19 +404,13 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         .formatted(UUID.randomUUID(), UUID.randomUUID(), uploadId);
   }
 
-  private String attachmentMessage(String folderId, String uploadId) throws Exception {
+  private String attachmentMessage(String uploadId) throws Exception {
     return mapper.writeValueAsString(
-        Map.of(
-            "folderId",
-            folderId,
-            "message",
-            new Object[] {Map.of("type", "ATTACHMENT", "uploadId", uploadId)}));
+        new Object[] {Map.of("type", "ATTACHMENT", "uploadId", uploadId)});
   }
 
-  private String textMessage(String folderId, String text) throws Exception {
-    return mapper.writeValueAsString(
-        Map.of(
-            "folderId", folderId, "message", new Object[] {Map.of("type", "TEXT", "text", text)}));
+  private String textMessage(String text) throws Exception {
+    return mapper.writeValueAsString(new Object[] {Map.of("type", "TEXT", "text", text)});
   }
 
   private ResultActions signSession(Cookie user, String sessionId, String blobId, String action)

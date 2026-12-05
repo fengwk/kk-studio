@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.canvas.infra.function;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -83,6 +86,7 @@ public class CanvasFunctionRunTransactions {
   private final CanvasFunctionRunStateCodec stateCodec;
   private final Clock clock;
   private final ChatSpaceAccess chatSpaceAccess;
+  private final ObjectProvider<PluginPromptTasks> promptTasks;
 
   public CanvasFunctionRunTransactions(
       PostgresqlCanvasStore canvasStore,
@@ -95,7 +99,8 @@ public class CanvasFunctionRunTransactions {
       CanvasResourceLifecycle resourceLifecycle,
       PlatformCanvasFunctionBlobAccess blobAccess,
       Clock clock,
-      ChatSpaceAccess chatSpaceAccess) {
+      ChatSpaceAccess chatSpaceAccess,
+      ObjectProvider<PluginPromptTasks> promptTasks) {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
     this.refRepository = Objects.requireNonNull(refRepository, "refRepository");
@@ -104,6 +109,7 @@ public class CanvasFunctionRunTransactions {
     this.resourceLifecycle = Objects.requireNonNull(resourceLifecycle, "resourceLifecycle");
     this.stateCodec = Objects.requireNonNull(stateCodec, "stateCodec");
     this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
+    this.promptTasks = Objects.requireNonNull(promptTasks, "promptTasks");
     // 毫秒精度是 Run 时间的既有契约（列类型 timestamptz(3)）：同一事务内多次 clock.instant() 必须可比，
     // 且本类与持久化协作者必须共用同一个已截断时钟，否则 terminal/checkpoint 会把纳秒写进库。
     this.clock = Clock.tick(Objects.requireNonNull(clock, "clock"), Duration.ofMillis(1));
@@ -569,12 +575,13 @@ public class CanvasFunctionRunTransactions {
   }
 
   /**
-   * Stop all actor runs in the supplied canvases before Harness revocation work. Lock order is
-   * every affected document (sorted), then every node, then every Run; Work is left untouched for
-   * {@link #deleteRevokedWork(List)} after Harness has completed.
+   * Stop all actor runs in the supplied canvases before broader Harness revocation work. Lock order
+   * is every affected document (sorted), then every node, then every Run. The caller stops the
+   * returned prompt origins together with other revoked Harness trees in this transaction, then
+   * deletes Canvas Work.
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public List<UUID> stopRevokedActorRuns(UUID actorId, List<UUID> canvasIds) {
+  public List<PluginPromptTaskOrigin> stopRevokedActorRuns(UUID actorId, List<UUID> canvasIds) {
     if (canvasIds.isEmpty()) {
       return List.of();
     }
@@ -606,7 +613,7 @@ public class CanvasFunctionRunTransactions {
               }
             });
 
-    List<UUID> stopped = new ArrayList<>();
+    List<PluginPromptTaskOrigin> stopped = new ArrayList<>();
     Set<UUID> changedCanvases = new HashSet<>();
     for (RevokedRunTarget target : lockedTargets) {
       CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(target.nodeId()).orElse(null);
@@ -619,7 +626,7 @@ public class CanvasFunctionRunTransactions {
       }
       if (current.status() == CanvasFunctionRunStatus.UNKNOWN
           && ACTOR_REVOKED.equals(current.error())) {
-        stopped.add(current.nodeId());
+        stopped.add(new PluginPromptTaskOrigin(current.nodeId(), current.requestId()));
         continue;
       }
 
@@ -637,7 +644,7 @@ public class CanvasFunctionRunTransactions {
         resourceLifecycle.releaseRunPins(target.canvasId(), current.nodeId(), current.requestId());
         resourceLifecycle.discardUnownedTargets(target.canvasId(), frozen.outputResourceIds());
       }
-      stopped.add(current.nodeId());
+      stopped.add(new PluginPromptTaskOrigin(current.nodeId(), current.requestId()));
       changedCanvases.add(target.canvasId());
     }
 
@@ -679,6 +686,13 @@ public class CanvasFunctionRunTransactions {
             || run.status() == CanvasFunctionRunStatus.RUNNING);
   }
 
+  private void stopLinkedPromptTask(CanvasFunctionRun current) {
+    PluginPromptTasks tasks = promptTasks.getIfAvailable();
+    if (tasks != null) {
+      tasks.stop(new PluginPromptTaskOrigin(current.nodeId(), current.requestId()));
+    }
+  }
+
   private CanvasFunctionRun stopRevokedRun(
       CanvasFunctionRun current, CanvasFunctionFrozenRun frozen, CanvasFunctionRunStatus status) {
     CanvasFunctionFrozenRun stopped =
@@ -701,6 +715,7 @@ public class CanvasFunctionRunTransactions {
       CanvasFunctionFrozenRun frozen,
       CanvasFunctionRunStatus status,
       String reason) {
+    stopLinkedPromptTask(current);
     CanvasFunctionFrozenRun stopped =
         stateCodec.transition(frozen, frozen.submitState(), status.name(), frozen.adapterState());
     CanvasFunctionRun result = persistence.terminal(current, status, stopped, reason);

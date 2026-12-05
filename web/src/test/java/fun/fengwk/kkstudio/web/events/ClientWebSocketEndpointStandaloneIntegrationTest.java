@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.plugin.opencli.OpenCliAutoConfiguration;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
+import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -66,6 +67,8 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(
           UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), "test", StudioRole.ADMIN);
+  private static final UUID INTERACTION_ROOT =
+      UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
   private static ServletWebServerApplicationContext context;
@@ -112,12 +115,11 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
       assertEquals("0", ack.path("cursor").asText());
       assertTrue(sink.get() != null, "valid subscription must reach the event hub");
 
-      UUID rootThreadId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-      sink.get().accept(new ApplicationEventHub.Signal.InteractionsChanged(rootThreadId));
+      sink.get().accept(new ApplicationEventHub.Signal.InteractionsChanged(INTERACTION_ROOT));
       JsonNode event = MAPPER.readTree(socket.nextText());
       assertEquals("event", event.path("type").asText());
       assertEquals("changed", event.path("name").asText());
-      assertEquals(rootThreadId.toString(), event.path("data").path("rootThreadId").asText());
+      assertEquals(INTERACTION_ROOT.toString(), event.path("data").path("rootThreadId").asText());
 
       MuxException unsupported =
           assertThrows(
@@ -269,6 +271,11 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
       HarnessVisibility visibility = mock(HarnessVisibility.class);
       when(visibility.allowsInteractionRoot(any(), any())).thenReturn(true);
       return visibility;
+    }
+
+    @Bean
+    RelayRouter relayRouter() {
+      return mock(RelayRouter.class);
     }
 
     @Bean

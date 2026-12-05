@@ -183,17 +183,25 @@ test('test intent: non-strict, unavailable, or missing definitions fail the smok
   }
 })
 
-// ---------- 离线会话请求必须匹配 Workspace 的 Session 创建接口 ----------
+// ---------- Chat Space session creation must include explicit placement and its initial contents ----------
 
-test('test intent: session creation submits the initial user message and YOLO state', () => {
-  assert.deepEqual(buildOfflineSessionRequest({ marker: MARKER }), {
-    message: [{ type: 'TEXT', text: MARKER }],
-    yoloEnabled: false,
+test('test intent: session creation uses the current Chat Space request contract', () => {
+  const placement = {
+    title: 'offline-smoke-session',
+    environmentId: 'environment-1',
+    cwd: '/workspace',
+    agentId: 'agent-1',
+    marker: MARKER,
+  }
+  assert.deepEqual(buildOfflineSessionRequest(placement), {
+    title: 'offline-smoke-session',
+    groupId: null,
+    environmentId: 'environment-1',
+    cwd: '/workspace',
+    agentId: 'agent-1',
+    contents: [{ type: 'TEXT', text: MARKER }],
   })
-  assert.deepEqual(buildOfflineSessionRequest({ marker: MARKER, yoloEnabled: true }), {
-    message: [{ type: 'TEXT', text: MARKER }],
-    yoloEnabled: true,
-  })
+  assert.throws(() => buildOfflineSessionRequest({ ...placement, cwd: 'relative/path' }), /absolute/)
 })
 
 test('test intent: the session request builder rejects unknown options', () => {

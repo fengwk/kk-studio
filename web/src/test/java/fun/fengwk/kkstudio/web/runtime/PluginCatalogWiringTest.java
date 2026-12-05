@@ -197,7 +197,8 @@ class PluginCatalogWiringTest {
               assertEquals(15, tools.size());
               try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 assertEquals(1, lease.snapshot().configuredPlugins().size());
-                assertTrue(lease.snapshot().harnessCatalog().tools().isEmpty());
+                assertThrows(IllegalStateException.class, lease.snapshot()::harnessCatalog);
+                assertThrows(IllegalStateException.class, lease.snapshot()::providers);
                 assertTrue(
                     PluginCanvasFunctionCatalog.of(lease.snapshot()).catalog().list().isEmpty());
               }

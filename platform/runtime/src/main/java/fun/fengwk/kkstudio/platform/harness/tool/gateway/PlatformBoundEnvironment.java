@@ -43,6 +43,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
   private final ExpectedFile expectedFile;
   private final ToolGateway.RemoteExecutionObserver remoteExecutions;
   private final UUID turnId;
+  private final String imageInputTier;
 
   PlatformBoundEnvironment(
       EnvironmentId environmentId,
@@ -50,13 +51,15 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
       String modelCallId,
       ExpectedFile expectedFile,
       ToolGateway.RemoteExecutionObserver remoteExecutions,
-      UUID turnId) {
+      UUID turnId,
+      String imageInputTier) {
     this.environmentId = Objects.requireNonNull(environmentId, "environmentId");
     this.capabilityTransport = Objects.requireNonNull(capabilityTransport, "capabilityTransport");
     this.modelCallId = Objects.requireNonNull(modelCallId, "modelCallId");
     this.expectedFile = expectedFile;
     this.remoteExecutions = Objects.requireNonNull(remoteExecutions, "remoteExecutions");
     this.turnId = turnId;
+    this.imageInputTier = imageInputTier;
   }
 
   @Override
@@ -94,7 +97,8 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
             expectedFile,
             turnId != null && EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())
                 ? new Execution(remoteExecutionId, turnId)
-                : null);
+                : null,
+            EnvironmentCapabilityIds.FS_READ.equals(capability.id()) ? imageInputTier : null);
     CompletableFuture<EnvironmentCapabilityResult> terminal = new CompletableFuture<>();
     EnvironmentCapabilityExecutionListener listener =
         listener(terminal, progress, remoteExecutionId);

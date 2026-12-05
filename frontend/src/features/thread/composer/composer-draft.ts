@@ -181,6 +181,14 @@ export interface StoredUnknownUpload {
   sizeBytes: number
   sha256: string | null
   imageTier?: ImageInputTier
+  originalWidth?: number
+  originalHeight?: number
+  storedWidth?: number
+  storedHeight?: number
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
 }
 
 function unknownUploadsStorageKey(scope: string): string {
@@ -280,6 +288,18 @@ export function loadUnknownUploads(
         || item.imageTier === '720P'
         || item.imageTier === '1080P'
         || item.imageTier === 'ORIGINAL')
+      && (item.originalWidth === undefined || isPositiveInteger(item.originalWidth))
+      && (item.originalHeight === undefined || isPositiveInteger(item.originalHeight))
+      && (item.storedWidth === undefined || isPositiveInteger(item.storedWidth))
+      && (item.storedHeight === undefined || isPositiveInteger(item.storedHeight))
+      && ((item.originalWidth === undefined
+        && item.originalHeight === undefined
+        && item.storedWidth === undefined
+        && item.storedHeight === undefined)
+        || (item.originalWidth !== undefined
+          && item.originalHeight !== undefined
+          && item.storedWidth !== undefined
+          && item.storedHeight !== undefined))
     ) {
       validated.push({
         localId: item.localId,
@@ -289,6 +309,10 @@ export function loadUnknownUploads(
         sizeBytes: item.sizeBytes,
         sha256: item.sha256,
         ...(item.imageTier ? { imageTier: item.imageTier } : {}),
+        ...(typeof item.originalWidth === 'number' ? { originalWidth: item.originalWidth } : {}),
+        ...(typeof item.originalHeight === 'number' ? { originalHeight: item.originalHeight } : {}),
+        ...(typeof item.storedWidth === 'number' ? { storedWidth: item.storedWidth } : {}),
+        ...(typeof item.storedHeight === 'number' ? { storedHeight: item.storedHeight } : {}),
       })
     }
   }

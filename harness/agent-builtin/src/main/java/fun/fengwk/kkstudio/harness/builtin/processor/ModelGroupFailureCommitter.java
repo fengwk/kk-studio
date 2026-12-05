@@ -4,7 +4,6 @@ import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelAttemptFailure;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
@@ -37,7 +36,6 @@ final class ModelGroupFailureCommitter {
 
   private final HarnessStore store;
   private final BuiltinStore builtinStore;
-  private final ModelGateway gateway;
   private final ModelProcessorConfig config;
   private final ClaimedWork claim;
   private final UUID threadId;
@@ -50,7 +48,6 @@ final class ModelGroupFailureCommitter {
   ModelGroupFailureCommitter(
       HarnessStore store,
       BuiltinStore builtinStore,
-      ModelGateway gateway,
       ModelProcessorConfig config,
       ClaimedWork claim,
       UUID threadId,
@@ -61,7 +58,6 @@ final class ModelGroupFailureCommitter {
       ModelStreamPublisher stream) {
     this.store = Objects.requireNonNull(store, "store");
     this.builtinStore = Objects.requireNonNull(builtinStore, "builtinStore");
-    this.gateway = Objects.requireNonNull(gateway, "gateway");
     this.config = Objects.requireNonNull(config, "config");
     this.claim = Objects.requireNonNull(claim, "claim");
     this.threadId = Objects.requireNonNull(threadId, "threadId");
@@ -83,7 +79,7 @@ final class ModelGroupFailureCommitter {
       return null;
     }
     try {
-      return store.transaction(core -> commitLocked(core, builtinStore.in(core), error));
+      return store.transaction(core -> commitLocked(builtinStore.in(core), error));
     } catch (ClaimLostSignal ignored) {
       return ModelTerminalCommitter.Applied.LOST;
     } catch (RuntimeException failure) {
@@ -96,7 +92,7 @@ final class ModelGroupFailureCommitter {
   }
 
   private ModelTerminalCommitter.Applied commitLocked(
-      HarnessStore.Transaction core, BuiltinStore.Transaction tx, ModelInvocationError error) {
+      BuiltinStore.Transaction tx, ModelInvocationError error) {
     Instant now = tx.now();
     ThreadState thread = tx.threads().lock(threadId).orElse(null);
     if (thread == null) {
@@ -127,7 +123,7 @@ final class ModelGroupFailureCommitter {
           ModelFailureRetry.delay(error, retryDecision.delay(), retryPolicy.maxDelay()),
           error,
           now);
-      case ADVANCE -> advance(core, tx, thread, model, group, progress, error, now);
+      case ADVANCE -> advance(tx, thread, model, group, progress, error, now);
     };
   }
 
@@ -174,7 +170,6 @@ final class ModelGroupFailureCommitter {
    * <p>终态先请求 THREAD Work 再锁 MODEL Work；降级立即重新调度同一逻辑 invocation。
    */
   private ModelTerminalCommitter.Applied advance(
-      HarnessStore.Transaction core,
       BuiltinStore.Transaction tx,
       ThreadState thread,
       ModelInvocation model,
@@ -190,7 +185,7 @@ final class ModelGroupFailureCommitter {
       // 已写 THREAD wake 后丢失 MODEL claim：抛错回滚，避免提交无主唤醒。
       throw new ClaimLostSignal();
     }
-    freezeCurrentMember(core, group, progress, now);
+    freezeCurrentMember(tx, group, progress, now);
     ModelAttemptFailure failure =
         ModelAttemptFailures.fromStream(attempt, stream.snapshot(), model, error, now, now);
     if (exhausted) {
@@ -206,7 +201,7 @@ final class ModelGroupFailureCommitter {
   }
 
   private void freezeCurrentMember(
-      HarnessStore.Transaction core,
+      BuiltinStore.Transaction tx,
       ModelGroupExecution group,
       ModelGroupProgress progress,
       Instant now) {
@@ -214,8 +209,7 @@ final class ModelGroupFailureCommitter {
       return;
     }
     ModelGroupMemberExecution member = group.members().get(progress.memberIndex());
-    gateway.freezeGroupMember(
-        core,
+    tx.freezeModelGroupMember(
         group.groupName(),
         group.groupVersion(),
         member.model().modelName(),

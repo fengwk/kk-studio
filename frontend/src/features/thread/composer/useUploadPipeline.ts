@@ -10,14 +10,12 @@ import {
   persistPendingUnknownUpload,
   removeStoredUnknownUpload,
 } from '@/features/thread/composer/composer-draft'
-import { scaleImageFile } from '@/shared/lib/image-scaler'
-import type { ImageInputTier } from '@/features/thread/composer/composer-parts'
 import type { UploadRegistry } from '@/features/thread/composer/useUploadRegistry'
 import { request } from '@/shared/api/client'
 import type { StorageUploadDTO } from '@/shared/api/generated/contracts'
 import type { StorageService } from '@/shared/api/storage-service'
 import { mediaKindOf, type HashFile } from '@/shared/lib/upload-file'
-import { isImageTier } from '@/features/thread/runtime/state/thread-message-validation'
+import { readOriginalImageMetadata } from '@/shared/lib/image-metadata'
 
 export interface UploadPipelineOptions {
   registry: UploadRegistry
@@ -28,44 +26,14 @@ export interface UploadPipelineOptions {
 }
 
 function fetchImageInputSettings(modelName: string | undefined) {
-  return request('GET /api/platform/settings/image-input', { query: { modelName } }).then((settings) => {
-    const { imageTier, maxImagesPerRequest } = settings
-    if (!isImageTier(imageTier)) {
-      throw new Error(`Unsupported default image tier: ${imageTier}`)
-    }
-    return { imageTier, maxImagesPerRequest }
-  })
+  return request('GET /api/platform/settings/image-input', { query: { modelName } })
 }
-
-/** 缩放图片，并返回直传用的文件与补齐缩放信息后的上传条目。 */
-async function scaleImageForUpload(
-  file: File,
-  record: AttachmentUpload,
-  imageTier: ImageInputTier,
-): Promise<{ file: File; record: AttachmentUpload }> {
-  const scaled = await scaleImageFile(file, imageTier)
-  return {
-    file: scaled.file,
-    record: {
-      ...record,
-      mediaType: scaled.file.type,
-      sizeBytes: scaled.file.size,
-      imageTier,
-      originalWidth: scaled.originalWidth,
-      originalHeight: scaled.originalHeight,
-      storedWidth: scaled.storedWidth,
-      storedHeight: scaled.storedHeight,
-      sourceFileAvailable: true,
-    },
-  }
-}
-
 
 interface CompleteReservationOptions {
   service: StorageService
   localId: string
   uploadId: string
-  /** 已补齐缩放信息的条目：identity 记录必须与直传的文件一致。 */
+  /** identity 记录与直传的原始文件一致。 */
   record: AttachmentUpload
   sha256: string
   scope?: string
@@ -103,6 +71,10 @@ async function completeReservation({
       sizeBytes: record.sizeBytes,
       sha256,
       imageTier: record.imageTier,
+      originalWidth: record.originalWidth,
+      originalHeight: record.originalHeight,
+      storedWidth: record.storedWidth,
+      storedHeight: record.storedHeight,
     })
   }
 
@@ -156,7 +128,7 @@ async function completeReservation({
 }
 
 /**
- * 一次上传的完整管线：缩放图片 -> 散列 -> 预留 -> 直传 -> 预写 identity -> complete。
+ * 一次上传的完整管线：图片尺寸探测 -> 散列 -> 预留 -> 直传 -> 预写 identity -> complete。
  *
  * 每个异步步骤之后都重新核对“这条上传是否仍然有效”；失效就不再写回状态。
  * complete 的结果是否未知决定句柄能否丢弃：未知时保留同一 uploadId 供幂等重试。
@@ -204,22 +176,20 @@ export function useUploadPipeline({ registry, service, hashFile, keepRetryableFa
       let reservedUploadId: string | null = null
       try {
         patchUpload(localId, { status: 'uploading', progress: 0.1 })
-        let uploadFile = file
+        const uploadFile = file
         let uploadRecord = record
         if (mediaKindOf(record.mediaType) === 'image') {
-          const imageTier = record.imageTier ?? (await loadImageInputSettings()).imageTier
-          const scaled = await scaleImageForUpload(file, record, imageTier)
+          const imageMetadata = await readOriginalImageMetadata(file)
           if (!active()) {
             return
           }
-          uploadFile = scaled.file
-          uploadRecord = scaled.record
+          uploadRecord = { ...record, ...imageMetadata }
           revokePreviewUrl(localId, previewUrlsRef.current)
           const previewUrl = createPreviewUrl(uploadFile)
           if (previewUrl) {
             previewUrlsRef.current.set(localId, previewUrl)
           }
-          patchUpload(localId, { ...uploadRecord, previewUrl, progress: 0.1 })
+          patchUpload(localId, { ...imageMetadata, previewUrl, progress: 0.1 })
         }
         const sha256 = uploadRecord.sha256 ?? (await hashFile(uploadFile, controller?.signal))
         if (!active()) {
@@ -299,7 +269,6 @@ export function useUploadPipeline({ registry, service, hashFile, keepRetryableFa
       hashFile,
       isMountedRef,
       keepRetryableFailures,
-      loadImageInputSettings,
       onErrorRef,
       patchUpload,
       previewUrlsRef,

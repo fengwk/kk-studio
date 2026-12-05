@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -75,7 +76,8 @@ public final class ModelRequestSpecTestSupport {
         toolBindings,
         subagentBindings,
         groupExecution,
-        systemSections);
+        systemSections,
+        ImageInputTier.P1080);
   }
 
   private static Map<String, String> systemSections(String systemInstruction) {

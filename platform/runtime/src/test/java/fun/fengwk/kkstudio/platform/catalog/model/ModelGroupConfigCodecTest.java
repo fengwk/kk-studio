@@ -47,7 +47,6 @@ class ModelGroupConfigCodecTest {
             "",
             "null",
             "{\"members\":[],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}",
-            "{\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}",
             "{\"fallbackStatusCodes\":[399],\"cooldownSeconds\":0}",
             "{\"fallbackStatusCodes\":[],\"cooldownSeconds\":-1}",
             "{\"fallbackStatusCodes\":[],\"cooldownSeconds\":0,\"extra\":1}",

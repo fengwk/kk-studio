@@ -976,7 +976,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             .visiblePlacement(actor.userId(), ItemKind.CANVAS, resource.id())
             .isPresent();
         case CHAT_SPACE -> chatSpaces.isMember(actor.userId(), resource.id());
-        case CHAT_SPACES -> actor.userId().equals(resource.id());
+        case CHAT_SPACES -> true;
         case INTERACTIONS, ENVIRONMENTS -> true;
       };
     }

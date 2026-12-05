@@ -36,10 +36,14 @@ final class ToolExecutionQuery {
       return Optional.empty();
     }
     var thread = tx.threads().find(tool.threadId()).orElse(null);
-    // Delegated calls need the parent's frozen identity and delegation edge, not direct-asset auth.
-    if (thread == null
-        || !thread.id().equals(thread.rootThreadId())
-        || thread.executionControl().isStopped()) {
+    if (thread == null || thread.executionControl().isStopped()) {
+      return Optional.empty();
+    }
+    var root = tx.threads().find(thread.rootThreadId()).orElse(null);
+    if (root == null
+        || !root.id().equals(root.rootThreadId())
+        || !root.sessionId().equals(thread.sessionId())
+        || root.executionControl().isStopped()) {
       return Optional.empty();
     }
     return tx.entries()
@@ -53,7 +57,10 @@ final class ToolExecutionQuery {
                   && start.identity() != null) {
                 return Optional.of(
                     new ActiveToolExecution(
-                        start.identity(), thread.sessionId(), thread.id(), remote.environmentId()));
+                        start.identity(),
+                        thread.sessionId(),
+                        thread.rootThreadId(),
+                        remote.environmentId()));
               }
               return Optional.empty();
             });

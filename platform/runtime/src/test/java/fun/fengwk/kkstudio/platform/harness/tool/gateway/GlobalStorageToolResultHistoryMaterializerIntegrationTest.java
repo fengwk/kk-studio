@@ -266,10 +266,10 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
   private TwoUserSessions createTwoUserSessions() {
     UUID firstUser = UUID.randomUUID();
     UUID secondUser = UUID.randomUUID();
-    UUID firstWorkspace = UUID.randomUUID();
-    UUID secondWorkspace = UUID.randomUUID();
-    UUID firstFolder = UUID.randomUUID();
-    UUID secondFolder = UUID.randomUUID();
+    UUID firstSpace = UUID.randomUUID();
+    UUID secondSpace = UUID.randomUUID();
+    UUID firstEnvironment = UUID.randomUUID();
+    UUID secondEnvironment = UUID.randomUUID();
     UUID secondSession = UUID.randomUUID();
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER'), (?, ?, 'x', 'USER')",
@@ -282,45 +282,47 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
         secondSession,
         "second-user-session");
     jdbc.update(
-        "insert into workspace(id, title, title_key, create_request_hash)"
-            + " values (?, 'First', 'first', ?), (?, 'Second', 'second', ?)",
-        firstWorkspace,
+        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config)"
+            + " values (?, ?, 'first', ?, '{}'::jsonb), (?, ?, 'second', ?, '{}'::jsonb)",
+        firstEnvironment,
+        firstUser,
         "a".repeat(64),
-        secondWorkspace,
+        secondEnvironment,
+        secondUser,
         "b".repeat(64));
     jdbc.update(
-        "insert into workspace_member(workspace_id, user_id) values (?, ?), (?, ?)",
-        firstWorkspace,
+        "insert into chat_space (id, title) values (?, 'First'), (?, 'Second')",
+        firstSpace,
+        secondSpace);
+    jdbc.update(
+        "insert into chat_space_member (chat_space_id, user_id, role)"
+            + " values (?, ?, 'OWNER'), (?, ?, 'OWNER')",
+        firstSpace,
         firstUser,
-        secondWorkspace,
+        secondSpace,
         secondUser);
     jdbc.update(
-        "insert into workspace_folder(id, workspace_id, name, name_key, position)"
-            + " values (?, ?, 'Root', 'root', 0), (?, ?, 'Root', 'root', 0)",
-        firstFolder,
-        firstWorkspace,
-        secondFolder,
-        secondWorkspace);
-    jdbc.update(
-        "insert into agent(name, config) values ('attachment-test', '{}'::jsonb) on conflict do nothing");
-    jdbc.update(
-        "insert into workspace_resource(workspace_id, folder_id, session_id, position, agent_name)"
-            + " values (?, ?, ?, 0, 'attachment-test'), (?, ?, ?, 0, 'attachment-test')",
-        firstWorkspace,
-        firstFolder,
+        "insert into chat_space_item"
+            + " (chat_space_id, position, harness_session_id, created_by_user_id, environment_id, cwd)"
+            + " values (?, 0, ?, ?, ?, '/workspace'), (?, 0, ?, ?, ?, '/workspace')",
+        firstSpace,
         SESSION_ID,
-        secondWorkspace,
-        secondFolder,
-        secondSession);
-    assertEquals(firstUser, workspaceMember(SESSION_ID));
-    assertEquals(secondUser, workspaceMember(secondSession));
+        firstUser,
+        firstEnvironment,
+        secondSpace,
+        secondSession,
+        secondUser,
+        secondEnvironment);
+    assertEquals(firstUser, chatSpaceOwner(SESSION_ID));
+    assertEquals(secondUser, chatSpaceOwner(secondSession));
     return new TwoUserSessions(firstUser, secondUser, secondSession);
   }
 
-  private UUID workspaceMember(UUID sessionId) {
+  private UUID chatSpaceOwner(UUID sessionId) {
     return jdbc.queryForObject(
-        "select m.user_id from workspace_resource r"
-            + " join workspace_member m on m.workspace_id = r.workspace_id where r.session_id = ?",
+        "select m.user_id from chat_space_item i"
+            + " join chat_space_member m on m.chat_space_id = i.chat_space_id"
+            + " where i.harness_session_id = ? and m.role = 'OWNER'",
         UUID.class,
         sessionId);
   }

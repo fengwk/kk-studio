@@ -5,11 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionResourcePin;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
@@ -19,6 +22,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -43,11 +47,19 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
     assertEquals(CanvasFunctionRunStatus.READY, currentRun(nodeId).status());
     assertEquals(startedRevision, version(canvasId), "an eligible actor must not be stopped");
 
+    doAnswer(
+            invocation -> {
+              assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+              return null;
+            })
+        .when(promptTasks)
+        .stop(any(PluginPromptTaskOrigin.class));
     eligible.set(false);
     stopIfRevoked(canvasId, nodeId, REQUEST_1);
     CanvasFunctionRun failed = currentRun(nodeId);
     assertEquals(CanvasFunctionRunStatus.FAILED, failed.status());
     assertEquals("Function Run actor no longer has access to this Canvas", failed.error());
+    verify(promptTasks).stop(new PluginPromptTaskOrigin(nodeId, UUID.fromString(REQUEST_1)));
     assertTrue(pinRepository.findByRun(canvasId, nodeId, failed.requestId()).isEmpty());
     long failedRevision = version(canvasId);
     assertEquals(startedRevision + 1, failedRevision);
@@ -98,6 +110,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
     CanvasFunctionRun unknown = currentRun(submittedNodeId);
     assertEquals(CanvasFunctionRunStatus.UNKNOWN, unknown.status());
     assertEquals("Function Run actor no longer has access to this Canvas", unknown.error());
+    verify(promptTasks).stop(new PluginPromptTaskOrigin(submittedNodeId, submittedRequestId));
     assertFalse(runRepository.holdsLease(submittedNodeId, claim.leaseToken()));
     CanvasResource retained = resourceRepository.findById(canvasId, target.id()).orElseThrow();
     assertNull(retained.ownerNodeId());
