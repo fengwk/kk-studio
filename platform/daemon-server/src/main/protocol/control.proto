@@ -450,6 +450,21 @@ message ExecutionCall {
   ExecutionIdentity execution = 1;
   string operation = 2;
   repeated string args = 3;
+  PluginTransfer plugin_transfer = 64;
+}
+
+// A stable plugin operation ID distinct from the per-message invocation ID.
+message PluginTransfer {
+  string operation_id = 64;
+  PluginTransferPhase phase = 65;
+}
+
+enum PluginTransferPhase {
+  PLUGIN_TRANSFER_UNSPECIFIED = 0;
+  PLUGIN_TRANSFER_RESERVE = 64;
+  PLUGIN_TRANSFER_INVOKE = 65;
+  PLUGIN_TRANSFER_ABORT = 66;
+  PLUGIN_TRANSFER_STATUS = 67;
 }
 
 message ExecutionResult {

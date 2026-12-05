@@ -60,13 +60,19 @@ func runToolCall(ctx context.Context, group string, op executionipc.Operation, o
 	if err != nil {
 		return toolError(group, "call", err.Error())
 	}
-	canonical, err := toolcli.NormalizeArguments(operands[1:], os.Stdin, readToolArgumentFile)
+	var canonical []string
+	var files map[string]string
+	if op == executionipc.PluginCall {
+		canonical, files, err = toolcli.NormalizePluginArguments(operands[1:])
+	} else {
+		canonical, err = toolcli.NormalizeArguments(operands[1:], os.Stdin, readToolArgumentFile)
+	}
 	if err != nil {
 		return toolError(target, name, err.Error())
 	}
 	requestArgs := append([]string{operands[0]}, canonical...)
 	result, callErr := executionipc.Call(ctx, os.Getenv(executionipc.AddressEnv), os.Getenv(executionipc.HandleEnv),
-		executionipc.Request{Operation: op, Args: requestArgs})
+		executionipc.Request{Operation: op, Args: requestArgs, Files: files})
 	if callErr != nil {
 		return ipcToolError(target, name, callErr)
 	}

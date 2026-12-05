@@ -14,14 +14,19 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/toolcli"
 )
 
-func executionTools(forward executionipc.Handler, mcp *hostmcp.Manager, storage *temp.Manager, dir string) executionipc.Handler {
+func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, storage *temp.Manager, dir string) executionipc.Handler {
 	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		var result json.RawMessage
 		var err error
 		switch request.Operation {
 		case executionipc.MCPCall, executionipc.MCPList:
 			result, err = mcp.Handle(ctx, request)
-		case executionipc.PluginCall, executionipc.PluginList:
+		case executionipc.PluginCall:
+			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
+				return nil, executionipc.ErrInvalidArguments
+			}
+			result, err = pluginCallWithTransfers(ctx, identity, request, forward, transfer, networks, storage, dir)
+		case executionipc.PluginList:
 			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
 				return nil, executionipc.ErrInvalidArguments
 			}
@@ -31,6 +36,12 @@ func executionTools(forward executionipc.Handler, mcp *hostmcp.Manager, storage 
 		}
 		if err != nil || (request.Operation != executionipc.MCPCall && request.Operation != executionipc.PluginCall) {
 			return result, err
+		}
+		if request.Operation == executionipc.PluginCall {
+			result, err = downloadPluginResult(ctx, networks, storage, dir, result)
+			if err != nil {
+				return nil, err
+			}
 		}
 		return toolcli.Materialize(result, func(data []byte, suffix string) (string, error) {
 			if err := ctx.Err(); err != nil {

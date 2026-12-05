@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -91,6 +92,61 @@ func NormalizeArguments(args []string, stdin io.Reader, readFile FileReader) ([]
 		result = append(result, arg)
 	}
 	return result, nil
+}
+
+// NormalizePluginArguments preserves explicit @path references and returns their local paths
+// separately for daemon-side schema resolution. The original @path remains the value for string
+// schema properties; only the daemon may convert eligible non-string arguments to file transfers.
+func NormalizePluginArguments(args []string) ([]string, map[string]string, error) {
+	canonical := make([]string, 0, len(args))
+	files := make(map[string]string)
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--args" {
+			if len(canonical) != 0 || len(files) != 0 {
+				return nil, nil, errors.New("--args must be the only argument source")
+			}
+			result, err := NormalizeArguments(args[i:], nil, nil)
+			return result, nil, err
+		}
+		if strings.HasPrefix(arg, "--") {
+			keyval := strings.TrimPrefix(arg, "--")
+			key, value, hasValue := strings.Cut(keyval, "=")
+			if key == "" || key == "args" {
+				return nil, nil, errors.New("invalid tool argument flag")
+			}
+			if !hasValue {
+				if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
+					return nil, nil, errors.New("tool argument flag requires a value")
+				}
+				i++
+				value = args[i]
+			}
+			if strings.HasPrefix(value, "@") && len(value) > 1 {
+				if _, exists := files[key]; exists {
+					return nil, nil, errors.New("duplicate tool argument")
+				}
+				path, err := filepath.Abs(strings.TrimPrefix(value, "@"))
+				if err != nil {
+					return nil, nil, errors.New("invalid tool argument file path")
+				}
+				files[key] = filepath.Clean(path)
+			}
+			canonical = append(canonical, key+"="+value)
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			return nil, nil, errors.New("invalid tool argument")
+		}
+		if !strings.Contains(arg, "=") || strings.HasPrefix(arg, "=") {
+			return nil, nil, errors.New("tool arguments must use key=value or --key value")
+		}
+		canonical = append(canonical, arg)
+	}
+	if len(files) == 0 {
+		files = nil
+	}
+	return canonical, files, nil
 }
 
 // Arguments converts a canonical vector into a JSON object. Schema-declared strings remain

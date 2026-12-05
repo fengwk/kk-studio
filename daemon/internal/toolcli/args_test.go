@@ -3,6 +3,7 @@ package toolcli
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -21,6 +22,22 @@ func TestNormalizeArguments(t *testing.T) {
 	want := []string{"query=hello world", "file=local text", "count=2"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("NormalizeArguments() = %#v, want %#v", got, want)
+	}
+}
+
+func TestNormalizePluginArgumentsPreservesFileReference(t *testing.T) {
+	got, files, err := NormalizePluginArguments([]string{"--file", "@upload.bin", "text=@literal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []string{"file=@upload.bin", "text=@literal"}) {
+		t.Fatalf("canonical arguments = %#v", got)
+	}
+	if !filepath.IsAbs(files["file"]) || filepath.Base(files["file"]) != "upload.bin" || len(files) != 1 {
+		t.Fatalf("file references = %#v", files)
+	}
+	if _, _, err := NormalizePluginArguments([]string{"--args", `{}`, "--file", "@upload.bin"}); err == nil {
+		t.Fatal("JSON arguments and file references should not be combined")
 	}
 }
 

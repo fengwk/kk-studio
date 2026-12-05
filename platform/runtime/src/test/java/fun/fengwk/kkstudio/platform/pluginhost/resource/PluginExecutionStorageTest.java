@@ -1,0 +1,264 @@
+package fun.fengwk.kkstudio.platform.pluginhost.resource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+
+import fun.fengwk.kkstudio.common.resource.ResourceRef;
+import fun.fengwk.kkstudio.common.result.BinaryResultContent;
+import fun.fengwk.kkstudio.common.result.ResourceResultContent;
+import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResultHistoryMaterializer;
+import fun.fengwk.kkstudio.platform.plugin.PluginTool;
+import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
+import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
+import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
+import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
+import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
+import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+class PluginExecutionStorageTest {
+
+  @Test
+  void scopeRestrictsGatewaySigningToDeclaredInputsAtTheSameSession() throws Exception {
+    SessionBlobRefManager refs = mock(SessionBlobRefManager.class);
+    StorageBlobManager blobs = mock(StorageBlobManager.class);
+    StorageUploadService uploads = mock(StorageUploadService.class);
+    UUID sessionId = UUID.randomUUID();
+    UUID inputId = UUID.randomUUID();
+    UUID heldId = UUID.randomUUID();
+    UUID otherId = UUID.randomUUID();
+    when(refs.contains(sessionId, inputId)).thenReturn(false);
+    when(refs.contains(sessionId, heldId)).thenReturn(true);
+    when(blobs.presignOriginalUrl(inputId))
+        .thenReturn(StoragePresignedUrlDTO.builder().url("https://storage.test/input").build());
+    when(blobs.presignOriginalUrl(heldId))
+        .thenReturn(StoragePresignedUrlDTO.builder().url("https://storage.test/held").build());
+    PluginProperties properties = new PluginProperties();
+    StoragePluginResourceGateway gateway =
+        new StoragePluginResourceGateway(
+            refs, blobs, uploads, properties, mock(RemoteMediaTransport.class));
+
+    try (PluginResourceScope ignored = PluginResourceScope.enter(sessionId, Set.of(inputId))) {
+      assertEquals(
+          URI.create("https://storage.test/input"),
+          gateway.resolveSessionResource(sessionId, "resource://files/" + inputId));
+      assertEquals(
+          URI.create("https://storage.test/held"),
+          gateway.resolveSessionResource(sessionId, "resource://files/" + heldId));
+      assertThrows(
+          PluginResourceUnavailableException.class,
+          () -> gateway.resolveSessionResource(sessionId, "resource://files/" + otherId));
+      assertThrows(
+          PluginResourceUnavailableException.class,
+          () -> gateway.resolveSessionResource(UUID.randomUUID(), "resource://files/" + inputId));
+    } finally {
+      gateway.close();
+    }
+    assertThrows(
+        PluginResourceUnavailableException.class,
+        () -> gateway.resolveSessionResource(sessionId, "resource://files/" + inputId));
+    verify(refs).contains(sessionId, inputId);
+    verify(refs).contains(sessionId, heldId);
+    verify(refs).contains(sessionId, otherId);
+    verifyNoInteractions(uploads);
+  }
+
+  @Test
+  void scopeRecordsOnlySuccessfulGatewayOutputAndCanBeSnapshotted() {
+    UUID sessionId = UUID.randomUUID();
+    UUID outputId = UUID.randomUUID();
+    try (PluginResourceScope scope = PluginResourceScope.enter(sessionId, Set.of())) {
+      PluginResourceScope.recordStagedOutput(outputId);
+      assertTrue(scope.recordedStagedOutput(outputId));
+      assertEquals(Set.of(outputId), scope.stagedOutputIds());
+    }
+  }
+
+  @Test
+  void projectsInlineContentWithoutChangingToolContentContract() {
+    PluginExecutionStorage storage =
+        new PluginExecutionStorage(
+            mock(StorageUploadService.class),
+            mock(StorageBlobManager.class),
+            mock(GlobalStorageToolResultHistoryMaterializer.class));
+    UUID sessionId = UUID.randomUUID();
+    PluginTool.Result result =
+        new PluginTool.Result(
+            List.of(
+                new TextResultContent("hello"),
+                new BinaryResultContent("image/png", new byte[] {0, 1})),
+            false,
+            "{}");
+
+    try (PluginResourceScope ignored = PluginResourceScope.enter(sessionId, Set.of())) {
+      assertEquals(
+          List.of(
+              Map.of("type", "text", "text", "hello"),
+              Map.of("type", "binary", "data", "AAE=", "mimeType", "image/png")),
+          storage.project(sessionId, result));
+    }
+  }
+
+  @Test
+  void reserveAndVerifyUsesS1CompletionAndAnActiveBlob() {
+    StorageUploadService uploads = mock(StorageUploadService.class);
+    StorageBlobManager blobs = mock(StorageBlobManager.class);
+    PluginExecutionStorage storage =
+        new PluginExecutionStorage(
+            uploads, blobs, mock(GlobalStorageToolResultHistoryMaterializer.class));
+    UUID uploadId = UUID.randomUUID();
+    UUID blobId = UUID.randomUUID();
+    String checksum = "a".repeat(64);
+    StoragePresignedUrlDTO put =
+        StoragePresignedUrlDTO.builder()
+            .url("https://storage.test/put")
+            .headers(Map.of("content-type", "application/octet-stream"))
+            .build();
+    when(uploads.reserveStaged(any()))
+        .thenReturn(
+            new StorageUploadPendingDTO(uploadId.toString(), put, null, null, null, null, null));
+    when(uploads.complete(uploadId))
+        .thenReturn(
+            new StorageUploadReadyDTO(
+                uploadId.toString(), blobId.toString(), null, null, null, null, null));
+    StorageBlob blob = new StorageBlob();
+    blob.setId(blobId);
+    blob.setSizeBytes(4);
+    blob.setSha256(checksum);
+    // S1 completion is authoritative even when the media probe canonicalizes MIME.
+    blob.setMediaType("image/png");
+    blob.setRefCount(1);
+    when(blobs.getBlob(blobId)).thenReturn(blob);
+
+    PluginExecutionStorage.Upload reservation =
+        storage.reserve("output.bin", "application/octet-stream", 4, checksum);
+
+    assertEquals(uploadId, reservation.id());
+    assertEquals("https://storage.test/put", reservation.url());
+    assertEquals("application/octet-stream", reservation.headers().get("content-type"));
+    assertEquals(blobId, storage.verify(uploadId));
+    verify(uploads).reserveStaged(any());
+    verify(uploads).complete(uploadId);
+  }
+
+  @Test
+  void projectMaterializesStagedResourceAndUsesAuthoritativeDownloadFacts() {
+    StorageUploadService uploads = mock(StorageUploadService.class);
+    StorageBlobManager blobs = mock(StorageBlobManager.class);
+    GlobalStorageToolResultHistoryMaterializer materializer =
+        mock(GlobalStorageToolResultHistoryMaterializer.class);
+    PluginExecutionStorage storage = new PluginExecutionStorage(uploads, blobs, materializer);
+    UUID sessionId = UUID.randomUUID();
+    UUID uploadId = UUID.randomUUID();
+    UUID blobId = UUID.randomUUID();
+    String checksum = "b".repeat(64);
+    ResourceResultContent stable =
+        new ResourceResultContent(
+            new ResourceRef(
+                ResourceRef.sessionResourceUri(blobId), "image/png", "trusted.png", 3L, checksum));
+    when(materializer.materialize(eq(sessionId), any(), any()))
+        .thenReturn(new ToolResult("plugin-execution", List.of(stable), false, "{}"));
+    StorageBlob blob = new StorageBlob();
+    blob.setId(blobId);
+    blob.setSizeBytes(3);
+    blob.setSha256(checksum);
+    blob.setMediaType("image/png");
+    blob.setRefCount(1);
+    when(blobs.getBlob(blobId)).thenReturn(blob);
+    when(blobs.presignOriginalUrl(blobId))
+        .thenReturn(
+            StoragePresignedUrlDTO.builder()
+                .url("https://storage.test/download")
+                .headers(Map.of("x-signed", "header"))
+                .build());
+    ResourceResultContent staged =
+        new ResourceResultContent(
+            new ResourceRef(
+                ResourceRef.blobUploadUri(uploadId),
+                "image/png",
+                "plugin-claim.png",
+                3L,
+                checksum));
+
+    try (PluginResourceScope scope = PluginResourceScope.enter(sessionId, Set.of())) {
+      PluginResourceScope.recordStagedOutput(uploadId);
+      List<Map<String, Object>> projected =
+          storage.project(sessionId, new PluginTool.Result(List.of(staged), false, "{}"));
+      assertEquals(
+          Map.of(
+              "type",
+              "download",
+              "url",
+              "https://storage.test/download",
+              "headers",
+              Map.of("x-signed", "header"),
+              "size",
+              3L,
+              "sha256",
+              checksum,
+              "mimeType",
+              "image/png"),
+          projected.getFirst());
+      assertEquals(Set.of(uploadId), scope.stagedOutputIds());
+    }
+    verify(materializer).materialize(eq(sessionId), eq("plugin-execution"), any());
+    verify(blobs).presignOriginalUrl(blobId);
+  }
+
+  @Test
+  void projectRejectsOwnerlessUploadNotRecordedByGateway() {
+    PluginExecutionStorage storage =
+        new PluginExecutionStorage(
+            mock(StorageUploadService.class),
+            mock(StorageBlobManager.class),
+            mock(GlobalStorageToolResultHistoryMaterializer.class));
+    UUID sessionId = UUID.randomUUID();
+    UUID uploadId = UUID.randomUUID();
+    var resource =
+        new ResourceResultContent(
+            new ResourceRef(
+                ResourceRef.blobUploadUri(uploadId),
+                "application/octet-stream",
+                "file.bin",
+                1L,
+                "a".repeat(64)));
+
+    try (PluginResourceScope ignored = PluginResourceScope.enter(sessionId, Set.of())) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> storage.project(sessionId, new PluginTool.Result(List.of(resource), false, "{}")));
+    }
+  }
+
+  @Test
+  void projectRequiresItsExecutionScope() {
+    PluginExecutionStorage storage =
+        new PluginExecutionStorage(
+            mock(StorageUploadService.class),
+            mock(StorageBlobManager.class),
+            mock(GlobalStorageToolResultHistoryMaterializer.class));
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> storage.project(UUID.randomUUID(), new PluginTool.Result(List.of(), false, "{}")));
+  }
+}
