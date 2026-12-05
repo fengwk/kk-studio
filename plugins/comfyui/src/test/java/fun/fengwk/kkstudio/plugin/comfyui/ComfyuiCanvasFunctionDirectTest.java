@@ -166,6 +166,7 @@ class ComfyuiCanvasFunctionDirectTest {
   @AfterEach
   void tearDown() {
     server.stop(0);
+    ComfyuiTestClients.closeTestClients();
   }
 
   @Test
@@ -658,7 +659,7 @@ class ComfyuiCanvasFunctionDirectTest {
 
   private StandardComfyuiClient client(
       ComfyuiSettings.AuthMode authMode, PluginCredentialAccess access) {
-    return new StandardComfyuiClient(
+    return ComfyuiTestClients.testClient(
         baseUrl, authMode, Duration.ofSeconds(2), Duration.ofSeconds(5), MAPPER, access);
   }
 

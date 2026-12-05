@@ -13,6 +13,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.util.List;
 import java.util.Optional;
@@ -28,7 +29,8 @@ class OpenCliInstanceTest {
         new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
 
     OpenCliInstance instance =
-        OpenCliInstance.create(settings, JsonMapper.builder().build(), context);
+        OpenCliInstance.create(
+            settings, JsonMapper.builder().build(), mock(PluginHttpClient.class), context);
 
     assertNotNull(instance);
 
@@ -57,15 +59,22 @@ class OpenCliInstanceTest {
     PluginContext context =
         new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
 
-    assertThatThrownBy(() -> OpenCliInstance.create(null, JsonMapper.builder().build(), context))
+    assertThatThrownBy(
+            () ->
+                OpenCliInstance.create(
+                    null, JsonMapper.builder().build(), mock(PluginHttpClient.class), context))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("settings");
 
-    assertThatThrownBy(() -> OpenCliInstance.create(settings, null, context))
+    assertThatThrownBy(
+            () -> OpenCliInstance.create(settings, null, mock(PluginHttpClient.class), context))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("mapper");
 
-    assertThatThrownBy(() -> OpenCliInstance.create(settings, JsonMapper.builder().build(), null))
+    assertThatThrownBy(
+            () ->
+                OpenCliInstance.create(
+                    settings, JsonMapper.builder().build(), mock(PluginHttpClient.class), null))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("context");
   }

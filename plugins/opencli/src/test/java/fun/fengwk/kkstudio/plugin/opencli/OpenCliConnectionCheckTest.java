@@ -4,8 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -13,6 +17,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Authentication;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.BrowserSession;
@@ -21,6 +27,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubException.Kind;
 
 import java.io.IOException;
@@ -28,6 +35,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -75,7 +83,7 @@ class OpenCliConnectionCheckTest {
   void disabledIntegrationReportsNotCheckedWithoutTouchingTheHub() throws IOException {
     HttpServer server = startDatedServer(200, envelope("[]"), DATES_PATH);
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":false,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
             JsonMapper.builder().build(),
             validCredentialAccess(),
@@ -213,7 +221,7 @@ class OpenCliConnectionCheckTest {
               }
             });
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings(
                 "{\"enabled\":true,\"baseUrl\":\""
                     + baseUrl(server)
@@ -236,7 +244,7 @@ class OpenCliConnectionCheckTest {
       freePort = socket.getLocalPort();
     }
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"http://127.0.0.1:" + freePort + "\"}"),
             JsonMapper.builder().build(),
             validCredentialAccess(),
@@ -267,7 +275,7 @@ class OpenCliConnectionCheckTest {
           }
         };
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
             JsonMapper.builder().build(),
             unavailable,
@@ -310,6 +318,31 @@ class OpenCliConnectionCheckTest {
     }
   }
 
+  /** 测试意图：策略拒绝在检查边界保留去敏原因，而不是静默降级为没有说明的未知状态。 */
+  @Test
+  void destinationPolicyFailurePreservesSanitizedReasonForManagementErrorPath() throws Exception {
+    PluginHttpClient httpClient = mock(PluginHttpClient.class);
+    PluginHttpClient.DestinationException policyFailure =
+        mock(PluginHttpClient.DestinationException.class);
+    when(policyFailure.getMessage()).thenReturn("private destination denied");
+    doThrow(policyFailure).when(httpClient).send(any(HttpRequest.class), any(Duration.class));
+    OpenCliHubClient client =
+        OpenCliHubClientTestFixture.client(
+            settings("{\"enabled\":true,\"baseUrl\":\"https://hub.example\"}"),
+            JsonMapper.builder().build(),
+            validCredentialAccess(),
+            httpClient);
+
+    DomainException observed =
+        assertThrows(DomainException.class, () -> new OpenCliConnectionCheck(client).check());
+
+    assertEquals(
+        "OpenCLI Hub destination rejected by outbound policy: private destination denied",
+        observed.getMessage());
+    assertEquals(DomainErrorCode.VALIDATION, observed.code());
+    verify(httpClient).send(any(HttpRequest.class), eq(Duration.ofMillis(5_000)));
+  }
+
   /** 测试意图：未定义运行时失败与进程级 Error 都不被吞成健康结果，只有已定义类型化失败才被投影。 */
   @Test
   void unexpectedFailuresAreNotDowngradedToAHealthResult() {
@@ -339,7 +372,7 @@ class OpenCliConnectionCheckTest {
           }
         };
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
             JsonMapper.builder().build(),
             failing,
@@ -371,7 +404,7 @@ class OpenCliConnectionCheckTest {
   }
 
   private OpenCliHubClient clientFor(HttpServer server) {
-    return new OpenCliHubClient(
+    return OpenCliHubClientTestFixture.client(
         settings("{\"enabled\":true,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
         JsonMapper.builder().build(),
         validCredentialAccess(),

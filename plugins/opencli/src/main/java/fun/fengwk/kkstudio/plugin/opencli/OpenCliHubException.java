@@ -32,6 +32,9 @@ public class OpenCliHubException extends RuntimeException {
     /** 已确认收到远端 HTTP 响应，但违反 wire 契约。 */
     PROTOCOL,
 
+    /** 出站策略拒绝了目标；消息只包含策略提供的去敏原因。 */
+    DESTINATION_REJECTED,
+
     /** 可证明请求从未与远端建立连接。 */
     TRANSPORT,
 
