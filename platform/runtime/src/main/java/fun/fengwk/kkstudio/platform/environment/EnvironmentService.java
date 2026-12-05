@@ -305,7 +305,7 @@ public class EnvironmentService {
   private static DaemonConfigDTO applyConfig(
       DaemonConfigDTO config, DaemonConfigDTO current, Map<String, McpSecretUpdateDTO> patch) {
     try {
-      return DaemonConfigCodec.applySecretUpdates(config, current, patch);
+      return validateDaemonConfig(DaemonConfigCodec.applySecretUpdates(config, current, patch));
     } catch (IllegalArgumentException error) {
       throw DomainException.validation(RESOURCE, error.getMessage());
     }
