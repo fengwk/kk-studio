@@ -148,6 +148,7 @@ test('test intent: each daemon has only its private workspace and mounted CA tru
   }
   assert.ok(COMPOSE.includes('chmod 700 /workspace-a/.kk-studio /workspace-b/.kk-studio /workspace-c/.kk-studio'))
   assert.ok(COMPOSE.includes('${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}'))
+  assert.equal(COMPOSE.match(/SSL_CERT_DIR: \/tls\n/g)?.length, 3)
   assert.ok(!COMPOSE.includes('CARD_ROOT'))
   assert.ok(!COMPOSE.includes('/workspace/.kk-studio/environments'))
 })

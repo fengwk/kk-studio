@@ -52,6 +52,7 @@ test('Z0 Compose binds an Environment through private HTTPS ingress without a ho
   assert.match(daemon, /HOME: \/workspace/)
   assert.match(daemon, /KK_STUDIO_DAEMON_ENVIRONMENT_NAME:/)
   assert.match(daemon, /SSL_CERT_FILE: \/run\/kk-studio-ca\/ca\.crt/)
+  assert.match(daemon, /SSL_CERT_DIR: \/run\/kk-studio-ca\n/)
   assert.match(daemon, /target: \/run\/kk-studio-ca\/ca\.crt/)
   assert.doesNotMatch(daemon, /RELIABILITY_CARD_ROOT|ENVIRONMENT_ID|server\.key/)
   assert.match(daemon, /daemon-workspace:\/workspace/)

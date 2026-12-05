@@ -271,6 +271,7 @@ services:
       HOME: /workspace
       KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${RELIABILITY_ENV_NAME:-docker-reliability}
       SSL_CERT_FILE: /run/kk-studio-ca/ca.crt
+      SSL_CERT_DIR: /run/kk-studio-ca
     volumes:
       - daemon-workspace:/workspace
       - type: bind

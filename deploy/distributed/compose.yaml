@@ -240,6 +240,7 @@ services:
     environment:
       KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${DISTRIBUTED_ENV_A_NAME:-distributed-a}
       SSL_CERT_FILE: /tls/ca.crt
+      SSL_CERT_DIR: /tls
       HOME: /workspace
     volumes:
       - daemon-workspace-a:/workspace
@@ -259,6 +260,7 @@ services:
     environment:
       KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${DISTRIBUTED_ENV_B_NAME:-distributed-b}
       SSL_CERT_FILE: /tls/ca.crt
+      SSL_CERT_DIR: /tls
       HOME: /workspace
     volumes:
       - daemon-workspace-b:/workspace
@@ -299,6 +301,7 @@ services:
     environment:
       KK_STUDIO_DAEMON_ENVIRONMENT_NAME: ${DISTRIBUTED_ENV_C_NAME:-distributed-c}
       SSL_CERT_FILE: /tls/ca.crt
+      SSL_CERT_DIR: /tls
       HOME: /workspace
     volumes:
       - daemon-workspace-c:/workspace
