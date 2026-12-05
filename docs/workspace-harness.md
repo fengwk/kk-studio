@@ -591,7 +591,7 @@ HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstu
 | `POST /threads/{threadId}/stop` | `{turnId, stopRequestId, expectedVersion}` → `202`，Thread 和此次停止的集合/回执；重放仍绑定原回合。 |
 | `GET /threads/{threadId}/compaction-availability` | 返回查询时的 `{available, disabledReason}`，提交时重新校验。 |
 | `POST /threads/{threadId}/compact` | `{expectedVersion}` → `202`，Thread、压缩回合及子 Thread 坐标。 |
-| `POST /threads/{threadId}/executions/{executionId}/abandon` | `{expectedVersion}` → 当前快照；首次需停止状态与版本匹配。 |
+| `POST /threads/{threadId}/executions/{executionId}/abandon` | `{expectedVersion}` → 当前快照；仅仍具使用资格的原回合 Actor 可放弃，首次需停止状态与版本匹配。 |
 | `PUT …/tool-invocations/{toolInvocationId}/approval` | 路径前缀 `/threads/{threadId}`；`{turnId, decisionId, decision, reason?}` → 工具调用投影。 |
 | `POST …/tool-invocations/{toolInvocationId}/input` | 同上路径前缀；`{type, turnId, submissionId, answers?}`；`ANSWER` 还须携带与路径调用 ID 相同的 `questionId`；`DECLINE` 不携带答案 → 接受回执。 |
 | `GET /interactions` | 可选 `rootThreadId`、`cursor`、`limit` → 分页 `APPROVAL / INPUT / ENVIRONMENT_WAIT`；原始调用和执行根坐标同时返回。 |

@@ -326,6 +326,7 @@ class ModelExecutionDecodeDurationTest {
               event -> {},
               claim,
               turn.threadId(),
+              turn.turnStartEntryId(),
               1,
               false,
               ThreadProcessorTestSupport.plainRequest().toolBindings(),

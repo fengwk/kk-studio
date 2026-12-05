@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -84,17 +85,7 @@ final class TurnAdmission {
               .anyMatch(thread -> ExecutionExitLedger.hasUnconfirmed(tx, thread.id()))) {
         throw conflict(HarnessConflictReason.TURN_BUSY, "execution root is busy");
       }
-      if (start.agent().settings().execution() != null) {
-        drivers.validate(start.agent().settings().execution());
-      }
-      identity =
-          new TurnIdentity(
-              tx.nextId(),
-              start.actorId(),
-              start.agent(),
-              start.placement(),
-              start.authorizationSource(),
-              root.headEntryId());
+      identity = freezeStart(tx, root, start, drivers);
       clearYolo =
           root.yoloEnabled()
               && !start
@@ -119,6 +110,58 @@ final class TurnAdmission {
               active.authorizationSource(),
               root.headEntryId());
     }
+    return accept(tx, root, command, preflight, input, digest, identity, appendTo, clearYolo, now);
+  }
+
+  // The caller inserted the execution root in this transaction and owns its tree lock.
+  static TurnReceipt submitFirst(
+      HarnessStore.Transaction tx,
+      ThreadState root,
+      TurnCommand.Start start,
+      AcceptancePreflight preflight,
+      DriverRegistry drivers) {
+    var input = new UserMessageCommandPayload(start.message());
+    return accept(
+        tx,
+        root,
+        start,
+        preflight,
+        input,
+        requestDigest(start, input),
+        freezeStart(tx, root, start, drivers),
+        null,
+        false,
+        tx.now());
+  }
+
+  private static TurnIdentity freezeStart(
+      HarnessStore.Transaction tx,
+      ThreadState root,
+      TurnCommand.Start start,
+      DriverRegistry drivers) {
+    if (start.agent().settings().execution() != null) {
+      drivers.validate(start.agent().settings().execution());
+    }
+    return new TurnIdentity(
+        tx.nextId(),
+        start.actorId(),
+        start.agent(),
+        start.placement(),
+        start.authorizationSource(),
+        root.headEntryId());
+  }
+
+  private static TurnReceipt accept(
+      HarnessStore.Transaction tx,
+      ThreadState root,
+      TurnCommand command,
+      AcceptancePreflight preflight,
+      UserMessageCommandPayload input,
+      String digest,
+      TurnIdentity identity,
+      UUID appendTo,
+      boolean clearYolo,
+      Instant now) {
     var session = tx.sessions().find(root.sessionId()).orElseThrow();
     var request = List.of(new NewThreadCommand(input, command.idempotencyKey(), digest));
     var prepared = preflight.prepare(session, request, List.of(), identity.agent().settings());
@@ -189,14 +232,14 @@ final class TurnAdmission {
     return active;
   }
 
-  private static TurnReceipt receipt(
+  static TurnReceipt receipt(
       ThreadState root, ThreadCommand command, UserMessageCommandPayload message) {
     UUID turnId =
         message.appendToTurnId() == null ? message.identity().turnId() : message.appendToTurnId();
     return new TurnReceipt(root.sessionId(), root.id(), command.sequence(), turnId);
   }
 
-  private static String requestDigest(TurnCommand command, UserMessageCommandPayload input) {
+  static String requestDigest(TurnCommand command, UserMessageCommandPayload input) {
     var scope = HarnessJson.STRICT_DECIMAL.createArrayNode();
     switch (command) {
       case TurnCommand.Start start -> {

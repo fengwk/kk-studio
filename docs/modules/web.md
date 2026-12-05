@@ -121,7 +121,7 @@ Snapshot 不携带手动压缩可用性：`GET /api/harness/threads/{threadId}/c
 逐 Thread 持久回执（`threadId`、`stopRequestId`、`stoppedTurnEndEntryId`、`cancelledCommandCount`、
 仅含 `USER_MESSAGE` 的 `cancelledInputs`）。YOLO、approval 与 input 请求也绑定其目标 `turnId`；迟到或重放的旧回合控制不会作用到后续回合。
 `POST /api/harness/threads/{threadId}/executions/{executionId}/abandon` 接受 `{"expectedVersion":"<bigint>"}`，显式放弃一个具体执行代次并返回最新 Snapshot；
-它与 Snapshot 使用相同的认证与资源读取边界，子 Thread 也可放弃，首次放弃要求 `STOPPED` 与精确 version，重复放弃或已确认真实退出是安全 replay。
+只有该执行代次所属回合的原 Actor 且当前仍具冻结授权的使用资格才可操作；空间成员资格不足以代为放弃。子 Thread 同样按该执行的回合校验。首次放弃要求 `STOPPED` 与精确 version；授权复核也适用于重放，已放弃或已确认真实退出时允许重放旧 version。
 
 ### 请求诊断与预览
 

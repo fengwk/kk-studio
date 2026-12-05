@@ -112,6 +112,41 @@ class FileExecutionExitJournalTest {
   }
 
   @Test
+  void persistsTurnStartAssociationAndReconstructsExpectedFact(@TempDir Path directory) {
+    UUID executionId = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
+    UUID turnStartEntryId = UUID.randomUUID();
+    UUID invocationId = UUID.randomUUID();
+    ExecutionExitFact fact =
+        new ExecutionExitFact(
+            executionId,
+            threadId,
+            turnStartEntryId,
+            invocationId,
+            1,
+            LEASE_ID,
+            ExecutionExitKind.TOOL,
+            null,
+            null,
+            ExecutionExitState.UNCONFIRMED,
+            T0,
+            null,
+            null);
+    ExecutionExitJournalRecord proof =
+        ExecutionExitJournalRecord.exitProof(
+            fact, ExecutionExitState.OWNER_EXITED, T0.plusMillis(1));
+    try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
+      journal.write(proof);
+    }
+    try (FileExecutionExitJournal reopened = new FileExecutionExitJournal(directory)) {
+      ExecutionExitJournalRecord persisted = reopened.loadAll().records().getFirst();
+      assertEquals(turnStartEntryId, persisted.turnStartEntryId());
+      assertEquals(turnStartEntryId, persisted.expected(T0).turnStartEntryId());
+      assertTrue(persisted.matchesFactIdentity(fact));
+    }
+  }
+
+  @Test
   void enforcesExclusiveDirectoryLockAndPersistsAcrossReopen(@TempDir Path directory) {
     UUID executionId = UUID.randomUUID();
     ExecutionExitJournalRecord record =

@@ -31,7 +31,7 @@ class PostgresqlExecutionExitOwnerExitTest {
   @Test
   void ownerExitIsDurableForALocalExecutionOnly() {
     StoreTestSupport.TurnBaseline turn = StoreTestSupport.seedTurnBaseline(store);
-    UUID executionId = registerLocal(turn.threadId());
+    UUID executionId = registerLocal(turn.threadId(), turn.turnStartEntryId());
 
     ExecutionExitFact confirmed =
         store.transaction(
@@ -44,6 +44,7 @@ class PostgresqlExecutionExitOwnerExitTest {
             });
 
     assertEquals(ExecutionExitState.OWNER_EXITED, confirmed.state());
+    assertEquals(turn.turnStartEntryId(), confirmed.turnStartEntryId());
     assertTrue(confirmed.state().confirmed());
     assertNotNull(confirmed.confirmedAt());
     assertTrue(store.transaction(tx -> tx.exits().loadUnconfirmed(turn.threadId())).isEmpty());
@@ -58,26 +59,30 @@ class PostgresqlExecutionExitOwnerExitTest {
             tx -> {
               tx.threads().lock(turn.threadId()).orElseThrow();
               UUID parentId = tx.nextId();
+              UUID invocationId = tx.nextId();
               ExecutionExitLedger.register(
                   tx,
                   parentId,
                   turn.threadId(),
-                  turn.turnStartEntryId(),
+                  invocationId,
                   1,
                   ownerLease,
                   ExecutionExitKind.TOOL,
-                  null);
+                  null,
+                  null,
+                  turn.turnStartEntryId());
               UUID remoteId = tx.nextId();
               return ExecutionExitLedger.register(
                   tx,
                   remoteId,
                   turn.threadId(),
-                  turn.turnStartEntryId(),
+                  invocationId,
                   1,
                   ownerLease,
                   ExecutionExitKind.REMOTE,
                   parentId,
-                  EnvironmentId.parse("11111111-1111-1111-1111-111111111111"));
+                  EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
+                  turn.turnStartEntryId());
             });
 
     assertThrows(
@@ -94,7 +99,7 @@ class PostgresqlExecutionExitOwnerExitTest {
         store.transaction(tx -> tx.exits().find(remote.executionId()).orElseThrow()).state());
   }
 
-  private UUID registerLocal(UUID threadId) {
+  private UUID registerLocal(UUID threadId, UUID turnStartEntryId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
@@ -107,7 +112,9 @@ class PostgresqlExecutionExitOwnerExitTest {
               1,
               UUID.randomUUID(),
               ExecutionExitKind.TOOL,
-              null);
+              null,
+              null,
+              turnStartEntryId);
           return executionId;
         });
   }

@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -25,7 +26,9 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * Harness 命令接受与用户消息内容物化的事务边界。
@@ -92,6 +95,55 @@ public class HarnessCommandAcceptanceOrchestrator {
         (session, commands, copiedEntries, branchSettings) ->
             prepareUserContents(userId, session.id(), commands, branchSettings);
     return runtime.acceptCommands(command.withSubmitter(userId), preflight);
+  }
+
+  /** Joins the product transaction; placement is inserted through the hook under pre-held locks. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Optional<TurnReceipt> createSession(
+      UUID sessionId,
+      UUID threadId,
+      String name,
+      BranchSettings initialSettings,
+      OpeningTurn firstTurn,
+      Consumer<UUID> insertPlacement,
+      Integer protocolMaxImages) {
+    return requireRuntime()
+        .createSession(
+            sessionId,
+            threadId,
+            name,
+            initialSettings,
+            firstTurn,
+            insertPlacement,
+            openingPreflight(firstTurn, protocolMaxImages));
+  }
+
+  /** Joins the product transaction; the caller has already authorized the source and assets. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public TurnReceipt createExecutionBranch(
+      UUID sourceThreadId,
+      UUID expectedHeadEntryId,
+      UUID turnEndEntryId,
+      UUID threadId,
+      String name,
+      OpeningTurn firstTurn,
+      Integer protocolMaxImages) {
+    return requireRuntime()
+        .createExecutionBranch(
+            sourceThreadId,
+            expectedHeadEntryId,
+            turnEndEntryId,
+            threadId,
+            name,
+            firstTurn,
+            openingPreflight(firstTurn, protocolMaxImages));
+  }
+
+  private AcceptancePreflight openingPreflight(OpeningTurn firstTurn, Integer protocolMaxImages) {
+    return firstTurn == null
+        ? AcceptancePreflight.IDENTITY
+        : (session, commands, copiedEntries, branchSettings) ->
+            contentPreparer.prepare(firstTurn.actorId(), session.id(), commands, protocolMaxImages);
   }
 
   /**

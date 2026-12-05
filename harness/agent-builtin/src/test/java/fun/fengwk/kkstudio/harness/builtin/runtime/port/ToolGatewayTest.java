@@ -325,7 +325,8 @@ class ToolGatewayTest {
         UUID.fromString("00000000-0000-0000-0000-0000000000c3"),
         UUID.fromString("00000000-0000-0000-0000-0000000000c4"),
         TurnMediaCapabilities.NONE,
-        null);
+        null,
+        UUID.fromString("00000000-0000-0000-0000-0000000000c5"));
   }
 
   /** 测试显式提供的观察者，不代替生产登记实现。 */

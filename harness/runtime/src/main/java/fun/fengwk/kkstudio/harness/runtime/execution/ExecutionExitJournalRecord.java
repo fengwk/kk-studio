@@ -19,6 +19,7 @@ import java.util.UUID;
 public record ExecutionExitJournalRecord(
     UUID executionId,
     UUID threadId,
+    UUID turnStartEntryId,
     UUID invocationId,
     int attempt,
     UUID ownerLeaseToken,
@@ -28,6 +29,34 @@ public record ExecutionExitJournalRecord(
     ExecutionExitJournalStage stage,
     ExecutionExitState targetState,
     Instant confirmedAt) {
+
+  /** Convenience constructor for trusted synthetic journal records without a turn association. */
+  public ExecutionExitJournalRecord(
+      UUID executionId,
+      UUID threadId,
+      UUID invocationId,
+      int attempt,
+      UUID ownerLeaseToken,
+      ExecutionExitKind kind,
+      UUID parentExecutionId,
+      EnvironmentId environmentId,
+      ExecutionExitJournalStage stage,
+      ExecutionExitState targetState,
+      Instant confirmedAt) {
+    this(
+        executionId,
+        threadId,
+        null,
+        invocationId,
+        attempt,
+        ownerLeaseToken,
+        kind,
+        parentExecutionId,
+        environmentId,
+        stage,
+        targetState,
+        confirmedAt);
+  }
 
   public ExecutionExitJournalRecord {
     executionId = Objects.requireNonNull(executionId, "executionId");
@@ -105,6 +134,7 @@ public record ExecutionExitJournalRecord(
     return new ExecutionExitJournalRecord(
         identity.executionId(),
         identity.threadId(),
+        identity.turnStartEntryId(),
         identity.invocationId(),
         identity.attempt(),
         identity.ownerLeaseToken(),
@@ -123,6 +153,7 @@ public record ExecutionExitJournalRecord(
     return new ExecutionExitJournalRecord(
         fact.executionId(),
         fact.threadId(),
+        fact.turnStartEntryId(),
         fact.invocationId(),
         fact.attempt(),
         fact.ownerLeaseToken(),
@@ -142,6 +173,7 @@ public record ExecutionExitJournalRecord(
     return new ExecutionExitFact(
         executionId,
         threadId,
+        turnStartEntryId,
         invocationId,
         attempt,
         ownerLeaseToken,
@@ -159,6 +191,7 @@ public record ExecutionExitJournalRecord(
     return other != null
         && executionId.equals(other.executionId)
         && threadId.equals(other.threadId)
+        && Objects.equals(turnStartEntryId, other.turnStartEntryId)
         && invocationId.equals(other.invocationId)
         && attempt == other.attempt
         && ownerLeaseToken.equals(other.ownerLeaseToken)
@@ -172,6 +205,7 @@ public record ExecutionExitJournalRecord(
     return fact != null
         && executionId.equals(fact.executionId())
         && threadId.equals(fact.threadId())
+        && Objects.equals(turnStartEntryId, fact.turnStartEntryId())
         && invocationId.equals(fact.invocationId())
         && attempt == fact.attempt()
         && ownerLeaseToken.equals(fact.ownerLeaseToken())

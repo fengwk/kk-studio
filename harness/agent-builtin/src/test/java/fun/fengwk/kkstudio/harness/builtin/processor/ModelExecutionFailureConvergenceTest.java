@@ -514,6 +514,7 @@ class ModelExecutionFailureConvergenceTest {
           event -> {},
           claim,
           turn.threadId(),
+          turn.turnStartEntryId(),
           attempt,
           false,
           ThreadProcessorTestSupport.plainRequest().toolBindings(),

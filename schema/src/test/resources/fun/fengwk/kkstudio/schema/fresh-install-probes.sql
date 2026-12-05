@@ -445,14 +445,18 @@ select pg_temp.rejects('terminal local turn requires end entry',
     '23514', 'ck_local_turn_execution_terminal');
 
 -- A logical turn and each concrete exit are independently recorded.
-insert into harness_execution_exit(execution_id,thread_id,invocation_id,attempt,owner_lease_token,
-    kind,parent_execution_id,environment_id,state,registered_at)
-    values(pg_temp.uid(110),pg_temp.uid(81),pg_temp.uid(84),1,pg_temp.uid(109),
+insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,
+    attempt,owner_lease_token,kind,parent_execution_id,environment_id,state,registered_at)
+    values(pg_temp.uid(110),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'LOCAL_TURN',null,pg_temp.uid(40),'UNCONFIRMED',now()),
-          (pg_temp.uid(111),pg_temp.uid(81),pg_temp.uid(84),1,pg_temp.uid(109),
+          (pg_temp.uid(111),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'LOCAL_OPERATION',pg_temp.uid(110),pg_temp.uid(40),'UNCONFIRMED',now()),
-          (pg_temp.uid(112),pg_temp.uid(81),pg_temp.uid(84),1,pg_temp.uid(109),
+          (pg_temp.uid(112),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'REMOTE',pg_temp.uid(110),pg_temp.uid(41),'UNCONFIRMED',now());
+select pg_temp.rejects('execution turn association must reference an entry',
+    $$update harness_execution_exit set turn_start_entry_id=pg_temp.uid(999)
+      where execution_id=pg_temp.uid(110)$$,
+    '23503', 'fk_harness_execution_exit_turn_start');
 select pg_temp.rejects('an operation must retain its parent execution',
     $$update harness_execution_exit set parent_execution_id=null where execution_id=pg_temp.uid(111)$$,
     '23514', 'ck_harness_execution_exit_scope');
