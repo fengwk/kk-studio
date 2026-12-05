@@ -17,8 +17,8 @@ import java.util.Objects;
  * REJECTED}、只有成功合法信封才是 {@code ACCEPTED}，本地没有可用凭据才是 {@code UNAVAILABLE}；HTTP 其它状态、协议不符、纯连接失败与无法证明的分类
  * 都只陈述可达性，认证保持 {@code NOT_CHECKED}，绝不把远端故障说成没有凭据或认证成功。
  *
- * <p>它绝不读取异常消息来猜分类，也不吞掉未定义的运行时失败：只有 {@link OpenCliHubException} 被投影为结果，其它异常与进程级 {@code Error}
- * 原样上抛，中断标志保持。结果绝不携带异常文本、远端 URI、远端正文或凭据；未核验浏览器登录协议，因此 {@code browserSession} 恒为 {@code UNKNOWN}。
+ * <p>它绝不读取异常消息来猜分类，也不吞掉未定义的运行时失败：已定义的 Hub 失败按类型投影，出站策略拒绝则保留安全原因交给管理面错误路径，其它异常与进程级
+ * {@code Error} 原样上抛，中断标志保持。结果绝不携带异常文本、远端 URI、远端正文或凭据；未核验浏览器登录协议，因此 {@code browserSession} 恒为 {@code UNKNOWN}。
  */
 final class OpenCliConnectionCheck implements PluginConnectionCheck {
 
@@ -34,6 +34,10 @@ final class OpenCliConnectionCheck implements PluginConnectionCheck {
       client.probeConnection();
       return result(Reachability.REACHABLE, Authentication.ACCEPTED);
     } catch (OpenCliHubException failure) {
+      if (failure.kind() == Kind.DESTINATION_REJECTED) {
+        // Preserve the policy's sanitized reason for the management error path; result DTO has no text field.
+        throw failure;
+      }
       return fromKind(failure.kind());
     }
   }
@@ -44,6 +48,7 @@ final class OpenCliConnectionCheck implements PluginConnectionCheck {
       case CREDENTIAL_UNAVAILABLE -> result(Reachability.NOT_CHECKED, Authentication.UNAVAILABLE);
       case AUTH_REJECTED -> result(Reachability.REACHABLE, Authentication.REJECTED);
       case HTTP_STATUS, PROTOCOL -> result(Reachability.REACHABLE, Authentication.NOT_CHECKED);
+      case DESTINATION_REJECTED -> result(Reachability.INDETERMINATE, Authentication.NOT_CHECKED);
       case TRANSPORT -> result(Reachability.UNREACHABLE, Authentication.NOT_CHECKED);
       case INDETERMINATE -> result(Reachability.INDETERMINATE, Authentication.NOT_CHECKED);
     };

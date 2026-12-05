@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -15,7 +14,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
+import java.net.URI;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -60,13 +61,11 @@ public final class OpenCliPlugin implements Plugin {
   }
 
   private final ObjectMapper mapper;
+  private final PluginHttpClient httpClient;
 
-  OpenCliPlugin() {
-    this(JsonMapper.builder().build());
-  }
-
-  public OpenCliPlugin(ObjectMapper mapper) {
+  public OpenCliPlugin(ObjectMapper mapper, PluginHttpClient httpClient) {
     this.mapper = Objects.requireNonNull(mapper, "mapper");
+    this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
   }
 
   private static InputSchema createValuesSchema() {
@@ -155,6 +154,15 @@ public final class OpenCliPlugin implements Plugin {
     Objects.requireNonNull(context, "context");
     String resolved = CONFIGURATION_SCHEMA.resolveValues(config.valuesJson());
     OpenCliSettings settings = OpenCliSettings.parse(resolved);
-    return OpenCliInstance.create(settings, mapper, context);
+    URI origin = OpenCliHubTransport.configuredOrigin(settings);
+    if (settings.enabled() && origin != null) {
+      try {
+        httpClient.validate(origin);
+      } catch (PluginHttpClient.DestinationException exception) {
+        throw new IllegalArgumentException(
+            "OpenCLI baseUrl rejected by outbound policy: " + exception.getMessage());
+      }
+    }
+    return OpenCliInstance.create(settings, mapper, httpClient, context);
   }
 }

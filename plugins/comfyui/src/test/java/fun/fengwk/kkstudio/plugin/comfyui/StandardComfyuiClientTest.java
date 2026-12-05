@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -32,6 +33,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
@@ -77,7 +79,38 @@ class StandardComfyuiClientTest {
   private final AtomicReference<String> viewAuthorization = new AtomicReference<>();
   private final AtomicReference<String> historyAuthorization = new AtomicReference<>();
 
-  /** 生产构造使用已安装的系统代理；无法直连的 ComfyUI 域名经本地代理完成标准 prompt 请求。 */
+  /** Destination policy errors stay on the standard error path because redirects may follow a send. */
+  @Test
+  void destinationPolicyFailureIsSafeAndUsesConfiguredConnectTimeout() {
+    PluginHttpClient policyClient = mock(PluginHttpClient.class);
+    PluginHttpClient.DestinationException policyFailure =
+        mock(PluginHttpClient.DestinationException.class);
+    when(policyFailure.getMessage()).thenReturn("destination blocked");
+    doThrow(policyFailure).when(policyClient).send(any(HttpRequest.class), any(Duration.class));
+    try (StandardComfyuiClient policyAwareClient =
+        new StandardComfyuiClient(
+            "https://comfyui.example",
+            ComfyuiSettings.AuthMode.NONE,
+            Duration.ofSeconds(7),
+            Duration.ofSeconds(1),
+            new ObjectMapper(),
+            null,
+            policyClient)) {
+      IllegalStateException failure =
+          assertThrows(
+              IllegalStateException.class,
+              () ->
+                  policyAwareClient.submit(
+                      new ObjectMapper().createObjectNode().putObject("1"), "client"));
+      assertEquals(
+          "ComfyUI destination rejected by outbound policy: destination blocked",
+          failure.getMessage());
+      assertNull(failure.getCause());
+      verify(policyClient).send(any(HttpRequest.class), eq(Duration.ofSeconds(7)));
+    }
+  }
+
+  /** JDK test seam retains the installed system proxy for deterministic local proxy coverage. */
   @Test
   void usesTheInstalledSystemProxy() {
     ProxySelector previous = ProxySelector.getDefault();

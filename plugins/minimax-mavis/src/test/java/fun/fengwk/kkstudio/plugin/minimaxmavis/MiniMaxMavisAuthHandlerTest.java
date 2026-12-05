@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -137,6 +139,10 @@ class MiniMaxMavisAuthHandlerTest {
   /** 模拟 catalog 响应成功的假传输。 */
   private static final class FakeCatalogTransport extends MavisHttpTransport {
     private final List<MavisHttpRequest> requests = new ArrayList<>();
+
+    private FakeCatalogTransport() {
+      super(mock(PluginHttpClient.class));
+    }
 
     @Override
     public MavisHttpResponse send(MavisHttpRequest request) {

@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.uri.UrlEncoding;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.support.DeadlineResponseBody;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Locale;
@@ -41,6 +43,26 @@ public final class StandardComfyuiClient implements Closeable {
       Duration connectTimeout,
       Duration requestTimeout,
       ObjectMapper objectMapper,
+      PluginCredentialAccess credentialAccess,
+      PluginHttpClient httpClient) {
+    this(
+        baseUrl,
+        authMode,
+        requestTimeout,
+        objectMapper,
+        credentialAccess,
+        httpClient,
+        connectTimeout,
+        null);
+  }
+
+  /** JDK HttpClient seam for deterministic transport tests only. */
+  StandardComfyuiClient(
+      String baseUrl,
+      ComfyuiSettings.AuthMode authMode,
+      Duration connectTimeout,
+      Duration requestTimeout,
+      ObjectMapper objectMapper,
       PluginCredentialAccess credentialAccess) {
     this(
         baseUrl,
@@ -48,15 +70,11 @@ public final class StandardComfyuiClient implements Closeable {
         requestTimeout,
         objectMapper,
         credentialAccess,
-        HttpClient.newBuilder()
-            .proxy(ProxySelector.getDefault())
-            .connectTimeout(ComfyuiHttpTransport.requirePositive(connectTimeout, "connectTimeout"))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build(),
-        true);
+        createTestHttpClient(connectTimeout),
+        connectTimeout);
   }
 
-  /** 测试注入 HttpClient，不改变生产构造。 */
+  /** JDK HttpClient seam for deterministic transport tests only. */
   StandardComfyuiClient(
       String baseUrl,
       ComfyuiSettings.AuthMode authMode,
@@ -64,7 +82,15 @@ public final class StandardComfyuiClient implements Closeable {
       ObjectMapper objectMapper,
       PluginCredentialAccess credentialAccess,
       HttpClient httpClient) {
-    this(baseUrl, authMode, requestTimeout, objectMapper, credentialAccess, httpClient, false);
+    this(
+        baseUrl,
+        authMode,
+        requestTimeout,
+        objectMapper,
+        credentialAccess,
+        adaptTestHttpClient(httpClient),
+        Duration.ofSeconds(10),
+        null);
   }
 
   private StandardComfyuiClient(
@@ -73,8 +99,28 @@ public final class StandardComfyuiClient implements Closeable {
       Duration requestTimeout,
       ObjectMapper objectMapper,
       PluginCredentialAccess credentialAccess,
-      HttpClient httpClient,
-      boolean ownsClient) {
+      TestHttpClient testHttpClient,
+      Duration connectTimeout) {
+    this(
+        baseUrl,
+        authMode,
+        requestTimeout,
+        objectMapper,
+        credentialAccess,
+        testHttpClient.client(),
+        connectTimeout,
+        testHttpClient);
+  }
+
+  private StandardComfyuiClient(
+      String baseUrl,
+      ComfyuiSettings.AuthMode authMode,
+      Duration requestTimeout,
+      ObjectMapper objectMapper,
+      PluginCredentialAccess credentialAccess,
+      PluginHttpClient httpClient,
+      Duration connectTimeout,
+      AutoCloseable ownedClient) {
     this.transport =
         new ComfyuiHttpTransport(
             baseUrl,
@@ -83,8 +129,44 @@ public final class StandardComfyuiClient implements Closeable {
             objectMapper,
             credentialAccess,
             httpClient,
-            ownsClient);
+            connectTimeout,
+            ownedClient);
     this.mapper = transport.mapper();
+  }
+
+  private static TestHttpClient createTestHttpClient(Duration connectTimeout) {
+    HttpClient httpClient =
+        HttpClient.newBuilder()
+            .proxy(ProxySelector.getDefault())
+            .connectTimeout(ComfyuiHttpTransport.requirePositive(connectTimeout, "connectTimeout"))
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+    return new TestHttpClient(adaptTestHttpClient(httpClient), httpClient);
+  }
+
+  private record TestHttpClient(PluginHttpClient client, HttpClient delegate)
+      implements AutoCloseable {
+    @Override
+    public void close() {
+      delegate.close();
+    }
+  }
+
+  private static PluginHttpClient adaptTestHttpClient(HttpClient httpClient) {
+    Objects.requireNonNull(httpClient, "httpClient");
+    return new PluginHttpClient() {
+      @Override
+      public void validate(URI uri) {}
+
+      @Override
+      public PluginHttpClient.Response send(HttpRequest request, Duration connectTimeout)
+          throws IOException, InterruptedException {
+        HttpResponse<InputStream> response =
+            httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        return new PluginHttpClient.Response(
+            response.statusCode(), response.headers(), response.body());
+      }
+    };
   }
 
   /**

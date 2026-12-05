@@ -633,7 +633,7 @@ HTTP 请求与响应以 `valuesJson` 字符串承载普通值。提交时以精�
 在 [`plugins`](../../plugins/pom.xml) 下创建独立模块，并在根
 [`pom.xml`](../../pom.xml) 管理版本。实现安装定义与配置实例，Schema 是普通值和默认值的唯一来源；
 用单一 Boot 自动配置入口注册定义，实例拥有自己的资源与生命周期。独立工具实现 `PluginTool`，并在
-`contributions(PluginTool.class)` 中按声明顺序返回；宿主通过 `PluginToolService` 按调用者与 plugin ID 列出与执行，执行在快照租用期间同步调用，不自动重试。插件只能通过 scoped Context 读取该调用者的本插件凭据。开放普通用户管理前，部署者须限制 Studio 的实际出站目的地（含重定向）；例如只允许已批准的自托管 ComfyUI，不应默认允许个人配置访问部署内网。
+`contributions(PluginTool.class)` 中按声明顺序返回；宿主通过 `PluginToolService` 按调用者与 plugin ID 列出与执行，执行在快照租用期间同步调用，不自动重试。插件只能通过 scoped Context 读取该调用者的本插件凭据。共享 `OutboundDestinationPolicy` 对 Studio 发出的相关 HTTP 连接实施目的地授权：基于实际 DNS 结果校验全部地址，并将每次连接固定到同一次解析中获准的 IP。私网与特殊地址默认拒绝，管理员可用 `backendNetwork.allowedPrivateDestinations` 放行精确主机名或 CIDR。请求不自动跟随重定向；重定向目标只接受策略检查，不会被联系或获得原请求凭据。
 产品域扩展按对应产品 SPI 实现，例如 Canvas Function adapter。最后在 Web 中选择 runtime 依赖，
 验证 bean 装配、工具 Schema、去敏、失败/中断与资源预算。
 
@@ -671,9 +671,7 @@ lease 只保证互斥，无法证明外部 exactly-once；不确定 renewal 保�
 
 `PluginResourceGateway.resolveSessionResource` 使用执行上下文的 sessionId 直接校验 Session 引用，不查询 Harness 存储，
 授权成功后签发短期 HTTPS 下载地址，缺上下文或引用直接失败。
-`stageRemoteMedia` 只接纳 HTTPS 公网地址，检查所有 DNS 结果并钉扎连接地址，
-保持原 Host/SNI/证书校验；拒绝重定向和自动重试。有界流式落盘计算摘要并嗅探类型，
-校验媒体族后上传为 READY ResourceRef，失败删除临时文件并回收上传。
+`stageRemoteMedia` 对下载源只接纳 HTTPS，按共享 `OutboundDestinationPolicy` 校验实际 DNS 答案并将连接固定到同一次解析中已校验的地址；所有答案均须通过策略。源地址的私网及特殊地址默认拒绝，管理员可用 `backendNetwork.allowedPrivateDestinations` 按精确主机名或 CIDR 放行。HTTP 代理路径使用 CONNECT 固定到已校验 IP，并保留原 Host、TLS SNI 与证书校验。预签名 Storage 目标的 PUT 同样执行该目的地策略、DNS 全量校验与 IP 固定；因此部署也必须允许实际 Storage 上传目标。GET 与 PUT 都不自动跟随重定向；收到重定向时只对 Location 目标作策略检查，不连接该目标，也不转发凭据。有界流式落盘计算摘要并嗅探类型，校验媒体族后上传为 READY ResourceRef，失败删除临时文件并回收上传。
 各内置插件的认证契约、配置 Schema、传输预算与恢复边界见 [Plugins](plugins.md)。
 
 ## 配置
@@ -712,8 +710,7 @@ local Agent 使用 `runtime`、`model`、`effort`、`nativeAgent`、`launchArgs`
 `POST /api/platform/config-sync/system-settings/import`，文档格式为 `kk-studio-system-settings-v1`。
 YAML 不携带 `backendNetwork`，包括出站 allowlist 和代理配置；导入保留目标实例现值，再通过现有设置服务校验和写入。
 
-个人配置导入的 outbound preflight 对 Provider 目的地址执行校验，但 ComfyUI/OpenCLI 已启用配置当前 fail-closed：
-实际 runtime outbound policy 接入前拒绝启用状态的导入；停用配置可导入。不得通过 Config Sync 绕过此限制。
+个人配置导入的 outbound preflight 对 Provider 目的地址执行校验；ComfyUI/OpenCLI 启用配置也在预检与应用时执行出站目的地校验。插件配置保存及运行时装配同样校验已启用的 ComfyUI/OpenCLI 目标，OpenCLI 连接检查也验证目标。不得通过 Config Sync 绕过出站策略。
 产品操作、恢复范围与保密要求见[配置导入与导出](../operations/development-and-testing.md#配置导入与导出)。
 
 ### 在线设置与启动配置
@@ -735,15 +732,9 @@ mux 的 `stunUrls` 是必需数组，最多 16 个 `stun:` / `stuns:` URI，每�
 完全相同的字符串只保留首次出现项并维持原顺序。空数组 `[]` 禁用公网 STUN；V1 默认使用 `stun:stun.cloudflare.com:3478`。
 `mux_static_key` 是服务端秘密，不属于 HTTP 设置或 Config Sync 数据，不能通过这些边界读取或写入。
 
-backendNetwork 只作用于 Backend 自身的 HTTP 请求：`proxyUrl` 为无认证的 `http://host:port`，
-null 表示强制直连；`noProxyHosts` 为逗号分隔绕过规则，默认 `localhost,127.*,::1`，
-支持主机、域名后缀、IP、可选端口、`*` 与 IPv4/IPv6 CIDR（CIDR 只按目标 URL 中的数值 IP
-逐位匹配，不为域名解析 DNS）。
-代理选择在每次请求时现读内存快照：保存后新发起的 HTTP 请求立即使用新路由，正在执行的请求
-由其自身连接与响应流继续完成，不受影响；Provider/model、插件集成、媒体与 S3 统一使用该策略，
-无模块覆盖，也不回退宿主代理环境。媒体 CONNECT 仍固定到已校验的公网 IP，Host/SNI 与证书
-校验保留原域名。Daemon 的代理只来自各自卡片的 `daemonConfig.proxyUrl`，Backend 设置不会下发给
-Daemon；浏览器的网络策略独立。
+`backendNetwork` 统一提供 Backend 出站目的地策略与代理设置。`allowedPrivateDestinations` 是管理员维护的逗号分隔精确主机名或 CIDR allowlist：未列出的私网、loopback、link-local 与特殊地址默认拒绝；域名主机名项只授权该精确主机名解析出的私网地址，CIDR 按真实 DNS/IP 地址匹配。Provider/model、ComfyUI、OpenCLI、Mavis 及 Media staging 的目标使用同一策略；每次连接校验 DNS 返回的全部地址，并固定使用同一次解析中已通过检查的地址，避免重解析造成 DNS rebinding。ComfyUI、OpenCLI 与 Mavis API 当前仅支持 HTTP；这些 API 直连，不使用可能导致代理端重新解析目标、从而无法保证 IP pinning 的系统 HTTP 代理。Media staging 的 GET 和预签名 Storage PUT 使用现有 IP-pinned HTTP CONNECT 路径，Storage 目标也受 allowlist 约束。
+
+`proxyUrl` 为无认证的 `http://host:port`，null 表示强制直连；`noProxyHosts` 为逗号分隔绕过规则，默认 `localhost,127.*,::1`，支持主机、域名后缀、IP、可选端口、`*` 与 IPv4/IPv6 CIDR（CIDR 只按目标 URL 中的数值 IP 逐位匹配，不为域名解析 DNS）。代理设置作用于允许使用该路由的 Backend HTTP 请求，不放宽目的地策略，也不回退宿主代理环境。所有上述请求都不自动跟随重定向；如响应含重定向目标，只验证其目的地策略，不联系该目标，也不转发凭据。保存设置后新请求读取新策略，已开始的请求继续使用其当前策略与连接。Daemon 的代理只来自各自卡片的 `daemonConfig.proxyUrl`，Backend 设置不会下发给 Daemon；浏览器的网络策略独立。
 
 部署级设置由各 `@ConfigurationProperties` 定义，进程启动时装配：
 

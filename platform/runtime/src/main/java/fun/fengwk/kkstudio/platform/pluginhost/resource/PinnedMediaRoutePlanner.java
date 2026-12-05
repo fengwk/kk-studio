@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.pluginhost.resource;
 
-import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.HttpRoute;
 import org.apache.hc.client5.http.RouteInfo.LayerType;
 import org.apache.hc.client5.http.RouteInfo.TunnelType;
@@ -9,13 +8,14 @@ import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.protocol.HttpContext;
 
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.URI;
-import java.net.UnknownHostException;
 import java.util.Objects;
 
 /**
@@ -26,25 +26,41 @@ import java.util.Objects;
  */
 final class PinnedMediaRoutePlanner implements HttpRoutePlanner {
 
-  private final DnsResolver dnsResolver;
+  private final OutboundDestinationResolver destinationResolver;
   private final ProxySelector proxySelector;
 
-  PinnedMediaRoutePlanner(DnsResolver dnsResolver, ProxySelector proxySelector) {
-    this.dnsResolver = Objects.requireNonNull(dnsResolver, "dnsResolver");
+  PinnedMediaRoutePlanner(
+      OutboundDestinationResolver destinationResolver, ProxySelector proxySelector) {
+    this.destinationResolver = Objects.requireNonNull(destinationResolver, "destinationResolver");
     this.proxySelector = Objects.requireNonNull(proxySelector, "proxySelector");
   }
 
   @Override
   public HttpRoute determineRoute(HttpHost target, HttpContext context) {
     InetAddress address;
-    try {
-      // PublicAddressDnsResolver 校验全部答案；选取其中一个，禁止重试后重新解析。
-      address = dnsResolver.resolve(target.getHostName())[0];
-    } catch (UnknownHostException error) {
-      throw new PluginResourceUnavailableException("remote media host cannot be resolved", error);
-    }
     boolean secure = "https".equalsIgnoreCase(target.getSchemeName());
     int port = target.getPort() >= 0 ? target.getPort() : secure ? 443 : 80;
+    String host = target.getHostName();
+    URI destination =
+        URI.create(
+            target.getSchemeName()
+                + "://"
+                + (host.indexOf(':') >= 0 ? "[" + host + "]" : host)
+                + ":"
+                + port);
+    try {
+      // The shared resolver validates every answer; use one address from that same result for routing.
+      InetAddress[] addresses = destinationResolver.resolve(destination);
+      if (addresses == null || addresses.length == 0) {
+        throw new PluginResourceUnavailableException("remote media host cannot be resolved");
+      }
+      address = addresses[0];
+    } catch (IOException | RuntimeException error) {
+      if (error instanceof PluginResourceUnavailableException unavailable) {
+        throw unavailable;
+      }
+      throw new PluginResourceUnavailableException("remote media host cannot be resolved", error);
+    }
     HttpHost name = new HttpHost(target.getSchemeName(), target.getHostName(), port);
     Proxy proxy = proxySelector.select(URI.create(name.toURI())).getFirst();
     if (proxy.type() == Proxy.Type.DIRECT) {

@@ -47,6 +47,7 @@ import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.StoragePluginResourceGateway;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
@@ -130,9 +131,14 @@ public class HarnessRuntimeConfiguration {
       SessionBlobRefManager sessionBlobRefManager,
       StorageBlobManager storageBlobManager,
       StorageUploadService storageUploadService,
-      PluginProperties properties) {
+      PluginProperties properties,
+      OutboundDestinationResolver destinationResolver) {
     return new StoragePluginResourceGateway(
-        sessionBlobRefManager, storageBlobManager, storageUploadService, properties);
+        sessionBlobRefManager,
+        storageBlobManager,
+        storageUploadService,
+        properties,
+        destinationResolver);
   }
 
   /** Harness 工具目录：插件快照的 Contributor 工具，每次租用冻结为一份不可变目录。 */

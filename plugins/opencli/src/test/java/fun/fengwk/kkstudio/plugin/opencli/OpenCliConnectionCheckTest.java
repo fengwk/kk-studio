@@ -4,8 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -21,6 +25,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubException.Kind;
 
 import java.io.IOException;
@@ -28,6 +33,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -308,6 +314,32 @@ class OpenCliConnectionCheckTest {
       assertEquals(testCase.authentication(), result.authentication(), testCase.kind().name());
       assertEquals(BrowserSession.UNKNOWN, result.browserSession(), testCase.kind().name());
     }
+  }
+
+  /** 测试意图：策略拒绝在检查边界保留去敏原因，而不是静默降级为没有说明的未知状态。 */
+  @Test
+  void destinationPolicyFailurePreservesSanitizedReasonForManagementErrorPath() {
+    PluginHttpClient httpClient = mock(PluginHttpClient.class);
+    PluginHttpClient.DestinationException policyFailure =
+        mock(PluginHttpClient.DestinationException.class);
+    when(policyFailure.getMessage()).thenReturn("private destination denied");
+    doThrow(policyFailure).when(httpClient).send(any(HttpRequest.class), any(Duration.class));
+    OpenCliHubClient client =
+        new OpenCliHubClient(
+            settings("{\"enabled\":true,\"baseUrl\":\"https://hub.example\"}"),
+            JsonMapper.builder().build(),
+            validCredentialAccess(),
+            httpClient);
+
+    OpenCliHubException observed =
+        assertThrows(
+            OpenCliHubException.class, () -> new OpenCliConnectionCheck(client).check());
+
+    assertEquals(
+        "OpenCLI Hub destination rejected by outbound policy: private destination denied",
+        observed.getMessage());
+    assertEquals(Kind.DESTINATION_REJECTED, observed.kind());
+    verify(httpClient).send(any(HttpRequest.class), eq(Duration.ofMillis(5_000)));
   }
 
   /** 测试意图：未定义运行时失败与进程级 Error 都不被吞成健康结果，只有已定义类型化失败才被投影。 */

@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -32,7 +33,10 @@ final class ComfyuiInstance implements PluginInstance {
   }
 
   static ComfyuiInstance create(
-      ComfyuiSettings settings, ObjectMapper mapper, PluginContext context) {
+      ComfyuiSettings settings,
+      ObjectMapper mapper,
+      PluginHttpClient httpClient,
+      PluginContext context) {
     Objects.requireNonNull(settings, "settings");
     Objects.requireNonNull(mapper, "mapper");
     Objects.requireNonNull(context, "context");
@@ -46,7 +50,8 @@ final class ComfyuiInstance implements PluginInstance {
             Duration.ofMillis(settings.connectTimeoutMillis()),
             Duration.ofMillis(settings.requestTimeoutMillis()),
             mapper,
-            context.credentialAccess());
+            context.credentialAccess(),
+            httpClient);
     try {
       boolean h3 =
           settings.workflows().stream()

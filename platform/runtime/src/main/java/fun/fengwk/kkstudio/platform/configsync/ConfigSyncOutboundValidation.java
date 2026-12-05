@@ -6,6 +6,7 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncPlan.PluginImport;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -15,8 +16,8 @@ import java.net.UnknownHostException;
 import java.util.Locale;
 
 /**
- * Preflight checks portable Provider destinations without doing DNS or granting connection
- * approval.
+ * Preflight checks portable Provider destinations and enabled plugin destinations without sending
+ * requests.
  */
 @Component
 public final class ConfigSyncOutboundValidation {
@@ -26,14 +27,16 @@ public final class ConfigSyncOutboundValidation {
   private static final String OPENCLI_PLUGIN_ID = "opencli";
 
   private final SystemSettingsSnapshot settingsSnapshot;
+  private final PluginHttpClient pluginHttpClient;
 
-  public ConfigSyncOutboundValidation(SystemSettingsSnapshot settingsSnapshot) {
+  public ConfigSyncOutboundValidation(
+      SystemSettingsSnapshot settingsSnapshot, PluginHttpClient pluginHttpClient) {
     this.settingsSnapshot = settingsSnapshot;
+    this.pluginHttpClient = pluginHttpClient;
   }
 
   /**
-   * Check imported Provider URIs and reject plugin configurations whose destination cannot be
-   * fenced.
+   * Check imported Provider URIs and enabled plugin destinations without performing HTTP requests.
    */
   public void validate(ConfigSyncPlan plan) {
     OutboundDestinationPolicy policy =
@@ -45,10 +48,18 @@ public final class ConfigSyncOutboundValidation {
     for (PluginImport plugin : plan.plugins()) {
       if (hasConfigurableOutboundDestination(plugin.pluginId())) {
         JsonNode values = JsonValues.readTree(plugin.valuesJson());
-        portableUrl(values.path("baseUrl").asText(null));
-        if (values.path("enabled").asBoolean()) {
-          throw DomainException.validation(
-              RESOURCE, "enabled ComfyUI and OpenCLI settings require runtime outbound policy");
+        URI uri = portableUrl(values.path("baseUrl").asText(null));
+        if (values.path("enabled").asBoolean()
+            && OPENCLI_PLUGIN_ID.equals(plugin.pluginId())
+            && uri == null) {
+          throw DomainException.validation(RESOURCE, "enabled OpenCLI settings require a base URL");
+        }
+        if (values.path("enabled").asBoolean() && uri != null) {
+          try {
+            pluginHttpClient.validate(uri);
+          } catch (PluginHttpClient.DestinationException error) {
+            throw DomainException.validation(RESOURCE, "plugin destination is not allowed");
+          }
         }
       }
     }

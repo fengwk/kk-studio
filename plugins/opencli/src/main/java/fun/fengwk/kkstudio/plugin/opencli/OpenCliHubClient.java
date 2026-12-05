@@ -9,6 +9,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.support.DeadlineResponseBody;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubException.Kind;
 
@@ -49,27 +50,22 @@ public class OpenCliHubClient implements AutoCloseable {
 
   private final OpenCliSettings settings;
   private final ObjectMapper mapper;
-  private final HttpClient httpClient;
-  private final boolean ownedClient;
+  private final HttpClient ownedTestClient;
   private final OpenCliHubTransport transport;
   private final AtomicBoolean closed = new AtomicBoolean();
 
-  public OpenCliHubClient(
+  /** Test-only constructor retaining isolated JDK client behavior for controlled transport tests. */
+  OpenCliHubClient(
       OpenCliSettings settings, ObjectMapper mapper, PluginCredentialAccess credentials) {
     this(
         settings,
         mapper,
         credentials,
-        HttpClient.newBuilder()
-            .proxy(ProxySelector.getDefault())
-            .connectTimeout(
-                Duration.ofMillis(
-                    Objects.requireNonNull(settings, "settings").connectTimeoutMillis()))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build(),
+        createTestHttpClient(settings),
         true);
   }
 
+  /** Test-only JDK client seam; production instances always receive the policy-enforcing client. */
   OpenCliHubClient(
       OpenCliSettings settings,
       ObjectMapper mapper,
@@ -78,24 +74,71 @@ public class OpenCliHubClient implements AutoCloseable {
     this(settings, mapper, credentials, httpClient, false);
   }
 
+  OpenCliHubClient(
+      OpenCliSettings settings,
+      ObjectMapper mapper,
+      PluginCredentialAccess credentials,
+      PluginHttpClient httpClient) {
+    this(settings, mapper, credentials, httpClient, null);
+  }
+
   private OpenCliHubClient(
       OpenCliSettings settings,
       ObjectMapper mapper,
       PluginCredentialAccess credentials,
-      HttpClient httpClient,
-      boolean ownedClient) {
+      HttpClient testHttpClient,
+      boolean ownedTestClient) {
+    this(
+        settings,
+        mapper,
+        credentials,
+        adaptTestHttpClient(testHttpClient),
+        ownedTestClient ? testHttpClient : null);
+  }
+
+  private OpenCliHubClient(
+      OpenCliSettings settings,
+      ObjectMapper mapper,
+      PluginCredentialAccess credentials,
+      PluginHttpClient httpClient,
+      HttpClient ownedTestClient) {
     this.settings = Objects.requireNonNull(settings, "settings");
     this.mapper = PluginHttpSupport.strictJson(mapper);
-    this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
-    this.ownedClient = ownedClient;
+    Objects.requireNonNull(httpClient, "httpClient");
+    this.ownedTestClient = ownedTestClient;
     this.transport = new OpenCliHubTransport(this.mapper, credentials, httpClient, settings);
+  }
+
+  private static HttpClient createTestHttpClient(OpenCliSettings settings) {
+    return HttpClient.newBuilder()
+        .proxy(ProxySelector.getDefault())
+        .connectTimeout(
+            Duration.ofMillis(Objects.requireNonNull(settings, "settings").connectTimeoutMillis()))
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .build();
+  }
+
+  private static PluginHttpClient adaptTestHttpClient(HttpClient testHttpClient) {
+    Objects.requireNonNull(testHttpClient, "httpClient");
+    return new PluginHttpClient() {
+      @Override
+      public Response send(HttpRequest request, Duration connectTimeout)
+          throws IOException, InterruptedException {
+        HttpResponse<InputStream> response =
+            testHttpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        return new Response(response.statusCode(), response.headers(), response.body());
+      }
+
+      @Override
+      public void validate(URI destination) {}
+    };
   }
 
   @Override
   public void close() {
     if (closed.compareAndSet(false, true)) {
-      if (ownedClient) {
-        httpClient.close();
+      if (ownedTestClient != null) {
+        ownedTestClient.close();
       }
     }
   }

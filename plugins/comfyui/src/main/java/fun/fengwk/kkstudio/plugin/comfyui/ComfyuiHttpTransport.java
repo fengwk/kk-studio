@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.support.DeadlineResponseBody;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport.ResponseTooLargeException;
 
@@ -24,9 +25,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
@@ -50,8 +51,9 @@ final class ComfyuiHttpTransport implements Closeable {
   private final ComfyuiSettings.AuthMode authMode;
   private final Duration requestTimeout;
   private final ObjectMapper mapper;
-  private final HttpClient client;
-  private final boolean ownsClient;
+  private final PluginHttpClient client;
+  private final Duration connectTimeout;
+  private final AutoCloseable ownedClient;
   private final PluginCredentialAccess credentialAccess;
 
   ComfyuiHttpTransport(
@@ -60,8 +62,9 @@ final class ComfyuiHttpTransport implements Closeable {
       Duration requestTimeout,
       ObjectMapper objectMapper,
       PluginCredentialAccess credentialAccess,
-      HttpClient httpClient,
-      boolean ownsClient) {
+      PluginHttpClient httpClient,
+      Duration connectTimeout,
+      AutoCloseable ownedClient) {
     this.baseUri = normalizeBaseUrl(baseUrl);
     this.authMode = Objects.requireNonNull(authMode, "authMode");
     this.requestTimeout = requirePositive(requestTimeout, "requestTimeout");
@@ -73,7 +76,8 @@ final class ComfyuiHttpTransport implements Closeable {
                 .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                 .build());
     this.client = Objects.requireNonNull(httpClient, "httpClient");
-    this.ownsClient = ownsClient;
+    this.connectTimeout = requirePositive(connectTimeout, "connectTimeout");
+    this.ownedClient = ownedClient;
     this.credentialAccess =
         this.authMode == ComfyuiSettings.AuthMode.BEARER
             ? Objects.requireNonNull(credentialAccess, "credentialAccess")
@@ -83,8 +87,8 @@ final class ComfyuiHttpTransport implements Closeable {
   /** 只释放本实例自建的 transport；注入的宿主 client 绝不被关闭。 */
   @Override
   public void close() {
-    if (ownsClient) {
-      client.close();
+    if (ownedClient != null) {
+      closeQuietly(ownedClient);
     }
   }
 
@@ -176,9 +180,13 @@ final class ComfyuiHttpTransport implements Closeable {
           "ComfyUI request was not sent: local request construction failed");
     }
     long deadlineNanos = System.nanoTime() + requestTimeout.toNanos();
-    HttpResponse<InputStream> response;
+    PluginHttpClient.Response response;
     try {
-      response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+      response = client.send(request, connectTimeout);
+    } catch (PluginHttpClient.DestinationException error) {
+      // Can reject the initial destination before sending or a redirect after sending; never claim not-sent.
+      throw new IllegalStateException(
+          "ComfyUI destination rejected by outbound policy: " + error.getMessage());
     } catch (IOException error) {
       throw transportFailure(error);
     } catch (IllegalArgumentException error) {
@@ -287,6 +295,19 @@ final class ComfyuiHttpTransport implements Closeable {
       throw new IllegalArgumentException("baseUrl must not declare query or fragment");
     }
     return uri;
+  }
+
+  /** Returns the canonical HTTP origin used by the host destination policy. */
+  static URI normalizedOrigin(String raw) {
+    URI uri = normalizeBaseUrl(raw);
+    try {
+      return URI.create(
+          uri.getScheme().toLowerCase(Locale.ROOT)
+              + "://"
+              + uri.getRawAuthority().toLowerCase(Locale.ROOT));
+    } catch (IllegalArgumentException error) {
+      throw new IllegalArgumentException("baseUrl must declare a valid origin");
+    }
   }
 
   private PluginCredentialSnapshot resolveCredential() {
