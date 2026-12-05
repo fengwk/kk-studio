@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
-import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.HttpRoute;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.config.RequestConfig;
@@ -8,27 +7,28 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
-import org.apache.hc.client5.http.routing.HttpRoutePlanner;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.io.entity.InputStreamEntity;
-import org.apache.hc.core5.http.protocol.HttpContext;
+import org.apache.hc.core5.http.protocol.BasicHttpContext;
 import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.Timeout;
 
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
-import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.URI;
-import java.net.URISyntaxException;
-import java.net.UnknownHostException;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
@@ -40,32 +40,34 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Flow;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 
 /**
- * Apache transport used by production model requests; every direct route connects to a pinned
- * address.
+ * Apache transport for model and plugin requests; every direct route connects to a pinned address.
  */
 public final class PolicyHttpRequestSender implements HttpRequestSender, AutoCloseable {
 
+  private static final String PINNED_ROUTE = PolicyHttpRequestSender.class.getName() + ".route";
+
   private final ProxySelector proxySelector;
-  private final Supplier<OutboundDestinationPolicy> policySupplier;
+  private final OutboundDestinationResolver destinationResolver;
   private final CloseableHttpClient client;
+  private final ScheduledThreadPoolExecutor requestWatchdog =
+      new ScheduledThreadPoolExecutor(
+          1, Thread.ofPlatform().daemon().name("outbound-request-watchdog").factory());
 
   public PolicyHttpRequestSender(
-      ProxySelector proxySelector, Supplier<OutboundDestinationPolicy> policySupplier) {
+      ProxySelector proxySelector, OutboundDestinationResolver destinationResolver) {
     this.proxySelector = Objects.requireNonNull(proxySelector, "proxySelector");
-    this.policySupplier = Objects.requireNonNull(policySupplier, "policySupplier");
-    DnsResolver dnsResolver = new DestinationDnsResolver();
+    this.destinationResolver = Objects.requireNonNull(destinationResolver, "destinationResolver");
+    requestWatchdog.setRemoveOnCancelPolicy(true);
     this.client =
         HttpClients.custom()
-            .setConnectionManager(
-                PoolingHttpClientConnectionManagerBuilder.create()
-                    .setDnsResolver(dnsResolver)
-                    .build())
-            .setRoutePlanner(new PinnedDirectRoutePlanner(dnsResolver))
+            .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create().build())
+            .setRoutePlanner((target, context) -> (HttpRoute) context.getAttribute(PINNED_ROUTE))
             .disableRedirectHandling()
             .disableAutomaticRetries()
             .disableContentCompression()
@@ -76,10 +78,49 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
   @Override
   public Response send(HttpRequest request, Duration responseHeaderTimeout)
       throws IOException, InterruptedException {
-    Objects.requireNonNull(request, "request");
-    Objects.requireNonNull(responseHeaderTimeout, "responseHeaderTimeout");
-    OutboundDestinationPolicy.validateUri(request.uri());
-    requireDirectRoute(request.uri());
+    return exchange(request, responseHeaderTimeout, responseHeaderTimeout, false);
+  }
+
+  public PluginHttpClient pluginClient() {
+    return new PluginHttpClient() {
+      @Override
+      public void validate(URI destination) throws DestinationException {
+        pinnedRoute(destination);
+      }
+
+      @Override
+      public PluginHttpClient.Response send(HttpRequest request, Duration connectTimeout)
+          throws IOException, InterruptedException {
+        ApacheResponse response =
+            exchange(request, request.timeout().orElseThrow(), connectTimeout, true);
+        try {
+          destinationResolver.validateRedirect(
+              request.uri(), response.statusCode(), response.firstHeader("Location"));
+          return new PluginHttpClient.Response(
+              response.statusCode(),
+              HttpHeaders.of(response.headers(), (name, value) -> true),
+              response.body());
+        } catch (DestinationException | RuntimeException | Error failure) {
+          response.close();
+          throw failure;
+        }
+      }
+    };
+  }
+
+  private ApacheResponse exchange(
+      HttpRequest request, Duration responseHeaderTimeout, Duration connectTimeout, boolean bounded)
+      throws IOException, InterruptedException {
+    long deadline = System.nanoTime() + responseHeaderTimeout.toNanos();
+    if (Thread.currentThread().isInterrupted()) {
+      throw new InterruptedException();
+    }
+    var context = new BasicHttpContext();
+    context.setAttribute(PINNED_ROUTE, pinnedRoute(request.uri()));
+    long remaining = deadline - System.nanoTime();
+    if (bounded && remaining <= 0) {
+      throw new HttpTimeoutException("Outbound HTTP request timed out");
+    }
 
     HttpUriRequestBase apacheRequest = new HttpUriRequestBase(request.method(), request.uri());
     apacheRequest.setConfig(
@@ -87,7 +128,7 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
             .setRedirectsEnabled(false)
             .setAuthenticationEnabled(false)
             .setConnectionRequestTimeout(Timeout.of(responseHeaderTimeout))
-            .setConnectTimeout(Timeout.of(responseHeaderTimeout))
+            .setConnectTimeout(Timeout.of(connectTimeout))
             .setResponseTimeout(Timeout.of(responseHeaderTimeout))
             .setHardCancellationEnabled(true)
             .build());
@@ -101,21 +142,28 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
       apacheRequest.setEntity(new InputStreamEntity(requestBody, publisher.contentLength(), null));
     }
 
+    var watchdog =
+        bounded
+            ? requestWatchdog.schedule(apacheRequest::cancel, remaining, TimeUnit.NANOSECONDS)
+            : null;
     try {
-      CloseableHttpResponse response = client.execute(apacheRequest);
-      return new ApacheResponse(response);
-    } catch (DestinationRejectedException denied) {
-      throw new IOException("Outbound destination is not allowed");
+      return new ApacheResponse(client.execute(apacheRequest, context));
     } catch (IOException failure) {
       if (Thread.currentThread().isInterrupted()) {
         Thread.currentThread().interrupt();
         throw new InterruptedException();
       }
-      if (causedByTimeout(failure)) {
+      if (apacheRequest.isCancelled() || causedByTimeout(failure)) {
         throw new HttpTimeoutException("Outbound HTTP request timed out");
+      }
+      if (failure instanceof ConnectException) {
+        throw new ConnectException("Outbound HTTP connection failed");
       }
       throw new IOException("Outbound HTTP request failed");
     } finally {
+      if (watchdog != null) {
+        watchdog.cancel(false);
+      }
       if (requestBody != null) {
         requestBody.close();
       }
@@ -124,21 +172,36 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
 
   @Override
   public void close() throws IOException {
+    requestWatchdog.shutdownNow();
     client.close();
   }
 
-  private void requireDirectRoute(URI uri) throws IOException {
+  private HttpRoute pinnedRoute(URI uri) throws DestinationException {
+    InetAddress address = destinationResolver.resolve(uri)[0];
+    requireDirectRoute(uri);
+    boolean secure = "https".equalsIgnoreCase(uri.getScheme());
+    int port = uri.getPort() >= 0 ? uri.getPort() : secure ? 443 : 80;
+    String host = uri.getHost();
+    if (host.startsWith("[")) {
+      host = host.substring(1, host.length() - 1);
+    }
+    var originalName = new HttpHost(uri.getScheme(), host, port);
+    var pinned = new HttpHost(uri.getScheme(), address, host, port);
+    return new HttpRoute(pinned, originalName, null, secure);
+  }
+
+  private void requireDirectRoute(URI uri) throws DestinationException {
     List<Proxy> routes;
     try {
       routes = proxySelector.select(uri);
     } catch (RuntimeException failure) {
-      throw new IOException("Outbound HTTP route is unavailable");
+      throw new DestinationException("Outbound HTTP route is unavailable");
     }
     if (routes == null
         || routes.size() != 1
         || routes.getFirst() == null
         || routes.getFirst().type() != Proxy.Type.DIRECT) {
-      throw new IOException("Outbound HTTP proxy destinations cannot be verified");
+      throw new DestinationException("Outbound HTTP proxy destinations cannot be verified");
     }
   }
 
@@ -163,67 +226,6 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
       }
     }
     return false;
-  }
-
-  private final class DestinationDnsResolver implements DnsResolver {
-
-    @Override
-    public InetAddress[] resolve(String host) throws UnknownHostException {
-      InetAddress[] addresses = InetAddress.getAllByName(host);
-      OutboundDestinationPolicy policy =
-          Objects.requireNonNull(policySupplier.get(), "destination policy");
-      URI destination;
-      try {
-        destination = new URI("http", null, host, -1, null, null, null);
-      } catch (URISyntaxException invalidHost) {
-        throw new UnknownHostException("Outbound destination is invalid");
-      }
-      if (addresses.length == 0) {
-        throw new UnknownHostException("Outbound destination cannot be resolved");
-      }
-      for (InetAddress address : addresses) {
-        if (!policy.allowsResolvedAddress(destination, address)) {
-          throw new UnknownHostException("Outbound destination is not allowed");
-        }
-      }
-      return addresses;
-    }
-
-    @Override
-    public String resolveCanonicalHostname(String host) {
-      return host;
-    }
-  }
-
-  private final class PinnedDirectRoutePlanner implements HttpRoutePlanner {
-
-    private final DnsResolver dnsResolver;
-
-    private PinnedDirectRoutePlanner(DnsResolver dnsResolver) {
-      this.dnsResolver = dnsResolver;
-    }
-
-    @Override
-    public HttpRoute determineRoute(HttpHost target, HttpContext context) {
-      InetAddress address;
-      try {
-        address = dnsResolver.resolve(target.getHostName())[0];
-      } catch (UnknownHostException denied) {
-        throw new DestinationRejectedException();
-      }
-      boolean secure = "https".equalsIgnoreCase(target.getSchemeName());
-      int port = target.getPort() >= 0 ? target.getPort() : secure ? 443 : 80;
-      HttpHost originalName = new HttpHost(target.getSchemeName(), target.getHostName(), port);
-      HttpHost pinned = new HttpHost(target.getSchemeName(), address, target.getHostName(), port);
-      return new HttpRoute(pinned, originalName, null, secure);
-    }
-  }
-
-  private static final class DestinationRejectedException extends RuntimeException {
-
-    private DestinationRejectedException() {
-      super("Outbound destination is not allowed", null, false, false);
-    }
   }
 
   private static final class ApacheResponse implements Response {

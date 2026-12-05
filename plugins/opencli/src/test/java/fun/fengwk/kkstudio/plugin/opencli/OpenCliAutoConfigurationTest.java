@@ -12,6 +12,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,7 +28,8 @@ class OpenCliAutoConfigurationTest {
 
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
-          .withConfiguration(AutoConfigurations.of(OpenCliAutoConfiguration.class));
+          .withConfiguration(AutoConfigurations.of(OpenCliAutoConfiguration.class))
+          .withBean(PluginHttpClient.class, () -> mock(PluginHttpClient.class));
 
   @Test
   void autoConfigurationRegistersOnlyOnePluginBean() {

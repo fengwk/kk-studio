@@ -8,8 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
@@ -28,6 +31,8 @@ import fun.fengwk.kkstudio.platform.configsync.ConfigSyncYaml;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
+import fun.fengwk.kkstudio.platform.settings.SystemSettings;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -58,6 +63,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   @Autowired private ConfigSyncSnapshotReader snapshotReader;
   @Autowired private PluginManagementService pluginManagementService;
   @Autowired private PluginConfigurationRepository pluginConfigurationRepository;
+  @Autowired private SystemSettingsSnapshot systemSettingsSnapshot;
 
   /** 无所有者配置行的已安装插件不能进入 Config Sync inventory 或 export。 */
   @Test
@@ -143,45 +149,102 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         "an ordinary import must never fabricate a credential for an installed plugin");
   }
 
-  /**
-   * An unfenced plugin may carry ordinary options, but import must not enable its outbound client.
-   */
-  @Test
-  void unfencedPluginCanOnlyBeImportedDisabled() throws Exception {
-    String pluginId = "opencli";
+  /** Enabled plugin destinations are checked by the outbound policy and saved only when allowed. */
+  @ParameterizedTest
+  @ValueSource(strings = {"comfyui", "opencli"})
+  void enabledPluginDestinationMustBeAllowedBeforeImportAndSave(String pluginId) throws Exception {
     String defaults =
         getData("/api/me/plugins/" + pluginId).at("/configuration/valuesJson").asText();
     ObjectNode values = (ObjectNode) objectMapper.readTree(defaults);
-    values.put("baseUrl", "https://plugin.example.com");
-    var yaml = new ConfigSyncYaml();
+    values.put("baseUrl", "http://127.0.0.1:8899");
     values.put("enabled", true);
-    String enabled =
-        yaml.dump(
-            Map.of(
-                "format",
-                "kk-studio-user-config-v1",
-                "plugins",
-                List.of(Map.of("pluginId", pluginId, "valuesJson", values.toString()))));
-    for (String operation : List.of("check-import", "import")) {
-      perform(
-          post("/api/me/config-sync/" + operation)
-              .contentType(MediaType.APPLICATION_JSON)
-              .content(objectMapper.writeValueAsString(Map.of("yaml", enabled))),
-          400);
+    if (pluginId.equals("comfyui")) {
+      values.putArray("workflows"); // No Prompt Agent dependency in this destination-only test.
     }
-    assertNull(findItem(getData("/api/me/config-sync").path("items"), "plugins", pluginId));
-    values.put("enabled", false);
-    String disabled =
-        yaml.dump(
+    String yaml = pluginYaml(pluginId, values);
+
+    var denied =
+        perform(
+            put("/api/me/plugins/" + pluginId + "/configuration")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of("expectedVersion", "1", "valuesJson", values.toString()))),
+            400);
+    assertTrue(
+        data(denied).path("detail").asText().contains("baseUrl rejected by outbound policy"));
+    for (String operation : List.of("check-import", "import")) {
+      var rejected =
+          perform(
+              post("/api/me/config-sync/" + operation)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("yaml", yaml))),
+              400);
+      assertTrue(
+          data(rejected).path("detail").asText().contains("Outbound destination is not allowed"));
+    }
+    assertTrue(
+        snapshotReader.read(testAdminUserId()).plugins().stream()
+            .noneMatch(row -> row.pluginId().equals(pluginId)));
+
+    SystemSettings settings = systemSettingsSnapshot.get();
+    SystemSettings.BackendNetwork backendNetwork = settings.backendNetwork();
+    systemSettingsSnapshot.replace(
+        new SystemSettings(
+            settings.tool(),
+            settings.aiRuntime(),
+            settings.environment(),
+            new SystemSettings.BackendNetwork(
+                backendNetwork.proxyUrl(), backendNetwork.noProxyHosts(), "127.0.0.1"),
+            settings.storageMedia(),
+            settings.mux(),
+            settings.advanced()));
+    try {
+      perform(
+          post("/api/me/config-sync/check-import")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(Map.of("yaml", yaml))),
+          200);
+      assertTrue(
+          references(postData("/api/me/config-sync/import", Map.of("yaml", yaml)).path("imported"))
+              .contains("plugins/" + pluginId));
+
+      ConfigSyncSnapshot after = snapshotReader.read(testAdminUserId());
+      PluginConfigurationRow saved = pluginRow(after, pluginId);
+      assertEquals(2L, saved.version());
+      assertEquals(values.toString(), saved.valuesJson());
+    } finally {
+      systemSettingsSnapshot.replace(settings);
+    }
+  }
+
+  /** An enabled OpenCLI configuration still requires baseUrl before outbound validation. */
+  @Test
+  void enabledOpenCliWithoutBaseUrlIsRejectedByExistingSettingsSemantics() throws Exception {
+    String pluginId = "opencli";
+    ObjectNode values =
+        (ObjectNode)
+            objectMapper.readTree(
+                getData("/api/me/plugins/" + pluginId).at("/configuration/valuesJson").asText());
+    values.put("enabled", true);
+    values.remove("baseUrl");
+
+    String yaml = pluginYaml(pluginId, values);
+    perform(
+        post("/api/me/config-sync/import")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(Map.of("yaml", yaml))),
+        400);
+  }
+
+  private String pluginYaml(String pluginId, ObjectNode values) {
+    return new ConfigSyncYaml()
+        .dump(
             Map.of(
                 "format",
                 "kk-studio-user-config-v1",
                 "plugins",
                 List.of(Map.of("pluginId", pluginId, "valuesJson", values.toString()))));
-    assertTrue(
-        references(
-                postData("/api/me/config-sync/import", Map.of("yaml", disabled)).path("imported"))
-            .contains("plugins/" + pluginId));
   }
 
   /** 同一次导入里第二个插件的版本冲突必须让第一个插件与 providers 的写入一起完整回滚。 */

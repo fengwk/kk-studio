@@ -3,7 +3,8 @@ package fun.fengwk.kkstudio.plugin.minimaxmavis;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.DependsOn;
+
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 /**
  * MiniMax Mavis Plugin 的唯一装配入口，由 {@code AutoConfiguration.imports} 声明。
@@ -20,9 +21,8 @@ public class MiniMaxMavisAutoConfiguration {
 
   @Bean
   @ConditionalOnMissingBean
-  @DependsOn("systemProxySelector")
-  public MavisHttpTransport mavisHttpTransport() {
-    return new MavisHttpTransport();
+  public MavisHttpTransport mavisHttpTransport(PluginHttpClient pluginHttpClient) {
+    return new MavisHttpTransport(pluginHttpClient);
   }
 
   @Bean
