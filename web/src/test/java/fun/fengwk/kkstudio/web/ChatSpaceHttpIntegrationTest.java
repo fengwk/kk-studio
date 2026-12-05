@@ -165,6 +165,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   void environmentSharingAcceptsOnlyAnOwnedAsset() throws Exception {
     String aliceSpace = createSpace(alice, "Alice's space");
     UUID aliceEnvironment = environment(aliceId, "alice-env");
+    UUID privateEnvironment = environment(aliceId, "alice-private-env");
     UUID bobEnvironment = environment(bobId, "bob-env");
     mvc.perform(
             write(
@@ -182,13 +183,51 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
                 .andExpect(status().isOk())
                 .andReturn());
     boolean foundSharedEnvironment = false;
+    boolean foundUnsharedEnvironment = false;
     for (JsonNode environment : shared) {
       if (environment.get("id").asText().equals(aliceEnvironment.toString())) {
         foundSharedEnvironment = environment.get("ownerId").asText().equals(aliceId.toString());
+        assertTrue(environment.get("sharedInSpace").asBoolean());
       }
+      if (environment.get("id").asText().equals(bobEnvironment.toString())) {
+        foundUnsharedEnvironment = !environment.get("sharedInSpace").asBoolean();
+      }
+      assertFalse(environment.get("id").asText().equals(privateEnvironment.toString()));
     }
     assertTrue(foundSharedEnvironment);
+    assertTrue(foundUnsharedEnvironment);
     mvc.perform(write(put(BASE + "/" + aliceSpace + "/environments/" + aliceEnvironment), bob, ""))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void agentDirectoryReturnsOnlySharedAgentProjectionToSpaceMembers() throws Exception {
+    String spaceId = createSpace(alice, "Agent directory space");
+    mvc.perform(
+            write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
+        .andExpect(status().isOk());
+    UUID sharedAgent = directoryAgent(aliceId, "shared-agent", "shared description");
+    UUID privateAgent = directoryAgent(aliceId, "private-agent", "private description");
+    mvc.perform(write(put(BASE + "/" + spaceId + "/agents/" + sharedAgent), alice, ""))
+        .andExpect(status().isOk());
+
+    JsonNode directory =
+        json(
+            mvc.perform(get(BASE + "/" + spaceId + "/agents").cookie(bob))
+                .andExpect(status().isOk())
+                .andReturn());
+    assertEquals(1, directory.size());
+    JsonNode projection = directory.get(0);
+    assertEquals(5, projection.size());
+    assertEquals(sharedAgent.toString(), projection.get("id").asText());
+    assertEquals("shared-agent", projection.get("name").asText());
+    assertEquals("shared description", projection.get("description").asText());
+    assertEquals("local", projection.get("driver").asText());
+    assertEquals("claude", projection.get("runtime").asText());
+    assertFalse(projection.has("ownerId"));
+    assertFalse(projection.has("config"));
+    assertFalse(directory.toString().contains(privateAgent.toString()));
+    mvc.perform(get(BASE + "/" + spaceId + "/agents").cookie(studioAdmin))
         .andExpect(status().isNotFound());
   }
 
@@ -338,6 +377,18 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         id,
         owner,
         name + "-" + id.toString().substring(0, 8));
+    return id;
+  }
+
+  private UUID directoryAgent(UUID owner, String name, String description) {
+    UUID id = UUID.randomUUID();
+    jdbc.update(
+        "insert into agent(id,owner_user_id,name,description,driver,config) values (?,?,?,?,'local',?::jsonb)",
+        id,
+        owner,
+        name,
+        description,
+        "{\"runtime\":\"claude\",\"credential\":\"must-not-leak\"}");
     return id;
   }
 

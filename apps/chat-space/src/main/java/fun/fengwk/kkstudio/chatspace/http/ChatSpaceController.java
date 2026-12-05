@@ -38,11 +38,14 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpacePatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -56,18 +59,21 @@ public class ChatSpaceController {
   private final ChatSpaceShares shares;
   private final ChatSpaceCanvases canvases;
   private final ChatSpaceDirectoryInputs directoryInputs;
+  private final AgentService agentService;
 
   public ChatSpaceController(
       ChatSpaceService spaces,
       ChatSpaceDirectory directory,
       ChatSpaceShares shares,
       ChatSpaceCanvases canvases,
-      ChatSpaceDirectoryInputs directoryInputs) {
+      ChatSpaceDirectoryInputs directoryInputs,
+      AgentService agentService) {
     this.spaces = spaces;
     this.directory = directory;
     this.shares = shares;
     this.canvases = canvases;
     this.directoryInputs = directoryInputs;
+    this.agentService = agentService;
   }
 
   @GetMapping
@@ -153,6 +159,7 @@ public class ChatSpaceController {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ChatSpaceAssetDTO> environments(StudioPrincipal actor, @PathVariable UUID spaceId) {
     List<UUID> shared = shares.sharedEnvironments(actor.userId(), spaceId);
+    var sharedIds = Set.copyOf(shared);
     return directoryInputs.environments(actor.userId(), shared).stream()
         .map(
             environment ->
@@ -160,7 +167,8 @@ public class ChatSpaceController {
                     environment.id(),
                     environment.name(),
                     environment.ownerId(),
-                    environment.online()))
+                    environment.online(),
+                    sharedIds.contains(environment.id())))
         .toList();
   }
 
@@ -168,8 +176,14 @@ public class ChatSpaceController {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ChatSpaceAgentDTO> agents(StudioPrincipal actor, @PathVariable UUID spaceId) {
     List<UUID> shared = shares.sharedAgents(actor.userId(), spaceId);
-    return directoryInputs.agents(shared).stream()
-        .map(agent -> new ChatSpaceAgentDTO(agent.id(), agent.ownerId()))
+    return directoryInputs.sharedAgentCandidates(shared).stream()
+        .map(
+            agent ->
+                Objects.requireNonNull(agentService.sharedProjection(agent.ownerId(), agent.id())))
+        .map(
+            agent ->
+                new ChatSpaceAgentDTO(
+                    agent.id(), agent.name(), agent.description(), agent.driver(), agent.runtime()))
         .toList();
   }
 

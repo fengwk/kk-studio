@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontal } from 'lucide-react'
 import type { ChatSpaceAssetDTO } from '@/shared/api/generated/contracts'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
+import { agentService } from '@/shared/api/agent-service'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
@@ -23,6 +24,10 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
   const environments = useQuery({ queryKey: environmentsKey,
     queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal) })
   const agents = useQuery({ queryKey: agentsKey, queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal) })
+  const hasSharedAgents = Boolean(agents.data?.length)
+  const personalAgents = useQuery({ queryKey: ['catalog-agents', userId],
+    queryFn: () => agentService.listAgents(), enabled: hasSharedAgents })
+  const personalAgentIds = new Set(personalAgents.data?.map(agent => agent.id) ?? [])
   useResourceSync({ kind: 'environments' }, {
     sync: () => client.invalidateQueries({ queryKey: environmentsKey }), syncOn: name => name === 'changed',
   })
@@ -42,10 +47,12 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
               <span className="workspace-space-name">{environment.name}</span>
               <div className="workspace-space-actions">
                 <Badge>{t(owned ? 'workspace.owned' : 'workspace.shared')}</Badge>
+                {owned && <Badge>{t(environment.sharedInSpace ? 'workspace.shared' : 'workspace.none')}</Badge>}
                 <Badge tone={environment.online ? 'success' : 'neutral'}>{t(environment.online ? 'workspace.online' : 'workspace.offline')}</Badge>
               </div>
             </div>
-            {owned && <EnvironmentActions name={environment.name} disabled={change.pending || environments.isFetching}
+            {owned && <EnvironmentActions name={environment.name} shared={environment.sharedInSpace}
+              disabled={change.pending || environments.isFetching}
               share={() => { change.reset(); setReceipt(undefined); setConfirmation(environment) }}
               unshare={() => {
                 setReceipt(undefined)
@@ -57,12 +64,14 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
       </ul>)}
     {agents.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
       action={<Button onClick={() => void agents.refetch()}>{t('shared.retry')}</Button>} />}
+    {hasSharedAgents && personalAgents.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
+      action={<Button onClick={() => void personalAgents.refetch()}>{t('shared.retry')}</Button>} />}
     {agents.isSuccess && agents.data.length > 0 && <section>
       <h3>{t('workspace.sharedAgents')}</h3>
       <ul className="workspace-space-list">
         {agents.data.map(agent => <li key={agent.id} className="workspace-space-row">
-          <span className="workspace-space-name">{agent.id}</span>
-          {agent.ownerId === userId && <Button variant="secondary" size="compact" disabled={change.pending || agents.isFetching}
+          <span className="workspace-space-name">{agent.name}</span>
+          {personalAgentIds.has(agent.id) && <Button variant="secondary" size="compact" disabled={change.pending || agents.isFetching || personalAgents.isFetching}
             onClick={() => void change.run(() => unshareChatSpaceAgent(spaceId, agent.id))}>{t('workspace.unshare')}</Button>}
         </li>)}
       </ul>
@@ -85,8 +94,8 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
   </div>
 }
 
-function EnvironmentActions({ name, disabled, share, unshare }: {
-  name: string; disabled: boolean; share: () => void; unshare: () => void
+function EnvironmentActions({ name, shared, disabled, share, unshare }: {
+  name: string; shared: boolean; disabled: boolean; share: () => void; unshare: () => void
 }) {
   const { t } = useI18n()
   const [anchor, setAnchor] = useState<HTMLButtonElement>()
@@ -97,14 +106,15 @@ function EnvironmentActions({ name, disabled, share, unshare }: {
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [anchor])
-  // An owned Environment is returned whether or not it is also shared. Both writes are idempotent.
+  // The directory includes owned environments whether or not they are shared.
   return <div className="workspace-row-menu" ref={host}>
     <IconButton className="workspace-touch" label={t('workspace.actions', { name })} size="compact"
       aria-haspopup="menu" aria-expanded={Boolean(anchor)} disabled={disabled}
       onClick={event => setAnchor(anchor ? undefined : event.currentTarget)}><MoreHorizontal /></IconButton>
     {anchor && <Menu returnFocusTo={anchor} onClose={() => setAnchor(undefined)} items={[
-      { label: t('workspace.share'), disabled, onSelect: share },
-      { label: t('workspace.unshare'), disabled, onSelect: unshare },
+      shared
+        ? { label: t('workspace.unshare'), disabled, onSelect: unshare }
+        : { label: t('workspace.share'), disabled, onSelect: share },
     ]} />}
   </div>
 }

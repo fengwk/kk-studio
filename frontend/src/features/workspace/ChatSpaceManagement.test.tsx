@@ -78,19 +78,24 @@ it('refreshes and explains a concurrent last-owner rejection', async () => {
 
 // The warning precedes the share write; rows owned by another member have no share controls.
 it('confirms sharing an owned environment and can stop sharing it', async () => {
+  let environmentShared = false
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
     if (path === `${base}/environments`) return json([
-      { id: 'local', name: 'Dev', ownerId: 'alex', online: true },
-      { id: 'remote', name: 'Build', ownerId: 'sam', online: false },
+      { id: 'local', name: 'Dev', ownerId: 'alex', online: true, sharedInSpace: environmentShared },
+      { id: 'remote', name: 'Build', ownerId: 'sam', online: false, sharedInSpace: true },
     ])
     if (path === `${base}/agents`) return json([])
+    if (path === '/api/platform/agents') return json([])
     expect(path).toBe(`${base}/environments/local`)
     expect(['PUT', 'DELETE']).toContain(init?.method)
+    environmentShared = init?.method === 'PUT'
     return empty()
   })
   mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
-  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Dev' }))
+  expect(await screen.findByText('None')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Dev' }))
+  expect(screen.queryByRole('menuitem', { name: 'Stop sharing' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
   const confirm = screen.getByRole('alertdialog', { name: 'Share Dev?' })
   expect(confirm).toHaveTextContent(/permissions of the account running this environment/)
@@ -101,28 +106,37 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
   const actions = screen.getByRole('button', { name: 'Actions for Dev' })
   await waitFor(() => expect(actions).toBeEnabled())
   fireEvent.click(actions)
+  expect(screen.queryByRole('menuitem', { name: 'Share' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
   await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`${base}/environments/local`, expect.objectContaining({ method: 'DELETE' })))
   expect(screen.queryByRole('button', { name: 'Actions for Build' })).not.toBeInTheDocument()
   expect(screen.getByText('Shared')).toBeVisible()
+  expect(screen.getByText('None')).toBeVisible()
   expect(screen.getByText('Offline')).toBeVisible()
 })
 
-// P2 exposes only existing Agent shares; only the asset owner can withdraw one.
-it('withdraws an existing Agent share and refreshes the list', async () => {
-  let shared = [{ id: 'mine', ownerId: 'alex' }, { id: 'theirs', ownerId: 'sam' }]
+// The personal catalog ID list, rather than space-directory origin metadata, determines which shares can be withdrawn.
+it('shows shared Agent names and withdraws only IDs in the personal Agent directory', async () => {
+  let shared = [
+    { id: 'mine', name: 'Research helper', driver: 'builtin' },
+    { id: 'theirs', name: 'Build helper', driver: 'local', runtime: 'claude' },
+  ]
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
     if (path === `${base}/environments`) return json([])
     if (path === `${base}/agents`) return json(shared)
+    if (path === '/api/platform/agents') return json([{ id: 'mine', name: 'Research helper' }])
     expect(path).toBe(`${base}/agents/mine`)
     expect(init?.method).toBe('DELETE')
     shared = shared.filter(agent => agent.id !== 'mine')
     return empty()
   })
   mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
-  fireEvent.click(await screen.findByRole('button', { name: 'Stop sharing' }))
-  await waitFor(() => expect(screen.queryByText('mine')).not.toBeInTheDocument())
-  expect(screen.getByText('theirs')).toBeVisible()
+  expect(await screen.findByText('Research helper')).toBeVisible()
+  expect(screen.getByText('Build helper')).toBeVisible()
+  const withdraw = await screen.findByRole('button', { name: 'Stop sharing' })
+  fireEvent.click(withdraw)
+  await waitFor(() => expect(screen.queryByText('Research helper')).not.toBeInTheDocument())
+  expect(screen.getByText('Build helper')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Stop sharing' })).not.toBeInTheDocument()
 })

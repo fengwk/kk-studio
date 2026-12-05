@@ -131,6 +131,24 @@ public class HarnessPlacementQuery {
         .list();
   }
 
+  public record BranchTitle(UUID id, String title) {}
+
+  /** Public branch summaries only; the caller supplies an authorized Session. */
+  public List<BranchTitle> publicBranchPage(UUID session, @Nullable UUID after, int limit) {
+    return jdbc.sql(
+            """
+            select id, name as title from harness_thread
+            where session_id = :session and kind = 'USER' and parent_thread_id is null
+              and root_thread_id = id and (cast(:after as uuid) is null or id > :after)
+            order by id limit :limit
+            """)
+        .param("session", session)
+        .param("after", after)
+        .param("limit", limit)
+        .query(BranchTitle.class)
+        .list();
+  }
+
   /** Durable inputs and open turns remain obligations even if their Work is between transitions. */
   public boolean hasPendingInputOrTurn(UUID root) {
     return jdbc.sql(
