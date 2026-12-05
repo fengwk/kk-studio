@@ -97,6 +97,25 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
                 .content(objectMapper.writeValueAsString(Map.of("yaml", invalid))))
         .andExpect(status().isBadRequest());
     assertNull(agent(destination.cookie(), name + "_invalid"));
+
+    // The interactive Local runtime constraints still apply inside the import transaction.
+    String incompatibleArgs =
+        """
+        format: kk-studio-user-config-v1
+        agents:
+          - name: portable-pi-invalid
+            driver: local
+            runtime: pi
+            launchArgs: [--verbose]
+        """;
+    mockMvc
+        .perform(
+            post("/api/me/config-sync/import")
+                .cookie(destination.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("yaml", incompatibleArgs))))
+        .andExpect(status().isBadRequest());
+    assertNull(agent(destination.cookie(), "portable-pi-invalid"));
   }
 
   @Test
@@ -179,6 +198,69 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     JsonNode imported = find(get("/api/platform/environments"), target.cookie(), name);
     assertNotEquals(sourceId, imported.path("id").asText());
     assertEquals("mcp-test", imported.at("/daemonConfig/mcpServers/mcp/command").asText());
+  }
+
+  @Test
+  void builtinRoundTripResolvesGroupMembersAndSubagentToTargetIds() throws Exception {
+    User target = createUser("config-sync-builtin-target");
+    var yaml = new ConfigSyncYaml();
+    Map<String, Object> document =
+        Map.of(
+            "format", "kk-studio-user-config-v1",
+            "providers", List.of(Map.of("name", "portable-provider", "providerType", "openai")),
+            "models",
+                List.of(
+                    Map.of(
+                        "kind",
+                        "GROUP",
+                        "name",
+                        "portable-group",
+                        "group",
+                        Map.of(
+                            "members",
+                            List.of(Map.of("modelName", "portable-model", "variant", "default")),
+                            "fallbackStatusCodes",
+                            List.of(429),
+                            "cooldownSeconds",
+                            0)),
+                    Map.of(
+                        "kind",
+                        "MODEL",
+                        "name",
+                        "portable-model",
+                        "providerName",
+                        "portable-provider",
+                        "modelId",
+                        "gpt-test",
+                        "config",
+                        yaml.toMap(modelConfig("{}", "1.25"), "model.config"))),
+            "agents",
+                List.of(
+                    Map.of(
+                        "name",
+                        "portable-root",
+                        "driver",
+                        "builtin",
+                        "defaultModelName",
+                        "portable-group",
+                        "systemPrompt",
+                        "portable prompt",
+                        "subagents",
+                        List.of("portable-child")),
+                    Map.of("name", "portable-child", "driver", "local", "runtime", "claude")));
+    importYaml(null, yaml.dump(document), false);
+    String exported = exportYaml(null, "agents", "portable-root");
+    assertTrue(exported.contains("variant: default"));
+    assertTrue(exported.contains("portable prompt"));
+    JsonNode imported = importYaml(target.cookie(), exported, false);
+    assertEquals(5, imported.path("imported").size());
+    String groupId = findModel(target.cookie(), "portable-group").path("id").asText();
+    JsonNode parent = agent(target.cookie(), "portable-root");
+    assertEquals(groupId, parent.path("defaultModelId").asText());
+    assertEquals(
+        List.of(agent(target.cookie(), "portable-child").path("id").asText()),
+        textList(parent.path("subagentIds")));
+    assertNotEquals(agent(null, "portable-root").path("id").asText(), parent.path("id").asText());
   }
 
   private User createUser(String username) {
