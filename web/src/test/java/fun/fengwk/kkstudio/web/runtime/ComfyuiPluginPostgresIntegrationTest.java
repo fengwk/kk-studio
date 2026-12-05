@@ -59,6 +59,7 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
@@ -73,6 +74,9 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationServic
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
 import fun.fengwk.kkstudio.platform.settings.HttpProxySelector;
+import fun.fengwk.kkstudio.platform.settings.OutboundHttpConfiguration;
+import fun.fengwk.kkstudio.platform.settings.SystemSettings;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -352,14 +356,30 @@ class ComfyuiPluginPostgresIntegrationTest {
   /** 真实启动链路：只加载运行期 JAR 上的 ComfyUI 自动配置，绝不 import 插件实现。 */
   private ApplicationContextRunner runner() {
     return new ApplicationContextRunner()
-        .withUserConfiguration(PluginCatalogConfiguration.class, RegistryConfiguration.class)
+        .withUserConfiguration(
+            PluginCatalogConfiguration.class,
+            RegistryConfiguration.class,
+            OutboundHttpConfiguration.class)
         .withConfiguration(AutoConfigurations.of(autoConfiguration()))
         .withBean(
             PluginContextFactory.class,
             () -> new PluginContextFactory(credentialStore, () -> null, () -> null, () -> null))
         .withBean(
             "systemProxySelector", ProxySelector.class, () -> HttpProxySelector.fixed(null, ""))
+        .withBean(
+            SystemSettingsSnapshot.class, ComfyuiPluginPostgresIntegrationTest::outboundSettings)
         .withBean(PluginConfigurationRepository.class, () -> repository);
+  }
+
+  /** Admin-equivalent outbound settings for the local HTTP stub; no hostname lookup is needed. */
+  private static SystemSettingsSnapshot outboundSettings() {
+    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
+    SystemSettings settings = mock(SystemSettings.class);
+    SystemSettings.BackendNetwork backendNetwork = mock(SystemSettings.BackendNetwork.class);
+    when(snapshot.get()).thenReturn(settings);
+    when(settings.backendNetwork()).thenReturn(backendNetwork);
+    when(backendNetwork.allowedPrivateDestinations()).thenReturn("127.0.0.1");
+    return snapshot;
   }
 
   private static PluginCatalogRuntime runtime(ApplicationContext context) {
@@ -491,9 +511,9 @@ class ComfyuiPluginPostgresIntegrationTest {
   private String schemaDefaults() {
     try {
       Class<?> pluginClass = Class.forName(PLUGIN_PREFIX + "comfyui.ComfyuiPlugin");
-      Plugin plugin = (Plugin) pluginClass.getDeclaredConstructor().newInstance();
-      assertTrue(plugin.descriptor().pluginId().equals(COMFYUI));
-      return plugin.configurationSchema().defaultsJson();
+      PluginConfigSchema schema =
+          (PluginConfigSchema) pluginClass.getField("CONFIGURATION_SCHEMA").get(null);
+      return schema.defaultsJson();
     } catch (ReflectiveOperationException error) {
       throw new AssertionError(
           "the ComfyUI plugin must be on the web test runtime classpath", error);

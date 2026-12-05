@@ -12,21 +12,20 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.support.DeadlineResponseBody;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport.ResponseTooLargeException;
 
-import java.io.Closeable;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
@@ -40,7 +39,7 @@ import java.util.function.Supplier;
  * <p>send 自身的 IO 失败与响应体解析失败都可能携带远端 URI/header/正文片段，因此对外只保留固定去敏事实；上传流长度诊断由本地事实构成，按原样保留。
  */
 @Slf4j
-final class ComfyuiHttpTransport implements Closeable {
+final class ComfyuiHttpTransport {
 
   static final int MAX_JSON_BYTES = 1024 * 1024;
 
@@ -50,8 +49,8 @@ final class ComfyuiHttpTransport implements Closeable {
   private final ComfyuiSettings.AuthMode authMode;
   private final Duration requestTimeout;
   private final ObjectMapper mapper;
-  private final HttpClient client;
-  private final boolean ownsClient;
+  private final PluginHttpClient client;
+  private final Duration connectTimeout;
   private final PluginCredentialAccess credentialAccess;
 
   ComfyuiHttpTransport(
@@ -60,8 +59,8 @@ final class ComfyuiHttpTransport implements Closeable {
       Duration requestTimeout,
       ObjectMapper objectMapper,
       PluginCredentialAccess credentialAccess,
-      HttpClient httpClient,
-      boolean ownsClient) {
+      PluginHttpClient httpClient,
+      Duration connectTimeout) {
     this.baseUri = normalizeBaseUrl(baseUrl);
     this.authMode = Objects.requireNonNull(authMode, "authMode");
     this.requestTimeout = requirePositive(requestTimeout, "requestTimeout");
@@ -73,19 +72,11 @@ final class ComfyuiHttpTransport implements Closeable {
                 .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                 .build());
     this.client = Objects.requireNonNull(httpClient, "httpClient");
-    this.ownsClient = ownsClient;
+    this.connectTimeout = requirePositive(connectTimeout, "connectTimeout");
     this.credentialAccess =
         this.authMode == ComfyuiSettings.AuthMode.BEARER
             ? Objects.requireNonNull(credentialAccess, "credentialAccess")
             : credentialAccess;
-  }
-
-  /** 只释放本实例自建的 transport；注入的宿主 client 绝不被关闭。 */
-  @Override
-  public void close() {
-    if (ownsClient) {
-      client.close();
-    }
   }
 
   ObjectMapper mapper() {
@@ -176,9 +167,14 @@ final class ComfyuiHttpTransport implements Closeable {
           "ComfyUI request was not sent: local request construction failed");
     }
     long deadlineNanos = System.nanoTime() + requestTimeout.toNanos();
-    HttpResponse<InputStream> response;
+    PluginHttpClient.Response response;
     try {
-      response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+      response = client.send(request, connectTimeout);
+    } catch (PluginHttpClient.DestinationException error) {
+      // Can reject the initial destination before sending or a redirect after sending; never claim
+      // not-sent.
+      throw new IllegalStateException(
+          "ComfyUI destination rejected by outbound policy: " + error.getMessage());
     } catch (IOException error) {
       throw transportFailure(error);
     } catch (IllegalArgumentException error) {
@@ -203,23 +199,23 @@ final class ComfyuiHttpTransport implements Closeable {
         new DeadlineResponseBody(response.body(), deadlineNanos));
   }
 
+  /** 清理期异常不影响主流程，也不记录原始 Throwable/消息。 */
+  static void closeQuietly(AutoCloseable closeable) {
+    if (closeable != null) {
+      try {
+        closeable.close();
+      } catch (Exception error) {
+        log.debug("ComfyUI response body cleanup failed type={}", error.getClass().getSimpleName());
+      }
+    }
+  }
+
   /** 有界读取响应正文；超限与读失败都收敛为固定去敏错误。 */
   static byte[] readBounded(InputStream content, int maxBytes) throws IOException {
     try {
       return PluginHttpSupport.readBounded(content, maxBytes);
     } catch (ResponseTooLargeException error) {
       throw new IllegalArgumentException("ComfyUI response exceeded " + maxBytes + " bytes");
-    }
-  }
-
-  /** 清理阶段的释放失败不影响主流程，也绝不记录原始 Throwable/消息；只记录受控类型，Error 继续上抛。 */
-  static void closeQuietly(AutoCloseable closeable) {
-    if (closeable != null) {
-      try {
-        closeable.close();
-      } catch (Exception error) {
-        log.debug("ComfyUI client cleanup close failed type={}", error.getClass().getSimpleName());
-      }
     }
   }
 
@@ -287,6 +283,19 @@ final class ComfyuiHttpTransport implements Closeable {
       throw new IllegalArgumentException("baseUrl must not declare query or fragment");
     }
     return uri;
+  }
+
+  /** Returns the canonical HTTP origin used by the host destination policy. */
+  static URI normalizedOrigin(String raw) {
+    URI uri = normalizeBaseUrl(raw);
+    try {
+      return URI.create(
+          uri.getScheme().toLowerCase(Locale.ROOT)
+              + "://"
+              + uri.getRawAuthority().toLowerCase(Locale.ROOT));
+    } catch (IllegalArgumentException error) {
+      throw new IllegalArgumentException("baseUrl must declare a valid origin");
+    }
   }
 
   private PluginCredentialSnapshot resolveCredential() {

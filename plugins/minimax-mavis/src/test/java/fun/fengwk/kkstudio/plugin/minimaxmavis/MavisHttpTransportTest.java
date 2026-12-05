@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -14,13 +15,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
+
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.ServerSocket;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -30,7 +37,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 生产传输实现的行为验证。
+ * 基于宿主 HTTP 客户端接口的传输行为验证。
  *
  * <p>只使用本机 loopback {@link HttpServer}，不访问真实网络。这里锁定三件必须成立的事：请求按 HTTP/1.1 发送并带上 header/body、302
  * 不会被自动跟随、传输失败一律映射为不含凭据的 {@link MavisTransportException}。
@@ -44,7 +51,23 @@ class MavisHttpTransportTest {
   private HttpServer server;
   private String origin;
 
-  /** 生产构造捕获已经安装的系统 selector，不可解析的 API 域名必须由本地 HTTP 代理接收。 */
+  /** Policy rejection is distinct from an upstream response and must not be retried. */
+  @Test
+  void reportsSafePolicyRejectionFromHostClient() throws Exception {
+    var client = mock(PluginHttpClient.class);
+    when(client.send(any(HttpRequest.class), any(Duration.class)))
+        .thenThrow(
+            new PluginHttpClient.DestinationException("Outbound destination is not allowed"));
+    var request = new MavisHttpRequest("GET", origin, Map.of(), null, TIMEOUT);
+    var denied =
+        assertThrows(
+            MavisTransportException.class, () -> new MavisHttpTransport(client).send(request));
+    assertTrue(denied.getMessage().contains("Outbound destination is not allowed"));
+    verify(client).send(any(HttpRequest.class), any(Duration.class));
+    assertTrue(recorded.isEmpty());
+  }
+
+  /** JDK test fixture uses the installed selector to send to a local proxy. */
   @Test
   void usesTheInstalledSystemProxy() {
     ProxySelector previous = ProxySelector.getDefault();
@@ -58,7 +81,7 @@ class MavisHttpTransportTest {
     try {
       ProxySelector.setDefault(selector);
       MavisHttpResponse response =
-          new MavisHttpTransport()
+          new MavisHttpTransport(new JdkPluginHttpClient())
               .send(
                   new MavisHttpRequest(
                       "GET", "http://unresolvable.invalid/echo", Map.of(), null, TIMEOUT));
@@ -103,7 +126,7 @@ class MavisHttpTransportTest {
     headers.put("Authorization", "Bearer token-value");
     headers.put("Content-Type", "application/json");
     MavisHttpResponse response =
-        new MavisHttpTransport()
+        new MavisHttpTransport(new JdkPluginHttpClient())
             .send(
                 new MavisHttpRequest(
                     "POST", origin + "/echo", headers, "{\"query\":\"mavis\"}", TIMEOUT));
@@ -121,7 +144,7 @@ class MavisHttpTransportTest {
   @Test
   void doesNotFollowRedirects() {
     MavisHttpResponse response =
-        new MavisHttpTransport()
+        new MavisHttpTransport(new JdkPluginHttpClient())
             .send(new MavisHttpRequest("GET", origin + "/redirect", Map.of(), null, TIMEOUT));
 
     assertEquals(302, response.statusCode());
@@ -139,7 +162,7 @@ class MavisHttpTransportTest {
         assertThrows(
             MavisTransportException.class,
             () ->
-                new MavisHttpTransport()
+                new MavisHttpTransport(new JdkPluginHttpClient())
                     .send(new MavisHttpRequest("GET", origin + "/large", Map.of(), null, TIMEOUT)));
     assertEquals("ResponseTooLargeException", error.getMessage());
     assertEquals(null, error.getCause());
@@ -152,7 +175,7 @@ class MavisHttpTransportTest {
         assertThrows(
             MavisTransportException.class,
             () ->
-                new MavisHttpTransport()
+                new MavisHttpTransport(new JdkPluginHttpClient())
                     .send(
                         new MavisHttpRequest(
                             "GET", origin + "/slow", Map.of(), null, Duration.ofMillis(200))));
@@ -172,7 +195,7 @@ class MavisHttpTransportTest {
         assertThrows(
             MavisTransportException.class,
             () ->
-                new MavisHttpTransport()
+                new MavisHttpTransport(new JdkPluginHttpClient())
                     .send(
                         new MavisHttpRequest(
                             "GET",
@@ -191,7 +214,7 @@ class MavisHttpTransportTest {
         assertThrows(
             MavisTransportException.class,
             () ->
-                new MavisHttpTransport()
+                new MavisHttpTransport(new JdkPluginHttpClient())
                     .send(
                         new MavisHttpRequest(
                             "GET", "http://127.0.0.1/bad path", Map.of(), null, TIMEOUT)));
@@ -238,4 +261,28 @@ class MavisHttpTransportTest {
 
   private record RecordedExchange(
       String method, String protocol, String path, Map<String, String> headers, String body) {}
+
+  /** Controlled JDK client adapter kept in test source; production uses the host-managed client. */
+  private static final class JdkPluginHttpClient implements PluginHttpClient {
+
+    @Override
+    public void validate(URI uri) {
+      // Tests use loopback destinations or the mocked system proxy only.
+    }
+
+    @Override
+    public Response send(HttpRequest request, Duration connectTimeout)
+        throws IOException, InterruptedException {
+      HttpClient client =
+          HttpClient.newBuilder()
+              .proxy(ProxySelector.getDefault())
+              .version(HttpClient.Version.HTTP_1_1)
+              .followRedirects(HttpClient.Redirect.NEVER)
+              .connectTimeout(connectTimeout)
+              .build();
+      HttpResponse<InputStream> response =
+          client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+      return new Response(response.statusCode(), response.headers(), response.body());
+    }
+  }
 }

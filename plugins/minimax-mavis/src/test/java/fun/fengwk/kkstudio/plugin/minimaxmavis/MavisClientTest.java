@@ -6,11 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginRedaction;
 
 import java.math.BigDecimal;
@@ -55,6 +57,10 @@ class MavisClientTest {
 
   /** 记录请求并返回预设响应的假传输；行为上等价于「一次 send 只发一个请求」。 */
   private static final class RecordingTransport extends MavisHttpTransport {
+
+    private RecordingTransport() {
+      super(mock(PluginHttpClient.class));
+    }
 
     private final List<MavisHttpRequest> requests = new ArrayList<>();
     private final List<MavisHttpResponse> responses = new ArrayList<>();
