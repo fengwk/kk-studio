@@ -1,0 +1,58 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/hostmcp"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
+	"github.com/fengwk/kk-studio/daemon/internal/toolcli"
+)
+
+func executionTools(forward executionipc.Handler, mcp *hostmcp.Manager, storage *temp.Manager, dir string) executionipc.Handler {
+	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
+		var result json.RawMessage
+		var err error
+		switch request.Operation {
+		case executionipc.MCPCall, executionipc.MCPList:
+			result, err = mcp.Handle(ctx, request)
+		case executionipc.PluginCall, executionipc.PluginList:
+			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
+				return nil, executionipc.ErrInvalidArguments
+			}
+			result, err = forward(ctx, identity, request)
+		default:
+			result, err = forward(ctx, identity, request)
+		}
+		if err != nil || (request.Operation != executionipc.MCPCall && request.Operation != executionipc.PluginCall) {
+			return result, err
+		}
+		return toolcli.Materialize(result, func(data []byte, suffix string) (string, error) {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			return writeToolTemp(storage, dir, data, suffix)
+		})
+	}
+}
+
+func writeToolTemp(storage *temp.Manager, dir string, data []byte, suffix string) (path string, err error) {
+	writer, err := storage.Reserve(dir, "tool-result"+suffix, int64(len(data)))
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, writer.Close()) }()
+	if _, err := writer.Write(data); err != nil {
+		return "", err
+	}
+	receipt, err := writer.Publish(int64(len(data)), sha256.Sum256(data))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, receipt.RelativePath), nil
+}

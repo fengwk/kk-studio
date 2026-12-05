@@ -16,6 +16,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/card"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/toolcli"
 )
 
 const help = `Usage: kk-cli <command>
@@ -37,8 +38,8 @@ var groups = map[string][]string{
 	"space":   {"inspect [--cursor <cursor>]"},
 	"session": {"history [--thread <id>] [--cursor <cursor>]", "export [<session-id>]"},
 	"env":     {"list", "cp --from <env> --to <env> <src> <dst>", "exec --env <env> --workdir <dir> -- <cmd...>"},
-	"mcp":     {"list [<server>] [--all-parameters]", "call <server>.<tool> [args...]"},
-	"plugin":  {"list [<plugin>] [--all-parameters]", "call <plugin>.<tool> [args...]"},
+	"mcp":     {"list [<server>] [--all-parameters]", "call <server>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
+	"plugin":  {"list [<plugin>] [--all-parameters]", "call <plugin>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
 }
 
 func main() {
@@ -55,7 +56,12 @@ func main() {
 	})
 	stop()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "kk-cli:", err)
+		var cliErr *toolcli.CLIError
+		if errors.As(err, &cliErr) {
+			fmt.Fprintln(os.Stdout, string(cliErr.JSON()))
+		} else {
+			fmt.Fprintln(os.Stderr, "kk-cli:", err)
+		}
 		os.Exit(1)
 	}
 }
@@ -99,6 +105,9 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 	}
 	invalid := errors.New("usage: " + usage)
 	op := executionipc.Operation(group + "." + action)
+	if op == executionipc.MCPList || op == executionipc.PluginList || op == executionipc.MCPCall || op == executionipc.PluginCall {
+		return runToolCommand(ctx, group, action, op, operands, out)
+	}
 	switch op {
 	case "daemon.bind":
 		flags := quietFlags()

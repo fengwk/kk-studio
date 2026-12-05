@@ -13,6 +13,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/coding"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/hostmcp"
 	"github.com/fengwk/kk-studio/daemon/internal/ide"
 	"github.com/fengwk/kk-studio/daemon/internal/lsp"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
@@ -85,7 +86,9 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupIDE()
-	environmentConfig, err := startEnvironmentConfig(initial, lspFacade, networks, loadLogin)
+	mcpServers := hostmcp.New(ctx)
+	defer mcpServers.Close()
+	environmentConfig, err := startEnvironmentConfig(initial, lspFacade, networks, loadLogin, mcpServers.Publish)
 	if err != nil {
 		return err
 	}
@@ -103,7 +106,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	}
 	resourceControl.runtime = core
 	if r.executionForwarder != nil {
-		r.executionForwarder.attach(core)
+		r.executionForwarder.attach(executionTools(core.ForwardExecution, mcpServers, temporaryResources, initial.DataDir))
 	}
 	if err := core.Run(ctx); err != nil {
 		return productionFailure("daemon runtime execution failed", err)
@@ -180,13 +183,14 @@ func startIDEService(initial config.DaemonConfig, processes native.Supervisor, t
 	}, nil
 }
 
-func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader) (*daemonruntime.EnvironmentConfigRuntime, error) {
+func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, publishMCP func([]*protocol.McpServer)) (*daemonruntime.EnvironmentConfigRuntime, error) {
 	status := daemonruntime.NewStatusTracker()
 	environmentConfig, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{
-		Initial: initial,
-		Status:  status,
-		Prepare: prepareProductionEnvironment(lspFacade, networks, load),
-		Report:  func(err error) { slog.Error("environment configuration could not be applied", "error", err) },
+		Initial:    initial,
+		Status:     status,
+		Prepare:    prepareProductionEnvironment(lspFacade, networks, load),
+		PublishMCP: publishMCP,
+		Report:     func(err error) { slog.Error("environment configuration could not be applied", "error", err) },
 	})
 	if err != nil {
 		return nil, productionFailure("environment configuration runtime could not be initialized", err)

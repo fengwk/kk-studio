@@ -1,0 +1,113 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/hostmcp"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
+	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) {
+	longText := strings.Repeat("long MCP text", tempLongTextLimit/(len("long MCP text"))+1)
+	binaryData := []byte{0x00, 0x01, 0x7f, 0xff}
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "execution-tools-test", Version: "1"}, nil)
+	mcpServer.AddTool(&mcp.Tool{
+		Name: "outputs", Description: "return text and binary output",
+		InputSchema: json.RawMessage(`{"type":"object"}`),
+	}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{
+			&mcp.TextContent{Text: "short text"},
+			&mcp.TextContent{Text: longText},
+			&mcp.ImageContent{Data: binaryData, MIMEType: "image/png"},
+		}}, nil
+	})
+	server := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+		return mcpServer
+	}, nil))
+	defer server.Close()
+
+	manager := hostmcp.New(context.Background())
+	defer manager.Close()
+	manager.Publish([]*protocol.McpServer{{Id: "local", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
+	workspace := t.TempDir()
+	storage, err := temp.Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var forwarded atomic.Int32
+	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+		forwarded.Add(1)
+		return json.RawMessage(`{"forwarded":true}`), nil
+	}, manager, storage, workspace)
+
+	registry := &executionipc.Registry{}
+	identity := executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}
+	handle, err := registry.Issue(identity, executionipc.MCPCall)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Revoke(handle)
+	ipc, err := executionipc.Listen(registry, handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ipc.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result, err := executionipc.Call(ctx, ipc.Addr(), handle, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local.outputs"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forwarded.Load() != 0 {
+		t.Fatal("MCP operation was forwarded instead of handled by host MCP")
+	}
+	var envelope struct {
+		Contents []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"contents"`
+		Error bool `json:"error"`
+	}
+	if err := json.Unmarshal(result, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Error || len(envelope.Contents) != 3 || envelope.Contents[0].Text != "short text" {
+		t.Fatalf("unexpected materialized result: %s", result)
+	}
+	if envelope.Contents[1].Type != "text" || envelope.Contents[2].Type != "text" {
+		t.Fatalf("large and binary contents should be represented by managed paths: %s", result)
+	}
+	if filepath.Ext(envelope.Contents[1].Text) != ".txt" || filepath.Ext(envelope.Contents[2].Text) != ".png" {
+		t.Fatalf("unexpected managed output paths: %q, %q", envelope.Contents[1].Text, envelope.Contents[2].Text)
+	}
+	gotText, err := os.ReadFile(envelope.Contents[1].Text)
+	if err != nil || string(gotText) != longText {
+		t.Fatalf("managed text output differs: read err %v, bytes %d", err, len(gotText))
+	}
+	gotBinary, err := os.ReadFile(envelope.Contents[2].Text)
+	if err != nil || string(gotBinary) != string(binaryData) {
+		t.Fatalf("managed binary output differs: %x, %v", gotBinary, err)
+	}
+
+	if _, err := executionipc.Call(ctx, ipc.Addr(), handle, executionipc.Request{Operation: executionipc.MCPList}); err != executionipc.ErrForbidden {
+		t.Fatalf("unauthorized MCP operation error = %v, want forbidden", err)
+	}
+	if _, err := executionipc.Call(ctx, ipc.Addr(), "", executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local.outputs"}}); err != executionipc.ErrExecutionRequired {
+		t.Fatalf("MCP call without execution handle error = %v, want execution required", err)
+	}
+}
+
+const tempLongTextLimit = 64 << 10
