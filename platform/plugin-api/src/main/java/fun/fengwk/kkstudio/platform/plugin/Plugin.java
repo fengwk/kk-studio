@@ -30,8 +30,8 @@ public interface Plugin {
   /**
    * Ordinary configuration fields that contain owner-scoped Agent UUIDs; default has no references.
    *
-   * <p>The host validates these IDs against the configuring owner's Catalog. Config sync exports and
-   * imports these fields by Agent name, remapping to the destination owner's UUID on apply.
+   * <p>The host validates these IDs against the configuring owner's Catalog. Config sync exports
+   * and imports these fields by Agent name, remapping to the destination owner's UUID on apply.
    */
   default Set<String> agentIdFields(PluginConfig config) {
     return Set.of();

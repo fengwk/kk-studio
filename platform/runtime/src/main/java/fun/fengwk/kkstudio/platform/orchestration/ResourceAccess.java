@@ -7,9 +7,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
@@ -22,10 +20,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
 
 /**
- * Product authorization uses Workspace membership or positive proof of a standalone plugin task.
+ * Product authorization requires Workspace membership; standalone plugin prompt tasks are private.
  */
 @Service
 public class ResourceAccess {
@@ -56,11 +53,7 @@ public class ResourceAccess {
       return false;
     }
     var placement = port.findPlacements(kind, List.of(id), principal.userId()).get(id);
-    return placement != null
-        ? placement.member()
-        : principal.role() == StudioRole.ADMIN
-            && kind == Kind.SESSION
-            && harness.isPluginTaskSession(id);
+    return placement != null && placement.member();
   }
 
   public Optional<UUID> rootSession(UUID threadId) {
@@ -71,7 +64,7 @@ public class ResourceAccess {
     return harness.threadRoots(List.of(threadId)).stream().findFirst();
   }
 
-  /** A visible Thread with no placement has already passed the plugin-task exception. */
+  /** A visible Thread always carries its authorized Workspace placement. */
   public record VisibleThread(ThreadRoot root, @Nullable Placement placement) {}
 
   public Map<UUID, VisibleThread> visibleThreads(
@@ -92,7 +85,7 @@ public class ResourceAccess {
     Map<UUID, VisibleThread> visible = new HashMap<>();
     for (var root : roots) {
       var placement = placements.get(root.sessionId());
-      if (placement != null ? placement.member() : isPluginRoot(principal.role(), root)) {
+      if (placement != null && placement.member()) {
         visible.put(root.threadId(), new VisibleThread(root, placement));
       }
     }
@@ -123,45 +116,36 @@ public class ResourceAccess {
   @Transactional(propagation = Propagation.MANDATORY)
   public void lock(StudioPrincipal principal, Kind kind, UUID id) {
     UUID userId = principal.userId();
-    StudioRole role = lockEnabledUser(userId);
-    lockPlacement(
-        userId,
-        kind,
-        id,
-        () -> role == StudioRole.ADMIN && kind == Kind.SESSION && harness.isPluginTaskSession(id));
+    lockEnabledUser(userId);
+    lockPlacement(userId, kind, id);
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
   public void lockThread(StudioPrincipal principal, UUID threadId) {
     UUID userId = principal.userId();
-    StudioRole role = lockEnabledUser(userId);
+    lockEnabledUser(userId);
     var root = threadRoot(threadId).orElseThrow(ResourceAccess::notFound);
-    lockPlacement(userId, Kind.SESSION, root.sessionId(), () -> isPluginRoot(role, root));
+    lockPlacement(userId, Kind.SESSION, root.sessionId());
   }
 
-  private StudioRole lockEnabledUser(UUID userId) {
+  private void lockEnabledUser(UUID userId) {
     var account = users.shareAccess(userId);
     if (account == null || !account.enabled()) {
       throw notFound();
     }
-    return account.role();
   }
 
-  private void lockPlacement(UUID userId, Kind kind, UUID id, BooleanSupplier pluginTask) {
+  private void lockPlacement(UUID userId, Kind kind, UUID id) {
     var port = ownership.getIfAvailable();
     if (port == null) {
       throw notFound();
     }
     var placement = port.findPlacements(kind, List.of(id), userId).get(id);
     if (placement == null
-        ? !pluginTask.getAsBoolean()
-        : !placement.member() || !port.lockMember(placement.workspaceId(), userId)) {
+        || !placement.member()
+        || !port.lockMember(placement.workspaceId(), userId)) {
       throw notFound();
     }
-  }
-
-  private static boolean isPluginRoot(StudioRole role, ThreadRoot root) {
-    return role == StudioRole.ADMIN && root.kind() == ThreadKind.PLUGIN_TASK;
   }
 
   public static DomainException notFound() {

@@ -47,8 +47,7 @@ class ComfyuiPluginTest {
     assertEquals(30_000L, settings.requestTimeoutMillis());
     assertEquals(2_000L, settings.pollIntervalMillis());
     assertEquals(1_800_000L, settings.maxWaitMillis());
-    assertEquals(
-        UUID.fromString("00000000-0000-0000-0000-000000000000"), settings.promptAgentId());
+    assertEquals(UUID.fromString("00000000-0000-0000-0000-000000000000"), settings.promptAgentId());
     assertEquals(600_000L, settings.promptMaxWaitMillis());
     assertEquals(1, settings.workflows().size());
 

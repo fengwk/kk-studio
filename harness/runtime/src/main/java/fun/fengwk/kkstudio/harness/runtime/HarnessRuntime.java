@@ -190,6 +190,15 @@ public final class HarnessRuntime {
                 .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
   }
 
+  /** Reads the active identity of the exact tool-owning Thread, including delegated children. */
+  public Optional<TurnIdentity> findActiveThreadTurn(UUID threadId) {
+    return store.readSnapshot(
+        tx ->
+            tx.threads()
+                .find(threadId)
+                .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
+  }
+
   /** Discovers roots in the given sessions without taking business row locks. */
   public List<UUID> findExecutionRoots(Collection<UUID> sessionIds) {
     return store.transaction(

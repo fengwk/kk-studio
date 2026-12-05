@@ -87,9 +87,7 @@ final class H3PromptEnhancer {
   }
 
   private H3AdapterState await(
-      CanvasFunctionExecutionContext context,
-      CanvasFunctionFrozenRun run,
-      H3AdapterState state) {
+      CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run, H3AdapterState state) {
     UUID taskId = Objects.requireNonNull(state.harnessThreadId(), "harnessThreadId");
     PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(run.nodeId(), run.requestId());
     String enhancedPrompt =

@@ -20,9 +20,7 @@ public interface ProductAccessRevocation {
   /** Takes the subject's and affected spaces' locks before invoking the account disable write. */
   void disableAccount(UUID userId, Runnable disableWrite);
 
-  /**
-   * Serializes Agent delegation-edge removal with admission, then revokes matching executions.
-   */
+  /** Serializes Agent delegation-edge removal with admission, then revokes matching executions. */
   <T> T updateAgentDelegations(
       UUID ownerId, UUID parentAgentId, List<UUID> removedSubagentIds, Supplier<T> updateWrite);
 }

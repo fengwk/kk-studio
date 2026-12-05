@@ -1,0 +1,15 @@
+package fun.fengwk.kkstudio.platform.orchestration;
+
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
+
+import java.util.UUID;
+
+/** Canvas-backed authority operations for an accepted plugin prompt task origin. */
+public interface PluginPromptTaskOriginAccess {
+
+  UUID actor(PluginPromptTaskOrigin origin);
+
+  UUID lockActiveActor(PluginPromptTaskOrigin origin);
+
+  UUID lockAcceptedActor(PluginPromptTaskOrigin origin);
+}

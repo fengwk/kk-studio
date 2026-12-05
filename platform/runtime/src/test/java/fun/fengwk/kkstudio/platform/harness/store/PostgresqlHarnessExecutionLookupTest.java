@@ -128,8 +128,8 @@ class PostgresqlHarnessExecutionLookupTest {
     UUID turnId = UUID.randomUUID();
     UUID environment = ENVIRONMENT.value();
     UUID sessionId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID rootThreadId = child ? UUID.randomUUID() : threadId;
+    UUID threadId = child ? new UUID(0, 2) : UUID.randomUUID();
+    UUID rootThreadId = child ? new UUID(0, 1) : threadId;
     UUID rootId = UUID.randomUUID();
     UUID userEntryId = UUID.randomUUID();
     UUID turnStartId = UUID.randomUUID();
@@ -146,7 +146,7 @@ class PostgresqlHarnessExecutionLookupTest {
             actor,
             new TurnIdentity.AgentSnapshot(agent, agentOwner, "v1", "builtin", settings, "{}"),
             new TurnIdentity.Placement(environment, "/workspace"),
-            "chat-space-member",
+            "{}",
             userEntryId);
     var turnStart =
         new TurnStartPayload(

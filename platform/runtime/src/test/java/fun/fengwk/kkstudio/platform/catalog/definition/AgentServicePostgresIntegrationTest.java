@@ -89,7 +89,10 @@ class AgentServicePostgresIntegrationTest {
 
           @Override
           public <T> T updateAgentDelegations(
-              UUID ownerId, UUID parentAgentId, List<UUID> removedSubagentIds, Supplier<T> updateWrite) {
+              UUID ownerId,
+              UUID parentAgentId,
+              List<UUID> removedSubagentIds,
+              Supplier<T> updateWrite) {
             assertThat(ownerId).isEqualTo(owner);
             assertThat(removedSubagentIds).isNotEmpty();
             return updateWrite.get();
@@ -188,7 +191,9 @@ class AgentServicePostgresIntegrationTest {
   @Test
   void removingSubagentEdgeUsesProductRevocationBoundaryBeforeMutation() {
     var child = service.createAgent(owner, local("child", "pi", null, List.of()));
-    var parent = service.createAgent(owner, local("parent", "pi", null, List.of(child.getId())));
+    var parentInput = local("parent", "pi", null, List.of());
+    parentInput.setSubagentIds(List.of(child.getId()));
+    var parent = service.createAgent(owner, parentInput);
     AgentUpdateDTO update = localUpdate(parent.getVersion(), "pi");
     update.setSubagentIds(List.of());
 

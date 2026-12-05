@@ -44,8 +44,7 @@ class ConfigSyncGraphTest {
     List<Agent> agents =
         agentPresent
             ? List.of(
-                agent(requiredAgent, "m", agentConfig(List.of(), List.of(), List.of()))
-                    .toBuilder()
+                agent(requiredAgent, "m", agentConfig(List.of(), List.of(), List.of())).toBuilder()
                     .id(PROMPT_AGENT_ID)
                     .build())
             : List.of();

@@ -15,7 +15,9 @@ import org.springframework.context.annotation.Import;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
+import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
@@ -31,6 +33,16 @@ public class SystemSettingsServiceIntegrationTest extends PostgresSpringTestSupp
     @Bean
     ChatSpaceAccess chatSpaceAccess() {
       return mock(ChatSpaceAccess.class);
+    }
+
+    @Bean
+    ChatSpaceRelations chatSpaceRelations() {
+      return mock(ChatSpaceRelations.class);
+    }
+
+    @Bean
+    PluginCatalogRuntime pluginCatalogRuntime() {
+      return mock(PluginCatalogRuntime.class);
     }
   }
 

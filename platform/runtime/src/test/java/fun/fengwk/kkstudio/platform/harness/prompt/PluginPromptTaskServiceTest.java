@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -60,9 +62,9 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
@@ -124,6 +126,8 @@ class PluginPromptTaskServiceTest {
     agents = mock(AgentRepository.class);
     agentSnapshots = mock(CatalogAgentSnapshotAdapter.class);
     origins = mock(PluginPromptTaskOriginResolver.class);
+    PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
     ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
     when(runtimes.getIfAvailable()).thenReturn(runtime);
     // AgentTaskService 只把统一 spawn 的接受结果包装为句柄：测试用窄 mock 表达接受事实。
@@ -145,14 +149,15 @@ class PluginPromptTaskServiceTest {
             .version(1L)
             .build();
     when(origins.actor(ORIGIN)).thenReturn(ACTOR_ID);
+    when(origins.lockActiveActor(ORIGIN)).thenReturn(ACTOR_ID);
+    when(origins.lockAcceptedActor(ORIGIN)).thenReturn(ACTOR_ID);
+    when(origins.taskExists(any(UUID.class))).thenReturn(true);
     when(origins.rootHead(any(UUID.class), any(UUID.class))).thenReturn(ROOT_HEAD_ID);
-    when(agents.getById(ACTOR_ID, AGENT_ID)).thenReturn(agent);
     when(agents.getByIdForUpdate(ACTOR_ID, AGENT_ID)).thenReturn(agent);
     when(materializer.materialize(ACTOR_ID, AGENT_ID, "worker")).thenReturn(SETTINGS);
     when(agentSnapshots.resolve(AGENT_ID, ACTOR_ID, 1L, null))
         .thenReturn(
-            new TurnIdentity.AgentSnapshot(
-                AGENT_ID, ACTOR_ID, "1", "builtin", SETTINGS, "{}"));
+            new TurnIdentity.AgentSnapshot(AGENT_ID, ACTOR_ID, "1", "builtin", SETTINGS, "{}"));
     changeSource = new TestThreadChangeSource();
     uploadService = mock(StorageUploadService.class);
     refManager = mock(SessionBlobRefManager.class);
@@ -165,13 +170,17 @@ class PluginPromptTaskServiceTest {
             agentSnapshots,
             origins,
             changeSource,
-            resources);
+            resources,
+            transactionManager);
   }
 
   private UUID newTaskId() {
     PluginPromptTaskOrigin origin =
         new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
     when(origins.actor(origin)).thenReturn(ACTOR_ID);
+    when(origins.lockActiveActor(origin)).thenReturn(ACTOR_ID);
+    when(origins.lockAcceptedActor(origin)).thenReturn(ACTOR_ID);
+    when(origins.taskExists(PluginPromptTaskService.taskId(origin))).thenReturn(true);
     UUID taskId = PluginPromptTaskService.taskId(origin);
     taskOrigins.put(taskId, origin);
     return taskId;
@@ -198,8 +207,9 @@ class PluginPromptTaskServiceTest {
   void submitFailsClosedForUnknownOrigin() {
     PluginPromptTaskOrigin unknown =
         new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
+    when(origins.actor(unknown)).thenThrow(new IllegalStateException("unavailable"));
     assertThrows(
-        IllegalArgumentException.class,
+        IllegalStateException.class,
         () -> service.submit(unknown, AGENT_ID, "system", textContents()));
     verify(materializer, never()).materialize(any(), any(), any());
     verify(runtime, never()).spawn(any(), any());
@@ -238,6 +248,15 @@ class PluginPromptTaskServiceTest {
         PluginPromptTaskService.invocationId(taskId),
         "the durable task handle must preserve its join identity");
     assertEquals(target.requestHash(), command.getValue().commands().get(0).requestHash());
+    // Authority and configuration are exact UUIDs from the accepted Canvas operation and plugin
+    // config.
+    InOrder authorization = inOrder(origins, agents, runtime);
+    authorization.verify(origins).actor(ORIGIN);
+    authorization.verify(origins).lockActor(ACTOR_ID);
+    authorization.verify(agents).getByIdForUpdate(ACTOR_ID, AGENT_ID);
+    authorization.verify(origins).lockActiveActor(ORIGIN);
+    authorization.verify(runtime).spawn(any(SpawnRequest.class), any());
+    verify(materializer).materialize(ACTOR_ID, AGENT_ID, "worker");
   }
 
   /** 空白 system 文本不得伪造提醒段：提交形态与接受事务内的 durable 形态都不注入。 */
@@ -267,7 +286,11 @@ class PluginPromptTaskServiceTest {
     assertEquals(null, preparedPayload.identity().placement());
     assertEquals(ROOT_HEAD_ID, preparedPayload.identity().acceptedHeadEntryId());
     assertEquals(
-        "canvas-function:" + ORIGIN.nodeId() + ":" + ORIGIN.requestId(),
+        "{\"canvasNodeId\":\""
+            + ORIGIN.nodeId()
+            + "\",\"canvasRequestId\":\""
+            + ORIGIN.requestId()
+            + "\"}",
         preparedPayload.identity().authorizationSource());
     assertEquals(1, durable.contents().size());
     assertEquals("only", ((TextMessageContent) durable.contents().getFirst()).text());
@@ -324,7 +347,10 @@ class PluginPromptTaskServiceTest {
     retainThenRelease.verify(uploadService).delete(UPLOAD_ID);
   }
 
-  /** Agent version drift fails preflight before staged uploads are consumed or a root identity is frozen. */
+  /**
+   * Agent version drift fails preflight before staged uploads are consumed or a root identity is
+   * frozen.
+   */
   @Test
   void changedAgentVersionRejectsAcceptanceBeforeConsumingMedia() {
     Agent changedAgent =
@@ -336,14 +362,11 @@ class PluginPromptTaskServiceTest {
             .tools(List.of())
             .version(2L)
             .build();
-    when(agents.getByIdForUpdate(ACTOR_ID, AGENT_ID)).thenReturn(changedAgent);
+    var initiallySelected = agents.getByIdForUpdate(ACTOR_ID, AGENT_ID);
+    when(agents.getByIdForUpdate(ACTOR_ID, AGENT_ID)).thenReturn(initiallySelected, changedAgent);
     PluginPromptResources.StagedResource staged =
         new PluginPromptResources.StagedResource(UPLOAD_ID, BLOB_ID);
-    service.submit(
-        ORIGIN,
-        AGENT_ID,
-        "system",
-        List.of(new PluginPromptContent.Media(staged)));
+    service.submit(ORIGIN, AGENT_ID, "system", List.of(new PluginPromptContent.Media(staged)));
 
     ArgumentCaptor<SpawnRequest> request = ArgumentCaptor.forClass(SpawnRequest.class);
     ArgumentCaptor<AcceptancePreflight> preflight =
@@ -356,7 +379,8 @@ class PluginPromptTaskServiceTest {
         () ->
             preflight
                 .getValue()
-                .prepare(new Session(SESSION_ID, "h3", NOW), List.of(command), List.of(), SETTINGS));
+                .prepare(
+                    new Session(SESSION_ID, "h3", NOW), List.of(command), List.of(), SETTINGS));
     verify(uploadService, never()).lockReady(UPLOAD_ID);
     verify(origins, never()).rootHead(any(UUID.class), any(UUID.class));
   }
@@ -382,6 +406,8 @@ class PluginPromptTaskServiceTest {
   void failsDeterministicallyWhenHarnessRuntimeIsNotBound() {
     ObjectProvider<HarnessRuntime> missing = mock(ObjectProvider.class);
     when(missing.getIfAvailable()).thenReturn(null);
+    PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
     PluginPromptTaskService unbound =
         new PluginPromptTaskService(
             new AgentTaskService(missing),
@@ -390,7 +416,8 @@ class PluginPromptTaskServiceTest {
             agentSnapshots,
             origins,
             changeSource,
-            resources);
+            resources,
+            transactionManager);
 
     IllegalStateException failure =
         assertThrows(
@@ -460,7 +487,8 @@ class PluginPromptTaskServiceTest {
 
   @Test
   void submitValidatesItsInputsBeforeAcceptance() {
-    assertThrows(IllegalArgumentException.class,
+    assertThrows(
+        IllegalArgumentException.class,
         () ->
             service.submit(
                 new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID()),
@@ -477,8 +505,7 @@ class PluginPromptTaskServiceTest {
     assertThrows(
         NullPointerException.class,
         () ->
-            service.submit(
-                ORIGIN, AGENT_ID, "system", Arrays.asList((PluginPromptContent) null)));
+            service.submit(ORIGIN, AGENT_ID, "system", Arrays.asList((PluginPromptContent) null)));
     verify(runtime, never()).spawn(any(), any());
   }
 
@@ -505,8 +532,7 @@ class PluginPromptTaskServiceTest {
         .thenReturn(Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "later answer", null, null)));
 
     CompletableFuture<String> awaited =
-        CompletableFuture.supplyAsync(
-            () -> awaitTask(taskId, Duration.ofSeconds(5), () -> true));
+        CompletableFuture.supplyAsync(() -> awaitTask(taskId, Duration.ofSeconds(5), () -> true));
     waitForSubscription(taskId);
     changeSource.signal(taskId);
 
@@ -557,8 +583,7 @@ class PluginPromptTaskServiceTest {
         .thenReturn(
             Optional.of(receipt(ThreadJoinOutcome.CANCELLED, null, null, "Cancelled by user.")));
     assertThrows(
-        IllegalStateException.class,
-        () -> awaitTask(cancelled, Duration.ofSeconds(1), () -> true));
+        IllegalStateException.class, () -> awaitTask(cancelled, Duration.ofSeconds(1), () -> true));
 
     // 完成但报告为空白：明确失败而不是返回空串。
     UUID blank = newTaskId();
@@ -615,6 +640,25 @@ class PluginPromptTaskServiceTest {
     assertEquals(0, changeSource.activeSubscriptions(taskId));
   }
 
+  /** 撤权后即使固定回执已有成功报告，也先停止本任务且绝不读取或返回其内容。 */
+  @Test
+  void revokedCallerStopsBeforeReadingCompletedReceipt() {
+    UUID taskId = newTaskId();
+    when(runtime.getThreadSnapshot(taskId)).thenReturn(idle(taskId));
+    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
+        .thenReturn(Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "must not leak", null, null)));
+
+    IllegalStateException failure =
+        assertThrows(
+            IllegalStateException.class,
+            () -> awaitTask(taskId, Duration.ofSeconds(1), () -> false));
+
+    assertEquals("prompt task caller is no longer active", failure.getMessage());
+    verify(runtime, never()).projectJoinReceipt(PluginPromptTaskService.invocationId(taskId));
+    verify(runtime).stop(any(StopCommand.class));
+    assertEquals(0, changeSource.activeSubscriptions(taskId));
+  }
+
   @Test
   void interruptionReleasesSubscription() throws Exception {
     UUID taskId = newTaskId();
@@ -653,7 +697,8 @@ class PluginPromptTaskServiceTest {
         () -> awaitTask(PluginPromptTaskService.taskId(ORIGIN), Duration.ZERO, () -> true));
     assertThrows(
         IllegalArgumentException.class,
-        () -> awaitTask(PluginPromptTaskService.taskId(ORIGIN), Duration.ofSeconds(-1), () -> true));
+        () ->
+            awaitTask(PluginPromptTaskService.taskId(ORIGIN), Duration.ofSeconds(-1), () -> true));
     assertThrows(
         NullPointerException.class,
         () -> awaitTask(PluginPromptTaskService.taskId(ORIGIN), Duration.ofSeconds(1), null));
@@ -663,7 +708,9 @@ class PluginPromptTaskServiceTest {
             IllegalArgumentException.class,
             () ->
                 awaitTask(
-                    PluginPromptTaskService.taskId(ORIGIN), Duration.ofSeconds(Long.MAX_VALUE / 2), () -> true));
+                    PluginPromptTaskService.taskId(ORIGIN),
+                    Duration.ofSeconds(Long.MAX_VALUE / 2),
+                    () -> true));
     assertTrue(overflow.getMessage().contains("nanoseconds"), overflow.getMessage());
   }
 
@@ -680,6 +727,10 @@ class PluginPromptTaskServiceTest {
     UUID live = newTaskId();
     when(runtime.getThreadSnapshot(live)).thenReturn(idle(live));
     stopTask(live);
+    InOrder lockBeforeHarness = inOrder(origins, runtime);
+    lockBeforeHarness.verify(origins).lockAcceptedActor(taskOrigins.get(live));
+    lockBeforeHarness.verify(origins).taskExists(live);
+    lockBeforeHarness.verify(runtime).getThreadSnapshot(live);
     ArgumentCaptor<StopCommand> stop = ArgumentCaptor.forClass(StopCommand.class);
     verify(runtime).stop(stop.capture());
     assertEquals(live, stop.getValue().threadId());

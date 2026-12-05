@@ -11,8 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -69,6 +69,7 @@ class ComfyuiCanvasFunctionAdapterTest {
   private static final UUID SESSION_ID = new UUID(0L, 56L);
   private static final UUID UPLOAD_ID = new UUID(0L, 57L);
   private static final UUID BLOB_ID = new UUID(0L, 58L);
+  private static final UUID CONFIGURED_PROMPT_AGENT_ID = new UUID(0L, 98L);
 
   private PluginPromptTasks promptTasks;
   private PluginPromptResources promptResources;
@@ -105,6 +106,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     defaults.put("enabled", enabled);
     defaults.put("pollIntervalMillis", pollIntervalMillis);
     defaults.put("maxWaitMillis", maxWaitMillis);
+    defaults.put("promptAgentId", CONFIGURED_PROMPT_AGENT_ID.toString());
     return ComfyuiSettings.parse(JsonValues.write(defaults));
   }
 
@@ -156,9 +158,7 @@ class ComfyuiCanvasFunctionAdapterTest {
 
     assertEquals(List.of(TARGET), adapter.execute(context, submittedRun));
     PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(NODE, REQUEST);
-    UUID promptAgentId =
-        ComfyuiSettings.parse(ComfyuiPlugin.CONFIGURATION_SCHEMA.defaultsJson()).promptAgentId();
-    verify(promptTasks).submit(eq(origin), eq(promptAgentId), anyString(), any());
+    verify(promptTasks).submit(eq(origin), eq(CONFIGURED_PROMPT_AGENT_ID), anyString(), any());
     verify(promptTasks).await(eq(origin), eq(THREAD_ID), any(), any());
     assertEquals(
         List.of(
@@ -477,7 +477,7 @@ class ComfyuiCanvasFunctionAdapterTest {
   }
 
   @Test
-  void reusesCheckpointedUploadAndCancelAttemptsBothSystems() {
+  void reusesCheckpointedUploadAndCancelsComfyOperation() {
     H3UploadedFile uploaded = new H3UploadedFile("11.png", "kk-studio/7", "input");
     H3AdapterState state =
         H3AdapterState.empty()
@@ -494,9 +494,9 @@ class ComfyuiCanvasFunctionAdapterTest {
     verify(comfy, never()).upload(anyString(), anyString(), anyLong(), any(), any());
 
     H3AdapterState cancelState = state.withHarnessThreadId(THREAD_ID).withPromptId("p1");
-    doThrow(new IllegalStateException("stop failed")).when(promptTasks).stop(THREAD_ID);
+    PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(NODE, REQUEST);
     adapter.cancel(run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, cancelState.encode()));
-    verify(promptTasks).stop(THREAD_ID);
+    verify(promptTasks, never()).stop(origin, THREAD_ID);
     verify(comfy).cancelPending("p1");
   }
 
@@ -559,7 +559,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     doThrow(new IllegalStateException("delete failed")).when(comfy).cancelPending("p1");
     assertDoesNotThrow(
         () -> adapter.cancel(run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, state.encode())));
-    verify(promptTasks).stop(THREAD_ID);
+    verify(promptTasks, never()).stop(new PluginPromptTaskOrigin(NODE, REQUEST), THREAD_ID);
   }
 
   private CanvasFunctionFrozenRun run(String stage, Map<String, Object> state) {

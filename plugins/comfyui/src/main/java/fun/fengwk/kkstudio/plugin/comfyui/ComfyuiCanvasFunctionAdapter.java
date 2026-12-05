@@ -187,13 +187,6 @@ public final class ComfyuiCanvasFunctionAdapter implements CanvasFunctionAdapter
       logCancelFailure(run, error);
       return;
     }
-    if (state.harnessThreadId() != null && promptTasks != null) {
-      try {
-        promptTasks.stop(state.harnessThreadId());
-      } catch (RuntimeException error) {
-        logCancelFailure(run, error);
-      }
-    }
     if (state.promptId() != null) {
       try {
         client.cancelPending(state.promptId());

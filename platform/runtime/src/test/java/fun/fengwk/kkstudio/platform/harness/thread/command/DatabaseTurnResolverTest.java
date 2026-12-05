@@ -24,16 +24,16 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -481,8 +481,7 @@ class DatabaseTurnResolverTest {
     // 未选择 Environment 的 branch：REQUIRED shell 仍声明给模型，调用时由工具返回 needs-Environment 结果。
     Fixture fixture = new Fixture(List.of("shell", "read"), List.of(), List.of());
     ModelRequestSpec requestSpec =
-        fixture.resolved(
-            frozenTurnPath(fixture, unboundSettings("default"), List.of()));
+        fixture.resolved(frozenTurnPath(fixture, unboundSettings("default"), List.of()));
 
     assertEquals(
         List.of("shell", "read"),
@@ -2309,6 +2308,19 @@ class DatabaseTurnResolverTest {
     agent.putNull("nativeAgent");
     agent.set("launchArgs", mapper.createArrayNode());
     agent.put("version", 1);
+    var model = parameters.putObject("model");
+    model.put("id", id(9300).toString());
+    model.put("ownerId", OWNER_ID.toString());
+    model.put("providerId", id(9400).toString());
+    model.put("providerType", fixture.provider.providerType().wireValue());
+    model.put("name", "model");
+    model.put("modelId", "wire-model");
+    model.put("kind", "MODEL");
+    model.put("version", 0);
+    model.put("variant", "default");
+    model.putObject("config");
+    when(fixture.modelConfigParser.parse("{}"))
+        .thenAnswer(call -> fixture.modelConfigParser.parse("model-config"));
     var frozenSubagents = parameters.putArray("subagents");
     for (int i = 0; i < subagents.size(); i++) {
       SubagentBinding subagent = subagents.get(i);
@@ -2325,7 +2337,7 @@ class DatabaseTurnResolverTest {
             new TurnIdentity.AgentSnapshot(
                 agentId, OWNER_ID, "1", "builtin", settings, parameters.toString()),
             null,
-            "{\\"spaceId\\":null}",
+            "{\"spaceId\":null}",
             id(1));
     return new EntryPath(
         List.of(
@@ -2793,7 +2805,7 @@ class DatabaseTurnResolverTest {
     private TurnResolver.Resolved resolvedResult(
         EntryPath path, CompactionPreparation preparation) {
       TurnResolver.Result result = resolver.resolve(THREAD_ID, SESSION_ID, path, preparation);
-      return assertInstanceOf(TurnResolver.Resolved.class, result);
+      return assertInstanceOf(TurnResolver.Resolved.class, result, result::toString);
     }
 
     private TurnResolver.Rejected rejected(EntryPath path) {

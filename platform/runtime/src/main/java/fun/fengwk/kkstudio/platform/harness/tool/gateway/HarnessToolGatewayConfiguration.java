@@ -77,11 +77,7 @@ public class HarnessToolGatewayConfiguration {
           return runtime
               .findActiveThreadTurn(scope.threadId())
               .filter(turn -> turn.turnId().equals(scope.turnId()))
-              .flatMap(
-                  child ->
-                      runtime
-                          .findActiveTurn(scope.rootThreadId())
-                          .map(TurnIdentity::placement));
+              .map(TurnIdentity::placement);
         });
   }
 }

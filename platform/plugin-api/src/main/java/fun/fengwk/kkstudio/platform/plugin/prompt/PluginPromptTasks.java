@@ -16,7 +16,8 @@ public interface PluginPromptTasks {
   /**
    * 与接受事务原子提交一次新任务的源 Prompt，返回可持久化的任务句柄。
    *
-   * <p>宿主通过已接受的 Canvas Function operation 确定 Actor，并在该 Actor 的目录中解析 {@code agentId}；插件不能声明 Actor 身份。
+   * <p>宿主通过已接受的 Canvas Function operation 确定 Actor，并在该 Actor 的目录中解析 {@code agentId}；插件不能声明 Actor
+   * 身份。
    *
    * @param origin 已接受的 Canvas Function operation 引用
    * @param agentId 插件配置冻结的 Builtin Agent UUID
@@ -42,4 +43,7 @@ public interface PluginPromptTasks {
 
   /** 停止任务：只作用于该来源操作接受的任务，并容忍任务已经不存在。 */
   void stop(PluginPromptTaskOrigin origin, UUID taskId);
+
+  /** 停止该来源操作唯一派生的任务；供 Canvas 在终止事务内撤销关联任务。 */
+  void stop(PluginPromptTaskOrigin origin);
 }

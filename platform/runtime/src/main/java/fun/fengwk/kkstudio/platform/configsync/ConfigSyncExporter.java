@@ -97,8 +97,7 @@ public final class ConfigSyncExporter {
    *
    * <p>秘密、受保护 instanceId 与凭据状态都不属于普通值，绝不进入文件。
    */
-  private Map<String, Object> exportPlugin(
-      PluginConfigurationRow plugin, List<Agent> agents) {
+  private Map<String, Object> exportPlugin(PluginConfigurationRow plugin, List<Agent> agents) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("pluginId", plugin.pluginId());
     if (ConfigSyncOutboundValidation.hasConfigurableOutboundDestination(plugin.pluginId())) {

@@ -5,7 +5,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
@@ -84,10 +83,7 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public <T> T updateAgentDelegations(
-      UUID ownerId,
-      UUID parentAgentId,
-      List<UUID> removedSubagentIds,
-      Supplier<T> updateWrite) {
+      UUID ownerId, UUID parentAgentId, List<UUID> removedSubagentIds, Supplier<T> updateWrite) {
     if (removedSubagentIds.isEmpty()) {
       throw new IllegalArgumentException("removedSubagentIds must not be empty");
     }
@@ -247,11 +243,10 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
   private static boolean usesAsset(
       TurnIdentity identity, AssetKind kind, UUID assetId, UUID ownerId) {
     return switch (kind) {
-      case AGENT ->
-          identity.agent().agentId().equals(assetId)
-              || delegatesThroughAgent(identity.authorizationSource(), ownerId, assetId);
-      case ENVIRONMENT ->
-          identity.placement() != null && identity.placement().environmentId().equals(assetId);
+      case AGENT -> identity.agent().agentId().equals(assetId)
+          || delegatesThroughAgent(identity.authorizationSource(), ownerId, assetId);
+      case ENVIRONMENT -> identity.placement() != null
+          && identity.placement().environmentId().equals(assetId);
     };
   }
 

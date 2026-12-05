@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.pluginhost.service;
 
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
-
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -51,7 +50,8 @@ public class PluginAgentDependencies {
     ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
     TreeSet<UUID> ids = new TreeSet<>();
     try {
-      for (String field : plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
+      for (String field :
+          plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
         JsonNode value = values.get(field);
         if (value == null || !value.isTextual()) {
           throw new IllegalArgumentException("Agent UUID field must be text");
@@ -64,14 +64,16 @@ public class PluginAgentDependencies {
     }
   }
 
-  /** Portable Agent names in config-sync values, using the plugin's declared UUID field metadata. */
-  public Set<String> declaredPortableAgentNames(
-      String pluginId, long version, String valuesJson) {
+  /**
+   * Portable Agent names in config-sync values, using the plugin's declared UUID field metadata.
+   */
+  public Set<String> declaredPortableAgentNames(String pluginId, long version, String valuesJson) {
     Plugin plugin = requireInstalled(pluginId);
     ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
     TreeSet<String> names = new TreeSet<>();
     try {
-      for (String field : plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
+      for (String field :
+          plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
         JsonNode value = values.get(field);
         if (value == null || !value.isTextual() || value.textValue().isBlank()) {
           throw new IllegalArgumentException("portable Agent name must be non-blank text");
@@ -90,14 +92,18 @@ public class PluginAgentDependencies {
     Plugin plugin = requireInstalled(pluginId);
     ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
     try {
-      for (String field : plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
+      for (String field :
+          plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
         JsonNode value = values.get(field);
         if (value == null || !value.isTextual()) {
           throw new IllegalArgumentException("Agent UUID field must be text");
         }
         UUID agentId = UUID.fromString(value.textValue());
         Agent target =
-            ownerAgents.stream().filter(agent -> agent.id().equals(agentId)).findFirst().orElse(null);
+            ownerAgents.stream()
+                .filter(agent -> agent.id().equals(agentId))
+                .findFirst()
+                .orElse(null);
         if (target == null || target.archived()) {
           throw new IllegalStateException("configured plugin Agent is unavailable for export");
         }
@@ -116,7 +122,8 @@ public class PluginAgentDependencies {
     Plugin plugin = requireInstalled(pluginId);
     ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
     try {
-      for (String field : plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
+      for (String field :
+          plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
         JsonNode value = values.get(field);
         if (value == null || !value.isTextual() || value.textValue().isBlank()) {
           throw new IllegalArgumentException("portable Agent name must be non-blank text");
@@ -133,7 +140,10 @@ public class PluginAgentDependencies {
     }
   }
 
-  /** Validates all declared UUID references and locks them in UUID order through the current transaction. */
+  /**
+   * Validates all declared UUID references and locks them in UUID order through the current
+   * transaction.
+   */
   public void requireDeclaredAgents(
       UUID ownerUserId, String pluginId, long version, String valuesJson) {
     requireDeclaredAgents(ownerUserId, List.of(new Declaration(pluginId, version, valuesJson)));

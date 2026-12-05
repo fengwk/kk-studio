@@ -51,8 +51,7 @@ class PluginAgentDependenciesTest {
     assertEquals(
         "{\"promptAgentId\":\"" + AGENT_ID + "\"}",
         dependencies.importPortableValues(OWNER_ID, PLUGIN_ID, 1L, PORTABLE_VALUES));
-    assertEquals(
-        Set.of(AGENT_ID), dependencies.declaredAgentIds(PLUGIN_ID, 1L, LOCAL_VALUES));
+    assertEquals(Set.of(AGENT_ID), dependencies.declaredAgentIds(PLUGIN_ID, 1L, LOCAL_VALUES));
     assertEquals(
         Set.of("render-agent"),
         dependencies.declaredPortableAgentNames(PLUGIN_ID, 1L, PORTABLE_VALUES));
@@ -79,8 +78,7 @@ class PluginAgentDependenciesTest {
         (List<Map<String, Object>>)
             yaml.parse(
                     exporter.export(
-                        snapshot,
-                        List.of(new ConfigSyncRef(ConfigSyncKind.PLUGINS, PLUGIN_ID))))
+                        snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.PLUGINS, PLUGIN_ID))))
                 .get("plugins");
     assertEquals(PORTABLE_VALUES, plugins.getFirst().get("valuesJson"));
   }

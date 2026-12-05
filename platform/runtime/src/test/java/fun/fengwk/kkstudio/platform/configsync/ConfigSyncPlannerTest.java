@@ -559,8 +559,7 @@ class ConfigSyncPlannerTest {
                 List.of(),
                 List.of(),
                 List.of(
-                    ConfigSyncFixtures.pluginRow(
-                        PLUGIN_ID, 7L, "{\"promptAgentId\":\"ghost\"}"))));
+                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"ghost\"}"))));
 
     ConfigSyncPlan plan =
         pluginPlanner()
@@ -582,8 +581,7 @@ class ConfigSyncPlannerTest {
                     ConfigSyncFixtures.agent(
                         "a", "m", agentConfig(List.of(), List.of(), List.of()))),
                 List.of(),
-                List.of(
-                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"a\"}"))));
+                List.of(ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"a\"}"))));
     // 文件内同名 Agent 引用不存在的工具：它必须被跳过，且不能以旧快照同名 Agent 满足插件依赖。
     when(toolCatalog.findTool(anyString())).thenReturn(Optional.empty());
 

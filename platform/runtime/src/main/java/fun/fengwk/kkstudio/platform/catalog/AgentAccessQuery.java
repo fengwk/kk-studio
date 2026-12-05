@@ -21,6 +21,21 @@ public class AgentAccessQuery {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
   }
 
+  /** Check the exact owner-scoped edge; locking callers already hold both Agent rows. */
+  public boolean hasDelegation(UUID owner, UUID parent, UUID child, boolean lock) {
+    return jdbcClient
+        .sql(
+            "select 1 from agent_subagent where owner_user_id=:owner and agent_id=:parent"
+                + " and subagent_id=:child"
+                + (lock ? " for share" : ""))
+        .param("owner", owner)
+        .param("parent", parent)
+        .param("child", child)
+        .query(Integer.class)
+        .optional()
+        .isPresent();
+  }
+
   /** Reads the current Agent owner, archive state, and owner account state. */
   public Optional<AssetAccessState> find(UUID id) {
     return jdbcClient

@@ -100,6 +100,11 @@ class PluginContextTest {
     public void stop(PluginPromptTaskOrigin origin, UUID taskId) {
       throw new UnsupportedOperationException();
     }
+
+    @Override
+    public void stop(PluginPromptTaskOrigin origin) {
+      throw new UnsupportedOperationException();
+    }
   }
 
   private static final class NoopPromptResources implements PluginPromptResources {

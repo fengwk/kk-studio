@@ -43,6 +43,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -126,6 +127,7 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
   @Autowired private Clock clock;
 
   protected CanvasFunctionRunTransactions runtimeTransactions;
+  protected PluginPromptTasks promptTasks;
 
   /** Runtime foundation 使用真实 pin/owner 生命周期，只把 Blob ref_count 释放替换为无副作用替身。 */
   @BeforeEach
@@ -159,6 +161,7 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
       PluginCanvasFunctionCatalogSource catalogSource,
       Clock clock,
       ChatSpaceAccess chatSpaceAccess) {
+    promptTasks = mock(PluginPromptTasks.class);
     return new CanvasFunctionRunTransactions(
         canvasStore,
         resourceRepository,
@@ -171,7 +174,8 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
             resourceRepository, pinRepository, mock(CanvasBlobReleaser.class)),
         blobAccess.access(),
         clock,
-        chatSpaceAccess);
+        chatSpaceAccess,
+        promptTasks);
   }
 
   private static ChatSpaceAccess chatSpaceAccess() {
