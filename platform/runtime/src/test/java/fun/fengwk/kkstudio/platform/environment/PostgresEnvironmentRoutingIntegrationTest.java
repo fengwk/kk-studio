@@ -22,6 +22,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -72,6 +73,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   private static final EnvironmentId DEV =
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
   private static final String REGISTRATION_TOKEN = "test-token";
+  private static final UUID OWNER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
   /** 本测试只模拟单个 daemon 进程身份：重连由同一身份表达。 */
   private static final String DAEMON_INSTANCE_ID = "22222222-2222-2222-2222-222222222222";
@@ -132,15 +134,19 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     this.jdbcTemplate = new JdbcTemplate(ds);
     JdbcClient jdbcClient = JdbcClient.create(ds);
     DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(ds);
-    EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(jdbcClient);
+    EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(mock(NotificationBus.class));
 
+    jdbcTemplate.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, 'routing-owner', 'test', 'USER')",
+        OWNER_ID);
     // 播种稳定 environment 卡片
     jdbcTemplate.update(
-        "insert into environment (id, name, note, registration_token_hash, daemon_config, version)"
-            + " values (?, 'dev-env', null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
+        "insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)"
+            + " values (?, ?, 'dev-env', null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
             + " '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,"
             + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
         DEV.value(),
+        OWNER_ID,
         REGISTRATION_TOKEN);
 
     // 路由只允许按注册令牌读取；误用其它仓库操作必须立即失败。

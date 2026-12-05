@@ -90,25 +90,29 @@ function windowsCommand(url: string): string {
 }
 
 /**
- * 安装命令只携带卡片 UUID、一次性 code 与目标 OS；完整配置和新 token 由服务端在兑换脚本时下发。
+ * 安装命令仅下载安装脚本；绑定凭据由单独的绑定码流程提供。
  */
 export function generateInstallCommand(
   origin: string,
   environmentId: string,
   os: InstallOperatingSystem,
-  code: string,
 ): string {
   nonblankText(environmentId, 'environmentId')
-  nonblankText(code, 'installCode')
   if (!isInstallOperatingSystem(os)) fail('operatingSystem')
   const downloadUrl = scriptUrl(
     origin,
     url('GET /api/platform/environments/{environmentId}/install-script', {
       path: { environmentId },
-      query: { code, operatingSystem: os },
+      query: { os },
     }),
   )
   return os === 'windows' ? windowsCommand(downloadUrl) : unixCommand(downloadUrl)
+}
+
+/** Bind command carries only the Studio origin and environment UUID. */
+export function generateBindCommand(origin: string, environmentId: string): string {
+  nonblankText(environmentId, 'environmentId')
+  return `kk-cli daemon bind --studio ${downloadOrigin(origin)} --env ${environmentId}`
 }
 
 /** 卸载命令只定位当前卡片与目标 OS；不读取、不携带任何凭据。 */
@@ -123,7 +127,7 @@ export function generateUninstallCommand(
     origin,
     url('GET /api/platform/environments/{environmentId}/uninstall-script', {
       path: { environmentId },
-      query: { operatingSystem: os },
+      query: { os },
     }),
   )
   return os === 'windows' ? windowsCommand(downloadUrl) : unixCommand(downloadUrl)

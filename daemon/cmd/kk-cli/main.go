@@ -1,0 +1,181 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"slices"
+	"strings"
+	"syscall"
+
+	"github.com/fengwk/kk-studio/daemon/internal/card"
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+)
+
+const help = `Usage: kk-cli <command>
+
+  daemon   Bind or start an Environment card
+  space    Inspect the current ChatSpace
+  session  Read or export conversation history
+  env      List Environments, copy files or run a command
+  mcp      Discover or call host MCP tools
+  plugin   Discover or call Plugin tools
+
+Use kk-cli <command> --help for usage.`
+
+var groups = map[string][]string{
+	"daemon":  {"bind --studio <origin> --env <uuid>", "start <name|uuid>"},
+	"space":   {"inspect [--cursor <cursor>]"},
+	"session": {"history [--thread <id>] [--cursor <cursor>]", "export [<session-id>]"},
+	"env":     {"list", "cp --from <env> --to <env> <src> <dst>", "exec --env <env> --workdir <dir> -- <cmd...>"},
+	"mcp":     {"list [<server>] [--all-parameters]", "call <server>.<tool> [args...]"},
+	"plugin":  {"list [<plugin>] [--all-parameters]", "call <plugin>.<tool> [args...]"},
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx, os.Args[1:], os.Stdout, func() (string, error) {
+		return readBindingCode(ctx, os.Stdin, os.Stderr)
+	})
+	stop()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kk-cli:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, out io.Writer, readCode func() (string, error)) error {
+	if len(args) == 0 || (len(args) == 1 && wantsHelp(args[0])) {
+		_, err := fmt.Fprintln(out, help)
+		return err
+	}
+	group := args[0]
+	commands, ok := groups[group]
+	if !ok {
+		return errors.New("unknown command; see kk-cli --help")
+	}
+	if len(args) == 1 || (len(args) == 2 && wantsHelp(args[1])) {
+		for _, command := range commands {
+			if _, err := fmt.Fprintf(out, "kk-cli %s %s\n", group, command); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	action, operands := args[1], args[2:]
+	var usage string
+	for _, command := range commands {
+		if name, _, _ := strings.Cut(command, " "); action == name {
+			usage = "kk-cli " + group + " " + command
+			break
+		}
+	}
+	if usage == "" {
+		return fmt.Errorf("unknown subcommand; see kk-cli %s --help", group)
+	}
+	if len(operands) == 1 && wantsHelp(operands[0]) {
+		_, err := fmt.Fprintln(out, "Usage:", usage)
+		return err
+	}
+	invalid := errors.New("usage: " + usage)
+	op := executionipc.Operation(group + "." + action)
+	switch op {
+	case "daemon.bind":
+		flags := quietFlags()
+		studio, id := flags.String("studio", "", ""), flags.String("env", "", "")
+		if err := flags.Parse(operands); err != nil || flags.NArg() != 0 || *studio == "" || *id == "" {
+			return invalid
+		}
+		store, err := userStore()
+		if err != nil {
+			return err
+		}
+		if err := store.Bind(ctx, *studio, *id, readCode); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(out, "Environment card bound.")
+		return err
+	case "daemon.start":
+		if len(operands) != 1 || !positional(operands[0]) {
+			return invalid
+		}
+		store, err := userStore()
+		if err != nil {
+			return err
+		}
+		card, err := store.Open(operands[0])
+		if err != nil {
+			return err
+		}
+		// The assembled Daemon must hold this lock until all runtime resources have stopped.
+		return errors.Join(errors.New("daemon start is not available yet"), card.Close())
+	}
+	if !validOperands(op, operands) {
+		return invalid
+	}
+	result, err := executionipc.Call(ctx, os.Getenv(executionipc.AddressEnv), os.Getenv(executionipc.HandleEnv),
+		executionipc.Request{Operation: op, Args: operands})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, string(result))
+	return err
+}
+
+func wantsHelp(arg string) bool  { return arg == "--help" || arg == "-h" }
+func positional(arg string) bool { return arg != "" && !strings.HasPrefix(arg, "-") }
+
+func quietFlags() *flag.FlagSet {
+	flags := flag.NewFlagSet("kk-cli", flag.ContinueOnError)
+	flags.SetOutput(io.Discard) // flag errors can contain raw input.
+	return flags
+}
+
+func userStore() (card.Store, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return card.Store{}, errors.New("cannot locate the user home directory")
+	}
+	return card.NewStore(home)
+}
+
+// Validate the command envelope. Arguments keep their original form for the operation handler.
+func validOperands(op executionipc.Operation, args []string) bool {
+	flags := quietFlags()
+	switch op {
+	case executionipc.SpaceInspect, executionipc.SessionHistory:
+		flags.String("cursor", "", "")
+		if op == executionipc.SessionHistory {
+			flags.String("thread", "", "")
+		}
+		return flags.Parse(args) == nil && flags.NArg() == 0
+	case executionipc.SessionExport:
+		return len(args) == 0 || (len(args) == 1 && positional(args[0]))
+	case executionipc.EnvList:
+		return len(args) == 0
+	case executionipc.EnvCopy:
+		from, to := flags.String("from", "", ""), flags.String("to", "", "")
+		return flags.Parse(args) == nil && flags.NArg() == 2 && *from != "" && *to != "" && flags.Arg(0) != "" && flags.Arg(1) != ""
+	case executionipc.EnvExec:
+		env, workdir := flags.String("env", "", ""), flags.String("workdir", "", "")
+		i := slices.Index(args, "--")
+		return i >= 0 && i+1 < len(args) && args[i+1] != "" && flags.Parse(args[:i]) == nil && flags.NArg() == 0 && *env != "" && *workdir != ""
+	case executionipc.MCPList, executionipc.PluginList:
+		if len(args) > 0 && args[len(args)-1] == "--all-parameters" {
+			args = args[:len(args)-1]
+		}
+		return len(args) == 0 || (len(args) == 1 && positional(args[0]))
+	case executionipc.MCPCall, executionipc.PluginCall:
+		if len(args) == 0 || !positional(args[0]) {
+			return false
+		}
+		provider, tool, _ := strings.Cut(args[0], ".")
+		return provider != "" && tool != ""
+	default:
+		return false
+	}
+}

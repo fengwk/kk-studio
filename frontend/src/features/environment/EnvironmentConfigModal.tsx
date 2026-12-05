@@ -116,7 +116,8 @@ export function EnvironmentConfigModal({
         return environmentService.updateEnvironment(environment.id, {
           expectedVersion: version,
           note: canonicalNote,
-          daemonConfig,
+          // Keep newer configuration fields that this editor does not expose.
+          daemonConfig: { ...environment.daemonConfig, ...daemonConfig },
         })
       }
       const created = await environmentService.createEnvironment({
@@ -124,8 +125,7 @@ export function EnvironmentConfigModal({
         note: canonicalNote,
         daemonConfig,
       })
-      // 创建响应含一次性 token；UI 只继续生成安装命令，绝不把凭据放进缓存或表单。
-      return { ...created, registrationToken: null }
+      return created
     },
     onSuccess: (card) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.environments.all })

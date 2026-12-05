@@ -232,13 +232,13 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     String userCookieValue = sessionCookie(login("http-user", "password-123"));
     var userCookie = MockCookie.parse("studio_session=" + userCookieValue);
     for (String route :
-        new String[] {
-          "settings", "config-sync", "plugins", "providers", "agents", "models", "environments"
-        }) {
+        new String[] {"settings", "config-sync", "plugins", "providers", "agents", "models"}) {
       mvc.perform(get("/api/platform/" + route).cookie(userCookie))
           .andExpect(status().isForbidden())
           .andExpect(jsonPath("$.reason").value("ADMIN_REQUIRED"));
     }
+    // Environments are personal assets: every user manages their own list.
+    mvc.perform(get("/api/platform/environments").cookie(userCookie)).andExpect(status().isOk());
     mvc.perform(get("/api/users").cookie(userCookie))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.reason").value("ADMIN_REQUIRED"));

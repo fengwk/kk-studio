@@ -1,8 +1,9 @@
 package fun.fengwk.kkstudio.platform.settings;
 
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 
 import java.util.Objects;
 
@@ -15,20 +16,18 @@ import java.util.Objects;
 @Component
 public class SystemSettingsChangeNotifier {
 
-  private final JdbcClient jdbcClient;
+  public static final String TOPIC = "system_settings_changed";
 
-  public SystemSettingsChangeNotifier(JdbcClient jdbcClient) {
-    this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
+  private final NotificationBus notificationBus;
+
+  public SystemSettingsChangeNotifier(NotificationBus notificationBus) {
+    this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
   }
 
   /** 以写后 version 的十进制字符串发布一次失效提示；调用方必须已处于真实事务中。 */
   public void versionChanged(long version) {
     requireTransaction();
-    jdbcClient
-        .sql("select pg_notify('system_settings_changed', :version)")
-        .param("version", Long.toString(version))
-        .query(String.class)
-        .optional();
+    notificationBus.publish(TOPIC, Long.toString(version));
   }
 
   /** 校验当前线程处于真实写事务中；调用方必须在执行 SQL 之前检查，autocommit 下的写会被先行提交。 */

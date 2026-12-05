@@ -31,7 +31,6 @@ const harness = [
   ['agents', 'settings.sections.agents', AgentsPage],
   ['models', 'settings.sections.models', ModelsPage],
   ['providers', 'settings.sections.providers', ProvidersPage],
-  ['environments', 'settings.sections.environments', EnvironmentsPage],
 ] as const
 
 export function SettingsRoute({ reloadPage = () => window.location.reload() }: { reloadPage?: () => void } = {}) {
@@ -49,8 +48,11 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   const { requestClose, confirmation } = useUnsavedChangesConfirmation(editor.dirty, editor.saving, leave)
   const groups = [
     { title: t('settings.groups.interface'), options: [{ value: 'preferences', label: t('settings.sections.preferences') }] },
+    { title: t('settings.groups.harness'), options: [
+      ...(admin ? harness.map(([value, key]) => ({ value, label: t(key) })) : []),
+      { value: 'environments', label: t('settings.sections.environments') },
+    ] },
     ...(admin ? [
-      { title: t('settings.groups.harness'), options: harness.map(([value, key]) => ({ value, label: t(key) })) },
       { title: t('settings.groups.system'), options: [
         { value: 'general', label: t('settings.tabs.general') },
         { value: 'users', label: t('settings.sections.users') },
@@ -70,7 +72,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   const back = <IconButton className="settings-back" label={t('settings.back')} onClick={requestClose}><ArrowLeft aria-hidden="true" /></IconButton>
   const category = t('settings.categories')
   const selected = serverSections.find((item) => item.key === section)
-  const CatalogPage = harness.find(([value]) => value === section)?.[2]
+  const CatalogPage = section === 'environments' ? EnvironmentsPage : harness.find(([value]) => value === section)?.[2]
   let content
   if (section === 'preferences') content = <GeneralTab />
   else if (CatalogPage) content = <CatalogPage><OverlayHost /></CatalogPage>

@@ -27,7 +27,7 @@ vi.mock('@/features/environment/environment-service', () => ({
     startEnvironmentUpdate: vi.fn(),
     createEnvironment: vi.fn(),
     updateEnvironment: vi.fn(),
-    rotateToken: vi.fn(),
+    archiveEnvironment: vi.fn(),
     deleteEnvironment: vi.fn(),
     listEnvironmentEvents: vi.fn(),
   },
@@ -87,7 +87,7 @@ async function openManagement(user: TestUser, name: string): Promise<HTMLElement
 }
 
 function expectCardActions(card: HTMLElement, name: string) {
-  const labels = ['安装 / 覆盖', '管理', '编辑配置', '删除环境']
+  const labels = ['安装 / 覆盖', '管理', '编辑配置', '归档环境', '删除环境']
   const buttons = within(card).getAllByRole('button')
   expect(buttons).toHaveLength(labels.length)
   labels.forEach((label, index) => expect(buttons[index]).toHaveAccessibleName(`${label} ${name}`))
@@ -317,7 +317,6 @@ describe('EnvironmentsPage', () => {
       environment({
         id: 'env-new',
         name: 'new-env',
-        registrationToken: 'secret-token-12345',
         status: 'CONNECTING',
         ready: false,
       }),
@@ -513,32 +512,19 @@ describe('EnvironmentsPage', () => {
     expect(screen.queryByText('应用失败')).toBeNull()
   })
 
-  // 确认后轮换并刷新列表，不展示或缓存凭据。
-  it('rotates registration token from the management modal without displaying or fetching credentials', async () => {
+  it('archives an environment with the current version', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
       environment({ id: 'env-1', name: 'my-box', version: '1' }),
     ])
-    vi.mocked(environmentService.rotateToken).mockResolvedValue(
-      environment({ id: 'env-1', name: 'my-box', registrationToken: 'rotated-tok-999', version: '2' }),
+    vi.mocked(environmentService.archiveEnvironment).mockResolvedValue(
+      environment({ id: 'env-1', name: 'my-box', version: '2', archivedAt: '2026-10-05T09:05:00.000Z' }),
     )
-    installClipboard()
-    const { queryClient } = renderPage()
-
-    await screen.findByText('my-box')
-    await runManagementAction(user, 'my-box', '重新生成 Token')
-
-    // 管理动作打开原有的确认弹窗，确认标签与被点动作一致。
-    const modal = await screen.findByRole('alertdialog', { name: '重新生成 Token' })
-    const confirmBtn = within(modal).getByRole('button', { name: '重新生成 Token' })
-    await user.click(confirmBtn)
-
-    expect(environmentService.rotateToken).toHaveBeenCalledWith('env-1', '1')
-    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: '重新生成 Token' })).toBeNull())
-    expect(screen.queryByText('rotated-tok-999')).not.toBeInTheDocument()
-    // 轮换不应顺带读取 token
-    await waitFor(() => expect(environmentService.listEnvironments).toHaveBeenCalledTimes(2))
-    expect(JSON.stringify(queryClient.getMutationCache().getAll().map(mutation => mutation.state.data))).not.toContain('rotated-tok-999')
+    renderPage()
+    await user.click(within(await cardFor('my-box')).getByRole('button', { name: '归档环境 my-box' }))
+    const modal = await screen.findByRole('alertdialog', { name: '归档环境' })
+    await user.click(within(modal).getByRole('button', { name: '归档环境' }))
+    expect(environmentService.archiveEnvironment).toHaveBeenCalledWith('env-1', '1')
   })
 
   it('deletes an environment directly from the card after confirmation', async () => {
@@ -583,7 +569,7 @@ describe('EnvironmentsPage', () => {
     // 管理仍提供 Daemon 运维动作；编辑和删除等入口在卡片上。
     const management = await openManagement(user, 'my-box')
     const controls = within(management)
-    for (const name of ['更新 Daemon', '卸载', '重新生成 Token']) {
+    for (const name of ['更新 Daemon', '卸载', '归档环境']) {
       expect(controls.getByRole('button', { name })).toBeVisible()
     }
     expect(controls.queryByRole('button', { name: /安装 \/ 覆盖|编辑配置|删除环境/u })).not.toBeInTheDocument()
@@ -991,42 +977,24 @@ describe('EnvironmentsPage', () => {
     expectCardActions(await cardFor('flaky-box'), 'flaky-box')
   })
 
-  // 验证 Environment rotate 失败时在确认弹窗中可见展示错误（防止静默失败），并在 409 时走共享 ConflictPresenter 语义
-  it('shows visible error on rotate token failure and handles 409 conflict refresh', async () => {
+  it('shows archive failures and routes archive conflicts through ConflictPresenter', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
       environment({ id: 'env-1', name: 'my-box', version: '1' }),
     ])
-    vi.mocked(environmentService.rotateToken).mockRejectedValueOnce(
-      new Error('token rotation internal failure'),
-    )
-    installClipboard()
+    vi.mocked(environmentService.archiveEnvironment).mockRejectedValueOnce(new Error('archive failed'))
     renderPage()
-
-    await screen.findByText('my-box')
-    await runManagementAction(user, 'my-box', '重新生成 Token')
-
-    const modal = await screen.findByRole('alertdialog', { name: '重新生成 Token' })
-    const confirmBtn = within(modal).getByRole('button', { name: '重新生成 Token' })
-    await user.click(confirmBtn)
-
-    // 非 409 失败在确认弹窗内可见展示
-    expect(await within(modal).findByRole('alert')).toHaveTextContent('token rotation internal failure')
-
-    // 下一次测试 409 冲突
-    vi.mocked(environmentService.rotateToken).mockRejectedValueOnce(
-      new ApiError('冲突', 409, 'version_conflict', undefined, undefined, 'Token rotation conflict'),
+    await user.click(within(await cardFor('my-box')).getByRole('button', { name: '归档环境 my-box' }))
+    const modal = await screen.findByRole('alertdialog', { name: '归档环境' })
+    const confirm = within(modal).getByRole('button', { name: '归档环境' })
+    await user.click(confirm)
+    expect(await within(modal).findByRole('alert')).toHaveTextContent('archive failed')
+    vi.mocked(environmentService.archiveEnvironment).mockRejectedValueOnce(
+      new ApiError('冲突', 409, 'version_conflict', undefined, undefined, 'Archive conflict'),
     )
-    await user.click(confirmBtn)
-
-    const conflictModal = await screen.findByRole('alertdialog', { name: '数据已发生变化' })
-    expect(within(conflictModal).getByText(/version_conflict/)).toBeInTheDocument()
-    expect(screen.queryByRole('alertdialog', { name: '重新生成 Token' })).toBeNull()
-
-    await user.click(within(conflictModal).getByRole('button', { name: '刷新' }))
-    await waitFor(() => {
-      expect(screen.queryByRole('alertdialog', { name: '数据已发生变化' })).toBeNull()
-    })
+    await user.click(confirm)
+    const conflict = await screen.findByRole('alertdialog', { name: '数据已发生变化' })
+    expect(within(conflict).getByText(/version_conflict/)).toBeInTheDocument()
   })
 
   // 验证 Environment delete 失败时在确认弹窗内可见展示错误，并在 409 冲突时呈现 ConflictPresenter

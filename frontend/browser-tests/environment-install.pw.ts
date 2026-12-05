@@ -160,15 +160,11 @@ async function api(page: Page) {
       }
       return route.fulfill({ json: card })
     }
-    if (path.endsWith('/install-codes')) {
+    if (path.endsWith('/bind-codes')) {
       expect(request.postDataJSON()).toEqual({ expectedVersion: card.version })
       return route.fulfill({
         json: { code: 'browser-install-code', expiresAt: '2026-10-05T09:05:00.000Z' },
       })
-    }
-    if (path.endsWith('/rotate-token')) {
-      card = { ...card, version: String(BigInt(card.version) + 1n) }
-      return route.fulfill({ json: { ...card, registrationToken: token } })
     }
     if (method === 'POST') {
       const body = request.postDataJSON()
@@ -183,7 +179,7 @@ async function api(page: Page) {
         status: 'OFFLINE',
         ready: false,
       })
-      return route.fulfill({ json: { ...card, registrationToken: token } })
+      return route.fulfill({ json: card })
     }
     if (method === 'GET' && path === '/api/platform/environments') {
       return route.fulfill({ json: [card] })
@@ -215,7 +211,7 @@ for (const width of [1440, 390, 320]) {
     await page.goto(HARNESS_URL)
     await expect(manageButton(page, 'host-one')).toBeVisible({ timeout: 15000 })
     const card = page.locator('.environment-card')
-    await expect(card.locator('.resource-card-actions button')).toHaveText(['安装 / 覆盖', '管理', '编辑配置', '删除环境'])
+    await expect(card.locator('.resource-card-actions button')).toHaveText(['安装 / 覆盖', '管理', '编辑配置', '归档环境', '删除环境'])
     await expect(card.getByText('Daemon 版本', { exact: true })).toBeVisible()
     await expect(card).not.toContainText('已应用')
     await page.screenshot({ path: testInfo.outputPath(`cards-${width}.png`), fullPage: true })
@@ -292,23 +288,21 @@ for (const width of [1440, 390, 320]) {
     await install.getByRole('button', { name: '操作系统' }).click()
     await page.getByRole('option', { name: 'macOS', exact: true }).click()
     await install.getByRole('button', { name: '复制安装命令' }).click()
-    await expect(page.getByRole('status')).toContainText('安装命令已复制，5 分钟内有效')
+    await expect(page.getByRole('status')).toContainText('安装命令已复制')
     await expect(page.getByRole('status')).toHaveCSS('opacity', '1')
     const command = await page.evaluate(() => navigator.clipboard.readText())
     const pageOrigin = new URL(page.url()).origin
     const installUrl = `${pageOrigin}${url(
-      'GET /api/platform/environments/{environmentId}/install-script',
-      {
-        path: { environmentId: 'env-1' },
-        query: { code: 'browser-install-code', operatingSystem: 'macos' },
-      },
+      'GET /api/platform/environments/{environmentId}/install-script' as never,
+      { path: { environmentId: 'env-1' }, query: { os: 'macos' } } as never,
     )}`
     expect(command).toBe(`(set -o pipefail; curl -fsSL $'${installUrl}' | bash)`)
     expect(command).not.toContain(token)
-    expect(mock.calls.filter(c => c.endsWith('/install-codes'))).toHaveLength(1)
-    expect(mock.calls.filter(c => c.endsWith('/rotate-token'))).toHaveLength(0)
-    expect(mock.calls.slice(beforeInstall)).toEqual([
-      'POST /api/platform/environments/env-1/install-codes',
+    await install.getByRole('button', { name: '签发绑定码' }).click()
+    await expect(install).toContainText('browser-install-code')
+    await expect(install).toContainText('kk-cli daemon bind --studio')
+    expect(mock.calls.slice(beforeInstall).filter(call => !call.endsWith('/events'))).toEqual([
+      'POST /api/platform/environments/env-1/bind-codes',
     ])
     expect(await page.locator('body').innerText()).not.toContain(token)
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(token)
@@ -324,8 +318,8 @@ for (const width of [1440, 390, 320]) {
     await expect(page.getByRole('status')).toContainText('卸载命令已复制')
     const uninstallCommand = await page.evaluate(() => navigator.clipboard.readText())
     const uninstallUrl = `${pageOrigin}${url(
-      'GET /api/platform/environments/{environmentId}/uninstall-script',
-      { path: { environmentId: 'env-1' }, query: { operatingSystem: 'windows' } },
+      'GET /api/platform/environments/{environmentId}/uninstall-script' as never,
+      { path: { environmentId: 'env-1' }, query: { os: 'windows' } } as never,
     )}`
     expect(uninstallCommand).toContain(uninstallUrl)
     expect(uninstallCommand).not.toContain(token)
@@ -372,9 +366,9 @@ for (const width of [1280, 390]) {
     await install.getByRole('button', { name: '操作系统' }).click()
     await page.getByRole('option', { name: 'Linux', exact: true }).click()
     await install.getByRole('button', { name: '复制安装命令' }).click()
-    await expect(page.getByRole('status')).toContainText('安装命令已复制，5 分钟内有效')
+    await expect(page.getByRole('status')).toContainText('安装命令已复制')
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-      '/api/platform/environments/env-new/install-script?code=browser-install-code&operatingSystem=linux',
+      '/api/platform/environments/env-new/install-script?os=linux',
     )
     expect(await page.locator('body').innerText()).not.toContain(token)
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(token)
@@ -499,7 +493,7 @@ test('shows event history and config details directly in management', async ({
 
 })
 
-test('rotates the token and deletes the card through plain modal labels', async ({ page }) => {
+test('archives the environment before deletion and hides active actions', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   let card = testEnvironment({
     id: 'env-danger',
@@ -510,16 +504,16 @@ test('rotates the token and deletes the card through plain modal labels', async 
   })
   let deleted = false
   const runtime = testRuntimeStatus({ revision: '3' })
-  const rotateBodies: unknown[] = []
+  const archiveBodies: unknown[] = []
   const deletes: string[] = []
   await page.route('**/api/platform/environments**', async route => {
     const request = route.request()
     const pathAndQuery = new URL(request.url())
     const path = pathAndQuery.pathname
-    if (path.endsWith('/rotate-token')) {
-      rotateBodies.push(request.postDataJSON())
-      card = { ...card, version: String(BigInt(card.version) + 1n) }
-      return route.fulfill({ json: { ...card, registrationToken: token } })
+    if (path.endsWith('/archive')) {
+      archiveBodies.push(request.postDataJSON())
+      card = { ...card, archivedAt: '2026-10-05T09:05:00.000Z', version: String(BigInt(card.version) + 1n) }
+      return route.fulfill({ json: card })
     }
     if (request.method() === 'DELETE') {
       deletes.push(`${path}?${pathAndQuery.searchParams.toString()}`)
@@ -535,22 +529,22 @@ test('rotates the token and deletes the card through plain modal labels', async 
   await page.goto(HARNESS_URL)
   await expect(page.locator('.environment-card')).toBeVisible({ timeout: 15000 })
 
-  await pickManageAction(page, 'danger-box', '重新生成 Token')
-  const rotate = page.getByRole('alertdialog', { name: '重新生成 Token' })
-  await expect(rotate.getByText(/为环境「danger-box」重新生成 Token/)).toBeVisible()
-  await expect(rotate.getByRole('button', { name: '取消', exact: true })).toBeVisible()
-  // 轮换成功后权威列表回读完成后，删除才会带上新的 expectedVersion。
+  await page.getByRole('button', { name: '归档环境 danger-box', exact: true }).click()
+  const archive = page.getByRole('alertdialog', { name: '归档环境' })
+  await expect(archive.getByText(/确认归档环境「danger-box」/)).toBeVisible()
+  await expect(archive.getByRole('button', { name: '取消', exact: true })).toBeVisible()
+  // 归档回读后，只保留删除操作。
   const refreshed = page.waitForResponse(response =>
     new URL(response.url()).pathname === '/api/platform/environments'
     && response.request().method() === 'GET',
   )
-  await rotate.getByRole('button', { name: '重新生成 Token' }).click()
+  await archive.getByRole('button', { name: '归档环境' }).click()
   await refreshed
-  await expect(rotate).toHaveCount(0)
-  expect(rotateBodies).toEqual([{ expectedVersion: '3' }])
-  // 新 token 只在一次性响应里，界面不得回显或落盘。
-  expect(await page.locator('body').innerText()).not.toContain(token)
-  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(token)
+  await expect(archive).toHaveCount(0)
+  expect(archiveBodies).toEqual([{ expectedVersion: '3' }])
+  const archivedCard = page.locator('.environment-card')
+  await expect(archivedCard.getByText('已归档')).toBeVisible()
+  await expect(archivedCard.locator('.resource-card-actions button')).toHaveText(['删除环境'])
 
   await page.getByRole('button', { name: '删除环境 danger-box', exact: true }).click()
   const remove = page.getByRole('alertdialog', { name: '删除环境' })

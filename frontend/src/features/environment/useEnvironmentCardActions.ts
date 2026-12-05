@@ -21,7 +21,7 @@ interface EnvironmentCardActionsOptions {
 }
 
 /**
- * 环境卡片上会改动服务端的三条命令：更新、轮换注册令牌、删除。
+ * 环境卡片上会改动服务端的三条命令：更新、归档、删除。
  *
  * <p>三者都以 `expectedVersion` 做乐观并发控制，因此冲突统一交给冲突呈现器；其余失败保留
  * 原始消息，命令失败时不关闭确认框，用户可以在同一位置看到原因并重试。
@@ -34,8 +34,8 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
   const [updateTarget, setUpdateTarget] = useState<EnvironmentDTO | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
   const [updateReceipts, setUpdateReceipts] = useState<Record<string, UpdateReceipt | undefined>>({})
-  const [rotateTarget, setRotateTarget] = useState<EnvironmentDTO | null>(null)
-  const [rotateError, setRotateError] = useState<string | null>(null)
+  const [archiveTarget, setArchiveTarget] = useState<EnvironmentDTO | null>(null)
+  const [archiveError, setArchiveError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
 
   const invalidateEnvironments = () => {
@@ -75,24 +75,22 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
     },
   })
 
-  const rotateMutation = useMutation({
-    mutationFn: async ({ id, expectedVersion }: { id: string; expectedVersion: string }) => {
-      const card = await environmentService.rotateToken(id, expectedVersion)
-      return { ...card, registrationToken: null }
-    },
+  const archiveMutation = useMutation({
+    mutationFn: ({ id, expectedVersion }: { id: string; expectedVersion: string }) =>
+      environmentService.archiveEnvironment(id, expectedVersion),
     onSuccess: () => {
-      setRotateTarget(null)
-      setRotateError(null)
+      setArchiveTarget(null)
+      setArchiveError(null)
       invalidateEnvironments()
     },
     onError: (err: unknown) => {
       if (isConflictError(err)) {
         setConflict(presentConflict(err))
-        setRotateTarget(null)
-        setRotateError(null)
+        setArchiveTarget(null)
+        setArchiveError(null)
         return
       }
-      setRotateError(err instanceof Error ? err.message : String(err))
+      setArchiveError(err instanceof Error ? err.message : String(err))
     },
   })
 
@@ -120,8 +118,8 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
     setConflict(null)
     setUpdateTarget(null)
     setUpdateError(null)
-    setRotateTarget(null)
-    setRotateError(null)
+    setArchiveTarget(null)
+    setArchiveError(null)
     setDeleteTarget(null)
     setDeleteError(null)
   }
@@ -135,17 +133,17 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
     setUpdateTarget,
     updateError,
     setUpdateError,
-    rotateTarget,
-    setRotateTarget,
-    rotateError,
-    setRotateError,
+    archiveTarget,
+    setArchiveTarget,
+    archiveError,
+    setArchiveError,
     conflict,
     setConflict,
     dismissConflict: () => setConflict(null),
     clearAllTargets,
     updateMutation,
     updateReceipts,
-    rotateMutation,
+    archiveMutation,
     deleteMutation,
   }
 }

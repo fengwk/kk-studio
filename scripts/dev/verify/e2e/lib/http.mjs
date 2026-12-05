@@ -103,6 +103,11 @@ export function httpJson(baseUrl, method, requestPath, body, timeoutMs, requestH
   return sendJson(baseUrl, method, requestPath, body, timeoutMs, { ...requestHeaders, ...headers })
 }
 
+/** Send a request with the Studio Origin but never inherit a browser/E2E session cookie. */
+export function httpJsonAnonymous(baseUrl, method, requestPath, body, timeoutMs) {
+  return sendJson(baseUrl, method, requestPath, body, timeoutMs, { Origin: new URL(baseUrl).origin })
+}
+
 async function sendJson(
   baseUrl,
   method,

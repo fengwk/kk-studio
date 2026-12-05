@@ -2,7 +2,7 @@
 
 import { assert, assertExactFields, HttpError } from './http.mjs'
 
-/** 卡片完整 Daemon 配置：包含全部 canonical 字段，供 API 与安装脚本往返断言。 */
+/** 卡片 Daemon 配置，供 API 往返断言。 */
 export function daemonConfigFixture(overrides = {}) {
   return {
     studioUrl: 'http://127.0.0.1:18081',
@@ -18,6 +18,7 @@ export function daemonConfigFixture(overrides = {}) {
       },
     },
     proxyUrl: 'http://127.0.0.1:7890',
+    localAgent: { maxConcurrentSessions: 4 },
     ...overrides,
   }
 }
@@ -32,15 +33,15 @@ export function environmentCreateBody(name, overrides = {}) {
   }
 }
 
-/** 校验卡片配置的已知字段形状；HTTP 与安装脚本都必须使用同一结构。 */
+/** 校验卡片配置的已知字段形状。 */
 export function assertDaemonConfig(config, { exact = true } = {}) {
   assert(config && typeof config === 'object' && !Array.isArray(config), `daemonConfig must be an object: ${JSON.stringify(config)}`)
+  const fields = ['studioUrl', 'bashExecutable', 'lsp', 'proxyUrl', 'localAgent']
   if (exact) {
-    assertExactFields(config, ['studioUrl', 'bashExecutable', 'lsp', 'proxyUrl'], 'daemonConfig')
+    assertExactFields(config, fields, 'daemonConfig')
+    assert(config.localAgent?.maxConcurrentSessions === 4, 'localAgent must default to four sessions')
   } else {
-    const unknown = Object.keys(config).filter(
-      (key) => !['studioUrl', 'bashExecutable', 'lsp', 'proxyUrl'].includes(key),
-    )
+    const unknown = Object.keys(config).filter((key) => !fields.includes(key))
     assert(unknown.length === 0, `daemonConfig has unknown fields: ${JSON.stringify(unknown)}`)
   }
   assert(
