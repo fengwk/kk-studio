@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.ActiveToolExecution;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.EntryCleanup;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
@@ -183,6 +184,11 @@ public final class HarnessRuntime {
                 .find(rootThreadId)
                 .filter(thread -> thread.id().equals(thread.rootThreadId()))
                 .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
+  }
+
+  /** Resolves one registered remote shell execution; empty means it cannot authorize an action. */
+  public Optional<ActiveToolExecution> findActiveToolExecution(UUID executionId) {
+    return store.readSnapshot(tx -> ToolExecutionQuery.find(tx, executionId));
   }
 
   /**

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.cluster;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -13,9 +12,9 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Source;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 
 import java.time.Clock;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -23,24 +22,13 @@ import java.util.UUID;
  */
 @Component
 public final class RelayGrants {
-  /** Implemented by the execution owner; returns empty for stopped or unrecognized executions. */
-  @FunctionalInterface
-  public interface ExecutionLookup {
-    Optional<Execution> find(UUID originalExecutionId);
-  }
-
-  public record Execution(UUID actor, UUID space, Daemon daemon) {}
-
   private final JdbcClient jdbc;
   private final ChatSpaceAccess access;
-  private final ObjectProvider<ExecutionLookup> executions;
+  private final ExecutionLookup executions;
   private final RelayTickets tickets;
 
   public RelayGrants(
-      JdbcClient jdbc,
-      ChatSpaceAccess access,
-      ObjectProvider<ExecutionLookup> executions,
-      Clock clock) {
+      JdbcClient jdbc, ChatSpaceAccess access, ExecutionLookup executions, Clock clock) {
     this.jdbc = jdbc;
     this.access = access;
     this.executions = executions;
@@ -62,12 +50,11 @@ public final class RelayGrants {
    * Go).
    */
   public Issued issueDaemon(UUID executionId, Daemon source, UUID targetId, Operation operation) {
-    Execution execution = execution(executionId);
+    var execution = executions.find(executionId).orElse(null);
     if (execution == null
-        || !source.equals(execution.daemon())
+        || !source.environmentId().equals(execution.environment())
         || !source.equals(readyDaemon(source.environmentId()))
         || source.environmentId().equals(targetId)
-        || !access.canUseEnv(execution.actor(), source.environmentId(), execution.space())
         || !access.canUseEnv(execution.actor(), targetId, execution.space())) {
       return null;
     }
@@ -93,17 +80,17 @@ public final class RelayGrants {
       return false;
     }
     if (grant.source() instanceof DaemonSource daemon) {
-      return new Execution(grant.userId(), grant.spaceId(), daemon.daemon())
-              .equals(execution(daemon.executionId()))
-          && isCurrent(daemon.daemon())
-          && access.canUseEnv(grant.userId(), daemon.daemon().environmentId(), grant.spaceId());
+      return executions
+              .find(daemon.executionId())
+              .filter(
+                  active ->
+                      active.actor().equals(grant.userId())
+                          && active.space().equals(grant.spaceId())
+                          && active.environment().equals(daemon.daemon().environmentId()))
+              .isPresent()
+          && isCurrent(daemon.daemon());
     }
     return true;
-  }
-
-  private Execution execution(UUID id) {
-    ExecutionLookup lookup = executions.getIfAvailable();
-    return lookup == null ? null : lookup.find(id).orElse(null);
   }
 
   public boolean isCurrent(Daemon daemon) {

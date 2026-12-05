@@ -40,9 +40,10 @@ final class RemoteToolExecution {
       EnvironmentId environmentId,
       String modelCallId,
       ExpectedFile expectedFile,
-      ToolGateway.RemoteExecutionObserver remoteExecutions) {
+      ToolGateway.RemoteExecutionObserver remoteExecutions,
+      UUID turnId) {
     return new PlatformBoundEnvironment(
-        environmentId, capabilityTransport, modelCallId, expectedFile, remoteExecutions);
+        environmentId, capabilityTransport, modelCallId, expectedFile, remoteExecutions, turnId);
   }
 
   /**

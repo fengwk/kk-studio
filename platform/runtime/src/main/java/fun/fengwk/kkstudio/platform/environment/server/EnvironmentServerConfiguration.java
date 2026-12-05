@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentServerSettings;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentUpdateListener;
+import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -70,6 +71,7 @@ public class EnvironmentServerConfiguration {
       DaemonResourceTicketService ticketService,
       SystemSettingsSnapshot snapshot,
       ExecutionExitReceiptLookup exitReceiptLookup,
+      ExecutionCallHandler executionCalls,
       Clock clock,
       @Qualifier("environmentConfigExecutor") ExecutorService environmentConfigExecutor) {
     var server =
@@ -87,7 +89,8 @@ public class EnvironmentServerConfiguration {
             () -> toSettings(snapshot.get()),
             environmentConfigExecutor,
             exitReceiptLookup,
-            clock);
+            clock,
+            executionCalls);
     bus.subscribe(
         EnvironmentChangeNotifier.ARCHIVED_TOPIC,
         payload -> server.environmentArchived(EnvironmentId.parse(payload)),

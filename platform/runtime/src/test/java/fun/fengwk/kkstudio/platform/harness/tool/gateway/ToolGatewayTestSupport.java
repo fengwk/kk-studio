@@ -78,6 +78,7 @@ final class ToolGatewayTestSupport {
   static final UUID ROOT_THREAD_ID = new UUID(0L, 10L);
   static final UUID ROOT_SESSION_ID = new UUID(0L, 12L);
   static final UUID ASSISTANT_ENTRY_ID = new UUID(0L, 13L);
+  static final UUID TURN_ID = new UUID(0L, 14L);
 
   /** 测试默认的工具资源单对象上限（与生产默认一致）。 */
   static final int RESOURCE_MAX_BYTES = 16 * 1024 * 1024;
@@ -90,7 +91,8 @@ final class ToolGatewayTestSupport {
         ROOT_THREAD_ID,
         ROOT_SESSION_ID,
         ASSISTANT_ENTRY_ID,
-        TurnMediaCapabilities.NONE);
+        TurnMediaCapabilities.NONE,
+        TURN_ID);
   }
 
   /** 固定 busy/overload 延迟 supplier。 */

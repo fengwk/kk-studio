@@ -80,7 +80,8 @@ public interface ToolGateway {
       UUID rootThreadId,
       UUID rootSessionId,
       UUID assistantEntryId,
-      TurnMediaCapabilities mediaCapabilities) {
+      TurnMediaCapabilities mediaCapabilities,
+      UUID turnId) {
 
     public ExecutionScope {
       Objects.requireNonNull(threadId, "threadId");

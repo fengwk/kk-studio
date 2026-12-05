@@ -177,6 +177,9 @@ class ToolExecutionGatewayAdmitTest {
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC)
             .defaultTimeout(),
         transport.invocations.get(0).request().timeout());
+    var shell = transport.invocations.getFirst().request();
+    assertEquals(ToolGatewayTestSupport.TURN_ID, shell.execution().turnId());
+    assertEquals(shell.call().id(), shell.execution().executionId().toString());
     assertEquals(Duration.ofSeconds(7), transport.invocations.get(1).request().timeout());
     assertEquals(Duration.ofSeconds(7200), transport.invocations.get(2).request().timeout());
   }

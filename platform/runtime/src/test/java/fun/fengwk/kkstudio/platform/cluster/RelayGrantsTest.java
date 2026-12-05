@@ -9,7 +9,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -19,6 +18,8 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -52,13 +53,9 @@ class RelayGrantsTest {
     Daemon target = daemon(TARGET_ENV, id("88888888-8888-8888-8888-888888888888"));
     JdbcClient jdbc = jdbcFor(source, target);
     ChatSpaceAccess access = mock(ChatSpaceAccess.class);
-    when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
-    RelayGrants.ExecutionLookup lookup =
-        executionId ->
-            executionId.equals(EXECUTION)
-                ? Optional.of(new RelayGrants.Execution(ACTOR, SPACE, source))
-                : Optional.empty();
+    ExecutionLookup lookup =
+        executionId -> executionId.equals(EXECUTION) ? Optional.of(execution()) : Optional.empty();
     RelayGrants grants = grants(jdbc, access, lookup);
 
     Issued issued = grants.issueDaemon(EXECUTION, source, TARGET_ENV, Operation.EXEC);
@@ -69,15 +66,14 @@ class RelayGrantsTest {
     assertNotNull(grant);
     assertEquals(ACTOR, grant.userId());
     assertEquals(SPACE, grant.spaceId());
-    verify(access).canUseEnv(ACTOR, SOURCE_ENV, SPACE);
     verify(access).canUseEnv(ACTOR, TARGET_ENV, SPACE);
   }
 
   @Test
-  void failsClosedWhenExecutionLookupIsUnavailable() {
+  void failsClosedWhenExecutionIsInactive() {
     JdbcClient jdbc = mock(JdbcClient.class);
     ChatSpaceAccess access = mock(ChatSpaceAccess.class);
-    RelayGrants grants = grants(jdbc, access, null);
+    RelayGrants grants = grants(jdbc, access, id -> Optional.empty());
 
     assertNull(
         grants.issueDaemon(EXECUTION, daemon(SOURCE_ENV, GENERATION), TARGET_ENV, Operation.FILE));
@@ -90,25 +86,17 @@ class RelayGrantsTest {
     JdbcClient jdbc =
         jdbcFor(current, daemon(TARGET_ENV, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")));
     ChatSpaceAccess access = mock(ChatSpaceAccess.class);
-    when(access.canUseEnv(ACTOR, SOURCE_ENV, SPACE)).thenReturn(true);
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
-    RelayGrants.ExecutionLookup lookup =
-        executionId -> Optional.of(new RelayGrants.Execution(ACTOR, SPACE, stale));
+    ExecutionLookup lookup = executionId -> Optional.of(execution());
     RelayGrants grants = grants(jdbc, access, lookup);
 
     assertNull(grants.issueDaemon(EXECUTION, stale, TARGET_ENV, Operation.FILE));
   }
 
   private static RelayGrants grants(
-      JdbcClient jdbc, ChatSpaceAccess access, RelayGrants.ExecutionLookup lookup) {
-    @SuppressWarnings("unchecked")
-    ObjectProvider<RelayGrants.ExecutionLookup> executions = mock(ObjectProvider.class);
-    when(executions.getIfAvailable()).thenReturn(lookup);
+      JdbcClient jdbc, ChatSpaceAccess access, ExecutionLookup lookup) {
     return new RelayGrants(
-        jdbc,
-        access,
-        executions,
-        Clock.fixed(Instant.parse("2026-08-30T10:00:00Z"), ZoneOffset.UTC));
+        jdbc, access, lookup, Clock.fixed(Instant.parse("2026-08-30T10:00:00Z"), ZoneOffset.UTC));
   }
 
   private static JdbcClient jdbcFor(Daemon source, Daemon target) {
@@ -125,6 +113,11 @@ class RelayGrantsTest {
     when(sourceQuery.optional()).thenReturn(Optional.of(source));
     when(targetQuery.optional()).thenReturn(Optional.of(target));
     return jdbc;
+  }
+
+  private static Execution execution() {
+    return new Execution(
+        UUID.randomUUID(), ACTOR, UUID.randomUUID(), UUID.randomUUID(), SPACE, SOURCE_ENV, "/work");
   }
 
   private static Daemon daemon(UUID environment, UUID generation) {
