@@ -36,7 +36,7 @@ import java.util.Set;
 
 /**
  * {@link ToolCatalogQueryService} 单元测试： 验证对 {@link RuntimeToolCatalog} 的委托并正确映射为 {@link
- * ToolCatalogEntryDTO}，含 Harness 与插件 provider。
+ * ToolCatalogEntryDTO}，含 BUILTIN 与 APP provider。
  */
 class ToolCatalogQueryServiceTest {
 
@@ -74,20 +74,17 @@ class ToolCatalogQueryServiceTest {
         dtos.get(1).getProvider());
   }
 
-  /** Harness provider 按快照中的 contributor 来源填写，插件工具仍保持 PLUGIN 来源。 */
+  /** Provider follows the contributor source frozen into the Harness catalog. */
   @Test
-  void listToolsExposesHarnessAndPluginProvidersFromTheFrozenCatalog() {
+  void listToolsExposesBuiltinAndAppProvidersFromTheFrozenCatalog() {
     HarnessCatalog harnessCatalog =
-        HarnessCatalog.from(
-            List.of(builtinContributor(), hostContributor("project.app"), pluginContributor()));
+        HarnessCatalog.from(List.of(builtinContributor(), hostContributor("project.app")));
     TestRuntimeToolCatalogSource source =
         TestRuntimeToolCatalogSource.of(
             harnessCatalog,
             Map.of(
                 new ContributorId("project.app"),
-                new ToolProviderDTO(ToolProviderKind.APP, "project.app", "Project"),
-                new ContributorId("demo.plugin"),
-                new ToolProviderDTO(ToolProviderKind.PLUGIN, "demo.plugin", "Demo Plugin")));
+                new ToolProviderDTO(ToolProviderKind.APP, "project.app", "Project")));
     ToolCatalogQueryService service = new ToolCatalogQueryService(source);
 
     Map<String, ToolCatalogEntryDTO> byName = new LinkedHashMap<>();
@@ -101,9 +98,6 @@ class ToolCatalogQueryServiceTest {
     assertEquals(
         new ToolProviderDTO(ToolProviderKind.APP, "project.app", "Project"),
         byName.get("app_tool").getProvider());
-    assertEquals(
-        new ToolProviderDTO(ToolProviderKind.PLUGIN, "demo.plugin", "Demo Plugin"),
-        byName.get("plugin_tool").getProvider());
     assertNull(byName.get("task"), "internal tools never appear on the selectable surface");
   }
 
@@ -134,18 +128,6 @@ class ToolCatalogQueryServiceTest {
         registrar ->
             registrar.registerTool(
                 "app.tool", selectable("app_tool", "app tool"), ToolVisibility.SELECTABLE, 0));
-  }
-
-  private static HarnessContributor pluginContributor() {
-    return HarnessContributor.of(
-        new ContributorDescriptor(
-            new ContributorId("demo.plugin"), "plugin contrib", "1", Set.of()),
-        registrar ->
-            registrar.registerTool(
-                "plugin.tool",
-                selectable("plugin_tool", "plugin tool"),
-                ToolVisibility.SELECTABLE,
-                0));
   }
 
   private static Tool selectable(String name, String description) {

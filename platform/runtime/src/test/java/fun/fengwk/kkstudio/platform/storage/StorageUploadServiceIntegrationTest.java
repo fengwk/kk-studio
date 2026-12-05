@@ -479,39 +479,66 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   }
 
   @Test
-  void reserveHitReturnsReadyAndRetainsExistingBlob() {
+  void ownerlessStagingRequiresBytesEvenWithReadyStagingId() {
+    // Ownerless uploads do not form a shared principal that can prove possession.
     byte[] content = "hello".getBytes(StandardCharsets.UTF_8);
-    String blobId = completeFirstUpload(content);
+    StorageUploadReadyDTO source =
+        uploadAndComplete("first.bin", "application/octet-stream", content);
+    StorageUploadReserveRequestDTO request =
+        reserveRequest("copy.bin", "application/octet-stream", content.length, sha256Hex(content));
+    request.setReuseUploadId(UUID.fromString(source.getId()));
 
-    StorageUploadDTO upload =
-        reserve("copy.bin", "application/octet-stream", content.length, sha256Hex(content));
-
-    assertEquals(blobId, readyOf(upload).getBlobId());
-    assertEquals(
-        2L,
-        blobRefCount(blobId),
-        "READY upload must hold one reference on top of the existing one");
-    assertEquals(
-        1,
-        jdbc.queryForObject(
-            "select count(*) from storage_blob where ref_count > 0", Integer.class));
+    pendingOf(storageUploadService.reserveStaged(request));
+    assertEquals(1L, blobRefCount(source.getBlobId()));
   }
 
   @Test
-  void reserveHitRetriesImagePreviewWithoutBreakingReadyResult() throws Exception {
-    // READY 去重命中可能来自历史 Blob 或上次预览失败；reserve 应在事务外幂等补生成。
+  void reuseRequiresMatchingBytesAndAnUnexpiredReadySource() {
+    // An owned row is not proof until verified, and no longer proves possession after expiry.
+    UUID userId = createUploadOwner();
+    byte[] content = {1};
+    String mediaType = "application/octet-stream";
+    StorageUploadReserveRequestDTO request =
+        reserveRequest("source.bin", mediaType, content.length, sha256Hex(content));
+    StorageUploadPendingDTO source = pendingOf(storageUploadService.reserve(request, userId));
+    UUID sourceId = UUID.fromString(source.getId());
+    request.setReuseUploadId(sourceId);
+    pendingOf(storageUploadService.reserve(request, userId));
+
+    putUploadContent(source.getId(), content, mediaType);
+    StorageUploadReadyDTO ready = readyOf(storageUploadService.complete(sourceId, userId));
+    request.setSha256(sha256Hex(new byte[] {2}));
+    pendingOf(storageUploadService.reserve(request, userId));
+    request.setSha256(sha256Hex(content));
+    request.setSizeBytes(2L);
+    pendingOf(storageUploadService.reserve(request, userId));
+
+    request.setSizeBytes(1L);
+    backdateUpload(source.getId());
+    pendingOf(storageUploadService.reserve(request, userId));
+    assertEquals(1L, blobRefCount(ready.getBlobId()));
+  }
+
+  @Test
+  void reuseRetriesImagePreviewWithoutBreakingReadyResult() throws Exception {
+    // 免传预约也应在事务外幂等补生成上次失败的预览。
+    UUID userId = createUploadOwner();
     byte[] content = tinyPng();
-    StorageUploadDTO pending = reserve("tiny.png", "image/png", content.length, sha256Hex(content));
+    StorageUploadReserveRequestDTO request =
+        reserveRequest("tiny.png", "image/png", content.length, sha256Hex(content));
+    StorageUploadDTO pending = storageUploadService.reserve(request, userId);
     putUploadContent(pending.getId(), content, "image/png");
-    StorageUploadDTO first = storageUploadService.complete(UUID.fromString(pending.getId()));
+    StorageUploadDTO first =
+        storageUploadService.complete(UUID.fromString(pending.getId()), userId);
     UUID blobId = UUID.fromString(readyOf(first).getBlobId());
 
     doThrow(new IllegalStateException("preview failed"))
         .when(blobPreviewService)
         .ensurePreview(eq(blobId), eq("image/png"), any(ReadDeadline.class));
+    request.setReuseUploadId(UUID.fromString(first.getId()));
+    request.setFilename("tiny-copy.png");
     StorageUploadDTO duplicate =
-        assertDoesNotThrow(
-            () -> reserve("tiny-copy.png", "image/png", content.length, sha256Hex(content)));
+        assertDoesNotThrow(() -> storageUploadService.reserve(request, userId));
 
     assertEquals(readyOf(first).getBlobId(), readyOf(duplicate).getBlobId());
     verify(blobPreviewService, times(2))
@@ -650,18 +677,21 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
     request.setStoredWidth(12);
     request.setStoredHeight(16);
-    StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserve(request));
+    UUID userId = createUploadOwner();
+    StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserve(request, userId));
     putUploadContent(pending.getId(), content, "image/jpeg");
     StorageUploadReadyDTO ready =
-        readyOf(storageUploadService.complete(UUID.fromString(pending.getId())));
+        readyOf(storageUploadService.complete(UUID.fromString(pending.getId()), userId));
     BlobRow blob = blobRow(ready.getBlobId());
     assertEquals(12L, blob.width());
     assertEquals(16L, blob.height());
-    assertEquals(ready.getBlobId(), readyOf(storageUploadService.reserve(request)).getBlobId());
+    request.setReuseUploadId(UUID.fromString(ready.getId()));
+    assertEquals(
+        ready.getBlobId(), readyOf(storageUploadService.reserve(request, userId)).getBlobId());
 
     request.setStoredWidth(16);
     request.setStoredHeight(12);
-    assertStorageVerification(() -> storageUploadService.reserve(request), "dimensions");
+    assertStorageVerification(() -> storageUploadService.reserve(request, userId), "dimensions");
   }
 
   /** 旋转 HEIC 只有真实 MIME 与主图显示尺寸可完成并命中去重。 */
@@ -696,18 +726,21 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
     request.setStoredWidth(40);
     request.setStoredHeight(80);
-    StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserve(request));
+    UUID userId = createUploadOwner();
+    StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserve(request, userId));
     putUploadContent(pending.getId(), content, "image/heic");
     StorageUploadReadyDTO ready =
-        readyOf(storageUploadService.complete(UUID.fromString(pending.getId())));
+        readyOf(storageUploadService.complete(UUID.fromString(pending.getId()), userId));
     BlobRow blob = blobRow(ready.getBlobId());
     assertEquals(40L, blob.width());
     assertEquals(80L, blob.height());
-    assertEquals(ready.getBlobId(), readyOf(storageUploadService.reserve(request)).getBlobId());
+    request.setReuseUploadId(UUID.fromString(ready.getId()));
+    assertEquals(
+        ready.getBlobId(), readyOf(storageUploadService.reserve(request, userId)).getBlobId());
 
     request.setStoredWidth(80);
     request.setStoredHeight(40);
-    assertStorageVerification(() -> storageUploadService.reserve(request), "dimensions");
+    assertStorageVerification(() -> storageUploadService.reserve(request, userId), "dimensions");
   }
 
   @Test
@@ -738,12 +771,19 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         () -> storageUploadService.complete(UUID.fromString(wrongDims.getId())), "dimensions");
     assertEquals(0, jdbc.queryForObject("select count(*) from storage_blob", Integer.class));
 
-    // 去重命中同样校验：已有非图片 Blob 不允许被后续图片 reserve 伪装命中。
+    // 即使持有原件，免传也不能将已有的非图片 Blob 声明为图片。
+    UUID userId = createUploadOwner();
     byte[] textBytes = "plain-blob".getBytes(StandardCharsets.UTF_8);
-    completeFirstUpload(textBytes);
-    assertStorageVerification(
-        () -> reserve("disguise.png", "image/png", textBytes.length, sha256Hex(textBytes)),
-        "MIME type");
+    StorageUploadReserveRequestDTO request =
+        reserveRequest(
+            "plain.bin", "application/octet-stream", textBytes.length, sha256Hex(textBytes));
+    StorageUploadDTO plain = storageUploadService.reserve(request, userId);
+    putUploadContent(plain.getId(), textBytes, "application/octet-stream");
+    storageUploadService.complete(UUID.fromString(plain.getId()), userId);
+    StorageUploadReserveRequestDTO disguise =
+        reserveRequest("disguise.png", "image/png", textBytes.length, sha256Hex(textBytes));
+    disguise.setReuseUploadId(UUID.fromString(plain.getId()));
+    assertStorageVerification(() -> storageUploadService.reserve(disguise, userId), "MIME type");
   }
 
   @Test
@@ -1011,7 +1051,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   void concurrentExpireSweepersDoNotDoubleProcessOrRelease() throws Exception {
     byte[] content = "sweepy".getBytes(StandardCharsets.UTF_8);
     String sha = sha256Hex(content);
-    // 11 个 READY 引用（1 首传 + 10 去重命中）共享同一 blob，10 个 PENDING 各占唯一内容。
+    // 11 个 READY 上传提交相同字节后持有同一 Blob，10 个 PENDING 各占唯一内容。
     StorageUploadDTO first =
         reserve("sweep-first.bin", "application/octet-stream", content.length, sha);
     putUploadContent(first.getId(), content, "application/octet-stream");
@@ -1028,7 +1068,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
       putUploadContent(pending.getId(), new byte[] {(byte) i}, "application/octet-stream");
       uploadIds.add(pending.getId());
       StorageUploadDTO hit =
-          reserve("sweep-r-" + i + ".bin", "application/octet-stream", content.length, sha);
+          uploadAndComplete("sweep-r-" + i + ".bin", "application/octet-stream", content);
       uploadIds.add(hit.getId());
     }
     // 全部建好后统一回拨过期时间，避免准备数据时提前进入过期状态。
@@ -1536,7 +1576,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     byte[] content = "expiry".getBytes(StandardCharsets.UTF_8);
     String blobId = completeFirstUpload(content);
     StorageUploadDTO hit =
-        reserve("expiry-copy.bin", "application/octet-stream", content.length, sha256Hex(content));
+        uploadAndComplete("expiry-copy.bin", "application/octet-stream", content);
     assertEquals(2L, blobRefCount(blobId));
     backdateUpload(hit.getId());
     // 模拟 complete 在 DB 提交后、删除临时对象前崩溃：READY 上传残留临时对象。
@@ -1649,8 +1689,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     StorageUploadDTO firstReady =
         storageUploadService.complete(UUID.fromString(firstPending.getId()));
     StorageUploadDTO ready =
-        reserve(
-            "ready-delete-hit.bin", "application/octet-stream", content.length, sha256Hex(content));
+        uploadAndComplete("ready-delete-hit.bin", "application/octet-stream", content);
     assertEquals(readyOf(firstReady).getBlobId(), readyOf(ready).getBlobId());
     // 模拟 complete 在 DB 提交后、删除临时对象前崩溃：临时对象残留。
     s3Storage.putDirect(
@@ -1785,6 +1824,11 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   // ------------------------------------------------------------------
 
   private StorageUploadDTO reserve(String filename, String mediaType, long size, String sha256) {
+    return storageUploadService.reserve(reserveRequest(filename, mediaType, size, sha256));
+  }
+
+  private StorageUploadReserveRequestDTO reserveRequest(
+      String filename, String mediaType, long size, String sha256) {
     StorageUploadReserveRequestDTO request = new StorageUploadReserveRequestDTO();
     request.setFilename(filename);
     request.setMediaType(mediaType);
@@ -1797,7 +1841,16 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
       request.setStoredWidth(16);
       request.setStoredHeight(12);
     }
-    return storageUploadService.reserve(request);
+    return request;
+  }
+
+  private UUID createUploadOwner() {
+    UUID userId = UUID.randomUUID();
+    jdbc.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER')",
+        userId,
+        "owner-" + userId.toString().substring(0, 8));
+    return userId;
   }
 
   private void putUploadContent(String uploadId, byte[] content, String contentType) {
@@ -1819,10 +1872,14 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
   /** 完成一次新上传并返回 blob id（blob ref_count = 1）。 */
   private String completeFirstUpload(byte[] content) {
-    StorageUploadDTO pending =
-        reserve("first.bin", "application/octet-stream", content.length, sha256Hex(content));
-    putUploadContent(pending.getId(), content, "application/octet-stream");
-    return readyOf(storageUploadService.complete(UUID.fromString(pending.getId()))).getBlobId();
+    return uploadAndComplete("first.bin", "application/octet-stream", content).getBlobId();
+  }
+
+  private StorageUploadReadyDTO uploadAndComplete(
+      String filename, String mediaType, byte[] content) {
+    StorageUploadDTO pending = reserve(filename, mediaType, content.length, sha256Hex(content));
+    putUploadContent(pending.getId(), content, mediaType);
+    return readyOf(storageUploadService.complete(UUID.fromString(pending.getId())));
   }
 
   /** 断言上传已 READY 并返回其子类型。 */

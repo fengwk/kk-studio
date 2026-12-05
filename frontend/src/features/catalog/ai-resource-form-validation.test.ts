@@ -503,8 +503,13 @@ describe('ai-resource-form-validation', () => {
       ['pricing.inputPerMillionTokens must not be negative', '请检查价格配置：必填费率、定价规则和生效日期。'],
       ['modelName is required', '请选择默认模型'],
       ['baseUrl is invalid', '请填写基础 URL'],
-      ['tools 重名', '工具名称冲突，请检查勾选项'],
-      ['skills 去前缀后存在重名', '技能名称冲突，请检查勾选项'],
+      ['agent config tools must not contain duplicates: search', '工具名称冲突，请检查勾选项'],
+      ['agent config skills must not contain duplicates: java', '技能名称冲突，请检查勾选项'],
+      [
+        'agent config skills must contain canonical names: Review_Skill',
+        '技能名称须为 1–64 位小写字母或数字，并以单个连字符分隔',
+      ],
+      ['agent config skills is required', '请填写技能列表'],
     ])('translates %s', (message, expected) => {
       expect(toUserFacingErrorMessage(new Error(message))).toBe(expected)
     })

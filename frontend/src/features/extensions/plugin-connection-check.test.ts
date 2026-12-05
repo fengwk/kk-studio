@@ -28,7 +28,7 @@ function plugin(overrides: Partial<PluginDTO> = {}): PluginDTO {
     },
     appliedVersion: '8',
     connectionCheckSupported: true,
-    harnessToolNames: [],
+    pluginToolNames: [],
     canvasFunctionNames: [],
     applicationError: null,
     ...overrides,

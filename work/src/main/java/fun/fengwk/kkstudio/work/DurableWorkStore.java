@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.common.work.WorkState;
 
@@ -14,6 +15,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 /**
@@ -133,20 +135,29 @@ public final class DurableWorkStore {
 
   private final String targetType;
   private final DurableWorkJdbc jdbc;
+  private final BiConsumer<String, String> publication;
 
-  /** 生产构造：默认 JDBC 钩子加入调用方事务，没有外层事务时开启短事务。 */
+  /** 生产构造：JDBC 写入加入调用方事务，通知由共享总线按事务提交发布。 */
   public DurableWorkStore(
-      String targetType, JdbcClient jdbc, PlatformTransactionManager transactionManager) {
-    this(targetType, new JdbcDurableWorkJdbc(jdbc, transactionManager));
+      String targetType,
+      JdbcClient jdbc,
+      PlatformTransactionManager transactionManager,
+      NotificationBus notificationBus) {
+    this(
+        targetType,
+        new JdbcDurableWorkJdbc(jdbc, transactionManager),
+        Objects.requireNonNull(notificationBus, "notificationBus")::publish);
   }
 
   /** Harness 等自有事务核心的构造：SQL 与事务状态由调用方提供的钩子承载。 */
-  public DurableWorkStore(String targetType, DurableWorkJdbc jdbc) {
+  public DurableWorkStore(
+      String targetType, DurableWorkJdbc jdbc, BiConsumer<String, String> publication) {
     if (targetType == null || !targetType.matches("[A-Z][A-Z0-9_]{0,15}")) {
       throw new IllegalArgumentException("targetType must match [A-Z][A-Z0-9_]{0,15}");
     }
     this.targetType = targetType;
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
+    this.publication = Objects.requireNonNull(publication, "publication");
   }
 
   /** 请求绝对时点的 wake；已有行保留较早的 due。 */
@@ -495,15 +506,15 @@ public final class DurableWorkStore {
 
   /** due 已到时发送提示；新 wake 即使到达有效租约期间也必须可见，未来 due 留给轮询。 */
   private void notifyIfClaimable(UUID targetId) {
-    jdbc.queryOne(
-        "select pg_notify('"
-            + CHANNEL
-            + "', target_type) as ignored, true as sent from durable_work"
-            + " where target_type = ? and target_id = ?"
-            + " and available_at <= clock_timestamp()",
-        (resultSet, rowNumber) -> resultSet.getBoolean("sent"),
-        targetType,
-        targetId);
+    Optional<String> claimableType =
+        jdbc.queryOne(
+            "select target_type from durable_work"
+                + " where target_type = ? and target_id = ?"
+                + " and available_at <= clock_timestamp()",
+            (resultSet, rowNumber) -> resultSet.getString("target_type"),
+            targetType,
+            targetId);
+    claimableType.ifPresent(type -> publication.accept(CHANNEL, type));
   }
 
   private void requireActiveTransaction() {

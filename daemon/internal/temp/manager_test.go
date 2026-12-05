@@ -1,0 +1,448 @@
+package temp
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+)
+
+const testEnvironment = "00000000-0000-4000-8000-000000000001"
+
+func newTestManager(t *testing.T) (*Manager, string, string) {
+	t.Helper()
+	dataDir := t.TempDir()
+	cwd := t.TempDir()
+	m, err := Open(dataDir, testEnvironment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC) }
+	return m, dataDir, cwd
+}
+
+func publishTest(t *testing.T, m *Manager, cwd, name string, content []byte) Receipt {
+	t.Helper()
+	w, err := m.Reserve(cwd, name, int64(len(content)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := w.Publish(int64(len(content)), sha256.Sum256(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return receipt
+}
+
+// Check cwd-relative metadata, staging cleanup and durable publication together.
+func TestPublishReceiptLookupAndPersistedRecovery(t *testing.T) {
+	m, dataDir, cwd := newTestManager(t)
+	content := []byte("published bytes")
+	receipt := publishTest(t, m, cwd, "result.bin", content)
+	wantPath := filepath.Join(".kk-studio", "temp", testEnvironment, receipt.EntryID, "result.bin")
+	if receipt.RelativePath != wantPath || receipt.Size != int64(len(content)) || receipt.SHA256 != digestHex(content) ||
+		!receipt.PublishedAt.Equal(m.now()) || !receipt.ExpiresAt.Equal(m.now().Add(TTL)) {
+		t.Fatalf("unexpected receipt: %+v", receipt)
+	}
+	if got, ok := m.Lookup(receipt.EntryID); !ok || got != receipt {
+		t.Fatalf("Lookup = (%+v, %v), want persisted receipt %+v", got, ok, receipt)
+	}
+	if got, err := os.ReadFile(filepath.Join(cwd, receipt.RelativePath)); err != nil || string(got) != string(content) {
+		t.Fatalf("published file = %q, %v", got, err)
+	}
+
+	if _, err := os.Stat(filepath.Join(cwd, wantPath+".part")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("published staging name still exists: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(cwd, ".kk-studio", "temp", ignoreName)); err != nil || string(got) != "*" {
+		t.Fatalf("first-created ignore file = %q, %v", got, err)
+	}
+
+	restarted, err := Open(dataDir, testEnvironment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := restarted.Lookup(receipt.EntryID); !ok || got != receipt {
+		t.Fatalf("recovered Lookup = (%+v, %v), want %+v", got, ok, receipt)
+	}
+}
+
+func digestHex(content []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256(content))
+}
+
+func TestPublishRejectsWrongSizeDigestAndExistingDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		publish func(*testing.T, *Writer, []byte) error
+	}{
+		{"size mismatch", func(t *testing.T, w *Writer, b []byte) error {
+			_, err := w.Publish(int64(len(b)+1), sha256.Sum256(b))
+			return err
+		}},
+		{"digest mismatch", func(t *testing.T, w *Writer, b []byte) error {
+			wrong := sha256.Sum256([]byte("wrong"))
+			_, err := w.Publish(int64(len(b)), wrong)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _, cwd := newTestManager(t)
+			b := []byte("data")
+			w, err := m.Reserve(cwd, "out", int64(len(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write(b); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.publish(t, w, b); err == nil {
+				t.Fatal("Publish succeeded with invalid metadata")
+			}
+			if _, ok := m.Lookup(w.ID()); ok {
+				t.Fatal("invalid publication acquired a receipt")
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
+	t.Run("no overwrite", func(t *testing.T) {
+		m, _, cwd := newTestManager(t)
+		w, err := m.Reserve(cwd, "out", 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := []byte("data")
+		if _, err := w.Write(b); err != nil {
+			t.Fatal(err)
+		}
+		final := filepath.Join(cwd, ".kk-studio", "temp", testEnvironment, w.ID(), "out")
+		if err := os.WriteFile(final, []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Publish(4, sha256.Sum256(b)); err == nil {
+			t.Fatal("Publish replaced an existing destination")
+		}
+		got, err := os.ReadFile(final)
+		if err != nil || string(got) != "keep" {
+			t.Fatalf("existing destination = %q, %v", got, err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestExactLogicalQuotaAndConcurrentCwdReservations(t *testing.T) {
+	m, _, cwd := newTestManager(t)
+	w, err := m.Reserve(cwd, "full", Quota)
+	if err != nil {
+		t.Fatalf("exact quota reservation: %v", err)
+	}
+	if m.used != Quota {
+		t.Fatalf("used = %d, want %d", m.used, Quota)
+	}
+	if _, err := m.Reserve(cwd, "over", 1); !errors.Is(err, ErrQuota) {
+		t.Fatalf("over-quota Reserve error = %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	m, _, _ = newTestManager(t)
+	cwds := []string{t.TempDir(), t.TempDir()}
+	var wg sync.WaitGroup
+	results := make(chan error, len(cwds))
+	writers := make(chan *Writer, len(cwds))
+	for i, dir := range cwds {
+		wg.Add(1)
+		go func(i int, dir string) {
+			defer wg.Done()
+			w, err := m.Reserve(dir, fmt.Sprintf("file-%d", i), Quota)
+			if err != nil {
+				results <- err
+				return
+			}
+			writers <- w
+			results <- nil
+		}(i, dir)
+	}
+	wg.Wait()
+	close(results)
+	close(writers)
+	successes, failures := 0, 0
+	for err := range results {
+		if err == nil {
+			successes++
+		} else if errors.Is(err, ErrQuota) {
+			failures++
+		} else {
+			t.Errorf("Reserve failed unexpectedly: %v", err)
+		}
+	}
+	if successes != 1 || failures != 1 {
+		t.Fatalf("concurrent reservations: successes=%d quota failures=%d", successes, failures)
+	}
+	for w := range writers {
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAbortReleasesChargeAndSweepOrder(t *testing.T) {
+	m, _, cwd := newTestManager(t)
+	w, err := m.Reserve(cwd, "aborted", 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if m.used != 0 {
+		t.Fatalf("abort retained charge: %d", m.used)
+	}
+
+	expired := publishTest(t, m, cwd, "expired", []byte("e"))
+	m.now = func() time.Time { return expired.ExpiresAt }
+	old := publishTest(t, m, cwd, "old", []byte("o"))
+	m.now = func() time.Time { return old.PublishedAt.Add(time.Second) }
+	newer := publishTest(t, m, cwd, "new", []byte("n"))
+	m.now = func() time.Time { return newer.PublishedAt }
+	// Fill the quota with an in-flight reservation, then reclaim only two bytes.
+	held, err := m.Reserve(cwd, "held", Quota-3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	pressure, err := m.Reserve(cwd, "pressure", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pressure.Close()
+	for _, id := range []string{expired.EntryID, old.EntryID} {
+		if _, ok := m.Lookup(id); ok {
+			t.Fatalf("entry %s survived expected expiry/oldest eviction", id)
+		}
+	}
+	if _, ok := m.Lookup(newer.EntryID); !ok {
+		t.Fatal("newest unexpired entry was evicted before older entry")
+	}
+}
+
+func TestReservationAcrossCwdAndOnlyManifestEntriesAreCleared(t *testing.T) {
+	m, _, cwd := newTestManager(t)
+	ignored := filepath.Join(cwd, "unmanaged")
+	if err := os.WriteFile(ignored, []byte("leave"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tempRoot := filepath.Join(cwd, ".kk-studio", "temp")
+	if err := os.MkdirAll(tempRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ignore := filepath.Join(tempRoot, ignoreName)
+	if err := os.WriteFile(ignore, []byte("custom"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	w, err := m.Reserve(cwd, "pending", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(ignore); err != nil || string(got) != "custom" {
+		t.Fatalf("existing ignore file changed: %q %v", got, err)
+	}
+	if got, err := os.ReadFile(ignored); err != nil || string(got) != "leave" {
+		t.Fatalf("unmanaged cwd file changed: %q %v", got, err)
+	}
+}
+
+func TestReadExecutionAndWriterHoldsProtectSweep(t *testing.T) {
+	m, _, cwd := newTestManager(t)
+	r := publishTest(t, m, cwd, "held", []byte("x"))
+	releaseRead, err := m.AcquireRead(r.EntryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return r.ExpiresAt }
+	if _, err := m.AcquireRead(r.EntryID); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired read error = %v", err)
+	}
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Lookup(r.EntryID); !ok {
+		t.Fatal("active read did not protect entry")
+	}
+	releaseRead()
+
+	releaseExecution, err := m.HoldExecution(r.EntryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Lookup(r.EntryID); !ok {
+		t.Fatal("execution hold did not protect expired entry")
+	}
+	releaseExecution()
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Lookup(r.EntryID); ok {
+		t.Fatal("released expired entry survived sweep")
+	}
+
+	pending, err := m.Reserve(cwd, "pending", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if m.entries[pending.ID()] == nil {
+		t.Fatal("active writer reservation was swept")
+	}
+	if err := pending.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadOnlyAndSymlinkEscape(t *testing.T) {
+	m, _, cwd := newTestManager(t)
+	readonly := t.TempDir()
+	if err := os.Chmod(readonly, 0500); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Reserve(readonly, "no", 1); err == nil {
+		t.Fatal("Reserve succeeded in read-only cwd")
+	}
+	if err := os.Chmod(readonly, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(cwd, ".kk-studio")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Reserve(cwd, "escape", 1); err == nil {
+		t.Fatal("Reserve followed symlink escape")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "temp", testEnvironment)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("outside tree was modified: %v", err)
+	}
+}
+
+// An expired entry replaced by a symlink must not authorize cleaning its target.
+func TestSweepDoesNotFollowReplacedEntryDirectory(t *testing.T) {
+	m, _, cwd := newTestManager(t)
+	r := publishTest(t, m, cwd, "output.log", []byte("inside"))
+	dir := filepath.Dir(filepath.Join(cwd, r.RelativePath))
+	if err := os.Rename(dir, dir+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	file := filepath.Join(outside, "output.log")
+	if err := os.WriteFile(file, []byte("outside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return r.ExpiresAt }
+	if err := m.Sweep(); err == nil {
+		t.Fatal("cleanup did not report the replaced directory")
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "outside" {
+		t.Fatalf("outside target modified: %q, %v", got, err)
+	}
+	if _, ok := m.Lookup(r.EntryID); !ok {
+		t.Fatal("unsafe entry was dropped from the manifest")
+	}
+}
+
+func TestRecoveryOfInterruptedPartAndPreparedLink(t *testing.T) {
+	m, dataDir, cwd := newTestManager(t)
+	pending, err := m.Reserve(cwd, "interrupted", 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pending.Write([]byte("part")); err != nil {
+		t.Fatal(err)
+	}
+	id := pending.ID()
+	if err := pending.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pending.file = nil
+	m2, err := Open(dataDir, testEnvironment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m2.used != int64(len("part")) {
+		t.Fatalf("recovered staged charge = %d", m2.used)
+	}
+	if err := m2.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m2.Lookup(id); ok {
+		t.Fatal("interrupted unpublished part became published")
+	}
+
+	m, dataDir, cwd = newTestManager(t)
+	content := []byte("prepared bytes")
+	writer, err := m.Reserve(cwd, "recovered", int64(len(content)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.file.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writer.file = nil
+	staged := filepath.Join(cwd, ".kk-studio", "temp", testEnvironment, writer.ID(), "recovered.part")
+	final := filepath.Join(cwd, ".kk-studio", "temp", testEnvironment, writer.ID(), "recovered")
+	if err := os.Link(staged, final); err != nil {
+		t.Fatal(err)
+	}
+	now := m.now().UTC()
+	receipt := &Receipt{EntryID: writer.ID(), RelativePath: m.relative(writer.ID(), "recovered"), Size: int64(len(content)), SHA256: digestHex(content), PublishedAt: now, ExpiresAt: now.Add(TTL)}
+	writer.entry.Receipt = receipt
+	if err := m.save(writer.entry); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := Open(dataDir, testEnvironment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := recovered.Lookup(writer.ID())
+	if !ok || got != *receipt {
+		t.Fatalf("prepared link recovery = (%+v, %v)", got, ok)
+	}
+	if _, err := os.Lstat(staged); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staged link remained after recovery: %v", err)
+	}
+}

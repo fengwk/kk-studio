@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 
 /**
  * 基于有序规则的 Tool permission evaluator。文件工具的 {@code path} 是绝对路径，path target 按 filesystem-root 坐标（Unix
- * 去掉 root 前缀，Windows 保留 root-qualified）交给 JGit gitignore 语义匹配；Bash/普通 command 候选仍使用简单
+ * 去掉 root 前缀，Windows 保留 root-qualified）交给 path pattern 匹配器；Bash/普通 command 候选仍使用简单
  * wildcard。这里只生成策略候选，不承担真实路径与符号链接安全。
  *
  * <p>其他非绝对 {@code path} 回落 wildcard 规则。路径合法性由执行方判定。

@@ -62,6 +62,18 @@ func GrepContext(ctx context.Context, root, pattern string, literal, ignoreCase 
 	return grepContextWithReader(ctx, root, pattern, literal, ignoreCase, glob, limit, readPooledContext)
 }
 
+// GrepContextWithReadLease holds each file's host lease while loading its bytes.
+func GrepContextWithReadLease(ctx context.Context, root, pattern string, literal, ignoreCase bool, glob string, limit int, acquire func(string) (func(), error)) (SearchOutcome, error) {
+	return grepContextWithReader(ctx, root, pattern, literal, ignoreCase, glob, limit, func(ctx context.Context, path string) ([]byte, func(), bool, error) {
+		release, err := acquire(path)
+		if err != nil {
+			return nil, func() {}, false, err
+		}
+		defer release()
+		return readPooledContext(ctx, path)
+	})
+}
+
 // fileReader returns the bytes of one file together with the release for them, and reports a
 // read that stopped at the deadline.
 type fileReader func(ctx context.Context, path string) (data []byte, release func(), timedOut bool, err error)

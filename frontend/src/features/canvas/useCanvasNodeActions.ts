@@ -13,6 +13,7 @@ import {
 } from '@/features/canvas/node-commands'
 import type { AddMenuAction, CanvasLocalState } from '@/features/canvas/types'
 import { useI18n } from '@/shared/i18n'
+import { createUuid } from '@/shared/lib/uuid'
 import type {
   CanvasCommandDTO,
   CanvasCommandDeleteGroup,
@@ -81,7 +82,7 @@ export function useCanvasNodeActions({
       return
     }
     const alias = reserveNodeAlias(t(outputKind === 'IMAGE' ? 'canvas.add.imageFunction' : 'canvas.add.videoFunction'))
-    const nodeId = crypto.randomUUID()
+    const nodeId = createUuid()
     const defaultConfig = createDefaultFunctionConfig(fnDef)
     defaultConfig.prompt = t(outputKind === 'IMAGE' ? 'canvas.generation.defaultImagePrompt' : 'canvas.generation.defaultVideoPrompt')
     void executeCommands([
@@ -116,7 +117,7 @@ export function useCanvasNodeActions({
       return
     }
     const memberTransforms = groupMemberTransforms(members, positionDrafts)
-    const groupId = crypto.randomUUID()
+    const groupId = createUuid()
     void executeCommands([
       {
         type: 'CREATE_GROUP',
@@ -230,7 +231,7 @@ export function useCanvasNodeActions({
     if (!draft) {
       return
     }
-    const newId = crypto.randomUUID()
+    const newId = createUuid()
     const text = draft.text?.markdown ?? ''
     const commands: CanvasCommandDTO[] = [{
       type: 'CREATE_NODE',

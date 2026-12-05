@@ -1,0 +1,39 @@
+# LocalAgent bridge
+
+The daemon starts `dist/bridge.mjs` with Node 24 in a fresh native process scope for each turn. The bridge opens one isolated OAR session and submits one input. Pass the previous `nativeSessionId` as-is to reopen that history; a failed resume fails the operation without opening a different conversation. The caller supplies the authorized working directory, execution handle and IPC address. The daemon places `kk-cli` first on `PATH` and passes all three environment values to the native adapter. OAR uses the user's native CLI configuration. A CLI's login shell can reorder `PATH`; provide the absolute `kk-cli` path in that case.
+
+The host reports logical end and invalidates the handle before it reports native scope settlement. After logical end the bridge disposes its OAR session and exits; the daemon waits for supervisor evidence, with bounded forced cleanup if needed. A failed convergence report is not proof of exit. The daemon caches each admitted ID and its plan fingerprint for its lifetime. Repeating the same start returns the original `Turn` and does not replace the stream observer; a conflicting plan is rejected. `Turn.Snapshot`, `LogicalDone`, `ExitDone` and `HandleValid` are the caller's state/authorization inputs. Cross-restart admission, session handoff and the IPC service are owned by the caller.
+
+Execution is enabled on Linux (native subreaper) and Windows (Job Objects). On macOS the bridge refuses to open a session: OAR creates detached POSIX sessions, and the native supervisor cannot prove the exit of untracked orphan sessions on macOS. Version-only probing is independent of execution placement.
+
+## Stdio protocol
+
+Use one UTF-8 JSON object per line on stdin/stdout. Stderr is for diagnostics. Every command has a positive numeric `id`, unique within the process. The first command also carries the daemon-generated `streamEpoch` and `plan`:
+
+```json
+{"type":"start","id":1,"streamEpoch":"unique-epoch","plan":{"turnId":"turn-id","runtime":"claude","cwd":"/absolute/path","nativeSessionId":"saved-native-id","input":"message"}}
+```
+
+- `runtime`: `claude`, `codex`, `opencode`, `pi` (native RPC), or `antigravity` (`agy`). `model`, `effort`, `launchArgs`, and `nativeAgent` are optional. `launchArgs` are literal arguments subject to OAR's restrictions. The bridge maps `nativeAgent` to Claude's `--agent`; the other adapters refuse this option.
+- `compact` is an alternate first command. It requires an existing `nativeSessionId` and no `input`. It invokes native manual compaction in an idle session; it does not send `/compact` as a message. Availability is checked on the opened session.
+- `abort`, `steer` (`input`), and `answer` (`requestId`, `answer`) target the current session. An answer is `{"kind":"answered","answers":{"item-id":{"text":"reply"}}}` (or `selected` labels), or `{"kind":"declined"}`.
+
+Stream frames have `type`, `streamEpoch` and a strictly increasing bridge `seq` starting at 1. A reopened session uses a new epoch. The nested OAR event `seq` is not a bridge cursor; multiple facts may share that OAR sequence.
+
+| Frame | Payload and meaning |
+| --- | --- |
+| `session` | `nativeSessionId` and opened `capabilities` (`answer`, `steer`, `compact`). |
+| `event` | `event`: attributed OAR event, e.g. `text_delta`, reasoning, tool lifecycle or a child turn ending. An OAR process-exit event is not a daemon scope-exit receipt. |
+| `question` | `requestId`, `question.questions`: OAR's normalized items, including choice and sensitivity metadata. |
+| `turn_ended` | `outcome`: the root native turn ended. It does not mean the process scope exited. |
+| `compact_ended` | `outcome`: native compaction result; `completed` requires OAR's native evidence. |
+| `input_handled` | `outcome`: native input disposition without a model turn. |
+| `error` | `code` and optional `message` or `outcome`: the operation failed without a root native turn end. |
+
+Control receipts are separate `{"type":"result","id":2,"outcome":{"kind":"accepted"}}` frames without stream cursors. They can arrive after logical end. In particular, accepting `abort` is not evidence of logical end or process exit. EOF without a terminal frame is a host failure; the supervisor reports exit separately. Do not retry a command solely because its receipt was lost.
+
+`node dist/bridge.mjs --probe <runtime>` is a separate one-shot entry point. It runs only the command on `PATH` with `--version` and returns an installation/version summary and OAR version-based capability estimates. It does not open a session, check authentication or test a provider. OpenCode v2 steering needs the native handshake and is not proven by the version probe. Turn startup uses OAR's installation checks to resolve and validate the executable before opening the session.
+
+## Build and test
+
+Use the Node 24 toolchain on `PATH` (the local development installation is `~/.cache/kk-studio-dev/node-v24.22.1-linux-x64/bin/node`). From this directory run `npm ci --ignore-scripts`, `npm run build`, and `npm test`. The build pins OAR 0.144.0 from the npm registry and emits a standalone ESM file with the bundled package notices. The bridge tests use only OAR's scripted runtime. On Linux, from `daemon/`, set `KK_LOCALAGENT_TEST_NODE` to the absolute Node 24 path and run `CGO_ENABLED=0 go test ./internal/localagent/...`. The integration test copies the production bundle away from `node_modules` and uses an isolated fake CLI.

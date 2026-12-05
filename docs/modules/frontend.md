@@ -62,6 +62,13 @@ service 按职责归属：Workspace、Thread、Environment、Extensions、Catalo
 公开 HTTP 路由事实源是生成的 `ApiRoutes`，JSON 字段规则见 [Web 的 JSON 与错误边界](web.md#json错误与信任边界)。
 Java long 游标保持字符串，版本比较使用长度与字典序，保留整数精度。
 
+## Mux 承载
+
+[`platform/mux`](../../frontend/src/platform/mux) 实现 [Mux 线协议](mux.md)的明文与 Noise profile。
+`muxOverWebSocket` 接管已打开的二进制 WebSocket；任意有序字节承载也可直接对接 `MuxSession`。
+调用方等待 `session.ready`、用 `openStream` 开流；`onStream` 负责受理或拒绝入站流，业务载荷由调用方解释。
+流支持异步迭代读取、写入、半关闭和重置。Noise 的认证由调用方验证，密码原语不依赖安全上下文。
+
 ## Snapshot、realtime 与恢复
 
 Thread/Canvas 先读取 Snapshot，再订阅 `/ws/events`。
@@ -348,7 +355,8 @@ Function 配置使用扁平 args，资源引用为 `{type:'resource',nodeId,inde
 复杂 prompt/references 使用完整 JSON 编辑模式；连线前 flush 目标 Function config。
 同一节点的 Function Run 按 `(userId, canvasId, nodeId)` 在当前账号各窗格间共享未决请求，同一页面同时只执行一次该节点的运行控制动作。Run 提交前冻结 requestId 与请求：确定拒绝清理记录，登录失效、408/429、5xx 或网络断开保留原 attempt。UNKNOWN 展示人工核查入口，执行与 pin 契约见 [Canvas](canvas.md#function-run)。
 
-上传共用 Worker SHA-256 → reserve → PENDING PUT 或 READY 去重 → complete → 命令消费。
+上传共用流式 Worker SHA-256 → reserve → PENDING PUT 或 READY 去重 → complete → 命令消费。
+局域网 HTTP 不需要 `crypto.subtle` 即可计算上传散列；客户端 UUID 通过 `createUuid` 生成，缺少 `randomUUID` 时使用 `getRandomValues`。
 每个 await 后校验 batch epoch；切换目标或卸载作废整批。已完成上传由服务端过期回收。
 下载/渲染时签发短期 URL，客户端按返回的 URL 和安全 headers 访问。
 
@@ -423,6 +431,7 @@ Daemon 已接受或更新已开始，后续进度与版本仍以运行快照为�
 侧栏和管理设置页都根据服务端提供的最早租约截止点安排一次回读，显示状态仍以服务端响应为准。
 侧栏打开与原生 New Window 共用同一窗格打开流程：每次新建放置始终分配独立 `viewId`（不复用既有视图或继承其目录），当前窗格为干净「新会话」时直接打开，否则通过窗格选择器选择目标窗格（不自动拆分，也不移动既有窗格）。
 窗格未放置时不创建服务端视图。iframe 在收到同源、匹配当前 view 与 epoch 的工作台就绪消息前保持隐藏；iframe `load` 只用于计时和会话探测，不撤掉遮罩。拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
+标签页隐藏、工作区成员资格复核或 IDE 绑定对账期间，遮住已有工作台并禁止交互，保留原 iframe 和文档。确认工作区失权、视图不存在或已归另一浏览器会话时卸载 iframe；服务端确认新绑定并返回新入口时才切换文档。
 关闭或替换工作台前使用原生保存 / 不保存 / 取消流程；仅在关闭结果未知或控制通道不可用时提示用户确认强制关闭。
 
 `sessionStorage` 按 `userId` 隔离保存当前浏览器标签页的 `browserSessionId` 和各 `viewId` 的恢复描述；发出 claim 前先保存其冻结参数。
@@ -442,7 +451,7 @@ Daemon 已接受或更新已开始，后续进度与版本仍以运行快照为�
 并透传 WebSocket。
 
 测试入口：[`frontend/src/features/environment/ide`](../../frontend/src/features/environment/ide) 的状态机、存储与
-对账单测，[`frontend/src/features/thread/workspace`](../../frontend/src/features/thread/workspace) 的工作区接入与 [`workspace`](../../frontend/src/features/workspace) 的单测及 [`workspace-shell.pw.ts`](../../frontend/browser-tests/workspace-shell.pw.ts)、[`workspace-schedules.pw.ts`](../../frontend/browser-tests/workspace-schedules.pw.ts) 浏览器契约测试。真实浏览器 reload、旧 WS 重叠、复制 tab 与 BFCache 从
+对账单测，[`ide-pane.pw.ts`](../../frontend/browser-tests/ide-pane.pw.ts) 的标签页可见性与绑定对账回归，[`frontend/src/features/thread/workspace`](../../frontend/src/features/thread/workspace) 的工作区接入与 [`workspace`](../../frontend/src/features/workspace) 的单测及 [`workspace-shell.pw.ts`](../../frontend/browser-tests/workspace-shell.pw.ts)、[`workspace-schedules.pw.ts`](../../frontend/browser-tests/workspace-schedules.pw.ts) 浏览器契约测试。真实浏览器 reload、旧 WS 重叠、复制 tab 与 BFCache 从
 [开发与测试](../operations/development-and-testing.md#真实-ide-与-daemon-验收) 的真实 IDE 入口执行；只记录实际
 运行结果，不预设固定用例数。
 

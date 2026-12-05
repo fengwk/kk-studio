@@ -385,7 +385,7 @@ environmentSupport       NONE / ROUTED / REQUIRED
 
 `REQUIRED` 工具始终进入模型工具面；有 Environment 时执行经 [`BoundEnvironment`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/api/BoundEnvironment.java) 阻塞调用一个能力，发送确定性由异常类型表达（Busy/Unavailable 确定未执行，SendUncertain 可能已被接受）。
 
-新增 Contributor：实现 `HarnessContributor`（常用 `HarnessContributor.of`），按实际执行面声明环境支持级别；内置实现注册为 Spring bean，插件实现从配置实例返回（见 [Platform Plugin API](platform-plugin-api.md)）。
+新增 Harness Contributor：实现 `HarnessContributor`（常用 `HarnessContributor.of`），按实际执行面声明环境支持级别；Harness 目录使用宿主注册的 Contributor。插件工具使用独立的 `PluginTool` 契约，通过插件宿主按 plugin ID 管理（见 [Platform Plugin API](platform-plugin-api.md)），不通过本目录注册。
 
 ## 内置工具
 

@@ -18,6 +18,7 @@ import {
   type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
 import type { HarnessThreadDTO } from '@/shared/api/generated/contracts'
+import { createUuid } from '@/shared/lib/uuid'
 
 /**
  * 既有 Thread 的一次命令批次计划：请求只携带精确 CAS 游标与有序命令，
@@ -30,15 +31,15 @@ export interface CommandBatchPlan {
 }
 
 export function createCommandId(): string {
-  return crypto.randomUUID()
+  return createUuid()
 }
 
 export function createStopRequestId(): string {
-  return crypto.randomUUID()
+  return createUuid()
 }
 
 export function createDecisionId(): string {
-  return crypto.randomUUID()
+  return createUuid()
 }
 
 export function buildMessageBatchPlan(options: {

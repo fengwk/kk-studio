@@ -101,7 +101,7 @@ func TestImageTierRejectsUnknownValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := runtime.CapabilityCall{InvocationID: "bad-tier", Arguments: arguments, ImageInputTier: runtime.ImageInputTier("P1440")}
-	result, err := readCapability(context.Background(), call, runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), call, runtime.CapabilityContext{})
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "invalid image input tier") {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}

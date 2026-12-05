@@ -35,7 +35,9 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   const { viewId, environmentId } = target
   const view = ide.views[viewId]
   const environment = ide.environments.find(({ id }) => id === environmentId)
+  const host = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
+  const resumeFrame = useRef<(() => void) | null>(null)
   const latest = useRef(ide)
   const latestOpen = useRef(open)
   const latestOnTitleChange = useRef(onTitleChange)
@@ -60,10 +62,60 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
     queueMicrotask(() => { if (mounted) latest.current.ensureView(environmentId, viewId) })
     return () => { mounted = false }
   }, [environmentId, viewId, ide.sessionStatus])
-  useEffect(() => () => {
-    closeDecision.current?.(false)
-    latest.current.releaseFrame(viewId)
-  }, [viewId])
+  useEffect(() => {
+    const element = host.current!
+    resumeFrame.current?.()
+    resumeFrame.current = null
+    let hidden = false
+    let deferredReady: (() => void) | undefined
+    function onReady(event: MessageEvent) {
+      const message: unknown = event.data
+      if (event.origin !== window.location.origin || !isRecord(message)
+        || message.type !== 'kk-studio.ide.workbench-ready' || message.viewId !== viewId
+        || typeof message.bindingEpoch !== 'string' || !hasExactKeys(message, ['type', 'viewId', 'bindingEpoch'])) return
+      const iframe = element.querySelector('iframe')
+      const url = iframe?.getAttribute('src')
+      if (!iframe?.contentWindow || event.source !== iframe.contentWindow || url == null) return
+      const epoch = message.bindingEpoch
+      const ready = () => {
+        const binding = latest.current.views[viewId]
+        if (binding?.status === 'ready' && binding.environmentId === environmentId && !binding.closeInFlight
+          && binding.entryUrl === url && binding.bindingEpoch === epoch) {
+          latest.current.handleWorkbenchReady(viewId, url, epoch)
+        }
+      }
+      if (hidden) deferredReady = ready
+      else ready()
+    }
+    window.addEventListener('message', onReady)
+    const stopListening = () => window.removeEventListener('message', onReady)
+    const release = () => {
+      stopListening()
+      latest.current.releaseFrame(viewId)
+    }
+    return () => {
+      closeDecision.current?.(false)
+      if (!element.isConnected) {
+        release()
+        return
+      }
+      // A hidden Activity disconnects effects, not DOM. Defer readiness until reveal
+      // and watch for actual removal; React won't run this cleanup again on hidden deletion.
+      hidden = true
+      const observer = new MutationObserver(() => {
+        if (!element.isConnected) {
+          observer.disconnect()
+          release()
+        }
+      })
+      observer.observe(element.ownerDocument, { subtree: true, childList: true })
+      resumeFrame.current = () => {
+        observer.disconnect()
+        stopListening()
+        deferredReady?.()
+      }
+    }
+  }, [environmentId, viewId])
 
   function commandMessage(code: string | undefined, fallback: TranslationKey) {
     return code == null ? t(fallback) : COMMAND_MESSAGES[code] ? t(COMMAND_MESSAGES[code]) : code
@@ -103,6 +155,8 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
     }
     const unregister = closeHost?.register(viewId, close)
     function onMessage(event: MessageEvent) {
+      const message: unknown = event.data
+      if (commandPending.current || !isRecord(message) || message.type !== 'kk-studio.ide.native-action') return
       const binding = latest.current.views[viewId]
       if (
         binding?.status !== 'ready'
@@ -116,22 +170,7 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
       ) {
         return
       }
-      if (!isRecord(event.data)) {
-        return
-      }
-      const message = event.data
-      if (message.viewId !== viewId || message.bindingEpoch !== binding.bindingEpoch) {
-        return
-      }
-      if (message.type === 'kk-studio.ide.workbench-ready') {
-        if (hasExactKeys(message, ['type', 'viewId', 'bindingEpoch'])) {
-          latest.current.handleWorkbenchReady(viewId, binding.entryUrl, binding.bindingEpoch)
-        }
-        return
-      }
-      if (commandPending.current || message.type !== 'kk-studio.ide.native-action') {
-        return
-      }
+      if (message.viewId !== viewId || message.bindingEpoch !== binding.bindingEpoch) return
       const keys = message.action === 'open-folder'
         ? ['type', 'viewId', 'bindingEpoch', 'action', 'directory'] : ['type', 'viewId', 'bindingEpoch', 'action']
       if (!hasExactKeys(message, keys)) return
@@ -160,6 +199,7 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   const busy = view?.status === 'reconciling' || view?.status === 'binding'
   const iframeLoaded = entryUrl != null && Boolean(view?.iframeLoaded)
   const workbenchReady = entryUrl != null && Boolean(view?.workbenchReady)
+  const interactive = workbenchReady && view?.status === 'ready'
   const stage = computeIdeWorkbenchStage(view)
   const overlayFailureKey: TranslationKey | null = entryUrl != null && !workbenchReady
     ? view?.cookieStatus === 'expired'
@@ -176,7 +216,7 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
     : null
   const showLoading = (busy && entryUrl == null) || (entryUrl != null && !workbenchReady)
   return (
-    <div className="vscode-pane">
+    <div className="vscode-pane" ref={host}>
       <IdePanelStatusBanners
         storageUnavailable={ide.storageUnavailable}
         recoveryError={ide.recoveryError}
@@ -211,7 +251,8 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
             data-testid="ide-iframe"
             data-ide-view={viewId}
             data-loaded={iframeLoaded ? 'true' : undefined}
-            data-ready={workbenchReady ? 'true' : undefined}
+            data-ready={interactive ? 'true' : undefined}
+            inert={!interactive}
             title={paneTitle}
             src={entryUrl}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals"

@@ -13,7 +13,6 @@ import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadValidati
 
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -26,6 +25,7 @@ import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
 import fun.fengwk.kkstudio.platform.storage.s3.S3PresignService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3PresignedUrl;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
+import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageUpload;
 
 import java.time.Clock;
@@ -36,9 +36,9 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
- * 上传预约：输入校验、去重命中、登记上传行、签发直传票据，以及成功后与失败后的副作用。
+ * 上传预约：校验输入与现有持有证明、登记上传行、签发直传票据，以及成功后与失败后的副作用。
  *
- * <p>事务边界与上传契约一致：去重 retain 与行登记在同一条短事务内完成，S3 预签名在事务外执行。上传行已登记但签票失败时登记耐久清理请求， 让后台 TTL
+ * <p>免传证明的锁定校验、retain 与新上传的登记在同一条短事务内完成，S3 预签名在事务外执行。上传行已登记但签票失败时登记耐久清理请求， 让后台 TTL
  * 继续兜底回收；清理请求本身失败不得掩盖签票失败。
  *
  * <p>预览生成与失败清理属于上传契约的后台语义，由构造方以回调注入，避免预约路径反向依赖完整的上传服务。
@@ -87,12 +87,7 @@ final class StorageUploadReservation {
 
   /** 预约服务端受控 staging：媒体事实由服务端在 complete 时探测。 */
   StorageUploadDTO reserveStaged(StorageUploadReserveRequestDTO request) {
-    return reserve(request, false);
-  }
-
-  private StorageUploadDTO reserve(
-      StorageUploadReserveRequestDTO request, boolean requireImageMetadata) {
-    return reserve(request, requireImageMetadata, null);
+    return reserve(request, false, null);
   }
 
   private StorageUploadDTO reserve(
@@ -121,7 +116,9 @@ final class StorageUploadReservation {
         transactionTemplate.execute(
             status -> {
               UUID hitBlobId = null;
-              StorageBlob active = blobRepository.getActiveByHashAndSize(sha256, sizeBytes);
+              StorageBlob active =
+                  findReusableBlob(
+                      request.getReuseUploadId(), ownerUserId, sha256, sizeBytes, uploadTtl);
               if (active != null) {
                 verifyProbedImage(
                     mediaType,
@@ -130,15 +127,8 @@ final class StorageUploadReservation {
                     active.getMediaType(),
                     active.getWidth(),
                     active.getHeight());
-                try {
-                  blobManager.retain(active.getId());
-                  hitBlobId = active.getId();
-                } catch (DomainException e) {
-                  if (e.code() != DomainErrorCode.NOT_FOUND || !"blob".equals(e.resource())) {
-                    throw e;
-                  }
-                  // ACTIVE 行在并发中被释放到 DELETING：按未命中处理。
-                }
+                blobManager.retain(active.getId());
+                hitBlobId = active.getId();
               }
               StorageUpload upload =
                   newUpload(
@@ -192,6 +182,30 @@ final class StorageUploadReservation {
         outcome.blobId,
         expiresAt(outcome.upload.getCreatedAt(), uploadTtl),
         presignedPut);
+  }
+
+  private StorageBlob findReusableBlob(
+      UUID reuseUploadId, UUID ownerUserId, String sha256, long sizeBytes, long uploadTtl) {
+    if (reuseUploadId == null || ownerUserId == null) {
+      return null;
+    }
+    // 与消费和清理使用同一行锁：验证成功到新持有建立之间，来源不能被消费或释放。
+    StorageUpload source = uploadRepository.getOwnedByIdForUpdate(reuseUploadId, ownerUserId);
+    if (source == null
+        || source.getBlobId() == null
+        || source.getCleanupRequestedAt() != null
+        || source.getCleanupToken() != null
+        || StorageUploadExpiryService.isExpired(
+            source.getCreatedAt(), clock.instant(), uploadTtl)) {
+      return null;
+    }
+    StorageBlob blob = blobRepository.getById(source.getBlobId());
+    return blob != null
+            && blob.getState() == StorageBlobState.ACTIVE
+            && sha256.equals(blob.getSha256())
+            && sizeBytes == blob.getSizeBytes()
+        ? blob
+        : null;
   }
 
   StoragePresignedUrlDTO sign(StorageUpload upload, long expiresInSeconds) {

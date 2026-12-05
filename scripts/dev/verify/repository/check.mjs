@@ -396,13 +396,14 @@ function extractPomModules(pomRelativePath) {
  */
 const moduleDependencies = {
   common: [],
+  mux: ['common'],
   schema: [],
   work: ['common'],
   'harness/environment': ['common'],
   'harness/model': ['common'],
   'harness/runtime': ['common', 'harness-environment', 'harness-model'],
   'harness/agent-builtin': ['common', 'harness-model', 'harness-runtime'],
-  'platform/plugin-api': ['common', 'harness-runtime'],
+  'platform/plugin-api': ['common'],
   'platform/daemon-server': ['common', 'harness-environment'],
   'platform/runtime': [
     'common',
@@ -424,10 +425,10 @@ const moduleDependencies = {
   ],
   'apps/workspace': ['common', 'harness-runtime', 'platform-runtime', 'canvas-runtime', 'work'],
   'apps/ide': ['common', 'harness-environment', 'platform-daemon-server', 'platform-runtime'],
-  'plugins/comfyui': ['common', 'canvas-spi', 'harness-runtime', 'platform-plugin-api'],
-  'plugins/media': ['common', 'canvas-spi', 'harness-runtime', 'platform-plugin-api'],
-  'plugins/minimax-mavis': ['common', 'harness-runtime', 'platform-plugin-api'],
-  'plugins/opencli': ['common', 'canvas-spi', 'harness-runtime', 'platform-plugin-api'],
+  'plugins/comfyui': ['common', 'canvas-spi', 'platform-plugin-api'],
+  'plugins/media': ['common', 'canvas-spi', 'platform-plugin-api'],
+  'plugins/minimax-mavis': ['common', 'platform-plugin-api'],
+  'plugins/opencli': ['common', 'canvas-spi', 'platform-plugin-api'],
   web: null,
 }
 
@@ -921,8 +922,7 @@ function checkHarnessPackageAccess() {
 
 /**
  * 表只由归属模块或职责包的 SQL 访问；跨职责只读例外在检查中显式限定。
- * 前缀映射只有这一份，schema 中的每张表都必须能命中。R1 退役目录功能后，D1 完成 V1 删除前，
- * 当前仍在 Schema 中的 skill_package* / mcp_* 表继续临时映射到原 catalog 所有者；同步集成时再移除。
+ * 前缀映射只有这一份，schema 中的每张表都必须能命中。
  */
 const tableOwners = [
   ['studio_user', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account'],
@@ -930,19 +930,17 @@ const tableOwners = [
   ['agent', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
   ['builtin_model_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin'],
   ['canvas_', 'apps/canvas'],
-  [/^workspace$/, 'apps/workspace'],
-  ['workspace_', 'apps/workspace'],
+  ['chat_space', 'apps/chat-space'],
   ['cluster_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster'],
-  ['durable_work', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness'],
+  ['durable_work', 'work'],
   ['environment', 'platform/runtime'],
   ['harness_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness'],
-  ['mcp_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
+  ['local_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local'],
   ['model', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
   ['plugin_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost'],
   ['provider', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
   ['realtime_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime'],
   ['session_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage'],
-  ['skill_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
   ['storage_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage'],
   ['system_setting', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings'],
 ]

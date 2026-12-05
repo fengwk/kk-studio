@@ -912,6 +912,14 @@ export const resourcesCatalog = {
     'en-US': 'Skill names conflict. Check the selected items.',
     'zh-CN': '技能名称冲突，请检查勾选项',
   },
+  'ai.catalog.validation.agentSkillsRequired': {
+    'en-US': 'The skill list is required.',
+    'zh-CN': '请填写技能列表',
+  },
+  'ai.catalog.validation.agentSkillNameInvalid': {
+    'en-US': 'Skill names must be 1–64 lowercase letters or digits, separated by single hyphens.',
+    'zh-CN': '技能名称须为 1–64 位小写字母或数字，并以单个连字符分隔',
+  },
   'ai.catalog.validation.capabilityDuplicate': {
     'en-US': '{{kind}} names must be unique: {{names}}',
     'zh-CN': '{{kind}} 名称不能重复：{{names}}',

@@ -33,6 +33,14 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 
 链路追踪采用 Spring Boot 4 官方 Micrometer Tracing（OpenTelemetry 桥接与 W3C 上下文传播）。
 
+## NotificationBus
+
+Common 定义通用发布与订阅契约，Platform Runtime 提供 `PostgresNotificationBus`。通知是尽力而为的跨节点提示，不承载业务事实；订阅方通过 resync 回调重读数据库事实。发布在当前事务中登记，提交后发送，回滚不发送。重复 resync 请求会合并；连接重建或检测到通知缺口时触发订阅方 resync，但无法保证识别所有静默丢失。
+
+实现使用两条 LISTEN 连接：高频 `harness_realtime` 与 `harness_stream_catchup` 由专用连接承载，所有其它控制类 topic 共用另一条连接。Work dispatcher 的周期 poll 保持启用，通知只降低唤醒延迟。
+
+Work 和 Harness 通过总线发布；系统设置、Environment、Plugin 配置及 Workspace / Canvas 失效在各自写入事务中直接发布 PostgreSQL 通知，接收都走总线。
+
 ## 按用例定位源码
 
 | 目录 | 入口与职责 |
@@ -49,8 +57,8 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 | [harness/builtin/query](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/query) | Builtin 请求体预览与结构化模型请求调试，只读复用发送路径的规划和物化 |
 | [harness/builtin/realtime](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/realtime) | Builtin 流式追帧：durable 快照 + active owner attempt fence，本地优先、跨节点单次严格 envelope |
 | [harness/realtime](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime) | 实时事件传输：PostgreSQL 通道与订阅注册、严格帧编解码、跨节点 payload 回拉与有界缓冲 |
-| [harness/notification](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/notification) | 实现公开变更订阅：四个 LISTEN channel 协议、Thread version 的权威 cursor、payload 解析与 resync |
-| [notification](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/notification) | 与业务无关的订阅容器、通用版本推送与 NOTIFY 失效分发基座，供 Harness、Canvas 与 Environment 生产方组合 |
+| [harness/notification](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/notification) | 实现公开变更订阅：四个通知 channel 协议、Thread version 的权威 cursor、payload 解析与 resync |
+| [notification](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/notification) | `NotificationBus` 的 PostgreSQL 运行时实现，以及与业务无关的订阅容器、通用版本推送与失效分发基座 |
 | [harness/task](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task) | Prompt 拼接与子 Agent 分支设置 |
 | [harness/read](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/read) | Session 授权 Blob 文本、本地路径路由与文本窗口 |
 | [agenttask](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/agenttask) | 子代理与独立任务的票据接受、结果观察与按 Thread 停止 |
@@ -94,7 +102,7 @@ channel 名只在
 [`HarnessNotificationChannel`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/notification/HarnessNotificationChannel.java)
 定义一次，写事务按它投递，订阅源按同一常量监听；组合根只按
 [`HarnessNotificationBinding`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/notification/HarnessNotificationBinding.java)
-的 channel 与回调装配统一 LISTEN 连接，不需要知道 payload 协议。
+的 channel 与回调订阅到 `NotificationBus`，不需要知道 payload 协议；连接生命周期与重连由总线实现管理。
 Thread version 的注册与分发复用 `platform.notification` 的
 [`VersionNotificationHub`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/notification/VersionNotificationHub.java)：
 订阅先注册 consumer，再经 `HarnessRuntime` 的 version 窄查询给出初始 cursor；畸形 payload 与重连退化为 resync，未知 Thread
@@ -182,7 +190,7 @@ Entry 叶子优先逐层删除，Session 单独删除。
 
 `durable_work` 以 `(target_type, target_id)` 为主键，含 `available_at`、`wake_version`、
 `lease_token`、`lease_until` 和 `required_environment_id`。Harness 与 Canvas 共用 [`DurableWorkStore`](../../work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java)
-的 SQL，按 target type 过滤；变为可领取时在事务内向 `durable_work` 通知目标类型。
+的 SQL，按 target type 过滤；变为可领取时在当前事务中经 `NotificationBus` 登记对应 target type 的通知，由总线在事务提交后发送。
 `WorkStore.request` 要求已锁 owning Thread：插入时使用数据库时间和版本 1；冲突时取较早 available_at、
 递增 wake_version 且保留租约。`WorkStore.reschedule` 使用数据库时间加非负整毫秒延迟，清空租约并保留
 wake_version；认领后存在新 wake 时保留较早的 available_at。Workspace 定时规则不另存下一次到期列，
@@ -202,7 +210,7 @@ Dispatcher 为每次 claim 开一个独立短事务，因此 claim 与 heartbeat
 token/deadline 决定谁仍拥有，三者互不替代。
 
 `WorkStore.lockClaimed` 校验 token 与未过期租约；`WorkStore.renew` 以数据库时间延长且从不缩短租约。
-`WorkStore.release` 在 token 围栏下清空租约，必要时将未来 available_at 拉回当前，并在事务内通知；
+`WorkStore.release` 在 token 围栏下清空租约，必要时将未来 available_at 拉回当前，并在事务中登记通知；
 此通用行为不用于归还未开工的 SCHEDULE claim。SCHEDULE 归还只清空有效租约，保持 due 与 wake_version 不变并沿用已有通知，
 到期时再次触发；token 失配或过期则不释放。规则改期时由任务事务替换 Work，claim、续租和接管不改变待处理排期。
 `WorkStore.complete` 在同一事务中检查 token 与领取时 wake_version：无新 wake 则删除行，
@@ -452,7 +460,11 @@ HTTP 边界是 [`StorageController`](../../platform/runtime/src/main/java/fun/fe
 联合：PENDING 携带 `presignedPut`，READY 携带 `blobId`；两者回显可空图片尺寸与响应时刻的 `expiresAt`（Instant），不重复回显图片格式。浏览器上传 URL 只提供 PUT 预约；Blob 取址通过持有该 Blob 的 Session 或 Canvas 接口完成，不提供通用 Blob ID 取址。服务端受信 staging 可创建 owner 为 null 的暂存上传；只有受信内部调用以 null owner 锁定/读取它，用户 API 始终使用登录用户 ID。
 DTO 位于 [`platform/storage/dto`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/dto/)。
 
-浏览器上传使用 reserve → PUT → complete。图片上传只声明一次实际上传文件的 MIME；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸，`storedWidth` / `storedHeight` 是 PUT 字节的实际显示尺寸。浏览器直传图片须提供完整尺寸，服务端 staging 可以没有尺寸，不能从 MIME 声明补造。complete 阶段由服务端探测实际字节，并核对声明与真实图片 MIME、显示尺寸一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；去重命中时也复验 Blob 的已验证媒体事实。PENDING/READY 不重复回显格式字段；非图片不发送图片尺寸。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
+普通上传使用 reserve → PUT → complete。没有可核验的当前持有时，预约必须返回 PENDING；全局摘要、大小和 Blob ID 只标识内容，不授予持有权。服务端在 complete 验证实际上传对象的大小和 SHA-256 后才建立该上传的持有；相同字节复用一份物理 Blob。
+
+客户端可在预约中传 `reuseUploadId` 免传：来源须为登录用户自己持有的 READY 上传，未过期、未进入清理且关联的可用 Blob 与本次摘要和大小一致。验证在锁定来源行的事务内完成，并原子登记新 READY 上传及其独立引用，不消费来源。来源不可用或不匹配时仍返回 PENDING；Session 与 Canvas 的下载授权只沿各自引用边生效，不是上传复用凭证。无用户所有者的受信 staging 不走免传。
+
+图片上传只声明一次实际上传文件的 MIME；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸，`storedWidth` / `storedHeight` 是 PUT 字节的实际显示尺寸。浏览器直传图片须提供完整尺寸，服务端 staging 可以没有尺寸，不能从 MIME 声明补造。complete 阶段由服务端探测实际字节，并核对声明与真实图片 MIME、显示尺寸一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；复用 Blob 时也核对其已验证媒体事实。PENDING/READY 不重复回显格式字段；非图片不发送图片尺寸。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
 Daemon 使用受控 staging 预约，不提供可信像素尺寸；完成时校验字节大小和 SHA-256，并由服务端探测 PNG/JPEG 的 MIME 和像素尺寸。Daemon 的直传签名只允许创建对象；签名到期时可在原预约剩余寿命内对同一对象键和校验条件换签。所有预签名 PUT（浏览器预约与 Daemon 签发/换签）在返回 URL 前将签名失效时刻持久化到 `storage_upload.presigned_put_expires_at`。
 complete 与服务端 `stage` 在专用会话级 upload advisory lock 内冻结单次上传操作预算（覆盖 S3 写入硬超时 `kk-studio.storage.s3.write-timeout` 与媒体探测硬截止 `kk-studio.storage.media.operation-timeout`），在事务外完成 checksum HEAD、探测与 copy，再短事务绑定 Blob；
 上传对象大小或 checksum 不匹配、checksum 不可用等存储校验失败以 `conflict` 返回，
@@ -560,15 +572,16 @@ SSLContext；留空时使用 JVM 默认信任库，指定的 bundle 名不存在
 选中的 Plugin JAR 由 [`web/pom.xml`](../../web/pom.xml) 的 runtime dependency 进入发行物，
 通过 `AutoConfiguration.imports` 创建 bean。`PluginRegistry` 冻结唯一 pluginId；
 `Plugin` 声明身份、配置 Schema 与认证协议，`configure` 产出持有资源的
-`PluginInstance`：Harness 贡献由 `harnessContributors()` 直接声明，其它产品域贡献按类型读取
-（`contributions(CanvasFunctionAdapter.class)`），可以都为空。
+`PluginInstance`：通过 `contributions(PluginTool.class)` 提供插件工具，按类型读取产品域贡献
+（例如 `contributions(CanvasFunctionAdapter.class)`）；各类型都可以为空。
 安装集合随发行物构建确定；`Plugin`、安装目录以及凭据与资源端口的纯契约见
 [Platform Plugin API](platform-plugin-api.md)。
 
-`PluginCatalogSnapshot` 逐个配置实例，合并内置 Harness 贡献，并在返回前验证完整 Harness 目录；
-平台自身不认识任何产品目录，产品目录视图由产品模块提供的 `Function<PluginCatalogSnapshot, ?>`
-在同一个构建窗口里冻结一次，平台只按视图类型保存与读取。任一配置、Harness 贡献或产品目录校验失败时
-先释放全部已建实例，再以只携带阶段与 pluginId 的错误失败，候选快照因此不会发布。Web 从同一快照提供 Harness 与产品目录。
+`PluginCatalogSnapshot` 逐个配置实例，分别冻结每个插件的 `contributions(PluginTool.class)` 列表与宿主 Harness 目录；
+插件工具名只要求在所属插件内唯一，不并入 Harness 目录。宿主 Harness 目录只由宿主注册的 Harness Contributor 构建，
+插件工具与 Builtin 工具保持独立，不互相注入。平台自身不认识任何产品目录，产品目录视图由产品模块提供的 `Function<PluginCatalogSnapshot, ?>`
+在同一个构建窗口里冻结一次，平台只按视图类型保存与读取。任一配置、贡献或产品目录校验失败时
+先释放全部已建实例，再以只携带阶段与 pluginId 的错误失败，候选快照因此不会发布。Web 从同一快照提供宿主 Harness 与产品目录。
 
 ### Plugin 配置存储
 
@@ -588,7 +601,7 @@ HTTP 请求与响应以 `valuesJson` 字符串承载普通值。提交时以精�
 [`PluginCatalogRuntime`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginCatalogRuntime.java)
 持有本节点当前快照。刷新回读全部配置，配置版本有变化时构建新快照并原子替换；构建失败保留旧快照，
 并暴露固定的 `applicationError`。快照按引用计数退役：被替换的快照在最后一个租用释放后才关闭，
-因此在途调用继续使用自己租到的实例完成。Web 合并通知、重连提示与每 5 秒的回读。
+因此在途调用继续使用自己租到的实例完成。`PluginToolService.list(pluginId)` 在一次快照租用内按声明顺序读取该插件的工具定义，未安装或未贡献工具时返回空列表；`execute(pluginId, toolName, request)` 只在该插件内查找并同步执行，找不到时抛 `NoSuchElementException`。租用覆盖整个调用，因此替换快照不会提前关闭正在执行的实例；服务不跨插件搜索或自动重试。管理面 `pluginToolNames` 从同一应用快照投影该插件的工具名称。Web 合并通知、重连提示与每 5 秒的回读。
 管理面投影以配置投影的 `version` 报告数据库中的 desired 版本，并单独报告本节点快照的 `appliedVersion`；
 二者不一致时附带应用说明。`PUT` 配置在保存成功但本节点尚未应用时返回 202，已应用时返回 200，两者都带 no-store；
 数据库提交提示不代表所有节点已经应用。
@@ -601,11 +614,10 @@ HTTP 请求与响应以 `valuesJson` 字符串承载普通值。提交时以精�
 
 在 [`plugins`](../../plugins/pom.xml) 下创建独立模块，并在根
 [`pom.xml`](../../pom.xml) 管理版本。实现安装定义与配置实例，Schema 是普通值和默认值的唯一来源；
-用单一 Boot 自动配置入口注册定义，实例拥有自己的资源与生命周期，工具在 Runtime 提供的执行线程上阻塞执行；
-网络访问与凭据读取在调用期执行，插件只能通过 scoped Context 读取本插件凭据。
-工具按 [Contributor 契约](harness-runtime.md#contributor-与目录) 注册，
-声明真实 side effect、timeout 和 EnvironmentSupport。最后在 Web 中选择 runtime 依赖，
-验证 bean 装配、工具 schema、去敏、失败/取消/超时与资源预算。
+用单一 Boot 自动配置入口注册定义，实例拥有自己的资源与生命周期。独立工具实现 `PluginTool`，并在
+`contributions(PluginTool.class)` 中按声明顺序返回；宿主通过 `PluginToolService` 按 plugin ID 列出与执行，执行在快照租用期间同步调用，不自动重试。网络访问与凭据读取在调用期执行，插件只能通过 scoped Context 读取本插件凭据。
+产品域扩展按对应产品 SPI 实现，例如 Canvas Function adapter。最后在 Web 中选择 runtime 依赖，
+验证 bean 装配、工具 Schema、去敏、失败/中断与资源预算。
 
 管理协议为 `/api/platform/plugins` 的列表/详情、配置写入、连接检查与认证操作。
 配置 Schema 与安全秘密投影由插件声明派生；每个秘密字段只投影 `{description, configured}`，绝不回读明文。

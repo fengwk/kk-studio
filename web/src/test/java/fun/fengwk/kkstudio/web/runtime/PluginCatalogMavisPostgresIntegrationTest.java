@@ -150,7 +150,7 @@ class PluginCatalogMavisPostgresIntegrationTest {
 
   private static int toolCount(PluginCatalogRuntime runtime) {
     try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
-      return lease.snapshot().harnessCatalog().tools().size();
+      return lease.snapshot().pluginTools(MAVIS).size();
     }
   }
 

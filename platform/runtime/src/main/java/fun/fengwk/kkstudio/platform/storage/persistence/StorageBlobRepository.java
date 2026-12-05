@@ -59,20 +59,6 @@ public class StorageBlobRepository {
         .orElse(null);
   }
 
-  public StorageBlob getActiveByHashAndSize(String sha256, long sizeBytes) {
-    return jdbcClient
-        .sql(
-            "select "
-                + COLUMNS
-                + " from storage_blob"
-                + " where sha256 = :sha256 and size_bytes = :sizeBytes and ref_count > 0")
-        .param("sha256", sha256)
-        .param("sizeBytes", sizeBytes)
-        .query(ROW_MAPPER)
-        .optional()
-        .orElse(null);
-  }
-
   public ImageModelView getImageModelView(UUID sourceBlobId, ImageInputTier tier) {
     return jdbcClient
         .sql(

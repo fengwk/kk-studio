@@ -23,7 +23,7 @@ const (
 
 // The single-instance lock gates the diagnostic, but does not authorize file deletion.
 func TestPrepareDataDirectoryPreservesUnprovenIDEOrphans(t *testing.T) {
-	cfg := config.DaemonConfig{DataDir: t.TempDir()}
+	cfg := config.DaemonConfig{DataDir: t.TempDir(), EnvironmentID: e2eEnvironmentID}
 	files := map[string]string{
 		filepath.Join(cfg.DataDir, "ide", "views", orphanViewID+".code-workspace"): ide.WorkspaceFileContent(""),
 		filepath.Join(cfg.DataDir, "ide", "recovery", orphanViewID+".json"):        "recovery fixture",
@@ -81,7 +81,7 @@ func TestPrepareDataDirectoryQuietWithoutIDEOrphan(t *testing.T) {
 	for _, fixture := range []string{"missing", "empty", "unmanaged"} {
 		t.Run(fixture, func(t *testing.T) {
 			logs.Reset()
-			cfg := config.DaemonConfig{DataDir: t.TempDir()}
+			cfg := config.DaemonConfig{DataDir: t.TempDir(), EnvironmentID: e2eEnvironmentID}
 			views := filepath.Join(cfg.DataDir, "ide", "views")
 			if fixture != "missing" {
 				if err := native.EnsurePrivateDirectory(views); err != nil {

@@ -85,7 +85,7 @@ function samplePlugin(overrides: Partial<PluginDTO> = {}): PluginDTO {
     },
     appliedVersion: '1',
     connectionCheckSupported: false,
-    harnessToolNames: ['search'],
+    pluginToolNames: ['search'],
     canvasFunctionNames: ['draw'],
     applicationError: null,
     ...overrides,
@@ -174,7 +174,7 @@ describe('PluginsTab', () => {
       authKind: null,
       status: null,
       region: null,
-      harnessToolNames: ['util'],
+      pluginToolNames: ['util'],
       canvasFunctionNames: [],
     })
 

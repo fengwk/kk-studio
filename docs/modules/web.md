@@ -20,7 +20,7 @@ Canvas 目录则作为产品目录投影在同一次构建里冻结（[`PluginCa
 同一个冻结视图还注册为平台的 `PluginFunctionNamesProjection`，插件详情的 `canvasFunctionNames`
 因此与执行使用同一份目录，平台不需要 import Canvas 类型。
 `PluginCatalogRefresher` 用单线程每 5 秒回读配置，并合并本节点提交后的唤醒和共享
-`PostgresqlNotificationLoop` 的 `plugin_changed` 通知；建连/重连同样触发对账。
+`NotificationBus` 的 `plugin_changed` 通知；建连/重连同样触发对账。
 通知只排队，不信任 payload，也不在 LISTEN 线程上配置插件；漏通知由周期回读追平。
 修订变化时整体重建并原子发布，旧快照直到最后一个活动租用释放才关闭。
 存取见 [Plugin 配置存储](platform.md#plugin-配置存储)。
@@ -54,7 +54,7 @@ PluginResourceGateway 留在 Harness 组合内，因为它需要 Harness 会话�
 | --- | --- |
 | `HarnessRuntimeLifecycle` | 节点优雅退出排空编排（Phase `Integer.MAX_VALUE`，早于 `ClusterNodeLifecycle`）：1) 停止 claim 与本地执行准入并标记排空；2) 按 `LocalExecutionLifecycle` 的物理句柄在 `drainTimeout` 内等待 body 与资源结束；3) 使用同一总 deadline 的剩余预算中断未结束的本地 body、`EnvironmentDaemonServer.drain()` GOAWAY 并释放环境租约、交由 `ToolProcessor.drain()` 移交可 reattach 的远端工具并 release TOOL Work；4) 已产生的退出证据先持久化，无法证明退出时保留日志目录锁到 JVM 退出。默认 `60s + 30s = 90s`，下层不得各自重开预算；线程池由同一 deadline 的 shutdown/await 收尾，不另做无界 close 等待；`workersEnabled=false` 时不启动 dispatcher |
 | `canvasFunctionDispatcherLifecycle` | 启动 wake，周期 poll，stop 关闭 drain；独立于 Harness worker 开关 |
-| PostgresqlNotificationLoop | 专用连接 LISTEN，断线重连/resync，关闭 abort、interrupt、有界等待 |
+| `PostgresNotificationBus` | 控制类通知与 Harness realtime 各使用一条 LISTEN 连接；重连后对应订阅对账，关闭时中止连接并有界等待线程退出 |
 | ApplicationEventHub、sender 与 heartbeat scheduler | 关闭订阅与发送围栏，释放连接和 timer |
 | StorageMaintenance、PluginCredentialRefreshDispatcher | 各自持有调度器与在途任务的收尾责任 |
 | PluginCatalogRuntime | 唯一拥有当前快照与插件实例，关闭禁止新租用，已有租用释放后回收实例 |

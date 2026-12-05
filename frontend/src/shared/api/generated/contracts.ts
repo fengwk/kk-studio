@@ -1976,7 +1976,7 @@ export interface PluginDTO {
   configuration: PluginConfigurationDTO
   appliedVersion?: string | null
   connectionCheckSupported: boolean
-  harnessToolNames: string[]
+  pluginToolNames: string[]
   canvasFunctionNames: string[]
   applicationError?: string | null
 }
@@ -2318,6 +2318,7 @@ export interface StorageUploadReserveRequestDTO {
   mediaType: string
   sizeBytes: string
   sha256: string
+  reuseUploadId?: string | null
   originalWidth?: number | null
   originalHeight?: number | null
   storedWidth?: number | null
@@ -2670,12 +2671,10 @@ export interface ToolProviderDTO {
 export type ToolProviderKind =
   | 'BUILTIN'
   | 'APP'
-  | 'PLUGIN'
 
 export const TOOL_PROVIDER_KIND_VALUES: readonly ToolProviderKind[] = [
   'BUILTIN',
   'APP',
-  'PLUGIN',
 ]
 
 /** Java：fun.fengwk.kkstudio.workspace.dto.TurnCutDTO */

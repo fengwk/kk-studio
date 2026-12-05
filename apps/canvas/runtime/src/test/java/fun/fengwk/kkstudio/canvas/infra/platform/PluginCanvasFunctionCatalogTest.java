@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionReferencePolicy;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson;
 import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
@@ -106,11 +105,6 @@ class PluginCanvasFunctionCatalogTest {
         new PluginDescriptor(pluginId, "Plugin " + pluginId, "1.0"),
         new PluginConfig(0, "{}"),
         new PluginInstance() {
-          @Override
-          public List<HarnessContributor> harnessContributors() {
-            return List.of();
-          }
-
           @Override
           public <T> List<T> contributions(Class<T> type) {
             return PluginInstance.contributionsOf(type, List.of(adapter));

@@ -1,7 +1,7 @@
 # Common
 
 `common` 是全仓最底层的值契约：领域错误、严格 JSON、URI 编码、规范 Resource 引用、结果内容、输入 schema、
-SHA-256 与 Durable Work 的纯调度状态。Harness、Platform、应用与插件都依赖它，它不依赖任何内部模块，
+SHA-256、Durable Work 的纯调度状态与事务感知的通知接口。Harness、Platform、应用与插件都依赖它，它不依赖任何内部模块，
 也不保存业务状态。有界调度骨架在 [Durable Work](work.md)。
 
 这些类型在调用边界完成校验，再交给执行模块使用。值对象内部的构造约束与编码故障以各类型契约为准；
@@ -24,6 +24,11 @@ HTTP 可达的客户端输入错误在产生处以 `DomainException` 表达，�
 | `fun.fengwk.kkstudio.common.result` | sealed 结果内容单元 Text / Json / Binary / Resource 与文本工件元数据 | 纯不可变值模型；执行生命周期、权限与持久化调度由运行时承接 |
 | `fun.fengwk.kkstudio.common.schema` | 输入参数 schema 结构、严格校验器、容错归一化器与确定性 JSON 编解码器 | 属性字典序的确定性编解码；执行路由与 Provider 转换由上层处理 |
 | `fun.fengwk.kkstudio.common.work` | Durable Work 的纯调度状态：due、wake 版本、租约与环境亲和性 | 不包含 target 身份或领域枚举；跃迁不读取时钟，调用方传入权威时间域中的 `now` |
+| `fun.fengwk.kkstudio.common.notification` | 跨节点通知的 `NotificationBus` 契约：按 topic 发布提示并注册消息、resync 回调 | 只传递可丢失的提示，不承载业务事实；发布加入调用方事务，具体传输由 Platform 实现 |
+
+## NotificationBus
+
+[`NotificationBus`](../../common/src/main/java/fun/fengwk/kkstudio/common/notification/NotificationBus.java) 定义通知提示的发布与订阅：`publish` / `publishAll` 接受 topic 与 payload，`subscribe` 注册消息回调及 resync 回调。发布在调用方事务中登记，事务提交后才发送、回滚不发送；无调用方事务时由实现按自身边界处理。通知只是跨节点的尽力提示，不是业务事实或持久队列，订阅方应在消息缺口或 resync 时重新读取权威状态。Platform 的 PostgreSQL 实现与连接分工见 [Platform](platform.md#notificationbus)。
 
 ## JSON 边界
 
@@ -92,6 +97,7 @@ Harness Model 依赖 Common 的通用 JSON 编解码能力。Gemini 请求仍在
 - 十进制：[`DecimalLongs.java`](../../common/src/main/java/fun/fengwk/kkstudio/common/number/DecimalLongs.java) 解析 canonical 非负与正数 long；HTTP Long 的 wire 规则见[系统设计](../system-design.md#http-契约)
 - 领域错误：[`DomainException.java`](../../common/src/main/java/fun/fengwk/kkstudio/common/error/DomainException.java) 与 [`DomainErrorCode.java`](../../common/src/main/java/fun/fengwk/kkstudio/common/error/DomainErrorCode.java)；版本冲突以 `long` 版本坐标构造，HTTP 层再按 Long 规则序列化
 - 调度状态：[`WorkState.java`](../../common/src/main/java/fun/fengwk/kkstudio/common/work/WorkState.java)；有界调度骨架见 [Durable Work](work.md)。
+- 通知契约：[`NotificationBus.java`](../../common/src/main/java/fun/fengwk/kkstudio/common/notification/NotificationBus.java)；PostgreSQL 实现见 [Platform](platform.md#notificationbus)。
 - [`ResourceRefTest.java`](../../common/src/test/java/fun/fengwk/kkstudio/common/resource/ResourceRefTest.java) 覆盖各类 scheme 与 data URI 解码，[`InputNormalizerTest.java`](../../common/src/test/java/fun/fengwk/kkstudio/common/schema/InputNormalizerTest.java) 锁定容错与拒绝的边界，[`SchemaJsonCodecTest.java`](../../common/src/test/java/fun/fengwk/kkstudio/common/schema/SchemaJsonCodecTest.java) 锁定确定性编码；同包 `BoundedOutputStreamTest` 与 `BoundedJsonWriterTest` 覆盖中文与 emoji 的 UTF-8 字节边界、只计数不保留字节与超限早停。
 
 ---

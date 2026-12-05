@@ -107,7 +107,6 @@ class MediaPluginPostgresIntegrationTest {
                     List.of(IMAGE_CROP_FUNCTION),
                     PluginCanvasFunctionCatalog.of(snapshot)
                         .functionNames(owner.descriptor().pluginId()));
-                assertTrue(owner.contributorIds().isEmpty(), "media contributes no harness");
               }
               assertEquals(
                   new PluginConfigurationRow(PLUGIN_ID, 1L, "{\"enabled\":true}"),

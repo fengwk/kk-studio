@@ -33,6 +33,6 @@ class ToolCatalogDtoContractTest {
             "\"provider\":{\"kind\":\"BUILTIN\",\"id\":\"builtin\",\"name\":\"Built-in\"}"),
         json);
     assertEquals(3, EnvironmentSupport.values().length);
-    assertEquals(4, ToolProviderKind.values().length);
+    assertEquals(3, ToolProviderKind.values().length);
   }
 }

@@ -19,6 +19,7 @@ import {
   type PendingFunctionRunAttempt,
 } from '@/features/canvas/function-run-pending'
 import { queryKeys } from '@/shared/lib/query-keys'
+import { createUuid } from '@/shared/lib/uuid'
 import { useI18n, type InterpolationValues, type TranslationKey } from '@/shared/i18n'
 import type {
   CanvasFunctionRunDTO,
@@ -176,7 +177,7 @@ export function useCanvasFunctionRun(options: {
           canvasId,
           nodeId,
           request: {
-            requestId: crypto.randomUUID(),
+            requestId: createUuid(),
             // 只使用点击瞬间复制的副本：绝不在 flush 之后重新读取目录版本。
             expectedVersion: clickedVersion,
           },

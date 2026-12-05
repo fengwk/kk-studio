@@ -1,6 +1,8 @@
+import { hashFileSha256 } from '@/shared/lib/upload-hash'
+
 /**
- * 专用哈希 Worker：在独立线程中用 Web Crypto 计算文件 SHA-256，
- * 避免大文件（视频最大 100 MiB）的散列阻塞主线程。
+ * 专用哈希 Worker：以流式 SHA-256 处理大文件，避免散列阻塞主线程，
+ * 并且不依赖仅安全上下文可用的 Web Crypto subtle。
  */
 const workerScope = self as unknown as Worker & {
   onmessage: ((event: MessageEvent<HashRequest>) => void) | null
@@ -20,11 +22,7 @@ interface HashResponse {
 workerScope.onmessage = async (event: MessageEvent<HashRequest>) => {
   const { requestId, file } = event.data
   try {
-    const buffer = await file.arrayBuffer()
-    const digest = await crypto.subtle.digest('SHA-256', buffer)
-    const sha256 = Array.from(new Uint8Array(digest))
-      .map((byte) => byte.toString(16).padStart(2, '0'))
-      .join('')
+    const sha256 = await hashFileSha256(file)
     workerScope.postMessage({ requestId, sha256 } satisfies HashResponse)
   } catch (error) {
     workerScope.postMessage({

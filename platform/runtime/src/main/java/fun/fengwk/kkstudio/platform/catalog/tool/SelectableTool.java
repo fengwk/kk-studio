@@ -12,7 +12,7 @@ import java.util.Objects;
  * findTool}/{@code require}）仍直接使用 {@link ToolContribution}。
  *
  * @param contribution 可选择的工具贡献
- * @param provider 该贡献的提供者（BUILTIN/APP/PLUGIN 取 contributor 身份与显示名）
+ * @param provider 该贡献的提供者（BUILTIN/APP 取 contributor 身份与显示名）
  */
 public record SelectableTool(ToolContribution contribution, ToolProviderDTO provider) {
 

@@ -17,6 +17,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"github.com/fengwk/kk-studio/daemon/internal/transport"
 	"github.com/fengwk/kk-studio/daemon/internal/update"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
@@ -41,6 +42,13 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupDataDirectory()
+	cleanupCtx, stopTempCleanup := context.WithCancel(ctx)
+	tempDone := make(chan struct{})
+	go func() {
+		defer close(tempDone)
+		temporaryResources.RunCleanup(cleanupCtx)
+	}()
+	defer func() { stopTempCleanup(); <-tempDone }()
 	processes, cleanupProcesses, err := startSupervision(&runErr)
 	if err != nil {
 		return err
@@ -106,8 +114,8 @@ func startProcessSupervision(runErr *error) (native.UpdateSupervisor, func(), er
 	}, nil
 }
 
-// prepareDataDirectory creates the private data directory, holds its single-instance lock, and opens the temporary resource store.
-func prepareDataDirectory(initial config.DaemonConfig, runErr *error) (*coding.TextOutputStore, func(), error) {
+// prepareDataDirectory creates the private data directory, holds its single-instance lock, and opens the managed temporary resource store.
+func prepareDataDirectory(initial config.DaemonConfig, runErr *error) (*temp.Manager, func(), error) {
 	if err := native.EnsurePrivateDirectory(initial.DataDir); err != nil {
 		return nil, nil, productionFailure("daemon data directory is unavailable", err)
 	}
@@ -123,7 +131,7 @@ func prepareDataDirectory(initial config.DaemonConfig, runErr *error) (*coding.T
 	if hasPossibleIDEOrphan(initial.DataDir) {
 		slog.Info("Possible IDE orphan descriptors retained", "resource", "ide/views", "reason", "previous process exit and draft safety are not proven")
 	}
-	temporaryResources, err := coding.TextOutputStoreForDataDir(initial.DataDir)
+	temporaryResources, err := temp.Open(initial.DataDir, initial.EnvironmentID)
 	if err != nil {
 		releaseLock()
 		return nil, nil, productionFailure("temporary resource storage is unavailable", err)
@@ -207,7 +215,7 @@ func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, 
 type productionAssembly struct {
 	processes          native.UpdateSupervisor
 	networks           *networkRuntimeStore
-	temporaryResources *coding.TextOutputStore
+	temporaryResources *temp.Manager
 	instanceID         string
 	lspFacade          *lsp.Facade
 	ideService         *ide.Service
@@ -234,7 +242,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		})
 	})
 	resourceControl := &runtimeResourceControl{}
-	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade))
+	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade, assembly.temporaryResources))
 	if err != nil {
 		return nil, nil, productionFailure("daemon capability declarations are incomplete", err)
 	}
@@ -257,7 +265,6 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 			assembly.ideService.FileChanged(path)
 		},
 		Resources:             dynamicResourceUploader{networks: assembly.networks, control: resourceControl},
-		TemporaryResources:    assembly.temporaryResources,
 		HostInfo:              hostInfo,
 		EnvironmentConfig:     environmentConfig,
 		Status:                environmentConfig.StatusTracker(),
@@ -275,8 +282,8 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 // productionCapabilities is the single registration point for daemon capabilities. The
 // runtime and the production assembly test consume this map so every registered capability
 // carries the same execution-exit obligations.
-func productionCapabilities(lspFacade *lsp.Facade) map[string]daemonruntime.CapabilityExecutor {
-	capabilities := coding.Provider{LSPStatus: func(file string) (string, bool) {
+func productionCapabilities(lspFacade *lsp.Facade, temporaryResources *temp.Manager) map[string]daemonruntime.CapabilityExecutor {
+	capabilities := coding.Provider{Temp: temporaryResources, LSPStatus: func(file string) (string, bool) {
 		support := lspFacade.Support(file)
 		if support.Language == nil {
 			return "", false

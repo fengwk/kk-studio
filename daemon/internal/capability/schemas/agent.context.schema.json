@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "cwd": {"type": "string", "description": "Non-blank absolute working directory path. The Daemon validates that the path is absolute."},
+    "skillNames": {"type": "array", "description": "Skill names to select; at most 128 non-blank names. An empty selection returns no skills.", "items": {"type": "string", "description": "Non-blank skill name."}},
+    "builtinAgentsMdPath": {"type": "string", "description": "Optional non-blank absolute Daemon-local path overriding the global AGENTS.md path. The Daemon validates that the path is absolute."}
+  },
+  "required": ["cwd", "skillNames"],
+  "additionalProperties": false
+}

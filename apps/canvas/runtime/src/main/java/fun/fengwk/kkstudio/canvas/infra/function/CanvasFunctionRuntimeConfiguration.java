@@ -10,11 +10,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStore;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.work.BoundedWorkDispatcher;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 import fun.fengwk.kkstudio.work.WorkDispatcherLifecycle;
+import fun.fengwk.kkstudio.work.WorkNotifications;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executor;
@@ -122,16 +125,21 @@ public class CanvasFunctionRuntimeConfiguration {
   /** Canvas Function 调度始终启用，独立于 Harness worker 开关。 */
   @Bean(name = "canvasFunctionDispatcherLifecycle")
   public SmartLifecycle canvasFunctionDispatcherLifecycle(
-      @Qualifier("canvasFunctionDispatcher") BoundedWorkDispatcher<ClaimedRun> dispatcher) {
+      @Qualifier("canvasFunctionDispatcher") BoundedWorkDispatcher<ClaimedRun> dispatcher,
+      NotificationBus notificationBus) {
+    WorkNotifications.subscribe(
+        notificationBus, List.of(CanvasFunctionWorkStore.TARGET_TYPE), dispatcher::wake);
     return new WorkDispatcherLifecycle(true, dispatcher);
   }
 
   /** Function Run 的调度邮箱：{@code durable_work} 中 target type 为 CANVAS_RUN 的行。 */
   @Bean
   public DurableWorkStore canvasRunWorkQueue(
-      JdbcClient jdbcClient, PlatformTransactionManager transactionManager) {
+      JdbcClient jdbcClient,
+      PlatformTransactionManager transactionManager,
+      NotificationBus notificationBus) {
     return new DurableWorkStore(
-        CanvasFunctionWorkStore.TARGET_TYPE, jdbcClient, transactionManager);
+        CanvasFunctionWorkStore.TARGET_TYPE, jdbcClient, transactionManager, notificationBus);
   }
 
   private static ClaimedRun claimNext(

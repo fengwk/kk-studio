@@ -20,13 +20,13 @@ reschedule(claim, delay) -> 释放租约，下一次处理推迟 delay；有新 
 
 ## 唤醒
 
-请求、完成时保留行、重排与显式释放都会在同一事务内，当行已到期（`available_at <= clock_timestamp()`）时向通道 `durable_work` 发送 payload 为 target type 的 `NOTIFY`；仍持有租约时到达的新 wake 同样发送，不被租约吞掉。分发契约是按 payload 唤醒该类型的 dispatcher，LISTEN 重连则唤醒全部调度器补读。当前 [Web 接线](../../web/src/main/java/fun/fengwk/kkstudio/web/events/ApplicationEventConfiguration.java)漏了 `SCHEDULE`：该通知被分给 Harness，重连也没有唤醒 Schedule；[Schedule 调度器](../../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/ScheduleDispatcher.java)仍以一秒间隔扫描到期 Work。通知只降低延迟，不保存任务；预先写入的未来 due 在到点时不会额外发送通知。
+请求、完成时保留行、重排与显式释放会在所属事务中通过 Common 的 [`NotificationBus`](common.md#notificationbus) 登记 `durable_work` 通知；待处理行已到期（`available_at <= clock_timestamp()`）时发送，仍持有租约时到达的新 wake 也会发送。事务提交后才发送，回滚不发。payload 精确为 Work 类型，按当前注册的处理器分发：`THREAD`、`TOOL`、`MODEL` 唤醒 Harness，`CANVAS_RUN` 唤醒 Canvas，`SCHEDULE` 唤醒当前 Workspace 定时调度器。未知类型忽略。LISTEN 重连时唤醒所有已装配的调度器补读；各调度器仍保留周期 poll。通知只是可能丢失的低延迟提示，不保存任务，也不保证发现所有静默丢失；持久化 Work 与轮询、租约提供恢复路径。预先写入的未来 due 在到点时不会额外发送通知。Harness 的唤醒类型取自调度器的处理器注册表，包括 Driver 注册的类型。
 
 ## 使用方
 
-- [`DurableWorkStore`](../../work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java) 是 `durable_work` 的唯一 SQL 实现，每个实例绑定一种 target type。跃迁先由 [`WorkState`](../../common/src/main/java/fun/fengwk/kkstudio/common/work/WorkState.java) 计算，本类只在调用方物理事务中读写行并发送提示。Canvas 注册 `canvasRunWorkQueue`（`CANVAS_RUN`），dispatcher 复用 [`BoundedWorkDispatcher`](../../work/src/main/java/fun/fengwk/kkstudio/work/BoundedWorkDispatcher.java) 做有界 handoff。
+- [`DurableWorkStore`](../../work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java) 是 `durable_work` 的唯一 SQL 实现，每个实例绑定一种 target type。跃迁先由 [`WorkState`](../../common/src/main/java/fun/fengwk/kkstudio/common/work/WorkState.java) 计算，本类只在调用方物理事务中读写行并经 `NotificationBus` 登记提示。Canvas 注册 `canvasRunWorkQueue`（`CANVAS_RUN`），dispatcher 复用 [`BoundedWorkDispatcher`](../../work/src/main/java/fun/fengwk/kkstudio/work/BoundedWorkDispatcher.java) 做有界 handoff。
 - Harness 的 Work 嵌在 Runtime 的强类型事务里，需要锁序校验与环境亲和性，因此由 [Platform](platform.md#work-的-claim--lease--wake) 用同一 `DurableWorkStore` 读写同一张表，SQL 与事务状态由 Harness 提供的 JDBC 钩子承载。
-- 请求、完成与重排在调用方已有事务时加入，无外层事务时自开短事务，保证事实与提示在同一事务内原子提交。
+- 请求、完成与重排在调用方已有事务时加入，无外层事务时自开短事务；通知登记与事实写入同属该事务，提交后由 `NotificationBus` 发送提示，回滚不发送。
 - `lockClaimed(claim)` 仅允许在调用方的活动事务中调用，否则抛出 `IllegalStateException`；匹配 token 且租约有效时锁住 Work 行直到事务结束并返回该行，不匹配或过期返回空且不产生锁。调用方先锁业务行，再锁 Work，避免反转锁序；此方法不自行开启事务。一般调度器归还租约时先在短事务中确认 `lockClaimed` 仍持有，再按所属 Work 的既有语义释放或重排。
 - Workspace 的 `SCHEDULE` 规则与执行身份保存在 `workspace_schedule`；下一次待处理排期只由对应 `durable_work.available_at` 表示，`workspace_schedule_run` 记录触发/提交结果，不是模型完成状态。读取列表时从 Work 投影下一次排期；无对应 Work 时为 null。规则变更或改期在同一事务替换 Work，claim、续租和接管均不改变 due。见[定时任务](../workspace-interactions.md#定时任务)。
 - 调度器归还尚未开工的 `SCHEDULE` claim 时，使用仅清租约的释放：保持 `available_at` 与 `wake_version` 不变，并沿用已有通知；token 不匹配或租约过期时不释放。此为 SCHEDULE 专用语义，不改变其他 Work 的通用 `release` 行为（其可将未来 due 拉回当前以便重试）。

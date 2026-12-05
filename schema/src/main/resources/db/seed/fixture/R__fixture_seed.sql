@@ -1,44 +1,82 @@
 -- PostgreSQL test fixture seed: a deterministic stub provider, model and agent
 -- for automated tests. No runtime profile applies it; a real installation starts
 -- from an empty catalog and the first-run guide.
---
--- Deterministic replacement: seed-owned catalog rows are synchronized to the
--- exact definitions in this file on every repeatable migration run.
--- FK dependency order is preserved by cleaning dependent agents and models first.
+-- Seed-owned rows use stable IDs and upserts so this profile can run on its own
+-- or alongside other seed profiles without deleting rows users may reference.
 
-delete from agent where name = 'default-assistant';
-delete from model where provider_name = 'stub';
-delete from provider where name = 'stub';
+-- Ensure this profile can run independently, before inserting account-owned rows.
+insert into studio_user (id, username, password_hash, role)
+values (
+    '00000000-0000-0000-0000-000000000001',
+    'kkstudio',
+    '{pbkdf2}473d0449576a25f739f57765f5b5d4ddd346ec503ad602aeab8da49810d4c61f460d54a08e070b1552a60ccab0285830',
+    'ADMIN'
+)
+on conflict (id) do nothing;
 
 insert into provider (
-    name, description, provider_type, base_url, credential, config,
+    id, owner_user_id, name, description, provider_type, base_url, credential, config,
     created_at, updated_at, version
 ) values (
+    md5('kkstudio:fixture:provider:stub')::uuid,
+    '00000000-0000-0000-0000-000000000001',
     'stub', 'Deterministic stub provider for offline dev profile.',
     'openai', 'http://stub.local:8080/v1', 'stub-key',
     '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}',
     current_timestamp, current_timestamp, 0
-);
+)
+on conflict (id) do update set
+    owner_user_id = excluded.owner_user_id,
+    name = excluded.name,
+    description = excluded.description,
+    provider_type = excluded.provider_type,
+    base_url = excluded.base_url,
+    credential = excluded.credential,
+    config = excluded.config,
+    updated_at = current_timestamp;
 
 insert into model (
-    name, kind, provider_name, model_id, description, config,
+    id, owner_user_id, name, kind, provider_id, model_id, description, config,
     created_at, updated_at, version
 ) values (
-    'acceptance-stub', 'MODEL', 'stub', 'acceptance-stub',
+    md5('kkstudio:fixture:model:acceptance-stub')::uuid,
+    '00000000-0000-0000-0000-000000000001',
+    'acceptance-stub', 'MODEL', md5('kkstudio:fixture:provider:stub')::uuid,
+    'acceptance-stub',
     'Local deterministic model for development and acceptance tests.',
     '{"limit":{"context":32768,"output":4096},"abilities":{"tools":true,"reasoning":false,"inputModalities":["TEXT"]},"pricing":{"base":{"input":"0","output":"0","cacheRead":"0","cacheWrite":"0","cacheWriteByTtl":{},"reasoning":"0"},"rules":[],"changes":[]},"defaultVariant":"default","variants":[{"id":"default","promptCacheRetention":"NONE"}]}',
     current_timestamp, current_timestamp, 0
-);
+)
+on conflict (id) do update set
+    owner_user_id = excluded.owner_user_id,
+    name = excluded.name,
+    kind = excluded.kind,
+    provider_id = excluded.provider_id,
+    model_id = excluded.model_id,
+    description = excluded.description,
+    config = excluded.config,
+    updated_at = current_timestamp;
 
 insert into agent (
-    name, description, system_prompt, execution, config,
+    id, owner_user_id, name, description, driver, default_model_id, system_prompt, config,
     created_at, updated_at, version
 ) values (
+    md5('kkstudio:agent:default-assistant')::uuid,
+    '00000000-0000-0000-0000-000000000001',
     'default-assistant', 'Acceptance stub agent for local studio pages.',
+    'builtin', md5('kkstudio:fixture:model:acceptance-stub')::uuid,
     'You are the local acceptance stub assistant for kk-studio.',
-    '{"driver":"builtin","settings":{"modelName":"acceptance-stub","variant":"default"}}',
-    '{"tools":[],"skills":[],"subagents":[]}',
+    '{"tools":[],"skills":[],"variant":"default"}',
     current_timestamp, current_timestamp, 0
-);
+)
+on conflict (id) do update set
+    owner_user_id = excluded.owner_user_id,
+    name = excluded.name,
+    description = excluded.description,
+    driver = excluded.driver,
+    default_model_id = excluded.default_model_id,
+    system_prompt = excluded.system_prompt,
+    config = excluded.config,
+    updated_at = current_timestamp;
 
 -- Harness execution state uses application-generated UUIDs and needs no sequence alignment.

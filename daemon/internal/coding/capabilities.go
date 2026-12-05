@@ -13,6 +13,7 @@ import (
 	imagescaler "github.com/fengwk/kk-studio/daemon/internal/coding/image"
 	"github.com/fengwk/kk-studio/daemon/internal/coding/search"
 	"github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
 
 const (
@@ -36,28 +37,25 @@ type arguments struct {
 	IgnoreCase   bool   `json:"ignore_case"`
 }
 
-// Provider supplies the filesystem and in-process search capability handlers.
+// Provider supplies local coding capability handlers.
 type Provider struct {
+	Temp *temp.Manager
 	// LSPStatus reports the available language for the optional fs.read header.
 	LSPStatus func(file string) (language string, available bool)
 }
 
 func (p Provider) Capabilities() map[string]runtime.CapabilityExecutor {
-	read := runtime.CapabilityExecutor(readCapability)
-	if p.LSPStatus != nil {
-		read = func(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
-			return readCapabilityWithLSPStatus(ctx, call, capability, p.LSPStatus)
-		}
-	}
+	agentContext := &agentContextReader{}
 	handlers := map[string]runtime.CapabilityExecutor{
-		"fs.read":          read,
+		"agent.context":    agentContext.execute,
+		"fs.read":          p.readCapability,
 		"fs.write":         writeCapability,
 		"fs.write.preview": previewWriteCapability,
 		"fs.edit":          editCapability,
 		"fs.edit.preview":  editPreviewCapability,
-		"fs.find-files":    findCapability,
-		"fs.grep":          grepCapability,
-		"process.exec":     processCapability,
+		"fs.find-files":    p.findCapability,
+		"fs.grep":          p.grepCapability,
+		"process.exec":     p.processCapability,
 	}
 	for id, handler := range handlers {
 		handler = limitOutput(handler)
@@ -280,7 +278,7 @@ func previewWriteCapability(ctx context.Context, call runtime.CapabilityCall, _ 
 	return runtime.CapabilityResult{CallID: call.InvocationID, Details: json.RawMessage(`{}`), Contents: []runtime.ResultContent{{Type: "json", JSON: mustJSON(review)}}}, nil
 }
 
-func findCapability(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
+func (p Provider) findCapability(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
 	args, err := decodeArguments(call)
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil
@@ -313,10 +311,10 @@ func findCapability(ctx context.Context, call runtime.CapabilityCall, capability
 		}
 		return result, nil
 	}
-	return formatSearchResult(call, capability.Config.DataDir, outcome, args.Limit, "No files matched the glob", "results"), nil
+	return p.formatSearchResult(call, args.Path, outcome, args.Limit, "No files matched the glob", "results"), nil
 }
 
-func grepCapability(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
+func (p Provider) grepCapability(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
 	args, err := decodeArguments(call)
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil
@@ -333,7 +331,7 @@ func grepCapability(ctx context.Context, call runtime.CapabilityCall, capability
 	if strings.ContainsRune(args.Glob, '\u0000') {
 		return errorResult(call.InvocationID, rejectInput("glob must not contain NUL")), nil
 	}
-	outcome, err := search.GrepContext(ctx, args.Path, args.Pattern, args.Literal, args.IgnoreCase, args.Glob, args.Limit)
+	outcome, err := search.GrepContextWithReadLease(ctx, args.Path, args.Pattern, args.Literal, args.IgnoreCase, args.Glob, args.Limit, p.acquireReadPath)
 	if err != nil {
 		result := errorResult(call.InvocationID, classifySearchError(err))
 		if errors.Is(err, context.Canceled) {
@@ -342,24 +340,35 @@ func grepCapability(ctx context.Context, call runtime.CapabilityCall, capability
 		}
 		return result, nil
 	}
-	return formatSearchResult(call, capability.Config.DataDir, outcome, args.Limit, "No matches found", "matches"), nil
+	return p.formatSearchResult(call, p.searchWorkspace(args.Path), outcome, args.Limit, "No matches found", "matches"), nil
 }
 
-func formatSearchResult(call runtime.CapabilityCall, dataDir string, outcome search.SearchOutcome, limit int, emptyText, limitUnit string) runtime.CapabilityResult {
+func (p Provider) searchWorkspace(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	if p.Temp != nil {
+		if cwd, ok := p.Temp.WorkspaceForPath(path); ok {
+			return cwd
+		}
+	}
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		return filepath.Dir(path)
+	}
+	return path
+}
+
+func (p Provider) formatSearchResult(call runtime.CapabilityCall, cwd string, outcome search.SearchOutcome, limit int, emptyText, limitUnit string) runtime.CapabilityResult {
 	text := searchResultText(call, outcome, limit, emptyText, limitUnit)
 	result := textResult(call.InvocationID, text)
 	if exceedsInlineOutput(text) {
-		store, err := TextOutputStoreForDataDir(dataDir)
-		if err != nil {
+		if p.Temp == nil {
 			return errorResult(call.InvocationID, failService("temporary output storage is unavailable"))
 		}
-		spool, err := NewOutputSpool(store, call.InvocationID, defaultCaptureBudget)
-		if err != nil {
-			return errorResult(call.InvocationID, failService("temporary output storage is unavailable"))
-		}
-		spool.Write([]byte(text))
-		result = spool.Finish(false, "")
-		_ = spool.Close()
+		capture := newOutputCapture(p.Temp, cwd, call.InvocationID)
+		defer capture.Close()
+		capture.Write([]byte(text))
+		result = capture.Finish(false, "")
 	}
 	if outcome.StopReason == "TIMED_OUT" {
 		var details map[string]any
@@ -442,7 +451,7 @@ func exceedsInlineOutput(text string) bool {
 	return breaks > inlineOutputLines
 }
 
-func processCapability(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
+func (p Provider) processCapability(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
 	executing := false
 	defer func() {
 		if !executing && capability.ConfirmExecutionExit != nil {
@@ -479,7 +488,7 @@ func processCapability(ctx context.Context, call runtime.CapabilityCall, capabil
 	}
 	args.Workdir = resolvedWorkdir
 	executing = true
-	return ExecuteProcess(ctx, call, capability, args.Command, args.Workdir)
+	return p.executeProcess(ctx, call, capability, args.Command, args.Workdir)
 }
 
 func textResult(id, text string) runtime.CapabilityResult {

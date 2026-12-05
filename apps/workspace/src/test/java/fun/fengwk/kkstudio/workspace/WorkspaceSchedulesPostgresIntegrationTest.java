@@ -37,6 +37,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
@@ -955,6 +956,7 @@ class WorkspaceSchedulesPostgresIntegrationTest {
         WorkspaceScheduleSuspension.class,
         StudioUserLock.class);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
+    context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
     context.registerBean(
         JdbcTransactionManager.class, () -> new JdbcTransactionManager(dataSource));
     context.registerBean(HarnessPlacementQuery.class, () -> mock(HarnessPlacementQuery.class));

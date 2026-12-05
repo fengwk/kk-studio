@@ -1,3 +1,4 @@
+import { Activity } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { IdePaneCloseContext } from './ide-pane-close'
@@ -149,6 +150,30 @@ describe('VsCodePaneRenderer', () => {
     expect(workbench).toHaveAttribute('data-ide-stage', 'ready')
     expect(screen.getByTestId('ide-iframe')).toHaveAttribute('data-ready', 'true')
     expect(container.querySelector('.vscode-loading')).toBeNull()
+  })
+
+  // A pending claim masks but doesn't remove the frame; a hidden Activity still releases a deleted pane.
+  it('retains the same inert frame while reconciling and releases it on actual pane removal while hidden', async () => {
+    const view = makeView({ iframeLoaded: true, workbenchReady: true })
+    const ide = mockWorkspace({ [VIEW_A]: view })
+    const pane = () => <VsCodePaneRenderer space={{} as never} target={{ kind: 'vscode', environmentId: ENV_ID, viewId: VIEW_A }}
+      active replace={vi.fn()} open={vi.fn()} openBeside={vi.fn()} onUnsentChange={vi.fn()} />
+    const { rerender } = render(<Activity mode="visible">{pane()}</Activity>)
+    const iframe = screen.getByTestId('ide-iframe')
+    expect(iframe).not.toHaveAttribute('inert')
+
+    mockWorkspace({ [VIEW_A]: { ...view, status: 'reconciling' } }, { releaseFrame: ide.releaseFrame })
+    rerender(<Activity mode="visible">{pane()}</Activity>)
+    expect(screen.getByTestId('ide-iframe')).toBe(iframe)
+    expect(iframe).toHaveAttribute('inert')
+    expect(iframe).not.toHaveAttribute('data-ready')
+
+    rerender(<Activity mode="hidden">{pane()}</Activity>)
+    expect(screen.getByTestId('ide-iframe')).toBe(iframe)
+    expect(ide.releaseFrame).not.toHaveBeenCalled()
+    rerender(<Activity mode="hidden">{null}</Activity>)
+    await waitFor(() => expect(ide.releaseFrame).toHaveBeenCalledExactlyOnceWith(VIEW_A))
+    expect(iframe).not.toBeInTheDocument()
   })
 
   it('stops spinner on T4 timeout or cookie expiry and allows explicit re-entry without remounting', () => {

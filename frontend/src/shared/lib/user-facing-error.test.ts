@@ -52,6 +52,43 @@ describe('toUserFacingErrorMessage', () => {
     expect(toUserFacingErrorMessage(error)).toBe(en)
   })
 
+  // 测试意图：只有后端实际报告的 Agent 配置重复错误才显示冲突文案；技能格式和缺失错误各自给出本地化验证提示。
+  it.each([
+    [
+      'agent config skills must not contain duplicates: java',
+      '技能名称冲突，请检查勾选项',
+      'Skill names conflict. Check the selected items.',
+    ],
+    [
+      'agent config tools must not contain duplicates: search',
+      '工具名称冲突，请检查勾选项',
+      'Tool names conflict. Check the selected items.',
+    ],
+    [
+      'agent config skills must contain canonical names: Review_Skill',
+      '技能名称须为 1–64 位小写字母或数字，并以单个连字符分隔',
+      'Skill names must be 1–64 lowercase letters or digits, separated by single hyphens.',
+    ],
+    ['agent config skills is required', '请填写技能列表', 'The skill list is required.'],
+  ])('localizes Agent config validation detail: %s', (detail, zh, en) => {
+    const error = new ApiError('Unprocessable Entity', 422, 'validation', undefined, undefined, detail)
+    setLocale('zh-CN')
+    expect(toUserFacingErrorMessage(error)).toBe(zh)
+    setLocale('en-US')
+    expect(toUserFacingErrorMessage(error)).toBe(en)
+  })
+
+  // 测试意图：提及 skills/tools 本身不能误判为重复配置。
+  it('does not classify non-duplicate skill or tool errors as conflicts', () => {
+    setLocale('zh-CN')
+    expect(toUserFacingErrorMessage(new Error('skills are unavailable'))).toBe(
+      '保存失败，请检查必填项后重试',
+    )
+    expect(toUserFacingErrorMessage(new Error('unknown agent tool: search'))).toBe(
+      'unknown agent tool: search',
+    )
+  })
+
   // 测试意图：字段校验失败没有状态码分类，改用后端去敏 detail 命中字段文案。
   it('uses the sanitized detail of a validation failure for field wording', () => {
     const validation = new ApiError(

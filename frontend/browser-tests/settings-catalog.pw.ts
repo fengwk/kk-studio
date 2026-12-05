@@ -112,7 +112,7 @@ function pluginFixture(pluginId: string, name: string): PluginDTO {
     },
     appliedVersion: '1',
     connectionCheckSupported: false,
-    harnessToolNames: ['mavis_asr', 'mavis_extract_web'],
+    pluginToolNames: ['mavis_asr', 'mavis_extract_web'],
     canvasFunctionNames: [],
     applicationError: null,
   }
@@ -125,7 +125,7 @@ function simplePluginFixture(pluginId: string, name: string): PluginDTO {
     ...pluginFixture(pluginId, name),
     authKind: null,
     status: null,
-    harnessToolNames: ['single_tool'],
+    pluginToolNames: ['single_tool'],
   }
 }
 

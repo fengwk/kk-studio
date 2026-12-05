@@ -1,27 +1,19 @@
 package fun.fengwk.kkstudio.plugin.minimaxmavis.tool;
 
 import lombok.extern.slf4j.Slf4j;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.cfg.JsonNodeFeature;
-import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
-import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionContext;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
-import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
-import fun.fengwk.kkstudio.harness.tool.ToolResult;
-import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
+import fun.fengwk.kkstudio.common.schema.InputNormalizer;
+import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
+import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
@@ -40,19 +32,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.Semaphore;
-import java.util.function.Consumer;
 
 /**
- * 单个 MiniMax Mavis 能力对应的模型可见 Tool。
+ * 单个 MiniMax Mavis 能力对应的 PluginTool。
  *
- * <p>定义在启动期从静态资源冻结（名称、描述、schema、超时、side effect），启动不访问 Mavis；每次调用在目录查询与能力请求各自发起前解析凭据，对齐 capability
- * catalog 并发起一次 JSON 请求。所有失败都收敛为确定性错误结果：
+ * <p>名称、描述与 schema 在启动期从静态资源冻结，启动不访问 Mavis；每次调用在目录查询与能力请求各自发起前解析凭据，对齐 capability catalog 并发起一次 JSON
+ * 请求。所有失败都收敛为确定性错误结果：
  *
  * <ul>
  *   <li>凭据不可用 → {@code MAVIS_CREDENTIAL_<REASON>}（不发送本次未获授权的请求）；
- *   <li>catalog 缺少该 endpoint → {@code MAVIS_CAPABILITY_UNAVAILABLE}（不发送能力请求，也不动态改动 Tool 面）；
+ *   <li>catalog 缺少该 endpoint → {@code MAVIS_CAPABILITY_UNAVAILABLE}（不发送能力请求，也不动态改动 PluginTool 集合）；
  *   <li>需要资源/媒体但没有绑定资源网关 → {@code MAVIS_RESOURCE_UNAVAILABLE}（非幂等生成在发送前失败，不消费额度）；
  *   <li>传输或业务失败 → 去敏后的有界错误文本，断连与超时一律报告为 uncertain failure，绝不重放。
  * </ul>
@@ -60,7 +50,7 @@ import java.util.function.Consumer;
  * <p>成功结果只保存稳定内容：纯文本能力返回有界 JSON，媒体能力把第三方临时地址暂存为 Blob 上传引用后再返回。
  */
 @Slf4j
-public final class MiniMaxMavisTool implements Tool {
+public final class MiniMaxMavisTool implements PluginTool {
 
   /** 无凭据行。 */
   private static final String CODE_NOT_CONNECTED = "MAVIS_CREDENTIAL_NOT_CONNECTED";
@@ -92,18 +82,8 @@ public final class MiniMaxMavisTool implements Tool {
   /** 结果是 JSON 内容时的 UTF-8 字节上限；超出即确定性失败，不做静默截断。 */
   private static final int MAX_JSON_RESULT_BYTES = 512 * 1024;
 
-  /** 通用 renderer key：与 MCP 工具一致，插件工具没有专属前端渲染器。 */
-  private static final String RENDERER_KEY = "tool";
-
-  private static final ObjectMapper MAPPER =
-      JsonMapper.builder()
-          // 工具入参是自由 JSON：number 按 BigDecimal 读回，避免 1e309 / 1e-324 或高精度小数在 double 中失真。
-          .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-          .build();
-
   private final MavisCapability capability;
-  private final ToolDescriptor descriptor;
-  private final ToolSideEffect sideEffect;
+  private final Definition definition;
   private final PluginCredentialAccess credentialAccess;
   private final MavisClient client;
   private final MiniMaxMavisCapabilityCache capabilityCache;
@@ -120,38 +100,13 @@ public final class MiniMaxMavisTool implements Tool {
       Semaphore callPermits) {
     this.capability = Objects.requireNonNull(capability, "capability");
     Objects.requireNonNull(definition, "definition");
-    this.sideEffect = sideEffectOf(capability);
-    this.descriptor =
-        new ToolDescriptor(
-            definition.name(),
-            definition.description(),
-            RENDERER_KEY,
-            definition.inputSchema(),
-            sideEffect,
-            capability.requestTimeout());
+    this.definition =
+        new Definition(definition.name(), definition.description(), definition.inputSchema());
     this.credentialAccess = Objects.requireNonNull(credentialAccess, "credentialAccess");
     this.client = Objects.requireNonNull(client, "client");
     this.capabilityCache = Objects.requireNonNull(capabilityCache, "capabilityCache");
     this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
     this.callPermits = Objects.requireNonNull(callPermits, "callPermits");
-  }
-
-  /** 能力到 side effect 的固定映射：搜索、提取、理解、ASR、音色列表与视频查询是只读；生成类是非幂等，断连或超时不得自动重放。 */
-  private static ToolSideEffect sideEffectOf(MavisCapability capability) {
-    return switch (capability) {
-      case WEB_SEARCH,
-          EXTRACT_WEB,
-          IMAGE_SEARCH,
-          REVERSE_IMAGE,
-          UNDERSTAND_IMAGE,
-          UNDERSTAND_AUDIO,
-          UNDERSTAND_VIDEO,
-          ASR,
-          LIST_VOICES,
-          QUERY_VIDEO -> ToolSideEffect.READ_ONLY;
-      case TTS, TTS_BATCH, GENERATE_IMAGE, GENERATE_MUSIC, SUBMIT_VIDEO -> ToolSideEffect
-          .NON_IDEMPOTENT;
-    };
   }
 
   /** 该能力的响应是否承载媒体：生成类与下载/查询类都会把第三方临时地址暂存为 Blob 引用，纯文本能力直接返回有界 JSON。 */
@@ -176,19 +131,9 @@ public final class MiniMaxMavisTool implements Tool {
     };
   }
 
-  public MavisCapability capability() {
-    return capability;
-  }
-
   @Override
-  public ToolDescriptor descriptor() {
-    return descriptor;
-  }
-
-  @Override
-  public ToolRequirements requirements() {
-    // 15 个工具都只依赖 Plugin 自己的远端能力，不绑定任何 Environment。
-    return ToolRequirements.none();
+  public Definition definition() {
+    return definition;
   }
 
   /**
@@ -196,50 +141,47 @@ public final class MiniMaxMavisTool implements Tool {
    * InterruptedException}，调用线程不再等待上游响应。
    */
   @Override
-  public ToolOutcome execute(ToolExecutionRequest request, Consumer<ToolResult> progress)
-      throws InterruptedException {
+  public Result execute(Request request) throws InterruptedException {
     Objects.requireNonNull(request, "request");
-    String toolCallId = request.call().id();
+    String operationId = request.operationId();
 
     JsonNode arguments;
     try {
-      arguments = MAPPER.readTree(request.call().argumentsJson());
-      if (arguments == null || !arguments.isObject()) {
-        throw new IllegalArgumentException("arguments must be a JSON object");
-      }
+      String normalized =
+          InputNormalizer.normalize(request.argumentsJson(), definition.inputSchema());
+      InputValidator.validate(normalized, definition.inputSchema());
+      arguments = JsonValues.readTree(normalized);
       if (requiresGatewayBeforeSend(capability) && !resourceAccess.gatewayBound()) {
-        return failed(
-            toolCallId,
-            CODE_RESOURCE_UNAVAILABLE,
-            "this deployment cannot stage MiniMax Mavis media output");
+        return errorResult(
+            CODE_RESOURCE_UNAVAILABLE, "this deployment cannot stage MiniMax Mavis media output");
       }
       // 资源鉴权身份只来自本次 invocation context：没有它就绝不发送引用会话资源的请求。
-      arguments = resourceAccess.resolveInputs(sessionId(request), arguments);
+      arguments = resourceAccess.resolveInputs(request.sessionId(), arguments);
     } catch (PluginResourceUnavailableException error) {
-      return failed(toolCallId, CODE_RESOURCE_UNAVAILABLE, error.getMessage());
-    } catch (JacksonException | IllegalArgumentException error) {
-      return failed(toolCallId, CODE_CALL_FAILED, "invalid tool arguments");
+      return errorResult(CODE_RESOURCE_UNAVAILABLE, error.getMessage());
+    } catch (IllegalArgumentException error) {
+      return errorResult(CODE_CALL_FAILED, "invalid tool arguments");
     }
 
     if (!callPermits.tryAcquire()) {
       // 并发上限已满时既没有发出请求也没有产生副作用，因此是确定性的、可安全重试的失败。
-      return failed(toolCallId, CODE_CALL_FAILED, "MiniMax Mavis call could not be scheduled");
+      return errorResult(CODE_CALL_FAILED, "MiniMax Mavis call could not be scheduled");
     }
     try {
-      return new ToolOutcome(invoke(arguments, toolCallId));
+      return invoke(arguments, operationId);
     } catch (PluginCredentialUnavailableException error) {
       interruptIfRequested();
-      return failed(toolCallId, codeFor(error.reason()), credentialDetail(error.reason()));
+      return errorResult(codeFor(error.reason()), credentialDetail(error.reason()));
     } catch (PluginResourceUnavailableException error) {
       interruptIfRequested();
-      return failed(toolCallId, CODE_RESOURCE_UNAVAILABLE, error.getMessage());
+      return errorResult(CODE_RESOURCE_UNAVAILABLE, error.getMessage());
     } catch (MavisException error) {
       interruptIfRequested();
-      return failed(toolCallId, CODE_CALL_FAILED, error.getMessage());
+      return errorResult(CODE_CALL_FAILED, error.getMessage());
     } catch (RuntimeException error) {
       interruptIfRequested();
       log.debug("MiniMax Mavis tool call failed unexpectedly", error);
-      return failed(toolCallId, CODE_CALL_FAILED, "MiniMax Mavis call failed");
+      return errorResult(CODE_CALL_FAILED, "MiniMax Mavis call failed");
     } finally {
       callPermits.release();
     }
@@ -252,13 +194,7 @@ public final class MiniMaxMavisTool implements Tool {
     }
   }
 
-  /** 调用上下文里冻结的会话 id；框架直调（无 context）时为空。 */
-  private static UUID sessionId(ToolExecutionRequest request) {
-    ToolExecutionContext context = request.context();
-    return context == null ? null : context.sessionId();
-  }
-
-  private ToolResult invoke(JsonNode arguments, String toolCallId) {
+  private Result invoke(JsonNode arguments, String operationId) {
     // 等待缓存锁期间凭据可能被撤销；取得同一锁后才解析，避免目录请求沿用等待前的许可。
     MavisCapabilityCatalog catalog;
     synchronized (capabilityCache) {
@@ -272,7 +208,6 @@ public final class MiniMaxMavisTool implements Tool {
     }
     if (!catalog.supports(capability)) {
       return errorResult(
-          toolCallId,
           CODE_CAPABILITY_UNAVAILABLE,
           "the MiniMax Mavis gateway no longer offers " + capability.endpoint());
     }
@@ -289,12 +224,12 @@ public final class MiniMaxMavisTool implements Tool {
     if (stagesMedia(capability)) {
       // 媒体暂存的每次 GET/PUT 都重新检查同一认证作用域。
       List<ResourceRef> staged =
-          resourceAccess.stageOutputs(payload, capability, toolCallId, credentialAccess::resolve);
+          resourceAccess.stageOutputs(payload, capability, operationId, credentialAccess::resolve);
       if (!staged.isEmpty()) {
-        return stagedResult(toolCallId, staged);
+        return stagedResult(staged);
       }
     }
-    return jsonResult(toolCallId, payload);
+    return jsonResult(payload);
   }
 
   /**
@@ -316,32 +251,26 @@ public final class MiniMaxMavisTool implements Tool {
         payload.clientUuid());
   }
 
-  private static ToolResult stagedResult(String toolCallId, List<ResourceRef> staged) {
+  private static Result stagedResult(List<ResourceRef> staged) {
     List<ResultContent> contents = new ArrayList<>(staged.size());
     for (ResourceRef ref : staged) {
       contents.add(new ResourceResultContent(ref));
     }
-    return new ToolResult(toolCallId, contents, false, "{\"mediaCount\":" + staged.size() + "}");
+    return new Result(contents, false, "{\"mediaCount\":" + staged.size() + "}");
   }
 
-  private static ToolResult jsonResult(String toolCallId, JsonNode payload) {
+  private static Result jsonResult(JsonNode payload) {
     String json = payload.toString();
     if (json.getBytes(StandardCharsets.UTF_8).length > MAX_JSON_RESULT_BYTES) {
       return errorResult(
-          toolCallId,
-          CODE_RESPONSE_TOO_LARGE,
-          "MiniMax Mavis response exceeds the tool result budget");
+          CODE_RESPONSE_TOO_LARGE, "MiniMax Mavis response exceeds the tool result budget");
     }
-    return new ToolResult(toolCallId, List.of(new JsonResultContent(json)), false, "{}");
+    return new Result(List.of(new JsonResultContent(json)), false, "{}");
   }
 
-  private static ToolResult errorResult(String toolCallId, String code, String detail) {
+  private static Result errorResult(String code, String detail) {
     String message = detail == null || detail.isBlank() ? code : code + ": " + detail;
-    return ToolResult.error(toolCallId, message);
-  }
-
-  private static ToolOutcome failed(String toolCallId, String code, String detail) {
-    return new ToolOutcome(errorResult(toolCallId, code, detail));
+    return Result.failure(message);
   }
 
   private static String codeFor(PluginCredentialUnavailableReason reason) {

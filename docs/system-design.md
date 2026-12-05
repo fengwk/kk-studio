@@ -20,10 +20,10 @@ harness 只提供执行引擎与能力契约，平台实现持久化与宿主适
 | L4 产品 | [`apps/canvas/spi`](../apps/canvas/spi/pom.xml) | 画布函数 SPI，插件只依赖它 |
 | L4 产品 | [`apps/canvas/runtime`](../apps/canvas/runtime/pom.xml) | 画布领域、typed command、持久化、Function Run、HTTP 接口、DTO 与版本通知 |
 | L4 产品 | [`apps/ide`](../apps/ide/pom.xml) | IDE 视图与数据面、浏览器使用身份、跨节点路由、HTTP 接口与 DTO |
-| 插件 | [`plugins`](../plugins/pom.xml) | 构建期插件：Agent 工具与画布函数 |
+| 插件 | [`plugins`](../plugins/pom.xml) | 构建期插件：独立 PluginTool 与画布函数 |
 | L3 平台 | [`platform/runtime`](../platform/runtime/pom.xml) | 目录、资源存储、环境、插件宿主、设置、配置同步、交互待办（含无产品页的独立 Agent 任务）、通知、会话归属 SPI、跨节点设施、平台与 Harness 的 HTTP 接口及 DTO，以及 harness 端口实现与引擎存储适配 |
 | L3 平台 | [`platform/daemon-server`](../platform/daemon-server/pom.xml) | Daemon 控制协议、会话与租约、调用裁决、资源票据、数据面隧道、IDE 与更新协调；实现 harness 的能力调用端口 |
-| L3 平台 | [`platform/plugin-api`](../platform/plugin-api/pom.xml) | 插件 SPI：身份、配置、凭据、资源、Harness 贡献与按类型返回的产品贡献 |
+| L3 平台 | [`platform/plugin-api`](../platform/plugin-api/pom.xml) | 插件 SPI：身份、配置、凭据、资源、独立 PluginTool 与按类型返回的产品贡献 |
 | L2 harness | [`harness/runtime`](../harness/runtime/pom.xml) | Agent 内核：公开的命令、查询与订阅，SPI 端口，工具与贡献契约，内置工具，提示词渲染，Thread 与 Tool 处理器，执行退出账本 |
 | L2 harness | [`harness/agent-builtin`](../harness/agent-builtin/pom.xml) | 内置 Driver 的回合执行、请求冻结、流式与重试、模型组与自动压缩；只声明存储端口，不含 SQL |
 | L2 harness | [`harness/environment`](../harness/environment/pom.xml) | `EnvironmentId`、能力目录与能力调用端口 |
@@ -44,8 +44,8 @@ harness 只提供执行引擎与能力契约，平台实现持久化与宿主适
 3. 平台业务服务、产品与插件不直接 SQL 访问引擎状态表，不使用 `HarnessStore`，不写只供内部使用的命令，不向
    system prompt 注入内容。引擎状态表的 SQL 只属于平台的引擎存储适配包，并按内核与各 Driver 分包隔离。
 4. 平台需要产品参与时由平台定义 SPI、产品实现（资源放置与成员查询 `ResourceOwnership`）；产品的扩展点由产品定义 SPI
-   （画布函数）。插件宿主只管理插件生命周期并按类型转交贡献，不解读贡献内容。
-5. 扩展点归消费它的一方：工具与 Contributor 契约在 harness，插件身份、配置与凭据在 `platform/plugin-api`，
+   （画布函数）。插件宿主只管理插件生命周期并按类型转交产品贡献，不解读其内容；插件工具使用平台定义的独立 `PluginTool` 契约，不进入 Harness 工具目录。
+5. 扩展点归消费它的一方：Harness 工具与 Contributor 契约在 harness，插件身份、配置、凭据与独立 `PluginTool` 在 `platform/plugin-api`，
    画布函数 SPI 在 Canvas。
 6. 表与通知通道只由归属模块访问和定义；依赖 `work` 的模块可以只读 join `durable_work`。产品表只引用 harness
    的公开身份（Session、Thread）。
@@ -292,8 +292,7 @@ Workspace 拥有空间、成员与目录，Session 和 Canvas 通过 `workspace_
 
 插件是构建期 JAR，[`web`](../web/pom.xml) 的 runtime 依赖决定发行物包含哪些插件，Spring Boot
 auto-configuration 注册安装定义。`Plugin` 声明身份、配置 Schema、认证形态与实例构建；`PluginInstance`
-暴露 `harnessContributors()` 与按类型读取产品贡献的 `contributions(Class<T>)`——画布函数这类贡献类型属于
-Canvas，平台只按类型转交。凭据经 `PluginCredentialAccess` 在上游失败时作废，资源经 `PluginResourceGateway`
+通过 `contributions(Class<T>)` 按类型提供能力：插件工具是独立 `PluginTool`，画布函数等产品贡献由对应产品模块定义，平台只按类型转交。插件工具由宿主按 plugin ID 列出和执行，不注册为 Harness Contributor，也不进入 Harness 模型工具目录。凭据经 `PluginCredentialAccess` 在上游失败时作废，资源经 `PluginResourceGateway`
 读取，提示词资源经 `PluginPromptContent` 提供。插件与宿主同进程、拥有相同 JVM 权限，部署者须信任其代码。完整
 契约见 [Platform Plugin API](modules/platform-plugin-api.md)。
 
@@ -330,8 +329,8 @@ command 与幂等键、资源 pin、`CANVAS_RUN` Work 与版本通知，并按�
 WebSocket 隧道）、浏览器会话与使用身份、跨节点路由，以及 IDE 的 HTTP 接口与 DTO；`web` 只保留组合装配与全局
 错误映射。视图生命周期、64 个视图上限与 revision/绑定 epoch 见下文[IDE 服务](#ide-服务)与 [IDE](modules/ide.md)。
 
-**插件**：构建期注册安装定义与配置 Schema，实例按类型交出 Harness 贡献与产品贡献；插件目录快照在启动时校验依赖
-与名称并冻结，失败候选释放资源。宿主 MCP 由 Daemon 管理，并通过 `kk-cli mcp` 调用；Studio 不负责连接 MCP Server。
+**插件**：构建期注册安装定义与配置 Schema，实例按类型交出独立插件工具与产品贡献；插件目录快照在启动时校验产品目录依赖
+与名称并冻结，失败候选释放资源。
 
 ## 环境与 Daemon
 
@@ -366,9 +365,9 @@ Envelope 成帧，消息类型覆盖 `READY`、`HEARTBEAT`、`INVOKE`、`STARTED
 `UPDATE`、`UPDATE_RESULT`、`IDE_COMMAND`、`IDE_RESULT`、`IDE_LEASE`、`SETTINGS`、`ENVIRONMENT_CONFIG`、
 `RUNTIME_STATUS`、`ERROR`。
 
-能力目录由 harness 定义、Daemon 实现，共 11 项：`FS_READ`、`FS_WRITE`、`FS_EDIT`、`FS_EDIT_PREVIEW`、
-`FS_WRITE_PREVIEW`、`PROCESS_EXEC`、`FS_GREP`、`FS_FIND_FILES` 和三个 LSP 能力。
-`FS_EDIT_PREVIEW` 与 `FS_WRITE_PREVIEW` 只供内部调用，其余 9 项映射为模型工具。
+能力目录由 harness 定义、Daemon 实现，共 12 项：`FS_READ`、`FS_WRITE`、`FS_EDIT`、`FS_EDIT_PREVIEW`、
+`FS_WRITE_PREVIEW`、`PROCESS_EXEC`、`FS_GREP`、`FS_FIND_FILES`、三个 LSP 能力与 `AGENT_CONTEXT`。
+`FS_EDIT_PREVIEW`、`FS_WRITE_PREVIEW` 和 `AGENT_CONTEXT` 只供内部调用，其余 9 项映射为模型工具。
 每个能力带输入 Schema 与默认超时，需要 `workdir` 的能力只从参数里取目录。
 调用契约区分「发送前一定未执行」（Busy、Unavailable）与「可能已被接受」（SendUncertain，禁止重放），成功启动后
 事件流严格是若干 partial 加一次 terminal，迟到事件静默丢弃。完整协议与租约见

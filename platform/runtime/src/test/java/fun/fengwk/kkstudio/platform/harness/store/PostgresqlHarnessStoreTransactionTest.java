@@ -126,7 +126,9 @@ class PostgresqlHarnessStoreTransactionTest {
         new PostgresqlBuiltinHarnessStore(
             PostgresqlHarnessStoreFixture.dataSource(),
             new DataSourceTransactionManager(PostgresqlHarnessStoreFixture.dataSource()),
-            () -> null);
+            () -> null,
+            PostgresqlHarnessStoreFixture.notificationBus(
+                PostgresqlHarnessStoreFixture.dataSource()));
     assertThrows(
         IllegalStateException.class,
         () -> nullGeneratorStore.transaction(HarnessStore.Transaction::nextId));
@@ -428,17 +430,31 @@ class PostgresqlHarnessStoreTransactionTest {
         new DataSourceTransactionManager(PostgresqlHarnessStoreFixture.dataSource());
     assertThrows(
         NullPointerException.class,
-        () -> new PostgresqlBuiltinHarnessStore(null, transactionManager, () -> UUID.randomUUID()));
+        () ->
+            new PostgresqlBuiltinHarnessStore(
+                null,
+                transactionManager,
+                () -> UUID.randomUUID(),
+                PostgresqlHarnessStoreFixture.notificationBus(
+                    PostgresqlHarnessStoreFixture.dataSource())));
     assertThrows(
         NullPointerException.class,
         () ->
             new PostgresqlBuiltinHarnessStore(
-                PostgresqlHarnessStoreFixture.dataSource(), null, () -> UUID.randomUUID()));
+                PostgresqlHarnessStoreFixture.dataSource(),
+                null,
+                () -> UUID.randomUUID(),
+                PostgresqlHarnessStoreFixture.notificationBus(
+                    PostgresqlHarnessStoreFixture.dataSource())));
     assertThrows(
         NullPointerException.class,
         () ->
             new PostgresqlBuiltinHarnessStore(
-                PostgresqlHarnessStoreFixture.dataSource(), transactionManager, null));
+                PostgresqlHarnessStoreFixture.dataSource(),
+                transactionManager,
+                null,
+                PostgresqlHarnessStoreFixture.notificationBus(
+                    PostgresqlHarnessStoreFixture.dataSource())));
   }
 
   private static void await(CountDownLatch latch) {

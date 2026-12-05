@@ -71,7 +71,7 @@ function WorkspaceAccess({ userId, admin, expired }: { userId: string; admin: bo
     if (expired) return
     const check = sequence.current + 1
     sequence.current = check
-    setMembership(previous => previous.status === 'failed' ? { ...previous, status: 'checking' } : previous)
+    setMembership(previous => previous.status === 'checking' ? previous : { ...previous, status: 'checking' })
     // Only the latest successful read can authorize a workspace, not the shared query cache.
     await query.cancelQueries({ queryKey: workspaceKeys.spaces(userId), exact: true })
     if (check !== sequence.current) return
@@ -100,8 +100,8 @@ function WorkspaceAccess({ userId, admin, expired }: { userId: string; admin: bo
   }, [expired, query, refreshMembership, userId])
   useEffect(() => {
     function onVisibilityChange() {
-      setMembership(previous => previous.status === 'checking' ? previous : { ...previous, status: 'checking' })
       if (document.visibilityState === 'visible') void refreshMembership()
+      else setMembership(previous => previous.status === 'checking' ? previous : { ...previous, status: 'checking' })
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => { document.removeEventListener('visibilitychange', onVisibilityChange) }

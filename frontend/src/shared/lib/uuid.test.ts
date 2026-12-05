@@ -17,10 +17,9 @@ describe('createUuid', () => {
     }
   })
 
-  it('falls back to getRandomValues with the same canonical form when randomUUID is unavailable', () => {
-    // Node/jsdom 均提供 randomUUID；显式移除以强制走 v4 fallback。
+  it('falls back to getRandomValues when randomUUID and subtle are unavailable', () => {
+    // 局域网 HTTP 页面缺少 randomUUID/subtle 时仍使用 Web Crypto 可用的 getRandomValues。
     vi.stubGlobal('crypto', {
-      ...crypto,
       randomUUID: undefined,
       getRandomValues: crypto.getRandomValues.bind(crypto),
     })

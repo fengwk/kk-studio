@@ -15,6 +15,7 @@ func TestSchemas_DeclareEveryCapability(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
+		"agent.context",
 		"fs.edit", "fs.edit.preview", "fs.find-files", "fs.grep", "fs.read", "fs.write", "fs.write.preview",
 		"lsp.goto-definition", "lsp.java-decompile", "lsp.workspace-symbols", "process.exec",
 	}
@@ -34,7 +35,7 @@ func TestSchemas_DeclareEveryCapability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(declarations) != len(want) || declarations[0].ID != "fs.edit" {
+	if len(declarations) != len(want) || declarations[0].ID != "agent.context" {
 		t.Fatalf("declaration set=%v", declarations)
 	}
 	if _, err := Declare(map[string]runtime.CapabilityExecutor{"missing": func(context.Context, runtime.CapabilityCall, runtime.CapabilityContext) (runtime.CapabilityResult, error) {

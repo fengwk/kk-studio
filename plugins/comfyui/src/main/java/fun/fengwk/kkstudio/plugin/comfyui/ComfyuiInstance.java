@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.plugin.comfyui;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
@@ -18,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * ComfyUI 插件的运行期实例：按一次配置装配一个共享客户端与每个冻结工作流各自的 adapter。
  *
- * <p>实例拥有它创建的客户端；{@link #close()} 幂等释放自身资源，绝不关闭注入的宿主资源。停用或没有工作流时不贡献任何能力，也不贡献 Harness Contributor。
+ * <p>实例拥有它创建的客户端；{@link #close()} 幂等释放自身资源，绝不关闭注入的宿主资源。停用或没有工作流时不贡献任何能力。
  */
 final class ComfyuiInstance implements PluginInstance {
 
@@ -92,11 +91,6 @@ final class ComfyuiInstance implements PluginInstance {
       client.close();
       throw error;
     }
-  }
-
-  @Override
-  public List<HarnessContributor> harnessContributors() {
-    return List.of();
   }
 
   @Override

@@ -2,11 +2,11 @@
 
 [系统设计](system-design.md)描述模块应该负责什么。修改跨模块行为时，优先看两件事：一个模块能否改变另一个模块的对外行为，以及二者是否必须共享同一笔事务。包的行数和双向导入可以帮助定位，不能单独回答这两个问题。
 
-## 一处已影响行为的接线
+## 通知提示与调度边界
 
-Workspace 要求重新处理一个**已经到期**的 `SCHEDULE` 时，[Work 存储](../work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java)会在写事务中发送带类型的 PostgreSQL 通知；例如，节点归还一个尚未开工的到期任务。[Web 分发](../web/src/main/java/fun/fengwk/kkstudio/web/events/ApplicationEventConfiguration.java)只单独识别 `CANVAS_RUN`，其余通知唤醒 Harness。LISTEN 重连也只补唤醒 Canvas 和 Harness。两条路径都漏了 Schedule。
+[Durable Work](modules/work.md#唤醒)通过事务感知的 `NotificationBus` 发布到期 Work 提示：payload 是 Work 类型，当前 `THREAD` / `TOOL` / `MODEL` 由 Harness 处理，`CANVAS_RUN` 由 Canvas 处理，`SCHEDULE` 由当前 Workspace 定时调度器处理；未知类型忽略。LISTEN 重连时唤醒所有已装配调度器，周期 poll 继续运行。提示在事务提交后发送，但属于尽力通知，不保证发现静默丢失；任务事实仍由数据库 Work 行保存。
 
-丢的是低延迟唤醒，不是任务。Harness 只领取自己注册的类型；[Schedule 调度器](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/ScheduleDispatcher.java)仍按一秒间隔扫描自己的持久任务。未来排期在时钟到点时本来就不产生通知。修复的验收条件是：`SCHEDULE` 通知只唤醒 Schedule，重连唤醒全部调度器；仅验证“任务最终执行”无法发现接错。
+总线统一接收控制类通知。系统设置、Environment、Plugin 配置以及 Workspace / Canvas 失效由各自的写入事务直接发出 PostgreSQL 通知。
 
 ## 切换浏览器标签会重载 IDE 文档
 
@@ -23,7 +23,7 @@ Workspace 要求重新处理一个**已经到期**的 `SCHEDULE` 时，[Work 存
 | Catalog 与 Harness | [组冷却仓储](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/GroupCooldownRepository.java)接收通用事务，却只接受具体的 PostgreSQL Harness 事务。模型组需要与执行共用连接、时钟和版本锁；需要保留的是这些语义，而不是 Catalog 对该事务类的类型断言。 |
 | Catalog 与 Workspace | [删除 Agent](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentService.java)按三个 Workspace 外键名把数据库拒绝映射为资源占用。即使引用关系不变，单独改约束名也会让本应返回的 409 变成未处理异常。调整映射不能去掉数据库对并发删除的保护。 |
 | Driver 与内核 | [Driver 回调](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/driver/AgentDriver.java)同时收到 `DriverCommit` 和完整事务；[Builtin 响应写入](../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelOutcomeAppender.java)直接通过事务插入公共 Entry。两条入口在同一事务内，提交接口本身却无法限制写入范围。注册表可容纳多个 Driver；[生产 PostgreSQL Store](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlHarnessStore.java)只装配一个 Driver 私有存储工厂。 |
-| 插件 SPI 与纯 Canvas 插件 | [PluginInstance](../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginInstance.java)强制暴露 Harness 类型。Media、OpenCLI、ComfyUI 没有 Agent 工具，仍直接依赖 Harness Runtime 并[返回空列表](../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/MediaInstance.java)。这增加编译依赖，不是运行时性能结论。 |
+| 插件 SPI 与 Harness 解耦 | [PluginInstance](../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginInstance.java)通过类型化贡献提供独立 `PluginTool` 与产品能力，不依赖 Harness Runtime。Media、OpenCLI、ComfyUI 只声明其 Canvas 能力；MiniMax Mavis 的 PluginTool 由平台按插件 ID 管理，不并入 Harness Contributor 目录。 |
 | SQL 与表归属门禁 | [仓库检查](../scripts/dev/verify/repository/check.mjs)把 `environment*` 的读写放给整个 Platform Runtime；`durable_work` 则登记在 Harness 适配包，扫描范围没有纳入真正执行写入的 `work` 模块。环境亲和性 claim 需要在同一条 SQL 内读取 `environment_connection`，这个只读例外不需要跨包写权限。 |
 
 ## 如何解读依赖图

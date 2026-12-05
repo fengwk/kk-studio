@@ -196,11 +196,11 @@ class PermissionEvaluatorTest {
   }
 
   /**
-   * path pattern 使用 JGit gitignore 语义：`*` 不跨 `/`、`**` 跨层级、basename 任意层级、leading `/` 锚定、directory
-   * rule 覆盖 descendant。
+   * Path patterns use segment-aware wildcards, match basenames at any depth, anchor
+   * slash-containing rules at the root, and let directory rules cover descendants.
    */
   @Test
-  void appliesJGitGitignorePathSemantics() {
+  void appliesPathPatternSemantics() {
     assertEquals(
         PermissionAction.ASK, evaluate(WRITE, "{\"path\":\"docs/deep/a.md\"}", deny("docs/*.md")));
     assertEquals(

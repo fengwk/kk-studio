@@ -27,14 +27,14 @@ const (
 	streamBufferBytes = 32 * 1024
 )
 
-// ExecuteProcess runs the supplied shell command under native process-tree supervision.
-func ExecuteProcess(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext, command, workdir string) (runtime.CapabilityResult, error) {
+// executeProcess runs the supplied shell command under native process-tree supervision.
+func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext, command, workdir string) (runtime.CapabilityResult, error) {
 	executionExited := true
-	var spool *OutputSpool
+	var capture *outputCapture
 	defer func() {
 		closeProcessOutputBeforeExitConfirmation(func() {
-			if spool != nil {
-				_ = spool.Close()
+			if capture != nil {
+				capture.Close()
 			}
 		}, executionExited, capability.ConfirmExecutionExit)
 	}()
@@ -50,14 +50,10 @@ func ExecuteProcess(ctx context.Context, call runtime.CapabilityCall, capability
 	if capability.Processes == nil {
 		return errorResult(call.InvocationID, failServiceUnavailable("process supervisor is unavailable")), nil
 	}
-	store, err := TextOutputStoreForDataDir(capability.Config.DataDir)
-	if err != nil {
+	if p.Temp == nil {
 		return errorResult(call.InvocationID, failServiceUnavailable("temporary output storage is unavailable")), nil
 	}
-	spool, err = NewOutputSpool(store, call.InvocationID, defaultCaptureBudget)
-	if err != nil {
-		return errorResult(call.InvocationID, failServiceUnavailable("temporary output storage is unavailable")), nil
-	}
+	capture = newOutputCapture(p.Temp, workdir, call.InvocationID)
 	process, err := capability.Processes.Start(ctx, processSpec(capability.Config.BashExecutable, command, workdir))
 	if err != nil {
 		executionExited = !errors.Is(err, native.ErrScopeNotConverged)
@@ -67,11 +63,11 @@ func ExecuteProcess(ctx context.Context, call runtime.CapabilityCall, capability
 		return errorResult(call.InvocationID, failRun(err.Error(), "FAILED")), nil
 	}
 	executionExited = false
-	run := &processRun{ctx: ctx, process: process, spool: spool, terminate: terminateOnce(process)}
+	run := &processRun{ctx: ctx, process: process, capture: capture, terminate: terminateOnce(process)}
 	run.collect(call, capability.Progress)
 	executionExited = run.exited()
 	if run.readErr != nil && ctx.Err() == nil {
-		return streamFailureResult(spool), nil
+		return streamFailureResult(capture), nil
 	}
 	if run.terminationErr != nil {
 		return errorResult(call.InvocationID, failRun("the process scope did not converge; processes may still be running", "FAILED")), nil
@@ -79,7 +75,7 @@ func ExecuteProcess(ctx context.Context, call runtime.CapabilityCall, capability
 	if run.waitErr != nil && ctx.Err() == nil {
 		return errorResult(call.InvocationID, failRun(run.waitErr.Error(), "FAILED")), nil
 	}
-	return exitResult(call, spool, run), nil
+	return exitResult(call, capture, run), nil
 }
 
 // processSpec wraps the command so that it starts in workdir under the configured shell.
@@ -95,7 +91,7 @@ func processSpec(bashExecutable *string, command, workdir string) native.Process
 type processRun struct {
 	ctx       context.Context
 	process   native.ManagedProcess
-	spool     *OutputSpool
+	capture   *outputCapture
 	terminate func() error
 	exitedAt  atomic.Bool
 	// readErr joins the stream failures that were not caused by the wait itself.
@@ -140,10 +136,10 @@ func (r *processRun) collect(call runtime.CapabilityCall, progress runtime.Progr
 			for {
 				n, readErr := stream.Read(buffer)
 				if n > 0 {
-					r.spool.Write(buffer[:n])
+					r.capture.Write(buffer[:n])
 					emitter.Write(buffer[:n])
-					if r.spool.IsCaptureTruncated() && truncationReported.CompareAndSwap(false, true) {
-						emitter.Snapshot(r.spool.CaptureTruncatedTailPreview())
+					if r.capture.IsCaptureTruncated() && truncationReported.CompareAndSwap(false, true) {
+						emitter.Snapshot(r.capture.CaptureTruncatedTailPreview())
 					}
 				}
 				if readErr != nil {
@@ -197,8 +193,8 @@ func terminateOnce(process native.ManagedProcess) func() error {
 }
 
 // streamFailureResult reports output that could not be read even though the process exited.
-func streamFailureResult(spool *OutputSpool) runtime.CapabilityResult {
-	result := spool.Finish(true, "")
+func streamFailureResult(capture *outputCapture) runtime.CapabilityResult {
+	result := capture.Finish(true, "")
 	result.Error = true
 	result.Contents[0].Text += "\n\n" + guideText("the process output stream failed while reading", "FAILED", verifyEffectNextAction)
 	var details map[string]any
@@ -212,9 +208,9 @@ func streamFailureResult(spool *OutputSpool) runtime.CapabilityResult {
 }
 
 // exitResult reports how the process ended: its outcome note, exit code or signal.
-func exitResult(call runtime.CapabilityCall, spool *OutputSpool, run *processRun) runtime.CapabilityResult {
+func exitResult(call runtime.CapabilityCall, capture *outputCapture, run *processRun) runtime.CapabilityResult {
 	outcome := run.outcome(call)
-	result := spool.Finish(outcome.failed, outcome.note)
+	result := capture.Finish(outcome.failed, outcome.note)
 	var details map[string]any
 	if err := json.Unmarshal(result.Details, &details); err != nil {
 		details = make(map[string]any)
