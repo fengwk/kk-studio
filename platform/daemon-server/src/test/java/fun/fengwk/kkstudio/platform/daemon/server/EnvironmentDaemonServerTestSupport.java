@@ -21,6 +21,10 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
+import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
+import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentAgentTurnStreams;
+import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
+import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Architecture;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Cancelled;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Completed;
@@ -35,6 +39,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.HostInfo;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.OperatingSystem;
@@ -914,9 +919,72 @@ final class EnvironmentDaemonServerTestSupport {
     }
   }
 
+  static final class TestAgentTurnStreams
+      implements EnvironmentIdeStream, EnvironmentAgentTurnStreams {
+    @Override
+    public DaemonConnectionIdentity identity() {
+      return new DaemonConnectionIdentity(ENVIRONMENT_ID, INSTANCE_ID);
+    }
+
+    @Override
+    public Exchange open(IdeStreamOpen request) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public AgentTurnSubscription openAgentTurn(AgentTurnOpen open) {
+      return new TestAgentTurnSubscription(open);
+    }
+  }
+
+  private static final class TestAgentTurnSubscription implements AgentTurnSubscription {
+    private final AgentTurnEvent event;
+    private long acknowledgedCursor;
+    private boolean closed;
+
+    private TestAgentTurnSubscription(AgentTurnOpen open) {
+      event =
+          AgentTurnEvent.newBuilder()
+              .setTurnId(open.getTurnId())
+              .setStreamEpoch(open.getStreamEpoch())
+              .setCursor(open.getCommittedCursor() + 1)
+              .setRuntimeEventJson("{}")
+              .build();
+      acknowledgedCursor = open.getCommittedCursor();
+    }
+
+    @Override
+    public AgentTurnEvent readEvent() {
+      if (closed) {
+        throw new IllegalStateException("subscription closed");
+      }
+      return event;
+    }
+
+    @Override
+    public void acknowledge(long committedCursor) {
+      acknowledgedCursor = committedCursor;
+    }
+
+    @Override
+    public long receivedCursor() {
+      return event.getCursor();
+    }
+
+    @Override
+    public long acknowledgedCursor() {
+      return acknowledgedCursor;
+    }
+
+    @Override
+    public void close() {
+      closed = true;
+    }
+  }
+
   static final class FakeControlChannel implements DaemonControlChannel {
 
-    final EnvironmentIdeStream ideStream = null;
+    final EnvironmentIdeStream ideStream = new TestAgentTurnStreams();
     private final String connectionId;
     private final List<Envelope> envelopes = new CopyOnWriteArrayList<>();
     private volatile boolean open = true;

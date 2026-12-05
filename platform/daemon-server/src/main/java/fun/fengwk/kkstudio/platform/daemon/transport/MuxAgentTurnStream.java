@@ -1,0 +1,155 @@
+package fun.fengwk.kkstudio.platform.daemon.transport;
+
+import com.google.protobuf.InvalidProtocolBufferException;
+
+import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxSession;
+import fun.fengwk.kkstudio.mux.MuxStream;
+import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
+import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnAck;
+import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
+import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Length-prefixed AgentTurn event stream; received events are committed only by explicit ACK. */
+final class MuxAgentTurnStream implements AgentTurnSubscription {
+  private static final int MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+  private static final int MAX_OPEN_BYTES = 1024;
+
+  private final MuxStream stream;
+  private final String turnId;
+  private final String streamEpoch;
+  private final Object readLock = new Object();
+  private final Object writeLock = new Object();
+  private final AtomicBoolean closed = new AtomicBoolean();
+  private volatile long receivedCursor;
+  private volatile long acknowledgedCursor;
+
+  private MuxAgentTurnStream(MuxStream stream, AgentTurnOpen open) throws IOException {
+    this.stream = stream;
+    turnId = open.getTurnId();
+    streamEpoch = open.getStreamEpoch();
+    receivedCursor = open.getCommittedCursor();
+    acknowledgedCursor = receivedCursor;
+    if (stream.awaitAcknowledgment().length != 0) {
+      throw new IOException("AgentTurn OPEN_ACK must be empty");
+    }
+  }
+
+  /** Opens a Studio-initiated agent-turn stream at priority 1. */
+  static MuxAgentTurnStream open(MuxSession session, AgentTurnOpen open) throws IOException {
+    Objects.requireNonNull(session, "session");
+    Objects.requireNonNull(open, "open");
+    if (open.getTurnId().isBlank()
+        || open.getExecutionId().isBlank()
+        || open.getStreamEpoch().isBlank()
+        || open.getSerializedSize() > MAX_OPEN_BYTES
+        || !open.getUnknownFields().asMap().isEmpty()) {
+      throw new IllegalArgumentException("AgentTurnOpen identity or size is invalid");
+    }
+    MuxStream stream = session.open("agent-turn", 1, open.toByteArray());
+    try {
+      return new MuxAgentTurnStream(stream, open);
+    } catch (IOException | RuntimeException error) {
+      stream.reset(MuxException.CANCEL, "invalid agent-turn OPEN_ACK");
+      throw error;
+    }
+  }
+
+  /** Reads and verifies the next consecutive event without acknowledging it. */
+  public AgentTurnEvent readEvent() throws IOException {
+    synchronized (readLock) {
+      ensureOpen();
+      DataInputStream input = new DataInputStream(stream.input());
+      int length = input.readInt();
+      if (length < 1 || length > MAX_MESSAGE_BYTES) {
+        throw new IOException("Invalid AgentTurnEvent length");
+      }
+      byte[] bytes = input.readNBytes(length);
+      if (bytes.length != length) {
+        throw new EOFException("Truncated AgentTurnEvent");
+      }
+      AgentTurnEvent event;
+      try {
+        event = AgentTurnEvent.parseFrom(bytes);
+      } catch (InvalidProtocolBufferException error) {
+        throw new IOException("Invalid AgentTurnEvent protobuf", error);
+      }
+      if (!event.getUnknownFields().asMap().isEmpty()
+          || !turnId.equals(event.getTurnId())
+          || !streamEpoch.equals(event.getStreamEpoch())
+          || receivedCursor == -1L
+          || event.getCursor() != receivedCursor + 1
+          || event.getBodyCase() == AgentTurnEvent.BodyCase.BODY_NOT_SET) {
+        throw new IOException("AgentTurnEvent identity, cursor, or body is invalid");
+      }
+      ensureOpen();
+      receivedCursor = event.getCursor();
+      return event;
+    }
+  }
+
+  /** Acknowledges an event only after the caller has durably committed it. */
+  public void acknowledge(long committedCursor) throws IOException {
+    synchronized (writeLock) {
+      ensureOpen();
+      int ackOrder = Long.compareUnsigned(committedCursor, acknowledgedCursor);
+      if (ackOrder < 0 || Long.compareUnsigned(committedCursor, receivedCursor) > 0) {
+        throw new IllegalArgumentException(
+            "ACK cursor must be monotonic and within received events");
+      }
+      if (ackOrder == 0) {
+        return;
+      }
+      AgentTurnAck ack =
+          AgentTurnAck.newBuilder()
+              .setTurnId(turnId)
+              .setStreamEpoch(streamEpoch)
+              .setCommittedCursor(committedCursor)
+              .build();
+      byte[] bytes = ack.toByteArray();
+      if (bytes.length > MAX_MESSAGE_BYTES) {
+        throw new IOException("AgentTurnAck is too large");
+      }
+      ByteArrayOutputStream framed = new ByteArrayOutputStream(Integer.BYTES + bytes.length);
+      DataOutputStream output = new DataOutputStream(framed);
+      output.writeInt(bytes.length);
+      output.write(bytes);
+      stream.output().write(framed.toByteArray());
+      ensureOpen();
+      acknowledgedCursor = committedCursor;
+    }
+  }
+
+  public long receivedCursor() {
+    return receivedCursor;
+  }
+
+  public long acknowledgedCursor() {
+    return acknowledgedCursor;
+  }
+
+  private void ensureOpen() throws IOException {
+    if (closed.get()) {
+      throw new IOException("AgentTurn stream is closed");
+    }
+  }
+
+  @Override
+  public void close() {
+    if (closed.compareAndSet(false, true)) {
+      try {
+        stream.reset(MuxException.CANCEL, "AgentTurn subscription closed");
+      } catch (IOException ignored) {
+        // Closing is best effort after stream termination.
+      }
+    }
+  }
+}

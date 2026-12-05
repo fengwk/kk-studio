@@ -49,6 +49,7 @@ final class DaemonConnectionSession implements DaemonSession {
   private final DaemonCallbackQueue callbacks = new DaemonCallbackQueue();
 
   private final long generation;
+  private final UUID routeGeneration;
   private final EnvironmentId environmentId;
   private final String daemonInstanceId;
   private final UUID leaseToken;
@@ -67,6 +68,7 @@ final class DaemonConnectionSession implements DaemonSession {
   private final DaemonInvocationTracker invocationTracker;
   private final DaemonTransferCoordinator transferCoordinator;
   private final DaemonIdeCoordinator ideCoordinator;
+  private final DaemonLocalTurnCoordinator localTurnCoordinator;
   private final DaemonUpdateCoordinator updateCoordinator;
   private final Consumer<DaemonConnectionSession> onClosed;
 
@@ -82,6 +84,7 @@ final class DaemonConnectionSession implements DaemonSession {
 
   DaemonConnectionSession(
       long generation,
+      UUID routeGeneration,
       EnvironmentId environmentId,
       String daemonInstanceId,
       UUID leaseToken,
@@ -100,9 +103,11 @@ final class DaemonConnectionSession implements DaemonSession {
       DaemonInvocationTracker invocationTracker,
       DaemonTransferCoordinator transferCoordinator,
       DaemonIdeCoordinator ideCoordinator,
+      DaemonLocalTurnCoordinator localTurnCoordinator,
       DaemonUpdateCoordinator updateCoordinator,
       Consumer<DaemonConnectionSession> onClosed) {
     this.generation = generation;
+    this.routeGeneration = Objects.requireNonNull(routeGeneration, "routeGeneration");
     this.environmentId = Objects.requireNonNull(environmentId, "environmentId");
     this.daemonInstanceId = Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
     this.leaseToken = Objects.requireNonNull(leaseToken, "leaseToken");
@@ -121,12 +126,18 @@ final class DaemonConnectionSession implements DaemonSession {
     this.invocationTracker = Objects.requireNonNull(invocationTracker, "invocationTracker");
     this.transferCoordinator = Objects.requireNonNull(transferCoordinator, "transferCoordinator");
     this.ideCoordinator = Objects.requireNonNull(ideCoordinator, "ideCoordinator");
+    this.localTurnCoordinator =
+        Objects.requireNonNull(localTurnCoordinator, "localTurnCoordinator");
     this.updateCoordinator = Objects.requireNonNull(updateCoordinator, "updateCoordinator");
     this.onClosed = Objects.requireNonNull(onClosed, "onClosed");
   }
 
   long generation() {
     return generation;
+  }
+
+  UUID routeGeneration() {
+    return routeGeneration;
   }
 
   EnvironmentId environmentId() {
@@ -148,6 +159,10 @@ final class DaemonConnectionSession implements DaemonSession {
     synchronized (stateLock) {
       return ready && !cleaned;
     }
+  }
+
+  boolean isCurrent() {
+    return isCurrentSession.test(this);
   }
 
   DaemonOperatingSystem daemonOperatingSystem() {
@@ -368,6 +383,10 @@ final class DaemonConnectionSession implements DaemonSession {
               requireReady();
               UUID invocationId = parseInvocationId(envelope);
               ideCoordinator.handleIdeResult(invocationId, envelope.getIdeResult(), this, deferred);
+            }
+            case LOCAL_TURN_RESULT -> {
+              requireReady();
+              localTurnCoordinator.handleResult(envelope.getLocalTurnResult(), this, deferred);
             }
             case EXECUTION_CALL -> {
               requireReady();
@@ -1042,6 +1061,7 @@ final class DaemonConnectionSession implements DaemonSession {
       closeFailure = error;
     }
     ideCoordinator.failPendingIdeCalls(this);
+    localTurnCoordinator.failPending(this);
     DaemonCleanup.of(
             "connection cleanup lease disconnect",
             leaseFailure,
