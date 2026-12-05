@@ -141,6 +141,9 @@ function RootPane({
     select: snapshot => snapshot.items?.find(item => item.harnessSessionId === sessionId) ?? null,
     enabled: sessionId != null,
   }).data
+  const forkPlacement = placement?.environmentId && placement.cwd
+    ? { environmentId: placement.environmentId, cwd: placement.cwd }
+    : null
   const tempUpload = useMemo(() => {
     if (!sessionId || !placement?.environmentId || !placement.cwd) return null
     return bindTempAttachmentUpload(applicationEvents, {
@@ -268,7 +271,7 @@ function RootPane({
     }}>
       <RootInteractionsProvider rootThreadId={threadId} approvalsVisible={!debug && !covered}>
         <EntryBranchContext.Provider value={(id) => startCut('branch', id)}>
-          <EntryForkContext.Provider value={(id) => startCut('fork', id)}>
+          <EntryForkContext.Provider value={forkPlacement ? (id) => startCut('fork', id) : null}>
             {debug && (
               <header className="workspace-thread-debug-header">
                 <h2 className="workspace-thread-debug-title">{t('ai.runtime.debug.title')}</h2>
@@ -337,7 +340,7 @@ function RootPane({
       : <ConnectedThreadView key={inspection.threadId} threadId={inspection.threadId} environments={environments} active={active}
         onParent={back} navigation={<Button variant="secondary" onClick={back}>{t('ai.runtime.childThread.back')}</Button>} />)}
     {cut && <TurnCutDialog kind={cut.kind} initialName={cut.initialName} turnEndEntryId={cut.endEntryId} hasUnsent={unsent}
-      sourceThreadId={threadId} sessionId={sessionId} spaceId={space.id} onClose={() => setCut(undefined)}
+      placement={forkPlacement} sourceThreadId={threadId} sessionId={sessionId} spaceId={space.id} onClose={() => setCut(undefined)}
       onCreated={(createdThreadId) => replace({ kind: 'thread', threadId: createdThreadId })} />}
     <ConflictPresenter
       className="modal-touch-target"

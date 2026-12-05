@@ -17,11 +17,16 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
@@ -198,6 +203,109 @@ class HarnessRuntimeForkTest {
     assertEquals(AgentMessage.user("shared question"), input.message());
     assertNull(input.injectedContext());
     assertFalse(VisibleHistory.ownsOpenTurnConfiguration(copied, TestIds.id(1)));
+  }
+
+  @Test
+  void forkCopiesLatestCompleteCompactionAndRemapsItsCutAndTurnIdentity() {
+    var sourceSession = TestIds.id(990);
+    var sourceThread = TestIds.id(991);
+    var settings = HarnessRuntimeTestSupport.settings();
+    var root = new Entry(TestIds.id(992), sourceSession, null, new RootPayload(settings), T0);
+    var turn =
+        new Entry(
+            TestIds.id(993),
+            sourceSession,
+            root.id(),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, sourceThread),
+            T0);
+    var input =
+        new Entry(
+            TestIds.id(994),
+            sourceSession,
+            turn.id(),
+            new MessagePayload(AgentMessage.user("before compression"), null, null),
+            T0);
+    var answer =
+        new Entry(
+            TestIds.id(995),
+            sourceSession,
+            input.id(),
+            HarnessRuntimeTestSupport.assistantEntry(TestIds.id(996), sourceSession, input.id(), T0)
+                .payload(),
+            T0);
+    var end =
+        new Entry(
+            TestIds.id(997),
+            sourceSession,
+            answer.id(),
+            HarnessRuntimeTestSupport.turnEndEntry(
+                    TestIds.id(998), sourceSession, answer.id(), T0, turn.id(), false)
+                .payload(),
+            T0);
+    var compressionStart =
+        new Entry(
+            TestIds.id(999),
+            sourceSession,
+            end.id(),
+            new TurnStartPayload(
+                TurnStartReason.COMPACTION,
+                settings,
+                sourceThread,
+                100_000,
+                16_384,
+                CompactionStart.pending(CompactionTrigger.MANUAL, answer.id()),
+                null),
+            T0);
+    var summary =
+        new Entry(
+            TestIds.id(1000),
+            sourceSession,
+            compressionStart.id(),
+            new CompactionPayload("summary", null),
+            T0);
+    var compressionEnd =
+        new Entry(
+            TestIds.id(1001),
+            sourceSession,
+            summary.id(),
+            HarnessRuntimeTestSupport.turnEndEntry(
+                    TestIds.id(1002), sourceSession, summary.id(), T0, compressionStart.id(), true)
+                .payload(),
+            T0);
+    var path =
+        new EntryPath(
+            List.of(root, turn, input, answer, end, compressionStart, summary, compressionEnd));
+
+    var copied =
+        store.transaction(
+            tx -> {
+              var targetSession = TestIds.id(1003);
+              tx.sessions().insert(HarnessRuntimeTestSupport.session(targetSession));
+              var targetRoot = HarnessRuntimeTestSupport.rootEntry(tx.nextId(), targetSession);
+              tx.entries().insert(targetRoot);
+              return SessionForkCopy.copyEffectiveContext(
+                  tx, targetSession, targetRoot.id(), path, T0);
+            });
+
+    assertEquals(7, copied.size());
+    var copiedStart = (TurnStartPayload) copied.get(0).payload();
+    var copiedCompaction = (TurnStartPayload) copied.get(4).payload();
+    assertNull(copiedStart.identity());
+    assertEquals(copied.get(2).id(), copiedCompaction.compaction().cutEntryId());
+    TurnEndPayload copiedEnd = (TurnEndPayload) copied.getLast().payload();
+    assertEquals(copied.get(4).id(), copiedEnd.turnStartEntryId());
+    CompactionPayload copiedSummary =
+        copied.stream()
+            .map(Entry::payload)
+            .filter(CompactionPayload.class::isInstance)
+            .map(CompactionPayload.class::cast)
+            .findFirst()
+            .orElseThrow();
+    assertEquals("summary", copiedSummary.summaryText());
+    assertTrue(
+        copied.stream()
+            .allMatch(
+                entry -> !path.entries().stream().anyMatch(old -> old.id().equals(entry.id()))));
   }
 
   @Test

@@ -85,6 +85,30 @@ public class ChatSpaceAccess {
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public List<Qualification> lockUse(
       UUID actor, @Nullable UUID space, Collection<Asset> assets, boolean exclusiveSpace) {
+    return lockUse(actor, space, assets, exclusiveSpace, null);
+  }
+
+  /** Locks both memberships before target assets and the source placement. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public void lockFork(
+      UUID actor, UUID sourceSpace, UUID sourceSession, UUID targetSpace, UUID targetEnvironment) {
+    lockUse(
+        actor,
+        targetSpace,
+        List.of(new Asset(AssetKind.ENVIRONMENT, targetEnvironment)),
+        true,
+        sourceSpace);
+    relations
+        .lockPlacement(sourceSpace, ItemKind.SESSION, sourceSession)
+        .orElseThrow(ChatSpaceAccess::notFound);
+  }
+
+  private List<Qualification> lockUse(
+      UUID actor,
+      @Nullable UUID space,
+      Collection<Asset> assets,
+      boolean exclusiveSpace,
+      @Nullable UUID sourceSpace) {
     if (!enabled(actor) || (space != null && relations.membership(space, actor).isEmpty())) {
       throw notFound();
     }
@@ -101,9 +125,19 @@ public class ChatSpaceAccess {
         .distinct()
         .sorted(Comparator.comparing(UUID::toString))
         .forEach(id -> accounts.put(id, users.shareEnabled(id)));
-    if (!accounts.get(actor)
-        || (space != null && relations.lockMembership(space, actor, exclusiveSpace).isEmpty())) {
+    if (!accounts.get(actor)) {
       throw notFound();
+    }
+    var spaces =
+        Stream.of(space, sourceSpace)
+            .filter(id -> id != null)
+            .distinct()
+            .sorted(Comparator.comparing(UUID::toString))
+            .toList();
+    for (UUID id : spaces) {
+      if (relations.lockMembership(id, actor, exclusiveSpace && id.equals(space)).isEmpty()) {
+        throw notFound();
+      }
     }
     var qualifications = new ArrayList<Qualification>();
     for (var entry : ordered.entrySet()) {

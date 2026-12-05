@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -33,7 +32,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -153,13 +151,24 @@ public class HarnessCommandAcceptanceOrchestrator {
       UUID sessionId,
       UUID threadId,
       String name,
+      UUID sourceSessionId,
       UUID sourceThreadId,
       UUID turnEndEntryId,
-      Consumer<UUID> insertPlacement,
-      BiConsumer<UUID, List<Entry>> retainCopied) {
-    return requireRuntime()
-        .createForkedSession(
-            sessionId, threadId, name, sourceThreadId, turnEndEntryId, insertPlacement, retainCopied);
+      Consumer<UUID> insertPlacement) {
+    var runtime = requireRuntime();
+    runtime
+        .findThreadState(sourceThreadId)
+        .filter(source -> sourceSessionId.equals(source.sessionId()))
+        .orElseThrow(() -> DomainException.notFound("thread"));
+    return runtime.createForkedSession(
+        sessionId,
+        threadId,
+        name,
+        sourceThreadId,
+        turnEndEntryId,
+        insertPlacement,
+        (target, entries) ->
+            SessionEntryResources.retainCopied(refManager, sourceSessionId, target, entries));
   }
 
   /** Joins the product transaction; the caller has already authorized the source and assets. */

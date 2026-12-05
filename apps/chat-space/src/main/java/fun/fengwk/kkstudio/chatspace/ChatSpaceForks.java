@@ -1,0 +1,168 @@
+package fun.fengwk.kkstudio.chatspace;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.harness.api.Names;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Authorizes both sides of a Fork; the Daemon directory probe never holds database locks. */
+@Service
+public class ChatSpaceForks {
+  private final ChatSpaceAccess access;
+  private final ChatSpaceService spaces;
+  private final SessionDirectoryProbe directories;
+  private final HarnessCommandAcceptanceOrchestrator acceptance;
+  private final JdbcClient jdbc;
+  private final TransactionTemplate write;
+
+  public ChatSpaceForks(
+      ChatSpaceAccess access,
+      ChatSpaceService spaces,
+      SessionDirectoryProbe directories,
+      HarnessCommandAcceptanceOrchestrator acceptance,
+      JdbcClient jdbc,
+      PlatformTransactionManager transactions) {
+    this.access = access;
+    this.spaces = spaces;
+    this.directories = directories;
+    this.acceptance = acceptance;
+    this.jdbc = jdbc;
+    this.write = new TransactionTemplate(transactions);
+    this.write.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+  }
+
+  public record Request(
+      UUID sourceSessionId,
+      UUID sourceThreadId,
+      UUID turnEndEntryId,
+      String title,
+      UUID environmentId,
+      String cwd) {}
+
+  public record Created(UUID sessionId, UUID threadId, String treeVersion) {}
+
+  private record Receipt(String createRequestHash, long createdTreeVersion) {}
+
+  public Created create(UUID actor, UUID target, UUID key, Request request) {
+    if (request == null
+        || key == null
+        || request.sourceSessionId() == null
+        || request.sourceThreadId() == null
+        || request.turnEndEntryId() == null
+        || request.environmentId() == null
+        || request.cwd() == null
+        || request.title() == null) {
+      throw DomainException.validationReason(
+          "INVALID_ARGUMENT", "Fork source, title and target placement are required");
+    }
+    String name;
+    try {
+      name = Names.normalize(request.title());
+    } catch (IllegalArgumentException invalid) {
+      throw DomainException.validation("title", invalid.getMessage());
+    }
+    UUID sourceSpace =
+        access
+            .visiblePlacement(actor, ItemKind.SESSION, request.sourceSessionId())
+            .orElseThrow(() -> DomainException.notFound("session"))
+            .spaceId();
+    if (!access.canUseEnv(actor, request.environmentId(), target)) {
+      throw DomainException.notFound("environment");
+    }
+    String creation = actor + ":" + target + ":" + key;
+    UUID session =
+        UUID.nameUUIDFromBytes(("chat-space-fork:" + creation).getBytes(StandardCharsets.UTF_8));
+    UUID thread =
+        UUID.nameUUIDFromBytes(
+            ("chat-space-fork-main:" + creation).getBytes(StandardCharsets.UTF_8));
+    String hash =
+        Sha256.hex(
+            (request.sourceSessionId()
+                    + "\n"
+                    + request.sourceThreadId()
+                    + "\n"
+                    + request.turnEndEntryId()
+                    + "\n"
+                    + request.environmentId()
+                    + "\n"
+                    + request.cwd()
+                    + "\n"
+                    + name)
+                .getBytes(StandardCharsets.UTF_8));
+    boolean probe = receipt(target, session).isEmpty();
+    if (probe) {
+      directories.requireDirectory(request.environmentId(), request.cwd());
+    }
+    return Objects.requireNonNull(
+        write.execute(
+            status -> {
+              access.lockFork(
+                  actor, sourceSpace, request.sourceSessionId(), target, request.environmentId());
+              var replay = receipt(target, session);
+              if (replay.isPresent()) {
+                if (!hash.equals(replay.get().createRequestHash())) {
+                  throw DomainException.conflict(
+                      "IDEMPOTENCY_KEY_REUSED",
+                      "Creation key already used for a different request");
+                }
+                return new Created(
+                    session, thread, Long.toString(replay.get().createdTreeVersion()));
+              }
+              if (!probe) {
+                throw DomainException.notFound("session");
+              }
+              long version = spaces.advanceTree(target);
+              acceptance.createForkedSession(
+                  session,
+                  thread,
+                  name,
+                  request.sourceSessionId(),
+                  request.sourceThreadId(),
+                  request.turnEndEntryId(),
+                  id ->
+                      jdbc.sql(
+                              """
+              insert into chat_space_item (chat_space_id, position, harness_session_id, environment_id,
+                  cwd, created_by_user_id, create_request_hash, created_tree_version)
+              select :space, coalesce(max(position) + 1, 0), :session, :environment,
+                  :cwd, :actor, :hash, :version
+              from chat_space_item where chat_space_id = :space and group_id is null
+              """)
+                          .param("space", target)
+                          .param("session", id)
+                          .param("environment", request.environmentId())
+                          .param("cwd", request.cwd())
+                          .param("actor", actor)
+                          .param("hash", hash)
+                          .param("version", version)
+                          .update());
+              return new Created(session, thread, Long.toString(version));
+            }));
+  }
+
+  private Optional<Receipt> receipt(UUID space, UUID session) {
+    return jdbc.sql(
+            """
+        select create_request_hash, created_tree_version from chat_space_item
+        where chat_space_id = :space and harness_session_id = :session
+        """)
+        .param("space", space)
+        .param("session", session)
+        .query(Receipt.class)
+        .optional();
+  }
+}

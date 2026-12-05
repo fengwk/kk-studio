@@ -253,8 +253,8 @@ public final class HarnessRuntime {
   }
 
   /**
-   * Creates a new idle session from the source turn's visible history. The placement hook runs
-   * only for a new session, after its row exists and before copied entries are retained.
+   * Creates a new idle session from the source turn's visible history. The placement hook runs only
+   * for a new session, after its row exists and before copied entries are retained.
    */
   public ThreadState createForkedSession(
       UUID sessionId,

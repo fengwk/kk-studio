@@ -25,6 +25,7 @@ function renderDialog(kind: 'branch' | 'fork', props: Partial<Parameters<typeof 
         sessionId="sess-1"
         sourceThreadId="thread-1"
         turnEndEntryId="entry-1"
+        placement={kind === 'fork' ? { environmentId: 'env-1', cwd: '/workspace' } : undefined}
         hasUnsent={false}
         onCreated={onCreated}
         onClose={onClose}
@@ -77,6 +78,12 @@ describe('TurnCutDialog', () => {
     )
   })
 
+  it('disables fork creation without a current source placement', async () => {
+    renderDialog('fork', { placement: null })
+    expect(screen.getByRole('button', { name: '创建' })).toBeDisabled()
+    expect(mockedRequest).not.toHaveBeenCalled()
+  })
+
   it('retries an unknown fork result with the same request and lets the user close the dialog', async () => {
     const user = userEvent.setup()
     mockedRequest.mockRejectedValue(new Error('server error'))
@@ -88,8 +95,14 @@ describe('TurnCutDialog', () => {
     await user.click(screen.getByRole('button', { name: '创建' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('未收到创建回执')
     expect(mockedRequest).toHaveBeenCalledWith(
-      'POST /api/workspaces/{workspaceId}/sessions/{id}/forks',
-      expect.any(Object),
+      'POST /api/chat-spaces/{spaceId}/forks',
+      {
+        path: { spaceId: 'space-1' },
+        body: {
+          sourceSessionId: 'sess-1', sourceThreadId: 'thread-1', turnEndEntryId: 'entry-1',
+          title: '会话 · 分叉', environmentId: 'env-1', cwd: '/workspace',
+        },
+      },
       { idempotencyKey: expect.any(String) },
     )
 

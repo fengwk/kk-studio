@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -33,6 +32,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 
 /**
  * Creates execution roots, ticketed same-session branches, and idle history branches/forks.
@@ -206,52 +206,15 @@ final class ThreadCreations {
       UUID threadId,
       String sessionName,
       BiConsumer<UUID, List<Entry>> retainCopiedResources) {
-    String name = Names.normalize(sessionName);
-    String hash =
-        ThreadCreationRequestHash.forIdleRoot(
-            sourceThreadId,
-            turnEndEntryId,
-            Objects.requireNonNull(sessionId, "sessionId"),
-            threadId,
-            name);
-    ThreadState replay = lockAndReplayIdleRoot(tx, sourceThreadId, threadId, sessionId, hash);
-    if (replay != null) {
-      return replay;
-    }
-    if (tx.sessions().find(sessionId).isPresent()) {
-      throw idleRootIdReused();
-    }
-    ThreadState source = lockIdleSource(tx, sourceThreadId);
-    Entry cut = requireTurnEndCut(tx, source, turnEndEntryId);
-    Instant now = tx.now();
-    if (!tx.sessions().insertIfAbsent(new Session(sessionId, name, now))) {
-      throw idleRootIdReused();
-    }
-    tx.sessions().lockForUpdate(sessionId).orElseThrow();
-    Entry root =
-        new Entry(
-            tx.nextId(),
-            sessionId,
-            null,
-            new RootPayload(
-                VisibleHistory.sharedSettings(tx.entries().loadBranchSettings(cut.id()))),
-            now);
-    tx.entries().insert(root);
-    List<Entry> copied =
-        SessionForkCopy.copyEffectiveContext(
-            tx, sessionId, root.id(), tx.entries().loadPath(cut.id()), now);
-    ThreadState fork =
-        insertIdleRoot(
-            tx,
-            sessionId,
-            threadId,
-            copied.getLast().id(),
-            Names.rootThreadName(),
-            hash,
-            false,
-            now);
-    retainCopiedResources.accept(sessionId, copied);
-    return fork;
+    return NewExecutionRoots.createForkedSession(
+        tx,
+        sessionId,
+        threadId,
+        sessionName,
+        sourceThreadId,
+        turnEndEntryId,
+        ignored -> {},
+        retainCopiedResources);
   }
 
   static ThreadState insertIdleRoot(
@@ -285,9 +248,10 @@ final class ThreadCreations {
     return thread;
   }
 
-  private static ThreadState lockAndReplayIdleRoot(
+  static ThreadState lockAndReplayIdleRoot(
       HarnessStore.Transaction tx, UUID sourceId, UUID targetId, UUID sessionId, String hash) {
-    List.of(sourceId, targetId).stream()
+    Stream.of(sourceId, targetId, sessionId)
+        .filter(Objects::nonNull)
         .distinct()
         .sorted(UuidOrder.COMPARATOR)
         .forEach(tx.threads()::lockTree);
@@ -303,7 +267,7 @@ final class ThreadCreations {
     return tx.threads().lock(targetId).orElseThrow();
   }
 
-  private static DomainException idleRootIdReused() {
+  static DomainException idleRootIdReused() {
     return DomainException.conflict(
         HarnessConflictReason.THREAD_ID_REUSED.name(), "thread or fork session id already exists");
   }
@@ -314,7 +278,7 @@ final class ThreadCreations {
     requireTurnEndCut(tx, source, cutId);
   }
 
-  private static ThreadState lockIdleSource(HarnessStore.Transaction tx, UUID sourceId) {
+  static ThreadState lockIdleSource(HarnessStore.Transaction tx, UUID sourceId) {
     ThreadState source =
         tx.threads()
             .find(sourceId)

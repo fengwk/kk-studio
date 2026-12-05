@@ -13,13 +13,14 @@ import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 
-export function TurnCutDialog({ kind, initialName, spaceId, sessionId, sourceThreadId, turnEndEntryId, hasUnsent, onCreated, onClose }: {
+export function TurnCutDialog({ kind, initialName, spaceId, sessionId, sourceThreadId, turnEndEntryId, placement, hasUnsent, onCreated, onClose }: {
   kind: 'branch' | 'fork'
   initialName: string
   spaceId: string
   sessionId: string
   sourceThreadId: string
   turnEndEntryId: string
+  placement?: { environmentId: string; cwd: string } | null
   hasUnsent: boolean
   onCreated: (threadId: string) => void
   onClose: () => void
@@ -32,20 +33,29 @@ export function TurnCutDialog({ kind, initialName, spaceId, sessionId, sourceThr
   const title = normalizeThreadName(name)
   const [continueWithoutDraft, setContinueWithoutDraft] = useState(false)
   const canCreate = title != null && (!hasUnsent || continueWithoutDraft)
+    && (kind !== 'fork' || placement != null)
   useEffect(() => {
     inputRef.current?.select()
   }, [])
   const create = useMutation({
-    mutationFn: ({ kind, path, body, key }: {
+    mutationFn: ({ kind, path, body, forkBody, key }: {
       kind: 'branch' | 'fork'
       path: { workspaceId: string; id: string }
       body: TurnCutDTO
+      forkBody?: {
+        sourceSessionId: string
+        sourceThreadId: string
+        turnEndEntryId: string
+        title: string
+        environmentId: string
+        cwd: string
+      }
       key: string
-    }) => request(kind === 'branch'
-      ? 'POST /api/workspaces/{workspaceId}/sessions/{id}/branches'
-      : 'POST /api/workspaces/{workspaceId}/sessions/{id}/forks', {
-      path, body,
-    }, { idempotencyKey: key }),
+    }) => kind === 'branch'
+      ? request('POST /api/workspaces/{workspaceId}/sessions/{id}/branches', { path, body }, { idempotencyKey: key })
+      : forkBody ? request('POST /api/chat-spaces/{spaceId}/forks', {
+        path: { spaceId }, body: forkBody,
+      }, { idempotencyKey: key }) : Promise.reject(new Error('Fork placement is required')),
     retry: false,
     onSuccess: () => { void cache.invalidateQueries({ queryKey: workspaceKeys.tree(spaceId) }) },
   })
@@ -62,9 +72,14 @@ export function TurnCutDialog({ kind, initialName, spaceId, sessionId, sourceThr
     <form className="turn-cut-form" onSubmit={(event) => {
       event.preventDefault()
       if (create.isPending) return
-      const attempt = frozen ?? (canCreate ? {
+      const attempt = frozen ?? (canCreate && title ? {
         kind, path: { workspaceId: spaceId, id: sessionId },
-        body: { title, sourceThreadId, turnEndEntryId }, key: createUuid(),
+        body: { title, sourceThreadId, turnEndEntryId },
+        forkBody: placement ? {
+          sourceSessionId: sessionId, sourceThreadId, turnEndEntryId, title,
+          environmentId: placement.environmentId, cwd: placement.cwd,
+        } : undefined,
+        key: createUuid(),
       } : undefined)
       if (attempt) create.mutate(attempt, { onSuccess: ({ threadId }) => onCreated(threadId) })
     }}>
