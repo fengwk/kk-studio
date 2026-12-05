@@ -476,7 +476,7 @@ export class ApplicationEventManager {
       }
       return
     }
-    if (message.type === 'heartbeat') {
+    if (message.type === 'heartbeat' || message.type === 'relay-rtc-answer') {
       return
     }
     if (message.type === 'error') {

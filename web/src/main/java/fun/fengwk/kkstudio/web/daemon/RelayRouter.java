@@ -15,9 +15,11 @@ import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
+import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
@@ -25,9 +27,12 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Source;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,6 +40,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /** Origin-node authority for carriers. No inner Mux or Noise state is held by Studio. */
 @Component
@@ -51,6 +57,8 @@ public final class RelayRouter {
   private final ScheduledExecutorService timers;
   private final Clock clock;
   private final Set<Active> active = ConcurrentHashMap.newKeySet();
+  private final ConcurrentHashMap<String, Active> rtc = new ConcurrentHashMap<>();
+  private final SystemSettingsSnapshot settings;
 
   @Bean
   public static RelayConnections relayConnections() {
@@ -74,10 +82,12 @@ public final class RelayRouter {
       NotificationBus bus,
       Clock clock,
       @Qualifier("relayTimers") ScheduledExecutorService timers,
-      RelayTarget destination) {
+      RelayTarget destination,
+      SystemSettingsSnapshot settings) {
     this.grants = grants;
     this.connections = connections;
     this.destination = destination;
+    this.settings = settings;
     this.nodes = nodes;
     this.remote = remote;
     this.clock = clock;
@@ -122,7 +132,7 @@ public final class RelayRouter {
           }
           return;
         }
-        MuxTransport peer = openPeer(grant, relay);
+        MuxTransport peer = openPeer(grant, relay, Boolean.TRUE.equals(open.rtc()));
         if (peer == null) {
           if (!rejectRelocated(grant, stream, authenticated)) {
             stream.reset(MuxException.REFUSED_STREAM, "relay target unavailable");
@@ -136,9 +146,16 @@ public final class RelayRouter {
           stream.reset(MuxException.UNAUTHORIZED, "relay denied");
           return;
         }
-        stream.acknowledge(new byte[0]);
+        if (relay.stunUrls != null) {
+          rtc.put(grant.ticketRef(), relay);
+        }
+        stream.acknowledge(
+            relay.stunUrls == null
+                ? new byte[0]
+                : JSON.writeValueAsBytes(new RtcSetup(relay.stunUrls)));
         RelayBridge.run(stream, peer);
       } finally {
+        rtc.remove(grant.ticketRef(), relay);
         active.remove(relay);
         review.cancel(false);
         relay.close();
@@ -162,9 +179,45 @@ public final class RelayRouter {
     return false;
   }
 
-  private record Open(String ticketRef, UUID targetEnvironmentId) {}
+  public void offerRtc(Source source, String ticketRef, String offer, Consumer<String> answer) {
+    if (offer.isEmpty() || offer.getBytes(StandardCharsets.UTF_8).length > 16384) {
+      return;
+    }
+    Active relay = rtc.get(ticketRef);
+    if (relay != null
+        && RelayTickets.sameConnection(relay.grant.source(), source)
+        && relay.allowed()) {
+      relay.offer(offer, answer);
+    }
+  }
 
-  private MuxTransport openPeer(Grant grant, Active activeRelay) throws IOException {
+  void signalDaemon(Daemon peer, RelayRtcSignal signal) {
+    if (signal.hasOffer()) {
+      offerRtc(
+          new DaemonSource(peer, null),
+          signal.getTicketRef(),
+          signal.getOffer(),
+          answer ->
+              connections.signal(
+                  peer,
+                  RelayRtcSignal.newBuilder()
+                      .setTicketRef(signal.getTicketRef())
+                      .setAnswer(answer)
+                      .build()));
+    } else {
+      Active relay = rtc.get(signal.getTicketRef());
+      if (relay != null && relay.grant.target().equals(peer) && relay.allowed()) {
+        relay.answer(signal.getAnswer());
+      }
+    }
+  }
+
+  private record Open(String ticketRef, UUID targetEnvironmentId, Boolean rtc) {}
+
+  private record RtcSetup(List<String> stunUrls) {}
+
+  private MuxTransport openPeer(Grant grant, Active activeRelay, boolean rtcRequested)
+      throws IOException {
     Daemon target = grant.target();
     byte[] params =
         JSON.writeValueAsBytes(
@@ -181,7 +234,8 @@ public final class RelayRouter {
     ClusterOwnerRoute route = nodes.route(environment).orElse(null);
     for (int attempt = 0; attempt < 2 && route != null; attempt++) {
       if (route.local()) {
-        RelayTarget.Opened opened = destination.open(target, params);
+        var stunUrls = rtcRequested ? settings.get().mux().stunUrls() : null;
+        RelayTarget.Opened opened = destination.open(target, params, stunUrls);
         if (opened != null) {
           if (!activeRelay.attach(opened)) {
             throw new IOException("Relay closed during target OPEN");
@@ -191,6 +245,7 @@ public final class RelayRouter {
             if (opened.stream().awaitAcknowledgment().length != 0) {
               throw new IOException("Unexpected relay acknowledgement");
             }
+            activeRelay.stunUrls = stunUrls;
             return opened;
           } finally {
             timeout.cancel(false);
@@ -225,6 +280,9 @@ public final class RelayRouter {
     private volatile long deadline = System.nanoTime() + REVIEW_NANOS;
     private MuxTransport peer;
     private boolean closed;
+    private List<String> stunUrls;
+    private Consumer<String> answer;
+    private boolean offered;
 
     private Active(Grant grant, MuxStream source, BooleanSupplier authenticated) {
       this.grant = grant;
@@ -234,6 +292,28 @@ public final class RelayRouter {
 
     private boolean allowed() {
       return authenticated.getAsBoolean() && grants.allowed(grant);
+    }
+
+    private synchronized void offer(String offer, Consumer<String> reply) {
+      if (closed || offered || grant.expiresAt() <= clock.millis()) {
+        return;
+      }
+      offered = true;
+      answer = reply;
+      if (!connections.signal(
+          grant.target(),
+          RelayRtcSignal.newBuilder().setTicketRef(grant.ticketRef()).setOffer(offer).build())) {
+        answer = null;
+      }
+    }
+
+    private synchronized void answer(String sdp) {
+      if (closed || answer == null || grant.expiresAt() <= clock.millis()) {
+        return;
+      }
+      Consumer<String> reply = answer;
+      answer = null;
+      reply.accept(sdp);
     }
 
     private void tick() {
