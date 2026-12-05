@@ -13,7 +13,7 @@ async function withResponses(mutate, run) {
   const requests = []
   const server = createServer((req, res) => {
     const language = req.headers['accept-language'] === 'zh-CN' ? 'zh-CN' : 'en-US'
-    const kind = req.url.startsWith('/api/workspaces/')
+    const kind = req.url.startsWith('/api/chat-spaces/')
       ? 'domain'
       : req.url.startsWith('/api/platform/model-catalog?')
         ? 'validation'
@@ -59,8 +59,8 @@ test('localized error case checks Chinese display text, stable codes and languag
     await caseDef.run(ctx)
     assert.equal(requests.length, 8)
     assert.deepEqual(requests.map((request) => request.path), [
-      '/api/workspaces/00000000-0000-0000-0000-000000000999/tree',
-      '/api/workspaces/00000000-0000-0000-0000-000000000999/tree',
+      '/api/chat-spaces/00000000-0000-0000-0000-000000000999/tree',
+      '/api/chat-spaces/00000000-0000-0000-0000-000000000999/tree',
       '/api/platform/model-catalog?limit=abc',
       '/api/platform/model-catalog?limit=abc',
       '/api/platform/model-catalog?limit=abc',

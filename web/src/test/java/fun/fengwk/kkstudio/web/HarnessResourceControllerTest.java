@@ -24,8 +24,9 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
@@ -39,6 +40,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -54,7 +56,7 @@ class HarnessResourceControllerTest {
   private StorageBlobRepository blobRepository;
   private StorageBlobContentService contentService;
   private StorageBlobManager blobManager;
-  private ResourceAccess resourceAccess;
+  private ChatSpaceAccess chatSpaceAccess;
   private HarnessResourceController controller;
 
   @BeforeEach
@@ -63,9 +65,11 @@ class HarnessResourceControllerTest {
     blobRepository = Mockito.mock(StorageBlobRepository.class);
     contentService = Mockito.mock(StorageBlobContentService.class);
     blobManager = Mockito.mock(StorageBlobManager.class);
-    resourceAccess = Mockito.mock(ResourceAccess.class);
+    chatSpaceAccess = Mockito.mock(ChatSpaceAccess.class);
+    when(chatSpaceAccess.visiblePlacement(PRINCIPAL.userId(), ItemKind.SESSION, SESSION_ID))
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
     SessionBlobAccess sessionBlobAccess =
-        new SessionBlobAccess(resourceAccess, refManager, blobRepository, null);
+        new SessionBlobAccess(chatSpaceAccess, refManager, blobRepository);
     when(blobRepository.getById(RESOURCE_ID)).thenReturn(activeBlob());
     controller = new HarnessResourceController(sessionBlobAccess, contentService, blobManager);
   }
@@ -80,7 +84,8 @@ class HarnessResourceControllerTest {
 
     assertEquals(original, controller.downloadUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
     assertEquals(preview, controller.previewUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
-    verify(resourceAccess, Mockito.times(2)).require(PRINCIPAL, Kind.SESSION, SESSION_ID);
+    verify(chatSpaceAccess, Mockito.times(2))
+        .visiblePlacement(PRINCIPAL.userId(), ItemKind.SESSION, SESSION_ID);
     verify(refManager, Mockito.times(2)).contains(SESSION_ID, RESOURCE_ID);
     verify(blobRepository, Mockito.times(2)).getById(RESOURCE_ID);
   }
@@ -90,7 +95,7 @@ class HarnessResourceControllerTest {
     when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(false);
     assertThrows(
         DomainException.class, () -> controller.downloadUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
-    verify(resourceAccess).require(PRINCIPAL, Kind.SESSION, SESSION_ID);
+    verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), ItemKind.SESSION, SESSION_ID);
     verify(blobManager, never()).presignOriginalUrl(any());
   }
 
@@ -152,11 +157,15 @@ class HarnessResourceControllerTest {
         "default-src 'none'; sandbox", response.getHeaders().getFirst("Content-Security-Policy"));
     assertEquals("resource bytes", output.toString(StandardCharsets.UTF_8));
 
-    InOrder order = inOrder(resourceAccess, refManager, blobRepository);
-    order.verify(resourceAccess).require(PRINCIPAL, Kind.SESSION, SESSION_ID);
+    InOrder order = inOrder(chatSpaceAccess, refManager, blobRepository);
+    order
+        .verify(chatSpaceAccess)
+        .visiblePlacement(PRINCIPAL.userId(), ItemKind.SESSION, SESSION_ID);
     order.verify(refManager).contains(SESSION_ID, RESOURCE_ID);
     order.verify(blobRepository).getById(RESOURCE_ID);
-    order.verify(resourceAccess).require(PRINCIPAL, Kind.SESSION, SESSION_ID);
+    order
+        .verify(chatSpaceAccess)
+        .visiblePlacement(PRINCIPAL.userId(), ItemKind.SESSION, SESSION_ID);
     order.verify(refManager).contains(SESSION_ID, RESOURCE_ID);
     order.verify(blobRepository).getById(RESOURCE_ID);
     verify(contentService).withBlobStream(eq(RESOURCE_ID), any(ReadDeadline.class), any());

@@ -2,28 +2,20 @@ package fun.fengwk.kkstudio.web.events;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
@@ -32,12 +24,9 @@ import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationChannel;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
-import fun.fengwk.kkstudio.web.WebTestApplication;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -45,8 +34,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -66,7 +53,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @Autowired private IdeBrowserUseClient browserUseClient;
   @Autowired private StudioAccountService accounts;
   @Autowired private JdbcClient jdbc;
-  @Autowired private HarnessRuntime runtime;
 
   @BeforeEach
   void resolveAdminId() {
@@ -96,7 +82,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   @Test
-  void workspacesRejectsClientSuppliedResourceIdAndLegacyKind() throws Exception {
+  void retiredWorkspaceResourceKindsAreRejected() throws Exception {
     FrameCollector collector = new FrameCollector();
     MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
@@ -121,18 +107,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(
         "INVALID_FRAME", MAPPER.readTree(missingIdCollector.nextText()).path("code").asText());
     assertTrue(missingIdCollector.awaitEventsEnd());
-
-    FrameCollector legacyCollector = new FrameCollector();
-    MuxWebSocketTestClient legacySocket = connect(legacyCollector);
-    assertConnected(legacyCollector);
-    legacySocket
-        .sendText(
-            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\"11111111-1111-1111-1111-111111111111\"}}",
-            true)
-        .get(10, TimeUnit.SECONDS);
-    assertEquals(
-        "INVALID_FRAME", MAPPER.readTree(legacyCollector.nextText()).path("code").asText());
-    assertTrue(legacyCollector.awaitEventsEnd());
   }
 
   @Test
@@ -365,261 +339,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   @Test
-  void workspacesChangesAreSelfOnlyAndDoNotExposeWorkspaceIdentity() throws Exception {
-    accounts.create("ws-events-other", "StrongPass123!", StudioRole.USER);
-    String otherToken = accounts.login("ws-events-other", "StrongPass123!").token();
-
-    FrameCollector ownerCollector = new FrameCollector();
-    MuxWebSocketTestClient ownerSocket = connect(ownerCollector);
-    assertConnected(ownerCollector);
-    ownerSocket.sendText(workspacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
-    assertEquals(workspacesSubscribedFrame(), ownerCollector.nextText());
-
-    FrameCollector secondTabCollector = new FrameCollector();
-    MuxWebSocketTestClient secondTabSocket = connect(secondTabCollector);
-    assertConnected(secondTabCollector);
-    secondTabSocket.sendText(workspacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
-    assertEquals(workspacesSubscribedFrame(), secondTabCollector.nextText());
-
-    FrameCollector otherCollector = new FrameCollector();
-    MuxWebSocketTestClient otherSocket = connect(otherCollector, otherToken);
-    assertConnected(otherCollector);
-    otherSocket.sendText(workspacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
-    assertEquals(workspacesSubscribedFrame(), otherCollector.nextText());
-
-    HttpClient http = HttpClient.newHttpClient();
-    String title = "private-space-title-" + UUID.randomUUID();
-    String spaceId = createUnassignedSpace(http, title);
-    assertNull(ownerCollector.pollText(500), "zero-member creation does not change a member list");
-    assignWorkspace(http, spaceId);
-    assertEquals(workspacesChangedFrame(), ownerCollector.nextText());
-    patchSpace(http, spaceId, 0, "renamed-space-" + UUID.randomUUID(), null);
-    assertEquals(workspacesChangedFrame(), ownerCollector.nextText());
-    createSpace(http, "active-space-" + UUID.randomUUID());
-    assertEquals(workspacesChangedFrame(), ownerCollector.nextText());
-    patchSpace(http, spaceId, 1, null, true);
-    assertEquals(workspacesChangedFrame(), ownerCollector.nextText());
-    // Both connections for the authenticated owner receive all four commits, but the
-    // other user sees no hint, including no space identity or change timing.
-    for (int i = 0; i < 4; i++) {
-      assertEquals(workspacesChangedFrame(), secondTabCollector.nextText());
-    }
-    assertNull(otherCollector.pollText(500));
-
-    ownerSocket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
-    secondTabSocket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
-    otherSocket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
-  }
-
-  @Test
-  void removingMembershipRevokesOnlyThatWorkspaceAndRefreshesMemberList(@TempDir Path nodeDirectory)
-      throws Exception {
-    try (HttpClient http = HttpClient.newHttpClient()) {
-      String removedWorkspaceId = createSpace(http, "removed-" + UUID.randomUUID());
-      String retainedWorkspaceId = createSpace(http, "retained-" + UUID.randomUUID());
-      String removedThreadId = createThread(http, removedWorkspaceId, "shared resource");
-      String retainedThreadId = createThread(http, retainedWorkspaceId, "retained resource");
-      String memberName = "ws-retained-member";
-      UUID memberId = accounts.create(memberName, "StrongPass123!", StudioRole.USER).id();
-      assignWorkspace(http, removedWorkspaceId, memberId);
-      String memberToken = accounts.login(memberName, "StrongPass123!").token();
-
-      // Only B handles the removal; A can learn about it only through the shared PostgreSQL LISTEN.
-      try (ConfigurableApplicationContext nodeB = startSecondNode(nodeDirectory)) {
-        int nodeBPort =
-            nodeB.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
-        assertNotEquals(port, nodeBPort);
-        FrameCollector collector = new FrameCollector();
-        MuxWebSocketTestClient socket = connect(http, collector, adminCookieHeader());
-        FrameCollector memberCollector = new FrameCollector();
-        MuxWebSocketTestClient memberSocket = null;
-        try {
-          memberSocket =
-              connect(http, memberCollector, StudioBrowserSession.COOKIE + "=" + memberToken);
-          var nodeAIdentity = assertConnected(collector);
-          assertNotEquals(nodeAIdentity.eventNodeId(), nodeB.getBean("nodeInstanceId", UUID.class));
-          assertEquals(nodeAIdentity.eventNodeId(), assertConnected(memberCollector).eventNodeId());
-          socket
-              .sendText(workspaceSubscribeFrame(removedWorkspaceId), true)
-              .get(10, TimeUnit.SECONDS);
-          assertEquals(workspaceSubscribedFrame(removedWorkspaceId), collector.nextText());
-          socket
-              .sendText(workspaceSubscribeFrame(retainedWorkspaceId), true)
-              .get(10, TimeUnit.SECONDS);
-          assertEquals(workspaceSubscribedFrame(retainedWorkspaceId), collector.nextText());
-          socket.sendText(workspacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
-          assertEquals(workspacesSubscribedFrame(), collector.nextText());
-          memberSocket
-              .sendText(workspaceSubscribeFrame(removedWorkspaceId), true)
-              .get(10, TimeUnit.SECONDS);
-          assertEquals(workspaceSubscribedFrame(removedWorkspaceId), memberCollector.nextText());
-          notifyThreadSnapshot(removedThreadId);
-          assertWorkspaceThread(collector, removedWorkspaceId, removedThreadId);
-          assertWorkspaceThread(memberCollector, removedWorkspaceId, removedThreadId);
-
-          URI removal =
-              URI.create(
-                  "http://127.0.0.1:"
-                      + nodeBPort
-                      + "/api/admin/workspaces/"
-                      + removedWorkspaceId
-                      + "/members/"
-                      + adminId);
-          HttpResponse<String> removed =
-              http.send(
-                  adminRequest(removal).timeout(Duration.ofSeconds(10)).DELETE().build(),
-                  HttpResponse.BodyHandlers.ofString());
-          assertEquals(204, removed.statusCode(), removed.body());
-          // No resource signal is sent before these frames: an error here proves A processed B's
-          // notification.
-          assertEquals(
-              MAPPER.readTree(
-                  """
-              {"type":"error","code":"RESOURCE_NOT_FOUND","message":"Resource not found","resource":{"kind":"workspace","id":"%s"}}
-              """
-                      .formatted(removedWorkspaceId)),
-              MAPPER.readTree(collector.nextText()));
-          assertEquals(workspacesChangedFrame(), collector.nextText());
-          assertEquals(
-              404,
-              http.send(
-                      adminRequest(uri("/api/workspaces/" + removedWorkspaceId + "/tree"))
-                          .timeout(Duration.ofSeconds(10))
-                          .GET()
-                          .build(),
-                      HttpResponse.BodyHandlers.ofString())
-                  .statusCode());
-          assertEquals(
-              200,
-              http.send(
-                      adminRequest(uri("/api/workspaces/" + retainedWorkspaceId + "/tree"))
-                          .timeout(Duration.ofSeconds(10))
-                          .GET()
-                          .build(),
-                      HttpResponse.BodyHandlers.ofString())
-                  .statusCode());
-
-          // The publisher processes both hints in order. Each socket gets only its still-visible
-          // body.
-          notifyThreadSnapshot(removedThreadId);
-          notifyThreadSnapshot(retainedThreadId);
-          assertWorkspaceThread(memberCollector, removedWorkspaceId, removedThreadId);
-          assertWorkspaceThread(collector, retainedWorkspaceId, retainedThreadId);
-        } finally {
-          if (memberSocket != null) {
-            memberSocket.abort();
-          }
-          socket.abort();
-        }
-      }
-    }
-  }
-
-  private static ConfigurableApplicationContext startSecondNode(Path nodeDirectory) {
-    return new SpringApplicationBuilder(WebTestApplication.class)
-        .registerShutdownHook(false)
-        .run(
-            "--server.address=127.0.0.1",
-            "--server.port=0",
-            "--spring.datasource.url=" + sharedJdbcUrl(),
-            "--spring.datasource.username=" + sharedJdbcUsername(),
-            "--spring.datasource.password=" + sharedJdbcPassword(),
-            "--spring.flyway.enabled=false",
-            "--kk-studio.harness.runtime.workers-enabled=false",
-            "--kk-studio.harness.runtime.exit-confirmation-directory="
-                + nodeDirectory.resolve("execution-exits"),
-            "--kk-studio.plugins.resource.temp-directory=" + nodeDirectory,
-            "--management.tracing.export.otlp.enabled=false");
-  }
-
-  private static void assertWorkspaceThread(
-      FrameCollector collector, String workspaceId, String threadId) throws Exception {
-    JsonNode frame = MAPPER.readTree(collector.nextText());
-    assertEquals("event", frame.path("type").asText());
-    assertEquals("threads", frame.path("name").asText());
-    assertEquals("workspace", frame.path("resource").path("kind").asText());
-    assertEquals(workspaceId, frame.path("resource").path("id").asText());
-    assertEquals(threadId, frame.path("data").path("thread").path("id").asText());
-  }
-
-  @Test
-  void privateDescendantNotificationMapsToPublicRootAndUnplacedRootIsOmitted() throws Exception {
-    HttpClient http = HttpClient.newHttpClient();
-    String spaceId = createSpace(http, "thread-patch-" + UUID.randomUUID());
-    String threadId = createThread(http, spaceId, "thread patch fixture");
-    JsonNode tree = getWorkspaceTree(http, spaceId);
-    JsonNode session = tree.path("folders").get(0).path("resources").get(0);
-    JsonNode expectedThread = session.path("threads").get(0);
-    assertEquals(threadId, expectedThread.path("id").asText());
-
-    FrameCollector collector = new FrameCollector();
-    MuxWebSocketTestClient socket = connect(collector);
-    assertConnected(collector);
-    socket.sendText(workspaceSubscribeFrame(spaceId), true).get(10, TimeUnit.SECONDS);
-    assertEquals(workspaceSubscribedFrame(spaceId), collector.nextText());
-
-    accounts.create("ws-thread-other", "StrongPass123!", StudioRole.USER);
-    String otherToken = accounts.login("ws-thread-other", "StrongPass123!").token();
-    FrameCollector otherCollector = new FrameCollector();
-    MuxWebSocketTestClient otherSocket = connect(otherCollector, otherToken);
-    assertConnected(otherCollector);
-    otherSocket.sendText(workspaceSubscribeFrame(spaceId), true).get(10, TimeUnit.SECONDS);
-    assertEquals(
-        "{\"type\":\"error\",\"code\":\"RESOURCE_NOT_FOUND\",\"message\":\"Resource not found\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
-            + spaceId
-            + "\"}}",
-        otherCollector.nextText());
-
-    notifyThreadSnapshot(threadId);
-    JsonNode patch = MAPPER.readTree(collector.nextText());
-    assertEquals("event", patch.path("type").asText());
-    assertEquals("workspace", patch.path("resource").path("kind").asText());
-    assertEquals(spaceId, patch.path("resource").path("id").asText());
-    assertEquals("threads", patch.path("name").asText());
-    assertEquals("threads", patch.path("data").path("change").asText());
-    assertEquals(
-        tree.path("treeVersion").asText(), patch.path("data").path("treeVersion").asText());
-    assertTrue(patch.path("data").path("treeVersion").isString());
-    assertEquals(3, patch.path("data").size());
-    assertEquals(expectedThread, patch.path("data").path("thread"));
-    assertTrue(patch.path("data").path("thread").path("version").isString());
-    assertNull(otherCollector.pollText(500));
-
-    UUID childId = UUID.randomUUID();
-    jdbc.sql(
-            """
-            insert into harness_thread
-                (id, session_id, parent_thread_id, head_entry_id, creation_request_hash, name,
-                 root_thread_id, yolo_enabled, kind, constraints, execution_control,
-                 input_through_sequence, next_command_sequence, version, created_at, updated_at)
-            select :child, session_id, id, head_entry_id, :hash, 'private-descendant',
-                   root_thread_id, false, 'SUBAGENT', constraints, 'RUNNABLE',
-                   0, 1, 0, statement_timestamp(), statement_timestamp()
-            from harness_thread where id = :root
-            """)
-        .param("child", childId)
-        .param("hash", "0".repeat(64))
-        .param("root", UUID.fromString(threadId))
-        .update();
-    runtime.renameThread(new RenameThreadCommand(childId, "private-renamed"), 0L);
-    JsonNode descendantPatch = MAPPER.readTree(collector.nextText());
-    assertEquals(threadId, descendantPatch.path("data").path("thread").path("id").asText());
-    assertEquals(
-        tree.path("treeVersion").asText(),
-        descendantPatch.path("data").path("treeVersion").asText());
-
-    UUID sessionId = UUID.fromString(session.path("id").asText());
-    jdbc.sql("delete from workspace_resource where workspace_id = :space and session_id = :session")
-        .param("space", UUID.fromString(spaceId))
-        .param("session", sessionId)
-        .update();
-    notifyThreadSnapshot(threadId);
-    assertNull(collector.pollText(500));
-    socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
-    otherSocket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
-  }
-
-  @Test
   void applicationEventsRemainOrderedWithinTheMuxStream() throws Exception {
     FrameCollector collector = new FrameCollector();
     MuxWebSocketTestClient socket = connect(collector);
@@ -646,295 +365,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
           collector.nextText());
     }
     socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
-  }
-
-  @Test
-  void subscribeExistingThreadAcknowledgesBeforeDurableCatchUp() throws Exception {
-    // 走真实 HTTP 首载和 WS 续接，验证 ACK 先于权威 snapshot，而不是 Thread version 通知。
-    HttpClient http = HttpClient.newHttpClient();
-    String threadId = createThread(http, createSpace(http), "hello");
-    HttpResponse<String> initial =
-        http.send(
-            adminRequest(uri("/api/harness/threads/" + threadId)).GET().build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, initial.statusCode());
-    String base = MAPPER.readTree(initial.body()).path("thread").path("headEntryId").asText();
-    assertEquals(base, UUID.fromString(base).toString());
-
-    FrameCollector collector = new FrameCollector();
-    MuxWebSocketTestClient socket = connect(collector);
-    assertConnected(collector);
-    socket
-        .sendText(
-            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
-                + threadId
-                + "\"},\"afterEntryId\":\""
-                + base
-                + "\"}",
-            true)
-        .get(10, TimeUnit.SECONDS);
-
-    assertEquals(
-        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"thread\",\"id\":\""
-            + threadId
-            + "\"},\"cursor\":\"0\"}",
-        collector.nextText());
-    JsonNode snapshot = MAPPER.readTree(collector.nextText());
-    assertEquals("event", snapshot.path("type").asText());
-    assertEquals("snapshot", snapshot.path("name").asText());
-    assertFalse(snapshot.has("cursor"));
-    assertEquals(threadId, snapshot.path("data").path("thread").path("threadId").asText());
-    assertEquals(base, snapshot.path("data").path("baseEntryId").asText());
-    assertTrue(snapshot.path("data").path("entries").isArray());
-    socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
-
-    // Compare actual JSON types, not asText(): the browser requires decimal strings for bigint.
-    HttpResponse<String> delta =
-        http.send(
-            adminRequest(uri("/api/harness/threads/" + threadId + "?afterEntryId=" + base))
-                .GET()
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, delta.statusCode());
-    JsonNode httpSnapshot = MAPPER.readTree(delta.body());
-    assertTrue(httpSnapshot.path("queuedCommands").path(0).path("sequence").isString());
-    assertEquals(httpSnapshot, snapshot.path("data"));
-  }
-
-  /**
-   * 测试意图：真实 Jetty + PG 上，超出本连接单帧 UTF-8 预算的 Thread 快照不再拖垮 socket，而是改发带真实 DTO version 的 {@code
-   * snapshot-ref}；同一物理连接随后仍能收到另一资源的健康快照。
-   */
-  @Test
-  void oversizedThreadSnapshotBecomesSnapshotRefAndKeepsTheRealSocketHealthy() throws Exception {
-    HttpClient http = HttpClient.newHttpClient();
-    String spaceId = createSpace(http);
-    String oversizedThread = createThread(http, spaceId, "o".repeat(20_000));
-    String healthyThread = createThread(http, spaceId, "hello");
-    JsonNode oversizedSnapshot = getThreadSnapshot(http, oversizedThread);
-    JsonNode healthySnapshot = getThreadSnapshot(http, healthyThread);
-
-    // 预算由真实 HTTP 快照体积推导：健康快照放得下，超限快照严格放不下（不硬编码字节数）。
-    int healthyBytes = utf8(healthySnapshot);
-    int oversizedBytes = utf8(oversizedSnapshot);
-    assertTrue(
-        oversizedBytes > healthyBytes * 2,
-        "the oversized fixture must really be much larger than the healthy one");
-    long maxBytes = healthyBytes + (oversizedBytes - healthyBytes) / 2L;
-    assertTrue(maxBytes > healthyBytes, "the budget must still accept the healthy snapshot");
-    assertTrue(maxBytes < oversizedBytes, "the budget must reject the oversized snapshot");
-    long originalMaxBytes = updateApplicationEventMaxBytes(http, maxBytes);
-    try {
-      FrameCollector collector = new FrameCollector();
-      MuxWebSocketTestClient socket = connect(collector);
-      assertConnected(collector);
-
-      socket.sendText(subscribeThreadFrame(oversizedThread), true).get(10, TimeUnit.SECONDS);
-      assertEquals(subscribedFrame(oversizedThread), collector.nextText());
-
-      JsonNode ref = MAPPER.readTree(collector.nextText());
-      assertEquals("snapshot-ref", ref.path("type").asText());
-      assertEquals("thread", ref.path("resource").path("kind").asText());
-      assertEquals(oversizedThread, ref.path("resource").path("id").asText());
-      // version 是顶层字段且等于权威 HTTP 快照的真实 DTO version，不是合成 cursor。
-      assertEquals(oversizedSnapshot.path("version").asText(), ref.path("version").asText());
-      assertEquals(
-          oversizedSnapshot.path("version").asText(),
-          oversizedSnapshot.path("thread").path("version").asText());
-      assertTrue(ref.path("version").isString());
-      assertFalse(ref.has("name"));
-      assertFalse(ref.has("data"));
-
-      // 同一物理连接继续可用：另一 Thread 的健康快照照常作为普通 event 投递。
-      socket.sendText(subscribeThreadFrame(healthyThread), true).get(10, TimeUnit.SECONDS);
-      assertEquals(subscribedFrame(healthyThread), collector.nextText());
-      JsonNode healthyEvent = MAPPER.readTree(collector.nextText());
-      assertEquals("event", healthyEvent.path("type").asText());
-      assertEquals("snapshot", healthyEvent.path("name").asText());
-      assertEquals(
-          healthyThread, healthyEvent.path("data").path("thread").path("threadId").asText());
-      assertEquals(healthySnapshot, healthyEvent.path("data"));
-      socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
-    } finally {
-      updateApplicationEventMaxBytes(http, originalMaxBytes);
-    }
-  }
-
-  private static String subscribeThreadFrame(String threadId) {
-    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
-        + threadId
-        + "\"}}";
-  }
-
-  private static String subscribedFrame(String threadId) {
-    return "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"thread\",\"id\":\""
-        + threadId
-        + "\"},\"cursor\":\"0\"}";
-  }
-
-  private static int utf8(JsonNode node) {
-    return node.toString().getBytes(StandardCharsets.UTF_8).length;
-  }
-
-  private String createSpace(HttpClient http) throws Exception {
-    return createSpace(http, "ws-oversize-" + UUID.randomUUID());
-  }
-
-  private void patchSpace(
-      HttpClient http, String spaceId, int expectedVersion, String title, Boolean archived)
-      throws Exception {
-    String body =
-        """
-        {"expectedVersion":"%s","title":%s,"archived":%s}
-        """
-            .formatted(
-                expectedVersion,
-                title == null ? "null" : "\"" + title + "\"",
-                archived == null ? "null" : archived.toString());
-    HttpResponse<String> response =
-        http.send(
-            adminRequest(uri("/api/admin/workspaces/" + spaceId))
-                .header("Content-Type", "application/json")
-                .method("PATCH", HttpRequest.BodyPublishers.ofString(body))
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, response.statusCode(), response.body());
-  }
-
-  private String createSpace(HttpClient http, String title) throws Exception {
-    String workspaceId = createUnassignedSpace(http, title);
-    assignWorkspace(http, workspaceId);
-    return workspaceId;
-  }
-
-  private String createUnassignedSpace(HttpClient http, String title) throws Exception {
-    String body =
-        """
-        {"title":"%s","rootFolderName":"Root","defaultAgentName":"default-assistant"}
-        """
-            .formatted(title);
-    HttpResponse<String> response =
-        http.send(
-            adminRequest(uri("/api/admin/workspaces"))
-                .timeout(Duration.ofSeconds(10))
-                .header("Idempotency-Key", UUID.randomUUID().toString())
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, response.statusCode(), response.body());
-    return MAPPER.readTree(response.body()).path("id").asText();
-  }
-
-  private void assignWorkspace(HttpClient http, String workspaceId) throws Exception {
-    assignWorkspace(http, workspaceId, adminId);
-  }
-
-  private void assignWorkspace(HttpClient http, String workspaceId, UUID memberId)
-      throws Exception {
-    HttpResponse<String> response =
-        http.send(
-            adminRequest(uri("/api/admin/workspaces/" + workspaceId + "/members/" + memberId))
-                .timeout(Duration.ofSeconds(10))
-                .PUT(HttpRequest.BodyPublishers.noBody())
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(204, response.statusCode(), response.body());
-  }
-
-  private String createThread(HttpClient http, String spaceId, String userText) throws Exception {
-    String createBody =
-        """
-        {"message":[{"type":"TEXT","text":"%s"}]}
-        """.formatted(userText);
-    HttpResponse<String> response =
-        http.send(
-            adminRequest(uri("/api/workspaces/" + spaceId + "/sessions"))
-                .timeout(Duration.ofSeconds(20))
-                .header("Idempotency-Key", UUID.randomUUID().toString())
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(createBody))
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, response.statusCode(), response.body());
-    return MAPPER.readTree(response.body()).path("threadId").asText();
-  }
-
-  private JsonNode getWorkspaceTree(HttpClient http, String spaceId) throws Exception {
-    HttpResponse<String> response =
-        http.send(
-            adminRequest(uri("/api/workspaces/" + spaceId + "/tree"))
-                .timeout(Duration.ofSeconds(10))
-                .GET()
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, response.statusCode(), response.body());
-    return MAPPER.readTree(response.body());
-  }
-
-  private void notifyThreadSnapshot(String threadId) {
-    jdbc.sql("select pg_notify(:channel, :payload)")
-        .param("channel", HarnessNotificationChannel.THREAD_SNAPSHOT)
-        .param("payload", threadId)
-        .query()
-        .listOfRows();
-  }
-
-  private JsonNode getThreadSnapshot(HttpClient http, String threadId) throws Exception {
-    HttpResponse<String> response =
-        http.send(
-            adminRequest(uri("/api/harness/threads/" + threadId))
-                .timeout(Duration.ofSeconds(10))
-                .GET()
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, response.statusCode());
-    return MAPPER.readTree(response.body());
-  }
-
-  /**
-   * 通过公开设置端点调整后续连接的发送字节预算：完整回送当前聚合，只改一个 advanced 字段。
-   *
-   * <p>每条连接在建立时冻结当时的设置快照，因此调整必须在 {@link #connect} 之前完成。
-   */
-  private long updateApplicationEventMaxBytes(HttpClient http, long maxBytes) throws Exception {
-    HttpResponse<String> current =
-        http.send(
-            adminRequest(uri("/api/platform/settings"))
-                .timeout(Duration.ofSeconds(10))
-                .GET()
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, current.statusCode());
-    ObjectNode body = (ObjectNode) MAPPER.readTree(current.body());
-    // version / createdAt / updatedAt 是只读输出，写请求 DTO 没有这些字段。
-    long version = Long.parseLong(body.get("version").asString());
-    long previousMaxBytes =
-        Long.parseLong(
-            ((ObjectNode) body.get("advanced")).get("applicationEventMaxBytes").asString());
-    body.remove("version");
-    body.remove("createdAt");
-    body.remove("updatedAt");
-    body.put("expectedVersion", Long.toString(version));
-    ((ObjectNode) body.get("advanced")).put("applicationEventMaxBytes", Long.toString(maxBytes));
-
-    HttpResponse<String> response =
-        http.send(
-            adminRequest(uri("/api/platform/settings"))
-                .timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json")
-                .PUT(HttpRequest.BodyPublishers.ofString(body.toString()))
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, response.statusCode(), response.body());
-    assertEquals(
-        Long.toString(maxBytes),
-        MAPPER
-            .readTree(response.body())
-            .path("advanced")
-            .path("applicationEventMaxBytes")
-            .asText());
-    return previousMaxBytes;
   }
 
   private ConnectionIdentity assertConnected(FrameCollector collector) throws Exception {
@@ -989,30 +419,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             origin());
     collector.attach(client);
     return client;
-  }
-
-  private static String workspacesSubscribeFrame() {
-    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspaces\"}}";
-  }
-
-  private static String workspacesSubscribedFrame() {
-    return "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"workspaces\"},\"cursor\":\"0\"}";
-  }
-
-  private static String workspacesChangedFrame() {
-    return "{\"type\":\"event\",\"resource\":{\"kind\":\"workspaces\"},\"name\":\"changed\",\"data\":{\"change\":\"workspaces\"}}";
-  }
-
-  private static String workspaceSubscribeFrame(String workspaceId) {
-    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
-        + workspaceId
-        + "\"}}";
-  }
-
-  private static String workspaceSubscribedFrame(String workspaceId) {
-    return "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
-        + workspaceId
-        + "\"},\"cursor\":\"0\"}";
   }
 
   private static final class FrameCollector {

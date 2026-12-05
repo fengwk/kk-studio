@@ -11,9 +11,6 @@ import type {
   ChatSpaceItemPositionDTO,
   ChatSpaceMemberRequestDTO,
   ChatSpaceTreeDTO,
-  ScheduleDraftDTO,
-  SchedulePatchDTO,
-  SchedulePreviewRequestDTO,
 } from '@/shared/api/generated/contracts'
 import type { TreeDrop, TreeRow } from './resource-tree'
 
@@ -80,7 +77,6 @@ export async function readCanvasRevision(canvasId: string, signal?: AbortSignal)
 }
 
 export type TreeDeletion = { kind: 'folder' | 'session'; id: string; expectedTreeVersion: string }
-  | { kind: 'thread'; id: string; expectedTreeVersion: string; expectedVersion: string }
   | { kind: 'canvas'; id: string; expectedTreeVersion: string; expectedRevision: string }
 
 export function deleteTreeRow(spaceId: string, deletion: TreeDeletion, itemId?: string) {
@@ -121,25 +117,6 @@ export const shareChatSpaceAgent = (spaceId: string, id: string) =>
 export const unshareChatSpaceAgent = (spaceId: string, id: string) =>
   request('DELETE /api/chat-spaces/{spaceId}/agents/{id}', { path: { spaceId, id } })
 
-// Session and schedule operations remain on the legacy API until P2c supplies ChatSpace endpoints.
-export const getThreadPlacement = (workspaceId: string, id: string, signal?: AbortSignal) =>
-  request('GET /api/workspaces/{workspaceId}/threads/{id}', { path: { workspaceId, id } }, { signal })
-export const listSchedules = (workspaceId: string, signal?: AbortSignal) =>
-  request('GET /api/workspaces/{workspaceId}/schedules', { path: { workspaceId } }, { signal })
-export const previewSchedule = (workspaceId: string, body: SchedulePreviewRequestDTO, signal?: AbortSignal) =>
-  request('POST /api/workspaces/{workspaceId}/schedules/preview', { path: { workspaceId }, body }, { signal })
-export const createSchedule = (workspaceId: string, body: ScheduleDraftDTO, idempotencyKey: string) =>
-  request('POST /api/workspaces/{workspaceId}/schedules', { path: { workspaceId }, body }, { idempotencyKey })
-export const patchSchedule = (workspaceId: string, id: string, body: SchedulePatchDTO) =>
-  request('PATCH /api/workspaces/{workspaceId}/schedules/{id}', { path: { workspaceId, id }, body })
-export const deleteSchedule = (workspaceId: string, id: string, expectedVersion: string) =>
-  request('DELETE /api/workspaces/{workspaceId}/schedules/{id}', { path: { workspaceId, id }, query: { expectedVersion } })
-export const runScheduleNow = (workspaceId: string, id: string, idempotencyKey: string) =>
-  request('POST /api/workspaces/{workspaceId}/schedules/{id}/runs', { path: { workspaceId, id } }, { idempotencyKey })
-export const listScheduleRuns = (workspaceId: string, id: string, before: string | null, signal?: AbortSignal) =>
-  request('GET /api/workspaces/{workspaceId}/schedules/{id}/runs', {
-    path: { workspaceId, id }, query: before ? { before } : undefined,
-  }, { signal })
 export const listAgentSummaries = (signal?: AbortSignal) =>
   request('GET /api/platform/agent-summaries', {}, { signal })
 export const getThreadEntriesSnapshot = (threadId: string, signal?: AbortSignal) =>

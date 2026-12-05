@@ -54,7 +54,6 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
@@ -106,7 +105,6 @@ class IdeViewServiceTest {
   private FakeBrowserUse browserUse;
   private IdeBootstrapTicketService tickets;
   private IdeViewSnapshotStore snapshots;
-  private ResourceAccess resourceAccess;
   private ChatSpaceAccess chatSpaceAccess;
   private SessionBlobRefManager sessionBlobRefManager;
   private StorageBlobRepository blobRepository;
@@ -120,7 +118,6 @@ class IdeViewServiceTest {
     browserUse = new FakeBrowserUse();
     tickets = new IdeBootstrapTicketService();
     snapshots = new IdeViewSnapshotStore(transport);
-    resourceAccess = mock(ResourceAccess.class);
     chatSpaceAccess = mock(ChatSpaceAccess.class);
     when(chatSpaceAccess.canUseEnv(any(), any(), isNull())).thenReturn(true);
     when(chatSpaceAccess.visiblePlacement(any(), eq(ItemKind.SESSION), any()))
@@ -128,8 +125,7 @@ class IdeViewServiceTest {
     sessionBlobRefManager = mock(SessionBlobRefManager.class);
     blobRepository = mock(StorageBlobRepository.class);
     sessionBlobAccess =
-        new SessionBlobAccess(
-            resourceAccess, sessionBlobRefManager, blobRepository, chatSpaceAccess);
+        new SessionBlobAccess(chatSpaceAccess, sessionBlobRefManager, blobRepository);
     blobContentService = mock(StorageBlobContentService.class);
     service =
         new IdeViewService(
@@ -749,7 +745,6 @@ class IdeViewServiceTest {
     assertFalse(command.hasDiscard());
     verify(chatSpaceAccess, times(2))
         .visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID);
-    verifyNoInteractions(resourceAccess);
   }
 
   @Test

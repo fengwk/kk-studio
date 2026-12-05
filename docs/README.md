@@ -1,7 +1,7 @@
 # 文档导航
 
 首次使用从[项目 README](../README.md)开始；理解代码先读[系统设计](system-design.md)。
-模块文档说明具体契约和实现，运行指南提供配置、命令与安全操作路径。[共享 Workspace](workspace-membership.md)说明当前代码中的成员访问、定时执行和空库切换要求。
+模块文档说明具体契约和实现，运行指南提供配置、命令与安全操作路径。[ChatSpace](modules/chat-space.md)说明空间准入、成员共享与目录行为。
 
 ## 我现在要做什么
 
@@ -13,12 +13,9 @@
 | 修改源码并选择合适的检查 | [开发与测试](operations/development-and-testing.md) |
 | 判断跨模块改动会影响哪些行为 | [架构边界核查](architecture-boundaries.md) |
 | 修改页面或共享 UI，保持紧凑与一致 | [Frontend：视觉与交互语言](modules/frontend.md#视觉与交互语言) |
-| 理解 Harness 的架构、库表、模型字段、执行与接口 | [Harness](workspace-harness.md) |
-| 理解工作区的产品概念和模型 | [产品设计与模型映射](workspace-design.md) |
-| 核对共享空间的成员分配、资源访问、定时执行与数据库切换 | [共享 Workspace 与数据库精简](workspace-membership.md) |
-| 核对工作区操作的接口、事务和事件 | [交互与底层链路](workspace-interactions.md) |
-| 修改工作区的颜色、间距、焦点和组件样式 | [视觉语言与组件体系](workspace-ui.md) |
-| 理解 Workspace 与受管 IDE 的装配、开窗、回收与主题预览 | [Workspace 与受管 IDE 实现](workspace-implementation.md) |
+| 理解 Harness 的架构、库表、模型字段、执行与接口 | [Harness](harness.md) |
+| 理解 ChatSpace 的成员、共享与目录契约 | [ChatSpace](modules/chat-space.md) |
+| 理解 IDE 与受管视图的装配、开窗、回收与恢复 | [IDE](modules/ide.md) |
 | 核对 Resource URI、技能内容与 Session 持有关系 | [Platform：Resource URI 与 Session 持有](modules/platform.md#resource-uri-与-session-持有) |
 | 核对内置工具与异步委派的行为契约 | [内置工具与异步委派](modules/builtin-tools.md) |
 | 运行仓库脚本，先确认命令、前置条件与副作用 | [脚本入口索引](../scripts/README.md) |
@@ -29,7 +26,7 @@
 | 使用 Canvas 资源与 Function | [Canvas](modules/canvas.md) |
 | 核对数据库关系、约束与基线 | [Schema](modules/schema.md)及 [`V1__schema.sql`](../schema/src/main/resources/db/migration/V1__schema.sql) |
 | 理解 Provider、Model、Agent 的用户归属、存储与 HTTP 投影 | [Platform Catalog](modules/catalog.md) |
-| 判断用户被分配了什么、谁可以使用环境和模型 | [账号关联与资源归属](modules/schema.md#账号关联与资源归属)与 [成员使用路径](workspace-membership.md#从登录到使用执行资源) |
+| 判断用户拥有或共享什么资源、谁可以使用 | [Schema：所有权、共享和放置](modules/schema.md#所有权共享和放置)与 [ChatSpace](modules/chat-space.md) |
 | 评审 Agent 工作站整体重构（目标设计） | [整体架构重构方案](architecture-refactor.md)、[完整重构执行计划：并行分工、验收与发布](architecture-refactor-execution.md) |
 | 报告安全漏洞 | [Security Policy](../SECURITY.md) |
 
@@ -72,7 +69,7 @@
 | 文档 | 回答的问题 |
 | --- | --- |
 | [Canvas](modules/canvas.md) | Graph 聚合、typed command 与 Function run 如何定义、持久化和终结？ |
-| [Workspace](modules/workspace.md) | 空间管理、成员访问、资源放置和定时任务如何分工？ |
+
 | [ChatSpace](modules/chat-space.md) | ChatSpace 的准入、目录与撤权事务如何协作？ |
 | [IDE](modules/ide.md) | Chat 内同源 code-server 视图如何经 Daemon 命令通道、权威快照与复用数据连接打开、恢复和转发？ |
 

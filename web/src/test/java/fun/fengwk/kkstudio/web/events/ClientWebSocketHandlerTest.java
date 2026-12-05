@@ -20,8 +20,6 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -47,13 +45,10 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
-import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
-import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -111,9 +106,7 @@ class ClientWebSocketHandlerTest {
   private CanvasVersionEventSource canvasVersionSource;
   private NotificationInvalidationSource environmentChangeSource;
   private ApplicationEventHub hub;
-  private WorkspaceNotifications workspaceNotifications;
   private ChatSpaceNotifications chatSpaceNotifications;
-  private WorkspaceService workspaces;
   private ChatSpaceAccess chatSpaceAccess;
   private HarnessVisibility harnessVisibility;
   private IdeBrowserUseRegistry browserUseRegistry;
@@ -123,7 +116,6 @@ class ClientWebSocketHandlerTest {
   private SentRecorder recorder;
   private AtomicLong nowNanos;
   private StudioAccountService accounts;
-  private ResourceAccess access;
   private ScheduledExecutorService heartbeatScheduler;
   private ScheduledExecutorService snapshotScheduler;
 
@@ -142,7 +134,6 @@ class ClientWebSocketHandlerTest {
     when(canvasVersionSource.subscribe(any(), any()))
         .thenReturn(new SourceSubscribed(3L, () -> {}));
     when(environmentChangeSource.subscribe(any(), any())).thenReturn(() -> {});
-    workspaceNotifications = new WorkspaceNotifications();
     chatSpaceNotifications = new ChatSpaceNotifications();
     hub =
         new ApplicationEventHub(
@@ -156,7 +147,6 @@ class ClientWebSocketHandlerTest {
             null,
             null,
             null,
-            workspaceNotifications,
             chatSpaceNotifications);
     browserUseRegistry = new IdeBrowserUseRegistry();
     nowNanos = new AtomicLong(1_000_000_000L);
@@ -202,8 +192,6 @@ class ClientWebSocketHandlerTest {
     accounts = mock(StudioAccountService.class);
     var principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
     when(accounts.authenticate("test-session")).thenReturn(Optional.of(principal));
-    access = mock(ResourceAccess.class);
-    workspaces = mock(WorkspaceService.class);
     chatSpaceAccess = mock(ChatSpaceAccess.class);
     harnessVisibility = mock(HarnessVisibility.class);
     when(harnessVisibility.visibleThreads(any(), any()))
@@ -226,8 +214,6 @@ class ClientWebSocketHandlerTest {
             heartbeatScheduler,
             nowNanos::get,
             accounts,
-            access,
-            workspaces,
             chatSpaceAccess,
             harnessVisibility,
             mock(RelayRouter.class));
@@ -372,52 +358,8 @@ class ClientWebSocketHandlerTest {
     assertEquals(sentBeforeDuplicateSubscribe, recorder.sent.size());
   }
 
-  @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  void queuedWorkspaceEventsRecheckAuthorizationBeforeWriting(boolean removalHintDuringCheck)
-      throws Exception {
-    UUID revoked = UUID.randomUUID();
-    UUID unaffected = UUID.randomUUID();
-    when(workspaces.allows(any(), any())).thenReturn(true);
-    recorder.deferAdmissions = true;
-    connection = openEvents();
-
-    handleMessage(null, textMessage(workspaceSubscribeFrame(revoked)));
-    handleMessage(null, textMessage(workspaceSubscribeFrame(unaffected)));
-    recorder.drain();
-    workspaceNotifications.onNotification(revoked + ":workspace:1");
-    workspaceNotifications.onNotification(unaffected + ":workspace:1");
-    when(workspaces.allows(any(), eq(revoked)))
-        .thenAnswer(
-            invocation -> {
-              if (removalHintDuringCheck) {
-                workspaceNotifications.onWorkspacesNotification(
-                    EVENT_NODE + ":" + revoked + ":removed");
-                return true;
-              }
-              return false;
-            });
-    recorder.drain();
-
-    assertTrue(
-        recorder.sent.stream()
-            .noneMatch(
-                frame ->
-                    frame.contains(revoked.toString()) && frame.contains("\"type\":\"event\"")));
-    assertTrue(
-        recorder.sent.stream()
-            .anyMatch(
-                frame ->
-                    frame.contains("RESOURCE_NOT_FOUND") && frame.contains(revoked.toString())));
-    assertTrue(
-        recorder.sent.stream()
-            .anyMatch(
-                frame ->
-                    frame.contains(unaffected.toString()) && frame.contains("\"type\":\"event\"")));
-  }
-
   @Test
-  void removingThenReaddingMembershipDoesNotReplayQueuedInboxRoots() throws Exception {
+  void queuedInteractionRootHintsAreRecheckedBeforeWriting() throws Exception {
     HarnessInvalidationChanges source = mock(HarnessInvalidationChanges.class);
     when(harnessChanges.interactions()).thenReturn(source);
     Runnable release = mock(Runnable.class);
@@ -433,22 +375,21 @@ class ClientWebSocketHandlerTest {
     handleMessage(
         null, textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}"));
 
-    UUID workspaceId = UUID.randomUUID();
     UUID oldRoot = UUID.randomUUID();
     UUID newRoot = UUID.randomUUID();
+    when(harnessVisibility.allowsInteractionRoot(any(), eq(oldRoot))).thenReturn(false);
+    when(harnessVisibility.allowsInteractionRoot(any(), eq(newRoot))).thenReturn(true);
     events.get().accept(new HarnessInvalidationChanges.Event.Changed(oldRoot));
-    workspaceNotifications.onWorkspacesNotification(EVENT_NODE + ":" + workspaceId + ":removed");
-    workspaceNotifications.onWorkspacesNotification(EVENT_NODE + ":" + workspaceId + ":added");
-    when(harnessVisibility.allowsInteractionRoot(any(), any())).thenReturn(true);
     events.get().accept(new HarnessInvalidationChanges.Event.Changed(newRoot));
 
     recorder.drain();
-    assertTrue(recorder.sent.stream().anyMatch(frame -> frame.contains("\"type\":\"resync\"")));
+    assertTrue(
+        recorder.sent.stream().noneMatch(frame -> frame.contains(oldRoot.toString())),
+        recorder.sent.toString());
     assertTrue(
         recorder.sent.stream().anyMatch(frame -> frame.contains(newRoot.toString())),
         recorder.sent.toString());
-    verify(harnessVisibility, never()).allowsInteractionRoot(any(), eq(oldRoot));
-    verify(access, never()).rootSession(any());
+    verify(harnessVisibility).allowsInteractionRoot(any(), eq(oldRoot));
     verify(release, never()).run();
   }
 
@@ -558,7 +499,6 @@ class ClientWebSocketHandlerTest {
 
     assertTrue(recorder.sent.getFirst().contains("RESOURCE_NOT_FOUND"));
     verify(harnessVisibility).visibleThreads(any(), eq(List.of(THREAD)));
-    verify(access, never()).allowsThread(any(), eq(THREAD));
     verify(threadSnapshotSource, never()).subscribe(any(), any());
   }
 
@@ -1285,12 +1225,6 @@ class ClientWebSocketHandlerTest {
   private static String chatSpaceSubscribeFrame(UUID spaceId) {
     return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
         + spaceId
-        + "\"}}";
-  }
-
-  private static String workspaceSubscribeFrame(UUID workspaceId) {
-    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
-        + workspaceId
         + "\"}}";
   }
 

@@ -18,7 +18,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.util.UUID;
@@ -38,7 +38,7 @@ class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
   private static final String DECISION_ID = "00000000-0000-0000-0000-0000000000d1";
 
   @Autowired private MockMvc mockMvc;
-  @MockitoSpyBean private ResourceAccess access;
+  @MockitoSpyBean private HarnessVisibility visibility;
   private Cookie session;
 
   @BeforeEach
@@ -59,7 +59,7 @@ class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
   /** 意图：携带 {@code actor} 的审批请求在真实反序列化阶段即被 400 拒绝，并给出未知字段细节。 */
   @Test
   void forgedActorFieldIsRejectedAtTheHttpBoundary() throws Exception {
-    doNothing().when(access).requireThread(any(), eq(UUID.fromString(THREAD)));
+    doNothing().when(visibility).requireThread(any(), eq(UUID.fromString(THREAD)));
     mockMvc
         .perform(
             put(approvalPath())

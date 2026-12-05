@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
-import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -82,8 +81,6 @@ final class EventFrameCodec {
   private static final String THREAD = ResourceKind.THREAD.name().toLowerCase();
   private static final String CANVAS = ResourceKind.CANVAS.name().toLowerCase();
   private static final String THREAD_TREE = "thread-tree";
-  private static final String WORKSPACE = "workspace";
-  private static final String WORKSPACES = "workspaces";
   private static final String CHAT_SPACE = "chat-space";
   private static final String CHAT_SPACES = "chat-spaces";
   private static final String INTERACTIONS = ResourceKind.INTERACTIONS.name().toLowerCase();
@@ -336,40 +333,6 @@ final class EventFrameCodec {
       }
       node.put("name", "changed");
       node.set("data", NODES.objectNode());
-    } else if (signal instanceof Signal.WorkspaceChanged changed) {
-      if (resource.kind() != ResourceKind.WORKSPACE) {
-        throw new IllegalArgumentException("workspace change requires a workspace resource");
-      }
-      switch (changed.change()) {
-        case WorkspaceNotifications.Tree tree -> {
-          node.put("name", "tree");
-          node.set("data", dataNode("treeVersion", Long.toString(tree.treeVersion())));
-        }
-        case WorkspaceNotifications.Workspace workspace -> {
-          node.put("name", "space");
-          node.set("data", dataNode("version", Long.toString(workspace.version())));
-        }
-        case WorkspaceNotifications.Threads threads -> {
-          node.put("name", "threads");
-          ObjectNode data = NODES.objectNode();
-          data.put("change", "threads");
-          data.put("treeVersion", threads.treeVersion());
-          data.set("thread", snapshotMapper.valueToTree(threads.thread()));
-          node.set("data", data);
-        }
-        case WorkspaceNotifications.Workspaces ignored -> throw new IllegalArgumentException(
-            "workspaces change requires the workspaces resource");
-        case WorkspaceNotifications.Schedules schedules -> {
-          node.put("name", "schedules");
-          var data = NODES.objectNode();
-          if (schedules.scheduleId() != null) {
-            data.put("scheduleId", schedules.scheduleId().toString());
-          }
-          node.set("data", data);
-        }
-        case WorkspaceNotifications.Resync ignored -> throw new IllegalArgumentException(
-            "resync is not an event frame");
-      }
     } else if (signal instanceof Signal.ChatSpaceChanged) {
       if (resource.kind() != ResourceKind.CHAT_SPACE) {
         throw new IllegalArgumentException("chat-space change requires a chat-space resource");
@@ -382,13 +345,6 @@ final class EventFrameCodec {
       }
       node.put("name", "changed");
       node.set("data", NODES.objectNode());
-    } else if (signal instanceof Signal.WorkspacesChanged) {
-      if (resource.kind() != ResourceKind.WORKSPACES) {
-        throw new IllegalArgumentException(
-            "workspaces change signal requires the workspaces resource");
-      }
-      node.put("name", "changed");
-      node.set("data", dataNode("change", WORKSPACES));
     } else if (signal instanceof Signal.Resync) {
       throw new IllegalArgumentException("resync signal is not an event frame");
     } else {
@@ -545,19 +501,12 @@ final class EventFrameCodec {
     if (THREAD_TREE.equals(kindName)) {
       return new ResourceKey(ResourceKind.THREAD_TREE, resourceId(node));
     }
-    if (WORKSPACE.equals(kindName)) {
-      return new ResourceKey(ResourceKind.WORKSPACE, resourceId(node));
-    }
     if (CHAT_SPACE.equals(kindName)) {
       return new ResourceKey(ResourceKind.CHAT_SPACE, resourceId(node));
     }
     if (INTERACTIONS.equals(kindName)) {
       JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
       return new ResourceKey(ResourceKind.INTERACTIONS, null);
-    }
-    if (WORKSPACES.equals(kindName)) {
-      JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
-      return new ResourceKey(ResourceKind.WORKSPACES, null);
     }
     if (CHAT_SPACES.equals(kindName)) {
       JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
@@ -568,8 +517,7 @@ final class EventFrameCodec {
       return new ResourceKey(ResourceKind.ENVIRONMENTS, null);
     }
     throw new IllegalArgumentException(
-        "frame.resource.kind must be thread, canvas, thread-tree, workspace, interactions, or"
-            + " workspaces, chat-space, chat-spaces, or environments");
+        "frame.resource.kind must be thread, canvas, thread-tree, interactions, chat-space, chat-spaces, or environments");
   }
 
   private static UUID resourceId(ObjectNode node) {
@@ -583,16 +531,12 @@ final class EventFrameCodec {
       case THREAD -> node.put("kind", THREAD);
       case CANVAS -> node.put("kind", CANVAS);
       case THREAD_TREE -> node.put("kind", THREAD_TREE);
-      case WORKSPACE -> node.put("kind", WORKSPACE);
-      case WORKSPACES -> node.put("kind", WORKSPACES);
       case CHAT_SPACE -> node.put("kind", CHAT_SPACE);
       case CHAT_SPACES -> node.put("kind", CHAT_SPACES);
       case INTERACTIONS -> node.put("kind", INTERACTIONS);
       case ENVIRONMENTS -> node.put("kind", ENVIRONMENTS);
     }
-    if (resource.id() != null
-        && resource.kind() != ResourceKind.WORKSPACES
-        && resource.kind() != ResourceKind.CHAT_SPACES) {
+    if (resource.id() != null && resource.kind() != ResourceKind.CHAT_SPACES) {
       node.put("id", resource.id().toString());
     }
     return node;
@@ -602,8 +546,6 @@ final class EventFrameCodec {
   private static boolean isHintResource(ResourceKind kind) {
     return kind == ResourceKind.THREAD
         || kind == ResourceKind.THREAD_TREE
-        || kind == ResourceKind.WORKSPACE
-        || kind == ResourceKind.WORKSPACES
         || kind == ResourceKind.CHAT_SPACE
         || kind == ResourceKind.CHAT_SPACES
         || kind == ResourceKind.INTERACTIONS

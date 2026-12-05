@@ -403,15 +403,15 @@ test('keeps the iframe Document across split, swap, fullscreen, narrow hiding, a
 })
 
 test('blocks editor input during membership recheck without reloading the iframe', { tag: '@workspace-pane' }, async ({ page }) => {
-  const space = { id: '10000000-0000-4000-8000-000000000001', title: 'IDE workspace', version: '1', defaultYoloEnabled: false }
+  const space = { id: '10000000-0000-4000-8000-000000000001', title: 'IDE workspace', version: '1', treeVersion: '1' }
   const mock = await mockIde(page)
   await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
-  await page.route(`**/api/workspaces/${space.id}/tree`, route => route.fulfill({ json: { treeVersion: '1', folders: [] } }))
+  await page.route(`**/api/chat-spaces/${space.id}/tree`, route => route.fulfill({ json: { treeVersion: '1', groups: [], items: [] } }))
   await page.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   let holdMembership = false
   let verifyMembership!: () => void
   const verification = new Promise<void>(resolve => { verifyMembership = resolve })
-  await page.route('**/api/workspaces', async route => {
+  await page.route('**/api/chat-spaces', async route => {
     if (holdMembership) await verification
     await route.fulfill({ json: [space] })
   })
@@ -432,7 +432,7 @@ test('blocks editor input during membership recheck without reloading the iframe
   await check()
 
   holdMembership = true
-  const membershipRead = page.waitForRequest(request => new globalThis.URL(request.url()).pathname === '/api/workspaces')
+  const membershipRead = page.waitForRequest(request => new globalThis.URL(request.url()).pathname === '/api/chat-spaces')
   await setVisibility('visible')
   await membershipRead
   await expect(frame).toBeHidden()

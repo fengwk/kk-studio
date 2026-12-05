@@ -21,10 +21,10 @@ import java.util.UUID;
  * Resource gates run after route matching and before any controller reads or mutates the resource.
  */
 @Configuration(proxyBeanMethods = false)
-class ResourceAccessConfiguration implements WebMvcConfigurer {
+class HarnessVisibilityConfiguration implements WebMvcConfigurer {
   private final HarnessVisibility visibility;
 
-  ResourceAccessConfiguration(HarnessVisibility visibility) {
+  HarnessVisibilityConfiguration(HarnessVisibility visibility) {
     this.visibility = visibility;
   }
 

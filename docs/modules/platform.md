@@ -3,7 +3,7 @@
 `platform-runtime` 组合领域端口与外部设施，为 Web 提供 Catalog、Interaction、Storage、
 Environment、Settings 和 Harness 用例。它负责跨资源事务、实时配置解析和执行网关；
 执行状态机见 [Harness Runtime](harness-runtime.md)。
-[Workspace](workspace.md)、[Canvas](canvas.md) 与 [IDE](ide.md) 是建立在平台之上的应用，平台从不依赖它们；
+[ChatSpace](chat-space.md)、[Canvas](canvas.md) 与 [IDE](ide.md) 是建立在平台之上的应用，平台从不依赖它们；
 平台需要应用参与的地方由平台定义 SPI、应用实现（见[命令接受、产品归属与派发](#命令接受产品归属与派发)）。
 构建期 Plugin 的纯 SPI、凭据与资源端口契约独立在 [Platform Plugin API](platform-plugin-api.md)。
 
@@ -23,7 +23,7 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 
 `POST /api/auth/login` 登录后设置 `studio_session` Cookie，有效期 30 天，属性为 `HttpOnly`、`SameSite=Strict`、`Path=/`，`Secure` 随请求是否为 HTTPS。会话凭证是随机 bearer token，数据库只保存其 SHA-256 摘要；服务端每次请求检查账号启用状态与会话有效期。登出删除当前会话并清除 Cookie；改密保留当前会话、撤销该账号其他会话，管理员重置密码或停用账号会撤销其全部会话。
 
-`StudioAccountFilter` 保护 `/api`、`/ws/client` 与 `/ide`。除登录接口及 Environment 安装/卸载脚本的 GET/HEAD 外均需有效会话；写 API 与 WebSocket 握手要求精确同源，API 响应禁止缓存。`/api/users`、`/api/admin/workspaces` 及多数 `/api/platform` 操作要求 ADMIN；用户上传和只读 Agent、Model、Environment 摘要目录不要求管理员角色。管理员可管理所有空间元数据和成员分配，但管理权限不授予内容访问：工作台内容只对对应空间成员开放，管理员也须显式成为成员。账号停用时，该账号启用中的空间定时任务一并暂停。
+`StudioAccountFilter` 保护 `/api`、`/ws/client` 与 `/ide`。除登录接口及 Environment 安装/卸载脚本的 GET/HEAD 外均需有效会话；写 API 与 WebSocket 握手要求精确同源，API 响应禁止缓存。`/api/users`、`/api/platform` 中的管理操作要求 ADMIN；ChatSpace 管理权限按空间 OWNER 角色判定。账号停用时，该账号启用中的 ChatSpace 定时任务一并暂停。
 
 [`PostgresqlPersistenceConfiguration`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/persistence/PostgresqlPersistenceConfiguration.java)
 提供 PostgreSQL 异常翻译器，Boot 自动配置的 `JdbcTemplate`、`NamedParameterJdbcTemplate` 和
@@ -68,7 +68,7 @@ Common 定义通用发布与订阅契约，Platform Runtime 提供 `PostgresNoti
 | [harness/task](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task) | Prompt 拼接与子 Agent 分支设置 |
 | [harness/read](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/read) | Session 授权 Blob 文本、本地路径路由与文本窗口 |
 | [agenttask](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/agenttask) | 子代理与独立任务的票据接受、结果观察与按 Thread 停止 |
-| [orchestration](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration) | 通用执行编排：命令接受、空闲分支与复制、Session 深删除；资源归属与授权由 Workspace 的 `ResourceOwnership` 和 Platform `ResourceAccess` 协作 |
+| [orchestration](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration) | 通用执行编排：命令接受、空闲分支与复制、Session 深删除；产品资源授权由 ChatSpace 接入平台的准入与放置查询 |
 | [interaction](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/interaction) | 人工输入/审批与只读环境等待的统一投影、人工提交 |
 | [storage](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage) | Temp 上传回执、正式 Blob 上传与持有、S3、媒体探针与预览、耐久对象清理 |
 | [environment](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment) | Environment CRUD、注册令牌、路由租约与宿主信息 |
@@ -199,7 +199,7 @@ Entry 叶子优先逐层删除，Session 单独删除。
 的 SQL，按 target type 过滤；变为可领取时在当前事务中经 `NotificationBus` 登记对应 target type 的通知，由总线在事务提交后发送。
 `WorkStore.request` 要求已锁 owning Thread：插入时使用数据库时间和版本 1；冲突时取较早 available_at、
 递增 wake_version 且保留租约。`WorkStore.reschedule` 使用数据库时间加非负整毫秒延迟，清空租约并保留
-wake_version；认领后存在新 wake 时保留较早的 available_at。Workspace 定时规则不另存下一次到期列，
+wake_version；认领后存在新 wake 时保留较早的 available_at。ChatSpace 定时规则不另存下一次到期列，
 其待处理排期唯一保存在 `durable_work.available_at`。
 
 环境亲和性绑定后冻结：插入冲突时先锁定已有行，再由
@@ -307,8 +307,8 @@ Harness 只读取调用和 Work 事实，在分页之前完成分组；平台环
 READY 租约并补齐名称，过滤在线环境后继续扫描候选，确保跨页不拆分同一分组。
 分组用最早调用的 `(createdAt, id)` 排序，与人工等待做 keyset 归并；`total` 是
 当前用户及根过滤条件下的完整可见待处理数，不是当前页长度。待办来源以 `source.kind` 区分：
-成员空间任务为 `WORKSPACE`，系统插件任务为 `AGENT_TASK`。Harness 批量解析候选执行根及其 Session，
-再由 Workspace 按去重后的 Session ID 批量查询放置空间和当前用户成员关系；未放置与已放置但非成员
+ChatSpace 空间任务为 `WORKSPACE`，系统插件任务为 `AGENT_TASK`。Harness 批量解析候选执行根及其 Session，
+再由 ChatSpace 按去重后的 Session ID 批量查询放置空间和当前用户成员关系；未放置与已放置但非成员
 保持可区分。只有持久事实证明目标属于系统创建时标记为 `PLUGIN_TASK` 的执行根，且根 Session 未放置到产品空间，
 才允许管理员处理该插件任务；普通孤立 Session、已放置但非成员、归属缺失或查询失败均不构成例外。
 查询不加载成员名册，显示名称不参与权限判断。分页可扫描并过滤不可见候选，对外游标只取最后一条可见项，且仅在确认还有可见项时返回；`freshnessAt` 只反映可见等待的变化。工具快照还独立批量读取当前 Work 的
@@ -384,9 +384,9 @@ Builtin Agent 写入时按所有者锁定并验证默认模型、可选 Variant 
 [`HarnessTurnSubmissionService`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnSubmissionService.java)
 在产品授权与放置锁之后调用 Runtime 接受 Start/Append turn，检查 `Idempotency-Key` 并返回稳定接受回执；回合输入不再经公开 command-batch endpoint。
 [`HarnessCommandAcceptanceOrchestrator`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/HarnessCommandAcceptanceOrchestrator.java)
-仍在同一物理事务内提供内部命令接受：`createSession` 供 Workspace 原子创建 Session、ROOT、Thread 并接受首条命令，`acceptOnThread` 供定时及其它内部调用续写；附件物化与引用转移纳入接受事务。分支与复制由 Workspace 调用 Harness 的空闲分支入口。深删除由工作区先处理归属，再由 Harness 按锁序删除 Session 执行闭包并释放 Blob 引用。
+仍在同一物理事务内提供内部命令接受：`createSession` 供 ChatSpace 原子创建 Session、ROOT、Thread 并接受首条命令，`acceptOnThread` 供定时及其它内部调用续写；附件物化与引用转移纳入接受事务。分支与复制由 ChatSpace 调用 Harness 的空闲分支入口。深删除由 ChatSpace 先处理放置，再由 Harness 按锁序删除 Session 执行闭包并释放 Blob 引用。
 
-Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 提供按 Session/Canvas 批量查询放置与成员关系的窄端口，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。Harness 提供批量执行根与 Session 定位，不查询成员表。Thread 快照、执行树、压缩可用性、追帧、待办查询和请求预览通过 `HarnessVisibility` 检查根 Session 的 ChatSpace 放置及当前用户成员资格；回合接受由 `HarnessTurnAuthorization` 在 Workspace 放置与成员授权锁内复核，不具备成员资格与目标不存在返回相同的 404。Environment 与 cwd 从放置关系解析并作为 turn placement 传入，不写入 `BranchSettings`。现有 Thread 的 Builtin 开轮先在短事务校验选择和授权，再在事务外调用 `agent.context`。成功后短事务重新校验授权、放置和配置快照，Harness 在执行根锁内复核 head 并接受冻结上下文；宿主不可用或超时则不接受。忙时追加和模型续作沿用已经冻结的身份。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 承接 Thread turns、快照、执行控制和 Session 附件访问，不提供 Session CRUD。
+ChatSpace 提供成员、共享和资源放置事实；平台的 ChatSpace 准入与 Harness 可见性查询据此校验访问。Harness 提供批量执行根与 Session 定位，不直接查询 ChatSpace 成员表。Thread 快照、执行树、压缩可用性、追帧、待办查询和请求预览检查根 Session 的 ChatSpace 放置及当前用户成员资格；回合接受在 ChatSpace 放置与成员授权锁内复核，不具备成员资格与目标不存在返回相同的 404。Environment 与 cwd 从放置关系解析并作为 turn placement 传入，不写入 `BranchSettings`。现有 Thread 的 Builtin 开轮先在短事务校验选择和授权，再在事务外调用 `agent.context`。成功后短事务重新校验授权、放置和配置快照，Harness 在执行根锁内复核 head 并接受冻结上下文；宿主不可用或超时则不接受。忙时追加和模型续作沿用已经冻结的身份。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 承接 Thread turns、快照、执行控制和 Session 附件访问，不提供 Session CRUD。
 
 
 
@@ -530,9 +530,9 @@ Daemon 字节走对象存储直传，控制协议见 [Harness Environment](harne
 
 `read` 的 URI 由平台读取器处理，本地绝对路径交给所选 Environment；没有 Environment 时本地路径返回明确错误。`resource://files/<uuid>` 必须指向 `ref_count > 0` 的 Blob，且在消费前已由当前 Session 持有；任意 Blob ID 不会凭读取自动建立持有边。可信的 Session 创建/分叉、消息附件或工具结果物化，在各自授权事务内登记持有边。
 
-`session_blob_ref(session_id, blob_id)` 以 `(session_id, blob_id)` 唯一记录每个 Session 对 Blob 的持有。一条持有边对应 Blob `ref_count` 的一次 retain：读取 `resource://files/<uuid>` 前要求当前 Session 已持有；用户消息只能使用当前用户持有的 READY 上传，工具结果登记须通过其获准来源；这些获准写入在接受/物化事务内登记引用。空间成员可以读取已放置内容中由 Session 持有的 Blob，但不能仅凭成员身份或 Blob ID 建立持有；上传预约、完成、取消与 READY 上传消费仍只认上传者。图片和其他媒体结果仍保留原始 `resource://` URI；重复登记幂等，Session fork 为复制的资源各自登记持有；删除 Session 时在删除 Session 行前释放全部引用。`ref_count` 是唯一生命周期事实，最后一条持有边释放后进入异步回收。
+`session_blob_ref(session_id, blob_id)` 以 `(session_id, blob_id)` 唯一记录每个 Session 对 Blob 的持有。一条持有边对应 Blob `ref_count` 的一次 retain：读取 `resource://files/<uuid>` 前要求当前 Session 已持有；用户消息只能使用当前用户持有的 READY 上传，工具结果登记须通过其获准来源；这些获准写入在接受/物化事务内登记引用。ChatSpace 成员可以读取已放置内容中由 Session 持有的 Blob，但不能仅凭成员身份或 Blob ID 建立持有；上传预约、完成、取消与 READY 上传消费仍只认上传者。图片和其他媒体结果仍保留原始 `resource://` URI；重复登记幂等，Session fork 为复制的资源各自登记持有；删除 Session 时在删除 Session 行前释放全部引用。`ref_count` 是唯一生命周期事实，最后一条持有边释放后进入异步回收。
 
-Session 资源取址由 `/api/harness/sessions/{sessionId}/blobs/{blobId}/download-url` 与 `/preview-url` 的 POST 完成；两者先校验当前 principal 对 Session 的访问权（Workspace 内容须为该空间成员），再校验 `session_blob_ref` 持有边，任一不满足均按 404。Canvas 对应接口为 `/api/canvas/canvases/{canvasId}/blobs/{blobId}/download-url` 与 `/preview-url`，验证画布空间成员资格、画布归属及其持有的 Blob。接口返回现有格式的短期 S3 预签名 GET URL；不提供按 Blob ID 通用取址，已签发 URL 在有效期内仍可用。`GET /api/harness/sessions/{sessionId}/resources/{resourceId}` 为 Markdown 资源链接提供同源预览与下载流，同样校验 Session 授权、持有边及 Blob 正引用。资源 URI 被前端拦截，不能作为浏览器导航地址。
+Session 资源取址由 `/api/harness/sessions/{sessionId}/blobs/{blobId}/download-url` 与 `/preview-url` 的 POST 完成；两者先校验当前 principal 对 Session 的访问权（ChatSpace 内容须为该空间成员），再校验 `session_blob_ref` 持有边，任一不满足均按 404。Canvas 对应接口为 `/api/canvas/canvases/{canvasId}/blobs/{blobId}/download-url` 与 `/preview-url`，验证画布空间成员资格、画布归属及其持有的 Blob。接口返回现有格式的短期 S3 预签名 GET URL；不提供按 Blob ID 通用取址，已签发 URL 在有效期内仍可用。`GET /api/harness/sessions/{sessionId}/resources/{resourceId}` 为 Markdown 资源链接提供同源预览与下载流，同样校验 Session 授权、持有边及 Blob 正引用。资源 URI 被前端拦截，不能作为浏览器导航地址。
 
 ## Environment
 

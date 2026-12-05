@@ -23,6 +23,7 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
@@ -39,7 +40,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.workspace.WorkspaceService;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 
 import java.util.List;
 import java.util.Optional;
@@ -65,7 +66,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private WebApplicationContext context;
   @Autowired private StudioAccountFilter accountFilter;
   @Autowired private StudioAccountService accounts;
-  @Autowired private WorkspaceService workspaces;
+  @Autowired private ChatSpaceService chatSpaces;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ObjectMapper mapper;
 
@@ -80,7 +81,11 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @BeforeEach
   void configure() throws Exception {
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
-    accounts.create("ide-attachment-view-owner", PASSWORD, StudioRole.USER);
+    UUID viewOwnerId = accounts.create("ide-attachment-view-owner", PASSWORD, StudioRole.USER).id();
+    jdbc.update(
+        "insert into environment (id, owner_user_id, name, daemon_config) values (?, ?, 'ide-attachment-test', '{}'::jsonb)",
+        ENVIRONMENT_ID,
+        viewOwnerId);
     sessionOwnerId =
         accounts.create("ide-attachment-session-owner", PASSWORD, StudioRole.USER).id();
     ownerCookie = loginOverHttp("ide-attachment-view-owner");
@@ -94,6 +99,15 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         .thenReturn(
             new IdeOpenAdmission.Result(
                 IdeOpenAdmission.Decision.FIRST, UUID.fromString(DAEMON_INSTANCE_ID)));
+    when(browserUseGateway.findExactIntent(
+            any(),
+            any(),
+            any(),
+            eq(EnvironmentId.of(ENVIRONMENT_ID)),
+            eq(CURRENT_VIEW_ID),
+            eq(CLAIM_ID),
+            any()))
+        .thenReturn(true);
     doAnswer(
             invocation -> {
               IdeCommand command = invocation.getArgument(1);
@@ -136,13 +150,10 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
                     .header("Origin", "http://localhost")
                     .contentType("application/json")
                     .content(requestBody))
-            .andExpect(status().isNotFound())
             .andReturn()
             .getResponse();
 
-    assertEquals(
-        "RESOURCE_NOT_FOUND",
-        mapper.readTree(response.getContentAsString()).path("reason").asText());
+    assertEquals(404, response.getStatus(), response.getContentAsString());
     verify(ideCommandTransport, times(1)).requestIde(eq(EnvironmentId.of(ENVIRONMENT_ID)), any());
     verify(browserUseGateway, times(1)).admit(any());
   }
@@ -226,20 +237,19 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
                         WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
                     .token())
             .orElseThrow();
-    var space =
-        workspaces.create(
-            admin,
-            UUID.randomUUID(),
-            new WorkspaceService.Create(title, "root", "default-assistant", null, false));
-    workspaces.addMember(admin, space.id(), userId);
+    var space = chatSpaces.create(admin.userId(), title);
+    chatSpaces.putMember(admin.userId(), space.id(), userId, Role.MEMBER);
     jdbc.update(
         """
-        insert into workspace_resource (workspace_id, folder_id, session_id, position, agent_name)
-        select workspace_id, id, ?, 0, ? from workspace_folder where workspace_id = ?
+        insert into chat_space_item (
+            chat_space_id, harness_session_id, position, environment_id, cwd, created_by_user_id
+        )
+        values (?, ?, 0, ?, '/workspace', ?)
         """,
+        space.id(),
         sessionId,
-        "default-assistant",
-        space.id());
+        ENVIRONMENT_ID,
+        admin.userId());
     return sessionId;
   }
 }

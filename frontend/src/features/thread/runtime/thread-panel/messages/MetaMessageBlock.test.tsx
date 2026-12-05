@@ -1,7 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
 import { MetaMessageBlock } from '@/features/thread/runtime/thread-panel/messages/MetaMessageBlock'
-import { EntryBranchContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
 import type { MetaDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { setLocale } from '@/shared/i18n'
 
@@ -87,99 +86,5 @@ describe('MetaMessageBlock', () => {
     setLocale('zh-CN')
     render(<MetaMessageBlock message={message} />)
     expect(screen.getByText('无用量')).toBeInTheDocument()
-  })
-
-  // 意图：缺失用量占位仍可分支，并且只请求真正关闭回合的 TURN_END。
-  it('renders a usage placeholder with a working branch entry', () => {
-    const request = vi.fn()
-    const message: MetaDialogueMessage = {
-      id: 'meta-end-1',
-      role: 'meta',
-      kind: 'turn_usage',
-      subjectEntryId: null,
-      text: '',
-      endEntryId: 'end-1',
-      createdAt: 2000,
-    }
-
-    render(
-      <EntryBranchContext.Provider value={request}>
-        <MetaMessageBlock message={message} />
-      </EntryBranchContext.Provider>,
-    )
-
-    expect(screen.getByTestId('thread-turn-end-branch')).toBeInTheDocument()
-    const section = document.querySelector('.thread-block-meta')
-    expect(section).toHaveAttribute('data-turn-end', 'end-1')
-    expect(screen.getByText('无用量')).not.toHaveAttribute('title')
-    fireEvent.click(screen.getByTestId('thread-turn-end-branch'))
-    expect(request).toHaveBeenCalledExactlyOnceWith('end-1')
-  })
-
-  // 意图：没有 TURN_END 绑定的普通 usage 摘要不应出现分支入口。
-  it('does not render a branch entry without a turn-end binding', () => {
-    const message: MetaDialogueMessage = {
-      id: 'meta-msg-2',
-      role: 'meta',
-      kind: 'turn_usage',
-      subjectEntryId: null,
-      text: '↑1 · ↓1 · $0.1 · cache 0% · 1 tok/s',
-      createdAt: 1000,
-    }
-
-    render(
-      <EntryBranchContext.Provider value={vi.fn()}>
-        <MetaMessageBlock message={message} />
-      </EntryBranchContext.Provider>,
-    )
-    expect(screen.queryByTestId('thread-turn-end-branch')).toBeNull()
-  })
-
-  // 意图：分支入口必须走外层注入的同一命名/目标流程，并携带真正关闭该回合的 TURN_END entryId。
-  it('requests a branch from the turn-end entry through the injected context', () => {
-    const request = vi.fn()
-    const message: MetaDialogueMessage = {
-      id: 'meta-end-2',
-      role: 'meta',
-      kind: 'turn_usage',
-      subjectEntryId: null,
-      text: '↑1 · ↓1 · $0.1 · cache 0% · 1 tok/s',
-      endEntryId: 'end-42',
-      createdAt: 2000,
-    }
-
-    render(
-      <EntryBranchContext.Provider value={request}>
-        <MetaMessageBlock message={message} />
-      </EntryBranchContext.Provider>,
-    )
-
-    const button = screen.getByTestId('thread-turn-end-branch')
-    expect(button).toBeEnabled()
-    fireEvent.click(button)
-    expect(request).toHaveBeenCalledWith('end-42')
-  })
-
-  // 意图：上下文不具备分支能力（value 为 null）时不渲染入口，而不是留下一个禁用按钮。
-  it('omits the branch entry entirely when the context has no branching capability', () => {
-    const message: MetaDialogueMessage = {
-      id: 'meta-end-3',
-      role: 'meta',
-      kind: 'turn_usage',
-      subjectEntryId: null,
-      text: '',
-      endEntryId: 'end-9',
-      createdAt: 2000,
-    }
-
-    render(
-      <EntryBranchContext.Provider value={null}>
-        <MetaMessageBlock message={message} />
-      </EntryBranchContext.Provider>,
-    )
-    expect(screen.queryByTestId('thread-turn-end-branch')).toBeNull()
-    // 结束信息本身仍然可见
-    const section = document.querySelector('.thread-block-meta')
-    expect(section).toHaveAttribute('data-turn-end', 'end-9')
   })
 })

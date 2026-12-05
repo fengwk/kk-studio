@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  clearSentComposerDraft,
   loadUnknownUploads,
   persistPendingUnknownUpload,
   removeStoredUnknownUpload,
@@ -170,21 +169,6 @@ describe('composer draft storage', () => {
 
     expect(restored[1]).not.toHaveProperty('preview')
     expect(JSON.parse(storage.getItem(draftKey(scope))!)).toEqual({ parts: [text, resource] })
-  })
-
-  it('clears the durable subset after send confirmation but leaves newer edits intact', () => {
-    const storage = new MemoryStorage()
-    const scope = 'thread:t1'
-    const parts = [createTextPart(' sent '), createAttachmentPart('upload-1', 'file.txt'), createTextPart('text ')]
-    const message = partsToMessageContents(parts)
-    storeComposerDraft(scope, [...parts, createTextPart('new edit')], storage)
-
-    clearSentComposerDraft(scope, message, storage)
-    expect(partsToText(restoreComposerDraft(scope, [], storage))).toBe(' sent text new edit')
-
-    storeComposerDraft(scope, parts, storage)
-    clearSentComposerDraft(scope, message, storage)
-    expect(storage.getItem(draftKey(scope))).toBeNull()
   })
 
   it('prefers an explicit recovery draft over a stored draft', () => {

@@ -8,18 +8,16 @@ import { createTextPart, partsToText } from '@/features/thread/composer/composer
 import { loadThreadDraft, saveThreadDraftParts } from '@/features/thread/runtime/state/thread-draft-store'
 import { ThreadPaneRenderer } from '@/features/thread/workspace'
 import type { PaneFocusIntent, PaneOpenTarget } from '@/features/workspace/pane-target'
-import { workspaceKeys } from '@/features/workspace/queries'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
-import type { HarnessThreadSnapshotDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 
 const THREAD = '11111111-2222-4333-8444-555555555555'
-const CHILD_THREAD = '77777777-2222-4333-8444-555555555555'
 const SESSION = '22222222-2222-4333-8444-555555555555'
 const ROOT_ENTRY = '33333333-2222-4333-8444-555555555555'
 const MESSAGE_ENTRY = '66666666-2222-4333-8444-555555555555'
@@ -133,7 +131,7 @@ function renderThreadPane({
         <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <MemoryRouter>
             <ThreadPaneRenderer
-              space={{ id: 'space', title: 'Workspace', version: '1', treeVersion: '1', defaultYoloEnabled: false }}
+              space={{ id: 'space', title: 'Workspace', version: '1', treeVersion: '1' }}
               target={{ kind: 'thread', threadId }}
               active={active}
               replace={replace}
@@ -193,111 +191,6 @@ describe('ThreadPaneRenderer', () => {
     fireEvent.keyDown(close, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('button', { name: '关闭 Debug' })).toBeNull())
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus())
-  })
-
-  it('opens branch and fork TurnCutDialog from TURN_END, toggles debug view, and inspects child thread', async () => {
-    const user = userEvent.setup()
-    const treeData: WorkspaceTreeDTO = {
-      treeVersion: '1',
-      folders: [{
-        id: 'f1',
-        name: 'Root',
-        children: [],
-        resources: [{
-          kind: 'SESSION',
-          id: SESSION,
-          title: 'My Session',
-          threads: [
-            { id: THREAD, title: '分支 1', state: 'IDLE', version: '0', lastActivityAt: 0 },
-          ],
-        }],
-      }],
-    }
-    queryClient.setQueryData(workspaceKeys.tree('space'), treeData)
-    queryClient.setQueryData(queryKeys.threads.snapshot(CHILD_THREAD), {
-      ...idleThreadWithSentMessage(),
-      thread: {
-        ...idleThreadWithSentMessage().thread,
-        threadId: CHILD_THREAD,
-        name: 'Child worker',
-        parentThreadId: THREAD,
-        rootThreadId: THREAD,
-      },
-    })
-    const treeNodes = [
-      {
-        threadId: THREAD,
-        kind: 'USER' as const,
-        parentThreadId: null,
-        name: 'Main',
-        agentName: 'agent',
-        execution: { driver: 'builtin', settings: {} },
-        status: 'RUNNING' as const,
-        executionControl: 'RUNNABLE' as const,
-        turnCount: 1,
-        toolCallCount: 0,
-        outcome: null,
-        updatedAt: 0,
-      },
-      {
-        threadId: CHILD_THREAD,
-        kind: 'SUBAGENT' as const,
-        parentThreadId: THREAD,
-        name: 'Child worker',
-        agentName: 'agent',
-        execution: { driver: 'builtin', settings: {} },
-        status: 'RUNNING' as const,
-        executionControl: 'RUNNABLE' as const,
-        turnCount: 1,
-        toolCallCount: 0,
-        outcome: null,
-        updatedAt: 0,
-      },
-    ]
-    queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
-    vi.spyOn(harnessService, 'getThreadTree').mockResolvedValue(treeNodes)
-    const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
-      if (endpoint === 'GET /api/platform/environment-summaries') return []
-      if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
-      if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions/{id}/branches') return { sessionId: SESSION, threadId: 'new-branch' }
-      return {}
-    }) as unknown as typeof apiClient.request)
-
-    const replace = vi.fn()
-    renderThreadPane({ replace })
-
-    // Open branch dialog -> suggested title increments to 分支 2
-    await user.click(await screen.findByRole('button', { name: '从此处分支' }))
-    expect(screen.getByLabelText('分支名称')).toHaveValue('分支 2')
-    await user.click(screen.getByRole('button', { name: '创建' }))
-    await waitFor(() => expect(replace).toHaveBeenCalledWith({ kind: 'thread', threadId: 'new-branch' }))
-    await user.click(screen.getByRole('button', { name: '取消' }))
-
-    // Open fork dialog -> suggested title uses session title
-    await user.click(screen.getByRole('button', { name: '从此处新建会话' }))
-    expect(screen.getByLabelText('会话名称')).toHaveValue('My Session · 分叉')
-    await user.click(screen.getByRole('button', { name: '取消' }))
-
-    // Switch to debug mode via command palette button and close debug mode
-    await user.click(screen.getByRole('button', { name: '打开命令表' }))
-    await user.click(screen.getByRole('option', { name: /调试/ }))
-    const closeDebugBtn = await screen.findByRole('button', { name: '关闭 Debug' })
-    expect(closeDebugBtn).toHaveClass('is-compact')
-    const debugHeader = closeDebugBtn.closest('.workspace-thread-debug-header')!
-    expect(debugHeader).not.toBeNull()
-    expect(debugHeader.querySelector('.workspace-thread-debug-title')).toHaveTextContent('Debug')
-    await user.click(closeDebugBtn)
-    await waitFor(() => expect(screen.getByRole('textbox')).toBeVisible())
-
-    // Inspect child thread and navigate back
-    const childAction = screen.getByRole('button', { name: /Child worker/ })
-    expect(childAction).toHaveAttribute('type', 'button')
-    expect(childAction).not.toHaveAttribute('href')
-    await user.click(childAction)
-    const backBtn = await screen.findByRole('button', { name: '回到父 Agent' })
-    await user.click(backBtn)
-    expect(screen.queryByRole('button', { name: '回到父 Agent' })).toBeNull()
-    reqSpy.mockRestore()
   })
 
   it('renders ReadOnlyPane and clears unsent state for non-root or missing threads', async () => {

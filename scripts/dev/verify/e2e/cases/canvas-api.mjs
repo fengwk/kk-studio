@@ -51,22 +51,21 @@ function transform(x, y, width = 100, height = 80) {
   return { x, y, width, height }
 }
 
-/** 创建空画布并断言 workspace ResourceRef 契约（HTTP 200）。 */
+/** 创建空画布并验证 ChatSpace 创建回执与 Canvas 文档。 */
 export async function createCanvas(ctx, title) {
   const workspaceId = await ctx.createSpace(`e2e-space-${cid().slice(0, 8)}`)
-  const tree = (await apiRequest(ctx, 'GET', `/api/workspaces/${workspaceId}/tree`)).json
-  const folderId = tree.folders[0]?.id
-  assert(folderId, JSON.stringify(tree))
-  const created = await apiRequest(ctx, 'POST', `/api/workspaces/${workspaceId}/canvases`, {
-    folderId,
+  const tree = (await apiRequest(ctx, 'GET', `/api/chat-spaces/${workspaceId}/tree`)).json
+  const groupId = tree.groups.find((group) => group.parentId == null)?.id ?? null
+  const created = await apiRequest(ctx, 'POST', `/api/chat-spaces/${workspaceId}/canvases`, {
+    groupId,
     title,
     expectedTreeVersion: tree.treeVersion,
   }, { 'Idempotency-Key': cid() })
   assert(created.status === 200, `create canvas status ${created.status}`)
-  assertExactFields(created.json, ['kind', 'id', 'treeVersion'], 'created canvas ResourceRef')
-  assert(created.json.kind === 'CANVAS' && UUID_TEXT.test(created.json.id), JSON.stringify(created.json))
+  assertExactFields(created.json, ['canvasId', 'treeVersion'], 'ChatSpace canvas creation receipt')
+  assert(UUID_TEXT.test(created.json.canvasId), JSON.stringify(created.json))
   assertDecimalVersion(created.json.treeVersion, 'canvas treeVersion')
-  const canvas = (await apiRequest(ctx, 'GET', `/api/canvas/canvases/${created.json.id}`)).json.document
+  const canvas = (await apiRequest(ctx, 'GET', `/api/canvas/canvases/${created.json.canvasId}`)).json.document
   assertExactFields(canvas, DOCUMENT_FIELDS, 'canvas document')
   assert(UUID_TEXT.test(canvas.id), JSON.stringify(canvas))
   assertDecimalVersion(canvas.revision, 'canvas.revision')
@@ -133,7 +132,7 @@ registerCase({
   level: 'L1',
   title: 'Canvas typed command、revision 坐标与 patch 变化集',
   docs:
-    '免费 L1：POST /api/workspaces/{workspaceId}/canvases 返回 HTTP 200 与 {kind, id, treeVersion}；GET /api/canvas/canvases/{id} 的 document 使用规范十进制字符串 revision（无 version/threadId）；POST /api/canvas/canvases/{id}/commands 接受 11 种 typed command，前置条件是各语义组旧值而非整图版本；有实际变化的批让 revision 精确 +1 并返回该批完整变化集（UPSERT 全投影 / REMOVE 只带身份），纯 no-op 批与同幂等键精确回放都不推进 revision 且返回空变化集；snapshot 读模型无 links、由 Function args 投影 references',
+    '免费 L1：POST /api/chat-spaces/{spaceId}/canvases 返回 HTTP 200 与 {canvasId, treeVersion}；GET /api/canvas/canvases/{id} 的 document 使用规范十进制字符串 revision（无 version/threadId）；POST /api/canvas/canvases/{id}/commands 接受 11 种 typed command，前置条件是各语义组旧值而非整图版本；有实际变化的批让 revision 精确 +1 并返回该批完整变化集（UPSERT 全投影 / REMOVE 只带身份），纯 no-op 批与同幂等键精确回放都不推进 revision 且返回空变化集；snapshot 读模型无 links、由 Function args 投影 references',
   async run(ctx) {
     const canvas = await createCanvas(ctx, `e2e-canvas-contract-${cid().slice(0, 8)}`)
     const nodeId = cid()

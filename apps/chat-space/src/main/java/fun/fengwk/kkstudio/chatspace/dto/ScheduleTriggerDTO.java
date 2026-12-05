@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.workspace.dto;
+package fun.fengwk.kkstudio.chatspace.dto;
 
 import org.jspecify.annotations.Nullable;
 

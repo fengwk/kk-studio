@@ -80,12 +80,6 @@ export interface ApplyCanvasCommandsRequestDTO {
   commands: CanvasCommandDTO[]
 }
 
-/** Java：fun.fengwk.kkstudio.workspace.dto.BranchCreatedDTO */
-export interface BranchCreatedDTO {
-  sessionId: string
-  threadId: string
-}
-
 /** Java：fun.fengwk.kkstudio.canvas.dto.CanvasCommandDTO.CreateNode */
 export interface CanvasCommandCreateNode {
   type: 'CREATE_NODE'
@@ -265,13 +259,6 @@ export const CANVAS_CONFLICT_TARGET_VALUES: readonly CanvasConflictTarget[] = [
   'NODE',
   'GROUP',
 ]
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.CanvasCreateDTO */
-export interface CanvasCreateDTO {
-  folderId: string
-  title: string
-  expectedTreeVersion: string
-}
 
 /** Java：fun.fengwk.kkstudio.canvas.dto.CanvasDocumentDTO */
 export interface CanvasDocumentDTO {
@@ -1178,34 +1165,6 @@ export const EXECUTION_EXIT_KIND_VALUES: readonly ExecutionExitKind[] = [
   'TOOL',
   'REMOTE',
 ]
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.FolderCreateDTO */
-export interface FolderCreateDTO {
-  parentId?: string | null
-  name: string
-  expectedTreeVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.FolderCreatedDTO */
-export interface FolderCreatedDTO {
-  id: string
-  treeVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.FolderPatchDTO */
-export interface FolderPatchDTO {
-  name?: string | null
-  parentId?: string | null
-  beforeId?: string | null
-  expectedTreeVersion?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ForkCreatedDTO */
-export interface ForkCreatedDTO {
-  sessionId: string
-  threadId: string
-  treeVersion: string
-}
 
 /** Java：fun.fengwk.kkstudio.harness.api.generation.GenerationStatus */
 export type GenerationStatus =
@@ -2272,165 +2231,6 @@ export interface ProviderUpdateDTO {
   expectedVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.workspace.dto.ResourcePatchDTO */
-export interface ResourcePatchDTO {
-  title?: string | null
-  folderId?: string | null
-  beforeId?: string | null
-  expectedTreeVersion?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ResourceRefDTO */
-export interface ResourceRefDTO {
-  kind: WorkspaceResourceKind
-  id: string
-  treeVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleDTO */
-export interface ScheduleDTO {
-  id: string
-  title: string
-  message: string
-  enabled: boolean
-  trigger: ScheduleTriggerDTO
-  timeZone: string
-  target: ScheduleTargetDTO
-  runAsUserId: string
-  nextDueAt?: number | null
-  version: string
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleDraftDTO */
-export interface ScheduleDraftDTO {
-  title: string
-  message: string
-  enabled?: boolean | null
-  trigger: ScheduleTriggerDTO
-  timeZone: string
-  target: ScheduleTargetDTO
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.SchedulePatchDTO */
-export interface SchedulePatchDTO {
-  expectedVersion: string
-  title?: string | null
-  message?: string | null
-  enabled?: boolean | null
-  trigger?: ScheduleTriggerDTO | null
-  timeZone?: string | null
-  target?: ScheduleTargetDTO | null
-  runAsSelf?: boolean | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.SchedulePreviewDTO */
-export interface SchedulePreviewDTO {
-  next: number[]
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.SchedulePreviewRequestDTO */
-export interface SchedulePreviewRequestDTO {
-  trigger: ScheduleTriggerDTO
-  timeZone: string
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleRunDTO */
-export interface ScheduleRunDTO {
-  id: string
-  scheduledAt: number
-  startedAt?: number | null
-  timeZone: string
-  actorUserId: string
-  result: ScheduleRunResult
-  reason?: string | null
-  thread?: ScheduleRunThreadDTO | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleRunPageDTO */
-export interface ScheduleRunPageDTO {
-  items: ScheduleRunDTO[]
-  olderCursor?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleRunDTO.Result */
-export type ScheduleRunResult =
-  | 'SUBMITTED'
-  | 'SKIPPED'
-  | 'NOT_SUBMITTED'
-
-export const SCHEDULE_RUN_RESULT_VALUES: readonly ScheduleRunResult[] = [
-  'SUBMITTED',
-  'SKIPPED',
-  'NOT_SUBMITTED',
-]
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleRunThreadDTO */
-export interface ScheduleRunThreadDTO {
-  sessionId: string
-  id: string
-  title: string
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleTargetDTO */
-export interface ScheduleTargetDTO {
-  type: ScheduleTargetType
-  folderId?: string | null
-  agentName?: string | null
-  sessionId?: string | null
-  sourceThreadId?: string | null
-  turnEndEntryId?: string | null
-  threadId?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleTargetDTO.Type */
-export type ScheduleTargetType =
-  | 'NEW_SESSION'
-  | 'BRANCH'
-  | 'CONTINUE'
-
-export const SCHEDULE_TARGET_TYPE_VALUES: readonly ScheduleTargetType[] = [
-  'NEW_SESSION',
-  'BRANCH',
-  'CONTINUE',
-]
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO */
-export interface ScheduleTriggerDTO {
-  type: ScheduleTriggerType
-  frequency?: ScheduleTriggerFrequency | null
-  localDate?: string | null
-  time?: string | null
-  weekday?: string | null
-  minute?: number | null
-  cron?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO.Frequency */
-export type ScheduleTriggerFrequency =
-  | 'DAILY'
-  | 'WEEKDAYS'
-  | 'WEEKLY'
-  | 'HOURLY'
-  | 'CRON'
-
-export const SCHEDULE_TRIGGER_FREQUENCY_VALUES: readonly ScheduleTriggerFrequency[] = [
-  'DAILY',
-  'WEEKDAYS',
-  'WEEKLY',
-  'HOURLY',
-  'CRON',
-]
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO.Type */
-export type ScheduleTriggerType =
-  | 'REPEAT'
-  | 'ONCE'
-
-export const SCHEDULE_TRIGGER_TYPE_VALUES: readonly ScheduleTriggerType[] = [
-  'REPEAT',
-  'ONCE',
-]
-
 /** Java：fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO */
 export interface SecretConfiguredDTO {
   configured: boolean
@@ -2453,24 +2253,6 @@ export const SECRET_UPDATE_OPERATION_VALUES: readonly SecretUpdateOperation[] = 
   'SET',
   'CLEAR',
 ]
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.SessionCreateDTO */
-export interface SessionCreateDTO {
-  folderId?: string | null
-  agentName?: string | null
-  message: HarnessUserMessageContentDTO[]
-  modelSelection?: HarnessModelSelectionDTO | null
-  environmentId?: string | null
-  yoloEnabled?: boolean | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.SessionCreatedDTO */
-export interface SessionCreatedDTO {
-  sessionId: string
-  threadId: string
-  commandId: string
-  treeVersion: string
-}
 
 /** Java：fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO */
 export interface StoragePresignedUrlDTO {
@@ -2787,12 +2569,6 @@ export const THREAD_KIND_VALUES: readonly ThreadKind[] = [
   'PLUGIN_TASK',
 ]
 
-/** Java：fun.fengwk.kkstudio.workspace.dto.ThreadRenameDTO */
-export interface ThreadRenameDTO {
-  title: string
-  expectedVersion: string
-}
-
 /** Java：fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus */
 export type ThreadRuntimeStatus =
   | 'RUNNING'
@@ -2883,13 +2659,6 @@ export const TOOL_PROVIDER_KIND_VALUES: readonly ToolProviderKind[] = [
   'APP',
 ]
 
-/** Java：fun.fengwk.kkstudio.workspace.dto.TurnCutDTO */
-export interface TurnCutDTO {
-  sourceThreadId: string
-  turnEndEntryId: string
-  title: string
-}
-
 /** Java：fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome */
 export type TurnEndOutcome =
   | 'COMPLETED'
@@ -2912,129 +2681,7 @@ export interface UpdateStudioUserRequestDTO {
   enabled?: boolean | null
 }
 
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceCreateDTO */
-export interface WorkspaceCreateDTO {
-  title: string
-  rootFolderName: string
-  defaultAgentName?: string | null
-  defaultEnvironmentId?: string | null
-  defaultYoloEnabled?: boolean | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceDTO */
-export interface WorkspaceDTO {
-  id: string
-  title: string
-  archivedAt?: number | null
-  version: string
-  defaultAgentName?: string | null
-  defaultEnvironmentId?: string | null
-  defaultYoloEnabled: boolean
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceFolderDTO */
-export interface WorkspaceFolderDTO {
-  id: string
-  name: string
-  children: WorkspaceFolderDTO[]
-  resources: WorkspaceResourceDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceMemberDTO */
-export interface WorkspaceMemberDTO {
-  userId: string
-  username: string
-  enabled: boolean
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspacePatchDTO */
-export interface WorkspacePatchDTO {
-  expectedVersion: string
-  title?: string | null
-  archived?: boolean | null
-  defaultYoloEnabled?: boolean | null
-  defaultAgentName?: string | null
-  defaultEnvironmentId?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceResourceDTO */
-export interface WorkspaceResourceDTO {
-  kind: WorkspaceResourceKind
-  id: string
-  title: string
-  threads?: WorkspaceThreadDTO[] | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceResourceKind */
-export type WorkspaceResourceKind =
-  | 'SESSION'
-  | 'CANVAS'
-
-export const WORKSPACE_RESOURCE_KIND_VALUES: readonly WorkspaceResourceKind[] = [
-  'SESSION',
-  'CANVAS',
-]
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceThreadDTO */
-export interface WorkspaceThreadDTO {
-  id: string
-  title: string
-  state: WorkspaceThreadState
-  reason?: WorkspaceThreadStateReason | null
-  version: string
-  lastActivityAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceThreadPlacementDTO */
-export interface WorkspaceThreadPlacementDTO {
-  sessionId: string
-  sessionTitle: string
-  folderId: string
-  title: string
-  state: WorkspaceThreadState
-  reason?: WorkspaceThreadStateReason | null
-  version: string
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceThreadState */
-export type WorkspaceThreadState =
-  | 'NEEDS_YOU'
-  | 'RUNNING'
-  | 'WAITING'
-  | 'FAILED'
-  | 'IDLE'
-
-export const WORKSPACE_THREAD_STATE_VALUES: readonly WorkspaceThreadState[] = [
-  'NEEDS_YOU',
-  'RUNNING',
-  'WAITING',
-  'FAILED',
-  'IDLE',
-]
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceThreadStateReason */
-export type WorkspaceThreadStateReason = 'STOPPED'
-
-export const WORKSPACE_THREAD_STATE_REASON_VALUES: readonly WorkspaceThreadStateReason[] = [
-  'STOPPED',
-]
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceTreeDTO */
-export interface WorkspaceTreeDTO {
-  treeVersion: string
-  folders: WorkspaceFolderDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceTreeVersionDTO */
-export interface WorkspaceTreeVersionDTO {
-  treeVersion: string
-}
-
 export interface ApiRoutes {
-  'DELETE /api/admin/workspaces/{workspaceId}/members/{userId}': {
-    path: { userId: string; workspaceId: string }
-    response: void
-  }
   'DELETE /api/chat-spaces/{spaceId}/agents/{id}': {
     path: { id: string; spaceId: string }
     response: void
@@ -3088,38 +2735,6 @@ export interface ApiRoutes {
   'DELETE /api/platform/storage/uploads/{uploadId}': {
     path: { uploadId: string }
     response: void
-  }
-  'DELETE /api/workspaces/{workspaceId}/canvases/{canvasId}': {
-    path: { canvasId: string; workspaceId: string }
-    query: { expectedRevision: string; expectedTreeVersion: string }
-    response: WorkspaceTreeVersionDTO
-  }
-  'DELETE /api/workspaces/{workspaceId}/folders/{folderId}': {
-    path: { folderId: string; workspaceId: string }
-    query: { expectedTreeVersion: string }
-    response: WorkspaceTreeVersionDTO
-  }
-  'DELETE /api/workspaces/{workspaceId}/schedules/{id}': {
-    path: { id: string; workspaceId: string }
-    query: { expectedVersion: string }
-    response: void
-  }
-  'DELETE /api/workspaces/{workspaceId}/sessions/{id}': {
-    path: { id: string; workspaceId: string }
-    query: { expectedTreeVersion: string }
-    response: WorkspaceTreeVersionDTO
-  }
-  'DELETE /api/workspaces/{workspaceId}/threads/{id}': {
-    path: { id: string; workspaceId: string }
-    query: { expectedTreeVersion: string; expectedVersion: string }
-    response: WorkspaceTreeVersionDTO
-  }
-  'GET /api/admin/workspaces': {
-    response: WorkspaceDTO[]
-  }
-  'GET /api/admin/workspaces/{workspaceId}/members': {
-    path: { workspaceId: string }
-    response: WorkspaceMemberDTO[]
   }
   'GET /api/auth/me': {
     response: StudioAccountDTO
@@ -3276,31 +2891,6 @@ export interface ApiRoutes {
   'GET /api/users': {
     response: StudioUserDTO[]
   }
-  'GET /api/workspaces': {
-    response: WorkspaceDTO[]
-  }
-  'GET /api/workspaces/{workspaceId}/schedules': {
-    path: { workspaceId: string }
-    response: ScheduleDTO[]
-  }
-  'GET /api/workspaces/{workspaceId}/schedules/{id}/runs': {
-    path: { id: string; workspaceId: string }
-    query: { before?: string }
-    response: ScheduleRunPageDTO
-  }
-  'GET /api/workspaces/{workspaceId}/threads/{id}': {
-    path: { id: string; workspaceId: string }
-    response: WorkspaceThreadPlacementDTO
-  }
-  'GET /api/workspaces/{workspaceId}/tree': {
-    path: { workspaceId: string }
-    response: WorkspaceTreeDTO
-  }
-  'PATCH /api/admin/workspaces/{workspaceId}': {
-    path: { workspaceId: string }
-    body: WorkspacePatchDTO
-    response: WorkspaceDTO
-  }
   'PATCH /api/chat-spaces/{spaceId}': {
     path: { spaceId: string }
     body: ChatSpacePatchDTO
@@ -3320,30 +2910,6 @@ export interface ApiRoutes {
     path: { id: string }
     body: UpdateStudioUserRequestDTO
     response: StudioUserDTO
-  }
-  'PATCH /api/workspaces/{workspaceId}/folders/{folderId}': {
-    path: { folderId: string; workspaceId: string }
-    body: FolderPatchDTO
-    response: WorkspaceTreeVersionDTO
-  }
-  'PATCH /api/workspaces/{workspaceId}/resources/{kind}/{id}': {
-    path: { id: string; kind: WorkspaceResourceKind; workspaceId: string }
-    body: ResourcePatchDTO
-    response: WorkspaceTreeVersionDTO
-  }
-  'PATCH /api/workspaces/{workspaceId}/schedules/{id}': {
-    path: { id: string; workspaceId: string }
-    body: SchedulePatchDTO
-    response: ScheduleDTO
-  }
-  'PATCH /api/workspaces/{workspaceId}/threads/{id}': {
-    path: { id: string; workspaceId: string }
-    body: ThreadRenameDTO
-    response: WorkspaceThreadPlacementDTO
-  }
-  'POST /api/admin/workspaces': {
-    body: WorkspaceCreateDTO
-    response: WorkspaceDTO
   }
   'POST /api/auth/login': {
     body?: StudioLoginRequestDTO
@@ -3548,49 +3114,6 @@ export interface ApiRoutes {
   'POST /api/users': {
     body: CreateStudioUserRequestDTO
     response: StudioUserDTO
-  }
-  'POST /api/workspaces/{workspaceId}/canvases': {
-    path: { workspaceId: string }
-    body: CanvasCreateDTO
-    response: ResourceRefDTO
-  }
-  'POST /api/workspaces/{workspaceId}/folders': {
-    path: { workspaceId: string }
-    body: FolderCreateDTO
-    response: FolderCreatedDTO
-  }
-  'POST /api/workspaces/{workspaceId}/schedules': {
-    path: { workspaceId: string }
-    body: ScheduleDraftDTO
-    response: ScheduleDTO
-  }
-  'POST /api/workspaces/{workspaceId}/schedules/preview': {
-    path: { workspaceId: string }
-    body: SchedulePreviewRequestDTO
-    response: SchedulePreviewDTO
-  }
-  'POST /api/workspaces/{workspaceId}/schedules/{id}/runs': {
-    path: { id: string; workspaceId: string }
-    response: ScheduleRunDTO
-  }
-  'POST /api/workspaces/{workspaceId}/sessions': {
-    path: { workspaceId: string }
-    body: SessionCreateDTO
-    response: SessionCreatedDTO
-  }
-  'POST /api/workspaces/{workspaceId}/sessions/{id}/branches': {
-    path: { id: string; workspaceId: string }
-    body: TurnCutDTO
-    response: BranchCreatedDTO
-  }
-  'POST /api/workspaces/{workspaceId}/sessions/{id}/forks': {
-    path: { id: string; workspaceId: string }
-    body: TurnCutDTO
-    response: ForkCreatedDTO
-  }
-  'PUT /api/admin/workspaces/{workspaceId}/members/{userId}': {
-    path: { userId: string; workspaceId: string }
-    response: void
   }
   'PUT /api/auth/password': {
     body: StudioPasswordRequestDTO

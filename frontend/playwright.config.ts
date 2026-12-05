@@ -18,7 +18,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'npm run preview:browser',
-    url: `http://127.0.0.1:${browserPort}/browser-tests/workspace-thread-harness.html`,
+    url: `http://127.0.0.1:${browserPort}/browser-tests/chat-space-collaboration-harness.html`,
     reuseExistingServer: false,
     timeout: 30000,
   },
@@ -32,7 +32,6 @@ export default defineConfig({
         '**/plugin-*.pw.ts',
         '**/mutation-review.pw.ts',
         '**/account-settings.pw.ts',
-        '**/workspace-thread.pw.ts',
       ],
       grepInvert: /@workspace-pane/,
       outputDir: '../reports/layout',
@@ -42,9 +41,9 @@ export default defineConfig({
     },
     {
       name: 'pane',
-      testMatch: ['**/workspace-thread.pw.ts', '**/ide-pane.pw.ts'],
+      testMatch: '**/ide-pane.pw.ts',
       // The IDE membership test drives the actual workspace route; other IDE tests cover layout.
-      grep: /workspace-thread\.pw\.ts|@workspace-pane/,
+      grep: /@workspace-pane/,
       outputDir: '../reports/pane',
       timeout: 60000,
       use: {

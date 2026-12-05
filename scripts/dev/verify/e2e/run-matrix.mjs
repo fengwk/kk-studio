@@ -52,7 +52,6 @@ import { cases as modelAttemptCases } from './cases/model-attempt-visibility.mjs
 import { cases as sessionAttachmentCases } from './cases/session-attachment.mjs'
 import { cases as canvasStorageCases } from './cases/canvas-storage.mjs'
 import { cases as canvasFunctionCases } from './cases/canvas-function.mjs'
-import { workspaceCases } from './cases/workspace.mjs'
 import { cases as canvasApiCases } from './cases/canvas-api.mjs'
 import { cases as interactionCases } from './cases/interaction.mjs'
 import { cases as queuedBatchCases } from './cases/thread-queued-batch.mjs'
@@ -68,7 +67,6 @@ export const ALL_CASES = [
   ...systemSettingsCases, ...environmentCardCases, ...configSyncCases, ...runtimeIdeCases,
   ...appEventsCases, ...modelAttemptCases, ...canvasFunctionCases,
   ...canvasApiCases, ...canvasStorageCases, ...sessionAttachmentCases, ...interactionCases, ...queuedBatchCases,
-  ...workspaceCases,
   ...realCases, ...distributedCases,
 ]
 export const getCase = (id) => findCase(ALL_CASES, id)

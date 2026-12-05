@@ -11,8 +11,6 @@ import {
   cid,
 } from '../lib/http.mjs'
 import {
-  createWorkspaceBranch,
-  createWorkspaceFork,
   createWorkspaceSession,
   deleteWorkspaceSession,
   getThreadSnapshot,
@@ -233,39 +231,6 @@ registerCase({
     } finally {
       if (created) await deleteWorkspaceSession(ctx, space.id, created.sessionId)
     }
-  },
-})
-
-registerCase({
-  id: 'thread.workspace_session_branch_fork',
-  level: 'L1',
-  title: 'Workspace Session、分支与分叉使用当前 API',
-  docs: '经 Workspace 创建 Session；通过 /api/harness/threads/{id} 读取 Thread 的 TURN_END 切点，再经 Workspace branches/forks 创建分支与新 Session，不调用真实模型',
-  async run(ctx) {
-    const workspaceId = await ctx.createSpace(`e2e-session-${cid().slice(0, 8)}`)
-    const created = await createWorkspaceSession(ctx, workspaceId, {
-      idempotencyKey: cid(),
-      message: [{ type: 'TEXT', text: `workspace session ${cid().slice(0, 8)}` }],
-      modelSelection: { modelName: `missing-e2e-model-${cid().slice(0, 8)}`, variant: 'default' },
-    })
-    const snapshot = await getThreadSnapshot(ctx, created.threadId)
-    assert(snapshot.thread.sessionId === created.sessionId, JSON.stringify(snapshot.thread))
-    await waitForQuiescentThread(ctx, created.threadId, { timeoutMs: 60_000 })
-    const settled = await getThreadSnapshot(ctx, created.threadId)
-    const turnEnd = settled.entries.filter((entry) => entry.entryType === 'TURN_END').at(-1)
-    assert(turnEnd, `Session must settle at a TURN_END before branching: ${JSON.stringify(settled.entries)}`)
-    const branch = await createWorkspaceBranch(ctx, workspaceId, created.sessionId, {
-      idempotencyKey: cid(), sourceThreadId: created.threadId, turnEndEntryId: turnEnd.entryId, title: 'E2E branch',
-    })
-    assert(branch.sessionId === created.sessionId && branch.threadId, JSON.stringify(branch))
-    const fork = await createWorkspaceFork(ctx, workspaceId, created.sessionId, {
-      idempotencyKey: cid(), sourceThreadId: created.threadId, turnEndEntryId: turnEnd.entryId, title: 'E2E fork',
-    })
-    assert(fork.sessionId !== created.sessionId && fork.threadId, JSON.stringify(fork))
-    let tree = (await ctx.call('GET', `/api/workspaces/${workspaceId}/tree`)).json
-    await ctx.call('DELETE', `/api/workspaces/${workspaceId}/sessions/${fork.sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
-    tree = (await ctx.call('GET', `/api/workspaces/${workspaceId}/tree`)).json
-    await ctx.call('DELETE', `/api/workspaces/${workspaceId}/sessions/${created.sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
   },
 })
 

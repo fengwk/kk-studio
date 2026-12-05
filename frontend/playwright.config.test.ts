@@ -97,7 +97,7 @@ describe('playwright projects inventory', () => {
   it('configures unified preview webServer with fail-closed timeout and strict readiness', () => {
     expect(playwrightConfig.webServer).toEqual({
       command: 'npm run preview:browser',
-      url: 'http://127.0.0.1:5174/browser-tests/workspace-thread-harness.html',
+      url: 'http://127.0.0.1:5174/browser-tests/chat-space-collaboration-harness.html',
       reuseExistingServer: false,
       timeout: 30000,
     })
@@ -133,7 +133,6 @@ describe('browser test collection coverage and exclusivity', () => {
     expect(allTestFiles).toContain('resource-attachment-ide.pw.ts')
     expect(allTestFiles).toContain('custom-message-queue.pw.ts')
     expect(allTestFiles).toContain('viz.pw.ts')
-    expect(allTestFiles).toContain('workspace-schedules.pw.ts')
     expect(allTestFiles).toContain('questionnaire-card.pw.ts')
     expect(allTestFiles).toContain('ide-views-inventory.pw.ts')
 
@@ -145,7 +144,7 @@ describe('browser test collection coverage and exclusivity', () => {
     for (const spec of specs) {
       expect(spec.tests, `${spec.file}: ${spec.title}`).toHaveLength(1)
     }
-    const layoutFiles = ['custom-message-queue.pw.ts', 'viz.pw.ts', 'workspace-schedules.pw.ts', 'ide-views-inventory.pw.ts']
+    const layoutFiles = ['custom-message-queue.pw.ts', 'viz.pw.ts', 'ide-views-inventory.pw.ts']
     for (const file of allTestFiles) {
       const cases = report.suites.filter((suite) => suite.file === file).flatMap(collectSpecs)
       if (file === 'ide-pane.pw.ts') {
@@ -217,11 +216,9 @@ describe('vite browser build contract', () => {
       htmlFiles.map((file) => [path.basename(file, '.html'), path.join(browserTestsDir, file)]),
     ))
     expect(keys).toContain('compaction-card')
-    expect(keys).toContain('workspace-thread-harness')
     expect(keys).toContain('tool-card-harness')
     expect(keys).toContain('subagent-tree-harness')
     expect(keys).toContain('environment-install-harness')
-    expect(keys).toContain('workspace-shell-harness')
     expect(keys).toContain('composer-editor-harness')
     expect(keys).toContain('composer-controls-harness')
     expect(keys).toContain('model-browser-harness')

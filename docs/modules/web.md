@@ -3,7 +3,7 @@
 [`WebApplication`](../../web/src/main/java/fun/fengwk/kkstudio/web/WebApplication.java)
 是生产 Spring Boot 组合根：装配 Platform、Canvas/Harness runtime、
 Contributor 和构建期 Plugin，提供 REST、静态 SPA、浏览器事件与 Daemon WebSocket。
-Platform 与 Harness 的 Controller、DTO 和编排位于 `platform/runtime`，Workspace、Canvas 与 IDE 的
+Platform 与 Harness 的 Controller、DTO 和编排位于 `platform/runtime`，ChatSpace、Canvas 与 IDE 的
 Controller 和 DTO 位于各自产品模块。Web 装配这些接口以及组合根自身的传输入口；领域规则、映射和事务由所属模块持有。
 HTTP 边界统一配置 JSON、参数绑定与错误映射，Web 不直连业务表或业务 repository。
 
@@ -63,21 +63,21 @@ Web 通过 `NotificationBus` 订阅 [`system_settings_changed`](platform.md#noti
 
 JSON Controller 的成功响应直接返回资源，status 与业务结果对齐；
 health、资源下载和 WebSocket 使用各自传输形式。业务路由按所属命名空间组织，完整方法、参数与响应以
-生成的 [`ApiRoutes`](../../frontend/src/shared/api/generated/contracts.ts) 为准；空间管理和成员访问的分工见 [Workspace 产品设计](../workspace-design.md#接口与实时更新)。
+生成的 [`ApiRoutes`](../../frontend/src/shared/api/generated/contracts.ts) 为准；空间、成员与目录接口见 [ChatSpace 模块](chat-space.md)。
 
 | family | 路径 | 用途 |
 | --- | --- | --- |
 | Health | `/actuator/health` | 健康探针 |
 | Catalog | `/api/platform/{providers,models,model-catalog,tools,agents}` | Provider/MODEL/GROUP/Agent CRUD、工具候选、Provider 远端模型 ID（`providers/{name}/remote-models`）、新建模型的目录候选与手动刷新（`model-catalog`、`model-catalog/refresh`）；Provider credential 用 SecretUpdate 且只回 `configured`；Provider/Model/Agent 列表直接返回数组，Model 的 PUT/DELETE 为 `/models/{*name}`，名称可含斜杠；变更使用 expectedVersion |
 | Plugin | `/api/me/plugins` | 登录用户本人范围内的安全投影、普通配置 PUT、auth/prepare、auth/complete、删除 auth；ADMIN 与 USER 使用相同 user scope；`{pluginId}/check-connection` 按 expected 版本执行一次显式只读连接检查 |
-| Workspace | `GET/POST /api/admin/workspaces`、`PATCH /api/admin/workspaces/{workspaceId}`、`GET /api/admin/workspaces/{workspaceId}/members`、`PUT/DELETE /api/admin/workspaces/{workspaceId}/members/{userId}`、`GET /api/workspaces`、`/api/workspaces/{workspaceId}/…` | 管理空间与成员、读取我的空间及访问空间资源；成员关系 PUT/DELETE 成功返回 204。Session/Canvas 与其空间放置由 Workspace 入口负责 |
-| Harness turn | `POST /api/harness/threads/{threadId}/turns` | 既有 Thread 的 Start/Append 回合输入；必带 `Idempotency-Key`，返回 200 接受回执。新 Session 与首条输入仍由 Workspace 入口原子创建 |
+| ChatSpace | `/api/chat-spaces`、`/api/chat-spaces/{spaceId}/…` | 当前账号的空间列表与创建、成员、共享资产和目录操作；成员和目录行为见 [ChatSpace 模块](chat-space.md) |
+| Harness turn | `POST /api/harness/threads/{threadId}/turns` | 既有 Thread 的 Start/Append 回合输入；必带 `Idempotency-Key`，返回 200 接受回执。Session 创建归属 ChatSpace 产品流程 |
 | Thread | `/api/harness/threads/{threadId}` | Snapshot、执行树、compact、yolo、stop、tool approval；YOLO、Stop、approval 与 input 控制均携带目标 `turnId`；不提供 Session CRUD 或 Thread 改名 |
 | Session resource | `/api/harness/sessions/{sessionId}/blobs/{blobId}/{download-url,preview-url}`、`/api/harness/sessions/{sessionId}/resources/{resourceId}` | 按 Session 归属和持有边提供预签名取址，以及 Markdown 资源链接的同源流式预览／下载 |
 | Builtin | `/api/harness/builtin/...` | Model Request Debug、历史 Provider 请求重建与活动模型请求追帧 |
 | Interaction | `/api/harness/interactions`、`/api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input` | 等待分页（条目是 `INPUT`/`APPROVAL`/`ENVIRONMENT_WAIT` 判别联合，`total` 是同一过滤条件下真实可见的待处理计数）；来源用 `source.kind` 区分 `WORKSPACE` 与 `AGENT_TASK`；问卷回答/拒答提交 |
 
-| Canvas | `/api/canvas/canvases/{canvasId}`、`/api/canvas/canvases/{canvasId}/blobs/{blobId}/{download-url,preview-url}` | 按已归属 ID 读取 Snapshot、commands、节点 Function Run；Canvas Blob 取址按归属与持有边授权；Canvas 创建和删除由 Workspace 空间入口控制 |
+| Canvas | `/api/canvas/canvases/{canvasId}`、`/api/canvas/canvases/{canvasId}/blobs/{blobId}/{download-url,preview-url}` | 按已归属 ID 读取 Snapshot、commands、节点 Function Run；Canvas Blob 取址按归属与持有边授权；Canvas 创建和删除由 ChatSpace 空间入口控制 |
 | Function catalog | `/api/canvas/functions` | 函数 schema、输出计划、可用性 |
 | Storage | `/api/platform/storage/uploads` | 登录用户 reserve/complete/delete 自己的上传；不提供通用 Blob ID 下载或预览 URL |
 | Settings | `/api/platform/settings` | 聚合 GET/CAS PUT、编辑 schema |
@@ -103,7 +103,7 @@ Session 的 `GET /api/harness/sessions/{sessionId}/entries?cursor&limit` 按存�
 
 Thread 的公开输入入口为 `POST /api/harness/threads/{threadId}/turns`，必带 `Idempotency-Key`，返回 200 和 `{sessionId, threadId, commandSequence, turnId}` 接受回执；重放返回同一接受事实，执行由 dispatcher 异步推进。Start 请求以 `expectedHeadEntryId`、`agentId` 和可选 `modelOverride` 为目标，Append 请求以活动 `turnId` 为目标；两种请求互斥，均携带有序 `contents`。未知 variant/字段由严格 HTTP mapper 拒绝。附件在接受事务转为 Resource，图片档位随消息冻结。
 
-新 Session 与首条输入仍经 Workspace 的空间 Session 入口原子创建。Runtime 的 `acceptCommands`、命令批次和内部命令仍供 Workspace 创建、定时或受信运行时流程使用；`CUSTOM_MESSAGE` 与 `NOTIFICATION` 不在产品 HTTP 输入面。人工审批/问卷通过交互入口，actor 来自服务端认证主体；本地无认证模式使用固定 local-user。Thread 名称经 Workspace 空间资源接口修改；响应状态取 Runtime Snapshot 的分类结果。
+新 Session 与首条输入由 ChatSpace 产品流程原子创建。Runtime 的 `acceptCommands`、命令批次和内部命令仍供 ChatSpace 创建、定时或受信运行时流程使用；`CUSTOM_MESSAGE` 与 `NOTIFICATION` 不在产品 HTTP 输入面。人工审批/问卷通过交互入口，actor 来自服务端认证主体；本地无认证模式使用固定 local-user。Thread 名称经 ChatSpace 空间资源接口修改；响应状态取 Runtime Snapshot 的分类结果。
 完整执行语义见 [Harness Runtime](harness-runtime.md)。
 
 Thread 控制面按认证、资源权限与请求格式收紧，不按 Thread 的产品归属拒绝。
@@ -244,11 +244,11 @@ attempt fence，不回广播、不回查 head；连接重连不重放追帧提�
 浏览器据此重新登记 IDE 使用证明。Mux 负责承载保活，事件流仍发送应用 `heartbeat` 以报告事件通道进度。
 服务端在处理 `subscribe`、`refresh`、`ide-use` 前重新认证，也定期复核登录和现有订阅权限。
 登录失效时立即释放订阅与 IDE 使用证明，发送 `NOT_AUTHENTICATED` 并结束事件流；复核异常按同样的方式停止投递，不影响其他连接。
-按 ID 订阅 `thread`、`canvas`、`thread-tree` 或 `workspace`；`interactions`、`environments` 和 `workspaces` 订阅帧不带 `id`。Thread `version` 与 Canvas `revision` 提供耐久游标。`workspaces` 绑定当前登录用户，不接受客户端 `userId`，仅发 `{name:'changed',data:{change:'workspaces'}}`，不携带游标、空间 ID、标题或成员名单。
+按 ID 订阅 `thread`、`canvas`、`thread-tree` 或 `chat-space`；`interactions`、`environments` 和 `chat-spaces` 订阅帧不带 `id`。Thread `version` 与 Canvas `revision` 提供耐久游标。`chat-spaces` 绑定当前登录用户，不接受客户端 `userId`，空间变更提示不携带空间 ID、标题或成员名单。
 
 执行树订阅准入与 HTTP 共用 Platform 公开执行树查询；内部目标在 `subscribed` 之前被拒绝。订阅后由共享 root publisher 推送完整快照。客户端可发送严格控制帧 `{type:'refresh',resource:{kind:'thread-tree',id}}`，`refresh` 支持当前连接已订阅的 Thread 和执行树，不创建订阅。类型不支持或未订阅时分别返回 `INVALID_REFRESH_RESOURCE` 或 `RESOURCE_NOT_SUBSCRIBED`；目标订阅失权时移除该订阅并返回资源级 `RESOURCE_NOT_FOUND`。每个本地订阅登记后都会请求强制快照，因此共享 root 的第二个订阅者也能立即初始化。`snapshot` 携带完整 `{nodes:[HarnessThreadTreeNodeDTO]}`，不带伪造 Thread.version cursor。执行树变化按 root 共用一个异步在途投影，变化期间只标记 dirty 并在完成后补一次尾随投影；内容未变不重复发送。投影在线程池中查询，不阻塞 PostgreSQL listener；队列有界，退订释放投影。投影或投递失败发送资源级 `TREE_SNAPSHOT_FAILED`，不触发自动 resync 重试；下一次真实变化、重连或用户显式 refresh 才重试。
 
-Workspace 空间订阅 `{kind:'workspace',id:workspaceId}`。`tree` 携带 `{treeVersion}`；普通 Thread 状态变化发 `threads`，数据为 `{change:'threads',treeVersion,thread}`，`thread` 是公开执行根的单行摘要。行级摘要只在目录版本匹配且目标行存在时应用，缺少有效基线或收到 `resync` 时回读目录。
+ChatSpace 空间订阅 `{kind:'chat-space',id:spaceId}`。目录更新通过空间变更提示触发权威目录回读；Thread 的执行快照与执行树由 Harness 资源订阅提供。
 
 受保护帧交给传输前，以主库当前登录和成员资格（或已证明的插件任务授权）最终准入。撤权通知加速清除对应订阅、快照和排队内容，不是授权凭据。查询失败即停止受保护投递；撤权提交后发起的新准入不能成功，先前已获准进入本次发送的数据仍可能稍后到达。
 订阅先注册上游再读 cursor，sender 先排 subscribed ack 后 activate，首帧通过既有激活缓冲保证 ack 在前；缓冲溢出折叠为 resync。

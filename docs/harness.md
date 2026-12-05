@@ -22,7 +22,7 @@ title: 从外部请求到执行事实
   - 执行后端 {ext}: Model Provider, Environment Daemon
 ```
 
-**Runtime 产出执行语义，产品接入层产出客户端响应。** HTTP 把请求转换为回合提交或内部 Java 命令。Workspace 创建 Session 时登记资源归属与附件，并调用 [`HarnessRuntime`](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java) 在同一事务接受首条命令；这是当前 P2c Workspace 创建边界。既有 Thread 的用户输入通过 Harness turn API 提交，不再暴露 command-batch HTTP 接口。读取 Thread 时，Runtime 从已提交事实派生 `ThreadSnapshot` 和运行状态；[平台读服务](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessThreadService.java) 组装 DTO，补充费用及环境等待。HTTP 查询与 WebSocket 的 Thread 快照共用该服务。
+**Runtime 产出执行语义，产品接入层产出客户端响应。** HTTP 把请求转换为回合提交或内部 Java 命令。ChatSpace 产品流程在创建 Session 时登记资源放置与附件，并调用 [`HarnessRuntime`](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java) 在同一事务接受首条命令。既有 Thread 的用户输入通过 Harness turn API 提交，不再暴露 command-batch HTTP 接口。读取 Thread 时，Runtime 从已提交事实派生 `ThreadSnapshot` 和运行状态；[平台读服务](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessThreadService.java) 组装 DTO，补充费用及环境等待。HTTP 查询与 WebSocket 的 Thread 快照共用该服务。
 
 | 模块 | 职责 |
 | --- | --- |
@@ -314,7 +314,7 @@ SQL 校验引用、唯一性、枚举和 JSON 容器，Java 值类型与 codec �
 
 回合原因有 `INPUT`、`CONTINUATION`、`COMPACTION`、`COMPACTION_BRANCH_INPUT`、`COMPACTION_BRANCH_CONTINUATION` 和 `STOP`。一条路径同一时刻最多一个开放回合，普通回合最多一个 Assistant 结果。工具结果归属同一回合，并按 Assistant 的声明顺序写入。`SYSTEM`、`SETTINGS`、`FORK` 和 `NATIVE_COMPACTION` 位于回合之间。回合文法和完整 JSON 契约分别由 [TurnPathValidator](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnPathValidator.java) 和 [Entry payload codec](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/codec/HistoryEntryPayloadJsonCodec.java) 维护。
 
-- **设置与放置**：`BranchSettings` 是 `{agentName, execution}`；`execution` 是 `{driver, settings}`，Builtin 的 `settings` 包含 `modelName` 与 `variant`，`variant=null` 表示未指定。Driver 在 Thread 创建时固定。Environment 与 cwd 属于 Workspace 放置并作为每回合的 placement 传入，不是 `BranchSettings` 字段；回合接受时冻结该放置。YOLO 保存在 Thread 的运行控制字段。
+- **设置与放置**：`BranchSettings` 是 `{agentName, execution}`；`execution` 是 `{driver, settings}`，Builtin 的 `settings` 包含 `modelName` 与 `variant`，`variant=null` 表示未指定。Driver 在 Thread 创建时固定。Environment 与 cwd 属于 ChatSpace 放置并作为每回合的 placement 传入，不是 `BranchSettings` 字段；回合接受时冻结该放置。YOLO 保存在 Thread 的运行控制字段。
 - **能力**：`capabilities` 冻结 `subagentBindings` 和 `mediaCapabilities`；`compaction` 在压缩回合保存 `trigger`、`execution`、`outputBudget`、`cutEntryId`、`childThreadId`、`joinInvocationId`。`executedSelection` 记录实际采用的执行配置覆盖项。
 - **消息**：`contents` 是有序的带 `type` 的内容块，包括 `text`、`thinking`、`redacted_thinking`、`json`、`tool_call`、`tool_result`、`resource`。接受阶段将上传 ID 解析成持久 Resource，历史保存该引用。Tool 结果 metadata 记录 `assistantEntryId`、`toolCallId`、`callIndex`、`status`、`synthetic`、`reason`、`inputReceipt`、`invocationId`、`toolName`，用于调用行删除后的回溯和重放核对。
 
@@ -584,7 +584,7 @@ HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstu
 
 | 方法与路径 | 输入 → 输出 |
 | --- | --- |
-| `POST /threads/{threadId}/turns` | 既有 Thread 的用户输入，必带 `Idempotency-Key`，成功返回 `200` 与 `{sessionId, threadId, commandSequence, turnId}`；Start 使用 `{expectedHeadEntryId, agentId, modelOverride?, contents}`，Append 使用 `{turnId, contents}`。重放返回原接受回执。新 Session 与首条输入仍由 `/api/workspaces/{workspaceId}/sessions` 原子创建。 |
+| `POST /threads/{threadId}/turns` | 既有 Thread 的用户输入，必带 `Idempotency-Key`，成功返回 `200` 与 `{sessionId, threadId, commandSequence, turnId}`；Start 使用 `{expectedHeadEntryId, agentId, modelOverride?, contents}`，Append 使用 `{turnId, contents}`。重放返回原接受回执。新 Session 与首条输入由 ChatSpace 产品流程原子创建。 |
 | `GET /threads/{threadId}` | 可选 `afterEntryId` → Thread 快照。 |
 | `GET /threads/{threadId}/tree` | 按目标定位执行根 → 轻量执行树节点数组。 |
 | `PUT /threads/{threadId}/yolo` | `{turnId, yoloEnabled}` → 当前 Thread；仅接受该 Chat Space 授权的活动回合，控制只作用于指定回合。 |

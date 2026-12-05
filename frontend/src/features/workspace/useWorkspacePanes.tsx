@@ -3,7 +3,7 @@ import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import type { TreeRow } from './resource-tree'
-import { bindBeside, bindPane, canOpenDirectly, newDraft, reconcileBindings, resolveDraftFolderId, sameTarget } from './pane-bindings'
+import { bindBeside, bindPane, canOpenDirectly, newEmpty, reconcileBindings, sameTarget } from './pane-bindings'
 import { isPaneTarget, type PaneFocusIntent, type PaneOpenTarget, type PaneRendererProps, type PaneRenderers, type PaneTarget } from './pane-target'
 import { closePane, paneIds, usePaneState, type PaneState, type Rect } from './panes'
 
@@ -12,12 +12,12 @@ export type OpenTarget = (target: PaneOpenTarget, anchor?: HTMLElement | null) =
 type Bindings = PaneState<PaneTarget>
 
 function isSupportedPaneTarget(value: unknown): value is PaneTarget {
-  return isPaneTarget(value) && (value.kind === 'canvas' || value.kind === 'vscode')
+  return isPaneTarget(value) && (value.kind === 'empty' || value.kind === 'canvas' || value.kind === 'vscode')
 }
 
 function targetKey(target: PaneTarget) {
   switch (target.kind) {
-    case 'draft': return `draft:${target.draftId}`
+    case 'empty': return 'empty'
     case 'thread': return `thread:${target.threadId}`
     case 'canvas': return `canvas:${target.canvasId}:${target.viewSlot}`
     case 'vscode': return `vscode:${target.environmentId}:${target.viewId}`
@@ -28,59 +28,31 @@ export function useWorkspacePanes({
   userId,
   space,
   rows,
-  roots = [],
   renderers,
   closeView,
   report,
   focusTree,
-  draftDirectoryItemId,
 }: {
   userId: string
-  space: ChatSpaceDTO & { defaultAgentName?: string | null; defaultEnvironmentId?: string | null; defaultYoloEnabled: boolean }
+  space: ChatSpaceDTO
   rows: ReadonlyMap<string, TreeRow>
-  roots?: readonly TreeRow[]
   renderers: Partial<PaneRenderers>
   closeView: (viewId: string) => Promise<boolean>
   report: (message: string) => void
   focusTree?: () => void
-  draftDirectoryItemId?: string
 }) {
   const { t } = useI18n()
   const [stored, store] = usePaneState(userId, space.id, isSupportedPaneTarget)
   const [observedRows, observe] = useState<ReadonlyMap<string, TreeRow>>()
-  const defaultDraftFolderId = resolveDraftFolderId(rows, roots, draftDirectoryItemId)
-  const createImplicitDraft = useCallback(() => newDraft(defaultDraftFolderId), [defaultDraftFolderId])
-  const createImplicitDraftRef = useRef(createImplicitDraft)
+  const createImplicitEmpty = useCallback(() => newEmpty(), [])
+  const createImplicitEmptyRef = useRef(createImplicitEmpty)
   useLayoutEffect(() => {
-    createImplicitDraftRef.current = createImplicitDraft
-  }, [createImplicitDraft])
-
-  const [lockedDraftIds, setLockedDraftIds] = useState<ReadonlySet<string>>(() => {
-    const locked = new Set<string>()
-    for (const target of Object.values(stored.bindings)) {
-      if (target?.kind === 'draft' && target.folderId !== undefined) {
-        locked.add(target.draftId)
-      }
-    }
-    return locked
-  })
-  const lockedDraftIdsRef = useRef(lockedDraftIds)
-  useLayoutEffect(() => {
-    lockedDraftIdsRef.current = lockedDraftIds
-  }, [lockedDraftIds])
-  const lockDraftId = useCallback((draftId: string) => {
-    if (!lockedDraftIdsRef.current.has(draftId)) {
-      const next = new Set(lockedDraftIdsRef.current)
-      next.add(draftId)
-      lockedDraftIdsRef.current = next
-      setLockedDraftIds(next)
-    }
-  }, [])
+    createImplicitEmptyRef.current = createImplicitEmpty
+  }, [createImplicitEmpty])
 
   const state = reconcileBindings(stored, target => observedRows === rows || (
-    target.kind === 'thread' ? rows.get(target.threadId)?.kind === 'thread'
-      : target.kind !== 'canvas' || rows.get(target.canvasId)?.kind === 'canvas'
-  ), createImplicitDraft)
+    target.kind !== 'canvas' || rows.get(target.canvasId)?.kind === 'canvas'
+  ), createImplicitEmpty)
   if (observedRows !== rows) observe(rows)
   if (state !== stored) store(state)
   const [fullscreen, setFullscreen] = useState(false)
@@ -88,10 +60,6 @@ export function useWorkspacePanes({
   const [busy, setBusy] = useState(false)
   const locking = useRef(false)
   const [unsent, setUnsent] = useState<Readonly<Record<string, string>>>({})
-  const unsentRef = useRef(unsent)
-  useLayoutEffect(() => {
-    unsentRef.current = unsent
-  }, [unsent])
   const [titles, setTitles] = useState<Readonly<Record<string, { key: string; title: string }>>>({})
   const [pick, setPick] = useState<{ target: PaneOpenTarget; anchor?: HTMLElement | null }>()
   const [confirm, setConfirm] = useState<{ run: () => void }>()
@@ -111,7 +79,7 @@ export function useWorkspacePanes({
       store(previous => reconcileBindings(
         typeof action === 'function' ? action(previous) : action,
         () => true,
-        () => createImplicitDraftRef.current(),
+        () => createImplicitEmptyRef.current(),
       ))
     }
   }, [store])
@@ -120,34 +88,8 @@ export function useWorkspacePanes({
     return current !== undefined && unsent[id] === targetKey(current)
   }, [state.bindings, unsent])
 
-  const syncEmptyDraftsToDirectory = useCallback((directoryItemId: string) => {
-    const folderId = resolveDraftFolderId(rows, roots, directoryItemId)
-    setState(previous => {
-      let nextBindings: Bindings['bindings'] | undefined
-      for (const id of paneIds(previous.layout)) {
-        const target = previous.bindings[id]
-        const populated = target !== undefined && unsentRef.current[id] === targetKey(target)
-        if (
-          target?.kind === 'draft'
-          && !lockedDraftIdsRef.current.has(target.draftId)
-          && !populated
-          && target.folderId !== folderId
-        ) {
-          nextBindings ??= { ...previous.bindings }
-          nextBindings[id] = folderId
-            ? { kind: 'draft', draftId: target.draftId, folderId }
-            : { kind: 'draft', draftId: target.draftId }
-        }
-      }
-      return nextBindings ? { ...previous, bindings: nextBindings } : previous
-    })
-  }, [rows, roots, setState])
-
   function transition(id: string, update: (previous: Bindings) => Bindings, next?: PaneOpenTarget, replacementAlreadyAuthorized = false) {
     if (locking.current) return
-    if (next?.kind === 'draft' && next.folderId !== undefined) {
-      lockDraftId(next.draftId)
-    }
     const current = state.bindings[id]
     if (next && sameTarget(current, next)) {
       setState(previous => (previous.focusedPaneId === id ? previous : { ...previous, focusedPaneId: id }))
@@ -169,7 +111,7 @@ export function useWorkspacePanes({
       void closeView(current.viewId).then(ok => {
         if (ok) {
           store(previous => sameTarget(previous.bindings[id], current)
-            ? reconcileBindings(update(previous), () => true, () => createImplicitDraftRef.current()) : previous)
+            ? reconcileBindings(update(previous), () => true, () => createImplicitEmptyRef.current()) : previous)
           if (next?.kind === 'thread' && !replacementAlreadyAuthorized) {
             armFocusIntent(id, 'open')
           }
@@ -185,12 +127,9 @@ export function useWorkspacePanes({
 
   const open: OpenTarget = (target, anchor) => {
     if (locking.current) return
-    if (target.kind === 'draft' && target.folderId !== undefined) {
-      lockDraftId(target.draftId)
-    }
     if (canOpenDirectly(state, state.focusedPaneId, hasUnsent)) {
       const paneId = state.focusedPaneId
-      setState(previous => bindPane(previous, paneId, target, () => createImplicitDraftRef.current()))
+      setState(previous => bindPane(previous, paneId, target, () => createImplicitEmptyRef.current()))
       if (target.kind === 'thread') {
         armFocusIntent(paneId, 'open')
       }
@@ -199,7 +138,7 @@ export function useWorkspacePanes({
       && target.kind === 'thread'
       && sameTarget(state.bindings[state.focusedPaneId], target)
     ) {
-      // Single pane already displays this Thread: skip PanePicker and preserve binding/draft.
+      // Single pane already displays this Thread: skip PanePicker and preserve its binding.
       armFocusIntent(state.focusedPaneId, 'open')
     } else setPick({ target, anchor })
   }
@@ -210,15 +149,12 @@ export function useWorkspacePanes({
     const props: Omit<PaneRendererProps<PaneTarget>, 'target'> = {
       space,
       active: id === state.focusedPaneId,
-      // First sends and confirmed branch/fork actions have already authorized this replacement.
-      replace: next => transition(id, previous => bindPane(previous, id, next, () => createImplicitDraftRef.current()), next, true),
+      // Resource replacement is authorized before this callback is invoked.
+      replace: next => transition(id, previous => bindPane(previous, id, next, () => createImplicitEmptyRef.current()), next, true),
       open,
       openBeside: next => {
         if (locking.current) return
-        if (next.kind === 'draft' && next.folderId !== undefined) {
-          lockDraftId(next.draftId)
-        }
-        const placed = bindBeside(state, id, next, hasUnsent, bounds.current, fullscreen, () => createImplicitDraftRef.current())
+        const placed = bindBeside(state, id, next, hasUnsent, bounds.current, fullscreen, () => createImplicitEmptyRef.current())
         if (placed) setState(placed)
         else report(t('pane.closeBeforeOpening'))
       },
@@ -227,23 +163,10 @@ export function useWorkspacePanes({
       onConsumeFocusIntent: consumeFocusIntent,
       onRequestComposerFocus: () => armFocusIntent(id, 'send'),
       onUnsentChange: value => {
-        if (value && target.kind === 'draft') {
-          lockDraftId(target.draftId)
-          if (target.folderId === undefined && defaultDraftFolderId) {
-            setState(previous => {
-              const current = previous.bindings[id]
-              if (current?.kind !== 'draft' || current.draftId !== target.draftId || current.folderId !== undefined) {
-                return previous
-              }
-              return { ...previous, bindings: { ...previous.bindings, [id]: { ...current, folderId: defaultDraftFolderId } } }
-            })
-          }
-        }
         setUnsent(previous => {
           const next = value
             ? (previous[id] === key ? previous : { ...previous, [id]: key })
             : (previous[id] !== key ? previous : (() => { const copy = { ...previous }; delete copy[id]; return copy })())
-          unsentRef.current = next
           return next
         })
       },
@@ -263,12 +186,7 @@ export function useWorkspacePanes({
       case 'thread': return { title: renderers.thread ? rows.get(target.threadId)?.name ?? t('pane.thread') : t('workspace.unavailable'), content: renderers.thread && <renderers.thread key={key} {...props} target={target} /> }
       case 'canvas': return { title: rows.get(target.canvasId)?.name ?? t('pane.canvas'), content: renderers.canvas && <renderers.canvas key={key} {...props} target={target} /> }
       case 'vscode': return { title: titles[id]?.key === key ? titles[id].title : 'VS Code', content: renderers.vscode && <renderers.vscode key={key} {...props} target={target} /> }
-      case 'draft': {
-        const resolvedTarget = target.folderId !== undefined || !defaultDraftFolderId
-          ? target
-          : { ...target, folderId: defaultDraftFolderId }
-        return { title: renderers.draft ? t('pane.newSession') : t('pane.empty'), content: renderers.draft && <renderers.draft key={key} {...props} target={resolvedTarget} /> }
-      }
+      case 'empty': return { title: t('pane.empty'), content: null }
     }
   }
 
@@ -277,7 +195,6 @@ export function useWorkspacePanes({
     busy,
     exitFullscreen,
     focusedBinding: state.bindings[state.focusedPaneId],
-    syncEmptyDraftsToDirectory,
     hasUnsentContent: paneIds(state.layout).some(hasUnsent),
     removeView: (viewId: string) => store(previous => {
       const id = paneIds(previous.layout).find(id => {
@@ -287,7 +204,7 @@ export function useWorkspacePanes({
       if (!id) return previous
       const closed = closePane(previous, id)
       return closed === previous
-        ? bindPane(previous, id, createImplicitDraftRef.current(), () => createImplicitDraftRef.current())
+        ? { ...previous, bindings: { ...previous.bindings, [id]: createImplicitEmptyRef.current() } }
         : closed
     }),
     layoutProps: {
@@ -299,7 +216,7 @@ export function useWorkspacePanes({
         onCancel: () => setPick(undefined),
         onSelect: (id: string) => {
           setPick(undefined)
-          transition(id, previous => bindPane(previous, id, pick.target, () => createImplicitDraftRef.current()), pick.target)
+          transition(id, previous => bindPane(previous, id, pick.target, () => createImplicitEmptyRef.current()), pick.target)
         },
       },
     },

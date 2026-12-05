@@ -1,10 +1,10 @@
-package fun.fengwk.kkstudio.workspace;
+package fun.fengwk.kkstudio.chatspace;
 
 import org.springframework.scheduling.support.CronExpression;
 
-import fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO;
-import fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO.Frequency;
-import fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO.Type;
+import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Frequency;
+import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Type;
 
 import java.time.DayOfWeek;
 import java.time.Duration;

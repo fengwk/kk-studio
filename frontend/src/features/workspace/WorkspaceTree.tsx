@@ -1,16 +1,14 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { AlertCircle, ChevronRight, Clock, Folder, MessageCircle, MoreHorizontal, Palette, Plus } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { ChevronRight, Folder, MessageCircle, MoreHorizontal, Palette, Plus } from 'lucide-react'
 import { createUuid } from '@/shared/lib/uuid'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { IconButton } from '@/shared/ui/controls/IconButton'
-import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import '@/shared/ui/layout/list-row.css'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Menu, type MenuItem } from '@/shared/ui/overlays/Menu'
 import { canMovePointerFocus, usePointerFocusTracking } from './pointer-focus-guard'
-import { groupThreads, resolveTreeDrop, threadStates, visibleRows, type TreeDrop, type TreeRow } from './resource-tree'
-import type { WorkspaceThreadState } from '@/shared/api/generated/contracts'
+import { resolveTreeDrop, visibleRows, type TreeDrop, type TreeRow } from './resource-tree'
 
 import { freezeTreeCreation, isCreateRejected, type TreeCreation } from './workspace-action-retry'
 import { bindTreeDrag } from './tree-drag'
@@ -19,58 +17,7 @@ function RowIcon({ row }: { row: TreeRow }) {
   if (row.kind === 'folder') return <Folder aria-hidden="true" />
   if (row.kind === 'canvas') return <Palette aria-hidden="true" />
   if (row.kind === 'session') return <MessageCircle aria-hidden="true" />
-  if (row.kind !== 'thread') return null
-  if (row.thread.state === 'RUNNING') return <LoadingSpinner size={14} decorative className="ui-list-row-running" data-thread-state="RUNNING" />
-  const Icon = row.thread.state === 'WAITING' ? Clock : AlertCircle
-  return row.thread.state !== 'IDLE' && <Icon aria-hidden="true" data-thread-state={row.thread.state} />
-}
-
-const stateLabels = {
-  NEEDS_YOU: 'workspace.needsYou', RUNNING: 'workspace.running', WAITING: 'workspace.waiting',
-  FAILED: 'workspace.failed', IDLE: 'workspace.idle',
-} as const
-
-export function WorkspaceStatus({ index, open }: { index: ReadonlyMap<string, TreeRow>; open: (row: TreeRow, anchor: HTMLElement) => void }) {
-  const { t } = useI18n()
-  const baseId = useId().replace(/[^a-zA-Z0-9_-]/gu, '')
-  const [collapsed, setCollapsed] = useState<ReadonlySet<WorkspaceThreadState>>(() => new Set())
-  const groups = groupThreads(index.values())
-
-  function toggleGroup(state: WorkspaceThreadState) {
-    setCollapsed(previous => {
-      const next = new Set(previous)
-      if (next.has(state)) next.delete(state)
-      else next.add(state)
-      return next
-    })
-  }
-
-  return <div className="workspace-tree">{threadStates.map(state => {
-    const rows = groups.get(state) ?? []
-    if (!rows.length) return null
-    const expanded = !collapsed.has(state)
-    const groupId = `${baseId}-${state}`
-    return <section key={state} className="workspace-status-group">
-      <h3>
-        <button type="button" className="workspace-status-group-toggle" data-ui-focus="row"
-          aria-expanded={expanded} aria-controls={groupId} onClick={() => toggleGroup(state)}>
-          <span className="workspace-row-chevron" aria-hidden="true"><ChevronRight /></span>
-          <span>{t(stateLabels[state])}</span>
-        </button>
-      </h3>
-      {expanded && <div id={groupId}>
-        {rows.map(row => {
-          const session = row.parentId == null ? undefined : index.get(row.parentId)
-          return <button key={row.id} type="button" className="workspace-status-row ui-list-row" data-ui-focus="row"
-            onClick={event => open(row, event.currentTarget)}>
-            <RowIcon row={row} />
-            <span className="ui-list-row-label" title={row.name}>{row.name}</span>
-            {session && <> <span className="workspace-status-session ui-list-row-label" title={session.name}>{session.name}</span></>}
-          </button>
-        })}
-      </div>}
-    </section>
-  })}</div>
+  return null
 }
 
 export function WorkspaceTree({
@@ -349,7 +296,7 @@ export function WorkspaceTree({
         function cancelEdit(form: HTMLFormElement | null) {
           finishEdit(form, !editor?.newFolder ? row.id : row.parentId ?? undefined)
         }
-        const movable = !filter.trim() && !editor && row.kind !== 'thread'
+        const movable = !filter.trim() && !editor
         const rowExpanded = row.children.length ? rows[i + 1]?.parentId === row.id : undefined
         return <div key={row.id} className="workspace-row ui-list-row" role="treeitem" aria-level={row.level} data-ui-focus="row"
           tabIndex={selected === row ? 0 : -1} aria-selected={selected === row} aria-expanded={rowExpanded}

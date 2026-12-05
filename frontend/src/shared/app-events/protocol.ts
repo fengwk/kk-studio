@@ -3,7 +3,7 @@
  *
  * client -> server（JSON 文本）：
  * - Thread subscribe 可附带 afterEntryId（canonical UUID；无 head 时省略）。
- * - {"type":"subscribe","resource":{"kind":"interactions"|"environments"|"workspaces"|"chat-spaces"}}
+ * - {"type":"subscribe","resource":{"kind":"interactions"|"environments"|"chat-spaces"}}
  * - {"type":"subscribe","resource":{"kind":"chat-space","id":"<UUID>"}}
  * - {"type":"unsubscribe","resource":{...}}
  * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree"|"chat-space","id":"<UUID>"} | {"kind":"chat-spaces"}}（已订阅资源的快照或失效提示）
@@ -17,7 +17,7 @@
  *   实际使用的文本 heartbeat 间隔，客户端以它推导失联预算，不写死默认值。
  * - {"type":"subscribed","resource":{...},"cursor":"<canonical>"}
  *   订阅已在 wire 上建立（首次与重连后都会发送）；Thread 与提示型资源 cursor 恒为 0。
- * - {"type":"event","resource":{...},"name":"snapshot"|"realtime"|"changed"|"revision"|"tree"|"threads"|"space"|"schedules","data":{...},"cursor":"<canonical>"}
+ * - {"type":"event","resource":{...},"name":"snapshot"|"realtime"|"changed"|"revision","data":{...},"cursor":"<canonical>"}
  *   - thread snapshot：data 为 HarnessThreadSnapshotDTO，不带 cursor；订阅 ACK cursor 恒为 0。
  *   - thread realtime：data 为 lossy realtime delta envelope 的 JSON 对象（如 MODEL_DELTA），
  *     绝不携带 cursor。
@@ -25,9 +25,6 @@
  *   - thread-tree snapshot：resource 带真实执行根 id，data 为完整小树 {nodes:[HarnessThreadTreeNodeDTO]}，不带 Thread.version cursor。
  *   - interactions changed：data {"rootThreadId":"<UUID>"}，只提示回读待处理交互与全局角标，不带 cursor。
  *   - environments changed：data 恒为 {}，只提示回读环境列表，不带 cursor。
- *   - workspace threads {change:'threads', treeVersion, thread: WorkspaceThreadDTO}：可应用单条公开 Thread 摘要，不带 cursor。
- *   - workspace tree {treeVersion} / space {version} / schedules {scheduleId?}：仅提示回读，不带 cursor。
- *   - workspaces changed {change:'workspaces'}：旧 Workspace 列表失效提示，不带 cursor。
  *   - chat-space/chat-spaces changed {}：ChatSpace 与当前用户空间列表失效提示，不带 cursor。
  * - {"type":"snapshot-ref","resource":{...}[,"version":"<canonical>"]}：该资源快照本身超出单帧预算，
  *   服务端不发送它，客户端必须回读 HTTP 权威事实。Thread 必带顶层真实权威 version（canonical
@@ -41,9 +38,9 @@
  *
  * 解码是真正严格的：每种 type/name 只接受精确字段集、多余/未知字段一律拒绝；
  * resource 精确只有 kind+id 且 id 必须是 canonical UUID（小写十六进制）；
- * 全局 interactions/environments/workspaces/chat-spaces resource 不带 id；
+ * 全局 interactions/environments/chat-spaces resource 不带 id；
  * resource/name 组合必须合法（thread 仅 snapshot|realtime，canvas 仅 revision，
- * interactions|environments|workspaces|chat-spaces 仅 changed，chat-space 仅 changed，thread-tree 仅 snapshot）；canvas revision
+ * interactions|environments|chat-spaces 仅 changed，chat-space 仅 changed，thread-tree 仅 snapshot）；canvas revision
  * 与其 durable cursor 必须是 canonical 非负十进制字符串且完全相等；Thread 与提示型资源的
  * ack cursor 恒为 '0'，提示型事件及 snapshot/realtime 事件不携带 cursor；realtime data 必须是非数组 JSON
  * 对象且不得携带 cursor。connected 的两个身份与 heartbeatIntervalMillis（不超过
@@ -71,13 +68,10 @@ import {
   THREAD_RUNTIME_STATUS_VALUES,
   TOOL_INVOCATION_STATUS_VALUES,
   TURN_END_OUTCOME_VALUES,
-  WORKSPACE_THREAD_STATE_REASON_VALUES,
-  WORKSPACE_THREAD_STATE_VALUES,
 } from '@/shared/api/generated/contracts'
 import type {
   HarnessThreadSnapshotDTO,
   HarnessThreadTreeNodeDTO,
-  WorkspaceThreadDTO,
 } from '@/shared/api/generated/contracts'
 import type { IssuedRelay } from '@/platform/mux'
 import type { TempFileIntent } from '@/platform/mux/tempFile'
@@ -90,8 +84,6 @@ type ApplicationEventResourceKind =
   | 'thread-tree'
   | 'interactions'
   | 'environments'
-  | 'workspace'
-  | 'workspaces'
   | 'chat-space'
   | 'chat-spaces'
 
@@ -101,12 +93,10 @@ export type ApplicationEventResource =
   | { kind: 'thread-tree'; id: string }
   | { kind: 'interactions' }
   | { kind: 'environments' }
-  | { kind: 'workspace'; id: string }
-  | { kind: 'workspaces' }
   | { kind: 'chat-space'; id: string }
   | { kind: 'chat-spaces' }
 
-export type ApplicationEventName = 'realtime' | 'changed' | 'revision' | 'snapshot' | 'tree' | 'threads' | 'space' | 'schedules'
+export type ApplicationEventName = 'realtime' | 'changed' | 'revision' | 'snapshot'
 
 /**
  * 资源快照超出单帧预算的提示；{@link ApplicationEventServerMessage} 中的 snapshot-ref 帧。
@@ -281,27 +271,6 @@ type ApplicationEventChatSpaceChangedEvent = {
   data: Record<string, never>
 }
 
-type ApplicationEventWorkspacesEvent = {
-  type: 'event'
-  resource: Extract<ApplicationEventResource, { kind: 'workspaces' }>
-  name: 'changed'
-  data: { change: 'workspaces' }
-}
-
-export interface WorkspaceThreadPatch {
-  change: 'threads'
-  treeVersion: string
-  thread: WorkspaceThreadDTO
-}
-
-type ApplicationEventWorkspaceEvent = {
-  type: 'event'
-  resource: Extract<ApplicationEventResource, { kind: 'workspace' }>
-} & ({ name: 'tree'; data: { treeVersion: string } }
-  | { name: 'threads'; data: WorkspaceThreadPatch }
-  | { name: 'space'; data: { version: string } }
-  | { name: 'schedules'; data: { scheduleId?: string } })
-
 export type ApplicationEventServerMessage =
   | { type: 'connected'; eventNodeId: string; connectionId: string; heartbeatIntervalMillis: string }
   | { type: 'heartbeat' }
@@ -312,8 +281,6 @@ export type ApplicationEventServerMessage =
   | ApplicationEventTreeSnapshotEvent
   | ApplicationEventInteractionsChangedEvent
   | ApplicationEventEnvironmentsChangedEvent
-  | ApplicationEventWorkspaceEvent
-  | ApplicationEventWorkspacesEvent
   | ApplicationEventChatSpaceChangedEvent
   | { type: 'resync'; resource: ApplicationEventResource }
   | SnapshotRefMessage
@@ -588,47 +555,7 @@ function decodeEventData(
       return isRecord(parsed.data) && hasExactFields(parsed.data, [])
         ? { type: 'event', resource, name: 'changed', data: {} }
         : null
-    case 'workspaces': {
-      const data = parsed.data
-      return isRecord(data) && hasExactFields(data, ['change']) && data.change === 'workspaces'
-        ? { type: 'event', resource, name: 'changed', data: { change: 'workspaces' } }
-        : null
-    }
-    case 'workspace': {
-      const data = parsed.data
-      if (!isRecord(data)) return null
-      if (name === 'threads') {
-        return isWorkspaceThreadPatch(data) ? { type: 'event', resource, name, data } : null
-      }
-      if (name === 'tree' && hasExactFields(data, ['treeVersion'])) {
-        const treeVersion = parseCursor(data.treeVersion)
-        if (treeVersion !== null) return { type: 'event', resource, name, data: { treeVersion } }
-      }
-      if (name === 'space' && hasExactFields(data, ['version'])) {
-        const version = parseCursor(data.version)
-        if (version !== null) return { type: 'event', resource, name, data: { version } }
-      }
-      if (name === 'schedules') {
-        if (hasExactFields(data, [])) return { type: 'event', resource, name, data: {} }
-        if (hasExactFields(data, ['scheduleId']) && isCanonicalUuid(data.scheduleId)) {
-          return { type: 'event', resource, name, data: { scheduleId: data.scheduleId } }
-        }
-      }
-      return null
-    }
   }
-}
-
-export function isWorkspaceThreadPatch(data: unknown): data is WorkspaceThreadPatch {
-  if (!isRecord(data) || !hasExactFields(data, ['change', 'treeVersion', 'thread'])
-    || data.change !== 'threads' || parseCursor(data.treeVersion) === null) return false
-  const thread = data.thread
-  return isRecord(thread)
-    && hasExactFields(thread, ['id', 'title', 'state', 'reason', 'version', 'lastActivityAt'])
-    && isCanonicalUuid(thread.id) && typeof thread.title === 'string'
-    && WORKSPACE_THREAD_STATE_VALUES.includes(thread.state as WorkspaceThreadDTO['state'])
-    && (thread.reason === null || WORKSPACE_THREAD_STATE_REASON_VALUES.includes(thread.reason as NonNullable<WorkspaceThreadDTO['reason']>))
-    && parseCursor(thread.version) !== null && finiteNumber(thread.lastActivityAt)
 }
 
 /**
@@ -670,8 +597,6 @@ function isEventNameFor(
       return name === 'revision'
     case 'thread-tree':
       return name === 'snapshot'
-    case 'workspace':
-      return name === 'tree' || name === 'threads' || name === 'space' || name === 'schedules'
     default:
       return name === 'changed'
   }
@@ -989,11 +914,11 @@ function parseResource(value: unknown): ApplicationEventResource | null {
   if (!isRecord(value) || typeof value.kind !== 'string') {
     return null
   }
-  if (value.kind === 'interactions' || value.kind === 'environments' || value.kind === 'workspaces' || value.kind === 'chat-spaces') {
+  if (value.kind === 'interactions' || value.kind === 'environments' || value.kind === 'chat-spaces') {
     return hasExactFields(value, ['kind']) ? { kind: value.kind } : null
   }
   if (
-    (value.kind !== 'thread' && value.kind !== 'canvas' && value.kind !== 'thread-tree' && value.kind !== 'workspace' && value.kind !== 'chat-space')
+    (value.kind !== 'thread' && value.kind !== 'canvas' && value.kind !== 'thread-tree' && value.kind !== 'chat-space')
     || !hasExactFields(value, ['kind', 'id'])
     || !isCanonicalUuid(value.id)
   ) {
@@ -1008,8 +933,6 @@ function isHintResourceKind(kind: ApplicationEventResourceKind): boolean {
     kind === 'thread-tree'
     || kind === 'interactions'
     || kind === 'environments'
-    || kind === 'workspace'
-    || kind === 'workspaces'
     || kind === 'chat-space'
     || kind === 'chat-spaces'
   )
@@ -1020,10 +943,6 @@ function isEventName(value: unknown): value is ApplicationEventName {
     || value === 'changed'
     || value === 'revision'
     || value === 'snapshot'
-    || value === 'tree'
-    || value === 'threads'
-    || value === 'space'
-    || value === 'schedules'
 }
 
 function parseCursor(value: unknown): ApplicationEventCursor | null {

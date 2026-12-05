@@ -153,12 +153,12 @@ describe('WorkspaceShell with ChatSpace data', () => {
     expect(await screen.findByTestId(`vscode-${id(41)}`)).toBeInTheDocument()
   })
 
-  it('does not resolve a thread deep link through the legacy workspace endpoint', async () => {
+  it('leaves thread deep links unavailable until ChatSpace thread access exists', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
     const { consume } = setup(fetchMock, `?thread=${id(50)}`)
     expect(await screen.findByRole('dialog', { name: 'Resource unavailable' })).toBeInTheDocument()
     expect(consume).toHaveBeenCalledOnce()
-    expect(fetchMock.mock.calls.some(([path]) => String(path).includes('/api/workspaces/'))).toBe(false)
+    expect(fetchMock).toHaveBeenCalledOnce()
   })
 
   it('filters the ChatSpace directory rows by group or Canvas title', async () => {

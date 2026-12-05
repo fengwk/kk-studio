@@ -1,13 +1,13 @@
-package fun.fengwk.kkstudio.workspace;
+package fun.fengwk.kkstudio.chatspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO;
-import fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO.Frequency;
-import fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO.Type;
+import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Frequency;
+import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Type;
 
 import java.time.Instant;
 import java.util.List;

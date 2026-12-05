@@ -63,7 +63,7 @@ public class HarnessResourceController {
 
   private StoragePresignedUrlDTO presign(
       StudioPrincipal principal, UUID sessionId, UUID blobId, boolean original) {
-    sessionBlobAccess.requireActiveBlob(principal, sessionId, blobId);
+    sessionBlobAccess.requireChatSpaceActiveBlob(principal.userId(), sessionId, blobId);
     return original
         ? blobManager.presignOriginalUrl(blobId)
         : blobManager.presignPreviewUrl(blobId);
@@ -76,7 +76,8 @@ public class HarnessResourceController {
       @PathVariable UUID resourceId,
       @RequestParam(defaultValue = "false") boolean download,
       StudioPrincipal principal) {
-    StorageBlob blob = sessionBlobAccess.requireActiveBlob(principal, sessionId, resourceId);
+    StorageBlob blob =
+        sessionBlobAccess.requireChatSpaceActiveBlob(principal.userId(), sessionId, resourceId);
 
     HttpHeaders headers = new HttpHeaders();
     headers.setContentType(contentType(blob.getMediaType()));
@@ -90,7 +91,7 @@ public class HarnessResourceController {
 
     StreamingResponseBody body =
         output -> {
-          sessionBlobAccess.requireActiveBlob(principal, sessionId, resourceId);
+          sessionBlobAccess.requireChatSpaceActiveBlob(principal.userId(), sessionId, resourceId);
           contentService.withBlobStream(
               resourceId,
               ReadDeadline.after(READ_TIMEOUT),

@@ -37,7 +37,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.plugin.comfyui.ComfyuiAutoConfiguration;
 import fun.fengwk.kkstudio.plugin.media.MediaAutoConfiguration;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisAutoConfiguration;
@@ -45,8 +45,6 @@ import fun.fengwk.kkstudio.plugin.opencli.OpenCliAutoConfiguration;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.workspace.WorkspaceAutoConfiguration;
-import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -205,7 +203,6 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
         FlywayAutoConfiguration.class,
         PlatformAutoConfiguration.class,
         IdeAutoConfiguration.class,
-        WorkspaceAutoConfiguration.class,
         CanvasHttpAutoConfiguration.class,
         CanvasInfraAutoConfiguration.class,
         CanvasPlatformAutoConfiguration.class,
@@ -238,7 +235,6 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     @Bean
     ApplicationEventHub eventHub() {
       ApplicationEventHub hub = mock(ApplicationEventHub.class);
-      when(hub.subscribeWorkspaceRemovals(any(), any())).thenReturn(() -> {});
       return hub;
     }
 
@@ -269,15 +265,10 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     }
 
     @Bean
-    ResourceAccess resourceAccess() {
-      ResourceAccess access = mock(ResourceAccess.class);
-      when(access.allowInteractionRoot(any(), any())).thenReturn(true);
-      return access;
-    }
-
-    @Bean
-    WorkspaceService workspaceService() {
-      return mock(WorkspaceService.class);
+    HarnessVisibility harnessVisibility() {
+      HarnessVisibility visibility = mock(HarnessVisibility.class);
+      when(visibility.allowsInteractionRoot(any(), any())).thenReturn(true);
+      return visibility;
     }
 
     @Bean

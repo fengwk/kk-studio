@@ -7,7 +7,6 @@ const BLOCKING_OVERLAY_SELECTOR = [
   '[role="alertdialog"]',
   'dialog[open]',
   '[role="menu"]',
-  '.workspace-inbox-popup',
   '[role="listbox"]:not(.thread-events)',
 ].join(', ')
 

@@ -5,7 +5,7 @@ import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Tabs } from '@/shared/ui/controls/Tabs'
 
 export const DEFAULT_SIDEBAR_WIDTH = 264
-export type SidebarTab = 'directory' | 'environments' | 'status' | 'schedules'
+export type SidebarTab = 'directory' | 'environments'
 const minWidth = 200
 const maxWidth = 480
 
@@ -20,9 +20,7 @@ type WorkspaceSidebarProps = {
   storage: { key: string; initialWidth: number; expanded: ReadonlySet<string> }
   drawer: { open: boolean; close: () => void; closeRef: Ref<HTMLButtonElement> }
   spaceMenu: ReactNode
-  inbox: ReactNode
-  panels: { directory: ReactNode; environments?: ReactNode; status: ReactNode; schedules: ReactNode }
-  needsAttention: boolean
+  panels: { directory: ReactNode; environments?: ReactNode }
   environments: ReactNode
   account: () => ReactNode
   goToSettings: () => void
@@ -31,8 +29,8 @@ type WorkspaceSidebarProps = {
 
 export function WorkspaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab, onTabChange,
   storage: { key, initialWidth, expanded },
-  drawer: { open: drawerOpen, close: closeDrawer, closeRef: drawerCloseRef }, spaceMenu, inbox,
-  panels, needsAttention, environments, account, goToSettings, enabledTabs }: WorkspaceSidebarProps) {
+  drawer: { open: drawerOpen, close: closeDrawer, closeRef: drawerCloseRef }, spaceMenu,
+  panels, environments, account, goToSettings, enabledTabs }: WorkspaceSidebarProps) {
   const { t } = useI18n()
   const [width, setWidth] = useState(() => clampWidth(initialWidth))
   const resize = useRef<{ x: number; width: number }>(undefined)
@@ -55,15 +53,12 @@ export function WorkspaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab
       <div className="workspace-sidebar-head">
         <img className="workspace-brand" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" aria-hidden="true" width={20} height={20} />
         {spaceMenu}
-        {inbox}
         <IconButton className="workspace-desktop-collapse" label={t('workspace.collapseSidebar')} onClick={() => onCollapsedChange(true)}><PanelLeftClose /></IconButton>
         <IconButton ref={drawerCloseRef} className="workspace-mobile-close workspace-touch" label={t('workspace.collapseSidebar')} onClick={closeDrawer}><PanelLeftClose /></IconButton>
       </div>
       <Tabs tabs={[
         { id: 'directory', label: t('workspace.directory') },
         ...(panels.environments ? [{ id: 'environments', label: t('workspace.environments') }] : []),
-        { id: 'status', label: <span className="workspace-status-tab">{t('workspace.status')}{needsAttention && <i />}</span> },
-        { id: 'schedules', label: t('workspace.schedules') },
       ].filter(item => !enabledTabs || enabledTabs.includes(item.id as SidebarTab))} activeId={tab} onChange={next => onTabChange(next as SidebarTab)} ariaLabel={t('workspace.sidebar')} className="workspace-tabs" panelClassName="workspace-tab-panel">
         {panels[tab]}
       </Tabs>
@@ -79,7 +74,6 @@ export function WorkspaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab
     {collapsed && <aside className="workspace-rail">
       <div className="workspace-rail-top">
         <IconButton label={t('workspace.expandSidebar')} onClick={() => onCollapsedChange(false)}><PanelLeftOpen /></IconButton>
-        {inbox}
       </div>
       {footer(true)}
     </aside>}

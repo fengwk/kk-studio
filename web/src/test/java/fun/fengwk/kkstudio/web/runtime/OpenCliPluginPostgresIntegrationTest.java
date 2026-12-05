@@ -81,7 +81,6 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Authentication;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Reachability;
@@ -1030,11 +1029,6 @@ class OpenCliPluginPostgresIntegrationTest {
       when(access.visiblePlacement(eq(OWNER_USER_ID), any(), any()))
           .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
       return access;
-    }
-
-    @Bean
-    ResourceAccess resourceAccess() {
-      return mock(ResourceAccess.class);
     }
 
     @Bean
