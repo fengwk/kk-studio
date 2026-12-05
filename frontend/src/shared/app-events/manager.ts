@@ -1,5 +1,6 @@
 import { relayPublicKey } from '@/platform/mux'
 import type { MuxSession } from '@/platform/mux'
+import { TempFileError, type TempFileIntent } from '@/platform/mux/tempFile'
 import {
   ApplicationEventConnection,
   type ApplicationEventConnectionState,
@@ -71,7 +72,7 @@ interface PendingUsage {
 }
 
 interface PendingRelay {
-  environmentId: string
+  environmentId: string | undefined
   resolve: (session: MuxSession) => void
   reject: (error: Error) => void
   timer: ReturnType<typeof setTimeout>
@@ -267,9 +268,13 @@ export class ApplicationEventManager {
   }
 
   /** Request one relay ticket and open it over this connection's physical Mux session. */
-  openRelay(environmentId: string, chatSpaceId?: string): Promise<MuxSession> {
-    if (!isCanonicalUuid(environmentId) || (chatSpaceId !== undefined && !isCanonicalUuid(chatSpaceId))) {
-      return Promise.reject(new Error('relay target IDs must be canonical UUIDs'))
+  openRelay(intent: TempFileIntent): Promise<MuxSession> {
+    const environmentId = intent.mode === 'upload' ? intent.environmentId : undefined
+    if (!isCanonicalUuid(intent.chatSpaceId) || (intent.mode === 'read'
+      ? !isCanonicalUuid(intent.receiptId)
+      : !isCanonicalUuid(intent.environmentId) || !isCanonicalUuid(intent.operationId) ||
+        (intent.sessionId !== undefined ? !isCanonicalUuid(intent.sessionId) : !/^[0-9a-f]{64}$/.test(intent.createRequestHash)))) {
+      return Promise.reject(new TempFileError('INVALID_METADATA'))
     }
     if (this.connectionIdentity == null || this.connection.getStatus() !== 'ready') {
       return Promise.reject(new Error('application event connection is not ready'))
@@ -293,8 +298,7 @@ export class ApplicationEventManager {
     }
     this.pendingRelays.set(requestId, pending)
     if (!this.connection.send({
-      type: 'relay-ticket', requestId, environmentId, publicKey: relayPublicKey,
-      ...(chatSpaceId === undefined ? {} : { chatSpaceId }),
+      ...intent, type: 'relay-ticket', requestId, publicKey: relayPublicKey,
     })) {
       this.finishRelay(requestId, new Error('application event connection is not open'))
     }
@@ -425,10 +429,10 @@ export class ApplicationEventManager {
       const pending = this.pendingRelays.get(message.requestId)
       if (pending == null) return
       if (message.issued == null) {
-        this.finishRelay(message.requestId, new Error('relay ticket was denied'))
+        this.finishRelay(message.requestId, new TempFileError(message.status))
         return
       }
-      if (message.issued.target.environmentId !== pending.environmentId) {
+      if (pending.environmentId !== undefined && message.issued.target.environmentId !== pending.environmentId) {
         this.finishRelay(message.requestId, new Error('relay ticket target did not match the request'))
         return
       }

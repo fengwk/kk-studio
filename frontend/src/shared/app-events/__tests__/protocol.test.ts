@@ -208,8 +208,10 @@ describe('relay ticket protocol', () => {
   it('decodes issued and denied ticket results with exact fields', () => {
     expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId, issued })))
       .toEqual({ type: 'relay-ticket-result', requestId, issued })
-    expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId })))
-      .toEqual({ type: 'relay-ticket-result', requestId })
+    expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId, status: 'EXPIRED' })))
+      .toEqual({ type: 'relay-ticket-result', requestId, status: 'EXPIRED' })
+    expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId, status: 'EXPIRED', issued })))
+      .toBeNull()
     expect(decodeServerMessage(JSON.stringify({ type: 'relay-ticket-result', requestId, issued, extra: true })))
       .toBeNull()
     expect(decodeServerMessage(JSON.stringify({

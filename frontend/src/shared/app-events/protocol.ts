@@ -9,7 +9,7 @@
  * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree"|"chat-space","id":"<UUID>"} | {"kind":"chat-spaces"}}（已订阅资源的快照或失效提示）
  * - {"type":"ide-use","browserSessionId":"<UUID>","revision":"<positive decimal>",
  *    "views":[已绑定项{environmentId,viewId,claimId,bindingEpoch} | 未确认意图项{environmentId,viewId,claimId,action,...}]}
- * - {"type":"relay-ticket","requestId":"<UUID>","environmentId":"<UUID>","publicKey":"<Base64URL>"[ ,"chatSpaceId":"<UUID>"]}
+ * - relay-ticket: requestId、publicKey 与 TempFileIntent。
  *
  * server -> client（JSON 文本）：
  * - {"type":"connected","eventNodeId":"<UUID>","connectionId":"<UUID>","heartbeatIntervalMillis":"<positive decimal>"}
@@ -36,7 +36,7 @@
  * - {"type":"resync","resource":{...}}：需要整体替换为全量快照。
  * - {"type":"heartbeat"}：连接级文本保活；客户端严格解码后静默消费。
  * - {"type":"ide-use-accepted","revision":"<positive decimal>","intents":[{"viewId":"<UUID>","claimId":"<UUID>","intentRevision":"<positive decimal>"}]}：ide-use 列表与各意图初始 revision 已确认。
- * - {"type":"relay-ticket-result","requestId":"<UUID>","issued"?:IssuedRelay}：issued 缺失表示未授权。
+ * - relay-ticket-result: requestId 与互斥的 issued / status。
  * - {"type":"error","resource"?:{...},"code":"<string>","message":"<string>"}
  *
  * 解码是真正严格的：每种 type/name 只接受精确字段集、多余/未知字段一律拒绝；
@@ -80,6 +80,7 @@ import type {
   WorkspaceThreadDTO,
 } from '@/shared/api/generated/contracts'
 import type { IssuedRelay } from '@/platform/mux'
+import type { TempFileIntent } from '@/platform/mux/tempFile'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { isRecord } from '@/shared/lib/value'
 
@@ -205,13 +206,7 @@ export type ApplicationEventClientMessage =
       revision: ApplicationEventRevision
       views: ApplicationEventIdeUseView[]
     }
-  | {
-      type: 'relay-ticket'
-      requestId: string
-      environmentId: string
-      publicKey: string
-      chatSpaceId?: string
-    }
+  | ({ type: 'relay-ticket'; requestId: string; publicKey: string } & TempFileIntent)
 
 /** thread 的 realtime 事件：data 为 delta envelope JSON 对象，绝不携带 cursor。 */
 type ApplicationEventThreadSnapshotEvent = {
@@ -327,7 +322,10 @@ export type ApplicationEventServerMessage =
       revision: ApplicationEventRevision
       intents: ApplicationEventIdeUseIntentRevision[]
     }
-  | { type: 'relay-ticket-result'; requestId: string; issued?: IssuedRelay }
+  | ({ type: 'relay-ticket-result'; requestId: string } & (
+      | { issued: IssuedRelay; status?: never }
+      | { status: string; issued?: never }
+    ))
   | { type: 'error'; resource?: ApplicationEventResource; code: string; message: string }
 
 const CANONICAL_DECIMAL = /^(0|[1-9][0-9]*)$/
@@ -440,10 +438,14 @@ function decodeIdeUseAccepted(
 }
 
 function decodeRelayTicketResult(parsed: Record<string, unknown>): ApplicationEventServerMessage | null {
-  if (!hasOnlyFields(parsed, ['type', 'requestId', 'issued'])) return null
   const requestId = parseUuid(parsed.requestId)
   if (requestId == null) return null
-  if (!('issued' in parsed)) return { type: 'relay-ticket-result', requestId }
+  if (hasExactFields(parsed, ['type', 'requestId', 'status'])) {
+    const status = parsed.status
+    return typeof status === 'string' && /^(DENIED|OFFLINE|EXPIRED|UNAVAILABLE|INVALID_METADATA|FAILED)$/.test(status)
+      ? { type: 'relay-ticket-result', requestId, status } : null
+  }
+  if (!hasExactFields(parsed, ['type', 'requestId', 'issued'])) return null
   const issued = parsed.issued
   if (!isRecord(issued) || !hasExactFields(issued, ['ticket', 'ticketRef', 'target'])) return null
   const target = issued.target
