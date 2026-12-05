@@ -175,10 +175,10 @@ func TestInstallerDiagnosticReadBoundsAndSuccess(t *testing.T) {
 func TestManagedUpdatePathValidation(t *testing.T) {
 	home := t.TempDir()
 	value := installerConfig(home)
-	if err := requireManagedInstallation(InstallerConfig{EnvironmentID: value.EnvironmentID, ConfigPath: strings.ToUpper(value.ConfigPath), TokenPath: value.TokenPath, DistributionDir: value.DistributionDir}, home, "windows"); err != nil {
+	if err := requireManagedInstallation(InstallerConfig{EnvironmentID: value.EnvironmentID, ConfigPath: strings.ToUpper(value.ConfigPath), CardTokenPath: filepath.Join(home, ".kk-studio", "environments", value.EnvironmentID, "daemon.token"), DistributionDir: value.DistributionDir}, home, "windows"); err != nil {
 		t.Fatalf("Windows case-insensitive managed paths = %v", err)
 	}
-	if err := requireManagedInstallation(InstallerConfig{EnvironmentID: value.EnvironmentID, ConfigPath: value.ConfigPath, TokenPath: value.TokenPath, DistributionDir: value.DistributionDir}, "relative-home", "linux"); err == nil {
+	if err := requireManagedInstallation(InstallerConfig{EnvironmentID: value.EnvironmentID, ConfigPath: value.ConfigPath, CardTokenPath: filepath.Join(home, ".kk-studio", "environments", value.EnvironmentID, "daemon.token"), DistributionDir: value.DistributionDir}, "relative-home", "linux"); err == nil {
 		t.Fatal("relative home directory was accepted")
 	}
 	if installerURL("windows", "1.0.0") != "https://raw.githubusercontent.com/fengwk/kk-studio/v1.0.0/scripts/daemon/install.ps1" {

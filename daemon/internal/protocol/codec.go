@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-const ControlProtocolVersion = 4
+const ControlProtocolVersion = 5
 
 var canonicalUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
@@ -42,20 +42,6 @@ func UnmarshalEnvelope(b []byte) (*Envelope, error) {
 		return nil, err
 	}
 	return e, nil
-}
-
-// ValidateUpgrade validates the optional daemon version advertised in HTTP 426 responses.
-func ValidateUpgrade(upgrade *UpgradeRequired) error {
-	if upgrade == nil {
-		return fmt.Errorf("upgradeRequired is required")
-	}
-	if err := checkUnknownAt(upgrade.ProtoReflect(), "upgradeRequired"); err != nil {
-		return err
-	}
-	if upgrade.TargetVersion == nil || !versionPattern.MatchString(upgrade.GetTargetVersion()) {
-		return fmt.Errorf("upgradeRequired.targetVersion has invalid syntax")
-	}
-	return nil
 }
 
 // ValidateEnvelope enforces protocol version, payload, scope, and protobuf unknown-field rules.

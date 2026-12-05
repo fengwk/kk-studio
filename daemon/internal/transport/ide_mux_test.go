@@ -38,6 +38,12 @@ func TestIDEMuxResponseRejectsInconsistentUpgrade(t *testing.T) {
 
 const muxInteropView = "7e0f462d-09a2-4d04-a173-c3c77ede83e0"
 
+type viewResolverFunc func(context.Context, ViewRequest) (ViewUpstream, error)
+
+func (f viewResolverFunc) ResolveView(ctx context.Context, request ViewRequest) (ViewUpstream, error) {
+	return f(ctx, request)
+}
+
 type muxInteropViewGone struct{}
 
 func (muxInteropViewGone) Error() string     { return "stale test IDE view" }

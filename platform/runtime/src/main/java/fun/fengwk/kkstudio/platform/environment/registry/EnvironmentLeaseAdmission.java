@@ -18,53 +18,76 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 握手准入的路由租约抢占：单条 PostgreSQL upsert 在一个短事务内完成 token 校验、租约接管与 CONNECTING 事件追加。
+ * 握手准入的路由租约抢占：短事务先锁 Environment 行，再用单条 PostgreSQL upsert 校验 archive、注册
+ * token、路由代次与租约有效期；成功时同时更新实例身份、公钥、路由代次与 CONNECTING 事件。
  *
- * <p>只有真实 upsert 成功（Acquired）才在提交前发布 {@code environment_changed}；认证拒绝与活跃租约抢占失败都不写行，保持静默。行锁顺序与
+ * <p>只有真实 upsert 成功（Acquired）才在提交前发布 {@code environment_changed}；认证拒绝、过期快照与活跃租约抢占失败都不写行，保持静默。行锁顺序与
  * {@link EnvironmentRegistry} 的围栏写一致：先锁 {@code environment} 卡片行，再写 {@code environment_connection}。
  */
 final class EnvironmentLeaseAdmission {
 
   private static final String TRY_ACQUIRE_SQL =
       """
-      with locked_env as (
-          select id, (registration_token_hash = :tokenHash) as token_valid
+      with locked_env as materialized (
+          select id, archived_at is null as active,
+                 registration_token_hash = :tokenHash as token_valid
           from environment
           where id = :environmentId
           for update
       ),
+      current_route as materialized (
+          select route_generation
+          from environment_connection
+          where environment_id = (select id from locked_env)
+      ),
+      route_match as materialized (
+          select
+              (cast(:expectedGeneration as uuid) is null and not exists (select 1 from current_route))
+              or exists (
+                  select 1 from current_route
+                  where route_generation = cast(:expectedGeneration as uuid)
+              ) as matches
+      ),
       tried_upsert as (
           insert into environment_connection (
-              environment_id, owner_node_id, lease_token,
-              status, ready_metadata, recent_events, last_seen_at, lease_until
+              environment_id, owner_node_id, lease_token, daemon_instance_id,
+              route_generation, daemon_public_key, status, ready_metadata,
+              recent_events, last_seen_at, lease_until
           )
           select
-              id, :ownerNodeId, :leaseToken,
-              'CONNECTING', null, jsonb_build_array(:connectingEvent::jsonb), statement_timestamp(), statement_timestamp() + (:leaseMillis * interval '1 millisecond')
+              id, :ownerNodeId, :leaseToken, :daemonInstanceId,
+              :routeGeneration, :daemonPublicKey, 'CONNECTING', null,
+              jsonb_build_array(cast(:connectingEvent as jsonb)), clock_timestamp(),
+              clock_timestamp() + (:leaseMillis * interval '1 millisecond')
           from locked_env
-          where token_valid = true
+          where active = true and token_valid = true and (select matches from route_match)
           on conflict (environment_id) do update
           set owner_node_id = excluded.owner_node_id,
               lease_token = excluded.lease_token,
+              daemon_instance_id = excluded.daemon_instance_id,
+              route_generation = excluded.route_generation,
+              daemon_public_key = excluded.daemon_public_key,
               status = 'CONNECTING',
               recent_events = case
                   when jsonb_array_length(environment_connection.recent_events) >= :maxRecentEvents
                       then (environment_connection.recent_events - 0) || excluded.recent_events
                       else environment_connection.recent_events || excluded.recent_events
                   end,
-              last_seen_at = statement_timestamp(),
-              lease_until = statement_timestamp() + (:leaseMillis * interval '1 millisecond')
-          where environment_connection.lease_until <= statement_timestamp()
-             or (environment_connection.status = 'CONNECTING' and environment_connection.owner_node_id = excluded.owner_node_id)
-          returning environment_connection.lease_token, true as acquired
+              last_seen_at = clock_timestamp(),
+              lease_until = clock_timestamp() + (:leaseMillis * interval '1 millisecond')
+          where environment_connection.route_generation = cast(:expectedGeneration as uuid)
+            and environment_connection.lease_until <= clock_timestamp()
+          returning environment_connection.lease_token, environment_connection.route_generation
       )
-      select lease_token, true as acquired, 'ACQUIRED' as result_type
+      select lease_token, route_generation, 'ACQUIRED' as result_type
       from tried_upsert
       union all
-      select null::uuid as lease_token, false as acquired,
+      select null::uuid, null::uuid,
              case
                 when not exists (select 1 from locked_env) then 'NOT_FOUND'
+                when not (select active from locked_env) then 'ARCHIVED'
                 when not (select token_valid from locked_env) then 'INVALID_TOKEN'
+                when not (select matches from route_match) then 'STALE_GENERATION'
                 else 'ACTIVE_ROUTE'
              end as result_type
       from (select 1) as dummy
@@ -91,20 +114,36 @@ final class EnvironmentLeaseAdmission {
     this.notifier = Objects.requireNonNull(notifier, "notifier");
   }
 
-  /**
-   * 原子校验注册凭据并抢占或续约路由租约。
-   *
-   * @return 类型化绑定结果（Acquired / RetryLater / Rejected）
-   */
-  LeaseBindResult bind(
-      EnvironmentId environmentId, String registrationToken, Duration leaseDuration) {
+  /** Atomically validates the registration and route snapshot before replacing an expired route. */
+  LeaseBindResult tryAcquire(
+      EnvironmentId environmentId,
+      String registrationToken,
+      UUID daemonInstanceId,
+      byte[] daemonPublicKey,
+      UUID expectedGeneration,
+      Duration leaseDuration) {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(registrationToken, "registrationToken");
+    Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
+    Objects.requireNonNull(daemonPublicKey, "daemonPublicKey");
     Objects.requireNonNull(leaseDuration, "leaseDuration");
+    if (daemonPublicKey.length != 32) {
+      throw new IllegalArgumentException("daemonPublicKey must contain 32 bytes");
+    }
     UUID newLeaseToken = UUID.randomUUID();
+    UUID newRouteGeneration = UUID.randomUUID();
     String connectingEvent = connectingEvent();
     Optional<AcquireRow> acquired =
-        acquire(environmentId, registrationToken, leaseDuration, newLeaseToken, connectingEvent);
+        acquire(
+            environmentId,
+            registrationToken,
+            daemonInstanceId,
+            daemonPublicKey,
+            expectedGeneration,
+            leaseDuration,
+            newLeaseToken,
+            newRouteGeneration,
+            connectingEvent);
     if (acquired.isEmpty()) {
       return new LeaseBindResult.RetryLater("route acquisition returned no row: " + environmentId);
     }
@@ -124,8 +163,12 @@ final class EnvironmentLeaseAdmission {
   private Optional<AcquireRow> acquire(
       EnvironmentId environmentId,
       String registrationToken,
+      UUID daemonInstanceId,
+      byte[] daemonPublicKey,
+      UUID expectedGeneration,
       Duration leaseDuration,
       UUID newLeaseToken,
+      UUID newRouteGeneration,
       String connectingEvent) {
     return transactionTemplate.execute(
         status -> {
@@ -136,6 +179,10 @@ final class EnvironmentLeaseAdmission {
                   .param("environmentId", environmentId.value())
                   .param("ownerNodeId", ownerNodeId)
                   .param("leaseToken", newLeaseToken)
+                  .param("daemonInstanceId", daemonInstanceId)
+                  .param("routeGeneration", newRouteGeneration)
+                  .param("daemonPublicKey", daemonPublicKey)
+                  .param("expectedGeneration", expectedGeneration)
                   .param("connectingEvent", connectingEvent)
                   .param("leaseMillis", leaseDuration.toMillis())
                   .param("maxRecentEvents", EnvironmentConnection.MAX_RECENT_EVENTS)
@@ -143,14 +190,14 @@ final class EnvironmentLeaseAdmission {
                       (rs, rowNum) ->
                           new AcquireRow(
                               (UUID) rs.getObject("lease_token"),
-                              rs.getBoolean("acquired"),
+                              (UUID) rs.getObject("route_generation"),
                               rs.getString("result_type")))
                   .list();
           if (rows.isEmpty()) {
             return Optional.<AcquireRow>empty();
           }
           AcquireRow candidate = rows.get(0);
-          if (candidate.acquired() && candidate.leaseToken() != null) {
+          if (candidate.leaseToken() != null && candidate.routeGeneration() != null) {
             notifier.environmentChanged(environmentId.value());
           }
           return Optional.of(candidate);
@@ -158,13 +205,16 @@ final class EnvironmentLeaseAdmission {
   }
 
   private static LeaseBindResult toBindResult(EnvironmentId environmentId, AcquireRow row) {
-    if (row.acquired() && row.leaseToken() != null) {
-      return new LeaseBindResult.Acquired(row.leaseToken());
+    if (row.leaseToken() != null && row.routeGeneration() != null) {
+      return new LeaseBindResult.Acquired(row.leaseToken(), row.routeGeneration());
     }
     return switch (row.resultType()) {
       case "NOT_FOUND" -> new LeaseBindResult.Rejected("environment not found: " + environmentId);
+      case "ARCHIVED" -> new LeaseBindResult.Rejected("environment is archived: " + environmentId);
       case "INVALID_TOKEN" -> new LeaseBindResult.Rejected(
           "invalid registration token for environment: " + environmentId);
+      case "STALE_GENERATION" -> new LeaseBindResult.Rejected(
+          "environment route generation is stale: " + environmentId);
       case "ACTIVE_ROUTE" -> new LeaseBindResult.RetryLater(
           "environment " + environmentId + " is actively held by another connection");
       default -> new LeaseBindResult.RetryLater(
@@ -172,5 +222,5 @@ final class EnvironmentLeaseAdmission {
     };
   }
 
-  private record AcquireRow(UUID leaseToken, boolean acquired, String resultType) {}
+  private record AcquireRow(UUID leaseToken, UUID routeGeneration, String resultType) {}
 }

@@ -21,6 +21,10 @@ const WRITE_SCRIPT = path.join(CAPABILITY_DIR, 'write.sh')
 const ARTIFACT_TEST = '-Dtest=TsContractArtifactTest'
 const UPDATE_PROPERTY = '-Dkkstudio.contract.generation.update=true'
 const COMMITTED_PROTOCOL = path.join(REPOSITORY_ROOT, 'daemon/internal/protocol/control.pb.go')
+const REGISTER_GOLDENS = path.join(
+  REPOSITORY_ROOT,
+  'platform/daemon-server/src/main/protocol/golden/register',
+)
 
 /** Write an executable stub script into `dir`. */
 function writeStub(dir, name, body) {
@@ -49,7 +53,12 @@ function withStubMaven(body) {
       [
         '#!/usr/bin/env bash',
         'printf "PROTOC ARGS=%s\\n" "$*" >> "${KK_STUDIO_GENERATED_CONTRACTS_LOG:?}"',
-        'for arg in "$@"; do case "$arg" in --go_out=*) out="${arg#--go_out=}" ;; esac; done',
+        `goldens=${JSON.stringify(REGISTER_GOLDENS)}`,
+        'for arg in "$@"; do case "$arg" in',
+        '  --encode=kkstudio.environment.control.Register) cat "$goldens/register.bin"; exit ;;',
+        '  --encode=kkstudio.environment.control.RegisterAck) cat "$goldens/register-ack.bin"; exit ;;',
+        '  --go_out=*) out="${arg#--go_out=}" ;;',
+        'esac; done',
         `committed=${JSON.stringify(COMMITTED_PROTOCOL)}`,
         'target="${out:?}/internal/protocol/control.pb.go"',
         'mkdir -p "$(dirname "$target")"',

@@ -142,13 +142,6 @@ message Envelope {
   reserved "resource_download_request", "resource_download_ticket";
 }
 
-// HTTP 426 升级拒绝的 protobuf 载荷；只携带 Studio 当前 Daemon 目标版本。
-message UpgradeRequired {
-  optional string target_version = 1;
-  reserved 2, 3;
-  reserved "artifact_url", "artifact_sha256";
-}
-
 message Settings {
   ResourceBudgets resource_budgets = 1;
   reserved 2, 3, 4;
@@ -439,6 +432,7 @@ message Register {
   string environment_id = 1;
   string daemon_instance_id = 2;
   string token = 3;
+  uint32 protocol_version = 4;
 }
 
 message RegisterAck {

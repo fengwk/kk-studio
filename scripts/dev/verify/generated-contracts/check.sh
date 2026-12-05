@@ -17,6 +17,7 @@ fi
 cd "$REPO_ROOT"
 node "$SCRIPT_DIR/capabilities.mjs" --check
 "$REPO_ROOT/daemon/scripts/check-generated.sh"
+"$SCRIPT_DIR/register-goldens.sh" --check
 exec env JAVA_HOME="$JDK21" mvn -q -pl web -am \
   -Dtest=TsContractArtifactTest \
   -Dsurefire.failIfNoSpecifiedTests=false \

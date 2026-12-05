@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
@@ -18,6 +19,24 @@ import (
 
 const productionLifecycleTimeout = 20 * time.Second
 
+func installLifecycleCard(home string) error {
+	id := "123e4567-e89b-42d3-a456-426614174000"
+	root := filepath.Join(home, ".kk-studio")
+	cards := filepath.Join(root, "environments")
+	directory := filepath.Join(cards, id)
+	for _, path := range []string{root, cards, directory} {
+		if err := native.EnsurePrivateDirectory(path); err != nil {
+			return err
+		}
+	}
+	publicKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	metadata := `{"studioOrigin":"http://127.0.0.1:1","environmentId":"` + id + `","environmentName":"Lifecycle","studioPublicKey":"` + publicKey + `"}`
+	if err := native.WritePrivateFile(filepath.Join(directory, "daemon.json"), []byte(metadata)); err != nil {
+		return err
+	}
+	return native.WritePrivateFile(filepath.Join(directory, "daemon.token"), []byte("lifecycle-card-token"))
+}
+
 // TestProductionRuntimeProcessLifecycle exercises the compiled daemon: information commands,
 // private startup state, the single-runtime directory lock, SIGTERM shutdown and lock release.
 // It also proves a second daemon fails immediately instead of sharing the data directory.
@@ -30,12 +49,15 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := installLifecycleCard(home); err != nil {
+		t.Fatal(err)
+	}
 	configPath := filepath.Join(dataDir, "daemon.json")
 	configBody := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://127.0.0.1:1"}}`
 	if err := native.WritePrivateFile(configPath, []byte(configBody)); err != nil {
-		t.Fatal(err)
-	}
-	if err := native.WritePrivateFile(filepath.Join(dataDir, "daemon.token"), []byte("compiled-lifecycle-token\n")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -108,8 +130,8 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 	if !errors.As(err, &exitError) || exitError.ExitCode() != 1 {
 		t.Fatalf("second daemon error = %v, stderr=%q, want exit code 1", err, secondStderr.String())
 	}
-	if !strings.Contains(secondStderr.String(), "daemon directory lock is unavailable") {
-		t.Fatalf("second daemon stderr=%q, want the runtime-lock diagnostic", secondStderr.String())
+	if !strings.Contains(secondStderr.String(), "this environment card already has a running daemon") {
+		t.Fatalf("second daemon stderr=%q, want the environment-card lock diagnostic", secondStderr.String())
 	}
 
 	if err := first.Process.Signal(syscall.SIGTERM); err != nil {

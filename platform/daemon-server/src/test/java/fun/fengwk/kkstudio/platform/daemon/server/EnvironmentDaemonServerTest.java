@@ -8,6 +8,8 @@ import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.OTHER_ENVIRONMENT_ID;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.OTHER_INSTANCE_ID;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.OTHER_TOKEN;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.PEER_STATIC;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.ROUTE_GENERATION;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.TOKEN;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.cancelledEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.capabilityRequest;
@@ -19,6 +21,7 @@ import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.progressEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.readyEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.recoverNotFoundEnvelope;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.registration;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.resourceUploadCommitEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.resourceUploadRequestEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.runtimeStatusEnvelope;
@@ -379,7 +382,7 @@ class EnvironmentDaemonServerTest {
     fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_TWO), second);
 
     // 身份不同的新进程接管：两个在途调用在同一回调批次里以结果不确定收敛。
-    fixture.leaseStore.activeLeaseToken = false;
+    fixture.leaseStore.markLeaseInactive(ENVIRONMENT_ID);
     FakeControlChannel takeover =
         fixture.connectReady("channel-listener-failure-takeover", OTHER_INSTANCE_ID);
 
@@ -429,7 +432,7 @@ class EnvironmentDaemonServerTest {
     assertEquals(List.of("partial:chunk-1"), listener.events());
 
     // 身份不同的新进程接管：旧连接的 invocation 恰好一次收敛为结果不确定，终态投递在新连接的顺序域内完成。
-    fixture.leaseStore.activeLeaseToken = false;
+    fixture.leaseStore.markLeaseInactive(ENVIRONMENT_ID);
     FakeControlChannel second =
         fixture.connectReady("channel-takeover-partial-second", OTHER_INSTANCE_ID);
     assertTrue(first.closed());
@@ -879,26 +882,6 @@ class EnvironmentDaemonServerTest {
     } finally {
       racers.shutdownNow();
     }
-  }
-
-  /** 测试意图：独立握手鉴权只核对注册凭据与卡片归属，不占用连接租约，也不打断既有 READY 连接。 */
-  @Test
-  void authenticateChecksRegistrationOwnershipWithoutAcquiringLeaseOrDisruptingActiveSession() {
-    Fixture fixture = new Fixture();
-    FakeControlChannel activeChannel = fixture.connectReady("channel-authenticate-only");
-    fixture.leaseStore.acquired = false;
-
-    assertTrue(
-        fixture.server.authenticate(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, OTHER_INSTANCE_ID)));
-    assertFalse(
-        fixture.server.authenticate(
-            new DaemonHandshake(ENVIRONMENT_ID, OTHER_TOKEN, OTHER_INSTANCE_ID)));
-    assertFalse(
-        fixture.server.authenticate(
-            new DaemonHandshake(OTHER_ENVIRONMENT_ID, TOKEN, OTHER_INSTANCE_ID)));
-
-    assertFalse(fixture.leaseStore.acquired);
-    assertFalse(activeChannel.closed());
   }
 
   /** 测试意图：expire 只接受本核心签发的执行句柄。 */
@@ -1782,7 +1765,7 @@ class EnvironmentDaemonServerTest {
               () -> {
                 started.countDown();
                 await(started);
-                fixture.leaseStore.activeLeaseToken = false;
+                fixture.leaseStore.markLeaseInactive(ENVIRONMENT_ID);
                 fixture.connectReady("channel-terminal-takeover-" + attempt, OTHER_INSTANCE_ID);
               },
               "abandon-racer");
@@ -1808,7 +1791,7 @@ class EnvironmentDaemonServerTest {
           () -> fixture.receive(channel, completedEnvelope(CALL_ONE.toString(), "done"));
       Runnable abandon =
           () -> {
-            fixture.leaseStore.activeLeaseToken = false;
+            fixture.leaseStore.markLeaseInactive(ENVIRONMENT_ID);
             fixture.connectReady("channel-takeover-" + terminalFirst, OTHER_INSTANCE_ID);
           };
       if (terminalFirst) {
@@ -1832,7 +1815,7 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel channel = new FakeControlChannel("channel-settings-busy");
     channel.busyNextOffer = true;
     DaemonAdmission admission =
-        fixture.server.admit(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, INSTANCE_ID));
+        fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {});
     if (admission instanceof DaemonAdmission.Admitted admitted) {
       fixture.server.open(admitted, channel, null);
     }
@@ -2038,7 +2021,7 @@ class EnvironmentDaemonServerTest {
     fixture.server.environmentChanged(ENVIRONMENT_ID);
     assertTrue(channel.closed());
 
-    fixture.leaseStore.activeLeaseToken = false;
+    fixture.leaseStore.markLeaseInactive(ENVIRONMENT_ID);
     FakeControlChannel reconnected = fixture.connectReady("config-reconnected");
     assertEquals(4L, reconnected.lastEnvelope().getEnvironmentConfig().getVersion());
   }
@@ -2258,7 +2241,7 @@ class EnvironmentDaemonServerTest {
     assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
 
     DaemonAdmission admission =
-        fixture.server.admit(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, OTHER_INSTANCE_ID));
+        fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, OTHER_INSTANCE_ID), () -> {});
     assertInstanceOf(DaemonAdmission.RetryLater.class, admission);
 
     // 旧持有者必须仍然可服务调用。
@@ -2280,8 +2263,24 @@ class EnvironmentDaemonServerTest {
   void unknownRegistrationTokenIsRejected() {
     Fixture fixture = new Fixture();
     DaemonAdmission admission =
-        fixture.server.admit(new DaemonHandshake(ENVIRONMENT_ID, "wrong-token", INSTANCE_ID));
+        fixture.server.admit(registration(ENVIRONMENT_ID, "wrong-token", INSTANCE_ID), () -> {});
     assertInstanceOf(DaemonAdmission.Rejected.class, admission);
+    assertFalse(fixture.leaseStore.acquired);
+  }
+
+  /** Tests that stale route snapshots cannot acquire a lease. */
+  @Test
+  void staleRouteGenerationIsRejectedDuringAdmission() {
+    Fixture fixture = new Fixture();
+    DaemonRegistration stale =
+        new DaemonRegistration(
+            ENVIRONMENT_ID,
+            TOKEN,
+            UUID.fromString(INSTANCE_ID),
+            PEER_STATIC,
+            UUID.fromString("66666666-6666-6666-6666-666666666666"));
+
+    assertInstanceOf(DaemonAdmission.Rejected.class, fixture.server.admit(stale, () -> {}));
     assertFalse(fixture.leaseStore.acquired);
   }
 
@@ -2291,13 +2290,13 @@ class EnvironmentDaemonServerTest {
     Fixture rejected = new Fixture();
     rejected.leaseStore.rejected = true;
     DaemonAdmission rejectedAdmission =
-        rejected.server.admit(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, INSTANCE_ID));
+        rejected.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {});
     assertInstanceOf(DaemonAdmission.Rejected.class, rejectedAdmission);
 
     Fixture retryLater = new Fixture();
     retryLater.leaseStore.retryLater = true;
     DaemonAdmission retryLaterAdmission =
-        retryLater.server.admit(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, INSTANCE_ID));
+        retryLater.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {});
     assertInstanceOf(DaemonAdmission.RetryLater.class, retryLaterAdmission);
   }
 
@@ -2308,18 +2307,7 @@ class EnvironmentDaemonServerTest {
     fixture.leaseStore.databaseUnavailable = true;
     assertThrows(
         IllegalStateException.class,
-        () -> fixture.server.admit(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, INSTANCE_ID)));
-  }
-
-  /** 测试意图：注册凭据目录抛异常时握手准入必须 fail-closed 抛出异常，不建立任何绑定。 */
-  @Test
-  void handshakeFailsClosedWhenRegistrationDirectoryFails() {
-    Fixture fixture = new Fixture();
-    fixture.failRegistrationDirectory();
-    assertThrows(
-        IllegalStateException.class,
-        () -> fixture.server.admit(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, INSTANCE_ID)));
-    assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
+        () -> fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {}));
   }
 
   /** 测试意图：CONNECTING 心跳只续租并缓存运行状态/配置错误，不触发 READY 回调或执行路由。 */
@@ -2352,17 +2340,16 @@ class EnvironmentDaemonServerTest {
     assertTrue(readyChannel.closed());
     assertEquals(List.of(MessageType.SETTINGS, MessageType.ERROR), readyChannel.messageTypes());
 
-    assertThrows(NullPointerException.class, () -> new DaemonHandshake(null, TOKEN, INSTANCE_ID));
     assertThrows(
-        IllegalArgumentException.class, () -> new DaemonHandshake(ENVIRONMENT_ID, "", INSTANCE_ID));
-    assertThrows(
-        IllegalArgumentException.class, () -> new DaemonHandshake(ENVIRONMENT_ID, TOKEN, ""));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new DaemonHandshake(ENVIRONMENT_ID, TOKEN, "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"));
+        NullPointerException.class,
+        () ->
+            new DaemonRegistration(
+                null, TOKEN, UUID.fromString(INSTANCE_ID), PEER_STATIC, ROUTE_GENERATION));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new DaemonHandshake(ENVIRONMENT_ID, TOKEN, "{" + INSTANCE_ID + "}"));
+        () ->
+            new DaemonRegistration(
+                ENVIRONMENT_ID, "", UUID.fromString(INSTANCE_ID), PEER_STATIC, ROUTE_GENERATION));
   }
 
   /** 测试意图：注册凭据所属卡片与握手声明的 Environment 不一致时必须拒绝，不能串用其它卡片路由。 */
@@ -2370,7 +2357,7 @@ class EnvironmentDaemonServerTest {
   void handshakeEnvironmentMustMatchRegistrationToken() {
     Fixture fixture = new Fixture();
     DaemonAdmission admission =
-        fixture.server.admit(new DaemonHandshake(OTHER_ENVIRONMENT_ID, TOKEN, INSTANCE_ID));
+        fixture.server.admit(registration(OTHER_ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {});
     assertInstanceOf(DaemonAdmission.Rejected.class, admission);
     assertFalse(fixture.leaseStore.acquired);
   }
@@ -2671,7 +2658,7 @@ class EnvironmentDaemonServerTest {
     Fixture fixture = new Fixture();
     DaemonAdmission.Admitted admitted =
         (DaemonAdmission.Admitted)
-            fixture.server.admit(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, INSTANCE_ID));
+            fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {});
     assertThrows(
         NullPointerException.class,
         () -> fixture.server.open(null, new FakeControlChannel("1"), null));
@@ -2749,7 +2736,7 @@ class EnvironmentDaemonServerTest {
         new AssertionError("lease disconnect failed: " + SYNTHETIC_SECRET);
     AssertionError transportFailure =
         new AssertionError("transport close failed: " + SYNTHETIC_SECRET);
-    fixture.leaseStore.disconnectFailure = leaseFailure;
+    fixture.leaseStore.releaseFailure = leaseFailure;
     channel.closeFailure = transportFailure;
 
     AssertionError thrown;
@@ -2772,7 +2759,7 @@ class EnvironmentDaemonServerTest {
   void connectionCleanupPropagatesLaterErrorAboveEarlierRuntimeFailure() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("channel-cleanup-promote");
-    fixture.leaseStore.disconnectFailure =
+    fixture.leaseStore.releaseFailure =
         new IllegalStateException("lease disconnect failed: " + SYNTHETIC_SECRET);
     AssertionError transportFailure =
         new AssertionError("transport close failed: " + SYNTHETIC_SECRET);
@@ -2796,7 +2783,7 @@ class EnvironmentDaemonServerTest {
   void connectionCleanupCompletesTransportCloseWhenDiagnosticsHandlerThrows() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("channel-cleanup-log-failure");
-    fixture.leaseStore.disconnectFailure =
+    fixture.leaseStore.releaseFailure =
         new IllegalStateException("lease disconnect failed: " + SYNTHETIC_SECRET);
     IllegalStateException diagnosticFailure =
         new IllegalStateException("diagnostics backend failed: " + SYNTHETIC_SECRET);
@@ -2821,7 +2808,7 @@ class EnvironmentDaemonServerTest {
         new AssertionError("lease disconnect failed: " + SYNTHETIC_SECRET);
     IllegalStateException diagnosticFailure =
         new IllegalStateException("diagnostics backend failed: " + SYNTHETIC_SECRET);
-    fixture.leaseStore.disconnectFailure = leaseFailure;
+    fixture.leaseStore.releaseFailure = leaseFailure;
 
     AssertionError thrown;
     try (ThrowingLogHandler logs = new ThrowingLogHandler(diagnosticFailure)) {
@@ -2841,7 +2828,7 @@ class EnvironmentDaemonServerTest {
   void connectionCleanupLogsRuntimeFailuresWithoutPropagating() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("channel-cleanup-runtime");
-    fixture.leaseStore.disconnectFailure =
+    fixture.leaseStore.releaseFailure =
         new IllegalStateException("lease disconnect failed: " + SYNTHETIC_SECRET);
     channel.closeFailure = new IllegalStateException("transport close failed: " + SYNTHETIC_SECRET);
 
@@ -2851,7 +2838,7 @@ class EnvironmentDaemonServerTest {
     }
 
     assertTrue(channel.closed(), "a failed lease release must not skip the transport close");
-    assertFalse(fixture.leaseStore.disconnected);
+    assertFalse(fixture.leaseStore.released);
     assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
   }
 
@@ -2863,7 +2850,7 @@ class EnvironmentDaemonServerTest {
     DaemonIdeCall request = fixture.server.requestIde(ENVIRONMENT_ID, OPEN_VIEW_COMMAND);
     AssertionError leaseFailure =
         new AssertionError("lease disconnect failed: " + SYNTHETIC_SECRET);
-    fixture.leaseStore.disconnectFailure = leaseFailure;
+    fixture.leaseStore.releaseFailure = leaseFailure;
 
     AssertionError thrown;
     try (CoreLogCapture logs = new CoreLogCapture()) {
@@ -2898,7 +2885,7 @@ class EnvironmentDaemonServerTest {
 
     assertSame(transportFailure, thrown, "the transport Error must keep its object identity");
     assertTrue(
-        fixture.leaseStore.disconnected, "the lease release must run before the transport close");
+        fixture.leaseStore.released, "the lease release must run before the transport close");
     assertEquals(0, fixture.server.activeIdeCount(), "the pending IDE call must be settled");
     assertTrue(request.reply().isCompletedExceptionally());
     assertInstanceOf(
@@ -3753,7 +3740,7 @@ class EnvironmentDaemonServerTest {
     assertEquals(5L, fixture.server.runtimeStatus(ENVIRONMENT_ID).orElseThrow().revision());
 
     fixture.leaseStore.holdsReadyLease = false;
-    fixture.leaseStore.activeLeaseToken = false;
+    fixture.leaseStore.markLeaseInactive(ENVIRONMENT_ID);
     assertTrue(fixture.server.runtimeStatus(ENVIRONMENT_ID).isEmpty());
   }
 
@@ -3842,20 +3829,10 @@ class EnvironmentDaemonServerTest {
     Fixture fixture = new Fixture();
     DaemonAdmission.Admitted admitted =
         (DaemonAdmission.Admitted)
-            fixture.server.admit(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, INSTANCE_ID));
+            fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {});
     fixture.server.abandon(admitted);
     FakeControlChannel channel = new FakeControlChannel("c1");
     assertThrows(IllegalStateException.class, () -> fixture.server.open(admitted, channel, null));
-  }
-
-  @Test
-  void localReturnsTunnelWhenSessionReady() {
-    Fixture fixture = new Fixture();
-    assertTrue(fixture.server.local(ENVIRONMENT_ID).isEmpty());
-    FakeControlChannel channel = fixture.connectReady("c-tunnel");
-    assertTrue(fixture.server.local(ENVIRONMENT_ID).isPresent());
-    fixture.close(channel);
-    assertTrue(fixture.server.local(ENVIRONMENT_ID).isEmpty());
   }
 
   @Test
@@ -4126,7 +4103,7 @@ class EnvironmentDaemonServerTest {
     assertTrue(fixture.leaseStore.released);
 
     DaemonAdmission admission =
-        fixture.server.admit(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, INSTANCE_ID));
+        fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {});
     assertInstanceOf(DaemonAdmission.RetryLater.class, admission);
 
     assertThrows(
@@ -4141,20 +4118,18 @@ class EnvironmentDaemonServerTest {
     assertDoesNotThrow(() -> fixture.server.drain());
   }
 
-  /** 准入时查询现有租约失败必须 fail-closed 为协议错误，不得误判为可接管。 */
+  /** 数据库 CAS 失败不得误判为可接管或关闭当前连接。 */
   @Test
-  void admitFailsClosedWhenActiveLeaseLookupFails() {
+  void admitFailsClosedWhenLeaseAcquisitionFails() {
     Fixture fixture = new Fixture();
-    fixture.connectReady("channel-admit-active-lease-failure");
+    var current = fixture.connectReady("channel-admit-active-lease-failure");
     fixture.leaseStore.databaseUnavailable = true;
 
-    ControlProtocolException error =
-        assertThrows(
-            ControlProtocolException.class,
-            () ->
-                fixture.server.admit(
-                    new DaemonHandshake(ENVIRONMENT_ID, TOKEN, OTHER_INSTANCE_ID)));
-    assertTrue(error.getMessage().contains("database unavailable"));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, OTHER_INSTANCE_ID), () -> {}));
+    assertFalse(current.closed());
   }
 
   /** abandon 的租约断开是清理动作：失败只记录诊断，不向准入调用方传播。 */
@@ -4164,10 +4139,11 @@ class EnvironmentDaemonServerTest {
     DaemonAdmission.Admitted admitted =
         assertInstanceOf(
             DaemonAdmission.Admitted.class,
-            fixture.server.admit(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, INSTANCE_ID)));
-    fixture.leaseStore.disconnectFailure = new IllegalStateException("disconnect failed");
+            fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), () -> {}));
+    fixture.leaseStore.releaseFailure = new IllegalStateException("disconnect failed");
 
     assertDoesNotThrow(() -> fixture.server.abandon(admitted));
+    assertFalse(fixture.leaseStore.released);
     assertFalse(fixture.leaseStore.disconnected);
   }
 

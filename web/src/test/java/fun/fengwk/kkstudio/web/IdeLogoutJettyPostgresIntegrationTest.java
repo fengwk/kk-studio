@@ -18,13 +18,13 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamHeader;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnel;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelExchange;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelHttpRequest;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelStream;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -38,7 +38,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -68,7 +67,7 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
     String password = UUID.randomUUID().toString();
     var user = accounts.create(username, password, StudioRole.USER);
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENVIRONMENT_ID, "local-test");
-    LocalIdeTunnel tunnel = new LocalIdeTunnel(identity);
+    LocalIdeStream tunnel = new LocalIdeStream(identity);
     when(daemonServer.connectionIdentity(ENVIRONMENT_ID)).thenReturn(Optional.of(identity));
     when(daemonServer.local(ENVIRONMENT_ID)).thenReturn(Optional.of(tunnel));
     when(clusterNodeRegistry.route(ENVIRONMENT_ID))
@@ -192,11 +191,11 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private static final class LocalIdeTunnel implements EnvironmentTunnel {
+  private static final class LocalIdeStream implements EnvironmentIdeStream {
     private final DaemonConnectionIdentity identity;
     private final HealthyWebSocketStream stream = new HealthyWebSocketStream();
 
-    private LocalIdeTunnel(DaemonConnectionIdentity identity) {
+    private LocalIdeStream(DaemonConnectionIdentity identity) {
       this.identity = identity;
     }
 
@@ -206,29 +205,41 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
     }
 
     @Override
-    public TunnelExchange openHttp(TunnelHttpRequest request) {
-      throw new UnsupportedOperationException("HTTP is not used by this test");
-    }
-
-    @Override
-    public TunnelExchange openWebSocket(TunnelHttpRequest request) {
+    public Exchange open(IdeStreamOpen request) {
+      if (!request.getWebsocket()) {
+        throw new UnsupportedOperationException("HTTP is not used by this test");
+      }
       String key =
-          request.headers().entrySet().stream()
-              .filter(entry -> entry.getKey().equalsIgnoreCase("sec-websocket-key"))
-              .flatMap(entry -> entry.getValue().stream())
+          request.getHeadersList().stream()
+              .filter(header -> header.getName().equalsIgnoreCase("sec-websocket-key"))
+              .flatMap(header -> header.getValuesList().stream())
               .findFirst()
               .orElseThrow();
       String accept = webSocketAccept(key);
-      return new TunnelExchange() {
+      return new Exchange() {
         @Override
-        public CompletionStage<TunnelExchange.Response> responseHeaders() {
-          return CompletableFuture.completedFuture(
-              new TunnelExchange.Response(200, Map.of("sec-websocket-accept", List.of(accept))));
+        public IdeStreamResponse readResponse() {
+          return IdeStreamResponse.newBuilder()
+              .setStatus(101)
+              .setWebsocketAccepted(true)
+              .addHeaders(
+                  IdeStreamHeader.newBuilder().setName("sec-websocket-accept").addValues(accept))
+              .build();
         }
 
         @Override
-        public TunnelStream stream() {
-          return stream;
+        public CompletionStage<ByteBuffer> read() {
+          return stream.read();
+        }
+
+        @Override
+        public CompletionStage<Void> write(ByteBuffer source) {
+          return stream.write(source);
+        }
+
+        @Override
+        public CompletionStage<Void> endOutput() {
+          return stream.endOutput();
         }
 
         @Override
@@ -252,7 +263,7 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private static final class HealthyWebSocketStream implements TunnelStream {
+  private static final class HealthyWebSocketStream implements EnvironmentIdeStream.DataStream {
     private final CompletableFuture<ByteBuffer> initialFrame =
         CompletableFuture.completedFuture(
             ByteBuffer.wrap(new byte[] {(byte) 0x81, 7, 'h', 'e', 'a', 'l', 't', 'h', 'y'}));

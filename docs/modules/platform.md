@@ -268,10 +268,10 @@ subscriber 独立围栏保证关闭后不再回调，用户回调在全局锁外
 | 包路径 | 职责与边界 |
 | --- | --- |
 | `fun.fengwk.kkstudio.platform.daemon` | wire 值与 codec、资源票据、远端 workdir 词法校验；不拥有连接、租约或执行状态 |
-| `fun.fengwk.kkstudio.platform.daemon.protocol` | protobuf binary：单一 `control.proto` 生成类型、四字节成帧、领域映射与 `ControlProtocolValidator` 应用层语义校验；覆盖 SETTINGS（含资源预算）、调用、恢复、上传、更新、IDE 元数据与 426 `UpgradeRequired` 载荷 |
+| `fun.fengwk.kkstudio.platform.daemon.protocol` | protobuf binary：单一 `control.proto` 生成类型、四字节成帧、领域映射与 `ControlProtocolValidator` 应用层语义校验；覆盖 SETTINGS、调用、恢复、上传、更新与 IDE 消息 |
 | `fun.fengwk.kkstudio.platform.daemon.server` | 会话、调用、transfer、IDE 通道与围栏裁决；外部 I/O 通过 transport、lease、registration、ticket 端口接入，不引入产品 DTO 或框架 |
-| `fun.fengwk.kkstudio.platform.daemon.tunnel` | 本节点隧道、HTTP 交换与 WebSocket 隧道（RFC 8441 extended CONNECT）端口及值对象；不选择传输引擎。测试 fake 使用零缓冲 rendezvous 与 16KiB 分段，通过 daemon-server test-jar 复用 |
-| `fun.fengwk.kkstudio.platform.daemon.transport` | 基于 Jetty 12 的传输实现：`WebSocketEndPoint`（单槽 demand 驱动 backpressure、flush 模式缓冲维护）、`DaemonHttp2ClientSession`（HTTP/2 会话生命周期、15s PING/30s ACK 超时、GOAWAY 状态与优雅终止）、`DaemonControlStream`（`POST /control` 封帧、256 帧/16 MiB 预算与 BUSY 背压、10s 超时）、`DaemonEnvironmentTunnel`（流式 HTTP 交换与 RFC 8441 扩展 CONNECT 双向字节管道） |
+| `fun.fengwk.kkstudio.platform.daemon.ide` | IDE 请求/响应语义与受控 HTTP/WebSocket 数据面的应用边界 |
+| `fun.fengwk.kkstudio.platform.daemon.transport` | Mux Noise WebSocket 会话、唯一 `control` 流及 IDE 流传输；IDE 流按有界 Protobuf 参数头定界，响应状态与头、原始响应字节和 FIN 由应用协议表达 |
 
 ## 待处理交互
 
@@ -761,7 +761,7 @@ Daemon；浏览器的网络策略独立。
 属于 [Canvas](canvas.md#部署参数)。
 
 网关与传输层参数由核心常量持有，不设外部配置前缀：
-- Daemon 连接与控制面：入站二进制帧上限 1 MiB（[`EnvironmentDaemonAdmissionController`](../../web/src/main/java/fun/fengwk/kkstudio/web/daemon/EnvironmentDaemonAdmissionController.java)）；HTTP/2 流与 session 初始窗口（1 MiB / 4 MiB）及控制流超时（[`DaemonHttp2ClientSession`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonHttp2ClientSession.java)）；出站帧队列与背压（256 帧 / 16 MiB / 10s 写入超时，[`DaemonControlStream`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonControlStream.java)）。
+- Daemon 连接与控制面：`/ws/daemon` 使用 Noise IK 的 Mux WebSocket；连接只开放一个 `control` 流，IDE 数据流使用有界参数头与优先级 1，并在应用协议中返回实际状态、headers、body 或 WebSocket 数据。注册和活动连接由 Platform 会话与租约服务管理。
 - 同源 IDE 网关：路由与端点（`ROUTE_PREFIX = "/ide/"`、`BOOTSTRAP_ENDPOINT = "/__ide/bootstrap"`、`SESSION_ENDPOINT = "/__ide/session"`）、Cookie 与会话有效期（`SESSION_COOKIE_NAME = "kk_ide_session"`、`12h`）以及请求超时与头上限（`DEFAULT_REQUEST_TIMEOUT = 5m`、`DEFAULT_CONNECT_TIMEOUT = 10s`、`MAX_HEADER_BYTES = 64 KiB`），见 [`IdeGatewayConstants`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeGatewayConstants.java) 与 [IDE](ide.md)。
 
 默认值和完整字段以对应配置类及

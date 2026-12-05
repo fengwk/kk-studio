@@ -221,7 +221,7 @@ func installerFixture(t *testing.T) (string, string, string) {
 
 func installerConfig(home string) config.DaemonConfig {
 	root := filepath.Join(home, ".kk-studio", "environments", installerTestEnvironmentID)
-	return config.DaemonConfig{EnvironmentID: installerTestEnvironmentID, ConfigPath: filepath.Join(root, "daemon.json"), TokenPath: filepath.Join(root, "daemon.token"), DistributionDir: filepath.Join(root, "lib")}
+	return config.DaemonConfig{EnvironmentID: installerTestEnvironmentID, ConfigPath: filepath.Join(root, "daemon.json"), DistributionDir: filepath.Join(root, "lib")}
 }
 
 type executableCall struct {

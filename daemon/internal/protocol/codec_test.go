@@ -230,15 +230,6 @@ func TestCodec_UploadTicketStates(t *testing.T) {
 	}
 }
 
-func TestCodec_TargetVersion(t *testing.T) {
-	if err := ValidateUpgrade(&UpgradeRequired{TargetVersion: proto.String("1.2.3")}); err != nil {
-		t.Fatal(err)
-	}
-	if err := ValidateUpgrade(&UpgradeRequired{TargetVersion: proto.String("bad version")}); err == nil {
-		t.Fatal("invalid target version accepted")
-	}
-}
-
 func TestCodec_IDESnapshot(t *testing.T) {
 	views := []*IdeViewSummary{{ViewId: proto.String("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), BrowserSessionId: proto.String(testEnvironmentID), EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), Directory: proto.String("/"), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN}, {ViewId: proto.String("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"), BrowserSessionId: proto.String(testEnvironmentID), EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), Directory: proto.String("/"), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN}}
 	e := testEnvelope(MessageType_IDE_RESULT, "invocation-1", &Envelope_IdeResult{IdeResult: &IdeResult{Ok: proto.Bool(true), Revision: proto.Int64(1), Views: views}})

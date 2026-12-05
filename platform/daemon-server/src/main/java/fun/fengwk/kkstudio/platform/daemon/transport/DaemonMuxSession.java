@@ -1,0 +1,183 @@
+package fun.fengwk.kkstudio.platform.daemon.transport;
+
+import com.google.protobuf.InvalidProtocolBufferException;
+
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxSession;
+import fun.fengwk.kkstudio.mux.MuxStream;
+import fun.fengwk.kkstudio.mux.MuxTransport;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Register;
+import fun.fengwk.kkstudio.platform.daemon.protocol.RegisterAck;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonAdmission;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonSession;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonSessions;
+
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.security.PrivateKey;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/** A daemon carrier owns one protected registration and one control stream. */
+public final class DaemonMuxSession {
+  static final int CONTROL_TIMEOUT_SECONDS = 10;
+  private static final byte[] EMPTY = new byte[0];
+
+  private DaemonMuxSession() {}
+
+  public static void run(
+      MuxTransport carrier,
+      PrivateKey studioKey,
+      DaemonSessions sessions,
+      EnvironmentId hintedEnvironment,
+      ScheduledExecutorService timers)
+      throws IOException {
+    UUID expectedGeneration = sessions.routeGeneration(hintedEnvironment).orElse(null);
+    var closed = new CountDownLatch(1);
+    MuxSession mux = MuxSession.respondNoise(new CloseTrackingCarrier(carrier, closed), studioKey);
+    DaemonAdmission.Admitted admitted = null;
+    boolean writerOwnsClose = false;
+    try {
+      DaemonRegistration registration =
+          registration(mux.awaitAuthentication(), hintedEnvironment, expectedGeneration);
+      DaemonAdmission result =
+          registration == null
+              ? new DaemonAdmission.Rejected()
+              : sessions.admit(registration, mux::close);
+      if (!(result instanceof DaemonAdmission.Admitted accepted)) {
+        mux.rejectAuthentication();
+        // The Mux writer owns closing the carrier after dispatching the rejection.
+        writerOwnsClose = true;
+        return;
+      }
+      admitted = accepted;
+      mux.authenticate(
+          RegisterAck.newBuilder()
+              .setRouteGeneration(admitted.routeGeneration().toString())
+              .build()
+              .toByteArray());
+      mux.awaitReady();
+      runControl(mux, sessions, admitted, timers, closed);
+    } finally {
+      if (!writerOwnsClose) {
+        mux.close();
+      }
+      if (admitted != null) {
+        sessions.abandon(admitted);
+      }
+    }
+  }
+
+  private static DaemonRegistration registration(
+      MuxSession.AuthRequest auth, EnvironmentId hint, UUID expectedGeneration) {
+    try {
+      Register request = Register.parseFrom(auth.payload());
+      if (request.getProtocolVersion() != ControlProtocolCodec.PROTOCOL_VERSION
+          || !request.getUnknownFields().asMap().isEmpty()
+          || !hint.value().toString().equals(request.getEnvironmentId())) {
+        return null;
+      }
+      UUID instance = UUID.fromString(request.getDaemonInstanceId());
+      if (!instance.toString().equals(request.getDaemonInstanceId())) {
+        return null;
+      }
+      return new DaemonRegistration(
+          hint, request.getToken(), instance, auth.peerStatic(), expectedGeneration);
+    } catch (InvalidProtocolBufferException | IllegalArgumentException error) {
+      return null;
+    }
+  }
+
+  private static void runControl(
+      MuxSession mux,
+      DaemonSessions sessions,
+      DaemonAdmission.Admitted admitted,
+      ScheduledExecutorService timers,
+      CountDownLatch closed)
+      throws IOException {
+    var deadline = timers.schedule(mux::close, CONTROL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    MuxStream control;
+    try {
+      control = acceptControl(mux);
+      control.acknowledge(EMPTY);
+    } finally {
+      deadline.cancel(false);
+    }
+    var channel = new DaemonMuxControlChannel(mux, control, timers);
+    DaemonConnectionIdentity identity =
+        new DaemonConnectionIdentity(admitted.environmentId(), admitted.daemonInstanceId());
+    DaemonSession session;
+    try {
+      session = sessions.open(admitted, channel, new DaemonMuxIdeStreams(identity, mux));
+    } catch (RuntimeException error) {
+      channel.close();
+      throw error;
+    }
+    Thread.startVirtualThread(() -> rejectPeerStreams(mux));
+    try {
+      for (; ; ) {
+        session.receive(ControlProtocolCodec.readFrame(control.input()));
+      }
+    } catch (EOFException ignored) {
+      channel.drain();
+      try {
+        closed.await();
+      } catch (InterruptedException error) {
+        Thread.currentThread().interrupt();
+        throw new IOException("Interrupted waiting for daemon drain", error);
+      }
+    } finally {
+      session.closed();
+    }
+  }
+
+  private record CloseTrackingCarrier(MuxTransport delegate, CountDownLatch closed)
+      implements MuxTransport {
+    @Override
+    public InputStream input() {
+      return delegate.input();
+    }
+
+    @Override
+    public OutputStream output() {
+      return delegate.output();
+    }
+
+    @Override
+    public void close() throws IOException {
+      try {
+        delegate.close();
+      } finally {
+        closed.countDown();
+      }
+    }
+  }
+
+  private static MuxStream acceptControl(MuxSession mux) throws IOException {
+    for (; ; ) {
+      MuxStream stream = mux.accept();
+      if ("control".equals(stream.name()) && stream.parameters().length == 0) {
+        return stream;
+      }
+      stream.reset(MuxException.REFUSED_STREAM, "control stream required");
+    }
+  }
+
+  private static void rejectPeerStreams(MuxSession mux) {
+    try {
+      for (; ; ) {
+        mux.accept().reset(MuxException.REFUSED_STREAM, "daemon already has a control stream");
+      }
+    } catch (IOException ignored) {
+      // Session ended or started draining.
+    }
+  }
+}

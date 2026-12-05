@@ -2,7 +2,7 @@
 
 IDE 让用户在 Studio 同源下打开某个 Environment 上由 Daemon 托管的 code-server，每个视图有独立的受管 `.code-workspace`。未指定目录时以 `folders: []` 打开，用户在 VS Code 内选择目录；选择相同目录的多个视图仍然独立。它是建立在平台之上的应用：[`apps/ide`](../../apps/ide/pom.xml) 持有 HTTP 入口、DTO、载荷协议、权威快照与跨节点转发；[Platform](platform.md) 的 Daemon 连接服务提供一条不解析载荷的 IDE 通道；[Web](web.md#同源-ide-网关) 组合应用；Daemon 侧见 [Environment Daemon](daemon.md)。
 
-模块依赖 [Harness Environment](harness-environment.md)（能力契约）、[Platform](platform.md)（Daemon 连接与通道、集群节点注册与内部认证）与 [Common](common.md)，经 [`IdeAutoConfiguration`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeAutoConfiguration.java) 装配。[`EnvironmentIdeController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/EnvironmentIdeController.java) 接收浏览器控制请求；`IdeOwnerRouter` 将请求送到当前 Daemon owner，使用证明则在物理 WebSocket 所在的事件节点核验。通用集群设施由 Platform 装配，不依赖 IDE。IDE 控制消息属于 Daemon 控制协议 v4，发行版本与 Daemon 一致。
+模块依赖 [Harness Environment](harness-environment.md)（能力契约）、[Platform](platform.md)（Daemon 连接与通道、集群节点注册与内部认证）与 [Common](common.md)，经 [`IdeAutoConfiguration`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeAutoConfiguration.java) 装配。[`EnvironmentIdeController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/EnvironmentIdeController.java) 接收浏览器控制请求；`IdeOwnerRouter` 将请求送到当前 Daemon owner，使用证明则在物理 WebSocket 所在的事件节点核验。通用集群设施由 Platform 装配，不依赖 IDE。IDE 控制消息使用与 Daemon 发行版本一致的 Protobuf 控制协议。
 
 ## 身份与作用域
 

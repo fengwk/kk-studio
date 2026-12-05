@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Cancel;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
@@ -18,7 +19,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Ready;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Recover;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TemporaryResourcePolicy;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnel;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
@@ -46,7 +46,7 @@ final class DaemonConnectionSession implements DaemonSession {
   private final String daemonInstanceId;
   private final UUID leaseToken;
   private final DaemonControlChannel control;
-  private final EnvironmentTunnel tunnel;
+  private final EnvironmentIdeStream ide;
   private final DaemonLeaseStore leaseStore;
   private final EnvironmentConfigSource configSource;
   private final EnvironmentSessionListener sessionListener;
@@ -76,7 +76,7 @@ final class DaemonConnectionSession implements DaemonSession {
       String daemonInstanceId,
       UUID leaseToken,
       DaemonControlChannel control,
-      EnvironmentTunnel tunnel,
+      EnvironmentIdeStream ide,
       DaemonLeaseStore leaseStore,
       EnvironmentConfigSource configSource,
       EnvironmentSessionListener sessionListener,
@@ -94,7 +94,7 @@ final class DaemonConnectionSession implements DaemonSession {
     this.daemonInstanceId = Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
     this.leaseToken = Objects.requireNonNull(leaseToken, "leaseToken");
     this.control = Objects.requireNonNull(control, "control");
-    this.tunnel = tunnel;
+    this.ide = ide;
     this.leaseStore = Objects.requireNonNull(leaseStore, "leaseStore");
     this.configSource = Objects.requireNonNull(configSource, "configSource");
     this.sessionListener = Objects.requireNonNull(sessionListener, "sessionListener");
@@ -149,8 +149,8 @@ final class DaemonConnectionSession implements DaemonSession {
     return new DaemonConnectionIdentity(environmentId, daemonInstanceId);
   }
 
-  EnvironmentTunnel tunnel() {
-    return tunnel;
+  EnvironmentIdeStream ide() {
+    return ide;
   }
 
   Object stateLock() {
@@ -929,7 +929,7 @@ final class DaemonConnectionSession implements DaemonSession {
     onClosed.accept(this);
     Throwable leaseFailure = null;
     try {
-      leaseStore.disconnect(environmentId, leaseToken, timeout());
+      leaseStore.release(environmentId, leaseToken);
     } catch (Throwable error) {
       leaseFailure = error;
     }

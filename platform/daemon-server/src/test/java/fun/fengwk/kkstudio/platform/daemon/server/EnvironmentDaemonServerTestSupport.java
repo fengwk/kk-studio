@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Architecture;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Cancelled;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Completed;
@@ -46,8 +47,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Started;
 import fun.fengwk.kkstudio.platform.daemon.protocol.UpdatePhase;
 import fun.fengwk.kkstudio.platform.daemon.protocol.UpdateResult;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnel;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.testing.FakeEnvironmentTunnel;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -55,6 +54,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -78,6 +78,8 @@ final class EnvironmentDaemonServerTestSupport {
 
   static final String INSTANCE_ID = "33333333-3333-3333-3333-333333333333";
   static final String OTHER_INSTANCE_ID = "44444444-4444-4444-4444-444444444444";
+  static final UUID ROUTE_GENERATION = UUID.fromString("55555555-5555-5555-5555-555555555555");
+  static final byte[] PEER_STATIC = new byte[32];
   static final String DAEMON_VERSION = "1.0.9";
 
   static final DaemonReadyMetadata READY_METADATA =
@@ -489,6 +491,12 @@ final class EnvironmentDaemonServerTestSupport {
         Duration.ofSeconds(5));
   }
 
+  static DaemonRegistration registration(
+      EnvironmentId environmentId, String token, String instanceId) {
+    return new DaemonRegistration(
+        environmentId, token, UUID.fromString(instanceId), PEER_STATIC, ROUTE_GENERATION);
+  }
+
   static final class Fixture {
 
     final FakeLeaseStore leaseStore = new FakeLeaseStore();
@@ -501,7 +509,6 @@ final class EnvironmentDaemonServerTestSupport {
         new AtomicReference<>(defaultSettings());
     final Map<EnvironmentId, EnvironmentConfigSnapshot> configs = new ConcurrentHashMap<>();
     final EnvironmentDaemonServer server;
-    private boolean registrationDirectoryFails;
     Throwable configLookupFailure;
 
     final Map<FakeControlChannel, DaemonSession> sessions = new ConcurrentHashMap<>();
@@ -526,18 +533,6 @@ final class EnvironmentDaemonServerTestSupport {
       this.server =
           new EnvironmentDaemonServer(
               leaseStore,
-              token -> {
-                if (registrationDirectoryFails) {
-                  throw new IllegalStateException("directory unavailable");
-                }
-                if (TOKEN.equals(token)) {
-                  return Optional.of(new DaemonRegistration(ENVIRONMENT_ID));
-                }
-                if (OTHER_TOKEN.equals(token)) {
-                  return Optional.of(new DaemonRegistration(OTHER_ENVIRONMENT_ID));
-                }
-                return Optional.empty();
-              },
               this::findConfig,
               new EnvironmentSessionListener() {
                 @Override
@@ -612,10 +607,6 @@ final class EnvironmentDaemonServerTestSupport {
           Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.P720, 259200L, 1800L);
     }
 
-    void failRegistrationDirectory() {
-      registrationDirectoryFails = true;
-    }
-
     private static EnvironmentId environmentIdForToken(String token) {
       return OTHER_TOKEN.equals(token) ? OTHER_ENVIRONMENT_ID : ENVIRONMENT_ID;
     }
@@ -630,12 +621,13 @@ final class EnvironmentDaemonServerTestSupport {
 
     FakeControlChannel openSession(String connectionId, String daemonInstanceId, String token) {
       DaemonAdmission admission =
-          server.admit(new DaemonHandshake(environmentIdForToken(token), token, daemonInstanceId));
+          server.admit(
+              registration(environmentIdForToken(token), token, daemonInstanceId), () -> {});
       if (!(admission instanceof DaemonAdmission.Admitted admitted)) {
         throw new IllegalStateException("admission failed: " + admission);
       }
       FakeControlChannel channel = new FakeControlChannel(connectionId);
-      DaemonSession session = server.open(admitted, channel, channel.tunnel);
+      DaemonSession session = server.open(admitted, channel, channel.ideStream);
       sessions.put(channel, session);
       return channel;
     }
@@ -656,12 +648,13 @@ final class EnvironmentDaemonServerTestSupport {
         }
       }
       DaemonAdmission admission =
-          server.admit(new DaemonHandshake(environmentIdForToken(token), token, daemonInstanceId));
+          server.admit(
+              registration(environmentIdForToken(token), token, daemonInstanceId), () -> {});
       if (!(admission instanceof DaemonAdmission.Admitted admitted)) {
         throw new IllegalStateException("admission failed: " + admission);
       }
       FakeControlChannel channel = new FakeControlChannel(connectionId);
-      DaemonSession session = server.open(admitted, channel, channel.tunnel);
+      DaemonSession session = server.open(admitted, channel, channel.ideStream);
       sessions.put(channel, session);
       session.receive(
           readyEnvelope(environmentId, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
@@ -669,7 +662,7 @@ final class EnvironmentDaemonServerTestSupport {
     }
 
     FakeControlChannel reconnectReady(String connectionId) {
-      leaseStore.activeLeaseToken = false;
+      leaseStore.markLeaseInactive(ENVIRONMENT_ID);
       return connectReady(connectionId);
     }
 
@@ -718,7 +711,7 @@ final class EnvironmentDaemonServerTestSupport {
     int heartbeatCount;
     boolean holdsReadyLease = true;
     boolean heartbeatResult = true;
-    boolean activeLeaseToken = true;
+    final Set<EnvironmentId> activeRoutes = ConcurrentHashMap.newKeySet();
     boolean acquired;
     boolean disconnected;
     boolean released;
@@ -731,11 +724,21 @@ final class EnvironmentDaemonServerTestSupport {
     boolean runtimeStatusNotificationFails;
     boolean runtimeStatusFenceLost;
 
-    Throwable disconnectFailure;
+    Throwable releaseFailure;
+
+    @Override
+    public Optional<UUID> routeGeneration(EnvironmentId environmentId) {
+      return Optional.of(ROUTE_GENERATION);
+    }
 
     @Override
     public LeaseBindResult tryAcquire(
-        EnvironmentId environmentId, String registrationToken, Duration leaseDuration) {
+        EnvironmentId environmentId,
+        String registrationToken,
+        UUID daemonInstanceId,
+        byte[] daemonPublicKey,
+        UUID expectedGeneration,
+        Duration leaseDuration) {
       if (databaseUnavailable) {
         throw new IllegalStateException("database unavailable");
       }
@@ -748,8 +751,20 @@ final class EnvironmentDaemonServerTestSupport {
       if (!TOKEN.equals(registrationToken) && !OTHER_TOKEN.equals(registrationToken)) {
         return new LeaseBindResult.Rejected("invalid registration token");
       }
+      if ((TOKEN.equals(registrationToken) && !ENVIRONMENT_ID.equals(environmentId))
+          || (OTHER_TOKEN.equals(registrationToken)
+              && !OTHER_ENVIRONMENT_ID.equals(environmentId))) {
+        return new LeaseBindResult.Rejected("registration scope mismatch");
+      }
+      if (!ROUTE_GENERATION.equals(expectedGeneration)) {
+        return new LeaseBindResult.Rejected("stale route generation");
+      }
+      if (activeRoutes.contains(environmentId)) {
+        return new LeaseBindResult.RetryLater("route actively held");
+      }
       acquired = true;
-      return new LeaseBindResult.Acquired(UUID.randomUUID());
+      activeRoutes.add(environmentId);
+      return new LeaseBindResult.Acquired(UUID.randomUUID(), ROUTE_GENERATION);
     }
 
     @Override
@@ -789,9 +804,6 @@ final class EnvironmentDaemonServerTestSupport {
       if (databaseUnavailable) {
         throw new IllegalStateException("database unavailable");
       }
-      if (disconnectFailure != null) {
-        throwUnchecked(disconnectFailure);
-      }
       disconnected = true;
       return true;
     }
@@ -801,7 +813,11 @@ final class EnvironmentDaemonServerTestSupport {
       if (databaseUnavailable) {
         throw new IllegalStateException("database unavailable");
       }
+      if (releaseFailure != null) {
+        throwUnchecked(releaseFailure);
+      }
       released = true;
+      activeRoutes.remove(environmentId);
       return true;
     }
 
@@ -818,7 +834,11 @@ final class EnvironmentDaemonServerTestSupport {
       if (databaseUnavailable) {
         throw new IllegalStateException("database unavailable");
       }
-      return activeLeaseToken;
+      return activeRoutes.contains(environmentId);
+    }
+
+    void markLeaseInactive(EnvironmentId environmentId) {
+      activeRoutes.remove(environmentId);
     }
   }
 
@@ -891,8 +911,7 @@ final class EnvironmentDaemonServerTestSupport {
 
   static final class FakeControlChannel implements DaemonControlChannel {
 
-    final EnvironmentTunnel tunnel =
-        new FakeEnvironmentTunnel(new DaemonConnectionIdentity(ENVIRONMENT_ID, INSTANCE_ID));
+    final EnvironmentIdeStream ideStream = null;
     private final String connectionId;
     private final List<Envelope> envelopes = new CopyOnWriteArrayList<>();
     private volatile boolean open = true;

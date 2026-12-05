@@ -15,8 +15,8 @@ import java.io.InputStream;
  */
 public final class ControlProtocolCodec {
 
-  /** 控制协议版本；用于握手与 426 升级载荷。 */
-  public static final int PROTOCOL_VERSION = 4;
+  /** Control protocol version checked in protected REGISTER. */
+  public static final int PROTOCOL_VERSION = 5;
 
   private ControlProtocolCodec() {}
 

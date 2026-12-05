@@ -88,7 +88,7 @@ jobs:
             GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -o /tmp/kk-studio-daemon-${target%/*}-${target#*/} ./cmd/kk-studio-daemon
           done
 
-  jetty-interop:
+  mux-interop:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -102,12 +102,16 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Verify RFC 8441 interoperability with Jetty
+      - name: Verify Java and Go Mux registration and IDE interoperability
         env:
           MAVEN_OPTS: -Xmx2g
         run: |
-          mvn -B -ntp -q -pl web -am test \
-            -Dtest=DaemonCrossLanguageIntegrationTest#dataPlaneRoutingHttpAndExtendedConnectReturn404ForNonexistentView \
+          set -eu
+          peer_dir=$(mktemp -d)
+          trap 'rm -rf "$peer_dir"' EXIT
+          (cd daemon && CGO_ENABLED=0 go test -c ./internal/transport -o "$peer_dir/peer")
+          IDE_MUX_TEST_PEER="$peer_dir/peer" mvn -B -ntp -q -pl web -am test \
+            -Dtest=GoldenTest,SessionTest,SessionRevisionTest,SessionWireTest,ControlProtocolCodecTest,MuxIdeCrossLanguageTest,DaemonWebSocketEndpointTest \
             -Dsurefire.failIfNoSpecifiedTests=false
 
   test:

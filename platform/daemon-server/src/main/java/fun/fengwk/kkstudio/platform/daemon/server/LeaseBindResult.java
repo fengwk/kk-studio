@@ -7,9 +7,10 @@ import java.util.UUID;
 public sealed interface LeaseBindResult {
 
   /** 路由租约已归属本节点连接，返回新签发的 {@code leaseToken}。 */
-  record Acquired(UUID leaseToken) implements LeaseBindResult {
+  record Acquired(UUID leaseToken, UUID routeGeneration) implements LeaseBindResult {
     public Acquired {
       leaseToken = Objects.requireNonNull(leaseToken, "leaseToken");
+      routeGeneration = Objects.requireNonNull(routeGeneration, "routeGeneration");
     }
   }
 

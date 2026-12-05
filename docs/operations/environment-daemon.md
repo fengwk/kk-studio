@@ -240,8 +240,10 @@ Studio 保存的完整卡片配置：
 拒绝，错误只报告字段路径与规则、不回显输入值：
 
 - `studioUrl` 必填，只能是 HTTP(S) origin，至多 2048 字符：拒绝 userinfo、path、query、fragment 与非法端口。
-  Daemon 由它派生统一连接入口 `ws(s)://<authority>/ws/daemon`。单条物理连接通过 HTTP/2 复用
-  Protobuf 控制流，IDE HTTP 请求与 WebSocket 隧道（RFC 8441 Extended CONNECT）在同一连接上直通。
+  Daemon 由它派生连接入口 `ws(s)://<authority>/ws/daemon?environmentId=<UUID>`；query 中的环境 ID
+  只是只读路由提示，不携带认证 header。Daemon 使用卡片固定的 Studio Noise IK 公钥，在加密 Mux `AUTH`
+  中发送 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`；接受注册的 `AUTH_ACK` 携带新生成的 route generation UUID。
+  随后单条 WebSocket 连接承载一个 Protobuf `control` 流和 IDE Mux 流，资源预签名 PUT 仍由 Daemon 直接请求对象存储。
 - `bashExecutable` 可选；空值保存为 `null`，表示使用宿主 PATH 中的 `bash`。非空值必须单行：不能是空白、
   含控制字符、带首尾空白或超过 4096 字符；Daemon 应用配置时确认它能解析为可执行文件，解析失败上报 `VALIDATION_FAILED`。
   `daemon.json` 保留配置中的原始字符串，Daemon 在准备配置时解析实际路径。
@@ -506,9 +508,7 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
   目录与安装器、归档、runner、ready/permit 标记在完成或失败后由独立作业清理，不保留
   `updates/<operationId>-*`、`install.log` 或历史目录。服务仍在运行时安装失败会发送安全的失败回执；
   旧 Daemon 已退出时不承诺通过控制通道回报，卡片会离线，本地保留最近结果。
-- 协议版本不一致时，准入端点返回 HTTP 426 + protobuf `UpgradeRequired`（含目标 Daemon 版本），
-  Daemon 据此执行本机受管更新。若无法启动受管更新，或安装器未能完成准备，Daemon 停止运行，
-  不会因后续 426 再次启动安装器。无法受管更新时需重新覆盖安装。
+- 受管在线更新通过已认证的控制连接下发；不能使用受管更新时，需重新覆盖安装。
 
 ### 覆盖安装
 

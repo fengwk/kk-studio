@@ -41,9 +41,6 @@ func TestEnvironmentConfigCacheKeepsServerSnapshotIdentity(t *testing.T) {
 	}
 	configPath := filepath.Join(directory, "daemon.json")
 	document := fmt.Sprintf(`{"environmentId":%q,"version":"1","daemonConfig":{"studioUrl":"https://studio.example","bashExecutable":null,"lsp":{"servers":{"jdtls":{"command":[%q,"--stdio"],"extensions":[".java"],"rootMarkers":["pom.xml"],"firstMatchMarkers":[".git"]}}},"proxyUrl":null}}`, environmentID, configured)
-	if err := native.WritePrivateFile(filepath.Join(directory, "daemon.token"), []byte("restart-token\n")); err != nil {
-		t.Fatal(err)
-	}
 	if err := native.WritePrivateFile(configPath, []byte(document)); err != nil {
 		t.Fatal(err)
 	}
@@ -140,9 +137,6 @@ func TestEnvironmentConfigRestartAcceptsNormalizedEquivalentSnapshot(t *testing.
 	}
 	configPath := filepath.Join(directory, "daemon.json")
 	document := fmt.Sprintf(`{"environmentId":%q,"version":"1","daemonConfig":{"studioUrl":"https://studio.example","bashExecutable":null,"lsp":{"servers":{"jdtls":{"command":[%q,"--stdio"],"extensions":[".java"],"rootMarkers":["pom.xml"],"firstMatchMarkers":[".git"]}}},"proxyUrl":"http://proxy.example:8080"}}`, environmentID, configured)
-	if err := native.WritePrivateFile(filepath.Join(directory, "daemon.token"), []byte("restart-token\n")); err != nil {
-		t.Fatal(err)
-	}
 	if err := native.WritePrivateFile(configPath, []byte(document)); err != nil {
 		t.Fatal(err)
 	}

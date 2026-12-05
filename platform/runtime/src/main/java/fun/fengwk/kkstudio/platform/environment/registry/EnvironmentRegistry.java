@@ -30,9 +30,10 @@ import java.util.function.Supplier;
  * 基于 PostgreSQL 路由租约表 {@code environment_connection} 的多节点 Environment 连接注册表：Environment server core
  * 的 lease-store 适配实现。
  *
- * <p>以 canonical {@link EnvironmentId} 为键。握手准入认证时通过单条 PostgreSQL upsert 语句原子抢占租约：缺少或过期路由以新 {@code
- * leaseToken} 接管；活跃路由返回 {@link LeaseBindResult.RetryLater}。断开连接时保留重连宽限期，允许原连接重新认领。准入事务与连接行映射由同包
- * {@link EnvironmentLeaseAdmission}、{@link EnvironmentConnectionRows} 承担，本类只保留围栏写的锁序与通知时机。
+ * <p>以 canonical {@link EnvironmentId} 为键。握手准入通过单条 PostgreSQL upsert
+ * 校验注册凭据与路由代次后原子抢占租约：只有快照仍匹配且路由缺少或过期时才写入，任何未过期路由都返回 {@link
+ * LeaseBindResult.RetryLater}。核心在连接关闭时明确释放租约；直接调用 disconnect 时仍可保留指定的宽限期。准入事务与连接行映射由同包 {@link
+ * EnvironmentLeaseAdmission}、{@link EnvironmentConnectionRows} 承担，本类只保留围栏写的锁序与通知时机。
  *
  * <p>READY、HEARTBEAT 与断开连接均以 {@code (environment_id, owner_node_id, lease_token)} 为围栏更新，
  * 保证只有当前持有该路由租约的本地连接能推进状态；所有围栏更新在租约失效时返回 false（fail-closed）。
@@ -122,6 +123,9 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       from environment_connection
       where environment_id = :environmentId
       """;
+
+  private static final String ROUTE_GENERATION_SQL =
+      "select route_generation from environment_connection where environment_id = :environmentId";
 
   private static final String HAS_ACTIVE_LEASE_SQL =
       """
@@ -241,18 +245,33 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
     return new EnvironmentEvent(clock.instant(), level, type, message);
   }
 
-  /**
-   * 在握手准入认证时，原子校验 registrationToken 并抢占/续约 {@code environmentId} 的路由租约。
-   *
-   * @param environmentId 环境 UUID
-   * @param registrationToken 注册令牌
-   * @param leaseDuration 租约时长
-   * @return 类型化绑定结果（Acquired / RetryLater / Rejected）
-   */
+  /** Read the database route generation used to fence the untrusted registration hint. */
+  @Override
+  public Optional<UUID> routeGeneration(EnvironmentId environmentId) {
+    Objects.requireNonNull(environmentId, "environmentId");
+    return jdbcClient
+        .sql(ROUTE_GENERATION_SQL)
+        .param("environmentId", environmentId.value())
+        .query(UUID.class)
+        .optional();
+  }
+
+  /** Atomically validate the registration and snapshot before acquiring a route lease. */
   @Override
   public LeaseBindResult tryAcquire(
-      EnvironmentId environmentId, String registrationToken, Duration leaseDuration) {
-    return leaseAdmission.bind(environmentId, registrationToken, leaseDuration);
+      EnvironmentId environmentId,
+      String registrationToken,
+      UUID daemonInstanceId,
+      byte[] daemonPublicKey,
+      UUID expectedGeneration,
+      Duration leaseDuration) {
+    return leaseAdmission.tryAcquire(
+        environmentId,
+        registrationToken,
+        daemonInstanceId,
+        daemonPublicKey,
+        expectedGeneration,
+        leaseDuration);
   }
 
   /**

@@ -6,7 +6,7 @@ import org.eclipse.jetty.io.EndPoint;
 import org.eclipse.jetty.util.BufferUtil;
 import org.eclipse.jetty.util.Callback;
 
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -16,20 +16,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Jetty 公开连接交接：在浏览器 EndPoint 与 TunnelStream 间双向泵字节。
+ * Jetty 公开连接交接：在浏览器 EndPoint 与 IDE 数据流间双向泵字节。
  *
  * <p>预读字节先转发；每方向至多一个 pending；浏览器 EOF 转为 endOutput，隧道 EOF 转为 shutdownOutput； 两个方向都结束才关闭；任一侧失败即关闭另一侧。
  */
 public final class JettyUpgradeConnection extends AbstractConnection
     implements Connection.UpgradeTo {
 
-  private final TunnelStream tunnel;
+  private final EnvironmentIdeStream.DataStream tunnel;
   private final AtomicBoolean closed = new AtomicBoolean();
   private final AtomicBoolean upstreamDone = new AtomicBoolean();
   private final AtomicBoolean downstreamDone = new AtomicBoolean();
   private final AtomicReference<ByteBuffer> prefetched = new AtomicReference<>();
 
-  public JettyUpgradeConnection(EndPoint endPoint, Executor executor, TunnelStream tunnel) {
+  public JettyUpgradeConnection(
+      EndPoint endPoint, Executor executor, EnvironmentIdeStream.DataStream tunnel) {
     super(endPoint, executor);
     this.tunnel = Objects.requireNonNull(tunnel, "tunnel");
   }

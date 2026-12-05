@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -81,10 +80,6 @@ func LoadDaemonConfig(path string) (DaemonConfig, error) {
 		return DaemonConfig{}, err
 	}
 	dataDir := filepath.Dir(path)
-	tokenPath := filepath.Join(dataDir, "daemon.token")
-	if err := validateRegistrationTokenFile(tokenPath); err != nil {
-		return DaemonConfig{}, err
-	}
 	var bash *string
 	if resolved, err := ResolveBash(wire.BashExecutable); err == nil {
 		bash = &resolved
@@ -95,7 +90,7 @@ func LoadDaemonConfig(path string) (DaemonConfig, error) {
 	}
 	return DaemonConfig{
 		EnvironmentID: env.EnvironmentID, ConfigVersion: int64(env.version), ConfigPath: path, DataDir: dataDir,
-		TokenPath: tokenPath, StudioURL: studio, GatewayURL: gatewayURL(studio), BashExecutable: bash,
+		StudioURL: studio, GatewayURL: gatewayURL(studio), BashExecutable: bash,
 		BashExecutableSetting: wire.BashExecutable, LSP: lsp, ProxyURL: proxy, DistributionDir: filepath.Dir(executable),
 	}, nil
 }
@@ -226,9 +221,9 @@ func buildLSPConfig(servers map[string]wireLSPConfig, order []string) ([]LSPServ
 	return lsp, nil
 }
 
-// CheckConfig validates config and its sibling token without creating directories or locks.
+// CheckConfig validates the applied daemon configuration without creating resources.
 func CheckConfig(path string) error {
-	_, err := ReadRegistrationToken(path)
+	_, err := LoadDaemonConfig(path)
 	return err
 }
 
@@ -350,50 +345,6 @@ func orderedJSONKeys(data []byte) ([]string, error) {
 		return nil, errors.New("trailing JSON data")
 	}
 	return keys, nil
-}
-
-func validateRegistrationTokenFile(path string) error {
-	st, err := os.Lstat(path)
-	if err != nil || !st.Mode().IsRegular() {
-		return errors.New("daemon.token: cannot read registration token file")
-	}
-	if runtime.GOOS != "windows" && (st.Mode().Perm()&0077 != 0 || st.Mode().Perm()&0400 == 0) {
-		return errors.New("daemon.token: registration token file must be owner-only")
-	}
-	return nil
-}
-
-// MaxRegistrationTokenBytes bounds the registration token file the daemon and its installers accept.
-const MaxRegistrationTokenBytes = 16384
-
-// ReadRegistrationTokenFile returns the trimmed token stored at the applied token path.
-func ReadRegistrationTokenFile(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", errors.New("daemon.token: cannot read registration token file")
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, MaxRegistrationTokenBytes+1))
-	if err != nil || len(b) > MaxRegistrationTokenBytes {
-		return "", errors.New("daemon.token: cannot read registration token file")
-	}
-	token := strings.TrimSpace(string(b))
-	if token == "" {
-		return "", errors.New("daemon.token: registration token file must not be empty")
-	}
-	return token, nil
-}
-
-// ReadRegistrationToken reads and trims the sibling registration token without retaining it in config.
-func ReadRegistrationToken(path string) (string, error) {
-	c, err := LoadDaemonConfig(path)
-	if err != nil {
-		return "", err
-	}
-	if err := validateRegistrationTokenFile(c.TokenPath); err != nil {
-		return "", err
-	}
-	return ReadRegistrationTokenFile(c.TokenPath)
 }
 
 // maxConfigDepth bounds JSON nesting so an adversarially deep document cannot exhaust the stack.

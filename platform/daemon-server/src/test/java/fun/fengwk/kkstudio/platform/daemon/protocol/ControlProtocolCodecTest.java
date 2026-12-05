@@ -37,7 +37,7 @@ class ControlProtocolCodecTest {
   /** v4 冻结 OPEN 的 expected 条件与 IDE 快照修订/排序，失败回执只能在状态已改变时携带快照。 */
   @Test
   void validatesIdeV4BindingAndSnapshotContract() {
-    assertEquals(4, ControlProtocolCodec.PROTOCOL_VERSION);
+    assertEquals(5, ControlProtocolCodec.PROTOCOL_VERSION);
     Envelope command =
         ControlProtocolCodec.decodeBinary(
             ControlProtocolFixtures.goldenUnchecked("ide-command.bin"));

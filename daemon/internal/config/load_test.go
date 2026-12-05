@@ -13,20 +13,17 @@ func writeConfigFixture(t *testing.T, document string) string {
 	if err := os.WriteFile(path, []byte(document), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "daemon.token"), []byte("secret\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	return path
 }
 
-// Validates the canonical envelope and derives data/token/gateway locations.
+// Validates the canonical envelope and derives local data and gateway locations without a token sidecar.
 func TestLoadCanonicalConfiguration(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"4","daemonConfig":{"studioUrl":"https://studio.example/","bashExecutable":null,"lsp":{"servers":{"ts":{"command":["tsls"],"extensions":[".ts"],"rootMarkers":["package.json"],"firstMatchMarkers":[]},"go":{"command":["gopls","serve"],"extensions":[".go"],"rootMarkers":[],"firstMatchMarkers":[]}}},"proxyUrl":null}}`)
 	got, err := LoadDaemonConfig(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.DataDir != filepath.Dir(path) || got.TokenPath != filepath.Join(filepath.Dir(path), "daemon.token") || got.GatewayURL != "wss://studio.example/ws/daemon" {
+	if got.DataDir != filepath.Dir(path) || got.GatewayURL != "wss://studio.example/ws/daemon" {
 		t.Fatalf("unexpected paths/URL: %#v", got)
 	}
 	if len(got.LSP) != 2 || got.LSP[0].ID != "ts" || got.LSP[1].ID != "go" {
@@ -53,7 +50,7 @@ func TestLoadRejectsDuplicateKeys(t *testing.T) {
 	}
 }
 
-// Confirms check-config validates token without creating resources.
+// Confirms check-config validates configuration without requiring credentials or creating resources.
 func TestCheckConfigIsReadOnly(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://localhost","lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`)
 	if err := CheckConfig(path); err != nil {

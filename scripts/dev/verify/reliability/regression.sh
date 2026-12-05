@@ -39,7 +39,7 @@ TARGET_MODULES=(
 TARGET_FQCNS=(
   fun.fengwk.kkstudio.web.events.postgresql.PostgresqlNotificationLoopTest
   fun.fengwk.kkstudio.web.events.postgresql.PostgresqlNotificationLoopPostgresqlIntegrationTest
-  fun.fengwk.kkstudio.platform.daemon.transport.DaemonControlStreamTest
+  fun.fengwk.kkstudio.web.daemon.DaemonWebSocketEndpointTest
   fun.fengwk.kkstudio.web.events.ApplicationEventHubTest
   fun.fengwk.kkstudio.web.events.ClientWebSocketHandlerTest
   fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStoreIntegrationTest

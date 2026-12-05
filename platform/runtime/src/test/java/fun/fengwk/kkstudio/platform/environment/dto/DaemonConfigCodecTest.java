@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvironmentConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
-import fun.fengwk.kkstudio.platform.daemon.transport.DaemonControlStream;
 import fun.fengwk.kkstudio.platform.environment.server.DaemonConfigProtocolMapper;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
@@ -595,7 +594,7 @@ class DaemonConfigCodecTest {
         message.length <= ControlFraming.MAX_MESSAGE_BYTES,
         "a savable card must fit the control message limit");
     assertTrue(
-        message.length + Integer.BYTES <= DaemonControlStream.MAX_PENDING_BYTES,
+        message.length + Integer.BYTES <= ControlFraming.MAX_OUTBOUND_BYTES,
         "a savable card must fit the single-frame transport budget");
   }
 
