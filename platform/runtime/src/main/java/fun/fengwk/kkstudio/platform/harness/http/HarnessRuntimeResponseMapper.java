@@ -159,6 +159,10 @@ public final class HarnessRuntimeResponseMapper {
     dto.setEntryType(entry.payload().type());
     var payload = ENTRY_PAYLOADS.encodeNode(entry.payload());
     payload.remove("identity");
+    // Private Local prompts and native CLI diagnostics are retained in the ledger, not ordinary
+    // responses.
+    payload.remove("injectedContext");
+    payload.remove("nativeToolCalls");
     dto.setPayload(payload);
     dto.setCreatedAt(entry.createdAt());
     dto.setUsageCost(usageCost);

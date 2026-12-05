@@ -7,38 +7,52 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
 /**
  * durable 会话消息。
  *
- * <p>系统指令由每次请求的 systemInstruction 承载，消息角色只有 USER / ASSISTANT / TOOL。USER 消息不携带 metadata； ASSISTANT
- * 消息必须携带 {@link AssistantMessageMetadata} 且不能携带 tool result metadata；assistant tool call id
- * 必须唯一，以保证 callIndex/prefix 校验的确定性。TOOL 消息必须携带 {@link ToolResultMetadata} 且不能携带 assistant
- * metadata，且唯一的 {@link ToolResultMessageContent#toolCallId()} 必须与 metadata 匹配。生成 stop reason 与 tool
- * call 存在性正交（{@code COMPLETE}/{@code LENGTH} 均可有 calls），不在此处施加等价约束。
+ * <p>系统指令由每次请求的 systemInstruction 承载，消息角色只有 USER / ASSISTANT / TOOL。USER 消息不携带 metadata，且只允许携带私有
+ * {@code injectedContext}；ASSISTANT 消息必须携带 {@link AssistantMessageMetadata} 且不能携带 tool result
+ * metadata，原生 CLI {@link NativeToolCall} 与 Harness tool call 分开记录。assistant tool call id 必须唯一，以保证
+ * callIndex/prefix 校验的确定性。TOOL 消息必须携带 {@link ToolResultMetadata} 且不能携带 assistant metadata，且唯一的
+ * {@link ToolResultMessageContent#toolCallId()} 必须与 metadata 匹配。
  */
 public record MessagePayload(
     AgentMessage message,
     AssistantMessageMetadata assistantMetadata,
-    ToolResultMetadata toolResultMetadata)
+    ToolResultMetadata toolResultMetadata,
+    String injectedContext,
+    List<NativeToolCall> nativeToolCalls)
     implements EntryPayload {
+
+  /** Existing message constructors carry neither private injected context nor native CLI calls. */
+  public MessagePayload(
+      AgentMessage message,
+      AssistantMessageMetadata assistantMetadata,
+      ToolResultMetadata toolResultMetadata) {
+    this(message, assistantMetadata, toolResultMetadata, null, List.of());
+  }
 
   public MessagePayload {
     message = Objects.requireNonNull(message, "message");
+    nativeToolCalls = List.copyOf(Objects.requireNonNull(nativeToolCalls, "nativeToolCalls"));
+    if (injectedContext != null && injectedContext.isBlank()) {
+      throw new IllegalArgumentException("injectedContext must be non-blank");
+    }
     switch (message.role()) {
       case USER -> {
-        if (assistantMetadata != null || toolResultMetadata != null) {
+        if (assistantMetadata != null || toolResultMetadata != null || !nativeToolCalls.isEmpty()) {
           throw new IllegalArgumentException(
-              "user messages must not carry assistant or tool result metadata");
+              "user messages must not carry assistant metadata, tool result metadata, or native tool calls");
         }
       }
       case ASSISTANT -> {
-        if (assistantMetadata == null || toolResultMetadata != null) {
+        if (assistantMetadata == null || toolResultMetadata != null || injectedContext != null) {
           throw new IllegalArgumentException(
-              "assistant messages require assistantMetadata and must not carry tool result"
-                  + " metadata");
+              "assistant messages require assistantMetadata and must not carry tool result metadata or injectedContext");
         }
         Set<String> toolCallIds = new HashSet<>();
         for (AgentMessageContent content : message.contents()) {
@@ -49,9 +63,12 @@ public record MessagePayload(
         }
       }
       case TOOL -> {
-        if (toolResultMetadata == null || assistantMetadata != null) {
+        if (toolResultMetadata == null
+            || assistantMetadata != null
+            || injectedContext != null
+            || !nativeToolCalls.isEmpty()) {
           throw new IllegalArgumentException(
-              "tool messages require toolResultMetadata and must not carry assistant metadata");
+              "tool messages require toolResultMetadata and must not carry assistant metadata, injectedContext, or native tool calls");
         }
         ToolResultMessageContent result = (ToolResultMessageContent) message.contents().get(0);
         if (!result.toolCallId().equals(toolResultMetadata.toolCallId())) {

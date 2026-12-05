@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -148,7 +149,8 @@ final class SessionDeletion {
     }
     for (UUID threadId : ordered) {
       ThreadState thread = tx.threads().find(threadId).orElseThrow();
-      if (!ThreadLifecycleCoordinator.isQuiescent(tx, thread)
+      if (ExecutionExitLedger.hasAbandoned(tx, threadId)
+          || !ThreadLifecycleCoordinator.isQuiescent(tx, thread)
           || !tx.commands().loadQueued(threadId).isEmpty()
           || ThreadInputDemand.hasUnconsumedNotification(tx, thread)
           || !tx.joins().loadIncomplete(threadId).isEmpty()) {

@@ -264,6 +264,57 @@ class PostgresqlIdleExecutionIntegrationTest {
   }
 
   @Test
+  void abandonedExitAllowsRecoveryButBlocksDeepDeletionUntilConfirmed() {
+    HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    HarnessRuntime runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
+    var root = seedThreadBaseline(store);
+    var exit =
+        store.transaction(
+            tx -> {
+              tx.threads().lock(root.threadId()).orElseThrow();
+              var registered =
+                  tx.exits()
+                      .register(
+                          new ExecutionExitFact(
+                              UUID.randomUUID(),
+                              root.threadId(),
+                              UUID.randomUUID(),
+                              1,
+                              UUID.randomUUID(),
+                              ExecutionExitKind.DRIVER,
+                              null,
+                              null,
+                              ExecutionExitState.UNCONFIRMED,
+                              tx.now(),
+                              null,
+                              null));
+              return tx.exits().abandon(registered, tx.now()).orElseThrow();
+            });
+
+    boolean hasUnconfirmed =
+        store.transaction(tx -> !tx.exits().loadUnconfirmed(root.threadId()).isEmpty());
+    int abandonedCount = store.transaction(tx -> tx.exits().loadAbandoned(root.threadId()).size());
+    assertFalse(hasUnconfirmed);
+    assertEquals(1, abandonedCount);
+    assertThrows(
+        DomainException.class,
+        () -> runtime.deleteThread(root.threadId(), (id, removed, retained) -> {}));
+    assertThrows(
+        DomainException.class,
+        () -> runtime.deleteSessions(List.of(root.sessionId()), ids -> {}, ids -> {}));
+    assertTrue(runtime.findThreadSessionId(root.threadId()).isPresent());
+
+    store.transaction(
+        tx -> {
+          tx.threads().lock(root.threadId()).orElseThrow();
+          tx.exits().confirm(exit, ExecutionExitState.STUDIO_EXITED, tx.now());
+          return null;
+        });
+    runtime.deleteSessions(List.of(root.sessionId()), ids -> {}, ids -> {});
+    assertTrue(runtime.findThreadSessionId(root.threadId()).isEmpty());
+  }
+
+  @Test
   void factsDistinguishDueClaimedAndDelayedWorkAcrossRoots() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     HarnessRuntime runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);

@@ -37,7 +37,7 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 
 import java.time.Instant;
 import java.util.List;
@@ -64,16 +64,16 @@ class ModelOutcomeAppenderTest {
   }
 
   private static String appendedEffort(ModelInvocation invocation) {
-    BuiltinStore.Transaction tx = mock(BuiltinStore.Transaction.class);
-    EntryStore entries = mock(EntryStore.class);
-    when(tx.entries()).thenReturn(entries);
-    when(tx.nextId()).thenReturn(id(5), id(6));
+    BuiltinStore.ModelWrites tx = mock(BuiltinStore.ModelWrites.class);
+    DriverCommit commit = mock(DriverCommit.class);
+    when(commit.now()).thenReturn(NOW);
+    when(commit.nextId()).thenReturn(id(5), id(6));
     EntryPath path = requestPath();
 
-    new ModelOutcomeAppender().appendModel(tx, path, invocation, NOW, false);
+    new ModelOutcomeAppender().appendModel(tx, commit, path, invocation, false);
 
     ArgumentCaptor<Entry> inserted = ArgumentCaptor.forClass(Entry.class);
-    verify(entries, times(2)).insert(inserted.capture());
+    verify(commit, times(2)).insertEntry(inserted.capture());
     return ((MessagePayload) inserted.getAllValues().getFirst().payload())
         .assistantMetadata()
         .effort();

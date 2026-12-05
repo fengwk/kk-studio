@@ -130,11 +130,7 @@ public final class FakeAgentDriver implements AgentDriver {
 
   @Override
   public DriverApplied applyResponse(
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      EntryPath path,
-      LockedDriverState state,
-      DriverCommit commit) {
+      ThreadState thread, EntryPath path, LockedDriverState state, DriverCommit commit) {
     if (applied == null) {
       throw new UnsupportedOperationException("FakeAgentDriver has no response to apply");
     }
@@ -143,7 +139,6 @@ public final class FakeAgentDriver implements AgentDriver {
 
   @Override
   public void completeToolBatch(
-      HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
       LockedDriverState state,
@@ -152,7 +147,6 @@ public final class FakeAgentDriver implements AgentDriver {
 
   @Override
   public DriverStopResult stop(
-      HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
       LockedDriverState state,
@@ -196,7 +190,7 @@ public final class FakeAgentDriver implements AgentDriver {
   }
 
   @Override
-  public void completeStop(HarnessStore.Transaction tx, ThreadState thread, DriverCommit commit) {
+  public void completeStop(ThreadState thread, DriverCommit commit) {
     this.completeStopInvocations++;
     this.lastCompleteStopThread = thread;
   }

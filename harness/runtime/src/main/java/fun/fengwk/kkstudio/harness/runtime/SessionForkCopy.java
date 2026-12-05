@@ -27,8 +27,8 @@ import java.util.UUID;
  * <p>复制范围是「切点处的有效上下文」：存在 complete 压缩时从该压缩 {@code cutEntryId} 所在的完整 Turn 起（摘要由复制过去的 COMPACTION Entry
  * 在投影时重建），否则从 ROOT 之后的完整历史起；两者都以切点（fork 边界，ROOT 或已闭合 TURN_END）收尾。因此每个复制的 Turn 都完整，绝不修补半轮。
  *
- * <p>只复制历史事实：Entry 的 payload 原样保留，仅重写跨 Entry 的引用（压缩 cut / turn prefix 引用与 tool result 的
- * assistantEntryId）到新 id，绝不复用旧身份；invocation / command / join 与执行控制绝不复制。
+ * <p>只复制共享历史事实：重写跨 Entry 的引用（压缩 cut / turn prefix 引用与 tool result 的 assistantEntryId）到新
+ * id，绝不复用旧身份；USER 注入上下文与 ASSISTANT 原生工具诊断属于私有执行记录，不进入 Fork。invocation / command / join 与执行控制绝不复制。
  */
 final class SessionForkCopy {
 
@@ -141,21 +141,24 @@ final class SessionForkCopy {
               compaction.joinInvocationId()),
           null);
     }
-    if (payload instanceof MessagePayload message && message.toolResultMetadata() != null) {
+    if (payload instanceof MessagePayload message) {
       ToolResultMetadata metadata = message.toolResultMetadata();
-      return new MessagePayload(
-          message.message(),
-          null,
-          new ToolResultMetadata(
-              metadata.invocationId(),
-              requireMapped(metadata.assistantEntryId(), newIds),
-              metadata.toolCallId(),
-              metadata.callIndex(),
-              metadata.status(),
-              metadata.synthetic(),
-              metadata.reason(),
-              metadata.inputReceipt(),
-              metadata.toolName()));
+      ToolResultMetadata copiedMetadata =
+          metadata == null
+              ? null
+              : new ToolResultMetadata(
+                  metadata.invocationId(),
+                  requireMapped(metadata.assistantEntryId(), newIds),
+                  metadata.toolCallId(),
+                  metadata.callIndex(),
+                  metadata.status(),
+                  metadata.synthetic(),
+                  metadata.reason(),
+                  metadata.inputReceipt(),
+                  metadata.toolName());
+      // Forks copy shared conversation history, never private injected prompts or native
+      // diagnostics.
+      return new MessagePayload(message.message(), message.assistantMetadata(), copiedMetadata);
     }
     return payload;
   }

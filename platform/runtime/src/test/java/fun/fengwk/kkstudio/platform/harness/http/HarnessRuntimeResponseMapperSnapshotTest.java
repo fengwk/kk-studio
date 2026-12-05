@@ -12,6 +12,7 @@ import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMa
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.toolSnapshot;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.withToolSiblings;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
@@ -27,8 +28,14 @@ import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
@@ -39,6 +46,8 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -58,6 +67,44 @@ import java.util.Map;
 import java.util.UUID;
 
 class HarnessRuntimeResponseMapperSnapshotTest {
+
+  @Test
+  void excludesPrivateMessageDetailsFromOrdinaryEntryProjection() {
+    Entry userEntry =
+        new Entry(
+            id(80),
+            id(81),
+            id(79),
+            new MessagePayload(
+                new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("request"))),
+                null,
+                null,
+                "<system-reminder>private</system-reminder>",
+                List.of()),
+            NOW);
+    Entry assistantEntry =
+        new Entry(
+            id(82),
+            id(81),
+            id(80),
+            new MessagePayload(
+                new AgentMessage(
+                    AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("answer"))),
+                new AssistantMessageMetadata(
+                    GenerationStopReason.COMPLETE,
+                    new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
+                null,
+                null,
+                List.of(new NativeToolCall("Bash", "{}", "output", "completed", 0, List.of()))),
+            NOW);
+
+    var userProjection = HarnessRuntimeResponseMapper.toEntryDto(userEntry, null).getPayload();
+    var assistantProjection =
+        HarnessRuntimeResponseMapper.toEntryDto(assistantEntry, null).getPayload();
+
+    assertFalse(userProjection.has("injectedContext"));
+    assertFalse(assistantProjection.has("nativeToolCalls"));
+  }
 
   @Test
   void projectsEntriesAndQueuedCommandsFromSnapshot() {

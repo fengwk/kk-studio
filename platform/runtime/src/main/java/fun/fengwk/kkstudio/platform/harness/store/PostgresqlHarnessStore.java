@@ -9,11 +9,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import javax.sql.DataSource;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
@@ -37,8 +40,8 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
   private final TransactionTemplate snapshots;
   private final Supplier<UUID> idGenerator;
   private final NotificationBus notificationBus;
-  private final Function<PostgresqlHarnessTransaction, PostgresqlDriverWorkStorage>
-      driverWorkFactory;
+  private final Map<String, PostgresqlDriverStorageFactory> driverFactories;
+  private final Map<WorkTargetType, String> workDrivers;
   private final Object transactionSource = new Object();
   private final LockLedgerKey lockLedgerKey;
 
@@ -51,7 +54,7 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
       Supplier<UUID> idGenerator,
-      Function<PostgresqlHarnessTransaction, PostgresqlDriverWorkStorage> driverWorkFactory,
+      List<PostgresqlDriverStorageFactory> driverFactories,
       NotificationBus notificationBus) {
     DataSource requiredDataSource = Objects.requireNonNull(dataSource, "dataSource");
     this.jdbc = new JdbcTemplate(requiredDataSource);
@@ -66,19 +69,32 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
     this.snapshots.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     this.snapshots.setReadOnly(true);
     this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
-    this.driverWorkFactory = Objects.requireNonNull(driverWorkFactory, "driverWorkFactory");
+    var factories = new HashMap<String, PostgresqlDriverStorageFactory>();
+    var owners = new HashMap<WorkTargetType, String>();
+    for (var factory : driverFactories) {
+      if (factories.putIfAbsent(factory.driverId(), factory) != null) {
+        throw new IllegalArgumentException("Duplicate Driver storage: " + factory.driverId());
+      }
+      for (var type : factory.workTypes()) {
+        if (owners.putIfAbsent(type, factory.driverId()) != null) {
+          throw new IllegalArgumentException("Duplicate Work type: " + type.value());
+        }
+      }
+    }
+    this.driverFactories = Map.copyOf(factories);
+    this.workDrivers = Map.copyOf(owners);
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
   }
 
   /** 取得本 Store 事务内的 Driver 视图，同时校验同源、线程和生命周期。 */
-  protected PostgresqlDriverWorkStorage driverWorkView(HarnessStore.Transaction tx) {
+  public final <T> T driverStorage(HarnessStore.Transaction tx, String driverId, Class<T> view) {
     Objects.requireNonNull(tx, "tx");
     if (!(tx instanceof PostgresqlHarnessTransaction transaction)) {
       throw new IllegalArgumentException(
           "store view requires a transaction created by this PostgresqlHarnessStore");
     }
     transaction.requireView(transactionSource);
-    return transaction.driverWorkStorage();
+    return view.cast(transaction.driverStorage(driverId));
   }
 
   /**
@@ -156,7 +172,8 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
                         jdbc,
                         idGenerator,
                         transactionSource,
-                        driverWorkFactory,
+                        driverFactories,
+                        workDrivers,
                         lockLedger,
                         notificationBus);
                 try {

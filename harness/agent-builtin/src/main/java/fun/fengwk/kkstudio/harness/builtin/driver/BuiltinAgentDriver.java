@@ -266,11 +266,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
 
   @Override
   public DriverApplied applyResponse(
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      EntryPath path,
-      LockedDriverState state,
-      DriverCommit commit) {
+      ThreadState thread, EntryPath path, LockedDriverState state, DriverCommit commit) {
     BuiltinState builtin = requireBuiltin(state);
     if (builtin.activity() != DriverActivity.RESPONSE_PENDING) {
       throw new IllegalStateException(
@@ -284,7 +280,11 @@ public final class BuiltinAgentDriver implements AgentDriver {
     }
     ModelOutcomeAppender.Applied applied =
         appender.appendModel(
-            store.in(tx), path, model, commit.now(), thread.kind() == ThreadKind.COMPACTION);
+            commit.privateStorage(BuiltinStore.ModelWrites.class),
+            commit,
+            path,
+            model,
+            thread.kind() == ThreadKind.COMPACTION);
     return new DriverApplied(
         applied.headEntryId(),
         applied.finalAnswerEntryId(),
@@ -297,7 +297,6 @@ public final class BuiltinAgentDriver implements AgentDriver {
 
   @Override
   public void completeToolBatch(
-      HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
       LockedDriverState state,
@@ -313,12 +312,11 @@ public final class BuiltinAgentDriver implements AgentDriver {
       throw new IllegalStateException("builtin generation does not own the locked tool batch");
     }
     ModelAttemptMaterialization.validateAttached(model, path);
-    store.in(tx).deleteModelInvocation(model.id());
+    commit.privateStorage(BuiltinStore.ModelWrites.class).deleteModelInvocation(model.id());
   }
 
   @Override
   public DriverStopResult stop(
-      HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
       LockedDriverState state,
@@ -328,7 +326,8 @@ public final class BuiltinAgentDriver implements AgentDriver {
     if (builtin == null) {
       return new DriverStopResult(null, List.of());
     }
-    return new BuiltinStop(store, tx).stop(path, builtin, commit);
+    return new BuiltinStop(commit.privateStorage(BuiltinStore.ModelWrites.class))
+        .stop(path, builtin, commit);
   }
 
   private static BuiltinState requireBuiltin(LockedDriverState state) {

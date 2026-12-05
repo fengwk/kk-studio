@@ -20,6 +20,13 @@ public interface BuiltinStore {
   /** 取得当前 Runtime 事务上的 Builtin typed 视图；transaction 必须由同一 Store 的运行时产生。 */
   Transaction in(HarnessStore.Transaction tx);
 
+  interface ModelWrites {
+
+    void updateModelInvocation(ModelInvocation invocation);
+
+    boolean deleteModelInvocation(UUID modelInvocationId);
+  }
+
   interface Transaction extends HarnessStore.Transaction {
 
     Optional<ModelInvocation> findModelInvocation(UUID id);
@@ -39,5 +46,21 @@ public interface BuiltinStore {
     void updateModelInvocation(ModelInvocation invocation);
 
     boolean deleteModelInvocation(UUID modelInvocationId);
+
+    /** Narrow, non-transaction wrapper for mutation callbacks. */
+    default ModelWrites modelWrites() {
+      Transaction transaction = this;
+      return new ModelWrites() {
+        @Override
+        public void updateModelInvocation(ModelInvocation invocation) {
+          transaction.updateModelInvocation(invocation);
+        }
+
+        @Override
+        public boolean deleteModelInvocation(UUID modelInvocationId) {
+          return transaction.deleteModelInvocation(modelInvocationId);
+        }
+      };
+    }
   }
 }

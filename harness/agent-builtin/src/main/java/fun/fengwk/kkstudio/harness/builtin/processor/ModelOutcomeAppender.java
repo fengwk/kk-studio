@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.runtime.history.FinalAnswerEntry;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -85,40 +86,42 @@ public final class ModelOutcomeAppender {
    * 非 compaction turn 的 terminal Model：追加 ASSISTANT 结果（+TURN_END 或 Tool siblings）并维护 Invocation 行。
    */
   public Applied appendModel(
-      BuiltinStore.Transaction tx,
+      BuiltinStore.ModelWrites tx,
+      DriverCommit commit,
       EntryPath path,
       ModelInvocation model,
-      Instant mutationNow,
       boolean compactionThread) {
     Objects.requireNonNull(tx, "tx");
+    Objects.requireNonNull(commit, "commit");
+    Instant mutationNow = commit.now();
     Objects.requireNonNull(path, "path");
     Objects.requireNonNull(model, "model");
-    Entry resultEntry = appendResultEntry(tx, path, model, mutationNow);
+    Entry resultEntry = appendResultEntry(commit, path, model, mutationNow);
     if (model.status() != ModelInvocationStatus.SUCCEEDED) {
       return closeTurn(
-          tx, model, resultEntry, Closing.failed(TurnEndReason.TURN_FAILED), mutationNow);
+          tx, commit, model, resultEntry, Closing.failed(TurnEndReason.TURN_FAILED), mutationNow);
     }
     return switch (responsePlanner.plan(
         model.result(), model.requestSpec().toolBindings(), compactionThread)) {
       case ModelResponsePlan.Completed ignored -> closeTurn(
-          tx, model, resultEntry, Closing.completed(), mutationNow);
+          tx, commit, model, resultEntry, Closing.completed(), mutationNow);
       case ModelResponsePlan.Continue ignored -> closeTurn(
-          tx, model, resultEntry, Closing.continued(), mutationNow);
+          tx, commit, model, resultEntry, Closing.continued(), mutationNow);
       case ModelResponsePlan.Failed failed -> closeTurn(
-          tx, model, resultEntry, Closing.failed(failed.reason()), mutationNow);
+          tx, commit, model, resultEntry, Closing.failed(failed.reason()), mutationNow);
       case ModelResponsePlan.ToolBatch batch -> enterToolPhase(
-          tx, model, resultEntry, batch, mutationNow);
+          tx, commit, model, resultEntry, batch, mutationNow);
     };
   }
 
   /** 先物化失败 attempt 前缀与本次结果 Entry；resultEntryId 仍是 invocation 上未链接的状态。 */
   private Entry appendResultEntry(
-      BuiltinStore.Transaction tx, EntryPath path, ModelInvocation model, Instant mutationNow) {
+      DriverCommit commit, EntryPath path, ModelInvocation model, Instant mutationNow) {
     UUID sessionId = path.root().sessionId();
-    UUID parentId = ModelAttemptFailureAppender.append(tx, sessionId, path.head().id(), model);
+    UUID parentId = ModelAttemptFailureAppender.append(commit, sessionId, path.head().id(), model);
     Entry resultEntry =
-        new Entry(tx.nextId(), sessionId, parentId, resultPayload(model), mutationNow);
-    tx.entries().insert(resultEntry);
+        new Entry(commit.nextId(), sessionId, parentId, resultPayload(model), mutationNow);
+    commit.insertEntry(resultEntry);
     return resultEntry;
   }
 
@@ -136,7 +139,8 @@ public final class ModelOutcomeAppender {
 
   /** 关闭 turn：追加 TURN_END，链接结果 Entry 后删除临时 invocation 行。 */
   private Applied closeTurn(
-      BuiltinStore.Transaction tx,
+      BuiltinStore.ModelWrites tx,
+      DriverCommit commit,
       ModelInvocation model,
       Entry resultEntry,
       Closing closing,
@@ -144,7 +148,7 @@ public final class ModelOutcomeAppender {
     UUID resultEntryId = resultEntry.id();
     UUID turnEndId =
         appendTurnEnd(
-            tx,
+            commit,
             resultEntry.sessionId(),
             resultEntryId,
             model.turnStartEntryId(),
@@ -168,19 +172,20 @@ public final class ModelOutcomeAppender {
 
   /** active Tool phase：attach resultEntryId 并保留 parent，插入全部 sibling。 */
   private Applied enterToolPhase(
-      BuiltinStore.Transaction tx,
+      BuiltinStore.ModelWrites tx,
+      DriverCommit commit,
       ModelInvocation model,
       Entry resultEntry,
       ModelResponsePlan.ToolBatch batch,
       Instant mutationNow) {
     tx.updateModelInvocation(model.attachResultEntry(resultEntry.id(), mutationNow));
     List<ToolInvocation> invocations =
-        materializeSiblings(tx, model, resultEntry.id(), batch, mutationNow);
+        materializeSiblings(commit, model, resultEntry.id(), batch, mutationNow);
     return new Applied(resultEntry.id(), null, false, false, true, null, invocations);
   }
 
   private List<ToolInvocation> materializeSiblings(
-      BuiltinStore.Transaction tx,
+      DriverCommit commit,
       ModelInvocation model,
       UUID resultEntryId,
       ModelResponsePlan.ToolBatch batch,
@@ -190,7 +195,7 @@ public final class ModelOutcomeAppender {
       ModelResponsePlan.ToolSlot slot = batch.tools().get(callIndex);
       materialized.add(
           new ToolInvocation(
-              tx.nextId(),
+              commit.nextId(),
               model.threadId(),
               model.turnStartEntryId(),
               resultEntryId,
@@ -205,12 +210,12 @@ public final class ModelOutcomeAppender {
               mutationNow,
               mutationNow));
     }
-    tx.tools().insert(materialized);
+    commit.insertToolInvocations(materialized);
     return materialized;
   }
 
   private static UUID appendTurnEnd(
-      BuiltinStore.Transaction tx,
+      DriverCommit commit,
       UUID sessionId,
       UUID parentId,
       UUID turnStartEntryId,
@@ -218,15 +223,14 @@ public final class ModelOutcomeAppender {
       boolean continueModel,
       TurnEndReason reason,
       Instant now) {
-    UUID turnEndId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                turnEndId,
-                sessionId,
-                parentId,
-                new TurnEndPayload(turnStartEntryId, outcome, continueModel, reason, null),
-                now));
+    UUID turnEndId = commit.nextId();
+    commit.insertEntry(
+        new Entry(
+            turnEndId,
+            sessionId,
+            parentId,
+            new TurnEndPayload(turnStartEntryId, outcome, continueModel, reason, null),
+            now));
     return turnEndId;
   }
 }

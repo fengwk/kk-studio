@@ -6,9 +6,10 @@ import java.util.regex.Pattern;
 /**
  * Work mailbox target 类型。
  *
- * <p>内核只拥有 {@link #THREAD} 与 {@link #TOOL}；具体 Driver 用 {@link #driver(String, int)} 定义自己的类型（如
- * Builtin 的 {@code MODEL}）。{@link #rank()} 提供跨类型稳定加锁顺序，{@link #environmentAffinity()} 声明该类型的持久化
- * Work 是否允许携带环境亲和性。同一 {@code value} 的实例必须使用相同的 rank 与亲和性声明；相等性只按 value 判断，便于数据库与 Driver 各自构造同一类型。
+ * <p>内核只拥有 {@link #THREAD} 与 {@link #TOOL}；具体 Driver 用 {@link #driver(String, boolean, int)}
+ * 定义自己的类型（如 Builtin 的 {@code MODEL}）。{@link #rank()} 提供跨类型稳定加锁顺序，{@link #environmentAffinity()}
+ * 声明该类型的持久化 Work 是否允许携带环境亲和性。同一 {@code value} 的实例必须使用相同的 rank 与亲和性声明；相等性只按 value 判断，便于数据库与 Driver
+ * 各自构造同一类型。
  */
 public final class WorkTargetType {
 
@@ -36,9 +37,9 @@ public final class WorkTargetType {
     this.rank = rank;
   }
 
-  /** 具体 Driver 的 Work 类型；当前所有 Driver Work 都不带环境亲和性。 */
-  public static WorkTargetType driver(String value, int rank) {
-    return new WorkTargetType(value, false, rank);
+  /** 具体 Driver 的 Work 类型；环境亲和性声明必须在该 value 的所有使用方中保持一致。 */
+  public static WorkTargetType driver(String value, boolean environmentAffinity, int rank) {
+    return new WorkTargetType(value, environmentAffinity, rank);
   }
 
   public String value() {

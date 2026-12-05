@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.model.DatabaseProviderResolutionService;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
@@ -100,9 +101,10 @@ public class HarnessRuntimeConfiguration {
   public PostgresqlBuiltinHarnessStore harnessStore(
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
-      NotificationBus notificationBus) {
+      NotificationBus notificationBus,
+      List<PostgresqlDriverStorageFactory> driverFactories) {
     return new PostgresqlBuiltinHarnessStore(
-        dataSource, transactionManager, UUID::randomUUID, notificationBus);
+        dataSource, transactionManager, UUID::randomUUID, notificationBus, driverFactories);
   }
 
   /**

@@ -93,15 +93,10 @@ public interface AgentDriver {
 
   /** 把已终止的 generation 结果物化为公共 Entry/ToolInvocation，并清理 Driver 私有 terminal 状态。 */
   DriverApplied applyResponse(
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      EntryPath path,
-      LockedDriverState state,
-      DriverCommit commit);
+      ThreadState thread, EntryPath path, LockedDriverState state, DriverCommit commit);
 
   /** 公共 tool batch 追加完成后的 Driver 附加校验与清理。没有私有 generation 时必须是 no-op。 */
   void completeToolBatch(
-      HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
       LockedDriverState state,
@@ -128,7 +123,7 @@ public interface AgentDriver {
   }
 
   /** Stop 已推进公共 Thread head 后调用；默认 no-op。外部 Driver 用来把私有 record 的 current head 与已提交 Thread 对齐。 */
-  default void completeStop(HarnessStore.Transaction tx, ThreadState thread, DriverCommit commit) {}
+  default void completeStop(ThreadState thread, DriverCommit commit) {}
 
   /**
    * 撤销 Driver 执行资格；返回已追加 barrier 与需要提交后取消的本地执行身份。
@@ -137,7 +132,6 @@ public interface AgentDriver {
    * 校验并清理私有父记录；全部操作属于同一事务。
    */
   DriverStopResult stop(
-      HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
       LockedDriverState state,

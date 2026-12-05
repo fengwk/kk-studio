@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.store.CommandStore;
 import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
@@ -41,7 +42,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -120,14 +120,17 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   private Instant transactionNow;
 
   private final PostgresqlHarnessLocks locks;
-  private final PostgresqlDriverWorkStorage driverWorkStorage;
+  private final Map<String, PostgresqlDriverStorageFactory> driverFactories;
+  private final Map<WorkTargetType, String> workDrivers;
+  private final Map<String, PostgresqlDriverWorkStorage> driverViews = new HashMap<>();
   private final NotificationBus notificationBus;
 
   PostgresqlHarnessTransaction(
       JdbcTemplate jdbc,
       Supplier<UUID> idGenerator,
       Object storeToken,
-      Function<PostgresqlHarnessTransaction, PostgresqlDriverWorkStorage> driverWorkFactory,
+      Map<String, PostgresqlDriverStorageFactory> driverFactories,
+      Map<WorkTargetType, String> workDrivers,
       PostgresqlHarnessLocks sharedLocks,
       NotificationBus notificationBus) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
@@ -135,8 +138,8 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     this.storeToken = Objects.requireNonNull(storeToken, "storeToken");
     this.locks = sharedLocks == null ? new PostgresqlHarnessLocks(this) : sharedLocks;
     this.locks.bind(this);
-    this.driverWorkStorage =
-        Objects.requireNonNull(driverWorkFactory.apply(this), "driverWorkStorage");
+    this.driverFactories = driverFactories;
+    this.workDrivers = workDrivers;
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
   }
 
@@ -584,8 +587,32 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     return exits;
   }
 
-  PostgresqlDriverWorkStorage driverWorkStorage() {
+  @Override
+  public <T> T driverStorage(String driverId, Class<T> storageType) {
+    Objects.requireNonNull(storageType, "storageType");
+    Object storage = driverStorage(driverId);
+    if (storageType == BuiltinStore.ModelWrites.class
+        && storage instanceof BuiltinStore.Transaction builtinTransaction) {
+      return storageType.cast(builtinTransaction.modelWrites());
+    }
+    return storageType.cast(storage);
+  }
+
+  PostgresqlDriverWorkStorage driverStorage(String driverId) {
     checkOpen();
-    return driverWorkStorage;
+    var factory = driverFactories.get(driverId);
+    if (factory == null) {
+      throw new IllegalArgumentException("Unknown Driver storage: " + driverId);
+    }
+    return driverViews.computeIfAbsent(
+        driverId, ignored -> Objects.requireNonNull(factory.open().apply(this), "Driver storage"));
+  }
+
+  PostgresqlDriverWorkStorage driverWorkStorage(WorkTargetType type) {
+    String driverId = workDrivers.get(type);
+    if (driverId == null) {
+      throw new IllegalArgumentException("No Driver storage for Work type: " + type.value());
+    }
+    return driverStorage(driverId);
   }
 }

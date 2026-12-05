@@ -373,7 +373,7 @@ public final class ThreadProcessor {
       boolean hasQueuedMessage,
       AgentDriver driver) {
     DriverApplied applied =
-        driver.applyResponse(tx, thread, path, driverState, DriverCommits.of(tx));
+        driver.applyResponse(thread, path, driverState, DriverCommits.of(tx, driver.id()));
     UUID head = applied.headEntryId();
     UUID finalAnswerEntryId = applied.finalAnswerEntryId();
     boolean terminal = applied.terminal();
@@ -478,7 +478,8 @@ public final class ThreadProcessor {
     ThreadState advanced = thread.advanceHead(turnEndId, now);
     tx.threads().update(advanced);
     // Driver 回调必须看到已提交的 Thread head，并用原 path 校验已挂接结果。
-    driver.completeToolBatch(tx, thread, path, driverState, siblings, DriverCommits.of(tx));
+    driver.completeToolBatch(
+        thread, path, driverState, siblings, DriverCommits.of(tx, driver.id()));
     EntryPath updatedPath = tx.entries().loadPath(turnEndId);
     coordinator.remindSoftBudgetIfDue(tx, advanced, updatedPath, now);
     if (tx.work().lockClaimed(claim).isEmpty()) {

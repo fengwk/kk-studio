@@ -4,9 +4,9 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelAttemptFailure;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -23,16 +23,16 @@ public final class ModelAttemptFailureAppender {
    * Assistant/AssistantError/AssistantAborted 结果和 TURN_END。
    */
   public static UUID append(
-      BuiltinStore.Transaction tx, UUID sessionId, UUID parentEntryId, ModelInvocation invocation) {
-    Objects.requireNonNull(tx, "tx");
+      DriverCommit commit, UUID sessionId, UUID parentEntryId, ModelInvocation invocation) {
+    Objects.requireNonNull(commit, "commit");
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(parentEntryId, "parentEntryId");
     Objects.requireNonNull(invocation, "invocation");
     UUID parent = parentEntryId;
     for (ModelAttemptFailure failure : invocation.failedAttempts()) {
-      UUID entryId = tx.nextId();
-      tx.entries()
-          .insert(new Entry(entryId, sessionId, parent, payload(failure), failure.failedAt()));
+      UUID entryId = commit.nextId();
+      commit.insertEntry(
+          new Entry(entryId, sessionId, parent, payload(failure), failure.failedAt()));
       parent = entryId;
     }
     return parent;

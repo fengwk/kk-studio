@@ -11,6 +11,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
@@ -53,6 +57,66 @@ class SessionDeletionTest {
   /** Command 行锁与 Join 删除的记录名，只保留锁定与删除调用，闭包发现期的读取不进入事件流。 */
   private static final Set<String> RECORDED_METHODS =
       Set.of("lockTree", "lock", "lockForUpdate", "delete", "deleteForThreads");
+
+  @Test
+  void abandonedExitBlocksDeepDeletionUntilRealExitEvidenceArrives() {
+    // 测试意图：放弃只解除等待，不是深删所需的退出证据；真实确认到达后才允许删除。
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
+    ExecutionExitFact exit =
+        store.transaction(
+            tx -> {
+              tx.threads().lock(baseline.threadId()).orElseThrow();
+              return tx.exits()
+                  .register(
+                      new ExecutionExitFact(
+                          id(901L),
+                          baseline.threadId(),
+                          id(902L),
+                          1,
+                          id(903L),
+                          ExecutionExitKind.DRIVER,
+                          null,
+                          null,
+                          ExecutionExitState.UNCONFIRMED,
+                          T0,
+                          null,
+                          null));
+            });
+    store.transaction(
+        tx -> {
+          tx.threads().lock(baseline.threadId()).orElseThrow();
+          tx.exits().abandon(exit, T0.plusSeconds(1));
+          return null;
+        });
+
+    boolean hasUnconfirmed =
+        store.transaction(tx -> !tx.exits().loadUnconfirmed(baseline.threadId()).isEmpty());
+    int abandonedCount =
+        store.transaction(tx -> tx.exits().loadAbandoned(baseline.threadId()).size());
+    assertFalse(hasUnconfirmed);
+    assertEquals(1, abandonedCount);
+    HarnessRuntime runtime =
+        HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
+    assertThrows(
+        DomainException.class,
+        () -> runtime.deleteThread(baseline.threadId(), (id, removed, retained) -> {}));
+    assertThrows(
+        DomainException.class,
+        () -> runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {}));
+    assertTrue(threadExists(store, baseline.threadId()));
+    assertTrue(sessionExists(store, baseline.sessionId()));
+
+    store.transaction(
+        tx -> {
+          tx.threads().lock(baseline.threadId()).orElseThrow();
+          tx.exits().confirm(exit, ExecutionExitState.STUDIO_EXITED, T0.plusSeconds(2));
+          return null;
+        });
+    runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {});
+    assertFalse(threadExists(store, baseline.threadId()));
+    assertFalse(sessionExists(store, baseline.sessionId()));
+  }
 
   @Test
   void deletesChildSessionAndParentlessForkInCanonicalOrder() {

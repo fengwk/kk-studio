@@ -142,6 +142,11 @@ public final class ExecutionExitLedger {
     return !Objects.requireNonNull(tx, "tx").exits().loadUnconfirmed(threadId).isEmpty();
   }
 
+  /** 当前 Thread 是否仍有只有放弃、尚无真实退出证据的具体执行。 */
+  public static boolean hasAbandoned(HarnessStore.Transaction tx, UUID threadId) {
+    return !Objects.requireNonNull(tx, "tx").exits().loadAbandoned(threadId).isEmpty();
+  }
+
   /** 在确认事务的第一个操作中锁定执行树、祖先 Session 与 Thread。确认失败或 Thread 未停止时，这些锁不产生额外写入。 */
   public static void lockAncestorChain(HarnessStore.Transaction tx, UUID threadId) {
     Objects.requireNonNull(tx, "tx");

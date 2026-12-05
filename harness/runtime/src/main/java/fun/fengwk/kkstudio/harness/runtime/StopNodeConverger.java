@@ -102,11 +102,10 @@ final class StopNodeConverger {
     // 返回的 executionIds 在本事务提交后交给组合根提供的 Driver 执行取消函数。
     DriverStopResult driverStop =
         driver.stop(
-            tx,
             facts.thread(),
             facts.path(),
             facts.driverState(),
-            DriverCommits.of(tx),
+            DriverCommits.of(tx, driver.id()),
             original.stopRequestId());
 
     StopTurnWrites.NodeStop node =
@@ -124,7 +123,7 @@ final class StopNodeConverger {
             ? node.thread()
             : StopTurnWrites.materializeQueuedNotifications(
                 tx, node.thread(), queuedNotifications, now);
-    driver.completeStop(tx, stoppedThread, DriverCommits.of(tx));
+    driver.completeStop(stoppedThread, DriverCommits.of(tx, driver.id()));
     return new Converged(
         stoppedThread,
         StopReceipts.nodeReceipt(
@@ -267,7 +266,7 @@ final class StopNodeConverger {
     Instant mutationNow = tx.now();
     DriverApplied applied =
         driver.applyResponse(
-            tx, facts.thread(), facts.path(), generationState, DriverCommits.of(tx));
+            facts.thread(), facts.path(), generationState, DriverCommits.of(tx, driver.id()));
     ThreadState current = tx.threads().find(facts.thread().id()).orElseThrow();
     ThreadState advanced;
     if (current.headEntryId().equals(applied.headEntryId())) {
@@ -317,7 +316,11 @@ final class StopNodeConverger {
     ThreadState advanced = facts.thread().advanceHead(turnEndId, mutationNow);
     tx.threads().update(advanced);
     driver.completeToolBatch(
-        tx, facts.thread(), facts.path(), facts.driverState(), siblings, DriverCommits.of(tx));
+        facts.thread(),
+        facts.path(),
+        facts.driverState(),
+        siblings,
+        DriverCommits.of(tx, driver.id()));
     return advanced;
   }
 
