@@ -2367,7 +2367,6 @@ export interface StudioAccountDTO {
   id: string
   username: string
   role: StudioRole
-  profile: unknown
 }
 
 /** Java：fun.fengwk.kkstudio.platform.account.dto.StudioLoginRequestDTO */

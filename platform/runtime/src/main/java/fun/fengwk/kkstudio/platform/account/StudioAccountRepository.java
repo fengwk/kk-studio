@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.platform.account;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,24 +18,9 @@ class StudioAccountRepository {
       """;
 
   private final JdbcClient jdbc;
-  private final JsonMapper mapper;
 
-  StudioAccountRepository(JdbcClient jdbc, JsonMapper mapper) {
+  StudioAccountRepository(JdbcClient jdbc) {
     this.jdbc = jdbc;
-    this.mapper = mapper;
-  }
-
-  JsonNode profile(UUID id) {
-    return mapper.readTree(
-        jdbc.sql(
-                """
-        select profile::text
-        from studio_user
-        where id = :id
-        """)
-            .param("id", id)
-            .query(String.class)
-            .single());
   }
 
   record User(

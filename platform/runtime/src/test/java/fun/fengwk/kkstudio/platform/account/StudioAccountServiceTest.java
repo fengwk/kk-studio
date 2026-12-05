@@ -18,7 +18,6 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
-import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -44,18 +43,16 @@ class StudioAccountServiceTest {
   }
 
   @Test
-  void loginPersistsOnlyTokenDigestAndReturnsUserProfile() {
+  void loginPersistsOnlyTokenDigestAndReturnsTheUser() {
     String passwordHash = hasher.encode("correct-password");
     StudioAccountRepository.User user = user("alice", passwordHash, StudioRole.ADMIN, true);
-    JsonNode profile = mock(JsonNode.class);
     when(repository.byUsername("alice")).thenReturn(Optional.of(user));
     when(repository.lockById(USER_ID)).thenReturn(Optional.of(user));
-    when(repository.profile(USER_ID)).thenReturn(profile);
 
     StudioAccountService.Login login = service.login("alice", "correct-password");
 
     assertEquals(StudioRole.ADMIN, login.user().role());
-    assertEquals(profile, login.user().profile());
+    assertEquals(USER_ID, login.user().id());
     assertEquals(43, login.token().length());
     verify(repository).deleteExpired(USER_ID);
     verify(repository).session(any(byte[].class), eq(USER_ID));
@@ -247,12 +244,10 @@ class StudioAccountServiceTest {
   @Test
   void meReturnsTheCurrentUserAndReportsDeletedAccountsAsNotFound() {
     StudioPrincipal principal = new StudioPrincipal(USER_ID, "alice", StudioRole.USER);
-    JsonNode profile = mock(JsonNode.class);
     when(repository.byId(USER_ID))
         .thenReturn(Optional.of(user("alice", "hash", StudioRole.USER, true)));
-    when(repository.profile(USER_ID)).thenReturn(profile);
 
-    assertEquals(profile, service.me(principal).profile());
+    assertEquals("alice", service.me(principal).username());
     when(repository.byId(USER_ID)).thenReturn(Optional.empty());
     assertEquals(
         DomainErrorCode.NOT_FOUND,
