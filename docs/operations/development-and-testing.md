@@ -943,8 +943,7 @@ Plugin 条目只含 `pluginId` 和普通值文本；Plugin Secret、认证信息
 它要求完整的当前系统设置，不是个人资产选择；导出不包含服务端维护的 `backendNetwork.allowedPrivateDestinations`，
 导入保留目标实例当前 allowlist。系统设置文档不含服务端 `mux_static_key`。
 
-Provider 目的地址在个人导入预检中执行 outbound preflight。ComfyUI/OpenCLI 启用配置目前 fail-closed：
-在实际 runtime outbound policy 集成前不能导入启用状态配置；停用配置可以导入。不要为绕过该限制而改写文件或手动导入。
+Provider 目的地址在个人导入预检中执行 outbound preflight；启用的 ComfyUI/OpenCLI 配置也在预检和应用时检查目的地，并在配置保存/实例装配时复验。OpenCLI 连接检查同样执行目的地校验。出站地址按共享策略检查全部 DNS 答案并固定连接到同一次解析的已校验 IP；管理员可在系统设置 `backendNetwork.allowedPrivateDestinations` 配置精确主机名或 CIDR 放行。所有相关请求均不自动跟随重定向；如有重定向目标，只检查其策略，不发起连接或转发凭据。ComfyUI/OpenCLI/Mavis API 直连；Media staging 的 GET 与预签名 Storage PUT 可直连或使用 IP 固定的 HTTP CONNECT 隧道，私网 Storage 也须获准。Media 插件的 `image.crop` 是本地处理，不发起 HTTP 请求。
 
 所有同步 API 响应禁止缓存，请求体与 YAML 不写入日志。配置 YAML 不保存 Workspace、成员分配、定时任务、Session、Thread、
 Canvas、执行历史、Blob 引用、连接租约或部署级数据库/S3 参数。需要完整恢复时使用全库备份及匹配的对象存储备份，而不是配置 YAML。

@@ -381,7 +381,8 @@ class OpenCliResponseDeadlineTest {
               OpenCliTestSettings.defaults().gptImage2(),
               OpenCliTestSettings.defaults().seedance());
       PluginCredentialAccess credentials = fakeCredentialAccess("test-api-key");
-      return new OpenCliHubClient(settings, JsonMapper.builder().build(), credentials, http);
+      return OpenCliHubClientTestFixture.client(
+          settings, JsonMapper.builder().build(), credentials, http);
     }
 
     @Override

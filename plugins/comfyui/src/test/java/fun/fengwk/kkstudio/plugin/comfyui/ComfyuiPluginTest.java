@@ -6,7 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -24,7 +28,9 @@ import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -32,7 +38,8 @@ import java.util.Set;
 /** 安装期契约：闭合 schema、唯一默认值来源、秘密与认证声明、requiredAgentNames 与实例装配边界。 */
 class ComfyuiPluginTest {
 
-  private final ComfyuiPlugin plugin = new ComfyuiPlugin();
+  private final PluginHttpClient httpClient = mock(PluginHttpClient.class);
+  private final ComfyuiPlugin plugin = new ComfyuiPlugin(httpClient);
   private final PluginConfigSchema schema = plugin.configurationSchema();
 
   @Test
@@ -234,9 +241,9 @@ class ComfyuiPluginTest {
                 config, context(Optional.empty(), Optional.of(mock(PluginPromptResources.class)))));
   }
 
-  /** 绑定 Prompt 端口后 H3 预置装配出唯一 adapter；实例 close 幂等且自有客户端被释放。 */
+  /** 绑定 Prompt 端口后 H3 预置装配出唯一 adapter；实例关闭不释放注入的宿主客户端。 */
   @Test
-  void enabledH3WorkflowWithPromptPortsAssemblesOneOwnedAdapter() {
+  void enabledH3WorkflowWithPromptPortsAssemblesOneAdapter() {
     PluginConfig config = pluginConfig(true, ComfyuiWorkflowFixtures.h3WorkflowsArray());
     PluginInstance instance =
         plugin.configure(
@@ -255,11 +262,50 @@ class ComfyuiPluginTest {
     instance.close();
   }
 
-  /** 自动配置只注册一个安装定义，不发布静态 adapter 或宿主内置 client Bean。 */
+  /**
+   * Enabling validates only the normalized origin; disabled configurations do not consult policy.
+   */
+  @Test
+  void enabledConfigurationValidatesNormalizedOriginAndDisabledConfigurationDoesNot()
+      throws Exception {
+    plugin.configure(pluginConfig(false, "[]"), context()).close();
+    verify(httpClient, never()).validate(any(URI.class));
+
+    ObjectNode settings =
+        (ObjectNode)
+            JsonValues.readTree(
+                ComfyuiWorkflowFixtures.settingsJson(
+                    true,
+                    ComfyuiWorkflowFixtures.singleWorkflowArray(
+                        ComfyuiWorkflowFixtures.directWorkflow("origin-check"))));
+    settings.put("baseUrl", "HTTP://ComfyUI.Example:8188/");
+    plugin.configure(new PluginConfig(2L, JsonValues.write(settings)), context()).close();
+    verify(httpClient).validate(URI.create("http://comfyui.example:8188"));
+  }
+
+  /** A destination policy failure is safe and has no raw cause or untrusted URL in the message. */
+  @Test
+  void enabledConfigurationWrapsDestinationFailureWithoutCause() throws Exception {
+    PluginHttpClient.DestinationException policyFailure =
+        mock(PluginHttpClient.DestinationException.class);
+    when(policyFailure.getMessage()).thenReturn("destination blocked");
+    doThrow(policyFailure).when(httpClient).validate(URI.create("http://127.0.0.1:8188"));
+
+    IllegalArgumentException failure =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> plugin.configure(pluginConfig(true, "[]"), context()));
+
+    assertEquals(
+        "ComfyUI baseUrl rejected by outbound policy: destination blocked", failure.getMessage());
+    assertNull(failure.getCause());
+  }
+
+  /** Auto configuration supplies the shared host HTTP client to the Plugin install definition. */
   @Test
   void autoConfigurationRegistersOnlyThePluginInstallDefinition() {
     ComfyuiAutoConfiguration configuration = new ComfyuiAutoConfiguration();
-    assertInstanceOf(ComfyuiPlugin.class, configuration.comfyuiPlugin());
+    assertInstanceOf(ComfyuiPlugin.class, configuration.comfyuiPlugin(httpClient));
   }
 
   private PluginConfig pluginConfig(boolean enabled, String workflowsArrayJson) {
