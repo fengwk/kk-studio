@@ -6,6 +6,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
@@ -19,10 +20,9 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSend
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessExecutionAdmissionProperties;
-import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
+import fun.fengwk.kkstudio.platform.settings.OutboundHttpConfiguration;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
-import java.net.ProxySelector;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -41,6 +41,7 @@ import java.util.concurrent.ScheduledExecutorService;
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(HarnessExecutionAdmissionProperties.class)
+@Import(OutboundHttpConfiguration.class)
 public class ModelExecutionConfiguration {
 
   @Bean(name = "modelExecutionAdmission")
@@ -48,22 +49,6 @@ public class ModelExecutionConfiguration {
   public ConcurrencyAdmission modelExecutionAdmission(
       HarnessExecutionAdmissionProperties properties) {
     return new ConcurrencyAdmission(properties.getModel());
-  }
-
-  /**
-   * Common production HTTP sender: routes must be direct and each socket is pinned to a
-   * policy-approved address.
-   */
-  @Bean(name = "modelExecutionRequestSender", destroyMethod = "close")
-  @ConditionalOnMissingBean(name = "modelExecutionRequestSender")
-  public PolicyHttpRequestSender modelExecutionRequestSender(
-      @Qualifier("systemProxySelector") ProxySelector proxySelector,
-      SystemSettingsSnapshot systemSettingsSnapshot) {
-    return new PolicyHttpRequestSender(
-        proxySelector,
-        () ->
-            new OutboundDestinationPolicy(
-                systemSettingsSnapshot.get().backendNetwork().allowedPrivateDestinations()));
   }
 
   /** 生产环境流式传输巡检专用的 daemon 调度器，随应用上下文关闭。 */

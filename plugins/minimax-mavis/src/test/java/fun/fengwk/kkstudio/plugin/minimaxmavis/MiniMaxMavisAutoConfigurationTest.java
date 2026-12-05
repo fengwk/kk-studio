@@ -2,8 +2,8 @@ package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -12,13 +12,12 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -39,10 +38,10 @@ class MiniMaxMavisAutoConfigurationTest {
   /** 自动配置只出现安装定义与无状态认证 bean；工具/缓存/执行器由实例私有，且启动完全不触碰网络传输。 */
   @Test
   void autoConfigurationBindsOnlyTheDefinitionWithoutTransportCalls() {
-    RecordingTransport recordingTransport = new RecordingTransport();
+    PluginHttpClient pluginHttpClient = mock(PluginHttpClient.class);
 
     baseRunner
-        .withBean(MavisHttpTransport.class, () -> recordingTransport)
+        .withBean(PluginHttpClient.class, () -> pluginHttpClient)
         .withConfiguration(AutoConfigurations.of(MiniMaxMavisAutoConfiguration.class))
         .run(
             context -> {
@@ -50,6 +49,7 @@ class MiniMaxMavisAutoConfigurationTest {
 
               assertThat(context).hasSingleBean(Plugin.class);
               assertThat(context).hasSingleBean(MiniMaxMavisPlugin.class);
+              assertThat(context).hasSingleBean(MavisHttpTransport.class);
 
               // PluginTool 实例贡献在 configure 阶段创建，不作为容器 bean。
               assertThat(context.getBeansOfType(PluginTool.class)).isEmpty();
@@ -59,29 +59,28 @@ class MiniMaxMavisAutoConfigurationTest {
               assertEquals(MiniMaxMavisPlugin.PLUGIN_ID, plugin.descriptor().pluginId());
 
               // 启动期断言：绝不触发任何 HTTP 传输调用（未联网启动）
-              assertTrue(
-                  recordingTransport.requests().isEmpty(),
-                  "ApplicationContext startup must not trigger any MavisHttpTransport calls");
+              verifyNoInteractions(pluginHttpClient);
             });
   }
 
   /** 其它插件已经注册不能抑制 Mavis 安装，条件退让仅针对本插件的具体类型。 */
   @Test
   void anotherPluginDoesNotSuppressTheMavisDefinition() {
-    RecordingTransport recordingTransport = new RecordingTransport();
+    PluginHttpClient pluginHttpClient = mock(PluginHttpClient.class);
     Plugin anotherPlugin = mock(Plugin.class);
     baseRunner
         .withBean("anotherPlugin", Plugin.class, () -> anotherPlugin)
-        .withBean(MavisHttpTransport.class, () -> recordingTransport)
+        .withBean(PluginHttpClient.class, () -> pluginHttpClient)
         .withConfiguration(AutoConfigurations.of(MiniMaxMavisAutoConfiguration.class))
         .run(
             context -> {
               assertThat(context).hasNotFailed();
               assertThat(context).hasSingleBean(MiniMaxMavisPlugin.class);
+              assertThat(context).hasSingleBean(MavisHttpTransport.class);
               assertThat(context.getBeansOfType(Plugin.class).values())
                   .containsExactlyInAnyOrder(
                       anotherPlugin, context.getBean(MiniMaxMavisPlugin.class));
-              assertTrue(recordingTransport.requests().isEmpty());
+              verifyNoInteractions(pluginHttpClient);
             });
   }
 
@@ -122,21 +121,6 @@ class MiniMaxMavisAutoConfigurationTest {
           List.of(MiniMaxMavisAutoConfiguration.class.getName()),
           declarations,
           "AutoConfiguration.imports must declare MiniMaxMavisAutoConfiguration exactly");
-    }
-  }
-
-  /** 记录 HTTP 请求的假传输实现。 */
-  private static final class RecordingTransport extends MavisHttpTransport {
-    private final List<MavisHttpRequest> requests = Collections.synchronizedList(new ArrayList<>());
-
-    @Override
-    public MavisHttpResponse send(MavisHttpRequest request) {
-      requests.add(request);
-      return new MavisHttpResponse(200, "{\"tools\":[]}");
-    }
-
-    public List<MavisHttpRequest> requests() {
-      return requests;
     }
   }
 }

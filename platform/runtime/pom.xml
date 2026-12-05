@@ -221,8 +221,8 @@
                                         <include>fun.fengwk.kkstudio.platform.harness.tool.gateway.RemoteToolExecution</include>
                                         <include>fun.fengwk.kkstudio.platform.catalog.tool.PluginRuntimeToolCatalogSource*</include>
                                         <include>fun.fengwk.kkstudio.platform.catalog.tool.FrozenToolBindingVerifier</include>
-                                        <include>fun.fengwk.kkstudio.platform.pluginhost.resource.PublicAddressPolicy</include>
-                                        <include>fun.fengwk.kkstudio.platform.pluginhost.resource.PublicAddressDnsResolver</include>
+                                        <include>fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver</include>
+                                        <include>fun.fengwk.kkstudio.platform.pluginhost.resource.PinnedMediaRoutePlanner</include>
                                         <include>fun.fengwk.kkstudio.platform.pluginhost.resource.HttpRemoteMediaTransport</include>
                                         <include>fun.fengwk.kkstudio.platform.persistence.PostgresqlPersistenceConfiguration</include>
                                         <include>fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnectionRows</include>
