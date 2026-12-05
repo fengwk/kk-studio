@@ -232,6 +232,20 @@ func helperMainWithSubreaper(args []string, goos string, enableSubreaper func() 
 	if code != 0 {
 		return code
 	}
+	if launch.TrackDetachedDescendants {
+		waitErr, cleanupErr := helperWaitTrackedCommand(command, ownerClosed)
+		if cleanupErr != nil {
+			publishQuietly(dir, cleanupFile, "false")
+			publishQuietly(dir, errorFile, "helper-descendant-cleanup-failure")
+			return 1
+		}
+		publishExit, err := helperPublishExit(dir, waitErr)
+		if err != nil || publishExit() != nil || publishText(dir, cleanupFile, "true") != nil {
+			publishQuietly(dir, errorFile, "helper-posix-failure")
+			return 1
+		}
+		return 0
+	}
 	waitErr := helperWaitCommand(command, ownerClosed)
 	publishExit, err := helperPublishExit(dir, waitErr)
 	if err != nil {

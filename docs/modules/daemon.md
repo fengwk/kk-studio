@@ -57,6 +57,12 @@ Temp 在 Environment 数据目录保存清单，使 Daemon 重启后能查询发
 
 二进制资源通过 [`internal/transport`](../../daemon/internal/transport/) 申请服务端票据并直接传输，不经控制消息承载字节。更新由 [`internal/update`](../../daemon/internal/update/) 负责。受管在线更新会临时暂停监管：先停止受管原生进程并拒绝新启动。若停止受管进程失败、安装器未能准备就绪，或安装器报告失败且 Daemon 仍在运行，则恢复监管；成功交接后保持暂停。监管器关闭（`Close`）后不可恢复。
 
+### LocalAgent
+
+[`LocalRuntimeHost`](../../daemon/internal/localagent/) 为每个回合启动一个单独监管的 Node 24 [bridge](../../daemon/localagent-bridge/README.md)。bridge 通过 OAR 按原生会话 ID 恢复历史。逻辑终态使回合句柄失效；只有原生监管层能独立确认进程范围退出。
+
+macOS 的原生 helper 每 200 ms 通过 sysctl 对受管根采样，以 PID 与启动时间登记已观察的后代，包括改变 session 或进程组的进程。回收需确认原 session（含其进程组）和所有已登记后代均已退出。如果脱离原 session 的后代在首次被采样前已脱离受管进程树（例如在两次采样之间完成双重 fork），helper 可能无法观察到它，退出回执不覆盖这类进程。Linux 使用 subreaper 收养，Windows 使用 Job Object。
+
 ## 受管 IDE
 
 IDE 由 Daemon 管理 code-server 进程与视图生命周期，相关代码位于 [`internal/ide`](../../daemon/internal/ide/)。IDE HTTP 请求和 WebSocket 数据经 transport 与控制连接复用转发。本地视图取消时，transport 立即让 IDE 流的写入超时，以解除流控阻塞，无需等待对端回帧；请求退出前等待已启动的期限回调结束，再释放视图租约。JavaScript 扩展位于 [`ide-extension/`](../../daemon/ide-extension/)，通过 loopback 桥接与 Daemon 通信，使用 VS Code 公共 API 管理终端、工作区、脏文档、恢复内容与窄屏布局。code-server 的 Node 运行时属于 IDE 发行文件，不承载 Daemon 逻辑。视图绑定、租约和浏览器入口见 [IDE 模块](ide.md)。

@@ -113,7 +113,8 @@ func (s *PosixSupervisor) preparePOSIXStartState(spec ProcessSpec) (string, posi
 			return "", api, launchSpec{}, nil, false, err
 		}
 	}
-	launch := launchSpec{Cwd: cwd, Args: append([]string{spec.Executable}, spec.Args...)}
+	launch := launchSpec{Cwd: cwd, Args: append([]string{spec.Executable}, spec.Args...),
+		TrackDetachedDescendants: runtime.GOOS == "darwin" && spec.TrackDetachedDescendants}
 	payload, err := json.Marshal(launch)
 	if err == nil {
 		publishLaunch := s.publishLaunch
@@ -141,7 +142,7 @@ func (s *PosixSupervisor) Start(ctx context.Context, spec ProcessSpec) (ManagedP
 		return nil, err
 	}
 	defer s.admission.finish()
-	dir, api, _, baselinePIDs, baselineKnown, err := s.preparePOSIXStartState(spec)
+	dir, api, launch, baselinePIDs, baselineKnown, err := s.preparePOSIXStartState(spec)
 	if err != nil {
 		return nil, err
 	}
@@ -194,20 +195,21 @@ func (s *PosixSupervisor) Start(ctx context.Context, spec ProcessSpec) (ManagedP
 	_ = stderrWriter.Close()
 	_ = ownerReader.Close()
 	p := &posixProcess{
-		supervisor:      s,
-		cmd:             cmd,
-		pid:             cmd.Process.Pid,
-		sid:             cmd.Process.Pid,
-		stateDir:        dir,
-		owner:           ownerWriter,
-		stdin:           stdin,
-		stdout:          stdout,
-		stderr:          stderr,
-		baselinePIDs:    baselinePIDs,
-		baselineKnown:   baselineKnown,
-		trackedSessions: make(map[int]trackedSession),
-		processGroupID:  syscall.Getpgid,
-		done:            make(chan struct{}),
+		supervisor:              s,
+		cmd:                     cmd,
+		pid:                     cmd.Process.Pid,
+		sid:                     cmd.Process.Pid,
+		stateDir:                dir,
+		owner:                   ownerWriter,
+		stdin:                   stdin,
+		stdout:                  stdout,
+		stderr:                  stderr,
+		baselinePIDs:            baselinePIDs,
+		baselineKnown:           baselineKnown,
+		trackedSessions:         make(map[int]trackedSession),
+		helperTracksDescendants: launch.TrackDetachedDescendants,
+		processGroupID:          syscall.Getpgid,
+		done:                    make(chan struct{}),
 	}
 	go func() { p.waitErr = cmd.Wait(); close(p.done) }()
 	if err := p.awaitScope(ctx); err != nil {
