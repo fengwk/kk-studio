@@ -51,6 +51,7 @@ class PostgresqlCanvasFunctionRunRepositoryIntegrationTest extends PostgresCanva
         new CanvasFunctionRun(
             running.nodeId(),
             running.requestId(),
+            running.actorUserId(),
             CanvasFunctionRunStatus.SUCCEEDED,
             running.attempt(),
             running.stage(),
@@ -67,6 +68,7 @@ class PostgresqlCanvasFunctionRunRepositoryIntegrationTest extends PostgresCanva
     return new CanvasFunctionRun(
         nodeId,
         requestId,
+        ACTOR_USER_ID,
         CanvasFunctionRunStatus.READY,
         0,
         "QUEUED",

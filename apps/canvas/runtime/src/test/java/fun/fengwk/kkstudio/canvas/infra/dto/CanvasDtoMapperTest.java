@@ -348,7 +348,7 @@ class CanvasDtoMapperTest {
 
   private static CanvasFunctionRun run(UUID nodeId, CanvasFunctionRunStatus status, String error) {
     return new CanvasFunctionRun(
-        nodeId, UUID.randomUUID(), status, 0, "render", "{}", error, NOW, NOW);
+        nodeId, UUID.randomUUID(), UUID.randomUUID(), status, 0, "render", "{}", error, NOW, NOW);
   }
 
   private static StorageBlob blob(

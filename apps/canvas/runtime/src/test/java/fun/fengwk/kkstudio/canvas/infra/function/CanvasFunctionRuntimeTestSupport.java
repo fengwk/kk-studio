@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.canvas.infra.function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,12 +42,14 @@ import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -58,7 +62,7 @@ import java.util.UUID;
 abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestSupport {
 
   static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), "function-test", StudioRole.USER);
+      new StudioPrincipal(ACTOR_USER_ID, "function-test", StudioRole.USER);
   static final String REQUEST_1 = "00000000-0000-0000-0000-000000000101";
   static final String REQUEST_2 = "00000000-0000-0000-0000-000000000102";
   static final CanvasTransform TRANSFORM = new CanvasTransform(0, 0, 100, 80);
@@ -134,6 +138,12 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
     return transactionsFor(catalogSource, clock);
   }
 
+  /** 用给定目录与 ChatSpaceAccess 构造 Runtime transactions，用于隔离资格事务行为。 */
+  CanvasFunctionRunTransactions transactionsFor(
+      PluginCanvasFunctionCatalogSource catalogSource, ChatSpaceAccess chatSpaceAccess) {
+    return buildRuntimeTransactions(catalogSource, clock, chatSpaceAccess);
+  }
+
   /** 用给定 Clock 构造 Runtime transactions，用于验证写入时间的精度契约。 */
   CanvasFunctionRunTransactions transactionsFor(Clock clock) {
     return transactionsFor(catalogSource.source(), clock);
@@ -142,6 +152,13 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
   /** 用给定 source 与 Clock 构造 Runtime transactions。 */
   CanvasFunctionRunTransactions transactionsFor(
       PluginCanvasFunctionCatalogSource catalogSource, Clock clock) {
+    return buildRuntimeTransactions(catalogSource, clock, chatSpaceAccess());
+  }
+
+  private CanvasFunctionRunTransactions buildRuntimeTransactions(
+      PluginCanvasFunctionCatalogSource catalogSource,
+      Clock clock,
+      ChatSpaceAccess chatSpaceAccess) {
     return new CanvasFunctionRunTransactions(
         canvasStore,
         resourceRepository,
@@ -154,7 +171,14 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
             resourceRepository, pinRepository, mock(CanvasBlobReleaser.class)),
         blobAccess.access(),
         clock,
-        mock(ChatSpaceAccess.class));
+        chatSpaceAccess);
+  }
+
+  private static ChatSpaceAccess chatSpaceAccess() {
+    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    when(access.visiblePlacement(any(), any(), any()))
+        .thenReturn(Optional.of(new ChatSpaceRelations.Placement(UUID.randomUUID(), null, null)));
+    return access;
   }
 
   /** 客户端从目录读到的 fingerprint 与 start 接受的完全对齐。 */

@@ -24,11 +24,13 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.PlatformAutoConfiguration;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -56,7 +58,10 @@ public class CanvasInfraTestApplication {
   /** 宿主负责成员授权；独立 Canvas 测试只验证领域事务。 */
   @Bean
   ChatSpaceAccess chatSpaceAccess() {
-    return mock(ChatSpaceAccess.class);
+    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    when(access.visiblePlacement(any(), any(), any()))
+        .thenReturn(Optional.of(new ChatSpaceRelations.Placement(UUID.randomUUID(), null, null)));
+    return access;
   }
 
   /**

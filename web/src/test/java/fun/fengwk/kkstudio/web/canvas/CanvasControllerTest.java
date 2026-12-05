@@ -640,6 +640,7 @@ class CanvasControllerTest {
     return new CanvasFunctionRun(
         NODE_2,
         REQUEST,
+        PRINCIPAL.userId(),
         CanvasFunctionRunStatus.RUNNING,
         1,
         "QUEUED",

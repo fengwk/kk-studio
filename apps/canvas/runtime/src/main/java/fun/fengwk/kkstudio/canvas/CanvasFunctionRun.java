@@ -8,6 +8,7 @@ import java.util.UUID;
 public record CanvasFunctionRun(
     UUID nodeId,
     UUID requestId,
+    UUID actorUserId,
     CanvasFunctionRunStatus status,
     int attempt,
     String stage,
@@ -19,6 +20,7 @@ public record CanvasFunctionRun(
   public CanvasFunctionRun {
     Objects.requireNonNull(nodeId, "nodeId");
     Objects.requireNonNull(requestId, "requestId");
+    Objects.requireNonNull(actorUserId, "actorUserId");
     Objects.requireNonNull(status, "status");
     if (attempt < 0) {
       throw new IllegalArgumentException("attempt must be non-negative");

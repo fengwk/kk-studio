@@ -108,6 +108,7 @@ class CanvasFunctionExecutionContextImplTest {
         new CanvasFunctionRun(
             NODE,
             REQUEST,
+            UUID.randomUUID(),
             CanvasFunctionRunStatus.RUNNING,
             1,
             "QUEUED",
@@ -118,6 +119,7 @@ class CanvasFunctionExecutionContextImplTest {
     claim =
         new ClaimedRun(
             running, new WorkClaim(running.nodeId(), 1L, LEASE, Instant.EPOCH.plusSeconds(30)));
+    when(transactions.actorEligible(CANVAS, running.actorUserId())).thenReturn(true);
     when(runs.findByNodeId(NODE)).thenReturn(Optional.of(running));
     when(runs.holdsLease(NODE, LEASE)).thenReturn(true);
   }

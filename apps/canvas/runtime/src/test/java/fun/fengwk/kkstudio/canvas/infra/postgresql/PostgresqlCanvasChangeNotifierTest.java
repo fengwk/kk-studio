@@ -4,7 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
+
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 
 import java.util.UUID;
 
@@ -12,7 +13,7 @@ import java.util.UUID;
 class PostgresqlCanvasChangeNotifierTest {
 
   private final PostgresqlCanvasChangeNotifier notifier =
-      new PostgresqlCanvasChangeNotifier(mock(JdbcClient.class));
+      new PostgresqlCanvasChangeNotifier(mock(NotificationBus.class));
 
   @Test
   void rejectsNotificationWithoutActiveTransaction() {

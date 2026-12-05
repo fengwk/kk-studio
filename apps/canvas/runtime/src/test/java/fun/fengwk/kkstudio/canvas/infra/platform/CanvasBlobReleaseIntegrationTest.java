@@ -76,6 +76,12 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
 
   @BeforeEach
   void configureReadyUploadFixture() {
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, ?)",
+        USER_ID,
+        "canvas-blob-release-test",
+        "test-only",
+        "USER");
     when(uploadOwnership.lockReady(any(UUID.class), eq(USER_ID)))
         .thenAnswer(
             invocation ->
@@ -250,11 +256,12 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
     UUID pinned = ownedResourceId(canvas.id(), source);
     jdbc.update(
         """
-        insert into canvas_function_run (node_id, request_id, status, state_json, error)
-        values (?, ?, ?, cast(? as jsonb), ?)
+        insert into canvas_function_run (node_id, request_id, actor_user_id, status, state_json, error)
+        values (?, ?, ?, ?, cast(? as jsonb), ?)
         """,
         function,
         request,
+        USER_ID,
         status.name(),
         "{\"stage\":\"" + status.name() + "\"}",
         status == CanvasFunctionRunStatus.UNKNOWN ? "external outcome unknown" : null);

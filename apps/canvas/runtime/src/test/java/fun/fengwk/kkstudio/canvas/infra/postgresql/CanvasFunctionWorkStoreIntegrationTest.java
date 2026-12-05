@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionReferencePolicy;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
@@ -243,11 +244,12 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
             jdbc.update(
                 """
                 insert into canvas_function_run (
-                    node_id, request_id, status, attempt, state_json, updated_at, created_at)
-                values (?, ?, 'READY', -1, cast(? as jsonb), ?, ?)
+                    node_id, request_id, actor_user_id, status, attempt, state_json, updated_at, created_at)
+                values (?, ?, ?, 'READY', -1, cast(? as jsonb), ?, ?)
                 """,
                 node.id(),
                 UUID.randomUUID(),
+                ACTOR_USER_ID,
                 state("QUEUED"),
                 T0,
                 T0));
@@ -388,11 +390,6 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
     ClaimedRun claim = workStore.claimNext(Duration.ofSeconds(5), UUID.randomUUID()).orElseThrow();
     Instant initialLeaseUntil = claim.work().leaseUntil();
     UUID targetResourceId = UUID.randomUUID();
-    CanvasFunctionFrozenRun frozen = mock(CanvasFunctionFrozenRun.class);
-    when(frozen.nodeId()).thenReturn(node.id());
-    when(frozen.canvasId()).thenReturn(canvasId);
-    when(frozen.requestId()).thenReturn(requestId);
-    when(frozen.outputResourceIds()).thenReturn(List.of(targetResourceId));
     CanvasFunctionAdapter adapter = mock(CanvasFunctionAdapter.class);
     CanvasFunctionDefinition definition =
         CanvasFunctionDefinition.of(
@@ -402,8 +399,21 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
                 "{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{}}"),
             CanvasResourceKind.IMAGE,
             new CanvasFunctionReferencePolicy(Set.of(CanvasResourceKind.IMAGE), 1, Map.of()));
-    when(frozen.submitted()).thenReturn(true);
-    when(frozen.submitState()).thenReturn(CanvasFunctionSubmitState.SUBMITTED);
+    CanvasFunctionFrozenRun frozen =
+        new CanvasFunctionFrozenRun(
+            canvasId,
+            node.id(),
+            "test",
+            requestId,
+            new CanvasFunctionBinding(definition),
+            CanvasJson.parseObject("{}"),
+            List.of(),
+            List.of(
+                new CanvasFunctionFrozenOutput(
+                    targetResourceId, 0, CanvasResourceKind.IMAGE, "output.png")),
+            CanvasFunctionSubmitState.SUBMITTED,
+            "SUBMITTED",
+            Map.of());
     when(adapter.functions()).thenReturn(List.of(definition));
     when(adapter.enabled()).thenReturn(true);
     when(adapter.unavailableReason()).thenReturn(null);
@@ -429,9 +439,9 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
             });
     CanvasFunctionCatalog catalog = CanvasFunctionCatalog.from(List.of(adapter));
     CanvasFunctionRunStateCodec stateCodec = mock(CanvasFunctionRunStateCodec.class);
-    when(frozen.binding()).thenReturn(new CanvasFunctionBinding(definition));
     when(stateCodec.decode(claim.run().stateJson())).thenReturn(frozen);
     CanvasFunctionRunTransactions runTransactions = mock(CanvasFunctionRunTransactions.class);
+    when(runTransactions.actorEligible(any(), any())).thenReturn(true);
     ObjectProvider<CanvasBlobResourceMaterializer> materializers = mock(ObjectProvider.class);
     when(materializers.getIfAvailable()).thenReturn(mock(CanvasBlobResourceMaterializer.class));
     CanvasFunctionRuntimeProperties properties = new CanvasFunctionRuntimeProperties();
@@ -476,9 +486,9 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
     CanvasFunctionRun unclaimed = claimed.nodeId().equals(ready.nodeId()) ? runningReady : ready;
 
     assertTrue(
-        runs.cancelActive(terminal(unclaimed, CanvasFunctionRunStatus.CANCELLED, "CANCELLED")));
+        runs.stopActive(terminal(unclaimed, CanvasFunctionRunStatus.CANCELLED, "CANCELLED")));
     assertTrue(
-        runs.cancelActive(terminal(claimed.run(), CanvasFunctionRunStatus.CANCELLED, "CANCELLED")));
+        runs.stopActive(terminal(claimed.run(), CanvasFunctionRunStatus.CANCELLED, "CANCELLED")));
     assertFalse(runs.holdsLease(claimed.nodeId(), claimed.leaseToken()));
     assertEquals(0, workRows(readyNode.id()) + workRows(runningNode.id()));
   }
@@ -635,11 +645,12 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
   /** 直接写入非 READY 行，准备终态替换与 UNKNOWN 解除的既有事实。 */
   private void insertRunRow(UUID nodeId, UUID requestId, String status) {
     jdbc.update(
-        "insert into canvas_function_run (node_id, request_id, status, attempt, state_json, error,"
-            + " updated_at, created_at) values (?, ?, ?, 0, cast(? as jsonb), ?, current_timestamp,"
+        "insert into canvas_function_run (node_id, request_id, actor_user_id, status, attempt, state_json, error,"
+            + " updated_at, created_at) values (?, ?, ?, ?, 0, cast(? as jsonb), ?, current_timestamp,"
             + " current_timestamp)",
         nodeId,
         requestId,
+        ACTOR_USER_ID,
         status,
         minimalRunState(status),
         "UNKNOWN".equals(status) ? "unknown" : null);
@@ -649,6 +660,7 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
     return new CanvasFunctionRun(
         nodeId,
         requestId,
+        ACTOR_USER_ID,
         CanvasFunctionRunStatus.READY,
         0,
         "QUEUED",
@@ -663,6 +675,7 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
     return new CanvasFunctionRun(
         current.nodeId(),
         current.requestId(),
+        current.actorUserId(),
         status,
         current.attempt(),
         stage,

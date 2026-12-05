@@ -148,9 +148,14 @@ public class PostgresqlCanvasFunctionRunRepository {
   }
 
   @Transactional
-  public boolean cancelActive(CanvasFunctionRun run) {
-    requireStatus(run, CanvasFunctionRunStatus.CANCELLED);
-    if (runStore.cancelActive(toData(run)) != 1) {
+  public boolean stopActive(CanvasFunctionRun run) {
+    if (run.status() != CanvasFunctionRunStatus.CANCELLED
+        && run.status() != CanvasFunctionRunStatus.FAILED
+        && run.status() != CanvasFunctionRunStatus.UNKNOWN) {
+      throw new IllegalArgumentException(
+          "stopped FunctionRun must be CANCELLED, FAILED or UNKNOWN");
+    }
+    if (runStore.stopActive(toData(run)) != 1) {
       return false;
     }
     canvasRunWorkQueue.delete(run.nodeId());
@@ -182,6 +187,7 @@ public class PostgresqlCanvasFunctionRunRepository {
     return new CanvasFunctionRun(
         run.getNodeId(),
         run.getRequestId(),
+        run.getActorUserId(),
         CanvasFunctionRunStatus.valueOf(run.getStatus()),
         run.getAttempt(),
         stateCodec.stage(run.getStateJson()),
@@ -195,6 +201,7 @@ public class PostgresqlCanvasFunctionRunRepository {
     CanvasFunctionRunDO data = new CanvasFunctionRunDO();
     data.setNodeId(run.nodeId());
     data.setRequestId(run.requestId());
+    data.setActorUserId(run.actorUserId());
     data.setStatus(run.status().name());
     data.setAttempt(run.attempt());
     data.setStateJson(run.stateJson());
