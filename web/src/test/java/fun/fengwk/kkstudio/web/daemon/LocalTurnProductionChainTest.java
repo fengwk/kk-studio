@@ -1,0 +1,395 @@
+package fun.fengwk.kkstudio.web.daemon;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent.ModelDelta;
+import fun.fengwk.kkstudio.harness.api.session.Session;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent.TextDelta;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
+import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
+import fun.fengwk.kkstudio.web.WebAccountTestFixture;
+import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.environment.DaemonBinary;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+/** Real Studio HTTP/Work/PostgreSQL and packaged-layout Go daemon; only the native CLI is fake. */
+@EnabledOnOs(OS.LINUX)
+@EnabledIfEnvironmentVariable(named = "KK_LOCALAGENT_PRODUCTION_TEST", matches = "1")
+class LocalTurnProductionChainTest extends WebPostgresTestSupport {
+  @LocalServerPort private int port;
+  @Autowired private JdbcTemplate jdbc;
+  @Autowired private HarnessStore store;
+  @Autowired private HarnessWorkDispatcher workers;
+  @Autowired private RealtimeEventSource realtime;
+  @Autowired private StudioNoiseKeys noise;
+  @Autowired private ObjectMapper json;
+  private final HttpClient http = HttpClient.newHttpClient();
+
+  @Test
+  void answersAndStopsFreshNativeTurnsThroughProductionRoutes(@TempDir Path files)
+      throws Exception {
+    Path repo = repositoryRoot();
+    Path cwd = Files.createDirectory(files.resolve("work"));
+    UUID environment = UUID.randomUUID();
+    UUID actor =
+        jdbc.queryForObject(
+            "select id from studio_user where username = ?",
+            UUID.class,
+            WebAccountTestFixture.ADMIN_USERNAME);
+    String token = RegistrationTokens.generate();
+    jdbc.update(
+        """
+        insert into environment(id,owner_user_id,name,daemon_config,registration_token_hash)
+        values (?,?,'Local fixture',jsonb_build_object('studioUrl', cast(? as text)),?)
+        """,
+        environment,
+        actor,
+        origin(),
+        RegistrationTokens.hash(token));
+    String agent =
+        request(
+                "/api/platform/agents",
+                """
+        {"name":"local-fixture","driver":"local","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
+        """,
+                null,
+                201)
+            .required("id")
+            .asString();
+    var root = place(actor, environment, cwd);
+    String thread = "/api/harness/threads/" + root.thread();
+    Path log = files.resolve("daemon.log");
+    Process daemon = launchDaemon(repo, files, environment, token, log);
+    var liveOutput = new CompletableFuture<ModelDelta>();
+    try (var subscription =
+        realtime.subscribe(
+            root.thread(),
+            event -> {
+              if (event instanceof ModelDelta delta && delta.delta() instanceof TextDelta) {
+                liveOutput.complete(delta);
+              }
+            },
+            () -> {})) {
+      await(
+          () -> {
+            assertTrue(daemon.isAlive(), () -> "Daemon exited before READY; see " + log);
+            return Boolean.TRUE.equals(
+                    jdbc.queryForObject(
+                        """
+          select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')
+          """,
+                        Boolean.class,
+                        environment))
+                ? Boolean.TRUE
+                : null;
+          },
+          "READY daemon");
+      workers.start();
+      String turn = start(thread, agent, root.head().toString());
+      JsonNode question = question(root.thread(), turn);
+      ModelDelta delta = liveOutput.get(10, TimeUnit.SECONDS);
+      assertEquals(UUID.fromString(turn), delta.subject().id());
+      assertEquals(new TextDelta("fixture text"), delta.delta());
+      assertEquals(
+          "fixture text",
+          request(thread, null, null, 200)
+              .required("activeAssistantOutput")
+              .required("contents")
+              .get(0)
+              .required("text")
+              .asString());
+      assertEquals("2.1.330 (Claude Code)", runtimeVersion(turn));
+      request(
+          thread + "/local-turns/" + turn + "/question",
+          json.createObjectNode()
+              .put("requestId", UUID.randomUUID().toString())
+              .put("questionId", question.required("questionId").asString())
+              .set(
+                  "answer",
+                  json.readTree(
+                      "{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"))
+              .toString(),
+          null,
+          200);
+      await(
+          () -> "REMOTE_ACKNOWLEDGED".equals(exitState(turn)) ? Boolean.TRUE : null,
+          "confirmed exit after answer");
+      assertEquals("SUCCEEDED", localFact(turn, "terminal_status"));
+      var snapshot = request(thread, null, null, 200);
+      assertTrue(snapshot.toString().contains("fixture text"));
+      String next =
+          start(thread, agent, snapshot.required("thread").required("headEntryId").asString());
+      question(root.thread(), next);
+      assertNotEquals(localFact(turn, "native_session_id"), localFact(next, "native_session_id"));
+      var stopped =
+          request(
+              thread + "/stop",
+              json.createObjectNode()
+                  .put("turnId", next)
+                  .put("stopRequestId", UUID.randomUUID().toString())
+                  .put(
+                      "expectedVersion",
+                      request(thread, null, null, 200).required("version").asString())
+                  .toString(),
+              null,
+              202);
+      assertEquals("STOPPED", stopped.required("status").asString());
+      await(
+          () -> "REMOTE_ACKNOWLEDGED".equals(exitState(next)) ? Boolean.TRUE : null,
+          "confirmed exit after Stop");
+      assertEquals("CANCELLED", localFact(next, "terminal_status"));
+    } finally {
+      workers.stop();
+      daemon.destroy();
+      if (!daemon.waitFor(15, TimeUnit.SECONDS)) {
+        daemon.descendants().forEach(ProcessHandle::destroyForcibly);
+        assertTrue(daemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
+      }
+    }
+  }
+
+  private String runtimeVersion(String turn) {
+    String parameters =
+        jdbc.queryForObject(
+            """
+        select e.payload #>> '{identity,agent,effectiveParameters}' from harness_entry e
+          join local_turn_execution l on e.id = l.turn_start_entry_id where l.id = ?
+        """,
+            String.class,
+            UUID.fromString(turn));
+    return json.readTree(parameters).path("localRuntimeVersion").asString();
+  }
+
+  private String start(String thread, String agent, String head) throws Exception {
+    return request(
+            thread + "/turns",
+            """
+        {"agentId":"%s","expectedHeadEntryId":"%s","contents":[{"type":"TEXT","text":"fixture input"}]}
+        """
+                .formatted(agent, head),
+            UUID.randomUUID().toString(),
+            200)
+        .required("turnId")
+        .asString();
+  }
+
+  private JsonNode question(UUID thread, String turn) throws Exception {
+    return await(
+        () -> {
+          for (var item :
+              request("/api/harness/interactions?rootThreadId=" + thread, null, null, 200)
+                  .required("items")) {
+            if ("LOCAL_QUESTION".equals(item.path("type").asString())
+                && turn.equals(item.path("turnId").asString())) {
+              return item;
+            }
+          }
+          return null;
+        },
+        "pending Local question");
+  }
+
+  private String exitState(String turn) {
+    return jdbc
+        .query(
+            "select state from harness_execution_exit where execution_id = ?",
+            (rs, row) -> rs.getString(1),
+            UUID.fromString(turn))
+        .stream()
+        .findFirst()
+        .orElse("");
+  }
+
+  private String localFact(String turn, String field) {
+    return jdbc.queryForObject(
+        "select to_jsonb(l) ->> ? from local_turn_execution l where id = ?",
+        String.class,
+        field,
+        UUID.fromString(turn));
+  }
+
+  private Root place(UUID actor, UUID environment, Path cwd) {
+    UUID space = UUID.randomUUID();
+    UUID session = UUID.randomUUID();
+    UUID thread = UUID.randomUUID();
+    UUID head = UUID.randomUUID();
+    var settings =
+        new BranchSettings(
+            "local-fixture",
+            new ExecutionSelection(
+                "local", "{\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\"}"));
+    store.transaction(
+        tx -> {
+          var now = tx.now();
+          tx.sessions().insert(new Session(session, "Local fixture", now));
+          tx.entries().insert(new Entry(head, session, null, new RootPayload(settings), now));
+          tx.threads()
+              .insert(
+                  new ThreadState(
+                      thread,
+                      session,
+                      null,
+                      head,
+                      Sha256.hex(thread.toString()),
+                      "main",
+                      thread,
+                      false,
+                      ThreadKind.USER,
+                      ThreadConstraints.NONE,
+                      ThreadExecutionControl.RUNNABLE,
+                      0,
+                      1,
+                      0,
+                      now,
+                      now));
+          return null;
+        });
+    jdbc.update("insert into chat_space(id,title) values (?, 'Local fixture')", space);
+    jdbc.update(
+        "insert into chat_space_member(chat_space_id,user_id,role) values (?,?,'OWNER')",
+        space,
+        actor);
+    jdbc.update(
+        """
+        insert into chat_space_item(chat_space_id,position,harness_session_id,created_by_user_id,environment_id,cwd)
+        values (?,0,?,?,?,?)
+        """,
+        space,
+        session,
+        actor,
+        environment,
+        cwd.toString());
+    return new Root(thread, head);
+  }
+
+  private Process launchDaemon(Path repo, Path files, UUID environment, String token, Path log)
+      throws Exception {
+    Path distribution = Files.createDirectory(files.resolve("distribution"));
+    Path bridge = Files.createDirectories(distribution.resolve("runtime/localagent"));
+    Path cli =
+        Files.copy(
+            repo.resolve("daemon/localagent-bridge/fake-claude.mjs"),
+            distribution.resolve("claude"));
+    Files.setPosixFilePermissions(cli, PosixFilePermissions.fromString("rwx------"));
+    Path node = Path.of(System.getenv("KK_LOCALAGENT_TEST_NODE")).toRealPath();
+    Files.createSymbolicLink(bridge.resolve("node"), node);
+    Files.copy(
+        repo.resolve("daemon/localagent-bridge/dist/bridge.mjs"), bridge.resolve("bridge.mjs"));
+    Path executable = DaemonBinary.build(repo, distribution.resolve("kk-cli"));
+    Path home = Files.createDirectory(files.resolve("home"));
+    var privateDirectory =
+        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
+    Path cards =
+        Files.createDirectory(home.resolve(".kk-studio"), privateDirectory).resolve("environments");
+    DaemonBinary.provisionCard(
+        cards,
+        new DaemonBinary.BoundCard(
+            origin(),
+            environment.toString(),
+            "Local fixture",
+            Base64.getEncoder().encodeToString(noise.publicKey()),
+            token));
+    var builder =
+        new ProcessBuilder(
+                executable.toString(),
+                "daemon",
+                "start",
+                environment.toString(),
+                "--card-root",
+                cards.toString(),
+                "--runtime-dir",
+                distribution.toString())
+            .directory(distribution.toFile())
+            .redirectErrorStream(true)
+            .redirectOutput(log.toFile());
+    builder.environment().put("HOME", home.toString());
+    builder.environment().put("PATH", distribution + ":" + node.getParent() + ":/usr/bin:/bin");
+    return builder.start();
+  }
+
+  private JsonNode request(String route, String body, String key, int status) throws Exception {
+    var request = adminRequest(URI.create(origin() + route)).timeout(Duration.ofSeconds(10));
+    if (body == null) {
+      request.GET();
+    } else {
+      request
+          .header("Content-Type", "application/json")
+          .POST(HttpRequest.BodyPublishers.ofString(body));
+    }
+    if (key != null) {
+      request.header("Idempotency-Key", key);
+    }
+    var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    assertEquals(status, response.statusCode(), () -> route + " " + response.body());
+    return json.readTree(response.body());
+  }
+
+  private String origin() {
+    return "http://127.0.0.1:" + port;
+  }
+
+  private static <T> T await(Check<T> check, String what) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(25).toNanos();
+    do {
+      T value = check.get();
+      if (value != null) {
+        return value;
+      }
+      Thread.sleep(100);
+    } while (System.nanoTime() < deadline);
+    throw new AssertionError("Timed out waiting for " + what);
+  }
+
+  private static Path repositoryRoot() {
+    for (Path path = Path.of("").toAbsolutePath(); path != null; path = path.getParent()) {
+      if (Files.isRegularFile(path.resolve("daemon/go.mod"))) {
+        return path;
+      }
+    }
+    throw new IllegalStateException("Repository root not found");
+  }
+
+  @FunctionalInterface
+  interface Check<T> {
+    T get() throws Exception;
+  }
+
+  private record Root(UUID thread, UUID head) {}
+}

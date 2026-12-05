@@ -122,7 +122,7 @@ class HarnessTurnSubmissionServiceTest {
 
   private static LocalTurnPreparation localTurns() {
     LocalTurnPreparation preparation = mock(LocalTurnPreparation.class);
-    when(preparation.prepare(any(), any(), any(), any())).thenAnswer(call -> call.getArgument(0));
+    when(preparation.prepare(any(), any())).thenAnswer(call -> call.getArgument(0));
     return preparation;
   }
 

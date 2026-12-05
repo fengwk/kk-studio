@@ -1735,6 +1735,20 @@ export interface InteractionInput {
   createdAt: number
 }
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion */
+export interface InteractionLocalQuestion {
+  type: 'LOCAL_QUESTION'
+  interactionId: string
+  threadId: string
+  sessionId: string
+  rootThreadId: string
+  source: InteractionSourceDTO
+  turnId: string
+  questionId: string
+  argumentsJson: string
+  createdAt: number
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.Approval */
 export interface InteractionApproval {
   type: 'APPROVAL'
@@ -1765,6 +1779,7 @@ export interface InteractionEnvironmentWait {
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO */
 export type InteractionDTO =
   | InteractionInput
+  | InteractionLocalQuestion
   | InteractionApproval
   | InteractionEnvironmentWait
 

@@ -3,6 +3,7 @@ import type {
   HarnessToolInputDTO,
   HarnessToolInputResultDTO,
   InteractionPageDTO,
+  LocalQuestionControllerAnswerRequest,
 } from '@/shared/api/generated/contracts'
 
 /** 查询一页待处理 Interaction（问卷等待、审批等待与环境等待合并，按 createdAt 升序）。 */
@@ -35,5 +36,16 @@ async function submitToolInput(
   })
 }
 
+function submitLocalQuestion(
+  threadId: string,
+  turnId: string,
+  body: LocalQuestionControllerAnswerRequest,
+): Promise<void> {
+  return request('POST /api/harness/threads/{threadId}/local-turns/{turnId}/question', {
+    path: { threadId, turnId },
+    body,
+  })
+}
+
 /** 交互面板与全局待处理页共用的调用入口。 */
-export const interactionService = { listInteractions, submitToolInput }
+export const interactionService = { listInteractions, submitToolInput, submitLocalQuestion }

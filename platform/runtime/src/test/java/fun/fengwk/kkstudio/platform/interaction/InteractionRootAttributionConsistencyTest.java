@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
+import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
@@ -75,7 +76,12 @@ class InteractionRootAttributionConsistencyTest {
     visibility = mock(HarnessVisibility.class);
     placementQuery = mock(HarnessPlacementQuery.class);
     queryService =
-        new InteractionQueryService(visibility, environmentService, runtimes, placementQuery);
+        new InteractionQueryService(
+            visibility,
+            environmentService,
+            runtimes,
+            placementQuery,
+            mock(LocalPendingQuestionQuery.class));
     interactionService =
         new InteractionService(runtimes, turnAuthorization, mock(PlatformTransactionManager.class));
   }

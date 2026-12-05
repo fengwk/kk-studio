@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -130,12 +131,14 @@ public final class LocalAgentDriver implements AgentDriver {
       return rejected("A Local turn requires an input message.");
     }
     var placement = identity.placement();
-    String handoff = JSON.readTree(identity.agent().effectiveParameters()).path("localHandoff").asString("");
-    String reminder = reminder(thread, identity) + (handoff.isBlank() ? "" : "\n\n" + handoff);
+    String reminder = reminder(thread, identity);
     var next = binding(thread, identity, identity.acceptedHeadEntryId(), null);
-    boolean available = JSON.readTree(identity.agent().effectiveParameters())
-        .path("localHistoryAvailable").asBoolean(false);
-    boolean reuse = previous != null && available && hasRuntimeVersion(identity) && matches(previous, next);
+    boolean available =
+        JSON.readTree(identity.agent().effectiveParameters())
+            .path("localHistoryAvailable")
+            .asBoolean(false);
+    boolean reuse =
+        previous != null && available && hasRuntimeVersion(identity) && matches(previous, next);
     var plan =
         LocalTurnPlan.newBuilder()
             .setRuntime(settings.runtime())
@@ -310,10 +313,24 @@ public final class LocalAgentDriver implements AgentDriver {
       UUID id = start.identity().turnId();
       var turn = lock ? turns.lock(id) : turns.find(id);
       if (turn.isPresent() && turn.get().endEntryId() == null) {
-        return new State(id, thread.headEntryId());
+        var journal = JSON.readTree(turn.get().frozenPlan()).path("journal");
+        return new State(
+            new GenerationProjection(
+                id,
+                anchor.id(),
+                thread.headEntryId(),
+                GenerationStatus.RUNNING,
+                1,
+                journal.path("outputSequence").asLong(0),
+                LocalTurnProjection.outputContents(journal.path("projection").asString(null)),
+                null,
+                null,
+                anchor.createdAt(),
+                thread.updatedAt(),
+                List.of()));
       }
     }
-    return new State(null, null);
+    return new State(null);
   }
 
   @Override
@@ -403,19 +420,24 @@ public final class LocalAgentDriver implements AgentDriver {
   private record Settings(
       String runtime, String model, String effort, String nativeAgent, List<String> launchArgs) {}
 
-  private record State(UUID generationId, UUID requestHeadEntryId) implements LockedDriverState {
+  private record State(GenerationProjection projection) implements LockedDriverState {
     @Override
     public DriverActivity activity() {
-      return generationId == null ? DriverActivity.NONE : DriverActivity.ACTIVE;
+      return projection == null ? DriverActivity.NONE : DriverActivity.ACTIVE;
+    }
+
+    @Override
+    public UUID generationId() {
+      return projection == null ? null : projection.generationId();
+    }
+
+    @Override
+    public UUID requestHeadEntryId() {
+      return projection == null ? null : projection.requestHeadEntryId();
     }
 
     @Override
     public UUID resultEntryId() {
-      return null;
-    }
-
-    @Override
-    public GenerationProjection projection() {
       return null;
     }
   }

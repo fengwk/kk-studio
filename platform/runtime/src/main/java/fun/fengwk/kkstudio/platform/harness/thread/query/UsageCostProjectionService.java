@@ -61,6 +61,10 @@ public class UsageCostProjectionService {
         turnSnapshot = identity == null ? null : identity.agent();
         continue;
       }
+      // The Local CLI owns its model and billing; there is no trusted Catalog selection.
+      if (turnSnapshot != null && "local".equals(turnSnapshot.driverId())) {
+        continue;
+      }
       AssistantMessageMetadata metadata = recordedMetadata(entry);
       if (metadata == null) {
         continue;

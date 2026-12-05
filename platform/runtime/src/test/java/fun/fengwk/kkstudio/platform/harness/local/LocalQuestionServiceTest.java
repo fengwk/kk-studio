@@ -41,6 +41,19 @@ class LocalQuestionServiceTest {
   }
 
   @Test
+  void refusesToPersistSecretAnswers() {
+    var secret = json("{\"questions\":[{\"id\":\"name\",\"secret\":true}]}");
+    assertThrows(
+        DomainException.class,
+        () ->
+            LocalQuestionService.validateAndCanonicalize(
+                secret, json("{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"x\"}}}")));
+    assertEquals(
+        "{\"kind\":\"declined\"}",
+        LocalQuestionService.validateAndCanonicalize(secret, json("{\"kind\":\"declined\"}")));
+  }
+
+  @Test
   void enforcesSixteenKibibyteLimit() {
     String text = "x".repeat(16 * 1024);
     JsonNode answer =

@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionSourceDTO;
+import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.EnvironmentWorkFreshness;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
@@ -50,16 +51,19 @@ public class InteractionQueryService {
   private final EnvironmentService environments;
   private final InteractionRootResolver rootResolver;
   private final HarnessPlacementQuery harness;
+  private final LocalPendingQuestionQuery localQuestions;
 
   public InteractionQueryService(
       HarnessVisibility visibility,
       EnvironmentService environments,
       ObjectProvider<HarnessRuntime> runtimes,
-      HarnessPlacementQuery harness) {
+      HarnessPlacementQuery harness,
+      LocalPendingQuestionQuery localQuestions) {
     this.visibility = visibility;
     this.environments = environments;
     this.rootResolver = new InteractionRootResolver(runtimes);
     this.harness = harness;
+    this.localQuestions = localQuestions;
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -124,6 +128,7 @@ public class InteractionQueryService {
 
     private InteractionPageDTO page() {
       scanManual();
+      scanLocal();
       scanEnvironment();
       firstItems.sort(Comparator.comparing(VisibleItem::key, ORDER));
       var dto = new InteractionPageDTO();
@@ -164,6 +169,50 @@ public class InteractionQueryService {
         }
         var last = rows.getLast();
         current = new InteractionCursor(last.createdAt(), last.invocationId());
+      }
+    }
+
+    private void scanLocal() {
+      var current = InteractionCursor.start();
+      int streamStart = firstItems.size();
+      while (true) {
+        var rows =
+            localQuestions.page(
+                principal.userId(), rootFilter, current.createdAt(), current.id(), COUNT_PAGE_SIZE);
+        if (rows.isEmpty()) {
+          return;
+        }
+        var visible =
+            visibleThreads(
+                rows.stream().map(LocalPendingQuestionQuery.Row::threadId).distinct().toList());
+        for (var row : rows) {
+          var thread = visible.get(row.threadId());
+          if (inScope(thread)) {
+            total++;
+            var key = new InteractionCursor(row.createdAt(), row.interactionId());
+            if (include(key, streamStart)) {
+              firstItems.add(
+                  new VisibleItem(
+                      key,
+                      () ->
+                          new InteractionDTO.LocalQuestion(
+                              row.interactionId().toString(),
+                              row.threadId().toString(),
+                              row.sessionId().toString(),
+                              thread.root().rootId().toString(),
+                              source(thread),
+                              row.turnId().toString(),
+                              row.questionId(),
+                              row.argumentsJson(),
+                              row.createdAt())));
+            }
+          }
+        }
+        if (rows.size() < COUNT_PAGE_SIZE) {
+          return;
+        }
+        var last = rows.getLast();
+        current = new InteractionCursor(last.createdAt(), last.interactionId());
       }
     }
 

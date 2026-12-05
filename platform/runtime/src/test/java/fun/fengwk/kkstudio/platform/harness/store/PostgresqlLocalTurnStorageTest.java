@@ -1,112 +1,87 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.threadState;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.localturn.LocalTurnRouteIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnExit;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnTerminal;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
+import fun.fengwk.kkstudio.platform.harness.local.LocalQuestionService;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 class PostgresqlLocalTurnStorageTest {
   @Test
   void replacementResumesAtCommittedCursorAndOnlyConfirmedExitClearsBusy() {
-    PostgresqlHarnessStoreFixture.reset();
-    var dataSource = PostgresqlHarnessStoreFixture.dataSource();
-    var store =
-        new PostgresqlBuiltinHarnessStore(
-            dataSource,
-            new DataSourceTransactionManager(dataSource),
-            PostgresqlHarnessStoreFixture.idGenerator(),
-            PostgresqlHarnessStoreFixture.notificationBus(dataSource),
-            List.of(PostgresqlLocalTurnStorage.factory()));
-    var jdbc = new JdbcTemplate(dataSource);
+    var store = resetStore();
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    var realtime = new ArrayList<RealtimeEvent>();
     UUID turnId = UUID.randomUUID();
     UUID node1 = UUID.randomUUID();
     UUID node2 = UUID.randomUUID();
     UUID daemon = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
-    String epoch = UUID.randomUUID().toString();
+    String epoch = "OPAQUEHOSTEPOCH";
     var env = EnvironmentId.of(UUID.randomUUID());
     seedRoute(jdbc, env, node1, daemon, generation);
     var route1 = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
-    var baseline = seedTurnBaseline(store);
+    var baseline = seedLocalTurn(store, env, turnId);
     var target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
-    var plan =
-        LocalTurnPlan.newBuilder()
-            .setRuntime("claude")
-            .setCwd("/fixture")
-            .setInput("fixture")
-            .build();
-    UUID input =
-        store.transaction(
-            tx -> {
-              tx.sessions().lockForKeyShare(baseline.sessionId());
-              var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID message = tx.nextId();
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          message,
-                          baseline.sessionId(),
-                          baseline.turnStartEntryId(),
-                          userMessagePayload(),
-                          tx.now()));
-              tx.threads().update(thread.advanceHead(message, tx.now()));
-              privateStore(tx)
-                  .insert(
-                      new LocalTurnStore.Turn(
-                          turnId,
-                          baseline.sessionId(),
-                          baseline.threadId(),
-                          baseline.turnStartEntryId(),
-                          env.value(),
-                          HarnessJson.STRICT_DECIMAL
-                              .createObjectNode()
-                              .put("protocolPlan", plan.toByteArray())
-                              .toString(),
-                          null,
-                          null,
-                          false,
-                          null,
-                          0,
-                          null,
-                          null,
-                          null));
-              tx.work().request(target, env);
-              return message;
-            });
+    UUID input = baseline.input();
     assertTrue(
         store
             .transaction(
@@ -115,7 +90,7 @@ class PostgresqlLocalTurnStorageTest {
                         .claimNext(target.type(), UUID.randomUUID(), Duration.ofMinutes(2), node2))
             .isEmpty());
     ClaimedWork stale = claim(store, target, node1);
-    var first = new PostgresqlLocalTurnJournal(store, node1);
+    var first = new PostgresqlLocalTurnJournal(store, node1, realtime::add);
     var authorization = first.prepare(stale, route1).authorization();
     first.beforeStart(stale, route1);
     first.commitEvent(
@@ -127,6 +102,13 @@ class PostgresqlLocalTurnStorageTest {
         {"type":"event","event":{"kind":"text_delta","agentPath":[],"text":"fixture result"}}
         """)
             .build());
+    assertEquals(2, realtime.size());
+    var delta = (RealtimeEvent.ModelDelta) realtime.getFirst();
+    assertEquals(turnId, delta.subject().id());
+    assertEquals(new ProviderStreamEvent.TextDelta("fixture result"), delta.delta());
+    var output = runtime(store, node1).getThreadSnapshot(baseline.threadId()).generation();
+    assertEquals(delta.sequence(), output.sequence());
+    assertEquals(List.of(new TextMessageContent("fixture result")), output.outputContents());
     UUID route2Generation = UUID.randomUUID();
     jdbc.update(
         "update environment_connection set owner_node_id = ?, route_generation = ? where environment_id = ?",
@@ -148,7 +130,7 @@ class PostgresqlLocalTurnStorageTest {
         turnId);
     var route2 = new LocalTurnRouteIdentity(env.value(), daemon.toString(), route2Generation);
     ClaimedWork replacement = claim(store, target, node2);
-    var second = new PostgresqlLocalTurnJournal(store, node2);
+    var second = new PostgresqlLocalTurnJournal(store, node2, realtime::add);
     var resumed = second.prepare(replacement, route2);
     assertEquals(authorization, resumed.authorization());
     assertEquals(epoch, resumed.epoch());
@@ -157,6 +139,15 @@ class PostgresqlLocalTurnStorageTest {
     // Run the mutation with a stale token on the valid route to exercise rollback at the final Work
     // fence.
     assertThrows(ClaimLostSignal.class, () -> second.commitEvent(stale, route2, terminal));
+    var staleDelta =
+        event(turnId, epoch, 2)
+            .setRuntimeEventJson(
+                """
+        {"type":"event","event":{"kind":"text_delta","agentPath":[],"text":"stale"}}
+        """)
+            .build();
+    assertThrows(ClaimLostSignal.class, () -> second.commitEvent(stale, route2, staleDelta));
+    assertEquals(2, realtime.size());
     var rolledBack = store.transaction(tx -> privateStore(tx).find(turnId).orElseThrow());
     assertEquals(1L, rolledBack.cursor());
     assertNull(rolledBack.endEntryId());
@@ -198,6 +189,218 @@ class PostgresqlLocalTurnStorageTest {
         store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
   }
+
+  @Test
+  void onlyOriginalActorCanAbandonLocalExecutionAndLateExitCannotRestoreBinding() {
+    var store = resetStore();
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    var env = EnvironmentId.of(UUID.randomUUID());
+    UUID turnId = UUID.randomUUID();
+    UUID node = UUID.randomUUID();
+    UUID daemon = UUID.randomUUID();
+    UUID generation = UUID.randomUUID();
+    seedRoute(jdbc, env, node, daemon, generation);
+    var fixture = seedLocalTurn(store, env, turnId);
+    UUID threadId = fixture.threadId();
+    var runtime = runtime(store, node);
+    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {});
+    var route = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
+    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
+    journal.prepare(claim, route);
+    journal.beforeStart(claim, route);
+    String epoch = UUID.randomUUID().toString();
+    journal.commitEvent(
+        claim,
+        route,
+        event(turnId, epoch, 1)
+            .setRuntimeEventJson("{\"type\":\"session\",\"nativeSessionId\":\"old\"}")
+            .build());
+    var target = runtime.findExecutionAbandonmentTarget(threadId, turnId).orElseThrow();
+    assertEquals(fixture.start(), target.turnStartEntryId());
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(threadId).orElseThrow();
+          privateStore(tx)
+              .bind(
+                  LocalAgentDriver.binding(thread, target.identity(), fixture.input(), "previous"));
+          return null;
+        });
+    long before = runtime.getThreadSnapshot(threadId).thread().version();
+    long stopped =
+        runtime.stop(new StopCommand(threadId, UUID.randomUUID(), before)).thread().version();
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).binding(threadId)).isEmpty());
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.abandonExecution(threadId, turnId, UUID.randomUUID(), target, stopped))
+            .code());
+    runtime.abandonExecution(threadId, turnId, fixture.actor(), target, stopped);
+    var abandoned = store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow());
+    assertEquals(ExecutionExitState.ABANDONED, abandoned.state());
+    assertNull(abandoned.confirmedAt());
+    assertTrue(journal.prepare(claim, route).abort());
+    assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
+    journal.commitEvent(
+        claim,
+        route,
+        event(turnId, epoch, 2).setExit(LocalTurnExit.newBuilder().setConfirmed(true)).build());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).binding(threadId)).isEmpty());
+    var confirmed = store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow());
+    assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, confirmed.state());
+    assertEquals(abandoned.abandonedAt(), confirmed.abandonedAt());
+  }
+
+  @Test
+  void pendingNativeQuestionBelongsToTheOriginalActorAndLeavesTheFeedWhenAnswerIsQueued() {
+    var store = resetStore();
+    var source = PostgresqlHarnessStoreFixture.dataSource();
+    var jdbc = new JdbcTemplate(source);
+    var env = EnvironmentId.of(UUID.randomUUID());
+    UUID turnId = UUID.randomUUID();
+    UUID node = UUID.randomUUID();
+    UUID daemon = UUID.randomUUID();
+    UUID generation = UUID.randomUUID();
+    seedRoute(jdbc, env, node, daemon, generation);
+    var fixture = seedLocalTurn(store, env, turnId);
+    var pending = new LocalPendingQuestionQuery(jdbc);
+    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {});
+    var route = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
+    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
+    journal.prepare(claim, route);
+    journal.commitEvent(
+        claim,
+        route,
+        event(turnId, UUID.randomUUID().toString(), 1)
+            .setRuntimeEventJson(
+                """
+        {"type":"question","requestId":"q-1","question":{"questions":[{"id":"name","question":"Name?","allowOther":true}]}}
+        """)
+            .build());
+    UUID zero = new UUID(0, 0);
+    var question =
+        pending.page(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();
+    assertEquals(turnId, question.turnId());
+    assertEquals("q-1", question.questionId());
+    assertTrue(pending.page(UUID.randomUUID(), null, Instant.EPOCH, zero, 1).isEmpty());
+    assertTrue(
+        pending
+            .page(fixture.actor(), null, question.createdAt(), question.interactionId(), 1)
+            .isEmpty());
+    var answerService =
+        new LocalQuestionService(
+            runtime(store, node),
+            store,
+            mock(HarnessTurnAuthorization.class),
+            new DataSourceTransactionManager(source));
+    UUID requestId = UUID.randomUUID();
+    var response =
+        HarnessJson.STRICT_DECIMAL.readTree(
+            "{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"fixture\"}}}");
+    var actor = new StudioPrincipal(fixture.actor(), "fixture", StudioRole.USER);
+    answerService.answer(
+        actor, fixture.threadId(), turnId, requestId, question.questionId(), response);
+    answerService.answer(
+        actor, fixture.threadId(), turnId, requestId, question.questionId(), response);
+    assertTrue(pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).isEmpty());
+    var answer = journal.prepare(claim, route).answer();
+    assertEquals(requestId, answer.requestId());
+    assertEquals(question.questionId(), answer.questionId());
+    assertEquals(response, HarnessJson.STRICT_DECIMAL.readTree(answer.answerJson()));
+  }
+
+  private static HarnessStore resetStore() {
+    PostgresqlHarnessStoreFixture.reset();
+    var dataSource = PostgresqlHarnessStoreFixture.dataSource();
+    return new PostgresqlBuiltinHarnessStore(
+        dataSource,
+        new DataSourceTransactionManager(dataSource),
+        PostgresqlHarnessStoreFixture.idGenerator(),
+        PostgresqlHarnessStoreFixture.notificationBus(dataSource),
+        List.of(PostgresqlLocalTurnStorage.factory()));
+  }
+
+  private static HarnessRuntime runtime(HarnessStore store, UUID node) {
+    var driver =
+        PostgresqlLocalTurnJournal.driver(store, node, ignored -> {}, env -> Optional.empty());
+    return new HarnessRuntime(store, new DriverRegistry(driver), () -> new CompactionConfig(1024));
+  }
+
+  private static Seed seedLocalTurn(HarnessStore store, EnvironmentId env, UUID turnId) {
+    var plan =
+        LocalTurnPlan.newBuilder()
+            .setRuntime("claude")
+            .setCwd("/fixture")
+            .setInput("fixture")
+            .build();
+    var settings =
+        new BranchSettings("fixture", new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
+    UUID actor = UUID.randomUUID();
+    return store.transaction(
+        tx -> {
+          UUID sessionId = tx.nextId();
+          UUID threadId = tx.nextId();
+          UUID root = tx.nextId();
+          UUID start = tx.nextId();
+          UUID input = tx.nextId();
+          var identity =
+              new TurnIdentity(
+                  turnId,
+                  actor,
+                  new TurnIdentity.AgentSnapshot(
+                      UUID.randomUUID(), actor, "1", "local", settings, "{}"),
+                  new TurnIdentity.Placement(env.value(), "/fixture"),
+                  "fixture",
+                  root);
+          tx.sessions().insert(session(sessionId));
+          tx.entries()
+              .insert(new Entry(root, sessionId, null, new RootPayload(settings), tx.now()));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      start,
+                      sessionId,
+                      root,
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT,
+                          settings,
+                          threadId,
+                          null,
+                          null,
+                          null,
+                          null,
+                          new TurnCapabilities(List.of()),
+                          identity),
+                      tx.now()));
+          tx.entries().insert(new Entry(input, sessionId, start, userMessagePayload(), tx.now()));
+          tx.threads().insert(threadState(threadId, sessionId, input, 1, 0, tx.now(), tx.now()));
+          privateStore(tx)
+              .insert(
+                  new LocalTurnStore.Turn(
+                      turnId,
+                      sessionId,
+                      threadId,
+                      start,
+                      env.value(),
+                      HarnessJson.STRICT_DECIMAL
+                          .createObjectNode()
+                          .put("protocolPlan", plan.toByteArray())
+                          .toString(),
+                      null,
+                      null,
+                      false,
+                      null,
+                      0,
+                      null,
+                      null,
+                      null));
+          tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, turnId), env);
+          return new Seed(threadId, start, input, actor);
+        });
+  }
+
+  private record Seed(UUID threadId, UUID start, UUID input, UUID actor) {}
 
   private static AgentTurnEvent.Builder event(UUID turn, String epoch, long cursor) {
     return AgentTurnEvent.newBuilder()

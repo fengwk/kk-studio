@@ -99,9 +99,10 @@ public class HarnessTurnSubmissionService {
       return probe.replay();
     }
     var selection = probe.selection();
-    var prepared = localTurns.prepare(
-        host.prepare(selection.snapshot(), selection.grant().placement()),
-        selection.grant().placement(), input.threadId(), actorId);
+    var prepared =
+        localTurns.prepare(
+            host.prepare(selection.snapshot(), selection.grant().placement()),
+            selection.grant().placement());
     return Objects.requireNonNull(
         writes.execute(
             status -> {

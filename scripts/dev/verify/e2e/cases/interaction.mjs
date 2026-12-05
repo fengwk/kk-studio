@@ -50,9 +50,16 @@ const ENVIRONMENT_WAIT_FIELDS = [
   'createdAt',
 ]
 
+const LOCAL_QUESTION_FIELDS = [
+  'type', 'interactionId', 'threadId', 'sessionId', 'rootThreadId',
+  'source', 'turnId', 'questionId', 'argumentsJson', 'createdAt',
+]
+
 /** 按判别属性返回该条目必须精确出现的字段。 */
 function interactionFields(item) {
-  return item.type === 'ENVIRONMENT_WAIT' ? ENVIRONMENT_WAIT_FIELDS : INPUT_FIELDS
+  if (item.type === 'ENVIRONMENT_WAIT') return ENVIRONMENT_WAIT_FIELDS
+  if (item.type === 'LOCAL_QUESTION') return LOCAL_QUESTION_FIELDS
+  return INPUT_FIELDS
 }
 
 /**
@@ -162,7 +169,9 @@ async function collectInteractions(ctx, { pageSize = 100, maxPages = 20, rootThr
       assertExactFields(interaction, interactionFields(interaction), 'interaction')
       const identity = interaction.type === 'ENVIRONMENT_WAIT'
         ? `environment:${interaction.rootThreadId}:${interaction.environmentId}`
-        : `invocation:${interaction.toolInvocationId}`
+        : interaction.type === 'LOCAL_QUESTION'
+          ? `local-question:${interaction.interactionId}`
+          : `invocation:${interaction.toolInvocationId}`
       assert(!seen.has(identity), `duplicate interaction across pages: ${identity}`)
       seen.add(identity)
       if (index > 0) {

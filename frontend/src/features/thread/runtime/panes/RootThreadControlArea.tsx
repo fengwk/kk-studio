@@ -6,7 +6,7 @@ import { InteractionOwnerSource } from '@/features/thread/runtime/interactions/I
 import { useRootInteractions } from '@/features/thread/runtime/interactions/root-interactions'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
-import { interactionIdentity, manualInteractions } from '@/shared/lib/interactions'
+import { interactionActionId, interactionIdentity, manualInteractions } from '@/shared/lib/interactions'
 import type {
   DialogueContent,
   DialogueMessage,
@@ -189,7 +189,7 @@ export function RootInteractionList() {
         <div key={interactionIdentity(item)} className="interaction-feed-item">
           <div className="interaction-item-body">
             <InteractionOwnerSource item={item} />
-            <InteractionCardBody item={item} onSuccess={() => removeItem(item.toolInvocationId)} />
+            <InteractionCardBody item={item} onSuccess={() => removeItem(interactionActionId(item))} />
           </div>
         </div>
       ))}

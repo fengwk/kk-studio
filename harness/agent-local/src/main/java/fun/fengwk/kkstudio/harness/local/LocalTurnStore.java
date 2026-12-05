@@ -18,7 +18,7 @@ public interface LocalTurnStore {
 
   void accept(UUID id);
 
-  void advance(UUID id, UUID epoch, long cursor, String nativeSessionId);
+  void advance(UUID id, String epoch, long cursor, String nativeSessionId);
 
   void end(UUID id, UUID endEntryId, String terminalStatus);
 
@@ -42,7 +42,7 @@ public interface LocalTurnStore {
       UUID daemonInstanceId,
       UUID routeGeneration,
       boolean accepted,
-      UUID epoch,
+      String epoch,
       long cursor,
       String nativeSessionId,
       UUID endEntryId,
