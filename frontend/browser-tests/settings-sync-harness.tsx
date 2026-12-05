@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@/styles.css'
@@ -6,21 +5,22 @@ import { useI18n, setLocale } from '@/shared/i18n'
 import { configSyncService } from '@/features/settings/config-sync-service'
 import { SyncTab } from '@/features/settings/sync/SyncTab'
 import { Button } from '@/shared/ui/controls/Button'
-import type { ConfigSyncImportCheckDTO, ConfigSyncItem } from '@/shared/api/generated/contracts'
+import type { ConfigSyncImportCheckDTO, ConfigSyncItem, ConfigSyncRef } from '@/shared/api/generated/contracts'
 
 declare global {
   interface Window {
     __syncExportRequest?: unknown
     __syncImportYaml?: string
     __syncImportAllowPartial?: boolean
-    __syncImportCredentialResets?: string[]
+    __syncImportKeepExisting?: boolean
+    __syncImportConflicts?: ConfigSyncRef[]
     __syncCheckYaml?: string
   }
 }
 
 setLocale('zh-CN')
 
-/** 预检查形态包含部分可用且影响本机凭据的情形。 */
+/** 预检查形态覆盖当前 DTO 的新增、冲突、跳过与待配置凭据结果。 */
 type PreviewMode = 'full' | 'partial' | 'credential' | 'empty' | 'fail'
 
 let previewMode: PreviewMode = 'partial'
@@ -28,30 +28,28 @@ let previewMode: PreviewMode = 'partial'
 function buildPreview(): ConfigSyncImportCheckDTO {
   if (previewMode === 'full') {
     return {
-      pluginCredentialResets: [],
       created: [{ kind: 'providers', name: 'openai' }],
-      // settings 已初始化，同一份文件只会覆盖而不会新增。
-      updated: [{ kind: 'settings', name: 'settings' }],
+      conflicts: [],
       skipped: [],
+      credentialsRequired: [],
     }
   }
   if (previewMode === 'empty') {
     return {
-      pluginCredentialResets: [],
       created: [],
-      updated: [],
+      conflicts: [],
       skipped: [{ kind: 'agents', name: 'broken', reason: 'unsupported tool' }],
+      credentialsRequired: [],
     }
   }
-  const pluginCredentialResets = previewMode === 'credential' ? ['offline-alpha', 'offline-beta'] : []
+  const credentialsRequired: ConfigSyncRef[] = previewMode === 'credential'
+    ? [{ kind: 'plugins', name: 'offline-alpha' }, { kind: 'plugins', name: 'offline-beta' }]
+    : [{ kind: 'providers', name: 'openai' }]
   return {
-    pluginCredentialResets,
-    created: [{ kind: 'providers', name: 'openai' }],
-    updated: [
-      { kind: 'models', name: 'openai/gpt-4o' },
-      ...pluginCredentialResets.map((name) => ({ kind: 'plugins' as const, name })),
-    ],
+    created: credentialsRequired,
+    conflicts: previewMode === 'partial' ? [{ kind: 'models', name: 'openai/gpt-4o' }] : [],
     skipped: [{ kind: 'agents', name: 'broken', reason: 'unsupported tool' }],
+    credentialsRequired,
   }
 }
 
@@ -78,13 +76,13 @@ const INVENTORY: ConfigSyncItem[] = [
   { kind: 'providers', name: 'openai', dependencies: [] },
   { kind: 'providers', name: 'anthropic', dependencies: [] },
   { kind: 'environments', name: 'dev-env', dependencies: [] },
-  { kind: 'settings', name: 'settings', dependencies: [] },
+  { kind: 'plugins', name: 'offline-alpha', dependencies: [] },
 ]
 
 configSyncService.getInventory = async () => ({ items: INVENTORY })
 configSyncService.exportConfig = async (items) => {
   window.__syncExportRequest = items
-  return { yaml: 'providers: []\n' }
+  return { yaml: 'format: kk-studio-user-config-v1\nproviders: []\n' }
 }
 configSyncService.checkImport = async (yaml) => {
   window.__syncCheckYaml = yaml
@@ -93,12 +91,20 @@ configSyncService.checkImport = async (yaml) => {
   }
   return buildPreview()
 }
-configSyncService.importConfig = async (yaml, allowPartial, credentialResets) => {
+configSyncService.importConfig = async (yaml, allowPartial, keepExisting, confirmedConflicts) => {
   window.__syncImportYaml = yaml
   window.__syncImportAllowPartial = allowPartial
-  window.__syncImportCredentialResets = credentialResets
+  window.__syncImportKeepExisting = keepExisting
+  window.__syncImportConflicts = confirmedConflicts
   const preview = buildPreview()
-  return { imported: [...preview.created, ...preview.updated], skipped: preview.skipped }
+  return {
+    imported: preview.created,
+    skipped: [
+      ...preview.skipped,
+      ...preview.conflicts.map((ref) => ({ ...ref, reason: 'existing configuration kept' })),
+    ],
+    credentialsRequired: preview.credentialsRequired,
+  }
 }
 
 const queryClient = new QueryClient({
@@ -107,8 +113,6 @@ const queryClient = new QueryClient({
 
 export function HarnessApp() {
   const { locale, setLocale: switchLocale } = useI18n()
-  const [dirty, setDirty] = useState(false)
-
   return (
     <QueryClientProvider client={queryClient}>
       <div style={{ padding: '24px', maxWidth: '760px', margin: '0 auto' }}>
@@ -119,13 +123,6 @@ export function HarnessApp() {
             onClick={() => switchLocale(locale === 'zh-CN' ? 'en-US' : 'zh-CN')}
           >
             Locale: {locale}
-          </Button>
-          <Button
-            id="toggle-dirty-btn"
-            variant="secondary"
-            onClick={() => setDirty((prev) => !prev)}
-          >
-            Dirty draft: {String(dirty)}
           </Button>
           <select
             id="preview-mode"
@@ -141,7 +138,7 @@ export function HarnessApp() {
             <option value="fail">fail</option>
           </select>
         </div>
-        <SyncTab reloadSettings={async () => undefined} settingsDirty={dirty} />
+        <SyncTab />
       </div>
     </QueryClientProvider>
   )

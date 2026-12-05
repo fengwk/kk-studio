@@ -5,16 +5,20 @@ import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { Select } from '@/shared/ui/controls/Select'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { TextInput } from '@/shared/ui/controls/TextInput'
+import type { DaemonMcpServerConfiguration } from '@/shared/api/generated/contracts'
 import type { McpSecretDraft } from './environment-config-codec'
+
+type McpServerSecretStatus = Pick<DaemonMcpServerConfiguration, 'secretConfigured'>
 
 const EXAMPLE = '{\n  "example": { "type": "http", "url": "https://mcp.example.com/mcp" }\n}'
 
-export function EnvironmentMcpFields({ servers, onServersChange, secrets, onSecretsChange, editing }: {
+export function EnvironmentMcpFields({ servers, onServersChange, secrets, onSecretsChange, editing, configuredServers }: {
   servers: string
   onServersChange: (value: string) => void
   secrets: McpSecretDraft[]
   onSecretsChange: (value: McpSecretDraft[]) => void
   editing: boolean
+  configuredServers?: Record<string, McpServerSecretStatus> | null
 }) {
   const { t } = useI18n()
   const nextId = useRef(0)
@@ -29,6 +33,18 @@ export function EnvironmentMcpFields({ servers, onServersChange, secrets, onSecr
       <p className="field-help">{t('ai.environment.mcp.hint')}</p>
       <TextArea aria-label={t('ai.environment.mcp.servers')} rows={5} value={servers} spellCheck={false}
         placeholder={EXAMPLE} onChange={(event) => onServersChange(event.target.value)} />
+      {Object.entries(configuredServers ?? {}).map(([serverId, server]) => {
+        const entries = Object.entries(server.secretConfigured ?? {})
+        return entries.length > 0 ? <section className="env-mcp-status" key={serverId}>
+          <h3>{t('ai.environment.mcp.secretStatus')}: {serverId}</h3>
+          <ul>
+            {entries.map(([key, configured]) => <li key={key}>
+              <code>{key}</code>
+              <span>{configured ? t('ai.environment.mcp.configured') : t('ai.environment.mcp.notConfigured')}</span>
+            </li>)}
+          </ul>
+        </section> : null
+      })}
       {secrets.map((row) => <fieldset className="env-mcp-secret" key={row.id}>
         <legend>{t('ai.environment.mcp.secret')}</legend>
         <label className="form-group">

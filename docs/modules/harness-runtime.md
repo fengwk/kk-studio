@@ -93,7 +93,7 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 - `NEW_ROOT_SESSION`：调用方预分配 Session/Thread ID，同一事务创建 Session、ROOT、Thread、Commands 与 THREAD Work；同一 `threadId` 携带相同创建哈希为精确重放，不同哈希为 `THREAD_ID_REUSED`。
 - `THREAD`：供内部调用方续写既有 Thread。精确的有序重放先于 preflight 准入；单条纯 `USER_MESSAGE` 不带游标并按锁内邮箱尾部入队，其它批次必须携带 `expectedHeadEntryId` 与 `expectedNextCommandSequence` 并精确匹配（不匹配为 `STALE_COMMAND_CURSOR`）。
 
-ChatSpace 使用 `createIdleBranch` 从已结算的回合切点派生同 Session 的分支，或使用 `createIdleFork` 将切点前的有效上下文复制到独立 Session。两个入口都不提交命令，也不移动源 Thread 的 head；新 Session 的 Fork 总是以关闭 YOLO 开始。
+内核提供 `createIdleBranch` 从已结算的回合切点派生同 Session 的分支，以及 `createIdleFork` 将切点的可见有效上下文复制到独立 Session。两个入口都不提交命令，也不移动源 Thread 的 head；新 Session 的 Fork 总是以关闭 YOLO 开始。复制通过 `VisibleHistory.sharedPayload` 排除私有 SYSTEM、原始注入和执行身份，并为目标重建历史坐标。平台在建立正式附件的目标引用边之前检查源 Session 持有边；Temp 不建立引用边。
 
 内部命令类型包括人工输入 `USER_MESSAGE`、可信调用方输入 `CUSTOM_MESSAGE`（task、自动业务、运行时注入的 `SystemReminder`）、系统通知 `NOTIFICATION` 与设置命令 `SET_EXECUTION`；Environment 不再是命令或 `BranchSettings` 字段，而由回合放置携带。`TurnPlanBuilder` 只把生效 Agent/Execution 设置冻结进 `TURN_START.settings`，不向模型注入配置提醒。约束如下：
 

@@ -12,15 +12,6 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import type { ConfigSyncImportCheckDTO } from '@/shared/api/generated/contracts'
 
 /**
- * Transitional settings-owned props retained only while F3's SettingsRoute caller is being migrated.
- * Remove this interface and the props together when F3 switches the caller.
- */
-interface SyncTabProps {
-  reloadSettings?: () => Promise<void>
-  settingsDirty?: boolean
-}
-
-/**
  * 预检查通过后待确认的导入：YAML 保留到关闭，执行失败可原样重试；
  * 读取或预检查失败不会进入该状态，因此不会在页面上留存文件内容。
  */
@@ -31,7 +22,7 @@ interface PendingImport {
 }
 
 /** 设置同步页签：只提供导入、导出两个操作。 */
-export function SyncTab(_props: SyncTabProps = {}) {
+export function SyncTab() {
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const inventoryQuery = useQuery({

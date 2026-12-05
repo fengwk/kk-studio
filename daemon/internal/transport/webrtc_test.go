@@ -36,12 +36,15 @@ func TestWebRTCNoiseFileProbe(t *testing.T) {
 			answered := make(chan error, 1)
 			carrier, err := offerWebRTC(ctx, nil, func(ctx context.Context, offer string) (string, error) {
 				go func() {
-					peer, err := answerWebRTC(ctx, nil, offer, func(answer string) error {
-						sdp <- answer
-						return nil
-					})
+					peer, err := newWebRTCCarrier(nil, 4096)
 					if err == nil {
 						defer peer.Close()
+						err = peer.answer(ctx, offer, func(answer string) error {
+							sdp <- answer
+							return nil
+						})
+					}
+					if err == nil {
 						err = webRTCTestServe(ctx, peer, auth)
 					}
 					answered <- err
@@ -57,8 +60,12 @@ func TestWebRTCNoiseFileProbe(t *testing.T) {
 				t.Fatalf("WebRTC offer: %v", err)
 			}
 			defer carrier.Close()
+			if carrier.maxMessageSize != 4096 {
+				t.Fatalf("expected 4096-byte SCTP limit, got %d", carrier.maxMessageSize)
+			}
 			session, err := mux.Dial(ctx, carrier, mux.Config{
 				Noise: &mux.NoiseConfig{StaticKey: source, PeerStatic: target.Public}, AuthPayload: secret,
+				MaxRecordSize: carrier.maxMessageSize,
 			})
 			if name != "success" {
 				var problem *mux.Error
@@ -119,6 +126,7 @@ func webRTCTestAuth(source []byte, target noise.DHKey, secret []byte, expiry tim
 }
 
 func webRTCTestServe(ctx context.Context, carrier *webRTCCarrier, auth mux.Config) error {
+	auth.MaxRecordSize = carrier.maxMessageSize
 	session, err := mux.Accept(ctx, carrier, auth)
 	if err != nil {
 		return err

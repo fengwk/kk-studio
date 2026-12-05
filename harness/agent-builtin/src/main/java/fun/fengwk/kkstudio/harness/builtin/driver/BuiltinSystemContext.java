@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 
 import java.util.List;
@@ -43,6 +44,7 @@ final class BuiltinSystemContext {
     if (thread.kind() == ThreadKind.COMPACTION) {
       return null;
     }
+    path = VisibleHistory.forExecution(path, spec.groupExecution() != null);
     if (path.requiresSystemBaseline()) {
       return baseline(spec, clientTools);
     }

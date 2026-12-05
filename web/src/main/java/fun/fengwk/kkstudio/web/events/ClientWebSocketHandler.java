@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.ClientFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.IdeUseFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.RefreshFrame;
+import fun.fengwk.kkstudio.web.events.EventFrameCodec.RelayRtcOffer;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.RelayTicketFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
 
@@ -267,7 +268,15 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         }
         String json =
             StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
-        state.handle(json, request -> issueRelay(browser, authenticated, request, sender));
+        state.handle(
+            json,
+            request -> issueRelay(browser, authenticated, request, sender),
+            offer ->
+                relays.offerRtc(
+                    browser,
+                    offer.ticketRef(),
+                    offer.offer(),
+                    answer -> sender.enqueue(codec.relayRtcAnswer(offer.ticketRef(), answer))));
       }
     } catch (EOFException | CharacterCodingException invalid) {
       if (state != null) {
@@ -527,10 +536,11 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     void handle(String payload) {
-      handle(payload, request -> {});
+      handle(payload, request -> {}, offer -> {});
     }
 
-    void handle(String payload, Consumer<RelayTicketFrame> relayIssuer) {
+    void handle(
+        String payload, Consumer<RelayTicketFrame> relayIssuer, Consumer<RelayRtcOffer> rtcOffer) {
       if (closed) {
         return;
       }
@@ -556,6 +566,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         case RefreshFrame refresh -> refresh(bindResource(refresh.resource()));
         case IdeUseFrame ideUse -> acceptIdeUse(ideUse.use());
         case RelayTicketFrame request -> relayIssuer.accept(request);
+        case RelayRtcOffer offer -> rtcOffer.accept(offer);
       }
     }
 

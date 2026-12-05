@@ -97,7 +97,7 @@ final class EventFrameCodec {
 
   /** 客户端帧：资源订阅、执行树 refresh 或完整 IDE 使用列表。 */
   sealed interface ClientFrame
-      permits SubscriptionFrame, RefreshFrame, IdeUseFrame, RelayTicketFrame {}
+      permits SubscriptionFrame, RefreshFrame, IdeUseFrame, RelayTicketFrame, RelayRtcOffer {}
 
   enum SubscriptionType {
     SUBSCRIBE,
@@ -118,6 +118,16 @@ final class EventFrameCodec {
   record RelayTicketFrame(
       UUID requestId, UUID environmentId, String publicKey, UUID chatSpaceId, FileIntent file)
       implements ClientFrame {}
+
+  record RelayRtcOffer(String ticketRef, String offer) implements ClientFrame {}
+
+  String relayRtcAnswer(String ticketRef, String answer) {
+    ObjectNode node = NODES.objectNode();
+    node.put("type", "relay-rtc-answer");
+    node.put("ticketRef", ticketRef);
+    node.put("answer", answer);
+    return write(node);
+  }
 
   String relayTicketResult(UUID requestId, Issued issued, String failure) {
     ObjectNode node = NODES.objectNode();
@@ -174,6 +184,15 @@ final class EventFrameCodec {
         yield new IdeUseFrame(parseIdeUse(node));
       }
       case "relay-ticket" -> parseRelayTicket(node);
+      case "relay-rtc-offer" -> {
+        JsonCodecSupport.requireFields(node, Set.of("type", "ticketRef", "offer"), "frame");
+        String ref = requiredText(node, "ticketRef", "frame");
+        String offer = requiredText(node, "offer", "frame");
+        if (!ref.matches("[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]") || offer.length() > 16384) {
+          throw new IllegalArgumentException("Invalid RTC offer");
+        }
+        yield new RelayRtcOffer(ref, offer);
+      }
       default -> throw new IllegalArgumentException("Unknown client frame type");
     };
   }

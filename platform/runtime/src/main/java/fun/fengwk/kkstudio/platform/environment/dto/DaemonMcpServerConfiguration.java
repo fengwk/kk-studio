@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.environment.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import lombok.ToString;
 import org.jspecify.annotations.Nullable;
@@ -21,4 +22,8 @@ public class DaemonMcpServerConfiguration {
 
   /** Persisted internally; public request binding must use mcpSecretPatch instead. */
   @ToString.Exclude @JsonIgnore private @Nullable Map<String, String> headers;
+
+  /** Owner projection, recomputed by the codec; never used to apply configuration. */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private @Nullable Map<String, Boolean> secretConfigured;
 }

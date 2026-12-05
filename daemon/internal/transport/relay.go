@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -31,6 +32,7 @@ type RelayTicket struct {
 type relayOpen struct {
 	TicketRef           string `json:"ticketRef"`
 	TargetEnvironmentID string `json:"targetEnvironmentId"`
+	RTC                 bool   `json:"rtc,omitempty"`
 }
 
 type relayRequest struct {
@@ -40,6 +42,7 @@ type relayRequest struct {
 	Operation string      `json:"operation"`
 	ExpiresAt int64       `json:"expiresAt"`
 	File      *relayFile  `json:"file"`
+	StunURLs  []string    `json:"stunUrls"`
 }
 
 type relayTarget struct {
@@ -77,7 +80,7 @@ func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, o
 	if err != nil {
 		return nil, errors.New("invalid pinned relay target key")
 	}
-	params, err := json.Marshal(relayOpen{TicketRef: ticket.TicketRef, TargetEnvironmentID: ticket.TargetEnvironmentID})
+	params, err := json.Marshal(relayOpen{TicketRef: ticket.TicketRef, TargetEnvironmentID: ticket.TargetEnvironmentID, RTC: c.control != nil})
 	if err != nil {
 		return nil, err
 	}
@@ -92,25 +95,34 @@ func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, o
 		_ = outer.Reset(mux.Cancel)
 		return nil, err
 	}
-	if len(ack) != 0 {
-		_ = outer.Reset(mux.ProtocolError)
-		return nil, errors.New("unexpected relay acknowledgement")
-	}
 	localKey, err := processNoiseKey()
 	if err != nil {
 		_ = outer.Reset(mux.InternalError)
 		return nil, err
 	}
-	inner, err := mux.Dial(ctx, outer, mux.Config{
-		Noise: &mux.NoiseConfig{StaticKey: localKey, PeerStatic: peerKey}, AuthPayload: secret,
-	})
-	if err != nil {
-		return nil, err
+	var carrier io.ReadWriteCloser = outer
+	config := mux.Config{Noise: &mux.NoiseConfig{StaticKey: localKey, PeerStatic: peerKey}, AuthPayload: secret}
+	if len(ack) != 0 {
+		var setup struct {
+			StunURLs []string `json:"stunUrls"`
+		}
+		if c.control == nil || json.Unmarshal(ack, &setup) != nil || setup.StunURLs == nil || len(setup.StunURLs) > 16 {
+			_ = outer.Reset(mux.ProtocolError)
+			return nil, errors.New("invalid relay RTC setup")
+		}
+		direct, err := c.selectRTC(ctx, outer, ticket.TicketRef, setup.StunURLs)
+		if err != nil {
+			return nil, err
+		}
+		if direct != nil {
+			carrier = direct
+			config.MaxRecordSize = direct.maxMessageSize
+		}
 	}
-	return inner, nil
+	return mux.Dial(ctx, carrier, config)
 }
 
-func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string, serveFile func(context.Context, *mux.Stream, relayRequest)) {
+func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string, serveFile func(context.Context, *mux.Stream, relayRequest), control *ControlConnection) {
 	var request relayRequest
 	params := stream.Params()
 	if stream.Type() != "relay" || stream.Priority() != relayPriority || len(params) == 0 || len(params) > 16*1024 ||
@@ -135,11 +147,29 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 	}
 	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
 	defer stop()
-	if err := stream.Accept(nil); err != nil {
+	var carrier io.ReadWriteCloser = stream
+	var limit int
+	if request.StunURLs != nil {
+		if control == nil || len(request.StunURLs) > 16 {
+			_ = stream.Reset(mux.Unauthorized)
+			return
+		}
+		direct, err := control.acceptRTC(ctx, stream, request)
+		if err != nil {
+			_ = stream.Reset(mux.Cancel)
+			return
+		}
+		if direct != nil {
+			defer direct.Close()
+			carrier = direct
+			limit = direct.maxMessageSize
+		}
+	} else if err := stream.Accept(nil); err != nil {
 		return
 	}
-	inner, err := mux.Accept(ctx, stream, mux.Config{
-		Noise: &mux.NoiseConfig{StaticKey: localKey},
+	inner, err := mux.Accept(ctx, carrier, mux.Config{
+		MaxRecordSize: limit,
+		Noise:         &mux.NoiseConfig{StaticKey: localKey},
 		Authenticate: func(_ context.Context, peer, payload []byte) ([]byte, error) {
 			if len(peer) != 32 || subtle.ConstantTimeCompare(peer, sourceKey) != 1 || len(payload) != 32 ||
 				!digestMatches(request.TicketRef, payload) || !consumeRelayTicket(request.TicketRef, request.ExpiresAt) {
