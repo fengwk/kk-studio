@@ -94,7 +94,8 @@ class RelayRouterTest {
                 callbacks,
                 Clock.systemUTC(),
                 timers,
-                new RelayTarget(connections, grants, null, Clock.systemUTC()));
+                new RelayTarget(connections, grants, null, Clock.systemUTC()),
+                null);
         String openJson =
             "{\"ticketRef\":\""
                 + TICKET_REF

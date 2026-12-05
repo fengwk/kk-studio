@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionChildSpawn;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPrompts;
+import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 
 import java.time.Instant;
@@ -61,6 +62,8 @@ public final class ModelRequestMaterializer {
   public ProviderRequest materialize(EntryPath path, ModelRequestSpec spec) {
     Objects.requireNonNull(path, "path");
     Objects.requireNonNull(spec, "spec");
+    EntryPath sourcePath = path;
+    path = VisibleHistory.forExecution(path, spec.groupExecution() != null);
     SystemContext context = path.systemContext().orElse(null);
     boolean incrementalSystem =
         spec.providerType() == ProviderType.ANTHROPIC
@@ -83,7 +86,8 @@ public final class ModelRequestMaterializer {
         systemInstruction,
         messages,
         tools,
-        cacheControl(path, spec, messages, projection.lastAssistantEntry()),
+        cacheControl(
+            path, spec, messages, path == sourcePath ? projection.lastAssistantEntry() : null),
         baselineHasClientTools);
   }
 

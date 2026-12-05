@@ -349,6 +349,7 @@ export interface ThreadModelRequestDebugData {
   cacheControl: ThreadModelRequestDebugCacheControl | null
   planningError: string | null
   frozenInvocation: ThreadModelRequestDebugFrozenInvocation | null
+  historySummary?: unknown
 }
 
 export interface ThreadModelRequestDebugTool {
@@ -384,12 +385,12 @@ interface ThreadModelRequestDebugFrozenInvocation {
 
 /**
  * Portable Thread Panel 消费的请求预览投影；不依赖 API DTO。
- * 保留的历史 Provider 请求视图按当前定义重建，notice 是服务端的如实说明。
+ * 仅展示从已记录历史派生的结构摘要。
  */
 export interface ThreadProviderRequestPreviewData {
   kind: 'HISTORICAL_REQUEST_PREVIEW'
-  providerType: string
-  modelName: string
+  providerType?: string | null
+  modelName?: string | null
   bodyByteSize: number
   bodyJson: string
   sourceHeadEntryId?: string | null

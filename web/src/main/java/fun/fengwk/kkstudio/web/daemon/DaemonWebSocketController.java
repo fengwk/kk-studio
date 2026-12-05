@@ -149,7 +149,8 @@ public final class DaemonWebSocketController {
                   timers,
                   relays,
                   router::serveDaemon,
-                  router::registerTemp);
+                  router::registerTemp,
+                  router::signalDaemon);
             } catch (Exception error) {
               log.debug("daemon Mux session ended: {}", error.toString());
               closeSocket(1011, "daemon session failed");

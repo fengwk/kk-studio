@@ -2,18 +2,20 @@ package fun.fengwk.kkstudio.web.configsync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
-
-import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,13 +26,12 @@ import java.util.UUID;
 class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   @Autowired private JdbcTemplate jdbc;
 
-  /** 创建、读取、列表、陈旧 CAS、轮换 token 与删除都以同一张完整卡片为准。 */
+  /** 创建、读取、列表、陈旧 CAS、签发绑定码与删除都以同一张完整卡片为准。 */
   @Test
-  void createReadListStaleCasRotateAndDelete() throws Exception {
+  void createReadListStaleCasIssueBindCodeAndDelete() throws Exception {
     JsonNode created = create("card-env", "  host note  ");
     String id = created.path("id").asText();
     String path = "/api/platform/environments/" + id;
-    String token = created.path("registrationToken").asText();
     assertEquals(0, created.path("version").asInt());
     assertEquals("host note", created.path("note").asText());
     assertEquals("https://studio.example.com", created.at("/daemonConfig/studioUrl").asText());
@@ -38,8 +39,8 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertEquals("http://127.0.0.1:7890", created.at("/daemonConfig/proxyUrl").asText());
     assertEquals("jdtls", created.at("/daemonConfig/lsp/servers/jdtls/command/0").asText());
     assertFalse(created.has("installConfig"));
-    assertFalse(token.isBlank());
-    assertEquals(RegistrationTokens.hash(token), storedTokenHash(id));
+    assertFalse(created.has("registrationToken"));
+    assertFalse(created.has("daemonToken"));
     assertEquals("host note", storedNote(id));
     assertEquals(0, storedVersion(id));
     JsonNode stored = storedConfig(id);
@@ -80,15 +81,14 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertEquals(beforeStale.path("daemonConfig"), afterStale.path("daemonConfig"));
     assertEquals(beforeStale.path("updatedAt"), afterStale.path("updatedAt"));
 
-    JsonNode rotated = postData(path + "/rotate-token", Map.of("expectedVersion", "1"));
-    assertEquals(2, rotated.path("version").asInt());
-    assertEquals(updated.path("note"), rotated.path("note"));
-    assertEquals(updated.path("daemonConfig"), rotated.path("daemonConfig"));
-    String rotatedToken = rotated.path("registrationToken").asText();
-    assertFalse(token.equals(rotatedToken));
-    assertEquals(RegistrationTokens.hash(rotatedToken), storedTokenHash(id));
+    JsonNode bindCode = postData(path + "/bind-codes", Map.of("expectedVersion", "1"));
+    assertFalse(bindCode.path("code").asText().isBlank());
+    assertTrue(bindCode.hasNonNull("expiresAt"));
+    assertFalse(bindCode.has("registrationToken"));
+    assertFalse(bindCode.has("daemonToken"));
+    assertEquals(1, storedVersion(id));
 
-    perform(delete(path).param("expectedVersion", "2"), 204);
+    perform(delete(path).param("expectedVersion", "1"), 204);
     assertEquals(0, countEnvironments());
   }
 
@@ -108,7 +108,6 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
             "{\"expectedVersion\":\"0\",\"daemonConfig\":{}}",
             "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"studioUrl\":42}}",
             "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\",\"lsp\":{\"servers\":[]}}}",
-            "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\",\"lsp\":{\"servers\":{}}}}",
             "{\"expectedVersion\":\"0\",\"installConfig\":{\"operatingSystem\":\"linux\"}}",
             "{\"expectedVersion\":\"0\",\"operatingSystem\":\"linux\"}",
             "{\"expectedVersion\":\" 0\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}",
@@ -116,6 +115,23 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
             "{\"expectedVersion\":\"0\",\"note\":\"bad\\u0000note\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}")) {
       perform(put(path).contentType(MediaType.APPLICATION_JSON).content(json), 400);
     }
+
+    mockMvc
+        .perform(
+            put(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\",\"lsp\":{\"servers\":{}}}}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.type").value("about:blank"))
+        .andExpect(jsonPath("$.status").value(400))
+        .andExpect(jsonPath("$.code").value("validation"))
+        .andExpect(
+            jsonPath("$.detail")
+                .value("daemonConfig.lsp.servers: must declare at least one server"))
+        .andExpect(jsonPath("$.reason").doesNotExist())
+        .andExpect(jsonPath("$.resource").doesNotExist());
 
     for (String json :
         List.of(
@@ -226,13 +242,6 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   private String storedConfigJson(String id) {
     return jdbc.queryForObject(
         "select daemon_config::text from environment where id = ?",
-        String.class,
-        UUID.fromString(id));
-  }
-
-  private String storedTokenHash(String id) {
-    return jdbc.queryForObject(
-        "select registration_token_hash from environment where id = ?",
         String.class,
         UUID.fromString(id));
   }

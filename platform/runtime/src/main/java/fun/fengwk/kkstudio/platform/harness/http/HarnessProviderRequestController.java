@@ -15,12 +15,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * 历史模型输出的 Provider 协议请求重建入口。
- *
- * <p>按当前 catalog / Provider 定义重建，不是原始发送字节；响应以历史 notice 明确声明这一点。缺失 Session 由 Runtime 的 typed 异常翻译为
- * 404，当前事实不允许精确重建统一为 409。
- */
+/** 历史模型输出的请求摘要；从可见账本读取，不构造 Provider 请求。 */
 @RestController
 @RequestMapping("/api/harness/builtin/sessions")
 public class HarnessProviderRequestController {
@@ -39,6 +34,6 @@ public class HarnessProviderRequestController {
   public HarnessProviderRequestPreviewDTO getProviderRequest(
       @PathVariable UUID sessionId, @PathVariable UUID entryId, StudioPrincipal principal) {
     visibility.requireSession(principal, sessionId);
-    return previewService.previewHistorical(sessionId, entryId);
+    return previewService.previewHistorical(principal.userId(), sessionId, entryId);
   }
 }

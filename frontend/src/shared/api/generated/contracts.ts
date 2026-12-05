@@ -42,9 +42,15 @@ export interface AgentDTO {
   nativeAgent?: string | null
   launchArgs: string[]
   archived: boolean
+  sharedSpaceCount: number
   version: string
   createdAt: number
   updatedAt: number
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentRestoreRequestDTO */
+export interface AgentRestoreRequestDTO {
+  version: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentSummaryDTO */
@@ -836,6 +842,7 @@ export interface DaemonMcpServerConfiguration {
   command?: string | null
   args?: string[] | null
   url?: string | null
+  secretConfigured?: Record<string, boolean> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem */
@@ -1351,6 +1358,7 @@ export interface HarnessModelRequestDebugDTO {
   cacheControl: HarnessModelRequestDebugCacheControlDTO | null
   planningError: string | null
   frozenInvocation: HarnessModelRequestDebugFrozenInvocationDTO | null
+  historySummary?: unknown | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.FrozenInvocationDTO */
@@ -1410,8 +1418,8 @@ export interface HarnessModelSelectionDTO {
 export interface HarnessProviderRequestPreviewDTO {
   kind: HarnessProviderRequestPreviewKind
   generatedAt: number
-  providerType: string
-  modelName: string
+  providerType?: string | null
+  modelName?: string | null
   bodyByteSize: number
   bodyJson: string
   sourceHeadEntryId?: string | null
@@ -1434,6 +1442,12 @@ export interface HarnessSessionEntryDTO {
   payload: unknown
   createdAt: number
   usageCost: HarnessUsageCostDTO | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryPageDTO */
+export interface HarnessSessionEntryPageDTO {
+  items: HarnessSessionEntryDTO[]
+  nextCursor: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessStoppedThreadReceiptDTO */
@@ -3168,6 +3182,11 @@ export interface ApiRoutes {
     query: { cursor?: string; limit?: number; rootThreadId?: string }
     response: InteractionPageDTO
   }
+  'GET /api/harness/sessions/{sessionId}/entries': {
+    path: { sessionId: string }
+    query: { cursor?: string; limit?: number }
+    response: HarnessSessionEntryPageDTO
+  }
   'GET /api/harness/sessions/{sessionId}/resources/{resourceId}': {
     path: { resourceId: string; sessionId: string }
     query: { download?: boolean }
@@ -3492,6 +3511,11 @@ export interface ApiRoutes {
   }
   'POST /api/platform/agents': {
     body: AgentCreateDTO
+    response: AgentDTO
+  }
+  'POST /api/platform/agents/{agentId}/restore': {
+    path: { agentId: string }
+    body: AgentRestoreRequestDTO
     response: AgentDTO
   }
   'POST /api/platform/agents/{name}/archive': {

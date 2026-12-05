@@ -38,6 +38,9 @@ type Config struct {
 	AuthPayload  []byte
 	Authenticate func(ctx context.Context, peerStatic, payload []byte) ([]byte, error)
 	Clock        Clock
+	// MaxRecordSize is the outbound carrier limit including the two-byte prefix.
+	// Zero uses the full Mux record limit.
+	MaxRecordSize int
 }
 
 // Dial starts a session as initiator and waits for setup, including AUTH_ACK.
@@ -109,8 +112,9 @@ func (w *webSocketCarrier) Write(p []byte) (int, error) {
 func (w *webSocketCarrier) Close() error { return w.conn.CloseNow() }
 
 type wire struct {
-	conn       io.ReadWriteCloser
-	send, recv *noise.CipherState
+	conn          io.ReadWriteCloser
+	send, recv    *noise.CipherState
+	maxRecordSize int
 }
 
 func (w wire) read() (Frame, error) {
@@ -128,9 +132,21 @@ func (w wire) read() (Frame, error) {
 	return DecodeFrame(body)
 }
 
+func (w wire) maxFramePayload() int {
+	limit := maxRecordSize + 2
+	if w.maxRecordSize != 0 {
+		limit = min(limit, w.maxRecordSize)
+	}
+	limit -= 2 + frameHeaderSize
+	if w.send != nil {
+		limit -= 16
+	}
+	return limit
+}
+
 func (w wire) check(f Frame) error {
-	if w.send != nil && len(f.Payload) > maxRecordSize-frameHeaderSize-16 {
-		return protocolError("frame exceeds Noise record size limit")
+	if len(f.Payload) > w.maxFramePayload() {
+		return protocolError("frame exceeds carrier record limit")
 	}
 	return validateFrame(f)
 }
@@ -153,7 +169,11 @@ func (w wire) write(f Frame) error {
 }
 
 func connect(ctx context.Context, conn io.ReadWriteCloser, cfg Config, initiator bool) (*Session, error) {
-	w := wire{conn: conn}
+	w := wire{conn: conn, maxRecordSize: cfg.MaxRecordSize}
+	if cfg.MaxRecordSize != 0 && (cfg.MaxRecordSize <= 2+frameHeaderSize || cfg.Noise != nil && cfg.MaxRecordSize < 98) {
+		_ = conn.Close()
+		return nil, errors.New("mux: carrier record limit is too small")
+	}
 	clock := cfg.Clock
 	if clock == nil {
 		clock = systemClock{}

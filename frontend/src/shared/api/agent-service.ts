@@ -108,6 +108,12 @@ function createAgentService(catalogRequest: CatalogRequester = request) {
         query: { expectedVersion },
       }),
 
+    restoreAgent: (agentId: string, version: string): Promise<AgentDTO> =>
+      catalogRequest('POST /api/platform/agents/{agentId}/restore', {
+        path: { agentId },
+        body: { version },
+      }),
+
   }
 }
 

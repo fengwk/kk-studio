@@ -319,6 +319,148 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.reason").value("INVALID_CREDENTIALS"));
   }
 
+  /** MCP owner HTTP responses expose configured state only and retain versioned clear semantics. */
+  @Test
+  void mcpSecretsAreOwnerScopedAndNeverReturnedByHttp() throws Exception {
+    MvcResult admin = login(ADMIN, PASSWORD);
+    Cookie adminCookie = admin.getResponse().getCookie("studio_session");
+    String suffix = UUID.randomUUID().toString().substring(0, 8);
+    String username = "mcp-owner-" + suffix;
+    createUser(adminCookie, username, "USER");
+    Cookie ownerCookie = login(username, "password-123").getResponse().getCookie("studio_session");
+    String environmentSecret = "mcp-env-secret-" + suffix;
+    String headerSecret = "mcp-header-secret-" + suffix;
+    String configJson =
+        mapper.writeValueAsString(
+            Map.of(
+                "studioUrl",
+                "https://studio.example.test",
+                "mcpServers",
+                Map.of(
+                    "local", Map.of("type", "stdio", "command", "mcp-server"),
+                    "remote", Map.of("type", "http", "url", "https://mcp.example.test/mcp"))));
+    String createJson =
+        mapper.writeValueAsString(
+            Map.of(
+                "name",
+                "mcp-env-" + suffix,
+                "daemonConfig",
+                mapper.readTree(configJson),
+                "mcpSecretPatch",
+                Map.of(
+                    "local",
+                    Map.of(
+                        "env",
+                        Map.of(
+                            "API_TOKEN", Map.of("operation", "SET", "value", environmentSecret))),
+                    "remote",
+                    Map.of(
+                        "headers",
+                        Map.of(
+                            "Authorization", Map.of("operation", "SET", "value", headerSecret))))));
+    MvcResult createdResult =
+        mvc.perform(
+                post("/api/platform/environments")
+                    .with(origin())
+                    .cookie(ownerCookie)
+                    .contentType("application/json")
+                    .content(createJson))
+            .andExpect(status().isCreated())
+            .andReturn();
+    String createdBody = createdResult.getResponse().getContentAsString();
+    assertMcpValuesNotReturned(createdBody, environmentSecret, headerSecret);
+    JsonNode created = mapper.readTree(createdBody);
+    String id = created.path("id").asText();
+    String path = "/api/platform/environments/" + id;
+    assertEquals(0, created.path("version").asInt());
+    assertEquals(
+        "https://mcp.example.test/mcp", created.at("/daemonConfig/mcpServers/remote/url").asText());
+    assertTrue(
+        created.at("/daemonConfig/mcpServers/local/secretConfigured/env.API_TOKEN").asBoolean());
+    assertTrue(
+        created
+            .at("/daemonConfig/mcpServers/remote/secretConfigured/headers.Authorization")
+            .asBoolean());
+
+    MvcResult readResult =
+        mvc.perform(get(path).cookie(ownerCookie)).andExpect(status().isOk()).andReturn();
+    String readBody = readResult.getResponse().getContentAsString();
+    assertMcpValuesNotReturned(readBody, environmentSecret, headerSecret);
+    JsonNode read = mapper.readTree(readBody);
+    assertEquals(created.path("daemonConfig"), read.path("daemonConfig"));
+    MvcResult adminRead =
+        mvc.perform(get(path).cookie(adminCookie)).andExpect(status().isNotFound()).andReturn();
+    assertMcpValuesNotReturned(
+        adminRead.getResponse().getContentAsString(), environmentSecret, headerSecret);
+    String persistedBeforeClear =
+        jdbc.sql("select daemon_config::text from environment where id = :id")
+            .param("id", UUID.fromString(id))
+            .query(String.class)
+            .single();
+    assertTrue(persistedBeforeClear.contains(environmentSecret));
+    assertTrue(persistedBeforeClear.contains(headerSecret));
+
+    String clearJson =
+        mapper.writeValueAsString(
+            Map.of(
+                "expectedVersion",
+                "0",
+                "daemonConfig",
+                mapper.readTree(configJson),
+                "mcpSecretPatch",
+                Map.of(
+                    "remote",
+                    Map.of("headers", Map.of("Authorization", Map.of("operation", "CLEAR"))))));
+    MvcResult clearedResult =
+        mvc.perform(
+                put(path)
+                    .with(origin())
+                    .cookie(ownerCookie)
+                    .contentType("application/json")
+                    .content(clearJson))
+            .andExpect(status().isOk())
+            .andReturn();
+    String clearedBody = clearedResult.getResponse().getContentAsString();
+    assertMcpValuesNotReturned(clearedBody, environmentSecret, headerSecret);
+    JsonNode cleared = mapper.readTree(clearedBody);
+    assertEquals(1, cleared.path("version").asInt());
+    assertTrue(
+        cleared.at("/daemonConfig/mcpServers/local/secretConfigured/env.API_TOKEN").asBoolean());
+    assertTrue(cleared.at("/daemonConfig/mcpServers/remote/secretConfigured").isEmpty());
+
+    MvcResult staleResult =
+        mvc.perform(
+                put(path)
+                    .with(origin())
+                    .cookie(ownerCookie)
+                    .contentType("application/json")
+                    .content(clearJson))
+            .andExpect(status().isConflict())
+            .andReturn();
+    assertMcpValuesNotReturned(
+        staleResult.getResponse().getContentAsString(), environmentSecret, headerSecret);
+    String persisted =
+        jdbc.sql("select daemon_config::text from environment where id = :id")
+            .param("id", UUID.fromString(id))
+            .query(String.class)
+            .single();
+    assertTrue(persisted.contains(environmentSecret));
+    assertFalse(persisted.contains(headerSecret));
+    MvcResult afterStale =
+        mvc.perform(get(path).cookie(ownerCookie)).andExpect(status().isOk()).andReturn();
+    String afterStaleBody = afterStale.getResponse().getContentAsString();
+    assertMcpValuesNotReturned(afterStaleBody, environmentSecret, headerSecret);
+    assertEquals(cleared.path("version"), mapper.readTree(afterStaleBody).path("version"));
+    assertEquals(
+        cleared.path("daemonConfig"), mapper.readTree(afterStaleBody).path("daemonConfig"));
+  }
+
+  private static void assertMcpValuesNotReturned(String response, String... secretValues) {
+    for (String secretValue : secretValues) {
+      assertFalse(response.contains(secretValue));
+    }
+  }
+
   @Test
   void concurrentAdminDemotionsNeverRemoveLastAdministrator() throws Exception {
     MvcResult admin = login(ADMIN, PASSWORD);
