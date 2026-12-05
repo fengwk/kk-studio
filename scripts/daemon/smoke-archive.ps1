@@ -3,7 +3,8 @@ param([Parameter(Mandatory = $true)][string] $Archive)
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) { throw "archive not found: $Archive" }
 $name = [IO.Path]::GetFileName($Archive)
-if ($name -notmatch '^kk-cli-v[0-9A-Za-z._+-]+-windows-amd64\.tar\.gz$') { throw "unexpected archive name: $name" }
+if ($name -notmatch '^kk-cli-v([0-9A-Za-z._+-]+)-windows-amd64\.tar\.gz$') { throw "unexpected archive name: $name" }
+$expectedVersion = $Matches[1]
 $tarPath = Join-Path $env:SystemRoot 'System32\tar.exe'
 if (-not (Test-Path -LiteralPath $tarPath -PathType Leaf)) {
     $tarPath = (Get-Command tar.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
@@ -33,6 +34,8 @@ try {
         }
         & $node $probe
         if ($LASTEXITCODE -ne 0) { throw 'bundled code-server runtime smoke failed' }
+        & $node (Join-Path $PSScriptRoot 'smoke-localagent.mjs') $temp $expectedVersion
+        if ($LASTEXITCODE -ne 0) { throw 'bundled LocalAgent runtime smoke failed' }
     }
     finally {
         foreach ($variable in $savedEnv.Keys) {
@@ -40,7 +43,7 @@ try {
         }
     }
     $version = & $binary --version
-    if ($LASTEXITCODE -ne 0 -or $version -notmatch '^kk-cli [0-9A-Za-z._+-]+$') { throw 'kk-cli --version failed' }
+    if ($LASTEXITCODE -ne 0 -or $version -cne "kk-cli $expectedVersion") { throw 'kk-cli --version failed' }
     Write-Output "archive smoke ok: $name ($version)"
 }
 finally {

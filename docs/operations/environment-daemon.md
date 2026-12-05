@@ -64,14 +64,14 @@ kk-cli daemon bind --studio https://studio.example.com --env <environment-uuid>
 bash install.sh install --env <UUID> --version <version>
 bash install.sh update --env <UUID> --version <version>
 bash install.sh status --env <UUID>
-bash install.sh uninstall --env <UUID>
+bash install.sh uninstall --env <UUID> [--delete-card-data]
 bash install.sh help
 
 # Windows（PS 5.1 与 PS7 参数一致）
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 install -Env <UUID> -Version <version>
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 update -Env <UUID> -Version <version>
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 status -Env <UUID>
-powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 uninstall -Env <UUID>
+powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 uninstall -Env <UUID> [-DeleteCardData]
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 help
 ```
 
@@ -87,10 +87,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 help
 
 安装器沿用现有运行时发行版、安装锁、服务停止与更新流程；它按已绑定卡片 UUID 管理目标，不接收配置文件或 token 文件 envelope。绑定与重绑由用户通过 `kk-cli daemon bind --studio <origin> --env <uuid>` 执行，与发行版安装/更新分开。
 
-1. 检查系统服务管理器、卡片 UUID 与受管服务归属；已存在的非受管同名服务在下载或写入前拒绝。
-2. 下载并校验目标版本的发行归档、平台清单与 `kk-cli` 版本。归档包含 `kk-cli`、受管 code-server 运行时、IDE 扩展、运行时清单与法律文件；下载与解包使用安装操作的暂存区。
+1. 检查系统服务管理器、卡片 UUID 与受管服务归属。发现 `~/.kk-studio/daemon.json` 或 `~/.kk-studio/daemon.token` 等旧全局安装基线时拒绝操作，保留原文件供人工处理；同名非受管服务也不会被覆盖。
+2. 下载并按发行版 SHA256 校验完整归档，检查清单与 `kk-cli` 版本。归档包含 `kk-cli`、受管 code-server 及其 Node 24、LocalAgent bridge、IDE 扩展、运行时清单与法律文件；下载与解包使用安装操作的暂存区。
 3. 取得该卡片的安装操作锁，停止受管服务并确认 Daemon 已退出，再替换发行目录与服务定义。服务按 UUID 启动 `kk-cli daemon start <uuid>`。
-4. `install` / `update` 后启动服务并验证本机进程；运行时配置与凭据保持在卡片目录。
+4. `install` / `update` 后启动服务并验证本机进程；配置、凭据及用户数据保留在卡片目录。Unix 安装器将 `~/.local/bin/kk-cli` 链接到受管发行目录，Windows 将程序目录加入当前用户 PATH。
 
 发行归档中的 code-server 已在[打包时](development-and-testing.md#daemon-安装与发行归档回归)从经校验的固定上游资产派生；安装器不在宿主重新应用主题或下载上游包。具体恢复与失败处理沿用安装器的当前版本行为，操作命令以安装器 `help` 为准。
 
@@ -433,14 +433,11 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
   目录与安装器、归档、runner、ready/permit 标记在完成或失败后由独立作业清理，不保留
   `updates/<operationId>-*`、`install.log` 或历史目录。服务仍在运行时安装失败会发送安全的失败回执；
   旧 Daemon 已退出时不承诺通过控制通道回报，卡片会离线，本地保留最近结果。
-- 受管在线更新通过已认证的控制连接下发；不能使用受管更新时，需重新覆盖安装。
+- 受管在线更新通过已认证的控制连接下发；不能使用受管更新时，可在宿主手动更新。
 
-### 覆盖安装
+### 手动更新
 
-需要重新引导时，在卡片上重新“安装 / 覆盖”并复制命令，在目标主机执行。安装器先校验新发行归档、
-配置信封与安装输入，再停止受管服务，发布新程序、配置与 token 并重启服务。配置与凭据以本次脚本为
-新引导缓存，随后仍从 Studio 对账最新配置；数据目录、技能与用户数据保留，重新 `READY` 后才继续正常
-使用。重启会中断在途工具调用，已经发生的命令副作用不回滚。
+受管安装无法从 Web 更新时，在宿主上使用相应平台的安装器和明确的目标版本运行 `update`。安装器先校验归档并检查现有卡片，再停服务、替换发行目录并重启；不写入新配置或 token，也不删除技能和用户数据。重新 `READY` 后可继续使用。重启会中断在途工具调用，已经发生的命令副作用不回滚。
 
 ## 本地 IDE 草稿恢复
 
@@ -472,9 +469,9 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
 
 ## 卸载与数据保留
 
-`uninstall` 停止服务、删除受管服务定义与本卡片的程序发行目录，**保留绑定卡片文件、`ide/`、日志、`last-operation.json` 与其它用户数据**。在 Linux 上，确认
-受管服务已停止并释放运行锁后，先通过 systemd 取消该卡片服务的自动启动，再删除服务定义和程序。
-若禁用失败，卸载失败并保留定义和程序，修正后可重试。
+`uninstall` 停止服务并移除本卡片的受管服务定义、程序发行目录和对应 PATH 入口。**默认保留**绑定文件、`ide/`、日志与其它用户数据；Studio 生成的卸载命令采用此模式。在 Linux 上，服务退出并释放运行锁后，安装器先禁用自动启动，再删除定义和程序；禁用失败时可以修正后重试。
+
+如确认不再需要本机卡片数据，在卸载时显式传入 `--delete-card-data`（Unix）或 `-DeleteCardData`（Windows）。安装器只清理该 UUID 的卡片目录，保留锁文件和 `last-operation.json`；此操作需要现有的受管程序来取得操作锁，不会清理其他卡片。
 
 卸载是幂等的：服务定义已经缺失但程序仍残留时继续清理程序；两者都不存在时报告未安装并保留数据。
 在 Linux 上，缺少受管服务定义时不尝试清理残留的启用链接。卸载不删除 Studio Environment 记录；
@@ -512,7 +509,7 @@ Unix 若只剩 `.work/previous-lib` 而 `lib/` 缺失，先按上文重试更新
 | `该环境的另一个安装操作正在执行` | 同一卡片已有 install/update/uninstall 持锁；等待其结束，不要删除锁文件 |
 | `服务停止后仍持有运行锁` | 目标进程未在窗口内退出；检查进程与日志后重试，不放宽检查、不强行删锁 |
 | 卡片文件权限失败 | Unix 确认卡片目录与文件属主权限；Windows 检查当前用户 ACL。不要手工放宽私有卡片权限 |
-| `服务启动失败` / `start-limit-hit` | 查看服务状态与本次启动日志，先处理退出原因；覆盖安装会清除旧失败计数，无需放宽启动限流 |
+| `服务启动失败` / `start-limit-hit` | 查看服务状态与本次启动日志，先处理退出原因；重新运行安装器会清除旧失败计数，无需放宽启动限流 |
 | 服务存活但未 READY | 核对 studioUrl、token、网络与代理；Linux 看 journal，macOS 看卡片日志，Windows 用前台复现 |
 | 配置状态显示“应用失败” | 按错误中的字段与规则修正卡片配置后重新保存；恢复网络可达性不能替代配置修正 |
 | LSP 显示未安装或查询失败 | 检查卡片 `lsp` JSON、登录环境中的程序路径（改登录配置后重新保存卡片或重启 Daemon）、服务器依赖与项目根；read header 的 supported 只证明配置/程序发现，不证明服务器能初始化 |

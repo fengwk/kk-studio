@@ -150,6 +150,7 @@ jobs:
           set -euo pipefail
           for platform in ${RELEASE_PLATFORMS}; do
             scripts/daemon/prepare-release.sh "${RELEASE_TAG}" "${platform%-*}" "${platform#*-}"
+            (cd "${RELEASE_ROOT}/${platform}" && sha256sum --check "kk-cli-${RELEASE_TAG}-${platform}.tar.gz.sha256")
           done
 
       - name: Upload staged release archives

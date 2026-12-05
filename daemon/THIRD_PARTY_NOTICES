@@ -1,7 +1,7 @@
 # Third-Party Notices
 
-The Daemon distribution includes the Daemon, the managed `fengwk/code-server` runtime,
-and the JavaScript IDE extension. The Daemon executable is built with `CGO_ENABLED=0`.
+The Daemon distribution includes `kk-cli` (built with `CGO_ENABLED=0`), the managed
+`fengwk/code-server` runtime, the JavaScript IDE extension, and the LocalAgent bridge.
 
 Go modules are listed with pinned versions in `go.mod` and retain their license files at their
 source repositories. Direct modules include:
@@ -20,7 +20,9 @@ source repositories. Direct modules include:
 - `go.yaml.in/yaml/v3` — Apache-2.0 and MIT (see the [upstream license](https://github.com/yaml/go-yaml/blob/v3.0.6/LICENSE) for the files covered by each)
 - `golang.org/x/image`, `golang.org/x/net`, `golang.org/x/sys`, `golang.org/x/text` — BSD 3-Clause
 - `google.golang.org/protobuf` — BSD 3-Clause
-- `fengwk/code-server` and its bundled Node.js — MIT
+- `fengwk/code-server` — MIT; its bundled Node.js is used by both code-server and LocalAgent.
+  The Node.js license and bundled-component notices are in `runtime/localagent/LICENSE.node`;
+  `runtime-manifest.json` records the Node version and the pinned code-server source.
 
 The LocalAgent bridge bundle includes `@botiverse/oar` 0.144.0 (Open Agent Runtime,
 Copyright 2026 Botiverse, Apache-2.0) and JavaScript dependencies locked in

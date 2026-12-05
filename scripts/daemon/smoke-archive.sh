@@ -10,6 +10,8 @@ name=${archive##*/}
 [[ $name =~ ^kk-cli-v[0-9A-Za-z._+-]+-(linux|macos)-(amd64|arm64)\.tar\.gz$ ]] ||
   fail "unexpected archive name: $name"
 platform=${BASH_REMATCH[1]}-${BASH_REMATCH[2]}
+expected_version=${name#kk-cli-v}
+expected_version=${expected_version%-"$platform".tar.gz}
 case "$(uname -s)" in Linux) host=linux ;; Darwin) host=macos ;; *) fail 'unsupported smoke host' ;; esac
 case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail 'unsupported smoke architecture' ;; esac
 [ "$platform" = "$host-$arch" ] || fail "archive $platform does not match host $host-$arch"
@@ -33,10 +35,13 @@ done
 code_server="$tmp/runtime/code-server"
 node="$code_server/lib/node"
 [ -x "$node" ] || fail 'archive is missing executable bundled Node'
+script_dir=$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 probe="$code_server/lib/vscode/.kk-studio-smoke-runtime.mjs"
-cp -- "$(dirname -- "${BASH_SOURCE[0]}")/smoke-runtime.mjs" "$probe"
+cp -- "$script_dir/smoke-runtime.mjs" "$probe"
 env -u NODE_OPTIONS -u NODE_PATH -u npm_config_arch "$node" "$probe" || fail 'bundled code-server runtime smoke failed'
-version=$($binary --version 2>&1) || fail 'daemon --version failed'
+env -u NODE_OPTIONS -u NODE_PATH "$node" "$script_dir/smoke-localagent.mjs" "$tmp" "$expected_version" || fail 'bundled LocalAgent runtime smoke failed'
+version=$("$binary" --version 2>&1) || fail 'daemon --version failed'
 [[ $version =~ ^kk-cli\ [0-9A-Za-z._+-]+$ ]] || fail "unexpected daemon version output: $version"
-$binary --help >/dev/null || fail 'kk-cli --help failed'
+[ "$version" = "kk-cli $expected_version" ] || fail 'daemon version does not match archive name'
+"$binary" --help >/dev/null || fail 'kk-cli --help failed'
 echo "archive smoke ok: $name ($version)"
