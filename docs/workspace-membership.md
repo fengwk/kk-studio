@@ -12,7 +12,8 @@
 | 列出我的空间 | 仅返回当前登录用户有成员行的空间；管理员也一样 |
 | 打开目录、对话、画布、查看待办和历史；创建、编辑、移动、运行或删除内容 | 是对应空间成员，并满足对象自己的版本、归属、执行状态等条件 |
 | 用某个 Agent、模型变体或 Environment 发起会话 | 是空间成员；Agent/Model 摘要与 Environment 所有者授权的可选目录均不包含凭据 |
-| 管理 Provider、Model、Agent、Plugin 和配置同步 | `ADMIN`；不需要、也不授予任何空间成员资格 |
+| 管理 Provider、Model、Agent、Plugin 目录 | `ADMIN`；不需要、也不授予任何空间成员资格 |
+| 个人 Config Sync | 普通用户和管理员都只同步当前用户拥有的配置；不需要、也不授予任何空间成员资格 |
 | 管理 Environment 卡片、签发绑定码和归档 | 该 Environment 的所有者；`ADMIN` 没有额外访问权限 |
 | 处理系统插件后台任务 | `ADMIN`，且目标有明确的系统插件任务来源；不是任意未放置的 Session |
 

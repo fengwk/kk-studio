@@ -1,65 +1,38 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.RESOURCE;
-
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
-import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsCodec;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
-/**
- * settings 段落的读取与解析期契约检查。
- *
- * <p>settings 是单例段落而不是条目列表：未知字段逐项上报为 skip，而剩余结构必须在解析期满足当前完整设置契约。
- */
+/** Strict parser for the standalone administrator system-settings document. */
 final class ConfigSyncSettingsEntries {
 
-  static final String SETTINGS_ITEM_NAME = "settings";
+  static final String FORMAT = "kk-studio-system-settings-v1";
+  private static final String RESOURCE = "config_sync";
+  private static final Set<String> ROOT_KEYS = Set.of("format", "settings");
 
   private final ConfigSyncYaml yaml;
-  private final SystemSettingsCodec systemSettingsCodec;
 
-  ConfigSyncSettingsEntries(ConfigSyncYaml yaml, SystemSettingsCodec systemSettingsCodec) {
+  ConfigSyncSettingsEntries(ConfigSyncYaml yaml) {
     this.yaml = yaml;
-    this.systemSettingsCodec = systemSettingsCodec;
   }
 
-  SystemSettingsSectionsDTO parseSettings(
-      Map<String, Object> document, List<ConfigSyncSkipped> skipped) {
-    String key = ConfigSyncKind.SETTINGS.wireValue();
-    if (!document.containsKey(key)) {
-      return null;
+  SystemSettingsSectionsDTO parseSettings(String yamlText) {
+    Map<String, Object> document = yaml.parse(yamlText);
+    if (!FORMAT.equals(document.get("format")) || !ROOT_KEYS.containsAll(document.keySet())) {
+      throw DomainException.validation(
+          RESOURCE, "unsupported system settings format; export kk-studio-system-settings-v1");
     }
-    Object node = document.get(key);
-    if (!(node instanceof Map<?, ?> rawMap)) {
-      throw DomainException.validation(RESOURCE, "settings must be an object");
+    Object rawSettings = document.get("settings");
+    if (!(rawSettings instanceof Map<?, ?> raw)) {
+      throw DomainException.validation(RESOURCE, "system settings must be an object");
     }
-    Map<String, Object> raw = new LinkedHashMap<>();
-    for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
-      raw.put(String.valueOf(entry.getKey()), entry.getValue());
+    if (raw.containsKey("backendNetwork")) {
+      throw DomainException.validation(
+          RESOURCE, "system settings document contains protected outbound settings");
     }
-    // 未知字段移除并报告；剩余结构必须满足当前完整设置契约。
-    List<String> removed = new ArrayList<>();
-    Object cleaned =
-        yaml.removeUnknownProperties(SystemSettingsSectionsDTO.class, raw, key, removed);
-    for (String path : removed) {
-      skipped.add(
-          new ConfigSyncSkipped(
-              ConfigSyncKind.SETTINGS, SETTINGS_ITEM_NAME, "unsupported field: " + path));
-    }
-    SystemSettingsSectionsDTO sections =
-        yaml.convert(cleaned, SystemSettingsSectionsDTO.class, key);
-    try {
-      systemSettingsCodec.fromDto(sections);
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation(RESOURCE, "settings are invalid");
-    }
-    return sections;
+    return yaml.convert(rawSettings, SystemSettingsSectionsDTO.class, "settings");
   }
 }

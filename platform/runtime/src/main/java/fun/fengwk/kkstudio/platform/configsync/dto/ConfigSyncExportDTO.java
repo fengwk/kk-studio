@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.platform.configsync.dto;
 
 import lombok.Data;
 
-/** {@code POST /api/platform/config-sync/export} 响应：完整 YAML 文本，可能内嵌凭据，调用方必须禁止缓存。 */
+/** 同步导出响应：不含凭据或绑定身份的 YAML 文本。 */
 @Data
 public class ConfigSyncExportDTO {
 

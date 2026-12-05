@@ -15,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
@@ -29,13 +28,10 @@ class ConfigSyncGraphTest {
 
   private final ConfigSyncGraph graph =
       new ConfigSyncGraph(
-          ConfigSyncFixtures.AGENT_CONFIG_CODEC,
-          ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-          ConfigSyncFixtures.agentDependencies());
+          ConfigSyncFixtures.GROUP_CONFIG_CODEC, ConfigSyncFixtures.agentDependencies());
 
   private ConfigSyncGraph pluginGraph() {
     return new ConfigSyncGraph(
-        ConfigSyncFixtures.AGENT_CONFIG_CODEC,
         ConfigSyncFixtures.GROUP_CONFIG_CODEC,
         ConfigSyncFixtures.agentDependencies(
             new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID)));
@@ -73,7 +69,6 @@ class ConfigSyncGraphTest {
     assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
     assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
     assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env")));
-    assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.SETTINGS, "settings")));
   }
 
   @Test
@@ -91,13 +86,11 @@ class ConfigSyncGraphTest {
     assertFalse(closure.contains(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env")));
   }
 
-  /** 非 builtin driver 的私有 settings 不形成模型依赖边。 */
+  /** Local Agents do not carry Catalog model or Provider dependencies. */
   @Test
-  void nonBuiltinExecutionDoesNotCreateModelDependency() {
+  void localAgentDoesNotCreateCatalogModelDependency() {
     Agent external =
-        agent("external", "m", agentConfig(List.of(), List.of("dev"), List.of())).toBuilder()
-            .execution(new ExecutionSelection("external", "{\"modelName\":\"m\"}"))
-            .build();
+        Agent.builder().name("external").driver("local").runtime("claude").model("sonnet").build();
     ConfigSyncSnapshot snapshot =
         snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(external), List.of());
     List<ConfigSyncRef> closure =
@@ -213,31 +206,10 @@ class ConfigSyncGraphTest {
   void unexpectedPluginDeclarationErrorPropagates() {
     ConfigSyncGraph failingGraph =
         new ConfigSyncGraph(
-            ConfigSyncFixtures.AGENT_CONFIG_CODEC,
             ConfigSyncFixtures.GROUP_CONFIG_CODEC,
             ConfigSyncFixtures.agentDependencies(
                 new ConfigSyncFixtures.FailingAgentDeclarationPlugin(PLUGIN_ID)));
 
     assertThrows(IllegalStateException.class, () -> failingGraph.graph(pluginSnapshot("h3", true)));
-  }
-
-  /** settings 不持有任何 Agent 引用：它仍是可同步条目，但依赖闭包为空、不反向扩展 Agent。 */
-  @Test
-  void settingsCarriesNoAgentReference() {
-    ConfigSyncSnapshot snapshot =
-        new ConfigSyncSnapshot(
-            List.of(),
-            List.of(),
-            List.of(agent("standalone", "m", agentConfig(List.of(), List.of(), List.of()))),
-            List.of(),
-            ConfigSyncFixtures.settings(1L),
-            List.of());
-    ConfigSyncGraph.Graph prepared = graph.graph(snapshot);
-
-    assertEquals(
-        List.of(), graph.closure(prepared, new ConfigSyncRef(ConfigSyncKind.SETTINGS, "settings")));
-    // settings 仍被视为一个可同步条目。
-    assertTrue(
-        prepared.exportableRefs().contains(new ConfigSyncRef(ConfigSyncKind.SETTINGS, "settings")));
   }
 }

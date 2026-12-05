@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
-import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 
 import java.util.List;
 import java.util.Map;
@@ -35,7 +34,12 @@ class ConfigSyncParserTest {
   }
 
   private static String pluginYaml(String body) {
-    return "plugins:\n  - pluginId: " + PLUGIN_ID + "\n" + body;
+    return "format: kk-studio-user-config-v1\nplugins:\n  - pluginId: " + PLUGIN_ID + "\n" + body;
+  }
+
+  private ConfigSyncParser.ParsedDocument parse(String text) {
+    return parser.parse(
+        text.startsWith("format:") ? text : "format: kk-studio-user-config-v1\n" + text);
   }
 
   private static final String VALID_MODEL_CONFIG =
@@ -46,10 +50,10 @@ class ConfigSyncParserTest {
     assertThrows(
         DomainException.class,
         () ->
-            parser.parse(
+            parse(
                 "environments:\n  - name: env\n    registrationTokenHash: f21d92ece713505af79fce6804dafd72b239be0d023924c022006c892bdf4d42\n"));
     String valid = ConfigSyncFixtures.resourceYaml("environment-card.yaml");
-    var environment = parser.parse(valid).environments().get(0);
+    var environment = parse(valid).environments().get(0);
     assertNotNull(environment.daemonConfig());
     assertEquals("日常开发环境 'quoted'", environment.note());
     assertEquals("https://studio.example.com", environment.daemonConfig().getStudioUrl());
@@ -65,16 +69,14 @@ class ConfigSyncParserTest {
       assertNotEquals(valid, invalid, () -> "mutation must change the fixture: " + invalid);
       assertThrows(
           DomainException.class,
-          () ->
-              parser.parse(
-                  invalid.replace("    daemonConfig:", "    bogus: true\n    daemonConfig:")));
+          () -> parse(invalid.replace("    daemonConfig:", "    bogus: true\n    daemonConfig:")));
     }
   }
 
   @Test
   void daemonConfigAndNoteAreParsedInCanonicalForm() {
     String yamlText = ConfigSyncFixtures.resourceYaml("environment-card-normalization.yaml");
-    var environment = parser.parse(yamlText).environments().get(0);
+    var environment = parse(yamlText).environments().get(0);
 
     assertEquals("trimmed note", environment.note());
     assertEquals("https://studio.example.com", environment.daemonConfig().getStudioUrl());
@@ -92,47 +94,29 @@ class ConfigSyncParserTest {
             + "    registrationTokenHash: f21d92ece713505af79fce6804dafd72b239be0d023924c022006c892bdf4d42\n"
             + "    installConfig:\n"
             + "      operatingSystem: linux\n";
-    assertThrows(DomainException.class, () -> parser.parse(oldEnvironment));
+    assertThrows(DomainException.class, () -> parse(oldEnvironment));
     assertThrows(
         DomainException.class,
-        () -> parser.parse(oldEnvironment.replace("installConfig:", "daemonConfig:")));
-    // 未知设置段与其他未知字段同规则：报告为条目级 skip；只剩未知段时剩余结构必然不满足六节契约而被拒绝。
+        () -> parse(oldEnvironment.replace("installConfig:", "daemonConfig:")));
+    assertThrows(DomainException.class, () -> parse("settings: {}\n"));
     assertThrows(
         DomainException.class,
-        () -> parser.parse("settings:\n  network:\n    proxyUrl: http://127.0.0.1:7890\n"));
-    Map<String, Object> settings =
-        (Map<String, Object>) yaml.toMap(ConfigSyncFixtures.defaultSettings(), "settings");
-    settings.put("network", Map.of("proxyUrl", "http://127.0.0.1:7890"));
-    ConfigSyncParser.ParsedDocument settingsSkipped =
-        parser.parse(yaml.dump(Map.of("settings", settings)));
-    assertNotNull(settingsSkipped.settings());
-    assertTrue(
-        settingsSkipped.skipped().stream()
-            .anyMatch(
-                skip ->
-                    skip.getKind() == ConfigSyncKind.SETTINGS
-                        && skip.getReason().contains("network")),
-        settingsSkipped.skipped().toString());
-    // 一般未知字段仍保持条目级 skip 语义，不扩大为所有未知字段都硬错。
-    ConfigSyncParser.ParsedDocument skipped =
-        parser.parse(
-            ConfigSyncFixtures.resourceYaml("environment-card.yaml")
-                .replace(
-                    "    registrationTokenHash:", "    bogus: true\n    registrationTokenHash:"));
-    assertTrue(skipped.environments().isEmpty());
-    assertEquals(1, skipped.skipped().size());
+        () ->
+            parse(
+                ConfigSyncFixtures.resourceYaml("environment-card.yaml")
+                    .replace("    note:", "    bogus: true\n    note:")));
   }
 
   @Test
-  void unknownNestedDaemonConfigFieldSkipsTheWholeEntry() {
-    ConfigSyncParser.ParsedDocument document =
-        parser.parse(
-            ConfigSyncFixtures.resourceYaml("environment-card.yaml")
-                .replace(
-                    "      bashExecutable: /bin/bash",
-                    "      bashExecutable: /bin/bash\n      bogus: 1"));
-    assertTrue(document.environments().isEmpty());
-    assertEquals(ConfigSyncKind.ENVIRONMENTS, document.skipped().get(0).getKind());
+  void unknownNestedDaemonConfigFieldIsRejected() {
+    assertThrows(
+        DomainException.class,
+        () ->
+            parse(
+                ConfigSyncFixtures.resourceYaml("environment-card.yaml")
+                    .replace(
+                        "      bashExecutable: /bin/bash",
+                        "      bashExecutable: /bin/bash\n      bogus: 1")));
   }
 
   private static String provider(String name, String protocol) {
@@ -142,7 +126,7 @@ class ConfigSyncParserTest {
   @Test
   void providerHttpRetryOverrideIsParsedAsPresenceAwareList() {
     var document =
-        parser.parse(
+        parse(
             "providers:\n"
                 + "  - name: p\n"
                 + "    providerType: openai\n"
@@ -154,7 +138,7 @@ class ConfigSyncParserTest {
 
   @Test
   void providerWithoutHttpRetryOverrideParsesAsClearedForImport() {
-    var document = parser.parse("providers:\n" + provider("p", "openai"));
+    var document = parse("providers:\n" + provider("p", "openai"));
 
     var properties = document.providers().get(0).properties();
     assertNull(properties.getModelHttpRetryStatusCodes());
@@ -165,7 +149,7 @@ class ConfigSyncParserTest {
     assertThrows(
         DomainException.class,
         () ->
-            parser.parse(
+            parse(
                 "providers:\n"
                     + "  - name: p\n"
                     + "    providerType: openai\n"
@@ -173,7 +157,7 @@ class ConfigSyncParserTest {
     assertThrows(
         DomainException.class,
         () ->
-            parser.parse(
+            parse(
                 "providers:\n"
                     + "  - name: p\n"
                     + "    providerType: openai\n"
@@ -181,7 +165,7 @@ class ConfigSyncParserTest {
     assertThrows(
         DomainException.class,
         () ->
-            parser.parse(
+            parse(
                 "providers:\n"
                     + "  - name: p\n"
                     + "    providerType: openai\n"
@@ -193,7 +177,7 @@ class ConfigSyncParserTest {
     // 目录服务会 strip 名称；文件不能用带空白的别名绕过同名条目的硬错误。
     assertThrows(
         DomainException.class,
-        () -> parser.parse("providers:\n" + provider("p", "openai") + provider("' p '", "openai")));
+        () -> parse("providers:\n" + provider("p", "openai") + provider("' p '", "openai")));
   }
 
   @Test
@@ -207,7 +191,7 @@ class ConfigSyncParserTest {
     for (Object value : cases) {
       Map<?, ?> fixture = (Map<?, ?>) value;
       DomainException error =
-          assertThrows(DomainException.class, () -> parser.parse((String) fixture.get("yaml")));
+          assertThrows(DomainException.class, () -> parse((String) fixture.get("yaml")));
       assertTrue(
           error.getMessage().contains(fixture.get("path") + " must be non-blank and unpadded"));
     }
@@ -216,7 +200,7 @@ class ConfigSyncParserTest {
   @Test
   void unsupportedProviderProtocolIsSkippedNotFatal() {
     ConfigSyncParser.ParsedDocument document =
-        parser.parse("providers:\n" + provider("p", "unknown_protocol"));
+        parse("providers:\n" + provider("p", "unknown_protocol"));
 
     assertTrue(document.providers().isEmpty());
     assertEquals(1, document.skipped().size());
@@ -227,7 +211,7 @@ class ConfigSyncParserTest {
   @Test
   void unknownProviderFieldSkipsEntry() {
     ConfigSyncParser.ParsedDocument document =
-        parser.parse("providers:\n  - name: p\n    providerType: openai\n    bogus: 1\n");
+        parse("providers:\n  - name: p\n    providerType: openai\n    bogus: 1\n");
 
     assertTrue(document.providers().isEmpty());
     assertEquals(1, document.skipped().size());
@@ -244,7 +228,7 @@ class ConfigSyncParserTest {
             + "    modelId: gpt\n"
             + VALID_MODEL_CONFIG
             + "      bogus: 1\n";
-    ConfigSyncParser.ParsedDocument document = parser.parse(yaml);
+    ConfigSyncParser.ParsedDocument document = parse(yaml);
 
     assertTrue(document.models().isEmpty());
     assertTrue(
@@ -254,17 +238,17 @@ class ConfigSyncParserTest {
   }
 
   @Test
-  void nestedUnknownAgentConfigFieldSkipsWholeEntry() {
+  void unknownAgentFieldSkipsWholeEntry() {
     String yaml =
         "agents:\n"
             + "  - name: a\n"
-            + "    execution: {driver: builtin, settings: {modelName: m, variant: null}}\n"
-            + "    config:\n"
-            + "      tools: []\n"
-            + "      skills: []\n"
-            + "      subagents: []\n"
-            + "      bogus: 1\n";
-    ConfigSyncParser.ParsedDocument document = parser.parse(yaml);
+            + "    driver: builtin\n"
+            + "    defaultModelName: m\n"
+            + "    tools: []\n"
+            + "    skills: []\n"
+            + "    subagents: []\n"
+            + "    bogus: 1\n";
+    ConfigSyncParser.ParsedDocument document = parse(yaml);
 
     assertTrue(document.agents().isEmpty());
     assertTrue(
@@ -274,45 +258,9 @@ class ConfigSyncParserTest {
   }
 
   @Test
-  void settingsUnknownLeafIsPrunedAndReportedWhileSupportedSectionsRemain() {
-    Map<String, Object> settings =
-        (Map<String, Object>) yaml.toMap(ConfigSyncFixtures.defaultSettings(), "settings");
-    ((Map<String, Object>) settings.get("tool")).put("bogus", 1);
-    ((Map<String, Object>) settings.get("mux")).put("unknown", true);
-    settings.put("unknownSection", Map.of("x", 1));
-    // 未知设置段与其它未知字段同规则：明确报告为 unsupported field，绝不静默忽略。
-    settings.put("extraSection", Map.of("comfyui", Map.of("enabled", true)));
-    String yamlText = yaml.dump(Map.of("settings", settings));
-    ConfigSyncParser.ParsedDocument document = parser.parse(yamlText);
-
-    assertNotNull(document.settings());
-    assertNotNull(document.settings().getTool());
-    assertEquals(
-        List.of("stun:stun.cloudflare.com:3478"), document.settings().getMux().getStunUrls());
-    List<ConfigSyncSkipped> settingsSkips =
-        document.skipped().stream()
-            .filter(skip -> skip.getKind() == ConfigSyncKind.SETTINGS)
-            .toList();
-    assertEquals(4, settingsSkips.size());
-    assertTrue(
-        settingsSkips.stream().anyMatch(skip -> skip.getReason().contains("extraSection")),
-        document.skipped().toString());
-  }
-
-  @Test
-  void settingsInvalidMuxValueIsRejectedDuringParsing() {
-    Map<String, Object> settings =
-        (Map<String, Object>) yaml.toMap(ConfigSyncFixtures.defaultSettings(), "settings");
-    ((Map<String, Object>) settings.get("mux")).put("stunUrls", List.of("https://invalid.example"));
-
-    assertThrows(
-        DomainException.class, () -> parser.parse(yaml.dump(Map.of("settings", settings))));
-  }
-
-  @Test
   void duplicateNameIsRejectedEvenWhenFirstEntryIsSkipped() {
     String yaml = "providers:\n" + provider("p", "unknown_protocol") + provider("p", "openai");
-    assertThrows(DomainException.class, () -> parser.parse(yaml));
+    assertThrows(DomainException.class, () -> parse(yaml));
   }
 
   @Test
@@ -329,44 +277,36 @@ class ConfigSyncParserTest {
             + "    name: m\n"
             + "    modelId: gpt2\n"
             + VALID_MODEL_CONFIG;
-    assertThrows(DomainException.class, () -> parser.parse(yaml));
+    assertThrows(DomainException.class, () -> parse(yaml));
   }
 
   @Test
   void presentButNullCategoryIsATypeError() {
-    assertThrows(DomainException.class, () -> parser.parse("providers:\n"));
-    assertThrows(DomainException.class, () -> parser.parse("settings:\n"));
+    assertThrows(DomainException.class, () -> parse("providers:\n"));
   }
 
   @Test
-  void absentCategoryIsAllowed() {
-    ConfigSyncParser.ParsedDocument document = parser.parse("providers: []\n");
+  void absentCategoriesAreAllowed() {
+    ConfigSyncParser.ParsedDocument document = parse("providers: []\n");
     assertTrue(document.providers().isEmpty());
     assertTrue(document.models().isEmpty());
-    assertNull(document.settings());
     assertTrue(document.skipped().isEmpty());
   }
 
   @Test
-  void unknownTopLevelCategoryIsReported() {
-    ConfigSyncParser.ParsedDocument document = parser.parse("bogus: []\n");
-    assertEquals(1, document.skipped().size());
-    // 未知顶层类别不属于任何配置集合：kind 为空，原始类别名保留在 name 中。
-    assertNull(document.skipped().get(0).getKind());
-    assertEquals("bogus", document.skipped().get(0).getName());
+  void unknownTopLevelCategoryIsRejected() {
+    assertThrows(DomainException.class, () -> parse("bogus: []\n"));
   }
 
   @Test
   void wrongProviderTypeValueTypeIsAHardError() {
     assertThrows(
-        DomainException.class,
-        () -> parser.parse("providers:\n  - name: p\n    providerType: 7\n"));
+        DomainException.class, () -> parse("providers:\n  - name: p\n    providerType: 7\n"));
   }
 
   @Test
   void missingRequiredFieldIsAHardError() {
-    assertThrows(
-        DomainException.class, () -> parser.parse("providers:\n  - providerType: openai\n"));
+    assertThrows(DomainException.class, () -> parse("providers:\n  - providerType: openai\n"));
   }
 
   @Test
@@ -379,7 +319,7 @@ class ConfigSyncParserTest {
             + "    name: m\n"
             + "    modelId: gpt\n"
             + VALID_MODEL_CONFIG;
-    ConfigSyncParser.ParsedDocument document = parser.parse(yaml);
+    ConfigSyncParser.ParsedDocument document = parse(yaml);
 
     assertEquals(1, document.providers().size());
     assertEquals(1, document.models().size());
@@ -401,7 +341,7 @@ class ConfigSyncParserTest {
             + VALID_MODEL_CONFIG.replace(
                 "      limit: {context: 1000, output: 100}",
                 "      limit: {context: 1000, input: 100, output: 100}");
-    ConfigSyncParser.ParsedDocument document = parser.parse(yaml);
+    ConfigSyncParser.ParsedDocument document = parse(yaml);
 
     assertEquals(
         List.of(),
@@ -422,21 +362,21 @@ class ConfigSyncParserTest {
                 "      limit: {context: 1000, output: 100}",
                 "      limit: {context: 1000, input: 1001, output: 100}");
     assertNotEquals(yaml, invalidInputYaml, "invalid mutation must change the document");
-    assertThrows(DomainException.class, () -> parser.parse(invalidInputYaml));
+    assertThrows(DomainException.class, () -> parse(invalidInputYaml));
   }
 
   /** 意图：类别不是 list、条目不是 map 都属于结构错误而非条目 skip。 */
   @Test
   void nonListCategoryAndNonMapEntryAreHardErrors() {
-    assertThrows(DomainException.class, () -> parser.parse("providers: {}\n"));
-    assertThrows(DomainException.class, () -> parser.parse("providers:\n  - 1\n"));
+    assertThrows(DomainException.class, () -> parse("providers: {}\n"));
+    assertThrows(DomainException.class, () -> parse("providers:\n  - 1\n"));
   }
 
   /** 意图：每个支持类别的条目级未声明字段都整体 skip（不静默丢弃字段继续导入）。 */
   @Test
   void unknownEntryFieldsSkipSupportedCategories() {
     ConfigSyncParser.ParsedDocument model =
-        parser.parse(
+        parse(
             "providers:\n"
                 + provider("p", "openai")
                 + "models:\n"
@@ -448,45 +388,48 @@ class ConfigSyncParserTest {
     assertTrue(model.models().isEmpty());
 
     ConfigSyncParser.ParsedDocument agent =
-        parser.parse(
+        parse(
             "agents:\n"
                 + "  - name: a\n"
-                + "    execution: {driver: builtin, settings: {modelName: m, variant: null}}\n"
-                + "    config:\n"
-                + "      tools: []\n"
-                + "      skills: []\n"
-                + "      subagents: []\n"
+                + "    driver: builtin\n"
+                + "    defaultModelName: m\n"
+                + "    tools: []\n"
+                + "    skills: []\n"
+                + "    subagents: []\n"
                 + "    bogus: 1\n");
     assertTrue(agent.agents().isEmpty());
 
-    ConfigSyncParser.ParsedDocument environment =
-        parser.parse(
-            "environments:\n"
-                + "  - name: env\n"
-                + "    registrationTokenHash: 1a7674eb4ee78df7e1ac439a93c3fa8e3c945784d4dec9fd8e3011738b2f1d62\n"
-                + "    daemonConfig:\n"
-                + "      studioUrl: https://studio.example.com\n"
-                + "      bashExecutable: null\n"
-                + "      lsp: null\n"
-                + "      proxyUrl: null\n"
-                + "    bogus: 1\n");
-    assertTrue(environment.environments().isEmpty());
+    assertThrows(
+        DomainException.class,
+        () ->
+            parse(
+                "environments:\n"
+                    + "  - name: env\n"
+                    + "    registrationTokenHash: 1a7674eb4ee78df7e1ac439a93c3fa8e3c945784d4dec9fd8e3011738b2f1d62\n"
+                    + "    daemonConfig:\n"
+                    + "      studioUrl: https://studio.example.com\n"
+                    + "      bashExecutable: null\n"
+                    + "      lsp: null\n"
+                    + "      proxyUrl: null\n"
+                    + "    bogus: 1\n"));
   }
 
-  /** Agent 条目不再识别旧 model/variant 字段：它们与其它未知字段同规则，整条 skip 并报告字段名。 */
+  /**
+   * Old nested execution data is rejected as an unsupported field beside valid flat Agent fields.
+   */
   @Test
-  void legacyAgentModelAndVariantAreUnknownFields() {
+  void nestedAgentExecutionIsUnknownField() {
     ConfigSyncParser.ParsedDocument parsed =
-        parser.parse(
+        parse(
             "agents:\n"
                 + "  - name: a\n"
-                + "    model: legacy-model\n"
-                + "    variant: legacy-variant\n"
-                + "    execution: {driver: builtin, settings: {modelName: m, variant: null}}\n"
-                + "    config:\n"
-                + "      tools: []\n"
-                + "      skills: []\n"
-                + "      subagents: []\n");
+                + "    driver: builtin\n"
+                + "    defaultModelName: m\n"
+                + "    variant: fast\n"
+                + "    tools: []\n"
+                + "    skills: []\n"
+                + "    subagents: []\n"
+                + "    execution: {driver: builtin, settings: {modelName: m}}\n");
     assertTrue(parsed.agents().isEmpty());
     assertEquals(1, parsed.skipped().size());
     assertEquals(ConfigSyncKind.AGENTS, parsed.skipped().get(0).getKind());
@@ -505,7 +448,7 @@ class ConfigSyncParserTest {
             + "    modelId: gpt\n"
             + "    config:\n"
             + "      obsolete: 1\n";
-    assertThrows(DomainException.class, () -> parser.parse(yaml));
+    assertThrows(DomainException.class, () -> parse(yaml));
   }
 
   /** 未知条目字段不能掩盖 known 非法值/缺必填：环境空 token 与 model 空 modelId 都必须硬拒绝。 */
@@ -514,7 +457,7 @@ class ConfigSyncParserTest {
     assertThrows(
         DomainException.class,
         () ->
-            parser.parse(
+            parse(
                 "environments:\n"
                     + "  - name: env\n"
                     + "    registrationTokenHash: ''\n"
@@ -527,7 +470,7 @@ class ConfigSyncParserTest {
     assertThrows(
         DomainException.class,
         () ->
-            parser.parse(
+            parse(
                 "providers:\n"
                     + provider("p", "openai")
                     + "models:\n"
@@ -542,14 +485,15 @@ class ConfigSyncParserTest {
   @Test
   void agentModelRefUsesGlobalModelName() {
     ConfigSyncParser.ParsedDocument document =
-        parser.parse(
+        parse(
             "agents:\n"
                 + "  - name: a\n"
-                + "    execution: {driver: builtin, settings: {modelName: bad, variant: fast}}\n"
-                + "    config:\n"
-                + "      tools: []\n"
-                + "      skills: []\n"
-                + "      subagents: []\n");
+                + "    driver: builtin\n"
+                + "    defaultModelName: bad\n"
+                + "    variant: fast\n"
+                + "    tools: []\n"
+                + "    skills: []\n"
+                + "    subagents: []\n");
 
     assertEquals("bad", document.agents().get(0).builtinModel().modelName());
     assertEquals("fast", document.agents().get(0).builtinModel().variant());
@@ -560,15 +504,16 @@ class ConfigSyncParserTest {
     assertThrows(
         DomainException.class,
         () ->
-            parser.parse(
+            parse(
                 "agents:\n  - name: a\n"
-                    + "    execution: {driver: builtin, settings: {modelName: m, variant: null}}\n"
-                    + "    config: []\n"));
+                    + "    driver: builtin\n"
+                    + "    defaultModelName: m\n"
+                    + "    tools: not-a-list\n"));
   }
 
   @Test
   void settingsMustBeAnObject() {
-    assertThrows(DomainException.class, () -> parser.parse("settings:\n  - 1\n"));
+    assertThrows(DomainException.class, () -> parse("settings:\n  - 1\n"));
   }
 
   /** 意图：optLong 只接受精确整数——小数、超 64 位大整数与字符串都必须拒绝，合法整数正常读取。 */
@@ -577,12 +522,12 @@ class ConfigSyncParserTest {
     assertThrows(
         DomainException.class,
         () ->
-            parser.parse(
+            parse(
                 "providers:\n  - name: p\n    providerType: openai\n    modelCallTimeoutMillis: 1.5\n"));
     assertThrows(
         DomainException.class,
         () ->
-            parser.parse(
+            parse(
                 "providers:\n"
                     + "  - name: p\n"
                     + "    providerType: openai\n"
@@ -590,11 +535,11 @@ class ConfigSyncParserTest {
     assertThrows(
         DomainException.class,
         () ->
-            parser.parse(
+            parse(
                 "providers:\n  - name: p\n    providerType: openai\n    modelCallTimeoutMillis: abc\n"));
 
     ConfigSyncParser.ParsedDocument document =
-        parser.parse(
+        parse(
             "providers:\n  - name: p\n    providerType: openai\n    modelCallTimeoutMillis: 1000\n");
     assertEquals(1000L, document.providers().get(0).properties().getModelCallTimeoutMillis());
   }
@@ -603,14 +548,14 @@ class ConfigSyncParserTest {
   @Test
   void agentSkillNamesAreParsedWithoutCatalogExistenceChecks() {
     ConfigSyncParser.ParsedDocument document =
-        parser.parse(
+        parse(
             "agents:\n"
                 + "  - name: a\n"
-                + "    execution: {driver: builtin, settings: {modelName: m, variant: null}}\n"
-                + "    config:\n"
-                + "      tools: []\n"
-                + "      skills: [missing-skill, another-name]\n"
-                + "      subagents: []\n");
+                + "    driver: builtin\n"
+                + "    defaultModelName: m\n"
+                + "    tools: []\n"
+                + "    skills: [missing-skill, another-name]\n"
+                + "    subagents: []\n");
 
     assertEquals(
         List.of("missing-skill", "another-name"),
@@ -633,7 +578,7 @@ class ConfigSyncParserTest {
   /** 未安装的 pluginId 在字段与未知字段都合法后按既有条目级 skip 模式上报，不加载也不合成插件。 */
   @Test
   void uninstalledPluginIsSkipped() {
-    var document = parser.parse(pluginYaml("    valuesJson: '{}'\n"));
+    var document = parse(pluginYaml("    valuesJson: '{}'\n"));
 
     assertTrue(document.plugins().isEmpty());
     assertEquals(1, document.skipped().size());
@@ -702,7 +647,7 @@ class ConfigSyncParserTest {
         () ->
             pluginParser()
                 .parse(
-                    "plugins:\n"
+                    "format: kk-studio-user-config-v1\nplugins:\n"
                         + "  - pluginId: "
                         + PLUGIN_ID
                         + "\n    valuesJson: '{}'\n"
@@ -715,10 +660,18 @@ class ConfigSyncParserTest {
   @Test
   void pluginEntryRequiresStrictFields() {
     assertThrows(
-        DomainException.class, () -> pluginParser().parse("plugins:\n  - valuesJson: '{}'\n"));
+        DomainException.class,
+        () ->
+            pluginParser()
+                .parse("format: kk-studio-user-config-v1\nplugins:\n  - valuesJson: '{}'\n"));
     assertThrows(
         DomainException.class,
-        () -> pluginParser().parse("plugins:\n  - pluginId: " + PLUGIN_ID + "\n"));
+        () ->
+            pluginParser()
+                .parse(
+                    "format: kk-studio-user-config-v1\nplugins:\n  - pluginId: "
+                        + PLUGIN_ID
+                        + "\n"));
     assertThrows(
         DomainException.class, () -> pluginParser().parse(pluginYaml("    valuesJson: 5\n")));
   }

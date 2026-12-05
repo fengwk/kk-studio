@@ -4,7 +4,6 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -31,15 +30,12 @@ public final class ConfigSyncGraph {
 
   private static final String RESOURCE = "config_sync";
 
-  private final AgentConfigCodec agentConfigCodec;
   private final ModelGroupConfigCodec modelGroupConfigCodec;
   private final PluginAgentDependencies pluginAgentDependencies;
 
   public ConfigSyncGraph(
-      AgentConfigCodec agentConfigCodec,
       ModelGroupConfigCodec modelGroupConfigCodec,
       PluginAgentDependencies pluginAgentDependencies) {
-    this.agentConfigCodec = agentConfigCodec;
     this.modelGroupConfigCodec = modelGroupConfigCodec;
     this.pluginAgentDependencies = pluginAgentDependencies;
   }
@@ -53,12 +49,13 @@ public final class ConfigSyncGraph {
       edges.put(ConfigSyncRefs.model(model.name()), modelDependencies(model));
     }
     for (Agent agent : snapshot.agents()) {
-      edges.put(agentRef(agent), agentDependencies(agent));
+      if (!agent.archived()) {
+        edges.put(agentRef(agent), agentDependencies(agent));
+      }
     }
     for (Environment env : snapshot.environments()) {
       edges.put(environmentRef(env), List.of());
     }
-    edges.put(ConfigSyncRefs.ref(ConfigSyncKind.SETTINGS, "settings"), List.of());
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
       edges.put(pluginRef(plugin), pluginDependencies(plugin));
     }
@@ -71,7 +68,6 @@ public final class ConfigSyncGraph {
     snapshot.models().forEach(model -> refs.add(ConfigSyncRefs.model(model.name())));
     snapshot.agents().forEach(agent -> refs.add(agentRef(agent)));
     snapshot.environments().forEach(env -> refs.add(environmentRef(env)));
-    refs.add(ConfigSyncRefs.ref(ConfigSyncKind.SETTINGS, "settings"));
     snapshot.plugins().forEach(plugin -> refs.add(pluginRef(plugin)));
     return refs;
   }
@@ -140,11 +136,8 @@ public final class ConfigSyncGraph {
     if (model != null) {
       deps.add(ConfigSyncRefs.model(model.modelName()));
     }
-    var config = agentConfigCodec.decode(agent.configJson());
-    if (config.getSubagents() != null) {
-      for (String subagent : config.getSubagents()) {
-        deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, subagent));
-      }
+    for (String subagent : agent.subagentNames()) {
+      deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, subagent));
     }
     return List.copyOf(deps);
   }

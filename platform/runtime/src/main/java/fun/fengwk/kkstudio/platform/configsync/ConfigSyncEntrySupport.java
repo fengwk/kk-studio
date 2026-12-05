@@ -99,7 +99,7 @@ final class ConfigSyncEntrySupport {
   static void requireDistinct(List<String> names, ConfigSyncKind kind) {
     Set<String> seen = new HashSet<>();
     for (String name : names) {
-      if (!seen.add(name)) {
+      if (!seen.add(ConfigSyncRefs.nameKey(kind, name))) {
         throw DomainException.validation(
             RESOURCE, "duplicate " + kind.wireValue() + " entry in file: " + name);
       }

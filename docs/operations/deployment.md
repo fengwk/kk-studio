@@ -202,8 +202,8 @@ Flyway 校验失败时停止切换，保留原库与备份。结构调整走[空
 1. 在运行中的部署“设置 → 同步”导出配置 YAML，另存 App/Daemon 镜像、运行配置与密钥文件、
    全库 dump 与 S3 业务对象；确认备份可恢复后保留原库。
 2. 在安全边界新建全新的空 PostgreSQL 17/UTF8 数据库，由唯一 Flyway owner 用当前发行物初始化当前 Schema。
-3. 部署 App 并指向新库。预检并导入配置 YAML，核对预检结果、Provider 凭据、
-   Environment 注册令牌摘要与完整卡片配置（`note` 与 `daemonConfig`）。会话、空间、画布、运行历史与 Blob 引用保留在原库和备份中。
+3. 部署 App 并指向新库。预检并导入个人配置 YAML，核对预检结果、所需凭据与 Environment 卡片配置
+   （`note` 与 `daemonConfig`）。Provider 凭据及 Environment 身份需在新实例分别配置或重新绑定；会话、空间、画布、运行历史与 Blob 引用保留在原库和备份中。
 4. 启动已安装的 Daemon 并验收重连；需要安装时通过 Environment 安装弹窗生成命令并在主机执行。
    受管在线更新通过已认证的控制连接执行；无法使用受管更新时需重新覆盖安装。
 5. 验收健康、关键业务操作、Environment `READY` 与 Daemon 重连后再切换入口；原库、备份与镜像
@@ -224,9 +224,9 @@ Flyway 校验失败时停止切换，保留原库与备份。结构调整走[空
 
 若目标是建立新的空数据面，按[共享数据库重建](development-and-testing.md#共享数据库重建)
 先在“设置 → 同步”导出配置，执行 reset 的 `--dry-run`，确认数据范围、备份与恢复方案，
-再批准停机和实际执行。初始化当前 Schema 后，通过产品导入 YAML，恢复配置及文件随带的 Provider 凭据与注册令牌摘要。
+再批准停机和实际执行。初始化当前 Schema 后，通过当前用户 Config Sync 导入个人配置 YAML；配置文件不携带 Provider 凭据或 Environment 注册身份，因此须在目标实例通过凭据管理与正常绑定流程分别完成准备。
 会话、空间、画布、运行历史与 Blob 引用保留在冻结库/备份中，新的入口无法直接访问它们。
-Environment 注册令牌摘要可恢复，已安装的 Daemon 用原令牌重连；重连仍须验收，Plugin 认证和部署级配置需另行准备（如 OpenCLI 的独立 Plugin 普通配置与 `apiKey` 静态秘密，由独立 Plugin 管理）。结构调整仅允许通过配置导出备份后由数据所有者授权重建，严禁在已有部署或共享数据库上就地执行未授权改动。
+管理员系统设置须通过独立 system-settings Config Sync 流程迁移；目标实例的 `backendNetwork`（包括出站 allowlist 和代理）保持本地现值。Plugin 认证秘密与部署级配置另行准备。ComfyUI/OpenCLI 启用配置在实际 runtime outbound policy 接入前 fail-closed，停用配置可以导入；不可手动绕过。结构调整仅允许通过配置导出备份后由数据所有者授权重建，严禁在已有部署或共享数据库上就地执行未授权改动。
 reset 不删除 S3 对象；这些对象仍受备份恢复策略保护，不能凭新库无引用就清理。
 
 验收完成且确认备份可恢复后，可用 `reset-database.sh --cleanup-snapshots --dry-run`
@@ -410,8 +410,7 @@ Canvas Function runtime 变量也只在启动期读取。
 - 各测试栈的 registration token 是栈内隔离配置；`NVD_API_KEY` 只由供应链脚本写入临时
   mode `600` 的 Maven settings，二者都不进 command line、POM、image 或报告。
 - Plugin 凭据与 Provider 密钥以明文保存在数据库中，需用数据库访问控制和加密备份保护。
-  日常 API 返回脱敏投影。管理员导出的配置携带 Provider 凭据和 Environment 注册令牌摘要；
-  按秘密保管导出文件。Plugin 秘密在目标环境单独录入。
+  日常 API 返回脱敏投影。个人 Config Sync 文件不含 Provider 凭据或 Environment 注册令牌摘要；需要在目标实例另行配置。系统设置由管理员独立导出，目标实例的出站设置保留本地配置。Plugin 秘密在目标环境单独录入。
 - Plugin 资源端口只在需要时接受外部内容：会话资源下载以调用方的 Harness Thread 归属授权，
   远端媒体暂存只允许公网 HTTPS 目标（私网/保留/环回等地址一律拒绝，因此节点必须能对目标
   主机做正向解析）、受默认 `256MiB` 与 `1GiB` 硬上限的字节预算约束，并在成功后立即删除

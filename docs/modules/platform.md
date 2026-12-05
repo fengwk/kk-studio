@@ -348,7 +348,7 @@ Provider credential 通过创建请求的可空 `SecretUpdate`（只接受 `SET`
 `SecretUpdate`（`KEEP`/`SET`/`CLEAR`）写入；目录响应只给 `{configured}` 安全投影。`promptCacheRetentions` 由 `providerType` 派生且只读。运行时类型取自
 [`ProviderType`](../../harness/model/src/main/java/fun/fengwk/kkstudio/harness/model/provider/ProviderType.java)：
 `openai`、`openai_responses`、`anthropic`、`google`，按精确 wire value 解析。`GET /api/platform/models/capabilities?providerName&modelId` 以 Provider 当前协议与端点、草稿 wire model ID 返回缓存选项、已知 TTL/写入倍率、默认档位及 `promptCacheState`（可配置、上游管理、由端点决定或不支持）；查询不要求先保存模型。模型创建、更新和配置导入均要求每个 variant 使用当前能力返回的可选档位；没有可选档位时，只接受能力返回的默认档位。切换 Provider 或模型后，编辑器保留草稿值，由用户明确选择有效档位；新变体使用当前默认档位。
-Provider 改址时，PUT 拒绝使已保存模型的档位失效的地址；配置同步的检查与导入按最终配置校验，可在同一份 YAML 中更新端点并修正受影响的模型。
+Provider 改址时，PUT 拒绝使已保存模型的档位失效的地址；个人 Config Sync 不覆盖同名 Provider，已有 Provider 的地址须经 Catalog 编辑。新 Provider 与依赖它的新 Model 可在同一份 YAML 中导入，并按最终配置校验。
 单模型写入先锁目标 Provider；配置导入在写模型前按名称依次锁定或创建涉及的 Provider，包括仅被单模型引用的目标。模型组写入只锁模型，不取 Provider 锁。
 `GET /api/platform/providers/{name}/remote-models` 用已保存的 baseUrl 与 credential 读取 Provider 的
 模型列表（[`ProviderModelDiscovery`](../../harness/model/src/main/java/fun/fengwk/kkstudio/harness/model/provider/impl/ProviderModelDiscovery.java)），
@@ -681,46 +681,39 @@ lease 只保证互斥，无法证明外部 exactly-once；不确定 renewal 保�
 ### 配置同步
 
 [`ConfigSyncController`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync/http/ConfigSyncController.java)
-挂在 `/api/platform/config-sync`：`GET` 返回清单，`POST /export`、`POST /check-import`、`POST /import` 承担选择导出、
-只读预检查与确认执行；`/api/**` 响应统一设置 `Cache-Control: no-store`。DTO 位于
-[`platform/configsync/dto`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync/dto/)，
-跳过项的 `kind` 是配置集合枚举（未知顶层类别为 null，原始类别名保留在 `name`）。
+挂在 `/api/me/config-sync`，始终以当前登录用户作为资产所有者：`GET` 返回 inventory，`POST /export`、
+`POST /check-import`、`POST /import` 分别导出、只读预检查与确认导入；所有响应禁止缓存。
+用户文档格式标记为 `kk-studio-user-config-v1`，顶层只接受 `providers`、`models`、`agents`、
+`environments`、`plugins` 五类；系统设置由独立管理员入口处理。DTO 位于
+[`platform/configsync/dto`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync/dto/)。
 
-`ConfigSyncService` 提供条目清单、选择导出、导入检查与 YAML 导入。清单和检查结果不含配置值；
-导出在单一只读数据库快照中沿依赖边补齐选择，循环 Subagent 去重，不做反向扩展。
-YAML 使用业务名称寻址，只保存可编辑字段，显式包含 Provider 凭据、Environment 注册令牌的摘要与完整卡片配置。
-运行态、数据库身份、版本和时间戳不进入文件。
+Inventory 与预检查只返回引用和结果，不回传配置值。导出在单一只读数据库快照中沿依赖方向补齐选择，循环 Subagent 去重，不反向扩展；
+只导出调用用户拥有的资产。文件按业务名称寻址，不含数据库 UUID、版本、运行态、Provider 凭据、注册令牌摘要、
+MCP 环境变量或 headers，也不含插件秘密、凭据或受保护身份。Provider 等需要凭据的目标在预检查中列入
+`credentialsRequired`，凭据须通过对应安全管理入口另行配置。
 
-导入检查复用写入路径的字段与 codec 校验，在一次计划快照上分类新增、覆盖和跳过，不写数据库。
-计划快照在单个只读 REPEATABLE READ 短事务内读取。
-未知或不支持内容、依赖不满足和外部准备失败可明确跳过：条目的未知字段按条目级跳过并报告
-（例如 Agent 条目顶层的 `model` / `variant`），已知字段仍先按写入路径校验，未知字段不能绕过硬错误；必填缺失、结构/类型/有效值错误、
-Environment 令牌摘要冲突整份拒绝。
-Environment 条目的 `daemonConfig` 在未知字段跳过判断之前就用同一 codec 深度校验，已知非法设置不会被
-条目级跳过。卡片配置只来自 `daemonConfig`：条目缺少它，或携带 `installConfig` / `operatingSystem`，
-都整份拒绝；条目省略 `note` 表示清空备注。
-Agent 使用 `execution: {driver, settings}` 往返，不接受顶层 `model` / `variant`。
-Builtin Agent 的依赖边与显式 Variant 按导入后将生效的 Model 配置检查，文件内同名 Model
-优先；未知 Variant 整份拒绝。其他 Driver 的 settings 不被解释为模型引用。
+Provider、Model/Model Group、Agent、Environment 和已安装 Plugin 普通配置按可编辑字段导出。Agent 条目使用扁平
+`driver` 形式：Builtin Agent 使用 `defaultModelName`、`variant`、`systemPrompt`、`tools`、`skills`、`subagents`；
+local Agent 使用 `runtime`、`model`、`effort`、`nativeAgent`、`launchArgs`。Environment 条目包含 `name`、
+可选 `note` 与普通 `daemonConfig`；它不迁移 Environment 身份或认证事实，MCP server 的 `env` 和 `headers` 会被剔除。
+插件只含 `pluginId` 与普通值文本，不物化 schema 默认值，也不读取其他用户配置。
 
-执行重新生成计划，按名称新增或更新，不删除文件外配置；有跳过项而未显式 `allowPartial=true`
-时拒绝写入。Environment 的注册令牌摘要、备注与 `daemonConfig` 在同一次 CAS 更新中生效，同名更新保留其 UUID 身份。
-预览不冻结状态，执行时同名配置以文件为准，不维护跨步骤检查状态。
-导入复用现有校验、引用保护和 CAS；循环 Agent 用同事务两阶段写入。
-配置导入具备全文件事务原子性；写入失败时整体回滚。
-插件条目只含 `pluginId` 与普通值文本，秘密与配置版本都不进入文件。Config Sync 只读取调用用户已存在的普通配置行，不为缺省值新建行，也不读取其他用户的配置。
-导出只覆盖已安装且存在调用用户配置行的插件，并按插件在代码里声明的所需 Agent 补齐插件→Agent 闭包，缺失 Agent 时拒绝导出；
-导入时未安装的 id 按条目级跳过，已安装插件按本插件的
-configurationSchema 归一化普通值，非法值整份拒绝。普通值可随文件往返，秘密与受保护身份不进入文件，
-导入后仍需在 Plugin Secret API 或登录流程录入。
-插件写入复用唯一写入口：计划期的各插件版本作为导入事务内的 CAS 坐标，
-秘密补丁恒为 KEEP，因此导入既不创建也不恢复任何凭据。预览的 `pluginCredentialResets` 只列出已有本机凭据、
-且导入会改变认证目标的插件 ID，不含凭据值。确认清除后将这些 ID 传入 `confirmedPluginCredentialResets`。
-执行时在配置 CAS 所在事务内重检；若仍有未经授权的凭据清除，返回 `PLUGIN_CREDENTIAL_RESET_CONFIRMATION` 并整体回滚。
-该授权与 `allowPartial` 独立。
-系统设置按当前完整七节契约直接校验，不合并局部字段；文件里的未知设置字段
-被移除并作为跳过项列出，不做别名或双读，其余受支持字段按 `allowPartial` 语义导入；以执行准备时版本 CAS，
-提交后沿现有通知刷新快照。
+导入检查复用字段与 codec 校验，在只读计划快照上分类 `created`、`conflicts`、`skipped` 与
+`credentialsRequired`，不写数据库。依赖沿 Provider→Model→Agent→Plugin 及 Agent→Subagent 方向求解；缺失或不支持的
+依赖可形成跳过项，文件格式错误、缺必填、结构/类型/有效值错误则拒绝整份文件。条目未知字段可被列为跳过，已知字段仍按写入路径校验。
+`daemonConfig` 在跳过判断前深度校验；缺失或携带旧安装形状、非法字段均硬拒绝，`note` 省略表示清空备注。
+
+执行重新规划并按名称新增，不覆盖同名资产、不删除文件外配置。任何冲突都必须在导入请求中同时给出
+`keepExisting: true` 与精确匹配本次全部冲突引用的 `confirmedConflicts`；已确认的冲突保留现有值，文件不写入这些资产。
+有跳过项时还必须显式 `allowPartial: true`；此授权与冲突确认独立。Environment 同名冲突不改变现有卡片或其 UUID。
+应用时由交互式服务校验完整配置（包括 Local runtime 约束），写入失败整体回滚。插件凭据始终保留在本机安全存储中，导入不会创建、清除或恢复凭据。
+
+系统设置由独立的管理员接口处理：`POST /api/platform/config-sync/system-settings/export` 与
+`POST /api/platform/config-sync/system-settings/import`，文档格式为 `kk-studio-system-settings-v1`。
+YAML 不携带 `backendNetwork`，包括出站 allowlist 和代理配置；导入保留目标实例现值，再通过现有设置服务校验和写入。
+
+个人配置导入的 outbound preflight 对 Provider 目的地址执行校验，但 ComfyUI/OpenCLI 已启用配置当前 fail-closed：
+实际 runtime outbound policy 接入前拒绝启用状态的导入；停用配置可导入。不得通过 Config Sync 绕过此限制。
 产品操作、恢复范围与保密要求见[配置导入与导出](../operations/development-and-testing.md#配置导入与导出)。
 
 ### 在线设置与启动配置

@@ -10,9 +10,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
@@ -27,19 +25,15 @@ import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.ModelSpec;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.ProviderSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinConfigSyncAdapter;
-import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /**
  * Provider / Model / Agent 条目的读取与预校验。
  *
- * <p>三者都可能携带嵌套的强类型配置块（Model 的 {@code config}/{@code group}、Agent 的 {@code execution}/{@code
- * config}）：嵌套未声明字段与条目级未声明字段一样按条目 skip，但嵌套缺必填或非法值必须先被写入路径的校验器拒绝，不能被 skip 掩盖。
+ * <p>Model 携带嵌套的强类型配置块（{@code config}/{@code group}）；嵌套未声明字段与条目级未声明字段一样按条目
+ * skip，缺必填或非法值必须先被写入路径的校验器拒绝，不能被 skip 掩盖。
  */
 final class ConfigSyncCatalogEntries {
 
@@ -63,6 +57,9 @@ final class ConfigSyncCatalogEntries {
       ConfigSyncEntry entry, List<ConfigSyncSkipped> skipped, List<String> declared) {
     String name = entry.reqName("name");
     declared.add(name);
+    if (entry.contains("credential")) {
+      throw DomainException.validation(RESOURCE, entry.path() + ".credential is not portable");
+    }
     String providerType = entry.reqString("providerType");
     if (providerType.isBlank()) {
       throw DomainException.validation(RESOURCE, entry.path() + ".providerType is required");
@@ -80,7 +77,6 @@ final class ConfigSyncCatalogEntries {
     properties.setDescription(entry.optString("description"));
     properties.setProviderType(type);
     properties.setBaseUrl(entry.optString("baseUrl"));
-    properties.setCredential(providerCredential(entry.optString("credential")));
     properties.setModelCallTimeoutMillis(entry.optLong("modelCallTimeoutMillis"));
     properties.setModelCallIdleTimeoutMillis(entry.optLong("modelCallIdleTimeoutMillis"));
     properties.setModelHttpRetryStatusCodes(entry.optIntegerList("modelHttpRetryStatusCodes"));
@@ -90,18 +86,6 @@ final class ConfigSyncCatalogEntries {
       return null;
     }
     return new ProviderSpec(name, properties);
-  }
-
-  /** 文件中的凭据是普通文本：空白表示无凭据，非空值按 SET 事实校验，非法值不回显。 */
-  private static SecretUpdate providerCredential(String value) {
-    if (value == null || value.isBlank()) {
-      return null;
-    }
-    try {
-      return SecretUpdate.set(value);
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation(RESOURCE, "provider credential is invalid");
-    }
   }
 
   ModelSpec parseModel(
@@ -158,46 +142,70 @@ final class ConfigSyncCatalogEntries {
     String name = entry.reqName("name");
     declared.add(name);
     String description = entry.optString("description");
-    String systemPrompt = entry.optString("systemPrompt");
-    Object executionNode = requireObject(entry, "execution");
-    Map<?, ?> executionMap = (Map<?, ?>) executionNode;
-    if (!executionMap.keySet().equals(Set.of("driver", "settings"))) {
-      throw DomainException.validation(RESOURCE, entry.path() + ".execution has invalid fields");
-    }
-    Object configNode = requireObject(entry, "config");
-    List<String> removed = new ArrayList<>();
-    Object cleanedConfig =
-        yaml.removeUnknownProperties(
-            AgentConfigDTO.class, configNode, entry.path() + ".config", removed);
-    HarnessExecutionSelectionDTO execution =
-        yaml.convert(
-            executionNode, HarnessExecutionSelectionDTO.class, entry.path() + ".execution");
-    AgentConfigDTO config =
-        yaml.convert(cleanedConfig, AgentConfigDTO.class, entry.path() + ".config");
-    ModelSelection modelSelection = BuiltinConfigSyncAdapter.model(execution);
-    if (modelSelection == null) {
-      throw DomainException.validation(
-          RESOURCE, entry.path() + ".execution must select a builtin model");
-    }
+    String driver = entry.reqString("driver");
     AgentEditablePropertiesDTO properties = new AgentEditablePropertiesDTO();
     properties.setDescription(description);
-    properties.setDriver("builtin");
+    properties.setDriver(driver);
+    ModelSelection modelSelection = null;
+    String variant = entry.optString("variant");
+    String systemPrompt = entry.optString("systemPrompt");
+    List<String> tools = optStringList(entry, "tools");
+    List<String> skills = optStringList(entry, "skills");
+    List<String> subagents = optStringList(entry, "subagents");
     properties.setSystemPrompt(systemPrompt);
-    properties.setVariant(modelSelection.variant());
-    properties.setTools(config.getTools());
-    properties.setSkills(config.getSkills());
-    // Legacy portable subagent names are resolved to owner-local IDs only at the write seam.
+    properties.setVariant(variant);
+    properties.setTools(tools);
+    properties.setSkills(skills);
+    properties.setRuntime(entry.contains("runtime") ? entry.reqString("runtime") : null);
+    properties.setModel(entry.optString("model"));
+    properties.setEffort(entry.optString("effort"));
+    properties.setNativeAgent(entry.optString("nativeAgent"));
+    properties.setLaunchArgs(optStringList(entry, "launchArgs"));
+    if ("builtin".equals(driver)) {
+      String modelName = entry.reqName("defaultModelName");
+      try {
+        modelSelection = new ModelSelection(modelName, variant);
+      } catch (IllegalArgumentException error) {
+        throw DomainException.validation(
+            RESOURCE, entry.path() + ".defaultModelName or variant is invalid");
+      }
+    } else if ("local".equals(driver)) {
+      if (entry.contains("defaultModelName")) {
+        throw DomainException.validation(
+            RESOURCE, entry.path() + ".defaultModelName is only valid for builtin agents");
+      }
+      if (entry.contains("subagents")) {
+        throw DomainException.validation(
+            RESOURCE, entry.path() + ".subagents are not supported for local agents");
+      }
+      subagents = List.of();
+    } else {
+      throw DomainException.validation(RESOURCE, entry.path() + ".driver must be builtin or local");
+    }
     validateEntry(ConfigSyncKind.AGENTS, name, () -> agentService.validateImport(name, properties));
     if (skipUnknown(entry, ConfigSyncKind.AGENTS, name, skipped)) {
       return null;
     }
-    if (reportUnknownConfig(removed, ConfigSyncKind.AGENTS, name, skipped)) {
-      return null;
+    return new AgentSpec(name, modelSelection, properties, subagents);
+  }
+
+  private List<String> optStringList(ConfigSyncEntry entry, String key) {
+    Object value = entry.node(key);
+    if (value == null) {
+      return List.of();
     }
-    return new AgentSpec(
-        name,
-        modelSelection,
-        properties,
-        config.getSubagents() == null ? List.of() : config.getSubagents());
+    if (!(value instanceof List<?> list)) {
+      throw DomainException.validation(
+          RESOURCE, entry.path() + "." + key + " must be a list of strings");
+    }
+    List<String> result = new ArrayList<>(list.size());
+    for (Object item : list) {
+      if (!(item instanceof String text)) {
+        throw DomainException.validation(
+            RESOURCE, entry.path() + "." + key + " must be a list of strings");
+      }
+      result.add(text);
+    }
+    return List.copyOf(result);
   }
 }

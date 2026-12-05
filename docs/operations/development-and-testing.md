@@ -885,49 +885,38 @@ Environment Daemon 不属于服务端 App 容器。需要在某台主机上执�
 
 #### 配置导入与导出
 
-设置页的“同步”位于“高级”之后，提供“导入”和“导出”。
-导出默认选择全部可导出配置，也可只选具体条目；可导出的依赖自动加入，无需另选开关。
-文件会携带 Provider 的凭据与 Environment 注册令牌的摘要，请保存在私密位置，不提交到 Git、不粘贴到日志；
-插件秘密（如 OpenCLI 的 `apiKey`）与受保护私有身份（如 `instanceId`）永不导出，只能在统一的 Plugin Secret API
-或登录流程里录入。
+个人配置同步使用当前用户 API `GET /api/me/config-sync`、`POST /api/me/config-sync/export`、
+`POST /api/me/config-sync/check-import` 与 `POST /api/me/config-sync/import`。Sync 页面供普通用户处理本人资产；
+管理员系统设置不包含在个人文件中。
 
-可导出 Provider、Model、Agent、Environment、插件普通配置与系统设置。
-配置同步 YAML 使用 YAML 数字，与 HTTP 中 64 位整数的字符串表示分别处理。
-Environment 条目必须带完整卡片配置 `daemonConfig`，与可空 `note`、`name`、`registrationTokenHash` 并列嵌套；
-`daemonConfig` 缺失或不是对象时整份拒绝，不会清空已保存的卡片配置；文件省略 `note` 即清空备注。
-条目出现 `installConfig` 或 `operatingSystem` 同样整份拒绝，不降级为条目级跳过，也不回显提交值。
-导出 Agent 时自动加入 Model、Provider 和 Subagent；源环境中真正缺失的依赖会阻止导出。
-Model 包含 Provider；插件条目只带 `pluginId` 与普通值，并按插件在代码里声明的所需 Agent 补齐依赖。Plugin 导出仅包含调用用户已存在的普通配置行，不物化 schema 默认值，也不包含其他用户的配置。
-系统持有身份的 Agent 只满足依赖，不作为条目导出。
-系统设置是有界的七节核心设置，包含 mux 的 `stunUrls`（最多 16 个 `stun:` / `stuns:` 主机 URI，可带端口；空数组禁用公网 STUN，完全相同的字符串按首次出现去重并保序），不引用任何模型或提示词 Agent。V1 默认使用 `stun:stun.cloudflare.com:3478`。服务端 `mux_static_key` 不通过 HTTP 或 Config Sync 暴露。
-依赖只沿引用方向扩展，不包含无关的其它模型或 Agent，也不因选择 Agent 自动加入 Environment。
+个人 YAML 顶层必须带 `format: kk-studio-user-config-v1`，只接受五种资产集合：`providers`、`models`、
+`agents`、`environments`、`plugins`。导出可选择条目，服务端按依赖引用方向补齐 Provider→Model→Agent→Plugin
+及 Agent→Subagent，不加入无关配置；执行只写文件选择与闭包中可导入的条目。
 
-导入选择 `.yaml` 或 `.yml` 文件后先检查，不写数据库。确认页分别列出将新增、将覆盖的配置，
-以及将跳过的条目和原因；同名配置即使内容未变也归入覆盖清单。
-没有跳过项时点击“确认导入”；有跳过项时，可取消或明确选择“仅导入可用配置”。
-没有可导入项时不提供执行按钮。不支持的条目及依赖它们的配置不会被悄悄改写。
+条目按业务名称寻址，不导出数据库 UUID、版本或运行态。Provider 只导出非秘密连接与超时配置，凭据既不进入文件也不会被清除；
+预检的 `credentialsRequired` 指出需要在目标实例另行设置凭据的引用。Model 与 Model Group 保留其可编辑配置。
+Agent 使用扁平 `driver`：Builtin 形状为 `name`、`driver: builtin`、`defaultModelName`、可选 `variant`、
+`systemPrompt`、`tools`、`skills`、`subagents`；local 形状为 `driver: local` 与 `runtime`、`model`、`effort`、
+`nativeAgent`、`launchArgs`。Environment 条目携带 `name`、可选 `note` 与完整普通 `daemonConfig`，不携带卡片 UUID、
+注册令牌摘要、连接身份或 MCP server 的 `env`、`headers`。缺少或无效 `daemonConfig` 会硬拒绝；省略 `note` 表示清空备注。
+Plugin 条目只含 `pluginId` 和普通值文本；Plugin Secret、认证信息、受保护身份及 schema 缺省值不导出。
 
-YAML 结构、类型、有效值错误或当前必填字段缺失会直接拒绝整份文件，不进入导入计划；应根据错误提示修改文件后重新检查。预检发现的可跳过项（如未知条目字段、未知系统设置字段或未知顶层类别）会在确认页列出原因，用户可取消或选择“仅导入可用配置”；条目的已知字段仍先按写入路径校验。
-条目名称须非空且没有首尾空白，重复名称不会依次覆盖；注册令牌摘要被不同 Environment 占用会整份拒绝。
-文件未包含的类别保持原样，但包含系统设置时必须提供当前完整设置结构，不能只提供局部字段。
-系统设置的 HTTP 写入携带未知字段一律 400；配置同步文件里的未知设置字段会被移除并作为跳过项列出，
-其余完整七节在用户明确选择“仅导入可用配置”时照常导入，而不是整份文件或整个 settings 条目被拒绝。
-插件（如 ComfyUI 与 OpenCLI）的普通配置只有插件 Schema 一个来源，普通值随 plugins 条目导入导出，
-`apiKey` 等秘密与受保护身份走 Plugin Secret API 或登录流程。
-Provider 凭据按文件恢复；文件中的 Provider 没有凭据时，同名目标的旧凭据也会清空。
+导入检查不写数据库，按 `created`、`conflicts`、`skipped`、`credentialsRequired` 返回引用与原因，不显示配置值。
+相同名称始终是冲突，不依据内容是否变化；未知条目字段或缺失依赖可以列为跳过项。格式标记、根类别、结构、类型、有效值、必填字段或 Environment 配置错误会拒绝整份文件，未知顶层类别不作为可跳过项。
+有任何冲突时，导入请求必须同时提交 `keepExisting: true` 与 `confirmedConflicts`，其引用必须与本次预检的全部冲突完全一致；已确认冲突保留目标现有内容，不会被覆盖。
+有跳过项时另须显式 `allowPartial: true`，否则不写入；部分导入只写可导入条目。预览不冻结目标状态，执行时会重新校验；
+导入事务失败整体回滚，既不删除文件外资产，也不覆盖现有冲突。
 
-确认后按名称新增或更新，不删除文件外的配置。预览不锁定配置，实际执行重新检查；
-导入期间应避免并发编辑，同名配置按文件覆盖。未授权部分导入时，执行发现跳过项也会拒绝。
-配置导入具备全文件原子性；写入失败时整体回滚，不产生部分导入。设置页的未保存草稿不会被自动覆盖，可在导入结果中明确重新加载。
-Backend 的 `backendNetwork` 设置参与同步，导入后 Backend 新发起的 HTTP 请求使用新路由，正在执行的请求不受影响；Daemon 代理属于各卡片的 `daemonConfig.proxyUrl`，不经系统设置下发。
+管理员系统设置通过独立接口 `POST /api/platform/config-sync/system-settings/export` 与
+`POST /api/platform/config-sync/system-settings/import` 同步，YAML 标记为 `kk-studio-system-settings-v1`。
+它要求完整的当前系统设置，不是个人资产选择；导出不包含服务端维护的 `backendNetwork.allowedPrivateDestinations`，
+导入保留目标实例当前 allowlist。系统设置文档不含服务端 `mux_static_key`。
 
-Environment 保留注册令牌摘要与完整卡片配置，同名更新保持其身份；新库生成新的 UUID，已安装 Daemon 可用原令牌重新连接。
-导入会深度校验 `daemonConfig`，已知非法设置不会被条目级跳过；同名更新以文件为准覆盖备注与配置，
-令牌摘要、备注与 `daemonConfig` 在同一次原子更新中生效。
+Provider 目的地址在个人导入预检中执行 outbound preflight。ComfyUI/OpenCLI 启用配置目前 fail-closed：
+在实际 runtime outbound policy 集成前不能导入启用状态配置；停用配置可以导入。不要为绕过该限制而改写文件或手动导入。
 
-配置文件不保存 Workspace、成员分配、定时任务、Session、Thread、Canvas、执行历史、Blob 引用，
-连接租约，也不包含部署级数据库/S3 参数或 Plugin 秘密。
-需要完整恢复时使用全库备份及匹配的对象存储备份，而不是配置 YAML。
+所有同步 API 响应禁止缓存，请求体与 YAML 不写入日志。配置 YAML 不保存 Workspace、成员分配、定时任务、Session、Thread、
+Canvas、执行历史、Blob 引用、连接租约或部署级数据库/S3 参数。需要完整恢复时使用全库备份及匹配的对象存储备份，而不是配置 YAML。
 
 数据库脚本只有 [scripts/ops/reset-database.sh](../../scripts/ops/reset-database.sh)：
 默认备份当前库、重命名冻结，并以原元数据创建同名空库；验收后可显式清理冻结快照。

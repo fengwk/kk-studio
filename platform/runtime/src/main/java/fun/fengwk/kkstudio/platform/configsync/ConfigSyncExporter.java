@@ -3,11 +3,11 @@ package fun.fengwk.kkstudio.platform.configsync;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.common.json.StrictJson;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -17,9 +17,8 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
+import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinConfigSyncAdapter;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsCodec;
-import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -31,8 +30,7 @@ import java.util.Set;
 /**
  * 把一次快照按引用选择导出为纯结构 YAML 文档。
  *
- * <p>只导出可编辑业务字段：不含 UUID、时间戳、乐观锁版本等运行态事实；凭据与 registrationToken 按原值导出，{@code ${VAR}}
- * 不解析。插件只导出安装身份与普通值文本，其秘密一律不进入文件。
+ * <p>只导出可移植业务字段，不含身份事实或秘密。插件只导出安装身份与普通值文本。
  */
 @AllArgsConstructor
 @Component
@@ -41,14 +39,13 @@ public final class ConfigSyncExporter {
   private final ProviderConfigurationCodec providerConfigurationCodec;
   private final ModelRuntimeConfigParser modelConfigParser;
   private final ModelGroupConfigCodec modelGroupConfigCodec;
-  private final AgentConfigCodec agentConfigCodec;
-  private final SystemSettingsCodec systemSettingsCodec;
   private final ConfigSyncYaml yaml;
 
   /** 按已补齐闭包的引用集合构建 YAML 文本。 */
   public String export(ConfigSyncSnapshot snapshot, List<ConfigSyncRef> refs) {
     Set<ConfigSyncRef> selected = new LinkedHashSet<>(refs);
     Map<String, Object> document = new LinkedHashMap<>();
+    document.put("format", ConfigSyncParser.FORMAT);
 
     List<Object> providers = new ArrayList<>();
     for (Provider provider : snapshot.providers()) {
@@ -82,13 +79,6 @@ public final class ConfigSyncExporter {
     }
     putIfNotEmpty(document, ConfigSyncKind.ENVIRONMENTS, environments);
 
-    if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.SETTINGS, "settings"))) {
-      SystemSettingsSectionsDTO sections =
-          systemSettingsCodec.toSections(snapshot.settings().settings());
-      sections.getBackendNetwork().setAllowedPrivateDestinations("");
-      document.put(ConfigSyncKind.SETTINGS.wireValue(), yaml.toMap(sections, "settings"));
-    }
-
     List<Object> plugins = new ArrayList<>();
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
       if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.PLUGINS, plugin.pluginId()))) {
@@ -108,6 +98,10 @@ public final class ConfigSyncExporter {
   private Map<String, Object> exportPlugin(PluginConfigurationRow plugin) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("pluginId", plugin.pluginId());
+    if (ConfigSyncOutboundValidation.hasConfigurableOutboundDestination(plugin.pluginId())) {
+      var values = JsonValues.readTree(plugin.valuesJson());
+      ConfigSyncOutboundValidation.portableUrl(values.path("baseUrl").asText(null));
+    }
     map.put("valuesJson", plugin.valuesJson());
     return map;
   }
@@ -119,6 +113,7 @@ public final class ConfigSyncExporter {
     map.put("name", provider.name());
     putIfNotNull(map, "description", provider.description());
     map.put("providerType", provider.providerType().wireValue());
+    ConfigSyncOutboundValidation.portableUrl(provider.baseUrl());
     putIfNotNull(map, "baseUrl", provider.baseUrl());
     map.put("modelCallTimeoutMillis", timeout.modelCallTimeout().toMillis());
     map.put("modelCallIdleTimeoutMillis", timeout.modelCallIdleTimeout().toMillis());
@@ -152,18 +147,31 @@ public final class ConfigSyncExporter {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("name", agent.name());
     putIfNotNull(map, "description", agent.description());
-    putIfNotNull(map, "systemPrompt", agent.systemPrompt());
-    ExecutionSelection execution = agent.execution();
-    if (execution == null) {
-      throw new IllegalStateException("agent execution is missing: " + agent.name());
+    map.put("driver", agent.driver());
+    if ("builtin".equals(agent.driver())) {
+      ExecutionSelection execution = agent.execution();
+      if (execution == null) {
+        throw new IllegalStateException("agent execution is missing: " + agent.name());
+      }
+      ModelSelection selection = BuiltinConfigSyncAdapter.model(execution);
+      if (selection == null) {
+        throw new IllegalStateException("builtin agent model is missing: " + agent.name());
+      }
+      map.put("defaultModelName", selection.modelName());
+      putIfNotNull(map, "variant", selection.variant());
+      putIfNotNull(map, "systemPrompt", agent.systemPrompt());
+      map.put("tools", agent.tools());
+      map.put("skills", agent.skills());
+      map.put("subagents", agent.subagentNames());
+    } else if ("local".equals(agent.driver())) {
+      putIfNotNull(map, "runtime", agent.runtime());
+      putIfNotNull(map, "model", agent.model());
+      putIfNotNull(map, "effort", agent.effort());
+      putIfNotNull(map, "nativeAgent", agent.nativeAgent());
+      map.put("launchArgs", agent.launchArgs());
+    } else {
+      throw new IllegalStateException("unsupported agent driver: " + agent.driver());
     }
-    Map<String, Object> executionMap = new LinkedHashMap<>();
-    executionMap.put("driver", execution.driver());
-    executionMap.put(
-        "settings",
-        StrictJson.standard().read(execution.settingsJson(), Map.class, "execution.settings"));
-    map.put("execution", executionMap);
-    map.put("config", yaml.toMap(agentConfigCodec.decode(agent.configJson()), "agent.config"));
     return map;
   }
 
@@ -171,9 +179,17 @@ public final class ConfigSyncExporter {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("name", env.getName());
     putIfNotNull(map, "note", env.getNote());
-    map.put("daemonConfig", yaml.toMap(env.getDaemonConfig(), "daemonConfig"));
-    // 只导出凭证摘要：导入后已安装的 Daemon 继续用原明文握手，导出文件本身不能冒充 Daemon。
-    map.put("registrationTokenHash", env.getRegistrationTokenHash());
+    Map<String, Object> daemonConfig = yaml.toMap(env.getDaemonConfig(), "daemonConfig");
+    Object mcpServersNode = daemonConfig.get("mcpServers");
+    if (mcpServersNode instanceof Map<?, ?> mcpServers) {
+      for (Object serverNode : mcpServers.values()) {
+        if (serverNode instanceof Map<?, ?> server) {
+          server.remove("env");
+          server.remove("headers");
+        }
+      }
+    }
+    map.put("daemonConfig", daemonConfig);
     return map;
   }
 

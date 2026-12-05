@@ -123,7 +123,8 @@ public final class ConfigSyncYaml {
 
   /** 将纯结构文档输出为 YAML 文本；不产生 Java tag。 */
   public String dump(Map<String, Object> document) {
-    return newWriter().dump(document);
+    // Make each collection occurrence independent so the writer never emits aliases.
+    return newWriter().dump(normalize(document, "config"));
   }
 
   /** 把已解析的纯结构节点转换为强类型 DTO；失败信息只包含路径，不回显值。 */

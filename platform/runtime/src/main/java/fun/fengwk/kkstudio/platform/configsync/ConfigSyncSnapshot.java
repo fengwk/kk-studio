@@ -5,10 +5,10 @@ import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsRepository.SystemSettingsRecord;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 单次配置同步读取的一致快照。
@@ -22,7 +22,7 @@ public record ConfigSyncSnapshot(
     List<Model> models,
     List<Agent> agents,
     List<Environment> environments,
-    SystemSettingsRecord settings,
+    Set<String> archivedEnvironmentNames,
     List<PluginConfigurationRow> plugins) {
 
   public ConfigSyncSnapshot {
@@ -30,7 +30,13 @@ public record ConfigSyncSnapshot(
     models = List.copyOf(Objects.requireNonNull(models, "models"));
     agents = List.copyOf(Objects.requireNonNull(agents, "agents"));
     environments = List.copyOf(Objects.requireNonNull(environments, "environments"));
-    Objects.requireNonNull(settings, "settings");
+    archivedEnvironmentNames =
+        Set.copyOf(Objects.requireNonNull(archivedEnvironmentNames, "archivedEnvironmentNames"));
     plugins = List.copyOf(Objects.requireNonNull(plugins, "plugins"));
+  }
+
+  /** Whether an archived owner Environment already occupies a business name. */
+  public boolean hasArchivedEnvironmentNamed(String name) {
+    return archivedEnvironmentNames.contains(name);
   }
 }

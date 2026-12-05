@@ -31,7 +31,7 @@ final class ConfigSyncAgentPlanning {
     Set<String> skippedAgents = ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.AGENTS);
     Set<String> agentPool = new LinkedHashSet<>();
     for (var agent : snapshot.agents()) {
-      if (!skippedAgents.contains(agent.name())) {
+      if (!agent.archived() && !skippedAgents.contains(agent.name())) {
         agentPool.add(agent.name());
       }
     }

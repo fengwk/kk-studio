@@ -18,8 +18,7 @@ const CONFIG_SYNC_KIND_DISPLAY_ORDER: Record<ConfigSyncKind, number> = {
   models: 1,
   providers: 2,
   environments: 3,
-  settings: 4,
-  plugins: 5,
+  plugins: 4,
 }
 
 /** 契约全部种类按展示顺序排列。 */
@@ -46,7 +45,6 @@ export const CONFIG_SYNC_GROUPS: ConfigSyncKindGroup[] = [
     labelKey: 'settings.sync.group.agentsModels',
   },
   { key: 'environments', kindKeys: ['environments'], labelKey: 'settings.sync.kind.environments' },
-  { key: 'settings', kindKeys: ['settings'], labelKey: 'settings.sync.kind.settings' },
   { key: 'plugins', kindKeys: ['plugins'], labelKey: 'settings.sync.kind.plugins' },
 ]
 
@@ -116,14 +114,14 @@ export function configSyncErrorMessage(error: unknown, fallback: string): string
 
 /**
  * 预检查结果的导入能力：
- * - `full`：存在可执行项且无跳过项，直接确认导入；
- * - `partial`：存在可执行项但也有跳过项，必须由用户显式选择仅导入可用配置；
+ * - `full`：存在新增项且无跳过项，直接确认导入；
+ * - `partial`：存在新增项但也有跳过项，必须由用户显式选择仅导入可用配置；
  * - `empty`：没有可执行项，不提供执行按钮。
  */
 export type ConfigSyncImportMode = 'full' | 'partial' | 'empty'
 
 export function configSyncImportMode(preview: ConfigSyncImportCheckDTO): ConfigSyncImportMode {
-  if (preview.created.length + preview.updated.length === 0) {
+  if (preview.created.length === 0) {
     return 'empty'
   }
   return preview.skipped.length > 0 ? 'partial' : 'full'

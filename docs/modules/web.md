@@ -81,7 +81,8 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | Function catalog | `/api/canvas/functions` | 函数 schema、输出计划、可用性 |
 | Storage | `/api/platform/storage/uploads` | 登录用户 reserve/complete/delete 自己的上传；不提供通用 Blob ID 下载或预览 URL |
 | Settings | `/api/platform/settings` | 聚合 GET/CAS PUT、编辑 schema |
-| Configuration sync | `/api/platform/config-sync` | 清单、选择导出、导入检查与确认执行；响应禁止缓存 |
+| User Config Sync | `GET /api/me/config-sync`、`POST /api/me/config-sync/{export,check-import,import}` | 当前登录用户自己的配置 inventory、选择导出、导入检查与确认导入；响应禁止缓存 |
+| Admin system-settings sync | `POST /api/platform/config-sync/system-settings/{export,import}` | 管理员单独导出或导入系统设置；响应禁止缓存 |
 | Environment | `/api/platform/environments`、`/{id}/runtime`、`/{id}/bind-codes`、`/{id}/install-script`、`/{id}/uninstall-script`、`/{id}/archive`、`/{id}/update-daemon`、`/{id}/events` | User 所有的环境卡片、整体替换（`note` + `daemonConfig`）、按 owner 授权的运行快照、一次性绑定码签发、仅按 OS 生成不含凭据的安装/卸载脚本、归档；绑定兑换由 `/api/daemon/bind` 处理 |
 | Environment IDE | `GET /api/ide/environments/{id}/views`、`PUT /api/ide/environments/{id}/views/{viewId}`、`/ide/{environmentId}/{viewId}/` | 窗口清单、开窗与绑定；同源 bootstrap 和 HTTP/WebSocket 数据面；关闭、目录等动作见 [IDE 管理 API](ide.md#管理-api) |
 | Environment Daemon | `/ws/daemon` | Daemon 准入裁决与 WebSocket 升级端点，承载控制与数据传输 |
@@ -203,7 +204,7 @@ UUID 路径和查询参数统一按 canonical 小写文本解析，非规范形�
 locale 支持 en-US/zh-CN，其他回退英文。错误类别与成员见[系统设计的 HTTP 契约](../system-design.md#http-契约)。
 
 用户认证、浏览器入口的 TLS 和 ingress 访问控制由部署边界提供。节点间内部流量不依赖该层：多节点部署强制使用经证书校验的 HTTPS，见 [Platform](platform.md#跨节点内部认证)。
-配置同步限管理员操作；导出文件包含所需凭据，所有响应均为 `no-store`。请求体与 YAML 不记日志。
+个人 Config Sync 由 `/api/me/config-sync` 按当前登录用户授权，普通用户只操作自己的资产；不导出 Provider 凭据、Environment 身份或注册令牌摘要、MCP `env`/`headers`、插件秘密与受保护身份。管理员系统设置同步使用独立接口，导出省略 `backendNetwork`，导入保留目标实例出站设置。所有同步响应均为 `no-store`，请求体与 YAML 不记日志。
 Daemon 准入请求同时携带卡片 UUID、进程 UUID 与协议版本，服务端先核对 UUID 与注册凭据所属卡片一致再取得租约；通用 Environment 响应只返回安全投影，不回显 token。
 Plugin auth 请求 no-store，凭据只在数据库中保存，任何响应都不回显。
 Storage/Canvas 签发有限期 URL，客户端使用受控存储入口。

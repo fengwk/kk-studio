@@ -5,8 +5,7 @@ import lombok.Data;
 /**
  * 单个配置条目的稳定身份：{@code kind + name}。
  *
- * <p>name 是现有业务名称：Provider、Agent 与 Environment 为资源名，Model（含模型组）为全局逻辑名，Settings 固定为 {@code
- * settings}，Plugin 为安装身份 {@code pluginId}。引用不携带任何配置值或凭据。
+ * <p>name 是当前用户命名空间中的业务名称，Plugin 使用安装身份 {@code pluginId}。引用不携带配置值或凭据。
  */
 @Data
 public class ConfigSyncRef {

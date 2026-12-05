@@ -14,10 +14,6 @@ export const syncCatalog = {
     'en-US': 'Export',
     'zh-CN': '导出',
   },
-  'settings.sync.credentialsNotice': {
-    'en-US': 'Keep this file secure. It contains credentials.',
-    'zh-CN': '文件含密钥，请妥善保管。',
-  },
   'settings.sync.loading': {
     'en-US': 'Loading configuration…',
     'zh-CN': '正在加载配置…',
@@ -49,10 +45,6 @@ export const syncCatalog = {
   'settings.sync.kind.environments': {
     'en-US': 'Environments',
     'zh-CN': '环境',
-  },
-  'settings.sync.kind.settings': {
-    'en-US': 'Settings',
-    'zh-CN': '设置',
   },
   'settings.sync.kind.plugins': {
     'en-US': 'Plugin configurations',
@@ -99,8 +91,8 @@ export const syncCatalog = {
     'zh-CN': '导入配置',
   },
   'settings.sync.import.previewHint': {
-    'en-US': 'Review the planned changes before importing.',
-    'zh-CN': '导入前请确认以下变更计划。',
+    'en-US': 'Review the planned changes before importing. Only the new personal configuration file is accepted; legacy files are not supported.',
+    'zh-CN': '导入前请确认以下变更计划。仅接受新版个人配置文件，不支持旧版文件。',
   },
   'settings.sync.import.fileName': {
     'en-US': 'File: {{name}}',
@@ -110,25 +102,21 @@ export const syncCatalog = {
     'en-US': 'Will be added',
     'zh-CN': '将新增',
   },
-  'settings.sync.import.updatedHeading': {
-    'en-US': 'Will be overwritten',
-    'zh-CN': '将覆盖',
+  'settings.sync.import.conflictsHeading': {
+    'en-US': 'Name conflicts',
+    'zh-CN': '同名冲突',
   },
   'settings.sync.import.previewSkippedHeading': {
     'en-US': 'Will be skipped',
     'zh-CN': '将跳过',
   },
-  'settings.sync.import.credentialResetHeading': {
-    'en-US': 'Plugins whose local credentials will be cleared',
-    'zh-CN': '将清除本机凭据的插件',
+  'settings.sync.import.keepExisting': {
+    'en-US': 'Keep existing items for these conflicts; dependent entries may resolve to the existing resource.',
+    'zh-CN': '保留这些冲突项的现有配置；依赖项可能会解析到现有资源。',
   },
-  'settings.sync.import.confirmCredentialReset': {
-    'en-US': 'I confirm clearing local credentials for the listed plugins',
-    'zh-CN': '我确认清除上述插件的本机凭据',
-  },
-  'settings.sync.import.credentialPreviewStale': {
-    'en-US': 'The affected credentials have changed. Close this dialog and select the file again to preview the changes before importing.',
-    'zh-CN': '受影响的凭据已变化。请关闭弹窗并重新选择文件，查看新的预览后再导入。',
+  'settings.sync.import.credentialsRequiredHeading': {
+    'en-US': 'Credentials to configure',
+    'zh-CN': '待配置凭据',
   },
   'settings.sync.import.nothingUsable': {
     'en-US': 'This file contains no configuration that can be imported.',
@@ -173,13 +161,5 @@ export const syncCatalog = {
   'settings.sync.import.nothingImported': {
     'en-US': 'Nothing was imported.',
     'zh-CN': '没有可导入的配置。',
-  },
-  'settings.sync.import.dirtyHint': {
-    'en-US': 'Settings has unsaved changes; they are kept as they are.',
-    'zh-CN': '设置中有未保存的更改，将保持原样。',
-  },
-  'settings.sync.import.reloadSettings': {
-    'en-US': 'Reload settings',
-    'zh-CN': '重新加载设置',
   },
 } satisfies LocaleCatalog

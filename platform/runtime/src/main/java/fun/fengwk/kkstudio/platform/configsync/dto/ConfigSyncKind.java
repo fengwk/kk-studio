@@ -6,7 +6,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.Arrays;
 
 /**
- * 配置同步的六个可选配置集合。
+ * Personal config-sync resource collections.
  *
  * <p>wire 值固定为小驼峰集合名；YAML 顶层键、inventory、导出选择与导入结果都用同一个值，前后端共享。
  */
@@ -15,7 +15,6 @@ public enum ConfigSyncKind {
   MODELS("models"),
   AGENTS("agents"),
   ENVIRONMENTS("environments"),
-  SETTINGS("settings"),
   PLUGINS("plugins");
 
   private final String wireValue;

@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SyncTab } from '@/features/settings/sync/SyncTab'
-import { ApiError } from '@/shared/api/client'
 import type { ConfigSyncImportCheckDTO, ConfigSyncItem } from '@/shared/api/generated/contracts'
 
 const mocks = vi.hoisted(() => ({
@@ -34,16 +33,14 @@ const INVENTORY_ITEMS: ConfigSyncItem[] = [
   { kind: 'models', name: 'openai/gpt', dependencies: [{ kind: 'providers', name: 'openai' }] },
   { kind: 'providers', name: 'openai', dependencies: [] },
   { kind: 'environments', name: 'dev-env', dependencies: [] },
-  { kind: 'settings', name: 'settings', dependencies: [] },
 ]
 
-const KIND_TOGGLES = ['Agent', '模型', '提供商', '环境', '设置']
+const KIND_TOGGLES = ['Agent', '模型', '提供商', '环境']
 const ITEM_LABELS = [
   'Agent: reviewer',
   '模型: openai/gpt',
   '提供商: openai',
   '环境: dev-env',
-  '设置: settings',
 ]
 
 function deferred<T>() {
@@ -56,34 +53,28 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-/** 预检查默认全量可导入；用例按需覆盖 created/updated/skipped 表达四种确认形态。 */
+/** 预检查默认全量可导入；用例按需覆盖新增、冲突与跳过项。 */
 function makePreview(overrides: Partial<ConfigSyncImportCheckDTO> = {}): ConfigSyncImportCheckDTO {
   return {
     created: [{ kind: 'providers', name: 'openai' }],
-    updated: [],
+    conflicts: [],
     skipped: [],
-    pluginCredentialResets: [],
+    credentialsRequired: [],
     ...overrides,
   }
 }
 
-function renderSyncTab(
-  options: { settingsDirty?: boolean; items?: ConfigSyncItem[] } = {},
-) {
+function renderSyncTab(options: { items?: ConfigSyncItem[] } = {}) {
   if (options.items) {
     mocks.getInventory.mockResolvedValue({ items: options.items })
   }
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const reloadSettings = vi.fn()
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <SyncTab
-        reloadSettings={reloadSettings}
-        settingsDirty={options.settingsDirty ?? false}
-      />
+      <SyncTab />
     </QueryClientProvider>,
   )
-  return { ...view, queryClient, reloadSettings }
+  return { ...view, queryClient }
 }
 
 function fileInput(container: HTMLElement): HTMLInputElement {
@@ -113,7 +104,7 @@ beforeEach(() => {
   mocks.getInventory.mockResolvedValue({ items: INVENTORY_ITEMS })
   mocks.exportConfig.mockResolvedValue({ yaml: 'providers: []' })
   mocks.checkImport.mockResolvedValue(makePreview())
-  mocks.importConfig.mockResolvedValue({ imported: [], skipped: [] })
+  mocks.importConfig.mockResolvedValue({ imported: [], skipped: [], credentialsRequired: [] })
 })
 
 afterEach(() => {
@@ -145,17 +136,17 @@ describe('SyncTab', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '导出' })).toBeEnabled())
   })
 
-  it('defaults to selecting every item in the remaining kinds with no credentials switch', async () => {
+  it('defaults to selecting every item in the personal configuration kinds', async () => {
     renderSyncTab()
     const dialog = await openExportModal()
-    expect(within(dialog).getByText('文件含密钥，请妥善保管。')).toBeInTheDocument()
-    // 5 个有库存的类别开关 + 5 个条目：不存在额外凭据开关。
-    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(10)
+    expect(within(dialog).queryByText('文件含密钥，请妥善保管。')).not.toBeInTheDocument()
+    // 4 个有库存的类别开关 + 4 个条目。
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(8)
     for (const label of ITEM_LABELS) {
       expect(within(dialog).getByRole('checkbox', { name: label })).toBeChecked()
     }
     expect(
-      within(dialog).getByText('5 类 · 5 项'),
+      within(dialog).getByText('4 类 · 4 项'),
     ).toBeInTheDocument()
   })
 
@@ -230,7 +221,7 @@ describe('SyncTab', () => {
 
   it('keeps focus on the modal when every control is disabled during import', async () => {
     const user = userEvent.setup()
-    const pending = deferred<{ imported: []; skipped: [] }>()
+    const pending = deferred<{ imported: []; skipped: []; credentialsRequired: [] }>()
     mocks.importConfig.mockReturnValue(pending.promise)
     const { container } = renderSyncTab()
     await user.upload(fileInput(container), new File(['a: 1'], 'kk.yaml'))
@@ -239,7 +230,7 @@ describe('SyncTab', () => {
     // 正在导入时控件均禁用，Tab 仍留在弹窗而不是穿透到后台。
     await user.tab()
     expect(dialog).toHaveFocus()
-    pending.resolve({ imported: [], skipped: [] })
+    pending.resolve({ imported: [], skipped: [], credentialsRequired: [] })
     await within(dialog).findByText('没有可导入的配置。')
   })
 
@@ -283,6 +274,9 @@ describe('SyncTab', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:sync')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByText('已导出 kk-studio-config.yaml')).toBeInTheDocument()
+
+    await userEvent.setup().click(screen.getByRole('button', { name: '导入' }))
+    expect(screen.queryByText('已导出 kk-studio-config.yaml')).not.toBeInTheDocument()
   })
 
   it('reports an export failure without downloading', async () => {
@@ -316,15 +310,12 @@ describe('SyncTab', () => {
 
   it('omits groups whose kinds have no inventory items', async () => {
     renderSyncTab({
-      items: [
-        { kind: 'agents', name: 'reviewer', dependencies: [] },
-        { kind: 'settings', name: 'settings', dependencies: [] },
-      ],
+      items: [{ kind: 'agents', name: 'reviewer', dependencies: [] }],
     })
     const dialog = await openExportModal()
     expect(within(dialog).getByText('Agent、模型与提供商')).toBeInTheDocument()
-    expect(within(dialog).getByText('设置')).toBeInTheDocument()
     expect(within(dialog).queryByText('环境')).not.toBeInTheDocument()
+    expect(within(dialog).queryByText('插件配置')).not.toBeInTheDocument()
   })
 
   it('stays open while exporting and ignores backdrop dismissal', async () => {
@@ -368,7 +359,7 @@ describe('SyncTab', () => {
       name: '插件配置: minimax-mavis',
     })
     expect(pluginsCheckbox).toBeChecked()
-    expect(within(dialog).getByText('6 类 · 6 项')).toBeInTheDocument()
+    expect(within(dialog).getByText('5 类 · 5 项')).toBeInTheDocument()
 
     // 清空全部选择后再只勾选插件配置：它可独立选择，并自动纳入声明的 Agent 依赖。
     for (const label of [...KIND_TOGGLES, '插件配置']) {
@@ -393,23 +384,22 @@ describe('SyncTab', () => {
 })
 
 describe('SyncTab import', () => {
-  it('checks on selection, previews created/updated/skipped and imports only after explicit partial confirmation', async () => {
+  it('previews additions, conflicts and credential needs before an explicitly acknowledged partial import', async () => {
     const user = userEvent.setup()
     mocks.checkImport.mockResolvedValue(
       makePreview({
         created: [{ kind: 'providers', name: 'openai' }],
-        updated: [{ kind: 'models', name: 'openai/gpt' }],
+        conflicts: [{ kind: 'models', name: 'openai/gpt' }],
+        credentialsRequired: [{ kind: 'providers', name: 'openai' }],
         skipped: [{ kind: 'agents', name: 'broken', reason: 'unsupported tool' }],
       }),
     )
     mocks.importConfig.mockResolvedValue({
-      imported: [
-        { kind: 'providers', name: 'openai' },
-        { kind: 'models', name: 'openai/gpt' },
-      ],
+      imported: [{ kind: 'providers', name: 'openai' }],
       skipped: [{ kind: 'agents', name: 'broken', reason: 'unsupported tool' }],
+      credentialsRequired: [{ kind: 'providers', name: 'openai' }],
     })
-    const { container, queryClient, reloadSettings } = renderSyncTab()
+    const { container, queryClient } = renderSyncTab()
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
     const file = new File(['providers: []'], 'kk.yaml', { type: 'application/yaml' })
 
@@ -418,23 +408,33 @@ describe('SyncTab import', () => {
     // 只读选择即预检查，尚未确认前绝不执行导入。
     expect(mocks.checkImport).toHaveBeenCalledWith('providers: []')
     expect(mocks.importConfig).not.toHaveBeenCalled()
-    expect(within(dialog).getByText('导入前请确认以下变更计划。')).toBeInTheDocument()
+    expect(within(dialog).getByText(/导入前请确认以下变更计划/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/仅接受新版个人配置文件/)).toBeInTheDocument()
     expect(within(dialog).getByText('文件：kk.yaml')).toBeInTheDocument()
     expect(within(dialog).getByText('将新增')).toBeInTheDocument()
-    expect(within(dialog).getByText('将覆盖')).toBeInTheDocument()
+    expect(within(dialog).getByText('同名冲突')).toBeInTheDocument()
+    expect(within(dialog).getByText('待配置凭据')).toBeInTheDocument()
     expect(within(dialog).getByText('将跳过')).toBeInTheDocument()
     expect(within(dialog).getByText('Agent: broken — unsupported tool')).toBeInTheDocument()
-    // 存在跳过项时只提供部分导入入口，没有全量确认按钮。
-    expect(within(dialog).queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument()
+    // 冲突未明确确认时不能导入；确认后仍须显式授权跳过项。
+    const submit = within(dialog).getByRole('button', { name: '仅导入可用配置' })
+    expect(submit).toBeDisabled()
+    const keepExisting = within(dialog).getByRole('checkbox', { name: /保留这些冲突项/ })
+    expect(keepExisting).not.toBeChecked()
     // YAML 原文不渲染。
     expect(dialog.textContent).not.toContain('providers: []')
 
-    await user.click(within(dialog).getByRole('button', { name: '仅导入可用配置' }))
+    await user.click(keepExisting)
+    expect(submit).toBeEnabled()
+    await user.click(submit)
 
-    // 只有用户点击部分导入才显式授权 allowPartial。
-    expect(mocks.importConfig).toHaveBeenCalledWith('providers: []', true)
+    // 只有用户点击部分导入才授权跳过项；冲突确认逐引用发送。
+    expect(mocks.importConfig).toHaveBeenCalledWith('providers: []', true, true, [
+      { kind: 'models', name: 'openai/gpt' },
+    ])
     expect(await within(dialog).findByText('已导入')).toBeInTheDocument()
-    expect(within(dialog).getByText('提供商: openai')).toBeInTheDocument()
+    expect(within(dialog).getAllByText('提供商: openai')).toHaveLength(2)
+    expect(within(dialog).getByText('待配置凭据')).toBeInTheDocument()
     expect(within(dialog).getByText('已跳过')).toBeInTheDocument()
     expect(within(dialog).getByText('Agent: broken — unsupported tool')).toBeInTheDocument()
     // 结果含跳过条目时标记为部分结果，不当作纯成功。
@@ -453,13 +453,12 @@ describe('SyncTab import', () => {
         expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: key })
       }
     })
-    expect(reloadSettings).toHaveBeenCalledTimes(1)
   })
 
   it('does not treat a backend failure as success', async () => {
     const user = userEvent.setup()
     mocks.importConfig.mockRejectedValue(new Error('malformed yaml'))
-    const { container, queryClient, reloadSettings } = renderSyncTab()
+    const { container, queryClient } = renderSyncTab()
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
     const file = new File(['bad'], 'kk.yaml', { type: 'application/yaml' })
 
@@ -469,7 +468,6 @@ describe('SyncTab import', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('malformed yaml')
     expect(within(dialog).queryByText('已导入')).not.toBeInTheDocument()
-    expect(reloadSettings).not.toHaveBeenCalled()
     expect(invalidateSpy).not.toHaveBeenCalled()
   })
 
@@ -485,7 +483,7 @@ describe('SyncTab import', () => {
 
   it('disables the operation while an import is in progress', async () => {
     const user = userEvent.setup()
-    const pending = deferred<{ imported: []; skipped: [] }>()
+    const pending = deferred<{ imported: []; skipped: []; credentialsRequired: [] }>()
     mocks.importConfig.mockReturnValue(pending.promise)
     const { container } = renderSyncTab()
     await user.upload(fileInput(container), new File(['a: 1'], 'kk.yaml'))
@@ -496,7 +494,7 @@ describe('SyncTab import', () => {
     expect(importing).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: '取消' })).toBeDisabled()
 
-    pending.resolve({ imported: [], skipped: [] })
+    pending.resolve({ imported: [], skipped: [], credentialsRequired: [] })
     expect(await within(dialog).findByText('没有可导入的配置。')).toBeInTheDocument()
   })
 
@@ -612,7 +610,7 @@ describe('SyncTab import', () => {
     mocks.checkImport.mockResolvedValue(
       makePreview({
         created: [],
-        updated: [],
+        conflicts: [{ kind: 'models', name: 'existing' }],
         skipped: [{ kind: 'agents', name: 'broken', reason: 'unsupported tool' }],
       }),
     )
@@ -625,6 +623,8 @@ describe('SyncTab import', () => {
     expect(within(dialog).queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument()
     expect(within(dialog).queryByRole('button', { name: '仅导入可用配置' })).not.toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '取消' })).toBeInTheDocument()
+    expect(within(dialog).getByText('模型: existing')).toBeInTheDocument()
+    expect(within(dialog).getByRole('checkbox', { name: /保留这些冲突项/ })).toBeDisabled()
     expect(within(dialog).getByText('Agent: broken — unsupported tool')).toBeInTheDocument()
 
     await user.click(within(dialog).getByRole('button', { name: '取消' }))
@@ -637,15 +637,13 @@ describe('SyncTab import', () => {
     mocks.checkImport.mockResolvedValue(
       makePreview({
         created: [{ kind: 'providers', name: 'openai' }],
-        updated: [{ kind: 'models', name: 'openai/gpt' }],
+        conflicts: [],
       }),
     )
     mocks.importConfig.mockResolvedValue({
-      imported: [
-        { kind: 'providers', name: 'openai' },
-        { kind: 'models', name: 'openai/gpt' },
-      ],
+      imported: [{ kind: 'providers', name: 'openai' }],
       skipped: [],
+      credentialsRequired: [],
     })
     const { container } = renderSyncTab()
     await user.upload(fileInput(container), new File(['a: 1'], 'kk.yaml'))
@@ -655,7 +653,7 @@ describe('SyncTab import', () => {
     expect(within(dialog).queryByRole('button', { name: '仅导入可用配置' })).not.toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: '确认导入' }))
 
-    expect(mocks.importConfig).toHaveBeenCalledWith('a: 1', false)
+    expect(mocks.importConfig).toHaveBeenCalledWith('a: 1', false, false, [])
     expect(await within(dialog).findByText('已导入')).toBeInTheDocument()
     expect(within(dialog).queryByText('已跳过')).not.toBeInTheDocument()
   })
@@ -673,7 +671,7 @@ describe('SyncTab import', () => {
 
   it('closes the import confirm modal on Escape but not while importing', async () => {
     const user = userEvent.setup()
-    const pending = deferred<{ imported: []; skipped: [] }>()
+    const pending = deferred<{ imported: []; skipped: []; credentialsRequired: [] }>()
     mocks.importConfig.mockReturnValue(pending.promise)
     const { container } = renderSyncTab()
     await user.upload(fileInput(container), new File(['a: 1'], 'kk.yaml'))
@@ -685,7 +683,7 @@ describe('SyncTab import', () => {
 
     // 结果 DOM 可先于 Dialog 的 pending effect 可见；先提交整个异步更新，再发下一次用户按键。
     await act(async () => {
-      pending.resolve({ imported: [], skipped: [] })
+      pending.resolve({ imported: [], skipped: [], credentialsRequired: [] })
       await pending.promise
     })
     await waitFor(() =>
@@ -695,61 +693,42 @@ describe('SyncTab import', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it('keeps an unsaved settings draft and offers an explicit reload on request', async () => {
-    const user = userEvent.setup()
-    mocks.checkImport.mockResolvedValue(
-      makePreview({ created: [{ kind: 'settings', name: 'settings' }] }),
-    )
-    mocks.importConfig.mockResolvedValue({
-      imported: [{ kind: 'settings', name: 'settings' }],
-      skipped: [],
-    })
-    const { container, reloadSettings } = renderSyncTab({ settingsDirty: true })
-    await user.upload(fileInput(container), new File(['a: 1'], 'kk.yaml'))
-    const dialog = await screen.findByRole('dialog', { name: '导入配置' })
-    await user.click(within(dialog).getByRole('button', { name: '确认导入' }))
-
-    expect(await within(dialog).findByText('设置中有未保存的更改，将保持原样。')).toBeInTheDocument()
-    // 存在 draft 时不自动刷新设置。
-    expect(reloadSettings).not.toHaveBeenCalled()
-
-    await user.click(within(dialog).getByRole('button', { name: '重新加载设置' }))
-    expect(reloadSettings).toHaveBeenCalledTimes(1)
-  })
-
-  it('requires fresh preview consent after a credential conflict, independently of partial import', async () => {
+  it('requires explicit consent to keep name conflicts and submits the exact conflict references', async () => {
     const user = userEvent.setup()
     const yaml = 'plugins: []'
-    const file = new File([yaml], 'demo.yaml')
-    const ids = ['demo-a', 'demo-b']
+    const conflicts = [
+      { kind: 'plugins' as const, name: 'demo-a' },
+      { kind: 'plugins' as const, name: 'demo-b' },
+    ]
     mocks.checkImport.mockResolvedValue(makePreview({
-      updated: ids.map((name) => ({ kind: 'plugins', name })),
+      created: [{ kind: 'providers', name: 'openai' }],
+      conflicts,
       skipped: [{ kind: 'agents', name: 'demo-skip', reason: 'unsupported' }],
-      pluginCredentialResets: ids,
+      credentialsRequired: [{ kind: 'providers', name: 'openai' }],
     }))
-    mocks.importConfig.mockRejectedValueOnce(new ApiError(
-      'stale', 409, undefined, undefined, 'PLUGIN_CREDENTIAL_RESET_CONFIRMATION',
-    ))
+    mocks.importConfig.mockResolvedValue({
+      imported: [{ kind: 'providers', name: 'openai' }],
+      skipped: [{ kind: 'agents', name: 'demo-skip', reason: 'unsupported' }],
+      credentialsRequired: [{ kind: 'providers', name: 'openai' }],
+    })
     const { container } = renderSyncTab()
-    await user.upload(fileInput(container), file)
+    await user.upload(fileInput(container), new File([yaml], 'demo.yaml'))
     const dialog = within(await screen.findByRole('dialog', { name: '导入配置' }))
     const submit = dialog.getByRole('button', { name: '仅导入可用配置' })
-    const consent = dialog.getByRole('checkbox', { name: '我确认清除上述插件的本机凭据' })
-    for (const id of ids) expect(dialog.getByText(id)).toBeInTheDocument()
+    const keep = dialog.getByRole('checkbox', { name: /保留这些冲突项/ })
+
+    expect(dialog.getByText('同名冲突')).toBeInTheDocument()
+    expect(dialog.getByText('待配置凭据')).toBeInTheDocument()
+    expect(keep).not.toBeChecked()
     expect(submit).toBeDisabled()
     await user.click(submit)
     expect(mocks.importConfig).not.toHaveBeenCalled()
-    await user.click(consent)
-    await user.click(submit)
-    expect(mocks.importConfig).toHaveBeenCalledWith(yaml, true, ids)
-    expect(await dialog.findByRole('alert')).toHaveTextContent('重新选择文件')
-    expect(submit).toBeDisabled()
-    expect(consent).not.toBeChecked()
 
-    await user.click(dialog.getByRole('button', { name: '取消' }))
-    await user.upload(fileInput(container), file)
-    expect(await screen.findByRole('checkbox', { name: '我确认清除上述插件的本机凭据' })).not.toBeChecked()
-    expect(mocks.checkImport).toHaveBeenCalledTimes(2)
+    await user.click(keep)
+    await user.click(submit)
+    expect(mocks.importConfig).toHaveBeenCalledWith(yaml, true, true, conflicts)
+    expect(await dialog.findByText('已导入')).toBeInTheDocument()
+    expect(dialog.getByText('待配置凭据')).toBeInTheDocument()
   })
 
   it('previews and imports plugin configurations without rendering the portable YAML body', async () => {
@@ -761,6 +740,7 @@ describe('SyncTab import', () => {
     mocks.importConfig.mockResolvedValue({
       imported: [{ kind: 'plugins', name: 'minimax-mavis' }],
       skipped: [],
+      credentialsRequired: [],
     })
     const { container, queryClient } = renderSyncTab()
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
@@ -776,7 +756,7 @@ describe('SyncTab import', () => {
     expect(dialog.textContent).not.toContain('pluginId:')
 
     await user.click(within(dialog).getByRole('button', { name: '确认导入' }))
-    expect(mocks.importConfig).toHaveBeenCalledWith(yaml, false)
+    expect(mocks.importConfig).toHaveBeenCalledWith(yaml, false, false, [])
     expect(await within(dialog).findByText('已导入')).toBeInTheDocument()
     expect(within(dialog).getByText('插件配置: minimax-mavis')).toBeInTheDocument()
 
