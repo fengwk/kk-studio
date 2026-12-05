@@ -43,9 +43,7 @@ class EnvironmentDtoContractTest {
     assertTrue(!json.has("daemonConfig"));
   }
 
-  /**
-   * 卡片可编辑属性是 note 与 daemonConfig；创建与更新请求另带只写的 mcpSecretPatch，不把秘密放进读取 DTO。
-   */
+  /** 卡片可编辑属性是 note 与 daemonConfig；创建与更新请求另带只写的 mcpSecretPatch，不把秘密放进读取 DTO。 */
   @Test
   void cardAndUpdateRequestsExposeOnlyEditableProperties() {
     assertEquals(
