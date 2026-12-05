@@ -19,6 +19,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	runtimeapi "github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 	"github.com/flynn/noise"
 	"google.golang.org/protobuf/proto"
@@ -31,6 +32,7 @@ type DialConfig struct {
 	Token, StudioPublicKey string
 	Observer               runtimeapi.ControlObserver
 	Resolver               ViewResolver
+	Temp                   *temp.Manager
 }
 
 // Dial establishes a pinned Noise IK session, registers it and opens the sole control stream.
@@ -110,7 +112,7 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 		resolver: c.Resolver, ready: make(chan struct{}), done: make(chan struct{}),
 		environmentID: c.Applied.EnvironmentID, instanceID: c.InstanceID,
 		generation: generation, localKey: localKey,
-		ctx: connectionCtx, cancel: cancel,
+		ctx: connectionCtx, cancel: cancel, temporary: c.Temp,
 	}
 	go connection.acceptPeerStreams()
 	go connection.watchSession()
@@ -182,6 +184,8 @@ type ControlConnection struct {
 	instanceID    string
 	generation    string
 	localKey      noise.DHKey
+	temporary     *temp.Manager
+	publications  sync.Map // request ID -> chan string, scoped to this control connection
 }
 
 func cancelMuxStreamOnContext(ctx context.Context, stream *mux.Stream) func() {
@@ -200,6 +204,22 @@ func cancelMuxStreamOnContext(ctx context.Context, stream *mux.Stream) func() {
 func (c *ControlConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
 	releaseCancellation := cancelMuxStreamOnContext(ctx, c.control)
 	defer releaseCancellation()
+	for {
+		envelope, err := c.receiveEnvelope(ctx)
+		if err != nil || envelope.GetMessageType() != protocol.MessageType_TEMP_PUBLICATION_RESULT {
+			return envelope, err
+		}
+		if envelope.GetEnvironmentId() != c.environmentID {
+			return nil, errors.New("Temp publication result environment mismatch")
+		}
+		result := envelope.GetTempPublicationResult()
+		if waiter, ok := c.publications.LoadAndDelete(result.RequestId); ok {
+			waiter.(chan string) <- result.GetReceiptId()
+		}
+	}
+}
+
+func (c *ControlConnection) receiveEnvelope(ctx context.Context) (*protocol.Envelope, error) {
 	binary, err := protocol.ReadFrame(c.control)
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -285,7 +305,7 @@ func (c *ControlConnection) acceptPeerStreams() {
 			if stream.Type() == "ide" && stream.Priority() == 1 {
 				go serveIDEMuxStream(c.ctx, stream, c.resolver, c.client)
 			} else if stream.Type() == "relay" && stream.Priority() == relayPriority {
-				go serveRelayOpen(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation)
+				go serveRelay(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation, c.serveRelayTempFile)
 			} else {
 				_ = stream.Reset(mux.RefusedStream)
 			}

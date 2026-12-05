@@ -86,8 +86,7 @@ public final class DaemonWebSocketController {
     boolean upgraded =
         container.upgrade(
             (upgradeRequest, upgradeResponse) ->
-                new DaemonSocket(
-                    hint, noiseKeys, sessions, timers, relays, relayService::serveDaemon),
+                new DaemonSocket(hint, noiseKeys, sessions, timers, relays, relayService),
             request,
             response);
     if (!upgraded && !response.isCommitted()) {
@@ -112,7 +111,7 @@ public final class DaemonWebSocketController {
     private final DaemonSessions sessions;
     private final ScheduledExecutorService timers;
     private final RelayConnections relays;
-    private final RelayConnections.Incoming incoming;
+    private final RelayRouter router;
 
     private Session socket;
     private ByteBuffer pending;
@@ -125,13 +124,13 @@ public final class DaemonWebSocketController {
         DaemonSessions sessions,
         ScheduledExecutorService timers,
         RelayConnections relays,
-        RelayConnections.Incoming incoming) {
+        RelayRouter router) {
       this.hint = hint;
       this.noiseKeys = noiseKeys;
       this.sessions = sessions;
       this.timers = timers;
       this.relays = relays;
-      this.incoming = incoming;
+      this.router = router;
     }
 
     @Override
@@ -143,7 +142,14 @@ public final class DaemonWebSocketController {
           () -> {
             try {
               DaemonMuxSession.run(
-                  this, noiseKeys.privateKey(), sessions, hint, timers, relays, incoming);
+                  this,
+                  noiseKeys.privateKey(),
+                  sessions,
+                  hint,
+                  timers,
+                  relays,
+                  router::serveDaemon,
+                  router::registerTemp);
             } catch (Exception error) {
               log.debug("daemon Mux session ended: {}", error.toString());
               closeSocket(1011, "daemon session failed");

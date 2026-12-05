@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 
 import java.time.Clock;
@@ -45,7 +46,7 @@ class RelayTicketsTest {
     var daemon = new Daemon(id(), id(), id(), KEY);
     var stale = new Daemon(daemon.environmentId(), daemon.instanceId(), id(), KEY);
     var source = new DaemonSource(daemon, id());
-    var ticket = tickets.issue(source, id(), id(), KEY, target, Operation.EXEC);
+    var ticket = tickets.issue(source, id(), id(), KEY, target, Operation.EXEC, null);
     assertNotEquals(ticket.ticket(), ticket.ticketRef());
     assertNull(
         tickets.reserve(ticket.ticketRef(), target.environmentId(), new DaemonSource(stale, null)));
@@ -61,8 +62,16 @@ class RelayTicketsTest {
     var source = new BrowserSource(id(), id());
     assertThrows(
         IllegalArgumentException.class,
-        () -> tickets.issue(source, source.userId(), null, KEY, target, Operation.EXEC));
-    var ticket = tickets.issue(source, source.userId(), null, KEY, target, Operation.FILE);
+        () -> tickets.issue(source, source.userId(), null, KEY, target, Operation.EXEC, null));
+    var ticket =
+        tickets.issue(
+            source,
+            source.userId(),
+            id(),
+            KEY,
+            target,
+            Operation.FILE,
+            new FileIntent(id(), "/repo", id(), null, null));
     assertNull(
         tickets.reserve(
             ticket.ticketRef(), target.environmentId(), new BrowserSource(source.userId(), id())));

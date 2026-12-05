@@ -43,6 +43,8 @@ enum MessageType {
   EXECUTION_EXIT_ACK = 28;
   EXECUTION_CALL = 40;
   EXECUTION_RESULT = 41;
+  TEMP_PUBLICATION = 50;
+  TEMP_PUBLICATION_RESULT = 51;
 }
 
 enum ImageInputTier {
@@ -107,6 +109,26 @@ enum IdeViewState {
   CLOSING = 2;
 }
 
+// Bound to the authenticated Environment connection, not a capability invocation.
+message TempPublication {
+  string request_id = 1;
+  string ticket_ref = 2;
+  string operation_id = 3;
+  string managed_entry_id = 4;
+  string filename = 5;
+  string media_type = 6;
+  optional int64 size_bytes = 7;
+  string sha256 = 8;
+  string relative_path = 9;
+  int64 expires_at_ms = 10;
+}
+
+message TempPublicationResult {
+  string request_id = 1;
+  // Absent when Studio denies registration or cannot complete it.
+  optional string receipt_id = 2;
+}
+
 message Envelope {
   MessageType message_type = 1;
   optional string environment_id = 2;
@@ -141,6 +163,8 @@ message Envelope {
     ExecutionExitAck execution_exit_ack = 31;
     ExecutionCall execution_call = 40;
     ExecutionResult execution_result = 41;
+    TempPublication temp_publication = 50;
+    TempPublicationResult temp_publication_result = 51;
   }
   reserved 28, 29;
   reserved "resource_download_request", "resource_download_ticket";

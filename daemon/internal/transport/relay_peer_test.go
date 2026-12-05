@@ -150,7 +150,7 @@ func TestRelayCrossLanguageFileProbe(t *testing.T) {
 	}
 }
 
-func tempRelayFixture(t *testing.T, environmentID string) func(context.Context, *mux.Stream) {
+func tempRelayFixture(t *testing.T, environmentID string) func(context.Context, *mux.Stream, relayRequest) {
 	t.Helper()
 	manager, err := temp.Open(t.TempDir(), environmentID)
 	if err != nil {
@@ -158,7 +158,7 @@ func tempRelayFixture(t *testing.T, environmentID string) func(context.Context, 
 	}
 	grant := tempFileGrant{cwd: t.TempDir(), operationID: "77777777-7777-4777-8777-777777777777",
 		key: fmt.Sprintf("%x", sha256.Sum256([]byte("browser relay interop scope")))}
-	return func(ctx context.Context, stream *mux.Stream) {
+	return func(ctx context.Context, stream *mux.Stream, _ relayRequest) {
 		var open tempFileOpen
 		if decodeTempFileOpen(stream.Params(), &open) && open.Mode == "read" {
 			publication, _, _, err := manager.LookupUpload(grant.key)

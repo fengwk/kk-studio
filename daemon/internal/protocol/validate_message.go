@@ -20,6 +20,15 @@ func validateMessage(e *Envelope) error {
 		return validateExecutionCall(x.ExecutionCall)
 	case *Envelope_ExecutionResult:
 		return validateExecutionResult(x.ExecutionResult)
+	case *Envelope_TempPublication:
+		return validateTempPublication(x.TempPublication)
+	case *Envelope_TempPublicationResult:
+		if err := uuid(x.TempPublicationResult.RequestId, "tempPublicationResult.requestId"); err != nil {
+			return err
+		}
+		if x.TempPublicationResult.ReceiptId != nil {
+			return uuid(x.TempPublicationResult.GetReceiptId(), "tempPublicationResult.receiptId")
+		}
 	case *Envelope_Started:
 		if x.Started.Replayed != nil && !x.Started.GetReplayed() {
 			return invalid("started.replayed must be true when present")

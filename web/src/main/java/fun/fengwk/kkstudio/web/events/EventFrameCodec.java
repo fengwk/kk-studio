@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry.IntentRevision;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
@@ -117,15 +118,18 @@ final class EventFrameCodec {
 
   record IdeUseFrame(IdeBrowserUse use) implements ClientFrame {}
 
-  record RelayTicketFrame(UUID requestId, UUID environmentId, String publicKey, UUID chatSpaceId)
+  record RelayTicketFrame(
+      UUID requestId, UUID environmentId, String publicKey, UUID chatSpaceId, FileIntent file)
       implements ClientFrame {}
 
-  String relayTicketResult(UUID requestId, Issued issued) {
+  String relayTicketResult(UUID requestId, Issued issued, String failure) {
     ObjectNode node = NODES.objectNode();
     node.put("type", "relay-ticket-result");
     node.put("requestId", requestId.toString());
     if (issued != null) {
       node.set("issued", MAPPER.valueToTree(issued));
+    } else {
+      node.put("status", failure);
     }
     return write(node);
   }
@@ -172,22 +176,56 @@ final class EventFrameCodec {
         JsonCodecSupport.requireFields(node, IDE_USE_FIELDS, "frame");
         yield new IdeUseFrame(parseIdeUse(node));
       }
-      case "relay-ticket" -> {
-        JsonCodecSupport.requireFields(
-            node,
-            Set.of("type", "requestId", "environmentId", "publicKey"),
-            Set.of("chatSpaceId"),
-            "frame");
-        yield new RelayTicketFrame(
-            parseUuid(requiredText(node, "requestId", "frame"), "frame.requestId"),
-            parseUuid(requiredText(node, "environmentId", "frame"), "frame.environmentId"),
-            requiredText(node, "publicKey", "frame"),
-            node.has("chatSpaceId")
-                ? parseUuid(requiredText(node, "chatSpaceId", "frame"), "frame.chatSpaceId")
-                : null);
-      }
+      case "relay-ticket" -> parseRelayTicket(node);
       default -> throw new IllegalArgumentException("Unknown client frame type");
     };
+  }
+
+  private static RelayTicketFrame parseRelayTicket(ObjectNode node) {
+    String mode = requiredText(node, "mode", "frame");
+    UUID request = relayUuid(node, "requestId");
+    UUID space = relayUuid(node, "chatSpaceId");
+    String key = requiredText(node, "publicKey", "frame");
+    if ("read".equals(mode)) {
+      JsonCodecSupport.requireFields(
+          node,
+          Set.of("type", "mode", "requestId", "chatSpaceId", "publicKey", "receiptId"),
+          "frame");
+      return new RelayTicketFrame(
+          request,
+          null,
+          key,
+          space,
+          new FileIntent(null, null, null, null, relayUuid(node, "receiptId")));
+    }
+    if (!"upload".equals(mode)) {
+      throw new IllegalArgumentException("Invalid relay ticket mode");
+    }
+    JsonCodecSupport.requireFields(
+        node,
+        Set.of(
+            "type",
+            "mode",
+            "requestId",
+            "chatSpaceId",
+            "publicKey",
+            "environmentId",
+            "cwd",
+            "operationId"),
+        Set.of("sessionId", "createRequestHash"),
+        "frame");
+    var file =
+        new FileIntent(
+            relayUuid(node, "operationId"),
+            requiredText(node, "cwd", "frame"),
+            node.has("sessionId") ? relayUuid(node, "sessionId") : null,
+            node.has("createRequestHash") ? requiredText(node, "createRequestHash", "frame") : null,
+            null);
+    return new RelayTicketFrame(request, relayUuid(node, "environmentId"), key, space, file);
+  }
+
+  private static UUID relayUuid(ObjectNode node, String name) {
+    return parseUuid(requiredText(node, name, "frame"), "frame." + name);
   }
 
   /**

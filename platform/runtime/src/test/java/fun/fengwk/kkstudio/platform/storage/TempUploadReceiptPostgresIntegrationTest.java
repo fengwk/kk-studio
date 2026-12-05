@@ -173,7 +173,11 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         assertThrows(DomainException.class, () -> service.authorizeRead(reader, space, id))
             .reason());
     expire(id);
-    assertUnavailableForRead(reader, id);
+    when(access.canUseEnv(reader, env, space)).thenReturn(true);
+    assertEquals(
+        "TEMP_RECEIPT_EXPIRED",
+        assertThrows(DomainException.class, () -> service.authorizeRead(reader, space, id))
+            .reason());
     assertEquals(1, receipts.deleteExpiredBatch());
     assertUnavailableForRead(reader, id);
   }

@@ -14,6 +14,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.BinaryWebSocketHandler;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
@@ -315,16 +316,33 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       RelayTicketFrame request,
       EventStreamSender sender) {
     Issued issued = null;
+    String status = "DENIED";
     try {
       if (authenticated.getAsBoolean()) {
         issued =
             relays.issueBrowser(
-                browser, request.chatSpaceId(), request.environmentId(), request.publicKey());
+                browser,
+                request.chatSpaceId(),
+                request.environmentId(),
+                request.publicKey(),
+                request.file());
       }
+    } catch (DomainException rejected) {
+      String reason = rejected.reason();
+      if ("ENVIRONMENT_OFFLINE".equals(reason)) {
+        status = "OFFLINE";
+      } else if ("TEMP_RECEIPT_EXPIRED".equals(reason)) {
+        status = "EXPIRED";
+      } else if ("TEMP_RECEIPT_UNAVAILABLE".equals(reason)) {
+        status = "UNAVAILABLE";
+      }
+    } catch (IllegalArgumentException invalid) {
+      status = "INVALID_METADATA";
     } catch (RuntimeException failure) {
-      log.debug("Relay ticket denied: {}", failure.getClass().getSimpleName());
+      status = "FAILED";
+      log.warn("Relay ticket failed: {}", failure.getClass().getSimpleName());
     }
-    if (!sender.enqueue(codec.relayTicketResult(request.requestId(), issued))) {
+    if (!sender.enqueue(codec.relayTicketResult(request.requestId(), issued, status))) {
       sender.fail(
           codec.error(EventFrameCodec.BACKPRESSURE, "event queue is full"),
           StatusCode.TRY_AGAIN_LATER,

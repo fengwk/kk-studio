@@ -4,7 +4,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
@@ -39,7 +38,7 @@ public final class TempRelayAuthorization {
   }
 
   public UploadGrant authorizeUpload(
-      BrowserSource browser,
+      UUID actor,
       UUID space,
       Daemon currentTarget,
       String cwd,
@@ -52,21 +51,15 @@ public final class TempRelayAuthorization {
       throw DomainException.validation("cwd", "Expected an absolute host directory");
     }
     Binding binding =
-        new Binding(
-            browser.userId(),
-            space,
-            session,
-            createRequestHash,
-            currentTarget.environmentId(),
-            cwd);
+        new Binding(actor, space, session, createRequestHash, currentTarget.environmentId(), cwd);
     if (!allowed(binding)) {
       throw denied();
     }
     return new UploadGrant(binding, currentTarget, operationId);
   }
 
-  public Reference authorizeRead(BrowserSource browser, UUID space, UUID receiptId) {
-    return receipts.authorizeRead(browser.userId(), space, receiptId);
+  public Reference authorizeRead(UUID actor, UUID space, UUID receiptId) {
+    return receipts.authorizeRead(actor, space, receiptId);
   }
 
   /** Call only with a reserved upload grant resolved by ticket ref on a trusted control stream. */

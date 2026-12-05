@@ -220,7 +220,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		connection, err := transport.Dial(ctx, transport.DialConfig{
 			Applied: applied, InstanceID: assembly.instanceID,
 			Token: r.token, StudioPublicKey: r.studioKey,
-			Observer: observer, Resolver: assembly.ideService,
+			Observer: observer, Resolver: assembly.ideService, Temp: assembly.temporaryResources,
 		})
 		if err != nil {
 			if registered && errors.Is(err, daemonruntime.ErrRegistrationRejected) {

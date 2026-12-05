@@ -8,13 +8,19 @@ import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
+import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Register;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RegisterAck;
+import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
+import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublicationResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonAdmission;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonOfferResult;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSession;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSessions;
@@ -28,6 +34,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 
 /** A daemon carrier owns one protected registration and one control stream. */
 public final class DaemonMuxSession {
@@ -43,7 +50,8 @@ public final class DaemonMuxSession {
       EnvironmentId hintedEnvironment,
       ScheduledExecutorService timers,
       RelayConnections relays,
-      RelayConnections.Incoming incoming)
+      RelayConnections.Incoming incoming,
+      BiFunction<Daemon, TempPublication, UUID> registerTemp)
       throws IOException {
     UUID expectedGeneration = sessions.routeGeneration(hintedEnvironment).orElse(null);
     var closed = new CountDownLatch(1);
@@ -76,7 +84,7 @@ public final class DaemonMuxSession {
               registration.daemonInstanceId(),
               admitted.routeGeneration(),
               RelayTickets.encode(registration.peerStatic()));
-      runControl(mux, sessions, admitted, timers, closed, identity, relays, incoming);
+      runControl(mux, sessions, admitted, timers, closed, identity, relays, incoming, registerTemp);
     } finally {
       if (!writerOwnsClose) {
         mux.close();
@@ -115,7 +123,8 @@ public final class DaemonMuxSession {
       CountDownLatch closed,
       Daemon relayIdentity,
       RelayConnections relays,
-      RelayConnections.Incoming incoming)
+      RelayConnections.Incoming incoming,
+      BiFunction<Daemon, TempPublication, UUID> registerTemp)
       throws IOException {
     var deadline = timers.schedule(mux::close, CONTROL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     MuxStream control;
@@ -139,7 +148,30 @@ public final class DaemonMuxSession {
     Thread.startVirtualThread(() -> acceptPeerStreams(mux, session, relayIdentity, incoming));
     try {
       for (; ; ) {
-        session.receive(ControlProtocolCodec.readFrame(control.input()));
+        var envelope = ControlProtocolCodec.readFrame(control.input());
+        if (envelope.getMessageType() == MessageType.TEMP_PUBLICATION) {
+          if (!session.isReady()
+              || !relayIdentity.environmentId().toString().equals(envelope.getEnvironmentId())) {
+            throw new ControlProtocolException("Temp report requires the bound READY route");
+          }
+          var report = envelope.getTempPublication();
+          UUID receipt = registerTemp.apply(relayIdentity, report);
+          var response = TempPublicationResult.newBuilder().setRequestId(report.getRequestId());
+          if (receipt != null) {
+            response.setReceiptId(receipt.toString());
+          }
+          if (channel.offer(
+                  Envelope.newBuilder()
+                      .setEnvironmentId(envelope.getEnvironmentId())
+                      .setMessageType(MessageType.TEMP_PUBLICATION_RESULT)
+                      .setTempPublicationResult(response)
+                      .build())
+              != DaemonOfferResult.ACCEPTED) {
+            throw new IOException("Temp report response could not be queued");
+          }
+        } else {
+          session.receive(envelope);
+        }
       }
     } catch (EOFException ignored) {
       channel.drain();
