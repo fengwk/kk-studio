@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
@@ -261,6 +262,9 @@ public final class HarnessRuntimeRequestMapper {
               content -> new AttachmentMessageContent(
                   parseUuid(content.uploadId(), context + ".uploadId"),
                   toImageTier(content.imageTier(), context));
+              case HarnessUserMessageContentDTO.TempAttachmentDTO
+              content -> new TempReceiptMessageContent(
+                  parseUuid(content.receiptId(), context + ".receiptId"));
               case HarnessUserMessageContentDTO.ResourceDTO content -> ResourceMessageContent.media(
                   parseUuid(content.blobId(), context + ".blobId"),
                   requireText(content.name(), context + ".name"),

@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.util.ArrayList;
@@ -75,6 +76,12 @@ public final class AgentMessageJsonCodec {
     node.put("role", message.role().name());
     ArrayNode contents = node.putArray("contents");
     for (AgentMessageContent content : message.contents()) {
+      if (content instanceof TempReceiptMessageContent temp) {
+        ObjectNode item = contents.addObject();
+        item.put("type", "temp_attachment");
+        item.put("receiptId", temp.receiptId().toString());
+        continue;
+      }
       if (content instanceof AttachmentMessageContent attachment) {
         ObjectNode item = contents.addObject();
         item.put("type", "attachment");

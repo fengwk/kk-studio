@@ -72,7 +72,7 @@ public class HarnessTurnSubmissionService {
           writes.execute(
               status -> {
                 authorization.lockActive(actorId, input.threadId(), target);
-                return acceptance.submitTurn(append, imageLimits.resolve(target));
+                return acceptance.submitTurn(append, imageLimits.resolve(target), target);
               }));
     }
     return start(actorId, input);
@@ -139,6 +139,7 @@ public class HarnessTurnSubmissionService {
             snapshot,
             selection.grant().placement(),
             selection.grant().authorizationSource()),
-        imageLimits.resolve(snapshot));
+        imageLimits.resolve(snapshot),
+        null);
   }
 }

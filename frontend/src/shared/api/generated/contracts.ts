@@ -1638,6 +1638,12 @@ export interface HarnessUserMessageContentAttachmentDTO {
   imageTier?: HarnessImageInputTier | null
 }
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TempAttachmentDTO */
+export interface HarnessUserMessageContentTempAttachmentDTO {
+  type: 'TEMP_ATTACHMENT'
+  receiptId: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.ResourceDTO */
 export interface HarnessUserMessageContentResourceDTO {
   type: 'RESOURCE'
@@ -1651,6 +1657,7 @@ export interface HarnessUserMessageContentResourceDTO {
 export type HarnessUserMessageContentDTO =
   | HarnessUserMessageContentTextDTO
   | HarnessUserMessageContentAttachmentDTO
+  | HarnessUserMessageContentTempAttachmentDTO
   | HarnessUserMessageContentResourceDTO
 
 /** Java：fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply */
