@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
@@ -23,6 +24,7 @@ import fun.fengwk.kkstudio.platform.configsync.ConfigSyncPlan;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncPlanner;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncSnapshot;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncSnapshotReader;
+import fun.fengwk.kkstudio.platform.configsync.ConfigSyncYaml;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
@@ -139,6 +141,47 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         "CONNECTED",
         getData("/api/me/plugins/" + pluginId).path("status").asText(),
         "an ordinary import must never fabricate a credential for an installed plugin");
+  }
+
+  /**
+   * An unfenced plugin may carry ordinary options, but import must not enable its outbound client.
+   */
+  @Test
+  void unfencedPluginCanOnlyBeImportedDisabled() throws Exception {
+    String pluginId = "opencli";
+    String defaults =
+        getData("/api/me/plugins/" + pluginId).at("/configuration/valuesJson").asText();
+    ObjectNode values = (ObjectNode) objectMapper.readTree(defaults);
+    values.put("baseUrl", "https://plugin.example.com");
+    var yaml = new ConfigSyncYaml();
+    values.put("enabled", true);
+    String enabled =
+        yaml.dump(
+            Map.of(
+                "format",
+                "kk-studio-user-config-v1",
+                "plugins",
+                List.of(Map.of("pluginId", pluginId, "valuesJson", values.toString()))));
+    for (String operation : List.of("check-import", "import")) {
+      perform(
+          post("/api/me/config-sync/" + operation)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(Map.of("yaml", enabled))),
+          400);
+    }
+    assertNull(findItem(getData("/api/me/config-sync").path("items"), "plugins", pluginId));
+    values.put("enabled", false);
+    String disabled =
+        yaml.dump(
+            Map.of(
+                "format",
+                "kk-studio-user-config-v1",
+                "plugins",
+                List.of(Map.of("pluginId", pluginId, "valuesJson", values.toString()))));
+    assertTrue(
+        references(
+                postData("/api/me/config-sync/import", Map.of("yaml", disabled)).path("imported"))
+            .contains("plugins/" + pluginId));
   }
 
   /** 同一次导入里第二个插件的版本冲突必须让第一个插件与 providers 的写入一起完整回滚。 */

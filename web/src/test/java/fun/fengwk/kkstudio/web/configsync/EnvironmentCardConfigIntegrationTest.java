@@ -24,6 +24,7 @@ import java.util.UUID;
 class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   @Autowired private JdbcTemplate jdbc;
 
+  /** 创建、读取、列表、陈旧 CAS、轮换 token 与删除都以同一张完整卡片为准。 */
   @Test
   void createReadListStaleCasRotateAndDelete() throws Exception {
     JsonNode created = create("card-env", "  host note  ");
@@ -41,6 +42,10 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertEquals(RegistrationTokens.hash(token), storedTokenHash(id));
     assertEquals("host note", storedNote(id));
     assertEquals(0, storedVersion(id));
+    JsonNode stored = storedConfig(id);
+    assertEquals("https://studio.example.com", stored.path("studioUrl").asText());
+    assertEquals("/bin/bash", stored.path("bashExecutable").asText());
+    assertEquals("http://127.0.0.1:7890", stored.path("proxyUrl").asText());
 
     JsonNode read = getData(path);
     assertEquals("host note", read.path("note").asText());
@@ -61,6 +66,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertFalse(updated.path("daemonConfig").has("lsp"));
     assertEquals("updated note", storedNote(id));
     assertEquals(1, storedVersion(id));
+    assertEquals("https://changed.example.com", storedConfig(id).path("studioUrl").asText());
 
     JsonNode beforeStale = getData(path);
     perform(
@@ -72,9 +78,12 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertEquals(beforeStale.path("version"), afterStale.path("version"));
     assertEquals(beforeStale.path("note"), afterStale.path("note"));
     assertEquals(beforeStale.path("daemonConfig"), afterStale.path("daemonConfig"));
+    assertEquals(beforeStale.path("updatedAt"), afterStale.path("updatedAt"));
 
     JsonNode rotated = postData(path + "/rotate-token", Map.of("expectedVersion", "1"));
     assertEquals(2, rotated.path("version").asInt());
+    assertEquals(updated.path("note"), rotated.path("note"));
+    assertEquals(updated.path("daemonConfig"), rotated.path("daemonConfig"));
     String rotatedToken = rotated.path("registrationToken").asText();
     assertFalse(token.equals(rotatedToken));
     assertEquals(RegistrationTokens.hash(rotatedToken), storedTokenHash(id));
@@ -208,6 +217,10 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   private String storedNote(String id) {
     return jdbc.queryForObject(
         "select note from environment where id = ?", String.class, UUID.fromString(id));
+  }
+
+  private JsonNode storedConfig(String id) {
+    return objectMapper.readTree(storedConfigJson(id));
   }
 
   private String storedConfigJson(String id) {
