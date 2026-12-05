@@ -118,8 +118,8 @@ export async function createAndRun(client, canvasId, functionName, name, paramet
  */
 export async function initializeOpencliPlugin(client) {
   const { jsonCall, sleep: wait } = client
-  const descriptor = await jsonCall('GET', '/api/platform/plugins/opencli')
-  await jsonCall('PUT', '/api/platform/plugins/opencli/configuration', {
+  const descriptor = await jsonCall('GET', '/api/me/plugins/opencli')
+  await jsonCall('PUT', '/api/me/plugins/opencli/configuration', {
     expectedVersion: descriptor.configuration.version,
     valuesJson: JSON.stringify({
       enabled: true,
@@ -136,7 +136,7 @@ export async function initializeOpencliPlugin(client) {
   })
   let current
   for (let attempt = 0; attempt < 80; attempt += 1) {
-    current = await jsonCall('GET', '/api/platform/plugins/opencli')
+    current = await jsonCall('GET', '/api/me/plugins/opencli')
     if (
       current.status === 'CONNECTED' &&
       current.appliedVersion === current.configuration.version &&

@@ -141,7 +141,8 @@ public final class PluginCredentialRefreshDispatcher implements SmartLifecycle {
       }
       progressed = refreshService.refreshOnce() > 0;
     } catch (RuntimeException error) {
-      log.warn("Plugin credential refresh scan failed", error);
+      log.warn(
+          "Plugin credential refresh scan failed; errorType={}", error.getClass().getSimpleName());
     } finally {
       scheduleNext(progressed);
       finishScan();
@@ -180,7 +181,9 @@ public final class PluginCredentialRefreshDispatcher implements SmartLifecycle {
         }
       }
     } catch (RuntimeException error) {
-      log.warn("Cannot read the next plugin credential refresh time; using poll delay", error);
+      log.warn(
+          "Cannot read the next plugin credential refresh time; using poll delay; errorType={}",
+          error.getClass().getSimpleName());
     }
     synchronized (lifecycleLock) {
       if (!running || executor == null) {

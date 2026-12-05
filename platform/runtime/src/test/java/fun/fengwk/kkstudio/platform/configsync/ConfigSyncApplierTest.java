@@ -198,6 +198,7 @@ class ConfigSyncApplierTest {
             agentProperties(agentConfig(List.of(), List.of(), List.of("a"))));
 
     applier.apply(
+        ConfigSyncFixtures.OWNER_USER_ID,
         plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(specA, specB), null),
         Set.of());
 
@@ -236,6 +237,7 @@ class ConfigSyncApplierTest {
         .thenReturn(Provider.builder().name("bravo").build());
 
     applier.apply(
+        ConfigSyncFixtures.OWNER_USER_ID,
         plan(
             List.of(charlie, alpha),
             List.of(zetaModel, alphaModel),
@@ -278,6 +280,7 @@ class ConfigSyncApplierTest {
     config.setStudioUrl("https://studio.example.com");
 
     applier.apply(
+        ConfigSyncFixtures.OWNER_USER_ID,
         plan(
             List.of(),
             List.of(),
@@ -305,7 +308,9 @@ class ConfigSyncApplierTest {
     ConfigSyncPlan.SettingsUpdate update = new ConfigSyncPlan.SettingsUpdate(sections, 9L);
 
     applier.apply(
-        plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), update), Set.of());
+        ConfigSyncFixtures.OWNER_USER_ID,
+        plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), update),
+        Set.of());
 
     ArgumentCaptor<SystemSettingsUpdateDTO> captor =
         ArgumentCaptor.forClass(SystemSettingsUpdateDTO.class);
@@ -330,7 +335,9 @@ class ConfigSyncApplierTest {
         new ConfigSyncParser.ModelSpec("m", ModelKind.MODEL, properties);
 
     applier.apply(
-        plan(List.of(), List.of(spec), List.of(), List.of(), List.of(), List.of(), null), Set.of());
+        ConfigSyncFixtures.OWNER_USER_ID,
+        plan(List.of(), List.of(spec), List.of(), List.of(), List.of(), List.of(), null),
+        Set.of());
 
     ArgumentCaptor<ModelCreateDTO> captor = ArgumentCaptor.forClass(ModelCreateDTO.class);
     verify(modelService).createModel(captor.capture());
@@ -345,6 +352,7 @@ class ConfigSyncApplierTest {
     when(definitionRepository.getByNameForUpdate("h3")).thenReturn(existingAgent("h3"));
 
     applier.apply(
+        ConfigSyncFixtures.OWNER_USER_ID,
         planWithPlugins(
             List.of(),
             List.of(),
@@ -359,21 +367,26 @@ class ConfigSyncApplierTest {
         Set.of("b.plugin"));
 
     InOrder order = Mockito.inOrder(pluginConfigurationService);
-    order.verify(pluginConfigurationService).configure("a.plugin", 1L, values, Map.of(), false);
-    order.verify(pluginConfigurationService).configure("b.plugin", 2L, values, Map.of(), true);
+    order
+        .verify(pluginConfigurationService)
+        .configure(ConfigSyncFixtures.OWNER_USER_ID, "a.plugin", 1L, values, Map.of(), false);
+    order
+        .verify(pluginConfigurationService)
+        .configure(ConfigSyncFixtures.OWNER_USER_ID, "b.plugin", 2L, values, Map.of(), true);
   }
 
   /** 意图：插件提交冲突必须原样上抛（不吞异常），由外层事务整体回滚；不携带任何秘密补丁。 */
   @Test
   void pluginCommitFailurePropagatesWithoutSecretPatch() {
     when(pluginConfigurationService.configure(
-            anyString(), anyLong(), anyString(), any(), anyBoolean()))
+            any(), anyString(), anyLong(), anyString(), any(), anyBoolean()))
         .thenThrow(DomainException.versionConflict("plugin", 1L, 2L));
 
     assertThrows(
         DomainException.class,
         () ->
             applier.apply(
+                ConfigSyncFixtures.OWNER_USER_ID,
                 planWithPlugins(
                     List.of(),
                     List.of(),
@@ -385,7 +398,8 @@ class ConfigSyncApplierTest {
                     null),
                 Set.of()));
 
-    verify(pluginConfigurationService).configure("a.plugin", 1L, "{}", Map.of(), false);
+    verify(pluginConfigurationService)
+        .configure(ConfigSyncFixtures.OWNER_USER_ID, "a.plugin", 1L, "{}", Map.of(), false);
   }
 
   /**
@@ -402,6 +416,7 @@ class ConfigSyncApplierTest {
             DomainException.class,
             () ->
                 applier.apply(
+                    ConfigSyncFixtures.OWNER_USER_ID,
                     planWithPlugins(
                         List.of(),
                         List.of(),
@@ -415,7 +430,7 @@ class ConfigSyncApplierTest {
 
     assertTrue(error.getMessage().contains("missing agent"));
     verify(pluginConfigurationService, never())
-        .configure(anyString(), anyLong(), any(), any(), anyBoolean());
+        .configure(any(), anyString(), anyLong(), any(), any(), anyBoolean());
   }
 
   /** 意图：依赖池里的既有 Agent 满足插件依赖；重检按稳定顺序去重，每个名称只锁一次。 */
@@ -426,6 +441,7 @@ class ConfigSyncApplierTest {
     String values = "{\"promptAgentName\":\"%s\"}";
 
     applier.apply(
+        ConfigSyncFixtures.OWNER_USER_ID,
         planWithPlugins(
             List.of(),
             List.of(),
@@ -455,6 +471,7 @@ class ConfigSyncApplierTest {
     when(definitionRepository.getByNameForUpdate("dep-agent")).thenReturn(existing);
 
     applier.apply(
+        ConfigSyncFixtures.OWNER_USER_ID,
         planWithPlugins(
             List.of(),
             List.of(),
@@ -478,7 +495,13 @@ class ConfigSyncApplierTest {
     order.verify(definitionRepository).getByNameForUpdate("dep-agent");
     order
         .verify(pluginConfigurationService)
-        .configure(DEPENDENT_PLUGIN_ID, 1L, "{\"promptAgentName\":\"dep-agent\"}", Map.of(), false);
+        .configure(
+            ConfigSyncFixtures.OWNER_USER_ID,
+            DEPENDENT_PLUGIN_ID,
+            1L,
+            "{\"promptAgentName\":\"dep-agent\"}",
+            Map.of(),
+            false);
   }
 
   /** 意图：插件拒绝自身普通配置（已知输入边界）收敛为固定去敏校验失败，不回显配置值、不串联 cause。 */
@@ -491,6 +514,7 @@ class ConfigSyncApplierTest {
             DomainException.class,
             () ->
                 applier.apply(
+                    ConfigSyncFixtures.OWNER_USER_ID,
                     planWithPlugins(
                         List.of(),
                         List.of(),
@@ -505,7 +529,7 @@ class ConfigSyncApplierTest {
     assertEquals("plugin configuration is invalid: " + DEPENDENT_PLUGIN_ID, error.getMessage());
     assertTrue(error.getCause() == null, "the input boundary must not chain the plugin cause");
     verify(pluginConfigurationService, never())
-        .configure(anyString(), anyLong(), any(), any(), anyBoolean());
+        .configure(any(), anyString(), anyLong(), any(), any(), anyBoolean());
   }
 
   /** 意图：插件声明解析抛出的未知/致命错误绝不伪装成校验失败或 skip，必须原样上抛。 */
@@ -515,6 +539,7 @@ class ConfigSyncApplierTest {
         IllegalStateException.class,
         () ->
             applier.apply(
+                ConfigSyncFixtures.OWNER_USER_ID,
                 planWithPlugins(
                     List.of(),
                     List.of(),
@@ -526,7 +551,7 @@ class ConfigSyncApplierTest {
                     null),
                 Set.of()));
     verify(pluginConfigurationService, never())
-        .configure(anyString(), anyLong(), any(), any(), anyBoolean());
+        .configure(any(), anyString(), anyLong(), any(), any(), anyBoolean());
   }
 
   private static AgentEditablePropertiesDTO agentProperties(AgentConfigDTO config) {
@@ -555,7 +580,9 @@ class ConfigSyncApplierTest {
         new ConfigSyncParser.ModelSpec("m", ModelKind.MODEL, properties);
 
     applier.apply(
-        plan(List.of(), List.of(spec), List.of(), List.of(), List.of(), List.of(), null), Set.of());
+        ConfigSyncFixtures.OWNER_USER_ID,
+        plan(List.of(), List.of(spec), List.of(), List.of(), List.of(), List.of(), null),
+        Set.of());
 
     ArgumentCaptor<ModelUpdateDTO> captor = ArgumentCaptor.forClass(ModelUpdateDTO.class);
     verify(modelService).updateModel(eq("m"), captor.capture());
@@ -575,7 +602,9 @@ class ConfigSyncApplierTest {
             agentProperties(agentConfig(List.of(), List.of(), List.of())));
 
     applier.apply(
-        plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(spec), null), Set.of());
+        ConfigSyncFixtures.OWNER_USER_ID,
+        plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(spec), null),
+        Set.of());
 
     verify(definitionService, never()).createAgent(any());
     ArgumentCaptor<AgentUpdateDTO> captor = ArgumentCaptor.forClass(AgentUpdateDTO.class);

@@ -41,6 +41,9 @@ import fun.fengwk.kkstudio.common.schema.ObjectSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaElement;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
@@ -64,9 +67,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
- * {@code /api/platform/plugins} 管理面的 HTTP wire 契约 golden：由生产 HTTP Jackson 3 mapper（Boot4 {@code
+ * {@code /api/me/plugins} 私有 HTTP wire 契约 golden：由生产 HTTP Jackson 3 mapper（Boot4 {@code
  * JacksonAutoConfiguration} + 生产 {@code StrictJacksonConfiguration}）自己的 {@link
  * JacksonJsonHttpMessageConverter} 在 MockMvc 上真实产出，因此手写 DTO fixture 证明不了的实际形态（null 是否省略、{@code
  * Instant} 的 token 形态、schema 派生文本的数字精度）都在这里被锁定。
@@ -84,6 +88,9 @@ class PluginHttpWireContractTest {
       StrictHttpJsonMapperTestSupport.httpMessageConverter();
 
   private static final String GOLDEN_DIR = "fun/fengwk/kkstudio/web/plugin/";
+  private static final UUID OWNER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final StudioPrincipal OWNER =
+      new StudioPrincipal(OWNER_ID, "owner", StudioRole.USER);
   private static final String SECRET_FIELD = "apiKey";
   private static final String SECRET_DESCRIPTION = "plugin API key issued by the provider";
   private static final String DEFAULTS_JSON = "{\"mode\":\"FAST\",\"limits\":{\"maxTokens\":4096}}";
@@ -139,13 +146,14 @@ class PluginHttpWireContractTest {
             // 只注册生产 mapper 的 converter：MVC 没有机会回退到构件自建或 Jackson 2 的副本。
             .setMessageConverters(HTTP_CONVERTER)
             .setControllerAdvice(errorAdvice)
+            .defaultRequest(get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, OWNER))
             .build();
   }
 
-  /** 测试意图：GET /api/platform/plugins 的真实响应体必须与已提交的共用 golden 逐值一致。 */
+  /** 测试意图：GET /api/me/plugins 的真实响应体必须与已提交的共用 golden 逐值一致。 */
   @Test
   void listPluginsResponseMatchesCommittedHttpWireGolden() throws Exception {
-    when(pluginManagementService.listPlugins()).thenReturn(pluginCatalogue());
+    when(pluginManagementService.listPlugins(OWNER_ID)).thenReturn(pluginCatalogue());
 
     MockHttpServletResponse response = listPlugins();
 
@@ -157,7 +165,7 @@ class PluginHttpWireContractTest {
   @Test
   void listPluginsDataIsProducedByTheSameBootJacksonMapper() throws Exception {
     List<PluginDTO> catalogue = pluginCatalogue();
-    when(pluginManagementService.listPlugins()).thenReturn(catalogue);
+    when(pluginManagementService.listPlugins(OWNER_ID)).thenReturn(catalogue);
 
     JsonNode data = responseBody(listPlugins());
 
@@ -182,7 +190,7 @@ class PluginHttpWireContractTest {
   /** 测试意图：None 形态的 authKind/status/token metadata 是真实省略，而能力列表仍是显式空数组。 */
   @Test
   void nonePluginOmitsNullAuthStatusAndTokenMetadata() throws Exception {
-    when(pluginManagementService.listPlugins()).thenReturn(pluginCatalogue());
+    when(pluginManagementService.listPlugins(OWNER_ID)).thenReturn(pluginCatalogue());
 
     JsonNode none = responseBody(listPlugins()).get(0);
 
@@ -208,7 +216,7 @@ class PluginHttpWireContractTest {
   /** 测试意图：Instant 元数据是 epoch 毫秒整数 token，坐标是 canonical 十进制字符串 token。 */
   @Test
   void instantMetadataAndCoordinatesKeepTheirWireTokenTypes() throws Exception {
-    when(pluginManagementService.getPlugin("beta-deep-connected"))
+    when(pluginManagementService.getPlugin(OWNER_ID, "beta-deep-connected"))
         .thenReturn(deepLinkConnectedPlugin());
 
     JsonNode connected = responseBody(getPlugin("beta-deep-connected"));
@@ -226,7 +234,7 @@ class PluginHttpWireContractTest {
   /** 测试意图：保存不等于发布——配置版本、applied 坐标与固定去敏说明必须同时出现在同一份响应里。 */
   @Test
   void deepLinkPendingPluginSeparatesDesiredAndAppliedCoordinates() throws Exception {
-    when(pluginManagementService.listPlugins()).thenReturn(pluginCatalogue());
+    when(pluginManagementService.listPlugins(OWNER_ID)).thenReturn(pluginCatalogue());
 
     JsonNode pending = responseBody(listPlugins()).get(3);
 
@@ -241,7 +249,7 @@ class PluginHttpWireContractTest {
   /** 测试意图：配置投影携带真实 schema 派生的 values schema/默认值，valuesJson 逐字保留数字精度与特殊属性名。 */
   @Test
   void configurationCarriesSchemaDerivedValuesDefaultsAndRawNumberScale() throws Exception {
-    when(pluginManagementService.getPlugin("beta-deep-connected"))
+    when(pluginManagementService.getPlugin(OWNER_ID, "beta-deep-connected"))
         .thenReturn(deepLinkConnectedPlugin());
 
     JsonNode configuration = responseBody(getPlugin("beta-deep-connected")).get("configuration");
@@ -306,7 +314,7 @@ class PluginHttpWireContractTest {
   @Test
   void configurationForwardsStoredValuesJsonAndSchemaDefaultsVerbatim() throws Exception {
     PluginDTO none = nonePlugin();
-    when(pluginManagementService.getPlugin("alpha-none")).thenReturn(none);
+    when(pluginManagementService.getPlugin(OWNER_ID, "alpha-none")).thenReturn(none);
 
     JsonNode configuration = responseBody(getPlugin("alpha-none")).get("configuration");
 
@@ -325,7 +333,7 @@ class PluginHttpWireContractTest {
   /** 测试意图：连接检查能力标记是真实 boolean，既按实例能力取值也绝不在 wire 上省略。 */
   @Test
   void connectionCheckSupportIsProjectedAsARealBoolean() throws Exception {
-    when(pluginManagementService.listPlugins()).thenReturn(pluginCatalogue());
+    when(pluginManagementService.listPlugins(OWNER_ID)).thenReturn(pluginCatalogue());
 
     JsonNode catalogue = responseBody(listPlugins());
 
@@ -340,13 +348,13 @@ class PluginHttpWireContractTest {
   /** 测试意图：POST connection-check 的真实响应体（含 no-store 头）必须与已提交的共用 golden 逐值一致。 */
   @Test
   void checkConnectionResponseMatchesCommittedHttpWireGolden() throws Exception {
-    when(pluginManagementService.checkConnection("beta-deep-connected", 8L))
+    when(pluginManagementService.checkConnection(OWNER_ID, "beta-deep-connected", 8L))
         .thenReturn(connectionCheck("beta-deep-connected", 8L));
 
     MockHttpServletResponse response =
         mockMvc
             .perform(
-                post("/api/platform/plugins/beta-deep-connected/check-connection")
+                post("/api/me/plugins/beta-deep-connected/check-connection")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"expectedVersion\":\"8\"}"))
             .andReturn()
@@ -360,13 +368,13 @@ class PluginHttpWireContractTest {
   /** 测试意图：检查结果只含类型化维度与已应用坐标，绝不回显远端地址、正文、凭据或异常文本。 */
   @Test
   void checkConnectionBodyNeverCarriesRemoteMaterial() throws Exception {
-    when(pluginManagementService.checkConnection("beta-deep-connected", 8L))
+    when(pluginManagementService.checkConnection(OWNER_ID, "beta-deep-connected", 8L))
         .thenReturn(connectionCheck("beta-deep-connected", 8L));
 
     MockHttpServletResponse response =
         mockMvc
             .perform(
-                post("/api/platform/plugins/beta-deep-connected/check-connection")
+                post("/api/me/plugins/beta-deep-connected/check-connection")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"expectedVersion\":\"8\"}"))
             .andReturn()
@@ -387,7 +395,7 @@ class PluginHttpWireContractTest {
   /** 测试意图：本节点尚未应用的已安装 Plugin 以 problem+json 的 409 unavailable 稳定语义返回。 */
   @Test
   void checkConnectionReportsNotAppliedPluginAsUnavailableConflict() throws Exception {
-    when(pluginManagementService.checkConnection("beta-deep-connected", 8L))
+    when(pluginManagementService.checkConnection(OWNER_ID, "beta-deep-connected", 8L))
         .thenThrow(
             DomainException.unavailable(
                 "PLUGIN_NOT_APPLIED", PluginManagementService.PENDING_APPLICATION_ERROR));
@@ -395,7 +403,7 @@ class PluginHttpWireContractTest {
     MockHttpServletResponse response =
         mockMvc
             .perform(
-                post("/api/platform/plugins/beta-deep-connected/check-connection")
+                post("/api/me/plugins/beta-deep-connected/check-connection")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"expectedVersion\":\"8\"}"))
             .andReturn()
@@ -416,13 +424,13 @@ class PluginHttpWireContractTest {
     PluginAuthPrepareDTO prepare = new PluginAuthPrepareDTO();
     prepare.setAuthAttemptId("attempt-handle-c0ffee-cafe");
     prepare.setLoginUrl("https://auth.example.com/deep-link?region=us-east-1");
-    when(pluginManagementService.prepareAuth("beta-deep-connected", "us-east-1"))
+    when(pluginManagementService.prepareAuth(OWNER_ID, "beta-deep-connected", "us-east-1"))
         .thenReturn(prepare);
 
     MockHttpServletResponse response =
         mockMvc
             .perform(
-                post("/api/platform/plugins/beta-deep-connected/auth/prepare")
+                post("/api/me/plugins/beta-deep-connected/auth/prepare")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"region\":\"us-east-1\"}"))
             .andReturn()
@@ -440,13 +448,13 @@ class PluginHttpWireContractTest {
         "{\"limits\":{\"maxTokens\":9007199254740993123456789,"
             + "\"temperature\":1.230000},\"weight\":1E+1000}";
     when(pluginManagementService.updateConfiguration(
-            eq("alpha-none"), eq(1L), any(), any(), eq(false)))
+            eq(OWNER_ID), eq("alpha-none"), eq(1L), any(), any(), eq(false)))
         .thenReturn(nonePlugin());
 
     MockHttpServletResponse response =
         mockMvc
             .perform(
-                put("/api/platform/plugins/alpha-none/configuration")
+                put("/api/me/plugins/alpha-none/configuration")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         JsonValues.write(
@@ -460,7 +468,8 @@ class PluginHttpWireContractTest {
     assertEquals(200, response.getStatus());
     ArgumentCaptor<String> submitted = ArgumentCaptor.forClass(String.class);
     verify(pluginManagementService)
-        .updateConfiguration(eq("alpha-none"), eq(1L), submitted.capture(), any(), eq(false));
+        .updateConfiguration(
+            eq(OWNER_ID), eq("alpha-none"), eq(1L), submitted.capture(), any(), eq(false));
     assertEquals(valuesJson, submitted.getValue());
     assertTrue(submitted.getValue().contains("9007199254740993123456789"));
     assertTrue(submitted.getValue().contains("1.230000"));
@@ -487,7 +496,7 @@ class PluginHttpWireContractTest {
       MockHttpServletResponse response =
           mockMvc
               .perform(
-                  put("/api/platform/plugins/my-plugin/configuration")
+                  put("/api/me/plugins/my-plugin/configuration")
                       .contentType(MediaType.APPLICATION_JSON)
                       .content(body))
               .andReturn()
@@ -503,7 +512,7 @@ class PluginHttpWireContractTest {
   /** 测试意图：golden 里绝不允许出现凭据、密文或回调原文等敏感材料。 */
   @Test
   void httpGoldenNeverCarriesCredentialMaterial() throws Exception {
-    when(pluginManagementService.listPlugins()).thenReturn(pluginCatalogue());
+    when(pluginManagementService.listPlugins(OWNER_ID)).thenReturn(pluginCatalogue());
 
     // 豁免明确允许的元数据键，不豁免它的值或其他携带凭据的内容。
     String body = bodyText(listPlugins()).replace("\"credentialContextFields\":", "");
@@ -522,11 +531,17 @@ class PluginHttpWireContractTest {
   }
 
   private MockHttpServletResponse listPlugins() throws Exception {
-    return mockMvc.perform(get("/api/platform/plugins")).andReturn().getResponse();
+    MockHttpServletResponse response =
+        mockMvc.perform(get("/api/me/plugins")).andReturn().getResponse();
+    assertEquals("no-store", response.getHeader(HttpHeaders.CACHE_CONTROL));
+    return response;
   }
 
   private MockHttpServletResponse getPlugin(String pluginId) throws Exception {
-    return mockMvc.perform(get("/api/platform/plugins/" + pluginId)).andReturn().getResponse();
+    MockHttpServletResponse response =
+        mockMvc.perform(get("/api/me/plugins/" + pluginId)).andReturn().getResponse();
+    assertEquals("no-store", response.getHeader(HttpHeaders.CACHE_CONTROL));
+    return response;
   }
 
   private JsonNode responseBody(MockHttpServletResponse response) throws Exception {

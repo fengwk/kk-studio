@@ -112,7 +112,7 @@ class CanvasFunctionControllerTest {
   @Test
   void listsFunctionsByNameAndArgsSchema() throws Exception {
     mockMvc
-        .perform(get("/api/canvas/functions"))
+        .perform(withPrincipal(get("/api/canvas/functions")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(1))
         .andExpect(jsonPath("$[0].name").value("fake-image"))
@@ -129,7 +129,8 @@ class CanvasFunctionControllerTest {
         .andExpect(
             jsonPath("$[0].version.definitionFingerprint")
                 .value(expectedVersion().definitionFingerprint()));
-    // 目录读取必须是一次租用，并在响应前释放。
+    // 目录以认证用户租用，并在响应前释放。
+    verify(catalogSource.source()).acquire(PRINCIPAL.userId());
     assertEquals(1, catalogSource.acquireCalls());
     assertEquals(0, catalogSource.openLeases());
   }
@@ -221,7 +222,7 @@ class CanvasFunctionControllerTest {
   void reportsInstalledButUnavailableFunctionsWithReason() throws Exception {
     install(adapter("mini-max", false, "comfy endpoint is not configured"));
     mockMvc
-        .perform(get("/api/canvas/functions"))
+        .perform(withPrincipal(get("/api/canvas/functions")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(1))
         .andExpect(jsonPath("$[0].name").value("mini-max"))
@@ -542,7 +543,7 @@ class CanvasFunctionControllerTest {
 
     private TestCatalogSource(CanvasFunctionCatalog catalog) {
       source = mock(PluginCanvasFunctionCatalogSource.class);
-      when(source.acquire())
+      when(source.acquire(PRINCIPAL.userId()))
           .thenAnswer(
               invocation -> {
                 acquireCalls.incrementAndGet();

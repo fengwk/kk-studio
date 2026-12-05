@@ -250,7 +250,7 @@
                                 <rule>
                                     <element>CLASS</element>
                                     <includes>
-                                        <include>fun.fengwk.kkstudio.web.runtime.PluginCatalogRefresher</include>
+                                        <include>fun.fengwk.kkstudio.web.runtime.PluginCatalogIdleReaper</include>
                                         <include>fun.fengwk.kkstudio.web.runtime.PluginCatalogConfiguration</include>
                                         <include>fun.fengwk.kkstudio.web.MillisecondDurations</include>
                                     </includes>

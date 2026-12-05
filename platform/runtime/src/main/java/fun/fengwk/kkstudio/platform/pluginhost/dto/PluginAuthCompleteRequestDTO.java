@@ -5,7 +5,7 @@ import lombok.Data;
 import lombok.ToString;
 
 /**
- * {@code POST /api/platform/plugins/{pluginId}/auth/complete} 请求体：prepare 返回的一次性句柄与用户粘贴回来的回调地址。
+ * {@code POST /api/me/plugins/{pluginId}/auth/complete} 请求体：prepare 返回的一次性句柄与用户粘贴回来的回调地址。
  *
  * <p>{@code callbackUrl} 是只写字段：它只在本次 {@code no-store} 请求内短暂存在，绝不出现在任何响应、{@code toString} 或通用日志中。
  */

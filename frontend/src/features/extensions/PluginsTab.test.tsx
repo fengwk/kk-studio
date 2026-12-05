@@ -36,17 +36,17 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
       },
     ): unknown => {
       switch (route) {
-        case 'GET /api/platform/plugins':
+        case 'GET /api/me/plugins':
           return client.listPlugins()
-        case 'POST /api/platform/plugins/{pluginId}/check-connection':
+        case 'POST /api/me/plugins/{pluginId}/check-connection':
           return client.checkConnection(args.path?.pluginId, args.body)
-        case 'DELETE /api/platform/plugins/{pluginId}/auth':
+        case 'DELETE /api/me/plugins/{pluginId}/auth':
           return client.disconnectAuth(args.path?.pluginId)
-        case 'POST /api/platform/plugins/{pluginId}/auth/prepare':
+        case 'POST /api/me/plugins/{pluginId}/auth/prepare':
           return client.prepareAuth(args.path?.pluginId, args.body)
-        case 'POST /api/platform/plugins/{pluginId}/auth/complete':
+        case 'POST /api/me/plugins/{pluginId}/auth/complete':
           return client.completeAuth(args.path?.pluginId, args.body)
-        case 'PUT /api/platform/plugins/{pluginId}/configuration':
+        case 'PUT /api/me/plugins/{pluginId}/configuration':
           return client.updateConfiguration(args.path?.pluginId, args.body)
         default:
           throw new Error(`unexpected plugin route: ${route}`)

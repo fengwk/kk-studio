@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepos
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRow;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -122,21 +121,21 @@ class PluginCredentialRefreshServiceTest {
   void typedFailuresMapToTheirStatus() {
     assertFailure(
         snapshot -> {
-          throw new PluginAuthRejectedException("revoked");
+          throw new PluginAuthRejectedException("diagnostic payload=synthetic-non-echo");
         },
         PluginCredentialStatus.REAUTH_REQUIRED,
         NOW.plusSeconds(60),
-        "revoked");
+        "plugin credential was rejected");
     assertFailure(
         snapshot -> {
-          throw new PluginRenewalNotSentException("offline");
+          throw new PluginRenewalNotSentException("diagnostic payload=synthetic-non-echo");
         },
         PluginCredentialStatus.REFRESH_FAILED,
         NOW.plus(properties.getRefresh().getPollDelay()),
-        "offline");
+        "plugin credential renewal was not sent");
     assertFailure(
         snapshot -> {
-          throw new IllegalStateException();
+          throw new IllegalStateException("diagnostic payload=synthetic-non-echo");
         },
         PluginCredentialStatus.REFRESH_UNCERTAIN,
         NOW.plusSeconds(60),
@@ -176,7 +175,7 @@ class PluginCredentialRefreshServiceTest {
   void boundsPassesAndReportsTheEarliestRefresh() {
     refresher =
         snapshot -> {
-          throw new PluginRenewalNotSentException("offline");
+          throw new PluginRenewalNotSentException("diagnostic payload=synthetic-non-echo");
         };
     PluginCredentialRow claimed = claimed();
     when(repository.claimDue(any(), any(), any(UUID.class))).thenReturn(Optional.of(claimed));
@@ -188,20 +187,6 @@ class PluginCredentialRefreshServiceTest {
     PluginCredentialRefreshService service = service();
     assertEquals(PluginCredentialRefreshService.MAX_REFRESH_PASSES, service.refreshOnce());
     assertEquals(Optional.of(NOW.plusSeconds(5)), service.earliestRefreshAt());
-  }
-
-  /** 错误摘要去除首尾空白与换行，并按 UTF-8 字节截断；多字节字符与代理对不被截成半个码点。 */
-  @Test
-  void boundedErrorNormalizesAndTruncates() {
-    assertEquals("a b", PluginCredentialRefreshService.boundedError(" a\nb ", "fallback"));
-    assertEquals("fallback", PluginCredentialRefreshService.boundedError(null, "fallback"));
-    String bounded = PluginCredentialRefreshService.boundedError("界".repeat(2000), "fallback");
-    assertEquals(4095, bounded.getBytes(StandardCharsets.UTF_8).length);
-    // 4 字节代理对不会被一分为二：整段只保留能完整编码的前缀。
-    String emoji = "😀";
-    String mixed = PluginCredentialRefreshService.boundedError(emoji.repeat(2000), "fallback");
-    assertEquals(4096, mixed.getBytes(StandardCharsets.UTF_8).length);
-    assertEquals(1024, mixed.length() / 2);
   }
 
   private void assertFailure(
@@ -231,6 +216,7 @@ class PluginCredentialRefreshServiceTest {
 
   private static PluginCredentialRow claimed() {
     return new PluginCredentialRow(
+        UUID.randomUUID(),
         UUID.randomUUID(),
         PLUGIN_ID,
         OLD_PAYLOAD,

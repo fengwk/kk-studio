@@ -597,31 +597,26 @@ SSLContext；留空时使用 JVM 默认信任库，指定的 bundle 名不存在
 安装集合随发行物构建确定；`Plugin`、安装目录以及凭据与资源端口的纯契约见
 [Platform Plugin API](platform-plugin-api.md)。
 
-`PluginCatalogSnapshot` 逐个配置实例，分别冻结每个插件的 `contributions(PluginTool.class)` 列表与宿主 Harness 目录；
-插件工具名只要求在所属插件内唯一，不并入 Harness 目录。宿主 Harness 目录只由宿主注册的 Harness Contributor 构建，
-插件工具与 Builtin 工具保持独立，不互相注入。平台自身不认识任何产品目录，产品目录视图由产品模块提供的 `Function<PluginCatalogSnapshot, ?>`
-在同一个构建窗口里冻结一次，平台只按视图类型保存与读取。任一配置、贡献或产品目录校验失败时
-先释放全部已建实例，再以只携带阶段与 pluginId 的错误失败，候选快照因此不会发布。Web 从同一快照提供宿主 Harness 与产品目录。
+`PluginCatalogRuntime` 按 `(ownerUserId, pluginId)` 分别租用插件实例；每次新租用都读取该所有者当前持久配置版本，缺少配置行时以 Schema 默认值作为版本 1 惰性构建实例，不为其创建数据库行。实例只获得该用户、该插件的 scoped context。目录快照冻结每个插件的 `contributions(PluginTool.class)` 列表与宿主 Harness 目录；插件工具名只要求在所属插件内唯一，不并入 Harness 目录。产品目录视图由产品模块提供，在同一构建窗口中冻结。配置、贡献或产品目录校验失败时释放未发布实例；已租用的旧实例继续存活到租用释放。
+
+节点实例缓存由 `kk-studio.plugins.cache.max-entries`（默认 128）限制，计数包含当前实例及仍被租用的退役实例；`kk-studio.plugins.cache.idle-timeout` 默认 `PT5M`。空闲实例按 LRU 先驱逐，空闲达到超时后由周期清理器回收。容量满且没有可驱逐的空闲实例时，新租用以 `PLUGIN_CACHE_BUSY` 失败，不强制关闭在途实例；配置版本变化会使旧实例退役，仍在途时待最后租用释放再关闭。
 
 ### Plugin 配置存储
 
-每个已安装 Plugin 在 `plugin_configuration` 中有一行当前普通配置（`version` + `values_json`）。
+`plugin_configuration` 按 `(owner_user_id, plugin_id)` 保存当前普通配置行（`version` + `values_json`）；未配置的已安装 Plugin 可以尚无此行。
 普通值以受 64 KiB UTF-8 预算约束的严格 JSON 文本保存，数据库同时拒绝非对象与重复键；
 HTTP 请求与响应以 `valuesJson` 字符串承载普通值。提交时以精确整数与十进制解析，补默认并校验后
 保存和返回规范 JSON 文本：数值逐值保真，但不保证原始空白、scale 或指数 token 不变。
 提交与归一化文本分别受 64 KiB UTF-8 预算约束；`defaults` 与 `valuesSchema` 是 JSON 节点。秘密不进入普通配置。
-启动时为新安装的 Plugin 写入 Schema 默认值（version 1），已有行保持不变；已卸载 Plugin 的残留行被忽略。
+读取时为缺少配置行的 Plugin 采用 Schema 默认值（version 1），不立即创建行；配置保存或认证 prepare 时按需创建配置行。已有行保持不变；已卸载 Plugin 的残留行被忽略。配置版本按所有者与插件隔离；普通配置保存推进版本，成功写入或删除凭据也推进同一配置版本，使实例代次同时反映凭据变更。
 
 [`PluginConfigurationService`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/service/PluginConfigurationService.java)
 是普通配置与凭据的唯一写入口。保存以 expectedVersion 做 CAS：先按 Schema 归一普通值，
 用候选配置与候选凭据 configure 一次目标插件（被拒绝即 400，不写入），再在同一事务内核验声明依赖的 Agent、
-更新配置、写入或删除凭据行并发出 `plugin_changed` 提示。提交后唤醒本节点目录刷新，
-凭据被改写时额外唤醒凭据刷新调度器；回滚不触发任何唤醒。
+更新配置、写入或删除凭据行并发出 `plugin_changed` 提示，通知 payload 是所有者 UUID。提交后本节点凭据刷新 dispatcher 被唤醒；通知只是唤醒信号，刷新扫描按已安装且声明刷新器的插件寻找已有、到期凭据，不创建凭据行。凭据刷新及结果提交以所有者、插件、凭据 generation 与租约/版本为围栏，不覆盖已轮换或已删除后重建的凭据。回滚不触发通知。
 
 [`PluginCatalogRuntime`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginCatalogRuntime.java)
-持有本节点当前快照。刷新回读全部配置，配置版本有变化时构建新快照并原子替换；构建失败保留旧快照，
-并暴露固定的 `applicationError`。快照按引用计数退役：被替换的快照在最后一个租用释放后才关闭，
-因此在途调用继续使用自己租到的实例完成。`PluginToolService.list(pluginId)` 在一次快照租用内按声明顺序读取该插件的工具定义，未安装或未贡献工具时返回空列表；`execute(pluginId, toolName, request)` 只在该插件内查找并同步执行，找不到时抛 `NoSuchElementException`。租用覆盖整个调用，因此替换快照不会提前关闭正在执行的实例；服务不跨插件搜索或自动重试。管理面 `pluginToolNames` 从同一应用快照投影该插件的工具名称。Web 合并通知、重连提示与每 5 秒的回读。
+对每次租用，运行时读取该 owner/plugin 当前配置版本；若与现有实例不符则退役旧实例并按新版本构建。插件工具在租用期间同步调用，释放租用前实例不会被关闭；容量压力也不会强行关闭在途实例。`PluginToolService.list(actorUserId, pluginId)` 按声明顺序读取该插件的工具定义，未安装或未贡献工具时返回空列表；`execute(actorUserId, pluginId, toolName, request)` 只在该插件内查找，找不到时抛 `NoSuchElementException`，不跨插件搜索或自动重试。管理面工具名称由同一 owner 的已应用实例投影。
 管理面投影以配置投影的 `version` 报告数据库中的 desired 版本，并单独报告本节点快照的 `appliedVersion`；
 二者不一致时附带应用说明。`PUT` 配置在保存成功但本节点尚未应用时返回 202，已应用时返回 200，两者都带 no-store；
 数据库提交提示不代表所有节点已经应用。
@@ -635,42 +630,39 @@ HTTP 请求与响应以 `valuesJson` 字符串承载普通值。提交时以精�
 在 [`plugins`](../../plugins/pom.xml) 下创建独立模块，并在根
 [`pom.xml`](../../pom.xml) 管理版本。实现安装定义与配置实例，Schema 是普通值和默认值的唯一来源；
 用单一 Boot 自动配置入口注册定义，实例拥有自己的资源与生命周期。独立工具实现 `PluginTool`，并在
-`contributions(PluginTool.class)` 中按声明顺序返回；宿主通过 `PluginToolService` 按 plugin ID 列出与执行，执行在快照租用期间同步调用，不自动重试。网络访问与凭据读取在调用期执行，插件只能通过 scoped Context 读取本插件凭据。
+`contributions(PluginTool.class)` 中按声明顺序返回；宿主通过 `PluginToolService` 按调用者与 plugin ID 列出与执行，执行在快照租用期间同步调用，不自动重试。插件只能通过 scoped Context 读取该调用者的本插件凭据。开放普通用户管理前，部署者须限制 Studio 的实际出站目的地（含重定向）；例如只允许已批准的自托管 ComfyUI，不应默认允许个人配置访问部署内网。
 产品域扩展按对应产品 SPI 实现，例如 Canvas Function adapter。最后在 Web 中选择 runtime 依赖，
 验证 bean 装配、工具 Schema、去敏、失败/中断与资源预算。
 
-管理协议为 `/api/platform/plugins` 的列表/详情、配置写入、连接检查与认证操作。
+Plugin 管理协议仅使用 `/api/me/plugins` 的列表/详情、配置写入、连接检查与认证操作。请求按登录主体的 user ID 读取或修改其本人配置；ADMIN 与 USER 对该路由遵循相同的本人作用域，不因管理员角色切换为跨用户管理。GET 与敏感响应显式 `Cache-Control: no-store`。
 配置 Schema 与安全秘密投影由插件声明派生；每个秘密字段只投影 `{description, configured}`，绝不回读明文。
 秘密更新仅支持 KEEP、SET、CLEAR。
 无认证插件不提供登录操作；STATIC_KEY 通过配置接口更新密钥。
 DEEP_LINK 的 prepare 请求为 `{region}`，返回 loginUrl 与单次 authAttemptId。prepare 在锁定配置行后
-读取当前最新版本，持久化该版本、region、过期时刻及 authAttemptId 的摘要；同一插件的新 prepare 会替换旧尝试。
+读取当前最新版本，持久化该版本、region、过期时刻及 authAttemptId 的摘要；同一用户的同名插件发起新 prepare 时才替换旧尝试。
 complete 请求为 `{authAttemptId, callbackUrl}`：服务先在短事务中锁定配置行、核对版本与过期时间，
 并将公开 handle 摘要原子替换为仅服务端持有的 claim 摘要；随后在事务外调用插件认证 handler。
 handler 返回同 region 的有效凭据后，最终事务重新锁配置行，并要求 claim 摘要精确匹配、配置版本未变且尝试仍未过期，
 才消费尝试并写入凭据。disconnect 同样先锁配置行，再删除认证尝试和凭据；未认领和已认领的尝试都失效，
-但普通配置版本不变。认证响应 no-store。新增交互需同步平台 DTO、前端和测试；管理 UI 见
+凭据删除时同样推进配置版本；认证响应 no-store。新增交互需同步平台 DTO、前端和测试；管理 UI 见
 [Plugin 设置](frontend.md#plugin-设置)。
 
 ### Plugin credential
 
-`plugin_credential` 每个已认证 Plugin 一行，载荷以明文 JSON 保存，数据库访问控制与备份加密是其保护边界；
-载荷绝不进入 API 响应、日志、配置同步或模型上下文。每行创建时分配独立的 `generation`；替换已有行时推进版本。
-Plugin 只通过作用域 `PluginCredentialAccess` 读取本插件凭据：每次调用现读当前行，同一认证上下文内的轮换或撤销立即生效。
-声明 `contextFields` 的插件在同一条 SQL 中读取配置与凭据，逐字段比较实例的认证上下文；不匹配时在出网前拒绝读取，
-不受无关配置修订影响。刷新在途、需要重新认证、刷新结果未知或已过期时以对应原因拒绝。
+`plugin_credential` 每个 `(owner_user_id, plugin_id)` 最多一行，载荷以明文 JSON 保存，数据库访问控制与备份加密是其保护边界；载荷不进入管理 API、日志、配置同步或模型上下文。写入替换凭据，以及保存配置但保留凭据时，都会切换 `generation`；普通后台刷新不切换代次。
+插件通过作用域 `PluginCredentialAccess` 读取租用代次的凭据。实例装配时在同一条 SQL 中读取所属用户的配置与凭据、核对版本和 `contextFields`；同代次内读取会跟随刷新结果。凭据轮换、清除或配置换代后，新租用读取新状态；已租用的旧实例保留原配置与该代次最后观测到的凭据，不会读到新代次的密钥。刷新在途、需要重新认证、刷新结果未知或已过期的凭据不可用。
 插件配置响应的 `credentialContextFields` 列出决定认证目标的普通字段。已有凭据时，更改这些字段须在保存请求中显式设置
 `confirmCredentialReset: true`；即使同时录入部分新秘密，未重录的旧字段也会被丢弃，避免发往新目标。
 静态密钥没有 region、过期或刷新时刻，不参与刷新扫描。
 管理面状态只表达凭据在本地是否可用：静态认证在必需认证字段已录入时才是 `CONNECTED`，仅录入可选私有身份（或清除必需认证字段后仅留私有身份）显示 `NOT_CONNECTED`，刷新失败等故障如实上报。
 
 刷新以短事务 claim lease（到期与租约有效性都以数据库时钟判定，且仅认领 `refresh_lease_token` 为空的候选行），每轮扫描前先将已过期的非空在途租约收敛为 `REFRESH_UNCERTAIN`；请求前核验 token、version 与有效截止时刻，
-事务外只执行一次 renewal，再按 token、version finalize。
+事务外只执行一次 renewal，再按所有者、插件、generation、token 与 version 完成。
 只扫描已声明刷新器的插件，按最早 nextRefreshAt 安排，保存后唤醒，poll 是最慢兜底。
 确定认证拒绝为 REAUTH_REQUIRED，确定未发或确定无效响应为 REFRESH_FAILED；
 已发而无确定响应、过期在途 lease 为 REFRESH_UNCERTAIN（扫描间隙内租约刚过期的行在凭据读取与管理投影中同样按 `REFRESH_UNCERTAIN` 拒绝与展示），要求重新认证。
 lease 只保证互斥，无法证明外部 exactly-once；不确定 renewal 保留停止自动重放的边界。
-插件 HTTP 调用收到 401/403 时仅按本次快照的插件 ID、代号和版本 CAS 作废，保护并发轮换及删除后重建的凭据；网络失败不作废凭据。
+插件 HTTP 调用收到 401/403 时仅按本次快照的所有者、插件 ID、代号和版本 CAS 作废，保护并发轮换及删除后重建的凭据；网络失败不作废凭据。
 
 ### Plugin 资源端口
 
@@ -713,8 +705,8 @@ Builtin Agent 的依赖边与显式 Variant 按导入后将生效的 Model 配�
 预览不冻结状态，执行时同名配置以文件为准，不维护跨步骤检查状态。
 导入复用现有校验、引用保护和 CAS；循环 Agent 用同事务两阶段写入。
 配置导入具备全文件事务原子性；写入失败时整体回滚。
-插件条目只含 `pluginId` 与普通值文本，秘密与配置版本都不进入文件。
-导出只覆盖已安装插件，并按插件在代码里声明的所需 Agent 补齐插件→Agent 闭包，缺失 Agent 时拒绝导出；
+插件条目只含 `pluginId` 与普通值文本，秘密与配置版本都不进入文件。Config Sync 只读取调用用户已存在的普通配置行，不为缺省值新建行，也不读取其他用户的配置。
+导出只覆盖已安装且存在调用用户配置行的插件，并按插件在代码里声明的所需 Agent 补齐插件→Agent 闭包，缺失 Agent 时拒绝导出；
 导入时未安装的 id 按条目级跳过，已安装插件按本插件的
 configurationSchema 归一化普通值，非法值整份拒绝。普通值可随文件往返，秘密与受保护身份不进入文件，
 导入后仍需在 Plugin Secret API 或登录流程录入。

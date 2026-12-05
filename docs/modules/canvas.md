@@ -149,7 +149,9 @@ Adapter 两阶段执行：`submit` 提交外部异步任务并返回初始状态
 
 [`PluginCanvasFunctionCatalog`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/PluginCanvasFunctionCatalog.java) 是这次冻结的完整视图：目录本身加上按 adapter 身份记录的插件归属。它由 Web 组合根作为产品目录投影注入 `PluginCatalogRuntime`，因此新快照构建期目录校验失败时整份候选被拒绝、候选实例全部关闭、旧快照继续服务；校验成功后视图随快照一起发布，并按快照租用引用计数存活，在途 Run 不会看到已关闭的 adapter。
 
-管理面不需要解释 Canvas 类型：平台把「快照 + 已配置插件」交给注册为 `PluginFunctionNamesProjection` 的投影，Canvas 从已冻结视图按 adapter 归属返回函数名，因此插件详情里的 `canvasFunctionNames` 始终与执行使用的目录一致。
+管理面不需要解释 Canvas 类型：平台把「快照 + 已配置插件」交给注册为 `PluginFunctionNamesProjection` 的投影，Canvas 从已冻结视图按 adapter 归属返回函数名，因此插件详情里的 `canvasFunctionNames` 来自该用户已租用的目录视图。
+
+`GET /api/canvas/functions` 与 Function Run 启动使用已认证主体的 user ID 获取插件目录；启动时以该 actor 的插件配置解析函数并执行定义版本校验和 preflight。当前 Run 持久化不保存发起者身份，Worker 也不会从持久状态恢复 actor；因此发现与启动时的 actor 作用域不构成对后续异步执行仍使用该 actor 插件配置的保证。
 
 ## Function Run
 

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -23,11 +24,13 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** {@link PluginCanvasFunctionCatalogSource} 钉住当前快照，并只取回定义完全一致的函数。 */
 class PluginCanvasFunctionCatalogSourceTest {
 
   private static final CanvasFunctionDefinition DEFINITION = definition("Render");
+  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
   private final PluginCatalogRuntime runtime = mock(PluginCatalogRuntime.class);
   private final PluginCatalogRuntime.Lease snapshotLease = mock(PluginCatalogRuntime.Lease.class);
@@ -43,6 +46,7 @@ class PluginCanvasFunctionCatalogSourceTest {
     when(snapshot.productCatalog(PluginCanvasFunctionCatalog.class)).thenReturn(view);
     when(snapshotLease.snapshot()).thenReturn(snapshot);
     when(runtime.acquire()).thenReturn(snapshotLease);
+    when(runtime.acquire(OWNER_USER_ID)).thenReturn(snapshotLease);
   }
 
   /** 租用钉住当前目录，require 按同一定义取回注册项。 */
@@ -76,6 +80,25 @@ class PluginCanvasFunctionCatalogSourceTest {
                           CanvasResourceKind.IMAGE,
                           DEFINITION.referencePolicy()))));
     }
+  }
+
+  /** 用户目录租用必须把同一 owner UUID 传给插件宿主。 */
+  @Test
+  void acquiresTheCatalogForTheRequestedOwner() {
+    new PluginCanvasFunctionCatalogSource(runtime).acquire(OWNER_USER_ID).close();
+
+    verify(runtime).acquire(OWNER_USER_ID);
+    verify(snapshotLease).close();
+  }
+
+  /** 缺少调用者身份时拒绝租用，不降级为宿主目录。 */
+  @Test
+  void rejectsMissingOwnerInsteadOfUsingHostCatalog() {
+    assertThrows(
+        NullPointerException.class,
+        () -> new PluginCanvasFunctionCatalogSource(runtime).acquire(null));
+
+    verifyNoInteractions(runtime);
   }
 
   /** 关闭幂等且只释放一次快照租用；关闭后拒绝继续使用。 */

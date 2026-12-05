@@ -188,6 +188,35 @@ class StudioAccountFilterTest {
   }
 
   @Test
+  void signedInUserCanManageOwnPluginsWithoutAdminRole() throws Exception {
+    StudioPrincipal owner = new StudioPrincipal(UUID.randomUUID(), "owner", StudioRole.USER);
+    when(accounts.authenticate(null)).thenReturn(Optional.of(owner));
+    String[][] routes = {
+      {"/api/me/plugins", "GET"},
+      {"/api/me/plugins/my-plugin/configuration", "PUT"},
+      {"/api/me/plugins/my-plugin/auth", "DELETE"}
+    };
+    for (String[] route : routes) {
+      String path = route[0];
+      String method = route[1];
+      MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+      if (!"GET".equals(method)) {
+        request.addHeader("Origin", "http://localhost");
+      }
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      filter.doFilter(
+          request,
+          response,
+          (req, res) -> {
+            assertEquals(owner, request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE));
+            response.setStatus(200);
+          });
+      assertEquals(200, response.getStatus());
+      assertEquals("no-store", response.getHeader(HttpHeaders.CACHE_CONTROL));
+    }
+  }
+
+  @Test
   void signedInUserCanManageOwnEnvironmentsWithoutAdminRole() throws Exception {
     StudioPrincipal owner = new StudioPrincipal(UUID.randomUUID(), "owner", StudioRole.USER);
     when(accounts.authenticate(null)).thenReturn(Optional.of(owner));

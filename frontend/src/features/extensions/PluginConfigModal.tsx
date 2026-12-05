@@ -194,7 +194,7 @@ export function PluginConfigModal({
 
     try {
       const updated = await request(
-        'PUT /api/platform/plugins/{pluginId}/configuration',
+        'PUT /api/me/plugins/{pluginId}/configuration',
         { path: { pluginId: plugin.pluginId }, body: payload },
       )
       if (!mountedRef.current) return

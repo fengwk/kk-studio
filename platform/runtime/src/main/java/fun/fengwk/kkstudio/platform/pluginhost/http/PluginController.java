@@ -9,11 +9,14 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthCompleteRequestDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareRequestDTO;
@@ -28,11 +31,11 @@ import java.util.List;
 /**
  * 构建期 Plugin 管理面 REST 控制器。
  *
- * <p>安全边界：只路由到已安装 Plugin，未安装 id 返回 not found；认证与配置响应强制 {@code Cache-Control: no-store}，避免敏感 URL
- * 与凭据投影进入 HTTP 缓存。秘密补丁的值只在本次请求内存在，绝不回显。
+ * <p>安全边界：只路由到已安装 Plugin，未安装 id 返回 not found；所有 GET 与敏感响应强制 {@code Cache-Control: no-store}，避免数据、认证
+ * URL 与凭据投影 进入 HTTP 缓存。秘密补丁的值只在本次请求内存在，绝不回显。
  */
 @AllArgsConstructor
-@RequestMapping("/api/platform/plugins")
+@RequestMapping("/api/me/plugins")
 @RestController
 public class PluginController {
 
@@ -42,13 +45,20 @@ public class PluginController {
   private final PluginManagementService pluginManagementService;
 
   @GetMapping
-  public List<PluginDTO> listPlugins() {
-    return pluginManagementService.listPlugins();
+  public ResponseEntity<List<PluginDTO>> listPlugins(
+      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal) {
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
+        .body(pluginManagementService.listPlugins(principal.userId()));
   }
 
   @GetMapping("/{pluginId}")
-  public PluginDTO getPlugin(@PathVariable("pluginId") String pluginId) {
-    return pluginManagementService.getPlugin(pluginId);
+  public ResponseEntity<PluginDTO> getPlugin(
+      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
+      @PathVariable("pluginId") String pluginId) {
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
+        .body(pluginManagementService.getPlugin(principal.userId(), pluginId));
   }
 
   /**
@@ -59,10 +69,12 @@ public class PluginController {
    */
   @PutMapping("/{pluginId}/configuration")
   public ResponseEntity<PluginDTO> updateConfiguration(
+      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @PathVariable("pluginId") String pluginId,
       @RequestBody PluginConfigurationUpdateRequestDTO request) {
     PluginDTO plugin =
         pluginManagementService.updateConfiguration(
+            principal.userId(),
             pluginId,
             requireExpectedVersion(request.getExpectedVersion()),
             request.getValuesJson(),
@@ -79,35 +91,41 @@ public class PluginController {
    */
   @PostMapping("/{pluginId}/check-connection")
   public ResponseEntity<PluginConnectionCheckDTO> checkConnection(
+      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @PathVariable("pluginId") String pluginId,
       @RequestBody PluginConnectionCheckRequestDTO request) {
     PluginConnectionCheckDTO check =
         pluginManagementService.checkConnection(
-            pluginId, requireExpectedVersion(request.getExpectedVersion()));
+            principal.userId(), pluginId, requireExpectedVersion(request.getExpectedVersion()));
     return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, NO_STORE).body(check);
   }
 
   @PostMapping("/{pluginId}/auth/prepare")
   public ResponseEntity<PluginAuthPrepareDTO> prepareAuth(
-      @PathVariable("pluginId") String pluginId, @RequestBody PluginAuthPrepareRequestDTO request) {
+      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
+      @PathVariable("pluginId") String pluginId,
+      @RequestBody PluginAuthPrepareRequestDTO request) {
     PluginAuthPrepareDTO prepared =
-        pluginManagementService.prepareAuth(pluginId, request.getRegion());
+        pluginManagementService.prepareAuth(principal.userId(), pluginId, request.getRegion());
     return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, NO_STORE).body(prepared);
   }
 
   @PostMapping("/{pluginId}/auth/complete")
   public ResponseEntity<PluginDTO> completeAuth(
+      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @PathVariable("pluginId") String pluginId,
       @RequestBody PluginAuthCompleteRequestDTO request) {
     PluginDTO plugin =
         pluginManagementService.completeAuth(
-            pluginId, request.getAuthAttemptId(), request.getCallbackUrl());
+            principal.userId(), pluginId, request.getAuthAttemptId(), request.getCallbackUrl());
     return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, NO_STORE).body(plugin);
   }
 
   @DeleteMapping("/{pluginId}/auth")
-  public ResponseEntity<Void> disconnect(@PathVariable("pluginId") String pluginId) {
-    pluginManagementService.disconnect(pluginId);
+  public ResponseEntity<Void> disconnect(
+      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
+      @PathVariable("pluginId") String pluginId) {
+    pluginManagementService.disconnect(principal.userId(), pluginId);
     return ResponseEntity.noContent().build();
   }
 

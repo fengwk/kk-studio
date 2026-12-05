@@ -20,9 +20,9 @@ import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
+import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
-import fun.fengwk.kkstudio.web.runtime.PluginCatalogRefresher;
 import fun.fengwk.kkstudio.work.BoundedWorkDispatcher;
 
 import javax.sql.DataSource;
@@ -47,7 +47,7 @@ import java.util.UUID;
  * <p>插件没有全局配置行；需要持久化配置的测试应按用户设置，不从节点快照恢复数据库。
  *
  * <p>Schema 重置与后台数据库任务互斥：重置会 drop 并重建 {@code public} schema，因此 {@link #resetAndApplySchema} 先暂停本
- * Context 中确已运行的数据库后台生命周期（PostgreSQL notification bus、插件目录对账、凭据刷新、存储维护）， 待 schema 与 fixture
+ * Context 中确已运行的数据库后台生命周期（PostgreSQL notification bus、凭据刷新、存储维护）， 待 schema 与 fixture
  * seed/配置全部恢复后，只重启原先运行的那一组。这里按具体 bean 暂停而不是枚举全部 Spring 生命周期，也不永久 {@code close} 它们，因此 Web 服务器与本测试私有
  * Processor 执行器不受影响。
  *
@@ -101,7 +101,7 @@ public abstract class WebPostgresTestSupport {
 
   @Autowired private PostgresNotificationBus notificationBus;
 
-  @Autowired private PluginCatalogRefresher pluginCatalogRefresher;
+  @Autowired private PluginCatalogRuntime pluginCatalogRuntime;
 
   @Autowired private PluginCredentialRefreshDispatcher pluginCredentialRefreshDispatcher;
 
@@ -130,6 +130,7 @@ public abstract class WebPostgresTestSupport {
     List<SmartLifecycle> pausedLifecycles =
         databaseLifecycles().stream().filter(SmartLifecycle::isRunning).toList();
     pausedLifecycles.forEach(SmartLifecycle::stop);
+    pluginCatalogRuntime.clear();
     try (Connection conn = newConnection()) {
       resetAndMigrateDevDatabase(conn);
       verifyDevSeed(conn);
@@ -158,11 +159,7 @@ public abstract class WebPostgresTestSupport {
 
   /** 与共享 Schema 直接竞争的后台生命周期；不枚举或停止其他 Spring 生命周期和服务器。 */
   private List<SmartLifecycle> databaseLifecycles() {
-    return List.of(
-        notificationBus,
-        pluginCatalogRefresher,
-        pluginCredentialRefreshDispatcher,
-        storageMaintenance);
+    return List.of(notificationBus, pluginCredentialRefreshDispatcher, storageMaintenance);
   }
 
   /**

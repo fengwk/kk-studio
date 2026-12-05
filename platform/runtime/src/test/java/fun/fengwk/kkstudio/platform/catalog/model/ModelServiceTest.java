@@ -48,6 +48,7 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportRequestDTO;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -493,7 +494,7 @@ public class ModelServiceTest extends PostgresSpringTestSupport {
           executor.submit(
               () -> {
                 start.await();
-                return configSyncService.importYaml(request);
+                return configSyncService.importYaml(new UUID(0, 1), request);
               });
       Future<ModelDTO> created =
           executor.submit(

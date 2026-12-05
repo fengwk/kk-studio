@@ -72,8 +72,9 @@ import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStore;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
@@ -131,8 +132,9 @@ class OpenCliPluginPostgresIntegrationTest {
   private static final String PLUGIN_ID = "opencli";
   private static final String GPT_IMAGE_FUNCTION = "gpt-image-2";
   private static final String OPENCLI_PACKAGE_PREFIX = "fun.fengwk.kkstudio.plugin.";
+  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.randomUUID(), "function-test", StudioRole.USER);
+      new StudioPrincipal(OWNER_USER_ID, "function-test", StudioRole.USER);
   private static final String OPENCLI_AUTO_CONFIGURATION_NAME =
       OPENCLI_PACKAGE_PREFIX + "opencli.OpenCliAutoConfiguration";
   private static final String HTTP_GOLDEN = "fun/fengwk/kkstudio/web/plugin/opencli-http.json";
@@ -179,9 +181,9 @@ class OpenCliPluginPostgresIntegrationTest {
     runningServers.clear();
   }
 
-  /** 首次启动写入默认配置（未启用），全部函数不可用且不创建凭据行。 */
+  /** 首次租用解析未启用的默认配置，但不为用户创建配置或凭据行。 */
   @Test
-  void startupSeedsDisabledDefaults() {
+  void startupUsesDisabledDefaultsWithoutPersistingRows() {
     createContextRunner()
         .run(
             context -> {
@@ -189,18 +191,19 @@ class OpenCliPluginPostgresIntegrationTest {
               PluginRegistry registry = context.getBean(PluginRegistry.class);
               assertEquals("OpenCLI", registry.find(PLUGIN_ID).orElseThrow().descriptor().name());
 
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 CanvasFunctionCatalog catalog =
                     PluginCanvasFunctionCatalog.of(lease.snapshot()).catalog();
                 assertEquals(
                     5, catalog.list().size(), "opencli must contribute 5 canvas functions");
+                assertEquals(1L, lease.snapshot().revisions().get(PLUGIN_ID));
                 for (CanvasFunctionCatalog.RegisteredFunction fn : catalog.list()) {
                   assertFalse(fn.enabled(), "functions must be disabled by default");
                   assertNotNull(fn.unavailableReason());
                 }
               }
-              assertEquals(1L, configurationRepository.find(PLUGIN_ID).orElseThrow().version());
-              assertTrue(credentialRepository.find(PLUGIN_ID).isEmpty());
+              assertTrue(configurationRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
+              assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
             });
   }
 
@@ -214,15 +217,20 @@ class OpenCliPluginPostgresIntegrationTest {
         .run(
             context -> {
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
 
               configuration.configure(
-                  PLUGIN_ID, 1L, values, Map.of("apiKey", SecretUpdate.set("key-1")), false);
+                  OWNER_USER_ID,
+                  PLUGIN_ID,
+                  1L,
+                  values,
+                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  false);
 
               assertEquals(
                   PluginCredentialStatus.CONNECTED,
-                  credentialRepository.find(PLUGIN_ID).orElseThrow().status());
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+                  credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).orElseThrow().status());
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 CanvasFunctionCatalog.RegisteredFunction registered =
                     PluginCanvasFunctionCatalog.of(lease.snapshot())
                         .catalog()
@@ -238,9 +246,9 @@ class OpenCliPluginPostgresIntegrationTest {
             });
   }
 
-  /** 轮换密钥后，已租用的旧实例与新实例都立即使用新密钥。 */
+  /** 轮换密钥后，旧租约继续使用旧密钥，新租约使用新密钥。 */
   @Test
-  void rotatedKeyIsUsedImmediatelyByLeasedInstances() throws IOException {
+  void rotatedKeyRemainsScopedToItsLeaseGeneration() throws IOException {
     List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
     String values = enabledValues(createControlledServer(requests));
 
@@ -248,58 +256,80 @@ class OpenCliPluginPostgresIntegrationTest {
         .run(
             context -> {
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
               configuration.configure(
-                  PLUGIN_ID, 1L, values, Map.of("apiKey", SecretUpdate.set("key-1")), false);
+                  OWNER_USER_ID,
+                  PLUGIN_ID,
+                  1L,
+                  values,
+                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  false);
 
-              try (PluginCatalogRuntime.Lease oldLease = runtime.acquire()) {
+              try (PluginCatalogRuntime.Lease oldLease = runtime.acquire(OWNER_USER_ID)) {
                 CanvasFunctionAdapter oldAdapter = adapter(oldLease);
                 configuration.configure(
-                    PLUGIN_ID, 2L, values, Map.of("apiKey", SecretUpdate.set("key-2")), false);
+                    OWNER_USER_ID,
+                    PLUGIN_ID,
+                    2L,
+                    values,
+                    Map.of("apiKey", SecretUpdate.set("key-2")),
+                    false);
 
                 submit(oldAdapter, "leased instance");
-                try (PluginCatalogRuntime.Lease newLease = runtime.acquire()) {
+                try (PluginCatalogRuntime.Lease newLease = runtime.acquire(OWNER_USER_ID)) {
                   submit(adapter(newLease), "fresh instance");
                 }
               }
               assertEquals(
-                  List.of("Bearer key-2", "Bearer key-2"),
+                  List.of("Bearer key-1", "Bearer key-2"),
                   requests.stream().map(RecordedRequest::authorization).toList());
             });
   }
 
-  /** 目标地址变化而没有重新录入密钥时，旧密钥被删除，旧实例在出网前 fail closed。 */
+  /** 目标变化且未重新录入密钥时，旧租约可用原目标和密钥；新租约在出网前 fail closed。 */
   @Test
-  void endpointChangeWithoutNewKeyDropsTheKeyBeforeEgress() throws IOException {
-    List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
-    HttpServer server = createControlledServer(requests);
-    String values = enabledValues(server);
-    String moved =
-        "{\"enabled\":true,\"baseUrl\":\"http://localhost:"
-            + server.getAddress().getPort()
-            + "\",\"gptImage2\":{\"paidEnabled\":true}}";
+  void endpointChangeWithoutNewKeyKeepsTheOldLeaseAndFencesTheNewOne() throws IOException {
+    List<RecordedRequest> oldRequests = new CopyOnWriteArrayList<>();
+    List<RecordedRequest> newRequests = new CopyOnWriteArrayList<>();
+    HttpServer oldServer = createControlledServer(oldRequests);
+    HttpServer newServer = createControlledServer(newRequests);
+    String values = enabledValues(oldServer);
+    String moved = enabledValues(newServer);
 
     createContextRunner()
         .run(
             context -> {
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
               configuration.configure(
-                  PLUGIN_ID, 1L, values, Map.of("apiKey", SecretUpdate.set("key-1")), false);
+                  OWNER_USER_ID,
+                  PLUGIN_ID,
+                  1L,
+                  values,
+                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  false);
 
-              try (PluginCatalogRuntime.Lease oldLease = runtime.acquire()) {
+              try (PluginCatalogRuntime.Lease oldLease = runtime.acquire(OWNER_USER_ID)) {
                 CanvasFunctionAdapter oldAdapter = adapter(oldLease);
-                configuration.configure(PLUGIN_ID, 2L, moved, Map.of(), true);
+                configuration.configure(OWNER_USER_ID, PLUGIN_ID, 2L, moved, Map.of(), true);
 
-                assertTrue(credentialRepository.find(PLUGIN_ID).isEmpty());
-                assertThrows(
-                    CanvasFunctionUnknownException.class, () -> submit(oldAdapter, "old target"));
+                assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
+                submit(oldAdapter, "old target after configuration change");
+                assertEquals(1, oldRequests.size());
+                assertEquals("Bearer key-1", oldRequests.getFirst().authorization());
+                assertEquals("/api/opencli/execute", oldRequests.getFirst().path());
+                try (PluginCatalogRuntime.Lease newLease = runtime.acquire(OWNER_USER_ID)) {
+                  CanvasFunctionAdapter newAdapter = adapter(newLease);
+                  assertThrows(
+                      CanvasFunctionUnknownException.class,
+                      () -> submit(newAdapter, "new target without key"));
+                }
               }
-              assertEquals(0, requests.size(), "the old key must never reach any target");
+              assertTrue(newRequests.isEmpty(), "the moved target must receive no request");
             });
   }
 
-  /** 保持旧目录租约：目标与密钥同事务变更时，旧提交和只读检查都不得携新密钥出网。 */
+  /** 旧租约保持旧目标与旧密钥；新租约只处理新工作，不接管旧 checkpoint。 */
   @Test
   void endpointChangeWithReplacementKeyFencesOldLeaseAndConnectionCheck() throws IOException {
     List<RecordedRequest> oldRequests = new CopyOnWriteArrayList<>();
@@ -310,16 +340,22 @@ class OpenCliPluginPostgresIntegrationTest {
         .run(
             context -> {
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
               configuration.configure(
-                  PLUGIN_ID, 1L, before, Map.of("apiKey", SecretUpdate.set("key-1")), false);
-              try (var oldLease = runtime.acquire()) {
+                  OWNER_USER_ID,
+                  PLUGIN_ID,
+                  1L,
+                  before,
+                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  false);
+              try (var oldLease = runtime.acquire(OWNER_USER_ID)) {
                 var oldAdapter = adapter(oldLease);
                 var initial = createTestRun(oldAdapter.functions().getFirst(), "original job");
                 oldAdapter.submit(execContext, initial);
                 ArgumentCaptor<Map<String, Object>> checkpoint = ArgumentCaptor.captor();
                 verify(execContext).checkpoint(eq("GPT_IMAGE_POLLING"), checkpoint.capture());
                 assertEquals(1, oldRequests.size());
+                assertEquals("Bearer key-1", oldRequests.getFirst().authorization());
                 var submitted =
                     new CanvasFunctionFrozenRun(
                         initial.canvasId(),
@@ -342,25 +378,33 @@ class OpenCliPluginPostgresIntegrationTest {
                         .connectionCheck()
                         .orElseThrow();
                 configuration.configure(
-                    PLUGIN_ID, 2L, after, Map.of("apiKey", SecretUpdate.set("key-2")), true);
+                    OWNER_USER_ID,
+                    PLUGIN_ID,
+                    2L,
+                    after,
+                    Map.of("apiKey", SecretUpdate.set("key-2")),
+                    true);
 
-                var stale = oldCheck.check();
-                assertEquals(Reachability.NOT_CHECKED, stale.reachability());
-                assertEquals(Authentication.UNAVAILABLE, stale.authentication());
-                assertThrows(
-                    CanvasFunctionUnknownException.class,
-                    () -> submit(oldAdapter, "stale instance"));
-                try (var newLease = runtime.acquire()) {
+                var oldCheckResult = oldCheck.check();
+                assertEquals(Reachability.REACHABLE, oldCheckResult.reachability());
+                assertEquals(Authentication.ACCEPTED, oldCheckResult.authentication());
+                assertEquals("GET", oldRequests.get(1).method());
+                assertEquals("/api/resources/dates", oldRequests.get(1).path());
+                assertEquals("Bearer key-1", oldRequests.get(1).authorization());
+
+                try (var newLease = runtime.acquire(OWNER_USER_ID)) {
                   var currentAdapter = adapter(newLease);
                   assertThrows(
                       CanvasFunctionUnknownException.class,
                       () -> currentAdapter.execute(execContext, submitted));
                   currentAdapter.cancel(submitted);
-                  assertTrue(newRequests.isEmpty());
+                  assertTrue(
+                      newRequests.isEmpty(),
+                      "the new endpoint must not receive the old checkpoint");
                   submit(currentAdapter, "current instance");
                 }
                 assertEquals(
-                    List.of("Bearer key-1"),
+                    List.of("Bearer key-1", "Bearer key-1"),
                     oldRequests.stream().map(RecordedRequest::authorization).toList());
                 assertEquals(
                     List.of("Bearer key-2"),
@@ -369,9 +413,9 @@ class OpenCliPluginPostgresIntegrationTest {
             });
   }
 
-  /** 撤销密钥后新旧实例都在出网前 fail closed。 */
+  /** 清除密钥后旧租约保留旧凭据，新租约在出网前 fail closed。 */
   @Test
-  void clearedKeyFailsClosedBeforeEgress() throws IOException {
+  void clearedKeyRemainsAvailableOnlyToTheOldLease() throws IOException {
     List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
     String values = enabledValues(createControlledServer(requests));
 
@@ -379,35 +423,42 @@ class OpenCliPluginPostgresIntegrationTest {
         .run(
             context -> {
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
               configuration.configure(
-                  PLUGIN_ID, 1L, values, Map.of("apiKey", SecretUpdate.set("key-1")), false);
+                  OWNER_USER_ID,
+                  PLUGIN_ID,
+                  1L,
+                  values,
+                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  false);
 
-              try (PluginCatalogRuntime.Lease oldLease = runtime.acquire()) {
+              try (PluginCatalogRuntime.Lease oldLease = runtime.acquire(OWNER_USER_ID)) {
                 CanvasFunctionAdapter oldAdapter = adapter(oldLease);
                 submit(oldAdapter, "before clear");
                 configuration.configure(
-                    PLUGIN_ID, 2L, values, Map.of("apiKey", SecretUpdate.clear()), false);
+                    OWNER_USER_ID,
+                    PLUGIN_ID,
+                    2L,
+                    values,
+                    Map.of("apiKey", SecretUpdate.clear()),
+                    false);
 
-                assertTrue(credentialRepository.find(PLUGIN_ID).isEmpty());
-                assertThrows(
-                    CanvasFunctionUnknownException.class, () -> submit(oldAdapter, "after clear"));
-                try (PluginCatalogRuntime.Lease newLease = runtime.acquire()) {
+                assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
+                submit(oldAdapter, "after clear in old lease");
+                try (PluginCatalogRuntime.Lease newLease = runtime.acquire(OWNER_USER_ID)) {
                   CanvasFunctionAdapter newAdapter = adapter(newLease);
                   assertThrows(
                       CanvasFunctionUnknownException.class, () -> submit(newAdapter, "fresh"));
                 }
               }
-              assertEquals(1, requests.size(), "only the request before CLEAR reaches the Hub");
+              assertEquals(2, requests.size(), "only old-lease requests reach the Hub");
+              assertEquals(
+                  List.of("Bearer key-1", "Bearer key-1"),
+                  requests.stream().map(RecordedRequest::authorization).toList());
             });
   }
 
-  /**
-   * 显式连接检查只对本节点已应用的修订执行。
-   *
-   * <p>已保存但本节点尚未应用、以及修订与请求不一致都是 409 且零 HTTP；修订命中后只发出一条只读 GET /api/resources/dates 并携带当前凭据；撤销密钥后只投影为
-   * NOT_CHECKED/UNAVAILABLE，绝不出网。
-   */
+  /** 显式连接检查使用该用户当前配置修订；撤销密钥后只投影为 NOT_CHECKED/UNAVAILABLE，绝不出网。 */
   @Test
   void explicitConnectionCheckHonoursTheAppliedRevision() throws IOException {
     List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
@@ -421,21 +472,19 @@ class OpenCliPluginPostgresIntegrationTest {
             context -> {
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
               PluginRegistry registry = context.getBean(PluginRegistry.class);
-              // 只保存、不立即应用：refresh 之前真实存在「已保存但未应用」的窗口。
-              PluginConfigurationService pending =
-                  configurationService(registry, context, () -> {});
-              PluginManagementService management = managementService(registry, runtime, pending);
+              PluginConfigurationService configuration = configurationService(registry, context);
+              PluginManagementService management =
+                  managementService(registry, runtime, configuration);
 
-              pending.configure(
-                  PLUGIN_ID, 1L, values, Map.of("apiKey", SecretUpdate.set("check-key")), false);
-              assertThrows(DomainException.class, () -> management.checkConnection(PLUGIN_ID, 2L));
-
-              runtime.refresh();
-              assertThrows(DomainException.class, () -> management.checkConnection(PLUGIN_ID, 1L));
-              assertEquals(
-                  0, requests.size(), "unapplied or mismatched revisions must not reach out");
-
-              PluginConnectionCheckDTO checked = management.checkConnection(PLUGIN_ID, 2L);
+              configuration.configure(
+                  OWNER_USER_ID,
+                  PLUGIN_ID,
+                  1L,
+                  values,
+                  Map.of("apiKey", SecretUpdate.set("check-key")),
+                  false);
+              PluginConnectionCheckDTO checked =
+                  management.checkConnection(OWNER_USER_ID, PLUGIN_ID, 2L);
               assertEquals(2L, checked.getAppliedVersion());
               assertEquals(
                   PluginConnectionCheckDTO.Reachability.REACHABLE, checked.getReachability());
@@ -446,10 +495,15 @@ class OpenCliPluginPostgresIntegrationTest {
               assertEquals("/api/resources/dates", requests.get(0).path());
               assertEquals("Bearer check-key", requests.get(0).authorization());
 
-              pending.configure(
-                  PLUGIN_ID, 2L, values, Map.of("apiKey", SecretUpdate.clear()), false);
-              runtime.refresh();
-              PluginConnectionCheckDTO revoked = management.checkConnection(PLUGIN_ID, 3L);
+              configuration.configure(
+                  OWNER_USER_ID,
+                  PLUGIN_ID,
+                  2L,
+                  values,
+                  Map.of("apiKey", SecretUpdate.clear()),
+                  false);
+              PluginConnectionCheckDTO revoked =
+                  management.checkConnection(OWNER_USER_ID, PLUGIN_ID, 3L);
               assertEquals(
                   PluginConnectionCheckDTO.Reachability.NOT_CHECKED, revoked.getReachability());
               assertEquals(
@@ -459,7 +513,7 @@ class OpenCliPluginPostgresIntegrationTest {
   }
 
   /**
-   * 真实插件与真实管理服务到 HTTP 的共用 golden：GET /api/platform/plugins/opencli 的响应体必须与已提交资源逐值一致。
+   * 真实插件与真实管理服务到 HTTP 的共用 golden：GET /api/me/plugins/opencli 的响应体必须与已提交资源逐值一致。
    *
    * <p>配置只给出 baseUrl 与 seedance.workspaceId，其余取值由真实 schema 补齐，因此 golden 锁定的就是生产派生文本；前端直接消费同一份资源。
    */
@@ -470,11 +524,12 @@ class OpenCliPluginPostgresIntegrationTest {
             context -> {
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
               PluginRegistry registry = context.getBean(PluginRegistry.class);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
               PluginManagementService management =
                   managementService(registry, runtime, configuration);
 
               configuration.configure(
+                  OWNER_USER_ID,
                   PLUGIN_ID,
                   1L,
                   "{\"baseUrl\":\"http://127.0.0.1:8080\","
@@ -491,7 +546,9 @@ class OpenCliPluginPostgresIntegrationTest {
                       .build();
               MockHttpServletResponse response =
                   mockMvc
-                      .perform(get("/api/platform/plugins/" + PLUGIN_ID))
+                      .perform(
+                          get("/api/me/plugins/" + PLUGIN_ID)
+                              .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
                       .andReturn()
                       .getResponse();
 
@@ -520,17 +577,18 @@ class OpenCliPluginPostgresIntegrationTest {
             context -> {
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
               PluginRegistry registry = context.getBean(PluginRegistry.class);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
               PluginManagementService management =
                   managementService(registry, runtime, configuration);
 
               configuration.configure(
+                  OWNER_USER_ID,
                   PLUGIN_ID,
                   1L,
                   values,
                   Map.of("instanceId", SecretUpdate.set(privateIdentity)),
                   false);
-              PluginDTO privateOnly = management.getPlugin(PLUGIN_ID);
+              PluginDTO privateOnly = management.getPlugin(OWNER_USER_ID, PLUGIN_ID);
               assertEquals(PluginCredentialStatus.NOT_CONNECTED, privateOnly.getStatus());
               PluginConfigurationDTO projected = privateOnly.getConfiguration();
               assertFalse(projected.getValuesJson().contains(privateIdentity));
@@ -538,10 +596,16 @@ class OpenCliPluginPostgresIntegrationTest {
               assertFalse(projected.getSecrets().get("apiKey").isConfigured());
 
               configuration.configure(
-                  PLUGIN_ID, 2L, values, Map.of("apiKey", SecretUpdate.set("key-1")), false);
+                  OWNER_USER_ID,
+                  PLUGIN_ID,
+                  2L,
+                  values,
+                  Map.of("apiKey", SecretUpdate.set("key-1")),
+                  false);
               assertEquals(
-                  PluginCredentialStatus.CONNECTED, management.getPlugin(PLUGIN_ID).getStatus());
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+                  PluginCredentialStatus.CONNECTED,
+                  management.getPlugin(OWNER_USER_ID, PLUGIN_ID).getStatus());
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 submit(adapter(lease), "generate portrait");
               }
               assertEquals(1, requests.size());
@@ -550,12 +614,17 @@ class OpenCliPluginPostgresIntegrationTest {
                   requests.get(0).body().contains("\"instanceId\":\"" + privateIdentity + "\""));
 
               configuration.configure(
-                  PLUGIN_ID, 3L, values, Map.of("apiKey", SecretUpdate.clear()), false);
-              assertTrue(credentialRepository.find(PLUGIN_ID).isPresent());
+                  OWNER_USER_ID,
+                  PLUGIN_ID,
+                  3L,
+                  values,
+                  Map.of("apiKey", SecretUpdate.clear()),
+                  false);
+              assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isPresent());
               assertEquals(
                   PluginCredentialStatus.NOT_CONNECTED,
-                  management.getPlugin(PLUGIN_ID).getStatus());
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+                  management.getPlugin(OWNER_USER_ID, PLUGIN_ID).getStatus());
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 CanvasFunctionAdapter adapter = adapter(lease);
                 assertThrows(
                     CanvasFunctionUnknownException.class, () -> submit(adapter, "no api key"));
@@ -584,6 +653,7 @@ class OpenCliPluginPostgresIntegrationTest {
         .withUserConfiguration(SeedanceRecoveryRuntimeConfiguration.class)
         .withBean(JdbcClient.class, () -> JdbcClient.create(dataSource))
         .withBean(PlatformTransactionManager.class, () -> transactionManager)
+        .withBean(NotificationBus.class, () -> mock(NotificationBus.class))
         .run(
             context -> {
               // 空队列先停后台调度，并等启动时可能在途的 claim 退出，再写入任何 Run。
@@ -593,11 +663,16 @@ class OpenCliPluginPostgresIntegrationTest {
                   .submit(() -> {})
                   .get(10, TimeUnit.SECONDS);
               PluginCatalogRuntime catalogRuntime = context.getBean(PluginCatalogRuntime.class);
-              configurationService(context, catalogRuntime)
+              configurationService(context)
                   .configure(
-                      PLUGIN_ID, 1L, values, Map.of("apiKey", SecretUpdate.set("key-1")), false);
+                      OWNER_USER_ID,
+                      PLUGIN_ID,
+                      1L,
+                      values,
+                      Map.of("apiKey", SecretUpdate.set("key-1")),
+                      false);
               CanvasFunctionVersion version;
-              try (PluginCatalogRuntime.Lease lease = catalogRuntime.acquire()) {
+              try (PluginCatalogRuntime.Lease lease = catalogRuntime.acquire(OWNER_USER_ID)) {
                 CanvasFunctionDefinition definition =
                     PluginCanvasFunctionCatalog.of(lease.snapshot())
                         .catalog()
@@ -876,14 +951,13 @@ class OpenCliPluginPostgresIntegrationTest {
         .withBean(PluginConfigurationRepository.class, () -> configurationRepository);
   }
 
-  /** 与生产一致的写入口；提交后立即在本节点应用，使断言不依赖后台对账。 */
-  private PluginConfigurationService configurationService(
-      ApplicationContext context, PluginCatalogRuntime runtime) {
-    return configurationService(context.getBean(PluginRegistry.class), context, runtime::refresh);
+  /** 与生产一致的用户归属写入口。 */
+  private PluginConfigurationService configurationService(ApplicationContext context) {
+    return configurationService(context.getBean(PluginRegistry.class), context);
   }
 
   private PluginConfigurationService configurationService(
-      PluginRegistry registry, ApplicationContext context, Runnable catalogChanged) {
+      PluginRegistry registry, ApplicationContext context) {
     return new PluginConfigurationService(
         registry,
         configurationRepository,
@@ -893,8 +967,7 @@ class OpenCliPluginPostgresIntegrationTest {
         context.getBean(PluginContextFactory.class),
         new PluginAgentDependencies(registry, configurationRepository, mock(AgentRepository.class)),
         transactionManager,
-        catalogChanged,
-        () -> {});
+        mock(NotificationBus.class));
   }
 
   private PluginManagementService managementService(
