@@ -226,7 +226,7 @@ func (c *ControlConnection) Receive(ctx context.Context) (*protocol.Envelope, er
 			return envelope, err
 		}
 		if envelope.GetEnvironmentId() != c.environmentID {
-			return nil, errors.New("Temp publication result environment mismatch")
+			return nil, errors.New("environment mismatch in the Temp publication result")
 		}
 		result := envelope.GetTempPublicationResult()
 		if waiter, ok := c.publications.LoadAndDelete(result.RequestId); ok {

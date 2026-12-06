@@ -357,7 +357,7 @@ func (m Metadata) validate(id string) error {
 	}
 	key, err := base64.StdEncoding.Strict().DecodeString(m.StudioPublicKey)
 	if err != nil || len(key) != 32 || base64.StdEncoding.EncodeToString(key) != m.StudioPublicKey {
-		return errors.New("Studio public key must be a base64-encoded 32-byte X25519 key")
+		return errors.New("the Studio public key must be a base64-encoded 32-byte X25519 key")
 	}
 	return nil
 }

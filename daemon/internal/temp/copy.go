@@ -93,9 +93,7 @@ func (m *Manager) trimCopyOutcomes() {
 	for len(m.copyTimeline) > copyOutcomeLimit {
 		oldest := m.copyTimeline[0]
 		m.copyTimeline = m.copyTimeline[1:]
-		if _, exists := m.copyOutcomes[oldest]; exists {
-			delete(m.copyOutcomes, oldest)
-		}
+		delete(m.copyOutcomes, oldest)
 	}
 }
 

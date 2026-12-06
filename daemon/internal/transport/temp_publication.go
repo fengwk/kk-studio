@@ -76,7 +76,7 @@ func (c *ControlConnection) reportTempPublication(ctx context.Context, publicati
 	select {
 	case id := <-result:
 		if id == "" {
-			return "", errors.New("Studio did not register the Temp publication")
+			return "", errors.New("the Temp publication was not registered by Studio")
 		}
 		return id, nil
 	case <-ctx.Done():

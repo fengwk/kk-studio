@@ -181,13 +181,13 @@ func exchange(ctx context.Context, origin url.URL, id, code string) (Metadata, s
 		return Metadata{}, "", ErrBindCodeInvalid
 	default:
 		if response.StatusCode >= 300 && response.StatusCode < 400 {
-			return Metadata{}, "", errors.New("Studio bind redirects are not followed; use the Studio origin directly")
+			return Metadata{}, "", errors.New("bind redirects are not followed; use the Studio origin directly")
 		}
-		return Metadata{}, "", fmt.Errorf("Studio bind failed (HTTP %d)", response.StatusCode)
+		return Metadata{}, "", fmt.Errorf("bind with Studio failed (HTTP %d)", response.StatusCode)
 	}
 	data, err := readBounded(response.Body, maxMetadata)
 	if err != nil {
-		return Metadata{}, "", fmt.Errorf("Studio bind response: %w", err)
+		return Metadata{}, "", fmt.Errorf("bind response from Studio: %w", err)
 	}
 	out := Metadata{StudioOrigin: origin.String()}
 	var token string
@@ -195,13 +195,13 @@ func exchange(ctx context.Context, origin url.URL, id, code string) (Metadata, s
 		"environmentId": &out.EnvironmentID, "environmentName": &out.EnvironmentName,
 		"daemonToken": &token, "studioPublicKey": &out.StudioPublicKey,
 	}) {
-		return Metadata{}, "", errors.New("Studio returned an invalid bind response")
+		return Metadata{}, "", errors.New("invalid bind response from Studio")
 	}
 	if err := out.validate(id); err != nil {
-		return Metadata{}, "", fmt.Errorf("Studio bind response: %w", err)
+		return Metadata{}, "", fmt.Errorf("bind response from Studio: %w", err)
 	}
 	if !validToken(token) {
-		return Metadata{}, "", errors.New("Studio returned an invalid daemon token")
+		return Metadata{}, "", errors.New("invalid daemon token from Studio")
 	}
 	return out, token, nil
 }
