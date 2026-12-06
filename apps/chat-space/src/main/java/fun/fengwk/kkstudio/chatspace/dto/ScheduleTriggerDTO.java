@@ -9,7 +9,14 @@ public record ScheduleTriggerDTO(
     @Nullable String time,
     @Nullable String weekday,
     @Nullable Integer minute,
-    @Nullable String cron) {
+    @Nullable String cron,
+    @Nullable Integer catchUpMinutes) {
+  public ScheduleTriggerDTO {
+    if (catchUpMinutes == null) {
+      catchUpMinutes = 10;
+    }
+  }
+
   public enum Type {
     REPEAT,
     ONCE

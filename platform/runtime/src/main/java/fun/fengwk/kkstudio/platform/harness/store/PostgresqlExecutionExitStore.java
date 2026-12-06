@@ -65,6 +65,9 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         PostgresqlHarnessRows.timestamp(fact.abandonedAt()),
         PostgresqlHarnessRows.timestamp(fact.accessRevokedAt()),
         fact.accessRevokedAt() == null ? null : "ACCESS_REVOKED");
+    if (fact.state() == ExecutionExitState.UNCONFIRMED) {
+      notifyExecutionTree(fact.threadId());
+    }
     return fact;
   }
 
@@ -101,6 +104,9 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         confirmed.state().name(),
         PostgresqlHarnessRows.timestamp(confirmed.confirmedAt()),
         expected.executionId());
+    if (stored.state() == ExecutionExitState.UNCONFIRMED) {
+      notifyExecutionTree(stored.threadId());
+    }
     return tx.exits().find(expected.executionId());
   }
 
@@ -127,6 +133,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         """,
         PostgresqlHarnessRows.timestamp(abandoned.abandonedAt()),
         expected.executionId());
+    notifyExecutionTree(stored.threadId());
     return tx.exits().find(expected.executionId());
   }
 
@@ -223,6 +230,10 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         "select * from harness_execution_exit where execution_id = ?",
         PostgresqlHarnessRows.EXECUTION_EXIT,
         executionId);
+  }
+
+  private void notifyExecutionTree(UUID threadId) {
+    tx.notifyExecutionTree(tx.executionRootOfThread(threadId));
   }
 
   private static void requireSameExecutionIdentity(

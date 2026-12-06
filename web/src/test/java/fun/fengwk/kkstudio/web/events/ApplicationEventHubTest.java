@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
@@ -36,11 +35,9 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Sink;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 
 import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -102,8 +99,7 @@ class ApplicationEventHubTest {
             realtimeSubscriptions,
             canvasVersionSource,
             environmentChangeSource,
-            () -> BUFFER_CAPACITY,
-            treePublisher());
+            () -> BUFFER_CAPACITY);
   }
 
   /** 公开订阅句柄：release 收敛 handle 的 checked exception，便于断言上游真实关闭。 */
@@ -120,77 +116,29 @@ class ApplicationEventHubTest {
   }
 
   @Test
-  void eachLocalTreeSubscriberGetsAForcedSnapshotAndRefreshesShareThePublisher() {
-    Queue<Runnable> tasks = new ArrayDeque<>();
-    HarnessThreadTreeNodeDTO node = new HarnessThreadTreeNodeDTO();
-    node.setThreadId(THREAD.toString());
-    node.setName("root");
-    List<HarnessThreadTreeNodeDTO> nodes = List.of(node);
-    ThreadTreeSnapshotPublisher publisher =
-        new ThreadTreeSnapshotPublisher(tasks::add, ignored -> nodes);
-    ApplicationEventHub snapshotHub =
-        new ApplicationEventHub(
-            harnessChanges,
-            realtimeSource,
-            realtimeSubscriptions,
-            canvasVersionSource,
-            environmentChangeSource,
-            () -> BUFFER_CAPACITY,
-            publisher);
-    List<Signal> firstReceived = new ArrayList<>();
-    Subscription first = snapshotHub.subscribe(THREAD_TREE_KEY, firstReceived::add);
-    tasks.remove().run();
-    first.activate();
-    assertEquals(List.of(new Signal.ThreadTreeSnapshot(nodes)), firstReceived);
-
-    List<Signal> secondReceived = new ArrayList<>();
-    Subscription second = snapshotHub.subscribe(THREAD_TREE_KEY, secondReceived::add);
-    assertEquals(1, tasks.size(), "a local subscriber forces a snapshot on the shared publisher");
-    tasks.remove().run();
-    second.activate();
-    assertEquals(List.of(new Signal.ThreadTreeSnapshot(nodes)), secondReceived);
-
-    assertTrue(snapshotHub.requestThreadTreeSnapshot(THREAD_TREE_KEY));
-    assertTrue(snapshotHub.requestThreadTreeSnapshot(THREAD_TREE_KEY));
-    assertEquals(1, tasks.size(), "concurrent refreshes share the in-flight publisher task");
-    tasks.remove().run();
-    assertEquals(
-        3, firstReceived.size(), "the queued refreshes coalesce into one current snapshot");
-    assertEquals(2, secondReceived.size());
-
-    first.close();
-    second.close();
-    snapshotHub.close();
-  }
-
-  @Test
-  void treeProjectionFailureIsReportedWithoutResync() {
-    Queue<Runnable> tasks = new ArrayDeque<>();
-    ThreadTreeSnapshotPublisher publisher =
-        new ThreadTreeSnapshotPublisher(
-            tasks::add,
-            ignored -> {
-              throw new IllegalStateException("projection failed");
+  void threadTreeHubRelaysChangedAndResyncHintsWithoutProjectingSnapshots() {
+    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> consumer = new AtomicReference<>();
+    when(executionTreeChangeSource.subscribe(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              consumer.set(invocation.getArgument(1));
+              return subscribed(0L, () -> {});
             });
-    ApplicationEventHub snapshotHub =
-        new ApplicationEventHub(
-            harnessChanges,
-            realtimeSource,
-            realtimeSubscriptions,
-            canvasVersionSource,
-            environmentChangeSource,
-            () -> BUFFER_CAPACITY,
-            publisher);
     List<Signal> received = new ArrayList<>();
-    Subscription subscription = snapshotHub.subscribe(THREAD_TREE_KEY, received::add);
-
-    tasks.remove().run();
+    Subscription subscription = hub.subscribe(THREAD_TREE_KEY, received::add);
     subscription.activate();
 
-    assertEquals(List.of(new Signal.ThreadTreeSnapshotFailed()), received);
-    assertTrue(tasks.isEmpty(), "failure must not schedule an automatic retry");
+    consumer.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
+    consumer.get().accept(new HarnessInvalidationChanges.Event.Resync());
+    assertTrue(hub.requestThreadTreeSnapshot(THREAD_TREE_KEY));
+
+    assertEquals(
+        List.of(
+            new Signal.ThreadTreeChanged(),
+            new Signal.Resync(),
+            new Signal.ThreadTreeRefreshRequested()),
+        received);
     subscription.close();
-    snapshotHub.close();
   }
 
   @Test
@@ -473,98 +421,41 @@ class ApplicationEventHubTest {
   }
 
   @Test
-  void treeChangesPublishCurrentSnapshotsForTheSubscribedRoot() {
-    Queue<Runnable> tasks = new ArrayDeque<>();
+  void threadTreeChangesAreRootScopedAndSynchronousHintsWaitForActivation() {
     AtomicReference<UUID> subscribedKey = new AtomicReference<>();
     AtomicReference<Consumer<HarnessInvalidationChanges.Event>> consumer = new AtomicReference<>();
-    HarnessThreadTreeNodeDTO initialNode = new HarnessThreadTreeNodeDTO();
-    initialNode.setThreadId(THREAD.toString());
-    initialNode.setName("initial");
-    HarnessThreadTreeNodeDTO updatedNode = new HarnessThreadTreeNodeDTO();
-    updatedNode.setThreadId(THREAD.toString());
-    updatedNode.setName("updated");
-    AtomicReference<List<HarnessThreadTreeNodeDTO>> projection =
-        new AtomicReference<>(List.of(initialNode));
-    ThreadTreeSnapshotPublisher publisher =
-        new ThreadTreeSnapshotPublisher(tasks::add, ignored -> projection.get());
-    when(executionTreeChangeSource.subscribe(any(), any()))
-        .thenAnswer(
-            inv -> {
-              subscribedKey.set(inv.getArgument(0));
-              consumer.set(inv.getArgument(1));
-              return subscribed(0L, () -> {});
-            });
-    ApplicationEventHub snapshotHub =
-        new ApplicationEventHub(
-            harnessChanges,
-            realtimeSource,
-            realtimeSubscriptions,
-            canvasVersionSource,
-            environmentChangeSource,
-            () -> BUFFER_CAPACITY,
-            publisher);
-
-    List<Signal> signals = new ArrayList<>();
-    Subscription subscription = snapshotHub.subscribe(THREAD_TREE_KEY, signals::add);
-    assertEquals(THREAD, subscribedKey.get(), "树上游必须按真实根订阅");
-    assertEquals(0L, subscription.cursor());
-    subscription.activate();
-    tasks.remove().run();
-    assertEquals(List.of(new Signal.ThreadTreeSnapshot(List.of(initialNode))), signals);
-
-    projection.set(List.of(updatedNode));
-    consumer.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
-    tasks.remove().run();
-    assertEquals(
-        List.of(
-            new Signal.ThreadTreeSnapshot(List.of(initialNode)),
-            new Signal.ThreadTreeSnapshot(List.of(updatedNode))),
-        signals);
-
-    // Resync 强制发布当前权威快照，不再发送历史 changed/resync 提示。
-    consumer.get().accept(new HarnessInvalidationChanges.Event.Resync());
-    tasks.remove().run();
-    assertEquals(new Signal.ThreadTreeSnapshot(List.of(updatedNode)), signals.getLast());
-    assertEquals(3, signals.size());
-    subscription.close();
-    snapshotHub.close();
-  }
-
-  @Test
-  void synchronousTreeInvalidationDuringSubscribeUsesTheRegisteredPublisherHandle() {
-    Queue<Runnable> tasks = new ArrayDeque<>();
-    HarnessThreadTreeNodeDTO node = new HarnessThreadTreeNodeDTO();
-    node.setThreadId(THREAD.toString());
-    node.setName("synchronous");
-    ThreadTreeSnapshotPublisher publisher =
-        new ThreadTreeSnapshotPublisher(tasks::add, ignored -> List.of(node));
     when(executionTreeChangeSource.subscribe(any(), any()))
         .thenAnswer(
             invocation -> {
-              Consumer<HarnessInvalidationChanges.Event> callback = invocation.getArgument(1);
-              callback.accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
-              assertEquals(1, tasks.size(), "the source can request a snapshot during subscribe");
+              subscribedKey.set(invocation.getArgument(0));
+              consumer.set(invocation.getArgument(1));
+              consumer.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
               return subscribed(0L, () -> {});
             });
-    ApplicationEventHub snapshotHub =
+    ApplicationEventHub treeHub =
         new ApplicationEventHub(
             harnessChanges,
             realtimeSource,
             realtimeSubscriptions,
             canvasVersionSource,
             environmentChangeSource,
-            () -> BUFFER_CAPACITY,
-            publisher);
+            () -> BUFFER_CAPACITY);
     List<Signal> signals = new ArrayList<>();
 
-    Subscription subscription = snapshotHub.subscribe(THREAD_TREE_KEY, signals::add);
+    Subscription subscription = treeHub.subscribe(THREAD_TREE_KEY, signals::add);
+    assertEquals(THREAD, subscribedKey.get());
+    assertTrue(signals.isEmpty(), "the hint must wait until the subscription ACK is activated");
     subscription.activate();
-    assertEquals(1, tasks.size(), "synchronous invalidation coalesces with the initial snapshot");
-    tasks.remove().run();
+    assertEquals(List.of(new Signal.ThreadTreeChanged()), signals);
 
-    assertEquals(List.of(new Signal.ThreadTreeSnapshot(List.of(node))), signals);
+    consumer.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
+    consumer.get().accept(new HarnessInvalidationChanges.Event.Resync());
+    assertEquals(
+        List.of(
+            new Signal.ThreadTreeChanged(), new Signal.ThreadTreeChanged(), new Signal.Resync()),
+        signals);
     subscription.close();
-    snapshotHub.close();
+    treeHub.close();
   }
 
   @Test
@@ -619,29 +510,36 @@ class ApplicationEventHubTest {
             canvasVersionSource,
             environmentChangeSource,
             () -> BUFFER_CAPACITY,
-            treePublisher(),
             null,
             null,
             null,
             notifications);
     List<Signal> spaceSignals = new ArrayList<>();
     List<Signal> listSignals = new ArrayList<>();
+    List<Signal> treeSignals = new ArrayList<>();
     Subscription space =
         chatSpaceHub.subscribe(
             new ResourceKey(ResourceKind.CHAT_SPACE, spaceId), spaceSignals::add);
     Subscription list =
         chatSpaceHub.subscribe(
             new ResourceKey(ResourceKind.CHAT_SPACES, UUID.randomUUID()), listSignals::add);
+    Subscription tree =
+        chatSpaceHub.subscribe(
+            new ResourceKey(ResourceKind.CHAT_SPACE_TREE, spaceId), treeSignals::add);
     space.activate();
     list.activate();
+    tree.activate();
 
     notifications.onNotification(spaceId.toString());
     assertEquals(List.of(new Signal.ChatSpaceChanged()), spaceSignals);
     assertEquals(List.of(new Signal.ChatSpacesChanged()), listSignals);
+    assertEquals(List.of(new Signal.ChatSpaceTreeChanged()), treeSignals);
     notifications.onResync();
     assertEquals(List.of(new Signal.ChatSpaceChanged(), new Signal.Resync()), spaceSignals);
     assertEquals(List.of(new Signal.ChatSpacesChanged(), new Signal.Resync()), listSignals);
+    assertEquals(List.of(new Signal.ChatSpaceTreeChanged(), new Signal.Resync()), treeSignals);
 
+    tree.close();
     space.close();
     list.close();
     chatSpaceHub.close();
@@ -1080,10 +978,6 @@ class ApplicationEventHubTest {
         1L,
         new ProviderStreamEvent.TextDelta(text),
         Instant.parse("2026-08-05T00:00:00Z"));
-  }
-
-  private static ThreadTreeSnapshotPublisher treePublisher() {
-    return new ThreadTreeSnapshotPublisher(Runnable::run, ignored -> List.of());
   }
 
   private static Sink sink() {

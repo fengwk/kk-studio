@@ -14,7 +14,7 @@ ChatSpace 的成员可共同维护目录。OWNER 管理空间和成员，至少�
 
 `GET /{spaceId}/environments` 列出自有及已共享的可用环境，返回 `id`、名称、所有者、在线状态和 `sharedInSpace`。`GET /{spaceId}/agents` 只列出本空间共享且可用的 Agent，返回 `id`、`name`、`description`、`driver`、`runtime`，不返回所有者或私有配置。对 `/environments/{id}` 或 `/agents/{id}` 执行 `PUT` / `DELETE` 以共享或撤回本人资产。独立 IDE 使用自有环境；在 IDE open 请求中显式指定 `chatSpaceId` 可使用该空间的共享环境，视图数据授权按绑定的空间复核。
 
-`GET /{spaceId}/tree` 返回 `treeVersion` 以及扁平 `groups`、`items`，由 `parentId` / `groupId` 与 `position` 还原分组和内容序列。通过 `/groups` 及 `/groups/{groupId}` 创建、改名、删除分组，通过 `/groups/{groupId}/position` 或 `/items/{id}/position` 移动和排序（`PUT`、零基同级索引）。`/canvases` 创建需要 `Idempotency-Key`；`PATCH` / `DELETE /canvases/{id}` 同时校验 `expectedTreeVersion` 与 `expectedRevision`。版本使用十进制字符串，过期版本返回 HTTP 409。
+`GET /{spaceId}/tree` 返回 `treeVersion` 以及扁平 `groups`、`items`，由 `parentId` / `groupId` 与 `position` 还原分组和内容序列。WebSocket 的 `chat-space-tree` 资源用同一 `treeVersion` 作游标：初次订阅发送全量基线，带 `afterTreeVersion` 重连时仅在 actor/space 有界缓存保留精确基线时发送聚合 delta；否则返回 `resync`。Delta 包含 `fromCursor`、变更的 groups/items 与删除 ID；通知只提示服务端重读权威投影，不保证交付。超单帧预算时发 `snapshot-ref`，客户端回读该 HTTP 树。通过 `/groups` 及 `/groups/{groupId}` 创建、改名、删除分组，通过 `/groups/{groupId}/position` 或 `/items/{id}/position` 移动和排序（`PUT`、零基同级索引）。`/canvases` 创建需要 `Idempotency-Key`；`PATCH` / `DELETE /canvases/{id}` 同时校验 `expectedTreeVersion` 与 `expectedRevision`。版本使用十进制字符串，过期版本返回 HTTP 409。
 
 ### 会话与定时任务
 
@@ -22,7 +22,7 @@ ChatSpace 的成员可共同维护目录。OWNER 管理空间和成员，至少�
 
 `POST /{spaceId}/threads/{sourceId}/branches` 在同一会话下新建执行根并接纳首条消息，要求提供当前 `expectedHeadEntryId` 或合法的历史 `turnEndEntryId`，两者只能选一个。树目录展示会话标题与公开执行分支。`PATCH` / `DELETE /{spaceId}/sessions/{id}` 校验 `expectedTreeVersion`，不要求使用其 Environment；深删拒绝未结算执行或仍被排期使用的会话，不删除宿主文件。
 
-`/{spaceId}/schedules` 管理排期。`NEW_SESSION` 指定 Environment、cwd 和可选分组，`CONTINUE` 与 `BRANCH` 指定已有公开执行根。每种目标都指定 Agent 和消息，由创建者身份触发；空间 OWNER 也可以暂停或删除。运行在准备前记录来源 head，准入时按 head 校验：忙时记录 `SKIPPED (BUSY)`，永久失权时暂停并删除排期 Work，保留已有运行历史。`/schedules/preview` 预览触发时间，`GET` / `POST /schedules/{id}/runs` 分别读取历史和手动运行。
+`/{spaceId}/schedules` 管理排期。触发支持一次性日期时间，以及 DAILY、WEEKDAYS、WEEKLY、HOURLY 或五字段 CRON 重复计划；时间按有效 IANA 时区计算，不存在的夏令时本地时刻跳过，重复时刻取较早 instant。`catchUpMinutes` 可设为 0–1440，缺省 10；调度器恢复时只补最近一次、且仅在其仍落于该窗口内，较早遗漏触发不会逐个补跑。`NEW_SESSION` 指定 Environment、cwd 和可选分组，`CONTINUE` 与 `BRANCH` 指定已有公开执行根；每种目标都指定 Agent 和消息，由创建者身份触发，空间 OWNER 也可以暂停或删除。运行在准备前记录来源 head，准入时按 head 校验：忙时记录 `SKIPPED (BUSY)`，永久失权时暂停并删除排期 Work，保留已有运行历史。`/schedules/preview` 预览最多三个触发时间，`GET /schedules/{id}/runs` 按 `before` 游标分页读取计划时间、开始时间、Actor、结果、原因和可选输出 Thread；`POST` 同一路径以幂等键手动运行。Run 记录的是提交、跳过或未提交结果，不是模型完成状态。
 
 ## 执行目录
 

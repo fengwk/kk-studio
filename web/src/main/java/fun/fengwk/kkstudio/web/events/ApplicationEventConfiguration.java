@@ -9,18 +9,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionNotifications;
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
-import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
-import fun.fengwk.kkstudio.platform.harness.http.PublicExecutionTreeQuery;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationBinding;
 import fun.fengwk.kkstudio.platform.harness.realtime.PostgresqlRealtimeEventSource;
@@ -164,10 +159,8 @@ public class ApplicationEventConfiguration {
       CanvasVersionEventSource canvasVersionSource,
       EnvironmentChangeNotifications environmentChangeNotifications,
       Supplier<ApplicationEventSettings> settingsProvider,
-      ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher,
       ThreadSnapshotPublisher threadSnapshotPublisher,
       HarnessThreadService threadService,
-      HarnessRuntime runtime,
       ChatSpaceNotifications chatSpaceNotifications,
       @Qualifier("applicationEventAdmissionExecutor") Executor eventWorker) {
     return new ApplicationEventHub(
@@ -177,19 +170,9 @@ public class ApplicationEventConfiguration {
         canvasVersionSource,
         environmentChangeNotifications,
         () -> settingsProvider.get().queueCapacity(),
-        threadTreeSnapshotPublisher,
         threadSnapshotPublisher,
         threadService::requireExistingThread,
-        threadId -> {
-          try {
-            PublicExecutionTreeQuery.get(runtime, threadId);
-          } catch (DomainException e) {
-            if (e.code() != DomainErrorCode.NOT_FOUND) {
-              throw e;
-            }
-            throw new IllegalArgumentException(e.getMessage(), e);
-          }
-        },
+        threadService::requireExistingThread,
         chatSpaceNotifications,
         threadId -> realtimeSubscriptions.unregister(threadId, eventWorker));
   }
@@ -212,16 +195,6 @@ public class ApplicationEventConfiguration {
       @Qualifier("applicationEventTreeExecutor") Executor executor,
       @Qualifier("applicationEventHeartbeatScheduler") ScheduledExecutorService scheduler) {
     return new ThreadSnapshotPublisher(executor, threadService::getSnapshots, scheduler);
-  }
-
-  @Bean
-  public ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher(
-      HarnessRuntime runtime, @Qualifier("applicationEventTreeExecutor") Executor executor) {
-    return new ThreadTreeSnapshotPublisher(
-        executor,
-        rootThreadId ->
-            HarnessRuntimeResponseMapper.toThreadTreeDtos(
-                PublicExecutionTreeQuery.get(runtime, rootThreadId)));
   }
 
   /** 节点共享的出站查权与租约清理资源，不把 JDBC 转移到传输、保活或 LISTEN 线程。 */

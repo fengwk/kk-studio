@@ -25,6 +25,48 @@ public class HarnessPlacementQuery {
 
   public record PublicThread(UUID id, UUID sessionId, UUID rootId, String title, long version) {}
 
+  public record ActorThread(
+      UUID id, UUID sessionId, String title, long version, Instant updatedAt) {}
+
+  /** Recent user execution roots with a durable turn identity attributable to this Actor. */
+  public List<ActorThread> recentActorThreads(UUID actorId, int limit) {
+    return jdbc.sql(
+            """
+        select t.id, t.session_id, t.name as title, t.version, t.updated_at
+        from harness_thread t
+        cross join lateral (
+          select max(activity.at) as last_actor_activity
+          from (
+            select e.created_at as at
+            from harness_entry e
+            where e.session_id = t.session_id and e.entry_type = 'TURN_START'
+              and e.payload #>> '{ownerThreadId}' = cast(t.id as text)
+              and e.payload #>> '{identity,actorId}' = cast(:actor as text)
+            union all
+            select c.created_at as at
+            from harness_thread_command c
+            where c.thread_id = t.id and c.cancelled_at is null
+              and c.payload #>> '{identity,actorId}' = cast(:actor as text)
+          ) activity
+        ) recent
+        where t.kind = 'USER' and t.parent_thread_id is null and t.id = t.root_thread_id
+          and recent.last_actor_activity is not null
+        order by recent.last_actor_activity desc, t.id
+        limit :limit
+        """)
+        .param("actor", actorId)
+        .param("limit", limit)
+        .query(
+            (rs, row) ->
+                new ActorThread(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject("session_id", UUID.class),
+                    rs.getString("title"),
+                    rs.getLong("version"),
+                    rs.getTimestamp("updated_at").toInstant()))
+        .list();
+  }
+
   public record ThreadRoot(UUID threadId, UUID rootId, UUID sessionId, ThreadKind kind) {}
 
   /** Only existing targets with an existing canonical root have a product scope. */

@@ -23,6 +23,16 @@ public class HarnessThreadTreeNodeDTO {
   /** Thread 主键：canonical UUID string。 */
   private String threadId;
 
+  /** 当前持久化 head Entry：canonical UUID string。 */
+  private String headEntryId;
+
+  /** Thread durable invalidation version，适用于树节点差量游标。 */
+  private long version;
+
+  /** 当前 open turn 或已接受待处理命令的 Actor；空闲时显式 null。 */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable String currentActorId;
+
   /** Thread 创建时确定的用途。 */
   private ThreadKind kind;
 

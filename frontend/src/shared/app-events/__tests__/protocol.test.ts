@@ -13,6 +13,7 @@ const treeResource = { kind: 'thread-tree', id: THREAD_ID } as const
 const interactionsResource = { kind: 'interactions' } as const
 const environmentsResource = { kind: 'environments' } as const
 const chatSpaceResource = { kind: 'chat-space', id: THREAD_ID } as const
+const chatSpaceTreeResource = { kind: 'chat-space-tree', id: THREAD_ID } as const
 const chatSpacesResource = { kind: 'chat-spaces' } as const
 const EVENT_NODE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const CONNECTION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -241,7 +242,7 @@ describe('decodeServerMessage', () => {
   })
 
   it('decodes hint-resource subscribed frames with the mandatory zero cursor', () => {
-    for (const resource of [treeResource, interactionsResource, environmentsResource]) {
+    for (const resource of [interactionsResource, environmentsResource]) {
       expect(
         decodeServerMessage(
           JSON.stringify({  type: 'subscribed', resource, cursor: '0' }),
@@ -256,9 +257,22 @@ describe('decodeServerMessage', () => {
     }
   })
 
-  it('decodes authoritative thread-tree snapshots without a cursor', () => {
+  it('decodes versioned ChatSpace tree snapshots and rejects cursor mismatches', () => {
+    // The production NON_NULL mapper omits the root group's parent and the canvas's session fields.
+    const data = { treeVersion: '7', groups: [{ id: THREAD_ID, name: 'Root', position: 0 }],
+      items: [{ id: CANVAS_ID, position: 0, kind: 'CANVAS', canvasId: CANVAS_ID, createdByUserId: THREAD_ID }] }
+    expect(decodeServerMessage(JSON.stringify({
+      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7',
+    }))).toEqual({ type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7' })
+    expect(decodeServerMessage(JSON.stringify({
+      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '6',
+    }))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+  })
+
+  it('decodes execution-tree baselines and deltas with opaque cursors', () => {
+    const cursor = 'a'.repeat(64)
     const node = {
-      threadId: THREAD_ID,
+      threadId: THREAD_ID, headEntryId: THREAD_ID, version: '3', currentActorId: null,
       kind: 'USER',
       parentThreadId: null,
       name: 'root',
@@ -272,15 +286,18 @@ describe('decodeServerMessage', () => {
       updatedAt: 0,
     }
     expect(decodeServerMessage(JSON.stringify({
-      type: 'event', resource: treeResource, name: 'snapshot', data: { nodes: [node] },
+      type: 'event', resource: treeResource, name: 'snapshot', cursor, data: { nodes: [node] },
     }))).toEqual({
-      type: 'event', resource: treeResource, name: 'snapshot', data: { nodes: [node] },
+      type: 'event', resource: treeResource, name: 'snapshot', cursor, data: { nodes: [node] },
     })
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', resource: treeResource, name: 'snapshot', data: { nodes: [node] }, cursor: '1',
-    }))).toBeNull()
+    }))).toEqual(invalidPayload(treeResource, 'thread-tree', 'snapshot'))
+    const delta = { type: 'event', resource: treeResource, name: 'delta', cursor: 'b'.repeat(64),
+      data: { fromCursor: cursor, nodes: [node], removedThreadIds: [] } }
+    expect(decodeServerMessage(JSON.stringify(delta))).toEqual(delta)
     expect(decodeServerMessage(JSON.stringify({
-      type: 'event', resource: treeResource, name: 'snapshot', data: { nodes: [{ ...node, extra: true }] },
+      type: 'event', resource: treeResource, name: 'snapshot', cursor, data: { nodes: [{ ...node, extra: true }] },
     }))).toEqual(invalidPayload(treeResource, 'thread-tree', 'snapshot'))
   })
 
@@ -411,7 +428,7 @@ describe('decodeServerMessage', () => {
       JSON.stringify({ type: 'event', resource: threadResource, name: 'unknown', data: {} }),
       // cursor 出现与否与组合不符：属于连接级违规，不得被降级为资源错误。
       JSON.stringify({ type: 'event', resource: threadResource, name: 'snapshot', data: threadSnapshot(), cursor: '43' }),
-      JSON.stringify({ type: 'event', resource: treeResource, name: 'snapshot', data: { nodes: [] }, cursor: '1' }),
+      JSON.stringify({ type: 'event', resource: treeResource, name: 'snapshot', data: { nodes: [] } }),
       JSON.stringify({ type: 'event', resource: canvasResource, name: 'revision', data: { revision: '3' } }),
     ]) {
       expect(decodeServerMessage(raw)).toBeNull()
@@ -921,12 +938,13 @@ describe('backend wire samples', () => {
     })
   })
 
-  it('decodes the backend hint-resource frames', () => {
+  it('decodes the backend execution-tree acknowledgement and hint-resource frames', () => {
+    const cursor = 'a'.repeat(64)
     expect(
       decodeServerMessage(
-        `{"type":"subscribed","resource":{"kind":"thread-tree","id":"${THREAD_ID}"},"cursor":"0"}`,
+        `{"type":"subscribed","resource":{"kind":"thread-tree","id":"${THREAD_ID}"},"cursor":"${cursor}"}`,
       ),
-    ).toEqual({ type: 'subscribed', resource: { kind: 'thread-tree', id: THREAD_ID }, cursor: '0' })
+    ).toEqual({ type: 'subscribed', resource: { kind: 'thread-tree', id: THREAD_ID }, cursor })
     // 旧资源名不再被客户端接受。
     expect(decodeServerMessage(
       `{"type":"event","resource":{"kind":"tree","id":"${THREAD_ID}"},"name":"changed","data":{}}`,

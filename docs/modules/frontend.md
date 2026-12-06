@@ -110,12 +110,17 @@ Thread Snapshot 只有一份 query 缓存，通过
 超出单帧预算时，`snapshot-ref` 的顶层 `version` 用于在同一物理连接内跨重订阅去重：已尝试或已覆盖的版本
 不会立即再读，较新的溢出版本仍可触发恢复。物理重连后重新计算去重边界，因为同版本的临时状态也可能变化。
 
-执行树通过 HTTP 确认真正的执行根，随后由 WS 推送完整 `snapshot`（`data.nodes`），重连也会推送。
-`resync` 和手动刷新发送 `refresh` 控制帧，不新增订阅。仅收到不带 version 的 `snapshot-ref` 时才合并
-并发提示、按原 query 回读权威树；较新的合法 WS 快照取消并取代迟到的 HTTP 结果。投影失败或坏载荷
-保留旧树并显示刷新失败，继续接收后续推送。没有定时回读。
+执行树的服务端 wire 契约以完整 actor-visible DTO 列表的 canonical JSON SHA-256（小写 64 位 hex）作为 `cursor`；节点包括 Thread status、`currentActorId`、`headEntryId` 与 Thread `version`。完整 `snapshot` 帧携带顶层 cursor，增量 `delta` 携带新 cursor 与 `{fromCursor,nodes,removedThreadIds}`。客户端可用 `afterTreeCursor` 请求基线补差；服务端仅在该 actor/root 的有界缓存仍有精确基线时补差，否则发 `resync`。完整树或 delta 超过单帧预算时发不含版本的 `snapshot-ref`，由客户端回读权威 HTTP 树；队列 backpressure 不等同快照回退。
 
-空间订阅 `{kind:'chat-space',id:spaceId}`。目录变更提示触发 ChatSpace 目录权威回读；Thread 快照和执行树使用 Harness 资源订阅，不把执行状态混入目录版本。
+Thread 数据层通过 `GET /api/harness/threads/{threadId}/tree` 确认执行根并加载初始树。随后共享 events 客户端在本地基线上合并增量，向窗格交付已经合并的投影；断线续订传递最新合并的 `afterTreeCursor`。缺口用 `refresh` 控制帧取得新基线；帧超预算时收到 `snapshot-ref` 才回读 HTTP。合法的 WS 投影会取消并取代迟到的 HTTP 结果，不做定时轮询。
+
+ChatSpace 目录由 `{kind:'chat-space-tree',id:spaceId}` 提供，而非 `chat-space` 元数据失效提示。冷载通过 WS 完整树 snapshot 填充 Query cache，不自动 HTTP bootstrap；订阅/重连使用本地 `treeVersion` 作为 `afterTreeVersion`。后端若保有 actor/space 精确基线，返回聚合 delta `{fromCursor,groups,items,removedGroupIds,removedItemIds}`，前端只在 `fromCursor` 与本地 cursor 一致时应用；cursor 缺失或不连续时发起重新订阅，服务器无法补差时回 `resync`。`snapshot-ref` 触发一次权威 `/tree` HTTP 回读；完整 snapshot 能替换晚到的较旧结果。正常目录操作与空闲时不做整树 HTTP 重取。`chat-space` 元数据事件仍单独失效读取空间元数据。
+
+工作区侧栏的 Status 面板通过 `GET /api/harness/actor-threads` 读取当前 Actor 最近的执行根，并按可操作的待处理交互、RUNNING、FAILED、COMPLETED 分组；等待我处理同时列出授权交互并支持分页，打开 Thread 行导航至对应会话。Environment wait 不算人工待办。它是 HTTP 查询，不应把目录树 delta 当状态流。
+
+Schedules 面板编辑 ONCE 或重复排期：DAILY、WEEKDAYS、WEEKLY、HOURLY 和五字段 CRON；本地日期时间按 IANA 时区解释，夏令时不存在的本地时刻跳过，重叠时刻取较早 instant。补跑窗口为 0–1440 分钟，缺省 10；超时/停机后只补最近一次且仅当它仍在窗口内，不追跑更早的所有触发。可编辑 NEW_SESSION（Environment/cwd/可选分组）、CONTINUE（当前 head）或 BRANCH 目标，并指定 Agent 与消息。排期列表显示下次执行，创建/编辑/开关/删除经 HTTP 持久化；手动运行用幂等键提交并刷新该排期的运行记录。
+
+运行记录由 `GET /api/chat-spaces/{spaceId}/schedules/{id}/runs` 分页读取（`before` / `olderCursor`），记录计划时间、开始时间、时区、执行 Actor、`SUBMITTED` / `SKIPPED` / `NOT_SUBMITTED` 结果、原因及可选输出 Thread。记录提交/跳过事实，不代表模型执行完成；调度前后执行状态以相应 Thread 为准。
 
 「我的空间」订阅 `{kind:'chat-spaces'}`，不带 ID；收到空间变更提示时重读当前账号的列表。确认撤权后卸载失权窗格、取消相关请求与订阅，并丢弃迟到结果、正文和签名 URL 缓存。切换账号或恢复标签页时不展示未经验证的旧正文；个人草稿与未知请求键隔离保留，不转交或自动重发。网络错误不等同撤权。
 

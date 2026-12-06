@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAgentDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAssetDTO;
@@ -46,9 +47,6 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.PublicThread;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.SessionTitle;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 
@@ -72,7 +70,7 @@ public class ChatSpaceController {
   private final AgentService agentService;
   private final ChatSpaceSessions sessions;
   private final ChatSpaceSessionCreation sessionCreation;
-  private final HarnessPlacementQuery harness;
+  private final ChatSpaceTreeProjection treeProjection;
 
   public ChatSpaceController(
       ChatSpaceService spaces,
@@ -83,7 +81,7 @@ public class ChatSpaceController {
       AgentService agentService,
       ChatSpaceSessions sessions,
       ChatSpaceSessionCreation sessionCreation,
-      HarnessPlacementQuery harness) {
+      ChatSpaceTreeProjection treeProjection) {
     this.spaces = spaces;
     this.directory = directory;
     this.shares = shares;
@@ -92,7 +90,7 @@ public class ChatSpaceController {
     this.agentService = agentService;
     this.sessions = sessions;
     this.sessionCreation = sessionCreation;
-    this.harness = harness;
+    this.treeProjection = treeProjection;
   }
 
   @GetMapping
@@ -230,61 +228,8 @@ public class ChatSpaceController {
   }
 
   @GetMapping("/{spaceId}/tree")
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public ChatSpaceTreeDTO tree(StudioPrincipal actor, @PathVariable UUID spaceId) {
-    var raw = directory.list(actor.userId(), spaceId);
-    List<UUID> canvasIds =
-        raw.items().stream()
-            .map(ChatSpaceDirectory.Item::canvasId)
-            .filter(id -> id != null)
-            .toList();
-    Map<UUID, String> titles = canvases.findTitles(canvasIds);
-    var sessionIds =
-        raw.items().stream()
-            .map(ChatSpaceDirectory.Item::harnessSessionId)
-            .filter(Objects::nonNull)
-            .toList();
-    var sessionTitles =
-        harness.sessions(sessionIds).stream()
-            .collect(Collectors.toMap(SessionTitle::id, SessionTitle::title));
-    var branches =
-        harness.threads(sessionIds).stream()
-            .filter(thread -> thread.id().equals(thread.rootId()))
-            .collect(
-                Collectors.groupingBy(
-                    PublicThread::sessionId,
-                    Collectors.mapping(
-                        thread -> new ChatSpaceTreeDTO.Branch(thread.id(), thread.title()),
-                        Collectors.toList())));
-    return new ChatSpaceTreeDTO(
-        Long.toString(raw.treeVersion()),
-        raw.groups().stream()
-            .map(
-                group ->
-                    new ChatSpaceTreeDTO.Group(
-                        group.id(), group.parentId(), group.name(), group.position()))
-            .toList(),
-        raw.items().stream()
-            .map(
-                item ->
-                    new ChatSpaceTreeDTO.Item(
-                        item.id(),
-                        item.groupId(),
-                        item.position(),
-                        item.canvasId() == null ? "SESSION" : "CANVAS",
-                        item.harnessSessionId(),
-                        item.canvasId(),
-                        item.canvasId() == null ? null : titles.get(item.canvasId()),
-                        item.harnessSessionId() == null
-                            ? null
-                            : sessionTitles.get(item.harnessSessionId()),
-                        item.harnessSessionId() == null
-                            ? null
-                            : branches.getOrDefault(item.harnessSessionId(), List.of()),
-                        item.environmentId(),
-                        item.cwd(),
-                        item.createdByUserId()))
-            .toList());
+    return treeProjection.project(actor.userId(), spaceId);
   }
 
   @PostMapping("/{spaceId}/groups")

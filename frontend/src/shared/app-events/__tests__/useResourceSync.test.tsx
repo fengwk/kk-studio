@@ -25,7 +25,7 @@ describe('useResourceSync', () => {
     const socket = sockets.openLatest()
     await waitFor(() => expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource: TREE }]))
 
-    act(() => socket.emitServer({ type: 'subscribed', resource: TREE, cursor: '0' }))
+    act(() => socket.emitServer({ type: 'subscribed', resource: TREE, cursor: 'a'.repeat(64) }))
     await waitFor(() => expect(onSyncError).toHaveBeenCalledWith(rejected))
     expect(sync).toHaveBeenCalledTimes(1)
 
@@ -44,7 +44,7 @@ describe('useResourceSync', () => {
     const socket = sockets.openLatest()
     await waitFor(() => expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource: TREE }]))
 
-    act(() => socket.emitServer({ type: 'subscribed', resource: TREE, cursor: '0' }))
+    act(() => socket.emitServer({ type: 'subscribed', resource: TREE, cursor: 'a'.repeat(64) }))
     act(() => socket.emitServer({
       type: 'error',
       resource: TREE,

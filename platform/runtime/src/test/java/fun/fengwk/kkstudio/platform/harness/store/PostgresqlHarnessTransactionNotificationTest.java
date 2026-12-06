@@ -33,7 +33,12 @@ import org.postgresql.PGConnection;
 import org.postgresql.PGNotification;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -260,7 +265,8 @@ class PostgresqlHarnessTransactionNotificationTest {
       // READY -> WAITING_APPROVAL
       updateTool(
           store, grandChildChain.toolId(), tool -> tool.requestApproval("needs approval", T2));
-      listener.expectExactly(interactionNotification(interactionRoot));
+      listener.expectExactly(
+          interactionNotification(interactionRoot), treeNotification(interactionRoot));
 
       // 等待态内重写（精确 replay）仍属等待态，继续失效。
       updateTool(store, grandChildChain.toolId(), tool -> tool);
@@ -273,11 +279,13 @@ class PostgresqlHarnessTransactionNotificationTest {
           tool ->
               tool.decideApproval(
                   ToolApprovalDecision.ALLOWED, UUID.randomUUID(), "tester", "ok", T3, T3));
-      listener.expectExactly(interactionNotification(interactionRoot));
+      listener.expectExactly(
+          interactionNotification(interactionRoot), treeNotification(interactionRoot));
 
       // 删除等待调用：删除前解析真实执行根，且绝不伪造 version。
       updateTool(store, deletionChain.toolId(), tool -> tool.requestApproval("needs approval", T3));
-      listener.expectExactly(interactionNotification(interactionRoot));
+      listener.expectExactly(
+          interactionNotification(interactionRoot), treeNotification(interactionRoot));
       inTransaction(
           store,
           tx -> {
@@ -384,7 +392,8 @@ class PostgresqlHarnessTransactionNotificationTest {
 
     try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
       updateTool(store, askChain.toolId(), tool -> tool.requestInput(T2));
-      listener.expectExactly(interactionNotification(askChain.threadId()));
+      listener.expectExactly(
+          interactionNotification(askChain.threadId()), treeNotification(askChain.threadId()));
 
       updateTool(store, askChain.toolId(), tool -> tool);
       listener.expectExactly(interactionNotification(askChain.threadId()));
@@ -393,25 +402,165 @@ class PostgresqlHarnessTransactionNotificationTest {
           store,
           askChain.toolId(),
           tool -> tool.cancel(new ToolInvocationError("CANCELLED", "stopped"), T3));
-      listener.expectExactly(interactionNotification(askChain.threadId()));
+      listener.expectExactly(
+          interactionNotification(askChain.threadId()), treeNotification(askChain.threadId()));
     }
   }
 
-  /** 测试意图：普通非等待调用变化（not-required 审批、发起派发、进入执行）不得冒充人工交互失效。 */
+  /** 测试意图：只有 Tool 状态迁移使执行树失效；非状态字段变化不发树提示。 */
   @Test
-  void nonWaitingToolInvocationUpdatesStaySilent() throws SQLException {
+  void toolStatusUpdatesInvalidateTreeOnlyWhenStatusChanges() throws SQLException {
     SessionRoot root = seedSessionRoot(store);
-    ToolChain chain = seedToolChain(store, root, null, null, ToolKind.BASH);
+    ToolChain chain = seedToolChain(store, root, null, null, ToolKind.BASH, true);
 
     try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+      inTransaction(
+          store,
+          tx -> {
+            tx.threads().lockTree(chain.threadId());
+            tx.threads().lock(chain.threadId()).orElseThrow();
+            ModelInvocation model =
+                builtin(store, tx).lockModelInvocation(chain.modelId()).orElseThrow();
+            builtin(store, tx)
+                .updateModelInvocation(
+                    model.checkpoint(new StreamCheckpoint(model.attempt(), 1, "partial", ""), T2));
+          });
+      listener.assertSilent();
       updateTool(store, chain.toolId(), tool -> tool.markApprovalNotRequired(T2));
       listener.assertSilent();
       listener.assertSilent();
       updateTool(store, chain.toolId(), tool -> tool.markRunning(T4));
-      listener.assertSilent();
+      listener.expectExactly(treeNotification(chain.threadId()));
       var facts = runtime.getExecutionRootFacts(List.of(chain.threadId())).getFirst();
       assertTrue(facts.hasWork());
       assertFalse(facts.waitingForHuman());
+    }
+  }
+
+  /** Tests that join incompleteness changes invalidate the parent tree but reminders do not. */
+  @Test
+  void joinObligationChangesPublishTreeOnlyWhenIncompleteStateChanges() throws SQLException {
+    SessionRoot root = seedSessionRoot(store);
+    ToolChain parent = seedToolChain(store, root, null, null, ToolKind.BASH);
+    ToolChain child =
+        seedToolChain(store, root, parent.threadId(), parent.threadId(), ToolKind.BASH);
+    new JdbcTemplate(dataSource)
+        .update(
+            """
+            insert into harness_thread_command(
+              thread_id, sequence, command_type, payload, idempotency_key, request_hash, created_at
+            ) values (?, 1, 'USER_MESSAGE', '{}'::jsonb, ?, repeat('a', 64), current_timestamp)
+            """,
+            child.threadId(),
+            UUID.randomUUID());
+    ThreadJoin join =
+        new ThreadJoin(
+            UUID.randomUUID(),
+            CREATION_REQUEST_HASH,
+            parent.threadId(),
+            child.threadId(),
+            1,
+            "child-agent",
+            null,
+            0,
+            null,
+            null,
+            null,
+            T1,
+            T1,
+            JoinDelivery.SETTLE_OWNER_TURN,
+            null);
+
+    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+      inTransaction(
+          store,
+          tx -> {
+            tx.threads().lockTree(parent.threadId());
+            tx.threads().lock(parent.threadId()).orElseThrow();
+            tx.threads().lock(child.threadId()).orElseThrow();
+            tx.joins().insert(join);
+          });
+      listener.expectExactly(treeNotification(parent.threadId()));
+
+      ThreadJoin reminded = join.remind(1, T2);
+      inTransaction(
+          store,
+          tx -> {
+            tx.threads().lockTree(parent.threadId());
+            tx.threads().lock(parent.threadId()).orElseThrow();
+            tx.threads().lock(child.threadId()).orElseThrow();
+            tx.joins().update(reminded);
+          });
+      listener.assertSilent();
+
+      inTransaction(
+          store,
+          tx -> {
+            tx.threads().lockTree(parent.threadId());
+            tx.threads().lock(parent.threadId()).orElseThrow();
+            tx.threads().lock(child.threadId()).orElseThrow();
+            tx.joins().update(reminded.match(child.turnStartId(), null, T3));
+          });
+      listener.expectExactly(treeNotification(parent.threadId()));
+    }
+  }
+
+  /**
+   * Tests that unconfirmed exit changes invalidate the tree and idempotent confirmation stays
+   * silent.
+   */
+  @Test
+  void unconfirmedExecutionExitChangesPublishTreeOnlyWhenStateChanges() throws SQLException {
+    SessionRoot root = seedSessionRoot(store);
+    ToolChain parent = seedToolChain(store, root, null, null, ToolKind.BASH);
+    ToolChain chain =
+        seedToolChain(store, root, parent.threadId(), parent.threadId(), ToolKind.BASH);
+    ExecutionExitFact fact =
+        new ExecutionExitFact(
+            UUID.randomUUID(),
+            chain.threadId(),
+            chain.turnStartId(),
+            chain.modelId(),
+            1,
+            UUID.randomUUID(),
+            ExecutionExitKind.DRIVER,
+            null,
+            null,
+            ExecutionExitState.UNCONFIRMED,
+            T1,
+            null,
+            null);
+
+    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+      inTransaction(
+          store,
+          tx -> {
+            tx.threads().lockTree(parent.threadId());
+            tx.threads().lock(parent.threadId()).orElseThrow();
+            tx.threads().lock(chain.threadId()).orElseThrow();
+            tx.exits().register(fact);
+          });
+      listener.expectExactly(treeNotification(parent.threadId()));
+
+      inTransaction(
+          store,
+          tx -> {
+            tx.threads().lockTree(parent.threadId());
+            tx.threads().lock(parent.threadId()).orElseThrow();
+            tx.threads().lock(chain.threadId()).orElseThrow();
+            tx.exits().confirm(fact, ExecutionExitState.STUDIO_EXITED, T2);
+          });
+      listener.expectExactly(treeNotification(parent.threadId()));
+
+      inTransaction(
+          store,
+          tx -> {
+            tx.threads().lockTree(parent.threadId());
+            tx.threads().lock(parent.threadId()).orElseThrow();
+            tx.threads().lock(chain.threadId()).orElseThrow();
+            tx.exits().confirm(fact, ExecutionExitState.STUDIO_EXITED, T3);
+          });
+      listener.assertSilent();
     }
   }
 

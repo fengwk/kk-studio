@@ -5,7 +5,7 @@ import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Tabs } from '@/shared/ui/controls/Tabs'
 
 export const DEFAULT_SIDEBAR_WIDTH = 264
-export type SidebarTab = 'directory' | 'environments'
+export type SidebarTab = 'directory' | 'status' | 'environments'
 const minWidth = 200
 const maxWidth = 480
 
@@ -20,7 +20,7 @@ type WorkspaceSidebarProps = {
   storage: { key: string; initialWidth: number; expanded: ReadonlySet<string> }
   drawer: { open: boolean; close: () => void; closeRef: Ref<HTMLButtonElement> }
   spaceMenu: ReactNode
-  panels: { directory: ReactNode; environments?: ReactNode }
+  panels: { directory: ReactNode; status?: ReactNode; environments?: ReactNode }
   schedules?: ReactNode
   environments: ReactNode
   account: () => ReactNode
@@ -59,6 +59,7 @@ export function WorkspaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab
       </div>
       <Tabs tabs={[
         { id: 'directory', label: t('workspace.directory') },
+        ...(panels.status ? [{ id: 'status', label: t('workspace.status') }] : []),
         ...(panels.environments ? [{ id: 'environments', label: t('workspace.environments') }] : []),
       ].filter(item => !enabledTabs || enabledTabs.includes(item.id as SidebarTab))} activeId={tab} onChange={next => onTabChange(next as SidebarTab)} ariaLabel={t('workspace.sidebar')} className="workspace-tabs" panelClassName="workspace-tab-panel">
         {panels[tab]}

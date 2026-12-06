@@ -253,7 +253,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             null,
             null,
             null,
-            "* * * * *");
+            "* * * * *",
+            null);
     var draft =
         new ChatSpaceScheduleDraftDTO(
             "Continue later",
@@ -316,7 +317,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             null,
             null,
             null,
-            "* * * * *");
+            "* * * * *",
+            null);
     var draft =
         new ChatSpaceScheduleDraftDTO(
             "Pause later",
@@ -411,7 +413,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     null,
                     null,
                     null,
-                    "* * * * *"),
+                    "* * * * *",
+                    null),
                 "UTC",
                 agent,
                 target));
@@ -500,7 +503,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     null,
                     null,
                     null,
-                    "* * * * *"),
+                    "* * * * *",
+                    null),
                 "UTC",
                 agent,
                 new ChatSpaceScheduleTargetDTO(Type.BRANCH, thread, null, null, null)));

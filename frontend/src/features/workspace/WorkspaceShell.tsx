@@ -21,7 +21,9 @@ import { SpaceMenu } from './SpaceMenu'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
 import { SpaceEnvironments } from './SpaceEnvironments'
 import { SchedulesPanel } from './SchedulesPanel'
+import { StatusPanel } from './StatusPanel'
 import { useWorkspaceRealtime } from './useWorkspaceRealtime'
+import { useApplicationEvents } from '@/shared/app-events'
 import { useWorkspacePanes, type OpenTarget } from './useWorkspacePanes'
 import { DEFAULT_SIDEBAR_WIDTH, WorkspaceSidebar, type SidebarTab } from './WorkspaceSidebar'
 import { WorkspaceTree } from './WorkspaceTree'
@@ -59,15 +61,8 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
   const { onAccessLost } = props
   const reject = useCallback(() => { setDenied(true); onAccessLost?.() }, [onAccessLost])
   useWorkspaceRealtime(props.space.id, reject)
-  const query = useQueryClient()
-  const { id, treeVersion } = props.space
-  const tree = useQuery({ ...workspaceTreeQuery(query, id), enabled: !denied })
-  useEffect(() => {
-    const loaded = query.getQueryData<ChatSpaceTreeDTO>(workspaceKeys.tree(id))
-    if (loaded && BigInt(loaded.treeVersion) < BigInt(treeVersion)) {
-      void query.invalidateQueries({ queryKey: workspaceKeys.tree(id), exact: true })
-    }
-  }, [id, query, treeVersion])
+  const { id } = props.space
+  const tree = useQuery(workspaceTreeQuery(id))
   const notFound = isNotFoundError(tree.error)
   useEffect(() => { if (notFound) reject() }, [notFound, reject])
   if (denied || notFound || !tree.data) {
@@ -99,6 +94,7 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
   closeView, wrapPanes, link, openCreateSpace, refreshSpaces, onAccessLost }: WorkspaceShellProps & { tree: ChatSpaceTreeDTO }) {
   const { t } = useI18n()
   const query = useQueryClient()
+  const events = useApplicationEvents()
   const roots = useMemo(() => adaptChatSpaceTree(tree, t('workspace.session')), [t, tree])
   const index = useMemo(() => indexRows(roots), [roots])
   const key = `workspace-sidebar:${JSON.stringify([userId, space.id])}`
@@ -220,14 +216,11 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
     }
     return t('shared.requestFailed')
   }
-  const refresh = () => query.invalidateQueries({ queryKey: workspaceKeys.tree(space.id), exact: true })
   async function write<T>(run: () => Promise<T>) {
     try {
-      const result = await run()
-      await refresh()
-      return result
+      return await run()
     } catch (error) {
-      if (isVersionConflict(error)) await refresh()
+      if (isVersionConflict(error)) events.restartResource({ kind: 'chat-space-tree', id: space.id })
       throw new Error(errorText(error), { cause: error })
     }
   }
@@ -330,6 +323,7 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
             return result.id
           }}
           rename={async (row, name) => { await write<unknown>(() => renameTreeRow(space.id, row, name, tree.treeVersion)) }} remove={remove} move={move} />,
+        status: <StatusPanel onOpenThread={(threadId) => open({ kind: 'thread', threadId })} />,
         environments: <SpaceEnvironments spaceId={space.id} userId={userId} />,
       }}
       schedules={<SchedulesPanel key={space.id} spaceId={space.id} userId={userId} tree={tree} />}
@@ -349,7 +343,6 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
     {sessionCreation && <SessionCreationDialog spaceId={space.id} userId={userId} groupId={sessionCreation.groupId}
       onCancel={() => setSessionCreation(undefined)} onCreate={async (body: ChatSpaceSessionCreateDTO, key) => {
         const created = await createChatSpaceSession(space.id, body, key)
-        await refresh()
         setSessionCreation(undefined)
         open({ kind: 'thread', threadId: created.threadId })
       }} />}

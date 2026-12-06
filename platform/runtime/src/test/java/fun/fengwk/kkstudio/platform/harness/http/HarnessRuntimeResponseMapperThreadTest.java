@@ -171,12 +171,16 @@ class HarnessRuntimeResponseMapperThreadTest {
             null,
             new EntryPathMetrics(1, 0));
     List<HarnessThreadTreeNodeDTO> nodes =
-        HarnessRuntimeResponseMapper.toThreadTreeDtos(List.of(parent, continuing));
+        HarnessRuntimeResponseMapper.toThreadTreeDtos(
+            List.of(parent, continuing), Map.of(parent.thread().id(), id(99)));
 
     assertEquals(2, nodes.size());
     HarnessThreadTreeNodeDTO node = nodes.get(0);
     assertEquals(id(1).toString(), node.getThreadId());
     assertEquals(id(2).toString(), node.getParentThreadId());
+    assertEquals(parent.thread().headEntryId().toString(), node.getHeadEntryId());
+    assertEquals(parent.thread().version(), node.getVersion());
+    assertEquals(idText(99), node.getCurrentActorId());
     assertEquals(parent.thread().name(), node.getName());
     assertEquals(parent.branchSettings().agentName(), node.getAgentName());
     assertEquals("builtin", node.getExecution().getDriver());
@@ -188,6 +192,9 @@ class HarnessRuntimeResponseMapperThreadTest {
     assertEquals(0, node.getToolCallCount());
     assertNull(node.getOutcome());
     assertEquals(parent.thread().updatedAt(), node.getUpdatedAt());
+    assertEquals(continuing.thread().headEntryId().toString(), nodes.get(1).getHeadEntryId());
+    assertEquals(continuing.thread().version(), nodes.get(1).getVersion());
+    assertNull(nodes.get(1).getCurrentActorId());
     assertEquals(ThreadRuntimeStatus.RUNNING, nodes.get(1).getStatus());
     assertEquals(ThreadExecutionControl.RUNNABLE, nodes.get(1).getExecutionControl());
     assertEquals(1, nodes.get(1).getTurnCount());

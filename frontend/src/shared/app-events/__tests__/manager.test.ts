@@ -12,6 +12,7 @@ const THREAD_A = { kind: 'thread', id: 'aaaaaaaa-0000-4000-8000-000000000001' } 
 const THREAD_B = { kind: 'thread', id: 'bbbbbbbb-0000-4000-8000-000000000002' } as const
 const CANVAS_A = { kind: 'canvas', id: 'cccccccc-0000-4000-8000-000000000003' } as const
 const TREE_A = { kind: 'thread-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
+const CHAT_SPACE_TREE_A = { kind: 'chat-space-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
 const EVENT_NODE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const EVENT_NODE_B = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab'
 const CONNECTION_A = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -217,24 +218,54 @@ describe('ApplicationEventManager', () => {
     })
   })
 
-  it('refreshes a tree for a new listener without changing wire refcounts', () => {
+  it('shares the latest execution tree with a new listener without a wire refresh', () => {
     const { manager, harness } = setup()
     const socket = harness.openLatest()
     const releaseFirst = manager.subscribe(TREE_A, {})
-    const releaseSecond = manager.subscribe(TREE_A, {})
+    const cursor = 'a'.repeat(64)
+    socket.emitServer({ type: 'subscribed', resource: TREE_A, cursor })
+    socket.emitServer({ type: 'event', resource: TREE_A, name: 'snapshot', cursor, data: { nodes: [] } })
+    const listener = { onEvent: vi.fn() }
+    const releaseSecond = manager.subscribe(TREE_A, listener)
 
-    expect(socket.sentMessages()).toEqual([
-      { type: 'subscribe', resource: TREE_A },
-      { type: 'refresh', resource: TREE_A },
-    ])
+    expect(listener.onEvent).toHaveBeenCalledWith('snapshot', { nodes: [] }, cursor)
+    expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource: TREE_A }])
     expect(manager.requestResourceRefresh(TREE_A)).toBe(true)
     expect(socket.sentMessages().at(-1)).toEqual({ type: 'refresh', resource: TREE_A })
 
     releaseFirst()
-    expect(socket.sentMessages()).toHaveLength(3)
+    expect(socket.sentMessages()).toHaveLength(2)
     releaseSecond()
     expect(socket.sentMessages().at(-1)).toEqual({ type: 'unsubscribe', resource: TREE_A })
     expect(manager.requestResourceRefresh(TREE_A)).toBe(false)
+  })
+
+  it('applies an execution-tree delta and requests one baseline for an unprovable gap', () => {
+    const { manager, harness } = setup()
+    const socket = harness.openLatest()
+    const listener = { onEvent: vi.fn() }
+    const base = 'a'.repeat(64)
+    const next = 'b'.repeat(64)
+    const node = {
+      threadId: TREE_A.id, headEntryId: TREE_A.id, version: '1', currentActorId: null,
+      kind: 'USER', parentThreadId: null, name: 'Main', agentName: 'Agent',
+      execution: { driver: 'builtin', settings: {} }, status: 'IDLE', executionControl: 'RUNNABLE',
+      turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 1,
+    } as const
+    manager.subscribe(TREE_A, listener)
+    socket.emitServer({ type: 'subscribed', resource: TREE_A, cursor: base })
+    socket.emitServer({ type: 'event', resource: TREE_A, name: 'snapshot', cursor: base, data: { nodes: [node] } })
+    const running = { ...node, version: '2', status: 'RUNNING', currentActorId: TREE_A.id } as const
+    socket.emitServer({ type: 'event', resource: TREE_A, name: 'delta', cursor: next,
+      data: { fromCursor: base, nodes: [running], removedThreadIds: [] } })
+    expect(listener.onEvent).toHaveBeenLastCalledWith('snapshot', { nodes: [running] }, next)
+    expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource: TREE_A }])
+    const gap = { type: 'event', resource: TREE_A, name: 'delta', cursor: 'c'.repeat(64),
+      data: { fromCursor: base, nodes: [], removedThreadIds: [] } } as const
+    socket.emitServer({ ...gap, data: { ...gap.data, nodes: [], removedThreadIds: [] } })
+    socket.emitServer({ type: 'resync', resource: TREE_A })
+    expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource: TREE_A }, { type: 'refresh', resource: TREE_A }])
+    expect(listener.onEvent).toHaveBeenCalledTimes(2)
   })
 
   it('refreshes subscribed ChatSpace hints for authoritative HTTP rereads', () => {
@@ -309,6 +340,25 @@ describe('ApplicationEventManager', () => {
     releaseRealtime()
   })
 
+  it('resubscribes the ChatSpace tree from the last applied tree_version', () => {
+    vi.useFakeTimers()
+    const { manager, harness } = setup()
+    const first = harness.openLatest()
+    connectLatest(first)
+    const treeVersion: { current: string | undefined } = { current: undefined }
+    const release = manager.subscribe(CHAT_SPACE_TREE_A, { getAfterTreeVersion: () => treeVersion.current })
+    expect(first.sentMessages()).toContainEqual({ type: 'subscribe', resource: CHAT_SPACE_TREE_A })
+    treeVersion.current = '19'
+    first.fail()
+    vi.advanceTimersByTime(250)
+    const reconnected = harness.openLatest()
+    connectLatest(reconnected, EVENT_NODE_B, CONNECTION_B)
+    expect(reconnected.sentMessages()).toContainEqual({
+      type: 'subscribe', resource: CHAT_SPACE_TREE_A, afterTreeVersion: '19',
+    })
+    release()
+  })
+
   it('delivers initial onSubscribed to late-joining 2nd+ listeners after subscribed ACK and resets on disconnect or suspend', () => {
     vi.useFakeTimers()
     const { manager, harness } = setup()
@@ -325,7 +375,7 @@ describe('ApplicationEventManager', () => {
     socket.emitServer({ type: 'subscribed', resource: CANVAS_A, cursor: '5' })
     socket.emitServer({ type: 'event', resource: CANVAS_A, name: 'revision', data: { revision: '8' }, cursor: '8' })
     socket.emitServer({ type: 'subscribed', resource: THREAD_A, cursor: '0' })
-    socket.emitServer({ type: 'subscribed', resource: TREE_A, cursor: '0' })
+    socket.emitServer({ type: 'subscribed', resource: TREE_A, cursor: 'a'.repeat(64) })
 
     expect(firstCanvas.onSubscribed).toHaveBeenCalledTimes(1)
     expect(firstCanvas.onSubscribed).toHaveBeenCalledWith('5')
@@ -351,12 +401,12 @@ describe('ApplicationEventManager', () => {
     expect(secondThread.onSubscribed).toHaveBeenCalledWith('0')
     expect(socket.sentMessages()).toHaveLength(sentBeforeSecond)
 
-    // thread-tree 同时发送 wire refresh 并触发新监听者的 onSubscribed。
+    // thread-tree shares its subscribed acknowledgement without a refresh.
     const secondTree = { onSubscribed: vi.fn() }
     const releaseTree2 = manager.subscribe(TREE_A, secondTree)
     expect(secondTree.onSubscribed).toHaveBeenCalledTimes(1)
-    expect(secondTree.onSubscribed).toHaveBeenCalledWith('0')
-    expect(socket.sentMessages().at(-1)).toEqual({ type: 'refresh', resource: TREE_A })
+    expect(secondTree.onSubscribed).toHaveBeenCalledWith('a'.repeat(64))
+    expect(socket.sentMessages()).toHaveLength(sentBeforeSecond)
 
     // 单个后加入 listener 的 onSubscribed 抛错被隔离，不影响返回清理函数。
     const throwingCanvas = {

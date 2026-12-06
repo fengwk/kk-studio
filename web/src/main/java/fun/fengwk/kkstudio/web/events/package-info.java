@@ -13,10 +13,13 @@
  * <p>客户端帧（严格 JSON，字段集精确）：
  *
  * <pre>{@code
- * {"type":"subscribe","resource":{"kind":"thread"|"canvas"|"thread-tree"|"chat-space","id":"<canonical UUID>"}}
+ * {"type":"subscribe","resource":{"kind":"thread"|"canvas"|"thread-tree"|"chat-space"|"chat-space-tree","id":"<canonical UUID>"}}
+ * {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"<canonical UUID>"},"afterTreeVersion":"<canonical decimal>"}
+ * {"type":"subscribe","resource":{"kind":"thread-tree","id":"<canonical UUID>"},"afterTreeCursor":"<lowercase SHA-256 hex>"}
  * {"type":"subscribe","resource":{"kind":"interactions"|"environments"|"chat-spaces"}}
  * {"type":"unsubscribe","resource":{...}}
- * {"type":"refresh","resource":{"kind":"thread-tree","id":"<canonical UUID>"}}
+ * {"type":"refresh","resource":{"kind":"thread-tree"|"chat-space"|"chat-space-tree","id":"<canonical UUID>"}}
+ * {"type":"refresh","resource":{"kind":"chat-spaces"}}
  * {"type":"ide-use","browserSessionId":"<canonical UUID>","revision":"<positive decimal>","views":[{"environmentId":"<canonical UUID>","viewId":"<canonical UUID>","claimId":"<canonical UUID>","bindingEpoch":"<positive decimal>"}]}
  * }</pre>
  *
@@ -29,8 +32,8 @@
  * <p>服务端帧：
  *
  * <pre>{@code
- * {"type":"subscribed","resource":{...},"cursor":"<canonical decimal>"}
- * {"type":"event","resource":{...},"name":"version"|"realtime"|"changed"|"revision"|"snapshot","data":{...},"cursor":"<optional canonical decimal>"}
+ * {"type":"subscribed","resource":{...},"cursor":"<resource cursor>"}
+ * {"type":"event","resource":{...},"name":"version"|"realtime"|"changed"|"revision"|"snapshot"|"delta","data":{...},"cursor":"<resource cursor>"}
  * {"type":"resync","resource":{...}}
  * {"type":"snapshot-ref","resource":{"kind":"thread","id":"<canonical UUID>"},"version":"<canonical decimal>"}
  * {"type":"snapshot-ref","resource":{"kind":"thread-tree","id":"<canonical UUID>"}}
@@ -39,13 +42,20 @@
  * {"type":"error","code":"<string>","message":"<string>","resource"?:{...}}
  * }</pre>
  *
- * <p>{@code subscribed} 的 {@code cursor} 是订阅建立瞬间的 durable cursor（Thread version / Canvas
- * revision）；该 cursor 之后的事件保证送达，之前的由客户端随后拉取的 snapshot 覆盖。thread-tree 使用无 cursor 的 {@code snapshot}
- * 事件，{@code data} 固定为 {@code {nodes:[HarnessThreadTreeNodeDTO]}} 完整小快照；变化由服务端按执行根串行投影并合并尾随更新。每个本地
- * thread-tree 订阅登记后都强制请求当前完整快照，事件帧在 {@code subscribed} ack 帧之后才发送。{@code refresh} 只允许对当前连接已订阅的
- * thread-tree 资源使用，不改变引用计数；不支持的资源回 {@code INVALID_REFRESH_RESOURCE}，未订阅资源回 {@code
- * RESOURCE_NOT_SUBSCRIBED}。快照投影或投递失败回资源级 {@code TREE_SNAPSHOT_FAILED}，不自动 resync 重试。Chat Space 与
- * Chat Spaces 事件作为提示，客户端回读权威空间及目录端点。
+ * <p>{@code subscribed} 的 {@code cursor} 是订阅建立时的资源游标：Thread snapshot 与提示型资源固定为 {@code 0}；Canvas
+ * revision / ChatSpace tree_version 是 canonical 十进制；thread-tree cursor 是 actor-visible 完整 DTO 列表的
+ * canonical JSON SHA-256 lowercase hex。ChatSpace 与 thread-tree 的缓存恢复只从同一 actor/资源的精确基线派生聚合
+ * delta；未知或已淘汰的基线返回 {@code resync}。thread-tree snapshot event 的 {@code data} 固定为 {@code
+ * {nodes:[HarnessThreadTreeNodeDTO]}} 并带顶层 cursor；delta event 的 data 精确为 {@code
+ * {fromCursor,nodes,removedThreadIds}}。Hub 在 ACK 后才释放激活前缓冲的通知，WebSocket 基线或补差帧顺序位于 ACK 之后。{@code
+ * refresh} 只允许对当前连接已订阅的 thread-tree、ChatSpace、ChatSpace tree 和 ChatSpaces 资源使用，不改变引用计数；对
+ * thread-tree 强制发送当前 snapshot baseline，对 ChatSpace 类资源发出权威回读提示。不支持的资源回 {@code
+ * INVALID_REFRESH_RESOURCE}，未订阅资源回 {@code RESOURCE_NOT_SUBSCRIBED}。快照投影或投递失败回资源级 {@code
+ * TREE_SNAPSHOT_FAILED}，不自动 resync 重试。Chat Space 与 Chat Spaces 事件作为提示，客户端回读权威空间端点。ChatSpace tree
+ * 首次订阅发送完整 DTO snapshot；带 {@code afterTreeVersion} 重连 时仅当 actor-space 缓存包含该 cursor
+ * 的基线才发送从该版本到当前权威投影的聚合 delta，否则发送 {@code resync}。Delta cursor 是当前 {@code treeVersion}，data 精确包含
+ * {@code fromCursor}、{@code groups}、{@code items}、{@code removedGroupIds} 与 {@code
+ * removedItemIds}。缓存按 actor 与空间隔离且有界；unsubscribe 会释放连接订阅基线，resubscribe 不带 cursor 会建立新 snapshot。
  *
  * <p>受保护帧在有界 FIFO 的队首重新核验当前登录及资源资格，核验期间仍计入帧数与字节预算。成员移除后仅撤销匹配空间的订阅与尚未提交给传输的帧；已知资源回 {@code
  * RESOURCE_NOT_FOUND}。待办的根提示单独裁决，不撤销全局待办订阅。
