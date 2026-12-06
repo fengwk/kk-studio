@@ -17,7 +17,9 @@ import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRo
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 class HarnessPlacementQueryPostgresTest {
@@ -53,6 +55,62 @@ class HarnessPlacementQueryPostgresTest {
     assertFalse(query.isPluginTaskSession(childSession));
     assertFalse(query.isPluginTaskSession(orphanSession));
     assertFalse(query.isPluginTaskSession(missing));
+  }
+
+  /**
+   * Recent Actor Threads derive attribution from the immutable turn identity and accepted queue.
+   */
+  @Test
+  void listsRecentRootsByTurnIdentityAndAcceptedQueue() {
+    UUID actor = UUID.randomUUID();
+    UUID otherActor = UUID.randomUUID();
+    UUID started = thread(session(), "started", null, null, ThreadKind.USER);
+    UUID queued = thread(session(), "queued", null, null, ThreadKind.USER);
+    UUID unrelated = thread(session(), "unrelated", null, null, ThreadKind.USER);
+    UUID child = thread(session(), "child", started, started, ThreadKind.SUBAGENT);
+    UUID turnStart = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)
+        select ?, session_id, head_entry_id, 'TURN_START',
+          jsonb_build_object('ownerThreadId', cast(? as text), 'identity', jsonb_build_object('actorId', cast(? as text))), now()
+        from harness_thread where id = ?
+        """,
+        turnStart,
+        started,
+        actor,
+        started);
+    jdbc.update(
+        """
+        insert into harness_thread_command
+          (thread_id, sequence, command_type, submitted_by, payload, idempotency_key, request_hash, created_at)
+        values (?, 1, 'USER_MESSAGE', null, jsonb_build_object('identity', jsonb_build_object('actorId', cast(? as text))), ?, repeat('a', 64), now())
+        """,
+        queued,
+        actor,
+        UUID.randomUUID());
+    jdbc.update(
+        """
+        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)
+        select ?, session_id, head_entry_id, 'TURN_START',
+          jsonb_build_object('ownerThreadId', cast(? as text), 'identity', jsonb_build_object('actorId', cast(? as text))), now()
+        from harness_thread where id = ?
+        """,
+        UUID.randomUUID(),
+        unrelated,
+        otherActor,
+        unrelated);
+
+    assertEquals(
+        Set.of(started, queued),
+        new HashSet<>(
+            query.recentActorThreads(actor, 10).stream()
+                .map(HarnessPlacementQuery.ActorThread::id)
+                .toList()));
+    assertTrue(query.recentActorThreads(actor, 1).size() <= 1);
+    assertFalse(
+        query.recentActorThreads(actor, 10).stream()
+            .anyMatch(row -> row.id().equals(child) || row.id().equals(unrelated)));
   }
 
   /**

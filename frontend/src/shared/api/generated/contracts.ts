@@ -1369,6 +1369,18 @@ export interface HarnessActiveAssistantOutputDTO {
   updatedAt: number
 }
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessActorThreadDTO */
+export interface HarnessActorThreadDTO {
+  threadId: string
+  sessionId: string
+  name: string
+  headEntryId: string
+  status: string
+  currentActorId: string
+  version: string
+  updatedAt: number
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessAgentMessageContentDTO */
 export interface HarnessAgentMessageContentDTO {
   type: HarnessAgentMessageContentType
@@ -2443,6 +2455,7 @@ export interface ScheduleTriggerDTO {
   weekday?: string | null
   minute?: number | null
   cron?: string | null
+  catchUpMinutes?: number | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Frequency */
@@ -3045,6 +3058,9 @@ export interface ApiRoutes {
   'GET /api/chat-spaces/{spaceId}/user-directory': {
     path: { spaceId: string }
     response: ChatSpaceDirectoryInputsUser[]
+  }
+  'GET /api/harness/actor-threads': {
+    response: HarnessActorThreadDTO[]
   }
   'GET /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request': {
     path: { entryId: string; sessionId: string }

@@ -12,6 +12,7 @@ const THREAD_A = { kind: 'thread', id: 'aaaaaaaa-0000-4000-8000-000000000001' } 
 const THREAD_B = { kind: 'thread', id: 'bbbbbbbb-0000-4000-8000-000000000002' } as const
 const CANVAS_A = { kind: 'canvas', id: 'cccccccc-0000-4000-8000-000000000003' } as const
 const TREE_A = { kind: 'thread-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
+const CHAT_SPACE_TREE_A = { kind: 'chat-space-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
 const EVENT_NODE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const EVENT_NODE_B = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab'
 const CONNECTION_A = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -307,6 +308,25 @@ describe('ApplicationEventManager', () => {
 
     releaseSnapshot()
     releaseRealtime()
+  })
+
+  it('resubscribes the ChatSpace tree from the last applied tree_version', () => {
+    vi.useFakeTimers()
+    const { manager, harness } = setup()
+    const first = harness.openLatest()
+    connectLatest(first)
+    const treeVersion: { current: string | undefined } = { current: undefined }
+    const release = manager.subscribe(CHAT_SPACE_TREE_A, { getAfterTreeVersion: () => treeVersion.current })
+    expect(first.sentMessages()).toContainEqual({ type: 'subscribe', resource: CHAT_SPACE_TREE_A })
+    treeVersion.current = '19'
+    first.fail()
+    vi.advanceTimersByTime(250)
+    const reconnected = harness.openLatest()
+    connectLatest(reconnected, EVENT_NODE_B, CONNECTION_B)
+    expect(reconnected.sentMessages()).toContainEqual({
+      type: 'subscribe', resource: CHAT_SPACE_TREE_A, afterTreeVersion: '19',
+    })
+    release()
   })
 
   it('delivers initial onSubscribed to late-joining 2nd+ listeners after subscribed ACK and resets on disconnect or suspend', () => {

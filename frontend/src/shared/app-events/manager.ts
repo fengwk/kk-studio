@@ -25,6 +25,8 @@ import { hasExactKeys, isRecord, isValidIdeDirectory } from '@/shared/lib/value'
 interface ApplicationEventListener {
   /** Thread subscribe/reconnect 用当前缓存的真实 Entry head 续接。 */
   getAfterEntryId?: () => string | undefined
+  /** ChatSpace tree subscribe/reconnect 用当前已应用的 tree_version 续接。 */
+  getAfterTreeVersion?: () => string | undefined
   /** wire 订阅建立（首次与每次重连后都会触发）；cursor 是资源当前游标。 */
   onSubscribed?: (cursor: string) => void
   /** 资源事件：thread 为 snapshot/realtime，canvas 为 revision，其他通知资源为 changed。 */
@@ -416,14 +418,20 @@ export class ApplicationEventManager {
 
   private sendSubscribe(entry: SubscriptionEntry): void {
     entry.subscribedCursor = null
-    const candidate = entry.resource.kind === 'thread'
-      ? [...entry.refs.keys()].map((listener) => listener.getAfterEntryId?.()).find(Boolean)
+    const candidates = [...entry.refs.keys()]
+    const afterEntryId = entry.resource.kind === 'thread'
+      ? candidates.map((listener) => listener.getAfterEntryId?.()).find(Boolean)
       : undefined
-    const afterEntryId = isCanonicalUuid(candidate) ? candidate : undefined
+    const afterTreeVersion = entry.resource.kind === 'chat-space-tree'
+      ? candidates.map((listener) => listener.getAfterTreeVersion?.()).find(Boolean)
+      : undefined
+    const validTreeVersion = afterTreeVersion != null && /^(0|[1-9][0-9]*)$/.test(afterTreeVersion)
+      ? afterTreeVersion : undefined
     this.connection.send({
       type: 'subscribe',
       resource: entry.resource,
       ...(afterEntryId == null ? {} : { afterEntryId }),
+      ...(validTreeVersion == null ? {} : { afterTreeVersion: validTreeVersion }),
     })
   }
 

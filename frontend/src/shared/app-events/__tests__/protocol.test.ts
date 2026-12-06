@@ -13,6 +13,7 @@ const treeResource = { kind: 'thread-tree', id: THREAD_ID } as const
 const interactionsResource = { kind: 'interactions' } as const
 const environmentsResource = { kind: 'environments' } as const
 const chatSpaceResource = { kind: 'chat-space', id: THREAD_ID } as const
+const chatSpaceTreeResource = { kind: 'chat-space-tree', id: THREAD_ID } as const
 const chatSpacesResource = { kind: 'chat-spaces' } as const
 const EVENT_NODE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const CONNECTION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -254,6 +255,16 @@ describe('decodeServerMessage', () => {
         ),
       ).toBeNull()
     }
+  })
+
+  it('decodes versioned ChatSpace tree snapshots and rejects cursor mismatches', () => {
+    const data = { treeVersion: '7', groups: [], items: [] }
+    expect(decodeServerMessage(JSON.stringify({
+      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7',
+    }))).toEqual({ type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7' })
+    expect(decodeServerMessage(JSON.stringify({
+      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '6',
+    }))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
   })
 
   it('decodes authoritative thread-tree snapshots without a cursor', () => {

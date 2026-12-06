@@ -28,6 +28,7 @@ final class ScheduleTiming {
             && zone != null
             && ZoneId.getAvailableZoneIds().contains(zone));
     ZoneId zoneId = ZoneId.of(zone);
+    catchUpMinutes(trigger);
     if (trigger.type() == Type.ONCE) {
       require(
           trigger.localDate() != null
@@ -51,9 +52,17 @@ final class ScheduleTiming {
   }
 
   static Optional<Instant> previous(ScheduleTriggerDTO trigger, String zone, Instant at) {
-    return next(trigger, zone, at.minus(Duration.ofMinutes(10)).minusNanos(1), 11).stream()
+    int catchUpMinutes = catchUpMinutes(trigger);
+    Instant after = at.minus(Duration.ofMinutes(catchUpMinutes)).minusNanos(1);
+    return next(trigger, zone, after, catchUpMinutes + 1).stream()
         .filter(value -> !value.isAfter(at))
         .reduce((a, b) -> b);
+  }
+
+  private static int catchUpMinutes(ScheduleTriggerDTO trigger) {
+    Integer configured = trigger.catchUpMinutes();
+    require(configured == null || configured >= 0 && configured <= 1440);
+    return configured == null ? 10 : configured;
   }
 
   private static Optional<Instant> instant(LocalDateTime local, ZoneId zone) {

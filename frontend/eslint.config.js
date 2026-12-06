@@ -15,6 +15,11 @@ const featureDependencies = {
   thread: ['account/account-context', 'catalog', 'workspace/pane-target', 'workspace/queries'],
   catalog: ['environment/environment-service'],
   environment: ['workspace/pane-target'],
+  workspace: [
+    'thread/runtime/interactions/InteractionCardBody',
+    'thread/runtime/interactions/InteractionOwnerSource',
+    'thread/runtime/interactions/useInteractionsController',
+  ],
 }
 
 const featureBoundary = {

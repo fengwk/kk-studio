@@ -1,0 +1,74 @@
+.workspace-status {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  padding: 16px;
+  overflow: auto;
+}
+
+.workspace-status-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.workspace-status-section h2 {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.workspace-status-empty {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+.workspace-status-thread {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.workspace-status-thread:hover {
+  background: var(--surface-hover);
+}
+
+.workspace-status-thread span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-status-thread time {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+.workspace-status-more {
+  justify-self: start;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.workspace-status-interaction {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}

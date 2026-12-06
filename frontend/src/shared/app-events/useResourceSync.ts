@@ -19,6 +19,8 @@ export interface ResourceSyncOptions {
   syncOn?: (name: ApplicationEventName, data: unknown) => boolean
   /** 订阅建立后追加的动作。 */
   onSubscribed?: () => void
+  /** Last applied ChatSpace tree cursor, used for bounded replay after reconnect. */
+  getAfterTreeVersion?: () => string | undefined
   /**
    * 该资源的快照超出单帧预算：完整消息原样转发（Thread 带真实 version）。
    *
@@ -31,7 +33,7 @@ export interface ResourceSyncOptions {
   /** sync 返回 Promise 失败时接收错误；不传时记录错误，避免未处理 rejection。 */
   onSyncError?: (error: unknown) => void
   /** 不触发 sync 的其余资源事件（例如瞬态 realtime overlay）。 */
-  onEvent?: (name: ApplicationEventName, data: unknown) => void
+  onEvent?: (name: ApplicationEventName, data: unknown, cursor?: string) => void
 }
 
 /**
@@ -58,6 +60,7 @@ export function useResourceSync(
     const target = (id == null ? { kind } : { kind, id }) as ApplicationEventResource
     const runSync = () => runResourceSync(optionsRef.current)
     return applicationEvents.subscribe(target, {
+      getAfterTreeVersion: () => optionsRef.current.getAfterTreeVersion?.(),
       onSubscribed: () => {
         const current = optionsRef.current
         if (current.syncOnSubscribed !== false) {
@@ -65,12 +68,12 @@ export function useResourceSync(
         }
         current.onSubscribed?.()
       },
-      onEvent: (name, data) => {
+      onEvent: (name, data, cursor) => {
         const current = optionsRef.current
         if (current.syncOn?.(name, data)) {
           runResourceSync(current)
         } else {
-          current.onEvent?.(name, data)
+          current.onEvent?.(name, data, cursor)
         }
       },
       onResync: runSync,

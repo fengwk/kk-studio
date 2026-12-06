@@ -2,9 +2,10 @@
  * 应用事件 JSON 消息协议；由 /ws/client 上 Mux 的 events 流承载。
  *
  * client -> server（JSON 文本）：
- * - Thread subscribe 可附带 afterEntryId（canonical UUID；无 head 时省略）。
+ * - Thread subscribe 可附带 afterEntryId（canonical UUID；无 head 时省略）；chat-space-tree 可附带 afterTreeVersion。
  * - {"type":"subscribe","resource":{"kind":"interactions"|"environments"|"chat-spaces"}}
  * - {"type":"subscribe","resource":{"kind":"chat-space","id":"<UUID>"}}
+ * - {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"<UUID>"},"afterTreeVersion":"<canonical>"}
  * - {"type":"unsubscribe","resource":{...}}
  * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree"|"chat-space","id":"<UUID>"} | {"kind":"chat-spaces"}}（已订阅资源的快照或失效提示）
  * - {"type":"ide-use","browserSessionId":"<UUID>","revision":"<positive decimal>",
@@ -22,6 +23,7 @@
  *   - thread realtime：data 为 lossy realtime delta envelope 的 JSON 对象（如 MODEL_DELTA），
  *     绝不携带 cursor。
  *   - canvas revision：data {"revision":"N"}，cursor 必带且与 data.revision 完全相等。
+ *   - chat-space-tree snapshot：data 为 ChatSpaceTreeDTO，cursor 必带且与 data.treeVersion 完全相等。
  *   - thread-tree snapshot：resource 带真实执行根 id，data 为完整小树 {nodes:[HarnessThreadTreeNodeDTO]}，不带 Thread.version cursor。
  *   - interactions changed：data {"rootThreadId":"<UUID>"}，只提示回读待处理交互与全局角标，不带 cursor。
  *   - environments changed：data 恒为 {}，只提示回读环境列表，不带 cursor。
@@ -40,8 +42,8 @@
  * resource 精确只有 kind+id 且 id 必须是 canonical UUID（小写十六进制）；
  * 全局 interactions/environments/chat-spaces resource 不带 id；
  * resource/name 组合必须合法（thread 仅 snapshot|realtime，canvas 仅 revision，
- * interactions|environments|chat-spaces 仅 changed，chat-space 仅 changed，thread-tree 仅 snapshot）；canvas revision
- * 与其 durable cursor 必须是 canonical 非负十进制字符串且完全相等；Thread 与提示型资源的
+ * interactions|environments|chat-spaces|chat-space 仅 changed，thread-tree|chat-space-tree 仅 snapshot）；canvas revision 与 ChatSpace tree snapshot
+ * 的 durable cursor 必须是 canonical 非负十进制字符串且完全相等；Thread 与提示型资源的
  * ack cursor 恒为 '0'，提示型事件及 snapshot/realtime 事件不携带 cursor；realtime data 必须是非数组 JSON
  * 对象且不得携带 cursor。connected 的两个身份与 heartbeatIntervalMillis（不超过
  * Number.MAX_SAFE_INTEGER 的正毫秒数）、revision 与 bindingEpoch 都是
@@ -70,6 +72,7 @@ import {
   TURN_END_OUTCOME_VALUES,
 } from '@/shared/api/generated/contracts'
 import type {
+  ChatSpaceTreeDTO,
   HarnessThreadSnapshotDTO,
   HarnessThreadTreeNodeDTO,
 } from '@/shared/api/generated/contracts'
@@ -85,6 +88,7 @@ type ApplicationEventResourceKind =
   | 'interactions'
   | 'environments'
   | 'chat-space'
+  | 'chat-space-tree'
   | 'chat-spaces'
 
 export type ApplicationEventResource =
@@ -94,6 +98,7 @@ export type ApplicationEventResource =
   | { kind: 'interactions' }
   | { kind: 'environments' }
   | { kind: 'chat-space'; id: string }
+  | { kind: 'chat-space-tree'; id: string }
   | { kind: 'chat-spaces' }
 
 export type ApplicationEventName = 'realtime' | 'changed' | 'revision' | 'snapshot'
@@ -187,7 +192,7 @@ export interface ApplicationEventIdeUse {
 }
 
 export type ApplicationEventClientMessage =
-  | { type: 'subscribe'; resource: ApplicationEventResource; afterEntryId?: string }
+  | { type: 'subscribe'; resource: ApplicationEventResource; afterEntryId?: string; afterTreeVersion?: string }
   | { type: 'unsubscribe'; resource: ApplicationEventResource }
   | { type: 'refresh'; resource: ApplicationEventResource }
   | {
@@ -224,6 +229,14 @@ type ApplicationEventCanvasRevisionEvent = {
 }
 
 /** thread-tree 的权威快照事件：根 id 已在 resource 上，data 为完整节点列表且绝不携带 cursor。 */
+type ApplicationEventChatSpaceTreeSnapshotEvent = {
+  type: 'event'
+  resource: ApplicationEventResource & { kind: 'chat-space-tree' }
+  name: 'snapshot'
+  data: ChatSpaceTreeDTO
+  cursor: ApplicationEventCursor
+}
+
 type ApplicationEventTreeSnapshotEvent = {
   type: 'event'
   resource: ApplicationEventResource & { kind: 'thread-tree' }
@@ -280,6 +293,7 @@ export type ApplicationEventServerMessage =
   | ApplicationEventThreadRealtimeEvent
   | ApplicationEventCanvasRevisionEvent
   | ApplicationEventTreeSnapshotEvent
+  | ApplicationEventChatSpaceTreeSnapshotEvent
   | ApplicationEventInteractionsChangedEvent
   | ApplicationEventEnvironmentsChangedEvent
   | ApplicationEventChatSpaceChangedEvent
@@ -553,6 +567,8 @@ function decodeEventData(
       return decodeCanvasRevisionEvent(parsed, resource)
     case 'thread-tree':
       return decodeTreeSnapshotEvent(parsed, resource)
+    case 'chat-space-tree':
+      return decodeChatSpaceTreeSnapshotEvent(parsed, resource)
     case 'interactions':
       return decodeInteractionsChangedEvent(parsed, resource)
     case 'environments':
@@ -589,7 +605,7 @@ function readEventEnvelope(parsed: Record<string, unknown>): EventEnvelope | nul
 
 /** 只有 canvas 的 revision 事件是带持久 cursor 的前进事件；其余组合一律不带 cursor。 */
 function eventCarriesCursor(kind: ApplicationEventResource['kind']): boolean {
-  return kind === 'canvas'
+  return kind === 'canvas' || kind === 'chat-space-tree'
 }
 
 /** thread 仅 snapshot|realtime，canvas 仅 revision，其余提示型资源仅 changed。 */
@@ -603,6 +619,7 @@ function isEventNameFor(
     case 'canvas':
       return name === 'revision'
     case 'thread-tree':
+    case 'chat-space-tree':
       return name === 'snapshot'
     default:
       return name === 'changed'
@@ -837,6 +854,50 @@ function decodeCanvasRevisionEvent(
 }
 
 /** thread-tree 的权威快照事件：根 id 在 resource 上，data 为完整节点列表且绝不携带 cursor。 */
+function decodeChatSpaceTreeSnapshotEvent(
+  parsed: Record<string, unknown>,
+  resource: ApplicationEventResource & { kind: 'chat-space-tree' },
+): ApplicationEventServerMessage | null {
+  if (!isChatSpaceTree(parsed.data)) {
+    return null
+  }
+  const cursor = parseCursor(parsed.cursor)
+  if (cursor == null || cursor !== parsed.data.treeVersion) {
+    return null
+  }
+  return { type: 'event', resource, name: 'snapshot', data: parsed.data, cursor }
+}
+
+function isChatSpaceTree(value: unknown): value is ChatSpaceTreeDTO {
+  if (!isRecord(value) || !hasExactFields(value, ['treeVersion', 'groups', 'items'])
+    || typeof value.treeVersion !== 'string' || !CANONICAL_DECIMAL.test(value.treeVersion)
+    || !Array.isArray(value.groups) || !Array.isArray(value.items)) {
+    return false
+  }
+  return value.groups.every(group => isRecord(group)
+    && hasExactFields(group, ['id', 'parentId', 'name', 'position'])
+    && isCanonicalUuid(group.id)
+    && (group.parentId === null || isCanonicalUuid(group.parentId))
+    && typeof group.name === 'string'
+    && Number.isSafeInteger(group.position))
+    && value.items.every(item => isRecord(item)
+      && hasExactFields(item, ['id', 'groupId', 'position', 'kind', 'harnessSessionId', 'canvasId', 'canvasTitle', 'sessionTitle', 'branches', 'environmentId', 'cwd', 'createdByUserId'])
+      && isCanonicalUuid(item.id)
+      && (item.groupId === null || isCanonicalUuid(item.groupId))
+      && Number.isSafeInteger(item.position)
+      && (item.kind === 'SESSION' || item.kind === 'CANVAS')
+      && (item.harnessSessionId === null || isCanonicalUuid(item.harnessSessionId))
+      && (item.canvasId === null || isCanonicalUuid(item.canvasId))
+      && (item.canvasTitle === null || typeof item.canvasTitle === 'string')
+      && (item.sessionTitle === null || typeof item.sessionTitle === 'string')
+      && (item.branches === null || (Array.isArray(item.branches) && item.branches.every(branch =>
+        isRecord(branch) && hasExactFields(branch, ['id', 'title'])
+          && isCanonicalUuid(branch.id) && typeof branch.title === 'string')))
+      && (item.environmentId === null || isCanonicalUuid(item.environmentId))
+      && (item.cwd === null || typeof item.cwd === 'string')
+      && isCanonicalUuid(item.createdByUserId))
+}
+
 function decodeTreeSnapshotEvent(
   parsed: Record<string, unknown>,
   resource: ApplicationEventResource & { kind: 'thread-tree' },
@@ -925,7 +986,7 @@ function parseResource(value: unknown): ApplicationEventResource | null {
     return hasExactFields(value, ['kind']) ? { kind: value.kind } : null
   }
   if (
-    (value.kind !== 'thread' && value.kind !== 'canvas' && value.kind !== 'thread-tree' && value.kind !== 'chat-space')
+    (value.kind !== 'thread' && value.kind !== 'canvas' && value.kind !== 'thread-tree' && value.kind !== 'chat-space' && value.kind !== 'chat-space-tree')
     || !hasExactFields(value, ['kind', 'id'])
     || !isCanonicalUuid(value.id)
   ) {
