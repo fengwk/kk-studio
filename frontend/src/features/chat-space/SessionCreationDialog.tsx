@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link, useLocation } from 'react-router'
 import { createUuid } from '@/shared/lib/uuid'
 import { bindTempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import { TempFileError } from '@/platform/mux/tempFile'
@@ -36,6 +37,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   onCancel: () => void
 }) {
   const { t } = useI18n()
+  const location = useLocation()
   const events = useApplicationEvents()
   const errorId = useId()
   const creationKey = useRef(createUuid())
@@ -224,7 +226,11 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
       {loading && <p className="chat-space-space-hint">{t('chatSpace.loading')}</p>}
       {unavailable && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
       {onlineEnvironments.length === 0 && environments.isSuccess && <FieldError role="alert">{t('chatSpace.sessionNoEnvironment')}</FieldError>}
-      {agents.size === 0 && ownAgents.isSuccess && sharedAgents.isSuccess && <FieldError role="alert">{t('chatSpace.sessionNoAgent')}</FieldError>}
+      {agents.size === 0 && ownAgents.isSuccess && sharedAgents.isSuccess && <>
+        <FieldError role="alert">{t('chatSpace.sessionNoAgent')}</FieldError>
+        <p className="chat-space-space-hint"><Link to="/settings/agents"
+          state={{ from: `${location.pathname}${location.search}${location.hash}` }}>{t('chatSpace.openAgentSettings')}</Link></p>
+      </>}
       {error && <FieldError role="alert" id={`${errorId}-error`}>{error}</FieldError>}
       <div className="ui-name-dialog-actions">
         <Button variant="secondary" onClick={onCancel} disabled={pending}>{t('shared.cancel')}</Button>

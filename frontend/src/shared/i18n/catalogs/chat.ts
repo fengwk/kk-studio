@@ -12,6 +12,7 @@ export const chatCatalog = {
   },
   'ai.runtime.draft.agent': { 'en-US': 'Session Agent', 'zh-CN': '会话 Agent' },
   'ai.runtime.draft.selectAgent': { 'en-US': 'Select an Agent', 'zh-CN': '选择 Agent' },
+  'ai.runtime.draft.agentWhenIdle': { 'en-US': 'You can change the Agent when the thread is idle.', 'zh-CN': 'Thread 空闲时可切换 Agent。' },
   'ai.runtime.draft.ownAgent': { 'en-US': 'Personal', 'zh-CN': '个人' },
   'ai.runtime.draft.sharedAgent': { 'en-US': 'Shared', 'zh-CN': '共享' },
   'ai.runtime.draft.steerCurrentTurn': { 'en-US': 'Inserts into the current turn', 'zh-CN': '插入当前回合' },
@@ -683,6 +684,18 @@ export const chatCatalog = {
   'ai.runtime.unconfirmedExecutions.failed': {
     'en-US': 'Failed to abandon waiting: {{error}}',
     'zh-CN': '放弃等待失败：{{error}}',
+  },
+  'ai.runtime.unconfirmedExecutions.failedNotApplicable': {
+    'en-US': 'This execution cannot be abandoned on this Thread.',
+    'zh-CN': '该执行无法在当前 Thread 上放弃等待。',
+  },
+  'ai.runtime.unconfirmedExecutions.failedNotFound': {
+    'en-US': 'This execution is no longer available.',
+    'zh-CN': '该执行已不可用。',
+  },
+  'ai.runtime.unconfirmedExecutions.failedAuthorizationChanged': {
+    'en-US': 'Turn authorization changed; refresh and try again.',
+    'zh-CN': '回合授权已变化，请刷新后重试。',
   },
   'ai.runtime.message.stopped': {
     'en-US': 'Stopped',

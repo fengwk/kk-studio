@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { Link, useLocation } from 'react-router'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
@@ -135,6 +135,8 @@ function RootPane({
   rootRef: RefObject<HTMLDivElement | null>
 }) {
   const { t } = useI18n()
+  const location = useLocation()
+  const agentPickerHintId = useId()
   const cache = useQueryClient()
   const applicationEvents = useApplicationEvents()
   const { threadId, timeline, sessionId } = projection
@@ -176,6 +178,12 @@ function RootPane({
   const canAppend = Boolean(activeTurnId) && thread?.status !== 'EXIT_PENDING'
     && thread?.executionControl !== 'STOPPED' && !stopInProgress
   const canStart = thread?.status === 'IDLE' && !activeTurnId && !stopInProgress
+  const canPickAgent = canStart && !composerDisabled && settings.agentOptions.length > 0
+  const noAgentsAvailable = settings.agentOptionsLoaded && settings.agentOptions.length === 0
+  const activeAgentName = activeTurnId ? thread?.branchSettings.agentName : undefined
+  const agentLabel = activeAgentName ?? settings.agentOptions.find(({ value }) => value === settings.selectedAgent?.id)?.label
+  const agentDisabledReasonKey = !canStart ? 'ai.runtime.draft.agentWhenIdle'
+    : noAgentsAvailable ? 'chatSpace.sessionNoAgent' : undefined
   const canPickModel = canStart && settings.selectedAgent?.owned === true && settings.selectedAgent.driver === 'builtin'
   const canToggleYolo = canAppend && driver === 'builtin'
   const canChooseImageTier = (canAppend ? driver : settings.selectedAgent?.driver ?? driver) === 'builtin'
@@ -221,7 +229,8 @@ function RootPane({
   }
   const agentCommand: ThreadCommand = {
     id: 'agent', label: 'agent', description: t('ai.runtime.draft.selectAgent'),
-    disabled: settings.agentOptions.length === 0,
+    disabled: !canPickAgent,
+    disabledReasonKey: agentDisabledReasonKey,
   }
   const combinedConflict = controller.conflict ?? settings.conflict
   const dismissCombinedConflict = () => {
@@ -259,7 +268,7 @@ function RootPane({
     setFork({ endEntryId, title: t('ai.runtime.branch.suggestedFork', { title: sessionTitle }) })
   }
   function handleCommand({ id }: ThreadCommand) {
-    if (id === 'agent') setAgentPickerOpen((open) => !open)
+    if (id === 'agent' && canPickAgent) setAgentPickerOpen((open) => !open)
     if (id === 'branch' && thread) setBranchCut({ expectedHeadEntryId: thread.headEntryId })
     if (id === 'debug') views.switchMode('debug')
     if (id === 'stop') void controller.stopThread()
@@ -316,13 +325,27 @@ function RootPane({
                     {t('ai.runtime.branch.forkCreated', { space: forkedSpace.title })}
                     <Link to={`/spaces/${forkedSpace.id}`} target="_blank" rel="noopener">{t('ai.runtime.branch.openTargetSpace')}</Link>
                   </div>}
-                  {agentPickerOpen && <Select compact aria-label={t('ai.runtime.draft.agent')}
-                    placeholder={t('ai.runtime.draft.selectAgent')}
-                    value={settings.selectedAgent?.id ?? ''}
-                    options={settings.agentOptions} disabled={composerDisabled}
-                    onChange={(id) => { settings.selectAgent(id); setAgentPickerOpen(false); composerRef.current?.focus() }} />}
-                  {!agentPickerOpen && settings.selectedAgent && <div className="thread-draft-notice">
-                    {settings.agentOptions.find(({ value }) => value === settings.selectedAgent?.id)?.label}
+                  {agentPickerOpen
+                    ? <>
+                      <Select key={canPickAgent ? 'enabled' : 'disabled'} compact aria-label={t('ai.runtime.draft.agent')}
+                        aria-describedby={!canStart ? agentPickerHintId : undefined}
+                        placeholder={activeAgentName ?? t('ai.runtime.draft.selectAgent')}
+                        value={activeTurnId ? '' : settings.selectedAgent?.id ?? ''}
+                        options={activeTurnId ? [] : settings.agentOptions} disabled={!canPickAgent}
+                        onChange={(id) => {
+                          if (!canPickAgent) return
+                          settings.selectAgent(id)
+                          setAgentPickerOpen(false)
+                          composerRef.current?.focus()
+                        }} />
+                      {!canStart && <div id={agentPickerHintId} className="thread-draft-notice">{t('ai.runtime.draft.agentWhenIdle')}</div>}
+                    </>
+                    : agentLabel && <div className="thread-draft-notice">{agentLabel}</div>}
+                  {canStart && noAgentsAvailable && <div className="thread-draft-notice">
+                    <span>{t('chatSpace.sessionNoAgent')}</span>
+                    <Link to="/settings/agents" state={{ from: `${location.pathname}${location.search}${location.hash}` }}>
+                      {t('chatSpace.openAgentSettings')}
+                    </Link>
                   </div>}
                   {controller.pendingMessage?.unknownOutcome && <div className="thread-draft-notice">
                     <Button disabled={controller.pending} onClick={() => void controller.retryPendingMessage()}>{t('shared.conflict.retry')}</Button>

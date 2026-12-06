@@ -259,7 +259,47 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     expect(screen.queryByRole('button', { name: /放弃等待/ })).not.toBeInTheDocument()
   })
 
-  it.each([403, 404, 409])('shows abandon rejection reason and refreshes authoritative facts on HTTP %s', async (status) => {
+  it.each([
+    {
+      status: 403,
+      reason: 'ABANDON_REJECTED_UNKNOWN',
+      message: '放弃等待失败：请求失败',
+    },
+    {
+      status: 404,
+      reason: 'RESOURCE_NOT_FOUND',
+      message: '放弃等待失败：该执行已不可用。',
+    },
+    {
+      status: 409,
+      reason: 'STALE_VERSION',
+      message: '放弃等待失败：当前 Thread 版本已过期，请刷新后重试。',
+    },
+    {
+      status: 409,
+      reason: 'EXIT_ABANDON_NOT_APPLICABLE',
+      message: '放弃等待失败：该执行无法在当前 Thread 上放弃等待。',
+    },
+    {
+      status: 409,
+      reason: 'TURN_AUTHORIZATION_CHANGED',
+      message: '放弃等待失败：回合授权已变化，请刷新后重试。',
+    },
+    {
+      status: 409,
+      reason: 'TURN_PLACEMENT_CHANGED',
+      message: '放弃等待失败：回合授权已变化，请刷新后重试。',
+    },
+    {
+      status: 409,
+      reason: 'ASSET_OWNER_CHANGED',
+      message: '放弃等待失败：回合授权已变化，请刷新后重试。',
+    },
+  ])('shows a localized message for abandon reason $reason and refreshes authoritative facts', async ({
+    status,
+    reason,
+    message,
+  }) => {
     const base = mockChildSnapshot()
     const snapshot: HarnessThreadSnapshotDTO = {
       ...base,
@@ -275,9 +315,14 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     }
     const refresh = vi.spyOn(threadSnapshotCache, 'requestThreadSnapshotRefresh')
       .mockResolvedValue(undefined)
-    const reason = `ABANDON_REJECTED_${status}`
     vi.mocked(harnessService.abandonExecution).mockRejectedValueOnce(
-      new ApiError('Abandon was rejected', status, status === 409 ? 'conflict' : 'not_found', undefined, reason),
+      new ApiError(
+        'Abandon was rejected',
+        status,
+        status === 403 ? 'unauthorized' : status === 404 ? 'not_found' : 'conflict',
+        undefined,
+        reason,
+      ),
     )
     render(
       <ThreadView threadId={CHILD_THREAD_ID} projection={createMockProjection(snapshot)}
@@ -288,7 +333,9 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('button', { name: '放弃等待' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(reason)
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.getByRole('alert')).not.toHaveTextContent(reason)
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Abandon was rejected')
     expect(refresh).toHaveBeenCalledWith(expect.anything(), expect.anything(), CHILD_THREAD_ID)
   })
 

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentService } from '@/shared/api/agent-service'
 import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
@@ -34,14 +35,23 @@ afterEach(() => {
 })
 
 function renderDialog(onCreate: (body: ChatSpaceSessionCreateDTO, key: string) => Promise<void>) {
-  return render(<QueryClientProvider client={queryClient}>
+  return render(<MemoryRouter initialEntries={['/spaces/space-id']}><QueryClientProvider client={queryClient}>
     <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
       <SessionCreationDialog spaceId="space-id" userId="user-id" onCreate={onCreate} onCancel={vi.fn()} />
     </ApplicationEventProvider>
-  </QueryClientProvider>)
+  </QueryClientProvider></MemoryRouter>)
 }
 
-describe('SessionCreationDialog attachments', () => {
+describe('SessionCreationDialog', () => {
+  it('shows the no-agent hint and links to Agent settings when both catalogs are empty', async () => {
+    vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
+    renderDialog(vi.fn())
+
+    // The empty catalogs give a way to set up an Agent without changing the form labels.
+    expect(await screen.findByRole('alert')).toHaveTextContent('没有可用的 Agent。')
+    expect(screen.getByRole('link', { name: '打开 Agent 设置' })).toHaveAttribute('href', '/settings/agents')
+  })
+
   it('uploads with the creation binding and reuses the receipt, key, and frozen request on retries', async () => {
     const user = userEvent.setup()
     const uploadCalls: { operationId: string; target: UploadTarget; reconcile: boolean }[] = []

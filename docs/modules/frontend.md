@@ -184,7 +184,7 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 
 [已完成回合可分叉为新会话](../../frontend/src/features/thread/chat-space/ForkSessionDialog.tsx)。目标默认继承来源空间、Environment 和 cwd，也可选择其他空间及其中的在线 Environment，并输入绝对工作目录。Fork 提交 `POST /api/chat-spaces/{spaceId}/forks`，路径中的 ID 是目标空间。跨空间成功后提供目标空间入口，不替换原窗格。两个创建表单都在结果未知时沿用原请求和 `Idempotency-Key`；明确被拒绝时保留表单以供修改。新 Actor 或 Fork 不继承 YOLO。
 
-新建会话对话框选择 Environment 和绝对 cwd 后，可将首条消息附件的原字节上传到该宿主的 Temp。附件回执绑定同一个创建键和放置，携带回执的会话创建重试沿用原请求。
+新建会话对话框合并个人未归档 Agent 与空间共享 Agent，默认选择首个可用项；个人与空间 Agent 目录均加载成功且没有可用 Agent 时，保留“没有可用的 Agent。”提示并提供 Agent 设置入口。选择 Environment 与绝对 cwd 后，可将首条消息附件的原字节上传到该宿主的 Temp。附件回执绑定同一个创建键和放置，携带回执的会话创建重试沿用原请求。
 隐藏或窄屏位置有在途接受、队列或未发送附件时，
 其控制层保持挂载但不可聚焦、不可响应快捷键，隐藏布局不解除 busy 门禁。缩小布局不改变同一页面内的草稿：
 已就绪附件可直接发送，在途上传继续；若失败，可在恢复 pane 后从附件条重试。附件草稿只在当前页面有效，
@@ -197,13 +197,12 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 会作废迟到意图，后台 Snapshot 更新不会再次抢焦点。
 已计划但尚未执行的 Composer 聚焦也在 pane 失去工作台焦点时取消。
 本地快照按 `(userId, spaceId)` 保存布局、各窗格的 `PaneTarget` 绑定、目录展开与侧栏宽度；
-无效的布局快照回到默认单草稿状态。有效布局中的缺失或无效绑定显示为新会话草稿；
-同一画布槽位重复绑定时，仅保留布局顺序中的第一个绑定。服务端已保存的对话与画布仍可从当前空间打开。
+无效的布局快照回到默认布局。有效布局中的缺失或无效绑定呈现为空窗格；同一画布槽位重复绑定时，
+仅保留布局顺序中的第一个绑定。服务端已保存的对话与画布仍可从当前空间打开。
 
-`PaneTarget` 有四种状态：`draft`（新会话草稿，携带 `draftId` 与可选 `folderId`）、
-`thread`（既有 Thread，携带 `threadId`）、
+`PaneTarget` 有四种状态：`empty`（窗格没有打开资源）、`thread`（既有 Thread，携带 `threadId`）、
 `canvas`（画布视图，携带 `canvasId` 与 `viewSlot`）与 `vscode`（受管环境 IDE 视图，携带 `environmentId` 与 `viewId`）。
-`/agent` 从已加载的个人与空间共享目录选择 Builtin 或 Local Agent（目录提供 runtime 时一并显示），只修改当前窗格的草稿，不向宿主转发命令。开轮发送 `expectedHeadEntryId`、`agentId` 和可选的模型覆盖；个人 Builtin Agent 可在发送前选择模型与变体。409 保留草稿并显示冲突原因，不把开轮自动改成忙时追加。活动回合追加只提交 `turnId` 和内容，不切换 Agent；Local 快照明确确认 `steer` 时，忙时输入提示“插入当前回合”；否则提示“将在下一回合发送”，由服务端持久排队。YOLO 仅用于 Builtin 活动回合。Environment 与 cwd 来自会话放置，不属于 `BranchSettings`。
+空闲时，`/agent` 从已加载的个人与空间共享目录选择 Builtin 或 Local Agent（目录提供 runtime 时一并显示），只修改当前窗格的草稿，不发送请求；没有可用 Agent 时可打开个人 Agent 设置。忙时禁用 `/agent` 和已打开的选择器，输入区显示活动回合使用的 Agent。开轮发送 `expectedHeadEntryId`、`agentId` 和可选的模型覆盖；个人 Builtin Agent 可在发送前选择模型与变体。409 保留草稿并显示冲突原因，不把开轮自动改成忙时追加。活动回合追加只提交 `turnId` 和内容，不切换 Agent；Local 快照明确确认 `steer` 时，忙时输入提示“插入当前回合”；否则提示“将在下一回合发送”，由服务端持久排队。YOLO 仅用于 Builtin 活动回合。Environment 与 cwd 来自会话放置，不属于 `BranchSettings`。
 
 Local 使用当前快照与实时增量显示文本和思考。历史消息只展示 `localHistory` 可见摘要：注入上下文标记、工具名称、输入和输出的记录状态、执行状态、退出码与变更文件数；超出可见列表的条目仅显示数量。当前回合的 `answer` 能力确认后，待处理原生提问可回答或拒答；Local 不显示按次工具审批或原生图片档位覆盖。手动 `/compact` 仅用于服务端确认可用的 Builtin 执行根，Studio 暂无 Local 手动压缩入口。子 Thread 的查看头部显示实际 Agent、
 `modelName (variant)`、可复制的 Thread ID 与只读状态；返回时恢复前一层。
@@ -218,11 +217,9 @@ Local 使用当前快照与实时增量显示文本和思考。历史消息只�
 [`ThreadPaneRenderer`](../../frontend/src/features/thread/chat-space/ThreadPaneRenderer.tsx) 通过 `useThreadProjection` 读取投影：根 Thread 渲染 [`RootThreadControlArea`](../../frontend/src/features/thread/runtime/panes/RootThreadControlArea.tsx) 与根交互区，子代理查看层由 [`ChildThreadView`](../../frontend/src/features/thread/runtime/panes/ChildThreadView.tsx)（`ConnectedThreadView`）读取自己的投影。
 `ThreadPane` 与控制 Hook 消费必填投影；已有 Thread 的输入通过 `POST /api/harness/threads/{threadId}/turns` 提交。Start 冻结 `expectedHeadEntryId`、`agentId`、可选 `modelOverride` 与内容；Append 冻结活动 `turnId` 与内容。每次接受使用 `Idempotency-Key`，200 回执包含 `sessionId`、`threadId`、`commandSequence` 与 `turnId`。
 
-草稿窗格在首条发送前，把请求体和幂等键保存在当前标签页的 `sessionStorage`，键由用户、ChatSpace 和 `draftId` 组成。写入失败则不发送；未知结果锁定编辑，在同一标签页刷新并确认仍有访问权限后可手动重试，不自动重发。明确返回校验失败时允许修正，幂等键明确被不同请求占用时保留输入并在用户再次发送时换新键；登录失效不改变未决状态。收到接受回执后只清除本次发送的记录与匹配的输入，并在当前窗格打开新 Thread。
+新会话的可选首条消息随 `SessionCreationDialog` 的创建请求提交，不经过已有 Thread 的发送流程。结果未知时，对话框在当前页面内保留请求体和幂等键供手动重试；创建成功后，工作区打开返回的 Thread。
 
-已有 Thread 在发送前冻结 Idempotency-Key、请求体与目标回合；`pending-request-store`、`pending-stop-sidecar` 与 `thread-draft-store` 均按 `(userId, threadId)` 隔离未决请求、停止对账与离线草稿，Composer 编辑状态也纳入 `userId` 作用域。写入失败中止发送；未知结果保留相同请求供精确重试或显式放弃。
-恢复与清理核对 request identity，避免常规路径覆盖其他 Pane 的记录；先读后写并非跨标签页原子操作。
-放弃只清理本地记录，不撤销服务端可能已经接受的请求。Start 冲突时读取最新 Snapshot，由用户确认后再发起新请求。
+已有 Thread 在发送前将冻结的请求体、Idempotency-Key、目标草稿和本地输入草稿写入 `localStorage`；`pending-request-store` 按 `(userId, threadId)` 隔离记录，校验记录结构并回读确认写入，存储不可用或写入失败时不发送。成功回执后按请求身份清除记录；明确未接受时清除记录并把本次输入恢复到该 Thread 的草稿。结果未知时保留同一请求供精确重试；刷新发生在请求途中时，恢复过程将其标记为未知结果。清理与重试均核对 request identity，避免覆盖或删除其他 Pane 的记录；先读后写并非跨标签页原子操作。显式清理未决记录只删除匹配的本地记录，不撤销服务端可能已经接受的请求。`pending-stop-sidecar` 与 `thread-draft-store` 分别管理停止对账与离线草稿，Composer 编辑状态也纳入 `userId` 作用域。Start 冲突时读取最新 Snapshot，由用户确认后再发起新请求。
 
 Stop 复用 stopRequestId 处理未知结果，并绑定发起时的 `turnId` 与 `expectedVersion`，覆盖当前 Thread 与完整后代。
 `stoppedThreads` 保留逐 Thread 取消事实，根 Composer 与目标编辑区只恢复该根的
