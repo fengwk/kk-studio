@@ -588,6 +588,58 @@ class HttpRemoteMediaTransportTest {
     }
   }
 
+  /** 不支持的上传协议应在选路前被拒绝，并且错误不回显目的地。 */
+  @Test
+  void putRejectsUnsupportedSchemeBeforeRouting() throws IOException {
+    ProxySelector selector = spy(ProxySelector.of(null));
+    try (var transport =
+        new HttpRemoteMediaTransport(
+            TIMEOUT, testResolver(new SequencedHostResolver(), false), null, selector)) {
+      Path file = Files.createFile(tempDir.resolve("payload.bin"));
+      URI uri = URI.create("ftp://" + UPLOAD_HOST + "/upload");
+
+      var failure =
+          assertThrows(
+              PluginResourceUnavailableException.class,
+              () -> transport.put(uri, Map.of(), file, TIMEOUT));
+
+      assertEquals("presigned media upload destination is invalid", failure.getMessage());
+      verify(selector, never()).select(any(URI.class));
+    }
+  }
+
+  /** PUT 总期限也约束建连前的解析；到期时应取消尚未完成的工作。 */
+  @Test
+  void putDeadlineCancelsBlockedResolution() throws Exception {
+    CountDownLatch releaseLookup = new CountDownLatch(1);
+    CountDownLatch lookupInterrupted = new CountDownLatch(1);
+    HostResolver resolver =
+        host -> {
+          try {
+            releaseLookup.await();
+          } catch (InterruptedException error) {
+            lookupInterrupted.countDown();
+            Thread.currentThread().interrupt();
+          }
+          throw new UnknownHostException(host);
+        };
+    try (var transport = new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, false))) {
+      Path file = Files.createFile(tempDir.resolve("payload.bin"));
+      URI uri = URI.create("http://" + UPLOAD_HOST + "/upload");
+
+      var failure =
+          assertThrows(
+              PluginResourceUnavailableException.class,
+              () -> transport.put(uri, Map.of(), file, Duration.ofSeconds(2)));
+
+      assertEquals("presigned media upload timed out", failure.getMessage());
+      assertTrue(
+          lookupInterrupted.await(5, TimeUnit.SECONDS), "deadline must interrupt resolution");
+    } finally {
+      releaseLookup.countDown();
+    }
+  }
+
   /** 暂存文件在 PUT 之前消失时必须收敛为确定性失败，不发起上传。 */
   @Test
   void putConvergesMissingStagedFileToUnavailable() throws IOException {
