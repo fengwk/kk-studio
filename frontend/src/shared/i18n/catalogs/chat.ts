@@ -1701,6 +1701,14 @@ export const chatCatalog = {
     'en-US': 'This item has changed. Refresh to see the latest status.',
     'zh-CN': '此事项已变更，请刷新查看最新状态。',
   },
+  'ai.interaction.questionnaireReloadRequired': {
+    'en-US': 'Select Reload to check the latest status before continuing.',
+    'zh-CN': '请选择“重新载入”，查看最新状态后再继续。',
+  },
+  'ai.interaction.reload': {
+    'en-US': 'Reload',
+    'zh-CN': '重新载入',
+  },
   'ai.interaction.conflictStillPending': {
     'en-US': 'The latest state was reloaded. Review it and submit again.',
     'zh-CN': '此事项的最新状态已重新载入，请重新确认后提交。',

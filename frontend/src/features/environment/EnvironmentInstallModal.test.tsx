@@ -23,12 +23,12 @@ const copyInstall = () => screen.getByRole('button', { name: '复制安装命令
 const issueBindCode = () => screen.getByRole('button', { name: '签发绑定码' })
 const copyUninstall = () => screen.getByRole('button', { name: '复制卸载命令' })
 
-function open(options: { uninstall?: boolean } = {}) {
+function open(options: { uninstall?: boolean; environment?: typeof card } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const close = vi.fn()
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <EnvironmentInstallModal environment={card} uninstall={options.uninstall} onClose={close} />
+      <EnvironmentInstallModal environment={options.environment ?? card} uninstall={options.uninstall} onClose={close} />
     </QueryClientProvider>,
   )
   return { ...view, close }
@@ -58,6 +58,37 @@ describe('EnvironmentInstallModal', () => {
     )
     expect(vi.mocked(copyTextToClipboard).mock.calls[0]![0]).not.toContain('code=')
     expect(environmentService.createBindCode).not.toHaveBeenCalled()
+  })
+
+  it('uses only a safe localhost bind origin when the page origin is untrusted', async () => {
+    setLocale('en-US')
+    const realWindow = window
+    vi.stubGlobal('window', new Proxy(realWindow, {
+      get(target, property) {
+        if (property === 'location') {
+          return { origin: 'http://untrusted.example:5173', port: '5173' }
+        }
+        const value = Reflect.get(target, property, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    }))
+    try {
+      const user = userEvent.setup()
+      open()
+      const dialog = screen.getByRole('dialog')
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('Open Studio over HTTPS')
+      expect(dialog).toHaveTextContent('kk-cli daemon bind --studio http://localhost:5173 --env env-1')
+      expect(dialog).not.toHaveTextContent('untrusted.example')
+      const studioHostBindButton = within(dialog).getByRole('button', { name: 'Copy bind command for Studio host' })
+      expect(within(dialog).getByRole('button', { name: 'Copy installation command' })).toBeDisabled()
+      await user.click(studioHostBindButton)
+      expect(vi.mocked(copyTextToClipboard).mock.calls[0]![0]).toBe(
+        'kk-cli daemon bind --studio http://localhost:5173 --env env-1',
+      )
+    } finally {
+      vi.unstubAllGlobals()
+      setLocale('zh-CN')
+    }
   })
 
   it('issues and displays a one-time code separately from the bind command', async () => {

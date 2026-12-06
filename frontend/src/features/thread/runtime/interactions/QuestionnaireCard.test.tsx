@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
 import { queryKeys } from '@/shared/lib/query-keys'
+import type { InteractionDTO, InteractionPageDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventTestProvider } from '@/test-support/application-event-test-provider'
 import { QuestionnaireCard } from './QuestionnaireCard'
 import { interactionDraftStore } from './interaction-draft-store'
@@ -35,6 +36,24 @@ const MULTI_ARGUMENTS = JSON.stringify({
     },
   ],
 })
+
+const fencedInput: InteractionDTO = {
+  type: 'INPUT',
+  toolInvocationId: 'int-fenced',
+  threadId: 'thread-1',
+  sessionId: 'session-1',
+  rootThreadId: 'thread-1',
+  source: { kind: 'thread', id: 'thread-1' },
+  toolCallId: 'call-1',
+  toolName: 'ask',
+  argumentsJson: SINGLE_ARGUMENTS,
+  createdAt: 1,
+}
+
+function ActiveInteractionList({ read }: { read: () => Promise<InteractionPageDTO> }) {
+  useQuery({ queryKey: queryKeys.interactions.list('thread-1', null, 50), queryFn: read })
+  return null
+}
 
 const TWO_QUESTION_ARGUMENTS = JSON.stringify({
   questions: [
@@ -226,6 +245,39 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     }
     expect(radios[1]).toHaveAttribute('aria-checked', 'true')
     expect(radios[1]).toHaveClass('is-selected')
+  })
+
+  it('只读围栏可 Reload 权威待处理列表并保留问卷草稿', async () => {
+    const read = vi.fn(async () => ({ items: [fencedInput], nextCursor: null, total: 1 }))
+    queryClient.setQueryData<InteractionPageDTO>(queryKeys.interactions.list('thread-1', null, 50), {
+      items: [fencedInput],
+      nextCursor: null,
+      total: 1,
+    })
+    interactionDraftStore.updateQuestionDraft('int-fenced', 0, () => ({
+      selectedLabels: ['本周日凌晨'],
+      customText: '',
+    }))
+    interactionDraftStore.freezeSubmission('int-fenced', 'rejected-submission', [['本周日凌晨']], false)
+    interactionDraftStore.setSubmissionError('int-fenced', 'This item has changed.', true)
+    const user = userEvent.setup()
+    render(
+      <>
+        <ActiveInteractionList read={read} />
+        <QuestionnaireCard interactionId="int-fenced" threadId="thread-1" argumentsJson={SINGLE_ARGUMENTS} />
+      </>,
+      { wrapper },
+    )
+    await waitFor(() => expect(read).toHaveBeenCalled())
+    read.mockClear()
+
+    await user.click(screen.getByRole('button', { name: /reload|重新载入/iu }))
+
+    await waitFor(() => expect(read).toHaveBeenCalledOnce())
+    expect(await screen.findByText('此事项的最新状态已重新载入，请重新确认后提交。')).toBeInTheDocument()
+    const radios = screen.getAllByRole('radio')
+    expect(radios[1]).toHaveAttribute('aria-checked', 'true')
+    expect(radios[1]).toBeEnabled()
   })
 
   it('已回答的只读卡片按题展示所选项且不再渲染任何选择控件', () => {

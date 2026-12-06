@@ -23,6 +23,12 @@ type CollaborationState = {
   invited: boolean
   shared: boolean
   movedSession: boolean
+  emptyDirectory: boolean
+  emptyEnvironments: boolean
+  statusFailures: number
+  statusRequests: number
+  snapshotReadFailures: number
+  shareFailures: number
   subscribers: Array<{ resource: Record<string, string>; send: (frame: unknown) => void }>
 }
 
@@ -37,10 +43,19 @@ function notifySubscribers(state: CollaborationState, kind: string, id?: string)
 function treeSnapshot(state: CollaborationState) {
   return {
     treeVersion: state.movedSession ? '2' : '1',
-    groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-    items: [{ id: ITEM_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, kind: 'SESSION',
+    groups: state.emptyDirectory ? [] : [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
+    items: state.emptyDirectory ? [] : [{ id: ITEM_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, kind: 'SESSION',
       harnessSessionId: SESSION_ID, canvasId: null, canvasTitle: null, sessionTitle: null, branches: null,
       environmentId: OWNER_ENVIRONMENT_ID, cwd: '/work/research', createdByUserId: OWNER_ID }],
+  }
+}
+
+function requestTreeSnapshot(state: CollaborationState) {
+  const resource = { kind: 'chat-space-tree', id: SPACE_ID }
+  for (const subscriber of state.subscribers) {
+    if (subscriber.resource.kind === resource.kind && subscriber.resource.id === resource.id) {
+      subscriber.send({ type: 'snapshot-ref', resource })
+    }
   }
 }
 
@@ -87,11 +102,26 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/tree` && method === 'GET') {
-      await route.fulfill({ json: { treeVersion: state.movedSession ? '2' : '1',
-        groups: [{ id: GROUP_ID, name: 'Projects', position: 0 }],
-        items: [{ id: ITEM_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, kind: 'SESSION',
-          harnessSessionId: SESSION_ID, environmentId: OWNER_ENVIRONMENT_ID, cwd: '/work/research', createdByUserId: OWNER_ID }],
-      } })
+      if (state.snapshotReadFailures > 0) {
+        state.snapshotReadFailures--
+        await route.fulfill({ status: 503, contentType: 'application/problem+json', json: { status: 503, detail: 'Snapshot unavailable' } })
+      } else {
+        await route.fulfill({ json: treeSnapshot(state) })
+      }
+      return
+    }
+    if (path === '/api/harness/actor-threads' && method === 'GET') {
+      state.statusRequests++
+      if (state.statusFailures > 0) {
+        state.statusFailures--
+        await route.fulfill({ status: 503, contentType: 'application/problem+json', json: { status: 503, detail: 'Status unavailable' } })
+      } else {
+        await route.fulfill({ json: [
+          { threadId: 'f5000000-0000-4000-8000-000000000001', sessionId: SESSION_ID, name: 'Running analysis', headEntryId: 'f6000000-0000-4000-8000-000000000001', status: 'RUNNING', currentActorId: null, version: '1', updatedAt: 1767225600000 },
+          { threadId: 'f5000000-0000-4000-8000-000000000002', sessionId: SESSION_ID, name: 'Failed run', headEntryId: 'f6000000-0000-4000-8000-000000000002', status: 'FAILED', currentActorId: null, version: '1', updatedAt: 1767222000000 },
+          { threadId: 'f5000000-0000-4000-8000-000000000003', sessionId: SESSION_ID, name: 'Completed run', headEntryId: 'f6000000-0000-4000-8000-000000000003', status: 'COMPLETED', currentActorId: null, version: '1', updatedAt: 1767218400000 },
+        ] })
+      }
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/items/${ITEM_ID}/position` && method === 'PUT') {
@@ -122,7 +152,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
-      const environments = account.id === OWNER_ID
+      const environments = state.emptyEnvironments ? [] : account.id === OWNER_ID
         ? [{ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID, online: true }]
         : [
             { id: MEMBER_ENVIRONMENT_ID, name: MEMBER_ENVIRONMENT, ownerId: MEMBER_ID, online: true },
@@ -132,6 +162,11 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments/${OWNER_ENVIRONMENT_ID}` && method === 'PUT') {
+      if (state.shareFailures > 0) {
+        state.shareFailures--
+        await route.fulfill({ status: 503, contentType: 'application/problem+json', json: { status: 503, detail: 'Share unavailable' } })
+        return
+      }
       state.shared = true
       await route.fulfill({ status: 204 })
       notifySubscribers(state, 'chat-space', SPACE_ID)
@@ -145,14 +180,6 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === '/api/platform/agent-summaries' && method === 'GET') {
       await route.fulfill({ json: [] })
-      return
-    }
-    if (path === '/api/harness/actor-threads' && method === 'GET') {
-      await route.fulfill({ json: [
-        { threadId: 'f5000000-0000-4000-8000-000000000001', sessionId: SESSION_ID, name: 'Running analysis', headEntryId: 'f6000000-0000-4000-8000-000000000001', status: 'RUNNING', currentActorId: null, version: '1', updatedAt: 1767225600000 },
-        { threadId: 'f5000000-0000-4000-8000-000000000002', sessionId: SESSION_ID, name: 'Failed run', headEntryId: 'f6000000-0000-4000-8000-000000000002', status: 'FAILED', currentActorId: null, version: '1', updatedAt: 1767222000000 },
-        { threadId: 'f5000000-0000-4000-8000-000000000003', sessionId: SESSION_ID, name: 'Completed run', headEntryId: 'f6000000-0000-4000-8000-000000000003', status: 'COMPLETED', currentActorId: null, version: '1', updatedAt: 1767218400000 },
-      ] })
       return
     }
     if (path === '/api/harness/interactions' && method === 'GET') {
@@ -183,7 +210,8 @@ async function capture(page: Page, testInfo: TestInfo, file: string) {
 }
 
 test('shows the mock Status view on desktop and narrow layouts', async ({ browser }, testInfo) => {
-  const state: CollaborationState = { invited: false, shared: false, movedSession: false, subscribers: [] }
+  const state: CollaborationState = { invited: false, shared: false, movedSession: false, emptyDirectory: false, emptyEnvironments: false,
+    statusFailures: 1, statusRequests: 0, snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   try {
     await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
@@ -192,10 +220,15 @@ test('shows the mock Status view on desktop and narrow layouts', async ({ browse
     await expect(page.getByRole('button', { name: SPACE_TITLE })).toBeVisible()
     await page.getByRole('tab', { name: 'Status' }).click()
     await expect(page.getByRole('region', { name: 'Status' })).toBeVisible()
+    await expect(page.getByText('Status is unavailable')).toBeVisible()
+    await capture(page, testInfo, 'chat-space-status-retry.png')
+    await page.getByRole('button', { name: 'Retry' }).click()
     await expect(page.getByRole('button', { name: /Running analysis/ })).toBeVisible()
     await expect(page.getByRole('button', { name: /Failed run/ })).toBeVisible()
     await expect(page.getByRole('button', { name: /Completed run/ })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('chat-space-status-desktop.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Refresh status' }).click()
+    await expect.poll(() => state.statusRequests).toBe(3)
 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: 'Open sidebar' }).click()
@@ -206,8 +239,33 @@ test('shows the mock Status view on desktop and narrow layouts', async ({ browse
   }
 })
 
+test('shows empty directory and environment guidance', async ({ browser }, testInfo) => {
+  const state: CollaborationState = { invited: false, shared: false, movedSession: false, emptyDirectory: true, emptyEnvironments: true,
+    statusFailures: 0, statusRequests: 0, snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
+  const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
+  try {
+    await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
+    const page = await context.newPage()
+    await page.goto(`${HARNESS}?space=${SPACE_ID}`)
+    await expect(page.getByRole('button', { name: SPACE_TITLE })).toBeVisible()
+    await expect(page.getByText('There are no sessions in this space yet')).toBeVisible()
+    await expect(page.locator('.chat-space-tree-empty').getByRole('button', { name: 'New session', exact: true })).toBeVisible()
+    await capture(page, testInfo, 'chat-space-empty-directory.png')
+
+    await page.getByRole('tab', { name: 'Environments' }).click()
+    await expect(page.getByText('No environments in this space')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Open environment settings' })).toHaveAttribute('href', '/settings/environments')
+    await expect(page.getByRole('heading', { name: 'Shared agents' })).toBeVisible()
+    await expect(page.getByText('No Agents are shared with this space.')).toBeVisible()
+    await capture(page, testInfo, 'chat-space-empty-environments.png')
+  } finally {
+    await context.close()
+  }
+})
+
 test('invites a member, shares an environment, and enforces member permissions across accounts', async ({ browser }, testInfo) => {
-  const state: CollaborationState = { invited: false, shared: false, movedSession: false, subscribers: [] }
+  const state: CollaborationState = { invited: false, shared: false, movedSession: false, emptyDirectory: false, emptyEnvironments: false,
+    statusFailures: 0, statusRequests: 0, snapshotReadFailures: 0, shareFailures: 1, subscribers: [] }
   const ownerContext = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   const memberContext = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   try {
@@ -230,6 +288,8 @@ test('invites a member, shares an environment, and enforces member permissions a
     await expect(ownerMembers.getByText('Member', { exact: true })).toBeVisible()
     await expect(ownerMembers.getByRole('button', { name: `Remove ${MEMBER_USERNAME}` })).toBeEnabled()
     await capture(ownerPage, testInfo, 'desktop-space-members-owner.png')
+    await expect(ownerMembers.getByText('There are no other accounts to add.')).toBeVisible()
+    await capture(ownerPage, testInfo, 'desktop-space-members-no-accounts-to-add.png')
     await ownerMembers.getByRole('button', { name: 'Close' }).click()
 
     // Start a real Chromium drag before targeting the top-level drop zone, which appears during the drag.
@@ -245,6 +305,14 @@ test('invites a member, shares an environment, and enforces member permissions a
     await rootDrop.hover()
     await ownerPage.mouse.up()
     await expect(session).toHaveAttribute('aria-level', '1')
+
+    state.snapshotReadFailures = 1
+    requestTreeSnapshot(state)
+    await expect(ownerPage.getByRole('alert').getByText('Could not load the latest space directory.')).toBeVisible()
+    await capture(ownerPage, testInfo, 'chat-space-snapshot-retry.png')
+    await ownerPage.getByRole('button', { name: 'Retry loading' }).click()
+    await expect(ownerPage.getByRole('alert')).toHaveCount(0)
+    await capture(ownerPage, testInfo, 'chat-space-snapshot-recovered.png')
 
     const memberPage = await memberContext.newPage()
     await memberPage.goto(`${HARNESS}?space=${SPACE_ID}`)
@@ -270,6 +338,9 @@ test('invites a member, shares an environment, and enforces member permissions a
     const shareConfirmation = ownerPage.getByRole('alertdialog', { name: `Share ${OWNER_ENVIRONMENT}?` })
     await expect(shareConfirmation).toBeVisible()
     await capture(ownerPage, testInfo, 'desktop-share-environment-confirmation.png')
+    await shareConfirmation.getByRole('button', { name: 'Share', exact: true }).click()
+    await expect(shareConfirmation.getByRole('alert')).toBeVisible()
+    await capture(ownerPage, testInfo, 'desktop-share-environment-error.png')
     await shareConfirmation.getByRole('button', { name: 'Share', exact: true }).click()
 
     await expect(shareConfirmation).toBeHidden()

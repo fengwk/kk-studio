@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontal } from 'lucide-react'
 import type { ChatSpaceAssetDTO } from '@/shared/api/generated/contracts'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
 import { agentService } from '@/shared/api/agent-service'
-import { useI18n } from '@/shared/i18n'
+import { useI18n, type TranslationKey } from '@/shared/i18n'
+import { apiErrorCategoryKey } from '@/shared/lib/user-facing-error'
+import { apiErrorDetail, isConflictReason } from '@/shared/api/client'
 import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { IconButton } from '@/shared/ui/controls/IconButton'
@@ -38,7 +41,8 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
     {environments.isPending && <StateBlock title={t('chatSpace.loading')} />}
     {environments.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
       action={<Button onClick={() => void environments.refetch()}>{t('shared.retry')}</Button>} />}
-    {environments.isSuccess && (environments.data.length === 0 ? <StateBlock title={t('chatSpace.noEnvironments')} /> :
+    {environments.isSuccess && (environments.data.length === 0 ? <StateBlock title={t('chatSpace.noEnvironments')}
+      action={<Link className="btn-secondary is-compact" to="/settings/environments">{t('chatSpace.openEnvironmentSettings')}</Link>} /> :
       <ul className="chat-space-space-list">
         {environments.data.map(environment => {
           const owned = environment.ownerId === userId
@@ -62,27 +66,30 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
           </li>
         })}
       </ul>)}
-    {agents.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
-      action={<Button onClick={() => void agents.refetch()}>{t('shared.retry')}</Button>} />}
-    {hasSharedAgents && personalAgents.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
-      action={<Button onClick={() => void personalAgents.refetch()}>{t('shared.retry')}</Button>} />}
-    {agents.isSuccess && agents.data.length > 0 && <section>
+    <section>
       <h3>{t('chatSpace.sharedAgents')}</h3>
-      <ul className="chat-space-space-list">
+      {agents.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
+        action={<Button onClick={() => void agents.refetch()}>{t('shared.retry')}</Button>} />}
+      {hasSharedAgents && personalAgents.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
+        action={<Button onClick={() => void personalAgents.refetch()}>{t('shared.retry')}</Button>} />}
+      {agents.isSuccess && agents.data.length === 0 && <p className="chat-space-space-hint">
+        {t('chatSpace.noSharedAgents')}
+      </p>}
+      {agents.isSuccess && agents.data.length > 0 && <ul className="chat-space-space-list">
         {agents.data.map(agent => <li key={agent.id} className="chat-space-space-row">
           <span className="chat-space-space-name">{agent.name}</span>
           {personalAgentIds.has(agent.id) && <Button variant="secondary" size="compact" disabled={change.pending || agents.isFetching || personalAgents.isFetching}
             onClick={() => void change.run(() => unshareChatSpaceAgent(spaceId, agent.id))}>{t('chatSpace.unshare')}</Button>}
         </li>)}
-      </ul>
-    </section>}
+      </ul>}
+    </section>
     {receipt && <p role="status" className="chat-space-space-hint">{t(receipt.shared ? 'chatSpace.shareApplied' : 'chatSpace.unshareApplied', { name: receipt.name })}</p>}
-    {Boolean(change.error) && !confirmation && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
+    {Boolean(change.error) && !confirmation && <FieldError role="alert">{errorMessage(change.error, t)}</FieldError>}
     {confirmation && <Dialog role="alertdialog" title={t('chatSpace.shareEnvironment', { name: confirmation.name })}
       pending={change.pending} onClose={() => { setConfirmation(undefined); change.reset() }}>
       <div className="modal-body chat-space-space-fields">
         <p className="chat-space-space-hint">{t('chatSpace.shareEnvironmentPrompt')}</p>
-        {Boolean(change.error) && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
+        {Boolean(change.error) && <FieldError role="alert">{errorMessage(change.error, t)}</FieldError>}
       </div>
       <div className="modal-footer">
         <Button variant="secondary" data-autofocus disabled={change.pending}
@@ -92,6 +99,14 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
       </div>
     </Dialog>}
   </div>
+}
+
+function errorMessage(failure: unknown, t: (key: TranslationKey) => string) {
+  if (isConflictReason(failure, 'ASSET_UNAVAILABLE')) {
+    return t('chatSpace.unavailable')
+  }
+  const categoryKey = apiErrorCategoryKey(failure)
+  return categoryKey ? t(categoryKey) : apiErrorDetail(failure) ?? t('shared.requestFailed')
 }
 
 function EnvironmentActions({ name, shared, disabled, share, unshare }: {

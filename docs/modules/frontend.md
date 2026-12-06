@@ -18,7 +18,7 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 [`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、个人 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。当前空间归档或访问资格失效时，工作台切出原空间并提示。
 
-目录与环境视图读取 [ChatSpace API](chat-space.md)。目录对分组和内容分别排序，结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。环境页区分自有、共享与在线状态，分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
+目录与环境视图读取 [ChatSpace API](chat-space.md)。空目录提供新建会话入口；目录对分组和内容分别排序，结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页区分自有、共享与在线状态，无可用环境时可打开环境设置；共享 Agent 区域为空时显示提示。Agent 通过 ChatSpace API 共享，界面可取消自己已共享的 Agent。分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
 [`ChatSpaceSidebar`](../../frontend/src/features/chat-space/ChatSpaceSidebar.tsx) 负责侧栏尺寸、折叠状态和页签；`ChatSpaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
 i18n 文案按同一划分放在 [`catalogs`](../../frontend/src/shared/i18n/catalogs)，key 按业务领域维护固定前缀。
 [`application-contributions.ts`](../../frontend/src/app/application-contributions.ts) 在应用组合边界
@@ -114,9 +114,9 @@ Thread Snapshot 只有一份 query 缓存，通过
 
 Thread 窗格使用绑定的 `threadId` 订阅 `thread-tree`，由服务端解析执行根并发送初始树。共享 events 客户端在本地基线上合并增量，向窗格交付完整投影；断线续订传递最新合并的 `afterTreeCursor`。缺口用 `refresh` 控制帧取得新基线；收到 `snapshot-ref` 才通过 `GET /api/harness/threads/{threadId}/tree` 回读。合法的 WS 投影会取消并取代迟到的 HTTP 结果，不做定时轮询。窗格所用的会话环境与工作目录来自工作台的目录缓存，不单独加载目录。
 
-ChatSpace 目录由 `{kind:'chat-space-tree',id:spaceId}` 提供，而非 `chat-space` 元数据失效提示。冷载通过 WS 完整树 snapshot 填充 Query cache，不自动 HTTP bootstrap；订阅/重连使用本地 `treeVersion` 作为 `afterTreeVersion`。后端若保有 actor/space 精确基线，返回聚合 delta `{fromCursor,groups,items,removedGroupIds,removedItemIds}`，前端只在 `fromCursor` 与本地 cursor 一致时应用；cursor 缺失或不连续时发起重新订阅，服务器无法补差时回 `resync`。`snapshot-ref` 触发一次权威 `/tree` HTTP 回读；完整 snapshot 能替换晚到的较旧结果。正常目录操作与空闲时不做整树 HTTP 重取。`chat-space` 元数据事件仍单独失效读取空间元数据。
+ChatSpace 目录由 `{kind:'chat-space-tree',id:spaceId}` 提供，而非 `chat-space` 元数据失效提示。冷载通过 WS 完整树 snapshot 填充 Query cache，不自动 HTTP bootstrap；订阅/重连使用本地 `treeVersion` 作为 `afterTreeVersion`。后端若保有 actor/space 精确基线，返回聚合 delta `{fromCursor,groups,items,removedGroupIds,removedItemIds}`，前端只在 `fromCursor` 与本地 cursor 一致时应用；cursor 缺失或不连续时发起重新订阅，服务器无法补差时回 `resync`。`snapshot-ref` 触发一次权威 `/tree` HTTP 回读；完整 snapshot 能替换晚到的较旧结果。首棵树到达前，实时连接中断时提示连接状态；`snapshot-ref` 回读失败时可就地重试。正常目录操作与空闲时不做整树 HTTP 重取。`chat-space` 元数据事件仍单独失效读取空间元数据。
 
-工作区侧栏的 Status 面板通过 `GET /api/harness/actor-threads` 读取当前 Actor 最近的执行根，并按可操作的待处理交互、RUNNING、FAILED、COMPLETED 分组；等待我处理同时列出授权交互并支持分页，打开 Thread 行导航至对应会话。Environment wait 不算人工待办。它是 HTTP 查询，不应把目录树 delta 当状态流。
+工作区侧栏的 Status 面板通过 `GET /api/harness/actor-threads` 读取当前 Actor 最近的执行根，并按可操作的待处理交互、RUNNING、FAILED、COMPLETED 分组；等待我处理同时列出授权交互并支持分页，打开 Thread 行导航至对应会话。Environment wait 不算人工待办。该 HTTP 查询在打开面板、窗口重新获得焦点和点击刷新按钮时重读；读取失败可重试，不轮询，也不依赖目录树 delta。
 
 Schedules 面板编辑 ONCE 或重复排期：DAILY、WEEKDAYS、WEEKLY、HOURLY 和五字段 CRON；本地日期时间按 IANA 时区解释，夏令时不存在的本地时刻跳过，重叠时刻取较早 instant。补跑窗口为 0–1440 分钟，缺省 10；超时/停机后只补最近一次且仅当它仍在窗口内，不追跑更早的所有触发。可编辑 NEW_SESSION（Environment/cwd/可选分组）、CONTINUE（当前 head）或 BRANCH 目标，并指定 Agent 与消息。排期列表显示下次执行，创建/编辑/开关/删除经 HTTP 持久化；手动运行用幂等键提交并刷新该排期的运行记录。
 
@@ -405,13 +405,13 @@ Builtin Agent 的工具和子代理在对应区块展开多选；搜索和「已
 Catalog 三个目录页共享 `CatalogRuntime` 上下文：页面控制器负责搜索、过滤与查询聚合；
 资源控制器持有编辑器草稿、打开计划、校验、保存与删除确认；查询和写入分别由数据 Hook 承担。
 全局弹窗贡献只从上下文读取控制器，不复制状态。
-Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本以及一条运行或待处理状态。
+Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本以及一条运行或待处理状态。从未连接的卡片标为“尚未连接”，可直接打开安装弹窗。
 卡片提供安装或覆盖、管理、编辑、归档与删除。“管理”直接展示宿主、能力、配置与最近事件，并提供更新和卸载。
 能力键是完整标识符，按整键换行。事件级别、类型和说明按当前语言显示，原始协议码留在 `title` 提示。
 事件区在读取中显示加载状态，失败时可就地重试，仅在读取成功且无记录时显示空态。列表首载失败在内容区重试，
 后台列表刷新失败时保留卡片，在工具栏提示并重试；单卡运行快照读取失败不会把缓存中的配置或进度当成当前结果。
 创建/编辑复用同一表单，可编辑备注、Studio 地址、Bash、LSP、代理、宿主全局规则文件路径（AGENTS.md）、本地会话并发上限和 MCP 服务器。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除。设置面板显示各秘密键的已配置状态，不回显值，也不把状态写回配置。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
-安装弹窗选择目标 OS。签发后一次性绑定码只在弹窗显示，倒计时结束自动隐藏。复制的 `kk-cli daemon bind --studio <origin> --env <uuid>` 命令不含绑定码，按宿主提示输入；请通过可信 HTTPS 或本机连接绑定。安装和卸载命令均不传递注册凭据。删除遇到引用冲突时，确认框显示服务端说明。
+安装弹窗选择目标 OS，并随环境列表的实时更新显示等待 Daemon 连接或已连接。签发后一次性绑定码只在弹窗显示，倒计时结束自动隐藏。复制的 `kk-cli daemon bind --studio <origin> --env <uuid>` 命令不含绑定码，按宿主提示输入。首次绑定需要 HTTPS 或 Studio 主机的回环地址：从非回环 HTTP 页面访问时，请通过 HTTPS 打开 Studio 后复制命令；若 Daemon 运行在 Studio 主机，则可复制专用的 `http://localhost:<port>` 绑定命令（默认端口省略）。安装和卸载命令只从受信任的页面复制，均不传递注册凭据。删除遇到引用冲突时，确认框显示服务端说明。
 配置状态由服务端卡片版本与当前 owner 运行快照派生，展示“已应用 / 待应用 / 待连接 / 应用失败 / 未知”，
 应用失败时附稳定的 `error.code` 与可空 `field`；配置状态与连接 READY 无关，READY 不代表最新配置已应用。
 管理面按 Environment 读取当前运行快照 `{daemonVersion, update, configuration}`：没有本代 owner 快照时服务端返回

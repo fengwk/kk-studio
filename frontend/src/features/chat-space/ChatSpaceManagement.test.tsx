@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
@@ -18,9 +19,9 @@ function mount(content: React.ReactNode, fetcher: typeof fetch) {
   vi.stubGlobal('fetch', fetcher)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const sockets = new FakeApplicationEventChannelHarness()
-  render(<QueryClientProvider client={client}><ApplicationEventProvider channelFactory={sockets.factory}>
+  render(<MemoryRouter><QueryClientProvider client={client}><ApplicationEventProvider channelFactory={sockets.factory}>
     {content}
-  </ApplicationEventProvider></QueryClientProvider>)
+  </ApplicationEventProvider></QueryClientProvider></MemoryRouter>)
 }
 function memberView(userId: string, props?: { onLeft?: () => void; personalSpace?: boolean }) {
   return <SpaceMembersDialog space={{ ...space, defaultForUserId: props?.personalSpace ? userId : null }} userId={userId}
@@ -113,6 +114,71 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
   expect(screen.getByText('Shared')).toBeVisible()
   expect(screen.getByText('None')).toBeVisible()
   expect(screen.getByText('Offline')).toBeVisible()
+})
+
+it('links to Environment settings when empty and always shows the Shared Agents empty state', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/environments') ? json([]) : json([]))
+  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  expect(await screen.findByText('No environments in this space')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Open environment settings' })).toHaveAttribute('href', '/settings/environments')
+  expect(screen.getByRole('heading', { name: 'Shared agents' })).toBeVisible()
+  expect(screen.getByText('No Agents are shared with this space.')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
+})
+
+it('shows the specific unavailable-asset conflict in the environment share confirmation', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    if (path === `${base}/environments`) return json([{ id: 'local', name: 'Dev', ownerId: 'alex', online: true, sharedInSpace: false }])
+    if (path === `${base}/agents`) return json([])
+    if (path === '/api/platform/agents') return json([])
+    expect(path).toBe(`${base}/environments/local`)
+    expect(init?.method).toBe('PUT')
+    return new Response(JSON.stringify({ title: 'Conflict', code: 'conflict', reason: 'ASSET_UNAVAILABLE' }),
+      { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+  })
+  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Dev' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
+  const confirm = screen.getByRole('alertdialog', { name: 'Share Dev?' })
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Share' }))
+  expect(await within(confirm).findByRole('alert')).toHaveTextContent('Resource unavailable')
+})
+
+it('categorizes server failures from stopping Environment sharing in the inline error', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    if (path === `${base}/environments`) return json([{ id: 'local', name: 'Dev', ownerId: 'alex', online: true, sharedInSpace: true }])
+    if (path === `${base}/agents`) return json([])
+    if (path === '/api/platform/agents') return json([])
+    expect(path).toBe(`${base}/environments/local`)
+    expect(init?.method).toBe('DELETE')
+    return new Response(JSON.stringify({ title: 'Unavailable', code: 'internal' }),
+      { status: 503, headers: { 'Content-Type': 'application/problem+json' } })
+  })
+  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Dev' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('The service is temporarily unavailable. Please try again later.')
+})
+
+it('shows no other accounts only after the owner directory successfully returns no candidates', async () => {
+  let directoryCalls = 0
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input)
+    if (path.endsWith('/members')) return json([owner])
+    if (path.endsWith('/user-directory')) {
+      directoryCalls += 1
+      return directoryCalls === 1 ? new Response(null, { status: 500 }) : json([])
+    }
+    return empty()
+  })
+  mount(memberView('alex'), fetcher)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Request failed')
+  expect(screen.queryByText('There are no other accounts to add.')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('There are no other accounts to add.')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
 })
 
 // The personal catalog ID list, rather than space-directory origin metadata, determines which shares can be withdrawn.

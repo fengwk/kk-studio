@@ -52,7 +52,7 @@ function environment(overrides: Partial<EnvironmentDTO>): EnvironmentDTO {
   return fixtureEnvironment({
     id: 'env-id-1',
     name: 'env',
-    lastSeenAt: null,
+    lastSeenAt: 1784505600000,
     ...overrides,
   })
 }
@@ -156,7 +156,7 @@ describe('EnvironmentsPage', () => {
       }),
       environment({ id: 'env-2', name: 'stale-box', ready: false, daemonVersion: 'development' }),
       environment({ id: 'env-3', name: 'connecting-box', status: 'CONNECTING', ready: false }),
-      environment({ id: 'env-4', name: 'offline-unknown', status: 'OFFLINE', ready: false }),
+      environment({ id: 'env-4', name: 'offline-unknown', status: 'OFFLINE', ready: false, lastSeenAt: null }),
       environment({
         id: 'env-5',
         name: 'offline-known',
@@ -173,7 +173,8 @@ describe('EnvironmentsPage', () => {
     expect(screen.getAllByText('就绪')).toHaveLength(1)
     expect(screen.getByText('不可用')).toBeInTheDocument()
     expect(screen.getByText('连接中')).toBeInTheDocument()
-    expect(screen.getAllByText('离线')).toHaveLength(2)
+    expect(within(await cardFor('offline-unknown')).getByText('尚未连接')).toBeVisible()
+    expect(within(await cardFor('offline-known')).getByText('离线')).toBeVisible()
     for (const code of ['READY', 'CONNECTING', 'OFFLINE', 'UNAVAILABLE']) {
       expect(screen.queryByText(code)).toBeNull()
     }
@@ -308,6 +309,22 @@ describe('EnvironmentsPage', () => {
 
     expect(await screen.findByText('fresh-box')).toBeInTheDocument()
     expect(vi.mocked(environmentService.listEnvironments)).toHaveBeenCalledTimes(2)
+  })
+
+  it('updates the open install dialog after a registry change event', async () => {
+    const fresh = environment({ id: 'env-1', name: 'fresh-box', status: 'OFFLINE', lastSeenAt: null, ready: false })
+    vi.mocked(environmentService.listEnvironments).mockResolvedValue([fresh])
+    const { sockets } = renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: '安装 / 覆盖 fresh-box' }))
+    const dialog = screen.getByRole('dialog', { name: '安装 / 覆盖' })
+    expect(within(dialog).getByRole('status')).toHaveTextContent('正在等待 Daemon 连接…')
+
+    vi.mocked(environmentService.listEnvironments).mockResolvedValue([
+      { ...fresh, status: 'READY', ready: true, lastSeenAt: Date.now() },
+    ])
+    const socket = sockets.openLatest()
+    act(() => socket.emitServer({ type: 'event', resource: { kind: 'environments' }, name: 'changed', data: {} }))
+    await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('已连接'))
   })
 
   it('creates a full card, then opens the install command without showing credentials', async () => {

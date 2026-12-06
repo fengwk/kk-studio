@@ -38,6 +38,10 @@
   margin-bottom: 16px;
 }
 
+.environment-install-modal .install-origin-warning {
+  color: var(--warning);
+}
+
 .environment-install-modal .install-credential-note {
   margin-top: 16px;
 }

@@ -9,6 +9,18 @@
   overscroll-behavior: contain;
 }
 
+.chat-space-status-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.chat-space-status-header h2 {
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+
 .chat-space-status-section {
   display: grid;
   gap: var(--space-2);

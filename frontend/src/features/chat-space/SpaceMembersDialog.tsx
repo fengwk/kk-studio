@@ -79,6 +79,9 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
         </ul>}
         {owner && users.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
           action={<Button onClick={() => void users.refetch()}>{t('shared.retry')}</Button>} />}
+        {owner && users.isSuccess && candidates.length === 0 && <p className="chat-space-space-hint">
+          {t('chatSpace.noOtherAccountsToAdd')}
+        </p>}
         {owner && candidates.length > 0 && <div className="chat-space-space-actions">
           <Select className="chat-space-space-account-select" touch aria-label={t('chatSpace.chooseAccount')} placeholder={t('chatSpace.chooseAccount')} value={selection}
             disabled={!enabled || users.isFetching} onChange={setSelection}
