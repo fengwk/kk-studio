@@ -1,10 +1,13 @@
 package fun.fengwk.kkstudio.web.daemon;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -18,12 +21,16 @@ import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
+import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
+import fun.fengwk.kkstudio.platform.settings.SystemSettings;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,6 +38,8 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URI;
+import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
@@ -51,6 +60,114 @@ class RelayRouterTest {
   private static final UUID ENVIRONMENT = UUID.randomUUID();
   private static final String SOURCE_KEY = RelayTickets.encode(new byte[32]);
   private static final String TICKET_REF = "relay-ticket-ref";
+
+  @Test
+  void daemonSourceRtcOfferUsesRemoteHopAndReturnsAnswerOnItsReadyControl() throws Exception {
+    Daemon origin = new Daemon(ENVIRONMENT, UUID.randomUUID(), UUID.randomUUID(), SOURCE_KEY);
+    Daemon other = new Daemon(ENVIRONMENT, UUID.randomUUID(), UUID.randomUUID(), SOURCE_KEY);
+    Daemon target = new Daemon(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), SOURCE_KEY);
+    // The transport opens on the bound Daemon, while the issued grant also carries an execution.
+    DaemonSource openedSource = new DaemonSource(origin, null);
+    DaemonSource admittedSource = new DaemonSource(origin, UUID.randomUUID());
+    Grant grant =
+        new Grant(
+            TICKET_REF,
+            admittedSource,
+            USER,
+            SPACE,
+            SOURCE_KEY,
+            target,
+            Operation.FILE,
+            Clock.systemUTC().millis() + TimeUnit.MINUTES.toMillis(1),
+            null,
+            null,
+            null);
+
+    RelayGrants grants = mock(RelayGrants.class);
+    when(grants.reserve(eq(TICKET_REF), eq(target.environmentId()), eq(openedSource)))
+        .thenReturn(grant);
+    when(grants.isCurrent(target)).thenReturn(true);
+    when(grants.allowed(grant)).thenReturn(true);
+    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    ClusterOwnerRoute route =
+        ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("https://owner.example"));
+    when(nodes.route(any(EnvironmentId.class))).thenReturn(Optional.of(route));
+    RelayNodeClient remote = mock(RelayNodeClient.class);
+    RelayNodeClient.Hop hop = new RelayNodeClient.Hop(true);
+    when(remote.open(eq(route), eq(target), any(byte[].class), eq(true))).thenReturn(hop);
+    List<String> stunUrls = List.of("stun:stun.example:3478");
+    SystemSettings systemSettings = mock(SystemSettings.class);
+    when(systemSettings.mux()).thenReturn(new SystemSettings.Mux(stunUrls));
+    SystemSettingsSnapshot settings = mock(SystemSettingsSnapshot.class);
+    when(settings.get()).thenReturn(systemSettings);
+    NotificationCallbacks callbacks = new NotificationCallbacks();
+    RelayConnections connections = new RelayConnections();
+    CompletableFuture<RelayRtcSignal> sourceAnswer = new CompletableFuture<>();
+    ScheduledThreadPoolExecutor timers = new ScheduledThreadPoolExecutor(1);
+
+    try (MuxPair sourceConnection = MuxPair.open()) {
+      Runnable unregister =
+          connections.register(
+              origin, sourceConnection.client(), () -> true, sourceAnswer::complete);
+      try {
+        RelayRouter router =
+            new RelayRouter(
+                grants,
+                connections,
+                nodes,
+                remote,
+                callbacks,
+                Clock.systemUTC(),
+                timers,
+                new RelayTarget(connections, grants, null, Clock.systemUTC()),
+                settings);
+        String openJson =
+            "{\"ticketRef\":\""
+                + TICKET_REF
+                + "\",\"targetEnvironmentId\":\""
+                + target.environmentId()
+                + "\",\"rtc\":true}";
+        MuxStream sourceStream =
+            sourceConnection.peer().open("relay", 1, openJson.getBytes(StandardCharsets.UTF_8));
+        MuxStream incoming = sourceConnection.client().accept();
+        CompletableFuture<Void> serving =
+            CompletableFuture.runAsync(() -> router.serveDaemon(origin, incoming));
+
+        String setup = new String(sourceStream.awaitAcknowledgment(), StandardCharsets.UTF_8);
+        assertEquals("{\"stunUrls\":[\"stun:stun.example:3478\"]}", setup);
+        WebSocket webSocket = mock(WebSocket.class);
+        hop.attach(webSocket);
+        CompletableFuture<String> forwardedOffer = new CompletableFuture<>();
+        when(webSocket.sendText(any(CharSequence.class), eq(true)))
+            .thenAnswer(
+                invocation -> {
+                  forwardedOffer.complete(invocation.<CharSequence>getArgument(0).toString());
+                  return CompletableFuture.completedFuture(webSocket);
+                });
+
+        RelayRtcSignal offer =
+            RelayRtcSignal.newBuilder().setTicketRef(TICKET_REF).setOffer("offer-sdp").build();
+        router.signalDaemon(other, offer.toBuilder().setOffer("wrong-source").build());
+        router.signalDaemon(origin, offer);
+        router.signalDaemon(origin, offer);
+        assertEquals("offer-sdp", forwardedOffer.get(5, TimeUnit.SECONDS));
+        verify(webSocket, times(1)).sendText(any(CharSequence.class), eq(true));
+
+        hop.onText(webSocket, "answer-sdp", true);
+        RelayRtcSignal answer = sourceAnswer.get(5, TimeUnit.SECONDS);
+        assertEquals(TICKET_REF, answer.getTicketRef());
+        assertEquals("answer-sdp", answer.getAnswer());
+        verify(remote, times(1)).open(eq(route), eq(target), any(byte[].class), eq(true));
+
+        sourceStream.close();
+        serving.get(5, TimeUnit.SECONDS);
+      } finally {
+        unregister.run();
+      }
+    } finally {
+      timers.shutdownNow();
+    }
+  }
 
   @Test
   void revocationClosesBothRelayStreamsWithoutClosingEitherOuterSession() throws Exception {

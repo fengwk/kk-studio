@@ -492,7 +492,7 @@ API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片�
 
 首次运行 Chromium Z0 用例前，在 `frontend/` 执行 `npx playwright install chromium`；只运行该项可保留上面对应的一个 `--only`。报告中的 `z0-browser-daemon-rtc.json` 保存目标路由、签票与 OPEN 次数、DataChannel 记录数及回执结果。
 
-使用 `./scripts/dev/verify/e2e/run.sh --distributed --only distributed.z0_cli_env_exec_cp` 验证真实 `kk-cli` 在不同 Studio 节点持有的两台 Daemon 之间执行命令和复制文件。该用例以免费 mock 发起 `shell`，验证目标输出、发布回执、字节一致及源文件保留；入口退出时删除本次栈的容器、网络、卷和临时 TLS。
+使用 `./scripts/dev/verify/e2e/run.sh --distributed --only distributed.z0_cli_env_exec_cp` 验证真实 `kk-cli` 在不同 Studio 节点持有的两台 Daemon 之间执行命令和复制文件。用例以免费 mock 驱动真实 `shell`，以空 STUN 列表跑两次：先让两个 Daemon 共用临时 Docker 内部网络，验证直连；移除该网络后两端仍可经 Studio 交换 SDP，但无法建立直连，验证同票据回落。两次都核对每个 CLI 请求恰好一次签票和 relay OPEN、一次命令副作用、复制回执及文件字节。`z0-cli-env-exec-cp.json` 还记录各承载的选择值和中转字节数：直连只中转选择字节，回落另中转内层 Noise 记录。结束时恢复 STUN 设置并清理本轮临时网络和分布式栈。
 
 API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
 

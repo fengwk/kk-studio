@@ -145,6 +145,8 @@ public final class RelayNodeClient {
     private Consumer<String> answer;
     private boolean answered;
     private boolean binaryStarted;
+    private int selection = -1;
+    private long bytesSent;
     private ByteBuffer pending;
     private boolean closed;
     private WebSocket socket;
@@ -324,9 +326,18 @@ public final class RelayNodeClient {
               binaryStarted = true;
             }
             send(ws -> ws.sendBinary(ByteBuffer.wrap(bytes, offset, length), true));
+            if (rtc && bytesSent == 0) {
+              selection = Byte.toUnsignedInt(bytes[offset]);
+            }
+            bytesSent += length;
           }
         }
       };
+    }
+
+    // Read after the bridge has finished both pumps. Never include SDP or ticket data.
+    synchronized String carrierSummary() {
+      return "selection=" + selection + " relayBytes=" + bytesSent + " answered=" + answered;
     }
 
     private void send(Function<WebSocket, CompletableFuture<WebSocket>> write) throws IOException {

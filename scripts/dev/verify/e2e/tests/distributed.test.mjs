@@ -16,6 +16,7 @@ import { daemonConfigFixture } from '../lib/fixtures.mjs'
 import { problemError } from './fixtures/problem.mjs'
 import { ALL_CASES } from '../run-matrix.mjs'
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
+import { connectDaemonsForDirectPhase } from '../lib/z0-daemon-peer-network.mjs'
 
 test('createBaseUrls requires both node URLs and normalizes trailing slashes', () => {
   // Test intent: distributed capability is only active when both node URLs exist.
@@ -81,6 +82,53 @@ test('Z0 distributed CLI case uses a unique mock route and the real shell tool',
   assert.ok(script.includes('"$cli" env cp --from "$env_a" --to "$env_b"'))
   assert.match(script, /result\.status !== "COMPLETE"/)
   assert.ok(script.includes('test "$target_bytes" = "$source_bytes"'))
+  assert.ok(script.includes('Z0_CLI_ENV_EXEC_ONCE=true'))
+  assert.ok(script.includes('test "$(cat "$1/exec-marker")" = once'))
+  const caseSource = readFileSync(path.join(REPO_ROOT, 'scripts/dev/verify/e2e/cases/distributed.mjs'), 'utf8')
+  assert.match(caseSource, /setDistributedStunUrls\(ctx, \[\]\)/)
+  assert.match(caseSource, /runZ0CliEnvExecPhase\(ctx, 'direct'/)
+  assert.match(caseSource, /runZ0CliEnvExecPhase\(ctx, 'fallback'/)
+})
+
+test('Z0 direct phase network connects only the daemon pair and removes it on close', () => {
+  // Intent: the test fault adds one temporary internal peer path without changing app or stack networks.
+  const calls = []
+  const exec = (cmd, args) => {
+    calls.push(args)
+    if (args[0] === 'compose') return `${args.at(-1)}-container\n`
+    return 'z0-cli-direct-directtest\n'
+  }
+  const close = connectDaemonsForDirectPhase({ exec, repoRoot: '/test/repo', id: 'direct-test' })
+  const networkCreate = calls.find((args) => args[0] === 'network' && args[1] === 'create')
+  assert.ok(networkCreate.includes('--internal'))
+  assert.ok(networkCreate.includes('--label'))
+  assert.ok(networkCreate.includes('com.docker.compose.project=z0-distributed-stack'))
+  assert.equal(networkCreate.at(-1), 'z0-cli-direct-directtest')
+  assert.deepEqual(calls.filter((args) => args[0] === 'network' && args[1] === 'connect')
+    .map((args) => args.at(-1)), ['daemon-a-container', 'daemon-b-container'])
+
+  close()
+  close()
+  assert.deepEqual(calls.filter((args) => args[0] === 'network' && args[1] === 'disconnect')
+    .map((args) => args.at(-1)), ['daemon-a-container', 'daemon-b-container'])
+  assert.equal(calls.filter((args) => args[0] === 'network' && args[1] === 'rm').length, 1)
+})
+
+test('Z0 direct phase network cleans up after a partial attach failure', () => {
+  // Intent: failed bridge setup must not leave an attached daemon or project-labeled network behind.
+  const calls = []
+  const exec = (cmd, args) => {
+    calls.push(args)
+    if (args[0] === 'compose') return `${args.at(-1)}-container\n`
+    if (args[0] === 'network' && args[1] === 'connect' && args.at(-1) === 'daemon-b-container') {
+      throw new Error('injected connect failure')
+    }
+    return ''
+  }
+  assert.throws(() => connectDaemonsForDirectPhase({ exec, repoRoot: '/test/repo', id: 'partial' }), /injected connect failure/)
+  assert.deepEqual(calls.filter((args) => args[0] === 'network' && args[1] === 'disconnect')
+    .map((args) => args.at(-1)), ['daemon-a-container', 'daemon-b-container'])
+  assert.equal(calls.filter((args) => args[0] === 'network' && args[1] === 'rm').length, 1)
 })
 
 test('distributed failover mock route calls the configured shell tool with the intended command', () => {

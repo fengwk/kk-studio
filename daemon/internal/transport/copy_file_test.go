@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -97,6 +98,7 @@ func TestCopyUploadLostReceiptIsReconciledByQuery(t *testing.T) {
 	apiUploadContent := []byte("upload helper round trip")
 	apiUploadDigest := sha256.Sum256(apiUploadContent)
 	apiUploadGrant := &copyGrant{ExecutionID: uuid.New(), TurnID: uuid.New(), OperationID: uuid.New(), Mode: "upload", Path: filepath.Join(t.TempDir(), "api-upload.bin")}
+	var writeOpens, statusOpens atomic.Int32
 	go func() {
 		for {
 			incoming, err := daemon.AcceptStream(ctx)
@@ -105,6 +107,14 @@ func TestCopyUploadLostReceiptIsReconciledByQuery(t *testing.T) {
 			}
 			var request copyFileOpen
 			if decodeCopyOpen(incoming.Params(), &request) {
+				if request.OperationID == grant.OperationID {
+					switch request.Mode {
+					case "upload":
+						writeOpens.Add(1)
+					case "status":
+						statusOpens.Add(1)
+					}
+				}
 				if request.OperationID == apiUploadGrant.OperationID {
 					go serveCopyFile(ctx, incoming, apiUploadGrant, manager)
 					continue
@@ -163,6 +173,12 @@ func TestCopyUploadLostReceiptIsReconciledByQuery(t *testing.T) {
 	status, err := QueryCopy(ctx, client, grant.OperationID)
 	if err != nil || status != temp.CopyComplete {
 		t.Fatalf("query status = %q, %v", status, err)
+	}
+	if got := writeOpens.Load(); got != 1 {
+		t.Fatalf("write OPEN count after receipt loss = %d, want 1", got)
+	}
+	if got := statusOpens.Load(); got != 1 {
+		t.Fatalf("status-only OPEN count after receipt loss = %d, want 1", got)
 	}
 	actual, err := os.ReadFile(path)
 	if err != nil || string(actual) != string(content) {
