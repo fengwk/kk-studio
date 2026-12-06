@@ -75,7 +75,7 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
     tool: {},
     aiRuntime: { retryBaseDelayMillis: '2500', modelHttpRetryStatusCodes: [] },
     environment: {},
-    backendNetwork: { proxyUrl: null, noProxyHosts: '', allowedPrivateDestinations: [] },
+    backendNetwork: { proxyUrl: null, noProxyHosts: '', allowedPrivateDestinations: '127.0.0.1' },
     storageMedia: {
       uploadExpiresSeconds: '3600',
       s3PresignDefaultExpiresSeconds: '900',
@@ -94,7 +94,7 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
   const mutationError = new Error('synthetic update failure')
   let puts = 0
   const ctx = {
-    async call(method, path) {
+    async call(method, path, body) {
       if (path === '/api/platform/settings/image-input') {
         assert.equal(method, 'GET')
         return { json: { maxImagesPerRequest: before.storageMedia.maxImagesPerRequest } }
@@ -103,6 +103,7 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
       if (method === 'GET') return { json: structuredClone(before) }
       assert.equal(method, 'PUT')
       puts++
+      assert.equal(body.backendNetwork.allowedPrivateDestinations, before.backendNetwork.allowedPrivateDestinations)
       throw mutationError
     },
   }

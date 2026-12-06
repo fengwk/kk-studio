@@ -169,7 +169,7 @@ registerCase({
   id: 'environment.bind_code_install_scripts',
   level: 'L1',
   title: 'Environment 绑定码签发与按 OS 安装指引',
-  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 5 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version，不返回注册令牌）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS，返回 UTF-8 纯文本安装指引并打印 kk-cli daemon bind --studio <origin> --env <uuid>，不包含绑定码、配置或凭据；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；同码重放返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
+  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 5 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version，不返回注册令牌）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS，返回 UTF-8 纯文本安装指引并打印 kk-cli daemon bind --studio <origin> --env <uuid>，不包含绑定码、配置或凭据；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
   async run(ctx) {
     const name = `e2e-bind-code-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -178,7 +178,7 @@ registerCase({
     assert(environmentId, 'created environment must have id')
     assertDaemonConfig(created.daemonConfig)
     assert(!Object.hasOwn(created, 'registrationToken'), 'environment create must not return a registration token')
-    let version = String(created.version)
+    const version = String(created.version)
     const environmentPath = `/api/platform/environments/${encodeURIComponent(environmentId)}`
     const origin = new URL(ctx.baseUrl).origin
 
@@ -215,7 +215,21 @@ registerCase({
       }
 
       assert(typeof created.name === 'string' && created.name.length > 0, 'created Environment must include its name')
-      const bindRequest = { environmentId, bindCode: issued.code }
+      // Replace a still-pending code, then redeem only the replacement.
+      const { json: secondCode, headers: secondHeaders } = await ctx.call(
+        'POST',
+        `${environmentPath}/bind-codes`,
+        { expectedVersion: version },
+      )
+      assertNoStore(secondHeaders, 'replacement bind code')
+      assert(typeof secondCode.code === 'string' && secondCode.code.length > 0 && secondCode.code !== issued.code, 'reissue must replace the pending code')
+      assertExpiresNearFiveMinutes(secondCode.expiresAt, Date.now())
+      await expectProblem(
+        () => ctx.callAnonymous('POST', '/api/daemon/bind', { environmentId, bindCode: issued.code }),
+        { status: 401, code: 'BIND_CODE_INVALID' },
+      )
+
+      const bindRequest = { environmentId, bindCode: secondCode.code }
       const { status: bindStatus, json: bound, headers: bindResponseHeaders } = await ctx.callAnonymous(
         'POST',
         '/api/daemon/bind',
@@ -236,14 +250,8 @@ registerCase({
         { status: 401, code: 'BIND_CODE_INVALID' },
       )
 
-      const { json: secondCode, headers: secondHeaders } = await ctx.call(
-        'POST',
-        `${environmentPath}/bind-codes`,
-        { expectedVersion: version },
-      )
-      assertNoStore(secondHeaders, 'replacement bind code')
-      assert(typeof secondCode.code === 'string' && secondCode.code.length > 0 && secondCode.code !== issued.code, 'reissue must replace the pending code')
-      assertExpiresNearFiveMinutes(secondCode.expiresAt, Date.now())
+      const { json: afterBind } = await ctx.call('GET', environmentPath)
+      assert(BigInt(afterBind.version) === BigInt(version) + 1n, 'only successful redemption advances the environment version')
 
       for (const operatingSystem of ['linux', 'macos', 'windows']) {
         const { json: script, headers } = await ctx.call(

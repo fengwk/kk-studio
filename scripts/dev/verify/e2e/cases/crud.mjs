@@ -566,7 +566,7 @@ registerCase({
   id: 'crud.agent.subagent_reference_lifecycle',
   level: 'L1',
   title: 'Agent subagent UUID 引用与删除保护',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；创建 parent 引用 child 后 child DELETE => 409 in_use；PUT parent 移除引用后 child 可硬删除',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；创建 parent 引用 child 后 child DELETE => 409 conflict + RESOURCE_IN_USE；PUT parent 移除引用后 child 可硬删除',
   async run(ctx) {
     const model = await firstModel(ctx)
     const suffix = cid().slice(0, 8)
@@ -625,7 +625,7 @@ registerCase({
             'DELETE',
             `/api/platform/agents/${encodeURIComponent(child.name)}?expectedVersion=${encodeURIComponent(child.version)}`,
           ),
-        { status: 409, code: 'in_use', messageIncludes: /referenced by another Agent as a subagent/i },
+        { status: 409, code: 'conflict', reason: 'RESOURCE_IN_USE', messageIncludes: /referenced by another Agent as a subagent/i },
       )
       parent = (
           await ctx.call(
