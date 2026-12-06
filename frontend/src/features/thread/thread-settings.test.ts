@@ -15,7 +15,6 @@ function draftWith(
   return {
     agentName: 'assistant',
     execution: createBuiltinExecution('MiniMax', 'default'),
-    environmentName: null,
     yoloEnabled: false,
     ...overrides,
   }
@@ -46,11 +45,10 @@ describe('BranchDraft conversion and equality', () => {
     }
   }
 
-  it('converts current branch settings without a persisted environment selection', () => {
+  it('converts current branch settings and runtime policy', () => {
     expect(branchDraftFromBranchSettings(createSettings(), true)).toEqual({
       agentName: 'assistant',
       execution: createBuiltinExecution('MiniMax', 'default'),
-      environmentName: null,
       yoloEnabled: true,
     })
   })
@@ -59,21 +57,18 @@ describe('BranchDraft conversion and equality', () => {
     expect(branchDraftsEqual(draftWith({ agentName: 'a' }), draftWith({ agentName: 'a' }))).toBe(true)
     expect(branchDraftsEqual(draftWith({ agentName: 'a' }), draftWith({ agentName: 'b' }))).toBe(false)
     expect(branchDraftsEqual(draftWith({ yoloEnabled: true }), draftWith({ yoloEnabled: false }))).toBe(false)
-    expect(branchDraftsEqual(draftWith({ environmentName: 'env-1' }), draftWith({ environmentName: 'env-1' }))).toBe(true)
-    expect(branchDraftsEqual(draftWith({ environmentName: 'env-1' }), draftWith({ environmentName: 'env-2' }))).toBe(false)
   })
 })
 
 describe('projectPendingTarget setting projection', () => {
-  it('projects queued execution selections in sequence order while preserving agent and environment', () => {
-    const base = draftWith({ environmentName: 'local-only' })
+  it('projects queued execution selections in sequence order while preserving the agent', () => {
+    const base = draftWith()
     const projected = projectPendingTarget(base, [
       queuedSettingCommand('2', 'SET_EXECUTION', { execution: createBuiltinExecution('Newer', null) }),
       queuedSettingCommand('1', 'SET_EXECUTION', { execution: createBuiltinExecution('Other', 'v2') }),
     ])
     expect(projected.agentName).toBe(base.agentName)
     expect(projected.execution).toEqual(createBuiltinExecution('Newer', null))
-    expect(projected.environmentName).toBe(base.environmentName)
   })
 
   it('ignores non-settings and non-queued commands while keeping base values', () => {

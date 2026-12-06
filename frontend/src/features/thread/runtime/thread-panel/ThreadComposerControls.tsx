@@ -13,10 +13,7 @@ import type {
   ThreadComposerSettingsInput,
 } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 import {
-  environmentItemId,
-  environmentOptions,
   menuItems,
-  NO_ENVIRONMENT_ITEM_ID,
   usableModels,
   variantIds,
   type SelectableItem,
@@ -60,20 +57,16 @@ export function ThreadComposerControls({
 
   const models = settings.models
   const modelSelection = settings.modelSelection
-  const environmentNames = useMemo(() => environmentOptions(settings), [settings])
   const selectableModels = useMemo(() => usableModels(models), [models])
   const currentModel = models.find((model) => model.name === modelSelection?.modelName)
   const variantTarget = variantModel ?? currentModel ?? null
-  const defaultEnvironmentLabel = settings.defaultEnvironmentLabel
   const items = useMemo<SelectableItem[]>(() => menuItems({
     menu,
-    environmentNames,
-    defaultEnvironmentLabel,
     models: selectableModels,
     query,
     variantTarget,
     t,
-  }), [defaultEnvironmentLabel, environmentNames, menu, query, selectableModels, t, variantTarget])
+  }), [menu, query, selectableModels, t, variantTarget])
 
   useMenuOpenEffect({
     menu,
@@ -113,18 +106,6 @@ export function ThreadComposerControls({
     }
     if (menu === 'permission') {
       settings.onYoloChange(id === 'yolo')
-      onMenuChange(null, true)
-      return
-    }
-    if (menu === 'environment') {
-      const selectedName = environmentNames.find((name) => environmentItemId(name) === id)
-      if (id === NO_ENVIRONMENT_ITEM_ID) {
-        settings.onEnvironmentChange(null)
-      } else if (selectedName != null) {
-        settings.onEnvironmentChange(selectedName)
-      } else {
-        return
-      }
       onMenuChange(null, true)
       return
     }
@@ -200,15 +181,10 @@ export function ThreadComposerControls({
     setActiveId(items[nextIndex]?.id ?? '')
   }
 
-  /** 当前生效项：permission/environment/model/variant 各自比对真实选择。 */
+  /** 当前生效项：permission/model/variant 各自比对真实选择。 */
   function isCurrentItem(itemId: string): boolean {
     if (menu === 'permission') {
       return itemId === (settings.yoloEnabled ? 'yolo' : 'default')
-    }
-    if (menu === 'environment') {
-      return (itemId === NO_ENVIRONMENT_ITEM_ID && settings.environmentName == null)
-        || (settings.environmentName != null
-          && itemId === environmentItemId(settings.environmentName))
     }
     if (menu === 'model') {
       return itemId === modelSelection?.modelName
@@ -243,7 +219,6 @@ export function ThreadComposerControls({
               placeholder: t('ai.runtime.composer.modelSearchPlaceholder'),
             }
             : null}
-          hint={menu === 'environment' ? settings.environmentSwitchNotice ?? null : null}
           currentOf={isCurrentItem}
           listRef={listRef}
           searchRef={searchRef}
@@ -261,7 +236,7 @@ export function ThreadComposerControls({
   )
 }
 
-/** 三个触发按钮：Permission、Environment、Model/Variant。 */
+/** Composer 控件行提供权限与模型/Variant 菜单。 */
 function modelLabelOf(
   settings: ThreadComposerSettingsInput,
   t: (key: TranslationKey) => string,
@@ -279,8 +254,6 @@ function menuListLabel(
   switch (menu) {
     case 'permission':
       return t('ai.runtime.composer.permissionOptions')
-    case 'environment':
-      return t('ai.runtime.composer.environmentOptions')
     case 'variant':
       return t('ai.runtime.composer.variantOptions')
     default:

@@ -31,6 +31,9 @@ const tempUpload: TempAttachmentUpload = async (_operationId, file, onProgress) 
   if (file.name === 'expired.txt') {
     throw new TempFileError('EXPIRED')
   }
+  if (file.name === 'preview.svg') {
+    return '00000000-0000-0000-0000-000000000002'
+  }
   throw new Error(`Unexpected test file: ${file.name}`)
 }
 

@@ -6,20 +6,15 @@ export function isImageTier(value: unknown): value is ImageInputTier {
   return value === '720P' || value === '1080P' || value === 'ORIGINAL'
 }
 
-function isEnvironmentName(value: unknown): value is string | null {
-  return value === null || (typeof value === 'string' && value.length > 0 && value.length <= 64
-    && value === value.trim() && !value.includes('/'))
-}
-
 function isExecutionSelection(value: unknown) {
   return isRecord(value) && hasExactKeys(value, ['driver', 'settings'])
     && nonBlank(value.driver) && isRecord(value.settings)
 }
 
 export function isBranchDraft(value: unknown): value is BranchDraft {
-  return isRecord(value) && hasExactKeys(value, ['agentName', 'execution', 'environmentName', 'yoloEnabled'])
+  return isRecord(value) && hasExactKeys(value, ['agentName', 'execution', 'yoloEnabled'])
     && nonBlank(value.agentName) && isExecutionSelection(value.execution)
-    && isEnvironmentName(value.environmentName) && typeof value.yoloEnabled === 'boolean'
+    && typeof value.yoloEnabled === 'boolean'
 }
 
 export function isComposerPart(value: unknown): value is ComposerPart {

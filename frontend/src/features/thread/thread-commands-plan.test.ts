@@ -44,7 +44,6 @@ function draftOf(overrides: Partial<BranchDraft> = {}): BranchDraft {
   return {
     agentName: 'assistant',
     execution: createBuiltinExecution('MiniMax', 'default'),
-    environmentName: null,
     yoloEnabled: false,
     ...overrides,
   }

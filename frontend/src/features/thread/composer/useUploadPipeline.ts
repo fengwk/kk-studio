@@ -1,6 +1,5 @@
 import { useCallback, useRef, type MutableRefObject } from 'react'
 import {
-  createPreviewUrl,
   isAmbiguousUploadOutcome,
   revokePreviewUrl,
   type AttachmentUpload,
@@ -19,7 +18,7 @@ import { readOriginalImageMetadata } from '@/shared/lib/image-metadata'
 
 export interface UploadPipelineOptions {
   registry: UploadRegistry
-  service: StorageService
+  service?: StorageService
   hashFile: HashFile
   keepRetryableFailures: boolean
   modelName?: string
@@ -162,6 +161,7 @@ export function useUploadPipeline({ registry, service, hashFile, keepRetryableFa
 
   const runPipeline = useCallback(
     async (record: AttachmentUpload, file: File) => {
+      if (!service) return
       const localId = record.localId
       const capturedScope = scopeRef.current
       const capturedGeneration = generationRef.current
@@ -184,12 +184,7 @@ export function useUploadPipeline({ registry, service, hashFile, keepRetryableFa
             return
           }
           uploadRecord = { ...record, ...imageMetadata }
-          revokePreviewUrl(localId, previewUrlsRef.current)
-          const previewUrl = createPreviewUrl(uploadFile)
-          if (previewUrl) {
-            previewUrlsRef.current.set(localId, previewUrl)
-          }
-          patchUpload(localId, { ...imageMetadata, previewUrl, progress: 0.1 })
+          patchUpload(localId, { ...imageMetadata, progress: 0.1 })
         }
         const sha256 = uploadRecord.sha256 ?? (await hashFile(uploadFile, controller?.signal))
         if (!active()) {
@@ -279,6 +274,7 @@ export function useUploadPipeline({ registry, service, hashFile, keepRetryableFa
 
   const retryUpload = useCallback(
     async (target: string | AttachmentUpload) => {
+      if (!service) return
       const localId = typeof target === 'string' ? target : target.localId
       const capturedScope = scopeRef.current
       const capturedGeneration = generationRef.current

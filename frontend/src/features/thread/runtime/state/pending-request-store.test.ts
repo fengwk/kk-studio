@@ -39,7 +39,6 @@ describe('pending-request-store', () => {
     targetDraft: {
       agentName: 'assistant',
       execution: createBuiltinExecution('MiniMax', 'default'),
-      environmentName: null,
       yoloEnabled: false,
     },
     localDraft: [

@@ -42,6 +42,7 @@ export interface ThreadComposerProps {
   commands?: ThreadCommand[]
   historicalUserMessages?: readonly (string | ComposerHistoryMessage)[]
   queuedUserMessages?: readonly (string | ComposerHistoryMessage)[]
+  /** 仅显式注入共享存储时启用直传；会话 Composer 不注入。 */
   storageService?: StorageService
   hashFile?: HashFile
   tempUpload?: TempAttachmentUpload | null

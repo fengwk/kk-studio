@@ -1,9 +1,5 @@
 import { useEffect } from 'react'
-import {
-  environmentItemId,
-  NO_ENVIRONMENT_ITEM_ID,
-  variantIds,
-} from '@/features/thread/runtime/thread-panel/composer-control-menus'
+import { variantIds } from '@/features/thread/runtime/thread-panel/composer-control-menus'
 import type {
   ThreadComposerControlMenu,
   ThreadComposerModelOption,
@@ -44,12 +40,6 @@ export function useMenuOpenEffect({
     }
     if (menu === 'permission') {
       setActiveId(settings.yoloEnabled ? 'yolo' : 'default')
-    } else if (menu === 'environment') {
-      setActiveId(
-        settings.environmentName == null
-          ? NO_ENVIRONMENT_ITEM_ID
-          : environmentItemId(settings.environmentName),
-      )
     } else if (menu === 'model') {
       setActiveId(currentModel?.name ?? '')
     } else {
@@ -79,7 +69,6 @@ export function useMenuOpenEffect({
     setActiveId,
     setQuery,
     setVariantModel,
-    settings.environmentName,
     settings.yoloEnabled,
     variantTarget,
   ])

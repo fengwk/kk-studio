@@ -35,11 +35,8 @@ function createSettings(overrides: Partial<ThreadComposerSettingsInput> = {}): T
     modelSelection: { modelName: 'MiniMax', variant: 'default' },
     models: MODELS,
     yoloEnabled: false,
-    environmentName: null,
-    environments: [],
     onModelChange: vi.fn(),
     onYoloChange: vi.fn(),
-    onEnvironmentChange: vi.fn(),
     ...overrides,
   }
 }
@@ -445,119 +442,11 @@ describe('ThreadComposerControls menu switching', () => {
   })
 })
 
-describe('ThreadComposerControls environment menu', () => {
-  /** Composer does not expose an environment-setting trigger; environment is read-only here. */
-  it('does not render an environment setting trigger for either environment value', () => {
-    const noneView = renderOpen(null, createSettings({ environmentName: null }))
+describe('ThreadComposerControls settings', () => {
+  /** Session placement is fixed outside the Composer; no Environment setting trigger is exposed. */
+  it('does not render an environment setting trigger', () => {
+    renderOpen(null, createSettings())
     expect(screen.queryByRole('button', { name: '环境' })).not.toBeInTheDocument()
-    noneView.unmount()
-
-    renderOpen(null, createSettings({ environmentName: 'dev-cluster' }))
-    expect(screen.queryByRole('button', { name: '环境' })).not.toBeInTheDocument()
-  })
-
-  /** 测试意图：验证环境下拉选项第一项为 None，之后为去重环境名；孤立环境名（orphan）仍然展示。 */
-  it('renders None as first option, followed by environments, and preserves orphan environmentName', () => {
-    renderOpen(
-      'environment',
-      createSettings({
-        environmentName: 'orphan-env',
-        environments: [{ name: 'dev-cluster' }, { name: 'prod-box' }, { name: 'dev-cluster' }],
-      }),
-    )
-
-    const listbox = screen.getByRole('listbox', { name: '环境选项' })
-    const options = within(listbox).getAllByRole('option')
-    expect(options.map((opt) => opt.textContent)).toEqual([
-      '无',
-      'dev-cluster',
-      'prod-box',
-      'orphan-env',
-    ])
-  })
-
-  /** 测试意图：验证选择严格保留环境名称，即使名称与内部“无环境”标记相似；只有 None 传 null。 */
-  it('calls onEnvironmentChange with name or null on option selection', async () => {
-    const user = userEvent.setup()
-    const onEnvironmentChange = vi.fn()
-    const onMenuChange = vi.fn()
-
-    render(
-      <ThreadComposerControls
-        settings={createSettings({
-          environmentName: 'dev-cluster',
-          environments: [
-            { name: 'dev-cluster' },
-            { name: 'prod-box' },
-            { name: '__none__' },
-          ],
-          onEnvironmentChange,
-        })}
-        menu="environment"
-        disabled={false}
-        onMenuChange={onMenuChange}
-      />,
-    )
-
-    const listbox = screen.getByRole('listbox', { name: '环境选项' })
-    await user.click(within(listbox).getByRole('option', { name: 'prod-box' }))
-    expect(onEnvironmentChange).toHaveBeenCalledWith('prod-box')
-    expect(onMenuChange).toHaveBeenCalledWith(null, true)
-
-    await user.click(within(listbox).getByRole('option', { name: '__none__' }))
-    expect(onEnvironmentChange).toHaveBeenCalledWith('__none__')
-
-    // 选择 None 时传 null
-    await user.click(within(listbox).getByRole('option', { name: '无' }))
-    expect(onEnvironmentChange).toHaveBeenCalledWith(null)
-  })
-
-  /** 测试意图：执行根有运行中的子代理时，环境菜单提示切换同样生效；其他菜单不携带该提示。 */
-  it('renders the environment switch notice only inside the environment menu', () => {
-    const notice = '切换对正在运行的子 Agent 同样生效'
-    const environment = renderOpen('environment', createSettings({ environmentSwitchNotice: notice }))
-    expect(screen.getByText(notice)).toHaveAttribute('role', 'status')
-    environment.unmount()
-
-    const permission = renderOpen('permission', createSettings({ environmentSwitchNotice: notice }))
-    expect(screen.queryByText(notice)).toBeNull()
-    permission.unmount()
-
-    renderOpen('environment', createSettings())
-    expect(screen.queryByText(notice)).toBeNull()
-  })
-
-  /** 测试意图：验证 ArrowDown 与 Enter 键盘快捷键在环境菜单中的导航与选中行为。 */
-  it('supports keyboard navigation and Escape dismissal in environment menu', async () => {
-    const user = userEvent.setup()
-    const onEnvironmentChange = vi.fn()
-    const onMenuChange = vi.fn()
-
-    render(
-      <ThreadComposerControls
-        settings={createSettings({
-          environmentName: null,
-          environments: [{ name: 'env-1' }],
-          onEnvironmentChange,
-        })}
-        menu="environment"
-        disabled={false}
-        onMenuChange={onMenuChange}
-      />,
-    )
-
-    const listbox = screen.getByRole('listbox', { name: '环境选项' })
-    listbox.focus()
-
-    // 默认高亮 None；向下键移动到 env-1 并回车选中
-    await user.keyboard('{ArrowDown}')
-    await user.keyboard('{Enter}')
-    expect(onEnvironmentChange).toHaveBeenCalledWith('env-1')
-    expect(onMenuChange).toHaveBeenCalledWith(null, true)
-
-    // 按 Escape 键直接关闭菜单
-    await user.keyboard('{Escape}')
-    expect(onMenuChange).toHaveBeenCalledWith(null, true)
   })
 
   it('omits the draft status chip and only renders the pending settings status chip', () => {

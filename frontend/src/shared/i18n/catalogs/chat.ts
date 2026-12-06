@@ -77,14 +77,6 @@ export const chatCatalog = {
     'en-US': 'YOLO',
     'zh-CN': 'YOLO',
   },
-  'ai.runtime.composer.environmentOptions': {
-    'en-US': 'Environment options',
-    'zh-CN': '环境选项',
-  },
-  'ai.runtime.composer.environmentNone': {
-    'en-US': 'None',
-    'zh-CN': '无',
-  },
   'ai.runtime.composer.model': {
     'en-US': 'Model',
     'zh-CN': '模型',
@@ -140,6 +132,10 @@ export const chatCatalog = {
   'ai.runtime.composer.uploadFailed': {
     'en-US': 'Upload failed',
     'zh-CN': '上传失败',
+  },
+  'ai.runtime.composer.uploadPlacementUnavailable': {
+    'en-US': 'The session’s Environment is unavailable for uploads',
+    'zh-CN': '会话的 Environment 暂不可上传附件',
   },
   'ai.runtime.composer.uploadFailedDetail': {
     'en-US': 'Upload failed for {{name}}: {{reason}}',
