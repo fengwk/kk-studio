@@ -217,7 +217,14 @@ class PostgresqlLocalTurnStorageTest {
     seedRoute(jdbc, env, node, daemon, generation);
     var fixture = seedLocalTurn(store, env, turnId);
     var runtime = runtime(store, node);
-    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {});
+    var journal =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node,
+            ignored -> {},
+            (execution, cut) -> {
+              throw new AssertionError("Unexpected handoff");
+            });
     var route = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
