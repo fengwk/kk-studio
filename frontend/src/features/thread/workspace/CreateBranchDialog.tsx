@@ -72,11 +72,11 @@ export function CreateBranchDialog({
     && create.error.status >= 400
     && create.error.status < 500
   const frozen = create.isError && !isFourHundredError ? create.variables : undefined
-  const knownConflict = isConflictReason(create.error, 'THREAD_NAME_EXISTS')
+  const knownConflict = isConflictReason(create.error, 'THREAD_NAME_CONFLICT')
   const error = frozen
     ? t('workspace.createOutcomeUnknown')
     : knownConflict
-      ? t('ai.chat.branch.nameConflict')
+      ? t('ai.runtime.branch.nameConflict')
       : create.error ? apiErrorDetail(create.error) ?? create.error.message : null
   const disabled = create.isPending || frozen != null
 
@@ -107,10 +107,9 @@ export function CreateBranchDialog({
     })
   }
 
-  return <Dialog className="turn-cut-dialog" ariaLabelledBy={`${inputId}-title`}
+  return <Dialog title={t('ai.runtime.branch.createBranch')}
     onClose={onClose} pending={create.isPending} initialFocusSelector="input">
-    <form className="turn-cut-form" onSubmit={submit}>
-      <h2 id={`${inputId}-title`}>{t('ai.runtime.branch.createBranch')}</h2>
+    <form className="modal-body turn-cut-form" onSubmit={submit}>
       <div className="turn-cut-field">
         <FieldLabel htmlFor={`${inputId}-name`} required>{t('ai.runtime.branch.branchName')}</FieldLabel>
         <TextInput ref={nameRef} id={`${inputId}-name`} value={name} required disabled={disabled}
@@ -122,7 +121,7 @@ export function CreateBranchDialog({
       </div>
       <div className="turn-cut-field">
         <FieldLabel htmlFor={`${inputId}-agent`} required>{t('ai.runtime.draft.agent')}</FieldLabel>
-        <Select id={`${inputId}-agent`} value={selectedAgentId} options={agentOptions}
+        <Select id={`${inputId}-agent`} aria-label={t('ai.runtime.draft.agent')} value={selectedAgentId} options={agentOptions}
           onChange={(value) => {
             setSelectedAgentId(value)
             clearRejectedError()

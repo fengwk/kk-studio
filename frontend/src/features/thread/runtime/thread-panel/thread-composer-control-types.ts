@@ -36,6 +36,9 @@ export interface ThreadComposerSettingsInput {
   modelSelection: ThreadComposerModelSelection | null
   models: readonly ThreadComposerModelOption[]
   yoloEnabled: boolean
+  showPermission?: boolean
+  showModel?: boolean
+  showImageTiers?: boolean
   environmentName: string | null
   defaultEnvironmentLabel?: string
   environments: readonly ThreadComposerEnvironmentOption[]

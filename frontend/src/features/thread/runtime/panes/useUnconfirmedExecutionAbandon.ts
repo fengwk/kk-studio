@@ -36,12 +36,14 @@ export function useUnconfirmedExecutionAbandon({
   expectedVersion,
   executionControl,
   executions,
+  abandonableExecutionId,
 }: {
   threadId: string
   rootThreadId: string
   expectedVersion: string
   executionControl: ThreadExecutionControl
   executions: readonly UnconfirmedExecution[]
+  abandonableExecutionId?: string
 }) {
   const { t } = useI18n()
   const queryClient = useQueryClient()
@@ -52,7 +54,7 @@ export function useUnconfirmedExecutionAbandon({
   const inFlightRef = useRef(false)
   const pending = pendingExecutionId != null
   // RUNNABLE 只展示退出待确认原因与既有 Stop 入口；放弃确认只在 STOPPED 后开放。
-  const canAbandon = executionControl === 'STOPPED'
+  const canAbandon = executionControl === 'STOPPED' && abandonableExecutionId != null
 
   // 快照更新（真实退出 ACK 或其它标签页放弃）后，已消失的执行不能继续弹窗。
   useEffect(() => {
@@ -82,7 +84,8 @@ export function useUnconfirmedExecutionAbandon({
   }
 
   async function confirmAbandon(): Promise<void> {
-    if (target == null || inFlightRef.current) {
+    if (!canAbandon || target?.executionId !== abandonableExecutionId || target == null
+      || !executions.some(item => item.executionId === target.executionId) || inFlightRef.current) {
       return
     }
     const executionId = target.executionId

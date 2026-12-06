@@ -1,10 +1,13 @@
 import { createContext, useContext } from 'react'
 
-/** The callback receives the visible turn's exact TURN_END entry ID. */
-type EntryForkRequest = ((endEntryId: string) => void) | null
+/** Actions receive the visible turn's exact TURN_END entry ID. */
+type EntryCutActions = {
+  branch: (endEntryId: string) => void
+  fork: (endEntryId: string) => void
+}
 
-export const EntryForkContext = createContext<EntryForkRequest>(null)
+export const EntryCutContext = createContext<EntryCutActions | null>(null)
 
-export function useEntryForkRequest(): EntryForkRequest {
-  return useContext(EntryForkContext)
+export function useEntryCutActions() {
+  return useContext(EntryCutContext)
 }

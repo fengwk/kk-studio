@@ -37,6 +37,8 @@ interface ThreadPaneActivityInput {
   onDismissActionError?: () => void
   /** EXIT_PENDING + RUNNABLE 时把“停止并处理”接到现有 Stop 流程；只读视图可不提供。 */
   onStop?: () => void
+  /** A successful Stop receipt proves ownership of this exact Local turn in this pane. */
+  confirmedStopTurnId?: string
   stopPending?: boolean
   stopPhase?: StopOperationPhase
   widgets?: ReactNode
@@ -102,7 +104,8 @@ export function ThreadPane({
     input: t('ai.runtime.tool.input'),
     'exit-confirmation': projection.thread?.executionControl === 'STOPPED'
       ? t('ai.runtime.stop.exitPending')
-      : t('ai.runtime.thread.exitPending'),
+      : t(unconfirmedExecutions.some(({ kind }) => kind === 'LOCAL_TURN')
+        ? 'ai.runtime.thread.localExitPending' : 'ai.runtime.thread.exitPending'),
     'async-result': t('ai.runtime.thread.status.WAITING'),
   }
   const phaseLabel = workPhase.kind === 'waiting'
@@ -145,6 +148,8 @@ export function ThreadPane({
             expectedVersion={projection.thread?.version ?? ''}
             executionControl={projection.thread?.executionControl ?? 'RUNNABLE'}
             executions={unconfirmedExecutions}
+            abandonableExecutionId={unconfirmedExecutions.find(item => item.kind === 'LOCAL_TURN'
+              && item.invocationId === activity.confirmedStopTurnId)?.executionId}
             onStop={activity.onStop}
             stopPending={activity.stopPending}
           />

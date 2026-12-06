@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { MetaMessageBlock } from '@/features/thread/runtime/thread-panel/messages/MetaMessageBlock'
-import { EntryForkContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
+import { EntryCutContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
 import type { MetaDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { setLocale } from '@/shared/i18n'
 
@@ -75,7 +75,7 @@ describe('MetaMessageBlock', () => {
       endEntryId: 'turn-end-id', createdAt: 1000,
     }
 
-    render(<EntryForkContext.Provider value={requestFork}><MetaMessageBlock message={message} /></EntryForkContext.Provider>)
+    render(<EntryCutContext.Provider value={{ fork: requestFork, branch: vi.fn() }}><MetaMessageBlock message={message} /></EntryCutContext.Provider>)
     fireEvent.click(screen.getByRole('button', { name: '从此处新建会话' }))
     expect(requestFork).toHaveBeenCalledWith('turn-end-id')
   })

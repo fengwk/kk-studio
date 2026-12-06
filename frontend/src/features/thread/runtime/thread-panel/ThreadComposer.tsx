@@ -122,7 +122,7 @@ export function ThreadComposer({
     updateImageTier,
     loadImageInputSettings,
   } = useAttachmentUploads({ storageService, hashFile, onError: handleUploadError, scope, parts, modelName, tempUpload })
-  const imageCount = countKnownImages(parts, uploads)
+  const imageCount = settings?.showImageTiers === false ? 0 : countKnownImages(parts, uploads)
   const [imageBudget, setImageBudget] = useState<{ modelName?: string; limit: number }>()
   const imageLimit = imageBudget?.modelName === modelName ? imageBudget?.limit : undefined
 
@@ -343,7 +343,7 @@ export function ThreadComposer({
         onActiveIndexChange={setActiveIndex}
         onSelect={selectCommand}
       />
-      {imageLimit !== undefined && imageCount > imageLimit ? (
+      {imageCount > 0 && imageLimit !== undefined && imageCount > imageLimit ? (
         <p className="composer-image-budget" role="status">
           {t('ai.runtime.composer.imageBudgetExceeded', { limit: imageLimit })}
         </p>

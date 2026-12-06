@@ -31,6 +31,8 @@ export function RootThreadControlArea({
   queuedMessages,
   notice,
   hidden = false,
+  interactionsEnabled = true,
+  localInteractionsOnly = false,
 }: {
   /** 执行根；null 表示尚未绑定根面板（新建草稿），不查询也不渲染交互卡片。 */
   rootThreadId: string | null
@@ -44,6 +46,8 @@ export function RootThreadControlArea({
    * （草稿、上传注册表与绑定原地保留，退出 Debug 立即恢复，不重新初始化）。
    */
   hidden?: boolean
+  interactionsEnabled?: boolean
+  localInteractionsOnly?: boolean
 }) {
   const {
     composerRef,
@@ -91,9 +95,9 @@ export function RootThreadControlArea({
       className={hidden ? 'thread-control-area debug-hidden' : 'thread-control-area'}
       inert={hidden}
     >
-      {rootThreadId == null
+      {rootThreadId == null || !interactionsEnabled
         ? null
-        : <RootInteractionList />}
+        : <RootInteractionList localOnly={localInteractionsOnly} />}
       {notice}
       <ThreadComposer
         ref={composerRef}
@@ -150,7 +154,7 @@ function composerParts(contents: DialogueContent[]) {
  * 只在全局待处理页与工具状态行呈现。过滤后仍保留 `loadMore`，避免首页只有环境等待时
  * 把后续页的人工等待一并藏起来。
  */
-export function RootInteractionList() {
+export function RootInteractionList({ localOnly = false }: { localOnly?: boolean } = {}) {
   const { t } = useI18n()
   const interactions = useRootInteractions()
   if (interactions == null) {
@@ -167,7 +171,7 @@ export function RootInteractionList() {
     removeItem,
   } = interactions
 
-  const manualItems = manualInteractions(items)
+  const manualItems = manualInteractions(items).filter(item => !localOnly || item.type === 'LOCAL_QUESTION')
   if (manualItems.length === 0 && !isError && !hasMore) {
     return null
   }

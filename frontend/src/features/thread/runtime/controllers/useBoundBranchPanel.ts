@@ -210,6 +210,7 @@ export function useBoundBranchPanel({
         parts,
         agentId: selectedAgentId,
         activeTurnId,
+        explicitAgent: boundBranchState.selectedAgentId != null,
       })
     },
     [selectedAgentId, boundBranchState, boundThread, effectiveBase],
@@ -442,8 +443,8 @@ export function useBoundBranchPanel({
     selectModel,
     selectAgent: (agentId: string) => {
       const agent = agents.find(({ id }) => id === agentId)
-      if (!agent || !boundBranchState || agentId === boundBranchState.selectedAgentId) return
-      const draft = { ...boundBranchState.draft, agentName: agent.name, execution: boundBranchState.base.execution }
+      if (!agent || !boundBranchState || agentId === selectedAgentId) return
+      const draft = { ...boundBranchState.draft, agentName: agent.name, execution: { driver: agent.driver, settings: {} } }
       draftRef.current = draft
       setBranchState((current) => current?.threadId === threadId
         ? { ...current, draft, selectedAgentId: agent.id } : current)

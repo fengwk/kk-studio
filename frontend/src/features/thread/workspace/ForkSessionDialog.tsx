@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
-import { isAbsoluteSessionCwd } from '@/features/workspace/session-creation'
-import { listChatSpaceEnvironments, listChatSpaces } from '@/features/workspace/workspace-api'
+import { useAccount } from '@/features/account/account-context'
 import { workspaceKeys } from '@/features/workspace/queries'
 import { ApiError, apiErrorDetail, request } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceForksRequest } from '@/shared/api/generated/contracts'
@@ -32,6 +31,7 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const inputId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const cache = useQueryClient()
+  const { user } = useAccount()
   const [name, setName] = useState(title)
   const [targetSpaceId, setTargetSpaceId] = useState(space.id)
   const [environmentId, setEnvironmentId] = useState(placement.environmentId)
@@ -40,20 +40,18 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const [frozen, setFrozen] = useState<{ body: ChatSpaceForksRequest; key: string; targetSpace: ChatSpaceDTO }>()
   const normalizedTitle = normalizeThreadName(name)
   const spaces = useQuery({
-    queryKey: ['chat-spaces', 'fork-targets'],
-    queryFn: ({ signal }) => listChatSpaces(signal),
-    enabled: true,
+    queryKey: workspaceKeys.spaces(user?.id ?? ''),
+    queryFn: ({ signal }) => request('GET /api/chat-spaces', {}, { signal }),
   })
   const targetSpaces = useMemo(() => {
     const active = (spaces.data ?? []).filter(item => item.archivedAt == null)
     if (!active.some(item => item.id === space.id)) active.unshift(space)
     return active
   }, [space, spaces.data])
-  const targetSpace = targetSpaces.find(item => item.id === targetSpaceId) ?? space
+  const targetSpace = targetSpaces.find(item => item.id === targetSpaceId)
   const environments = useQuery({
     queryKey: [...workspaceKeys.space(targetSpaceId), 'environments'],
-    queryFn: ({ signal }) => listChatSpaceEnvironments(targetSpaceId, signal),
-    enabled: Boolean(targetSpaceId),
+    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId: targetSpaceId } }, { signal }),
   })
   const onlineEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.online), [environments.data])
   const mutation = useMutation({
@@ -75,28 +73,29 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
     }
   }, [environmentId, onlineEnvironments, space.id, targetSpaceId])
 
-  const error = frozen ? t('workspace.createOutcomeUnknown')
+  const error = frozen && !mutation.isPending ? t('workspace.createOutcomeUnknown')
     : mutation.error ? apiErrorDetail(mutation.error) ?? mutation.error.message
       : null
-  const canCreate = normalizedTitle != null && (!hasUnsent || continueWithoutDraft)
-    && Boolean(environmentId) && isAbsoluteSessionCwd(cwd.trim())
-    && onlineEnvironments.some(item => item.id === environmentId)
+  const needsDraftConfirmation = hasUnsent && targetSpaceId === space.id
+  const absoluteCwd = /^(\/|[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(cwd.trim())
+  const invalidCwd = cwd.trim() !== '' && !absoluteCwd
+  const canCreate = targetSpace != null && normalizedTitle != null && (!needsDraftConfirmation || continueWithoutDraft)
+    && absoluteCwd && onlineEnvironments.some(item => item.id === environmentId)
   const disabled = mutation.isPending || frozen != null
 
   function changeTargetSpace(id: string) {
     if (id === targetSpaceId) return
     setTargetSpaceId(id)
-    setEnvironmentId('')
-    setCwd('/')
+    setEnvironmentId(id === space.id ? placement.environmentId : '')
+    setCwd(id === space.id ? placement.cwd : '')
+    setContinueWithoutDraft(false)
     mutation.reset()
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (mutation.isPending) return
-    if (!frozen && !isAbsoluteSessionCwd(cwd.trim())) return
-    if (!frozen && !environmentId) return
-    const attempt = frozen ?? (canCreate && normalizedTitle ? {
+    const attempt = frozen ?? (canCreate && normalizedTitle && targetSpace ? {
       body: {
         sourceSessionId, sourceThreadId, turnEndEntryId, title: normalizedTitle,
         environmentId, cwd: cwd.trim(),
@@ -112,10 +111,9 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const spaceOptions = targetSpaces.map(item => ({ value: item.id, label: item.title }))
   const environmentOptions = onlineEnvironments.map(item => ({ value: item.id, label: item.name }))
 
-  return <Dialog className="turn-cut-dialog" ariaLabelledBy={`${inputId}-title`}
+  return <Dialog title={t('ai.chat.branch.forkSession')}
     onClose={onClose} pending={mutation.isPending} initialFocusSelector="input">
-    <form className="turn-cut-form" onSubmit={submit}>
-      <h2 id={`${inputId}-title`}>{t('ai.chat.branch.forkSession')}</h2>
+    <form className="modal-body turn-cut-form" onSubmit={submit}>
       <div className="turn-cut-field">
         <FieldLabel htmlFor={inputId}>{t('ai.runtime.branch.sessionName')}</FieldLabel>
         <TextInput ref={inputRef} id={inputId} value={name} required disabled={disabled}
@@ -137,13 +135,13 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
       <div className="turn-cut-field">
         <FieldLabel htmlFor={`${inputId}-cwd`}>{t('ai.runtime.branch.forkCwd')}</FieldLabel>
         <TextInput id={`${inputId}-cwd`} value={cwd} disabled={disabled} placeholder="/path/to/project"
-          aria-invalid={!isAbsoluteSessionCwd(cwd.trim())}
-          aria-describedby={!isAbsoluteSessionCwd(cwd.trim()) ? `${inputId}-cwd-error` : undefined}
+          aria-invalid={invalidCwd}
+          aria-describedby={invalidCwd ? `${inputId}-cwd-error` : undefined}
           onChange={event => setCwd(event.target.value)} />
-        {!isAbsoluteSessionCwd(cwd.trim()) && <FieldError id={`${inputId}-cwd-error`}>{t('workspace.sessionAbsoluteCwd')}</FieldError>}
+        {invalidCwd && <FieldError id={`${inputId}-cwd-error`}>{t('workspace.sessionAbsoluteCwd')}</FieldError>}
       </div>
       <p className="workspace-space-hint">{t('ai.runtime.branch.yoloStartsOff')}</p>
-      {hasUnsent && <Checkbox checked={continueWithoutDraft} onChange={setContinueWithoutDraft}
+      {needsDraftConfirmation && <Checkbox checked={continueWithoutDraft} onChange={setContinueWithoutDraft}
         disabled={disabled} label={t('ai.runtime.branch.continueWithoutDraft')} />}
       {spaces.isError && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
       {environments.isError && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
