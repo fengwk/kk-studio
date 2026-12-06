@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -102,6 +103,7 @@ public final class HarnessRuntime {
   private final ManualCompactionControl manualCompactionControl;
   private final ThreadSnapshotReader snapshotReader;
   private final ThreadTreeProjector treeProjector;
+  private final ThreadStatusReader statusReader;
   private final ExecutionExitAbandonment exitAbandonment;
   private final InteractionPages interactionPages;
   private final Consumer<UUID> driverExecutionCanceller;
@@ -126,7 +128,8 @@ public final class HarnessRuntime {
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
     this.acceptCommandsControl = new AcceptCommandsControl(store, driverRegistry);
     this.snapshotReader = new ThreadSnapshotReader(driverRegistry);
-    this.treeProjector = new ThreadTreeProjector(store, driverRegistry);
+    this.statusReader = new ThreadStatusReader(driverRegistry);
+    this.treeProjector = new ThreadTreeProjector(store, statusReader);
     this.exitAbandonment = new ExecutionExitAbandonment(store);
     this.interactionPages = new InteractionPages(store);
     this.stopControl = new StopControl(store, driverRegistry);
@@ -465,6 +468,33 @@ public final class HarnessRuntime {
   /** 用同一个不取领域锁的只读快照，读取目标 Thread 所属执行树的窄摘要。 */
   public List<ThreadTreeNode> getThreadTree(UUID threadId) {
     return treeProjector.project(threadId);
+  }
+
+  /** Reads the named Threads in order and in one read snapshot, without locks or history slices. */
+  public List<ThreadStatus> getThreadStatuses(Collection<UUID> threadIds) {
+    List<UUID> ids = List.copyOf(threadIds);
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    return store.readSnapshot(
+        tx -> {
+          List<ThreadStatus> statuses = new ArrayList<>(ids.size());
+          for (UUID id : ids) {
+            ThreadState thread =
+                tx.threads()
+                    .find(id)
+                    .orElseThrow(
+                        () ->
+                            DomainException.notFound("thread", "thread " + id + " does not exist"));
+            var current = statusReader.read(tx, thread);
+            statuses.add(
+                new ThreadStatus(
+                    thread,
+                    current.runtimeStatus(),
+                    TurnIdentity.active(thread, current.entryState(), current.queued())));
+          }
+          return List.copyOf(statuses);
+        });
   }
 
   /**

@@ -57,17 +57,25 @@ select pg_temp.assert_true('exact V1 public table inventory',
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
 
--- The Actor lookup uses an expression key and must keep cancelled commands out of its index.
-select pg_temp.assert_true('actor activity partial expression indexes',
-    (select count(*) = 2 and bool_and(i.indisvalid and i.indnkeyatts = 1 and
-        pg_get_indexdef(i.indexrelid, 1, true) = '(payload #>> ''{identity,actorId}''::text[])')
-     from pg_index i
-     where (i.indexrelid, i.indrelid, pg_get_expr(i.indpred, i.indrelid)) in (
+-- Match the leading expression, lookup order and partial predicates used by the Status view.
+select pg_temp.assert_true('actor activity and turn outcome partial indexes',
+    (select count(*) = 3 and bool_and(i.indisvalid and
+        pg_get_expr(i.indpred, i.indrelid) = expected.predicate and
+        (select array_agg(pg_get_indexdef(i.indexrelid, key_no, true) order by key_no)
+         from generate_series(1, i.indnkeyatts) key_no) = expected.keys and
+        (i.indnkeyatts <> 3 or (i.indoption[2] & 1) = 1))
+     from (values
         ('idx_harness_entry_turn_actor'::regclass, 'harness_entry'::regclass,
-            '((entry_type)::text = ''TURN_START''::text)'),
+            '((entry_type)::text = ''TURN_START''::text)',
+            array['(payload #>> ''{identity,actorId}''::text[])',
+                  '(payload #>> ''{ownerThreadId}''::text[])', 'entry_seq']),
+        ('idx_harness_entry_turn_end_start'::regclass, 'harness_entry'::regclass,
+            '((entry_type)::text = ''TURN_END''::text)',
+            array['(payload #>> ''{turnStartEntryId}''::text[])', 'session_id']),
         ('idx_harness_thread_command_actor'::regclass, 'harness_thread_command'::regclass,
-            '(cancelled_at IS NULL)')
-     )));
+            '(cancelled_at IS NULL)', array['(payload #>> ''{identity,actorId}''::text[])'])
+     ) expected(index_id, table_id, predicate, keys)
+     join pg_index i on i.indexrelid = expected.index_id and i.indrelid = expected.table_id));
 
 insert into studio_user (id, username, password_hash, role) values
     (pg_temp.uid(1), 'probe-owner', 'not-a-real-hash', 'USER'),

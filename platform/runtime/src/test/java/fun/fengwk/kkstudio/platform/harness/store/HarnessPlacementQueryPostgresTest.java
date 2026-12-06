@@ -99,9 +99,7 @@ class HarnessPlacementQueryPostgresTest {
   }
 
   private List<UUID> recentIds(UUID actor, int limit) {
-    return query.recentActorThreads(actor, limit).stream()
-        .map(HarnessPlacementQuery.ActorThread::id)
-        .toList();
+    return query.recentActorThreads(actor, limit);
   }
 
   private UUID sessionOf(UUID thread) {

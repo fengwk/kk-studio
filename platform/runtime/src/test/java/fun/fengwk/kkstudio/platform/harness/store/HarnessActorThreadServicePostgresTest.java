@@ -1,0 +1,389 @@
+package fun.fengwk.kkstudio.platform.harness.store;
+
+import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinRegistry;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantErrorPayload;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.rootEntry;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessActorThreadDTO;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessActorThreadService;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+class HarnessActorThreadServicePostgresTest {
+  private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
+  private static final String HASH = "a".repeat(64);
+  private final UUID actor = UUID.randomUUID();
+  private final UUID other = UUID.randomUUID();
+  private HarnessStore store;
+  private HarnessRuntime runtime;
+  private HarnessActorThreadService service;
+  private TransactionTemplate reads;
+  private ChatSpaceAccess access;
+
+  @BeforeEach
+  void setUp() {
+    store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    var dataSource = PostgresqlHarnessStoreFixture.dataSource();
+    var placement = new HarnessPlacementQuery(JdbcClient.create(dataSource));
+    runtime =
+        new HarnessRuntime(
+            store, builtinRegistry(store, (thread, session, path, prep) -> null), () -> null);
+    access = mock(ChatSpaceAccess.class);
+    when(access.visiblePlacement(eq(actor), eq(ItemKind.SESSION), any()))
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), UUID.randomUUID(), "/")));
+    service =
+        new HarnessActorThreadService(runtime, placement, new HarnessVisibility(access, placement));
+    reads = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+    reads.setReadOnly(true);
+    reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+  }
+
+  /** Exercise the real PostgreSQL runtime facts in the same read-only snapshot as visibility. */
+  @Test
+  void projectsRuntimeStatusAndActiveActorLikeFullSnapshots() {
+    var queued = newRoot(1);
+    queue(queued.id(), actor, 1);
+    var running = newRoot(2);
+    openTurn(running.id(), actor, 2);
+    queue(running.id(), other, 2);
+    var continuation = newRoot(3);
+    closeTurn(continuation.id(), actor, 3, TurnEndOutcome.COMPLETED, true);
+    var waiting = newRoot(4);
+    closeTurn(waiting.id(), actor, 4, TurnEndOutcome.FAILED, false);
+    addWaitingChild(waiting);
+    var exitPending = newRoot(5);
+    closeTurn(exitPending.id(), actor, 5, TurnEndOutcome.FAILED, false);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(exitPending.id()).orElseThrow();
+          tx.exits()
+              .register(
+                  new ExecutionExitFact(
+                      UUID.randomUUID(),
+                      exitPending.id(),
+                      UUID.randomUUID(),
+                      1,
+                      UUID.randomUUID(),
+                      ExecutionExitKind.DRIVER,
+                      null,
+                      null,
+                      ExecutionExitState.UNCONFIRMED,
+                      T0,
+                      null,
+                      null));
+          return null;
+        });
+    var stopped = newRoot(6);
+    openTurn(stopped.id(), actor, 6);
+    runtime.stop(new StopCommand(stopped.id(), UUID.randomUUID(), 1));
+
+    var rows = list();
+    assertStatus(rows, queued.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
+    assertStatus(rows, running.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
+    assertStatus(rows, continuation.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
+    assertStatus(rows, waiting.id(), ThreadRuntimeStatus.WAITING, "RUNNING", null);
+    assertStatus(rows, exitPending.id(), ThreadRuntimeStatus.EXIT_PENDING, "RUNNING", null);
+    assertStatus(rows, stopped.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", null);
+  }
+
+  /** Only an ended turn by the requesting Actor and owned by the named Thread can fail its row. */
+  @Test
+  void isolatesPersonalOutcomesFromLaterActorsAndInheritedHistory() {
+    var source = newRoot(1);
+    UUID cut = closeTurn(source.id(), actor, 1, TurnEndOutcome.FAILED, false);
+    closeTurn(source.id(), other, 2, TurnEndOutcome.COMPLETED, false);
+    var branch = runtime.createIdleBranch(source.id(), cut, new UUID(0, 2), "Branch");
+    openTurn(branch.id(), actor, 3); // Candidate with no owned closed turn yet.
+    openTurn(source.id(), actor, 3); // An open turn must not hide the previous failure.
+    var success = newRoot(3);
+    closeTurn(success.id(), actor, 1, TurnEndOutcome.FAILED, false);
+    closeTurn(success.id(), actor, 4, TurnEndOutcome.COMPLETED, false);
+    closeTurn(success.id(), other, 5, TurnEndOutcome.FAILED, false);
+    openTurn(success.id(), actor, 6); // Skip this unclosed turn when selecting the outcome.
+
+    var rows = list();
+    assertStatus(rows, source.id(), ThreadRuntimeStatus.IDLE, "FAILED", actor);
+    assertStatus(rows, branch.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", actor);
+    assertStatus(rows, success.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", actor);
+  }
+
+  /**
+   * A hidden candidate consumes its place in the first 50; the next candidate is not backfilled.
+   */
+  @Test
+  void filtersVisibilityAfterStableTruncation() {
+    for (int id = 52; id > 0; id--) {
+      var root = newRoot(id);
+      queue(root.id(), actor, id == 52 ? 2 : 1);
+      if (id == 52) {
+        when(access.visiblePlacement(actor, ItemKind.SESSION, root.sessionId()))
+            .thenReturn(Optional.empty());
+      }
+    }
+    var rows = list();
+    assertEquals(49, rows.size());
+    for (int i = 0; i < rows.size(); i++) {
+      assertEquals(new UUID(0, i + 1).toString(), rows.get(i).getThreadId());
+    }
+  }
+
+  private List<HarnessActorThreadDTO> list() {
+    return reads.execute(
+        ignored -> service.list(new StudioPrincipal(actor, "actor", StudioRole.USER)));
+  }
+
+  private void assertStatus(
+      List<HarnessActorThreadDTO> rows,
+      UUID thread,
+      ThreadRuntimeStatus runtimeStatus,
+      String status,
+      UUID currentActor) {
+    var full = runtime.getThreadSnapshot(thread);
+    assertEquals(runtimeStatus, full.runtimeStatus());
+    var fullIdentity = TurnIdentity.active(full.thread(), full.entryState(), full.queuedCommands());
+    assertEquals(currentActor, fullIdentity == null ? null : fullIdentity.actorId());
+    var light = runtime.getThreadStatuses(List.of(thread)).getFirst();
+    assertEquals(full.thread(), light.thread());
+    assertEquals(full.runtimeStatus(), light.runtimeStatus());
+    assertEquals(fullIdentity, light.activeTurn());
+    var row =
+        rows.stream()
+            .filter(item -> item.getThreadId().equals(thread.toString()))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(status, row.getStatus());
+    assertEquals(currentActor == null ? null : currentActor.toString(), row.getCurrentActorId());
+    assertEquals(full.thread().headEntryId().toString(), row.getHeadEntryId());
+    assertEquals(full.thread().version(), row.getVersion());
+    assertEquals(full.thread().updatedAt(), row.getUpdatedAt());
+  }
+
+  private ThreadState newRoot(int id) {
+    return store.transaction(
+        tx -> {
+          UUID thread = new UUID(0, id);
+          UUID sessionId = tx.nextId();
+          UUID head = tx.nextId();
+          tx.sessions().insert(session(sessionId));
+          tx.entries().insert(rootEntry(head, sessionId));
+          var root = thread(thread, sessionId, head, null);
+          tx.threads().insert(root);
+          return root;
+        });
+  }
+
+  private UUID openTurn(UUID threadId, UUID user, int second) {
+    return store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(threadId).orElseThrow();
+          Instant at = T0.plusSeconds(second);
+          if (at.isBefore(thread.updatedAt())) {
+            at = thread.updatedAt();
+          }
+          UUID start = start(tx, thread, user, at);
+          UUID head = append(tx, thread, start, at, userMessagePayload());
+          tx.threads().update(thread.advanceHead(head, at));
+          return head;
+        });
+  }
+
+  private UUID closeTurn(
+      UUID threadId, UUID user, int second, TurnEndOutcome outcome, boolean continues) {
+    return store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(threadId).orElseThrow();
+          Instant at = T0.plusSeconds(second);
+          UUID start = start(tx, thread, user, at);
+          boolean failed = outcome == TurnEndOutcome.FAILED;
+          UUID input = append(tx, thread, start, at, userMessagePayload());
+          UUID reply =
+              append(tx, thread, input, at, failed ? assistantErrorPayload() : assistantPayload());
+          UUID end =
+              append(
+                  tx,
+                  thread,
+                  reply,
+                  at,
+                  new TurnEndPayload(
+                      start, outcome, continues, failed ? TurnEndReason.TURN_FAILED : null, null));
+          tx.threads().update(thread.advanceHead(end, at));
+          return end;
+        });
+  }
+
+  private UUID start(HarnessStore.Transaction tx, ThreadState thread, UUID user, Instant at) {
+    UUID start = tx.nextId();
+    var identity = identity(user, start, thread.headEntryId());
+    tx.entries()
+        .insert(
+            new Entry(
+                start,
+                thread.sessionId(),
+                thread.headEntryId(),
+                new TurnStartPayload(
+                    TurnStartReason.INPUT,
+                    branchSettings(),
+                    thread.id(),
+                    100_000,
+                    16_384,
+                    null,
+                    null,
+                    null,
+                    identity),
+                at));
+    return start;
+  }
+
+  private void queue(UUID threadId, UUID user, int second) {
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(threadId).orElseThrow();
+          Instant at = T0.plusSeconds(second);
+          tx.threads().update(thread.reserveCommandSequences(1, at));
+          var message = ((MessagePayload) userMessagePayload()).message();
+          tx.commands()
+              .insert(
+                  List.of(
+                      new ThreadCommand(
+                          threadId,
+                          thread.nextCommandSequence(),
+                          new UserMessageCommandPayload(
+                              message, identity(user, tx.nextId(), thread.headEntryId()), null),
+                          tx.nextId(),
+                          HASH,
+                          null,
+                          null,
+                          null,
+                          at)));
+          return null;
+        });
+  }
+
+  private void addWaitingChild(ThreadState parent) {
+    UUID child =
+        store.transaction(
+            tx -> {
+              UUID childId = tx.nextId();
+              tx.threads()
+                  .insert(thread(childId, parent.sessionId(), parent.headEntryId(), parent.id()));
+              return childId;
+            });
+    queue(child, actor, 4);
+    store.transaction(
+        tx -> {
+          tx.threads().lockTree(parent.id());
+          tx.threads().lock(parent.id()).orElseThrow();
+          tx.threads().lock(child).orElseThrow();
+          tx.joins()
+              .insert(
+                  new ThreadJoin(
+                      tx.nextId(),
+                      HASH,
+                      parent.id(),
+                      child,
+                      1,
+                      "child-agent",
+                      null,
+                      0,
+                      null,
+                      null,
+                      null,
+                      T0,
+                      T0,
+                      JoinDelivery.NOTIFY_PARENT,
+                      null));
+          return null;
+        });
+  }
+
+  private static ThreadState thread(UUID id, UUID session, UUID head, UUID parent) {
+    return new ThreadState(
+        id,
+        session,
+        parent,
+        head,
+        HASH,
+        "Thread " + id,
+        parent == null ? id : parent,
+        false,
+        parent == null ? ThreadKind.USER : ThreadKind.SUBAGENT,
+        ThreadConstraints.NONE,
+        ThreadExecutionControl.RUNNABLE,
+        0,
+        1,
+        0,
+        T0,
+        T0);
+  }
+
+  private static UUID append(
+      HarnessStore.Transaction tx,
+      ThreadState thread,
+      UUID parent,
+      Instant at,
+      EntryPayload payload) {
+    UUID id = tx.nextId();
+    tx.entries().insert(new Entry(id, thread.sessionId(), parent, payload, at));
+    return id;
+  }
+
+  private static TurnIdentity identity(UUID user, UUID turn, UUID head) {
+    return new TurnIdentity(
+        turn,
+        user,
+        new TurnIdentity.AgentSnapshot(
+            UUID.randomUUID(), user, "1", "builtin", branchSettings(), "{}"),
+        null,
+        "TEST",
+        head);
+  }
+}

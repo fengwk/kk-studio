@@ -499,6 +499,7 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_entry_parent",
             "idx_harness_entry_session_seq",
             "idx_harness_entry_turn_actor",
+            "idx_harness_entry_turn_end_start",
             "idx_harness_execution_exit_invocation",
             "idx_harness_execution_exit_parent",
             "idx_harness_execution_exit_thread",

@@ -41,7 +41,7 @@
 
 Harness 命令保留序号与幂等键，`submitted_by` 留存账号；纯内部命令可空。允许的命令类型为 `USER_MESSAGE`、`CUSTOM_MESSAGE`、`SET_EXECUTION`、`NOTIFICATION`。Entry JSON 由 Harness 编解码器维护：`TURN_START` 保存或引用冻结的接受快照，`MESSAGE` 可携带 `injectedContext` 和 `NativeToolCall`。`TURN_END` 的 `STOPPED` 结果以 `reason=USER_STOP` 记录用户显式停止，以 `reason=ACCESS_REVOKED` 记录平台撤销访问资格触发的系统停止；两者均保留关闭请求 ID，其他回合结局沿用各自 reason 约束。`entry_seq` 用于按追加顺序分页，不是业务身份。
 
-状态视图按 `payload #>> '{identity,actorId}'` 查找活动。`idx_harness_entry_turn_actor` 只索引 `TURN_START`；`idx_harness_thread_command_actor` 索引未取消的命令（包括已应用的命令）。归属以载荷中的持久回合身份为准，而非 `submitted_by`。
+状态视图按 `payload #>> '{identity,actorId}'` 查找活动。`idx_harness_thread_command_actor` 索引未取消的命令（包括已应用的命令）；归属以载荷中的持久回合身份为准，而非 `submitted_by`。`idx_harness_entry_turn_actor` 只索引 `TURN_START`，按 Actor、`ownerThreadId` 和 `entry_seq` 倒序定位 Thread 自己的回合；`idx_harness_entry_turn_end_start` 按 `turnStartEntryId` 和 `session_id` 定点读取相应 `TURN_END`。
 
 - `local_thread_binding` 以 `thread_id` 为主键，随 Thread 删除；记录 `(thread_id, actor_user_id, agent_id, environment_id, cwd, runtime, config_fingerprint, last_head_entry_id)`、`native_session_id` 与 `last_context_hash`。两个哈希是小写十六进制 SHA-256，历史 head 与 Thread 同 Session。记录的资产 ID 是复用快照，不授予权限。
 - `local_turn_execution.id` 是稳定 `turnId`，对应 Work `('LOCAL_TURN', id)`。`session_id` 将 Thread 和起止 Entry 约束到同一 Session。`frozen_plan` 是不可变计划；`start_state` 为 `READY`、`STARTING`、`ACCEPTED`。首次启动准入从 `READY` 进入 `STARTING` 时冻结原 `daemon_instance_id`、`route_generation`，后续对账沿用原身份。`native_session_id` 可稍后填入；UUID `stream_epoch` 与非负 `event_cursor` 成对保存。逻辑终态 `SUCCEEDED`、`FAILED`、`CANCELLED`、`UNKNOWN` 与 `turn_end_entry_id` 一起提交。

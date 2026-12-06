@@ -4,11 +4,14 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,10 +28,8 @@ public class HarnessPlacementQuery {
 
   public record PublicThread(UUID id, UUID sessionId, UUID rootId, String title, long version) {}
 
-  public record ActorThread(UUID id, UUID sessionId, String title) {}
-
   /** Recent user execution roots with a durable turn identity attributable to this Actor. */
-  public List<ActorThread> recentActorThreads(UUID actorId, int limit) {
+  public List<UUID> recentActorThreads(UUID actorId, int limit) {
     return jdbc.sql(
             """
         with activity as (
@@ -45,29 +46,65 @@ public class HarnessPlacementQuery {
             and c.payload #>> '{identity,actorId}' = cast(:actor as text)
           group by c.thread_id
         )
-        select t.id, t.session_id, t.name as title
+        select t.id
         from activity a
         cross join lateral (
           -- One primary-key lookup per activity group; do not scan the Thread table.
-          select id, session_id, name, kind, parent_thread_id, root_thread_id
+          select id, session_id, kind, parent_thread_id, root_thread_id
           from harness_thread where id = a.thread_id
           limit 1
         ) t
         where t.kind = 'USER' and t.parent_thread_id is null and t.id = t.root_thread_id
           and (a.session_id is null or a.session_id = t.session_id)
-        group by t.id, t.session_id, t.name
+        group by t.id
         order by max(a.last_activity) desc, t.id
         limit :limit
         """)
         .param("actor", actorId)
         .param("limit", limit)
-        .query(
-            (rs, row) ->
-                new ActorThread(
-                    rs.getObject("id", UUID.class),
-                    rs.getObject("session_id", UUID.class),
-                    rs.getString("title")))
+        .query(UUID.class)
         .list();
+  }
+
+  /** Latest closed turn owned by each named Thread and attributable to this Actor. */
+  public Map<UUID, TurnEndOutcome> latestOwnedTurnOutcomes(
+      UUID actorId, Collection<UUID> threadIds) {
+    if (threadIds.isEmpty()) {
+      return Map.of();
+    }
+    return jdbc.sql(
+            """
+        select t.id, latest.outcome
+        from harness_thread t
+        cross join lateral (
+          select e.payload ->> 'outcome' as outcome
+          from harness_entry s
+          join lateral (
+            select payload from harness_entry
+            where entry_type = 'TURN_END' and payload #>> '{turnStartEntryId}' = cast(s.id as text)
+              and session_id = s.session_id
+            limit 1
+          ) e on true
+          where s.session_id = t.session_id and s.entry_type = 'TURN_START'
+            and s.payload #>> '{identity,actorId}' = cast(:actor as text)
+            and s.payload #>> '{ownerThreadId}' = cast(t.id as text)
+          order by s.entry_seq desc
+          limit 1
+        ) latest
+        where t.id in (:ids)
+        """)
+        .param("actor", actorId)
+        .param("ids", threadIds)
+        .query(
+            rs -> {
+              Map<UUID, TurnEndOutcome> outcomes = new HashMap<>();
+              while (rs.next()) {
+                outcomes.put(
+                    rs.getObject("id", UUID.class),
+                    TurnEndOutcome.valueOf(rs.getString("outcome")));
+              }
+              return Map.copyOf(outcomes);
+            });
   }
 
   public record ThreadRoot(UUID threadId, UUID rootId, UUID sessionId, ThreadKind kind) {}
