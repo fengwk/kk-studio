@@ -8,8 +8,8 @@ import {
 const source = {
   kind: 'WORKSPACE' as const,
   id: 'space-1',
-  title: 'Workspace',
-  link: '/workspaces/space-1',
+  title: 'Space',
+  link: '/spaces/space-1',
 }
 
 const input: InteractionDTO = {

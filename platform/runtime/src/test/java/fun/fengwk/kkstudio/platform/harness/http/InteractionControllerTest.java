@@ -72,7 +72,7 @@ class InteractionControllerTest {
     InteractionSourceDTO source = new InteractionSourceDTO();
     source.setKind("WORKSPACE");
     source.setId("workspace-1");
-    source.setLink("/workspaces/workspace-1");
+    source.setLink("/spaces/workspace-1");
     page.setItems(
         List.of(
             new InteractionDTO.Input(
@@ -101,7 +101,7 @@ class InteractionControllerTest {
         .andExpect(jsonPath("$.items[0].toolInvocationId").value(INVOCATION.toString()))
         .andExpect(jsonPath("$.items[0].threadId").value(THREAD.toString()))
         .andExpect(jsonPath("$.items[0].source.kind").value("WORKSPACE"))
-        .andExpect(jsonPath("$.items[0].source.link").value("/workspaces/workspace-1"))
+        .andExpect(jsonPath("$.items[0].source.link").value("/spaces/workspace-1"))
         .andExpect(jsonPath("$.items[0].owner").doesNotExist())
         .andExpect(jsonPath("$.items[0].argumentsJson").value("{\"questions\":[]}"))
         .andExpect(jsonPath("$.items[0].createdAt").hasJsonPath())

@@ -53,10 +53,10 @@ function transform(x, y, width = 100, height = 80) {
 
 /** 创建空画布并验证 ChatSpace 创建回执与 Canvas 文档。 */
 export async function createCanvas(ctx, title) {
-  const workspaceId = await ctx.createSpace(`e2e-space-${cid().slice(0, 8)}`)
-  const tree = (await apiRequest(ctx, 'GET', `/api/chat-spaces/${workspaceId}/tree`)).json
+  const spaceId = await ctx.createSpace(`e2e-space-${cid().slice(0, 8)}`)
+  const tree = (await apiRequest(ctx, 'GET', `/api/chat-spaces/${spaceId}/tree`)).json
   const groupId = tree.groups.find((group) => group.parentId == null)?.id ?? null
-  const created = await apiRequest(ctx, 'POST', `/api/chat-spaces/${workspaceId}/canvases`, {
+  const created = await apiRequest(ctx, 'POST', `/api/chat-spaces/${spaceId}/canvases`, {
     groupId,
     title,
     expectedTreeVersion: tree.treeVersion,
@@ -419,7 +419,7 @@ registerCase({
       JSON.stringify(cleared.groups),
     )
 
-    // Canvas discovery is scoped to its owning Workspace tree.
+    // Canvas discovery is scoped to its owning ChatSpace tree.
   },
 })
 

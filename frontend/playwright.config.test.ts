@@ -148,9 +148,9 @@ describe('browser test collection coverage and exclusivity', () => {
     for (const file of allTestFiles) {
       const cases = report.suites.filter((suite) => suite.file === file).flatMap(collectSpecs)
       if (file === 'ide-pane.pw.ts') {
-        const isWorkspacePane = (spec: JSONReportSpec) => spec.tags.includes('workspace-pane')
-        expect(projectsFor(cases.filter(isWorkspacePane))).toEqual(['pane'])
-        expect(projectsFor(cases.filter((spec) => !isWorkspacePane(spec)))).toEqual(['layout'])
+        const isChatSpacePane = (spec: JSONReportSpec) => spec.tags.includes('chat-space-pane')
+        expect(projectsFor(cases.filter(isChatSpacePane))).toEqual(['pane'])
+        expect(projectsFor(cases.filter((spec) => !isChatSpacePane(spec)))).toEqual(['layout'])
       } else if (layoutFiles.includes(file)) {
         expect(projectsFor(cases), file).toEqual(['layout'])
       } else {

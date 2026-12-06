@@ -1,6 +1,7 @@
 import { expect, test, type Page } from './fixture'
 import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
+import { createApplicationEventsMuxPeer } from './application-events-mux'
 
 const URL = '/browser-tests/ide-pane-harness.html'
 const ENV = 'a1000000-0000-4000-8000-000000000001'
@@ -37,24 +38,28 @@ async function mockIde(page: Page, options: {
   let connections = 0
   let usage: Record<string, unknown>[] = []
   let pendingIntents = new Map<string, { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }>()
-  let activeSocket: { send: (data: string) => void } | null = null
+  let activeSend: ((frame: unknown) => void) | null = null
   const adminRequests: string[] = []
   let nextPutFailure = options.failNextPut
-  await page.routeWebSocket(/\/ws\/events$/, (socket) => {
+  await page.routeWebSocket('**/ws/client', socket => {
     const connectionId = `f1000000-0000-4000-8000-${String(++connections).padStart(12, '0')}`
-    let connected = false
-    pendingIntents = new Map()
-    activeSocket = socket
-    socket.onMessage((raw) => {
-      const message = JSON.parse(String(raw))
-      if (!connected) {
-        connected = true
-        socket.send(JSON.stringify({ type: 'connected', eventNodeId: NODE, connectionId, heartbeatIntervalMillis: '20000' }))
+    let initialized = false
+    createApplicationEventsMuxPeer(socket, (message, send) => {
+      activeSend = send
+      if (!initialized) {
+        initialized = true
+        pendingIntents = new Map()
       }
       if (message.type === 'subscribe') {
-        socket.send(JSON.stringify({ type: 'subscribed', resource: message.resource, cursor: '0' }))
+        const resource = message.resource as { kind?: string }
+        const cursor = resource.kind === 'chat-space-tree' ? '1' : '0'
+        send({ type: 'subscribed', resource, cursor })
+        if (resource.kind === 'chat-space-tree') {
+          send({ type: 'event', resource, name: 'snapshot', cursor, data: { treeVersion: cursor, groups: [], items: [] } })
+        }
       } else if (message.type === 'ide-use') {
-        usage = message.views
+        const incomingUsage = message.views as Record<string, unknown>[]
+        usage = incomingUsage
         const nextPending = new Map<string, { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }>()
         const intents: Array<{ viewId: string; claimId: string; intentRevision: string }> = []
         for (const item of usage) {
@@ -69,9 +74,9 @@ async function mockIde(page: Page, options: {
           }
         }
         pendingIntents = nextPending
-        socket.send(JSON.stringify({ type: 'ide-use-accepted', revision: message.revision, intents }))
+        send({ type: 'ide-use-accepted', revision: message.revision, intents })
       }
-    })
+    }, { eventNodeId: NODE, connectionId })
   })
   await page.route('**/api/**', async (route) => {
     const request = route.request()
@@ -288,12 +293,12 @@ async function mockIde(page: Page, options: {
     closeResults,
     adminRequests,
     emitEnvironmentsChanged: () => {
-      activeSocket?.send(JSON.stringify({
+      activeSend?.({
         type: 'event',
         resource: { kind: 'environments' },
         name: 'changed',
         data: {},
-      }))
+      })
     },
   }
 }
@@ -402,11 +407,14 @@ test('keeps the iframe Document across split, swap, fullscreen, narrow hiding, a
   await check()
 })
 
-test('blocks editor input during membership recheck without reloading the iframe', { tag: '@workspace-pane' }, async ({ page }) => {
-  const space = { id: '10000000-0000-4000-8000-000000000001', title: 'IDE workspace', version: '1', treeVersion: '1' }
+test('blocks editor input during membership recheck without reloading the iframe', { tag: '@chat-space-pane' }, async ({ page, context }) => {
+  const space = { id: '10000000-0000-4000-8000-000000000001', title: 'IDE space', version: '1', treeVersion: '1' }
+  await context.route('**/spaces/*', async route => {
+    const entry = await route.fetch({ url: new globalThis.URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
+    await route.fulfill({ response: entry })
+  })
   const mock = await mockIde(page)
   await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
-  await page.route(`**/api/chat-spaces/${space.id}/tree`, route => route.fulfill({ json: { treeVersion: '1', groups: [], items: [] } }))
   await page.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   let holdMembership = false
   let verifyMembership!: () => void
@@ -415,8 +423,8 @@ test('blocks editor input during membership recheck without reloading the iframe
     if (holdMembership) await verification
     await route.fulfill({ json: [space] })
   })
-  await page.goto(`${URL}?workspace=${space.id}`)
-  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
+  await page.goto(`/spaces/${space.id}`)
+  await page.getByRole('button', { name: /Open VS Code in local-node|在 local-node 打开 VS Code/ }).click()
   const frame = page.getByTestId('ide-iframe')
   const editor = frame.contentFrame().getByRole('textbox', { name: 'Editor' })
   await editor.fill('unsaved across tabs')
@@ -674,9 +682,12 @@ test('probes __ide/session, handles 503 recovery and silent POST renewal without
     sessionProbeResult: () => {
       probeAttempt += 1
       if (probeAttempt === 1) {
-        return { status: 200, json: { serverTime: now, expiresAt: now + 5 * 60_000 + 50 } }
+        return { status: 200, json: { serverTime: now, expiresAt: now + 12 * 3600_000 } }
       }
       if (probeAttempt === 2) {
+        return { status: 200, json: { serverTime: now, expiresAt: now + 5 * 60_000 - 50 } }
+      }
+      if (probeAttempt === 3) {
         return { status: 409, json: { status: 409, code: 'conflict' } }
       }
       return { status: 200, json: { serverTime: now, expiresAt: now + 12 * 3600_000 } }
@@ -687,7 +698,7 @@ test('probes __ide/session, handles 503 recovery and silent POST renewal without
         return { status: 503, json: { status: 503, reason: 'DAEMON_NOT_READY' } }
       }
       if (renewAttempt === 2) {
-        return { status: 200, json: { serverTime: now + 100, expiresAt: now + 5 * 60_000 + 350 } }
+        return { status: 200, json: { serverTime: now + 100, expiresAt: now + 100 + 2_000 } }
       }
       return { status: 401, json: { status: 401, code: 'unauthorized' } }
     },
@@ -696,8 +707,17 @@ test('probes __ide/session, handles 503 recovery and silent POST renewal without
   const frame = await openIde(page)
   const checkHostUnchanged = await stableHost(page)
   await frame.contentFrame().getByRole('textbox').fill('unsaved before 503')
+  await expect(frame).toHaveAttribute('data-ready', 'true')
+  await expect.poll(() => mock.sessionProbes.length).toBe(1)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect.poll(() => mock.sessionProbes.length).toBe(2)
 
-  // First scheduled POST hits 503 -> preserves iframe & state, shows 503 waiting banner
+  // Re-probing after the workbench is ready produces a 503 renewal without a load/timer race.
   await expect(page.getByTestId('ide-cookie-unavailable')).toBeVisible()
   expect(mock.sessionRenews).toHaveLength(1)
   await checkHostUnchanged()

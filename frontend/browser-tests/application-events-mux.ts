@@ -4,12 +4,22 @@ import { ErrorCode, MuxSession, type MuxIncomingStream } from '../src/platform/m
 
 type ApplicationEvent = { type?: string; resource?: unknown; [key: string]: unknown }
 type EventHandler = (frame: ApplicationEvent, send: (frame: unknown) => void) => void
+type ConnectedIdentity = { eventNodeId: string; connectionId: string }
+
+const DEFAULT_CONNECTED_IDENTITY: ConnectedIdentity = {
+  eventNodeId: 'b0000000-0000-4000-8000-000000000001',
+  connectionId: 'b0000000-0000-4000-8000-000000000002',
+}
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
 /** Responds to browser Mux events streams while keeping the existing JSON event contract. */
-export function createApplicationEventsMuxPeer(socket: WebSocketRoute, onEvent?: EventHandler): void {
+export function createApplicationEventsMuxPeer(
+  socket: WebSocketRoute,
+  onEvent?: EventHandler,
+  connectedIdentity: ConnectedIdentity = DEFAULT_CONNECTED_IDENTITY,
+): void {
   let eventsOpened = false
   const session = new MuxSession({
     send: record => socket.send(Buffer.from(record)),
@@ -33,8 +43,7 @@ export function createApplicationEventsMuxPeer(socket: WebSocketRoute, onEvent?:
       }
       send({
         type: 'connected',
-        eventNodeId: 'b0000000-0000-4000-8000-000000000001',
-        connectionId: 'b0000000-0000-4000-8000-000000000002',
+        ...connectedIdentity,
         heartbeatIntervalMillis: '20000',
       })
       void readEvents(stream, frame => {

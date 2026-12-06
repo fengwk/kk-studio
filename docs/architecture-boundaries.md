@@ -10,7 +10,7 @@
 
 ## 切换浏览器标签会重载 IDE 文档
 
-**当前缺陷：普通标签切换不等于关闭 IDE 窗格。** [空间路由](../frontend/src/app/WorkspaceRoute.tsx#L101-L124)在页面转为隐藏时就把成员资格标记为待核验，转回可见才发起复核。[WorkspaceShell](../frontend/src/features/workspace/WorkspaceShell.tsx#L56-L71)因此把工作台放进隐藏的 React `Activity`。React 清理子组件的 Effect；[IDE renderer 的清理回调](../frontend/src/features/environment/ide/VsCodePaneRenderer.tsx#L58-L66)调用 [releaseFrame](../frontend/src/features/environment/ide/useIdeClaimReconciliation.ts#L865-L883)，清掉单次入口地址和加载状态。复核成功后，虽然还是原 view 和原 WebSocket，已没有可复用的文档入口，于是重新 `resume`、bootstrap。恢复的是原远端视图，不代表新建了 Daemon 窗口；被销毁的是浏览器 iframe 文档。
+**当前缺陷：普通标签切换不等于关闭 IDE 窗格。** [空间路由](../frontend/src/app/ChatSpaceRoute.tsx#L101-L124)在页面转为隐藏时就把成员资格标记为待核验，转回可见才发起复核。[ChatSpaceShell](../frontend/src/features/chat-space/ChatSpaceShell.tsx#L56-L71)因此把工作台放进隐藏的 React `Activity`。React 清理子组件的 Effect；[IDE renderer 的清理回调](../frontend/src/features/environment/ide/VsCodePaneRenderer.tsx#L58-L66)调用 [releaseFrame](../frontend/src/features/environment/ide/useIdeClaimReconciliation.ts#L865-L883)，清掉单次入口地址和加载状态。复核成功后，虽然还是原 view 和原 WebSocket，已没有可复用的文档入口，于是重新 `resume`、bootstrap。恢复的是原远端视图，不代表新建了 Daemon 窗口；被销毁的是浏览器 iframe 文档。
 
 在 Chromium 158 的两个真实标签页上，用当前生产前端代码和模拟 API／工作台复现：一次短暂切出切回，顶层页面导航 0 次，应用事件 WS 始终只有 1 条；原 iframe 在后台即脱离 DOM，回到前台后新增 1 次 `resume`、1 次 bootstrap，编辑器内存标记不再存在。这排除了此复现需要 Chrome 丢弃标签、cookie 到期或 Daemon 回收的解释；并未测量真实 code-server 的未保存文件是否丢失。
 

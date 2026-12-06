@@ -21,12 +21,12 @@ export function ThreadPresentationActions({ view }: { view: ThreadPresentation |
           onClick={() => view.act(view.viewKey, 'parent')}>{t('ai.runtime.childThread.back')}</Button>
         : null}
       {view.parentThreadId && view.identity
-        ? <span className="workspace-view-identity" title={view.identity}>{view.identity}</span>
+        ? <span className="chat-space-view-identity" title={view.identity}>{view.identity}</span>
         : null}
       {subagentThreadId ? (
         <>
           {/* 只展示前 8 位：完整 ID 留在悬停提示与复制目标里，路由不受影响。 */}
-          <span className="workspace-view-short-id" title={subagentThreadId}>
+          <span className="chat-space-view-short-id" title={subagentThreadId}>
             {subagentThreadId.slice(0, 8)}
           </span>
           <CopyTextButton

@@ -34,7 +34,7 @@ import {
   waitForQuiescentThread,
 } from './lib/harness.mjs'
 import { cid, httpJson, HttpError, loginStudio } from './lib/http.mjs'
-import { resolveSessionPlacement, UI_LABELS } from './ui/workspace-helpers.mjs'
+import { resolveSessionPlacement, UI_LABELS } from './ui/chat-space-helpers.mjs'
 import { waitForSettledAssistantText } from './ui/assertions.mjs'
 import { runComposerMatrix } from './ui/composer-matrix.mjs'
 import { REPO_ROOT } from '../../lib/repo-root.mjs'
@@ -79,8 +79,8 @@ export function parseArgs(argv) {
     else throw new Error(`unknown arg: ${a}`)
   }
   if (args.resultsOnly && !args.real) throw new Error('--results-only requires real mode')
-  if (args.insecureG2aAttachment && (args.real || args.only.length !== 1 || args.only[0] !== 'ui.workspace.g2a_shared_send')) {
-    throw new Error('--insecure-g2a-attachment requires a free --only ui.workspace.g2a_shared_send run')
+  if (args.insecureG2aAttachment && (args.real || args.only.length !== 1 || args.only[0] !== 'ui.chat-space.g2a_shared_send')) {
+    throw new Error('--insecure-g2a-attachment requires a free --only ui.chat-space.g2a_shared_send run')
   }
   if (args.real) args.realModel ??= MINIMAX_ANTHROPIC_M3
   return args
@@ -329,7 +329,7 @@ async function getSpaceTree(apiCtx, spaceId) {
   return getChatSpaceTree(apiCtx, spaceId)
 }
 
-async function deleteWorkspaceSession(apiCtx, spaceId, sessionId) {
+async function deleteUiChatSpaceSession(apiCtx, spaceId, sessionId) {
   await deleteChatSpaceSession(apiCtx, spaceId, sessionId)
 }
 
@@ -452,11 +452,11 @@ async function main(argv) {
     await signInViaForm()
   }
 
-  async function landInWorkspaceSpace(spaceId) {
-    assert(spaceId && /^[0-9a-f-]{36}$/i.test(spaceId), `invalid workspace id: ${spaceId}`)
-    await goto(`/workspaces/${encodeURIComponent(spaceId)}`)
-    await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 20_000 })
-    await page.waitForURL(new RegExp(`/workspaces/${spaceId}$`), { timeout: 20_000 })
+  async function landInChatSpace(spaceId) {
+    assert(spaceId && /^[0-9a-f-]{36}$/i.test(spaceId), `invalid space id: ${spaceId}`)
+    await goto(`/spaces/${encodeURIComponent(spaceId)}`)
+    await page.locator('.chat-space-shell').waitFor({ state: 'visible', timeout: 20_000 })
+    await page.waitForURL(new RegExp(`/spaces/${spaceId}$`), { timeout: 20_000 })
     return { spaceId }
   }
 
@@ -485,7 +485,7 @@ async function main(argv) {
       writeReportArtifact(path.join(reportDir, 'cases', `${id}.json`), `${JSON.stringify(result, null, 2)}\n`)
     }
     try {
-      const restore = options.hostMock || (!args.real && id.startsWith('ui.workspace.'))
+      const restore = options.hostMock || (!args.real && id.startsWith('ui.chat-space.'))
         ? await allowHostMockLoopback(apiCtx) : null
       try {
         await fn(caseArt)
@@ -548,7 +548,7 @@ async function main(argv) {
 
   const stamp = `${Date.now().toString(36)}-${cid().slice(0, 6)}`
 
-  if (!args.real) await run('ui.workspace.g2a_shared_send', 'G2a: shared assets, Builtin send, membership revocation', async (caseArt) => {
+  if (!args.real) await run('ui.chat-space.g2a_shared_send', 'G2a: shared assets, Builtin send, membership revocation', async (caseArt) => {
     const member = { username: `e2e-g2a-${stamp}`, password: cid() }
     const created = await apiCtx.call('POST', '/api/users', { ...member, role: 'USER' })
     assert(created.status === 200 && created.json?.id, `G2a member creation failed: HTTP ${created.status}`)
@@ -569,14 +569,14 @@ async function main(argv) {
   }, { hostMock: true })
 
   await run(
-    'ui.workspace.smoke',
+    'ui.chat-space.smoke',
     '登录并进入工作区：配置默认 Agent（无隐式环境）、首条消息创建会话、目录与窗格标题同步、设置往返',
     async (caseArt) => {
       const tempProviderName = `e2e-ui-provider-${stamp}`
       const tempModelName = `e2e-ui-model-${stamp}`
       const tempAgentName = `e2e-ui-agent-${stamp}`
-      const promptText = `e2e-workspace-smoke-${stamp}`
-      const mockReply = `E2E_WORKSPACE_UI_OK_${stamp}`
+      const promptText = `e2e-chat-space-smoke-${stamp}`
+      const mockReply = `E2E_CHAT_SPACE_UI_OK_${stamp}`
       const mock = new MockCompletionsServer(mockReply)
       let spaceId = null
       let createdSessionId = null
@@ -585,7 +585,7 @@ async function main(argv) {
       try {
         const providerCreateRes = await apiJson(args.backendUrl, 'POST', '/api/platform/providers', {
           name: tempProviderName,
-          description: 'Local offline mock provider for UI workspace smoke.',
+          description: 'Local offline mock provider for ChatSpace UI smoke.',
           providerType: 'openai',
           baseUrl: mock.baseUrl('/v1'),
           credential: { operation: 'SET', value: `e2e-ui-mock-${stamp}` },
@@ -602,7 +602,7 @@ async function main(argv) {
           providerName: tempProviderName,
           name: tempModelName,
           modelId: `wire-ui-${stamp}`,
-          description: 'Local offline mock model for UI workspace smoke.',
+          description: 'Local offline mock model for ChatSpace UI smoke.',
           config: baseModelConfig({
             limit: { context: 4096, output: 256 },
             abilities: { tools: false, reasoning: false, inputModalities: ['TEXT'] },
@@ -651,7 +651,7 @@ async function main(argv) {
           contents: null,
         })
         createdSessionId = emptySession.sessionId
-        await landInWorkspaceSpace(spaceId)
+        await landInChatSpace(spaceId)
         const activePane = page.locator('[data-pane-active]').first()
         const paneTitle = activePane.locator('[data-pane-header] .ws-pane-title')
         await paneTitle.waitFor({ state: 'visible', timeout: 15_000 })
@@ -660,7 +660,7 @@ async function main(argv) {
           UI_LABELS.emptyPaneTitle.test(initialPaneTitle),
           `expected the initial empty-pane title, got: ${initialPaneTitle}`,
         )
-        await shot(caseArt, 'workspace-landed')
+        await shot(caseArt, 'chat-space-landed')
 
         // 3. Select the explicit Session placement and send its first message in the UI.
         const directory = page.getByRole('tree', { name: /^(?:Directory|目录)$/ })
@@ -714,7 +714,7 @@ async function main(argv) {
           UI_LABELS.threadPaneTitle.test(updatedPaneTitle),
           `Thread pane title changed unexpectedly after the first turn: ${updatedPaneTitle}`,
         )
-        await shot(caseArt, 'workspace-session-created')
+        await shot(caseArt, 'chat-space-session-created')
 
         // 5. 打开设置路由并返回工作区
         await page.getByRole('button', { name: /^(?:Settings|设置)$/ }).click()
@@ -723,15 +723,15 @@ async function main(argv) {
         await shot(caseArt, 'settings-preferences')
 
         await page.getByRole('button', { name: /^(?:Back|返回)$/ }).click()
-        await page.waitForURL(new RegExp(`/workspaces/${spaceId}$`), { timeout: 15_000 })
-        await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
+        await page.waitForURL(new RegExp(`/spaces/${spaceId}$`), { timeout: 15_000 })
+        await page.locator('.chat-space-shell').waitFor({ state: 'visible', timeout: 15_000 })
         await sessionItem.waitFor({ state: 'visible', timeout: 15_000 })
-        await shot(caseArt, 'workspace-returned')
+        await shot(caseArt, 'chat-space-returned')
 
         expectNoFatal(pageErrors, consoleErrors)
       } finally {
         if (spaceId && createdSessionId) {
-          await deleteWorkspaceSession(apiCtx, spaceId, createdSessionId).catch(() => undefined)
+          await deleteUiChatSpaceSession(apiCtx, spaceId, createdSessionId).catch(() => undefined)
         }
         if (spaceId) await archiveChatSpace(apiCtx, spaceId).catch(() => undefined)
         await apiDeleteByName(args.backendUrl, 'agents', tempAgentName).catch(() => undefined)
@@ -793,7 +793,7 @@ async function main(argv) {
     expectNoFatal(pageErrors, consoleErrors)
   })
 
-  await run('ui.canvas.function_fake_flow', 'Workspace Canvas：绑定 fake-image 编辑保存并运行', async (caseArt) => {
+  await run('ui.canvas.function_fake_flow', 'ChatSpace Canvas：绑定 fake-image 编辑保存并运行', async (caseArt) => {
       const catalog = await apiJson(args.backendUrl, 'GET', '/api/canvas/functions')
       const fakeImage = (catalog.json || []).find((item) => item.name === 'fake-image')
       assert(
@@ -807,7 +807,7 @@ async function main(argv) {
       await goto('/')
       await signInViaForm()
       const space = await createChatSpace(apiCtx, { title: `E2E Canvas ${stamp}` })
-      const { spaceId } = await landInWorkspaceSpace(space.id)
+      const { spaceId } = await landInChatSpace(space.id)
       const tree = await getSpaceTree(apiCtx, spaceId)
       const rootGroupId = tree.groups.find((group) => group.parentId == null)?.id ?? null
       const createdCanvas = await apiJson(args.backendUrl, 'POST', `/api/chat-spaces/${encodeURIComponent(spaceId)}/canvases`, {
@@ -818,7 +818,7 @@ async function main(argv) {
       assert(createdCanvas.status === 200, JSON.stringify(createdCanvas))
       const canvasId = createdCanvas.json.canvasId
       assert(canvasId, JSON.stringify(createdCanvas))
-      await goto(`/workspaces/${spaceId}`)
+      await goto(`/spaces/${spaceId}`)
       await page.getByRole('treeitem', { name: `E2E Canvas ${stamp}`, exact: true }).click({ timeout: 15_000 })
       const stage = page.locator('#canvasStage')
       await stage.waitFor({ state: 'visible', timeout: 15_000 })
@@ -853,7 +853,7 @@ async function main(argv) {
           && published.resources[0].blobId,
         `fake-image run did not persist the edited prompt and publish one image: ${JSON.stringify(snapshot.json.nodes)}`,
       )
-      await shot(caseArt, 'workspace-canvas')
+      await shot(caseArt, 'chat-space-canvas')
       await archiveChatSpace(apiCtx, spaceId)
       expectNoFatal(pageErrors, consoleErrors)
     },
@@ -861,7 +861,7 @@ async function main(argv) {
   )
 
   if (args.real) {
-    await run('ui.workspace.first_send_real', 'Workspace 默认新会话窗格首发真实消息并收敛回复', async (caseArt) => {
+    await run('ui.chat-space.first_send_real', 'ChatSpace 默认新会话窗格首发真实消息并收敛回复', async (caseArt) => {
       const realAgentName = `e2e-ui-real-agent-${stamp}`
       const promptText = `e2e-real-smoke-${stamp} Reply with OK only and do not call tools.`
       const agentCreateRes = await apiJson(args.backendUrl, 'POST', '/api/platform/agents', {
@@ -894,7 +894,7 @@ async function main(argv) {
           contents: null,
         })
         createdSessionId = emptySession.sessionId
-        await landInWorkspaceSpace(spaceId)
+        await landInChatSpace(spaceId)
         const sessionItem = page.locator(`[data-tree-row="${emptySession.sessionId}"]`)
         await sessionItem.waitFor({ state: 'visible', timeout: 15_000 })
         await sessionItem.click()
@@ -918,7 +918,7 @@ async function main(argv) {
         expectNoFatal(pageErrors, consoleErrors)
       } finally {
         if (spaceId && createdSessionId) {
-          await deleteWorkspaceSession(apiCtx, spaceId, createdSessionId).catch(() => undefined)
+          await deleteUiChatSpaceSession(apiCtx, spaceId, createdSessionId).catch(() => undefined)
         }
         if (spaceId) await archiveChatSpace(apiCtx, spaceId).catch(() => undefined)
         await apiDeleteByName(args.backendUrl, 'agents', realAgentName).catch(() => undefined)

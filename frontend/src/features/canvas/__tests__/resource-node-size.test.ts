@@ -28,7 +28,7 @@ describe('resourceNodeSize', () => {
     })).toEqual({ width: 320, height: 246 })
   })
 
-  it('uses the default workspace footprint when media dimensions or resources are unavailable', () => {
+  it('uses the default resource footprint when media dimensions or resources are unavailable', () => {
     expect(resourceNodeSize({
       transform: fallback,
       resources: [{ kind: 'IMAGE', width: null, height: null }],

@@ -77,7 +77,7 @@ export function useAiConsoleResourceMutations({
   const archiveAgentMutation = useInvalidateMutation({
     mutationFn: ({ name, expectedVersion }: { name: string; expectedVersion: string }) =>
       agentService.archiveAgent(name, expectedVersion),
-    invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all, ['workspace-agent-summaries']],
+    invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all, ['chat-space-agent-summaries']],
     onSuccess: onDeleteCompleted,
   })
 

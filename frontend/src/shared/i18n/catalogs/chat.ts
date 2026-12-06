@@ -1,6 +1,6 @@
 import type { LocaleCatalog } from '@/shared/i18n/types'
 
-/** 对话工作区：Thread 运行时、编辑区、历史分支、人工交互与首次配置引导。 */
+/** 对话空间：Thread 运行时、编辑区、历史分支、人工交互与首次配置引导。 */
 export const chatCatalog = {
   'ai.runtime.action.approvalFailed': {
     'en-US': 'approve the tool call',
@@ -246,8 +246,8 @@ export const chatCatalog = {
     'zh-CN': 'compact',
   },
   'ai.runtime.command.tree': {
-    'en-US': 'Focus workspace directory tree',
-    'zh-CN': '聚焦工作区目录树',
+    'en-US': 'Focus space directory tree',
+    'zh-CN': '聚焦空间目录树',
   },
   'ai.runtime.command.treeLabel': {
     'en-US': 'tree',

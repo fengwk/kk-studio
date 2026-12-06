@@ -307,7 +307,7 @@ public class InteractionQueryService {
             source.setKind("WORKSPACE");
             source.setId(placement.spaceId().toString());
             source.setTitle("Chat space");
-            source.setLink("/workspaces/" + placement.spaceId());
+            source.setLink("/spaces/" + placement.spaceId());
             return source;
           });
     }

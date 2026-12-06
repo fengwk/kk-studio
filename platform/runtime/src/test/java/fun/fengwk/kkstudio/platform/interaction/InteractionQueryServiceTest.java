@@ -345,7 +345,7 @@ class InteractionQueryServiceTest {
     assertEquals(2, dto.queuedSameFileCount());
     assertInstanceOf(InteractionSourceDTO.class, dto.source());
     assertEquals("WORKSPACE", dto.source().getKind());
-    assertEquals("/workspaces/" + WORKSPACE, dto.source().getLink());
+    assertEquals("/spaces/" + WORKSPACE, dto.source().getLink());
   }
 
   /**

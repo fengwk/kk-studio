@@ -3,7 +3,7 @@ import { act, cleanup, render, renderHook, screen, waitFor, within } from '@test
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { AccountContext } from '@/features/account/account-context'
-import { ThreadPaneRenderer } from '@/features/thread/workspace'
+import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import { agentService } from '@/shared/api/agent-service'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
@@ -263,7 +263,7 @@ describe('useThreadSnapshotSync', () => {
       useThreadSnapshotSync(healthyId, true)
       const noop = () => {}
       return show ? <MemoryRouter><ThreadPaneRenderer
-        space={{ id: 'space', title: 'Workspace', version: '1', treeVersion: '1' }}
+        space={{ id: 'space', title: 'Space', version: '1', treeVersion: '1' }}
         target={{ kind: 'thread', threadId: THREAD }} active
         replace={noop} open={noop} openBeside={noop} onUnsentChange={noop}
       /></MemoryRouter> : null

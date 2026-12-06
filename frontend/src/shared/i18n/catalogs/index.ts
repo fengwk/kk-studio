@@ -8,8 +8,8 @@ import { settingsCatalog } from '@/shared/i18n/catalogs/settings'
 import { sharedCatalog } from '@/shared/i18n/catalogs/shared'
 import { shortcutsCatalog } from '@/shared/i18n/catalogs/shortcuts'
 import { syncCatalog } from '@/shared/i18n/catalogs/sync'
-import { workspaceCatalog } from '@/shared/i18n/catalogs/workspace'
-import { workspacePanesCatalog } from '@/shared/i18n/catalogs/workspacePanes'
+import { chatSpaceCatalog } from '@/shared/i18n/catalogs/chatSpace'
+import { chatSpacePanesCatalog } from '@/shared/i18n/catalogs/chatSpacePanes'
 
 export const messageCatalog = {
   ...accountCatalog,
@@ -22,8 +22,8 @@ export const messageCatalog = {
   ...settingsCatalog,
   ...shortcutsCatalog,
   ...syncCatalog,
-  ...workspaceCatalog,
-  ...workspacePanesCatalog,
+  ...chatSpaceCatalog,
+  ...chatSpacePanesCatalog,
 } as const
 
 export type TranslationKey = keyof typeof messageCatalog

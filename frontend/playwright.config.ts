@@ -33,7 +33,7 @@ export default defineConfig({
         '**/mutation-review.pw.ts',
         '**/account-settings.pw.ts',
       ],
-      grepInvert: /@workspace-pane/,
+      grepInvert: /@chat-space-pane/,
       outputDir: '../reports/layout',
       use: {
         screenshot: 'only-on-failure',
@@ -42,8 +42,8 @@ export default defineConfig({
     {
       name: 'pane',
       testMatch: '**/ide-pane.pw.ts',
-      // The IDE membership test drives the actual workspace route; other IDE tests cover layout.
-      grep: /@workspace-pane/,
+      // The IDE membership test drives the actual ChatSpace route; other IDE tests cover layout.
+      grep: /@chat-space-pane/,
       outputDir: '../reports/pane',
       timeout: 60000,
       use: {

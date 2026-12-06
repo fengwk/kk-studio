@@ -164,7 +164,7 @@ class InteractionRootAttributionConsistencyTest {
     assertEquals("WORKSPACE", dto.source().getKind());
     assertEquals(id(500).toString(), dto.source().getId());
     assertEquals("Chat space", dto.source().getTitle());
-    assertEquals("/workspaces/" + id(500), dto.source().getLink());
+    assertEquals("/spaces/" + id(500), dto.source().getLink());
     verify(visibility, times(1)).visibleThreads(ACTOR, List.of(root));
   }
 

@@ -7,7 +7,7 @@ import {
   deleteChatSpaceSession,
   stopThreadForCleanup,
 } from '../lib/harness.mjs'
-import { resolveSessionPlacement, UI_LABELS, waitForComposer } from './workspace-helpers.mjs'
+import { resolveSessionPlacement, UI_LABELS, waitForComposer } from './chat-space-helpers.mjs'
 import { waitForSettledAssistantText } from './assertions.mjs'
 
 const LOGIN_LABELS = {
@@ -269,13 +269,13 @@ export async function runG2a({
     )
     assert(memberAdded.status >= 200 && memberAdded.status < 300, `add space member failed: ${JSON.stringify(memberAdded)}`)
 
-    const workspacePath = `/workspaces/${encodeURIComponent(state.space.id)}`
-    const ownerResponse = await ownerPage.goto(`${baseURL.replace(/\/$/u, '')}${workspacePath}`, { waitUntil: 'domcontentloaded' })
-    assert(ownerResponse?.ok(), `owner workspace route failed: HTTP ${ownerResponse?.status() ?? 'missing'}`)
-    await waitForPageSurface(ownerPage, ownerPage.locator('.workspace-shell'), 'owner workspace', ownerEvents)
-    const memberResponse = await memberPage.goto(`${baseURL.replace(/\/$/u, '')}${workspacePath}`, { waitUntil: 'domcontentloaded' })
-    assert(memberResponse?.ok(), `member workspace route failed: HTTP ${memberResponse?.status() ?? 'missing'}`)
-    await waitForPageSurface(memberPage, memberPage.locator('.workspace-shell'), 'member workspace', memberEvents)
+    const chatSpacePath = `/spaces/${encodeURIComponent(state.space.id)}`
+    const ownerResponse = await ownerPage.goto(`${baseURL.replace(/\/$/u, '')}${chatSpacePath}`, { waitUntil: 'domcontentloaded' })
+    assert(ownerResponse?.ok(), `owner ChatSpace route failed: HTTP ${ownerResponse?.status() ?? 'missing'}`)
+    await waitForPageSurface(ownerPage, ownerPage.locator('.chat-space-shell'), 'owner ChatSpace', ownerEvents)
+    const memberResponse = await memberPage.goto(`${baseURL.replace(/\/$/u, '')}${chatSpacePath}`, { waitUntil: 'domcontentloaded' })
+    assert(memberResponse?.ok(), `member ChatSpace route failed: HTTP ${memberResponse?.status() ?? 'missing'}`)
+    await waitForPageSurface(memberPage, memberPage.locator('.chat-space-shell'), 'member ChatSpace', memberEvents)
 
     // The newly added member can enter the real session dialog, but owner assets are absent before sharing.
     let dialog = await openSessionDialog(memberPage)
@@ -291,8 +291,8 @@ export async function runG2a({
     assert(shares.every((response) => response.status >= 200 && response.status < 300), `share assets failed: ${JSON.stringify(shares)}`)
     // Reload through the production route so its normal queries observe product-shared assets.
     const reloaded = await memberPage.reload({ waitUntil: 'domcontentloaded' })
-    assert(reloaded?.ok(), `member workspace reload failed: HTTP ${reloaded?.status() ?? 'missing'}`)
-    await waitForPageSurface(memberPage, memberPage.locator('.workspace-shell'), 'member workspace', memberEvents)
+    assert(reloaded?.ok(), `member ChatSpace reload failed: HTTP ${reloaded?.status() ?? 'missing'}`)
+    await waitForPageSurface(memberPage, memberPage.locator('.chat-space-shell'), 'member ChatSpace', memberEvents)
 
     dialog = await openSessionDialog(memberPage)
     await dialog.getByLabel(SESSION_LABELS.title).fill(`G2a member session ${suffix}`)
@@ -343,7 +343,7 @@ export async function runG2a({
       'host-mock completion request did not contain the browser-composed member message',
     )
 
-    // Remove membership while the member remains on the live workspace route.
+    // Remove membership while the member remains on the live ChatSpace route.
     const removed = await apiCtx.call(
       'DELETE',
       `/api/chat-spaces/${encodeURIComponent(state.space.id)}/members/${encodeURIComponent(member.id)}`,
@@ -351,7 +351,7 @@ export async function runG2a({
     assert(removed.status >= 200 && removed.status < 300, `revoke member failed: ${JSON.stringify(removed)}`)
     await memberPage.getByText(/^(?:You no longer have access to this space\.|你已无法访问此空间。)$/)
       .waitFor({ state: 'visible', timeout: 20_000 })
-    assert(new URL(memberPage.url()).pathname !== workspacePath, 'revoked member must leave the revoked workspace route')
+    assert(new URL(memberPage.url()).pathname !== chatSpacePath, 'revoked member must leave the revoked ChatSpace route')
     const deniedApi = await browserApi(memberPage, 'GET', `/api/chat-spaces/${encodeURIComponent(state.space.id)}/tree`)
     assert(deniedApi.status === 404, `revoked member tree API must return 404, got ${JSON.stringify(deniedApi)}`)
 

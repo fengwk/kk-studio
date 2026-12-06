@@ -482,7 +482,7 @@ subscribe -> 注册资源 -> 读取 durable cursor -> subscribed(cursor) -> even
 | --- | --- |
 | `app` | 组合根：路由、providers、页面与弹窗贡献的组装 |
 | `platform` | 应用外壳与扩展契约：`AppShell`、`WorkbenchShell`、贡献类型 |
-| `features` | 业务特性：通用 `thread` 与 `canvas`、`catalog`、`workspace`、`environment`、`extensions`、`settings` |
+| `features` | 业务特性：通用 `thread` 与 `canvas`、`catalog`、`chat-space`、`environment`、`extensions`、`settings` |
 | `shared` | API 客户端与生成契约、事件通道客户端、冲突处理、国际文案、通用 UI |
 
 - 页面、弹窗与工具渲染由应用贡献在组装时冻结：重复 id 直接报错，没有运行时注册、卸载或优先级。

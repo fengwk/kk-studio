@@ -2,16 +2,13 @@
 import { createRoot } from 'react-dom/client'
 import { useMemo, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router'
-import { WorkspaceRoute } from '@/app/WorkspaceRoute'
-import { AccountProvider } from '@/features/account/AccountProvider'
 import { ApplicationEventProvider, useApplicationEvents } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
-import { PaneLayout } from '@/features/workspace/panes/PaneLayout'
-import { splitPane, closePane, swapPanes, paneIds, type PaneState } from '@/features/workspace/panes/model'
-import { usePaneState } from '@/features/workspace/panes/usePaneState'
-import { bindPane, sameTarget } from '@/features/workspace/pane-bindings'
-import { isPaneTarget, type PaneOpenTarget, type PaneTarget } from '@/features/workspace/pane-target'
+import { PaneLayout } from '@/features/chat-space/panes/PaneLayout'
+import { splitPane, closePane, swapPanes, paneIds, type PaneState } from '@/features/chat-space/panes/model'
+import { usePaneState } from '@/features/chat-space/panes/usePaneState'
+import { bindPane, sameTarget } from '@/features/chat-space/pane-bindings'
+import { isPaneTarget, type PaneOpenTarget, type PaneTarget } from '@/features/chat-space/pane-target'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
@@ -153,13 +150,10 @@ function PaneHarness() {
   </IdePaneCloseContext.Provider>
 }
 
-const workspace = new URLSearchParams(location.search).get('workspace')
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
     <ApplicationEventProvider>
-      {workspace ? <MemoryRouter initialEntries={[`/workspaces/${workspace}`]}>
-        <AccountProvider><Routes><Route path="/workspaces/:workspaceId" element={<WorkspaceRoute />} /></Routes></AccountProvider>
-      </MemoryRouter> : <IdeWorkspaceProvider userId="u-harness"><PaneHarness /></IdeWorkspaceProvider>}
+      <IdeWorkspaceProvider userId="u-harness"><PaneHarness /></IdeWorkspaceProvider>
     </ApplicationEventProvider>
   </QueryClientProvider>,
 )
