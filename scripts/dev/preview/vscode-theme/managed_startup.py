@@ -11,7 +11,7 @@ WORKBENCH_HTML = Path("out/vs/code/browser/workbench/workbench.html")
 WORKBENCH = WORKBENCH_HTML.with_suffix(".js")
 READY_MESSAGE_TYPE = "kk-studio.ide.workbench-ready"
 
-# Keys of managedInitialColorThemeColors in v4.146.0-kk.1:patches/managed-workbench.diff.
+# Keys of managedInitialColorThemeColors in v4.146.0-kk.2:patches/managed-workbench.diff.
 STARTUP_COLOR_IDS = (
     "editor.background",
     "editor.foreground",

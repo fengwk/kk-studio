@@ -28,7 +28,7 @@ from theme_compiler import (
     theme_root_dir,
 )
 
-RUNTIME_VERSION = "4.146.0-kk.1"
+RUNTIME_VERSION = "4.146.0-kk.2"
 VSCODE_VERSION = "1.146.0"
 PLATFORM = "linux-amd64"
 ARCHIVE_ROOT = f"code-server-{RUNTIME_VERSION}-{PLATFORM}"

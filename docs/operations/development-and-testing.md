@@ -181,7 +181,7 @@ TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行
 验证 SHA256 校验、文件替换、显式版本与归档版本匹配、按卡片 UUID 管理安装、受管身份判定、覆盖安装替换，以及默认保留、按需删除本机卡片数据的卸载流程。安装器不构建 Daemon；发行版以唯一可执行文件 `kk-cli` 为载荷，安装后绑定卡片并由 `kk-cli daemon start <name|uuid>` 启动。
 
 [scripts/daemon/prepare-release.sh](../../scripts/daemon/prepare-release.sh) 根据[运行时清单](../../daemon/runtime-manifest.json)
-选择固定的 code-server `4.146.0-kk.1` 上游资产：Linux AMD64/ARM64、macOS AMD64/ARM64、Windows AMD64。
+选择固定的 code-server `4.146.0-kk.2` 上游资产：Linux AMD64/ARM64、macOS AMD64/ARM64、Windows AMD64。
 脚本校验上游 SHA256 并解包，再用 Python 3.11+ 标准库向暂存运行时写入受管主题、启动配色与工作台就绪信号；
 校验或接线不匹配即失败。用 Node 24 和 `npm ci --ignore-scripts` 从锁文件构建生产 bridge，打包到
 `runtime/localagent/bridge.mjs`，包含上游 license/notice。归档复用 `runtime/code-server/lib/node`
@@ -387,7 +387,7 @@ scripts/dev/verify/l1-lan-probe/run.sh
 仅使用合成数据，不发布宿主端口。`localhost` 只在 Chromium 的解析规则中指向同一个网桥 IP，服务不另开监听；两个 IDE 工作区和浏览器上下文相互独立。
 每次运行的 `reports/l1-lan-probe/<运行名>/` 包含 `results.json`、IDE 截图/控制台、发行包校验、监听地址和清理记录。
 
-Chromium `151.0.7922.34`、code-server `4.146.0-kk.1` 的实测结果：
+Chromium `151.0.7922.34`、code-server `4.146.0-kk.2` 三次运行的实测结果：
 
 | 能力 | 网桥 IP HTTP（非安全源） | `http://localhost` |
 | --- | --- | --- |
@@ -398,11 +398,11 @@ Chromium `151.0.7922.34`、code-server `4.146.0-kk.1` 的实测结果：
 | SHA-256、HTTP 上传、Temp 原子发布 | Noble 纯 JS 摘要与服务端回执一致；最终原件匹配且无 `.part` | Web Crypto 摘要与 Noble、服务端回执一致；同样完成发布 |
 | 读时缩图 | 720P、1080P、ORIGINAL 分别为 1280×720、1920×1080、2560×1440；原件摘要不变 | 同左 |
 | RTC DataChannel | `getStats()` 选中 `prflx/udp → host/udp`，状态 `succeeded`，收到上传回执 | 同左 |
-| IDE 加载、打开/编辑/保存、搜索、集成终端 | 可用；校验了磁盘文件、搜索命中和终端输出 | 可用 |
-| IDE Markdown 扩展 Webview | 不可用；控制台：`'crypto.subtle' is not available so webviews will not work` | 可用；预览 iframe 渲染了合成正文 |
-| IDE 刷新恢复 | 观察到自动恢复，但不稳定；另一次控制台报 `SyntaxError`，刷新后 Explorer 未出现目标文件，磁盘保存内容仍在 | 观察到自动恢复，但不稳定；未自动恢复时也观察到手动重新打开并读回已保存内容 |
+| IDE 加载、打开/编辑/保存、搜索、集成终端 | 两次可用，校验了磁盘文件、搜索命中和终端输出；一次加载后出现工作台 JSON 解析错误，打开、搜索和终端均超时 | 一次可用；两次同样在 JSON 解析错误后超时 |
+| IDE Markdown 扩展 Webview | 不可用；控制台：`'crypto.subtle' is not available so webviews will not work` | 工作台正常的那次可用，预览 iframe 渲染了合成正文 |
+| IDE 刷新恢复 | 工作台正常的两次均自动恢复并读回已保存内容 | 工作台正常的那次自动恢复并读回已保存内容 |
 
-刷新时的编辑器自动恢复与文件是否已保存是不同的行为；两组均出现过工作台 JSON 解析错误，原因未确定。
+两组都会间歇出现工作台 JSON 解析错误（控制台为 `SyntaxError: Expected ... in JSON`），`4.146.0-kk.1` 同样出现，原因未确定；出现后该工作台不再读到文件内容。刷新时的编辑器自动恢复与文件是否已保存是不同的行为。经 Studio 网关的生产 IDE 链路由 `IdeProductionChainAcceptanceTest` 验证。
 RTC 结论只覆盖同一隔离容器内、无 STUN/TURN 的路径。未测真实局域网多设备、可信 HTTPS、其他浏览器、生产 IDE 网关/Mux 或冻结标签后的 epoch 裁决。
 
 ## Compose、静态资源与文档门禁
