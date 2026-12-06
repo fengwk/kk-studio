@@ -43,11 +43,10 @@ final class AcceptCommandsValidation {
   }
 
   /**
-   * 与 target 无关的 batch shape 校验：统一 spawn 在写入任何行之前复用同一组规则，避免复制第二套或伪造 accept target。
+   * 校验 spawn 与既有 Thread 接受路径共用的 batch shape；请求值对象保证 batch 非空。
    *
-   * <p>SET_* 每类至多一次且全部出现在消息之前。创建类 target（NEW_SESSION / NEW_THREAD）要求<b>恰有一条</b>末尾 user-like
-   * 输入；THREAD target 允许 settings-only batch（0 条 user-like），最多一条 user-like 且必须位于末尾。非法 batch
-   * 是请求校验错误，抛 {@link DomainException} 而非业务冲突。
+   * <p>SET_* 每类至多一次且全部出现在消息之前。spawn 要求<b>恰有一条</b>末尾 user-like 输入；既有 Thread 接受允许 settings-only
+   * batch（0 条 user-like），最多一条 user-like 且必须位于末尾。非法 batch 是请求校验错误，抛 {@link DomainException} 而非业务冲突。
    *
    * @param targetLabel 用于错误消息的来源标签
    */
@@ -75,7 +74,7 @@ final class AcceptCommandsValidation {
         userLikeCount++;
       }
     }
-    boolean trailingUserLike = !commands.isEmpty() && isUserLike(commands.get(commands.size() - 1));
+    boolean trailingUserLike = isUserLike(commands.getLast());
     if (userLikeCount > 1
         || (requireUserLike && (userLikeCount != 1 || !trailingUserLike))
         || (userLikeCount == 1 && !trailingUserLike)) {
@@ -84,9 +83,6 @@ final class AcceptCommandsValidation {
           requireUserLike
               ? "batches must end with exactly one user-like input"
               : "batches may contain at most one user-like input and it must be the last command");
-    }
-    if (commands.isEmpty()) {
-      throw invalidBatch(targetLabel, "batches must not be empty");
     }
   }
 
