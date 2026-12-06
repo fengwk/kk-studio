@@ -14,12 +14,12 @@ Pane 布局、未发送输入、上传进度与编辑草稿由浏览器保存。
 QueryClient → ApplicationContributions → Account。账号进入已登录状态后挂载 ApplicationEvent，由共享 manager 管理订阅。
 查询默认关闭自动 retry 与窗口聚焦刷新。
 
-[`AppRouter`](../../frontend/src/app/router.tsx) 将 `/` 和 `/workspaces/:spaceId` 交给 `WorkspaceRoute`，将 `/settings/:section` 交给 `SettingsRoute`；未匹配的路径显示不可用状态。登录不改变地址；空间列表由 ChatSpace API 提供，首次读取时确保当前账号的个人默认空间存在。浏览器在用户明确选择新建时发送创建请求。
+[`AppRouter`](../../frontend/src/app/router.tsx) 将 `/` 和 `/spaces/:spaceId` 交给 `ChatSpaceRoute`，将 `/settings/:section` 交给 `SettingsRoute`；未匹配的路径显示不可用状态。登录不改变地址；空间列表由 ChatSpace API 提供，首次读取时确保当前账号的个人默认空间存在。浏览器在用户明确选择新建时发送创建请求。
 
-[`WorkspaceRoute`](../../frontend/src/app/WorkspaceRoute.tsx) 将账号菜单、Canvas、个人 IDE 与 [`WorkspaceShell`](../../frontend/src/features/workspace/WorkspaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。当前空间归档或访问资格失效时，工作台切出原空间并提示。
+[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、个人 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。当前空间归档或访问资格失效时，工作台切出原空间并提示。
 
 目录与环境视图读取 [ChatSpace API](chat-space.md)。目录对分组和内容分别排序，结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。环境页区分自有、共享与在线状态，分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
-[`WorkspaceSidebar`](../../frontend/src/features/workspace/WorkspaceSidebar.tsx) 负责侧栏尺寸、折叠状态和页签；`WorkspaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
+[`ChatSpaceSidebar`](../../frontend/src/features/chat-space/ChatSpaceSidebar.tsx) 负责侧栏尺寸、折叠状态和页签；`ChatSpaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
 i18n 文案按同一划分放在 [`catalogs`](../../frontend/src/shared/i18n/catalogs)，key 按业务领域维护固定前缀。
 [`application-contributions.ts`](../../frontend/src/app/application-contributions.ts) 在应用组合边界
 把扩展一次性展开为只读的 dialogs、overlays 与按 id 索引的 toolRenderers；
@@ -58,7 +58,7 @@ Provider 创建请求把 credential 放在可空 `SecretUpdate` 中，非空时�
 [`contracts`](../../frontend/src/shared/api/contracts) 保留前端细化、便捷类型和选择逻辑；
 HTTP 的命令、上传与资源等联合类型消费生成契约，在使用点按 `type` 分支。
 浏览器本地存储与应用事件 WebSocket 不经生成契约约束，仍保留结构校验。
-service 按职责归属：Workspace、Thread、Environment、Extensions、Catalog、Settings 的接口客户端位于各自 feature；
+service 按职责归属：ChatSpace、Thread、Environment、Extensions、Catalog、Settings 的接口客户端位于各自 feature；
 `shared/api` 只保留 HTTP client、生成契约和 Harness/Agent/Session-file/Storage/Interaction 平台客户端。
 [Canvas 接口客户端](../../frontend/src/features/canvas/canvas-api.ts) 由 Canvas feature 持有。
 公开 HTTP 路由事实源是生成的 `ApiRoutes`，JSON 字段规则见 [Web 的 JSON 与错误边界](web.md#json错误与信任边界)。
@@ -182,7 +182,7 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 
 历史 `TURN_END` 可在原会话新建执行分支；当前 head 为 `TURN_END` 时，`/branch` 按该 head 新建分支。分支选择 Agent 和首条任务，在另一窗格打开，不带走原草稿。
 
-[已完成回合可分叉为新会话](../../frontend/src/features/thread/workspace/ForkSessionDialog.tsx)。目标默认继承来源空间、Environment 和 cwd，也可选择其他空间及其中的在线 Environment，并输入绝对工作目录。Fork 提交 `POST /api/chat-spaces/{spaceId}/forks`，路径中的 ID 是目标空间。跨空间成功后提供目标空间入口，不替换原窗格。两个创建表单都在结果未知时沿用原请求和 `Idempotency-Key`；明确被拒绝时保留表单以供修改。新 Actor 或 Fork 不继承 YOLO。
+[已完成回合可分叉为新会话](../../frontend/src/features/thread/chat-space/ForkSessionDialog.tsx)。目标默认继承来源空间、Environment 和 cwd，也可选择其他空间及其中的在线 Environment，并输入绝对工作目录。Fork 提交 `POST /api/chat-spaces/{spaceId}/forks`，路径中的 ID 是目标空间。跨空间成功后提供目标空间入口，不替换原窗格。两个创建表单都在结果未知时沿用原请求和 `Idempotency-Key`；明确被拒绝时保留表单以供修改。新 Actor 或 Fork 不继承 YOLO。
 
 新建会话对话框选择 Environment 和绝对 cwd 后，可将首条消息附件的原字节上传到该宿主的 Temp。附件回执绑定同一个创建键和放置，携带回执的会话创建重试沿用原请求。
 隐藏或窄屏位置有在途接受、队列或未发送附件时，
@@ -195,8 +195,8 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 选择 Thread 或切换窗格会记录一次目标身份的输入焦点意图，等可编辑且 pane 仍 focused、
 未被只读层或 Debug 覆盖时复用 Composer 聚焦并把光标放在既有文字末尾；选择其他 pane
 会作废迟到意图，后台 Snapshot 更新不会再次抢焦点。
-已计划但尚未执行的 Composer 聚焦也在 pane 失去 workspace 焦点时取消。
-本地快照按 `(userId, workspaceId)` 保存布局、各窗格的 `PaneTarget` 绑定、目录展开与侧栏宽度；
+已计划但尚未执行的 Composer 聚焦也在 pane 失去工作台焦点时取消。
+本地快照按 `(userId, spaceId)` 保存布局、各窗格的 `PaneTarget` 绑定、目录展开与侧栏宽度；
 无效的布局快照回到默认单草稿状态。有效布局中的缺失或无效绑定显示为新会话草稿；
 同一画布槽位重复绑定时，仅保留布局顺序中的第一个绑定。服务端已保存的对话与画布仍可从当前空间打开。
 
@@ -215,10 +215,10 @@ Local 使用当前快照与实时增量显示文本和思考。历史消息只�
 回合间的 SETTINGS 成为最新 head 时立即展示变化；后续相同快照不重复展示。
 无效设置快照明确提示并中断差值基准，Debug 仍保留一条已识别的 SETTINGS 事件及完整原始数据。
 
-[`ThreadPaneRenderer`](../../frontend/src/features/thread/workspace/ThreadPaneRenderer.tsx) 通过 `useThreadProjection` 读取投影：根 Thread 渲染 [`RootThreadControlArea`](../../frontend/src/features/thread/runtime/panes/RootThreadControlArea.tsx) 与根交互区，子代理查看层由 [`ChildThreadView`](../../frontend/src/features/thread/runtime/panes/ChildThreadView.tsx)（`ConnectedThreadView`）读取自己的投影。
+[`ThreadPaneRenderer`](../../frontend/src/features/thread/chat-space/ThreadPaneRenderer.tsx) 通过 `useThreadProjection` 读取投影：根 Thread 渲染 [`RootThreadControlArea`](../../frontend/src/features/thread/runtime/panes/RootThreadControlArea.tsx) 与根交互区，子代理查看层由 [`ChildThreadView`](../../frontend/src/features/thread/runtime/panes/ChildThreadView.tsx)（`ConnectedThreadView`）读取自己的投影。
 `ThreadPane` 与控制 Hook 消费必填投影；已有 Thread 的输入通过 `POST /api/harness/threads/{threadId}/turns` 提交。Start 冻结 `expectedHeadEntryId`、`agentId`、可选 `modelOverride` 与内容；Append 冻结活动 `turnId` 与内容。每次接受使用 `Idempotency-Key`，200 回执包含 `sessionId`、`threadId`、`commandSequence` 与 `turnId`。
 
-草稿窗格在首条发送前，把请求体和幂等键保存在当前标签页的 `sessionStorage`，键由用户、Workspace 和 `draftId` 组成。写入失败则不发送；未知结果锁定编辑，在同一标签页刷新并确认仍有访问权限后可手动重试，不自动重发。明确返回校验失败时允许修正，幂等键明确被不同请求占用时保留输入并在用户再次发送时换新键；登录失效不改变未决状态。收到接受回执后只清除本次发送的记录与匹配的输入，并在当前窗格打开新 Thread。
+草稿窗格在首条发送前，把请求体和幂等键保存在当前标签页的 `sessionStorage`，键由用户、ChatSpace 和 `draftId` 组成。写入失败则不发送；未知结果锁定编辑，在同一标签页刷新并确认仍有访问权限后可手动重试，不自动重发。明确返回校验失败时允许修正，幂等键明确被不同请求占用时保留输入并在用户再次发送时换新键；登录失效不改变未决状态。收到接受回执后只清除本次发送的记录与匹配的输入，并在当前窗格打开新 Thread。
 
 已有 Thread 在发送前冻结 Idempotency-Key、请求体与目标回合；`pending-request-store`、`pending-stop-sidecar` 与 `thread-draft-store` 均按 `(userId, threadId)` 隔离未决请求、停止对账与离线草稿，Composer 编辑状态也纳入 `userId` 作用域。写入失败中止发送；未知结果保留相同请求供精确重试或显式放弃。
 恢复与清理核对 request identity，避免常规路径覆盖其他 Pane 的记录；先读后写并非跨标签页原子操作。
@@ -254,7 +254,7 @@ Thread ID 前 8 位，悬停查看完整值，复制按钮复制完整 ID。
 
 根交互区与工作区共用 `InteractionCardBody` / `ApprovalCard`。非文件变更工具的审批显示一次完整 `argumentsJson`（`shell` 显式指定时包含 `workdir`），
 默认权限原因本地化，额外原因完整展示；允许是唯一主动作，拒绝复用共享 Button 的 ghost + danger。
-跨空间待办由 `WorkspaceInbox` 展示所属 Workspace 并跳转到对应空间与执行根；来源用 `source.kind` 区分 `WORKSPACE` 与 `AGENT_TASK`。根面板内交互卡片只按需呈现 `subagent` 入口，不重复显示归属标签。
+跨空间待办列表展示所属 ChatSpace 并跳转到对应空间与执行根；来源用 `source.kind` 区分 `WORKSPACE` 与 `AGENT_TASK`。根面板内交互卡片只按需呈现 `subagent` 入口，不重复显示归属标签。
 审批与问卷的写回仍使用原始 Thread 与 invocation 身份，来源导航不改变它。两者遇到 409 时与成功提交一样
 先回读最新事实（失效交互列表并请求 Thread 快照刷新）：事项已不在待处理列表就按已由其他端处理移出列表，
 仍在待处理就解除锁定、改用新的决定或提交身份，等用户重新确认，不重放被拒的旧决定。
@@ -297,7 +297,7 @@ RUNNING、EXIT_PENDING 与 WAITING 都计入活跃数，停止控制独立展示
 不重复根节点，不绘制无活跃后代的空壳。根本地空闲仍继续查询，整树 Stop 仍然可用。
 树行、Task 卡和系统回执使用 `ThreadInspectionButton` 在当前窗格打开只读子 Thread。根层保持挂载但隐藏，
 保留草稿、上传和阅读位置；返回时弹出当前查看层，不动浏览器历史。内部执行没有公开的页面地址；
-公开 Thread 通过 `/workspaces/:workspaceId?thread=…` 深链打开；服务端验证成员资格，明确不可访问的深链不以其他空间代替。执行树刷新失败保留最后有效快照并显示错误。
+公开 Thread 通过 `/spaces/:spaceId?thread=…` 深链打开；服务端验证成员资格，明确不可访问的深链不以其他空间代替。执行树刷新失败保留最后有效快照并显示错误。
 输入编排由 `ThreadComposer` 持有，DOM、光标、IME 与 Pill 由 `ComposerEditor` 隔离。
 工具卡片按各自 invocation 的结果判定终态：同批其他调用尚未物化 durable 结果时，
 已完成调用仍显示其结果，等待审批的调用保持未决。结果配对使用
@@ -334,7 +334,7 @@ Thread 的待处理卡片读取 Invocation 事实：`WAITING_INPUT` 呈现冻结
 
 ## Canvas 编辑与上传
 
-从目录菜单打开 [`CanvasCreationDialog`](../../frontend/src/features/workspace/CanvasCreationDialog.tsx)，确认名称后在当前空间的目标目录创建画布。创建成功后直接打开或显示窗格选择层；取消选择不会删除已创建的画布。打开已有画布不做写入。同一 Canvas 可在多个窗格打开，共用文档快照；各视图有自己的选区、视口、草稿和待确认命令。打开请求只指定画布；绑定新视图时分配该画布最小的空闲槽位（0–7），不改变其它已打开的视图。刷新恢复布局中已绑定的槽位；关闭后再次使用同一槽位会恢复该槽位保留的本地数据。
+从目录菜单打开 [`CanvasCreationDialog`](../../frontend/src/features/chat-space/CanvasCreationDialog.tsx)，确认名称后在当前空间的目标目录创建画布。创建成功后直接打开或显示窗格选择层；取消选择不会删除已创建的画布。打开已有画布不做写入。同一 Canvas 可在多个窗格打开，共用文档快照；各视图有自己的选区、视口、草稿和待确认命令。打开请求只指定画布；绑定新视图时分配该画布最小的空闲槽位（0–7），不改变其它已打开的视图。刷新恢复布局中已绑定的槽位；关闭后再次使用同一槽位会恢复该槽位保留的本地数据。
 空画布提供与左侧“+”相同的添加入口，说明如何添加资源和运行 Function，添加首个节点后引导消失。
 
 [`CanvasCommandQueue`](../../frontend/src/features/canvas/command-queue.ts) 串行提交冻结命令批，
@@ -449,7 +449,7 @@ Daemon 已接受或更新已开始，后续进度与版本仍以运行快照为�
 并透传 WebSocket。
 
 测试入口：[`frontend/src/features/environment/ide`](../../frontend/src/features/environment/ide) 的状态机、存储与
-对账单测，[`ide-pane.pw.ts`](../../frontend/browser-tests/ide-pane.pw.ts) 的标签页可见性与绑定对账回归，[`frontend/src/features/thread/workspace`](../../frontend/src/features/thread/workspace) 的工作区接入与 [`frontend/src/features/workspace`](../../frontend/src/features/workspace) 的单测及 [`workspace-panes.pw.ts`](../../frontend/browser-tests/workspace-panes.pw.ts)、[`chat-space-collaboration.pw.ts`](../../frontend/browser-tests/chat-space-collaboration.pw.ts) 浏览器契约测试。真实浏览器 reload、旧 WS 重叠、复制 tab 与 BFCache 从
+对账单测，[`ide-pane.pw.ts`](../../frontend/browser-tests/ide-pane.pw.ts) 的标签页可见性与绑定对账回归，[`frontend/src/features/thread/chat-space`](../../frontend/src/features/thread/chat-space) 的工作区接入与 [`frontend/src/features/chat-space`](../../frontend/src/features/chat-space) 的单测及 [`chat-space-panes.pw.ts`](../../frontend/browser-tests/chat-space-panes.pw.ts)、[`chat-space-collaboration.pw.ts`](../../frontend/browser-tests/chat-space-collaboration.pw.ts) 浏览器契约测试。真实浏览器 reload、旧 WS 重叠、复制 tab 与 BFCache 从
 [开发与测试](../operations/development-and-testing.md#真实-ide-与-daemon-验收) 的真实 IDE 入口执行；只记录实际
 运行结果，不预设固定用例数。
 
@@ -530,7 +530,7 @@ REFRESH_UNCERTAIN/REAUTH_REQUIRED 要求重新连接，Disconnect 二次确认�
 ### Token 分层与门禁
 
 样式 token 只有一个事实源：[`styles.css`](../../frontend/src/styles.css) 的 `:root`，分三层，组件只消费后两层。
-功能布局样式跟随各自 feature（如 `features/workspace` 的侧栏与窗格、`features/thread` 的对话/调试、`features/settings`、
+功能布局样式跟随各自 feature（如 `features/chat-space` 的侧栏与窗格、`features/thread` 的对话/调试、`features/settings`、
 `features/thread/runtime/interactions` 的待办），`styles.css` 只保留 reset、通用控件与跨功能共享样式。
 
 1. **Palette**（`--palette-*`）：原始色板，是唯一允许写色值的地方，位于 `@palette:start/end` 标记之间。

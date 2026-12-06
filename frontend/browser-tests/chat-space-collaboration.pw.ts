@@ -188,19 +188,19 @@ test('shows the mock Status view on desktop and narrow layouts', async ({ browse
   try {
     await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
     const page = await context.newPage()
-    await page.goto(`${HARNESS}?workspace=${SPACE_ID}`)
+    await page.goto(`${HARNESS}?space=${SPACE_ID}`)
     await expect(page.getByRole('button', { name: SPACE_TITLE })).toBeVisible()
     await page.getByRole('tab', { name: 'Status' }).click()
     await expect(page.getByRole('region', { name: 'Status' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Running analysis/ })).toBeVisible()
     await expect(page.getByRole('button', { name: /Failed run/ })).toBeVisible()
     await expect(page.getByRole('button', { name: /Completed run/ })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath('workspace-status-desktop.png'), fullPage: true })
+    await page.screenshot({ path: testInfo.outputPath('chat-space-status-desktop.png'), fullPage: true })
 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: 'Open sidebar' }).click()
     await expect(page.getByRole('region', { name: 'Status' })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath('workspace-status-narrow.png'), fullPage: true })
+    await page.screenshot({ path: testInfo.outputPath('chat-space-status-narrow.png'), fullPage: true })
   } finally {
     await context.close()
   }
@@ -215,7 +215,7 @@ test('invites a member, shares an environment, and enforces member permissions a
     await mockAccount(memberContext, { id: MEMBER_ID, username: MEMBER_USERNAME }, state)
 
     const ownerPage = await ownerContext.newPage()
-    await ownerPage.goto(`${HARNESS}?workspace=${SPACE_ID}`)
+    await ownerPage.goto(`${HARNESS}?space=${SPACE_ID}`)
     await expect(ownerPage.getByRole('button', { name: SPACE_TITLE })).toBeVisible()
 
     const ownerMembers = await openSpaceMembers(ownerPage)
@@ -247,7 +247,7 @@ test('invites a member, shares an environment, and enforces member permissions a
     await expect(session).toHaveAttribute('aria-level', '1')
 
     const memberPage = await memberContext.newPage()
-    await memberPage.goto(`${HARNESS}?workspace=${SPACE_ID}`)
+    await memberPage.goto(`${HARNESS}?space=${SPACE_ID}`)
     await expect(memberPage.getByRole('button', { name: SPACE_TITLE })).toBeVisible()
     await expect(memberPage.getByRole('treeitem', { name: '/work/research' })).toHaveAttribute('aria-level', '1')
     const memberDialog = await openSpaceMembers(memberPage)

@@ -71,7 +71,7 @@ function expectCaretAtEnd(editor: HTMLElement) {
 }
 
 describe('useComposerFocus', () => {
-  it('does not let a background pane steal focus when the workspace reveals it', () => {
+  it('does not let a background pane steal focus when the ChatSpace reveals it', () => {
     vi.useFakeTimers()
     try {
       const view = render(<Harness active={false} restoreOnActivate={false} />)

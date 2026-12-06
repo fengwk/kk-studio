@@ -71,7 +71,7 @@ export function AttachmentStrip({
             : upload.status === 'complete_unknown'
               ? t('ai.runtime.composer.completeUnknown')
               : upload.status === 'failed'
-                ? upload.temp?.error === 'OFFLINE' ? t('workspace.offline')
+                ? upload.temp?.error === 'OFFLINE' ? t('chatSpace.offline')
                   : ['EXPIRED', 'REMOVED', 'UNAVAILABLE'].includes(upload.temp?.error ?? '')
                     ? t('ai.runtime.message.resourceUnavailable') : t('ai.runtime.composer.uploadFailed')
                 : formatByteCount(upload.sizeBytes)

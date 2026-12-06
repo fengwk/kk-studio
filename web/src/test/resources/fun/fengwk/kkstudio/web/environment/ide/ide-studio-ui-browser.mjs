@@ -189,7 +189,7 @@ async function observe(context, config, lines) {
   }
 
   at('studio-workspace')
-  await page.goto(`${baseUrl}/workspaces/${workspaceId}`)
+  await page.goto(`${baseUrl}/spaces/${workspaceId}`)
   const open = page.getByRole('button', { name: /^Open VS Code in / })
   const first = await measure('cold-open', 'create', () => open.click())
   at('split-pane')
@@ -205,7 +205,7 @@ async function observe(context, config, lines) {
   check(await page.evaluate(() => window.__studioSameDocumentMarker === 'same-doc-marker'),
     'ExpectedSameDocumentAcrossSpaceSwitch')
   check(documentLoads === 1, 'ExpectedNoDocumentReloadAcrossSpaceSwitch')
-  check(new URL(page.url()).pathname === `/workspaces/${config.resumeWorkspaceId}`,
+  check(new URL(page.url()).pathname === `/spaces/${config.resumeWorkspaceId}`,
     'ExpectedResumeWorkspaceUrl')
   check(sockets.length === 1 && wsClosed === 0, 'ExpectedSingleEventsSocketAcrossSpaceSwitch')
   check(wsErrors.length === 0, 'UnexpectedEventsSocketError')

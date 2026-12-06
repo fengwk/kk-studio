@@ -1,0 +1,404 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApplicationEventProvider } from '@/shared/app-events'
+import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
+import { setLocale } from '@/shared/i18n'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
+import { isPaneTarget, type PaneRenderers } from './pane-target'
+import { chatSpaceKeys } from './queries'
+import type { TreeRow } from './resource-tree'
+import { deleteTreeRow, moveTreeRow } from './chat-space-api'
+import { ChatSpaceShell } from './ChatSpaceShell'
+
+const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const spaceId = id(2), groupId = id(10), canvasId = id(30), itemId = id(31)
+const space: ChatSpaceDTO = { id: spaceId, title: 'Studio', version: '0', treeVersion: '1' }
+const tree: ChatSpaceTreeDTO = {
+  treeVersion: '1',
+  groups: [{ id: groupId, parentId: null, name: 'General', position: 0 }],
+  items: [{ id: itemId, groupId, position: 0, kind: 'CANVAS', harnessSessionId: null, canvasId, canvasTitle: 'Architecture', sessionTitle: null, branches: null, environmentId: null, cwd: null, createdByUserId: id(1) }],
+}
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search = '', spaces: ChatSpaceDTO[] = [space]) {
+  vi.stubGlobal('fetch', fetchImpl)
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const sockets = new FakeApplicationEventChannelHarness()
+  const consume = vi.fn()
+  const selectSpace = vi.fn()
+  const renderers: Partial<PaneRenderers> = {
+    thread: ({ target }) => <div data-testid={`thread-${target.threadId}`}>Thread view</div>,
+    canvas: ({ target, openBeside }) => <div data-testid={`canvas-${target.canvasId}`}>Canvas view
+      <button type="button" onClick={() => openBeside({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open VS Code beside</button>
+    </div>,
+    vscode: ({ target }) => <div data-testid={`vscode-${target.viewId}`}>VS Code view</div>,
+  }
+  render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}>
+    <ChatSpaceShell userId={id(1)} space={space} spaces={spaces} selectSpace={selectSpace}
+      goToSettings={vi.fn()} renderers={renderers} account={() => null} closeView={async () => true}
+      environments={({ open }) => <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>}
+      wrapPanes={content => content} link={{ search, consume }} />
+  </ApplicationEventProvider></QueryClientProvider>)
+  const socket = sockets.latest!
+  act(() => {
+    socket.open()
+    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space', id: spaceId }, cursor: '0' })
+    socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space-tree', id: spaceId }, cursor: tree.treeVersion })
+    socket.emitServer({ type: 'event', resource: { kind: 'chat-space-tree', id: spaceId }, name: 'snapshot', cursor: tree.treeVersion, data: tree })
+  })
+  const publishSnapshot = (snapshot: ChatSpaceTreeDTO) => act(() => {
+    socket.emitServer({ type: 'event', resource: { kind: 'chat-space-tree', id: spaceId }, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
+  })
+  return { query, sockets, consume, selectSpace, publishSnapshot }
+}
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+beforeEach(() => { setLocale('en-US') })
+
+describe('ChatSpaceShell with ChatSpace data', () => {
+  it('validates persisted Canvas and VS Code pane target shapes', () => {
+    expect(isPaneTarget({ kind: 'canvas', canvasId, viewSlot: 0 })).toBe(true)
+    expect(isPaneTarget({ kind: 'vscode', environmentId: id(40), viewId: id(41) })).toBe(true)
+    expect(isPaneTarget({ kind: 'thread', threadId: id(42) })).toBe(true)
+    expect(isPaneTarget({ kind: 'canvas', canvasId, viewSlot: -1 })).toBe(false)
+  })
+
+  it('translates UI sibling positions to ChatSpace group/item position endpoints', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({}))
+    vi.stubGlobal('fetch', fetchMock)
+    const canvasRow: TreeRow = { kind: 'canvas', id: canvasId, itemId, name: 'Architecture', parentId: groupId, level: 2, children: [] }
+    const nested: TreeRow = { kind: 'folder', id: id(33), name: 'Nested', parentId: groupId, level: 2, children: [canvasRow] }
+    const root: TreeRow = { kind: 'folder', id: groupId, name: 'General', parentId: null, level: 1, children: [nested, canvasRow] }
+    const index = new Map([[groupId, root], [nested.id, nested], [canvasId, canvasRow]])
+    const withRootCanvas: ChatSpaceTreeDTO = { ...tree, items: [...tree.items,
+      { ...tree.items[0]!, id: id(39), canvasId: id(39), groupId: null },
+    ] }
+    await moveTreeRow(spaceId, root, { parentId: null, beforeId: null, position: 'after' }, tree, index)
+    await moveTreeRow(spaceId, canvasRow, { parentId: null, beforeId: null, position: 'after' }, withRootCanvas, index)
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ groupId: null, position: 1, expectedTreeVersion: '1' })
+    await deleteTreeRow(spaceId, { kind: 'folder', id: groupId, expectedTreeVersion: '1' })
+    await deleteTreeRow(spaceId, { kind: 'canvas', id: canvasId, expectedTreeVersion: '1', expectedRevision: '8' }, itemId)
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      `/api/chat-spaces/${spaceId}/groups/${groupId}/position`,
+      `/api/chat-spaces/${spaceId}/items/${itemId}/position`,
+      `/api/chat-spaces/${spaceId}/groups/${groupId}?expectedTreeVersion=1`,
+      `/api/chat-spaces/${spaceId}/canvases/${canvasId}?expectedTreeVersion=1&expectedRevision=8`,
+    ])
+  })
+
+  it('keeps only one pane for a duplicate persisted Canvas scope', async () => {
+    const first = id(34), second = id(35)
+    localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+      version: 1,
+      layout: { splitId: id(36), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
+      focusedPaneId: first,
+      bindings: { [first]: { kind: 'canvas', canvasId, viewSlot: 0 }, [second]: { kind: 'canvas', canvasId, viewSlot: 0 } },
+    }))
+    setup()
+    expect(await screen.findByTestId(`canvas-${canvasId}`)).toBeInTheDocument()
+    expect(screen.getAllByTestId(`canvas-${canvasId}`)).toHaveLength(1)
+  })
+
+  it('renders the flat ChatSpace Canvas directory and only supported navigation', async () => {
+    setup()
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+    expect(within(directory).getByRole('treeitem', { name: 'General' })).toBeInTheDocument()
+    const canvasRow = within(directory).getByRole('treeitem', { name: 'Architecture' })
+    expect(canvasRow.querySelector('.lucide-palette')).not.toBeNull()
+    expect(screen.getByRole('tab', { name: 'Status' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Schedules' })).not.toBeInTheDocument()
+    expect(screen.getByRole('banner', { name: 'Empty pane' })).toBeInTheDocument()
+  })
+
+  it('creates a session from the root action, retries the identical request, refreshes the directory, and opens its thread', async () => {
+    const sessionId = id(70), threadId = id(71), placementId = id(72), environmentId = id(73), agentId = id(74)
+    let current = tree
+    let sessionAttempts = 0
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
+    const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) {
+        return json([{ id: environmentId, name: 'Local', ownerId: id(1), online: true, sharedInSpace: false }])
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) {
+        return json([{ id: agentId, name: 'Shared Agent', description: null, driver: 'local', runtime: null }])
+      }
+      if (url.pathname === '/api/platform/agents') {
+        return json([{ id: id(75), name: 'Own Agent', archived: false }])
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/sessions` && init?.method === 'POST') {
+        sessionAttempts++
+        expect(JSON.parse(String(init.body))).toEqual({
+          title: 'Planning', environmentId, cwd: '/project', agentId: id(75),
+          contents: [{ type: 'TEXT', text: 'Start here' }],
+        })
+        const key = new Headers(init.headers).get('Idempotency-Key')
+        expect(key).toBeTruthy()
+        if (sessionAttempts === 1) return json({ code: 'unavailable' }, 503)
+        current = { ...tree, treeVersion: '2', items: [...tree.items, {
+          id: placementId, groupId: null, position: 0, kind: 'SESSION', harnessSessionId: sessionId,
+          sessionTitle: 'Planning', canvasId: null, canvasTitle: null, branches: null,
+          environmentId, cwd: '/project', createdByUserId: id(1),
+        }] }
+        publish(current)
+        return json({ sessionId, threadId, treeVersion: '2' }, 201)
+      }
+      return json({}, 404)
+    })
+    publish = setup(fetchMock).publishSnapshot
+    await screen.findByRole('tree', { name: 'Directory' })
+    fireEvent.click(screen.getByRole('button', { name: 'New session' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New session' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Title' }), { target: { value: 'Planning' } })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Working directory' }), { target: { value: '/project' } })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'First message (optional)' }), { target: { value: 'Start here' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create session' }))
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Retry creation' }))
+    expect(await screen.findByTestId(`thread-${threadId}`)).toBeInTheDocument()
+    expect(sessionAttempts).toBe(2)
+    const requests = fetchMock.mock.calls.filter(([input, init]) => String(input).includes('/sessions') && init?.method === 'POST')
+    expect(requests).toHaveLength(2)
+    expect(new Headers(requests[0]?.[1]?.headers).get('Idempotency-Key'))
+      .toBe(new Headers(requests[1]?.[1]?.headers).get('Idempotency-Key'))
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/tree'))).toHaveLength(0)
+    expect(await screen.findByRole('treeitem', { name: 'Planning' })).toBeInTheDocument()
+  })
+
+  it('cancels a new-group editor without sending a mutation', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
+    setup(fetchMock)
+    await screen.findByRole('tree', { name: 'Directory' })
+    fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(fetchMock.mock.calls.some(([path]) => String(path).includes('/groups'))).toBe(false)
+  })
+
+  it('keeps an inline group rename uncommitted when focus moves outside the editor', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
+    setup(fetchMock)
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'General' }), { key: 'F2' })
+    const input = screen.getByRole('textbox', { name: 'Rename General' })
+    fireEvent.change(input, { target: { value: 'Not saved' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(input).toHaveValue('Not saved')
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
+  })
+
+  it('opens and closes the narrow sidebar drawer from the ChatSpace directory', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    setup()
+    const trigger = await screen.findByRole('button', { name: 'Open sidebar' })
+    fireEvent.click(trigger)
+    const shell = document.querySelector('.chat-space-shell')!
+    expect(shell).toHaveAttribute('data-drawer', 'true')
+    fireEvent.keyDown(screen.getByRole('tree', { name: 'Directory' }), { key: 'Escape' })
+    await waitFor(() => expect(shell).not.toHaveAttribute('data-drawer'))
+  })
+
+  it('opens a Canvas deep link', async () => {
+    const { consume } = setup(vi.fn(async () => json(tree)), `?canvas=${canvasId}`)
+    expect(await screen.findByTestId(`canvas-${canvasId}`)).toBeInTheDocument()
+    expect(consume).toHaveBeenCalledOnce()
+  })
+
+  it('opens a second pane beside Canvas without losing the Canvas binding', async () => {
+    const directory = (setup(), await screen.findByRole('tree', { name: 'Directory' }))
+    fireEvent.click(within(directory).getByRole('treeitem', { name: 'Architecture' }))
+    expect(await screen.findByTestId(`canvas-${canvasId}`)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open VS Code beside' }))
+    expect(await screen.findByTestId(`vscode-${id(42)}`)).toBeInTheDocument()
+    expect(screen.getByTestId(`canvas-${canvasId}`)).toBeInTheDocument()
+  })
+
+  it('opens a VS Code pane from the environment picker', async () => {
+    setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Open VS Code' }))
+    expect(await screen.findByTestId(`vscode-${id(41)}`)).toBeInTheDocument()
+  })
+
+  it('leaves thread deep links unavailable until ChatSpace thread access exists', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
+    const { consume } = setup(fetchMock, `?thread=${id(50)}`)
+    expect(await screen.findByRole('dialog', { name: 'Resource unavailable' })).toBeInTheDocument()
+    expect(consume).toHaveBeenCalledOnce()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('filters the ChatSpace directory rows by group or Canvas title', async () => {
+    setup()
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+    const filter = screen.getByRole('searchbox', { name: 'Filter by name' })
+    fireEvent.change(filter, { target: { value: 'Architecture' } })
+    expect(within(directory).getByRole('treeitem', { name: 'Architecture' })).toBeInTheDocument()
+    expect(within(directory).getByRole('treeitem', { name: 'General' })).toBeInTheDocument()
+    fireEvent.change(filter, { target: { value: 'missing' } })
+    expect(within(directory).queryByRole('treeitem', { name: 'Architecture' })).not.toBeInTheDocument()
+  })
+
+  it('restores and selects an archived ChatSpace from SpaceMenu', async () => {
+    const archived: ChatSpaceDTO = { ...space, id: id(52), title: 'Archived', archivedAt: 10 }
+    const { selectSpace } = setup(vi.fn(async () => json(tree)), '', [space, archived])
+    await screen.findByRole('tree', { name: 'Directory' })
+    fireEvent.click(screen.getByRole('button', { name: 'Studio' }))
+    const menu = screen.getByRole('menu')
+    fireEvent.click(within(menu).getAllByRole('menuitem', { name: 'Archived' })[0]!)
+    fireEvent.click(within(menu).getAllByRole('menuitem', { name: 'Archived' })[1]!)
+    expect(selectSpace).toHaveBeenCalledWith(archived.id)
+  })
+
+  it('renames a group with the ChatSpace tree-version precondition', async () => {
+    let current = tree
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
+      if (url.pathname === `/api/chat-spaces/${spaceId}/groups/${groupId}` && init?.method === 'PATCH') {
+        expect(JSON.parse(String(init.body))).toEqual({ name: 'Reference', expectedTreeVersion: '1' })
+        current = { ...tree, treeVersion: '2', groups: [{ ...tree.groups[0]!, name: 'Reference' }] }
+        publish(current)
+        return json({ treeVersion: '2' })
+      }
+      return json({}, 404)
+    })
+    publish = setup(fetchMock).publishSnapshot
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'General' }), { key: 'F2' })
+    const name = screen.getByRole('textbox', { name: 'Rename General' })
+    fireEvent.change(name, { target: { value: 'Reference' } })
+    fireEvent.submit(name.closest('form')!)
+    expect(await within(directory).findByRole('treeitem', { name: 'Reference' })).toBeInTheDocument()
+  })
+
+  it('renames and deletes a session through the versioned session endpoints', async () => {
+    const sessionId = id(60), placementId = id(61)
+    let current: ChatSpaceTreeDTO = { ...tree, items: [...tree.items, {
+      id: placementId, groupId, position: 1, kind: 'SESSION', harnessSessionId: sessionId, sessionTitle: 'Before',
+      canvasId: null, canvasTitle: null, branches: null, environmentId: null, cwd: '/project', createdByUserId: id(1),
+    }] }
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
+      if (url.pathname === `/api/chat-spaces/${spaceId}/sessions/${sessionId}` && init?.method === 'PATCH') {
+        expect(JSON.parse(String(init.body))).toEqual({ title: 'After', expectedTreeVersion: current.treeVersion })
+        current = { ...current, treeVersion: '2', items: current.items.map(item => item.harnessSessionId === sessionId ? { ...item, sessionTitle: 'After' } : item) }
+        publish(current)
+        return json({ treeVersion: '2' })
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/sessions/${sessionId}` && init?.method === 'DELETE') {
+        expect(url.searchParams.get('expectedTreeVersion')).toBe('2')
+        current = { ...current, treeVersion: '3', items: current.items.filter(item => item.harnessSessionId !== sessionId) }
+        publish(current)
+        return json({ treeVersion: '3' })
+      }
+      return json({}, 404)
+    })
+    publish = setup(fetchMock).publishSnapshot
+    publish(current)
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+    const row = within(directory).getByRole('treeitem', { name: 'Before' })
+    fireEvent.keyDown(row, { key: 'F2' })
+    const input = screen.getByRole('textbox', { name: 'Rename Before' })
+    fireEvent.change(input, { target: { value: 'After' } })
+    fireEvent.submit(input.closest('form')!)
+    expect(await within(directory).findByRole('treeitem', { name: 'After' })).toBeInTheDocument()
+    const renamed = within(directory).getByRole('treeitem', { name: 'After' })
+    fireEvent.click(within(renamed).getByRole('button', { name: 'Actions for After' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const confirmation = await screen.findByRole('alertdialog', { name: 'Delete After?' })
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(within(directory).queryByRole('treeitem', { name: 'After' })).not.toBeInTheDocument())
+    expect(fetchMock.mock.calls.map(([input, init]) => [String(input), init?.method ?? 'GET']).filter(([path]) => String(path).includes('/sessions/')))
+      .toEqual([[`/api/chat-spaces/${spaceId}/sessions/${sessionId}`, 'PATCH'], [`/api/chat-spaces/${spaceId}/sessions/${sessionId}?expectedTreeVersion=2`, 'DELETE']])
+  })
+
+  it('creates a group through the ChatSpace group endpoint using the current tree version', async () => {
+    let current = tree
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
+      if (url.pathname === `/api/chat-spaces/${spaceId}/groups` && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body))
+        expect(body).toEqual({ parentId: null, name: 'Plans', expectedTreeVersion: '1' })
+        current = { treeVersion: '2', groups: [...tree.groups, { id: id(40), parentId: null, name: 'Plans', position: 1 }], items: tree.items }
+        publish(current)
+        return json({ id: id(40), treeVersion: '2' }, 201)
+      }
+      return json({}, 404)
+    })
+    publish = setup(fetchMock).publishSnapshot
+    await screen.findByRole('tree', { name: 'Directory' })
+    fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: 'Plans' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('treeitem', { name: 'Plans' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes(`/api/chat-spaces/${spaceId}/groups`))).toBe(true)
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/tree'))).toHaveLength(0)
+  })
+
+  // DnD submits placement IDs in content order, and a stale drop must not overwrite a concurrent edit.
+  it('refreshes a conflicting session drag and uses the new revision for a subsequent drop', async () => {
+    const sessionId = id(60), placementId = id(61)
+    let snapshot: ChatSpaceTreeDTO = { ...tree, items: [...tree.items, {
+      id: placementId, groupId, position: 1, kind: 'SESSION', harnessSessionId: sessionId, sessionTitle: null,
+      canvasId: null, canvasTitle: null, branches: null, environmentId: null, cwd: '/project', createdByUserId: id(1),
+    }] }
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
+    const versions: string[] = []
+    const fetchMock = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
+      if (String(path).endsWith('/tree')) return json(snapshot)
+      expect(path).toBe(`/api/chat-spaces/${spaceId}/items/${placementId}/position`)
+      const body = JSON.parse(String(init?.body))
+      versions.push(body.expectedTreeVersion)
+      expect(body).toEqual({ groupId, position: 0, expectedTreeVersion: versions.length === 1 ? '1' : '2' })
+      if (versions.length === 1) {
+        snapshot = { ...snapshot, treeVersion: '2', items: snapshot.items.map(item => item.canvasId ? { ...item, canvasTitle: 'Updated canvas' } : item) }
+        publish(snapshot)
+        return new Response(JSON.stringify({ code: 'version_conflict' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+      }
+      snapshot = { ...snapshot, treeVersion: '3', items: snapshot.items.map(item => ({ ...item, position: item.id === placementId ? 0 : 1 })) }
+      publish(snapshot)
+      return json({ treeVersion: '3' })
+    })
+    publish = setup(fetchMock).publishSnapshot
+    publish(snapshot)
+    const directory = await screen.findByRole('tree')
+    const source = within(directory).getByRole('treeitem', { name: '/project' })
+    let target = within(directory).getByRole('treeitem', { name: 'Architecture' })
+    const hitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => target })
+    function dropBeforeTarget() {
+      vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20))
+      fireEvent(source, Object.assign(new Event('dragstart', { bubbles: true, cancelable: true }), { dataTransfer: { setData: vi.fn() } }))
+      fireEvent(target, Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { clientX: 10, clientY: 2 }))
+    }
+    try {
+      dropBeforeTarget()
+      const conflict = await screen.findByRole('dialog', { name: /The space changed/ })
+      target = within(directory).getByRole('treeitem', { name: 'Updated canvas' })
+      fireEvent.click(within(conflict).getByRole('button', { name: 'Close' }))
+      dropBeforeTarget()
+      await waitFor(() => expect(within(directory).getAllByRole('treeitem').map(row => row.getAttribute('aria-label')))
+        .toEqual(['General', '/project', 'Updated canvas']))
+      expect(versions).toEqual(['1', '2'])
+    } finally {
+      if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
+      else Reflect.deleteProperty(document, 'elementFromPoint')
+    }
+  })
+
+  it('keeps ChatSpace metadata events separate from the pushed directory tree', () => {
+    const fetchMock = vi.fn(async () => json(tree))
+    const { sockets, query } = setup(fetchMock)
+    const socket = sockets.latest!
+    act(() => socket.emitServer({ type: 'event', resource: { kind: 'chat-space', id: spaceId }, name: 'changed', data: {} }))
+    expect(query.getQueryData(chatSpaceKeys.tree(spaceId))).toEqual(tree)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

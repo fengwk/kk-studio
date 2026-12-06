@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { PaneRendererProps } from '@/features/workspace/pane-target'
+import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'

@@ -729,7 +729,7 @@ describe('ApplicationEventConnection', () => {
 
 describe('createApplicationEventUrl', () => {
   it('builds ws://<origin>/ws/client and clears search/hash', () => {
-    window.history.replaceState({}, '', '/workspaces/abc?thread=1#top')
+    window.history.replaceState({}, '', '/spaces/abc?thread=1#top')
     const url = createApplicationEventUrl()
     expect(url).toBe(`ws://${window.location.host}/ws/client`)
     expect(url).not.toContain('?')

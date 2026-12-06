@@ -12,13 +12,13 @@ import {
 import { cid, httpJson, loginStudio } from '../lib/http.mjs'
 import {
   bindThreadComposer,
-  clearWorkspaceBrowserState,
+  clearChatSpaceBrowserState,
   expectComposerText,
   expectStorage,
-  cleanupWorkspaceFixtureState,
+  cleanupChatSpaceFixtureState,
   resolveCatalogTarget,
   resolveSessionPlacement,
-} from '../ui/workspace-helpers.mjs'
+} from '../ui/chat-space-helpers.mjs'
 
 function loadPlaywright() {
   const explicit = process.env.E2E_PLAYWRIGHT_MODULE?.trim()
@@ -50,10 +50,10 @@ async function createFixture(apiCtx) {
     state.threadId = created.threadId
     return {
       ...state,
-      dispose: () => cleanupWorkspaceFixtureState(state),
+      dispose: () => cleanupChatSpaceFixtureState(state),
     }
   } catch (error) {
-    await cleanupWorkspaceFixtureState(state).catch(() => undefined)
+    await cleanupChatSpaceFixtureState(state).catch(() => undefined)
     throw error
   }
 }
@@ -83,7 +83,7 @@ const liveUiSkipReason = !process.env.FRONTEND_URL || !process.env.BACKEND_URL
   ? 'set FRONTEND_URL and BACKEND_URL to run the live Studio browser fixture'
   : null
 
-test('Chromium persists drafts for a real bound Thread in the authenticated IndexedDB and clears workspace state by account', {
+test('Chromium persists drafts for a real bound Thread in the authenticated IndexedDB and clears ChatSpace state by account', {
   skip: skipReason || liveUiSkipReason || false,
 }, async (t) => {
   const frontendUrl = (process.env.FRONTEND_URL || 'http://127.0.0.1:5173').replace(/\/$/, '')
@@ -124,9 +124,9 @@ test('Chromium persists drafts for a real bound Thread in the authenticated Inde
   assert.ok(userId, 'the browser must be authenticated before binding a Thread')
 
   const spaceId = fixture.space.id
-  const bobPanes = `workspace-panes:${JSON.stringify(['other-account', spaceId])}`
-  const bobSidebar = `workspace-sidebar:${JSON.stringify(['other-account', spaceId])}`
-  const legacyPanes = `workspace-panes:${spaceId}`
+  const bobPanes = `chat-space-panes:${JSON.stringify(['other-account', spaceId])}`
+  const bobSidebar = `chat-space-sidebar:${JSON.stringify(['other-account', spaceId])}`
+  const legacyPanes = `chat-space-panes:${spaceId}`
   await page.evaluate(({ bp, bs, lp }) => {
     localStorage.setItem(bp, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'thread', threadId: 'other' } } }))
     localStorage.setItem(bs, '{"width":260}')
@@ -153,7 +153,7 @@ test('Chromium persists drafts for a real bound Thread in the authenticated Inde
 
   await composer.fill('')
   await expectStorage(page, { threadId }, null, { timeoutMs: 5_000 })
-  await clearWorkspaceBrowserState(page, fixture)
+  await clearChatSpaceBrowserState(page, fixture)
   const left = await page.evaluate(({ bp, bs, lp, ap, as }) => ({
     other: [localStorage.getItem(bp), localStorage.getItem(bs)],
     legacy: localStorage.getItem(lp),
@@ -162,8 +162,8 @@ test('Chromium persists drafts for a real bound Thread in the authenticated Inde
     bp: bobPanes,
     bs: bobSidebar,
     lp: legacyPanes,
-    ap: `workspace-panes:${JSON.stringify([userId, spaceId])}`,
-    as: `workspace-sidebar:${JSON.stringify([userId, spaceId])}`,
+    ap: `chat-space-panes:${JSON.stringify([userId, spaceId])}`,
+    as: `chat-space-sidebar:${JSON.stringify([userId, spaceId])}`,
   })
   assert.ok(left.other.every((value) => value !== null))
   assert.notEqual(left.legacy, null)

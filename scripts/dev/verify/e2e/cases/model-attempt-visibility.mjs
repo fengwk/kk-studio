@@ -330,7 +330,7 @@ registerCase({
         }
       })
       await cleanup('mock server', cleanupErrors, () => mock.close())
-      await cleanup('workspace Session', cleanupErrors, async () => {
+      await cleanup('ChatSpace Session', cleanupErrors, async () => {
         if (space?.id && sessionId) {
           await deleteChatSpaceSession(ctx, space.id, sessionId)
         }

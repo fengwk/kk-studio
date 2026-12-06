@@ -51,7 +51,7 @@ export function useCatalogPageController(scope: CatalogPageScope) {
   const { queries, resources, deletePending, editorActions, deleteResource } = resourceController
   const restoreAgent = useInvalidateMutation({
     mutationFn: (agent: AgentDTO) => agentService.restoreAgent(agent.id, agent.version),
-    invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all, ['workspace-agent-summaries']],
+    invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all, ['chat-space-agent-summaries']],
   })
   /** 页面级加载/失败只由当前作用域的主列表决定；附属目录失败由对应面板就地降级。 */
   const primaryQuery = queryByScope(scope, queries)

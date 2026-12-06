@@ -98,7 +98,7 @@ describe('child thread presentation', () => {
       ...options(), projection: { thread: rootThread },
     } })
     render(<ThreadPresentationActions view={result.current} />)
-    expect(document.querySelector('.workspace-view-short-id')).toBeNull()
+    expect(document.querySelector('.chat-space-view-short-id')).toBeNull()
     expect(screen.queryByRole('button', { name: '复制 Thread ID' })).toBeNull()
     expect(screen.queryByRole('button', { name: '回到父 Agent' })).toBeNull()
   })

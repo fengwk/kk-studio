@@ -12,10 +12,10 @@ const featureDependencies = {
     'extensions/PluginsTab',
     'catalog/agent-capability-candidates',
   ],
-  thread: ['account/account-context', 'catalog', 'workspace/pane-target', 'workspace/queries', 'workspace/workspace-tree-query'],
+  thread: ['account/account-context', 'catalog', 'chat-space/pane-target', 'chat-space/queries', 'chat-space/chat-space-tree-query'],
   catalog: ['environment/environment-service'],
-  environment: ['workspace/pane-target'],
-  workspace: [
+  environment: ['chat-space/pane-target'],
+  'chat-space': [
     'thread/runtime/interactions/InteractionCardBody',
     'thread/runtime/interactions/InteractionOwnerSource',
     'thread/runtime/interactions/useInteractionsController',

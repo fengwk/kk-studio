@@ -12,7 +12,7 @@ import type { TextDialogueMessage } from '@/features/thread/runtime/thread-timel
  * revision；翻转跟随只认真实用户滚动（滚轮 / 滚动键 / 触控 / 滚动条拖拽）与 32px
  * 阈值，程序定位与布局钳制都不翻转；不跟随时绝不写 scrollTop，因此顶部补历史时
  * 保留原阅读锚点。Event 视图的挂载定位由 ThreadEventView.test 覆盖，互斥切换的
- * 集成行为由 ChatWorkspacePane.commands.test 覆盖。
+ * 集成行为由 ChatSpacePane.commands.test 覆盖。
  */
 
 function assistantMessage(id: string, text: string): TextDialogueMessage {

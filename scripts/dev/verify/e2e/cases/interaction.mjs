@@ -96,7 +96,7 @@ function parseArguments(interaction) {
 
 function assertInteraction(
   interaction,
-  { threadId, rootThreadId, sessionId, workspaceId, workspaceTitle, questionnaire, label },
+  { threadId, rootThreadId, sessionId, spaceId, spaceTitle, questionnaire, label },
 ) {
   assertExactFields(interaction, INPUT_FIELDS, `${label} interaction`)
   assert(
@@ -115,9 +115,9 @@ function assertInteraction(
   assertExactFields(interaction.source, SOURCE_FIELDS, `${label} interaction source`)
   assert(
     interaction.source.kind === 'WORKSPACE'
-      && interaction.source.id === workspaceId
-      && interaction.source.title === workspaceTitle
-      && interaction.source.link === `/workspaces/${workspaceId}`,
+      && interaction.source.id === spaceId
+      && interaction.source.title === spaceTitle
+      && interaction.source.link === `/spaces/${spaceId}`,
     JSON.stringify(interaction.source),
   )
   assert(
@@ -231,7 +231,7 @@ registerCase({
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；distributed 容器内无法回连宿主 loopback。
   requires: ['host-mock', 'tools'],
   title: '统一人工交互 API：ask_user 待处理列表、答案物化与门禁',
-  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按 provenance 冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 Workspace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页内含与分页位置无关的真实可见待处理总数 total，并携带可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 或缺省过滤下的 total 与可见集一致；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），WORKSPACE source 使用 canonical title “Chat space” 并按 Workspace ID 构造 link；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的 ANSWER 请求携带活动 turnId 和与路径 invocation 相等的 questionId，DECLINE 只携带 turnId（未知字段、缺失必填字段、未知判别、拒答携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
+  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按 provenance 冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 ChatSpace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页内含与分页位置无关的真实可见待处理总数 total，并携带可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 或缺省过滤下的 total 与可见集一致；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），WORKSPACE source 使用 canonical title “Chat space” 并按 ChatSpace ID 构造 link；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的 ANSWER 请求携带活动 turnId 和与路径 invocation 相等的 questionId，DECLINE 只携带 turnId（未知字段、缺失必填字段、未知判别、拒答携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const marker = `INTERACTION-PENDING-${suffix}`
@@ -362,8 +362,8 @@ registerCase({
           threadId,
           rootThreadId: threadId,
           sessionId: String(sessionId),
-          workspaceId: space.id,
-          workspaceTitle: 'Chat space',
+          spaceId: space.id,
+          spaceTitle: 'Chat space',
           questionnaire,
           label: 'pending',
         },
@@ -618,7 +618,7 @@ registerCase({
         }
       })
       await cleanup('mock server', () => mock.close())
-      await cleanup('workspace Session', async () => {
+      await cleanup('ChatSpace Session', async () => {
         if (space?.id && sessionId) {
           await deleteChatSpaceSession(ctx, space.id, sessionId)
         }

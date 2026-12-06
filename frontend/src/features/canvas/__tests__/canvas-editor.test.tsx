@@ -241,7 +241,7 @@ describe('CanvasEditor state rendering', () => {
     expect(refetch).toHaveBeenCalledTimes(1)
   })
 
-  it('renders the loaded document inside a workspace pane without a library header or version badge', () => {
+  it('renders the loaded document inside a workbench pane without a library header or version badge', () => {
     const { rerenderWith } = renderEditor({
       snapshot: snapshotDTO(),
       query: { isLoading: false },

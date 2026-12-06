@@ -155,7 +155,7 @@ registerCase({
       })
       sessionId = created.sessionId
       threadId = String(created.threadId)
-      assert(threadId && sessionId, `workspace Session was not created: ${JSON.stringify(created)}`)
+      assert(threadId && sessionId, `ChatSpace Session was not created: ${JSON.stringify(created)}`)
 
       const initialSnapshot = await getThreadSnapshot(ctx, threadId)
       assert(initialSnapshot.localRuntimeCapabilities == null, 'Builtin HTTP snapshot must not advertise Local capabilities')
@@ -411,7 +411,7 @@ registerCase({
         }
       })
       await cleanup('mock server', cleanupErrors, () => mock.close())
-      await cleanup('workspace Session', cleanupErrors, async () => {
+      await cleanup('ChatSpace Session', cleanupErrors, async () => {
         if (space?.id && sessionId) {
           await deleteChatSpaceSession(ctx, space.id, sessionId)
         }

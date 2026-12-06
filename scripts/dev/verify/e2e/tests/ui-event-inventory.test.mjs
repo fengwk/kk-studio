@@ -3,9 +3,9 @@ import { EventEmitter } from 'node:events'
 import { Buffer } from 'node:buffer'
 import test from 'node:test'
 import { expectStorage, runComposerMatrix } from '../ui/composer-matrix.mjs'
-import { clearWorkspaceBrowserState } from '../ui/workspace-helpers.mjs'
+import { clearChatSpaceBrowserState } from '../ui/chat-space-helpers.mjs'
 import { missingUiCapabilities } from '../lib/ui-capabilities.mjs'
-import { waitForThreadSubscription } from '../ui/workspace-contracts.mjs'
+import { waitForThreadSubscription } from '../ui/chat-space-contracts.mjs'
 
 function stubAuthFetch(getUserId) {
   const originalFetch = globalThis.fetch
@@ -23,7 +23,7 @@ function stubAuthFetch(getUserId) {
   }
 }
 
-test('workspace observer requires a thread ack, ignoring connected and other resources', async () => {
+test('ChatSpace observer requires a thread ack, ignoring connected and other resources', async () => {
   const page = new EventEmitter()
   const threadId = '11111111-1111-4111-8111-111111111111'
   const socket = (path) => Object.assign(new EventEmitter(), {
@@ -71,7 +71,7 @@ test('the Thread reload regression is registered once and needs only the free UI
   // Enumerate real registrations without running browser callbacks or duplicating the UI inventory.
   await runComposerMatrix({
     run(id, _title, _case, options) {
-      if (id === 'ui.workspace.thread.snapshot_reload') registrations.push(options)
+      if (id === 'ui.chat-space.thread.snapshot_reload') registrations.push(options)
     },
   })
   assert.equal(registrations.length, 1)
@@ -174,18 +174,18 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
   }
 })
 
-test('clearWorkspaceBrowserState scopes to the authenticated user without scanning', async () => {
+test('clearChatSpaceBrowserState scopes to the authenticated user without scanning', async () => {
   const original = globalThis.localStorage
   const restoreFetch = stubAuthFetch(() => 'user-a')
   const spaceId = 'space-1'
-  const bobPanes = `workspace-panes:${JSON.stringify(['user-b', spaceId])}`
-  const bobSidebar = `workspace-sidebar:${JSON.stringify(['user-b', spaceId])}`
-  const alicePanes = `workspace-panes:${JSON.stringify(['user-a', spaceId])}`
-  const aliceSidebar = `workspace-sidebar:${JSON.stringify(['user-a', spaceId])}`
+  const bobPanes = `chat-space-panes:${JSON.stringify(['user-b', spaceId])}`
+  const bobSidebar = `chat-space-sidebar:${JSON.stringify(['user-b', spaceId])}`
+  const alicePanes = `chat-space-panes:${JSON.stringify(['user-a', spaceId])}`
+  const aliceSidebar = `chat-space-sidebar:${JSON.stringify(['user-a', spaceId])}`
   const entries = new Map([
     [bobPanes, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'draft', draftId: 'draft-b' } } })],
     [bobSidebar, '{"width":260}'],
-    [`workspace-panes:${spaceId}`, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'draft', draftId: 'legacy' } } })],
+    [`chat-space-panes:${spaceId}`, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'draft', draftId: 'legacy' } } })],
   ])
   let keyScanCount = 0
   globalThis.localStorage = {
@@ -202,13 +202,13 @@ test('clearWorkspaceBrowserState scopes to the authenticated user without scanni
     const fixture = { space: { id: spaceId } }
     entries.set(alicePanes, '{"focusedPaneId":"p1","bindings":{}}')
     entries.set(aliceSidebar, '{"width":280}')
-    await clearWorkspaceBrowserState(page, fixture)
+    await clearChatSpaceBrowserState(page, fixture)
     assert.equal(keyScanCount, 0)
     assert.equal(entries.has(alicePanes), false)
     assert.equal(entries.has(aliceSidebar), false)
     assert.equal(entries.has(bobPanes), true)
     assert.equal(entries.has(bobSidebar), true)
-    assert.equal(entries.has(`workspace-panes:${spaceId}`), true)
+    assert.equal(entries.has(`chat-space-panes:${spaceId}`), true)
   } finally {
     restoreFetch()
     if (original === undefined) delete globalThis.localStorage

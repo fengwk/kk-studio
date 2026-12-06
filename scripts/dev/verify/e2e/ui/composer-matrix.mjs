@@ -12,27 +12,27 @@ import {
   sleep,
 } from '../lib/http.mjs'
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
-import { runWorkspaceContractMatrix, waitForThreadSnapshot } from './workspace-contracts.mjs'
-export { expectStorage } from './workspace-helpers.mjs'
+import { runChatSpaceContractMatrix, waitForThreadSnapshot } from './chat-space-contracts.mjs'
+export { expectStorage } from './chat-space-helpers.mjs'
 import {
   activeOptionText,
-  bindThreadComposer as bindWorkspaceThreadComposer,
+  bindThreadComposer as bindChatSpaceThreadComposer,
   caretOffset,
-  cleanupWorkspaceFixtureState,
+  cleanupChatSpaceFixtureState,
   composerMetrics,
-  expectComposerText as expectWorkspaceComposerText,
-  expectStorage as expectWorkspaceStorage,
+  expectComposerText as expectChatSpaceComposerText,
+  expectStorage as expectChatSpaceStorage,
   previewDialogLabel,
-  resolveCatalogTarget as resolveWorkspaceCatalogTarget,
+  resolveCatalogTarget as resolveChatSpaceCatalogTarget,
   setCaretOffset,
   UI_LABELS,
-  waitForActiveModel as waitForWorkspaceActiveModel,
-  waitForComposer as waitForWorkspaceComposer,
+  waitForActiveModel as waitForChatSpaceActiveModel,
+  waitForComposer as waitForChatSpaceComposer,
   resolveSessionPlacement,
-  waitForPlaceholder as waitForWorkspacePlaceholder,
-  waitForQueuedMessages as waitForWorkspaceQueuedMessages,
-  withUiFixture as withWorkspaceUiFixture,
-} from './workspace-helpers.mjs'
+  waitForPlaceholder as waitForChatSpacePlaceholder,
+  waitForQueuedMessages as waitForChatSpaceQueuedMessages,
+  withUiFixture as withChatSpaceUiFixture,
+} from './chat-space-helpers.mjs'
 import {
   createChatSpaceSession,
   createChatSpace,
@@ -83,23 +83,23 @@ export async function runComposerMatrix(ui) {
   } = ui
 
   await run(
-    'ui.workspace.composer.history_order_boundaries',
+    'ui.chat-space.composer.history_order_boundaries',
     'Composer 按 durable、queued、草稿顺序导航且两端不循环',
     async (caseArt) => {
       await ensureSignedIn?.()
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceHoldingQueueFixture(apiCtx, {
+        () => createChatSpaceHoldingQueueFixture(apiCtx, {
           title: `e2e-ui-composer-order-${stamp}`,
           historicalMessage: `durable history ${stamp}`,
           queuedMessages: [`queued 1 ${stamp}`, `queued 2 ${stamp}`],
         }),
         async (fixture) => {
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           const draft = `local draft ${stamp}`
           const draftKey = { threadId: fixture.threadId }
           await composer.fill(draft)
-          await expectWorkspaceStorage(page, draftKey, draft)
+          await expectChatSpaceStorage(page, draftKey, draft)
 
           for (const expected of [
             `queued 2 ${stamp}`,
@@ -109,8 +109,8 @@ export async function runComposerMatrix(ui) {
             fixture.bootstrapMessage,
           ]) {
             await composer.press('ArrowUp')
-            await expectWorkspaceComposerText(page, expected)
-            await expectWorkspaceStorage(page, draftKey, draft)
+            await expectChatSpaceComposerText(page, expected)
+            await expectChatSpaceStorage(page, draftKey, draft)
           }
           for (const expected of [
             `durable history ${stamp}`,
@@ -120,8 +120,8 @@ export async function runComposerMatrix(ui) {
             draft,
           ]) {
             await composer.press('ArrowDown')
-            await expectWorkspaceComposerText(page, expected)
-            await expectWorkspaceStorage(page, draftKey, draft)
+            await expectChatSpaceComposerText(page, expected)
+            await expectChatSpaceStorage(page, draftKey, draft)
           }
 
           await shot(caseArt, 'composer-history-order-boundaries')
@@ -132,31 +132,31 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.composer.duplicate_entries',
+    'ui.chat-space.composer.duplicate_entries',
     'Composer 对相同文本的 durable/queued 条目仍保持独立游标',
     async (caseArt) => {
       await ensureSignedIn?.()
       const duplicate = `duplicate message ${stamp}`
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceHoldingQueueFixture(apiCtx, {
+        () => createChatSpaceHoldingQueueFixture(apiCtx, {
           title: `e2e-ui-composer-duplicate-${stamp}`,
           historicalMessage: duplicate,
           queuedMessages: [duplicate],
         }),
         async (fixture) => {
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           const draft = `duplicate scratch ${stamp}`
           await composer.fill(draft)
 
           await composer.press('ArrowUp')
-          await expectWorkspaceComposerText(page, duplicate)
+          await expectChatSpaceComposerText(page, duplicate)
           await composer.press('ArrowUp')
-          await expectWorkspaceComposerText(page, duplicate)
+          await expectChatSpaceComposerText(page, duplicate)
           await composer.press('ArrowDown')
-          await expectWorkspaceComposerText(page, duplicate)
+          await expectChatSpaceComposerText(page, duplicate)
           await composer.press('ArrowDown')
-          await expectWorkspaceComposerText(page, draft)
+          await expectChatSpaceComposerText(page, draft)
 
           await shot(caseArt, 'composer-history-duplicate-entries')
           expectNoFatal(pageErrors, consoleErrors)
@@ -166,7 +166,7 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.composer.multiline_scroll',
+    'ui.chat-space.composer.multiline_scroll',
     'Composer 召回溢出多行历史后光标与内部滚动同步到末尾',
     async (caseArt) => {
       await ensureSignedIn?.()
@@ -176,17 +176,17 @@ export async function runComposerMatrix(ui) {
         (_, index) =>
           `UI-E2E-COMPOSER-HISTORY-${stamp}-${String(index + 1).padStart(2, '0')}`,
       ).join('\n')
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceDurableHistoryFixture(apiCtx, {
+        () => createChatSpaceDurableHistoryFixture(apiCtx, {
           title: `e2e-ui-composer-scroll-${stamp}`,
           messages: [historicalMessage],
         }),
         async (fixture) => {
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           await composer.fill(currentDraft)
           await composer.press('ArrowUp')
-          await expectWorkspaceComposerText(page, historicalMessage)
+          await expectChatSpaceComposerText(page, historicalMessage)
 
           const metrics = await composerMetrics(composer)
           assert(
@@ -204,7 +204,7 @@ export async function runComposerMatrix(ui) {
           await shot(caseArt, 'composer-history-multiline-bottom')
 
           await composer.press('ArrowDown')
-          await expectWorkspaceComposerText(page, currentDraft)
+          await expectChatSpaceComposerText(page, currentDraft)
           expectNoFatal(pageErrors, consoleErrors)
         },
       )
@@ -212,25 +212,25 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.composer.multiline_caret_boundaries',
+    'ui.chat-space.composer.multiline_caret_boundaries',
     'Composer 多行中间位置保留原生方向键，仅首行边界召回历史',
     async (caseArt) => {
       await ensureSignedIn?.()
       const historicalMessage = `caret boundary history ${stamp}`
       const currentDraft = 'line 1\nline 2\nline 3'
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceDurableHistoryFixture(apiCtx, {
+        () => createChatSpaceDurableHistoryFixture(apiCtx, {
           title: `e2e-ui-composer-caret-${stamp}`,
           messages: [historicalMessage],
         }),
         async (fixture) => {
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           await composer.fill(currentDraft)
 
           await setCaretOffset(composer, currentDraft.length)
           await composer.press('ArrowUp')
-          await expectWorkspaceComposerText(page, currentDraft)
+          await expectChatSpaceComposerText(page, currentDraft)
           const afterNativeUp = await caretOffset(composer)
           assert(
             afterNativeUp > 0 && afterNativeUp < currentDraft.length,
@@ -239,7 +239,7 @@ export async function runComposerMatrix(ui) {
 
           await setCaretOffset(composer, 0)
           await composer.press('ArrowDown')
-          await expectWorkspaceComposerText(page, currentDraft)
+          await expectChatSpaceComposerText(page, currentDraft)
           const afterNativeDown = await caretOffset(composer)
           assert(
             afterNativeDown > 0 && afterNativeDown < currentDraft.length,
@@ -248,7 +248,7 @@ export async function runComposerMatrix(ui) {
 
           await setCaretOffset(composer, 0)
           await composer.press('ArrowUp')
-          await expectWorkspaceComposerText(page, historicalMessage)
+          await expectChatSpaceComposerText(page, historicalMessage)
           await shot(caseArt, 'composer-history-multiline-caret-boundary')
           expectNoFatal(pageErrors, consoleErrors)
         },
@@ -257,41 +257,41 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.composer.edit_recalled',
+    'ui.chat-space.composer.edit_recalled',
     '编辑召回消息后提升为新草稿并可刷新恢复',
     async (caseArt) => {
       await ensureSignedIn?.()
       const historicalMessage = `editable history ${stamp}`
       const originalDraft = `original scratch ${stamp}`
       const editedDraft = `${historicalMessage} edited`
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceDurableHistoryFixture(apiCtx, {
+        () => createChatSpaceDurableHistoryFixture(apiCtx, {
           title: `e2e-ui-composer-edit-${stamp}`,
           messages: [historicalMessage],
         }),
         async (fixture) => {
-          let composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          let composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           const draftKey = { threadId: fixture.threadId }
           await composer.fill(originalDraft)
           await composer.press('ArrowUp')
-          await expectWorkspaceComposerText(page, historicalMessage)
+          await expectChatSpaceComposerText(page, historicalMessage)
           await page.keyboard.type(' edited')
-          await expectWorkspaceComposerText(page, editedDraft)
-          await expectWorkspaceStorage(page, draftKey, editedDraft)
+          await expectChatSpaceComposerText(page, editedDraft)
+          await expectChatSpaceStorage(page, draftKey, editedDraft)
 
           await composer.press('ArrowUp')
-          await expectWorkspaceComposerText(page, historicalMessage)
+          await expectChatSpaceComposerText(page, historicalMessage)
           await composer.press('ArrowDown')
-          await expectWorkspaceComposerText(page, editedDraft)
+          await expectChatSpaceComposerText(page, editedDraft)
 
           await page.reload({ waitUntil: 'networkidle', timeout: 30_000 })
           const sessionRow = page.locator(`[data-tree-row="${fixture.sessionId}"]`)
           await sessionRow.waitFor({ state: 'visible', timeout: 15_000 })
           await sessionRow.click()
-          composer = await waitForWorkspaceComposer(page)
-          await expectWorkspaceStorage(page, draftKey, editedDraft)
-          await expectWorkspaceComposerText(page, editedDraft)
+          composer = await waitForChatSpaceComposer(page)
+          await expectChatSpaceStorage(page, draftKey, editedDraft)
+          await expectChatSpaceComposerText(page, editedDraft)
           await shot(caseArt, 'composer-history-edited-recalled')
           expectNoFatal(pageErrors, consoleErrors)
         },
@@ -300,46 +300,46 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.composer.draft_persistence_boundaries',
+    'ui.chat-space.composer.draft_persistence_boundaries',
     '空 ChatSpace Session 草稿精确刷新恢复，空白不可提交、清空后无草稿且无历史时上键不变',
     async (caseArt) => {
       await ensureSignedIn?.()
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
         () => createEmptySessionFixture(apiCtx, {
           title: `e2e-ui-composer-persistence-${stamp}`,
         }),
         async (fixture) => {
-          let composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          let composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           const draftKey = { threadId: fixture.threadId }
           const exactDraft = '  first line\nsecond line  '
 
           await composer.fill(`no history ${stamp}`)
           await composer.press('ArrowUp')
-          await expectWorkspaceComposerText(page, `no history ${stamp}`)
+          await expectChatSpaceComposerText(page, `no history ${stamp}`)
 
           await composer.fill('  first line')
           await composer.press('Shift+Enter')
           await page.keyboard.type('second line  ')
-          await expectWorkspaceStorage(page, draftKey, exactDraft)
+          await expectChatSpaceStorage(page, draftKey, exactDraft)
           await page.reload({ waitUntil: 'networkidle', timeout: 30_000 })
           const sessionRow = page.locator(`[data-tree-row="${fixture.sessionId}"]`)
           await sessionRow.waitFor({ state: 'visible', timeout: 15_000 })
           await sessionRow.click()
-          composer = await waitForWorkspaceComposer(page)
-          await expectWorkspaceComposerText(page, exactDraft)
-          await expectWorkspaceStorage(page, draftKey, exactDraft)
+          composer = await waitForChatSpaceComposer(page)
+          await expectChatSpaceComposerText(page, exactDraft)
+          await expectChatSpaceStorage(page, draftKey, exactDraft)
 
           await composer.fill(' ')
           await composer.press('Shift+Enter')
           await page.keyboard.type(' ')
-          await expectWorkspaceStorage(page, draftKey, ' \n ')
+          await expectChatSpaceStorage(page, draftKey, ' \n ')
           const send = page.getByRole('button', { name: UI_LABELS.sendButton })
           assert(await send.isDisabled(), 'whitespace-only draft must not be sendable')
-          await waitForWorkspacePlaceholder(composer, true)
+          await waitForChatSpacePlaceholder(composer, true)
           await composer.fill('')
-          await expectWorkspaceStorage(page, draftKey, null)
-          await waitForWorkspacePlaceholder(composer, true)
+          await expectChatSpaceStorage(page, draftKey, null)
+          await waitForChatSpacePlaceholder(composer, true)
 
           await shot(caseArt, 'composer-draft-persistence-boundaries')
           expectNoFatal(pageErrors, consoleErrors)
@@ -349,19 +349,19 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.composer.palette_precedence',
+    'ui.chat-space.composer.palette_precedence',
     '命令菜单打开时方向键只导航命令，不召回消息或覆盖草稿',
     async (caseArt) => {
       await ensureSignedIn?.()
       const historicalMessage = `palette history ${stamp}`
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceDurableHistoryFixture(apiCtx, {
+        () => createChatSpaceDurableHistoryFixture(apiCtx, {
           title: `e2e-ui-composer-palette-${stamp}`,
           messages: [historicalMessage],
         }),
         async (fixture) => {
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           const draft = `palette scratch ${stamp}`
           const draftKey = { threadId: fixture.threadId }
           await composer.fill(draft)
@@ -376,13 +376,13 @@ export async function runComposerMatrix(ui) {
             activeBefore !== activeAfter,
             `ArrowDown did not move the active command: ${activeBefore}`,
           )
-          await expectWorkspaceComposerText(page, draft)
-          await expectWorkspaceStorage(page, draftKey, draft)
+          await expectChatSpaceComposerText(page, draft)
+          await expectChatSpaceStorage(page, draftKey, draft)
           await composer.press('ArrowUp')
-          await expectWorkspaceComposerText(page, draft)
+          await expectChatSpaceComposerText(page, draft)
           await composer.press('Escape')
           await palette.waitFor({ state: 'hidden', timeout: 10_000 })
-          await expectWorkspaceComposerText(page, draft)
+          await expectChatSpaceComposerText(page, draft)
 
           await composer.fill('/sto')
           await palette.waitFor({ state: 'visible', timeout: 10_000 })
@@ -392,11 +392,11 @@ export async function runComposerMatrix(ui) {
           )
           await shot(caseArt, 'composer-command-palette-without-duplicate-search')
           await composer.press('ArrowUp')
-          await expectWorkspaceComposerText(page, '/sto')
+          await expectChatSpaceComposerText(page, '/sto')
           await composer.press('Escape')
           await palette.waitFor({ state: 'hidden', timeout: 10_000 })
-          await expectWorkspaceComposerText(page, '/sto')
-          await expectWorkspaceStorage(page, draftKey, '/sto')
+          await expectChatSpaceComposerText(page, '/sto')
+          await expectChatSpaceStorage(page, draftKey, '/sto')
 
           await shot(caseArt, 'composer-command-palette-precedence')
           expectNoFatal(pageErrors, consoleErrors)
@@ -406,23 +406,23 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.composer.escape_refocus',
+    'ui.chat-space.composer.escape_refocus',
     'Esc 从 transcript 文字选区回到当前 Pane Composer，并保留草稿',
     async (caseArt) => {
       await ensureSignedIn?.()
       const historicalMessage = `escape refocus history ${stamp}`
       const draft = `escape refocus draft ${stamp}`
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceDurableHistoryFixture(apiCtx, {
+        () => createChatSpaceDurableHistoryFixture(apiCtx, {
           title: `e2e-ui-composer-escape-${stamp}`,
           messages: [historicalMessage],
         }),
         async (fixture) => {
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           const draftKey = { threadId: fixture.threadId }
           await composer.fill(draft)
-          await expectWorkspaceStorage(page, draftKey, draft)
+          await expectChatSpaceStorage(page, draftKey, draft)
 
           const transcriptMessage = page
             .locator('[data-pane-active] .thread-dialogue')
@@ -452,8 +452,8 @@ export async function runComposerMatrix(ui) {
             undefined,
             { timeout: 10_000 },
           )
-          await expectWorkspaceComposerText(page, draft)
-          await expectWorkspaceStorage(page, draftKey, draft)
+          await expectChatSpaceComposerText(page, draft)
+          await expectChatSpaceStorage(page, draftKey, draft)
           const metrics = await composerMetrics(composer)
           assert(
             metrics.focused && metrics.selectionCollapsed && metrics.selectionAtEnd,
@@ -468,26 +468,26 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.composer.submit_clears_draft',
+    'ui.chat-space.composer.submit_clears_draft',
     '提交后清除 Composer 与 Thread 持久草稿，并在 timeline 中保留用户消息',
     async (caseArt) => {
       await ensureSignedIn?.()
       const submitted = `submitted composer message ${stamp}`
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceDurableHistoryFixture(apiCtx, {
+        () => createChatSpaceDurableHistoryFixture(apiCtx, {
           title: `e2e-ui-composer-submit-${stamp}`,
           messages: [`submit baseline ${stamp}`],
         }),
         async (fixture) => {
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           const draftKey = { threadId: fixture.threadId }
           await composer.fill(submitted)
-          await expectWorkspaceStorage(page, draftKey, submitted)
+          await expectChatSpaceStorage(page, draftKey, submitted)
           await page.getByRole('button', { name: UI_LABELS.sendButton }).click()
 
-          await expectWorkspaceComposerText(page, '')
-          await expectWorkspaceStorage(page, draftKey, null)
+          await expectChatSpaceComposerText(page, '')
+          await expectChatSpaceStorage(page, draftKey, null)
           await page.getByText(submitted, { exact: true }).first().waitFor({
             state: 'visible',
             timeout: 15_000,
@@ -501,16 +501,16 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.thread.snapshot_reload',
+    'ui.chat-space.thread.snapshot_reload',
     '生成期间重载已绑定的 Thread，浏览器通过真实 WebSocket 快照恢复并完成对话',
     async (caseArt) => {
       await ensureSignedIn?.()
       const baseline = `reload baseline ${stamp}`
       const submitted = `reload input ${stamp}`
       const reply = `Reload reply ${stamp}`
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceHoldingQueueFixture(apiCtx, {
+        () => createChatSpaceHoldingQueueFixture(apiCtx, {
           title: `e2e-ui-thread-reload-${stamp}`,
           historicalMessage: baseline,
         }),
@@ -518,7 +518,7 @@ export async function runComposerMatrix(ui) {
           const { mock, threadId } = fixture
           mock.release(await mock.waitForRequest(baseline), 'Ready to reload.')
           await waitForQuiescentThread(apiCtx, threadId)
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           const dialogue = page.locator('.thread-dialogue')
           const working = page.locator('.thread-working')
           await composer.fill(submitted)
@@ -584,21 +584,21 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.composer.attachment_previews',
+    'ui.chat-space.composer.attachment_previews',
     'Composer 附件只显示文件名，并按图片、视频和通用文件类型展示缩略图或图标',
     async (caseArt) => {
       await ensureSignedIn?.()
       const uploadRoute = createReadyUploadRoute()
       await page.route('**/api/platform/storage/uploads**', uploadRoute)
       try {
-        await withWorkspaceUiFixture(
+        await withChatSpaceUiFixture(
           page,
-          () => createWorkspaceDurableHistoryFixture(apiCtx, {
+          () => createChatSpaceDurableHistoryFixture(apiCtx, {
             title: `e2e-ui-composer-attachments-${stamp}`,
             messages: [`attachment baseline ${stamp}`],
           }),
           async (fixture) => {
-            await bindWorkspaceThreadComposer(page, goto, fixture)
+            await bindChatSpaceThreadComposer(page, goto, fixture)
             // 图片名必须长到超出 200px 固定卡片的名字区，才能验证省略号截断而不是刚好放得下。
             const imageName = `scene-${stamp}-wide-establishing-shot-of-the-skyline.png`
             const videoName = `clip-${stamp}.mp4`
@@ -680,25 +680,25 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.debug.conversation_switch',
+    'ui.chat-space.debug.conversation_switch',
     'Debug 独占工作区、只读详情与单顶栏关闭不丢草稿',
     async (caseArt) => {
       await ensureSignedIn?.()
       const historicalMessage = `debug baseline ${stamp}`
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceDurableHistoryFixture(apiCtx, {
+        () => createChatSpaceDurableHistoryFixture(apiCtx, {
           title: `e2e-ui-debug-${stamp}`,
           messages: [historicalMessage],
         }),
         async (fixture) => {
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           const draft = `debug draft ${stamp}`
           const draftKey = { threadId: fixture.threadId }
 
           // plus 命令保留已写草稿；Debug 中 Composer 挂载但完全失活。
           await composer.fill(draft)
-          await expectWorkspaceStorage(page, draftKey, draft)
+          await expectChatSpaceStorage(page, draftKey, draft)
           await page.getByRole('button', { name: UI_LABELS.openCommandsButton }).click()
           await page.getByRole('option', { name: /^debug/ }).click()
           const listbox = page.getByRole('listbox', { name: UI_LABELS.eventsTab })
@@ -713,7 +713,7 @@ export async function runComposerMatrix(ui) {
           const hiddenComposer = page.locator('.composer-editor')
           assert((await hiddenComposer.count()) === 1 && !(await hiddenComposer.isVisible()), 'debug composer is not mounted and hidden')
           assert((await page.getByRole('button', { name: UI_LABELS.closeDebugButton, exact: true }).count()) === 1, 'debug must have one header exit')
-          await expectWorkspaceStorage(page, draftKey, draft)
+          await expectChatSpaceStorage(page, draftKey, draft)
 
           // 点击 USER 消息事件：只读 detail widget 展示原始 payload JSON。
           const userOption = listbox.getByRole('option').filter({ hasText: historicalMessage }).first()
@@ -733,8 +733,8 @@ export async function runComposerMatrix(ui) {
             (await page.locator('.thread-events').count()) === 0,
             'debug view stayed mounted while the conversation is open',
           )
-          await expectWorkspaceComposerText(page, draft)
-          await expectWorkspaceStorage(page, draftKey, draft)
+          await expectChatSpaceComposerText(page, draft)
+          await expectChatSpaceStorage(page, draftKey, draft)
 
           await shot(caseArt, 'debug-detail-and-switch')
           expectNoFatal(pageErrors, consoleErrors)
@@ -744,19 +744,19 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.debug.keyboard_nav',
+    'ui.chat-space.debug.keyboard_nav',
     'Debug 列表点击选中、上下切换与 Esc 取消选中',
     async (caseArt) => {
       await ensureSignedIn?.()
       const historicalMessage = `debug keyboard ${stamp}`
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceDurableHistoryFixture(apiCtx, {
+        () => createChatSpaceDurableHistoryFixture(apiCtx, {
           title: `e2e-ui-debug-keyboard-${stamp}`,
           messages: [historicalMessage],
         }),
         async (fixture) => {
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
           await composer.pressSequentially('/debug')
           await page.getByRole('listbox', { name: UI_LABELS.commandPalette }).waitFor({ state: 'visible', timeout: 10_000 })
           await composer.press('Enter')
@@ -805,19 +805,19 @@ export async function runComposerMatrix(ui) {
   )
 
   await run(
-    'ui.workspace.debug.scroll_restore',
+    'ui.chat-space.debug.scroll_restore',
     'Conversation/Debug 主视图各自恢复 scrollTop（重绑清零由单元测试覆盖）',
     async (caseArt) => {
       await ensureSignedIn?.()
       const messages = Array.from({ length: 30 }, (_, index) => `scroll msg ${index} ${stamp}`)
-      await withWorkspaceUiFixture(
+      await withChatSpaceUiFixture(
         page,
-        () => createWorkspaceDurableHistoryFixture(apiCtx, {
+        () => createChatSpaceDurableHistoryFixture(apiCtx, {
           title: `e2e-ui-debug-scroll-${stamp}`,
           messages,
         }),
         async (fixture) => {
-          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const composer = await bindChatSpaceThreadComposer(page, goto, fixture)
 
           const openMenuOption = async (id) => {
             await page.getByRole('button', { name: UI_LABELS.openCommandsButton }).click()
@@ -945,15 +945,15 @@ export async function runComposerMatrix(ui) {
     },
   )
 
-  await runWorkspaceContractMatrix({
+  await runChatSpaceContractMatrix({
     ...ui,
-    createWorkspaceDurableHistoryFixture,
-    createWorkspaceHoldingQueueFixture,
-    createTwoWorkspaceHoldingFixture,
+    createChatSpaceDurableHistoryFixture,
+    createChatSpaceHoldingQueueFixture,
+    createTwoChatSpaceHoldingFixture,
   })
 }
 
-async function createWorkspaceHoldingQueueFixture(
+async function createChatSpaceHoldingQueueFixture(
   apiCtx,
   { title, historicalMessage, queuedMessages = [], idle = false },
 ) {
@@ -1085,7 +1085,7 @@ async function createWorkspaceHoldingQueueFixture(
       await historicalHold
 
       if (queuedMessages.length > 0) {
-        await waitForWorkspaceActiveModel(apiCtx, state.threadId)
+        await waitForChatSpaceActiveModel(apiCtx, state.threadId)
         for (const message of queuedMessages) {
           await submitTurn(apiCtx, state.threadId, {
             idempotencyKey: cid(),
@@ -1093,23 +1093,23 @@ async function createWorkspaceHoldingQueueFixture(
             contents: [{ type: 'TEXT', text: message }],
           })
         }
-        await waitForWorkspaceQueuedMessages(apiCtx, state.threadId, queuedMessages.length)
+        await waitForChatSpaceQueuedMessages(apiCtx, state.threadId, queuedMessages.length)
       }
     }
     return {
       ...state,
-      dispose: () => cleanupWorkspaceFixtureState(state),
+      dispose: () => cleanupChatSpaceFixtureState(state),
     }
   } catch (error) {
-    await cleanupWorkspaceFixtureState(state).catch(() => undefined)
+    await cleanupChatSpaceFixtureState(state).catch(() => undefined)
     throw error
   }
 }
 
-async function createTwoWorkspaceHoldingFixture(apiCtx, { title, firstMessage, secondMessage }) {
+async function createTwoChatSpaceHoldingFixture(apiCtx, { title, firstMessage, secondMessage }) {
   let fixture = null
   try {
-    fixture = await createWorkspaceHoldingQueueFixture(apiCtx, {
+    fixture = await createChatSpaceHoldingQueueFixture(apiCtx, {
       title,
       historicalMessage: null,
       idle: true,
@@ -1149,7 +1149,7 @@ async function createTwoWorkspaceHoldingFixture(apiCtx, { title, firstMessage, s
 }
 
 async function createEmptySessionFixture(apiCtx, { title }) {
-  const target = await resolveWorkspaceCatalogTarget(apiCtx)
+  const target = await resolveChatSpaceCatalogTarget(apiCtx)
   const placement = await resolveSessionPlacement(apiCtx)
   const state = {
     apiCtx,
@@ -1171,15 +1171,15 @@ async function createEmptySessionFixture(apiCtx, { title }) {
     state.threadId = String(created.threadId)
     return {
       ...state,
-      dispose: () => cleanupWorkspaceFixtureState(state),
+      dispose: () => cleanupChatSpaceFixtureState(state),
     }
   } catch (error) {
-    await cleanupWorkspaceFixtureState(state).catch(() => undefined)
+    await cleanupChatSpaceFixtureState(state).catch(() => undefined)
     throw error
   }
 }
 
-async function createWorkspaceDurableHistoryFixture(
+async function createChatSpaceDurableHistoryFixture(
   apiCtx,
   { title, messages },
 ) {
@@ -1187,7 +1187,7 @@ async function createWorkspaceDurableHistoryFixture(
     Array.isArray(messages) && messages.length > 0,
     'durable history messages required',
   )
-  const target = await resolveWorkspaceCatalogTarget(apiCtx)
+  const target = await resolveChatSpaceCatalogTarget(apiCtx)
   const placement = await resolveSessionPlacement(apiCtx)
   const state = {
     apiCtx,
@@ -1237,10 +1237,10 @@ async function createWorkspaceDurableHistoryFixture(
     })
     return {
       ...state,
-      dispose: () => cleanupWorkspaceFixtureState(state),
+      dispose: () => cleanupChatSpaceFixtureState(state),
     }
   } catch (error) {
-    await cleanupWorkspaceFixtureState(state).catch(() => undefined)
+    await cleanupChatSpaceFixtureState(state).catch(() => undefined)
     throw error
   }
 }

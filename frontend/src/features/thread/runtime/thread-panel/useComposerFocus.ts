@@ -21,7 +21,7 @@ export interface ComposerFocusOptions {
   active: boolean
   /** 当前交互作用域是否允许全局 Escape 把焦点恢复到此 Composer。 */
   focusOnEscape: boolean
-  /** workspace 非焦点 pane 显露/结算时不得自动抢焦点；独立 Composer 默认恢复。 */
+  /** ChatSpace 非焦点 pane 显露/结算时不得自动抢焦点；独立 Composer 默认恢复。 */
   restoreOnActivate?: boolean
   /** 提交在途标记：true -> false 且可编辑时自动恢复键入焦点。 */
   pending: boolean
@@ -113,7 +113,7 @@ export function useComposerFocus({
     onFocused: markFocused,
   })
 
-  // A routed focus may still be queued when workspace focus moves elsewhere.
+  // A routed focus may still be queued when ChatSpace focus moves elsewhere.
   // Cancel in layout phase, before the existing timer can focus the old pane.
   useLayoutEffect(() => {
     if (!focusOnEscape) {
@@ -270,7 +270,7 @@ export function useComposerFocus({
     }
     if (restoreFocusRef.current && !disabled) {
       restoreFocusRef.current = false
-      // workspace 重新显露多个 pane 时，只有当前焦点 pane 可以恢复键入焦点。
+      // ChatSpace 重新显露多个 pane 时，只有当前焦点 pane 可以恢复键入焦点。
       if (restoreOnActivate) {
         if (!shouldDeferToBlockingModal(editorRef.current)) {
           focusComposer(true)

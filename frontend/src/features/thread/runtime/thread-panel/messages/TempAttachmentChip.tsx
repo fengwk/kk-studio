@@ -69,7 +69,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
       <button type="button" className="resource-attachment-download" disabled={status === 'BUSY'}
         onClick={() => void run('save')}>{t('ai.runtime.message.saveResource')}</button>}
     {unavailable || status === 'FAILED' ? <span role="status">{t('ai.runtime.message.resourceUnavailable')}</span> : status === 'OFFLINE'
-      ? <span role="status">{t('workspace.offline')}</span> : null}
+      ? <span role="status">{t('chatSpace.offline')}</span> : null}
   </span>
 }
 
