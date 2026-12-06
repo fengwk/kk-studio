@@ -26,7 +26,7 @@
 
 ## 执行期插件工具
 
-Agent 在持有有效执行句柄时用 `kk-cli plugin list [<plugin>]` 查阅签名，用 `kk-cli plugin call <plugin>.<tool>` 调用。Studio 根据执行记录解析 Actor 与 Session，以 `(ownerUserId, pluginId)` 租用 Actor 自己的实例，持有租约直到调用结束；命令不能指定或读取其他所有者的实例。参数和内联工具结果遵循 [Daemon 的工具命令约定](daemon.md#宿主-mcp-与-studio-插件工具)。字符串与枚举参数的 `@path` 按 UTF-8 文本读取；Schema 声明为文件的其他参数会通过 Studio 授权的签名 PUT 流式上传，并在参数中以当前操作范围的 `resource://files/<id>` 表示，数组参数使用单项列表。资源完整性由 S1 完成状态、大小和 SHA-256 校验。工具返回的授权 staged/session 资源由调用端经签名 GET 校验后原子发布到 Daemon 受管 Temp；签名 URL 不会出现在输出中。调用状态对账不重放原操作，回执保存在当前 Daemon 节点。
+Agent 在持有有效执行句柄时用 `kk-cli plugin list [<plugin>]` 查阅签名，用 `kk-cli plugin call <plugin>.<tool>` 调用。Studio 根据执行记录解析 Actor 与 Session，以 `(ownerUserId, pluginId)` 租用 Actor 自己的实例，持有租约直到调用结束；命令不能指定或读取其他所有者的实例。参数和内联工具结果遵循 [Daemon 的工具命令约定](daemon.md#宿主-mcp-与-studio-插件工具)。字符串与枚举参数的 `@path` 按 UTF-8 文本读取；Schema 声明为文件的其他参数会通过 Studio 授权的签名 PUT 流式上传，并在参数中以当前操作范围的 `resource://files/<id>` 表示，数组参数使用单项列表。资源完整性由 S1 完成状态、大小和 SHA-256 校验。工具返回的授权 staged/session 资源由调用端经签名 GET 校验后原子发布到 Daemon 受管 Temp；签名 URL 不会出现在输出中。文件传输调用成功时，Studio 先将结果资源转为 Session 持有，再释放暂存上传；确定失败时直接释放。结果未知时，输入和暂存产出共用 Studio 操作账本的短期保留期。状态查询只读取原调用回执，不再次执行插件或物化结果。
 
 ---
 
