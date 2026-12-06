@@ -155,13 +155,13 @@ system-reminder 结果；IDLE 表示本地义务及直接异步结果都已收�
 委派进度按执行树逐 Thread 展示，不由父 Thread 递归投影；所有非 IDLE 状态都计入活跃，任何新增非空闲状态
 都不得被误当空闲或已完成。
 
-Snapshot 的 `unconfirmedExecutions` 列出该 Thread 尚未退出的具体执行。只有 `EXIT_PENDING` 才展示详情：
+Snapshot 的 `unconfirmedExecutions` 列出该 Thread 尚未确认退出的执行摘要，含冻结回合与原 Actor（若有）。只有 `EXIT_PENDING` 才展示详情：
 Local 的 TURN_END 与宿主退出确认分别显示；退出未确认时不发送或接受新的人工输入。RUNNABLE 时提供 Stop；`STOPPED` 后，只有当前窗格曾成功为同一 Local 回合提交 Stop，才显示该执行的“放弃等待”。服务端仍按原 Actor 和执行代次校验。
 正常正在执行且带有 UNCONFIRMED 事实的 RUNNING Thread 不作为异常告警展示。
-“放弃等待”按单个 executionId 与当前 `expectedVersion` 显式确认，不自动批量；确认文案必须说明它只停止
+“放弃等待”按单个 executionId 与摘要的 `expectedVersion` 显式确认，不自动批量；确认文案必须说明它只停止
 等待退出确认，不终止本地或远端执行，执行可能继续产生副作用，恢复也可能与其重叠。成功以服务端完整快照
 刷新投影与执行树，命令可用性随快照更新；失败保留原事实并显示友好错误，409 只回读最新事实让用户重新选择，
-绝不自动重试或自动恢复执行。普通快照不提供未确认执行的 Actor 归属；没有同一回合的成功 Stop 回执时只显示退出状态。
+绝不自动重试或自动恢复执行。
 
 ### Thread Debug
 

@@ -481,7 +481,7 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 
 运行分布式用例前执行 `npm --prefix frontend ci` 并将 `JAVA_HOME=/usr/local/opt/jdk21`（或本机 JDK 21 路径）设为环境变量。`distributed.sh up` 为本次运行生成临时 CA 和服务端证书，经受信 HTTPS 申请绑定码，再通过标准输入交给真实 `kk-cli daemon bind`；三张卡片只写入各自的 Daemon 私有卷。普通 HTTP API 默认绑定 loopback `18082`/`18083`，独立 TLS 入口默认绑定 `18482`/`18483`。端口、TLS、named volume 与手动生命周期见[部署与运行](deployment.md#deploydistributed双节点零-app-to-app-网络栈)。
 
-API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、租约路由、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转和租约换主。可信中转用例在节点 A 签发票据，经节点 B 连接目标 Daemon，验证内层 Noise 的 `file` 上传与 Temp 回执。换主用例停止 Daemon C 的原所有者节点，检查新代次 READY、未受理的 relay OPEN 重新签票一次，以及已经受理的 FILE 流中断且不重放。运行这两项 L5 回归：
+API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、租约路由、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转和租约换主。进程崩溃用例在首个工具 attempt 执行时记录快照中的 `executionId`，确认接管后保留同一条未确认退出摘要。可信中转用例在节点 A 签发票据，经节点 B 连接目标 Daemon，验证内层 Noise 的 `file` 上传与 Temp 回执。换主用例停止 Daemon C 的原所有者节点，检查新代次 READY、未受理的 relay OPEN 重新签票一次，以及已经受理的 FILE 流中断且不重放。运行这两项 L5 回归：
 
 ```bash
 ./scripts/dev/verify/e2e/run.sh --distributed \

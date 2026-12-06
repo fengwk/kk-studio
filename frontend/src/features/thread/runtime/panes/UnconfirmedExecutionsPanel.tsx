@@ -21,7 +21,6 @@ type UnconfirmedExecution = HarnessThreadSnapshotDTO['unconfirmedExecutions'][nu
 export function UnconfirmedExecutionsPanel({
   threadId,
   rootThreadId,
-  expectedVersion,
   executionControl,
   executions,
   abandonableExecutionId,
@@ -30,7 +29,6 @@ export function UnconfirmedExecutionsPanel({
 }: {
   threadId: string
   rootThreadId: string
-  expectedVersion: string
   executionControl: ThreadExecutionControl
   executions: readonly UnconfirmedExecution[]
   abandonableExecutionId?: string
@@ -49,7 +47,6 @@ export function UnconfirmedExecutionsPanel({
   } = useUnconfirmedExecutionAbandon({
     threadId,
     rootThreadId,
-    expectedVersion,
     executionControl,
     executions,
     abandonableExecutionId,
@@ -89,7 +86,6 @@ export function UnconfirmedExecutionsPanel({
           >
             <div className="thread-unconfirmed-executions-facts">
               <span>{t('ai.runtime.unconfirmedExecutions.itemKind', { kind: execution.kind })}</span>
-              <span>{t('ai.runtime.unconfirmedExecutions.itemAttempt', { attempt: execution.attempt })}</span>
               <code>{t('ai.runtime.unconfirmedExecutions.itemExecutionId', {
                 executionId: execution.executionId,
               })}</code>
@@ -102,7 +98,7 @@ export function UnconfirmedExecutionsPanel({
                 disabled={pending}
                 aria-label={t('ai.runtime.unconfirmedExecutions.abandonItem', {
                   kind: execution.kind,
-                  attempt: execution.attempt,
+                  executionId: execution.executionId,
                 })}
                 onClick={() => {
                   setError(null)
@@ -134,7 +130,6 @@ export function UnconfirmedExecutionsPanel({
           : {
               title: t('ai.runtime.unconfirmedExecutions.confirmTitle', {
                 kind: target.kind,
-                attempt: target.attempt,
               }),
               description: t('ai.runtime.unconfirmedExecutions.confirmDescription', {
                 executionId: target.executionId,

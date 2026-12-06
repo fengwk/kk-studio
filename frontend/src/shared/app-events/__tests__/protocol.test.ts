@@ -484,6 +484,27 @@ describe('decodeServerMessage', () => {
     })
   })
 
+  it('decodes only the public unconfirmed execution summary', () => {
+    const summary = {
+      executionId: CLAIM_ID, kind: 'TOOL', registeredAt: 0,
+      turnId: EVENT_NODE_ID, actorId: CONNECTION_ID, expectedVersion: '43',
+    }
+    const frame = {
+      type: 'event', resource: threadResource, name: 'snapshot',
+      data: { ...threadSnapshot(), unconfirmedExecutions: [summary] },
+    }
+    expect(decodeServerMessage(JSON.stringify(frame))).toEqual(frame)
+    const withoutIdentity = {
+      ...frame, data: { ...frame.data, unconfirmedExecutions: [{ ...summary, turnId: null, actorId: null }] },
+    }
+    expect(decodeServerMessage(JSON.stringify(withoutIdentity))).toEqual(withoutIdentity)
+    for (const invalid of [{ ...summary, expectedVersion: 43 }, { ...summary, invocationId: HEAD_ID }]) {
+      expect(decodeServerMessage(JSON.stringify({
+        ...frame, data: { ...frame.data, unconfirmedExecutions: [invalid] },
+      }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
+    }
+  })
+
   it('decodes the resource-scoped thread-tree snapshot failure signal', () => {
     expect(decodeServerMessage(JSON.stringify({
       type: 'error',

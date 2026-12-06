@@ -45,6 +45,9 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -54,6 +57,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -84,6 +88,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -335,6 +340,128 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     }
   }
 
+  /**
+   * Reopened subscriptions expose only the summary; a ledger-only ACK refreshes the same version.
+   */
+  @Test
+  void visibleMemberGetsExitSnapshotsButOnlyOriginalActorCanAbandon() throws Exception {
+    var tree = buildTree();
+    UUID threadId = tree.root();
+    UUID space = bindChatSpace(tree.rootSessionId());
+    accounts.create("exit-viewer", "exit-viewer-test", StudioRole.USER);
+    var login = accounts.login("exit-viewer", "exit-viewer-test");
+    var viewer = accounts.authenticate(login.token()).orElseThrow();
+    chatSpaces.putMember(PRINCIPAL.userId(), space, viewer.userId(), Role.MEMBER);
+    UUID toolId = attachWaiting(threadId, false, "{}", true);
+    UUID startId = toolInvocation(toolId).turnStartEntryId();
+    List<ExecutionExitFact> exits =
+        store.transaction(
+            tx -> {
+              tx.threads().lock(threadId).orElseThrow();
+              return List.of(
+                  registerExit(tx, threadId, startId, toolId, 1),
+                  registerExit(tx, threadId, startId, toolId, 2));
+            });
+    long stoppedVersion =
+        runtime
+            .stop(new StopCommand(threadId, UUID.randomUUID(), threadState(threadId).version()))
+            .thread()
+            .version();
+    var visible = threadService.getSnapshot(viewer, threadId, null).getUnconfirmedExecutions();
+    assertEquals(2, visible.size());
+    assertTrue(visible.stream().allMatch(exit -> exit.getExpectedVersion() == stoppedVersion));
+
+    try (var client = HttpClient.newHttpClient()) {
+      var socket =
+          MuxWebSocketTestClient.connect(
+              client,
+              URI.create("ws://localhost:" + port + ClientWebSocketHandler.PATH),
+              StudioBrowserSession.COOKIE + "=" + login.token(),
+              "http://localhost:" + port);
+      try {
+        var frames = new InteractionFrames();
+        frames.attach(socket);
+        socket.sendText(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+                + threadId
+                + "\"}}");
+        frames.next("subscribed");
+        var initial = frames.nextSnapshot();
+        var initialExits = initial.path("unconfirmedExecutions");
+        assertEquals(2, initialExits.size());
+        var confirmed = exits.getFirst();
+        var abandoned = exits.getLast();
+        var target =
+            initialExits
+                .valueStream()
+                .filter(
+                    exit ->
+                        abandoned
+                            .executionId()
+                            .toString()
+                            .equals(exit.path("executionId").asText()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(
+            Set.of("executionId", "kind", "registeredAt", "turnId", "actorId", "expectedVersion"),
+            Set.copyOf(target.propertyNames()));
+        assertEquals("TOOL", target.path("kind").asText());
+        assertEquals(abandoned.registeredAt().toEpochMilli(), target.path("registeredAt").asLong());
+        assertEquals(turnId(toolId).toString(), target.path("turnId").asText());
+        assertEquals(PRINCIPAL.userId().toString(), target.path("actorId").asText());
+        assertEquals(Long.toString(stoppedVersion), target.path("expectedVersion").textValue());
+
+        store.transaction(
+            tx -> {
+              tx.threads().lock(threadId).orElseThrow();
+              tx.exits()
+                  .confirm(confirmed, ExecutionExitState.STUDIO_EXITED, tx.now())
+                  .orElseThrow();
+              return null;
+            });
+        var afterAck = frames.nextSnapshot();
+        assertEquals(initial.path("version"), afterAck.path("version"));
+        var remaining = afterAck.path("unconfirmedExecutions");
+        assertEquals(1, remaining.size());
+        assertEquals(target, remaining.get(0));
+        long version = remaining.get(0).path("expectedVersion").asLong();
+        assertEquals(
+            DomainErrorCode.NOT_FOUND,
+            assertThrows(
+                    DomainException.class,
+                    () ->
+                        threadService.abandonExecution(
+                            viewer, threadId, abandoned.executionId(), version))
+                .code());
+        assertEquals(
+            1, threadService.getSnapshot(viewer, threadId, null).getUnconfirmedExecutions().size());
+        assertTrue(
+            threadService
+                .abandonExecution(PRINCIPAL, threadId, abandoned.executionId(), version)
+                .getUnconfirmedExecutions()
+                .isEmpty());
+        assertEquals(0, frames.nextSnapshot().path("unconfirmedExecutions").size());
+      } finally {
+        socket.abort();
+      }
+    }
+  }
+
+  private static ExecutionExitFact registerExit(
+      HarnessStore.Transaction tx, UUID threadId, UUID startId, UUID toolId, int attempt) {
+    return ExecutionExitLedger.register(
+        tx,
+        tx.nextId(),
+        threadId,
+        toolId,
+        attempt,
+        tx.nextId(),
+        ExecutionExitKind.TOOL,
+        null,
+        null,
+        startId);
+  }
+
   private JsonNode getInteractionPage(HttpClient client, String token, String query, int expected)
       throws Exception {
     var request =
@@ -370,6 +497,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
     void attach(MuxWebSocketTestClient client) {
       this.client = client;
+    }
+
+    JsonNode nextSnapshot() throws Exception {
+      JsonNode event = next("event");
+      assertEquals("snapshot", event.path("name").asText());
+      return event.path("data");
     }
 
     JsonNode next(String type) throws Exception {

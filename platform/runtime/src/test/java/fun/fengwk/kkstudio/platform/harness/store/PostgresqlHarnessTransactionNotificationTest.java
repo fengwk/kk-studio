@@ -505,12 +505,10 @@ class PostgresqlHarnessTransactionNotificationTest {
     }
   }
 
-  /**
-   * Tests that unconfirmed exit changes invalidate the tree and idempotent confirmation stays
-   * silent.
-   */
+  /** Ledger-only changes refresh both projections without manufacturing a Thread version. */
   @Test
-  void unconfirmedExecutionExitChangesPublishTreeOnlyWhenStateChanges() throws SQLException {
+  void unconfirmedExecutionExitChangesInvalidateSnapshotAndTreeWithoutVersionChange()
+      throws SQLException {
     SessionRoot root = seedSessionRoot(store);
     ToolChain parent = seedToolChain(store, root, null, null, ToolKind.BASH);
     ToolChain chain =
@@ -531,7 +529,9 @@ class PostgresqlHarnessTransactionNotificationTest {
             null,
             null);
 
-    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+    try (InvalidationListener listener =
+        InvalidationListener.open(
+            dataSource, List.of(SNAPSHOT_CHANNEL, TREE_CHANNEL, VERSION_CHANNEL))) {
       inTransaction(
           store,
           tx -> {
@@ -540,17 +540,17 @@ class PostgresqlHarnessTransactionNotificationTest {
             tx.threads().lock(chain.threadId()).orElseThrow();
             tx.exits().register(fact);
           });
-      listener.expectExactly(treeNotification(parent.threadId()));
+      listener.expectExactly(
+          snapshotNotification(chain.threadId()), treeNotification(parent.threadId()));
 
       inTransaction(
           store,
           tx -> {
-            tx.threads().lockTree(parent.threadId());
-            tx.threads().lock(parent.threadId()).orElseThrow();
             tx.threads().lock(chain.threadId()).orElseThrow();
-            tx.exits().confirm(fact, ExecutionExitState.STUDIO_EXITED, T2);
+            tx.exits().markAccessRevoked(fact, T2);
           });
-      listener.expectExactly(treeNotification(parent.threadId()));
+      listener.expectExactly(
+          snapshotNotification(chain.threadId()), treeNotification(parent.threadId()));
 
       inTransaction(
           store,
@@ -559,6 +559,17 @@ class PostgresqlHarnessTransactionNotificationTest {
             tx.threads().lock(parent.threadId()).orElseThrow();
             tx.threads().lock(chain.threadId()).orElseThrow();
             tx.exits().confirm(fact, ExecutionExitState.STUDIO_EXITED, T3);
+          });
+      listener.expectExactly(
+          snapshotNotification(chain.threadId()), treeNotification(parent.threadId()));
+
+      inTransaction(
+          store,
+          tx -> {
+            tx.threads().lockTree(parent.threadId());
+            tx.threads().lock(parent.threadId()).orElseThrow();
+            tx.threads().lock(chain.threadId()).orElseThrow();
+            tx.exits().confirm(fact, ExecutionExitState.STUDIO_EXITED, T4);
           });
       listener.assertSilent();
     }

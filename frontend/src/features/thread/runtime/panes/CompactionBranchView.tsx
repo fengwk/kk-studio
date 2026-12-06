@@ -97,7 +97,6 @@ export function CompactionBranchView({
             <UnconfirmedExecutionsPanel
               threadId={threadId}
               rootThreadId={thread.rootThreadId}
-              expectedVersion={thread.version}
               executionControl={thread.executionControl}
               executions={unconfirmedExecutions}
               onStop={state.stop}

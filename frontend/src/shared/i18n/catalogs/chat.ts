@@ -659,10 +659,6 @@ export const chatCatalog = {
     'en-US': 'Type {{kind}}',
     'zh-CN': '类型 {{kind}}',
   },
-  'ai.runtime.unconfirmedExecutions.itemAttempt': {
-    'en-US': 'Attempt {{attempt}}',
-    'zh-CN': '第 {{attempt}} 次尝试',
-  },
   'ai.runtime.unconfirmedExecutions.itemExecutionId': {
     'en-US': 'Execution {{executionId}}',
     'zh-CN': '执行 {{executionId}}',
@@ -672,12 +668,12 @@ export const chatCatalog = {
     'zh-CN': '放弃等待',
   },
   'ai.runtime.unconfirmedExecutions.abandonItem': {
-    'en-US': 'Abandon waiting for {{kind}} attempt {{attempt}}',
-    'zh-CN': '放弃等待 {{kind}} 第 {{attempt}} 次尝试',
+    'en-US': 'Abandon waiting for {{kind}} execution {{executionId}}',
+    'zh-CN': '放弃等待 {{kind}} 执行 {{executionId}}',
   },
   'ai.runtime.unconfirmedExecutions.confirmTitle': {
-    'en-US': 'Abandon waiting for {{kind}} attempt {{attempt}}?',
-    'zh-CN': '放弃等待 {{kind}} 第 {{attempt}} 次尝试？',
+    'en-US': 'Abandon waiting for {{kind}} execution?',
+    'zh-CN': '放弃等待 {{kind}} 执行？',
   },
   'ai.runtime.unconfirmedExecutions.confirmDescription': {
     'en-US': 'Execution {{executionId}} will no longer be waited on for exit confirmation. This action does not terminate the local or remote execution; it may continue producing side effects, and recovery may overlap with it.',

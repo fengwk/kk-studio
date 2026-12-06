@@ -403,7 +403,7 @@ export function useAgentThreadController(
     threadId,
     thread: thread ?? null,
     activeTurnId: projection.snapshotQuery.data?.activeTurnId ?? (thread?.status === 'EXIT_PENDING'
-      ? projection.unconfirmedExecutions.find(({ kind }) => kind === 'LOCAL_TURN')?.invocationId
+      ? projection.unconfirmedExecutions.find(({ kind }) => kind === 'LOCAL_TURN')?.turnId ?? undefined
       : undefined),
     snapshotSyncError: snapshotQuery.error ?? projection.messagesError,
     bindingEpochRef,

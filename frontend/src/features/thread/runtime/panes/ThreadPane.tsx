@@ -145,11 +145,10 @@ export function ThreadPane({
             key={projection.threadId}
             threadId={projection.threadId}
             rootThreadId={projection.thread?.rootThreadId ?? ''}
-            expectedVersion={projection.thread?.version ?? ''}
             executionControl={projection.thread?.executionControl ?? 'RUNNABLE'}
             executions={unconfirmedExecutions}
             abandonableExecutionId={unconfirmedExecutions.find(item => item.kind === 'LOCAL_TURN'
-              && item.invocationId === activity.confirmedStopTurnId)?.executionId}
+              && item.turnId === activity.confirmedStopTurnId)?.executionId}
             onStop={activity.onStop}
             stopPending={activity.stopPending}
           />

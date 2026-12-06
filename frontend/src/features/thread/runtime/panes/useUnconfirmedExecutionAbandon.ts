@@ -33,14 +33,12 @@ function errorMessage(error: unknown): string {
 export function useUnconfirmedExecutionAbandon({
   threadId,
   rootThreadId,
-  expectedVersion,
   executionControl,
   executions,
   abandonableExecutionId,
 }: {
   threadId: string
   rootThreadId: string
-  expectedVersion: string
   executionControl: ThreadExecutionControl
   executions: readonly UnconfirmedExecution[]
   abandonableExecutionId?: string
@@ -84,18 +82,17 @@ export function useUnconfirmedExecutionAbandon({
   }
 
   async function confirmAbandon(): Promise<void> {
-    if (!canAbandon || target?.executionId !== abandonableExecutionId || target == null
-      || !executions.some(item => item.executionId === target.executionId) || inFlightRef.current) {
+    const execution = executions.find(item => item.executionId === target?.executionId)
+    if (!canAbandon || execution == null || execution.executionId !== abandonableExecutionId
+      || inFlightRef.current) {
       return
     }
-    const executionId = target.executionId
+    const { executionId, expectedVersion } = execution
     inFlightRef.current = true
     setPendingExecutionId(executionId)
     setError(null)
     try {
-      await harnessService.abandonExecution(threadId, executionId, {
-        expectedVersion,
-      })
+      await harnessService.abandonExecution(threadId, executionId, { expectedVersion })
       setTarget(null)
       // 统一请求既有 WebSocket snapshot：迟到的 abandon 响应不能覆盖更新的持久状态。
       await refreshFacts()

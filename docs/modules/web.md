@@ -111,7 +111,7 @@ Thread 的公开输入入口为 `POST /api/harness/threads/{threadId}/turns`，�
 Thread 控制面按认证、资源权限与请求格式收紧，不按 Thread 的产品归属拒绝。
 `GET /api/harness/threads/{threadId}` 的 Snapshot 携带 `thread.executionControl`（`RUNNABLE` / `STOPPED`）、
 派生的 `thread.status`（`RUNNING` / `EXIT_PENDING` / `WAITING` / `IDLE`，只描述该 Thread 自身，不递归子树）、每条 Entry 的读取时 `usageCost`，以及快照级 `stopReceipts`；
-`unconfirmedExecutions` 列出该 Thread 尚未退出的具体执行（`executionId`、`invocationId`、`attempt`、`kind`、`registeredAt`）。
+`unconfirmedExecutions` 列出该 Thread 尚未确认退出的执行摘要：`executionId`、`kind`、`registeredAt`、关联的 `turnId`、原 `actorId` 与放弃操作所需的 `expectedVersion`。回合与 Actor 来自退出账本关联的 `TURN_START` 冻结身份；无冻结身份时两者均为 null。`expectedVersion` 是目标 Thread 的当前版本（十进制字符串），不是授权。WS `snapshot` 使用同一摘要；登记、确认、放弃或撤权标记均可触发快照刷新，无需推进 Thread version。确认与放弃后，该代次从列表移除。
 可选的 `afterEntryId`（canonical UUID，否则 400）请求增量历史：游标是当前 head 的祖先时，`baseEntryId` 等于游标，
 `entries` 只含游标之后的 Entry（游标即 head 时为空）；游标未知、位于其它分支或 Session 时返回完整历史，`baseEntryId` 为 null。
 无论完整还是增量，Thread、队列、当前输出、工具与退出事实都是同一事务的完整当前值，`usageCost` 只投影本次返回的 Entry。

@@ -620,11 +620,12 @@ describe('ThreadPaneRenderer', () => {
         executionControl: 'RUNNABLE',
       },
       unconfirmedExecutions: [
-        { executionId: 'exec-1', invocationId: 'turn-running', kind: 'LOCAL_TURN', attempt: 1, registeredAt: 0 },
+        { executionId: 'exec-1', turnId: 'turn-running', actorId: 'user-1', expectedVersion: '4', kind: 'LOCAL_TURN', registeredAt: 0 },
       ],
     }
     const stoppedExitSnapshot: HarnessThreadSnapshotDTO = {
       ...runningSnapshot,
+      unconfirmedExecutions: runningSnapshot.unconfirmedExecutions.map(exit => ({ ...exit, expectedVersion: '5' })),
       version: '5',
       thread: {
         ...runningSnapshot.thread,
@@ -700,7 +701,7 @@ describe('ThreadPaneRenderer', () => {
         executionControl: 'RUNNABLE',
       },
       unconfirmedExecutions: [
-        { executionId: 'exec-1', invocationId: 'inv-1', kind: 'TOOL', attempt: 1, registeredAt: 0 },
+        { executionId: 'exec-1', turnId: 'turn-running', actorId: 'user-1', expectedVersion: '4', kind: 'TOOL', registeredAt: 0 },
       ],
     }
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), runningSnapshot)

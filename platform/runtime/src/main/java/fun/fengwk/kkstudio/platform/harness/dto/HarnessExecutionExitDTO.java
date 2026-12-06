@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
+import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 
@@ -13,15 +15,20 @@ public class HarnessExecutionExitDTO {
   /** 具体执行代次：canonical UUID string。 */
   private String executionId;
 
-  /** 关联的逻辑 Model 或 Tool invocation：canonical UUID string。 */
-  private String invocationId;
-
-  /** 该 invocation 的具体执行代次，从 1 开始。 */
-  private int attempt;
-
-  /** {@code MODEL}、{@code TOOL} 或 {@code REMOTE}。 */
+  /** 执行种类。 */
   private ExecutionExitKind kind;
 
   /** 登记时间（UTC Instant）。 */
   private Instant registeredAt;
+
+  /** 账本关联的逻辑回合；未冻结身份时为 null。 */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable String turnId;
+
+  /** 原 Actor；未冻结身份时为 null。 */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable String actorId;
+
+  /** 目标 Thread 当前版本；不是放弃授权。 */
+  private long expectedVersion;
 }

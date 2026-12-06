@@ -15,9 +15,8 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
@@ -98,19 +97,8 @@ class HarnessRuntimeResponseMapperThreadTest {
             0,
             false,
             List.of(
-                new ExecutionExitFact(
-                    id(70),
-                    idle.thread().id(),
-                    id(71),
-                    1,
-                    id(72),
-                    ExecutionExitKind.TOOL,
-                    null,
-                    null,
-                    ExecutionExitState.UNCONFIRMED,
-                    NOW,
-                    null,
-                    null)),
+                new UnconfirmedExecution(
+                    id(70), ExecutionExitKind.TOOL, NOW, null, null, idle.thread().version())),
             false);
 
     Map<ThreadRuntimeStatus, ThreadSnapshot> cases = new LinkedHashMap<>();
