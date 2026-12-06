@@ -337,7 +337,7 @@ public final class LocalAgentDriver implements AgentDriver {
   public boolean allowsQueuedInputHarvest(
       DriverStorage storage, ThreadState thread, EntryPath path) {
     var turns = storage.privateStorage(LocalTurnStore.class);
-    return turns.forThread(thread.id()).stream().noneMatch(turn -> turn.endEntryId() == null);
+    return !turns.hasOpenTurn(thread.id());
   }
 
   @Override
@@ -395,9 +395,8 @@ public final class LocalAgentDriver implements AgentDriver {
   @Override
   public void completeStop(ThreadState thread, DriverCommit commit) {
     var local = commit.privateStorage(LocalTurnStore.class);
-    for (var turn : local.forThread(thread.id())) {
-      if (turn.endEntryId() == null
-          && JSON.readTree(turn.frozenPlan()).path("journal").path("stop").asBoolean()) {
+    for (var turn : local.openTurns(thread.id())) {
+      if (JSON.readTree(turn.frozenPlan()).path("journal").path("stop").asBoolean()) {
         local.end(turn.id(), thread.headEntryId(), "CANCELLED");
       }
     }

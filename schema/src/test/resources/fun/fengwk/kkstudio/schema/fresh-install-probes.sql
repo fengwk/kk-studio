@@ -57,6 +57,12 @@ select pg_temp.assert_true('exact V1 public table inventory',
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
 
+select pg_temp.assert_true('Entry path counters are non-null integers',
+    (select count(*) = 2 and bool_and(data_type = 'integer' and is_nullable = 'NO')
+     from information_schema.columns
+     where table_schema = 'public' and table_name = 'harness_entry'
+       and column_name in ('path_turn_count', 'path_tool_call_count')));
+
 -- Match the leading expression, lookup order and partial predicates used by the Status view.
 select pg_temp.assert_true('actor activity and turn outcome partial indexes',
     (select count(*) = 3 and bool_and(i.indisvalid and
@@ -74,6 +80,20 @@ select pg_temp.assert_true('actor activity and turn outcome partial indexes',
             array['(payload #>> ''{turnStartEntryId}''::text[])', 'session_id']),
         ('idx_harness_thread_command_actor'::regclass, 'harness_thread_command'::regclass,
             '(cancelled_at IS NULL)', array['(payload #>> ''{identity,actorId}''::text[])'])
+     ) expected(index_id, table_id, predicate, keys)
+     join pg_index i on i.indexrelid = expected.index_id and i.indrelid = expected.table_id));
+
+select pg_temp.assert_true('pending parent join and open local turn partial indexes',
+    (select count(*) = 2 and bool_and(i.indisvalid and
+        pg_get_expr(i.indpred, i.indrelid) = expected.predicate and
+        (select array_agg(pg_get_indexdef(i.indexrelid, key_no, true) order by key_no)
+         from generate_series(1, i.indnkeyatts) key_no) = expected.keys)
+     from (values
+        ('idx_harness_thread_join_parent_pending'::regclass, 'harness_thread_join'::regclass,
+            '((terminal_entry_id IS NULL) AND (superseded_by_invocation_id IS NULL))',
+            array['parent_thread_id']),
+        ('idx_local_turn_execution_thread_open'::regclass, 'local_turn_execution'::regclass,
+            '(turn_end_entry_id IS NULL)', array['thread_id'])
      ) expected(index_id, table_id, predicate, keys)
      join pg_index i on i.indexrelid = expected.index_id and i.indrelid = expected.table_id));
 
@@ -308,14 +328,16 @@ select pg_temp.rejects('referenced environment cannot be deleted',
 
 -- Both NEW_SESSION (explicit environment/cwd) and continuation (source session/thread)
 -- are constrained at the relational layer; agent is mandatory in either case.
-insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,created_at) values
-    (pg_temp.uid(80),pg_temp.uid(70),null,'ROOT','{}',now());
+insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,path_turn_count,
+    path_tool_call_count,created_at) values
+    (pg_temp.uid(80),pg_temp.uid(70),null,'ROOT','{}',0,0,now());
 insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,creation_request_hash,name,
     root_thread_id,yolo_enabled,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
     values(pg_temp.uid(81),pg_temp.uid(70),null,pg_temp.uid(80),repeat('a',64),'thread',
         pg_temp.uid(81),false,'USER','{}','RUNNABLE',1,0,now(),now());
-insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,created_at)
-    values(pg_temp.uid(86),pg_temp.uid(76),null,'ROOT','{}',now());
+insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,path_turn_count,
+    path_tool_call_count,created_at)
+    values(pg_temp.uid(86),pg_temp.uid(76),null,'ROOT','{}',0,0,now());
 insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,creation_request_hash,name,
     root_thread_id,yolo_enabled,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
     values(pg_temp.uid(87),pg_temp.uid(76),null,pg_temp.uid(86),repeat('b',64),'other-space-thread',
@@ -377,6 +399,12 @@ select pg_temp.rejects('schedule session must be placed in the same space',
       values(pg_temp.uid(50),pg_temp.uid(97),'wrong space','continue',true,'{}','UTC',
         pg_temp.uid(1),repeat('5',64),'CONTINUE',pg_temp.uid(30),pg_temp.uid(76),pg_temp.uid(87))$$,
     '23503', 'fk_chat_space_schedule_session_placement');
+select pg_temp.rejects('Entry turn path count must be nonnegative',
+    $$update harness_entry set path_turn_count = -1 where id = pg_temp.uid(80)$$,
+    '23514', 'ck_harness_entry_path_counts_nonnegative');
+select pg_temp.rejects('Entry tool path count must be nonnegative',
+    $$update harness_entry set path_tool_call_count = -1 where id = pg_temp.uid(80)$$,
+    '23514', 'ck_harness_entry_path_counts_nonnegative');
 select pg_temp.rejects('schedule thread must belong to its target session',
     $$insert into chat_space_schedule(chat_space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,create_request_hash,target_type,agent_id,harness_session_id,thread_id)
@@ -434,14 +462,15 @@ insert into storage_upload(id,owner_user_id,upload_kind,filename,declared_media_
         pg_temp.uid(50),repeat('b',64),pg_temp.uid(40),'/new',pg_temp.uid(105),now()+interval '1 hour');
 
 -- A completed local turn carries a frozen plan; terminal success requires an end entry.
-insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,created_at)
-    values(pg_temp.uid(82),pg_temp.uid(70),pg_temp.uid(80),'TURN_START','{}',now()),
-          (pg_temp.uid(83),pg_temp.uid(70),pg_temp.uid(82),'TURN_END','{}',now()),
-          (pg_temp.uid(88),pg_temp.uid(76),pg_temp.uid(86),'TURN_START','{}',now()),
-          (pg_temp.uid(89),pg_temp.uid(76),pg_temp.uid(88),'TURN_END','{}',now()),
-          (pg_temp.uid(92),pg_temp.uid(70),pg_temp.uid(83),'TURN_START','{}',now()),
-          (pg_temp.uid(93),pg_temp.uid(70),pg_temp.uid(92),'TURN_END','{}',now()),
-          (pg_temp.uid(94),pg_temp.uid(70),pg_temp.uid(93),'TURN_START','{}',now());
+insert into harness_entry(id,session_id,parent_entry_id,entry_type,payload,path_turn_count,
+    path_tool_call_count,created_at)
+    values(pg_temp.uid(82),pg_temp.uid(70),pg_temp.uid(80),'TURN_START','{"reason":"INPUT"}',1,0,now()),
+          (pg_temp.uid(83),pg_temp.uid(70),pg_temp.uid(82),'TURN_END','{}',1,0,now()),
+          (pg_temp.uid(88),pg_temp.uid(76),pg_temp.uid(86),'TURN_START','{"reason":"INPUT"}',1,0,now()),
+          (pg_temp.uid(89),pg_temp.uid(76),pg_temp.uid(88),'TURN_END','{}',1,0,now()),
+          (pg_temp.uid(92),pg_temp.uid(70),pg_temp.uid(83),'TURN_START','{"reason":"INPUT"}',2,0,now()),
+          (pg_temp.uid(93),pg_temp.uid(70),pg_temp.uid(92),'TURN_END','{}',2,0,now()),
+          (pg_temp.uid(94),pg_temp.uid(70),pg_temp.uid(93),'TURN_START','{"reason":"INPUT"}',3,0,now());
 insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,turn_end_entry_id,
     environment_id,frozen_plan,terminal_status)
     values(pg_temp.uid(84),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(83),

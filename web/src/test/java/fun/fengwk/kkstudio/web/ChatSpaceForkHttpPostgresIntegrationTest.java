@@ -221,9 +221,10 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         new BranchSettings(
             "default-assistant",
             BuiltinExecution.of(ModelSelection.model("acceptance-stub", "default")));
-    UUID root = insertEntry(session, null, new RootPayload(settings));
+    UUID root = insertEntry(session, null, new RootPayload(settings), 0);
     UUID start =
-        insertEntry(session, root, new TurnStartPayload(TurnStartReason.INPUT, settings, thread));
+        insertEntry(
+            session, root, new TurnStartPayload(TurnStartReason.INPUT, settings, thread), 1);
     UUID message =
         insertEntry(
             session,
@@ -233,13 +234,15 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
                     AgentMessageRole.USER,
                     List.of(ResourceMessageContent.media(blob, "source.png"))),
                 null,
-                null));
+                null),
+            1);
     UUID end =
         insertEntry(
             session,
             message,
             new TurnEndPayload(
-                start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null));
+                start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+            1);
     jdbc.update(
         "insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name, root_thread_id, yolo_enabled, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, 'Source', ?, true, 'USER', '{\"maxOutputTokens\":null,\"allowAutoCompaction\":true}'::jsonb, 'RUNNABLE', 1, 0, current_timestamp, current_timestamp)",
         thread,
@@ -250,15 +253,16 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     return end;
   }
 
-  private UUID insertEntry(UUID session, UUID parent, EntryPayload payload) {
+  private UUID insertEntry(UUID session, UUID parent, EntryPayload payload, int pathTurnCount) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, created_at) values (?, ?, ?, ?, ?::jsonb, current_timestamp)",
+        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) values (?, ?, ?, ?, ?::jsonb, ?, 0, current_timestamp)",
         id,
         session,
         parent,
         payload.type().name(),
-        new HistoryEntryPayloadJsonCodec().encode(payload));
+        new HistoryEntryPayloadJsonCodec().encode(payload),
+        pathTurnCount);
     return id;
   }
 

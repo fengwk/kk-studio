@@ -65,6 +65,28 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
+  public boolean hasOpenTurn(UUID threadId) {
+    tx.checkOpen();
+    Objects.requireNonNull(threadId, "threadId");
+    Boolean found =
+        tx.queryForObject(
+            "select exists(select 1 from local_turn_execution where thread_id = ? and turn_end_entry_id is null)",
+            Boolean.class,
+            threadId);
+    return Boolean.TRUE.equals(found);
+  }
+
+  @Override
+  public List<Turn> openTurns(UUID threadId) {
+    tx.checkOpen();
+    Objects.requireNonNull(threadId, "threadId");
+    return tx.queryList(
+        "select * from local_turn_execution where thread_id = ? and turn_end_entry_id is null order by id",
+        TURN,
+        threadId);
+  }
+
+  @Override
   public void insert(Turn turn) {
     tx.checkOpen();
     Objects.requireNonNull(turn, "turn");

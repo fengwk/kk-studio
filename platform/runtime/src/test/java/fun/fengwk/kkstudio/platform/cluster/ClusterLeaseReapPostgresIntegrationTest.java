@@ -465,8 +465,8 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
         .update();
     jdbc.sql(
             """
-        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)
-        values (?, ?, null, 'ROOT', '{}'::jsonb, now())
+        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)
+        values (?, ?, null, 'ROOT', '{}'::jsonb, 0, 0, now())
         """)
         .params(entry, session)
         .update();

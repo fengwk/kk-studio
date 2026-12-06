@@ -175,18 +175,17 @@ Work 的租约 token 与 deadline 同空同非空，`target_type` 只校验大�
 由 `(session_id, entry_seq)` 索引覆盖；`loadPageBySession` 不改变线程快照与 EntryPath 的窄读语义。
 
 `loadPath` 使用一次递归 CTE 从 head 回溯 ROOT，在事务局部缓存完整路径；
-同事务内基于缓存父路径派生新 Entry 可避免重复 CTE。关闭句柄清空缓存，
-删除 Entry 或 Session 时按 Session 驱逐。冷查询的 `loadCurrent` 只回溯并返回分类所需锚点；
-`isAncestor` 命中候选或 ROOT 即停；`loadPathMetrics` 在 SQL 聚合标量，
-三者都不把部分结果写入完整路径缓存。`loadSlice` 从 head 回溯至游标或 ROOT，
-游标不在祖先链上时返回完整链。完整路径已缓存时上述读取复用缓存。
+追加 ROOT 时缓存单节点路径；追加子节点时加载父路径、校验新路径并写入缓存。同事务内复用已缓存父路径可避免重复 CTE。
+关闭句柄清空缓存，删除 Entry 或 Session 时按 Session 驱逐。冷查询的 `loadCurrent` 只回溯并返回分类所需锚点；
+`isAncestor` 命中候选或 ROOT 即停；`loadSlice` 从 head 回溯至游标或 ROOT，
+游标不在祖先链上时返回完整链。这些窄读可复用完整路径缓存，不将部分结果写回。
 
 完整路径按 ROOT 到 head 排序；只追加写入、同 Session 父子外键与非 ROOT 父约束保证父链终止，
 CTE 不另做环路检测。`findRoot` 优先使用缓存，未命中时经唯一 ROOT 索引点查并缓存。
 `loadCurrent` 的冷查询仅返回 head 和分类锚点；控制 Entry 为 NOTIFICATION、SETTINGS、FORK、NATIVE_COMPACTION，
 COMPACTION 是回合，其 settings 不参与真实模型，已关闭 Turn 引用必须位于当前祖先链。
-`isAncestor` 包含 head 自身，未知候选或其他分支返回 false；`loadPathMetrics` 只聚合
-INPUT/CONTINUATION 轮次和 assistant tool call，排除 COMPACTION 与 STOP。
+`isAncestor` 包含 head 自身，未知候选或其他分支返回 false。`loadPathMetrics` 按 head 主键读取累计计数：
+追加时在同一 INSERT 中以父节点的计数为基数，累加 INPUT/CONTINUATION 回合和 ASSISTANT 消息中的工具调用。
 `loadSlice` 命中游标时不包含游标，游标即 head 返回空列表；其他分支、其他 Session 或未知游标
 返回完整链并将 `baseEntryId` 置空。head 缺失时拒绝。无游标时按完整路径读取，
 带游标的切片不回填完整路径缓存。

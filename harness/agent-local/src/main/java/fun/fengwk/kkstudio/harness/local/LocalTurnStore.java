@@ -12,6 +12,12 @@ public interface LocalTurnStore {
 
   List<Turn> forThread(UUID threadId);
 
+  /** Whether the Thread has a turn without a recorded end Entry. */
+  boolean hasOpenTurn(UUID threadId);
+
+  /** Turns without a recorded end Entry. */
+  List<Turn> openTurns(UUID threadId);
+
   void insert(Turn turn);
 
   void authorize(UUID id, UUID daemonInstanceId, UUID routeGeneration);

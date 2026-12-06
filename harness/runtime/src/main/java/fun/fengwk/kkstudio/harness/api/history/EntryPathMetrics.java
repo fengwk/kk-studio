@@ -20,24 +20,34 @@ public record EntryPathMetrics(int turnCount, int toolCallCount) {
     }
   }
 
-  /** 内存参考算法；与 {@code ThreadSnapshot} 的现有计数规则相同。 */
+  /** 按路径上的 Entry 累加计数。 */
   public static EntryPathMetrics from(Iterable<Entry> entries) {
     Objects.requireNonNull(entries, "entries");
     int turns = 0;
     int toolCalls = 0;
     for (Entry entry : entries) {
-      Objects.requireNonNull(entry, "entry");
-      if (entry.payload() instanceof TurnStartPayload start
-          && start.reason() != TurnStartReason.COMPACTION
-          && start.reason() != TurnStartReason.STOP) {
-        turns++;
-      }
-      if (entry.payload() instanceof MessagePayload message
-          && message.message().role() == AgentMessageRole.ASSISTANT) {
-        for (var content : message.message().contents()) {
-          if (content instanceof ToolCallMessageContent) {
-            toolCalls++;
-          }
+      EntryPathMetrics increment = increment(entry);
+      turns += increment.turnCount();
+      toolCalls += increment.toolCallCount();
+    }
+    return new EntryPathMetrics(turns, toolCalls);
+  }
+
+  /** 单条 Entry 对路径计数的增量。 */
+  public static EntryPathMetrics increment(Entry entry) {
+    Objects.requireNonNull(entry, "entry");
+    int turns =
+        entry.payload() instanceof TurnStartPayload start
+                && (start.reason() == TurnStartReason.INPUT
+                    || start.reason() == TurnStartReason.CONTINUATION)
+            ? 1
+            : 0;
+    int toolCalls = 0;
+    if (entry.payload() instanceof MessagePayload message
+        && message.message().role() == AgentMessageRole.ASSISTANT) {
+      for (var content : message.message().contents()) {
+        if (content instanceof ToolCallMessageContent) {
+          toolCalls++;
         }
       }
     }

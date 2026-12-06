@@ -89,13 +89,13 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
     jdbc.update(
         "insert into harness_session (id,name,created_at) values (?, 'cache', now())", session);
     jdbc.update(
-        "insert into harness_entry (id,session_id,entry_type,payload,created_at)"
-            + " values (?,?,'ROOT','{}'::jsonb,now())",
+        "insert into harness_entry (id,session_id,entry_type,payload,path_turn_count,path_tool_call_count,created_at)"
+            + " values (?,?,'ROOT','{}'::jsonb,0,0,now())",
         rootId,
         session);
     jdbc.update(
-        "insert into harness_entry (id,session_id,parent_entry_id,entry_type,payload,created_at)"
-            + " values (?,?,?,'TURN_START','{}'::jsonb,now())",
+        "insert into harness_entry (id,session_id,parent_entry_id,entry_type,payload,path_turn_count,path_tool_call_count,created_at)"
+            + " values (?,?,?,'TURN_START','{\"reason\":\"INPUT\"}'::jsonb,1,0,now())",
         turnId,
         session,
         rootId);

@@ -190,50 +190,6 @@ final class PostgresqlEntryStore implements EntryStore {
       """;
 
   /**
-   * 祖先计数：递归工作表只携带逐行标量，不携带 payload，由种子行统一表达式。
-   *
-   * <p>INPUT 与 CONTINUATION 计一轮；COMPACTION 与 STOP 不计。工具调用只计 ASSISTANT MESSAGE 中的 {@code tool_call}。
-   */
-  private static final String LOAD_PATH_METRICS =
-      """
-      with recursive metric_path as (
-          select
-              cast(null as uuid) as id,
-              cast(? as uuid) as parent_entry_id,
-              -1 as depth,
-              0 as turn_inc,
-              0 as tool_inc
-          union all
-          select
-              e.id,
-              e.parent_entry_id,
-              m.depth + 1,
-              case
-                  when e.entry_type = 'TURN_START'
-                   and e.payload ->> 'reason' in ('INPUT', 'CONTINUATION') then 1
-                  else 0
-              end,
-              case
-                  when e.entry_type = 'MESSAGE' and e.payload #>> '{message,role}' = 'ASSISTANT'
-                      then jsonb_array_length(jsonb_path_query_array(e.payload, '$.message.contents[*] ? (@.type == "tool_call")'))
-                  else 0
-              end
-          from metric_path m
-          join lateral (
-              select id, parent_entry_id, entry_type, payload
-              from harness_entry
-              where id = m.parent_entry_id
-          ) e on true
-      )
-      select
-          coalesce(sum(turn_inc), 0)::int as turn_count,
-          coalesce(sum(tool_inc), 0)::int as tool_call_count,
-          count(id)::int as entry_count
-      from metric_path
-      where depth >= 0
-      """;
-
-  /**
    * 祖先判定：只比较 id 与 parent，命中 candidate 或到达 ROOT 即停。
    *
    * <p>head 自身也是祖先。外层返回包含计数与祖先命中的聚合行，count=0 时按 head 缺失抛出。
@@ -265,12 +221,7 @@ final class PostgresqlEntryStore implements EntryStore {
     this.tx = tx;
   }
 
-  /**
-   * 插入新的 Entry 节点并同步更新事务内 EntryPath 局部缓存。
-   *
-   * <p>若为非 ROOT Entry，从父节点已缓存的路径直接内存追加派生子节点的 {@link EntryPath} 并写入事务局部 EntryPath 缓存，使同事务内后续子节点构建达到
-   * 0 次递归 CTE 开销。
-   */
+  /** 追加前校验候选路径，写入时累加父节点的路径计数，成功后更新事务内路径缓存。 */
   @Override
   public void insert(Entry entry) {
     tx.checkOpen();
@@ -281,35 +232,58 @@ final class PostgresqlEntryStore implements EntryStore {
     if (tx.sessions().find(entry.sessionId()).isEmpty()) {
       throw new IllegalArgumentException("session " + entry.sessionId() + " does not exist");
     }
-    EntryPath candidatePath;
     if (entry.payload().type().isRoot()) {
       if (hasRoot(entry.sessionId())) {
         throw new IllegalArgumentException(
             "session " + entry.sessionId() + " already has a ROOT entry");
       }
-      candidatePath = new EntryPath(List.of(entry));
-    } else {
-      if (!hasRoot(entry.sessionId())) {
-        throw new IllegalArgumentException(
-            "session " + entry.sessionId() + " must have a ROOT entry before any other entry");
-      }
-      EntryPath parentPath = tx.entries().loadPath(entry.parentEntryId());
-      List<Entry> nextPath = new ArrayList<>(parentPath.entries());
-      nextPath.add(entry);
-      candidatePath = new EntryPath(nextPath);
+      EntryPath rootPath = new EntryPath(List.of(entry));
+      tx.updateJdbc(
+          """
+          insert into harness_entry (
+              id, session_id, parent_entry_id, entry_type, payload, created_at,
+              path_turn_count, path_tool_call_count
+          ) values (?, ?, null, 'ROOT', cast(? as jsonb), ?, 0, 0)
+          """,
+          entry.id(),
+          entry.sessionId(),
+          PostgresqlHarnessRows.ENTRY_PAYLOADS.encode(entry.payload()),
+          PostgresqlHarnessRows.timestamp(entry.createdAt()));
+      tx.entryPathCache().put(entry.id(), rootPath);
+      return;
     }
-    tx.updateJdbc(
-        """
-        insert into harness_entry (
-            id, session_id, parent_entry_id, entry_type, payload, created_at
-        ) values (?, ?, ?, ?, cast(? as jsonb), ?)
-        """,
-        entry.id(),
-        entry.sessionId(),
-        entry.parentEntryId(),
-        entry.payload().type().name(),
-        PostgresqlHarnessRows.ENTRY_PAYLOADS.encode(entry.payload()),
-        PostgresqlHarnessRows.timestamp(entry.createdAt()));
+    if (!hasRoot(entry.sessionId())) {
+      throw new IllegalArgumentException(
+          "session " + entry.sessionId() + " must have a ROOT entry before any other entry");
+    }
+    EntryPath parentPath = tx.entries().loadPath(entry.parentEntryId());
+    List<Entry> nextPath = new ArrayList<>(parentPath.entries());
+    nextPath.add(entry);
+    EntryPath candidatePath = new EntryPath(nextPath);
+    EntryPathMetrics increment = EntryPathMetrics.increment(entry);
+    int inserted =
+        tx.updateJdbc(
+            """
+            insert into harness_entry (
+                id, session_id, parent_entry_id, entry_type, payload, created_at,
+                path_turn_count, path_tool_call_count
+            )
+            select ?, parent.session_id, parent.id, ?, cast(? as jsonb), ?,
+                   parent.path_turn_count + ?, parent.path_tool_call_count + ?
+            from harness_entry parent
+            where parent.session_id = ? and parent.id = ?
+            """,
+            entry.id(),
+            entry.payload().type().name(),
+            PostgresqlHarnessRows.ENTRY_PAYLOADS.encode(entry.payload()),
+            PostgresqlHarnessRows.timestamp(entry.createdAt()),
+            increment.turnCount(),
+            increment.toolCallCount(),
+            entry.sessionId(),
+            entry.parentEntryId());
+    if (inserted == 0) {
+      throw new IllegalArgumentException("entry " + entry.parentEntryId() + " does not exist");
+    }
     tx.entryPathCache().put(entry.id(), candidatePath);
   }
 
@@ -439,25 +413,19 @@ final class PostgresqlEntryStore implements EntryStore {
     return null;
   }
 
-  /**
-   * 聚合 root-to-head 的精确轮次与工具调用计数。
-   *
-   * <p>完整路径已缓存时使用参考算法。冷缓存由 SQL 聚合标量，不在 Java 物化历史正文，也不写完整路径缓存。
-   */
+  /** 按 head 主键读取追加时累积的路径计数。 */
   @Override
   public EntryPathMetrics loadPathMetrics(UUID headEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
-    EntryPath cached = tx.entryPathCache().get(headEntryId);
-    if (cached != null) {
-      return EntryPathMetrics.from(cached.entries());
-    }
-    MetricsRow metrics =
-        tx.queryOne(LOAD_PATH_METRICS, PostgresqlEntryStore::metricsRow, headEntryId).orElseThrow();
-    if (metrics.entryCount() == 0) {
-      throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
-    }
-    return new EntryPathMetrics(metrics.turnCount(), metrics.toolCallCount());
+    return tx.queryOne(
+            "select path_turn_count, path_tool_call_count from harness_entry where id = ?",
+            (row, index) ->
+                new EntryPathMetrics(
+                    row.getInt("path_turn_count"), row.getInt("path_tool_call_count")),
+            headEntryId)
+        .orElseThrow(
+            () -> new IllegalArgumentException("entry " + headEntryId + " does not exist"));
   }
 
   /**
@@ -719,16 +687,7 @@ final class PostgresqlEntryStore implements EntryStore {
     return new AncestorRow(resultSet.getInt("entry_count"), resultSet.getBoolean("is_ancestor"));
   }
 
-  private static MetricsRow metricsRow(ResultSet resultSet, int rowNumber) throws SQLException {
-    return new MetricsRow(
-        resultSet.getInt("turn_count"),
-        resultSet.getInt("tool_call_count"),
-        resultSet.getInt("entry_count"));
-  }
-
   private record AncestorRow(int entryCount, boolean isAncestor) {}
-
-  private record MetricsRow(int turnCount, int toolCallCount, int entryCount) {}
 
   private boolean hasRoot(UUID sessionId) {
     Boolean exists =

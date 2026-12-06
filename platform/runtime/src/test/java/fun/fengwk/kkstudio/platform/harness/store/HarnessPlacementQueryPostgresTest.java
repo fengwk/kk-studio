@@ -110,10 +110,11 @@ class HarnessPlacementQueryPostgresTest {
   private void turnStart(UUID session, UUID owner, UUID actor, int second) {
     jdbc.update(
         """
-        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)
+        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)
         values (?, ?, ?, 'TURN_START',
-          jsonb_build_object('ownerThreadId', cast(? as text), 'identity', jsonb_build_object('actorId', cast(? as text))),
-          timestamptz '2026-01-01 00:00:00Z' + ? * interval '1 second')
+          jsonb_build_object('reason', 'INPUT', 'ownerThreadId', cast(? as text),
+              'identity', jsonb_build_object('actorId', cast(? as text))),
+          1, 0, timestamptz '2026-01-01 00:00:00Z' + ? * interval '1 second')
         """,
         UUID.randomUUID(),
         session,
@@ -184,8 +185,8 @@ class HarnessPlacementQueryPostgresTest {
     jdbc.update("insert into harness_session (id, name, created_at) values (?, 'Test', now())", id);
     jdbc.update(
         """
-        insert into harness_entry (id, session_id, entry_type, payload, created_at)
-        values (?, ?, 'ROOT', '{}'::jsonb, now())
+        insert into harness_entry (id, session_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)
+        values (?, ?, 'ROOT', '{}'::jsonb, 0, 0, now())
         """,
         id,
         id);
@@ -236,8 +237,8 @@ class HarnessPlacementQueryPostgresTest {
     UUID invocation = UUID.randomUUID();
     jdbc.update(
         """
-        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)
-        select ?, session_id, head_entry_id, 'MESSAGE', '{}'::jsonb, now()
+        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)
+        select ?, session_id, head_entry_id, 'MESSAGE', '{}'::jsonb, 0, 0, now()
         from harness_thread where id = ?
         """,
         assistant,
