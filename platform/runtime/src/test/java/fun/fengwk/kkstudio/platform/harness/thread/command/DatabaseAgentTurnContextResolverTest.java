@@ -2,12 +2,16 @@ package fun.fengwk.kkstudio.platform.harness.thread.command;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -38,6 +42,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /** Resolves only accepted frozen Agent and prepared host facts into the Builtin system prompt. */
 class DatabaseAgentTurnContextResolverTest {
@@ -58,7 +64,7 @@ class DatabaseAgentTurnContextResolverTest {
     DatabaseAgentTurnContextResolver resolver =
         new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer());
 
-    TurnIdentity identity = identity(List.of("read"));
+    TurnIdentity identity = identity(effectiveParameters(List.of("read")));
     AgentTurnContext context =
         resolver.resolve(
             THREAD_ID,
@@ -81,13 +87,60 @@ class DatabaseAgentTurnContextResolverTest {
     assertEquals(1, catalog.closedLeases());
   }
 
+  /** Unavailable, malformed, or conflicting frozen facts reject the turn before tool lookup. */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("invalidFrozenFacts")
+  void rejectsInvalidFrozenFacts(String expectedMessage, Consumer<ObjectNode> mutate) {
+    RuntimeToolCatalogSource catalog = mock(RuntimeToolCatalogSource.class);
+    DatabaseAgentTurnContextResolver resolver =
+        new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer());
+    ObjectNode parameters = effectiveParameters(List.of("read"));
+    mutate.accept(parameters);
+    TurnIdentity identity = identity(parameters);
+
+    AgentTurnContextException error =
+        assertThrows(
+            AgentTurnContextException.class,
+            () ->
+                resolver.resolve(
+                    THREAD_ID,
+                    ROOT_SESSION_ID,
+                    mock(EntryPath.class),
+                    identity,
+                    HarnessJson.STRICT.readTree(identity.agent().effectiveParameters())));
+
+    assertEquals(expectedMessage, error.getMessage());
+    verifyNoInteractions(catalog);
+  }
+
+  private static Stream<Arguments> invalidFrozenFacts() {
+    return Stream.of(
+        invalid("frozen Agent metadata is unavailable", params -> params.remove("agent")),
+        invalid(
+            "frozen host context is unavailable for the selected Environment",
+            params -> params.remove("builtinPromptHost")),
+        invalid(
+            "frozen Agent identity does not match turn identity",
+            params -> ((ObjectNode) params.get("agent")).put("ownerId", AGENT_ID.toString())),
+        invalid(
+            "frozen Agent version does not match turn identity",
+            params -> ((ObjectNode) params.get("agent")).put("version", 8)),
+        invalid(
+            "invalid frozen Agent field: id",
+            params -> ((ObjectNode) params.get("agent")).put("id", "not-a-uuid")));
+  }
+
+  private static Arguments invalid(String message, Consumer<ObjectNode> mutate) {
+    return Arguments.of(message, mutate);
+  }
+
   @Test
   void zeroConfiguredToolsDoesNotAcquireBuiltinCatalogLease() {
     RuntimeToolCatalogSource catalog = mock(RuntimeToolCatalogSource.class);
     DatabaseAgentTurnContextResolver resolver =
         new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer());
 
-    TurnIdentity identity = identity(List.of());
+    TurnIdentity identity = identity(effectiveParameters(List.of()));
     AgentTurnContext context =
         resolver.resolve(
             THREAD_ID,
@@ -105,7 +158,7 @@ class DatabaseAgentTurnContextResolverTest {
     verifyNoInteractions(catalog);
   }
 
-  private static TurnIdentity identity(List<String> tools) {
+  private static TurnIdentity identity(ObjectNode parameters) {
     return new TurnIdentity(
         UUID.randomUUID(),
         OWNER_ID,
@@ -115,7 +168,7 @@ class DatabaseAgentTurnContextResolverTest {
             "7",
             "builtin",
             new BranchSettings("assistant", new ExecutionSelection("builtin", "{}")),
-            effectiveParameters(tools).toString()),
+            parameters.toString()),
         new TurnIdentity.Placement(ENVIRONMENT_UUID, CWD),
         "{\"spaceId\":\"00000000-0000-0000-0000-000000000105\"}",
         UUID.randomUUID());
