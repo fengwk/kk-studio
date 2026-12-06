@@ -7,7 +7,6 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -20,8 +19,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -502,16 +499,14 @@ class PostgresqlJoinAcceptanceRollbackTest {
   }
 
   @Test
-  void concurrentIdenticalRootNewSessionReplayBlocksOnTreeLockWithoutDuplicateRows()
-      throws Exception {
-    // 测试意图：两个完全相同的 NEW_SESSION(根，无父) 请求并发到达时，第二个阻塞在新建 Thread 自身的树锁上；
-    // 第一个提交后第二个 exact replay，不重复插入 Session/Entry/Thread/Command/Join/Work。
+  void concurrentIdenticalRootSpawnReplayBlocksOnTreeLockWithoutDuplicateRows() throws Exception {
+    // 并发 spawn 同一根任务：第二个请求等待执行树锁，重放不重复创建 Session、Thread、Command、Join 或 Work。
     UUID sessionId = TestIds.id(6000);
     UUID threadId = TestIds.id(6001);
     UUID commandKey = TestIds.id(6002);
     UUID joinInvocationId = TestIds.id(6003);
 
-    AcceptCommandsCommand request = newRootSession(sessionId, threadId, commandKey, "root task");
+    Child request = newSession(sessionId, threadId, null, commandKey, "root task");
     Ticket ticket = Ticket.task(joinInvocationId, null, null, HASH, "test-agent", 5, 3, 3, 3);
 
     CountDownLatch tx1HoldingTreeLock = new CountDownLatch(1);
@@ -557,15 +552,6 @@ class PostgresqlJoinAcceptanceRollbackTest {
     assertSingleRow("harness_thread_command", "thread_id", threadId);
     assertSingleRow("harness_thread_join", "invocation_id", joinInvocationId);
     assertSingleRow("durable_work", "target_id", threadId);
-  }
-
-  private static AcceptCommandsCommand newRootSession(
-      UUID sessionId, UUID threadId, UUID commandKey, String prompt) {
-    return new AcceptCommandsCommand(
-        new AcceptCommandsTarget.NewRootSession(sessionId, threadId, branchSettings(), false),
-        List.of(
-            new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user(prompt)), commandKey)));
   }
 
   private static Child newSession(

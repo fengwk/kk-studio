@@ -68,18 +68,7 @@ class HarnessRuntimeApiRecordsTest {
   }
 
   @Test
-  void acceptCommandsTargetsValidateTheirShapes() {
-    // NEW_SESSION 必需字段。
-    assertThrows(
-        NullPointerException.class,
-        () -> new AcceptCommandsTarget.NewRootSession(null, TestIds.id(2), settings(), false));
-    assertThrows(
-        NullPointerException.class,
-        () -> new AcceptCommandsTarget.NewRootSession(TestIds.id(1), null, settings(), false));
-    assertThrows(
-        NullPointerException.class,
-        () -> new AcceptCommandsTarget.NewRootSession(TestIds.id(1), TestIds.id(2), null, false));
-
+  void acceptCommandsThreadTargetValidatesItsShape() {
     // THREAD cursor 可省略（纯 USER_MESSAGE 按邮箱尾部入队）但必须成对；非空 sequence 必须为正。
     assertThrows(
         IllegalArgumentException.class,
@@ -98,13 +87,6 @@ class HarnessRuntimeApiRecordsTest {
     AcceptCommandsTarget.Thread cursor =
         new AcceptCommandsTarget.Thread(TestIds.id(1), TestIds.id(2), 1L);
     assertTrue(cursor.hasCursor());
-
-    // target 只保存定位 / materialization 语义，不携带 commands。
-    AcceptCommandsTarget.NewRootSession target =
-        new AcceptCommandsTarget.NewRootSession(TestIds.id(1), TestIds.id(2), settings(), true);
-    assertEquals(TestIds.id(1), target.sessionId());
-    assertEquals(TestIds.id(2), target.threadId());
-    assertTrue(target.yoloEnabled());
   }
 
   @Test

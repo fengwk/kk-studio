@@ -6,20 +6,22 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpecJsonCodec;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
+import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
 import fun.fengwk.kkstudio.platform.harness.thread.command.LiveTurnPlan;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
@@ -33,6 +35,8 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private DatabaseTurnResolver resolver;
+  @Autowired private CatalogAgentSnapshotAdapter agentSnapshots;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   @Test
   void inFlightInvocationRetainsFrozenVariantAfterModelConfigChanges() {
@@ -70,19 +74,12 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         ownerUserId,
         modelId);
 
-    BranchSettings settings =
-        new BranchSettings(
-            "cache-agent", BuiltinExecution.of(ModelSelection.model("cache-model", "default")));
+    TurnIdentity firstIdentity = snapshot(agentId, ownerUserId, turnId, rootId);
+    BranchSettings settings = firstIdentity.agent().settings();
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     Entry root = new Entry(rootId, session, null, new RootPayload(settings), now);
-    Entry turn =
-        new Entry(
-            turnId,
-            session,
-            rootId,
-            new TurnStartPayload(TurnStartReason.INPUT, settings, thread),
-            now);
-    EntryPath path = new EntryPath(List.of(root, turn));
+    Entry firstStart = turnStart(firstIdentity, thread, session, now);
+    EntryPath path = new EntryPath(List.of(root, firstStart));
     ModelRequestSpec frozen =
         assertInstanceOf(LiveTurnPlan.Planned.class, resolver.planLive(thread, session, path))
             .spec();
@@ -122,7 +119,17 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         turnId,
         turnId,
         codec.encode(frozen));
-    jdbc.update("update model set config = ?::jsonb where id = ?", config("LONG"), modelId);
+    // Updating the real Catalog row causes the next production snapshot to capture LONG.
+    jdbc.update(
+        "update model set config = ?::jsonb, version = version + 1 where id = ?",
+        config("LONG"),
+        modelId);
+    // Plan a different turn while the original invocation is still in flight.
+    UUID nextThread = UUID.randomUUID();
+    TurnIdentity nextIdentity = snapshot(agentId, ownerUserId, UUID.randomUUID(), rootId);
+    EntryPath nextPath =
+        new EntryPath(
+            List.of(root, turnStart(nextIdentity, nextThread, session, now.plusSeconds(1))));
 
     ModelRequestSpec durable =
         codec.decode(
@@ -135,9 +142,39 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         ProviderCacheControl.session(PromptCacheRetention.SHORT, session.toString()),
         new ModelRequestMaterializer().materialize(path, durable).cacheControl());
     ModelRequestSpec next =
-        assertInstanceOf(LiveTurnPlan.Planned.class, resolver.planLive(thread, session, path))
+        assertInstanceOf(
+                LiveTurnPlan.Planned.class, resolver.planLive(nextThread, session, nextPath))
             .spec();
     assertEquals(PromptCacheRetention.LONG, next.variant().promptCacheRetention());
+    assertEquals(
+        ProviderCacheControl.session(PromptCacheRetention.LONG, session.toString()),
+        new ModelRequestMaterializer().materialize(nextPath, next).cacheControl());
+  }
+
+  private TurnIdentity snapshot(UUID agentId, UUID actorId, UUID turnId, UUID acceptedHeadId) {
+    TurnIdentity.AgentSnapshot agent =
+        new TransactionTemplate(transactionManager)
+            .execute(status -> agentSnapshots.resolve(agentId, null));
+    return new TurnIdentity(turnId, actorId, agent, null, "{}", acceptedHeadId);
+  }
+
+  private static Entry turnStart(
+      TurnIdentity identity, UUID threadId, UUID sessionId, Instant now) {
+    return new Entry(
+        identity.turnId(),
+        sessionId,
+        identity.acceptedHeadEntryId(),
+        new TurnStartPayload(
+            TurnStartReason.INPUT,
+            identity.agent().settings(),
+            threadId,
+            null,
+            null,
+            null,
+            null,
+            null,
+            identity),
+        now);
   }
 
   private static String config(String retention) {

@@ -21,7 +21,7 @@ Join                         一次子执行委派的票据，只记凭据与冻
 
 ## 同步入口与事务边界
 
-[`HarnessRuntime`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java) 是外部与内核交互的同步命令与控制入口，覆盖命令接受与 spawn、Stop、审批与人工输入、YOLO 与重命名、手工压缩、从 `TURN_END` 创建空闲分支或分叉、已结算执行的深删除，以及快照、执行树与 Join 查询。`getExecutionRootFacts` 一次读取一组根的执行事实，由调用方投影状态。
+[`HarnessRuntime`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java) 是外部与内核交互的同步命令与控制入口：`createSession` 以可选 `OpeningTurn` 创建 Session、ROOT、执行根并原子接受首轮；`submitTurn` 接受既有 Thread 的 Start/Append。内部有序批次经 `acceptCommands`，委派与系统任务经 `spawn`。门面还覆盖 Stop、审批与人工输入、YOLO 与重命名、手工压缩、从 `TURN_END` 创建空闲分支或分叉、已结算执行的深删除，以及快照、执行树与 Join 查询。`getExecutionRootFacts` 一次读取一组根的执行事实，由调用方投影状态。
 
 同一个门面还承担只读压缩事实，调用方无需接触实现类：`findCompactionTurnStart` 按结果 Entry 返回已关闭压缩 turn 冻结的元数据（缺失即 fail closed）。它是纯委托，不写 durable 状态，也不复制算法。请求输入 token 估算不经过门面：算法作为 [`runtime.compaction.TokenEstimator`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/compaction/TokenEstimator.java) 留在实现层，内核外部只经 [`spi.compaction.RequestTokenEstimator`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/compaction/RequestTokenEstimator.java) 端口消费，端口接收当前请求实际发送的 system message 列表（非增量协议为具名段落的当前值，增量协议为独立的 baseline / change messages），实现由组合根以方法引用绑定，因此既没有第二份口径，也不需要任何 Runtime bean 参与装配。
 
@@ -88,22 +88,21 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 
 内核的 `submitTurn` 在既有执行根上区分两个意图：`TurnCommand.Start` 比较预期 head，并在执行根锁内拒绝忙碌的根；`TurnCommand.Append` 只能由目标活动回合的 Actor 提交，排队到后续回合，不能替换 Agent。平台先完成授权、解析放置与 Agent 快照，再把结果作为值传入。接受事务写入命令、冻结的回合身份与 Work；`TURN_START` 沿用同一份身份，继续推理沿用逻辑回合 ID。回执由 Session、Thread、命令序号与目标回合 ID 组成；按 Thread 查找的幂等键只有在提交者、请求摘要与目标身份一致时才精确重放，附件不会二次物化。`setTurnYolo` 在执行根锁内复核目标回合与 Actor；新 Actor 接手时，开轮事务关闭 YOLO。
 
-产品 HTTP 不再暴露命令批接受接口，而由 turn submission 承载用户输入。Runtime 的 `acceptCommands` 仍是内部应用入口，供 ChatSpace 创建 Session 与首条输入、定时消息及受信系统流程等调用；该入口接收有序命令与 sealed target：
+产品 HTTP 不暴露命令批接受 wire：新 Session 通过 ChatSpace 产品流程创建，既有 Thread 的用户输入通过 turn submission。Runtime 的 `createSession` 接受可选 `OpeningTurn`，在一个事务内创建 Session、ROOT、执行根并接受首轮；无 `OpeningTurn` 时创建空 Session。Runtime 的 `acceptCommands` 是内部应用入口，用于既有 Thread 的有序命令批次与可信系统流程，不承担产品 Session 创建或产品首轮输入；其目标为 `THREAD`：
 
-- `NEW_ROOT_SESSION`：调用方预分配 Session/Thread ID，同一事务创建 Session、ROOT、Thread、Commands 与 THREAD Work；同一 `threadId` 携带相同创建哈希为精确重放，不同哈希为 `THREAD_ID_REUSED`。
 - `THREAD`：供内部调用方续写既有 Thread。精确的有序重放先于 preflight 准入；单条纯 `USER_MESSAGE` 不带游标并按锁内邮箱尾部入队，其它批次必须携带 `expectedHeadEntryId` 与 `expectedNextCommandSequence` 并精确匹配（不匹配为 `STALE_COMMAND_CURSOR`）。
 
 内核提供 `createIdleBranch` 从已结算的回合切点派生同 Session 的分支，以及 `createIdleFork` 将切点的可见有效上下文复制到独立 Session。两个入口都不提交命令，也不移动源 Thread 的 head；新 Session 的 Fork 总是以关闭 YOLO 开始。复制通过 `VisibleHistory.sharedPayload` 排除私有 SYSTEM、原始注入和执行身份，并为目标重建历史坐标。平台在建立正式附件的目标引用边之前检查源 Session 持有边；Temp 不建立引用边。
 
 内部命令类型包括人工输入 `USER_MESSAGE`、可信调用方输入 `CUSTOM_MESSAGE`（task、自动业务、运行时注入的 `SystemReminder`）、系统通知 `NOTIFICATION` 与设置命令 `SET_EXECUTION`；Environment 不再是命令或 `BranchSettings` 字段，而由回合放置携带。`TurnPlanBuilder` 只把生效 Agent/Execution 设置冻结进 `TURN_START.settings`，不向模型注入配置提醒。Builtin 按分支的模型选择名称与 variant 校验解析结果；Provider 请求继续使用冻结的 owner-scoped 模型与 Provider 标识路由，不以显示名称查找。约束如下：
 
-- 创建型 target 与统一 `spawn` 批次必须以恰好一条 user-like 任务输入结尾。
+- 统一 `spawn` 的首批命令必须以恰好一条 user-like 任务输入结尾；产品新 Session 的首轮输入使用 `OpeningTurn`，不通过创建型命令批次提交。
 - 既有 Thread 接受纯设置批次：在回合间的安全边界上立即归约为一条 `SETTINGS` Entry，不打开回合、不调度模型、不恢复 `STOPPED`。
 - 这些邮箱命令由内部接受路径使用；产品 HTTP 用户输入走 Start/Append turn API，人工审批、问卷、Stop 与 YOLO 走各自的 turn-scoped 控制入口。`SystemReminder` 必须有完整的开闭定界符，普通消息伪造前缀不会被当作 steering。YOLO 不走邮箱。
 
 平台在授权后从已认证账号绑定提交者；PostgreSQL 命令记录的 `submitted_by` 不随命令状态改变。内部命令可没有提交者。同一 Thread 的幂等键必须匹配原提交者与请求摘要才能重放；冲突不返回其他提交者的回执。
 
-命令状态由标记字段派生：无标记为 `QUEUED`，有 `appliedEntryId` 为 `APPLIED`，成对的 `stopRequestId` / `cancelledAt` 为 `CANCELLED`。Session 显示名在创建时从首批末尾 user-like 消息派生（前 40 个码点，无文本时回退 `session-` 加 UUID 前缀），ROOT Thread 固定为 `main`，分支名由调用方给出；手工名称经 [`Names.normalize`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/Names.java) 折叠空白，超过 256 个码点报错，绝不截断。
+命令状态由标记字段派生：无标记为 `QUEUED`，有 `appliedEntryId` 为 `APPLIED`，成对的 `stopRequestId` / `cancelledAt` 为 `CANCELLED`。Session 名称由创建调用方提供；ROOT Thread 固定为 `main`，分支名由调用方给出。手工名称经 [`Names.normalize`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/Names.java) 折叠空白，超过 256 个码点报错，绝不截断。
 
 `getThreadSnapshot` 支持可选的 `afterEntryId` 增量游标（祖先匹配时返回轻量增量 `EntrySlice`，不匹配时回退全量快照），只锁目标 Thread 及其当前适用的 Model/Tool，返回事务内最新已提交的 checkpoint。对活动 `task` 工具调用，快照在同一事务按工具 invocation ID 查 durable Join，并将其 `childThreadId` 投影到对应工具 DTO；Join 尚未提交或不存在时该字段为显式 null，不按参数猜测或按工具类型串接。子 Thread 已可导航不代表任务已有结果；结果物化后仍由既有 Join receipt 与工具结果回执完成结算和定位。Session 普通 Thread 列表仍只包含 `USER`；`getThreadTree` 在同一个 PostgreSQL 只读 MVCC 快照中读取同根全部 Thread 与投影事实，不取树锁或领域行锁，返回轻量只读节点 [`ThreadTreeNode`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/ThreadTreeNode.java)，节点上的 `turnCount`、`toolCallCount` 与 `outcome` 只按各自 root-to-head 路径计算，不构建完整快照，查询不写任何事实。HTTP 与 WebSocket 共用公开执行树查询，返回执行根及全部 `SUBAGENT` 后代，并排除内部 `COMPACTION` 节点；执行根可以是 `USER` 或 `PLUGIN_TASK`。
 

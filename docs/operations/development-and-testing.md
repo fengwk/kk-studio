@@ -410,7 +410,7 @@ COMPOSE_PROFILES=reliability docker compose -p kk-studio-reliability -f deploy/t
 `minio-init` bucket 初始化与 HTTP mock smoke 组合成一个可清理入口；不启用 app 时只等待常驻依赖 `healthy`，再用
 `compose run --rm` 执行初始化。`--with-app` 验证 Canvas 持有的 Blob、Canvas revision 与 typed command
 变化集、signed GET、fake Function、容器内 OpenCLI fake Hub 与离线工作区。
-Harness command batch 针对 path 中的既有 Thread 提交命令；画布使用 `CREATE_NODE`、
+离线 ChatSpace smoke 通过产品 Session 创建接口连同首条输入原子创建执行根，并等待该 Thread 收敛；Canvas 使用 `CREATE_NODE`、
 `SET_NODE_FUNCTION` 和语义组前置条件。完整检查与清理语义见 [deploy/test](../../deploy/test/README.md)。
 
 Fat JAR 的 static 资源由 `-Pdistribution` 的前端工具链、clean 与 resources 三个插件准备；CI 的
@@ -504,7 +504,7 @@ L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系
 - `node --test scripts/dev/verify/e2e/tests/*.test.mjs` 只验证 case 与 HTTP mock 的脚本契约，
   不能替代对真实服务执行对应 case。
 
-更改 API 契约、首发顺序或 usage 语义时，同步 case、fixture、生成的前端契约与本节的分类说明。L1 `thread.queued_command_batch` 以本地受控 Provider mock 验证 Thread GET 基线、WebSocket `subscribed` ACK cursor `0`、后续初始 `snapshot`、`realtime` 提示与不依赖 HTTP 追更的连续快照；完成后用 `afterEntryId` 增量核对持久化 Entry 链。`thread.queued_command_batch`、`model.attempt_failure_visibility` 与 `interaction.pending_input_contract` 不调用真实 Provider；它们需要宿主 mock 和 READY Environment，单实例通过 `--with-tools` 启用，双节点 `--distributed` 不运行它们。
+更改 API 契约、首发顺序或 usage 语义时，同步 case、fixture、生成的前端契约与本节的分类说明。L1 `thread.queued_command_batch` 先创建空 Session，再通过公开 turn API Start 一个回合；首个受控 Provider 请求保持运行时，向同一活动 `turnId` 连续 Append 两条 USER。两条 Append 返回连续 `commandSequence`，并由同一次 INPUT 快照按序收割到同一后续回合；用例核对两条消息共属一个 `TURN_START`，队列清空且 Thread 到达闭合 `TURN_END`。它还验证 Thread GET 基线、WebSocket `subscribed` ACK cursor `0`、后续初始 `snapshot`、`realtime` 提示与不依赖 HTTP 追更的连续快照，最后用 `afterEntryId` 增量核对持久化 Entry 链。此用例覆盖公开 Append 批量排队，不覆盖 Runtime 内部 `acceptCommands` 批次。`thread.queued_command_batch`、`model.attempt_failure_visibility` 与 `interaction.pending_input_contract` 不调用真实 Provider；它们需要宿主 mock 和 READY Environment，单实例通过 `--with-tools` 启用，双节点 `--distributed` 不运行它们。
 
 默认 backend URL 是 `http://127.0.0.1:18081`，frontend URL 是 `http://127.0.0.1:5173`。单实例 runner
 每次启动自己管理的 Backend、Vite 和独立 Compose 依赖栈；不会复用已有 Backend/Frontend，也不会杀占用端口的进程。

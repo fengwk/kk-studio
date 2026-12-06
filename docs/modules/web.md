@@ -105,7 +105,7 @@ Thread 的公开输入入口为 `POST /api/harness/threads/{threadId}/turns`，�
 
 历史 Temp 附件默认按回执读取。用户显式保存到会话时，`POST /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive` 只接收已被该 Session 消费的有效回执。Studio 通过受管读取租约获取原件，按实际字节复核大小与 SHA-256，再用 Storage 的去重流程保存原件；锁内同时提交 `session_blob_ref` 和归档索引。归档不会延长宿主 Temp 的寿命。相同路径的 `GET` 在已保存时返回 `{blobId}`，未保存时不提供 `blobId`；已归档文件由同一 ChatSpace 的 Session 授权通过 `GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download` 下载，不再依赖回执或 Daemon 在线。
 
-新 Session 与首条输入由 ChatSpace 产品流程原子创建。Runtime 的 `acceptCommands`、命令批次和内部命令仍供 ChatSpace 创建、定时或受信运行时流程使用；`CUSTOM_MESSAGE` 与 `NOTIFICATION` 不在产品 HTTP 输入面。人工审批/问卷通过交互入口，actor 来自服务端认证主体；本地无认证模式使用固定 local-user。Thread 名称经 ChatSpace 空间资源接口修改；响应状态取 Runtime Snapshot 的分类结果。
+新 Session 由 ChatSpace 产品流程调用 Runtime `createSession` 创建；首轮输入通过可选 `OpeningTurn` 与 Session、ROOT、Thread 及资源放置在同一事务内接受。空 Session 不生成首条命令。Runtime `acceptCommands` 仅用于内部既有 Thread 命令批次，受信系统任务通过独立 `spawn` 流程；这些内部批次不构成产品 HTTP 输入面。`CUSTOM_MESSAGE` 与 `NOTIFICATION` 也不在产品 HTTP 输入面。人工审批/问卷通过交互入口，actor 来自服务端认证主体；本地无认证模式使用固定 local-user。Thread 名称经 ChatSpace 空间资源接口修改；响应状态取 Runtime Snapshot 的分类结果。
 完整执行语义见 [Harness Runtime](harness-runtime.md)。
 
 Thread 控制面按认证、资源权限与请求格式收紧，不按 Thread 的产品归属拒绝。
