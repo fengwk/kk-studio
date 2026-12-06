@@ -108,7 +108,9 @@ final class ProductionDaemonFixture implements AutoCloseable {
 
       Path homeDir = Files.createDirectory(workspace.resolve("home"));
       restrictDirectory(homeDir);
-      Path cardRoot = homeDir.resolve(".kk-studio").resolve("environments");
+      Path installRoot = Files.createDirectory(homeDir.resolve(".kk-studio"));
+      restrictDirectory(installRoot);
+      Path cardRoot = installRoot.resolve("environments");
       Path dataDir = DaemonBinary.provisionCard(cardRoot, card);
 
       Files.createDirectories(recordsDir);

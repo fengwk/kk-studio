@@ -15,7 +15,7 @@ IDE 让用户在 Studio 同源下打开某个 Environment 上由 Daemon 托管�
 | `bindingEpoch` | Daemon 已提交的绑定代次；新绑定废止旧网络流、旧命令与旧凭据。 |
 | Environment + `daemonInstanceId` | 整个授权代际；进程变化时旧身份全部不可复用。 |
 
-浏览器控制请求使用已认证的 `StudioPrincipal`，不接受调用方自报用户身份。打开时核验当前连接已 ACK 的意图和 Environment 使用权。没有指定 `chatSpaceId` 时只能用自有 Environment；指定时必须仍是该空间成员，使用自有或共享到该空间的 Environment。空间范围随视图绑定和 IDE cookie 保存并在后续请求中复核。范围丢失时不可借任意共享重开旧绑定；只有能核验原用户归属且当前拥有该 Environment 时，才可按个人范围恢复。已有窗口的动作核验用户、`browserSessionId`、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。owner 先核验用户归属和新文档连接的意图，Daemon 在视图锁内裁决重绑：同一 `browserSessionId` 的新连接也必须等旧绑定的权威租约到期，再以精确旧 epoch 申请新绑定。旧连接迟到的 proof、注销或关闭只按原 connection/epoch 处理，不能续租或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
+浏览器控制请求使用已认证的 `StudioPrincipal`，不接受调用方自报用户身份。打开时核验当前连接已 ACK 的意图和 Environment 使用权。没有指定 `chatSpaceId` 时只能用自有 Environment；指定时必须仍是该空间成员，使用自有或共享到该空间的 Environment。空间范围随视图绑定和 IDE cookie 保存并在后续请求中复核。范围丢失时不可借任意共享重开旧绑定；只有能核验原用户归属且当前拥有该 Environment 时，才可按个人范围恢复。已有窗口的动作核验用户、`browserSessionId`、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。owner 先核验用户归属和文档连接的意图，Daemon 在视图锁内裁决重绑：当前物理连接可以用精确旧 epoch 恢复自己的窗口，重绑后生成新 epoch；不同连接即使持有相同 `browserSessionId`，也必须等旧绑定的权威租约到期。旧连接迟到的 proof、注销或关闭只按原 connection/epoch 处理，不能续租或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
 
 ## 控制面
 
@@ -115,7 +115,7 @@ IDE 边界保留精确原因，所有本地/Daemon 错误都按已知 code 映�
 | `CLAIM_CONFLICT` | 同 claim 被用于不同操作 | 协议错误，不能自动重试 |
 | `IDE_CAPACITY_EXCEEDED` | 创建容量不足 | 管理已有 view；已有 view 的 resume 不受此分支影响 |
 | `DIRTY` | 切换目录前 Daemon 判定编辑器仍有未保存修改 | 不写工作区，等用户保存或放弃后再显式重试 |
-| `VIEW_IN_USE` | 原文档连接的绑定授权仍有效 | 保持等待，稍后重试，不接管原文档 |
+| `VIEW_IN_USE` | 重绑与当前绑定冲突，例如不同连接请求重绑时原文档连接的绑定授权仍有效 | 保持等待，稍后重试，不接管原文档 |
 | `IDE_UNAVAILABLE` | Daemon 侧 `UNAVAILABLE`/`BUSY` 拒绝，或使用意图查询不可达 | 保留当前绑定与真实原因，稍后按原意图重试，不视作已执行 |
 | `IDE_OUTCOME_UNKNOWN` | 命令已发送但没有结果确认；目录操作意图仍在同代 bridge 中等待目标 host 对账 | 纯读对账，不重放命令；待目录状态收敛前不覆盖该意图 |
 | `IDE_CLEANUP_FAILED` | 资源清理未完成，或已确认的目标目录未能持久化 | 保留 CLOSING 与容量，等待显式重试或人工处理 |
