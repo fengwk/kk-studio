@@ -397,7 +397,7 @@ export function useAgentThreadController(
     stopPending,
     stopPhase,
     stopReplayPending,
-    confirmedStopTurnId,
+    stopBlocksInput,
   } = useThreadStopOperation({
     userId,
     threadId,
@@ -489,13 +489,13 @@ export function useAgentThreadController(
     setDraft,
     submitMessage,
     stopThread,
-    confirmedStopTurnId,
     compactThread,
     compactPending: compactInFlightCount > 0,
     decideApproval,
     approvalPending,
     stopPending,
     stopPhase,
+    stopBlocksInput,
     // 等待精确重试的含混 Stop 操作会阻塞面板切换。
     stopReplayPending,
     replayPending,

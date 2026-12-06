@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAccount } from '@/features/account/account-context'
 import { useApplicationEvents } from '@/shared/app-events'
 import { useQueryClient } from '@tanstack/react-query'
-import { isConflictError } from '@/shared/api/client'
+import { ApiError, isConflictError } from '@/shared/api/client'
 import { harnessService } from '@/shared/api/harness-service'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
@@ -23,52 +24,53 @@ function errorMessage(error: unknown): string {
   return ''
 }
 
+function sameExecution(left: UnconfirmedExecution, right: UnconfirmedExecution): boolean {
+  return left.executionId === right.executionId
+    && left.kind === right.kind
+    && left.registeredAt === right.registeredAt
+    && left.turnId === right.turnId
+    && left.actorId === right.actorId
+    && left.expectedVersion === right.expectedVersion
+}
+
 /**
  * 逐项“放弃等待”的状态机：确认目标、在途执行、错误与权威回读。
  *
- * <p>每次请求只处理用户选定的那一代执行，不做批量或自动重试。成功只让既有
- * 请求 Thread snapshot 与执行树的权威 WebSocket refresh，不把本次响应直接写回缓存；CAS 冲突
- * 同样只请求最新事实，让用户按新列表重新选择。
+ * 每次请求只处理用户选定的那一代执行，并使用该快照摘要的版本 CAS。目标在确认前
+ * 若从权威列表消失或任一归属/版本事实变化，就关闭确认，不将操作转移到新执行。
  */
 export function useUnconfirmedExecutionAbandon({
   threadId,
   rootThreadId,
   executionControl,
   executions,
-  abandonableExecutionId,
 }: {
   threadId: string
   rootThreadId: string
   executionControl: ThreadExecutionControl
   executions: readonly UnconfirmedExecution[]
-  abandonableExecutionId?: string
 }) {
   const { t } = useI18n()
+  const { user } = useAccount()
+  const userId = user?.id
   const queryClient = useQueryClient()
   const applicationEvents = useApplicationEvents()
-  const [target, setTarget] = useState<UnconfirmedExecution | null>(null)
+  const [selection, setTarget] = useState<UnconfirmedExecution | null>(null)
   const [pendingExecutionId, setPendingExecutionId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const inFlightRef = useRef(false)
   const pending = pendingExecutionId != null
-  // RUNNABLE 只展示退出待确认原因与既有 Stop 入口；放弃确认只在 STOPPED 后开放。
-  const canAbandon = executionControl === 'STOPPED' && abandonableExecutionId != null
 
-  // 快照更新（真实退出 ACK 或其它标签页放弃）后，已消失的执行不能继续弹窗。
-  useEffect(() => {
-    setTarget((current) => (
-      current != null && executions.some((item) => item.executionId === current.executionId)
-        ? current
-        : null
-    ))
-  }, [executions])
+  function canAbandon(execution: UnconfirmedExecution): boolean {
+    return executionControl === 'STOPPED' && userId != null && execution.actorId === userId
+  }
 
-  // executionControl 变为 RUNNABLE（例如恢复执行）时关闭仅 STOPPED 才开放的放弃确认。
+  // A new snapshot can change ownership/version while the confirm dialog is open.
+  const target = selection != null && canAbandon(selection) && executions.some(item => sameExecution(item, selection))
+    ? selection : null
   useEffect(() => {
-    if (!canAbandon) {
-      setTarget(null)
-    }
-  }, [canAbandon])
+    if (selection != null && target == null) setTarget(null)
+  }, [selection, target])
 
   async function refreshFacts(): Promise<void> {
     const refreshes = [requestThreadSnapshotRefresh(queryClient, applicationEvents, threadId)]
@@ -82,29 +84,24 @@ export function useUnconfirmedExecutionAbandon({
   }
 
   async function confirmAbandon(): Promise<void> {
-    const execution = executions.find(item => item.executionId === target?.executionId)
-    if (!canAbandon || execution == null || execution.executionId !== abandonableExecutionId
-      || inFlightRef.current) {
-      return
-    }
-    const { executionId, expectedVersion } = execution
+    if (target == null || inFlightRef.current) return
+    const { executionId, expectedVersion } = target
     inFlightRef.current = true
     setPendingExecutionId(executionId)
     setError(null)
     try {
       await harnessService.abandonExecution(threadId, executionId, { expectedVersion })
       setTarget(null)
-      // 统一请求既有 WebSocket snapshot：迟到的 abandon 响应不能覆盖更新的持久状态。
+      // 迟到的 abandon 响应不能覆盖更新的持久状态，只请求既有权威快照回读。
       await refreshFacts()
     } catch (requestError: unknown) {
       setTarget(null)
-      if (isConflictError(requestError)) {
-        setError(t('ai.runtime.unconfirmedExecutions.stale'))
+      const apiError = requestError instanceof ApiError ? requestError : undefined
+      setError(t('ai.runtime.unconfirmedExecutions.failed', {
+        error: apiError?.reason ?? errorMessage(requestError),
+      }))
+      if (isConflictError(requestError) || apiError?.status === 403 || apiError?.status === 404) {
         await refreshFacts()
-      } else {
-        setError(t('ai.runtime.unconfirmedExecutions.failed', {
-          error: errorMessage(requestError),
-        }))
       }
     } finally {
       inFlightRef.current = false

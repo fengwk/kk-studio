@@ -14,6 +14,7 @@ import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
 import type { ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
+import { interactionService } from '@/shared/api/interaction-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
@@ -466,13 +467,14 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('keep after conflict'))
   })
 
-  it.each([false, true])('shows Local append availability (native steer: %s)', async (steer) => {
+  it.each([undefined, false, true])('shows Local append and native question controls based on capability evidence (%s)', async (supported) => {
     const user = userEvent.setup()
     const base = idleThreadWithSentMessage()
     const running: HarnessThreadSnapshotDTO = {
       ...base,
       activeTurnId: 'turn-running',
-      localRuntimeCapabilities: { runtime: 'claude', steer, answer: false, compact: false, nativeAgent: false },
+      localRuntimeCapabilities: supported === undefined ? undefined
+        : { runtime: 'claude', steer: supported, answer: supported, compact: true, nativeAgent: false },
       thread: {
         ...base.thread,
         status: 'RUNNING',
@@ -497,9 +499,17 @@ describe('ThreadPaneRenderer', () => {
       executionControl: 'RUNNABLE' as const, turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 0,
     }]
     queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
-    vi.spyOn(harnessService, 'getCompactionAvailability').mockResolvedValue({
-      available: false,
-      disabledReason: 'EXECUTION_UNSUPPORTED',
+    const compactAvailability = vi.spyOn(harnessService, 'getCompactionAvailability')
+    const question = {
+      type: 'LOCAL_QUESTION' as const, threadId: THREAD, rootThreadId: THREAD, sessionId: SESSION,
+      interactionId: 'native-interaction', turnId: 'turn-running', questionId: 'native-question', createdAt: 1,
+      source: { kind: 'SESSION', id: SESSION },
+      argumentsJson: JSON.stringify({ questions: [{ id: 'choice', question: 'Pick one', options: [{ label: 'Yes' }] }] }),
+    }
+    vi.spyOn(interactionService, 'listInteractions').mockResolvedValue({
+      items: [question, { ...question, interactionId: 'stale-interaction', turnId: 'earlier-turn',
+        argumentsJson: JSON.stringify({ questions: [{ id: 'old-choice', question: 'Earlier question', options: [{ label: 'No' }] }] }) }],
+      total: 2, nextCursor: null, freshnessAt: null,
     })
     const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn').mockResolvedValue({} as never)
 
@@ -507,10 +517,18 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     expect(screen.queryByRole('button', { name: /permission/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /model variant/i })).toBeNull()
-    expect(screen.getByText(steer ? /current turn|当前回合/iu : /next turn|下一回合/iu)).toBeInTheDocument()
-    const editor = screen.getByRole('textbox')
+    expect(screen.getByText(supported ? '插入当前回合' : '将在下一回合发送')).toBeVisible()
+    if (supported) {
+      expect(await screen.findByRole('button', { name: '提交回答' })).toBeVisible()
+      expect(screen.getByRole('button', { name: '拒绝回答' })).toBeVisible()
+    } else {
+      expect(screen.queryByRole('button', { name: '拒绝回答' })).toBeNull()
+    }
+    expect(screen.queryByText('Earlier question')).toBeNull()
+    const editor = screen.getByRole('textbox', { name: '给 AI 发送消息' })
     await user.type(editor, '/compact')
-    expect(screen.queryByRole('option', { name: /^compact/i })).toBeNull()
+    expect(screen.queryByRole('option', { name: /^compact\b/iu })).toBeNull()
+    expect(compactAvailability).not.toHaveBeenCalled()
     expect(reqSpy).toHaveBeenCalledWith('GET /api/chat-spaces/{spaceId}/agents',
       { path: { spaceId: 'space' } }, expect.anything())
     await user.clear(editor)
@@ -645,7 +663,7 @@ describe('ThreadPaneRenderer', () => {
         executionControl: 'RUNNABLE',
       },
       unconfirmedExecutions: [
-        { executionId: 'exec-1', turnId: 'turn-running', actorId: 'user-1', expectedVersion: '4', kind: 'LOCAL_TURN', registeredAt: 0 },
+        { executionId: 'exec-1', turnId: 'turn-running', actorId: 'u-test', expectedVersion: '4', kind: 'LOCAL_TURN', registeredAt: 0 },
       ],
     }
     const stoppedExitSnapshot: HarnessThreadSnapshotDTO = {
@@ -702,13 +720,13 @@ describe('ThreadPaneRenderer', () => {
     await user.click(within(abandonDialog).getByRole('button', { name: '放弃等待' }))
     await waitFor(() => expect(abandonSpy).toHaveBeenCalledWith(THREAD, 'exec-1', { expectedVersion: '5' }))
 
-    // A stopped snapshot alone is not proof this pane accepted Stop; a fresh pane cannot abandon it.
+    // A freshly mounted pane needs only the authoritative snapshot, not a local Stop receipt.
     cleanup()
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), stoppedExitSnapshot)
     vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(stoppedExitSnapshot)
     renderThreadPane({ seedSnapshot: false })
     expect(await screen.findByText('已停止执行，仍有进程退出待确认')).toBeVisible()
-    expect(screen.queryByRole('button', { name: /放弃等待/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /放弃等待/ })).toBeEnabled()
   })
 
   it('collapsing Footer keeps Stop and errors visible but hides pending interactions', async () => {

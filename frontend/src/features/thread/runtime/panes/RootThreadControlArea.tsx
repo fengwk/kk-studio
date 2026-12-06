@@ -33,6 +33,7 @@ export function RootThreadControlArea({
   hidden = false,
   interactionsEnabled = true,
   localInteractionsOnly = false,
+  nativeQuestionTurnId,
 }: {
   /** 执行根；null 表示尚未绑定根面板（新建草稿），不查询也不渲染交互卡片。 */
   rootThreadId: string | null
@@ -48,6 +49,7 @@ export function RootThreadControlArea({
   hidden?: boolean
   interactionsEnabled?: boolean
   localInteractionsOnly?: boolean
+  nativeQuestionTurnId?: string
 }) {
   const {
     composerRef,
@@ -97,7 +99,7 @@ export function RootThreadControlArea({
     >
       {rootThreadId == null || !interactionsEnabled
         ? null
-        : <RootInteractionList localOnly={localInteractionsOnly} />}
+        : <RootInteractionList rootThreadId={rootThreadId} localOnly={localInteractionsOnly} nativeQuestionTurnId={nativeQuestionTurnId} />}
       {notice}
       <ThreadComposer
         ref={composerRef}
@@ -154,7 +156,11 @@ function composerParts(contents: DialogueContent[]) {
  * 只在全局待处理页与工具状态行呈现。过滤后仍保留 `loadMore`，避免首页只有环境等待时
  * 把后续页的人工等待一并藏起来。
  */
-export function RootInteractionList({ localOnly = false }: { localOnly?: boolean } = {}) {
+function RootInteractionList({ rootThreadId, localOnly, nativeQuestionTurnId }: {
+  rootThreadId: string
+  localOnly: boolean
+  nativeQuestionTurnId?: string
+}) {
   const { t } = useI18n()
   const interactions = useRootInteractions()
   if (interactions == null) {
@@ -171,7 +177,11 @@ export function RootInteractionList({ localOnly = false }: { localOnly?: boolean
     removeItem,
   } = interactions
 
-  const manualItems = manualInteractions(items).filter(item => !localOnly || item.type === 'LOCAL_QUESTION')
+  const manualItems = manualInteractions(items).filter(item => {
+    if (item.type !== 'LOCAL_QUESTION') return !localOnly
+    // The pane's capabilities describe its root turn, not a delegated Local turn.
+    return item.threadId !== rootThreadId || item.turnId === nativeQuestionTurnId
+  })
   if (manualItems.length === 0 && !isError && !hasMore) {
     return null
   }

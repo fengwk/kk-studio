@@ -14,7 +14,7 @@ export const chatCatalog = {
   'ai.runtime.draft.selectAgent': { 'en-US': 'Select an Agent', 'zh-CN': '选择 Agent' },
   'ai.runtime.draft.ownAgent': { 'en-US': 'Personal', 'zh-CN': '个人' },
   'ai.runtime.draft.sharedAgent': { 'en-US': 'Shared', 'zh-CN': '共享' },
-  'ai.runtime.draft.steerCurrentTurn': { 'en-US': 'Can be sent in the current turn', 'zh-CN': '可在当前回合发送' },
+  'ai.runtime.draft.steerCurrentTurn': { 'en-US': 'Inserts into the current turn', 'zh-CN': '插入当前回合' },
   'ai.runtime.draft.queuedNextTurn': { 'en-US': 'Sends in the next turn', 'zh-CN': '将在下一回合发送' },
   'ai.runtime.action.turnHeadChanged': { 'en-US': 'The thread history has changed. Your draft is ready to review and send again.', 'zh-CN': 'Thread 历史已更新。草稿已保留，可检查后重新发送。' },
   'ai.runtime.action.turnBusy': { 'en-US': 'The thread is busy. Your draft is ready when this turn ends.', 'zh-CN': 'Thread 正在执行。草稿已保留，可在回合结束后发送。' },
@@ -683,10 +683,6 @@ export const chatCatalog = {
   'ai.runtime.unconfirmedExecutions.confirmAction': {
     'en-US': 'Abandon waiting',
     'zh-CN': '放弃等待',
-  },
-  'ai.runtime.unconfirmedExecutions.stale': {
-    'en-US': 'The Thread changed or this execution is no longer unconfirmed. The latest snapshot was loaded; choose again from the current list.',
-    'zh-CN': 'Thread 已变化，或该执行已不再未确认。已加载最新快照，请按当前列表重新选择。',
   },
   'ai.runtime.unconfirmedExecutions.failed': {
     'en-US': 'Failed to abandon waiting: {{error}}',
