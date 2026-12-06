@@ -15,7 +15,6 @@ import {
   archiveChatSpace,
   createChatSpaceSession,
   deleteChatSpaceSession,
-  setThreadYolo,
 } from '../lib/harness.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
@@ -113,17 +112,16 @@ registerCase({
   },
 })
 
-async function createDistributedSession(ctx, suffix, agent, message) {
+async function createDistributedSession(ctx, suffix, agent, message, environmentId = ENV_C_ID) {
   const spaceId = await ctx.createSpace(`e2e-dist-${suffix}`)
   const created = await createChatSpaceSession(ctx, spaceId, {
     idempotencyKey: randomUUID(),
     title: `e2e-dist-${suffix}`,
-    environmentId: ENV_C_ID,
+    environmentId,
     cwd: '/workspace',
     agentId: agent.id,
     contents: null,
   })
-  await setThreadYolo(ctx, created.threadId, { yoloEnabled: true })
   const threadPath = `/api/harness/threads/${encodeURIComponent(created.threadId)}`
   const { json: snapshot } = await ctx.call('GET', threadPath)
   assert(snapshot?.thread?.threadId === created.threadId, `read distributed Thread: ${JSON.stringify(snapshot)}`)
@@ -143,6 +141,11 @@ async function createDistributedSession(ctx, suffix, agent, message) {
   assert(receipt?.sessionId === created.sessionId, `start distributed Turn returned wrong Session: ${JSON.stringify(receipt)}`)
   assert(receipt?.threadId === created.threadId, `start distributed Turn returned wrong Thread: ${JSON.stringify(receipt)}`)
   assert(typeof receipt?.turnId === 'string', `start distributed Turn returned no turnId: ${JSON.stringify(receipt)}`)
+  const yolo = await ctx.call('PUT', `${threadPath}/yolo`, {
+    turnId: receipt.turnId,
+    yoloEnabled: true,
+  })
+  assert(yolo.status === 200, `set thread yolo status ${yolo.status}: ${JSON.stringify(yolo.json)}`)
   return { spaceId, sessionId: created.sessionId, threadId: created.threadId }
 }
 
@@ -573,7 +576,23 @@ async function getThreadSnapshotFromNode(callNode, node, threadId) {
   return json
 }
 
-async function setupDistributedHarness(ctx, suffix) {
+async function setDistributedOutboundAllowlist(ctx, allowedPrivateDestinations) {
+  const { json: settings } = await ctx.call('GET', '/api/platform/settings')
+  const update = await ctx.call('PUT', '/api/platform/settings', {
+    tool: settings.tool,
+    aiRuntime: settings.aiRuntime,
+    environment: settings.environment,
+    backendNetwork: { ...settings.backendNetwork, allowedPrivateDestinations },
+    storageMedia: settings.storageMedia,
+    mux: settings.mux,
+    advanced: settings.advanced,
+    expectedVersion: settings.version,
+  })
+  assert(update.status === 200, `update outbound allowlist status ${update.status}: ${JSON.stringify(update.json)}`)
+  return settings.backendNetwork.allowedPrivateDestinations
+}
+
+async function setupDistributedHarness(ctx, suffix, options = {}) {
   const providerRes = await ctx.callNode('a', 'POST', '/api/platform/providers', {
     name: `e2e-dist-prov-${suffix}`,
     description: 'Distributed test provider',
@@ -590,7 +609,7 @@ async function setupDistributedHarness(ctx, suffix) {
     type: 'MODEL',
     providerName: provider.name,
     name: `e2e-dist-model-${suffix}`,
-    modelId: 'gpt-4o',
+    modelId: options.modelId ?? 'gpt-4o',
     description: 'Distributed test model',
     config: baseModelConfig({
       limit: { context: 4096, output: 512 },
@@ -604,13 +623,14 @@ async function setupDistributedHarness(ctx, suffix) {
   const agentRes = await ctx.callNode('a', 'POST', '/api/platform/agents', {
     name: `e2e-dist-agent-${suffix}`,
     description: 'Distributed test agent',
-    systemPrompt: 'You are an agent with shell tools.',
+    systemPrompt: options.systemPrompt ?? 'You are an agent with shell tools.',
     driver: 'builtin',
     defaultModelId: model.id,
     variant: 'default',
     tools: ['shell'],
     skills: [],
     subagentIds: [],
+    launchArgs: [],
   })
   const agent = agentRes.json
   assert(agent?.id && agent?.name, 'agent creation failed')
@@ -728,6 +748,111 @@ async function restoreDistributedStack(ctx) {
   // 确定性地将 distributed-c 路由恢复到 node a
   await ensureDistributedCRouteOwner(ctx, 'a')
 }
+
+registerCase({
+  id: 'distributed.z0_cli_env_exec_cp',
+  level: 'L5',
+  title: 'Deterministic cross-node kk-cli env exec and env cp',
+  requires: ['distributed'],
+  docs: 'Run the real shell tool on daemon-a and use kk-cli env exec on daemon-b and env cp from daemon-a to daemon-b. Assert distinct READY owners, a COMPLETE receipt, matching bytes, and source retention.',
+  async run(ctx) {
+    assertDistributedContext(ctx)
+    const leaseA = readDistributedReadyLease(ENV_A_ID)
+    const leaseB = readDistributedReadyLease(ENV_B_ID)
+    assert(leaseA && leaseB && leaseA.owner !== leaseB.owner,
+      'daemon-a and daemon-b must have distinct READY node owners')
+
+    const suffix = randomUUID().slice(0, 8)
+    let harness = null
+    let session = null
+    let originalAllowedPrivateDestinations
+    let allowlistCaptured = false
+    try {
+      originalAllowedPrivateDestinations = await setDistributedOutboundAllowlist(ctx, 'stub.local')
+      allowlistCaptured = true
+      harness = await setupDistributedHarness(ctx, suffix, {
+        modelId: 'kk-studio-z0-env-exec-cp',
+        systemPrompt: 'For the exact Z0 trigger, call the shell tool exactly once with the configured end-to-end check command. Do not modify the command or make other tool calls.',
+      })
+      session = await createDistributedSession(
+        ctx,
+        `z0-cli-${suffix}`,
+        harness.agent,
+        'KK_STUDIO_Z0_DISTRIBUTED_CLI_ENV_EXEC_CP_TRIGGER: perform the real kk-cli env exec and env cp acceptance check from daemon-a to daemon-b.',
+        ENV_A_ID,
+      )
+
+      let terminalSnapshot = null
+      for (let attempt = 0; attempt < 120; attempt++) {
+        const snapshot = await getThreadSnapshotFromNode(ctx.callNode, 'a', session.threadId)
+        const turnEnds = (snapshot.entries ?? []).filter((entry) => entry.entryType === 'TURN_END')
+        const latestTurnEnd = turnEnds.at(-1)
+        if (snapshot.thread?.status === 'IDLE' && latestTurnEnd?.payload?.continueModel === false) {
+          terminalSnapshot = snapshot
+          break
+        }
+        await sleep(500)
+      }
+      assert(terminalSnapshot, 'Z0 CLI shell turn did not reach a terminal state')
+      ctx.writeArtifact('terminal-snapshot.json', JSON.stringify(terminalSnapshot, null, 2))
+      const settings = await ctx.call('GET', '/api/platform/settings')
+      ctx.writeArtifact(
+        'outbound-policy.json',
+        JSON.stringify({ allowedPrivateDestinations: settings.json?.backendNetwork?.allowedPrivateDestinations }, null, 2),
+      )
+      const toolCalls = (terminalSnapshot.entries ?? []).flatMap((entry) =>
+        entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'ASSISTANT'
+          ? (entry.payload.message.contents ?? []).filter((content) => content.type === 'tool_call')
+          : [],
+      )
+      const toolResults = (terminalSnapshot.entries ?? []).flatMap((entry) =>
+        entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'TOOL'
+          ? (entry.payload.message.contents ?? []).filter((content) => content.type === 'tool_result')
+          : [],
+      )
+      assert(toolCalls.length === 1, `expected one tool call: ${JSON.stringify(toolCalls)}`)
+      assert(toolResults.length === 1, `expected one tool result: ${JSON.stringify(toolResults)}`)
+      const toolCall = toolCalls[0]
+      assert(toolCall.toolName === 'shell', `must exercise the actual shell tool, got ${toolCall.toolName}`)
+      const invocation = extractToolExecution(terminalSnapshot)
+      assert(invocation, 'shell tool result is missing')
+      assert(invocation.status === 'SUCCEEDED', `shell invocation failed: ${JSON.stringify(invocation)}`)
+      assert(toolResults[0].toolCallId === toolCall.toolCallId, 'shell tool result belongs to a different call')
+      const finalAssistantText = (terminalSnapshot.entries ?? [])
+        .filter((entry) => entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'ASSISTANT')
+        .flatMap((entry) => entry.payload.message.contents ?? [])
+        .filter((content) => content.type === 'text')
+        .map((content) => content.text ?? '')
+        .join('\n')
+      assert(finalAssistantText.includes('Z0 cross-node kk-cli env exec and env cp completed successfully.'),
+        `mock final response was not received: ${finalAssistantText}`)
+      const result = String(invocation.result ?? '')
+      for (const expected of [
+        'Z0_CLI_ENV_EXEC_SOURCE=',
+        'Z0_CLI_CP_JSON=',
+        '"status":"COMPLETE"',
+        'Z0_CLI_TARGET_BYTES_VERIFIED=true',
+        'Z0_CLI_SOURCE_RETAINED=true',
+      ]) {
+        assert(result.includes(expected), `shell result missing ${expected}: ${result}`)
+      }
+
+      ctx.writeArtifact('z0-cli-env-exec-cp.json', JSON.stringify({
+        modelId: harness.model.modelId,
+        nodeOwners: { daemonA: leaseA.owner, daemonB: leaseB.owner },
+        toolName: invocation.toolName,
+        status: invocation.status,
+        result,
+      }, null, 2))
+    } finally {
+      await cleanupDistributedSession(ctx, session)
+      if (harness) await cleanupDistributedHarness(ctx, harness)
+      if (allowlistCaptured) {
+        await setDistributedOutboundAllowlist(ctx, originalAllowedPrivateDestinations)
+      }
+    }
+  },
+})
 
 registerCase({
   id: 'distributed.graceful_drain_handover',

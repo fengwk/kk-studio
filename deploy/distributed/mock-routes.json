@@ -3,6 +3,20 @@
     {
       "method": "POST",
       "path": "/v1/chat/completions",
+      "bodyIncludes": "Z0_CLI_TARGET_BYTES_VERIFIED=true",
+      "headers": { "Content-Type": "text/event-stream" },
+      "body": "data: {\"id\":\"chatcmpl-z0-cli-final\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"kk-studio-z0-env-exec-cp\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Z0 cross-node kk-cli env exec and env cp completed successfully.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":25,\"completion_tokens\":12,\"total_tokens\":37}}\n\ndata: [DONE]\n\n"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "bodyIncludes": "KK_STUDIO_Z0_DISTRIBUTED_CLI_ENV_EXEC_CP_TRIGGER",
+      "headers": { "Content-Type": "text/event-stream" },
+      "body": "data: {\"id\":\"chatcmpl-z0-cli-tool\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"kk-studio-z0-env-exec-cp\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_z0_cli_env_copy\",\"type\":\"function\",\"function\":{\"name\":\"shell\",\"arguments\":\"{\\\"command\\\":\\\"bash /test/z0-cli-env-exec.sh\\\",\\\"workdir\\\":\\\"/workspace\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":15,\"completion_tokens\":10,\"total_tokens\":25}}\n\ndata: [DONE]\n\n"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/chat/completions",
       "bodyIncludes": "\"role\":\"tool\"",
       "headers": {
         "Content-Type": "text/event-stream"

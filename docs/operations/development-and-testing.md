@@ -489,6 +489,8 @@ API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片�
   --only distributed-lease-generation-failover
 ```
 
+使用 `./scripts/dev/verify/e2e/run.sh --distributed --only distributed.z0_cli_env_exec_cp` 验证真实 `kk-cli` 在不同 Studio 节点持有的两台 Daemon 之间执行命令和复制文件。该用例以免费 mock 发起 `shell`，验证目标输出、发布回执、字节一致及源文件保留；入口退出时删除本次栈的容器、网络、卷和临时 TLS。
+
 API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
 
 默认 L1 case inventory、前置条件及契约以矩阵 `--list` / `--docs` 输出为准；退役旧空间管理和 Session 路由的专用 case 已从活动矩阵移除。保留的通用 API case 仍检查 Environment 绑定码、Harness/Canvas、附件、事件和错误响应等独立契约。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
