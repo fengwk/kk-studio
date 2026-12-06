@@ -48,7 +48,7 @@ public class AgentService {
   private final AgentConfigCodec configCodec;
   private final AgentAccessQuery access;
   private ChatSpaceRelations chatSpaces;
-  private ProductAccessRevocation revocation;
+  private final ProductAccessRevocation revocation;
 
   public AgentService(
       AgentRepository repository,
@@ -57,7 +57,8 @@ public class AgentService {
       ModelRuntimeConfigParser modelConfigParser,
       AgentConfigValidator configValidator,
       AgentConfigCodec configCodec,
-      AgentAccessQuery access) {
+      AgentAccessQuery access,
+      ProductAccessRevocation revocation) {
     this.repository = Objects.requireNonNull(repository, "repository");
     this.references = Objects.requireNonNull(references, "references");
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
@@ -65,6 +66,7 @@ public class AgentService {
     this.configValidator = Objects.requireNonNull(configValidator, "configValidator");
     this.configCodec = Objects.requireNonNull(configCodec, "configCodec");
     this.access = Objects.requireNonNull(access, "access");
+    this.revocation = Objects.requireNonNull(revocation, "revocation");
   }
 
   @Autowired(required = false)
@@ -108,12 +110,11 @@ public class AgentService {
     List<UUID> removedSubagentIds =
         current.subagentIds().stream().filter(id -> !subagentIds.contains(id)).toList();
     if (!removedSubagentIds.isEmpty()) {
-      return requireRevocation()
-          .updateAgentDelegations(
-              owner,
-              current.id(),
-              removedSubagentIds,
-              () -> updateAgentLocked(owner, current.id(), dto, modelId, subagentIds));
+      return revocation.updateAgentDelegations(
+          owner,
+          current.id(),
+          removedSubagentIds,
+          () -> updateAgentLocked(owner, current.id(), dto, modelId, subagentIds));
     }
     return updateAgentLocked(owner, current.id(), dto, modelId, subagentIds);
   }
@@ -165,20 +166,14 @@ public class AgentService {
     }
   }
 
-  @Autowired(required = false)
-  void setProductAccessRevocation(ProductAccessRevocation revocation) {
-    this.revocation = Objects.requireNonNull(revocation, "revocation");
-  }
-
   @Transactional
   public void archiveAgent(UUID owner, String name, long expectedVersion) {
     Agent agent = references.requireAgent(owner, name);
-    requireRevocation()
-        .archiveAsset(
-            owner,
-            AssetKind.AGENT,
-            agent.id(),
-            () -> archiveLockedAgent(owner, agent.id(), expectedVersion));
+    revocation.archiveAsset(
+        owner,
+        AssetKind.AGENT,
+        agent.id(),
+        () -> archiveLockedAgent(owner, agent.id(), expectedVersion));
   }
 
   @Transactional
@@ -213,10 +208,6 @@ public class AgentService {
       throw DomainException.versionConflict(
           RESOURCE, expectedVersion, actual == null ? -1 : actual.version());
     }
-  }
-
-  private ProductAccessRevocation requireRevocation() {
-    return Objects.requireNonNull(revocation, "ProductAccessRevocation is not configured");
   }
 
   /**

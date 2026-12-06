@@ -12,7 +12,9 @@ An Agent stores its driver and driver-specific settings. Builtin Agents use a ro
 
 ## Accepted turn snapshots
 
-The Catalog adapter for `HarnessTurnInputs.AgentSnapshotResolver` captures an active Agent by UUID after the caller authorizes its use. The snapshot carries owner, version, driver settings, and ordered model/variant facts. A Builtin request uses the frozen Provider UUID and protocol; the gateway reads credentials separately by that UUID and the frozen owner, not by Actor or display name. Agent archive invokes `ProductAccessRevocation.archiveAsset` in the archive transaction before taking Agent row locks.
+The Catalog adapter for `HarnessTurnInputs.AgentSnapshotResolver` captures an active Agent by UUID after the caller authorizes its use. The snapshot carries owner, version, driver settings, and ordered model/variant facts. A Builtin request uses the frozen Provider UUID and protocol; the gateway reads credentials separately by that UUID and the frozen owner, not by Actor or display name.
+
+`AgentService` requires `ProductAccessRevocation`, supplied by ChatSpace in the web application. Agent archive and Subagent edge removal run through that boundary in the mutation transaction, before taking Agent row locks.
 
 ## HTTP and projections
 

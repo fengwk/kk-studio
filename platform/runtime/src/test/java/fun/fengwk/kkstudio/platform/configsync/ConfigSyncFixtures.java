@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -110,7 +111,8 @@ final class ConfigSyncFixtures {
           MODEL_CONFIG_PARSER,
           mock(AgentConfigValidator.class),
           AGENT_CONFIG_CODEC,
-          mock(AgentAccessQuery.class));
+          mock(AgentAccessQuery.class),
+          mock(ProductAccessRevocation.class));
 
   private ConfigSyncFixtures() {}
 

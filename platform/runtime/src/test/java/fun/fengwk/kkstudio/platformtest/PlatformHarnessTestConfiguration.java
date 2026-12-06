@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platformtest;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -21,6 +23,9 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreviewService;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
+import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
+
+import java.util.function.Supplier;
 
 /**
  * Platform 测试宿主的能力目录与 Harness 装配基座。
@@ -39,6 +44,31 @@ public class PlatformHarnessTestConfiguration {
   @ConditionalOnMissingBean(DriverRegistry.class)
   public DriverRegistry platformDriverRegistry() {
     return new DriverRegistry(new BuiltinAgentDriver(mock(TurnResolver.class)));
+  }
+
+  /** Revocation test double preserves callback execution while the chat-space module is absent. */
+  @Bean
+  @ConditionalOnMissingBean(ProductAccessRevocation.class)
+  public ProductAccessRevocation platformProductAccessRevocation() {
+    ProductAccessRevocation revocation = mock(ProductAccessRevocation.class);
+    doAnswer(
+            invocation -> {
+              ((Runnable) invocation.getArgument(3)).run();
+              return null;
+            })
+        .when(revocation)
+        .archiveAsset(any(), any(), any(), any());
+    doAnswer(invocation -> ((Supplier<?>) invocation.getArgument(3)).get())
+        .when(revocation)
+        .updateAgentDelegations(any(), any(), any(), any());
+    doAnswer(
+            invocation -> {
+              ((Runnable) invocation.getArgument(1)).run();
+              return null;
+            })
+        .when(revocation)
+        .disableAccount(any(), any());
+    return revocation;
   }
 
   @Bean
