@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import test from 'node:test'
 
 import {
+  approveToolInvocation,
   stopThread,
   stopThreadForCleanup,
   submitTurn,
 } from '../lib/harness.mjs'
-import { cid, HttpError } from '../lib/http.mjs'
+import { cid, HttpError, httpJson, setStudioCookie } from '../lib/http.mjs'
 
 const threadDto = (threadId, { status = 'IDLE', executionControl = 'RUNNABLE', headEntryId } = {}) => ({
   threadId,
@@ -116,6 +118,55 @@ test('submitTurn propagates HTTP errors without converting them to success', asy
     }),
     (actual) => actual === error,
   )
+})
+
+test('tool approval sends the exact authenticated, turn-bound PUT', async () => {
+  // 走矩阵的真实 HTTP 传输，锁定审批的目标回合与 body 幂等键，避免仅在付费路径发现漂移。
+  const threadId = cid()
+  const turnId = cid()
+  const decisionId = cid()
+  const invocation = { id: cid(), status: 'READY' }
+  const cookie = 'studio_session=wire-fixture'
+  const requests = []
+  const server = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    requests.push({ method: request.method, path: request.url, headers: request.headers, body: Buffer.concat(chunks).toString() })
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(invocation))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const baseUrl = `http://127.0.0.1:${server.address().port}`
+    setStudioCookie(baseUrl, cookie)
+    const ctx = { call: (...args) => httpJson(baseUrl, ...args) }
+    assert.deepEqual(
+      await approveToolInvocation(ctx, threadId, invocation.id, { turnId, decision: 'ALLOW', decisionId }),
+      invocation,
+    )
+    assert.equal(requests.length, 1)
+    const [request] = requests
+    assert.equal(request.method, 'PUT')
+    assert.equal(request.path, `/api/harness/threads/${threadId}/tool-invocations/${invocation.id}/approval`)
+    assert.equal(request.headers['content-type'], 'application/json')
+    assert.equal(request.headers.cookie, cookie)
+    assert.equal(request.headers.origin, baseUrl)
+    assert.equal(request.headers['idempotency-key'], undefined)
+    assert.deepEqual(JSON.parse(request.body), { turnId, decision: 'ALLOW', decisionId, reason: null })
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  }
+})
+
+test('tool approval rejects missing and non-canonical turn IDs before sending', async () => {
+  // 不允许把未观测到的活动回合或非 canonical 标识发给后端。
+  const ctx = { call: () => assert.fail('invalid approval must not reach HTTP') }
+  const options = { decision: 'ALLOW', decisionId: cid() }
+  for (const target of [{}, { turnId: null }, { turnId: 'not-a-uuid' }, { turnId: 'ABCDEF00-0000-4000-8000-000000000000' }]) {
+    await assert.rejects(
+      approveToolInvocation(ctx, cid(), cid(), { ...options, ...target }),
+      /expected canonical UUID turnId/,
+    )
+  }
 })
 
 test('cleanup does not repeat an accepted stop while the Thread remains RUNNING', async () => {

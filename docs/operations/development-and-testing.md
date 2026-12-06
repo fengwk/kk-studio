@@ -667,6 +667,8 @@ system 很短，两组都保留其固定的 ephemeral 标记。
 不指定 `--real-model` 时，真实模式仍覆盖四个 Provider 的专项，stop、branch 和真实 UI 默认使用 MiniMax。
 `E2E_BUILTIN_MODEL` 仍可独立指定 `real.task_delegation` 与 `tool.read_turn` 的模型（默认 `minimax_anthropic`）；
 不影响其他用例，非法值在工具用例选模时失败。工具用例将实际模型写入 case artifact。
+`tool.read_turn` 从观测到 `WAITING_APPROVAL` 的 Thread 快照读取 `activeTurnId`，用作审批请求的
+`turnId`，并用同一个 `turnId` 和 `decisionId` 验证审批重放。
 
 Seedance prepare-only smoke 不走 E2E 隔离栈，会访问真实 OpenCLI Hub。需要验证页面准备与 checkpoint 时，按 [deploy/test 的完整命令](../../deploy/test/README.md#真实-seedance-prepare-only-边界)显式确认。该入口固定 `seedance2.0fast`、`ratio=16:9`、`duration=4`、`submit=0`、`retry=0`，不点击生成、不创建 FunctionRun，也不下载或导入视频。正式 Seedance/GPT Image 提交可能产生费用，须由人工通过应用的独立真实提交开关启用。
 
