@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
@@ -24,12 +26,14 @@ import fun.fengwk.kkstudio.canvas.NodeRecord;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
-import fun.fengwk.kkstudio.canvas.infra.function.fake.FakeCanvasFunctionConfiguration;
+import fun.fengwk.kkstudio.canvas.infra.function.fake.FakeCanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceRevocations;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
@@ -56,9 +60,17 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
+import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
+import fun.fengwk.kkstudio.platform.plugin.PluginContext;
+import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
+import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
+import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -68,6 +80,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -79,10 +92,12 @@ import java.util.UUID;
  * <p>测试上下文按 {@link WebPostgresTestSupport} 关闭生产 work dispatcher，因此这里只证明接受事务事实，不依赖任何模型执行；存储后台维护
  * 在提交后清理对象与上传行；上传归属由接受事务当场释放。媒体类型由存储边界探测真实 PNG 字节。
  */
-@Import({WebStorageS3TestConfiguration.class, FakeCanvasFunctionConfiguration.class})
+@Import({
+  WebStorageS3TestConfiguration.class,
+  PromptTaskAcceptancePostgresIntegrationTest.PromptTaskTestPluginConfiguration.class
+})
 @TestPropertySource(
     properties = {
-      "kk-studio.canvas.function.fake-enabled=true",
       "kk-studio.storage.s3.endpoint=http://minio.example.local:9000",
       "kk-studio.storage.s3.public-endpoint=https://cdn.example.com",
       "kk-studio.storage.s3.region=us-east-1",
@@ -94,6 +109,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   private static final String AGENT = "default-assistant";
   private static final String CANVAS_FUNCTION = "fake-image";
+  private static final String PROMPT_TEST_PLUGIN_ID = "prompt-task-test";
+  private static final String PROMPT_AGENT_CONFIG = "promptAgentId";
   private static final String SYSTEM_TEXT = "plugin trusted prelude";
   private static final String PROMPT_TEXT = "render this reference";
   private static final String MEDIA_NAME = "tiny.png";
@@ -107,6 +124,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private PluginCanvasFunctionCatalogSource canvasCatalog;
   @Autowired private CanvasFunctionRunTransactions canvasRuns;
   @Autowired private PluginPromptResources promptResources;
+  @Autowired private PluginConfigurationRepository pluginConfigurations;
   @Autowired private HarnessRuntime runtime;
   @Autowired private AgentBranchSettingsMaterializer settingsMaterializer;
   @Autowired private InMemoryS3StorageService s3Storage;
@@ -115,6 +133,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   private UUID actorUserId;
   private UUID configuredAgentId;
+  private UUID undeclaredAgentId;
   private PluginPromptTaskOrigin origin;
 
   @BeforeEach
@@ -127,6 +146,15 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             UUID.class,
             actorUserId,
             AGENT);
+    String pluginValues = "{\"promptAgentId\":\"" + configuredAgentId + "\"}";
+    pluginConfigurations.insertIfMissing(actorUserId, PROMPT_TEST_PLUGIN_ID, pluginValues);
+    undeclaredAgentId = UUID.randomUUID();
+    jdbc.update(
+        "insert into agent (id, owner_user_id, name, description, driver, default_model_id,"
+            + " system_prompt, config) select ?, owner_user_id, 'prompt-other-agent', description,"
+            + " driver, default_model_id, system_prompt, config from agent where id = ?",
+        undeclaredAgentId,
+        configuredAgentId);
 
     UUID spaceId = chatSpaces.create(actorUserId, "Prompt task origin").id();
     UUID canvasId =
@@ -221,6 +249,66 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(staged.blobId(), media.blobId());
     assertEquals(MEDIA_NAME, media.name());
     assertNull(media.totalBytes(), "staged media must not be recorded as externalized text");
+  }
+
+  @Test
+  void rejectsDifferentValidAgentUuidNotDeclaredByBoundPluginConfiguration() {
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            promptTasks.submit(
+                origin,
+                undeclaredAgentId,
+                SYSTEM_TEXT,
+                List.of(new PluginPromptContent.Text(PROMPT_TEXT))));
+
+    assertEquals(0, count("harness_thread", "id", PluginPromptTaskService.taskId(origin)));
+  }
+
+  @Test
+  void rejectsWhenBoundPluginConfigurationRevisionHasDrifted() {
+    assertEquals(
+        1,
+        jdbc.update(
+            "update plugin_configuration set version = version + 1 where owner_user_id = ?"
+                + " and plugin_id = ?",
+            actorUserId,
+            PROMPT_TEST_PLUGIN_ID));
+
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            promptTasks.submit(
+                origin,
+                configuredAgentId,
+                SYSTEM_TEXT,
+                List.of(new PluginPromptContent.Text(PROMPT_TEXT))));
+
+    assertEquals(0, count("harness_thread", "id", PluginPromptTaskService.taskId(origin)));
+  }
+
+  @Test
+  void rejectsWhenBoundPluginConfigurationFingerprintHasDrifted() {
+    String changedValues = "{\"promptAgentId\":\"" + undeclaredAgentId + "\"}";
+    assertEquals(
+        1,
+        jdbc.update(
+            "update plugin_configuration set values_json = cast(? as jsonb)"
+                + " where owner_user_id = ? and plugin_id = ?",
+            changedValues,
+            actorUserId,
+            PROMPT_TEST_PLUGIN_ID));
+
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            promptTasks.submit(
+                origin,
+                configuredAgentId,
+                SYSTEM_TEXT,
+                List.of(new PluginPromptContent.Text(PROMPT_TEXT))));
+
+    assertEquals(0, count("harness_thread", "id", PluginPromptTaskService.taskId(origin)));
   }
 
   @Test
@@ -459,5 +547,61 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   private int countAll(String table) {
     return jdbc.queryForObject("select count(*) from " + table, Integer.class);
+  }
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class PromptTaskTestPluginConfiguration {
+
+    @Bean
+    Plugin promptTaskTestPlugin() {
+      return new PromptTaskTestPlugin();
+    }
+  }
+
+  private static final class PromptTaskTestPlugin implements Plugin {
+
+    private static final PluginConfigSchema CONFIG_SCHEMA =
+        new PluginConfigSchema(
+            new InputSchema(
+                "Prompt task integration fixture",
+                Map.of(PROMPT_AGENT_CONFIG, new StringSchema("Configured prompt Agent UUID")),
+                Set.of(PROMPT_AGENT_CONFIG),
+                false),
+            "{\"promptAgentId\":\"00000000-0000-0000-0000-000000000000\"}",
+            Map.of());
+
+    @Override
+    public PluginDescriptor descriptor() {
+      return new PluginDescriptor(PROMPT_TEST_PLUGIN_ID, "Prompt Task Test", "1.0.0");
+    }
+
+    @Override
+    public PluginConfigSchema configurationSchema() {
+      return CONFIG_SCHEMA;
+    }
+
+    @Override
+    public PluginAuthSpec authenticationSpec() {
+      return new PluginAuthSpec.None();
+    }
+
+    @Override
+    public PluginInstance configure(PluginConfig config, PluginContext context) {
+      List<?> contributions = List.of(new FakeCanvasFunctionAdapter());
+      return new PluginInstance() {
+        @Override
+        public <T> List<T> contributions(Class<T> type) {
+          return PluginInstance.contributionsOf(type, contributions);
+        }
+
+        @Override
+        public void close() {}
+      };
+    }
+
+    @Override
+    public Set<String> agentIdFields(PluginConfig config) {
+      return Set.of(PROMPT_AGENT_CONFIG);
+    }
   }
 }

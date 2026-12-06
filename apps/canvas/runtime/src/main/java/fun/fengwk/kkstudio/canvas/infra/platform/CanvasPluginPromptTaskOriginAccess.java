@@ -2,7 +2,9 @@ package fun.fengwk.kkstudio.canvas.infra.platform;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec;
 import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginAccess;
+import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.util.Objects;
@@ -12,9 +14,12 @@ import java.util.UUID;
 public final class CanvasPluginPromptTaskOriginAccess implements PluginPromptTaskOriginAccess {
 
   private final JdbcClient jdbc;
+  private final CanvasFunctionRunStateCodec stateCodec;
 
-  public CanvasPluginPromptTaskOriginAccess(JdbcClient jdbc) {
+  public CanvasPluginPromptTaskOriginAccess(
+      JdbcClient jdbc, CanvasFunctionRunStateCodec stateCodec) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
+    this.stateCodec = Objects.requireNonNull(stateCodec, "stateCodec");
   }
 
   @Override
@@ -32,17 +37,61 @@ public final class CanvasPluginPromptTaskOriginAccess implements PluginPromptTas
   }
 
   @Override
-  public UUID lockActiveActor(PluginPromptTaskOrigin origin) {
-    return lockOrigin(origin, true);
+  public PluginPromptTaskOriginBinding activeBinding(PluginPromptTaskOrigin origin) {
+    Objects.requireNonNull(origin, "origin");
+    return readActiveBinding(origin, false);
+  }
+
+  @Override
+  public PluginPromptTaskOriginBinding lockActiveBinding(PluginPromptTaskOrigin origin) {
+    Objects.requireNonNull(origin, "origin");
+    lockCanvasDocumentNode(origin);
+    return readActiveBinding(origin, true);
+  }
+
+  private PluginPromptTaskOriginBinding readActiveBinding(
+      PluginPromptTaskOrigin origin, boolean forUpdate) {
+    return jdbc.sql(
+            "select actor_user_id, state_json from canvas_function_run"
+                + " where node_id = :nodeId and request_id = :requestId"
+                + " and status in ('READY', 'RUNNING')"
+                + (forUpdate ? " for update" : ""))
+        .param("nodeId", origin.nodeId())
+        .param("requestId", origin.requestId())
+        .query(
+            (row, index) -> {
+              UUID actorUserId = row.getObject("actor_user_id", UUID.class);
+              var frozen = stateCodec.decode(row.getString("state_json"));
+              if (!origin.nodeId().equals(frozen.nodeId())
+                  || !origin.requestId().equals(frozen.requestId())
+                  || frozen.binding().pluginId() == null) {
+                throw unavailableOrigin();
+              }
+              return new PluginPromptTaskOriginBinding(
+                  actorUserId,
+                  frozen.binding().pluginId(),
+                  frozen.binding().pluginConfigRevision(),
+                  frozen.binding().pluginConfigFingerprint());
+            })
+        .optional()
+        .orElseThrow(CanvasPluginPromptTaskOriginAccess::unavailableOrigin);
   }
 
   @Override
   public UUID lockAcceptedActor(PluginPromptTaskOrigin origin) {
-    return lockOrigin(origin, false);
+    Objects.requireNonNull(origin, "origin");
+    lockCanvasDocumentNode(origin);
+    return jdbc.sql(
+            "select actor_user_id from canvas_function_run"
+                + " where node_id = :nodeId and request_id = :requestId for update")
+        .param("nodeId", origin.nodeId())
+        .param("requestId", origin.requestId())
+        .query((row, index) -> row.getObject("actor_user_id", UUID.class))
+        .optional()
+        .orElseThrow(CanvasPluginPromptTaskOriginAccess::unavailableOrigin);
   }
 
-  private UUID lockOrigin(PluginPromptTaskOrigin origin, boolean activeOnly) {
-    Objects.requireNonNull(origin, "origin");
+  private void lockCanvasDocumentNode(PluginPromptTaskOrigin origin) {
     UUID canvasId =
         jdbc.sql("select canvas_id from canvas_node where id = :nodeId")
             .param("nodeId", origin.nodeId())
@@ -58,17 +107,6 @@ public final class CanvasPluginPromptTaskOriginAccess implements PluginPromptTas
         .param("nodeId", origin.nodeId())
         .param("canvasId", canvasId)
         .query(UUID.class)
-        .optional()
-        .orElseThrow(CanvasPluginPromptTaskOriginAccess::unavailableOrigin);
-    String statusClause = activeOnly ? " and status in ('READY', 'RUNNING')" : "";
-    return jdbc.sql(
-            "select actor_user_id from canvas_function_run"
-                + " where node_id = :nodeId and request_id = :requestId"
-                + statusClause
-                + " for update")
-        .param("nodeId", origin.nodeId())
-        .param("requestId", origin.requestId())
-        .query((row, index) -> row.getObject("actor_user_id", UUID.class))
         .optional()
         .orElseThrow(CanvasPluginPromptTaskOriginAccess::unavailableOrigin);
   }

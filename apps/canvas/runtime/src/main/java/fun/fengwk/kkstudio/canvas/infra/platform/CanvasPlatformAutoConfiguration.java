@@ -7,6 +7,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.canvas.CanvasUploadOwnership;
 import fun.fengwk.kkstudio.canvas.infra.dto.CanvasDtoMapper;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRuntimeProperties;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasQueryService;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResourcePinRepository;
@@ -31,8 +32,9 @@ import java.time.Duration;
 public class CanvasPlatformAutoConfiguration {
 
   @Bean
-  public CanvasPluginPromptTaskOriginAccess canvasPluginPromptTaskOriginAccess(JdbcClient jdbc) {
-    return new CanvasPluginPromptTaskOriginAccess(jdbc);
+  public CanvasPluginPromptTaskOriginAccess canvasPluginPromptTaskOriginAccess(
+      JdbcClient jdbc, CanvasFunctionRunStateCodec stateCodec) {
+    return new CanvasPluginPromptTaskOriginAccess(jdbc, stateCodec);
   }
 
   @Bean

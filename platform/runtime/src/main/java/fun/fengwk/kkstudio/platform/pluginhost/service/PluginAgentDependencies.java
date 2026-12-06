@@ -6,6 +6,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
@@ -42,6 +43,30 @@ public class PluginAgentDependencies {
       Objects.requireNonNull(pluginId, "pluginId");
       Objects.requireNonNull(valuesJson, "valuesJson");
     }
+  }
+
+  /**
+   * Check the actor's current plugin configuration (or its implicit default) against a Canvas Run
+   * binding and return whether the requested UUID is one of the plugin-declared Agent fields.
+   * Caller locks the target Agent first; this method then locks the plugin configuration row.
+   */
+  public boolean matchesPromptAgent(
+      UUID ownerUserId,
+      String pluginId,
+      long expectedRevision,
+      String expectedFingerprint,
+      UUID agentId) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    Objects.requireNonNull(agentId, "agentId");
+    Plugin plugin = requireInstalled(pluginId);
+    PluginConfigurationRow row = configurationRepository.lock(ownerUserId, pluginId).orElse(null);
+    long revision = row == null ? 1 : row.version();
+    String valuesJson =
+        row == null ? plugin.configurationSchema().defaultsJson() : row.valuesJson();
+    if (revision != expectedRevision || !Sha256.hex(valuesJson).equals(expectedFingerprint)) {
+      throw new IllegalStateException("bound plugin configuration is unavailable");
+    }
+    return declaredAgentIds(pluginId, revision, valuesJson).contains(agentId);
   }
 
   /** Owner-scoped Agent UUIDs declared by a validated plugin configuration. */

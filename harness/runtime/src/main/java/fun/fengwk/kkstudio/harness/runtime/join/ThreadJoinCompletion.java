@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.harness.runtime.join;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -61,7 +63,8 @@ public final class ThreadJoinCompletion {
             matched.childThreadId(),
             new AgentMessage(
                 AgentMessageRole.USER,
-                List.of(new TextMessageContent(receipt.renderCompletionXml()))));
+                List.of(new TextMessageContent(receipt.renderCompletionXml()))),
+            dispatchIdentity(tx, matched));
     ThreadCommand command =
         new ThreadCommand(
             parent.id(),
@@ -74,6 +77,14 @@ public final class ThreadJoinCompletion {
             null,
             now);
     return new Delivery(command, matched.delivered(sequence, now));
+  }
+
+  private static TurnIdentity dispatchIdentity(HarnessStore.Transaction tx, ThreadJoin matched) {
+    var source =
+        tx.commands().find(matched.childThreadId(), matched.sourceCommandSequence()).orElseThrow();
+    return source.payload() instanceof UserMessageCommandPayload message
+        ? message.dispatchIdentity()
+        : null;
   }
 
   /** 由 Join invocationId 确定派生的通知 identity（同一 Join 重复交付幂等）。 */

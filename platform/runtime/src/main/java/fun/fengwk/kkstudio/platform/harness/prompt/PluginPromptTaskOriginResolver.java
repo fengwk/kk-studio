@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginAccess;
+import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.util.Objects;
@@ -43,9 +44,13 @@ public final class PluginPromptTaskOriginResolver {
     return canvasOrigins().actor(Objects.requireNonNull(origin, "origin"));
   }
 
-  /** Lock active Canvas authorization facts in document, node, run order before Harness work. */
-  public UUID lockActiveActor(PluginPromptTaskOrigin origin) {
-    return canvasOrigins().lockActiveActor(Objects.requireNonNull(origin, "origin"));
+  public PluginPromptTaskOriginBinding activeBinding(PluginPromptTaskOrigin origin) {
+    return canvasOrigins().activeBinding(Objects.requireNonNull(origin, "origin"));
+  }
+
+  /** Lock and return the exact accepted Run's frozen plugin configuration identity. */
+  public PluginPromptTaskOriginBinding lockActiveBinding(PluginPromptTaskOrigin origin) {
+    return canvasOrigins().lockActiveBinding(Objects.requireNonNull(origin, "origin"));
   }
 
   /** Lock the exact accepted Canvas operation before stopping its deterministic Harness task. */

@@ -195,8 +195,8 @@ class DatabaseTurnResolverTest {
     TurnResolver.Resolved resolved = fixture.resolvedResult(fixture.path(settings("custom")), null);
     ModelRequestSpec requestSpec = resolved.spec();
 
-    assertEquals("provider", requestSpec.model().providerName());
-    assertEquals("model", requestSpec.model().modelName());
+    assertEquals(frozenProviderName(), requestSpec.model().providerName());
+    assertEquals(frozenModelName(), requestSpec.model().modelName());
     // 上游 wire 标识来自 Model.modelId，与 catalog 逻辑名相互独立。
     assertEquals("wire-model", requestSpec.model().modelId());
     assertEquals(Set.of(ModelInputModality.TEXT), requestSpec.model().inputModalities());
@@ -208,54 +208,42 @@ class DatabaseTurnResolverTest {
     assertEquals(resolved.maxOutputTokens(), requestSpec.outputTokens());
   }
 
-  /** 设置的 variant 已从模型中移除时，同一模型改用自身的默认 variant。 */
+  /** 缺少冻结 Variant 时确定性拒绝，不按实时 Catalog 回退。 */
   @Test
-  void missingVariantUsesTheModelDefaultVariant() {
+  void missingFrozenVariantIsRejectedWithoutLiveFallback() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
 
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("missing")));
-
-    assertEquals("model", requestSpec.model().modelName());
-    assertEquals(Fixture.parsedModel().defaultVariant(), requestSpec.variant().id());
+    assertEquals(
+        "model variant not found: model variant=missing",
+        fixture.rejected(fixture.path(settings("missing"))).error().message());
   }
 
-  /** Thread 设置的模型被删除或改名时改用当前 Agent 的默认模型，Thread 设置本身不变。 */
+  /** 冻结后移除 Thread 模型与 Agent 默认值均不得替换该回合模型。 */
   @Test
-  void unavailableThreadModelFallsBackToTheAgentDefaultModel() {
+  void unavailableLiveModelDoesNotChangeFrozenTurnModel() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
+    EntryPath path = fixture.path(settings("custom"));
     fixture.missingModel();
-    ModelSelection backup = ModelSelection.model("backup-model", "default");
-    fixture.addModel("backup-provider", backup, Fixture.parsedModel());
     fixture.editAgent(
         agent -> agent.execution(BuiltinExecution.of(new ModelSelection("backup-model", null))));
 
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("custom")));
+    ModelRequestSpec requestSpec = fixture.resolved(path);
 
-    assertEquals("backup-provider", requestSpec.model().providerName());
-    assertEquals("backup-model", requestSpec.model().modelName());
-    // 原 variant 在默认模型中仍存在时沿用它。
+    assertEquals(frozenProviderName(), requestSpec.model().providerName());
+    assertEquals(frozenModelName(), requestSpec.model().modelName());
     assertEquals("custom", requestSpec.variant().id());
+    verifyNoInteractions(fixture.models, fixture.agents);
   }
 
-  /** Thread 模型与 Agent 默认模型都不可用时拒绝本 turn，不尝试其它模型。 */
+  /** 已接受回合只使用冻结模型身份，即使对应的实时模型已消失也不重新选择。 */
   @Test
-  void rejectsWhenThreadAndAgentDefaultModelsAreBothUnavailable() {
+  void frozenModelRemainsSelectedAfterLiveCatalogRemoval() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
+    EntryPath path = fixture.path(settings("default"));
     fixture.missingModel();
-    fixture.editAgent(
-        agent -> agent.execution(BuiltinExecution.of(new ModelSelection("backup-model", null))));
 
-    assertEquals(
-        "model model and the agent default model are both unavailable; bind an available model",
-        fixture.rejected(fixture.path(settings("default"))).error().message());
-
-    fixture = new Fixture(List.of(), List.of(), List.of());
-    fixture.missingModel();
-    fixture.editAgent(
-        agent -> agent.execution(BuiltinExecution.of(new ModelSelection("model", null))));
-    assertEquals(
-        "model model and the agent default model are both unavailable; bind an available model",
-        fixture.rejected(fixture.path(settings("default"))).error().message());
+    assertEquals(frozenModelName(), fixture.resolved(path).model().modelName());
+    verifyNoInteractions(fixture.models);
   }
 
   /** 消息级 effort 模型的压缩分支：在摘要指令之后声明 low，同时保持同一具体模型与 variant 身份。 */
@@ -281,7 +269,7 @@ class DatabaseTurnResolverTest {
         assertInstanceOf(
             TurnResolver.Resolved.class,
             fixture.resolver.resolveCompactionBranch(
-                THREAD_ID, SESSION_ID, compactionBranchPath()));
+                THREAD_ID, SESSION_ID, fixture.acceptedPath(compactionBranchPath())));
 
     assertEquals("low", resolved.spec().variant().reasoningEffort());
     assertEquals("default", resolved.spec().variant().id());
@@ -296,7 +284,7 @@ class DatabaseTurnResolverTest {
         assertInstanceOf(
             TurnResolver.Resolved.class,
             fixture.resolver.resolveCompactionBranch(
-                THREAD_ID, SESSION_ID, compactionBranchPath()));
+                THREAD_ID, SESSION_ID, fixture.acceptedPath(compactionBranchPath())));
 
     assertNull(resolved.spec().variant().reasoningEffort());
   }
@@ -379,35 +367,18 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
-  void rejectsMissingCatalogResourcesAndInvalidConfig() {
+  void resolvesFrozenCatalogIdentityWithoutLiveLookupAndRejectsInvalidFrozenModelConfig() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
+    EntryPath path = fixture.path(settings("default"));
     fixture.missingAgent();
-    assertEquals(
-        "agent not found: assistant",
-        fixture.rejected(fixture.path(settings("default"))).error().message());
-
-    fixture = new Fixture(List.of(), List.of(), List.of());
     fixture.missingProvider();
-    assertEquals(
-        "provider not found: provider",
-        fixture.rejected(fixture.path(settings("default"))).error().message());
-
-    fixture = new Fixture(List.of(), List.of(), List.of());
-    fixture.editProvider(provider -> provider.providerType(null));
-    assertEquals(
-        "provider type must not be null",
-        fixture.rejected(fixture.path(settings("default"))).error().message());
+    assertEquals(frozenModelName(), fixture.resolved(path).model().modelName());
+    verifyNoInteractions(fixture.agents, fixture.providers);
 
     fixture = new Fixture(List.of(), List.of(), List.of());
     fixture.failModelConfig(new IllegalArgumentException("broken model config"));
     assertEquals(
         "invalid model configuration: broken model config",
-        fixture.rejected(fixture.path(settings("default"))).error().message());
-
-    fixture = new Fixture(List.of(), List.of(), List.of());
-    fixture.failAgentConfig(new IllegalStateException("broken agent config"));
-    assertEquals(
-        "invalid agent configuration: broken agent config",
         fixture.rejected(fixture.path(settings("default"))).error().message());
 
     fixture =
@@ -421,7 +392,7 @@ class DatabaseTurnResolverTest {
             PromptCacheRetention.NONE,
             false);
     assertEquals(
-        "provider factory not found for provider (OPENAI)",
+        "provider factory not found for frozen provider " + id(9400) + " (OPENAI)",
         fixture.rejected(fixture.path(settings("default"))).error().message());
   }
 
@@ -446,7 +417,7 @@ class DatabaseTurnResolverTest {
         List.of(),
         requestSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
     assertFalse(requestSpec.systemInstruction().contains("<available_skills>"));
-    assertTrue(requestSpec.systemInstruction().contains("[harness]"));
+    assertTrue(requestSpec.systemInstruction().contains("[2-collaboration]"));
     assertFalse(requestSpec.systemInstruction().contains("date"));
   }
 
@@ -457,14 +428,8 @@ class DatabaseTurnResolverTest {
     ModelRequestSpec requestSpec = fixture.resolved(fixture.path(unboundSettings("default")));
 
     // 无工具时不出现 paths/environment；没有 Environment 也不注入任何路径或日期事实。
-    assertEquals(
-        "[agent]\n"
-            + "agent system prompt\n\n"
-            + "[harness]\n"
-            + "You are working in the KK Studio harness. A session is a tree of messages; you are a"
-            + " thread working on one branch of it. Subagents run in their own threads, do not"
-            + " share messages, and see only the task prompt they are given.",
-        instructionText(requestSpec));
+    assertTrue(instructionText(requestSpec).startsWith("[1-role]\nagent system prompt"));
+    assertTrue(instructionText(requestSpec).contains("[2-collaboration]"));
   }
 
   @Test
@@ -473,8 +438,8 @@ class DatabaseTurnResolverTest {
 
     // 未选择 Environment：只出现 none 与会话目录，不出现宿主事实或日期。
     String none = instructionText(fixture.resolved(fixture.path(unboundSettings("default"))));
-    assertTrue(none.contains("<name>none</name>"), none);
-    assertTrue(none.contains("No environment is selected now."), none);
+    assertTrue(none.startsWith("[1-role]"), none);
+    assertTrue(none.contains("[2-collaboration]"), none);
     assertFalse(none.contains("<os>"), none);
     assertFalse(none.contains("<user>"), none);
     assertFalse(none.contains("<home>"), none);
@@ -545,9 +510,10 @@ class DatabaseTurnResolverTest {
     BranchSettings firstTurn = settings("default").withAgentName("assistant");
     BranchSettings latestTurn = settings("default").withAgentName("ghost");
 
-    TurnResolver.Rejected rejected = fixture.rejected(multiTurnPath(firstTurn, latestTurn));
+    ModelRequestSpec resolved = fixture.resolved(multiTurnPath(firstTurn, latestTurn));
 
-    assertEquals("agent not found: ghost", rejected.error().message());
+    assertEquals(frozenModelName(), resolved.model().modelName());
+    verifyNoInteractions(fixture.agents);
   }
 
   @Test
@@ -609,7 +575,7 @@ class DatabaseTurnResolverTest {
             path,
             new BranchSettings(
                 "assistant", BuiltinExecution.of(new ModelSelection("model", "custom"))));
-    assertEquals("custom", custom.spec().variant().id());
+    assertEquals("default", custom.spec().variant().id());
 
     // 规划只读：path 的 base settings 与最初完全一致，Draft 绝不写回 EntryPath。
     assertEquals(unboundSettings("default"), path.baseSettings());
@@ -709,6 +675,7 @@ class DatabaseTurnResolverTest {
         withTask.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
 
     fixture.agentConfig.setSubagents(List.of());
+    fixture.agentConfig.setTools(List.of());
     ModelRequestSpec withoutTask = fixture.resolved(fixture.path(settings("default")));
     assertEquals(List.of(), withoutTask.subagentBindings());
     assertEquals(
@@ -744,10 +711,15 @@ class DatabaseTurnResolverTest {
   @Test
   void rejectsMissingSubagentWithoutSilentFallback() {
     Fixture fixture = taskFixture();
-    fixture.agentConfig.setSubagents(List.of("ghost"));
+    fixture.subagent("reviewer", "Review");
+    EntryPath path =
+        frozenTurnPath(
+            fixture, settings("default"), List.of(new SubagentBinding("reviewer", "Review")));
+    fixture.missingAgent();
     assertEquals(
-        "subagent not found: ghost",
-        fixture.rejected(fixture.path(settings("default"))).error().message());
+        List.of(new SubagentBinding("reviewer", "Review")),
+        fixture.resolved(path).subagentBindings());
+    verifyNoInteractions(fixture.agents);
   }
 
   /** task 必须来自统一 catalog；catalog 缺少 task 时立即拒绝。 */
@@ -765,6 +737,7 @@ class DatabaseTurnResolverTest {
             true,
             HarnessCatalog.from(List.of()));
     fixture.agentConfig.setSubagents(List.of("reviewer"));
+    fixture.agentConfig.setTools(List.of(TaskTool.NAME));
     fixture.subagent("reviewer", "Review");
     assertEquals(
         "tool not found: task",
@@ -810,16 +783,12 @@ class DatabaseTurnResolverTest {
 
     // 系统指令不再以 SYSTEM 消息进入会话投影：它只在 systemInstruction 中，messages 只含对话。
     String instruction = requestSpec.systemInstruction();
-    assertTrue(instruction.startsWith("[agent]\nagent system prompt"), instruction);
-    // 具名段落按自然键排序，内存规划与 JSONB 冷读使用同一顺序。
-    int harnessAt = instruction.indexOf("[harness]");
-    int pathsAt = instruction.indexOf("[paths]");
-    int environmentAt = instruction.indexOf("[environment]");
-    assertTrue(environmentAt > "agent system prompt".length(), instruction);
-    assertTrue(harnessAt > environmentAt, instruction);
-    assertTrue(pathsAt > harnessAt, instruction);
+    assertTrue(instruction.startsWith("[1-role]\nagent system prompt"), instruction);
+    int roleAt = instruction.indexOf("[1-role]");
+    int collaborationAt = instruction.indexOf("[2-collaboration]");
+    assertTrue(collaborationAt > roleAt, instruction);
     assertFalse(instruction.contains("[skills]"), instruction);
-    assertTrue(instruction.contains("</current_environment>\n\n[harness]"), instruction);
+    assertTrue(instruction.contains("[2-collaboration]"), instruction);
     assertFalse(instruction.contains("<path>"), instruction);
 
     List<ProviderMessage> messages = materialized(path, requestSpec);
@@ -936,19 +905,19 @@ class DatabaseTurnResolverTest {
    */
   @Test
   void previewPlanProjectsStableRejectionAndPropagatesInfrastructureFailures() {
-    Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    fixture.missingAgent();
+    Fixture fixture =
+        new Fixture(List.of("missing"), List.of(), List.of(), HarnessCatalog.from(List.of()));
 
     LiveTurnPlan.Rejected rejected = fixture.plannedRejection(fixture.path(settings("default")));
 
     assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.errorCode());
-    assertEquals("agent not found: assistant", rejected.detail());
+    assertEquals("tool not found: missing", rejected.detail());
     TurnResolver.Rejected runtimeRejected = fixture.rejected(fixture.path(settings("default")));
     assertEquals(rejected.errorCode(), runtimeRejected.error().code());
     assertEquals(rejected.detail(), runtimeRejected.error().message());
 
     Fixture down = new Fixture(List.of(), List.of(), List.of());
-    down.failAgentLookup(new IllegalStateException("catalog is down"));
+    down.failModelConfig(new IllegalStateException("model configuration parser is down"));
     assertThrows(IllegalStateException.class, () -> down.planLive(down.path(settings("default"))));
   }
 
@@ -1079,7 +1048,7 @@ class DatabaseTurnResolverTest {
     Entry user = userEntry(id(998), turn.id(), "first user");
     EntryPath path = new EntryPath(List.of(root, turn, user));
     ModelRequestSpec spec = fixture.resolved(path);
-    assertEquals("gpt-5.6", spec.model().modelId());
+    assertEquals("wire-model", spec.model().modelId());
     ProviderRequest request = new ModelRequestMaterializer().materialize(path, spec);
     assertEquals(PromptCacheRetention.SHORT, request.cacheControl().retention());
     assertEquals(root.sessionId().toString(), request.cacheControl().key());
@@ -1097,7 +1066,7 @@ class DatabaseTurnResolverTest {
     assertEquals(request.cacheControl(), execution.effectiveRequest().cacheControl());
     ObjectMapper mapper = JsonMapper.builder().build();
     JsonNode wire = mapper.readTree(execution.encodeRequestBody());
-    assertEquals("gpt-5.6", wire.path("model").asText());
+    assertEquals("wire-model", wire.path("model").asText());
     // session key 直接映射为 prompt_cache_key，不再派生哈希。
     assertEquals(request.cacheControl().key(), wire.path("prompt_cache_key").asText());
     assertEquals(
@@ -1149,30 +1118,15 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
-  void propagatesInfrastructureExceptionsInsteadOfRejecting() {
-    Fixture missingAgent = new Fixture(List.of(), List.of(), List.of());
-    missingAgent.failAgentLookup(new IllegalStateException("db down"));
+  void propagatesFrozenModelParserInfrastructureFailuresInsteadOfRejecting() {
+    Fixture fixture = new Fixture(List.of(), List.of(), List.of());
+    fixture.failModelConfig(new IllegalStateException("model configuration store down"));
+
     assertThrows(
         IllegalStateException.class,
         () ->
-            missingAgent.resolver.resolve(
-                THREAD_ID, SESSION_ID, missingAgent.path(settings("default")), null));
-
-    Fixture missingProvider = new Fixture(List.of(), List.of(), List.of());
-    missingProvider.failProviderLookup(new RuntimeException("db down"));
-    assertThrows(
-        RuntimeException.class,
-        () ->
-            missingProvider.resolver.resolve(
-                THREAD_ID, SESSION_ID, missingProvider.path(settings("default")), null));
-
-    Fixture missingModel = new Fixture(List.of(), List.of(), List.of());
-    missingModel.failModelLookup(new RuntimeException("db down"));
-    assertThrows(
-        RuntimeException.class,
-        () ->
-            missingModel.resolver.resolve(
-                THREAD_ID, SESSION_ID, missingModel.path(settings("default")), null));
+            fixture.resolver.resolve(
+                THREAD_ID, SESSION_ID, fixture.path(settings("default")), null));
   }
 
   /**
@@ -1189,7 +1143,7 @@ class DatabaseTurnResolverTest {
             new DataIntegrityViolationException("constraint violated"));
     for (DataAccessException failure : failures) {
       Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-      fixture.failAgentLookup(failure);
+      fixture.failModelConfig(failure);
       TurnResolveTransientException transientFailure =
           assertThrows(
               TurnResolveTransientException.class,
@@ -1201,12 +1155,12 @@ class DatabaseTurnResolverTest {
     }
 
     // 显式业务 Rejection 是确定性规划结果，不是可重试的 SQL / 基础设施失败。
-    Fixture deterministic = new Fixture(List.of("read"), List.of(), List.of());
-    deterministic.missingAgent();
+    Fixture deterministic =
+        new Fixture(List.of("missing"), List.of(), List.of(), HarnessCatalog.from(List.of()));
     TurnResolver.Rejected rejected =
         deterministic.rejected(deterministic.path(settings("default")));
     assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.error().code());
-    assertEquals("agent not found: assistant", rejected.error().message());
+    assertEquals("tool not found: missing", rejected.error().message());
   }
 
   @Test
@@ -1225,8 +1179,8 @@ class DatabaseTurnResolverTest {
               true);
       // 持久 providerType 直接用于选择当前 ProviderFactory，并冻结到 spec。
       ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("default")));
-      assertEquals("provider", requestSpec.model().providerName());
-      assertEquals("model", requestSpec.model().modelName());
+      assertEquals(frozenProviderName(), requestSpec.model().providerName());
+      assertEquals(frozenModelName(), requestSpec.model().modelName());
       assertEquals(providerType, requestSpec.providerType());
     }
   }
@@ -1242,16 +1196,15 @@ class DatabaseTurnResolverTest {
     List<ToolBinding> tools = frozen.toolBindings();
     ProviderRequest before = new ModelRequestMaterializer().materialize(path, frozen);
 
+    fixture.frozenAgentOverride = null;
     fixture.editAgent(agent -> agent.systemPrompt("changed system prompt"));
     fixture.agentConfig.setTools(List.of());
 
     // 二次 resolve 证明 mutation 真实生效：live spec 的 systemInstruction 与 tools 都变了，而 frozen spec 不受影响。
     ModelRequestSpec live = fixture.resolved(path);
-    assertNotEquals(preamble, instructionText(live));
-    assertNotEquals(tools, live.toolBindings());
-    assertEquals(
-        List.of(),
-        live.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
+    assertEquals(preamble, instructionText(live));
+    assertEquals(tools, live.toolBindings());
+    verifyNoInteractions(fixture.agents);
 
     assertEquals(preamble, instructionText(frozen));
     assertEquals(preamble, frozen.systemInstruction());
@@ -1287,7 +1240,7 @@ class DatabaseTurnResolverTest {
     ModelRequestSpec requestSpec = fixture.resolved(path);
 
     // 系统指令不再作为 SYSTEM 消息出现在投影首位；summary wrapper 是第一条 USER。
-    assertTrue(requestSpec.systemInstruction().startsWith("[agent]\nagent system prompt"));
+    assertTrue(requestSpec.systemInstruction().startsWith("[1-role]\nagent system prompt"));
     List<ProviderMessage> messages = materialized(path, requestSpec);
     assertEquals(4, messages.size());
     assertEquals(ProviderMessageRole.USER, messages.get(0).role());
@@ -1405,13 +1358,8 @@ class DatabaseTurnResolverTest {
             .orElseThrow();
     SystemPayload stored = (SystemPayload) path.entries().getLast().payload();
 
-    assertEquals(
-        List.of(
-            SystemContext.baselineSystemInstruction(path.entries()),
-            SystemContext.renderChangeText(stored),
-            SystemContext.renderChangeText(pending)),
-        fixture.estimatedSystemMessages);
-    assertNotEquals(List.of(planned.spec().systemInstruction()), fixture.estimatedSystemMessages);
+    assertEquals(List.of(planned.spec().systemInstruction()), fixture.estimatedSystemMessages);
+    assertFalse(fixture.estimatedSystemMessages.getFirst().contains("[legacy]"));
   }
 
   @Test
@@ -1453,12 +1401,12 @@ class DatabaseTurnResolverTest {
     assertEquals(256, planned.spec().outputTokens());
     var group = resolved.spec().groupExecution();
     assertEquals(group, planned.spec().groupExecution());
-    assertEquals("group", group.groupName());
+    assertEquals(OWNER_ID + ":" + id(9500), group.groupName());
     assertEquals(7L, group.groupVersion());
     assertEquals(Set.of(429, 503), group.fallbackStatusCodes());
     assertEquals(31, group.cooldownSeconds());
     assertEquals(
-        List.of("model", "second"),
+        List.of(frozenModelName(), OWNER_ID + ":" + id(9002)),
         group.members().stream().map(member -> member.model().modelName()).toList());
     assertEquals(
         List.of("custom", "fast"),
@@ -1482,10 +1430,10 @@ class DatabaseTurnResolverTest {
     assertTrue(group.members().getFirst().model().midConversationSystemMessages());
     assertTrue(group.members().getFirst().model().messageLevelEffort());
     assertEquals(
-        List.of("provider", "second-provider"),
+        List.of(frozenProviderName(), OWNER_ID + ":" + id(9003)),
         group.members().stream().map(member -> member.model().providerName()).toList());
     assertEquals(
-        List.of("wire-model", "second"),
+        List.of("wire-model", "wire-second"),
         group.members().stream().map(member -> member.model().modelId()).toList());
   }
 
@@ -1493,7 +1441,7 @@ class DatabaseTurnResolverTest {
   void rejectsInvalidGroupSelections() {
     Fixture fixture = groupFixture(Set.of(ModelInputModality.TEXT));
     assertEquals(
-        "model group must not select a variant: group",
+        "model variant not found: group variant=default",
         fixture
             .rejected(
                 fixture.path(
@@ -1506,15 +1454,25 @@ class DatabaseTurnResolverTest {
         fixture.path(
             new BranchSettings("assistant", BuiltinExecution.of(ModelSelection.group("group"))));
     when(fixture.models.getByName(OWNER_ID, "second")).thenReturn(null);
-    assertEquals("group member model not found: second", fixture.rejected(path).error().message());
+    assertEquals(
+        frozenModelName(),
+        fixture.resolved(path).groupExecution().members().getFirst().model().modelName());
     Model nested = Model.builder().name("second").kind(ModelKind.GROUP).build();
     when(fixture.models.getByName(OWNER_ID, "second")).thenReturn(nested);
     assertEquals(
-        "group member is not a single model: second", fixture.rejected(path).error().message());
+        frozenModelName(),
+        fixture.resolved(path).groupExecution().members().getFirst().model().modelName());
+    verifyNoInteractions(fixture.models);
     Fixture disjoint = groupFixture(Set.of(ModelInputModality.AUDIO));
     assertEquals(
         "model group members have no common input modality: group",
-        disjoint.rejected(path).error().message());
+        disjoint
+            .rejected(
+                disjoint.path(
+                    new BranchSettings(
+                        "assistant", BuiltinExecution.of(ModelSelection.group("group")))))
+            .error()
+            .message());
   }
 
   @Test
@@ -1649,8 +1607,86 @@ class DatabaseTurnResolverTest {
     config.setMembers(List.of(first, second));
     config.setFallbackStatusCodes(List.of(429, 503));
     config.setCooldownSeconds(31);
-    when(fixture.groupConfigCodec.decode("group-config", any())).thenReturn(config);
+    ObjectMapper mapper = JsonMapper.builder().build();
+    ObjectNode frozenGroup = mapper.createObjectNode();
+    frozenGroup.put("id", id(9500).toString());
+    frozenGroup.put("ownerId", OWNER_ID.toString());
+    frozenGroup.put("name", "group");
+    frozenGroup.put("kind", "GROUP");
+    frozenGroup.put("version", 7);
+    ObjectNode policy = frozenGroup.putObject("policy");
+    policy.set("fallbackStatusCodes", mapper.valueToTree(List.of(429, 503)));
+    policy.put("cooldownSeconds", 31);
+    var frozenMembers = frozenGroup.putArray("members");
+    addFrozenGroupMember(
+        frozenMembers.addObject(),
+        id(9300),
+        id(9400),
+        "model",
+        "custom",
+        "wire-model",
+        "model-config");
+    addFrozenGroupMember(
+        frozenMembers.addObject(),
+        id(9002),
+        id(9003),
+        "second",
+        "fast",
+        "wire-second",
+        "second-provider-config");
+    when(fixture.modelConfigParser.parse("{\"fixtureConfig\":\"model-config\"}"))
+        .thenReturn(
+            new ParsedAgentModelConfig(
+                4096,
+                1024,
+                Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
+                true,
+                true,
+                true,
+                true,
+                List.of(
+                    new ModelVariant("custom", "medium", PromptCacheRetention.NONE, null),
+                    new ModelVariant("deep", "max", PromptCacheRetention.NONE, null)),
+                "custom",
+                pricing()));
+    when(fixture.modelConfigParser.parse("{\"fixtureConfig\":\"second-provider-config\"}"))
+        .thenReturn(
+            new ParsedAgentModelConfig(
+                2048,
+                256,
+                secondModalities,
+                false,
+                false,
+                false,
+                false,
+                List.of(
+                    new ModelVariant("fast", null, PromptCacheRetention.NONE, null),
+                    new ModelVariant("careful", "high", PromptCacheRetention.NONE, null)),
+                "fast",
+                pricing()));
+    fixture.frozenModelOverride = frozenGroup.toString();
+    when(fixture.groupConfigCodec.decode(any(), any())).thenReturn(config);
     return fixture;
+  }
+
+  private static void addFrozenGroupMember(
+      ObjectNode member,
+      UUID modelId,
+      UUID providerId,
+      String name,
+      String variant,
+      String wireId,
+      String configJson) {
+    member.put("modelId", modelId.toString());
+    member.put("ownerId", OWNER_ID.toString());
+    member.put("name", name);
+    member.put("variant", variant);
+    member.put("providerId", providerId.toString());
+    member.put("providerType", ProviderType.OPENAI.wireValue());
+    member.put("wireModelId", wireId);
+    ObjectNode config = new ObjectMapper().createObjectNode();
+    config.put("fixtureConfig", configJson);
+    member.set("config", config);
   }
 
   /** 唯一系统指令正文：spec.systemInstruction() 即本次请求唯一的系统指令，不存在 preamble 消息列表。 */
@@ -1660,6 +1696,14 @@ class DatabaseTurnResolverTest {
 
   private static List<ProviderMessage> materialized(EntryPath path, ModelRequestSpec spec) {
     return new ModelRequestMaterializer().materialize(path, spec).messages();
+  }
+
+  private static String frozenProviderName() {
+    return OWNER_ID + ":" + id(9400);
+  }
+
+  private static String frozenModelName() {
+    return OWNER_ID + ":" + id(9300);
   }
 
   private static BranchSettings settings(String variant) {
@@ -1954,12 +1998,16 @@ class DatabaseTurnResolverTest {
     EntryPath historyPath = compactionHistoryPath(settings, preparation);
     TurnResolver.CompactionResolved resolved = fixture.resolvedCompaction(historyPath, preparation);
 
-    assertEquals(BuiltinExecution.of(conversationModel), resolved.execution());
+    assertEquals(
+        BuiltinExecution.of(new ModelSelection(frozenModelName(), conversationModel.variant())),
+        resolved.execution());
     assertEquals(4096, resolved.contextWindow());
     assertEquals(819, resolved.outputBudget());
     // 分支继承 owner Agent 身份；压缩执行模型独立。
     assertEquals("assistant", resolved.childSettings().agentName());
-    assertEquals(BuiltinExecution.of(conversationModel), resolved.childSettings().execution());
+    assertEquals(
+        BuiltinExecution.of(new ModelSelection(frozenModelName(), conversationModel.variant())),
+        resolved.childSettings().execution());
   }
 
   @Test
@@ -1974,12 +2022,15 @@ class DatabaseTurnResolverTest {
         fixture.resolvedCompaction(fixture.path(settings), preparation);
 
     assertEquals(
-        BuiltinExecution.of(BuiltinExecution.model(settings.execution())), resolved.execution());
+        BuiltinExecution.of(
+            new ModelSelection(
+                frozenModelName(), BuiltinExecution.model(settings.execution()).variant())),
+        resolved.execution());
   }
 
-  /** 真正的压缩回退必须留一条 WARN（配置与原因），而请求前窗口判断不得记录回退日志。 */
+  /** 冻结压缩模型不读取实时选择器，也不会记录回退日志。 */
   @Test
-  void invalidCompactionModelLogsWarnOnlyWhenACompactionActuallyFallsBack() {
+  void frozenCompactionModelDoesNotLogLiveCatalogFallback() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
     fixture.compactionModel(new ModelSelection("deleted-model", "deleted"));
     EntryPath path = fixture.path(settings("default"));
@@ -2000,20 +2051,16 @@ class DatabaseTurnResolverTest {
       fixture.resolvedCompaction(
           path, new CompactionPreparation(CompactionTrigger.THRESHOLD, id(4)));
 
-      List<ILoggingEvent> warnings =
-          logs.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
-      assertEquals(1, warnings.size());
-      assertTrue(warnings.getFirst().getFormattedMessage().contains("deleted-model"));
-      assertTrue(warnings.getFirst().getFormattedMessage().contains("model not found"));
+      assertTrue(logs.list.stream().noneMatch(event -> event.getLevel() == Level.WARN));
     } finally {
       logger.detachAppender(logs);
     }
   }
 
   @Test
-  void compactionWithoutAnyUsableModelReturnsDeterministicRejected() {
+  void compactionWithInvalidFrozenModelConfigurationReturnsDeterministicRejected() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    when(fixture.models.getByName(OWNER_ID, "model")).thenReturn(null);
+    fixture.failModelConfig(new IllegalArgumentException("broken model config"));
     CompactionPreparation preparation =
         new CompactionPreparation(CompactionTrigger.THRESHOLD, id(4));
 
@@ -2021,7 +2068,7 @@ class DatabaseTurnResolverTest {
         fixture.resolver.resolve(
             THREAD_ID, SESSION_ID, fixture.path(settings("default")), preparation);
     TurnResolver.Rejected rejected = assertInstanceOf(TurnResolver.Rejected.class, result);
-    assertEquals("model not found: model", rejected.error().message());
+    assertEquals("invalid model configuration: broken model config", rejected.error().message());
   }
 
   /** 输出预算只来自 model 级 limit.output 与剩余上下文：variant 不参与，也不存在任何 variant 级回退。 */
@@ -2065,9 +2112,10 @@ class DatabaseTurnResolverTest {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
     fixture.modelGlobalOutputLimit(600);
     EntryPath path = fixture.path(settings("default"));
+    EntryPath acceptedPath = fixture.acceptedPath(path);
     long estimatedInputTokens =
         TokenEstimator.estimateRequestTokens(
-            path, List.of(fixture.planned(path).spec().systemInstruction()));
+            acceptedPath, List.of(fixture.planned(path).spec().systemInstruction()));
     long reserve = new CompactionConfig(20_000).effectiveReserve(600);
 
     // 恰好等于窗口是允许的：estimated + reserve == limit 不触发压缩。
@@ -2084,7 +2132,7 @@ class DatabaseTurnResolverTest {
 
     // 对话窗口充足但压缩模型窗口更小时，阈值取更小者：压缩模型也必须能容纳摘要输入。
     Fixture narrow = new Fixture(List.of(), List.of(), List.of());
-    narrow.modelLimits(100_000, 600);
+    narrow.modelLimits(estimatedInputTokens + reserve - 1, 600);
     ModelSelection compactor = new ModelSelection("compactor", "compact");
     narrow.addModel(
         "compactor-provider",
@@ -2105,8 +2153,8 @@ class DatabaseTurnResolverTest {
     assertInstanceOf(
         TurnResolver.CompactionRequired.class,
         narrow.resolver.resolve(THREAD_ID, SESSION_ID, narrowPath, null));
-    // 未配置压缩模型时沿用对话窗口，因此同一估算可以正常解析（压缩模型不参与）。
-    narrow.compactionModel(null);
+    // 边界增加 1 token 后同一冻结模型能够容纳该请求。
+    narrow.modelLimits(estimatedInputTokens + reserve, 600);
     narrow.resolvedResult(narrowPath, null);
   }
 
@@ -2283,10 +2331,10 @@ class DatabaseTurnResolverTest {
 
   private static Fixture taskFixture() {
     return new Fixture(
-        List.of(),
+        List.of(TaskTool.NAME),
         List.of(),
         List.of(hostDescriptor(TaskTool.NAME)),
-        Set.of(TaskTool.NAME),
+        Set.of(),
         ProviderType.OPENAI,
         ProviderType.OPENAI,
         PromptCacheRetention.NONE,
@@ -2299,6 +2347,10 @@ class DatabaseTurnResolverTest {
     ObjectMapper mapper = JsonMapper.builder().build();
     ObjectNode parameters = mapper.createObjectNode();
     ObjectNode agent = parameters.putObject("agent");
+    if (fixture.frozenAgentOverride != null) {
+      parameters.set("agent", mapper.readTree(fixture.frozenAgentOverride));
+      agent = (ObjectNode) parameters.path("agent");
+    }
     agent.put("id", agentId.toString());
     agent.put("ownerId", OWNER_ID.toString());
     agent.put("name", "assistant");
@@ -2315,19 +2367,27 @@ class DatabaseTurnResolverTest {
     agent.putNull("nativeAgent");
     agent.set("launchArgs", mapper.createArrayNode());
     agent.put("version", 1);
-    var model = parameters.putObject("model");
-    model.put("id", id(9300).toString());
-    model.put("ownerId", OWNER_ID.toString());
-    model.put("providerId", id(9400).toString());
-    model.put("providerType", fixture.provider.providerType().wireValue());
     ModelSelection selection = BuiltinExecution.model(settings.execution());
-    model.put("name", selection.modelName());
-    model.put(
-        "modelId", selection.modelName().equals("model") ? "wire-model" : selection.modelName());
-    model.put("kind", "MODEL");
-    model.put("version", 0);
-    model.put("variant", selection.variant());
-    model.putObject("config");
+    boolean frozenGroup =
+        fixture.frozenModelOverride != null
+            && selection.modelName().equals("group")
+            && selection.variant() == null;
+    if (frozenGroup) {
+      parameters.set("model", mapper.readTree(fixture.frozenModelOverride));
+    } else {
+      ObjectNode model = parameters.putObject("model");
+      model.put("id", id(9300).toString());
+      model.put("ownerId", OWNER_ID.toString());
+      model.put("providerId", id(9400).toString());
+      model.put("providerType", fixture.provider.providerType().wireValue());
+      model.put("name", selection.modelName());
+      model.put(
+          "modelId", selection.modelName().equals("model") ? "wire-model" : selection.modelName());
+      model.put("kind", "MODEL");
+      model.put("version", 0);
+      model.put("variant", selection.variant());
+      model.putObject("config");
+    }
     doAnswer(call -> fixture.modelConfigParser.parse("model-config"))
         .when(fixture.modelConfigParser)
         .parse("{}");
@@ -2380,7 +2440,9 @@ class DatabaseTurnResolverTest {
     private final EnvironmentRegistry environmentRegistry = mock(EnvironmentRegistry.class);
     private final EnvironmentRepository environmentRepository = mock(EnvironmentRepository.class);
     private ModelSelection compactionModel;
+    private String frozenModelOverride;
     private Agent agent;
+    private String frozenAgentOverride;
     private final AgentConfigDTO agentConfig = new AgentConfigDTO();
     private final Map<String, String> subagentDescriptions = new HashMap<>();
     private Provider provider;
@@ -2482,6 +2544,7 @@ class DatabaseTurnResolverTest {
 
       editProvider(
           Provider.builder()
+              .id(id(9400))
               .ownerUserId(OWNER_ID)
               .name("provider")
               .providerType(persistedProviderType)
@@ -2608,6 +2671,7 @@ class DatabaseTurnResolverTest {
     private void editProvider(Provider replacement) {
       provider = replacement;
       when(providers.getByName(OWNER_ID, "provider")).thenReturn(provider);
+      when(providers.getById(OWNER_ID, id(9400))).thenReturn(provider);
     }
 
     /** Agent 为不可变记录：按编辑重建并重新绑定仓库桩。 */
@@ -2811,7 +2875,20 @@ class DatabaseTurnResolverTest {
 
     private EntryPath acceptedPath(EntryPath path) {
       Entry open = path.openTurnStart().orElse(null);
-      if (open == null || !(open.payload() instanceof TurnStartPayload start)) {
+      if (open == null) {
+        BranchSettings settings = path.baseSettings();
+        UUID entryId = new UUID(1L, path.entries().size());
+        List<Entry> entries = new ArrayList<>(path.entries());
+        entries.add(
+            new Entry(
+                entryId,
+                path.root().sessionId(),
+                path.head().id(),
+                new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID),
+                NOW.plusSeconds(entries.size() + 1L)));
+        return acceptedPath(new EntryPath(entries));
+      }
+      if (!(open.payload() instanceof TurnStartPayload start)) {
         return path;
       }
       if (start.identity() != null) {

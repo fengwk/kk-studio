@@ -28,7 +28,8 @@ class PluginPromptTaskOriginResolverTest {
     assertEquals(
         "Canvas plugin prompt origin access is unavailable",
         assertThrows(IllegalStateException.class, () -> resolver.actor(origin)).getMessage());
-    assertThrows(IllegalStateException.class, () -> resolver.lockActiveActor(origin));
+    assertThrows(IllegalStateException.class, () -> resolver.activeBinding(origin));
+    assertThrows(IllegalStateException.class, () -> resolver.lockActiveBinding(origin));
     assertThrows(IllegalStateException.class, () -> resolver.lockAcceptedActor(origin));
   }
 }

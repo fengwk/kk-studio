@@ -48,6 +48,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
@@ -748,6 +749,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         headEntryId(rootThreadId),
         "child work");
 
+    var dispatch = runtime.findActiveThreadTurn(childThreadId).orElseThrow();
     UUID grandChildSessionId = UUID.randomUUID();
     UUID grandChildThreadId = UUID.randomUUID();
     UUID grandChildInvocationId = UUID.randomUUID();
@@ -782,6 +784,23 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertTrue(
         childReceipt.report().contains(grandChildThreadId.toString()), childReceipt.report());
     assertTrue(childReceipt.report().contains("ACK:grandchild work"), childReceipt.report());
+    var childNotificationTurn =
+        runtime.getSessionEntries(childSessionId).stream()
+            .map(Entry::payload)
+            .filter(TurnStartPayload.class::isInstance)
+            .map(TurnStartPayload.class::cast)
+            .map(TurnStartPayload::identity)
+            .filter(
+                identity ->
+                    identity != null
+                        && identity
+                            .turnId()
+                            .equals(ThreadJoinCompletion.notificationId(grandChildInvocationId)))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(dispatch.authorizationSource(), childNotificationTurn.authorizationSource());
+    assertEquals(dispatch.agent(), childNotificationTurn.agent());
+    assertEquals(dispatch.actorId(), childNotificationTurn.actorId());
 
     // 孙代与子代都记录同一个不可变执行根。
     assertEquals(rootThreadId, runtime.findRootThreadId(grandChildThreadId).orElseThrow());
@@ -795,6 +814,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         () -> resultCommands(childThreadId).size() == 1,
         "child must receive the grandchild result exactly once");
     ThreadCommand childDelivery = resultCommands(childThreadId).getFirst();
+    assertEquals(
+        dispatch, ((NotificationCommandPayload) childDelivery.payload()).dispatchIdentity());
     assertSubagentDelivery(
         childDelivery, childThreadId, grandChildThreadId, grandChildInvocationId);
     assertTrue(
