@@ -143,6 +143,15 @@ export function useAgentThreadController(
     error: unknown,
     presented: ConflictPresentation,
   ): ConflictPresentation {
+    if (isConflictReason(error, 'TURN_HEAD_CHANGED')) {
+      return { ...presented, detail: t('ai.runtime.action.turnHeadChanged') }
+    }
+    if (isConflictReason(error, 'TURN_BUSY')) {
+      return { ...presented, detail: t('ai.runtime.action.turnBusy') }
+    }
+    if (isConflictReason(error, 'TURN_TARGET_INACTIVE')) {
+      return { ...presented, detail: t('ai.runtime.action.turnInactive') }
+    }
     if (isConflictReason(error, 'MANUAL_COMPACTION_UNAVAILABLE')) {
       const reasonCode = extractManualCompactionDisabledReason(presented.detail)
       const localized = t(manualCompactionDisabledReasonKey(reasonCode))
@@ -388,11 +397,14 @@ export function useAgentThreadController(
     stopPending,
     stopPhase,
     stopReplayPending,
+    confirmedStopTurnId,
   } = useThreadStopOperation({
     userId,
     threadId,
     thread: thread ?? null,
-    activeTurnId: (projection.snapshotQuery.data as (typeof projection.snapshotQuery.data & { activeTurnId?: string | null }) | undefined)?.activeTurnId,
+    activeTurnId: projection.snapshotQuery.data?.activeTurnId ?? (thread?.status === 'EXIT_PENDING'
+      ? projection.unconfirmedExecutions.find(({ kind }) => kind === 'LOCAL_TURN')?.invocationId
+      : undefined),
     snapshotSyncError: snapshotQuery.error ?? projection.messagesError,
     bindingEpochRef,
     isStillBound,
@@ -477,6 +489,7 @@ export function useAgentThreadController(
     setDraft,
     submitMessage,
     stopThread,
+    confirmedStopTurnId,
     compactThread,
     compactPending: compactInFlightCount > 0,
     decideApproval,

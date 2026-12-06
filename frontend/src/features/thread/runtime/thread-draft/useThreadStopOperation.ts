@@ -113,6 +113,7 @@ export function useThreadStopOperation({
   // 当含混的 Stop 操作尚待重试或失效时为 true：仍可用原 stopRequestId + expectedVersion 重试。
   const [stopReplayPending, setStopReplayPending] = useState(false)
   const [inFlight, setInFlight] = useState<{ key: string; count: number } | null>(null)
+  const [confirmedStopTarget, setConfirmedStopTarget] = useState<{ key: string; turnId: string } | null>(null)
   const [acceptedStop, setAcceptedStop] = useState<{ key: string; expectedVersion: string } | null>(null)
 
   // 重新绑定时只加载当前用户与 Thread 的精确 identity，并重置非当前绑定的瞬态等待标记。
@@ -233,6 +234,7 @@ export function useThreadStopOperation({
         if (isCurrentBound()) {
           pendingStopRef.current = null
           setStopReplayPending(false)
+          setConfirmedStopTarget({ key: operationBindingKey, turnId: operation.turnId })
           discardPendingMessage?.()
           const cachedSnapshot = queryClient.getQueryData<HarnessThreadSnapshotDTO>(
             queryKeys.threads.snapshot(operationThreadId),
@@ -302,5 +304,6 @@ export function useThreadStopOperation({
     stopPending,
     stopPhase,
     stopReplayPending,
+    confirmedStopTurnId: confirmedStopTarget?.key === currentBindingKey ? confirmedStopTarget.turnId : undefined,
   }
 }

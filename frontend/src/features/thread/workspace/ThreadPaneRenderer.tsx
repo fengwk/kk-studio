@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
 import { RootInteractionsProvider } from '@/features/thread/runtime/interactions/root-interactions'
-import { EntryForkContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
+import { EntryCutContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
 import { ActiveThreadTree } from '@/features/thread/runtime/panes/ActiveThreadTree'
 import { ConnectedThreadView } from '@/features/thread/runtime/panes/ChildThreadView'
 import { CompactionBranchView } from '@/features/thread/runtime/panes/CompactionBranchView'
@@ -29,7 +30,7 @@ import type { PaneRendererProps } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
 import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
-import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO, EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { useApplicationEvents } from '@/shared/app-events'
 import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
 import { useI18n } from '@/shared/i18n'
@@ -39,6 +40,7 @@ import { Button } from '@/shared/ui/controls/Button'
 import { Select } from '@/shared/ui/controls/Select'
 import { hasActiveUiOverlay, isExternalFocusedElement, usePaneFocusIntentGuard } from './pane-focus-guard'
 import { useComposerModels } from './useComposerModels'
+import { CreateBranchDialog, type BranchCut } from './CreateBranchDialog'
 import { ForkSessionDialog } from './ForkSessionDialog'
 import './thread-workspace.css'
 
@@ -125,6 +127,7 @@ function RootPane({
   onConsumeFocusIntent,
   focusTree,
   replace,
+  openBeside,
   rootRef,
 }: Props & {
   projection: ThreadProjection
@@ -150,14 +153,15 @@ function RootPane({
       chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: placement.cwd,
     })
   }, [applicationEvents, placement, sessionId, space.id])
-  const { controller, draft, settingsStatus, selectModel, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection })
+  const { controller, draft, settingsStatus, selectModel, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
   const composerRef = useRef<ThreadComposerHandle>(null)
   const tree = useActiveThreadTree(threadId)
   const models = useComposerModels()
-  const [paletteOpen, setPaletteOpen] = useState(false)
   const [agentPickerOpen, setAgentPickerOpen] = useState(false)
+  const [branchCut, setBranchCut] = useState<BranchCut>()
+  const [forkedSpace, setForkedSpace] = useState<ChatSpaceDTO>()
   const [fork, setFork] = useState<{ endEntryId: string; title: string }>()
   const [inspections, setInspections] = useState<({ threadId: string } & ThreadNavigationOptions)[]>([])
   const inspection = inspections.at(-1)
@@ -167,6 +171,17 @@ function RootPane({
   const unsent = hasMessageContent(controller.draft) || controller.pendingMessage != null
   useLayoutEffect(() => { onUnsentChange(unsent) }, [onUnsentChange, unsent])
 
+  const activeTurnId = projection.snapshotQuery.data?.activeTurnId
+  const thread = projection.thread
+  const driver = thread?.branchSettings.execution.driver
+  const stopInProgress = controller.stopPending || controller.stopReplayPending
+    || (activeTurnId != null && activeTurnId === controller.confirmedStopTurnId)
+  const canAppend = Boolean(activeTurnId) && thread?.status !== 'EXIT_PENDING'
+    && thread?.executionControl !== 'STOPPED' && !stopInProgress
+  const canStart = thread?.status === 'IDLE' && !activeTurnId && !stopInProgress
+  const canPickModel = canStart && settings.selectedAgent?.owned === true && settings.selectedAgent.driver === 'builtin'
+  const canToggleYolo = canAppend && driver === 'builtin'
+  const canChooseImageTier = (canAppend ? driver : settings.selectedAgent?.driver ?? driver) === 'builtin'
   const snapshotRevision = projection.thread
     ? `${projection.thread.version}:${projection.thread.headEntryId}:${projection.thread.status}`
     : undefined
@@ -174,7 +189,7 @@ function RootPane({
     bound: projection.bound,
     isRoot: projection.isRoot === true,
     boundThreadId: threadId,
-    enabled: paletteOpen,
+    enabled: true,
     snapshotRevision,
   })
   const stopAvailability: StopCommandAvailability = controller.stopPending
@@ -194,14 +209,19 @@ function RootPane({
             disabled: true,
             disabledReasonKey: 'ai.runtime.stop.alreadyStopped',
           }
-        : { disabled: false }
+        : { disabled: !activeTurnId && !projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN') }
   const commands = buildThreadCommands({
-    includeCompact: projection.isRoot === true,
+    includeCompact: projection.isRoot === true && !(
+      compactionState?.status === 'ready' && compactionState.availability.disabledReason === 'EXECUTION_UNSUPPORTED'
+    ),
     compactionState,
     compactPending: controller.compactPending,
     includeTree: focusTree != null,
     stopAvailability,
-  })
+  }).filter(({ id }) => id !== 'models' || canPickModel)
+  if (placement && thread && projection.entries.some(entry => entry.entryId === thread.headEntryId && entry.entryType === 'TURN_END')) {
+    commands.push({ id: 'branch', label: 'branch', descriptionKey: 'ai.runtime.branch.fromHead', description: '' })
+  }
   const agentCommand: ThreadCommand = {
     id: 'agent', label: 'agent', description: t('ai.runtime.draft.selectAgent'),
     disabled: settings.agentOptions.length === 0,
@@ -243,6 +263,7 @@ function RootPane({
   }
   function handleCommand({ id }: ThreadCommand) {
     if (id === 'agent') setAgentPickerOpen((open) => !open)
+    if (id === 'branch' && thread) setBranchCut({ expectedHeadEntryId: thread.headEntryId })
     if (id === 'debug') views.switchMode('debug')
     if (id === 'stop') void controller.stopThread()
     if (id === 'compact') void controller.compactThread()
@@ -262,8 +283,10 @@ function RootPane({
         closeDebug()
       }
     }}>
-      <RootInteractionsProvider rootThreadId={threadId} approvalsVisible={!debug && !covered}>
-        <EntryForkContext.Provider value={forkPlacement ? startFork : null}>
+      <RootInteractionsProvider rootThreadId={threadId} approvalsVisible={!debug && !covered && driver !== 'local'}>
+        <EntryCutContext.Provider value={forkPlacement ? {
+          branch: turnEndEntryId => setBranchCut({ turnEndEntryId }), fork: startFork,
+        } : null}>
             {debug && (
               <header className="workspace-thread-debug-header">
                 <h2 className="workspace-thread-debug-title">{t('ai.runtime.debug.title')}</h2>
@@ -279,18 +302,30 @@ function RootPane({
                   settings.dismissSettingsError()
                   settings.dismissYoloError()
                 },
-                onStop: () => void controller.stopThread(),
+                onStop: activeTurnId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN')
+                  ? () => void controller.stopThread() : undefined,
+                confirmedStopTurnId: controller.confirmedStopTurnId,
                 stopPending: controller.stopPending,
                 stopPhase: controller.stopPhase,
               }}
               controls={<RootThreadControlArea rootThreadId={threadId} messages={timeline.messages} queuedMessages={timeline.queuedMessages}
                 hidden={debug || covered}
+                interactionsEnabled={!stopInProgress && thread?.executionControl !== 'STOPPED' && thread?.status !== 'EXIT_PENDING'}
+                localInteractionsOnly={driver === 'local'}
                 notice={<>
+                  {canAppend && <div className="thread-draft-notice" role="status">{t('ai.runtime.draft.queuedNextTurn')}</div>}
+                  {forkedSpace && <div className="thread-draft-notice" role="status">
+                    {t('ai.runtime.branch.forkCreated', { space: forkedSpace.title })}
+                    <Link to={`/workspaces/${forkedSpace.id}`} target="_blank" rel="noopener">{t('ai.runtime.branch.openTargetSpace')}</Link>
+                  </div>}
                   {agentPickerOpen && <Select compact aria-label={t('ai.runtime.draft.agent')}
                     placeholder={t('ai.runtime.draft.selectAgent')}
-                    value={settings.agentOptions.find(({ label }) => label === draft?.agentName)?.value ?? ''}
+                    value={settings.selectedAgent?.id ?? ''}
                     options={settings.agentOptions} disabled={composerDisabled}
-                    onChange={(id) => { settings.selectAgent(id); setAgentPickerOpen(false) }} />}
+                    onChange={(id) => { settings.selectAgent(id); setAgentPickerOpen(false); composerRef.current?.focus() }} />}
+                  {!agentPickerOpen && settings.selectedAgent && <div className="thread-draft-notice">
+                    {settings.agentOptions.find(({ value }) => value === settings.selectedAgent?.id)?.label}
+                  </div>}
                   {controller.pendingMessage?.unknownOutcome && <div className="thread-draft-notice">
                     <Button disabled={controller.pending} onClick={() => void controller.retryPendingMessage()}>{t('shared.conflict.retry')}</Button>
                     <Button variant="secondary" disabled={controller.pending} onClick={controller.abandonPendingMessage}>{t('shared.cancel')}</Button>
@@ -301,6 +336,7 @@ function RootPane({
                   parts: controller.draft,
                   pending: controller.pending,
                   disabled: composerDisabled,
+                  sendDisabled: !canAppend && (!canStart || (!settings.selectedAgent && !controller.pendingMessage?.unknownOutcome)),
                   focusOnEscape: active,
                   scope: JSON.stringify([user?.id ?? '', threadId, placement?.environmentId, placement?.cwd]),
                   tempUpload,
@@ -309,10 +345,12 @@ function RootPane({
                   onSubmit: (payload, localDraft) => void controller.submitMessage(payload, localDraft),
                   commands: [...commands, agentCommand],
                   onCommand: handleCommand,
-                  onCommandPaletteVisibilityChange: setPaletteOpen,
                   settings: draft && {
-                    models: models.data ?? [],
-                    modelSelection: getBuiltinModelSelection(draft.execution),
+                    models: canPickModel ? models.data ?? [] : [],
+                    modelSelection: canPickModel ? getBuiltinModelSelection(draft.execution) : null,
+                    showModel: canPickModel,
+                    showPermission: canToggleYolo,
+                    showImageTiers: canChooseImageTier,
                     environmentName: draft.environmentName,
                     environments,
                     yoloEnabled: draft.yoloEnabled,
@@ -323,17 +361,28 @@ function RootPane({
                   },
                 }} />}
             />
-        </EntryForkContext.Provider>
+        </EntryCutContext.Provider>
       </RootInteractionsProvider>
     </div>
     {inspection && (inspection.afterEntryId
       ? <CompactionBranchView key={inspection.afterEntryId} {...inspection} afterEntryId={inspection.afterEntryId} onBack={back} />
       : <ConnectedThreadView key={inspection.threadId} threadId={inspection.threadId} environments={environments} active={active}
         onParent={back} navigation={<Button variant="secondary" onClick={back}>{t('ai.runtime.childThread.back')}</Button>} />)}
-    {fork && sessionId && forkPlacement && <ForkSessionDialog title={fork.title} spaceId={space.id}
+    {branchCut && <CreateBranchDialog cut={branchCut} spaceId={space.id} sourceThreadId={threadId}
+      title={t('ai.runtime.branch.suggestedBranch', { title: thread?.name ?? '' })}
+      agentOptions={settings.agentOptions} agentId={settings.selectedAgent?.id}
+      onClose={() => setBranchCut(undefined)} onCreated={createdThreadId => {
+        setBranchCut(undefined)
+        openBeside({ kind: 'thread', threadId: createdThreadId })
+      }} />}
+    {fork && sessionId && forkPlacement && <ForkSessionDialog title={fork.title} space={space}
       sourceSessionId={sessionId} sourceThreadId={threadId} turnEndEntryId={fork.endEntryId}
       placement={forkPlacement} hasUnsent={unsent} onClose={() => setFork(undefined)}
-      onCreated={createdThreadId => replace({ kind: 'thread', threadId: createdThreadId })} />}
+      onCreated={(createdThreadId, targetSpace) => {
+        setFork(undefined)
+        if (targetSpace.id === space.id) replace({ kind: 'thread', threadId: createdThreadId })
+        else setForkedSpace(targetSpace)
+      }} />}
     <ConflictPresenter
       className="modal-touch-target"
       conflict={combinedConflict}

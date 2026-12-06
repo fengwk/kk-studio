@@ -1,0 +1,288 @@
+import type { Route } from '@playwright/test'
+import type {
+  AgentDTO,
+  ChatSpaceAssetDTO,
+  ChatSpaceDTO,
+  ChatSpaceForksCreated,
+  ChatSpaceForksRequest,
+  ChatSpaceTreeDTO,
+  EnvironmentSummaryDTO,
+  InteractionPageDTO,
+  ModelDTO,
+  ModelSummaryDTO,
+  StudioAccountDTO,
+} from '@/shared/api/generated/contracts'
+import {
+  LOCAL_COMPOSER_GENERATION_ID,
+  LOCAL_COMPOSER_SESSION_ID,
+  LOCAL_COMPOSER_SNAPSHOT,
+  LOCAL_COMPOSER_THREAD_ID,
+  LOCAL_COMPOSER_THREAD_TREE,
+  LOCAL_COMPOSER_TURN_END_ID,
+  LOCAL_COMPOSER_TARGET_ENVIRONMENT_ID,
+  LOCAL_COMPOSER_ENVIRONMENT_ID,
+} from './composer-local-fixtures'
+import { routeApplicationEvents } from './application-events-mux'
+import { expect, test } from './fixture'
+
+const HARNESS_URL = '/browser-tests/composer-local-harness.html'
+const SOURCE_SPACE_ID = '00000000-0000-4000-8000-000000000101'
+const TARGET_SPACE_ID = '00000000-0000-4000-8000-000000000102'
+const SOURCE_ENVIRONMENT_ID = LOCAL_COMPOSER_ENVIRONMENT_ID
+const THREAD_ID = LOCAL_COMPOSER_THREAD_ID
+const USER_ID = '00000000-0000-4000-8000-000000000100'
+const account: StudioAccountDTO = { id: USER_ID, username: 'browser-test', role: 'ADMIN' }
+const emptyInteractions: InteractionPageDTO = { items: [], nextCursor: null, total: 0 }
+const SOURCE_CWD = '/work/local-project'
+const TARGET_CWD = '/work/fork-destination'
+const TARGET_SPACE: ChatSpaceDTO = {
+  id: TARGET_SPACE_ID,
+  title: 'Fork destination',
+  version: '1',
+  treeVersion: '1',
+}
+const SOURCE_SPACE: ChatSpaceDTO = {
+  id: SOURCE_SPACE_ID,
+  title: 'Local source space',
+  version: '1',
+  treeVersion: '1',
+}
+const spaces = [SOURCE_SPACE, TARGET_SPACE]
+const sourceEnvironment: ChatSpaceAssetDTO = {
+  id: SOURCE_ENVIRONMENT_ID,
+  name: 'Local source environment',
+  ownerId: USER_ID,
+  online: true,
+  sharedInSpace: false,
+}
+const targetEnvironment: ChatSpaceAssetDTO = {
+  id: LOCAL_COMPOSER_TARGET_ENVIRONMENT_ID,
+  name: 'Target environment',
+  ownerId: USER_ID,
+  online: true,
+  sharedInSpace: false,
+}
+const environmentsBySpace: Record<string, ChatSpaceAssetDTO[]> = {
+  [SOURCE_SPACE_ID]: [sourceEnvironment],
+  [TARGET_SPACE_ID]: [targetEnvironment],
+}
+const localAgent: AgentDTO = {
+  id: '00000000-0000-4000-8000-000000000114',
+  name: 'Local Agent',
+  description: null,
+  driver: 'local',
+  systemPrompt: null,
+  defaultModelId: null,
+  variant: null,
+  tools: [],
+  skills: [],
+  subagentIds: [],
+  runtime: 'codex',
+  model: null,
+  effort: null,
+  nativeAgent: null,
+  launchArgs: [],
+  archived: false,
+  sharedSpaceCount: 0,
+  version: '1',
+  createdAt: 1767225600000,
+  updatedAt: 1767225600000,
+}
+const environmentSummary: EnvironmentSummaryDTO = {
+  id: SOURCE_ENVIRONMENT_ID,
+  name: 'Local source environment',
+  status: 'READY',
+  ready: true,
+  capabilities: [],
+}
+const threadTree: ChatSpaceTreeDTO = {
+  treeVersion: '1',
+  groups: [],
+  items: [{
+    id: '00000000-0000-4000-8000-000000000115',
+    groupId: null,
+    position: 0,
+    kind: 'SESSION',
+    harnessSessionId: LOCAL_COMPOSER_SESSION_ID,
+    sessionTitle: 'Local composer example',
+    environmentId: SOURCE_ENVIRONMENT_ID,
+    cwd: SOURCE_CWD,
+    createdByUserId: USER_ID,
+  }],
+}
+
+function isThreadResource(resource: unknown): resource is { kind: 'thread'; id: string } {
+  return resource != null && typeof resource === 'object'
+    && 'kind' in resource && resource.kind === 'thread'
+    && 'id' in resource && resource.id === THREAD_ID
+}
+
+test('renders the active Local turn and forks a completed turn to another space', async ({ page }, testInfo) => {
+  const unhandledRequests: string[] = []
+  const forkRequests: Array<{ spaceId: string; body: ChatSpaceForksRequest }> = []
+  let sentRealtimeDelta = false
+
+  await routeApplicationEvents(page, (frame, send) => {
+    if (frame.type !== 'subscribe' || frame.resource == null) return
+    send({ type: 'subscribed', resource: frame.resource, cursor: '0' })
+    if (!sentRealtimeDelta && isThreadResource(frame.resource)) {
+      sentRealtimeDelta = true
+      send({
+        type: 'event',
+        resource: frame.resource,
+        name: 'realtime',
+        data: {
+          type: 'MODEL_DELTA',
+          subjectKind: 'MODEL_INVOCATION',
+          threadId: THREAD_ID,
+          subjectId: LOCAL_COMPOSER_GENERATION_ID,
+          attempt: 1,
+          sequence: 2,
+          createdAt: '2026-01-01T00:00:01Z',
+          payload: { kind: 'TEXT_DELTA', text: ' Realtime output is also visible.' },
+        },
+      })
+    }
+  })
+
+  await page.route((url) => url.pathname.startsWith('/api/'), async (route: Route) => {
+    const request = route.request()
+    const { pathname } = new URL(request.url())
+    const method = request.method()
+
+    if (method === 'GET' && pathname === '/api/auth/me') {
+      await route.fulfill({ json: account })
+      return
+    }
+    if (method === 'GET' && pathname === '/api/chat-spaces') {
+      await route.fulfill({ json: spaces })
+      return
+    }
+    const environmentMatch = pathname.match(/^\/api\/chat-spaces\/([^/]+)\/environments$/)
+    if (method === 'GET' && environmentMatch) {
+      await route.fulfill({ json: environmentsBySpace[environmentMatch[1] ?? ''] ?? [] })
+      return
+    }
+    const spaceTreeMatch = pathname.match(/^\/api\/chat-spaces\/([^/]+)\/tree$/)
+    if (method === 'GET' && spaceTreeMatch && spaceTreeMatch[1] === SOURCE_SPACE_ID) {
+      await route.fulfill({ json: threadTree })
+      return
+    }
+    if (method === 'GET' && pathname === '/api/harness/interactions') {
+      await route.fulfill({ json: emptyInteractions })
+      return
+    }
+    if (method === 'GET' && pathname === '/api/platform/environment-summaries') {
+      await route.fulfill({ json: [environmentSummary] })
+      return
+    }
+    if (method === 'GET' && pathname === '/api/platform/agents') {
+      await route.fulfill({ json: [localAgent] })
+      return
+    }
+    if (method === 'GET' && pathname === '/api/platform/models') {
+      await route.fulfill({ json: [] satisfies ModelDTO[] })
+      return
+    }
+    if (method === 'GET' && pathname === '/api/platform/model-summaries') {
+      await route.fulfill({ json: [] satisfies ModelSummaryDTO[] })
+      return
+    }
+    if (method === 'GET' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/agents`) {
+      await route.fulfill({ json: [] })
+      return
+    }
+    if (method === 'GET' && pathname === `/api/harness/threads/${THREAD_ID}`) {
+      await route.fulfill({ json: LOCAL_COMPOSER_SNAPSHOT })
+      return
+    }
+    if (method === 'GET' && pathname === `/api/harness/threads/${THREAD_ID}/compaction-availability`) {
+      await route.fulfill({ json: { available: false, disabledReason: 'EXECUTION_UNSUPPORTED' } })
+      return
+    }
+    if (method === 'GET' && pathname === `/api/harness/threads/${THREAD_ID}/tree`) {
+      await route.fulfill({ json: LOCAL_COMPOSER_THREAD_TREE })
+      return
+    }
+    if (method === 'POST' && pathname === `/api/harness/builtin/threads/${THREAD_ID}/stream-catchup`) {
+      await route.fulfill({ status: 202, body: '' })
+      return
+    }
+    const forkMatch = pathname.match(/^\/api\/chat-spaces\/([^/]+)\/forks$/)
+    if (method === 'POST' && forkMatch) {
+      const body = request.postDataJSON() as ChatSpaceForksRequest
+      forkRequests.push({ spaceId: forkMatch[1] ?? '', body })
+      const response: ChatSpaceForksCreated = {
+        sessionId: '00000000-0000-4000-8000-000000000116',
+        threadId: '00000000-0000-4000-8000-000000000117',
+        treeVersion: '2',
+      }
+      await route.fulfill({ json: response })
+      return
+    }
+
+    unhandledRequests.push(`${method} ${pathname}`)
+    await route.fulfill({ status: 404, contentType: 'application/problem+json', json: {
+      status: 404,
+      detail: `Unhandled browser-test API request: ${method} ${pathname}`,
+    } })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(HARNESS_URL)
+  const activeAssistant = page.locator('.thread-turn-assistant').filter({ hasText: 'The Local assistant is actively composing a response.' })
+  await expect(activeAssistant.locator('.thread-assistant-text')).toContainText('The Local assistant is actively composing a response.')
+  await expect(activeAssistant.locator('.thread-assistant-text')).toContainText('Realtime output is also visible.')
+  await expect(page.locator('.thread-block-thinking')).toContainText('Checking the local project state before replying.')
+  await expect(page.locator('[data-turn-end="00000000-0000-4000-8000-000000000109"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Fork to new session' })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('composer-local-turn-desktop.png'), fullPage: true })
+  await expectNoHorizontalOverflow(page)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expectNoHorizontalOverflow(page)
+  await page.screenshot({ path: testInfo.outputPath('composer-local-turn-narrow.png'), fullPage: true })
+
+  await page.getByRole('button', { name: 'Fork to new session' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Fork to new session' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: 'Session name' })).toHaveValue('Local composer example · Fork')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await expectNoHorizontalOverflow(page)
+  await page.screenshot({ path: testInfo.outputPath('composer-local-fork-desktop.png'), fullPage: true })
+
+  await dialog.getByRole('button', { name: 'Target space' }).click()
+  await page.getByRole('option', { name: 'Fork destination' }).click()
+  await expect(dialog.getByRole('button', { name: 'Environment' })).toContainText('Target environment')
+  await dialog.getByRole('textbox', { name: 'Working directory' }).fill(TARGET_CWD)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expectNoHorizontalOverflow(page)
+  await page.screenshot({ path: testInfo.outputPath('composer-local-fork-narrow.png'), fullPage: true })
+
+  await dialog.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Fork created' })).toContainText('Fork created in Fork destination.')
+  expect(forkRequests).toHaveLength(1)
+  expect(forkRequests[0]).toEqual({
+    spaceId: TARGET_SPACE_ID,
+    body: {
+      sourceSessionId: LOCAL_COMPOSER_SESSION_ID,
+      sourceThreadId: THREAD_ID,
+      turnEndEntryId: LOCAL_COMPOSER_TURN_END_ID,
+      title: 'Local composer example · Fork',
+      environmentId: LOCAL_COMPOSER_TARGET_ENVIRONMENT_ID,
+      cwd: TARGET_CWD,
+    },
+  })
+  expect(unhandledRequests).toEqual([])
+  expect(sentRealtimeDelta).toBe(true)
+})
+
+async function expectNoHorizontalOverflow(page: import('@playwright/test').Page): Promise<void> {
+  const dimensions = await page.evaluate(() => ({
+    viewportWidth: window.innerWidth,
+    documentWidth: document.documentElement.scrollWidth,
+  }))
+  expect(dimensions.documentWidth, `document overflow at viewport ${dimensions.viewportWidth}px`).toBeLessThanOrEqual(
+    dimensions.viewportWidth,
+  )
+}

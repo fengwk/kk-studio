@@ -38,6 +38,28 @@
   font-size: var(--font-size-sm);
 }
 
+.turn-cut-form,
+.turn-cut-field {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.turn-cut-form {
+  gap: var(--space-3);
+}
+
+.turn-cut-form p {
+  margin: 0;
+}
+
+.turn-cut-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
 .thread-draft-notice[role='alert'] {
   color: var(--danger);
 }

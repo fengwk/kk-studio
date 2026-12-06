@@ -28,7 +28,7 @@ export function ComposerControlSettingsButtons({
   return (
     <>
       <div className="thread-composer-controls-left">
-        <button
+        {settings.showPermission !== false && <button
           type="button"
           className="thread-composer-control thread-composer-permission-control"
           data-ui-focus="control"
@@ -40,7 +40,7 @@ export function ComposerControlSettingsButtons({
         >
           <span>{permissionLabel}</span>
           <ChevronDown aria-hidden="true" />
-        </button>
+        </button>}
         {settingsStatus === 'pending' ? (
           <span
             className="thread-composer-settings-status"
@@ -52,7 +52,7 @@ export function ComposerControlSettingsButtons({
         ) : null}
       </div>
       <div className="thread-composer-controls-right">
-        <button
+        {settings.showModel !== false && <button
           type="button"
           className="thread-composer-control thread-composer-model-control"
           data-ui-focus="control"
@@ -65,7 +65,7 @@ export function ComposerControlSettingsButtons({
         >
           <span>{modelLabel}</span>
           <ChevronDown aria-hidden="true" />
-        </button>
+        </button>}
       </div>
     </>
   )

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,6 +24,10 @@ const SESSION = '22222222-2222-4333-8444-555555555555'
 const ROOT_ENTRY = '33333333-2222-4333-8444-555555555555'
 const MESSAGE_ENTRY = '66666666-2222-4333-8444-555555555555'
 const TURN_END_ENTRY = '88888888-2222-4333-8444-555555555555'
+const HEAD_MESSAGE_ENTRY = '99999999-2222-4333-8444-555555555555'
+const HEAD_TURN_END_ENTRY = 'aaaaaaaa-2222-4333-8444-555555555555'
+const BRANCH_AGENT_ID = 'bbbbbbbb-2222-4333-8444-555555555555'
+const BRANCHED_THREAD_ID = 'cccccccc-2222-4333-8444-555555555555'
 
 /** 一个已发送过用户消息、当前空闲的 Thread：ArrowUp 可以召回这条消息。 */
 function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
@@ -109,6 +113,7 @@ function renderThreadPane({
   focusIntent,
   onConsumeFocusIntent,
   focusTree,
+  openBeside = () => {},
 }: {
   threadId?: string
   replace?: (next: PaneOpenTarget) => void
@@ -118,6 +123,7 @@ function renderThreadPane({
   focusIntent?: PaneFocusIntent
   onConsumeFocusIntent?: (token: number) => void
   focusTree?: () => void
+  openBeside?: (next: PaneOpenTarget) => void
 } = {}) {
   const noop = () => {}
   if (seedSnapshot) {
@@ -138,7 +144,7 @@ function renderThreadPane({
               active={active}
               replace={replace}
               open={noop}
-              openBeside={noop}
+              openBeside={openBeside}
               onUnsentChange={onUnsentChange}
               focusIntent={focusIntent}
               onConsumeFocusIntent={onConsumeFocusIntent}
@@ -254,6 +260,11 @@ describe('ThreadPaneRenderer', () => {
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/platform/environment-summaries') return []
       if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
+      if (endpoint === 'GET /api/chat-spaces') return [{ id: 'space', title: 'Workspace', version: '1', treeVersion: '1' }]
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [
+        { id: 'env-current', name: 'Current environment', ownerId: 'u-test', online: true, sharedInSpace: true },
+      ]
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return []
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/tree') return {
         treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
           environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
@@ -288,7 +299,7 @@ describe('ThreadPaneRenderer', () => {
       },
     }, { idempotencyKey: expect.any(String) }])
     expect(forkCalls[1]).toEqual(forkCalls[0])
-    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByLabelText('会话名称')).toBeNull()
 
     // Switch to debug mode via command palette button and close debug mode
     await user.click(screen.getByRole('button', { name: '打开命令表' }))
@@ -375,6 +386,198 @@ describe('ThreadPaneRenderer', () => {
     expect(dialog).toHaveTextContent('STALE_VERSION')
   })
 
+  it('/agent selects a shared Local runtime without side effects and sends with its id, restoring text on 409', async () => {
+    const user = userEvent.setup()
+    vi.mocked(agentService.listAgents).mockResolvedValue([{
+      id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], skills: [], subagentIds: [],
+      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+    }])
+    const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return [
+        { id: 'shared-local', name: 'Local worker', driver: 'local', runtime: 'shell' },
+      ]
+      return []
+    }) as unknown as typeof apiClient.request)
+    const treeNodes = [{
+      threadId: THREAD, kind: 'USER' as const, parentThreadId: null, name: 'Main', agentName: 'agent',
+      execution: { driver: 'builtin', settings: {} }, status: 'IDLE' as const,
+      executionControl: 'RUNNABLE' as const, turnCount: 0, toolCallCount: 0, outcome: null, updatedAt: 0,
+    }]
+    queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
+    vi.spyOn(harnessService, 'getThreadTree').mockResolvedValue(treeNodes)
+    const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn')
+      .mockRejectedValue(new ApiError('agent unavailable', 409, 'conflict', undefined, 'AGENT_UNAVAILABLE'))
+
+    renderThreadPane()
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    const requestCount = reqSpy.mock.calls.length
+    expect(requestCount).toBeGreaterThan(0)
+    expect(reqSpy).toHaveBeenCalledWith('GET /api/chat-spaces/{spaceId}/agents',
+      { path: { spaceId: 'space' } }, expect.anything())
+
+    await user.click(await screen.findByRole('button', { name: '打开命令表' }))
+    await user.click(await screen.findByRole('option', { name: /^agent/i }))
+    const agentSelect = screen.getByRole('button', { name: '会话 Agent' })
+    await user.click(agentSelect)
+    expect(await screen.findByRole('option', { name: /Personal.*Builtin.*个人/ })).toBeInTheDocument()
+    const localOption = await screen.findByRole('option', { name: /Local worker.*Local \/ shell.*共享/ })
+    await user.click(localOption)
+
+    expect(reqSpy).toHaveBeenCalledTimes(requestCount)
+    expect(sendSpy).not.toHaveBeenCalled()
+    expect(screen.getByText(/Local worker.*Local \/ shell/)).toBeInTheDocument()
+
+    const editor = screen.getByRole('textbox')
+    await user.type(editor, 'keep after conflict')
+    await user.click(screen.getByRole('button', { name: '发送消息' }))
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1))
+    expect(sendSpy.mock.calls[0]?.[0]).toBe(THREAD)
+    expect(sendSpy.mock.calls[0]?.[1]).toEqual({
+      expectedHeadEntryId: MESSAGE_ENTRY,
+      agentId: 'shared-local',
+      contents: [{ type: 'TEXT', text: 'keep after conflict' }],
+    })
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('原因：AGENT_UNAVAILABLE')
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('keep after conflict'))
+  })
+
+  it('hides Local-incompatible settings and compaction, while appending Local text to the active turn', async () => {
+    const user = userEvent.setup()
+    const base = idleThreadWithSentMessage()
+    const running: HarnessThreadSnapshotDTO = {
+      ...base,
+      activeTurnId: 'turn-running',
+      thread: {
+        ...base.thread,
+        status: 'RUNNING',
+        branchSettings: { agentName: 'Local worker', execution: { driver: 'local', settings: {} } },
+      },
+    }
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), running)
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(running)
+    vi.mocked(agentService.listAgents).mockResolvedValue([{
+      id: 'personal-builtin', name: 'Personal', driver: 'builtin', tools: [], skills: [], subagentIds: [],
+      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+    }])
+    const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return [
+        { id: 'shared-local', name: 'Local worker', driver: 'local', runtime: 'shell' },
+      ]
+      return []
+    }) as unknown as typeof apiClient.request)
+    const treeNodes = [{
+      threadId: THREAD, kind: 'USER' as const, parentThreadId: null, name: 'Main', agentName: 'Local worker',
+      execution: { driver: 'local', settings: {} }, status: 'RUNNING' as const,
+      executionControl: 'RUNNABLE' as const, turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 0,
+    }]
+    queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
+    vi.spyOn(harnessService, 'getThreadTree').mockResolvedValue(treeNodes)
+    vi.spyOn(harnessService, 'getCompactionAvailability').mockResolvedValue({
+      available: false,
+      disabledReason: 'EXECUTION_UNSUPPORTED',
+    })
+    const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn').mockResolvedValue({} as never)
+
+    renderThreadPane({ seedSnapshot: false })
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(screen.queryByRole('button', { name: /permission/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /model variant/i })).toBeNull()
+    expect(screen.getByText(/next turn|下一回合/iu)).toBeInTheDocument()
+    const editor = screen.getByRole('textbox')
+    await user.type(editor, '/compact')
+    expect(screen.queryByRole('option', { name: /^compact/i })).toBeNull()
+    expect(reqSpy).toHaveBeenCalledWith('GET /api/chat-spaces/{spaceId}/agents',
+      { path: { spaceId: 'space' } }, expect.anything())
+    await user.clear(editor)
+    await user.type(editor, 'queue this next turn')
+    await user.click(screen.getByRole('button', { name: '发送消息' }))
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1))
+    expect(sendSpy.mock.calls[0]?.[1]).toEqual({
+      turnId: 'turn-running',
+      contents: [{ type: 'TEXT', text: 'queue this next turn' }],
+    })
+  })
+
+  it.each([
+    {
+      action: 'current-head command',
+      expectedCut: { expectedHeadEntryId: HEAD_TURN_END_ENTRY },
+    },
+    {
+      action: 'historical turn footer',
+      expectedCut: { turnEndEntryId: TURN_END_ENTRY },
+    },
+  ])('wires the $action into branch creation', async ({ action, expectedCut }) => {
+    const user = userEvent.setup()
+    const base = idleThreadWithSentMessage()
+    const snapshot: HarnessThreadSnapshotDTO = {
+      ...base,
+      thread: { ...base.thread, headEntryId: HEAD_TURN_END_ENTRY },
+      entries: [
+        ...base.entries,
+        {
+          ...base.entries[1]!,
+          entryId: HEAD_MESSAGE_ENTRY,
+          parentEntryId: TURN_END_ENTRY,
+          payload: { message: { role: 'USER', contents: [{ type: 'text', text: 'latest message' }] } },
+        },
+        {
+          ...base.entries[2]!,
+          entryId: HEAD_TURN_END_ENTRY,
+          parentEntryId: HEAD_MESSAGE_ENTRY,
+        },
+      ],
+    }
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot)
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(snapshot)
+    vi.mocked(agentService.listAgents).mockResolvedValue([{
+      id: BRANCH_AGENT_ID, name: 'agent', driver: 'builtin', tools: [], skills: [], subagentIds: [],
+      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+    }])
+    queryClient.setQueryData([...workspaceKeys.tree('space'), 'temp-placement'], {
+      treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
+        environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
+    } satisfies ChatSpaceTreeDTO)
+    const requestSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
+      if (endpoint === 'POST /api/chat-spaces/{spaceId}/threads/{sourceId}/branches') {
+        return { threadId: BRANCHED_THREAD_ID }
+      }
+      return []
+    }) as unknown as typeof apiClient.request)
+    const openBeside = vi.fn()
+
+    renderThreadPane({ seedSnapshot: false, openBeside })
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+
+    if (action === 'current-head command') {
+      await user.click(screen.getByRole('button', { name: '打开命令表' }))
+      await user.click(await screen.findByRole('option', { name: /从当前位置分支/ }))
+    } else {
+      const historicalFooter = document.querySelector(`[data-turn-end="${TURN_END_ENTRY}"]`)
+      expect(historicalFooter).not.toBeNull()
+      await user.click(within(historicalFooter as HTMLElement).getByRole('button', { name: '从此处分支' }))
+    }
+
+    const branchDialog = await screen.findByRole('dialog')
+    await user.type(within(branchDialog).getByRole('textbox', { name: '首条消息' }), 'start from cut')
+    await user.click(within(branchDialog).getByRole('button', { name: '创建' }))
+
+    await waitFor(() => expect(requestSpy).toHaveBeenCalledWith(
+      'POST /api/chat-spaces/{spaceId}/threads/{sourceId}/branches',
+      {
+        path: { spaceId: 'space', sourceId: THREAD },
+        body: {
+          title: 'Thread · 分支',
+          ...expectedCut,
+          agentId: BRANCH_AGENT_ID,
+          contents: [{ type: 'TEXT', text: 'start from cut' }],
+        },
+      },
+      { idempotencyKey: expect.any(String) },
+    ))
+    await waitFor(() => expect(openBeside).toHaveBeenCalledWith({ kind: 'thread', threadId: BRANCHED_THREAD_ID }))
+  })
+
   it('runs /tree to focus directory without sending a message or clearing existing drafts', async () => {
     const user = userEvent.setup()
     const focusTree = vi.fn()
@@ -417,7 +620,7 @@ describe('ThreadPaneRenderer', () => {
         executionControl: 'RUNNABLE',
       },
       unconfirmedExecutions: [
-        { executionId: 'exec-1', invocationId: 'inv-1', kind: 'TOOL', attempt: 1, registeredAt: 0 },
+        { executionId: 'exec-1', invocationId: 'turn-running', kind: 'LOCAL_TURN', attempt: 1, registeredAt: 0 },
       ],
     }
     const stoppedExitSnapshot: HarnessThreadSnapshotDTO = {
@@ -465,10 +668,24 @@ describe('ThreadPaneRenderer', () => {
       queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), stoppedExitSnapshot)
     })
     await waitFor(() => expect(screen.getByText('已停止执行，仍有进程退出待确认')).toBeVisible())
-    expect(screen.getByRole('button', { name: /放弃等待/ })).toBeEnabled()
+    const abandonButton = screen.getByRole('button', { name: /放弃等待/ })
+    expect(abandonButton).toBeEnabled()
+    const abandonSpy = vi.spyOn(harnessService, 'abandonExecution').mockResolvedValue(stoppedExitSnapshot)
+    await user.click(abandonButton)
+    const abandonDialog = await screen.findByRole('alertdialog')
+    await user.click(within(abandonDialog).getByRole('button', { name: '放弃等待' }))
+    await waitFor(() => expect(abandonSpy).toHaveBeenCalledWith(THREAD, 'exec-1', { expectedVersion: '5' }))
+
+    // A stopped snapshot alone is not proof this pane accepted Stop; a fresh pane cannot abandon it.
+    cleanup()
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), stoppedExitSnapshot)
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(stoppedExitSnapshot)
+    renderThreadPane({ seedSnapshot: false })
+    expect(await screen.findByText('已停止执行，仍有进程退出待确认')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /放弃等待/ })).toBeNull()
   })
 
-  it('collapsing Footer affects only readonly status text and never hides Stop, errors, or pending interactions', async () => {
+  it('collapsing Footer keeps Stop and errors visible but hides pending interactions', async () => {
     const user = userEvent.setup()
     const baseSnapshot = idleThreadWithSentMessage()
     const runningSnapshot: HarnessThreadSnapshotDTO = {
@@ -499,9 +716,9 @@ describe('ThreadPaneRenderer', () => {
     await user.click(footerToggle)
     expect(footerToggle).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByLabelText('Thread 状态').querySelector('.thread-status-line')).not.toBeVisible()
-    // 折叠 Footer 绝不隐藏 Stop、错误横幅或待处理交互区。
+    // Exit-pending interactions stay hidden even when the status footer is collapsed.
     expect(stopAndHandle).toBeVisible()
     expect(screen.getByText('stop error visible')).toBeVisible()
-    expect(screen.getByRole('region', { name: '待处理事项' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: '待处理事项' })).toBeNull()
   })
 })

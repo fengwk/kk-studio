@@ -109,7 +109,7 @@ export function AttachmentStrip({
                     <RotateCw size={12} aria-hidden="true" />
                   </Button>
                 ) : null}
-                {isImage && (
+                {isImage && onTierChange && (
                   <span title={t('ai.runtime.composer.imageTierHelp')}>
                     <Select
                       compact
@@ -119,7 +119,7 @@ export function AttachmentStrip({
                       placeholder={t('ai.runtime.composer.imageTierLoading')}
                       disabled={disabled}
                       options={tierOptions}
-                      onChange={(tier) => onTierChange?.(upload, tier as ImageInputTier)}
+                      onChange={(tier) => onTierChange(upload, tier as ImageInputTier)}
                     />
                   </span>
                 )}

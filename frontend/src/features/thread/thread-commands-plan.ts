@@ -42,6 +42,7 @@ export function buildMessageBatchPlan(options: {
   createCommandId?: () => string
   agentId?: string
   activeTurnId?: string | null
+  explicitAgent?: boolean
 }): CommandBatchPlan {
   const createId = options.createCommandId ?? createCommandId
   const payloadParts = trimMessageParts(options.parts)
@@ -54,7 +55,7 @@ export function buildMessageBatchPlan(options: {
   }
   const idempotencyKey = createId()
   const activeTurnId = options.activeTurnId
-  const modelOverride = isSameExecution(options.draft.execution, options.effectiveBase.execution)
+  const modelOverride = !options.explicitAgent && isSameExecution(options.draft.execution, options.effectiveBase.execution)
     ? null : getBuiltinModelSelection(options.draft.execution)
   if (!activeTurnId && !options.agentId) {
     throw new Error('A turn start requires an Agent ID')

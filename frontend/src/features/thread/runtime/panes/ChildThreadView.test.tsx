@@ -1,11 +1,9 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadView } from '@/features/thread/runtime/panes/ChildThreadView'
-import { harnessService } from '@/shared/api/harness-service'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import { extractQueuedCustomMessages } from '@/features/thread/runtime/state/queued-custom-messages'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline'
@@ -268,14 +266,13 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     expect(screen.getByText('请优先补充边界测试用例').closest('.thread-block-user')).not.toBeNull()
   })
 
-  it('lets a stopped child thread abandon its own unconfirmed execution', async () => {
-    // 测试意图：未确认退出事实随投影出现在可查看的子代理面板；
-    // 放弃请求使用子 Thread 身份与它自己的 expectedVersion，而不是根或展示层猜测。
-    const user = userEvent.setup()
+  it('does not expose abandon for a stopped child snapshot without Stop response proof', () => {
+    // A persisted STOPPED snapshot is not evidence that this pane received the matching Stop response.
     const base = mockChildSnapshot()
     const stopped: HarnessThreadSnapshotDTO = {
       ...base,
       version: '7',
+      activeTurnId: 'turn-child',
       thread: {
         ...base.thread,
         version: '7',
@@ -284,14 +281,13 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       },
       unconfirmedExecutions: [{
         executionId: 'execution-child',
-        invocationId: 'invocation-child',
+        invocationId: 'turn-child',
         attempt: 2,
-        kind: 'TOOL',
+        kind: 'LOCAL_TURN',
         registeredAt: 1767225600000,
       }],
     }
     const projection = createMockProjection(stopped)
-    const abandon = vi.spyOn(harnessService, 'abandonExecution').mockResolvedValue(stopped)
 
     render(
       <ThreadView
@@ -305,18 +301,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
 
     expect(screen.getByRole('heading', { name: '未确认退出执行' })).toBeInTheDocument()
     expect(screen.getByText('执行 execution-child')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', {
-      name: '放弃等待 TOOL 第 2 次尝试',
-    }))
-    const dialog = await screen.findByRole('alertdialog')
-    expect(dialog).toHaveTextContent('执行 execution-child 将不再等待退出确认')
-    await user.click(within(dialog).getByRole('button', { name: '放弃等待' }))
-
-    await waitFor(() => expect(abandon).toHaveBeenCalledWith(
-      CHILD_THREAD_ID,
-      'execution-child',
-      { expectedVersion: '7' },
-    ))
+    expect(screen.queryByRole('button', { name: /放弃等待/ })).not.toBeInTheDocument()
   })
 })
 

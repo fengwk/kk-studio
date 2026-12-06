@@ -83,7 +83,7 @@ export function ThreadComposerDock({
         disabled={disabled}
         onRemove={onRemoveUpload}
         onRetry={onRetryUpload}
-        onTierChange={onTierChange}
+        onTierChange={settings?.showImageTiers === false ? undefined : onTierChange}
       />
       <ComposerEditor
         ref={editorApiRef}
@@ -163,7 +163,8 @@ function ThreadComposerDockControls({
       {settings ? (
         <ThreadComposerControls
           settings={settings}
-          menu={controlMenu}
+          menu={((controlMenu === 'model' || controlMenu === 'variant') && settings.showModel === false)
+            || (controlMenu === 'permission' && settings.showPermission === false) ? null : controlMenu}
           disabled={disabled}
           onMenuChange={onMenuChange}
         />

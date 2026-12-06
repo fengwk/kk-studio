@@ -1,5 +1,5 @@
-import { Coins, MessageSquarePlus } from 'lucide-react'
-import { useEntryForkRequest } from '@/features/thread/runtime/thread-panel/entry-branch-context'
+import { Coins, GitBranchPlus, MessageSquarePlus } from 'lucide-react'
+import { useEntryCutActions } from '@/features/thread/runtime/thread-panel/entry-branch-context'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import type { MetaDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { formatUsageDetails } from '@/features/thread/runtime/thread-panel/thread-status-format'
@@ -18,7 +18,7 @@ import '@/features/thread/runtime/thread-panel/messages/meta-message-block.css'
  */
 export function MetaMessageBlock({ message }: { message: MetaDialogueMessage }) {
   const { t } = useI18n()
-  const requestFork = useEntryForkRequest()
+  const actions = useEntryCutActions()
   const title = message.turnUsage != null
     ? formatUsageDetails(message.turnUsage, t)
     : undefined
@@ -26,6 +26,7 @@ export function MetaMessageBlock({ message }: { message: MetaDialogueMessage }) 
   // 文案在这里本地化，避免把占位符写进时间线数据。
   const text = message.turnUsage == null ? t('ai.runtime.message.noUsage') : message.text
   const endEntryId = message.endEntryId ?? null
+  const branchLabel = t('ai.runtime.branch.fromHistory')
   const forkLabel = t('ai.chat.branch.forkSession')
   return (
     <section
@@ -40,10 +41,16 @@ export function MetaMessageBlock({ message }: { message: MetaDialogueMessage }) 
         <div className="thread-block-body thread-meta-text" title={title}>
           {text}
         </div>
-        {endEntryId != null && requestFork != null && <IconButton className="thread-meta-branch-btn"
-          label={forkLabel} title={forkLabel} onClick={() => requestFork(endEntryId)}>
-          <MessageSquarePlus aria-hidden="true" />
-        </IconButton>}
+        {endEntryId != null && actions && <>
+          <IconButton className="thread-meta-branch-btn" label={branchLabel} title={branchLabel}
+            onClick={() => actions.branch(endEntryId)}>
+            <GitBranchPlus aria-hidden="true" />
+          </IconButton>
+          <IconButton className="thread-meta-branch-btn" label={forkLabel} title={forkLabel}
+            onClick={() => actions.fork(endEntryId)}>
+            <MessageSquarePlus aria-hidden="true" />
+          </IconButton>
+        </>}
       </div>
     </section>
   )

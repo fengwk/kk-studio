@@ -21,7 +21,7 @@ export function useCompactionAvailability({
   /** 仅允许执行根查询并暴露手动压缩。 */
   isRoot: boolean
   boundThreadId: string
-  /** 命令面板打开时才查询。 */
+  /** 由宿主启用，不依赖输入内容或命令选择。 */
   enabled: boolean
   /** 快照核心标识（version/head/status）变化时刷新可用性。 */
   snapshotRevision?: string
