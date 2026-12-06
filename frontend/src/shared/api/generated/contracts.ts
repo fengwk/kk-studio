@@ -1464,6 +1464,16 @@ export const HARNESS_IMAGE_INPUT_TIER_VALUES: readonly HarnessImageInputTier[] =
   'ORIGINAL',
 ]
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalRuntimeCapabilitiesDTO */
+export interface HarnessLocalRuntimeCapabilitiesDTO {
+  runtime: string
+  version?: string | null
+  steer: boolean
+  answer: boolean
+  compact: boolean
+  nativeAgent: boolean
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO */
 export interface HarnessManualCompactionDTO {
   available: boolean
@@ -1637,6 +1647,7 @@ export interface HarnessThreadSnapshotDTO {
   thread: HarnessThreadDTO
   activeTurnId?: string | null
   currentActorId?: string | null
+  localRuntimeCapabilities?: HarnessLocalRuntimeCapabilitiesDTO | null
   baseEntryId: string | null
   entries: HarnessSessionEntryDTO[]
   queuedCommands: HarnessThreadCommandDTO[]

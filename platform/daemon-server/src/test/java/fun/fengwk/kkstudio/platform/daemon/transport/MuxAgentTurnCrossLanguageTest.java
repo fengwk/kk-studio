@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnStart;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnSteer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.server.ReadyLocalTurnClientFixture;
 
@@ -107,6 +108,9 @@ class MuxAgentTurnCrossLanguageTest {
           AtomicBoolean startReplyDropped = new AtomicBoolean();
           AtomicReference<String> startRequestId = new AtomicReference<>();
           AtomicReference<LocalTurnResult> droppedStartReply = new AtomicReference<>();
+          AtomicReference<String> steerRequestId = new AtomicReference<>();
+          AtomicBoolean steerReplyDropped = new AtomicBoolean();
+          var droppedSteerReply = new AtomicReference<LocalTurnResult>();
           CountDownLatch startReplyDiscarded = new CountDownLatch(1);
           AtomicReference<Throwable> controlReadFailure = new AtomicReference<>();
           try (ReadyLocalTurnClientFixture ready =
@@ -126,6 +130,13 @@ class MuxAgentTurnCrossLanguageTest {
                               && startReplyDropped.compareAndSet(false, true)) {
                             droppedStartReply.set(envelope.getLocalTurnResult());
                             startReplyDiscarded.countDown();
+                          } else if (envelope.getMessageType() == MessageType.LOCAL_TURN_RESULT
+                              && envelope
+                                  .getLocalTurnResult()
+                                  .getRequestId()
+                                  .equals(steerRequestId.get())
+                              && steerReplyDropped.compareAndSet(false, true)) {
+                            droppedSteerReply.set(envelope.getLocalTurnResult());
                           } else {
                             ready.receive(envelope);
                           }
@@ -248,6 +259,33 @@ class MuxAgentTurnCrossLanguageTest {
               assertEquals(questionId, resumedAttach.getQuestionId());
               assertTrue(resumedAttach.getAckedCursor() < questionCursor, "ATTACH must not ACK");
 
+              // Drop the RPC receipt after native delivery; replay the exact journal key.
+              steerRequestId.set(UUID.randomUUID().toString());
+              var steer =
+                  LocalTurnControl.newBuilder()
+                      .setTurnId(TURN_ID)
+                      .setRequestId(steerRequestId.get())
+                      .setSteer(
+                          LocalTurnSteer.newBuilder()
+                              .setExecutionId(EXECUTION_ID)
+                              .setInput("fixture steer"))
+                      .build();
+              var lostSteer = client.exchange(steer, Duration.ofSeconds(3));
+              var lostSteerFailure =
+                  assertThrows(ExecutionException.class, () -> lostSteer.get(4, TimeUnit.SECONDS));
+              assertTrue(lostSteerFailure.getCause() instanceof TimeoutException);
+              var recorded = droppedSteerReply.get();
+              assertTrue(recorded != null && recorded.getErrorCode().isEmpty());
+              var steerReceipt =
+                  client.exchange(steer, Duration.ofSeconds(5)).get(6, TimeUnit.SECONDS);
+              assertEquals(recorded.getControlReceiptJson(), steerReceipt.getControlReceiptJson());
+              assertEquals(
+                  "accepted",
+                  new JsonMapper()
+                      .readTree(steerReceipt.getControlReceiptJson())
+                      .path("kind")
+                      .asString());
+
               LocalTurnControl answer =
                   LocalTurnControl.newBuilder()
                       .setTurnId(TURN_ID)
@@ -302,6 +340,7 @@ class MuxAgentTurnCrossLanguageTest {
           }
         }
         assertEquals(0, peer.exitValue(), Files.readString(peerLog));
+        assertEquals("saved-session\n", Files.readString(cwd.resolve("fixture-steers")));
       } finally {
         if (peer.isAlive()) {
           peer.destroyForcibly();

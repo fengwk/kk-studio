@@ -8,11 +8,17 @@ Local Agent 的宿主是 Environment 上的 Daemon。Studio 接纳的是 Catalog
 
 Agent-turn 流的 ACK 表示 Studio 已提交这一事件对应的 Entry、状态和 cursor；ATTACH 和 OPEN 都不代表 ACK。`turn_ended` 是逻辑终态，不能据此确认进程退出。`LOCAL_TURN` 退出账本以 Daemon 受管执行代次为身份，只有独立的正向退出回执才可确认已启动代次退出。Studio Worker 停止或移交不会提供退出证据。
 
+## 运行时能力与忙时输入
+
+HTTP 和 WebSocket 使用相同的 Thread 快照字段 `localRuntimeCapabilities`。进入回合时冻结 READY Daemon 的探测结果；`steer` 和 `answer` 还需要当前会话确认，OpenCode v2 的探测结果不能替代握手。未证实的能力为 `false`。`compact` 表示运行时支持手动压缩，不是 Studio 压缩入口的可用性；快照不会发起新探测。
+
+忙时追加先进入持久队列。已确认支持 steer 的当前会话可按队列顺序接收文本；收到接受回执后，Studio 将输入记入当前回合并原子消费队列命令。已知未投递时保留命令，待进程退出后作为后续回合输入。丢失 RPC 回执时以同一执行和命令序号对账 Daemon journal，不重复调用原生 CLI；若最终无法确认投递，记录未知结果，不自动作为下一回合输入重送。
+
 ## 实现位置
 
 [`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动，由 Web 组合根注册。`PostgresqlLocalTurnJournal` 在同一事务验证 READY 路由、锁定 Thread 和私有行，并在提交前复核 Work 租约。增量在提交游标后通过助手输出实时通道发送，并聚合到有界私有 checkpoint，供断线回读和接管后生成完整的历史消息；不逐条生成 Entry。流正文缺失时保留游标不动，逻辑终态可记录为历史缺口；独立退出回执仍按原代次结算。
 
-挂起的原生问题对原 Actor 显示在会话待办和全局待办，按 `LOCAL_QUESTION` 区别于工具问卷。支持普通回答和拒答；要求保密的问卷只提供拒答，不把秘密写入执行 journal。也可通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。读写都复核冻结 Actor 和当前授权。Stop 后不再接受回答；已派出的操作仍须对账。未证实 steer 的追加由 Studio 排队，进程退出后才恢复收割。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
+挂起的原生问题对原 Actor 显示在会话待办和全局待办，按 `LOCAL_QUESTION` 区别于工具问卷。支持普通回答和拒答；要求保密的问卷只提供拒答，不把秘密写入执行 journal。也可通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。读写都复核冻结 Actor 和当前授权。Stop 后不再接受回答；已派出的操作仍须对账。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
 
 原生历史绑定只从成功且已确认退出的回合建立；Stop 清除绑定。接纳时从本节点的 READY Daemon 读取可用的运行时版本，作为有效配置指纹的一部分。线程、Actor、Agent、Environment、cwd、runtime、有效配置指纹和接纳前的历史 head 全部相符时，Daemon 在新的受管进程中尝试恢复旧会话 ID。只在输入投递前恢复失败时才回落到新会话；一旦开始投递，不会因此重发输入。新会话收到 reminder；存在既有历史时，`<handoff_context>` 附上可共享前缀的确定性摘要与受管 Temp `history.md` 绝对路径。Studio 在启动前准备这份文件，原生恢复成功时不注入交接正文。切回 Builtin 时，只回放共享历史，原生工具记录投影为文本摘要，不作为新的工具调用。
 

@@ -149,6 +149,7 @@ registerCase({
       assert(threadId && sessionId, `workspace Session was not created: ${JSON.stringify(created)}`)
 
       const initialSnapshot = await getThreadSnapshot(ctx, threadId)
+      assert(initialSnapshot.localRuntimeCapabilities == null, 'Builtin HTTP snapshot must not advertise Local capabilities')
       initialHeadEntryId = initialSnapshot.thread.headEntryId
       socket = ctx.openWebSocket('/ws/client')
       socketListener = (event) => {
@@ -658,6 +659,7 @@ function appendSnapshotDelta(frame, threadId, expectedBase, entries) {
   assertExactKeys(frame, ['type', 'resource', 'name', 'data'], 'thread snapshot frame')
   assertExactKeys(frame.resource, ['kind', 'id'], 'thread snapshot resource')
   const snapshot = frame.data
+  assert(snapshot?.localRuntimeCapabilities == null, 'Builtin WS snapshot must not advertise Local capabilities')
   assert(snapshot?.thread?.threadId === threadId && snapshot.baseEntryId === expectedBase,
     `snapshot must continue from ${expectedBase}; got base ${snapshot?.baseEntryId}`)
   let head = expectedBase

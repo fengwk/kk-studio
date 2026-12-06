@@ -648,7 +648,7 @@ export function isThreadSnapshot(value: unknown, threadId: string): value is Har
     'version', 'thread', 'baseEntryId', 'entries', 'queuedCommands',
     'activeAssistantOutput', 'generationFailures', 'toolInvocations', 'stopReceipts',
     'unconfirmedExecutions',
-    ...['activeTurnId', 'currentActorId'].filter((field) => Object.hasOwn(value, field)),
+    ...['activeTurnId', 'currentActorId', 'localRuntimeCapabilities'].filter((field) => Object.hasOwn(value, field)),
   ])) {
     return false
   }
@@ -657,6 +657,7 @@ export function isThreadSnapshot(value: unknown, threadId: string): value is Har
     && isThreadDTO(snapshot.thread, threadId, snapshot.version)
     && (snapshot.activeTurnId == null || isCanonicalUuid(snapshot.activeTurnId))
     && (snapshot.currentActorId == null || isCanonicalUuid(snapshot.currentActorId))
+    && (snapshot.localRuntimeCapabilities == null || isLocalRuntimeCapabilities(snapshot.localRuntimeCapabilities))
     && (snapshot.baseEntryId === null || isCanonicalUuid(snapshot.baseEntryId))
     && Array.isArray(snapshot.entries)
     && snapshot.entries.every(isThreadSnapshotEntry)
@@ -671,6 +672,16 @@ export function isThreadSnapshot(value: unknown, threadId: string): value is Har
     && Array.isArray(snapshot.unconfirmedExecutions)
     && snapshot.unconfirmedExecutions.every(isExecutionExit)
     && (snapshot.activeAssistantOutput === null || isActiveAssistantOutput(snapshot.activeAssistantOutput))
+}
+
+function isLocalRuntimeCapabilities(value: unknown): boolean {
+  return isRecord(value) && hasExactFields(value, [
+    'runtime', 'steer', 'answer', 'compact', 'nativeAgent',
+    ...['version'].filter((field) => Object.hasOwn(value, field)),
+  ])
+    && typeof value.runtime === 'string' && value.runtime.length > 0
+    && (value.version == null || (typeof value.version === 'string' && value.version.length > 0))
+    && ['steer', 'answer', 'compact', 'nativeAgent'].every((field) => typeof value[field] === 'boolean')
 }
 
 function isThreadDTO(value: unknown, threadId: string, version: string): boolean {

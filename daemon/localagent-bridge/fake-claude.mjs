@@ -46,6 +46,10 @@ if (process.argv[2] === '--version') {
       send({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } });
       send({ type: 'result', subtype: 'success', is_error: false, user_message_uuid: message.uuid });
     } else if (message.type === 'user') {
+      if (message.message.content[0].text === 'fixture steer') {
+        appendFileSync('fixture-steers', `${sessionId}\n`);
+        continue;
+      }
       if (production) {
         const input = message.message.content[0].text;
         if (resume) {

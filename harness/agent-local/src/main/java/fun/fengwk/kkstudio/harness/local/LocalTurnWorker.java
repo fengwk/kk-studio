@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnStart;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnState;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnSteer;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -81,6 +82,33 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
     LocalTurnResult snapshot = exchange(client, attach(turnId, launch), executionId);
     if (!snapshot.getErrorCode().isEmpty()) {
       return;
+    }
+    // Reconcile an outstanding steer before acknowledging logical end or letting queued input
+    // advance to another turn. Reusing the request identity reads the daemon's durable receipt.
+    if (!launch.abort()
+        && !snapshot.getStreamEpoch().isEmpty()
+        && snapshot.getStreamEpoch().equals(launch.epoch())) {
+      var steer = journal.reserveSteer(claim, route, snapshot);
+      if (steer != null) {
+        var reply =
+            exchange(
+                client,
+                request(turnId)
+                    .setRequestId(steer.requestId())
+                    .setSteer(
+                        LocalTurnSteer.newBuilder()
+                            .setExecutionId(executionId)
+                            .setInput(steer.input()))
+                    .build(),
+                executionId);
+        if ("DELIVERY_PENDING".equals(reply.getErrorCode())
+            || "JOURNAL_UNAVAILABLE".equals(reply.getErrorCode())
+            || "BUSY".equals(reply.getErrorCode())
+            || "UNAVAILABLE".equals(reply.getErrorCode())) {
+          return;
+        }
+        journal.recordSteer(claim, route, steer, reply);
+      }
     }
     journal.observe(claim, route, snapshot);
     if (snapshot.getState() == LocalTurnState.LOCAL_TURN_NOT_STARTED) {
@@ -231,6 +259,8 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
 
   public record Answer(UUID requestId, String questionId, String answerJson) {}
 
+  public record Steer(long sequence, String requestId, String input) {}
+
   /** All methods are lease-fenced. No method holds a database transaction during host I/O. */
   public interface Journal {
     /** Persists first launch authorization before returning; never issues a replacement. */
@@ -246,6 +276,11 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
 
     void recordAnswer(
         ClaimedWork claim, LocalTurnRouteIdentity route, Answer answer, LocalTurnResult reply);
+
+    Steer reserveSteer(ClaimedWork claim, LocalTurnRouteIdentity route, LocalTurnResult snapshot);
+
+    void recordSteer(
+        ClaimedWork claim, LocalTurnRouteIdentity route, Steer steer, LocalTurnResult reply);
 
     /** Commits Entry, private state and cursor together. Throws on a lost fence; no ACK follows. */
     void commitEvent(ClaimedWork claim, LocalTurnRouteIdentity route, AgentTurnEvent event);

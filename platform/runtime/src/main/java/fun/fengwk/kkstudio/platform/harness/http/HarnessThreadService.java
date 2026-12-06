@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalRuntimeCapabilitiesDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactResultDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
@@ -25,6 +26,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopResultDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
+import fun.fengwk.kkstudio.platform.harness.local.LocalRuntimeCapabilityProjection;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
@@ -53,6 +55,7 @@ public class HarnessThreadService {
   private final HarnessThreadTreeActorQuery treeActorQuery;
   private final HarnessVisibility visibility;
   private final HarnessTurnAuthorization turnAuthorization;
+  private final LocalRuntimeCapabilityProjection localCapabilities;
   private final TransactionTemplate reads;
   private final TransactionTemplate lockingTransactions;
 
@@ -63,6 +66,7 @@ public class HarnessThreadService {
       HarnessThreadTreeActorQuery treeActorQuery,
       HarnessVisibility visibility,
       HarnessTurnAuthorization turnAuthorization,
+      LocalRuntimeCapabilityProjection localCapabilities,
       PlatformTransactionManager transactionManager) {
     this.runtime = runtime;
     this.usageCostProjectionService = usageCostProjectionService;
@@ -70,6 +74,7 @@ public class HarnessThreadService {
     this.treeActorQuery = treeActorQuery;
     this.visibility = visibility;
     this.turnAuthorization = turnAuthorization;
+    this.localCapabilities = localCapabilities;
     this.reads = new TransactionTemplate(transactionManager);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     reads.setReadOnly(true);
@@ -87,7 +92,20 @@ public class HarnessThreadService {
   /** 读取一致快照；{@code afterEntryId} 为空时返回完整历史，否则返回该游标之后的增量。 */
   public HarnessThreadSnapshotDTO getSnapshot(
       StudioPrincipal actor, UUID threadId, UUID afterEntryId) {
-    return snapshotResponse(readSnapshot(actor, threadId, afterEntryId));
+    var captured =
+        withVisibleThread(
+            actor,
+            threadId,
+            () -> {
+              var snapshot =
+                  afterEntryId == null
+                      ? runtime.getThreadSnapshot(threadId)
+                      : runtime.getThreadSnapshot(threadId, afterEntryId);
+              return new SnapshotWithLocal(snapshot, localCapabilities.project(snapshot));
+            });
+    var dto = snapshotResponse(captured.snapshot());
+    dto.setLocalRuntimeCapabilities(captured.local());
+    return dto;
   }
 
   private ThreadSnapshot readSnapshot(StudioPrincipal actor, UUID threadId, UUID afterEntryId) {
@@ -124,21 +142,34 @@ public class HarnessThreadService {
    * 费用与环境等待投影在读取事务外执行，不构成该事务快照一致性的一部分。
    */
   public List<HarnessThreadSnapshotDTO> getSnapshots(UUID threadId, List<UUID> afterEntryIds) {
-    List<ThreadSnapshot> snapshots = runtime.getThreadSnapshots(threadId, afterEntryIds);
+    List<SnapshotWithLocal> snapshots =
+        lockingTransactions.execute(
+            status -> {
+              var captured = runtime.getThreadSnapshots(threadId, afterEntryIds);
+              if (captured.isEmpty()) {
+                return List.of();
+              }
+              var local = localCapabilities.project(captured.getFirst());
+              return captured.stream()
+                  .map(snapshot -> new SnapshotWithLocal(snapshot, local))
+                  .toList();
+            });
     if (snapshots.isEmpty()) {
       return List.of();
     }
     Map<UUID, Entry> entries = new LinkedHashMap<>();
-    for (ThreadSnapshot snapshot : snapshots) {
-      for (var entry : snapshot.entrySlice().entries()) {
+    for (var captured : snapshots) {
+      for (var entry : captured.snapshot().entrySlice().entries()) {
         entries.putIfAbsent(entry.id(), entry);
       }
     }
     Map<UUID, HarnessUsageCostDTO> usageCosts =
         usageCostProjectionService.project(new ArrayList<>(entries.values()));
     List<HarnessThreadSnapshotDTO> responses = new ArrayList<>(snapshots.size());
-    for (ThreadSnapshot snapshot : snapshots) {
-      responses.add(HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, usageCosts));
+    for (var captured : snapshots) {
+      var dto = HarnessRuntimeResponseMapper.toSnapshotDto(captured.snapshot(), usageCosts);
+      dto.setLocalRuntimeCapabilities(captured.local());
+      responses.add(dto);
     }
     environmentWaitProjectionService.project(responses);
     return List.copyOf(responses);
@@ -159,7 +190,7 @@ public class HarnessThreadService {
           runtime.abandonExecution(threadId, executionId, actor.userId(), target, expectedVersion);
           return null;
         });
-    return snapshotResponse(readSnapshot(actor, threadId, null));
+    return getSnapshot(actor, threadId, null);
   }
 
   /** 提交手动压缩并回读提交后的当前 Thread。 */
@@ -245,6 +276,9 @@ public class HarnessThreadService {
           return action.get();
         });
   }
+
+  private record SnapshotWithLocal(
+      ThreadSnapshot snapshot, HarnessLocalRuntimeCapabilitiesDTO local) {}
 
   private HarnessThreadSnapshotDTO snapshotResponse(ThreadSnapshot snapshot) {
     Map<UUID, HarnessUsageCostDTO> usageCosts =

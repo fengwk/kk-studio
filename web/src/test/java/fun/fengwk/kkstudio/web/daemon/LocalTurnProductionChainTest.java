@@ -48,9 +48,11 @@ import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
+import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
+import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -143,7 +145,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           },
           "READY daemon");
       workers.start();
-      String turn = start(thread, agent, root.head().toString());
+      String turn = startAndObserveRuntimeCapabilities(root, thread, agent);
       JsonNode question = question(root.thread(), turn);
       ModelDelta delta = liveOutput.get(10, TimeUnit.SECONDS);
       assertEquals(UUID.fromString(turn), delta.subject().id());
@@ -157,6 +159,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               .required("text")
               .asString());
       assertEquals("2.1.330 (Claude Code)", runtimeVersion(turn));
+      assertSupportedSteer(thread, turn, cwd);
       answerAndWait(thread, turn, question);
       assertTrue(request(thread, null, null, 200).toString().contains("fixture text"));
       String original = localFact(turn, "native_session_id");
@@ -232,6 +235,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       update.setTools(List.of("task"));
       agents.updateAgent(actor, "builtin-fixture", update);
       assertCancelledAndExited(revokedChild);
+      assertUnsupportedSteer(actor, environment, cwd);
     } finally {
       workers.stop();
       daemon.destroy();
@@ -240,6 +244,117 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         assertTrue(daemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
       }
     }
+  }
+
+  private String startAndObserveRuntimeCapabilities(Root root, String thread, String agent)
+      throws Exception {
+    try (var socket =
+        MuxWebSocketTestClient.connect(
+            http,
+            URI.create("ws://127.0.0.1:" + port + ClientWebSocketHandler.PATH),
+            adminCookieHeader(),
+            origin())) {
+      socket.sendText(
+          """
+          {"type":"subscribe","resource":{"kind":"thread","id":"%s"}}
+          """
+              .formatted(root.thread()));
+      var initial = await(() -> nextSnapshot(socket), "initial Local WS snapshot");
+      assertFalse(initial.required("localRuntimeCapabilities").required("steer").asBoolean());
+      String turn = start(thread, agent, root.head().toString());
+      var opened =
+          await(
+              () -> {
+                var snapshot = nextSnapshot(socket);
+                return snapshot != null
+                        && snapshot.path("localRuntimeCapabilities").path("steer").asBoolean()
+                    ? snapshot
+                    : null;
+              },
+              "WS capability update after the native session opened");
+      assertEquals(turn, opened.required("activeTurnId").asString());
+      var capabilities = request(thread, null, null, 200).required("localRuntimeCapabilities");
+      assertEquals(opened.required("localRuntimeCapabilities"), capabilities);
+      assertTrue(capabilities.required("answer").asBoolean());
+      assertTrue(capabilities.required("compact").asBoolean());
+      assertTrue(capabilities.required("nativeAgent").asBoolean());
+      return turn;
+    }
+  }
+
+  private JsonNode nextSnapshot(MuxWebSocketTestClient socket) throws Exception {
+    var frame = json.readTree(socket.nextText());
+    return "snapshot".equals(frame.path("name").asString()) ? frame.required("data") : null;
+  }
+
+  private void assertSupportedSteer(String thread, String turn, Path cwd) throws Exception {
+    String key = UUID.randomUUID().toString();
+    var accepted = append(thread, turn, "fixture steer", key);
+    await(
+        () -> {
+          var snapshot = request(thread, null, null, 200);
+          return snapshot.path("queuedCommands").isEmpty()
+                  && snapshot.path("entries").toString().contains("fixture steer")
+              ? Boolean.TRUE
+              : null;
+        },
+        "steer committed into the current turn");
+    assertEquals(accepted, append(thread, turn, "fixture steer", key));
+    assertEquals(
+        List.of(localFact(turn, "native_session_id")),
+        Files.readAllLines(cwd.resolve("fixture-steers")));
+    assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
+  }
+
+  private void assertUnsupportedSteer(UUID actor, UUID environment, Path cwd) throws Exception {
+    String agent =
+        request(
+                "/api/platform/agents",
+                """
+        {"name":"acp-fixture","driver":"local","runtime":"opencode","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
+        """,
+                null,
+                201)
+            .required("id")
+            .asString();
+    var root = place(actor, environment, cwd);
+    String thread = "/api/harness/threads/" + root.thread();
+    String turn = start(thread, agent, root.head().toString());
+    Path inputs = cwd.resolve("fixture-acp-inputs");
+    await(
+        () -> Files.exists(inputs) && !Files.readAllLines(inputs).isEmpty() ? Boolean.TRUE : null,
+        "ACP fixture holding its first prompt");
+    await(() -> localFact(turn, "native_session_id"), "opened ACP session");
+    var capabilities = request(thread, null, null, 200).required("localRuntimeCapabilities");
+    assertEquals("opencode", capabilities.required("runtime").asString());
+    assertEquals("2.2.7", capabilities.required("version").asString());
+    assertFalse(capabilities.required("steer").asBoolean());
+    assertFalse(capabilities.required("answer").asBoolean());
+    append(thread, turn, "queued ACP input", UUID.randomUUID().toString());
+    assertEquals(1, request(thread, null, null, 200).required("queuedCommands").size());
+    assertEquals(List.of("fixture input"), Files.readAllLines(inputs));
+    Files.createFile(cwd.resolve("fixture-release-acp"));
+    await(
+        () -> Files.readAllLines(inputs).size() >= 2 ? Boolean.TRUE : null,
+        "queued input sent as the next native prompt");
+    assertEquals(List.of("fixture input", "queued ACP input"), Files.readAllLines(inputs));
+    await(
+        () ->
+            request(thread, null, null, 200).path("activeTurnId").isMissingNode()
+                ? Boolean.TRUE
+                : null,
+        "both ACP turns finished");
+  }
+
+  private JsonNode append(String thread, String turn, String text, String key) throws Exception {
+    return request(
+        thread + "/turns",
+        """
+        {"turnId":"%s","contents":[{"type":"TEXT","text":"%s"}]}
+        """
+            .formatted(turn, text),
+        key,
+        200);
   }
 
   private JsonNode createBuiltinAgent(String localAgent) throws Exception {
@@ -529,6 +644,11 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             repo.resolve("daemon/localagent-bridge/fake-claude.mjs"),
             distribution.resolve("claude"));
     Files.setPosixFilePermissions(cli, PosixFilePermissions.fromString("rwx------"));
+    Files.setPosixFilePermissions(
+        Files.copy(
+            repo.resolve("daemon/localagent-bridge/fake-opencode.mjs"),
+            distribution.resolve("opencode")),
+        PosixFilePermissions.fromString("rwx------"));
     Path node = Path.of(System.getenv("KK_LOCALAGENT_TEST_NODE")).toRealPath();
     Files.createSymbolicLink(bridge.resolve("node"), node);
     Files.copy(
@@ -561,6 +681,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             .redirectErrorStream(true)
             .redirectOutput(log.toFile());
     builder.environment().put("HOME", home.toString());
+    builder.environment().put("OAR_CLAUDE_BIN", distribution.resolve("claude").toString());
+    builder.environment().put("OAR_OPENCODE_BIN", distribution.resolve("opencode").toString());
     builder.environment().put("PATH", distribution + ":" + node.getParent() + ":/usr/bin:/bin");
     return builder.start();
   }
@@ -701,11 +823,15 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     null);
           } else {
             assertEquals(1, results.size());
-            assertFalse(results.getFirst().error(), results.getFirst()::toString);
-            assertTrue(results.getFirst().contents().toString().contains("fixture text"));
+            var result = results.getFirst();
+            if (result.error()) {
+              assertTrue(result.contents().toString().contains("Access revoked"), result::toString);
+            } else {
+              assertTrue(result.contents().toString().contains("fixture text"));
+            }
             response =
                 new ProviderResponse(
-                    "joined Local child",
+                    result.error() ? "Local child access revoked" : "joined Local child",
                     null,
                     List.of(),
                     GenerationStopReason.COMPLETE,

@@ -158,7 +158,7 @@ func (s *Service) Control(ctx context.Context, route Route, q *p.LocalTurnContro
 		}
 		return out
 	default:
-		return s.interact(ctx, q, out)
+		return s.interact(ctx, route, q, out)
 	}
 }
 
@@ -453,7 +453,7 @@ func (s *Service) probe(ctx context.Context, probe *p.LocalRuntimeProbe, out *p.
 	return out
 }
 
-func (s *Service) interact(ctx context.Context, q *p.LocalTurnControl, out *p.LocalTurnResult) *p.LocalTurnResult {
+func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnControl, out *p.LocalTurnResult) *p.LocalTurnResult {
 	var execution, pending, question string
 	var invoke func(context.Context) (ControlResult, error)
 	r := s.records[q.TurnId]
@@ -499,6 +499,9 @@ func (s *Service) interact(ctx context.Context, q *p.LocalTurnControl, out *p.Lo
 	if old, ok := r.Requests[q.RequestId]; ok {
 		if old.Digest != hash {
 			out.ErrorCode = "REQUEST_CONFLICT"
+		} else if old.inFlight {
+			// The original transport may be gone while its native command is in flight.
+			out.ErrorCode = "DELIVERY_PENDING"
 		} else {
 			out.ErrorCode, out.ControlReceiptJson = old.Error, old.Result
 		}
@@ -507,6 +510,11 @@ func (s *Service) interact(ctx context.Context, q *p.LocalTurnControl, out *p.Lo
 	live := s.live[q.TurnId]
 	if live == nil || r.Terminal != nil {
 		out.ErrorCode = "NOT_ACTIVE"
+		return out
+	}
+	if q.GetSteer() != nil && route.Instance != r.Authorization.DaemonInstanceId {
+		// Reconciliation may read an old receipt above; this route cannot deliver new input.
+		out.ErrorCode = "UNKNOWN_EXECUTION"
 		return out
 	}
 	if q.GetAnswer() != nil {
@@ -530,7 +538,7 @@ func (s *Service) interact(ctx context.Context, q *p.LocalTurnControl, out *p.Lo
 		return out
 	}
 	// A pending record is never retried, including after a crash or timeout.
-	r.Requests[q.RequestId] = receipt{Digest: hash, Pending: pending, Question: question, Error: "DELIVERY_UNKNOWN"}
+	r.Requests[q.RequestId] = receipt{Digest: hash, Pending: pending, Question: question, Error: "DELIVERY_UNKNOWN", inFlight: q.GetSteer() != nil}
 	if !s.save(q.TurnId, r) {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return out
@@ -539,6 +547,12 @@ func (s *Service) interact(ctx context.Context, q *p.LocalTurnControl, out *p.Lo
 		live.revoke()
 	}
 	s.mu.Unlock()
+	if q.GetSteer() != nil {
+		// Once admitted, disconnecting the RPC must not prevent recording its native result.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), startupBudget)
+		defer cancel()
+	}
 	var result ControlResult
 	var err error
 	select {
@@ -552,6 +566,8 @@ func (s *Service) interact(ctx context.Context, q *p.LocalTurnControl, out *p.Lo
 	if errors.Is(err, ErrUnsupported) {
 		update.Error = "UNSUPPORTED_CAPABILITY"
 		update.Question = ""
+	} else if q.GetSteer() != nil && errors.Is(err, ErrNotActive) {
+		update.Error = "NOT_ACTIVE"
 	}
 	if err == nil {
 		b, _ := json.Marshal(result)
