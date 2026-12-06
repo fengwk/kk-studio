@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/native"
 	p "github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 	"google.golang.org/protobuf/proto"
@@ -124,13 +125,17 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if got := call(steer); gotSteer.ErrorCode != "" || got.ControlReceiptJson != gotSteer.ControlReceiptJson || got.ControlReceiptJson == "" {
 		t.Fatalf("steer receipt did not reconcile: %v (original %v)", got, gotSteer)
 	}
-	// Copy the private on-disk image as it would be seen after loss of the process.
+	// Copy the private on-disk image as it would be seen after loss of the process. The copy
+	// keeps the owner-only directory and file permissions that the journal loader requires.
 	restartDir := t.TempDir()
 	body, err := os.ReadFile(service.file(id))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(restartDir, id+".json"), body, 0600); err != nil {
+	if err := native.EnsurePrivateDirectory(restartDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := native.WritePrivateFile(filepath.Join(restartDir, id+".json"), body); err != nil {
 		t.Fatal(err)
 	}
 	restarted, err := NewService(ctx, host, restartDir, "127.0.0.1:1", new(executionipc.Registry), func() int { return 1 })

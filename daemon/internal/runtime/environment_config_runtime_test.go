@@ -119,8 +119,8 @@ func TestRuntimeSignalsConfigurationFailureAndAllowsRepair(t *testing.T) {
 	invalid := configurationOf(initial)
 	invalid.BashExecutable = stringPtr(" ")
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: invalid}}}
+	// The repair restores the initial portable Bash path and publishes a changed proxy.
 	repaired := configurationOf(initial)
-	repaired.BashExecutable = stringPtr("/bin/bash")
 	repaired.ProxyUrl = stringPtr("http://repaired-proxy.example:8080")
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: repaired}}}
 	reconnected.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
@@ -167,8 +167,8 @@ func TestRuntimeSignalsConfigurationFailureAndAllowsRepair(t *testing.T) {
 		case <-time.After(time.Millisecond):
 		}
 	}
-	if manager.Current().ConfigVersion != 3 {
-		t.Fatalf("repaired configuration was not published: %+v", manager.Current())
+	if current := manager.Current(); current.ConfigVersion != 3 || current.ProxyURL == nil || *current.ProxyURL != "http://repaired-proxy.example:8080" {
+		t.Fatalf("repaired configuration was not published: %+v", current)
 	}
 	cancel()
 	if err := <-done; err != nil {

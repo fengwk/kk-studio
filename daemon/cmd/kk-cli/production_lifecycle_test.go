@@ -172,7 +172,12 @@ func buildCLIForTest(t *testing.T) string {
 	if err != nil {
 		t.Skipf("the Go toolchain is unavailable: %v", err)
 	}
-	binary := filepath.Join(t.TempDir(), "kk-cli")
+	// Windows resolves a child process only through an executable extension.
+	name := "kk-cli"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	binary := filepath.Join(t.TempDir(), name)
 	build := exec.Command(goTool, "build", "-o", binary, ".")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	var output bytes.Buffer
