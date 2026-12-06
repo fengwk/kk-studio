@@ -45,6 +45,24 @@ func validHex(s string) bool {
 	return err == nil && len(b) == sha256.Size && hex.EncodeToString(b) == s
 }
 
+func verifyStaged(file io.ReaderAt, size int64, digest string) error {
+	if size < 0 || !validHex(digest) {
+		return ErrUploadInput
+	}
+	hash := sha256.New()
+	n, err := io.Copy(hash, io.NewSectionReader(file, 0, size+1))
+	if err != nil {
+		return err
+	}
+	if n != size {
+		return ErrUploadSize
+	}
+	if hex.EncodeToString(hash.Sum(nil)) != digest {
+		return ErrUploadDigest
+	}
+	return nil
+}
+
 // ReserveUpload returns either a staged writer or its existing publication.
 // Closing a failed write releases the operation; a published operation is never
 // reusable, even after clean-up or restart.

@@ -61,7 +61,7 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 	}
 
 	// An issued env.list grant cannot cross the operation boundary to env.cp.
-	output, err = runCLI(handle, "env", "cp", "--from", "source", "--to", "target", "a", "b")
+	output, err = runCLI(handle, "env", "cp", "--from", "33333333-3333-4333-8333-333333333333", "--to", "44444444-4444-4444-8444-444444444444", "/a", "/b")
 	if err == nil || !strings.Contains(string(output), "not permitted") {
 		t.Fatalf("out-of-scope operation error=%v, output=%q", err, output)
 	}

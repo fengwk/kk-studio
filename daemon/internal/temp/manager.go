@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	Quota           int64 = 2 << 30
-	TTL                   = 72 * time.Hour
-	CleanupInterval       = 30 * time.Minute
+	Quota            int64 = 2 << 30
+	TTL                    = 72 * time.Hour
+	CleanupInterval        = 30 * time.Minute
+	copyOutcomeLimit       = 4096
 )
 
 var (
@@ -64,6 +65,8 @@ type Manager struct {
 	byPath                map[string]*entry
 	uploads               map[string]*entry
 	used                  int64
+	copyOutcomes          map[string]string
+	copyTimeline          []string
 	now                   func() time.Time
 }
 
@@ -73,7 +76,7 @@ func Open(dataDir, environment string) (*Manager, error) {
 		return nil, errors.New("temp: absolute data directory and canonical Environment ID are required")
 	}
 	m := &Manager{environment: environment, manifest: filepath.Join(dataDir, "temp-manifest"), now: time.Now,
-		entries: make(map[string]*entry), byPath: make(map[string]*entry), uploads: make(map[string]*entry)}
+		entries: make(map[string]*entry), byPath: make(map[string]*entry), uploads: make(map[string]*entry), copyOutcomes: make(map[string]string)}
 	if err := m.load(); err != nil {
 		return nil, err
 	}

@@ -229,7 +229,7 @@ class ExecutionOperationsTest {
             ACTOR,
             new TurnIdentity.AgentSnapshot(AGENT, AGENT_OWNER, "v1", "builtin", settings, "{}"),
             new TurnIdentity.Placement(ENVIRONMENT, CWD),
-            "chat-space-member",
+            "{}",
             UUID.randomUUID());
     return new ActiveToolExecution(
         identity, SESSION, ROOT, EnvironmentId.parse(ENVIRONMENT.toString()));

@@ -121,7 +121,8 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	}
 	resourceControl.runtime = core
 	if r.executionForwarder != nil {
-		r.executionForwarder.attach(executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, temporaryResources, initial.DataDir), daemonExec(core))
+		tools := executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, temporaryResources, initial.DataDir)
+		r.executionForwarder.attach(withDaemonCopy(tools, core, initial.EnvironmentID), daemonExec(core))
 	}
 	if err := core.Run(ctx); err != nil {
 		return productionFailure("daemon runtime execution failed", err)

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"sync"
@@ -74,16 +73,8 @@ func (w *Writer) Publish(size int64, digest [sha256.Size]byte) (Receipt, error) 
 	if err := w.file.Sync(); err != nil {
 		return Receipt{}, err
 	}
-	hash := sha256.New()
-	n, err := io.Copy(hash, io.NewSectionReader(w.file, 0, size+1))
-	if err != nil {
+	if err := verifyStaged(w.file, size, fmt.Sprintf("%x", digest)); err != nil {
 		return Receipt{}, err
-	}
-	if n != size {
-		return Receipt{}, ErrUploadSize
-	}
-	if [sha256.Size]byte(hash.Sum(nil)) != digest {
-		return Receipt{}, ErrUploadDigest
 	}
 	if upload := w.entry.Upload; upload != nil {
 		if size != upload.Size || fmt.Sprintf("%x", digest) != upload.SHA256 {

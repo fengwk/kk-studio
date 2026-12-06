@@ -161,6 +161,11 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 	if err != nil {
 		return err
 	}
+	if op == executionipc.EnvCopy {
+		if err := copyCLIResult(result); err != nil {
+			return err
+		}
+	}
 	_, err = fmt.Fprintln(out, string(result))
 	return err
 }
@@ -200,8 +205,8 @@ func validOperands(op executionipc.Operation, args []string) bool {
 	case executionipc.EnvList:
 		return len(args) == 0
 	case executionipc.EnvCopy:
-		from, to := flags.String("from", "", ""), flags.String("to", "", "")
-		return flags.Parse(args) == nil && flags.NArg() == 2 && *from != "" && *to != "" && flags.Arg(0) != "" && flags.Arg(1) != ""
+		_, valid := parseCopy(args)
+		return valid
 	case executionipc.MCPList, executionipc.PluginList:
 		if len(args) > 0 && args[len(args)-1] == "--all-parameters" {
 			args = args[:len(args)-1]
