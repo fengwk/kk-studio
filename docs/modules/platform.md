@@ -116,7 +116,10 @@ Thread version 的注册与分发复用 `platform.notification` 的
 [`HarnessInvalidationSource`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/notification/HarnessInvalidationSource.java)：
 Thread 快照按 Thread ID 定点失效，执行树与交互按真实执行根定点失效；空/畸形 payload 与重连全量 resync。提示始终有损，权威事实回读数据库。
 
-`HarnessThreadService.getTree` 在只读 Repeatable Read 事务内校验可见性、读取公开执行树并批量读取每个节点的当前 Actor；单次投影为一致的节点 DTO，含 `headEntryId`、Thread `version`、`currentActorId` 与运行状态。该只读 Actor 查询是 `/tree` HTTP 与 events 树投影共用的数据来源，不改 Harness 执行语义。`GET /api/harness/actor-threads` 另按登录 Actor 查询最近执行根、复核可见性并读取当前快照；状态是读取时投影：RUNNING/WAITING/EXIT_PENDING 归为 RUNNING，已结束回合按当前 Actor 的终态结果归为 FAILED 或 COMPLETED。
+`HarnessThreadService.getTree` 在只读 Repeatable Read 事务内校验可见性、读取公开执行树并批量读取每个节点的当前 Actor；单次投影为一致的节点 DTO，含 `headEntryId`、Thread `version`、`currentActorId` 与运行状态。该只读 Actor 查询是 `/tree` HTTP 与 events 树投影共用的数据来源，不改 Harness 执行语义。
+
+`GET /api/harness/actor-threads` 从登录 Actor 的持久回合身份索引读取 `TURN_START` 和未取消的命令，按本人最后活动时间、同时间按 Thread ID 排序，取前 50 个 USER 执行根并复核可见性。在同一个只读快照内，从可见根的当前 Entry 锚点、队列和运行事实投影状态与当前 Actor，不读取完整历史。RUNNING/WAITING/EXIT_PENDING 归为 RUNNING；否则仅当登录 Actor 在该 Thread 自己的最近一次已结束回合为失败时显示 FAILED，其余显示 COMPLETED。分支继承的回合不计入结局。
+
 `platform.notification` 的 `SubscriptionFanOut`、`VersionNotificationHub` 与 `NotificationInvalidationHub` 只提供与业务无关的注册和
 分发语义；channel、payload 与事件类型由各生产方定义，Canvas 与 Environment 的失效源也组合它们，不经过 Harness 契约。
 

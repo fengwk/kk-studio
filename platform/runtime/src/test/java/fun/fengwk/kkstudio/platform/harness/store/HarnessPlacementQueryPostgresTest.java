@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -17,9 +16,8 @@ import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRo
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 class HarnessPlacementQueryPostgresTest {
@@ -50,59 +48,100 @@ class HarnessPlacementQueryPostgresTest {
   }
 
   /**
-   * Recent Actor Threads derive attribution from the immutable turn identity and accepted queue.
+   * Attribution uses the Actor's own activity, not the Thread's head, submitter, or last writer.
    */
   @Test
-  void listsRecentRootsByTurnIdentityAndAcceptedQueue() {
+  void listsRecentRootsByTurnIdentityAndAcceptedCommands() {
     UUID actor = UUID.randomUUID();
     UUID otherActor = UUID.randomUUID();
-    UUID started = thread(session(), "started", null, null, ThreadKind.USER);
+    UUID sharedSession = session();
+    UUID started = thread(sharedSession, "started", null, null, ThreadKind.USER);
+    UUID branch = thread(sharedSession, "branch", null, null, ThreadKind.USER);
     UUID queued = thread(session(), "queued", null, null, ThreadKind.USER);
+    UUID applied = thread(session(), "applied", null, null, ThreadKind.USER);
+    UUID cancelled = thread(session(), "cancelled", null, null, ThreadKind.USER);
     UUID unrelated = thread(session(), "unrelated", null, null, ThreadKind.USER);
     UUID child = thread(session(), "child", started, started, ThreadKind.SUBAGENT);
-    UUID turnStart = UUID.randomUUID();
+    turnStart(sharedSession, started, actor, 1);
+    turnStart(sharedSession, started, otherActor, 9);
+    turnStart(sharedSession, branch, actor, 2);
+    turnStart(sharedSession, unrelated, actor, 9); // Owner must belong to the same Session.
+    turnStart(sessionOf(child), child, actor, 9);
+    command(branch, actor, 1, 0, null, false);
+    command(queued, actor, 1, 4, null, false);
+    command(applied, actor, 1, 3, sessionOf(applied), false);
+    command(cancelled, actor, 1, 8, null, true);
+    command(unrelated, otherActor, 1, 9, null, false);
+
+    assertEquals(List.of(queued, applied, branch, started), recentIds(actor, 50));
+    assertEquals(List.of(queued), recentIds(actor, 1));
+    assertEquals(List.of(), recentIds(UUID.randomUUID(), 50));
+  }
+
+  /** Truncate after deduplicating roots, ordered by timestamp and then PostgreSQL UUID order. */
+  @Test
+  void limitsToFiftyDistinctRootsInStableActivityOrder() {
+    UUID actor = UUID.randomUUID();
+    UUID session = session();
+    List<UUID> order = new ArrayList<>();
+    for (int i = 53; i > 0; i--) {
+      UUID id = new UUID(0, i);
+      insertThread(id, session, "thread-" + i, null, null, ThreadKind.USER);
+      command(id, actor, 1, i == 53 ? 2 : 1, null, false);
+      order.addFirst(id);
+    }
+    UUID latest = order.removeLast();
+    order.addFirst(latest);
+    turnStart(session, latest, actor, 2);
+    command(latest, actor, 2, 2, null, false);
+
+    assertEquals(order.subList(0, 50), recentIds(actor, 50));
+  }
+
+  private List<UUID> recentIds(UUID actor, int limit) {
+    return query.recentActorThreads(actor, limit);
+  }
+
+  private UUID sessionOf(UUID thread) {
+    return jdbc.queryForObject(
+        "select session_id from harness_thread where id = ?", UUID.class, thread);
+  }
+
+  private void turnStart(UUID session, UUID owner, UUID actor, int second) {
     jdbc.update(
         """
         insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)
-        select ?, session_id, head_entry_id, 'TURN_START',
-          jsonb_build_object('ownerThreadId', cast(? as text), 'identity', jsonb_build_object('actorId', cast(? as text))), now()
-        from harness_thread where id = ?
+        values (?, ?, ?, 'TURN_START',
+          jsonb_build_object('ownerThreadId', cast(? as text), 'identity', jsonb_build_object('actorId', cast(? as text))),
+          timestamptz '2026-01-01 00:00:00Z' + ? * interval '1 second')
         """,
-        turnStart,
-        started,
+        UUID.randomUUID(),
+        session,
+        session,
+        owner,
         actor,
-        started);
+        second);
+  }
+
+  private void command(
+      UUID thread, UUID actor, int sequence, int second, UUID appliedEntry, boolean cancelled) {
     jdbc.update(
         """
         insert into harness_thread_command
-          (thread_id, sequence, command_type, submitted_by, payload, idempotency_key, request_hash, created_at)
-        values (?, 1, 'USER_MESSAGE', null, jsonb_build_object('identity', jsonb_build_object('actorId', cast(? as text))), ?, repeat('a', 64), now())
+          (thread_id, sequence, command_type, payload, idempotency_key, request_hash, created_at,
+           applied_entry_id, stop_request_id, cancelled_at)
+        values (?, ?, 'USER_MESSAGE', jsonb_build_object('identity', jsonb_build_object('actorId', cast(? as text))),
+          ?, repeat('a', 64), timestamptz '2026-01-01 00:00:00Z' + ? * interval '1 second',
+          ?, ?, ?)
         """,
-        queued,
+        thread,
+        sequence,
         actor,
-        UUID.randomUUID());
-    jdbc.update(
-        """
-        insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)
-        select ?, session_id, head_entry_id, 'TURN_START',
-          jsonb_build_object('ownerThreadId', cast(? as text), 'identity', jsonb_build_object('actorId', cast(? as text))), now()
-        from harness_thread where id = ?
-        """,
         UUID.randomUUID(),
-        unrelated,
-        otherActor,
-        unrelated);
-
-    assertEquals(
-        Set.of(started, queued),
-        new HashSet<>(
-            query.recentActorThreads(actor, 10).stream()
-                .map(HarnessPlacementQuery.ActorThread::id)
-                .toList()));
-    assertTrue(query.recentActorThreads(actor, 1).size() <= 1);
-    assertFalse(
-        query.recentActorThreads(actor, 10).stream()
-            .anyMatch(row -> row.id().equals(child) || row.id().equals(unrelated)));
+        second,
+        appliedEntry,
+        cancelled ? UUID.randomUUID() : null,
+        cancelled ? Timestamp.from(Instant.EPOCH) : null);
   }
 
   /**
@@ -155,6 +194,12 @@ class HarnessPlacementQueryPostgresTest {
 
   private UUID thread(UUID sessionId, String name, UUID parent, UUID root, ThreadKind kind) {
     UUID id = UUID.randomUUID();
+    insertThread(id, sessionId, name, parent, root, kind);
+    return id;
+  }
+
+  private void insertThread(
+      UUID id, UUID sessionId, String name, UUID parent, UUID root, ThreadKind kind) {
     jdbc.update(
         """
         insert into harness_thread (id, session_id, parent_thread_id, head_entry_id,
@@ -169,7 +214,6 @@ class HarnessPlacementQueryPostgresTest {
         name,
         root == null ? id : root,
         kind.name());
-    return id;
   }
 
   private UUID environment(int index) {

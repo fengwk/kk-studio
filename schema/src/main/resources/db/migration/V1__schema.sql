@@ -447,6 +447,16 @@ create index idx_harness_entry_parent
 create index idx_harness_entry_session_seq
     on harness_entry (session_id, entry_seq);
 
+create index idx_harness_entry_turn_actor
+    on harness_entry ((payload #>> '{identity,actorId}'), (payload #>> '{ownerThreadId}'), entry_seq desc)
+    where entry_type = 'TURN_START';
+
+create index idx_harness_entry_turn_end_start
+    on harness_entry ((payload #>> '{turnStartEntryId}'), session_id)
+    where entry_type = 'TURN_END';
+
+comment on index idx_harness_entry_turn_actor is '定位 Actor 的 TURN_START 活动，并按 Thread 归属倒序查找回合';
+comment on index idx_harness_entry_turn_end_start is '按 TURN_START 关联 TURN_END 结局';
 comment on index uk_harness_entry_single_root is '每个 Session 至多一个 ROOT Entry';
 comment on index idx_harness_entry_parent is 'parent 回溯与同 Session 树遍历索引';
 comment on index idx_harness_entry_session_seq is 'Session 内按创建顺序读取与 keyset 分页索引';
@@ -620,6 +630,12 @@ create index idx_harness_thread_command_stop_request
     where stop_request_id is not null;
 
 comment on index idx_harness_thread_command_stop_request is 'Stop 幂等键：(thread_id, stop_request_id) 按 sequence 升序汇总被该 stopRequestId 取消的 Command';
+
+create index idx_harness_thread_command_actor
+    on harness_thread_command ((payload #>> '{identity,actorId}'))
+    where cancelled_at is null;
+
+comment on index idx_harness_thread_command_actor is '按持久回合身份定位 Actor 已接受且未取消的 Command 活动';
 
 create table harness_tool_invocation (
     id uuid primary key,

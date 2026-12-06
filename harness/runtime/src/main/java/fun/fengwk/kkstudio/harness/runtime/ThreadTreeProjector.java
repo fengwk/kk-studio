@@ -2,16 +2,8 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
-import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
-import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextProbe;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 
@@ -29,11 +21,11 @@ import java.util.UUID;
 final class ThreadTreeProjector {
 
   private final HarnessStore store;
-  private final DriverRegistry driverRegistry;
+  private final ThreadStatusReader statusReader;
 
-  ThreadTreeProjector(HarnessStore store, DriverRegistry driverRegistry) {
+  ThreadTreeProjector(HarnessStore store, ThreadStatusReader statusReader) {
     this.store = Objects.requireNonNull(store, "store");
-    this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
+    this.statusReader = Objects.requireNonNull(statusReader, "statusReader");
   }
 
   /** 目标 Thread 所属执行树；目标不存在抛 not-found，兄弟顺序为 {@code createdAt} 再 UUID。 */
@@ -53,44 +45,20 @@ final class ThreadTreeProjector {
   }
 
   private List<ThreadTreeNode> toNodes(HarnessStore.Transaction tx, List<ThreadState> threads) {
-    ThreadContextProbe probe = new ThreadContextProbe(driverRegistry);
     List<ThreadTreeNode> nodes = new ArrayList<>(threads.size());
     for (ThreadState thread : threads) {
-      nodes.add(toNode(tx, probe, thread));
+      var current = statusReader.read(tx, thread);
+      nodes.add(
+          new ThreadTreeNode(
+              thread,
+              current.entryState().baseSettings(),
+              current.runtimeStatus(),
+              ThreadSnapshot.evaluateOutcome(current.runtimeStatus(), current.entryState()),
+              tx.entries().loadPathMetrics(thread.headEntryId())));
     }
     nodes.sort(
         Comparator.comparing((ThreadTreeNode node) -> node.thread().createdAt())
             .thenComparing(node -> node.thread().id(), UuidOrder.COMPARATOR));
     return List.copyOf(nodes);
-  }
-
-  private static ThreadTreeNode toNode(
-      HarnessStore.Transaction tx, ThreadContextProbe probe, ThreadState thread) {
-    List<ThreadCommand> queued = tx.commands().listQueued(thread.id());
-    EntryCurrentState state = tx.entries().loadCurrent(thread.headEntryId());
-    EntryPathMetrics metrics = tx.entries().loadPathMetrics(thread.headEntryId());
-    int incompleteChildJoins = tx.joins().countIncompleteChildren(thread.id());
-    boolean unconsumedAppliedNotifications =
-        ThreadInputDemand.hasUnconsumedNotification(tx, thread);
-    ThreadContext context = probe.probe(tx, thread, state);
-    List<ExecutionExitFact> unconfirmed = tx.exits().loadUnconfirmed(thread.id());
-    boolean incompleteOwnerChild = tx.joins().hasIncompleteOwnerChild(thread.id());
-    ThreadRuntimeStatus status =
-        ThreadSnapshot.evaluateRuntimeStatus(
-            thread.executionControl(),
-            ThreadContext.liveStateOf(context),
-            state,
-            thread.id(),
-            queued,
-            unconsumedAppliedNotifications,
-            incompleteChildJoins,
-            incompleteOwnerChild,
-            !unconfirmed.isEmpty());
-    return new ThreadTreeNode(
-        thread,
-        state.baseSettings(),
-        status,
-        ThreadSnapshot.evaluateOutcome(status, state),
-        metrics);
   }
 }
