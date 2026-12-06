@@ -453,8 +453,11 @@ describe('ThreadPaneRenderer', () => {
       { path: { spaceId: 'space' } }, expect.anything())
 
     await user.click(await screen.findByRole('button', { name: '打开命令表' }))
-    await user.click(await screen.findByRole('option', { name: /^agent/i }))
+    const agentCommand = await screen.findByRole('option', { name: /^agent/i })
+    expect(agentCommand).toBeEnabled()
+    await user.click(agentCommand)
     const agentSelect = screen.getByRole('button', { name: '会话 Agent' })
+    expect(agentSelect).toBeEnabled()
     await user.click(agentSelect)
     expect(await screen.findByRole('option', { name: /Personal.*Builtin.*个人/ })).toBeInTheDocument()
     const localOption = await screen.findByRole('option', { name: /Local worker.*Local \/ shell.*共享/ })
@@ -476,6 +479,51 @@ describe('ThreadPaneRenderer', () => {
     })
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('原因：AGENT_UNAVAILABLE')
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('keep after conflict'))
+  })
+
+  it('disables /agent and an open picker when a turn starts, showing the running Agent instead of the draft', async () => {
+    const user = userEvent.setup()
+    vi.mocked(agentService.listAgents).mockResolvedValue([{
+      id: 'draft-agent', name: 'agent', driver: 'builtin', tools: [], skills: [], subagentIds: [],
+      launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+    }])
+    vi.spyOn(apiClient, 'request').mockResolvedValue([])
+    renderThreadPane()
+    expect(await screen.findByText(/agent · Builtin · 个人/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '打开命令表' }))
+    await user.click(screen.getByRole('option', { name: /^agent/i }))
+    await user.click(screen.getByRole('button', { name: '会话 Agent' }))
+    expect(screen.getByRole('option', { name: /agent · Builtin · 个人/ })).toBeVisible()
+
+    // Another pane starts a turn with a different Agent while this picker is open.
+    const base = idleThreadWithSentMessage()
+    const running: HarnessThreadSnapshotDTO = {
+      ...base, version: '2', activeTurnId: 'turn-running',
+      thread: { ...base.thread, version: '2', status: 'RUNNING',
+        branchSettings: { ...base.thread.branchSettings, agentName: 'Running Agent' } },
+    }
+    act(() => queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), running))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '会话 Agent' })).toBeDisabled())
+    const picker = screen.getByRole('button', { name: '会话 Agent' })
+    expect(picker).toHaveTextContent('Running Agent')
+    expect(picker).toHaveAccessibleDescription('Thread 空闲时可切换 Agent。')
+    expect(screen.queryByRole('option', { name: /agent · Builtin · 个人/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '打开命令表' }))
+    const command = screen.getByRole('option', { name: /^agent/i })
+    expect(command).toBeDisabled()
+    expect(command).toHaveTextContent('Thread 空闲时可切换 Agent。')
+  })
+
+  it('offers personal Agent settings when both Agent catalogs are empty', async () => {
+    vi.spyOn(apiClient, 'request').mockResolvedValue([])
+    renderThreadPane()
+
+    // A resolved empty catalog disables sending but offers a way to set up an Agent.
+    expect(await screen.findByRole('link', { name: '打开 Agent 设置' })).toHaveAttribute('href', '/settings/agents')
+    expect(screen.getByText('没有可用的 Agent。')).toBeVisible()
+    expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled()
   })
 
   it.each([undefined, false, true])('shows Local append and native question controls based on capability evidence (%s)', async (supported) => {

@@ -280,6 +280,7 @@ export async function runG2a({
     // The newly added member can enter the real session dialog, but owner assets are absent before sharing.
     let dialog = await openSessionDialog(memberPage)
     await dialog.getByText(/^(?:No Agents are available\.|没有可用的 Agent。)$/).waitFor({ state: 'visible' })
+    await dialog.getByRole('link', { name: /^(?:Open Agent settings|打开 Agent 设置)$/ }).waitFor({ state: 'visible' })
     await dialog.getByText(/^(?:No online environments are available\.|没有可用的在线环境。)$/).waitFor({ state: 'visible' })
     await dialog.getByRole('button', { name: SESSION_LABELS.cancel }).click()
     await dialog.waitFor({ state: 'detached', timeout: 5_000 })

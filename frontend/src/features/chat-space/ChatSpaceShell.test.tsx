@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
@@ -34,12 +35,12 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
     </div>,
     vscode: ({ target }) => <div data-testid={`vscode-${target.viewId}`}>VS Code view</div>,
   }
-  render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}>
+  render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
     <ChatSpaceShell userId={id(1)} space={space} spaces={spaces} selectSpace={selectSpace}
       goToSettings={vi.fn()} renderers={renderers} account={() => null} closeView={async () => true}
       environments={({ open }) => <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>}
       wrapPanes={content => content} link={{ search, consume }} />
-  </ApplicationEventProvider></QueryClientProvider>)
+  </MemoryRouter></ApplicationEventProvider></QueryClientProvider>)
   const socket = sockets.latest!
   act(() => {
     socket.open()
@@ -58,7 +59,10 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 beforeEach(() => { setLocale('en-US') })
 
 describe('ChatSpaceShell with ChatSpace data', () => {
-  it('validates persisted Canvas and VS Code pane target shapes', () => {
+  it('validates persisted empty, Canvas, and VS Code pane target shapes', () => {
+    // Unbound panes hold no draft identity; session creation uses the dialog instead.
+    expect(isPaneTarget({ kind: 'empty' })).toBe(true)
+    expect(isPaneTarget({ kind: 'draft', draftId: id(43) })).toBe(false)
     expect(isPaneTarget({ kind: 'canvas', canvasId, viewSlot: 0 })).toBe(true)
     expect(isPaneTarget({ kind: 'vscode', environmentId: id(40), viewId: id(41) })).toBe(true)
     expect(isPaneTarget({ kind: 'thread', threadId: id(42) })).toBe(true)

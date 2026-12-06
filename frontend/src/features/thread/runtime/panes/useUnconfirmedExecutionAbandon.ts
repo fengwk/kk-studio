@@ -6,7 +6,7 @@ import { ApiError, isConflictError } from '@/shared/api/client'
 import { harnessService } from '@/shared/api/harness-service'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
-import { useI18n } from '@/shared/i18n'
+import { useI18n, type TranslationKey } from '@/shared/i18n'
 import type {
   HarnessThreadSnapshotDTO,
   ThreadExecutionControl,
@@ -14,14 +14,16 @@ import type {
 
 type UnconfirmedExecution = HarnessThreadSnapshotDTO['unconfirmedExecutions'][number]
 
-function errorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message
+function abandonReasonMessageKey(reason?: string): TranslationKey {
+  switch (reason) {
+    case 'EXIT_ABANDON_NOT_APPLICABLE': return 'ai.runtime.unconfirmedExecutions.failedNotApplicable'
+    case 'RESOURCE_NOT_FOUND': return 'ai.runtime.unconfirmedExecutions.failedNotFound'
+    case 'STALE_VERSION': return 'ai.runtime.action.versionConflict'
+    case 'TURN_PLACEMENT_CHANGED':
+    case 'ASSET_OWNER_CHANGED':
+    case 'TURN_AUTHORIZATION_CHANGED': return 'ai.runtime.unconfirmedExecutions.failedAuthorizationChanged'
+    default: return 'shared.requestFailed'
   }
-  if (typeof error === 'string' && error.trim()) {
-    return error
-  }
-  return ''
 }
 
 function sameExecution(left: UnconfirmedExecution, right: UnconfirmedExecution): boolean {
@@ -98,7 +100,7 @@ export function useUnconfirmedExecutionAbandon({
       setTarget(null)
       const apiError = requestError instanceof ApiError ? requestError : undefined
       setError(t('ai.runtime.unconfirmedExecutions.failed', {
-        error: apiError?.reason ?? errorMessage(requestError),
+        error: t(abandonReasonMessageKey(apiError?.reason)),
       }))
       if (isConflictError(requestError) || apiError?.status === 403 || apiError?.status === 404) {
         await refreshFacts()
