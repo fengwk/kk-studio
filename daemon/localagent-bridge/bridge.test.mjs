@@ -9,7 +9,7 @@ import { frameWriter } from './output.mjs';
 
 const fixture = fileURLToPath(new URL('./dist/fixture.mjs', import.meta.url));
 
-async function run(t, input, nativeSessionId, onFrame) {
+async function run(t, input, nativeSessionId, onFrame, freshSessionInput) {
   const child = spawn(process.execPath, [fixture], { stdio: ['pipe', 'pipe', 'inherit'] });
   t.after(() => child.kill());
   const exited = new Promise((resolve, reject) => {
@@ -20,7 +20,7 @@ async function run(t, input, nativeSessionId, onFrame) {
   const send = command => child.stdin.write(`${JSON.stringify(command)}\n`);
   const frames = [];
   const streamEpoch = nativeSessionId ? 'resumed-epoch' : 'first-epoch';
-  send({ type: 'start', id: 1, streamEpoch, plan: { turnId: 'fixture-turn', cwd: process.cwd(), input, nativeSessionId } });
+  send({ type: 'start', id: 1, streamEpoch, plan: { turnId: 'fixture-turn', cwd: process.cwd(), input, nativeSessionId, freshSessionInput } });
   for await (const line of createInterface({ input: child.stdout })) {
     const frame = JSON.parse(line);
     frames.push(frame);
@@ -56,8 +56,17 @@ test('an abort gets a control acknowledgement and a separate native terminal eve
   assert.equal(frames.find(frame => frame.type === 'turn_ended')?.outcome.kind, 'aborted');
 });
 
-test('OAR observing a runtime exit does not fabricate native turn_ended', { timeout: 10000 }, async t => {
-  const frames = await run(t, 'exit-without-end');
+test('an unexpected resume ID falls back without sending the resume input', { timeout: 10000 }, async t => {
+  const frames = await run(t, 'resume', 'wrong-session-id', undefined, 'handoff');
+  assert.equal(text(frames), 'fixture:handoff:new');
+  assert.equal(frames.filter(frame => frame.type === 'session').length, 1);
+  assert.equal(frames.at(-1).type, 'turn_ended');
+});
+
+test('a native exit after prompt does not fall back or fabricate native turn_ended', { timeout: 10000 }, async t => {
+  const frames = await run(t, 'exit-without-end', 'saved-session', undefined, 'handoff');
+  assert.equal(text(frames), 'fixture:exit-without-end:saved-session');
+  assert.equal(frames.filter(frame => frame.type === 'session').length, 1);
   assert.equal(frames.at(-1).type, 'error');
   assert.equal(frames.at(-1).code, 'no_turn_end');
   assert(!frames.some(frame => frame.type === 'turn_ended'));

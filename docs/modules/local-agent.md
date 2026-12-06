@@ -14,6 +14,8 @@ Agent-turn 流的 ACK 表示 Studio 已提交这一事件对应的 Entry、状�
 
 挂起的原生问题对原 Actor 显示在会话待办和全局待办，按 `LOCAL_QUESTION` 区别于工具问卷。支持普通回答和拒答；要求保密的问卷只提供拒答，不把秘密写入执行 journal。也可通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。读写都复核冻结 Actor 和当前授权。Stop 后不再接受回答；已派出的操作仍须对账。未证实 steer 的追加由 Studio 排队，进程退出后才恢复收割。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
 
-原生历史绑定只从成功且已确认退出的回合建立；Stop 清除绑定。接纳时从本节点的 READY Daemon 读取可用的运行时版本，作为有效配置指纹的一部分。版本探测只证明 CLI 可用，不证明某个原生历史仍可恢复。缺少可恢复性证据时，新开会话并注入 reminder，不传旧原生会话 ID。Daemon 端的安全模型、打包路径和调试入口见 [Daemon](daemon.md)。
+原生历史绑定只从成功且已确认退出的回合建立；Stop 清除绑定。接纳时从本节点的 READY Daemon 读取可用的运行时版本，作为有效配置指纹的一部分。线程、Actor、Agent、Environment、cwd、runtime、有效配置指纹和接纳前的历史 head 全部相符时，Daemon 在新的受管进程中尝试恢复旧会话 ID。只在输入投递前恢复失败时才回落到新会话；一旦开始投递，不会因此重发输入。新会话收到 reminder；存在既有历史时，`<handoff_context>` 附上可共享前缀的确定性摘要与受管 Temp `history.md` 绝对路径。Studio 在启动前准备这份文件，原生恢复成功时不注入交接正文。切回 Builtin 时，只回放共享历史，原生工具记录投影为文本摘要，不作为新的工具调用。
+
+Builtin 的 `task` 可委派冻结配置中获准的 Local 子 Agent。子执行继承 Actor、空间、Environment 和 cwd，有独立的执行 ID、原生会话和受管进程，占用宿主并发配额。Stop 和撤权沿执行树生效；确认子进程退出后，原 Join 向父工具调用交付一次结果。Daemon 端的安全模型、打包路径和调试入口见 [Daemon](daemon.md)。
 
 上级：[System](../system-design.md)。

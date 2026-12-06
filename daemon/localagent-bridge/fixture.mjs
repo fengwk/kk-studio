@@ -16,5 +16,5 @@ const runtime = scriptedRuntime({
 });
 serve(plan => runtime.session({ kind: 'available', via: 'bundled' }, {
   cwd: plan.cwd,
-  resume: plan.nativeSessionId,
+  resume: plan.nativeSessionId === 'wrong-session-id' ? 'unexpected-id' : plan.nativeSessionId,
 }));

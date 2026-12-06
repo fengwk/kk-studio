@@ -130,7 +130,7 @@ public class LocalQuestionService {
 
   private TurnIdentity activeIdentity(UUID threadId, UUID turnId) {
     return runtime
-        .findActiveTurn(threadId)
+        .findActiveThreadTurn(threadId)
         .filter(identity -> identity.turnId().equals(turnId))
         .orElseThrow(() -> inactive());
   }

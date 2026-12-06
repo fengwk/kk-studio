@@ -39,6 +39,11 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent.TextDelta;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
@@ -74,6 +79,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   @Autowired private RealtimeEventSource realtime;
   @Autowired private StudioNoiseKeys noise;
   @Autowired private ObjectMapper json;
+  @Autowired private StudioAccountService accounts;
+  @Autowired private AgentService agents;
   private final HttpClient http = HttpClient.newHttpClient();
 
   @Test
@@ -159,32 +166,72 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
       Files.createFile(cwd.resolve("fixture-missing-history"));
       String next = startAtHead(thread, agent);
-      question(root.thread(), next);
+      var fallbackQuestion = question(root.thread(), next);
       String fresh = localFact(next, "native_session_id");
       assertNotEquals(original, fresh);
       assertEquals(
           List.of(original, original), Files.readAllLines(cwd.resolve("fixture-resume-attempts")));
       assertEquals(
           List.of(original, original, fresh), Files.readAllLines(cwd.resolve("fixture-inputs")));
-      var stopped =
-          request(
-              thread + "/stop",
-              json.createObjectNode()
-                  .put("turnId", next)
-                  .put("stopRequestId", UUID.randomUUID().toString())
-                  .put(
-                      "expectedVersion",
-                      request(thread, null, null, 200).required("version").asString())
-                  .toString(),
-              null,
-              202);
-      assertEquals("STOPPED", stopped.required("status").asString());
-      await(
-          () -> "REMOTE_ACKNOWLEDGED".equals(exitState(next)) ? Boolean.TRUE : null,
-          "confirmed exit after Stop");
-      assertEquals("CANCELLED", localFact(next, "terminal_status"));
+      answerAndWait(thread, next, fallbackQuestion);
       Files.delete(cwd.resolve("fixture-missing-history"));
-      assertDelegation(actor, environment, cwd, agent);
+      Files.createFile(cwd.resolve("fixture-expect-handoff"));
+      var member = createMember();
+      share(root.space(), actor, member.id(), environment, UUID.fromString(agent));
+      String otherCookie = member.cookie();
+      String newActorTurn =
+          start(
+              thread,
+              agent,
+              request(thread, null, null, 200)
+                  .required("thread")
+                  .required("headEntryId")
+                  .asString(),
+              otherCookie);
+      var newActorQuestion = question(root.thread(), newActorTurn, otherCookie);
+      String newActorSession = localFact(newActorTurn, "native_session_id");
+      assertNotEquals(fresh, newActorSession);
+      assertEquals(
+          List.of(original, original), Files.readAllLines(cwd.resolve("fixture-resume-attempts")));
+      assertEquals(
+          List.of(original, original, fresh, newActorSession),
+          Files.readAllLines(cwd.resolve("fixture-inputs")));
+      answerAndWait(thread, newActorTurn, newActorQuestion, otherCookie);
+      Files.delete(cwd.resolve("fixture-expect-handoff"));
+      var builtinAgent = createBuiltinAgent(agent);
+      String builtin = builtinAgent.required("id").asString();
+      startAtHead(thread, builtin);
+      await(
+          () ->
+              request(thread, null, null, 200).toString().contains("shared Local history only")
+                  ? Boolean.TRUE
+                  : null,
+          "Builtin read only shareable Local history");
+
+      String stopTurn = startAtHead(thread, agent);
+      question(root.thread(), stopTurn);
+      stop(thread, stopTurn);
+      assertCancelledAndExited(stopTurn);
+      assertDelegation(actor, member, environment, cwd, builtin, agent);
+
+      var stopParent = place(actor, environment, cwd);
+      String stopRoot = "/api/harness/threads/" + stopParent.thread();
+      String stopParentTurn = start(stopRoot, builtin, stopParent.head().toString());
+      String stoppedChild = delegatedQuestion(stopParent).required("turnId").asString();
+      stop(stopRoot, stopParentTurn);
+      assertCancelledAndExited(stoppedChild);
+
+      var revokeParent = place(actor, environment, cwd);
+      start(
+          "/api/harness/threads/" + revokeParent.thread(), builtin, revokeParent.head().toString());
+      String revokedChild = delegatedQuestion(revokeParent).required("turnId").asString();
+      var update = new AgentUpdateDTO();
+      update.setExpectedVersion(builtinAgent.required("version").asLong());
+      update.setDriver("builtin");
+      update.setDefaultModelId(UUID.fromString(builtinAgent.required("defaultModelId").asString()));
+      update.setTools(List.of("task"));
+      agents.updateAgent(actor, "builtin-fixture", update);
+      assertCancelledAndExited(revokedChild);
     } finally {
       workers.stop();
       daemon.destroy();
@@ -195,8 +242,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     }
   }
 
-  private void assertDelegation(UUID actor, UUID environment, Path cwd, String localAgent)
-      throws Exception {
+  private JsonNode createBuiltinAgent(String localAgent) throws Exception {
     request(
         "/api/platform/providers",
         """
@@ -209,50 +255,40 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                 "/api/platform/models",
                 """
         {"type":"MODEL","providerName":"local-chain-model","name":"local-chain-model","modelId":"fixture",
-        "config":{"limit":{"context":128000,"output":4096},"abilities":{"tools":true,"reasoning":false,"inputModalities":["TEXT"]},
+        "config":{"limit":{"context":128000,"output":4096},"abilities":{"tools":true,"reasoning":false,"midConversationSystemMessages":false,"messageLevelEffort":false,"inputModalities":["TEXT"]},
         "pricing":null,"defaultVariant":"default","variants":[{"id":"default","promptCacheRetention":"NONE"}]}}
         """,
                 null,
                 201)
             .required("id")
             .asString();
-    var builtin =
-        request(
-                "/api/platform/agents",
-                """
-        {"name":"builtin-fixture","driver":"builtin","defaultModelId":"%s","tools":[],"skills":[],"subagentIds":["%s"],"launchArgs":[]}
+    return request(
+        "/api/platform/agents",
         """
-                    .formatted(model, localAgent),
-                null,
-                201)
-            .required("id")
-            .asString();
-    var parent = place(actor, environment, cwd);
+        {"name":"builtin-fixture","driver":"builtin","defaultModelId":"%s","tools":["task"],"skills":[],"subagentIds":["%s"],"launchArgs":[]}
+        """
+            .formatted(model, localAgent),
+        null,
+        201);
+  }
+
+  private void assertDelegation(
+      UUID owner, Member member, UUID environment, Path cwd, String builtin, String local)
+      throws Exception {
+    var parent = place(owner, environment, cwd);
+    share(parent.space(), owner, member.id(), environment, UUID.fromString(builtin));
     String parentThread = "/api/harness/threads/" + parent.thread();
-    String parentTurn = start(parentThread, builtin, parent.head().toString());
-    var pending =
-        await(
-            () -> {
-              for (var item :
-                  request(
-                          "/api/harness/interactions?rootThreadId=" + parent.thread(),
-                          null,
-                          null,
-                          200)
-                      .required("items")) {
-                if ("LOCAL_QUESTION".equals(item.path("type").asString())) {
-                  return item;
-                }
-              }
-              return null;
-            },
-            "delegated Local question");
+    String head = parent.head().toString();
+    requestStart(parentThread, local, head, member.cookie(), 404);
+    String parentTurn = start(parentThread, builtin, head, member.cookie());
+    var pending = delegatedQuestion(parent, member.cookie());
     String childThreadId = pending.required("threadId").asString();
     String childTurn = pending.required("turnId").asString();
     assertNotEquals(parent.thread().toString(), childThreadId);
     assertNotEquals(parentTurn, childTurn);
     String childThread = "/api/harness/threads/" + childThreadId;
-    answerAndWait(childThread, childTurn, pending);
+    answerAndWait(childThread, childTurn, pending, member.cookie());
+    assertFalse(localFact(childTurn, "native_session_id").isBlank());
     await(
         () ->
             request(parentThread, null, null, 200).toString().contains("joined Local child")
@@ -265,13 +301,65 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             """
         select count(*) from harness_thread_join j
         join local_turn_execution l on l.thread_id = j.child_thread_id
+        join harness_entry e on e.id = l.turn_start_entry_id
         where j.parent_thread_id = ? and j.child_thread_id = ? and j.delivery = 'SETTLE_TOOL_RESULT'
           and j.final_answer_entry_id is not null and l.environment_id = ?
+          and e.payload #>> '{identity,actorId}' = ?
+          and e.payload #>> '{identity,placement,cwd}' = ?
         """,
             Integer.class,
             parent.thread(),
             UUID.fromString(childThreadId),
-            environment));
+            environment,
+            member.id().toString(),
+            cwd.toString()));
+  }
+
+  private JsonNode delegatedQuestion(Root parent) throws Exception {
+    return delegatedQuestion(parent, adminCookieHeader());
+  }
+
+  private JsonNode delegatedQuestion(Root parent, String cookie) throws Exception {
+    return await(
+        () -> {
+          for (var item :
+              request(
+                      "/api/harness/interactions?rootThreadId=" + parent.thread(),
+                      null,
+                      null,
+                      200,
+                      cookie)
+                  .required("items")) {
+            if ("LOCAL_QUESTION".equals(item.path("type").asString())) {
+              return item;
+            }
+          }
+          return null;
+        },
+        "delegated Local question");
+  }
+
+  private void stop(String thread, String turn) throws Exception {
+    var stopped =
+        request(
+            thread + "/stop",
+            json.createObjectNode()
+                .put("turnId", turn)
+                .put("stopRequestId", UUID.randomUUID().toString())
+                .put(
+                    "expectedVersion",
+                    request(thread, null, null, 200).required("version").asString())
+                .toString(),
+            null,
+            202);
+    assertEquals("STOPPED", stopped.required("status").asString());
+  }
+
+  private void assertCancelledAndExited(String turn) throws Exception {
+    await(
+        () -> "REMOTE_ACKNOWLEDGED".equals(exitState(turn)) ? Boolean.TRUE : null,
+        "confirmed exit after cancellation");
+    assertEquals("CANCELLED", localFact(turn, "terminal_status"));
   }
 
   private String startAtHead(String thread, String agent) throws Exception {
@@ -282,6 +370,11 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   }
 
   private void answerAndWait(String thread, String turn, JsonNode question) throws Exception {
+    answerAndWait(thread, turn, question, adminCookieHeader());
+  }
+
+  private void answerAndWait(String thread, String turn, JsonNode question, String cookie)
+      throws Exception {
     request(
         thread + "/local-turns/" + turn + "/question",
         json.createObjectNode()
@@ -293,7 +386,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     "{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"))
             .toString(),
         null,
-        200);
+        200,
+        cookie);
     await(
         () -> "REMOTE_ACKNOWLEDGED".equals(exitState(turn)) ? Boolean.TRUE : null,
         "confirmed exit after answer");
@@ -313,23 +407,35 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   }
 
   private String start(String thread, String agent, String head) throws Exception {
+    return start(thread, agent, head, adminCookieHeader());
+  }
+
+  private String start(String thread, String agent, String head, String cookie) throws Exception {
+    return requestStart(thread, agent, head, cookie, 200).required("turnId").asString();
+  }
+
+  private JsonNode requestStart(String thread, String agent, String head, String cookie, int status)
+      throws Exception {
     return request(
-            thread + "/turns",
-            """
+        thread + "/turns",
+        """
         {"agentId":"%s","expectedHeadEntryId":"%s","contents":[{"type":"TEXT","text":"fixture input"}]}
         """
-                .formatted(agent, head),
-            UUID.randomUUID().toString(),
-            200)
-        .required("turnId")
-        .asString();
+            .formatted(agent, head),
+        UUID.randomUUID().toString(),
+        status,
+        cookie);
   }
 
   private JsonNode question(UUID thread, String turn) throws Exception {
+    return question(thread, turn, adminCookieHeader());
+  }
+
+  private JsonNode question(UUID thread, String turn, String cookie) throws Exception {
     return await(
         () -> {
           for (var item :
-              request("/api/harness/interactions?rootThreadId=" + thread, null, null, 200)
+              request("/api/harness/interactions?rootThreadId=" + thread, null, null, 200, cookie)
                   .required("items")) {
             if ("LOCAL_QUESTION".equals(item.path("type").asString())
                 && turn.equals(item.path("turnId").asString())) {
@@ -411,7 +517,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         actor,
         environment,
         cwd.toString());
-    return new Root(thread, head);
+    return new Root(thread, head, space);
   }
 
   private Process launchDaemon(Path repo, Path files, UUID environment, String token, Path log)
@@ -460,7 +566,16 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   }
 
   private JsonNode request(String route, String body, String key, int status) throws Exception {
-    var request = adminRequest(URI.create(origin() + route)).timeout(Duration.ofSeconds(10));
+    return request(route, body, key, status, adminCookieHeader());
+  }
+
+  private JsonNode request(String route, String body, String key, int status, String cookie)
+      throws Exception {
+    var request =
+        HttpRequest.newBuilder(URI.create(origin() + route))
+            .header("Origin", origin())
+            .header("Cookie", cookie)
+            .timeout(Duration.ofSeconds(10));
     if (body == null) {
       request.GET();
     } else {
@@ -506,7 +621,36 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     T get() throws Exception;
   }
 
-  private record Root(UUID thread, UUID head) {}
+  private Member createMember() {
+    String fixturePassword = UUID.randomUUID().toString();
+    UUID user = accounts.create("local-fixture-member", fixturePassword, StudioRole.USER).id();
+    return new Member(
+        user,
+        StudioBrowserSession.COOKIE
+            + "="
+            + accounts.login("local-fixture-member", fixturePassword).token());
+  }
+
+  private void share(UUID space, UUID owner, UUID user, UUID environment, UUID agent) {
+    jdbc.update(
+        "insert into chat_space_member(chat_space_id,user_id,role) values (?,?,'MEMBER')",
+        space,
+        user);
+    jdbc.update(
+        "insert into chat_space_environment(chat_space_id,environment_id,shared_by_user_id) values (?,?,?)",
+        space,
+        environment,
+        owner);
+    jdbc.update(
+        "insert into chat_space_agent(chat_space_id,agent_id,shared_by_user_id) values (?,?,?)",
+        space,
+        agent,
+        owner);
+  }
+
+  private record Member(UUID id, String cookie) {}
+
+  private record Root(UUID thread, UUID head, UUID space) {}
 
   static class FakeModelConfiguration {
     @Bean
@@ -524,7 +668,23 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                   .toList();
           ProviderResponse response;
           var usage = new ModelUsage(1, 2, 0, 0, Map.of(), 0L, 3L);
-          if (results.isEmpty()) {
+          String history = messages.toString();
+          if (history.contains("Native tool operations: 1")) {
+            assertFalse(history.contains("private-native-argument"));
+            assertFalse(history.contains("native-call"));
+            assertFalse(history.contains("<handoff_context>"));
+            assertTrue(results.isEmpty());
+            response =
+                new ProviderResponse(
+                    "shared Local history only",
+                    null,
+                    List.of(),
+                    GenerationStopReason.COMPLETE,
+                    usage,
+                    null,
+                    null,
+                    null);
+          } else if (results.isEmpty()) {
             response =
                 new ProviderResponse(
                     null,
@@ -541,7 +701,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     null);
           } else {
             assertEquals(1, results.size());
-            assertFalse(results.getFirst().error());
+            assertFalse(results.getFirst().error(), results.getFirst()::toString);
             assertTrue(results.getFirst().contents().toString().contains("fixture text"));
             response =
                 new ProviderResponse(

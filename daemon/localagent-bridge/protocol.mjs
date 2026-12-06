@@ -51,17 +51,20 @@ export function serve(open) {
     try {
       try {
         session = await open(plan);
+        if (plan.nativeSessionId && session.id !== plan.nativeSessionId) {
+          throw new Error('runtime did not reopen the requested native session');
+        }
       } catch (error) {
         // A failed open never reached prompt(). Keep fallback inside this same
         // supervised launch and never retry a failure during/after prompt().
         if (ending || command.type !== 'start' || !plan.nativeSessionId || !plan.freshSessionInput) throw error;
+        await session?.dispose();
+        session = undefined;
+        if (ending) return;
         input = plan.freshSessionInput;
         session = await open({ ...plan, nativeSessionId: undefined, input });
       }
       if (ending) return;
-      if (plan.nativeSessionId && input === plan.input && session.id !== plan.nativeSessionId) {
-        throw new Error('runtime did not reopen the requested native session');
-      }
       emit('session', { nativeSessionId: session.id, capabilities: {
         answer: typeof session.answerQuestion === 'function',
         steer: typeof session.steer === 'function' && command.type === 'start',
