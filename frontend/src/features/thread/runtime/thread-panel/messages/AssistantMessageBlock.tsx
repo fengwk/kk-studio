@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { ThinkingBlock } from '@/features/thread/runtime/thread-panel/messages/ThinkingBlock'
+import { LocalHistorySummaryBlock } from '@/features/thread/runtime/thread-panel/messages/LocalHistorySummaryBlock'
 import { normalizeThinkingText } from '@/features/thread/runtime/thread-panel/messages/thinking-text'
 import type { TextDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { CopyButton } from '@/shared/ui/markdown/CodeBlock'
@@ -63,6 +64,7 @@ export const AssistantMessageBlock = memo(function AssistantMessageBlock({
           <div className="thread-block-body">{t('ai.runtime.message.assistantFailed')}</div>
         </section>
       ) : null}
+      {message.localHistory ? <LocalHistorySummaryBlock summary={message.localHistory} /> : null}
     </div>
   )
 }, (prev, next) => {
@@ -74,5 +76,6 @@ export const AssistantMessageBlock = memo(function AssistantMessageBlock({
     && a.text === b.text
     && a.thinking === b.thinking
     && a.aborted === b.aborted
+    && a.localHistory === b.localHistory
   )
 })

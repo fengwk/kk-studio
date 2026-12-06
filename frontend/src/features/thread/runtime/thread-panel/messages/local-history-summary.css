@@ -1,0 +1,122 @@
+.thread-local-history {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-2);
+}
+
+.thread-local-history-context {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.thread-local-history-tools {
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.thread-local-history-heading,
+.thread-local-history-item-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.thread-local-history-heading {
+  margin: 0 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.thread-local-history-heading svg {
+  width: 1em;
+  height: 1em;
+  flex: 0 0 auto;
+}
+
+.thread-local-history-list {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thread-local-history-item {
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.thread-local-history-item-heading strong {
+  min-width: 0;
+  color: var(--fg);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.thread-local-history-status {
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--stage-dot);
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.thread-local-history-status.status-failed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.thread-local-history-status.status-running {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.thread-local-history-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-1) 0 0;
+}
+
+.thread-local-history-detail {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.thread-local-history-detail dd {
+  margin: 0;
+  color: var(--fg);
+}
+
+.thread-local-history-more {
+  margin: var(--space-2) 0 0;
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

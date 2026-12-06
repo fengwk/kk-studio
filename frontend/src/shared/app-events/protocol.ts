@@ -63,6 +63,9 @@ import {
   EXECUTION_EXIT_KIND_VALUES,
   GENERATION_STATUS_VALUES,
   HARNESS_AGENT_MESSAGE_CONTENT_TYPE_VALUES,
+  LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES,
+  LOCAL_HISTORY_SUMMARY_STATUS_VALUES,
+  LOCAL_HISTORY_SUMMARY_TOOL_VALUES,
   THREAD_COMMAND_STATE_VALUES,
   THREAD_COMMAND_TYPE_VALUES,
   THREAD_EXECUTION_CONTROL_VALUES,
@@ -718,10 +721,14 @@ function isThreadDTO(value: unknown, threadId: string, version: string): boolean
 }
 
 function isThreadSnapshotEntry(value: unknown): boolean {
-  return hasExactFields(value, [
-    'entryId', 'sessionId', 'parentEntryId', 'entryType', 'payload', 'createdAt', 'usageCost',
-  ])
-    && isRecord(value)
+  if (!isRecord(value)) {
+    return false
+  }
+  const fields = ['entryId', 'sessionId', 'parentEntryId', 'entryType', 'payload', 'createdAt', 'usageCost']
+  if (Object.hasOwn(value, 'localHistory')) {
+    fields.push('localHistory')
+  }
+  return hasExactFields(value, fields)
     && isCanonicalUuid(value.entryId)
     && isCanonicalUuid(value.sessionId)
     && (value.parentEntryId === null || isCanonicalUuid(value.parentEntryId))
@@ -732,6 +739,37 @@ function isThreadSnapshotEntry(value: unknown): boolean {
         && isRecord(value.usageCost)
         && typeof value.usageCost.currency === 'string'
         && typeof value.usageCost.amount === 'string'))
+    && (!Object.hasOwn(value, 'localHistory') || value.localHistory === null || isLocalHistorySummary(value.localHistory))
+}
+
+function isLocalHistorySummary(value: unknown): boolean {
+  if (!isRecord(value) || !hasExactFields(value, ['sharedContextInjected', 'nativeToolCallCount', 'nativeTools'])
+    || typeof value.sharedContextInjected !== 'boolean'
+    || !Number.isSafeInteger(value.nativeToolCallCount)
+    || Number(value.nativeToolCallCount) < 0
+    || Number(value.nativeToolCallCount) > 2147483647
+    || !Array.isArray(value.nativeTools) || value.nativeTools.length > 16) {
+    return false
+  }
+  if (value.sharedContextInjected) {
+    if (value.nativeToolCallCount !== 0 || value.nativeTools.length !== 0) {
+      return false
+    }
+  } else if (Number(value.nativeToolCallCount) <= 0
+    || value.nativeTools.length !== Math.min(Number(value.nativeToolCallCount), 16)) {
+    return false
+  }
+  return value.nativeTools.every((tool: unknown) => isRecord(tool)
+    && hasExactFields(tool, ['toolName', 'inputSummary', 'outputSummary', 'status', 'exitCode', 'fileChangeCount'])
+    && LOCAL_HISTORY_SUMMARY_TOOL_VALUES.includes(tool.toolName as (typeof LOCAL_HISTORY_SUMMARY_TOOL_VALUES)[number])
+    && LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES.includes(tool.inputSummary as (typeof LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES)[number])
+    && LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES.includes(tool.outputSummary as (typeof LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES)[number])
+    && LOCAL_HISTORY_SUMMARY_STATUS_VALUES.includes(tool.status as (typeof LOCAL_HISTORY_SUMMARY_STATUS_VALUES)[number])
+    && (tool.exitCode === null || (Number.isSafeInteger(tool.exitCode)
+      && Number(tool.exitCode) >= -2147483648 && Number(tool.exitCode) <= 2147483647))
+    && Number.isSafeInteger(tool.fileChangeCount)
+    && Number(tool.fileChangeCount) >= 0
+    && Number(tool.fileChangeCount) <= 2147483647)
 }
 
 function isThreadCommand(value: unknown): boolean {

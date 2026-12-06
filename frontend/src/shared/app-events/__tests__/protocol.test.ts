@@ -70,6 +70,69 @@ it('decodes the Local runtime capability update and rejects a non-boolean capabi
   }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
 })
 
+it('decodes HTTP/WS entry localHistory summaries and rejects malformed summaries', () => {
+  const localHistory = {
+    sharedContextInjected: false,
+    nativeToolCallCount: 1,
+    nativeTools: [{
+      toolName: 'SHELL', inputSummary: 'RECORDED', outputSummary: 'EMPTY',
+      status: 'FAILED', exitCode: 127, fileChangeCount: 0,
+    }],
+  }
+  const entry = {
+    entryId: HEAD_ID, sessionId: SESSION_ID, parentEntryId: null, entryType: 'MESSAGE',
+    payload: { role: 'assistant' }, localHistory, createdAt: 0, usageCost: null,
+  }
+  const frame = {
+    type: 'event', resource: threadResource, name: 'snapshot',
+    data: { ...threadSnapshot(), entries: [entry] },
+  }
+  expect(decodeServerMessage(JSON.stringify(frame))).toEqual(frame)
+  const contextFrame = {
+    ...frame,
+    data: { ...frame.data, entries: [{ ...entry, localHistory: {
+      sharedContextInjected: true, nativeToolCallCount: 0, nativeTools: [],
+    } }] },
+  }
+  expect(decodeServerMessage(JSON.stringify(contextFrame))).toEqual(contextFrame)
+  const cappedFrame = {
+    ...frame,
+    data: { ...frame.data, entries: [{ ...entry, localHistory: {
+      ...localHistory, nativeToolCallCount: 17,
+      nativeTools: Array.from({ length: 16 }, () => localHistory.nativeTools[0]),
+    } }] },
+  }
+  expect(decodeServerMessage(JSON.stringify(cappedFrame))).toEqual(cappedFrame)
+
+  for (const optionalValue of [undefined, null]) {
+    const optionalEntry: Record<string, unknown> = { ...entry }
+    if (optionalValue === null) {
+      optionalEntry.localHistory = null
+    } else {
+      delete optionalEntry.localHistory
+    }
+    const optionalFrame = { ...frame, data: { ...frame.data, entries: [optionalEntry] } }
+    expect(decodeServerMessage(JSON.stringify(optionalFrame))).toEqual(optionalFrame)
+  }
+
+  const invalidSummaries = [
+    { ...localHistory, nativeToolCallCount: 0 },
+    { ...localHistory, sharedContextInjected: true },
+    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], toolName: 'UNKNOWN' }] },
+    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], inputSummary: 'UNKNOWN' }] },
+    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], status: 'UNKNOWN_STATUS' }] },
+    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], exitCode: '127' }] },
+    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], fileChangeCount: -1 }] },
+    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], extra: true }] },
+  ]
+  for (const invalidSummary of invalidSummaries) {
+    const invalidFrame = { ...frame, data: { ...frame.data, entries: [{ ...entry, localHistory: invalidSummary }] } }
+    expect(decodeServerMessage(JSON.stringify(invalidFrame))).toEqual(
+      invalidPayload(threadResource, 'thread', 'snapshot'),
+    )
+  }
+})
+
 describe('encodeClientMessage', () => {
   it('encodes Thread catch-up cursors and preserves other resource subscribe frames', () => {
     expect(JSON.parse(encodeClientMessage({

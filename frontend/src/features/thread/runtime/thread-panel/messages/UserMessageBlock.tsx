@@ -1,5 +1,6 @@
 import type { TextDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { ResourceAttachmentChip } from '@/features/thread/runtime/thread-panel/messages/ResourceAttachmentChip'
+import { LocalHistorySummaryBlock } from '@/features/thread/runtime/thread-panel/messages/LocalHistorySummaryBlock'
 import { TempAttachmentChip } from './TempAttachmentChip'
 import './resource-attachments.css'
 
@@ -18,6 +19,7 @@ export function UserMessageBlock({ message }: { message: TextDialogueMessage }) 
           </div>
         ),
       )}
+      {message.localHistory ? <LocalHistorySummaryBlock summary={message.localHistory} /> : null}
     </section>
   )
 }
