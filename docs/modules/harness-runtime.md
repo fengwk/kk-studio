@@ -27,7 +27,7 @@ Join                         一次子执行委派的票据，只记凭据与冻
 
 每个控制操作在**一个** [`HarnessStore.Transaction`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/store/HarnessStore.java) 内完成全部写入并原子提交；手工压缩也只用一个短事务（锁内复验、同步 resolve、提交）。查询同样走 Store 事务，快照查询会加锁。Stop 的本地取消登记在 `afterCommit` 上，只在物理事务真正提交后执行，外层回滚即不取消，取消失败也不回滚已提交的事实。
 
-平台撤权先锁定上层资格，再调用 `stopRevokedTurns`。Harness 在执行根锁内匹配当前或已接受但未开轮的冻结授权。命中委派子回合时只停止其派生子树；父回合仅在自己的授权也失效时停止。Stop 取消排队输入、清理调度 Work 并保存回执。系统停止不冒充原 Actor，历史以 `TURN_END(STOPPED, reason=ACCESS_REVOKED)` 标记；用户 Stop 仍记录 `reason=USER_STOP`。
+平台撤权先锁定上层资格，再在撤权事务内批量查询相关会话的 `USER` 执行根（查询不锁领域行），与相关插件任务根一起交给 `stopRevokedTurns`。Harness 在执行根锁内匹配当前或已接受但未开轮的冻结授权。命中委派子回合时只停止其派生子树；父回合仅在自己的授权也失效时停止。Stop 取消排队输入、清理调度 Work 并保存回执。系统停止不冒充原 Actor，历史以 `TURN_END(STOPPED, reason=ACCESS_REVOKED)` 标记；用户 Stop 仍记录 `reason=USER_STOP`。
 
 尚无真实退出证据的代次按退出账本的 `turn_start_entry_id` 匹配原回合，而不是当前 head。撤权事务可以只给旧代次或某个远端操作记下 Stop 意图，不改写已关闭回合，也不停止下一回合。Local Worker 读取该意图后禁止启动或回答，仍可挂接、请求 Abort 和记录真实退出。重新授权只能准入新执行，不能使被撤权的代次、句柄或 relay 票据恢复。
 

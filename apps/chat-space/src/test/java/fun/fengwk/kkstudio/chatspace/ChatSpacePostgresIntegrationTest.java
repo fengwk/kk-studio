@@ -124,6 +124,8 @@ import java.sql.DriverManager;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -1294,10 +1296,11 @@ class ChatSpacePostgresIntegrationTest {
     long reordered =
         directory.moveGroup(owner, space, second.group().id(), null, 0, child.treeVersion());
     assertEquals(
-        List.of(second.group().id(), first.group().id()),
+        List.of(
+            new ChatSpaceDirectory.Group(second.group().id(), null, "Second", 0),
+            new ChatSpaceDirectory.Group(first.group().id(), null, "First", 1)),
         directory.list(member, space).groups().stream()
             .filter(group -> group.parentId() == null)
-            .map(ChatSpaceDirectory.Group::id)
             .toList());
 
     UUID session = UUID.randomUUID();
@@ -1326,6 +1329,83 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         original, access.visiblePlacement(member, ItemKind.SESSION, session).orElseThrow());
     assertEquals(moved, directory.list(member, space).treeVersion());
+
+    directory.moveGroup(owner, space, second.group().id(), first.group().id(), 1, moved);
+    assertEquals(
+        List.of(
+            new ChatSpaceDirectory.Group(first.group().id(), null, "First", 0),
+            new ChatSpaceDirectory.Group(child.group().id(), first.group().id(), "Child", 0),
+            new ChatSpaceDirectory.Group(second.group().id(), first.group().id(), "Second", 1)),
+        directory.list(member, space).groups());
+  }
+
+  /** Dragging to either end or across groups rewrites complete, zero-based sibling sequences. */
+  @Test
+  void directoryMovesItemsToEitherEndAndCompactsBothGroups() {
+    UUID owner = user("item-order-owner", false);
+    UUID space = spaces.create(owner, "Item order").id();
+    var group =
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Group", 0));
+    UUID groupId = group.group().id();
+    var canvases = context.getBean(ChatSpaceCanvases.class);
+    var first =
+        canvases.create(
+            owner,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceCanvases.CreateRequest(null, "First", group.treeVersion()));
+    var second =
+        canvases.create(
+            owner,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceCanvases.CreateRequest(null, "Second", first.treeVersion()));
+    var third =
+        canvases.create(
+            owner,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceCanvases.CreateRequest(null, "Third", second.treeVersion()));
+    var destination =
+        canvases.create(
+            owner,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceCanvases.CreateRequest(groupId, "Destination", third.treeVersion()));
+    UUID a = first.canvasId();
+    UUID b = second.canvasId();
+    UUID c = third.canvasId();
+    UUID d = destination.canvasId();
+
+    long head = directory.moveItem(owner, space, c, null, 0, destination.treeVersion());
+    assertEquals(
+        List.of(Map.entry(c, 0), Map.entry(a, 1), Map.entry(b, 2)),
+        itemPositions(directory.list(owner, space), null));
+    long tail = directory.moveItem(owner, space, c, null, 2, head);
+    assertEquals(
+        List.of(Map.entry(a, 0), Map.entry(b, 1), Map.entry(c, 2)),
+        itemPositions(directory.list(owner, space), null));
+
+    long moved = directory.moveItem(owner, space, a, groupId, 1, tail);
+    var tree = directory.list(owner, space);
+    assertEquals(tail + 1, moved);
+    assertEquals(moved, tree.treeVersion());
+    assertEquals(List.of(Map.entry(b, 0), Map.entry(c, 1)), itemPositions(tree, null));
+    assertEquals(List.of(Map.entry(d, 0), Map.entry(a, 1)), itemPositions(tree, groupId));
+
+    var stale =
+        assertThrows(
+            DomainException.class, () -> directory.moveItem(owner, space, a, null, 0, tail));
+    assertEquals(DomainErrorCode.VERSION_CONFLICT, stale.code());
+    assertEquals(tree, directory.list(owner, space));
+  }
+
+  private static List<Map.Entry<UUID, Integer>> itemPositions(
+      ChatSpaceDirectory.Directory tree, @Nullable UUID groupId) {
+    return tree.items().stream()
+        .filter(item -> Objects.equals(item.groupId(), groupId))
+        .map(item -> Map.entry(item.id(), item.position()))
+        .toList();
   }
 
   /** Rejected directory writes must preserve versions, paths, and existing Canvas placement. */
