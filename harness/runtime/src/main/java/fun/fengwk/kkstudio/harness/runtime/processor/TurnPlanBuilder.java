@@ -110,16 +110,28 @@ final class TurnPlanBuilder {
       boolean pendingNotificationInput) {
     List<ThreadCommand> consumedCommands = new ArrayList<>();
     UserMessageCommandPayload firstExplicitInput = null;
+    TurnIdentity notificationDispatch = null;
     for (ThreadCommand command : plannedCommands) {
       if (reason == TurnStartReason.INPUT
           && command.payload() instanceof UserMessageCommandPayload message
           && message.identity() != null) {
-        if (firstExplicitInput != null
-            && (firstExplicitInput.appendToTurnId() == null
-                || !firstExplicitInput.appendToTurnId().equals(message.appendToTurnId()))) {
+        if (notificationDispatch != null
+            || (firstExplicitInput != null
+                && (firstExplicitInput.appendToTurnId() == null
+                    || !firstExplicitInput.appendToTurnId().equals(message.appendToTurnId())))) {
           break;
         }
         firstExplicitInput = message;
+      } else if (reason == TurnStartReason.INPUT
+          && firstExplicitInput == null
+          && command.payload() instanceof NotificationCommandPayload notification
+          && notification.dispatchIdentity() != null) {
+        var dispatch = notification.dispatchIdentity();
+        if (notificationDispatch != null
+            && !notificationDispatch.turnId().equals(dispatch.turnId())) {
+          break;
+        }
+        notificationDispatch = dispatch;
       }
       if (isConsumed(reason, command)) {
         consumedCommands.add(command);
@@ -141,6 +153,17 @@ final class TurnPlanBuilder {
         if (command.payload() instanceof UserMessageCommandPayload message
             && message.identity() != null) {
           return message.identity();
+        }
+        if (command.payload() instanceof NotificationCommandPayload notification
+            && notification.dispatchIdentity() != null) {
+          var dispatch = notification.dispatchIdentity();
+          return new TurnIdentity(
+              notification.notificationId(),
+              dispatch.actorId(),
+              dispatch.agent(),
+              dispatch.placement(),
+              dispatch.authorizationSource(),
+              sourcePath.head().id());
         }
       }
     } else if (reason == TurnStartReason.CONTINUATION) {

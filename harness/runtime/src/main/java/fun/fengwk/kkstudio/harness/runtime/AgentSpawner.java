@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
@@ -101,9 +102,34 @@ public final class AgentSpawner {
     if (request.sameSessionBranch() != null) {
       return spawnSameSessionBranch(tx, request, preflight, userRequestedCompaction);
     }
+    var prepared = freezeNotificationDispatch(tx, request, preflight);
     return request.continuation() == null
-        ? spawnNew(tx, request, preflight)
-        : spawnOnExisting(tx, request, preflight, driverRegistry);
+        ? spawnNew(tx, request, prepared)
+        : spawnOnExisting(tx, request, prepared, driverRegistry);
+  }
+
+  private static AcceptancePreflight freezeNotificationDispatch(
+      HarnessStore.Transaction tx, SpawnRequest request, AcceptancePreflight preflight) {
+    if (request.delivery() != JoinDelivery.NOTIFY_PARENT) {
+      return preflight;
+    }
+    // Only a new acceptance calls preflight, after the locked parent head is validated.
+    return (session, commands, copiedEntries, settings) -> {
+      var parent = tx.threads().find(request.parentThreadId()).orElseThrow();
+      var dispatch = TurnAdmission.current(tx, parent);
+      return preflight.prepare(session, commands, copiedEntries, settings).stream()
+          .map(
+              command ->
+                  command.payload() instanceof UserMessageCommandPayload message
+                      ? command.withPayload(
+                          new UserMessageCommandPayload(
+                              message.message(),
+                              message.identity(),
+                              message.appendToTurnId(),
+                              dispatch))
+                      : command)
+          .toList();
+    };
   }
 
   private static AcceptedCommands spawnNew(

@@ -12,7 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -21,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
@@ -208,6 +211,69 @@ class TurnPlanTest {
     assertEquals(CustomMessagePayload.CORE_CONTRIBUTOR_ID, frozen.contributorId());
     assertEquals(CustomMessagePayload.CORE_CUSTOM_TYPE, frozen.customType());
     assertEquals(AgentMessage.user("runtime reminder"), frozen.message());
+  }
+
+  @Test
+  void notificationOnlyTurnUsesOriginalDispatchAndDefersOtherDispatches() {
+    var store = new InMemoryHarnessStore();
+    var baseline = seedBaseline(store);
+    var source = path(store, baseline.threadId());
+    var agent =
+        new TurnIdentity.AgentSnapshot(
+            TestIds.id(101), TestIds.id(102), "1", "fake", source.baseSettings(), "{}");
+    var original =
+        new TurnIdentity(
+            TestIds.id(103),
+            TestIds.id(104),
+            agent,
+            new TurnIdentity.Placement(TestIds.id(105), "/dispatch"),
+            "original-delegation",
+            source.head().id());
+    var other =
+        new TurnIdentity(
+            TestIds.id(106), TestIds.id(107), agent, null, "other-delegation", source.head().id());
+    var first = notification(store, baseline.threadId(), 108, original);
+    var sibling = notification(store, baseline.threadId(), 109, original);
+    var later = notification(store, baseline.threadId(), 110, other);
+
+    var plan =
+        new TurnPlanBuilder()
+            .build(
+                baseline.threadId(),
+                source,
+                TurnStartReason.INPUT,
+                List.of(first, sibling, later),
+                later.sequence(),
+                ids(7200),
+                NOW,
+                null,
+                false);
+
+    assertEquals(List.of(first, sibling), plan.consumedCommands());
+    assertEquals(sibling.sequence(), plan.cutoffSequence());
+    assertTrue(plan.hasDeferredUserMessages());
+    var start = (TurnStartPayload) plan.candidateEntries().getFirst().payload();
+    assertEquals(
+        new TurnIdentity(
+            TestIds.id(108),
+            original.actorId(),
+            original.agent(),
+            original.placement(),
+            original.authorizationSource(),
+            source.head().id()),
+        start.identity());
+  }
+
+  private static ThreadCommand notification(
+      InMemoryHarnessStore store, UUID threadId, long id, TurnIdentity dispatch) {
+    var payload =
+        new NotificationCommandPayload(
+            TestIds.id(id),
+            NotificationKind.SUBAGENT_RESULT,
+            TestIds.id(111),
+            AgentMessage.user("delegation result"),
+            dispatch);
+    return command(store, threadId, seedCommand(store, threadId, payload));
   }
 
   /** 确定性 id 分配器：planner 为 TURN_START 与每个冻结 Entry 各取一个新 id。 */

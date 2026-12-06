@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.api.command;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -10,12 +11,20 @@ import java.util.UUID;
 /**
  * 系统通知 command payload：{@link ThreadCommandType#NOTIFICATION}。
  *
- * <p>四个字段全部非空：稳定通知身份、通知类型、稳定来源 Thread 与 USER 角色的内容。command JSON 形态为 {@code
- * {notificationId,kind,sourceThreadId,message}}，与历史 payload 同形。普通 HTTP 客户端不允许提交该类型。
+ * <p>异步委派的结果可携带派发回合的冻结身份，仅供开轮使用，不进入历史通知正文。普通 HTTP 客户端不允许提交该类型。
  */
 public record NotificationCommandPayload(
-    UUID notificationId, NotificationKind kind, UUID sourceThreadId, AgentMessage message)
+    UUID notificationId,
+    NotificationKind kind,
+    UUID sourceThreadId,
+    AgentMessage message,
+    TurnIdentity dispatchIdentity)
     implements ThreadCommandPayload {
+
+  public NotificationCommandPayload(
+      UUID notificationId, NotificationKind kind, UUID sourceThreadId, AgentMessage message) {
+    this(notificationId, kind, sourceThreadId, message, null);
+  }
 
   public NotificationCommandPayload {
     notificationId = Objects.requireNonNull(notificationId, "notificationId");
