@@ -472,7 +472,7 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 | `--with-canvas-storage` | 打开附件存储用例的能力门槛，不隐含 `--real`。`real.image_input.*` 另需 `--real`，`tool.read_turn` 还需 `--with-tools`；L1 的 Session/Canvas Blob 契约不需要此开关；创建会话的用例仍需 READY Environment |
 | `--with-canvas-function` | 启用 fake Canvas Function，隐含 storage、rebuild 与 `KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true`；与 `--ui` 组合时同时启用 ChatSpace Canvas fake 链路 UI 用例，该用例在 UI 添加 `fake-image` 节点、编辑提示词并运行，验证保存与生成图片，不会提交付费 Function |
 | `--distributed` | 启停 [deploy/distributed](../../deploy/distributed) 双节点 mock topology，不与 `--real`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-*` 组合；`distributed.z0_browser_daemon_rtc` 是 API case 内的 Chromium 验收，不需要 `--ui`，需先安装 frontend 依赖和 Chromium |
-| `--ui` | 在 API 矩阵后执行 Playwright 工作台 UI 矩阵，截图并入同一 run |
+| `--ui` | 在 API 矩阵后执行 Playwright 工作台 UI 矩阵，截图并入同一 run；免费模式包括 G2a 双用户资产共享、Builtin 发送和撤权 |
 | `--only CASE_ID` | 只运行指定 API 或 UI case，可重复；UI case 需同时传 `--ui`，可混选 API 与 UI |
 | `--level L1\|L2\|L3\|L4\|L5` | 过滤 API level，可重复；UI 不受此过滤器影响 |
 | `--list` / `--docs` | 列出完整已注册的 API case、level 和 `requires`；`--docs` 另打印逐项契约。不启动栈或运行 case，也不列出 UI case。与 `--real-model` 并用时仍展示完整 inventory，不因模型选择裁剪清单 |
@@ -495,6 +495,8 @@ API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片�
 使用 `./scripts/dev/verify/e2e/run.sh --distributed --only distributed.z0_cli_env_exec_cp` 验证真实 `kk-cli` 在不同 Studio 节点持有的两台 Daemon 之间执行命令和复制文件。该用例以免费 mock 发起 `shell`，验证目标输出、发布回执、字节一致及源文件保留；入口退出时删除本次栈的容器、网络、卷和临时 TLS。
 
 API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
+
+单跑 G2a：`./scripts/dev/verify/e2e/run.sh --ui --only ui.workspace.g2a_shared_send`。两个独立浏览器会话在生产 `/workspaces/:id` 路由验证：成员不能使用未共享的资产，共享后可通过 Builtin 调用同机模型 mock，移出成员后收到失权提示且空间 API 返回 404。验证 Docker 内非安全上下文时，在与 Studio 模型请求共享回环地址的网络命名空间中运行 `ui-smoke.mjs`，将 `--base-url` 和 `--backend-url` 都指向应用的非回环 HTTP 地址，并在同一免费单用例上加 `--insecure-g2a-attachment <普通本地文件>`。该模式断言 `window.isSecureContext === false`，且首条消息提交真实上传的 Temp 回执。
 
 默认 L1 case inventory、前置条件及契约以矩阵 `--list` / `--docs` 输出为准；退役旧空间管理和 Session 路由的专用 case 已从活动矩阵移除。保留的通用 API case 仍检查 Environment 绑定码、Harness/Canvas、附件、事件和错误响应等独立契约。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
 

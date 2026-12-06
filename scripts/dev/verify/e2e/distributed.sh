@@ -241,12 +241,13 @@ node_a_db_network() {
 }
 
 app_a_db_disconnect_state() {
-  local container network
+  local container network network_name
   container=$(app_a_container)
   network=$(node_a_db_network)
   [ -n "$container" ] && [ -n "$network" ] || return 0
+  network_name=$(docker network inspect -f '{{.Name}}' "$network")
   docker inspect -f '{{range $net, $conf := .NetworkSettings.Networks}}{{$net}} {{end}}' \
-    "$container" 2>/dev/null | tr ' ' '\n' | grep -Fx "$network" || true
+    "$container" 2>/dev/null | tr ' ' '\n' | grep -Fx "$network_name" || true
 }
 
 cmd_disconnect_db_a() {

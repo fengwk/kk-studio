@@ -926,7 +926,11 @@ registerCase({
     let harness = null
     let session = null
     let runError = null
+    let originalAllowedPrivateDestinations
+    let allowlistCaptured = false
     try {
+      originalAllowedPrivateDestinations = await setDistributedOutboundAllowlist(ctx, 'stub.local')
+      allowlistCaptured = true
       harness = await setupDistributedHarness(ctx, suffix)
       session = await createDistributedSession(
         ctx,
@@ -954,10 +958,20 @@ registerCase({
       let finalSnapshot = null
       let finalTool = null
       let sawUnknown = false
+      let lastSnapshotSummary = null
+      let lastReadError = null
       for (let i = 0; i < 90; i++) {
         try {
           const snap = await getThreadSnapshotFromNode(ctx.callNode, takeoverNode, threadId)
           const tool = extractToolExecution(snap)
+          lastSnapshotSummary = {
+            threadStatus: snap.thread?.status,
+            executionControl: snap.thread?.executionControl,
+            toolInvocations: snap.toolInvocations,
+            tool,
+            unconfirmedExecutions: snap.unconfirmedExecutions,
+          }
+          lastReadError = null
           if (tool?.status === 'UNKNOWN' || snap.toolInvocations?.some((t) => t.status === 'UNKNOWN')) {
             sawUnknown = true
           }
@@ -966,13 +980,17 @@ registerCase({
             finalTool = tool
             break
           }
-        } catch {
+        } catch (error) {
+          lastReadError = error.message
           // 对端节点可能正在处理重连与状态同步
         }
         await sleep(1000)
       }
 
-      assert(finalSnapshot, `thread did not reach quiescence on takeover node ${takeoverNode}`)
+      if (!finalSnapshot) {
+        ctx.writeArtifact('handover-last-snapshot.json', JSON.stringify({ lastSnapshotSummary, lastReadError }, null, 2))
+      }
+      assert(finalSnapshot, `thread did not reach quiescence on takeover node ${takeoverNode}: ${JSON.stringify({ lastSnapshotSummary, lastReadError })}`)
       assert(!sawUnknown, 'must not observe UNKNOWN during graceful drain handover')
 
       assert(finalTool?.status === 'SUCCEEDED', `expected tool status SUCCEEDED, got ${finalTool?.status}`)
@@ -1017,6 +1035,9 @@ registerCase({
       } finally {
         await cleanupDistributedSession(ctx, session)
         if (harness) await cleanupDistributedHarness(ctx, harness)
+        if (allowlistCaptured) {
+          await setDistributedOutboundAllowlist(ctx, originalAllowedPrivateDestinations)
+        }
       }
     }
   },
@@ -1039,7 +1060,11 @@ registerCase({
     let harness = null
     let session = null
     let runError = null
+    let originalAllowedPrivateDestinations
+    let allowlistCaptured = false
     try {
+      originalAllowedPrivateDestinations = await setDistributedOutboundAllowlist(ctx, 'stub.local')
+      allowlistCaptured = true
       harness = await setupDistributedHarness(ctx, suffix)
       session = await createDistributedSession(
         ctx,
@@ -1099,15 +1124,15 @@ registerCase({
 
       // 【退出事实模型预期（Exit Fact Model Invariant）】：
       // 崩溃节点被 SIGKILL 终止，无真实退出凭据，故被杀节点的 TOOL 代次严格保持 UNCONFIRMED；
-      // 根据 ThreadActivityEvaluator 不变式，未确认代次存在时 Thread 运行时状态不虚构收敛，在显式 abandon 前严格保持 RUNNING。
+      // 根据 ThreadSnapshot 的四态投影，未确认代次且无活跃本地流程时状态为 EXIT_PENDING，不虚构收敛为 IDLE。
       const unconfirmed = finalSnapshot.unconfirmedExecutions || []
       assert(
         unconfirmed.some((e) => e.kind === 'TOOL' && e.executionId === ownerExecutionId),
         `expected unconfirmedExecutions to retain killed node TOOL fact: ${JSON.stringify(unconfirmed)}`,
       )
       assert(
-        finalSnapshot.thread.status === 'RUNNING',
-        `expected thread to remain RUNNING while unconfirmed facts exist, got ${finalSnapshot.thread.status}`,
+        finalSnapshot.thread.status === 'EXIT_PENDING',
+        `expected thread to remain EXIT_PENDING while unconfirmed facts exist, got ${finalSnapshot.thread.status}`,
       )
 
       ctx.writeArtifact(
@@ -1141,6 +1166,9 @@ registerCase({
       } finally {
         await cleanupDistributedSession(ctx, session)
         if (harness) await cleanupDistributedHarness(ctx, harness)
+        if (allowlistCaptured) {
+          await setDistributedOutboundAllowlist(ctx, originalAllowedPrivateDestinations)
+        }
       }
     }
   },
@@ -1162,7 +1190,11 @@ registerCase({
     let harness = null
     let session = null
     let runError = null
+    let originalAllowedPrivateDestinations
+    let allowlistCaptured = false
     try {
+      originalAllowedPrivateDestinations = await setDistributedOutboundAllowlist(ctx, 'stub.local')
+      allowlistCaptured = true
       harness = await setupDistributedHarness(ctx, suffix)
       session = await createDistributedSession(
         ctx,
@@ -1223,8 +1255,8 @@ registerCase({
         `expected unconfirmedExecutions to retain restarted daemon REMOTE fact: ${JSON.stringify(unconfirmed)}`,
       )
       assert(
-        finalSnapshot.thread.status === 'RUNNING',
-        `expected thread to remain RUNNING while unconfirmed facts exist, got ${finalSnapshot.thread.status}`,
+        finalSnapshot.thread.status === 'EXIT_PENDING',
+        `expected thread to remain EXIT_PENDING while unconfirmed facts exist, got ${finalSnapshot.thread.status}`,
       )
 
       ctx.writeArtifact(
@@ -1258,6 +1290,9 @@ registerCase({
       } finally {
         await cleanupDistributedSession(ctx, session)
         if (harness) await cleanupDistributedHarness(ctx, harness)
+        if (allowlistCaptured) {
+          await setDistributedOutboundAllowlist(ctx, originalAllowedPrivateDestinations)
+        }
       }
     }
   },

@@ -18,10 +18,11 @@ import {
   listEnvironments,
   createChatSpaceSession,
   deleteChatSpaceSession,
-  stopThread,
   submitTurn,
+  waitForQuiescentThread,
 } from '../lib/harness.mjs'
 import { baseModelConfig, encodePathTail } from '../lib/fixtures.mjs'
+import { allowHostMockLoopback } from '../lib/host-mock-settings.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -58,6 +59,8 @@ registerCase({
     let space = null
     let sessionId = null
     let threadId = null
+    let activeTurnId = null
+    let restoreHostMockLoopback = null
     let socket = null
     let socketListener = null
     const socketFrames = []
@@ -90,6 +93,11 @@ registerCase({
         (item) => item.ready && item.status === 'READY',
       )
       assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
+      assert(
+        typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
+        'READY Environment must expose an absolute homeDirectory for cwd validation',
+      )
+      restoreHostMockLoopback = await allowHostMockLoopback(ctx)
       await mock.start()
       const providerResponse = await ctx.call('POST', '/api/platform/providers', {
         name: `e2e-provider-queue-${suffix}`,
@@ -129,6 +137,7 @@ registerCase({
         tools: [],
         skills: [],
         subagentIds: [],
+        launchArgs: [],
       })
       agent = agentResponse.json
       assert(
@@ -140,7 +149,7 @@ registerCase({
         idempotencyKey: cid(),
         title: `e2e-queue-batch-${suffix}`,
         environmentId: environment.id,
-        cwd: '/',
+        cwd: environment.homeDirectory,
         agentId: agent.id,
         contents: null,
       })
@@ -187,6 +196,7 @@ registerCase({
         agentId: agent.id,
         contents: [{ type: 'TEXT', text: initialPrompt }],
       })
+      activeTurnId = started.turnId
       // 首个 Provider request 到达后保持 open；确认 model active 后再入队，确保 Append 命中活动 turn。
       await mock.waitForRequests(1, { timeoutMs: 30_000 })
       assert(mock.requests[0].state === 'held', JSON.stringify(mock.requests[0]))
@@ -386,10 +396,18 @@ registerCase({
           || snapshot.queuedCommands.length > 0
           || snapshot.activeAssistantOutput !== null
         ) {
-          await stopThread(ctx, threadId, {
-            stopRequestId: cid(),
-            expectedVersion: snapshot.thread.version,
-          })
+          assert(activeTurnId, 'active turn ID required to stop the thread')
+          const { status, json } = await ctx.call(
+            'POST',
+            `/api/harness/threads/${encodeURIComponent(threadId)}/stop`,
+            {
+              turnId: activeTurnId,
+              stopRequestId: cid(),
+              expectedVersion: snapshot.thread.version,
+            },
+          )
+          assert(status === 202, `stop status ${status}: ${JSON.stringify(json)}`)
+          await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })
         }
       })
       await cleanup('mock server', cleanupErrors, () => mock.close())
@@ -427,6 +445,9 @@ registerCase({
             )}?expectedVersion=${encodeURIComponent(provider.version)}`,
           )
         }
+      })
+      await cleanup('restore host-mock outbound allowlist', cleanupErrors, async () => {
+        if (restoreHostMockLoopback) await restoreHostMockLoopback()
       })
       if (cleanupErrors.length > 0) {
         const cleanupMessage = `E2E cleanup failed: ${cleanupErrors.join(' | ')}`

@@ -1,0 +1,368 @@
+import { baseModelConfig } from '../lib/fixtures.mjs'
+import { assert, cid } from '../lib/http.mjs'
+import {
+  archiveChatSpace,
+  canonicalUuid,
+  createChatSpace,
+  deleteChatSpaceSession,
+  stopThreadForCleanup,
+} from '../lib/harness.mjs'
+import { resolveSessionPlacement, UI_LABELS, waitForComposer } from './workspace-helpers.mjs'
+import { waitForSettledAssistantText } from './assertions.mjs'
+
+const LOGIN_LABELS = {
+  username: /^(?:Username|用户名)$/,
+  password: /^(?:Password|密码)$/,
+  signIn: /^(?:Sign in|登录)$/,
+}
+const SESSION_LABELS = {
+  dialog: /^(?:New session|新会话)$/,
+  title: /^(?:Title|标题)$/,
+  agent: /^(?:Agent)$/,
+  environment: /^(?:Environment|环境)$/,
+  cwd: /^(?:Working directory|工作目录)$/,
+  firstMessage: /^(?:First message \(optional\)|首条消息（可选）)$/,
+  attachments: /^(?:Attachments|附件)$/,
+  create: /^(?:Create session|创建会话)$/,
+  cancel: /^(?:Cancel|取消)$/,
+}
+
+function requireCredentials(value, label) {
+  assert(
+    value && typeof value.username === 'string' && value.username.trim()
+      && typeof value.password === 'string' && value.password.length > 0,
+    `${label} credentials require username and password`,
+  )
+  return value
+}
+
+function assertSafeFrontendOrigin(baseURL, allowInsecureNonLoopback) {
+  const url = new URL(baseURL)
+  assert(url.protocol === 'https:' || url.protocol === 'http:', `unsupported frontend URL scheme: ${url.protocol}`)
+  const loopback = url.hostname === 'localhost' || url.hostname.endsWith('.localhost')
+    || url.hostname === '::1' || /^127(?:\.\d{1,3}){3}$/u.test(url.hostname)
+  assert(
+    url.protocol === 'https:' || loopback || allowInsecureNonLoopback === true,
+    'plain HTTP on a non-loopback frontend requires allowInsecureNonLoopback: true',
+  )
+  return url.origin
+}
+
+async function signIn(page, baseURL, credentials, label) {
+  const response = await page.goto(`${baseURL.replace(/\/$/u, '')}/`, {
+    waitUntil: 'networkidle',
+    timeout: 30_000,
+  })
+  assert(response?.ok(), `${label} frontend navigation failed: HTTP ${response?.status() ?? 'missing'}`)
+  const form = page.locator('main.account-gate form.sign-in-form')
+  try {
+    await form.waitFor({ state: 'visible', timeout: 15_000 })
+  } catch (error) {
+    throw new Error(`${label} sign-in form not visible at ${page.url()}: ${(await page.locator('body').innerText()).slice(0, 500)}`, { cause: error })
+  }
+  await form.getByLabel(LOGIN_LABELS.username).fill(credentials.username)
+  await form.getByLabel(LOGIN_LABELS.password).fill(credentials.password)
+  await form.getByRole('button', { name: LOGIN_LABELS.signIn }).click()
+  await form.waitFor({ state: 'detached', timeout: 20_000 })
+  const me = await page.evaluate(async () => {
+    const response = await fetch('/api/auth/me', { credentials: 'same-origin' })
+    return response.ok ? response.json() : null
+  })
+  assert(typeof me?.id === 'string' && me.id, `${label} browser session is not authenticated`)
+  return me
+}
+
+async function browserApi(page, method, requestPath, body) {
+  return page.evaluate(async ({ method, requestPath, body }) => {
+    const response = await fetch(requestPath, {
+      method,
+      credentials: 'same-origin',
+      ...(body === undefined ? {} : {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    })
+    const text = await response.text()
+    let json = null
+    if (text) {
+      try { json = JSON.parse(text) } catch { json = text }
+    }
+    return { status: response.status, json }
+  }, { method, requestPath, body })
+}
+
+async function createMockCatalog(apiCtx, mock, state, suffix) {
+  assert(mock && typeof mock.baseUrl === 'function', 'mockCompletionsServer with baseUrl(suffix) is required')
+  const providerName = `e2e-y5-g2a-provider-${suffix}`
+  const modelName = `e2e-y5-g2a-model-${suffix}`
+  const agentName = `e2e-y5-g2a-agent-${suffix}`
+  const provider = await apiCtx.call('POST', '/api/platform/providers', {
+    name: providerName,
+    description: 'Offline mock provider for the Y5 G2a browser case.',
+    providerType: 'openai',
+    baseUrl: mock.baseUrl('/v1'),
+    credential: { operation: 'SET', value: `e2e-y5-g2a-${suffix}` },
+    modelCallTimeoutMillis: '30000',
+    modelCallIdleTimeoutMillis: '10000',
+  })
+  assert(provider.status === 201, `create mock provider failed: ${JSON.stringify(provider)}`)
+  state.provider = provider.json
+
+  const model = await apiCtx.call('POST', '/api/platform/models', {
+    type: 'MODEL',
+    providerName,
+    name: modelName,
+    modelId: `wire-y5-g2a-${suffix}`,
+    description: 'Offline mock model for the Y5 G2a browser case.',
+    config: baseModelConfig({
+      limit: { context: 4096, output: 256 },
+      abilities: { tools: false, reasoning: false, inputModalities: ['TEXT'] },
+      variants: [{ id: 'default', promptCacheRetention: 'NONE' }],
+    }),
+  })
+  assert(model.status === 201, `create mock model failed: ${JSON.stringify(model)}`)
+  state.model = model.json
+
+  const agent = await apiCtx.call('POST', '/api/platform/agents', {
+    name: agentName,
+    description: 'Builtin agent backed by the local Y5 G2a HTTP mock.',
+    systemPrompt: 'Reply concisely with the local mock response.',
+    driver: 'builtin',
+    defaultModelId: state.model.id,
+    variant: 'default',
+    tools: [],
+    skills: [],
+    subagentIds: [],
+    launchArgs: [],
+  })
+  assert(agent.status === 201, `create Builtin agent failed: ${JSON.stringify(agent)}`)
+  state.agent = agent.json
+  const catalog = await apiCtx.call('GET', '/api/platform/agents')
+  assert(catalog.status === 200 && Array.isArray(catalog.json), `owner agent catalog lookup failed: ${JSON.stringify(catalog)}`)
+  state.agent = catalog.json.find((candidate) => candidate.id === agent.json.id) ?? state.agent
+  assert(
+    state.agent?.driver === 'builtin',
+    `created Builtin Agent is not visible in the owner's catalog: ${JSON.stringify(agent.json)}`,
+  )
+  return state.agent
+}
+
+async function openSessionDialog(page) {
+  await page.getByRole('button', { name: SESSION_LABELS.dialog }).click()
+  const dialog = page.getByRole('dialog', { name: SESSION_LABELS.dialog })
+  await dialog.waitFor({ state: 'visible', timeout: 15_000 })
+  return dialog
+}
+
+async function chooseOption(dialog, label, assetName) {
+  const trigger = dialog.getByRole('button', { name: label })
+  await trigger.click()
+  const listbox = dialog.page().getByRole('listbox')
+  await listbox.waitFor({ state: 'visible', timeout: 10_000 })
+  const option = listbox.getByRole('option').filter({ hasText: assetName }).first()
+  await option.waitFor({ state: 'visible', timeout: 10_000 })
+  await option.click()
+}
+
+/**
+ * Execute Y5 round 2 G2a using two independent, UI-authenticated browser contexts.
+ *
+ * Required inputs: launched Playwright `browser`; production frontend `baseURL`; owner-authenticated
+ * product API `apiCtx` (`call(method, path, body)`); distinct `credentials.owner` and
+ * `credentials.member`; and an already-started host `mockCompletionsServer` exposing `baseUrl('/v1')`.
+ * `allowInsecureNonLoopback` explicitly permits HTTP origins outside loopback; by default only HTTPS
+ * or loopback HTTP is accepted. Optional `attachmentPath` selects a real file through the production
+ * session-dialog uploader (the uploader must complete before session creation is enabled).
+ *
+ * Product API setup is limited to a fresh mock Provider/Model/Builtin Agent, space membership, and
+ * share/revoke operations. Browser navigation, login, session creation, composer send, and access-loss
+ * observation all use the production frontend and unmodified application endpoints.
+ */
+export async function runG2a({
+  browser,
+  baseURL,
+  apiCtx,
+  credentials,
+  mockCompletionsServer,
+  stamp = cid(),
+  allowInsecureNonLoopback = false,
+  attachmentPath,
+}) {
+  assert(browser?.newContext && typeof baseURL === 'string', 'browser and baseURL are required')
+  assert(apiCtx?.call && apiCtx?.request, 'owner-authenticated apiCtx with call/request is required')
+  const ownerCredentials = requireCredentials(credentials?.owner, 'owner')
+  const memberCredentials = requireCredentials(credentials?.member, 'member')
+  assert(ownerCredentials.username !== memberCredentials.username, 'G2a requires two distinct user accounts')
+  assertSafeFrontendOrigin(baseURL, allowInsecureNonLoopback)
+  assert(mockCompletionsServer, 'an injected host MockCompletionsServer is required; paid models are not allowed')
+
+  const ownerContext = await browser.newContext({ viewport: { width: 1440, height: 960 } })
+  const memberContext = await browser.newContext({ viewport: { width: 1440, height: 960 } })
+  const ownerPage = await ownerContext.newPage()
+  const memberPage = await memberContext.newPage()
+  const state = { apiCtx, space: null, threadId: null, sessionId: null, provider: null, model: null, agent: null }
+  let primaryError
+  let result
+  try {
+    const owner = await signIn(ownerPage, baseURL, ownerCredentials, 'owner')
+    const member = await signIn(memberPage, baseURL, memberCredentials, 'member')
+    assert(owner.id !== member.id, 'owner and member browser sessions resolved to the same account')
+    const secureContext = await memberPage.evaluate(() => window.isSecureContext)
+    if (allowInsecureNonLoopback) assert(secureContext === false, 'Chromium must observe a non-secure context')
+    const apiOwner = await apiCtx.call('GET', '/api/auth/me')
+    assert(apiOwner.status === 200 && apiOwner.json?.id === owner.id, 'apiCtx must authenticate as the browser owner')
+
+    const placement = await resolveSessionPlacement(apiCtx)
+    const environment = placement.environment
+    // resolveSessionPlacement reads the signed-in owner's personal Environment catalog.
+    assert(environment.ready && environment.status === 'READY', 'owner needs a READY Environment')
+    const suffix = `${String(stamp).replace(/[^a-zA-Z0-9-]/gu, '').slice(-24)}-${cid().slice(0, 8)}`
+    const agent = await createMockCatalog(apiCtx, mockCompletionsServer, state, suffix)
+
+    state.space = await createChatSpace(apiCtx, { title: `Y5 G2a ${suffix}` })
+    const memberAdded = await apiCtx.call(
+      'PUT',
+      `/api/chat-spaces/${encodeURIComponent(state.space.id)}/members/${encodeURIComponent(member.id)}`,
+      { role: 'MEMBER' },
+    )
+    assert(memberAdded.status >= 200 && memberAdded.status < 300, `add space member failed: ${JSON.stringify(memberAdded)}`)
+
+    const workspacePath = `/workspaces/${encodeURIComponent(state.space.id)}`
+    const ownerResponse = await ownerPage.goto(`${baseURL.replace(/\/$/u, '')}${workspacePath}`, { waitUntil: 'networkidle' })
+    assert(ownerResponse?.ok(), `owner workspace route failed: HTTP ${ownerResponse?.status() ?? 'missing'}`)
+    await ownerPage.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
+    const memberResponse = await memberPage.goto(`${baseURL.replace(/\/$/u, '')}${workspacePath}`, { waitUntil: 'networkidle' })
+    assert(memberResponse?.ok(), `member workspace route failed: HTTP ${memberResponse?.status() ?? 'missing'}`)
+    await memberPage.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
+
+    // The newly added member can enter the real session dialog, but owner assets are absent before sharing.
+    let dialog = await openSessionDialog(memberPage)
+    await dialog.getByText(/^(?:No Agents are available\.|没有可用的 Agent。)$/).waitFor({ state: 'visible' })
+    await dialog.getByText(/^(?:No online environments are available\.|没有可用的在线环境。)$/).waitFor({ state: 'visible' })
+    await dialog.getByRole('button', { name: SESSION_LABELS.cancel }).click()
+    await dialog.waitFor({ state: 'detached', timeout: 5_000 })
+
+    const shares = await Promise.all([
+      apiCtx.call('PUT', `/api/chat-spaces/${encodeURIComponent(state.space.id)}/environments/${encodeURIComponent(environment.id)}`),
+      apiCtx.call('PUT', `/api/chat-spaces/${encodeURIComponent(state.space.id)}/agents/${encodeURIComponent(agent.id)}`),
+    ])
+    assert(shares.every((response) => response.status >= 200 && response.status < 300), `share assets failed: ${JSON.stringify(shares)}`)
+    // Reload through the production route so its normal queries observe product-shared assets.
+    const reloaded = await memberPage.reload({ waitUntil: 'networkidle' })
+    assert(reloaded?.ok(), `member workspace reload failed: HTTP ${reloaded?.status() ?? 'missing'}`)
+    await memberPage.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
+
+    dialog = await openSessionDialog(memberPage)
+    await dialog.getByLabel(SESSION_LABELS.title).fill(`G2a member session ${suffix}`)
+    await chooseOption(dialog, SESSION_LABELS.agent, agent.name)
+    await chooseOption(dialog, SESSION_LABELS.environment, environment.name)
+    await dialog.getByLabel(SESSION_LABELS.cwd).fill(placement.cwd)
+    const message = `Y5_G2A_MEMBER_UI_MESSAGE_${suffix}`
+    const requestCount = mockCompletionsServer.requests.length
+    if (attachmentPath) {
+      await dialog.getByLabel(SESSION_LABELS.firstMessage).fill(message)
+      await dialog.getByLabel(SESSION_LABELS.attachments).setInputFiles(attachmentPath)
+      await dialog.getByText(/^(?:Uploaded|已上传)$/).waitFor({ state: 'visible', timeout: 120_000 })
+      assert(
+        !(await dialog.getByRole('button', { name: SESSION_LABELS.create }).isDisabled()),
+        'production session dialog must not enable create until the attachment upload is complete',
+      )
+    }
+
+    const createResponsePromise = memberPage.waitForResponse((response) => {
+      const request = response.request()
+      return request.method() === 'POST'
+        && new URL(response.url()).pathname === `/api/chat-spaces/${state.space.id}/sessions`
+    }, { timeout: 60_000 })
+    await dialog.getByRole('button', { name: SESSION_LABELS.create }).click()
+    const createResponse = await createResponsePromise
+    const created = await createResponse.json()
+    assert(createResponse.ok(), `UI session create failed: HTTP ${createResponse.status()} ${JSON.stringify(created)}`)
+    if (attachmentPath) {
+      const sent = createResponse.request().postDataJSON()
+      const attachment = sent.contents.find((item) => item.type === 'TEMP_ATTACHMENT')
+      canonicalUuid(attachment?.receiptId, 'uploaded Temp receiptId')
+    }
+    state.sessionId = canonicalUuid(created.sessionId, 'created.sessionId')
+    state.threadId = canonicalUuid(created.threadId, 'created.threadId')
+
+    const reply = mockCompletionsServer.replyText
+    if (!attachmentPath) {
+      const composer = await waitForComposer(memberPage)
+      await composer.fill(message)
+      await memberPage.getByRole('button', { name: UI_LABELS.sendButton }).click()
+    }
+    const assistant = await waitForSettledAssistantText(memberPage, 60_000)
+    assert(assistant.includes(reply), `assistant did not render host-mock reply: ${assistant}`)
+    assert(mockCompletionsServer.requests.length === requestCount + 1, 'composer send did not make exactly one host-mock completion request')
+    const mockRequest = mockCompletionsServer.requests.at(-1)
+    assert(
+      JSON.stringify(mockRequest.messages ?? []).includes(message),
+      'host-mock completion request did not contain the browser-composed member message',
+    )
+
+    // Remove membership while the member remains on the live workspace route.
+    const removed = await apiCtx.call(
+      'DELETE',
+      `/api/chat-spaces/${encodeURIComponent(state.space.id)}/members/${encodeURIComponent(member.id)}`,
+    )
+    assert(removed.status >= 200 && removed.status < 300, `revoke member failed: ${JSON.stringify(removed)}`)
+    await memberPage.getByText(/^(?:You no longer have access to this space\.|你已无法访问此空间。)$/)
+      .waitFor({ state: 'visible', timeout: 20_000 })
+    assert(new URL(memberPage.url()).pathname !== workspacePath, 'revoked member must leave the revoked workspace route')
+    const deniedApi = await browserApi(memberPage, 'GET', `/api/chat-spaces/${encodeURIComponent(state.space.id)}/tree`)
+    assert(deniedApi.status === 404, `revoked member tree API must return 404, got ${JSON.stringify(deniedApi)}`)
+
+    result = {
+      spaceId: state.space.id,
+      sessionId: state.sessionId,
+      threadId: state.threadId,
+      ownerId: owner.id,
+      memberId: member.id,
+      environmentId: environment.id,
+      agentId: agent.id,
+      mockRequests: mockCompletionsServer.requests.length - requestCount,
+      secureContext,
+      attachmentEnabled: Boolean(attachmentPath),
+      revokedRoute: memberPage.url(),
+      revokedApiStatus: deniedApi.status,
+    }
+  } catch (error) {
+    primaryError = error
+  } finally {
+    const cleanupErrors = []
+    if (state.threadId) {
+      try { await stopThreadForCleanup(apiCtx, state.threadId) } catch (error) { cleanupErrors.push(`stop thread: ${error.message}`) }
+    }
+    if (state.space?.id && state.sessionId) {
+      try { await deleteChatSpaceSession(apiCtx, state.space.id, state.sessionId) } catch (error) { cleanupErrors.push(`delete session: ${error.message}`) }
+    }
+    if (state.space?.id) {
+      try { await archiveChatSpace(apiCtx, state.space.id) } catch (error) { cleanupErrors.push(`archive space: ${error.message}`) }
+    }
+    for (const [kind, value] of [
+      ['agents', state.agent],
+      ['models', state.model],
+      ['providers', state.provider],
+    ]) {
+      if (!value?.name || value.version == null) continue
+      try {
+        const result = await apiCtx.call(
+          'DELETE',
+          `/api/platform/${kind}/${encodeURIComponent(value.name)}?expectedVersion=${encodeURIComponent(value.version)}`,
+        )
+        assert(result.status === 200 || result.status === 204 || result.status === 404, `delete ${kind} failed: ${JSON.stringify(result)}`)
+      } catch (error) {
+        cleanupErrors.push(`delete ${kind} ${value.name}: ${error.message}`)
+      }
+    }
+    await Promise.all([ownerContext.close(), memberContext.close()])
+    if (cleanupErrors.length) {
+      const cleanupError = new Error(`G2a cleanup failed: ${cleanupErrors.join(' | ')}`)
+      if (primaryError) primaryError.message += ` | ${cleanupError.message}`
+      else primaryError = cleanupError
+    }
+  }
+  if (primaryError) throw primaryError
+  return result
+}

@@ -13,12 +13,11 @@ import {
   deleteChatSpaceSession,
   getThreadSnapshot,
   listEnvironments,
-  previewHistoricalRequest,
-  stopThread,
   submitTurn,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
 import { baseModelConfig, encodePathTail } from '../lib/fixtures.mjs'
+import { allowHostMockLoopback } from '../lib/host-mock-settings.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -70,6 +69,8 @@ function interactionFields(item) {
 const INTERACTION_PAGE_FIELDS = ['items', 'nextCursor', 'total', 'freshnessAt']
 
 const SOURCE_FIELDS = ['kind', 'id', 'title', 'link']
+const HISTORICAL_PREVIEW_NOTICE =
+  'This summary describes the recorded history before this output. It is not the Provider request.'
 const RECEIPT_FIELDS = [
   'threadId',
   'toolInvocationId',
@@ -230,7 +231,7 @@ registerCase({
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；distributed 容器内无法回连宿主 loopback。
   requires: ['host-mock', 'tools'],
   title: '统一人工交互 API：ask_user 待处理列表、答案物化与门禁',
-  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按 provenance 冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 Workspace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页内含与分页位置无关的真实可见待处理总数 total，并携带可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 或缺省过滤下的 total 与可见集一致；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），source 展示名取自 Workspace 与执行根 Thread 的权威数据；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的请求体是 ANSWER / DECLINE 联合（未知字段、缺失 submissionId/answers、DECLINE 携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
+  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按 provenance 冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 Workspace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页内含与分页位置无关的真实可见待处理总数 total，并携带可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 或缺省过滤下的 total 与可见集一致；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），WORKSPACE source 使用 canonical title “Chat space” 并按 Workspace ID 构造 link；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的 ANSWER 请求携带活动 turnId 和与路径 invocation 相等的 questionId，DECLINE 只携带 turnId（未知字段、缺失必填字段、未知判别、拒答携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const marker = `INTERACTION-PENDING-${suffix}`
@@ -255,7 +256,9 @@ registerCase({
     let space = null
     let sessionId = null
     let threadId = null
+    let activeTurnId = null
     let primaryError = null
+    let restoreHostMockLoopback = null
     const cleanupErrors = []
     const cleanup = async (label, action) => {
       try {
@@ -270,6 +273,11 @@ registerCase({
         (item) => item.ready && item.status === 'READY',
       )
       assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
+      assert(
+        typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
+        'READY Environment must expose an absolute homeDirectory for cwd validation',
+      )
+      restoreHostMockLoopback = await allowHostMockLoopback(ctx)
       await mock.start()
       const providerResponse = await ctx.call('POST', '/api/platform/providers', {
         name: `e2e-provider-interaction-${suffix}`,
@@ -309,6 +317,7 @@ registerCase({
         tools: ['ask_user'],
         skills: [],
         subagentIds: [],
+        launchArgs: [],
       })
       agent = agentResponse.json
       assert(agent?.name, JSON.stringify(agentResponse.json))
@@ -328,7 +337,7 @@ registerCase({
         idempotencyKey: cid(),
         title,
         environmentId: environment.id,
-        cwd: '/',
+        cwd: environment.homeDirectory,
         agentId: agent.id,
         contents: null,
       })
@@ -341,6 +350,7 @@ registerCase({
         agentId: agent.id,
         contents: [{ type: 'TEXT', text: marker }],
       })
+      activeTurnId = startReceipt.turnId
       assert(
         startReceipt.threadId === threadId && startReceipt.sessionId === sessionId,
         `interaction Start receipt: ${JSON.stringify(startReceipt)}`,
@@ -353,7 +363,7 @@ registerCase({
           rootThreadId: threadId,
           sessionId: String(sessionId),
           workspaceId: space.id,
-          workspaceTitle: space.title,
+          workspaceTitle: 'Chat space',
           questionnaire,
           label: 'pending',
         },
@@ -404,24 +414,32 @@ registerCase({
 
       // 提交请求形状严格校验：答案/拒答联合缺失判别、未知字段、拒答携带答案都在触达领域前 400。
       const submissionId = cid()
+      const turnId = activeTurnId
       const inputPath =
         `/api/harness/threads/${threadId}/tool-invocations/${pending.toolInvocationId}/input`
       for (const body of [
-        { submissionId, answers: [[chosenAnswer]] },
-        { type: 'ANSWER', submissionId, answers: [[chosenAnswer]], actor: 'forged' },
-        { type: 'DECLINE', submissionId, answers: [[chosenAnswer]] },
-        { type: 'ANSWER', submissionId },
-        { type: 'ANSWER', submissionId: 'not-a-uuid', answers: [[chosenAnswer]] },
+        { submissionId, turnId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]] },
+        { type: 'ANSWER', submissionId, turnId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]], actor: 'forged' },
+        { type: 'DECLINE', submissionId, turnId, answers: [[chosenAnswer]] },
+        { type: 'ANSWER', submissionId, turnId, questionId: pending.toolInvocationId },
+        { type: 'ANSWER', submissionId: 'not-a-uuid', turnId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]] },
       ]) {
         await expectHttpError(() => ctx.call('POST', inputPath, body), { status: 400, code: 'validation' })
       }
       // 未知目标与不满足冻结问卷的答案由 Runtime 判定 409，且不写入任何事实。
+      const unknownToolInvocationId = cid()
       await expectHttpError(
         () =>
           ctx.call(
             'POST',
-            `/api/harness/threads/${threadId}/tool-invocations/${cid()}/input`,
-            { type: 'ANSWER', submissionId: cid(), answers: [[chosenAnswer]] },
+            `/api/harness/threads/${threadId}/tool-invocations/${unknownToolInvocationId}/input`,
+            {
+              type: 'ANSWER',
+              submissionId: cid(),
+              turnId,
+              questionId: unknownToolInvocationId,
+              answers: [[chosenAnswer]],
+            },
           ),
         { status: 409, code: 'conflict', reason: 'INPUT_SUBMISSION_NOT_APPLICABLE' },
       )
@@ -430,6 +448,8 @@ registerCase({
           ctx.call('POST', inputPath, {
             type: 'ANSWER',
             submissionId: cid(),
+            turnId,
+            questionId: pending.toolInvocationId,
             answers: [['720P', '1080P']],
           }),
         { status: 409, code: 'conflict', reason: 'INPUT_SUBMISSION_INVALID' },
@@ -444,6 +464,8 @@ registerCase({
       const accepted = await ctx.call('POST', inputPath, {
         type: 'ANSWER',
         submissionId,
+        turnId,
+        questionId: pending.toolInvocationId,
         answers: [[chosenAnswer]],
       })
       assert(accepted.status === 200, `submit input status ${accepted.status}`)
@@ -472,6 +494,8 @@ registerCase({
           await ctx.call('POST', inputPath, {
             type: 'ANSWER',
             submissionId,
+            turnId,
+            questionId: pending.toolInvocationId,
             answers: [[chosenAnswer]],
           })
         ).json
@@ -488,6 +512,8 @@ registerCase({
           ctx.call('POST', inputPath, {
             type: 'ANSWER',
             submissionId: cid(),
+            turnId,
+            questionId: pending.toolInvocationId,
             answers: [[chosenAnswer]],
           }),
         { status: 409, code: 'conflict', reason: 'INPUT_SUBMISSION_MISMATCH' },
@@ -521,11 +547,32 @@ registerCase({
         assistantOutput,
         `expected a durable assistant model output: ${JSON.stringify(entries.map((entry) => entry.entryType))}`,
       )
-      const historical = await previewHistoricalRequest(ctx, sessionId, String(assistantOutput.entry.entryId))
+      const previewResponse = await ctx.call(
+        'GET',
+        `/api/harness/builtin/sessions/${encodeURIComponent(sessionId)}/entries/${encodeURIComponent(String(assistantOutput.entry.entryId))}/provider-request`,
+      )
+      assert(previewResponse.status === 200, `historical preview status ${previewResponse.status}`)
+      const historical = previewResponse.json
+      assertExactFields(
+        historical,
+        ['kind', 'generatedAt', 'modelName', 'bodyByteSize', 'bodyJson', 'sourceHeadEntryId', 'notice'],
+        'historical provider preview',
+      )
+      assert(historical.kind === 'HISTORICAL_REQUEST_PREVIEW', JSON.stringify(historical))
+      assert(typeof historical.generatedAt === 'number' && Number.isSafeInteger(historical.generatedAt), JSON.stringify(historical))
+      assert(typeof historical.modelName === 'string' && historical.modelName.trim().length > 0, JSON.stringify(historical))
+      assert(
+        Number.isSafeInteger(historical.bodyByteSize)
+          && historical.bodyByteSize >= 0
+          && typeof historical.bodyJson === 'string'
+          && Buffer.byteLength(historical.bodyJson, 'utf8') === historical.bodyByteSize,
+        JSON.stringify(historical),
+      )
       assert(
         historical.sourceHeadEntryId === String(assistantOutput.entry.parentEntryId),
         `historical preview prefix head must be the output parent: ${JSON.stringify(historical)}`,
       )
+      assert(historical.notice === HISTORICAL_PREVIEW_NOTICE, JSON.stringify(historical.notice))
       // 历史预览是只读面：不写 Entry、不推进 cursor。
       assert(
         JSON.stringify((await getThreadSnapshot(ctx, threadId)).entries) === JSON.stringify(entries),
@@ -556,10 +603,18 @@ registerCase({
           || snapshot.queuedCommands.length > 0
           || snapshot.activeAssistantOutput !== null
         ) {
-          await stopThread(ctx, threadId, {
-            stopRequestId: cid(),
-            expectedVersion: snapshot.thread.version,
-          })
+          assert(activeTurnId, 'active turn ID required to stop the thread')
+          const { status, json } = await ctx.call(
+            'POST',
+            `/api/harness/threads/${encodeURIComponent(threadId)}/stop`,
+            {
+              turnId: activeTurnId,
+              stopRequestId: cid(),
+              expectedVersion: snapshot.thread.version,
+            },
+          )
+          assert(status === 202, `stop status ${status}: ${JSON.stringify(json)}`)
+          await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })
         }
       })
       await cleanup('mock server', () => mock.close())
@@ -591,6 +646,9 @@ registerCase({
             `/api/platform/providers/${encodeURIComponent(provider.name)}?expectedVersion=${encodeURIComponent(provider.version)}`,
           )
         }
+      })
+      await cleanup('restore host-mock outbound allowlist', async () => {
+        if (restoreHostMockLoopback) await restoreHostMockLoopback()
       })
       if (cleanupErrors.length > 0) {
         const message = `E2E cleanup failed: ${cleanupErrors.join(' | ')}`

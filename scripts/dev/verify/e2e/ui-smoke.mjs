@@ -19,6 +19,8 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { assertProviderExecutionBoundary } from './lib/provider-boundary.mjs'
 import { missingUiCapabilities } from './lib/ui-capabilities.mjs'
+import { allowHostMockLoopback } from './lib/host-mock-settings.mjs'
+import { runG2a } from './ui/g2a.mjs'
 import { MINIMAX_ANTHROPIC_M3, resolveRealModelSelection } from './lib/real-models.mjs'
 import { createDurationTimer } from './lib/time.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
@@ -33,7 +35,6 @@ import {
 } from './lib/harness.mjs'
 import { cid, httpJson, HttpError, loginStudio } from './lib/http.mjs'
 import { resolveSessionPlacement, UI_LABELS } from './ui/workspace-helpers.mjs'
-import { ENVIRONMENT_CARD_ACTIONS } from './ui/environment-actions.mjs'
 import { waitForSettledAssistantText } from './ui/assertions.mjs'
 import { runComposerMatrix } from './ui/composer-matrix.mjs'
 import { REPO_ROOT } from '../../lib/repo-root.mjs'
@@ -63,6 +64,7 @@ export function parseArgs(argv) {
     else if (a === '--backend-url') args.backendUrl = argv[++i]
     else if (a === '--report-dir') args.reportDir = path.resolve(argv[++i])
     else if (a === '--daemon-env') args.daemonEnv = argv[++i]
+    else if (a === '--insecure-g2a-attachment') args.insecureG2aAttachment = path.resolve(argv[++i])
     else if (a === '--headed') args.headed = true
     else if (a === '--results-only') args.resultsOnly = true
     else if (a === '--real') args.real = true
@@ -77,6 +79,9 @@ export function parseArgs(argv) {
     else throw new Error(`unknown arg: ${a}`)
   }
   if (args.resultsOnly && !args.real) throw new Error('--results-only requires real mode')
+  if (args.insecureG2aAttachment && (args.real || args.only.length !== 1 || args.only[0] !== 'ui.workspace.g2a_shared_send')) {
+    throw new Error('--insecure-g2a-attachment requires a free --only ui.workspace.g2a_shared_send run')
+  }
   if (args.real) args.realModel ??= MINIMAX_ANTHROPIC_M3
   return args
 }
@@ -366,6 +371,7 @@ async function main(argv) {
   }
   const browser = await chromium.launch({
     headless: !args.headed,
+    executablePath: process.env.E2E_CHROMIUM_EXECUTABLE,
     env: browserEnv,
   })
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
@@ -479,7 +485,13 @@ async function main(argv) {
       writeReportArtifact(path.join(reportDir, 'cases', `${id}.json`), `${JSON.stringify(result, null, 2)}\n`)
     }
     try {
-      await fn(caseArt)
+      const restore = options.hostMock || (!args.real && id.startsWith('ui.workspace.'))
+        ? await allowHostMockLoopback(apiCtx) : null
+      try {
+        await fn(caseArt)
+      } finally {
+        await restore?.()
+      }
       const result = { id, level: 'L5', status: 'pass', durationMs: elapsed() }
       if (!args.resultsOnly) {
         Object.assign(result, {
@@ -536,6 +548,26 @@ async function main(argv) {
 
   const stamp = `${Date.now().toString(36)}-${cid().slice(0, 6)}`
 
+  if (!args.real) await run('ui.workspace.g2a_shared_send', 'G2a: shared assets, Builtin send, membership revocation', async (caseArt) => {
+    const member = { username: `e2e-g2a-${stamp}`, password: cid() }
+    const created = await apiCtx.call('POST', '/api/users', { ...member, role: 'USER' })
+    assert(created.status === 200 && created.json?.id, `G2a member creation failed: HTTP ${created.status}`)
+    const mock = new MockCompletionsServer(`G2A_REPLY_${stamp}`)
+    await mock.start()
+    try {
+      const evidence = await runG2a({
+        browser, baseURL: base, apiCtx, stamp,
+        credentials: { owner: { username: STUDIO_ADMIN_USER, password: STUDIO_ADMIN_CREDENTIAL }, member },
+        mockCompletionsServer: mock,
+        allowInsecureNonLoopback: Boolean(args.insecureG2aAttachment),
+        attachmentPath: args.insecureG2aAttachment,
+      })
+      writeReportArtifact(path.join(caseArt, 'g2a.json'), `${JSON.stringify(evidence, null, 2)}\n`)
+    } finally {
+      await mock.close()
+    }
+  }, { hostMock: true })
+
   await run(
     'ui.workspace.smoke',
     '登录并进入工作区：配置默认 Agent（无隐式环境）、首条消息创建会话、目录与窗格标题同步、设置往返',
@@ -587,7 +619,7 @@ async function main(argv) {
           description: `Temporary e2e agent for ${args.daemonEnv}`,
           systemPrompt: 'Reply concisely with the mock output.',
           driver: 'builtin', defaultModelId: modelCreateRes.json.id, variant: 'default',
-          tools: [], skills: [], subagentIds: [],
+          tools: [], skills: [], subagentIds: [], launchArgs: [],
         })
         assert(
           agentCreateRes.status === 201,
@@ -643,8 +675,8 @@ async function main(argv) {
         const statusFooter = activePane.getByLabel(UI_LABELS.threadStatusFooter)
         await statusFooter.waitFor({ state: 'visible', timeout: 15_000 })
         const footerEnvText = (await statusFooter.locator('.thread-status-line span').first().innerText()).trim()
-        assert(footerEnvText.includes(placement.environment.name),
-          `Session footer must show its explicit Environment ${placement.environment.name}: ${footerEnvText}`)
+        assert(/^(?:No environment|无环境)$/i.test(footerEnvText),
+          `new Session execution settings must not invent an Environment selection: ${footerEnvText}`)
 
         const composer = activePane.getByRole('textbox', { name: UI_LABELS.composerInput })
         await composer.waitFor({ state: 'visible', timeout: 15_000 })
@@ -669,6 +701,11 @@ async function main(argv) {
         const createdSession = findSessionInTree(tree.items, sessionTitle)
         assert(createdSession?.harnessSessionId === emptySession.sessionId,
           `created session not found in ChatSpace directory: ${JSON.stringify(tree)}`)
+        assert(
+          createdSession.environmentId === placement.environmentId
+            && createdSession.cwd === placement.cwd,
+          `Session directory must preserve explicit Environment placement: ${JSON.stringify(createdSession)}`,
+        )
         const persistedSessionTitle = createdSession.sessionTitle
         assert(persistedSessionTitle === sessionTitle, `created Session title mismatch: ${JSON.stringify(createdSession)}`)
 
@@ -705,7 +742,7 @@ async function main(argv) {
     },
   )
 
-  await run('ui.environments.page_loads', '设置 -> Environments 页渲染卡片及全部 7 项环境动作', async (caseArt) => {
+  await run('ui.environments.page_loads', '设置 -> Environments 页渲染卡片与管理弹窗的环境动作', async (caseArt) => {
     await goto('/')
     await signInViaForm()
     await goto('/settings/environments')
@@ -730,16 +767,27 @@ async function main(argv) {
 
     const allLabels = [...collectedLabels, ...modalActionLabels]
     assert(
-      allLabels.length === ENVIRONMENT_CARD_ACTIONS.length,
-      `environment card + management modal must expose exactly ${ENVIRONMENT_CARD_ACTIONS.length} actions, got ${JSON.stringify(allLabels)}`,
+      collectedLabels.length === 5 && modalActionLabels.length === 3 && allLabels.length === 8,
+      `environment card and management modal must expose 5 and 3 actions respectively, got ${JSON.stringify({ card: collectedLabels, modal: modalActionLabels })}`,
     )
-    for (const [name, pattern] of ENVIRONMENT_CARD_ACTIONS) {
-      const matches = allLabels.filter((label) => pattern.test(label))
+    const actionKinds = [
+      ['Install', /安装|Install/],
+      ['Uninstall', /卸载|Uninstall/],
+      ['Edit', /编辑|Edit/],
+      ['Manage', /管理|Manage/],
+      ['Update Daemon', /更新 Daemon|Update Daemon/],
+      ['Delete', /删除|Delete/],
+    ]
+    for (const [name, pattern] of actionKinds) {
       assert(
-        matches.length === 1,
+        allLabels.filter((label) => pattern.test(label)).length === 1,
         `environment actions must expose exactly one ${name} action, got ${JSON.stringify(allLabels)}`,
       )
     }
+    assert(
+      allLabels.filter((label) => /归档|Archive Environment/.test(label)).length === 2,
+      `environment card and management modal must each expose Archive, got ${JSON.stringify(allLabels)}`,
+    )
 
     await shot(caseArt, 'settings-environments')
     expectNoFatal(pageErrors, consoleErrors)
@@ -821,7 +869,7 @@ async function main(argv) {
         description: 'Temporary real UI E2E agent.',
         systemPrompt: 'Reply concisely and never call tools.',
         driver: 'builtin', defaultModelId: realModel.id, variant: args.realModel.variant,
-        tools: [], skills: [], subagentIds: [],
+        tools: [], skills: [], subagentIds: [], launchArgs: [],
       })
       assert(
         agentCreateRes.status === 201,

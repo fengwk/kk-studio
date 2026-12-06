@@ -286,6 +286,9 @@ export async function runComposerMatrix(ui) {
           await expectWorkspaceComposerText(page, editedDraft)
 
           await page.reload({ waitUntil: 'networkidle', timeout: 30_000 })
+          const sessionRow = page.locator(`[data-tree-row="${fixture.sessionId}"]`)
+          await sessionRow.waitFor({ state: 'visible', timeout: 15_000 })
+          await sessionRow.click()
           composer = await waitForWorkspaceComposer(page)
           await expectWorkspaceStorage(page, draftKey, editedDraft)
           await expectWorkspaceComposerText(page, editedDraft)
@@ -298,7 +301,7 @@ export async function runComposerMatrix(ui) {
 
   await run(
     'ui.workspace.composer.draft_persistence_boundaries',
-    '空 ChatSpace Session 草稿精确刷新恢复，空白内容清存储且无历史时上键不变',
+    '空 ChatSpace Session 草稿精确刷新恢复，空白不可提交、清空后无草稿且无历史时上键不变',
     async (caseArt) => {
       await ensureSignedIn?.()
       await withWorkspaceUiFixture(
@@ -320,6 +323,9 @@ export async function runComposerMatrix(ui) {
           await page.keyboard.type('second line  ')
           await expectWorkspaceStorage(page, draftKey, exactDraft)
           await page.reload({ waitUntil: 'networkidle', timeout: 30_000 })
+          const sessionRow = page.locator(`[data-tree-row="${fixture.sessionId}"]`)
+          await sessionRow.waitFor({ state: 'visible', timeout: 15_000 })
+          await sessionRow.click()
           composer = await waitForWorkspaceComposer(page)
           await expectWorkspaceComposerText(page, exactDraft)
           await expectWorkspaceStorage(page, draftKey, exactDraft)
@@ -327,7 +333,9 @@ export async function runComposerMatrix(ui) {
           await composer.fill(' ')
           await composer.press('Shift+Enter')
           await page.keyboard.type(' ')
-          await expectWorkspaceStorage(page, draftKey, null)
+          await expectWorkspaceStorage(page, draftKey, ' \n ')
+          const send = page.getByRole('button', { name: UI_LABELS.sendButton })
+          assert(await send.isDisabled(), 'whitespace-only draft must not be sendable')
           await waitForWorkspacePlaceholder(composer, true)
           await composer.fill('')
           await expectWorkspaceStorage(page, draftKey, null)
@@ -543,7 +551,12 @@ export async function runComposerMatrix(ui) {
                 assertDecimalVersion(snapshot.thread.nextCommandSequence, 'snapshot.thread.nextCommandSequence')
                 assert(snapshot.version === snapshot.thread.version, 'snapshot versions differ')
               }),
-              page.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 }),
+              (async () => {
+                const response = await page.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 })
+                // Reload restores the space, then the directory entry selects the Thread pane.
+                await page.locator(`[data-tree-row="${fixture.sessionId}"]`).click()
+                return response
+              })(),
             ])
             assert(reload?.ok(), 'Thread page reload failed')
             await working.waitFor({ state: 'visible', timeout: 15_000 })
@@ -1016,6 +1029,7 @@ async function createWorkspaceHoldingQueueFixture(
         tools: [],
         skills: [],
         subagentIds: [],
+        launchArgs: [],
       },
     )
     assert(
@@ -1134,7 +1148,7 @@ async function createWorkspaceDurableHistoryFixture(
     state.space = await createChatSpace(apiCtx, { title })
     const created = await createChatSpaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
-      title: messages[0],
+      title,
       environmentId: placement.environmentId,
       cwd: placement.cwd,
       agentId: target.agent.id,

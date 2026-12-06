@@ -542,15 +542,15 @@ export async function listEnvironments(ctx) {
 }
 
 /**
- * 直接更新 Thread YOLO 开关（PUT /yolo）：只提交目标开关，不携带 Thread version。
- * 同值请求是 no-op；值变化时 version 精确 +1。返回权威 Thread DTO。
+ * 更新活动 Turn 的 YOLO 开关，不携带 Thread version。返回权威 Thread DTO。
  */
-export async function setThreadYolo(ctx, threadId, { yoloEnabled }) {
+export async function setThreadYolo(ctx, threadId, { turnId, yoloEnabled }) {
+  canonicalUuid(turnId, 'turnId')
   assert(typeof yoloEnabled === 'boolean', 'yoloEnabled must be boolean')
   const { status, json } = await ctx.call(
     'PUT',
     `/api/harness/threads/${encodeURIComponent(threadId)}/yolo`,
-    { yoloEnabled },
+    { turnId, yoloEnabled },
   )
   assert(status === 200, `set thread yolo status ${status}: ${JSON.stringify(json)}`)
   const updated = json
@@ -594,13 +594,15 @@ function assertStoppedThreadReceipt(receipt) {
 }
 
 /** 原子 stop（stopRequestId 幂等 replay；version CAS）。返回 {status, thread, stoppedThreads[]}。 */
-export async function stopThread(ctx, threadId, { stopRequestId, expectedVersion }) {
+export async function stopThread(ctx, threadId, { turnId, stopRequestId, expectedVersion }) {
   const targetThreadId = canonicalUuid(threadId, 'threadId')
+  canonicalUuid(turnId, 'turnId')
   canonicalUuid(stopRequestId, 'stopRequestId')
   const { status, json } = await ctx.call(
     'POST',
     `/api/harness/threads/${encodeURIComponent(targetThreadId)}/stop`,
     {
+      turnId,
       stopRequestId,
       expectedVersion: nonNegativeDecimal(expectedVersion, 'expectedVersion'),
     },
@@ -645,20 +647,12 @@ export async function stopThreadForCleanup(
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const snapshot = await getThreadSnapshot(ctx, threadId)
     // STOPPED 只表示停止已请求；cleanup 不把请求当作物理退出，也不再重复发 stop。
-    const stopRequested = snapshot.thread.executionControl === 'STOPPED'
-    const active =
-      !stopRequested
-      && (
-        snapshot.thread.status !== 'IDLE'
-        || snapshot.queuedCommands.length > 0
-        || snapshot.activeAssistantOutput !== null
-        || snapshot.toolInvocations.length > 0
-      )
-    if (!active) {
+    if (snapshot.thread.executionControl === 'STOPPED' || snapshot.activeTurnId == null) {
       return
     }
     try {
       await stopThread(ctx, threadId, {
+        turnId: snapshot.activeTurnId,
         stopRequestId,
         expectedVersion: snapshot.thread.version,
       })

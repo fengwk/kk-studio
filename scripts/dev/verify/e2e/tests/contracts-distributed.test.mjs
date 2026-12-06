@@ -226,7 +226,7 @@ function topology(overrides = {}) {
       'workspace-init': service(['daemon-a']),
       'app-a': service(['node-a-db', 'daemon-a', 'app-ingress-a'], { ...port(18082), environment: appEnvironment(8444) }),
       'app-b': service(['node-b-db', 'daemon-b', 'app-ingress-b'], { ...port(18083), environment: appEnvironment(8445) }),
-      'daemon-a': service(['daemon-a'], { volumes: [{ type: 'bind', target: '/tls/ca.crt', read_only: true }, { type: 'volume', source: 'daemon-workspace-a', target: '/workspace' }] }),
+      'daemon-a': service(['daemon-a'], { volumes: [{ type: 'bind', target: '/tls/ca.crt', read_only: true }, { type: 'volume', source: 'daemon-workspace-a', target: '/workspace' }, { type: 'bind', source: path.join(REPOSITORY_ROOT, 'deploy/distributed/z0-cli-env-exec.sh'), target: '/test/z0-cli-env-exec.sh', read_only: true }] }),
       'daemon-b': service(['daemon-b'], { volumes: [{ type: 'bind', target: '/tls/ca.crt', read_only: true }, { type: 'volume', source: 'daemon-workspace-b', target: '/workspace' }] }),
       'daemon-ingress': service(['app-ingress-a', 'app-ingress-b', 'daemon-a', 'daemon-b', 'daemon-c'], { ports: [{ published: 18482, host_ip: '127.0.0.1' }, { published: 18483, host_ip: '127.0.0.1' }], volumes: [{ type: 'bind', target: '/tls/server.crt', read_only: true }, { type: 'bind', target: '/tls/server.key', read_only: true }] }),
       'daemon-c': service(['daemon-c'], { volumes: [{ type: 'bind', target: '/tls/ca.crt', read_only: true }, { type: 'volume', source: 'daemon-workspace-c', target: '/workspace' }] }),
@@ -243,6 +243,26 @@ test('test intent: an app joining the other node network is rejected', () => {
   const config = topology()
   config.services['app-b'].networks['node-a-db'] = {}
   assert.throws(() => validate(config), TopologyError)
+})
+
+test('test intent: daemon-a accepts only the exact read-only CLI test bind mount', () => {
+  const config = topology()
+  const cliMount = config.services['daemon-a'].volumes[2]
+  validate(config)
+
+  for (const override of [
+    { source: '/tmp/other.sh' },
+    { target: '/test/other.sh' },
+    { read_only: false },
+  ]) {
+    const invalid = topology()
+    Object.assign(invalid.services['daemon-a'].volumes[2], override)
+    assert.throws(() => validate(invalid), /daemon-a has an invalid/)
+  }
+
+  const extraMount = topology()
+  extraMount.services['daemon-a'].volumes.push({ type: 'bind', source: cliMount.source, target: '/unexpected', read_only: true })
+  assert.throws(() => validate(extraMount), /daemon-a has an invalid/)
 })
 
 test('test intent: an unexpected host port is rejected', () => {

@@ -20,7 +20,7 @@
 
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const EXPECTED_SERVICE_NETWORKS = {
@@ -55,6 +55,10 @@ const EXPECTED_HOST_PORTS = {
   'app-b': ['18083'],
   'daemon-ingress': ['18482', '18483'],
 }
+const APPROVED_DAEMON_A_CLI_SCRIPT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../../../deploy/distributed/z0-cli-env-exec.sh',
+)
 const SHARED_APP_ENVIRONMENT = {
   KK_STUDIO_DB_URL: 'jdbc:postgresql://postgres:5432/kk_studio_distributed',
   KK_STUDIO_STORAGE_S3_BUCKET: 'kk-studio-distributed',
@@ -160,11 +164,25 @@ export function validate(config) {
   for (const [service, suffix] of [['daemon-a', 'a'], ['daemon-b', 'b'], ['daemon-c', 'c']]) {
     const daemon = services[service]
     const mounts = daemon.volumes || []
-    const correctMounts = mounts.length === 2 && mounts.some(
+    const expectedMountCount = service === 'daemon-a' ? 3 : 2
+    const workspaceMount = mounts.some(
       (mount) => mount.type === 'volume' && mount.source === `daemon-workspace-${suffix}` && mount.target === '/workspace',
-    ) && mounts.some((mount) => mount.type === 'bind' && mount.target === '/tls/ca.crt' && mount.read_only)
+    )
+    const caMount = mounts.some(
+      (mount) => mount.type === 'bind' && mount.target === '/tls/ca.crt' && mount.read_only,
+    )
+    const approvedCliMount = mounts.some(
+      (mount) => mount.type === 'bind'
+        && mount.source === APPROVED_DAEMON_A_CLI_SCRIPT
+        && mount.target === '/test/z0-cli-env-exec.sh'
+        && mount.read_only,
+    )
+    const correctMounts = mounts.length === expectedMountCount
+      && workspaceMount
+      && caMount
+      && (service !== 'daemon-a' || approvedCliMount)
     if (!correctMounts) {
-      throw new TopologyError(`${service} must mount only its private workspace and read-only CA trust`)
+      throw new TopologyError(`${service} has an invalid private workspace, CA trust, or approved CLI test mount`)
     }
     if (Object.keys(daemon.environment || {}).some((key) => key.includes('CARD_ROOT'))) {
       throw new TopologyError(`${service} must not use a card-root bypass`)

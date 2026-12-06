@@ -237,7 +237,7 @@ export async function runWorkspaceContractMatrix(ui) {
 
   await run(
     'ui.workspace.footer.readonly_facts',
-    'Footer 只展示真实 Environment/Workspace、usage/context/cache facts 且无交互',
+    'Footer 只展示执行与 usage/context/cache facts，可折叠但不承载设置控件',
     async (caseArt) => {
       await ensureSignedIn?.()
       await withWorkspaceUiFixture(
@@ -250,22 +250,28 @@ export async function runWorkspaceContractMatrix(ui) {
           // 只读单行 Footer：组分隔符固定为 U+2223（∣），组内统计项固定为 U+00B7（·）。
           const line = footer.locator('.thread-status-line')
           assert(await line.count() === 1, `Footer must render exactly one status line: ${await footer.innerText()}`)
-          const escapedEnvName = escapeRegExp(fixture.environment.name)
           const expectedStats = '∣ ctx 30/4.1K ∣ ↑16 · ↓9 · R14 · W0 · $0.000034 · cache 46.67% · '
           const expectedPattern = new RegExp(
-            `^${escapedEnvName} · (?:unavailable|不可用) ${escapeRegExp(expectedStats)}(?:—|\\d+(?:\\.\\d+)?) tok\\/s$`,
+            `^(?:No environment|无环境) ${escapeRegExp(expectedStats)}(?:—|\\d+(?:\\.\\d+)?) tok\\/s$`,
           )
-          // A Session's Environment is fixed at creation, so the Footer reflects its independently placed Session.
+          // Session placement does not imply an Environment in the Thread's execution settings.
           const lineText = (await line.innerText()).replace(/\s+/g, ' ').trim()
           assert(expectedPattern.test(lineText), `Footer facts are incorrect: ${lineText}`)
           const footerTitle = await line.getAttribute('title')
           assert(
-            new RegExp(`^(?:Environment:|环境：) ?${escapedEnvName}`).test(footerTitle ?? '')
+            /^(?:(?:Environment:|环境：)\s*)?(?:No environment|无环境)/.test(footerTitle ?? '')
               && footerTitle.includes('30 / 4096 tokens')
               && footerTitle.includes('46.67%'),
             `Footer hover readout is incomplete: ${footerTitle}`,
           )
-          assert(await footer.getByRole('button').count() === 0, 'readonly Footer rendered a button')
+          const toggle = footer.locator('button.thread-status-toggle')
+          assert(await footer.getByRole('button').count() === 1 && await toggle.count() === 1,
+            'Footer must expose only its read-only collapse control')
+          await toggle.click()
+          await line.waitFor({ state: 'hidden' })
+          assert(await toggle.getAttribute('aria-expanded') === 'false', 'Footer must announce its collapsed state')
+          await toggle.click()
+          await line.waitFor({ state: 'visible' })
           const footerText = await footer.innerText()
           for (const forbidden of [
             fixture.agent.name,
@@ -618,6 +624,7 @@ export async function runWorkspaceContractMatrix(ui) {
 
           try {
             await page.reload({ waitUntil: 'networkidle', timeout: 30_000 })
+            await page.locator(`[data-tree-row="${fixture.sessionId}"]`).click()
             const approval = page.locator('.interaction-approval-card')
             await approval.waitFor({ state: 'visible', timeout: 15_000 })
             assert(
@@ -897,8 +904,13 @@ async function createCompletedUsageFixture(apiCtx, stamp) {
       name: `e2e-ui-usage-agent-${suffix}`,
       description: 'Local completion agent for free Footer usage tests.',
       systemPrompt: 'Return the deterministic local response.',
-      execution: { driver: 'builtin', settings: { modelName: state.model.name, variant: 'default' } },
-      config: { tools: [], skills: [], subagents: [] },
+      driver: 'builtin',
+      defaultModelId: state.model.id,
+      variant: 'default',
+      tools: [],
+      skills: [],
+      subagentIds: [],
+      launchArgs: [],
     })
     assert(agentResponse.status === 201, `create usage agent: ${JSON.stringify(agentResponse)}`)
     state.agent = agentResponse.json
@@ -983,8 +995,13 @@ async function createActiveTaskFixture(apiCtx, stamp) {
       name: childName,
       description: 'Held child used by the TaskStatus browser fixture.',
       systemPrompt: 'Stay in the deterministic local model call.',
-      execution: { driver: 'builtin', settings: { modelName: state.model.name, variant: 'default' } },
-      config: { tools: [], skills: [], subagents: [] },
+      driver: 'builtin',
+      defaultModelId: state.model.id,
+      variant: 'default',
+      tools: [],
+      skills: [],
+      subagentIds: [],
+      launchArgs: [],
     })
     assert(childResponse.status === 201, `create task child: ${JSON.stringify(childResponse)}`)
     state.childAgent = childResponse.json
@@ -993,12 +1010,13 @@ async function createActiveTaskFixture(apiCtx, stamp) {
       name: `e2e-ui-task-parent-${suffix}`,
       description: 'Parent used by the TaskStatus browser fixture.',
       systemPrompt: 'Call the configured task subagent exactly once.',
-      execution: { driver: 'builtin', settings: { modelName: state.model.name, variant: 'default' } },
-      config: {
-        tools: [],
-        skills: [],
-        subagents: [state.childAgent.name],
-      },
+      driver: 'builtin',
+      defaultModelId: state.model.id,
+      variant: 'default',
+      tools: ['task'],
+      skills: [],
+      subagentIds: [state.childAgent.id],
+      launchArgs: [],
     })
     assert(parentResponse.status === 201, `create task parent: ${JSON.stringify(parentResponse)}`)
     state.parentAgent = parentResponse.json
@@ -1015,7 +1033,6 @@ async function createActiveTaskFixture(apiCtx, stamp) {
     })
     state.threadId = String(created.threadId)
     state.sessionId = String(created.sessionId)
-    await setThreadYolo(apiCtx, state.threadId, { yoloEnabled: true })
     return {
       ...state,
       // 浏览器先绑定 Thread，再显式启动 task。
@@ -1024,12 +1041,14 @@ async function createActiveTaskFixture(apiCtx, stamp) {
           timeoutMs: 60_000,
           intervalMs: 100,
         })
-        await submitTurn(apiCtx, state.threadId, {
+        const { turnId } = await submitTurn(apiCtx, state.threadId, {
           idempotencyKey: cid(),
           expectedHeadEntryId: idle.headEntryId,
           agentId: state.parentAgent.id,
           contents: [{ type: 'TEXT', text: parentMarker }],
         })
+        await setThreadYolo(apiCtx, state.threadId, { turnId, yoloEnabled: true })
+        mock.allowTaskCall()
         await mock.waitForChildRequest()
       },
       dispose: () => cleanupWorkspaceFixtureState(state),
@@ -1126,12 +1145,13 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
       name: `e2e-ui-tool-card-agent-${suffix}`,
       description: 'Agent used by deterministic Tool card browser contracts.',
       systemPrompt: 'Follow each deterministic Tool request exactly once.',
-      execution: { driver: 'builtin', settings: { modelName: state.model.name, variant: 'default' } },
-      config: {
-        tools: ['write', 'edit', 'shell'],
-        skills: [],
-        subagents: [],
-      },
+      driver: 'builtin',
+      defaultModelId: state.model.id,
+      variant: 'default',
+      tools: ['write', 'edit', 'shell'],
+      skills: [],
+      subagentIds: [],
+      launchArgs: [],
     })
     assert(agentResponse.status === 201, `create tool-card agent: ${JSON.stringify(agentResponse)}`)
     state.agent = agentResponse.json
@@ -1547,6 +1567,7 @@ class TaskHoldingOpenAiMock {
   constructor({ parentMarker, childName }) {
     this.parentMarker = parentMarker
     this.childName = childName
+    this.taskCallReady = new Promise((resolve) => { this.allowTaskCall = resolve })
     this.base = null
     this.listening = false
     this.responses = new Set()
@@ -1612,7 +1633,8 @@ class TaskHoldingOpenAiMock {
       return
     }
     if (JSON.stringify(messages).includes(this.parentMarker)) {
-      this.sendTaskCall(response, body)
+      await this.taskCallReady
+      if (!response.destroyed) this.sendTaskCall(response, body)
       return
     }
     response.writeHead(200, {
