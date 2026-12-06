@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -25,6 +26,10 @@ public final class DaemonBinary {
   private DaemonBinary() {}
 
   public static Path build(Path repositoryRoot, Path output) throws IOException {
+    return build(repositoryRoot, output, null);
+  }
+
+  public static Path build(Path repositoryRoot, Path output, Path overlay) throws IOException {
     String configured = System.getProperty("go.bin");
     if (configured == null || configured.isBlank()) {
       configured = System.getenv("GO_BIN");
@@ -39,8 +44,11 @@ public final class DaemonBinary {
           "Go " + REQUIRED_GO_VERSION + " is required; found: " + version);
     }
     Files.createDirectories(output.toAbsolutePath().getParent());
-    ProcessBuilder builder =
-        new ProcessBuilder(go.toString(), "build", "-o", output.toString(), "./cmd/kk-cli");
+    ProcessBuilder builder = new ProcessBuilder(go.toString(), "build");
+    if (overlay != null) {
+      builder.command().add("-overlay=" + overlay.toAbsolutePath());
+    }
+    builder.command().addAll(List.of("-o", output.toString(), "./cmd/kk-cli"));
     builder.directory(repositoryRoot.resolve("daemon").toFile());
     builder.environment().put("CGO_ENABLED", "0");
     Path log = Files.createTempFile(output.toAbsolutePath().getParent(), "go-build-", ".log");

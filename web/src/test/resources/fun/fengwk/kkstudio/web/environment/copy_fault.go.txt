@@ -1,0 +1,57 @@
+package transport
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
+)
+
+// Keep the authorized digest, declared size, and FIN intact; only change the
+// first received payload byte before the target stages and verifies it.
+func copyFaultInput(path string, input io.Reader) io.Reader {
+	if filepath.Base(path) == "digest-mismatch.bin" {
+		return &corruptCopyReader{input: input}
+	}
+	return input
+}
+
+type corruptCopyReader struct {
+	input   io.Reader
+	flipped bool
+}
+
+func (r *corruptCopyReader) Read(p []byte) (int, error) {
+	n, err := r.input.Read(p)
+	if n > 0 && !r.flipped {
+		p[0] ^= 1
+		r.flipped = true
+	}
+	return n, err
+}
+
+// Between recording the operation outcome and sending the first result,
+// record the publication and reset only the upload stream. A later status
+// stream runs unmodified and must find the target's original outcome.
+func copyFaultBeforeResult(grant *copyGrant, stream *mux.Stream, status string) bool {
+	if filepath.Base(grant.Path) != "lost-receipt.bin" || status != temp.CopyComplete {
+		return false
+	}
+	marker, err := os.OpenFile(grant.Path+".publications", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		panic(err)
+	}
+	_, writeErr := fmt.Fprintln(marker, grant.OperationID)
+	closeErr := marker.Close()
+	if writeErr != nil {
+		panic(writeErr)
+	}
+	if closeErr != nil {
+		panic(closeErr)
+	}
+	_ = stream.Reset(mux.Cancel)
+	return true
+}

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -82,10 +83,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
-/**
- * Exercises scoped env.exec through the production CLI, native process.exec, Studio, and Daemons.
- */
+/** Exercises scoped env commands through the real CLI, native process.exec, Studio, and Daemons. */
 class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   private static final UUID ADMIN_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -412,6 +412,150 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(publishedReceipts, countDirectories(managedTemp));
     }
   }
+
+  @Test
+  void realCliCopyRejectsWrongDigestAndRecoversLostPublicationReceipt(@TempDir Path temp)
+      throws Exception {
+    URI studio = URI.create("http://127.0.0.1:" + port);
+    HttpClient http = HttpClient.newHttpClient();
+    var admin = accounts.login("kkstudio", PASSWORD);
+    var source = createEnvironment(http, studio, admin.token(), "env-copy-fault-source");
+    var target = createEnvironment(http, studio, admin.token(), "env-copy-fault-target");
+    Path repo = Path.of("..").toAbsolutePath().normalize();
+    String executable = "kk-cli" + (isWindows() ? ".exe" : "");
+    Path binary = DaemonBinary.build(repo, temp.resolve(executable));
+    Path targetBinary = buildCopyFaultTarget(repo, temp, executable);
+    Path sourceWorkdir = Files.createDirectory(temp.resolve("source-workspace"));
+    Path targetWorkdir = Files.createDirectory(temp.resolve("target-workspace"));
+    Path cardRoot = temp.resolve("cards");
+    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), source));
+    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), target));
+
+    var opens = new ConcurrentLinkedQueue<CopyOpen>();
+    doAnswer(
+            call -> {
+              Daemon daemon = call.getArgument(0);
+              byte[] parameters = call.getArgument(1);
+              JsonNode scope = mapper.readTree(parameters).path("copyGrant");
+              if (target.id().value().equals(daemon.environmentId()) && scope.isObject()) {
+                opens.add(
+                    new CopyOpen(scope.path("operationId").asText(), scope.path("mode").asText()));
+              }
+              return call.callRealMethod();
+            })
+        .when(relayConnections)
+        .open(any(Daemon.class), any(byte[].class));
+
+    try (DaemonProcess sourceProcess = startDaemon(binary, source, cardRoot, sourceWorkdir);
+        DaemonProcess targetProcess = startDaemon(targetBinary, target, cardRoot, targetWorkdir)) {
+      awaitReady(source.id());
+      awaitReady(target.id());
+      UUID space = chatSpaces.create(ADMIN_ID, "env-copy-fault-" + UUID.randomUUID()).id();
+      Seed seed = seedRunningShell(source.id().value(), space);
+      claimToolWork(seed, source.id().value());
+      registerExecution(seed, source.id().value());
+      String contents = "the original source bytes\n";
+      Path sourceFile = Files.writeString(sourceWorkdir.resolve("source.bin"), contents);
+
+      // A same-size corruption must reach the target's digest check, not its size check.
+      Path rejected = targetWorkdir.resolve("digest-mismatch.bin");
+      var mismatch =
+          invokeEnvironmentCopy(
+              source.id(),
+              binary,
+              sourceWorkdir,
+              source.id(),
+              target.id(),
+              sourceFile,
+              rejected,
+              seed);
+      mismatch.assertCapabilityFailure();
+      assertTrue(mismatch.text().contains("DIGEST_MISMATCH"), mismatch.text());
+      assertFalse(Files.exists(rejected));
+      assertFalse(Files.exists(targetWorkdir.resolve("digest-mismatch.bin.part")));
+      assertEquals(contents, Files.readString(sourceFile));
+      var rejectedOpens = List.copyOf(opens);
+      assertEquals(List.of("upload"), rejectedOpens.stream().map(CopyOpen::mode).toList());
+      assertCopyAcknowledged(seed, target.id(), rejectedOpens.getFirst().operationId());
+      opens.clear();
+
+      // The target suppresses only the original terminal response, after publication.
+      Path published = targetWorkdir.resolve("lost-receipt.bin");
+      var recovery =
+          invokeEnvironmentCopy(
+              source.id(),
+              binary,
+              sourceWorkdir,
+              source.id(),
+              target.id(),
+              sourceFile,
+              published,
+              seed);
+      assertFalse(recovery.error(), recovery.text());
+      JsonNode receipt = mapper.readTree(recovery.text());
+      String operationId = receipt.path("operationId").asText();
+      assertEquals(operationId, UUID.fromString(operationId).toString());
+      assertEquals("COMPLETE", receipt.path("status").asText());
+      assertEquals(
+          List.of(new CopyOpen(operationId, "upload"), new CopyOpen(operationId, "status")),
+          List.copyOf(opens));
+      assertEquals(
+          List.of(operationId),
+          Files.readAllLines(targetWorkdir.resolve("lost-receipt.bin.publications")));
+      assertEquals(contents, Files.readString(published));
+      assertEquals(contents, Files.readString(sourceFile));
+      assertFalse(Files.exists(targetWorkdir.resolve("lost-receipt.bin.part")));
+      assertCopyAcknowledged(seed, target.id(), operationId);
+    }
+  }
+
+  private void assertCopyAcknowledged(Seed seed, EnvironmentId target, String operationId) {
+    var fact =
+        store.readSnapshot(tx -> tx.exits().find(UUID.fromString(operationId)).orElseThrow());
+    assertEquals(seed.parentExecutionId(), fact.parentExecutionId());
+    assertEquals(target, fact.environmentId());
+    assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, fact.state());
+  }
+
+  private Path buildCopyFaultTarget(Path repo, Path temp, String executable) throws IOException {
+    // Build a target-only Go overlay so no runtime fault switch ships with the Daemon.
+    Path transport = repo.resolve("daemon/internal/transport");
+    Path sourceFile = transport.resolve("copy_file.go");
+    String source = Files.readString(sourceFile);
+    String publish = "temp.PublishCopy(grant.Path, stream, *open.Size, open.SHA256)";
+    String finished = "\n\t\tfinished = true\n";
+    assertEquals(
+        1, source.split(Pattern.quote(publish), -1).length - 1, "staging hook anchor changed");
+    assertEquals(
+        1, source.split(Pattern.quote(finished), -1).length - 1, "receipt hook anchor changed");
+    Path replacement =
+        Files.writeString(
+            temp.resolve("copy_file.go"),
+            source
+                .replace(
+                    publish,
+                    "temp.PublishCopy(grant.Path, copyFaultInput(grant.Path, stream), *open.Size, open.SHA256)")
+                .replace(
+                    finished,
+                    finished + "\t\tif copyFaultBeforeResult(grant, stream, status) { return }\n"));
+    Path injector = temp.resolve("copy_fault.go");
+    try (var resource = getClass().getResourceAsStream("environment/copy_fault.go.txt")) {
+      assertNotNull(resource);
+      Files.copy(resource, injector);
+    }
+    Path overlay = temp.resolve("copy-fault-overlay.json");
+    Files.writeString(
+        overlay,
+        mapper.writeValueAsString(
+            Map.of(
+                "Replace",
+                Map.of(
+                    sourceFile.toString(), replacement.toString(),
+                    transport.resolve("copy_fault.go").toString(), injector.toString()))));
+    return DaemonBinary.build(repo, temp.resolve("fault-target").resolve(executable), overlay);
+  }
+
+  private record CopyOpen(String operationId, String mode) {}
 
   private Environment createEnvironment(HttpClient http, URI studio, String token, String name)
       throws Exception {

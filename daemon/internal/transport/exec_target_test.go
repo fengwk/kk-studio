@@ -227,6 +227,8 @@ func execTestSession(t *testing.T, ctx context.Context, target *ExecTarget, gran
 			stream, err = server.AcceptStream(ctx)
 			if err == nil {
 				target.serve(ctx, stream, grant)
+				// Keep the carrier alive until the client can read the completed reply.
+				<-server.Done()
 			}
 		}
 		done <- err
