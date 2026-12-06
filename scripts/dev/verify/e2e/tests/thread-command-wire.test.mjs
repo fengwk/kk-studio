@@ -139,6 +139,49 @@ test('cleanup does not repeat an accepted stop while the Thread remains RUNNING'
   assert.equal(snapshot.thread.status, 'RUNNING')
 })
 
+test('cleanup reconciles a returned STALE_VERSION with a fresh snapshot and rejects other conflicts', async () => {
+  // UI HTTP calls return the problem response rather than throwing; the next snapshot decides whether to stop.
+  for (const next of ['idle', 'active', 'other-conflict']) {
+    const threadId = cid()
+    const turnId = cid()
+    let stopRequestId
+    const calls = []
+    const cleanup = stopThreadForCleanup({
+      async call(method, path, body) {
+        calls.push([method, body?.expectedVersion])
+        if (method === 'GET') {
+          const fresh = calls.length > 1
+          const idle = fresh && next === 'idle'
+          return { status: 200, json: {
+            thread: { ...threadDto(threadId, { status: idle ? 'IDLE' : 'RUNNING' }), version: fresh ? '7' : '6' },
+            activeTurnId: idle ? null : turnId,
+          } }
+        }
+        assert.equal(path, `/api/harness/threads/${threadId}/stop`)
+        assert.equal(body.turnId, turnId)
+        if (calls.length === 2) {
+          stopRequestId = body.stopRequestId
+          return { status: 409, json: { code: 'conflict', reason: next === 'other-conflict' ? 'TURN_TARGET_INACTIVE' : 'STALE_VERSION' } }
+        }
+        assert.equal(body.stopRequestId, stopRequestId)
+        return { status: 202, json: {
+          status: 'STOPPED',
+          thread: threadDto(threadId, { executionControl: 'STOPPED' }),
+          stoppedThreads: [{ threadId, stopRequestId, stoppedTurnEndEntryId: cid(), cancelledCommandCount: 0, cancelledInputs: [] }],
+        } }
+      },
+    }, threadId)
+    const first = [['GET', undefined], ['POST', '6']]
+    if (next === 'other-conflict') {
+      await assert.rejects(cleanup, /HTTP 409.*TURN_TARGET_INACTIVE/)
+      assert.deepEqual(calls, first)
+    } else {
+      await cleanup
+      assert.deepEqual(calls, [...first, ['GET', undefined], ...(next === 'active' ? [['POST', '7']] : [])])
+    }
+  }
+})
+
 test('stopThread validates per-thread receipts', async () => {
   // 测试意图：Stop 结果的权威形状是每个受影响 Thread 一条回执。
   const threadId = cid()

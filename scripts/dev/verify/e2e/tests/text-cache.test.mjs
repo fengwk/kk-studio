@@ -39,6 +39,8 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
     },
     async request(url, options = {}) {
       const method = options.method || 'GET'
+      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/agents/${agentId}`) return response(null, 204)
+      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/environments/${environmentId}`) return response(null, 204)
       if (method === 'POST' && url === '/api/chat-spaces') {
         return response({ id: spaceId, title: options.body.title, version: '0', treeVersion: '0', archivedAt: null })
       }
@@ -100,8 +102,6 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
       throw new Error(`Unexpected mock request: ${method} ${url}`)
     },
     async call(method, url, body) {
-      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/agents/${agentId}`) return response(null)
-      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/environments/${environmentId}`) return response(null)
       if (method === 'DELETE') {
         deleted.push(url)
         return response(null, 204)

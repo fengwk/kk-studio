@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
@@ -65,14 +66,100 @@ test('test intent: partial distributed arguments fail closed', () => {
   }
 })
 
-test('test intent: distributed image reuse depends on the images existing, not on a failed start', () => {
-  // A failed `up --skip-build` must surface as the real failure; rebuilding everything afterwards
-  // would hide it and pay for an unnecessary image build on every broken start.
-  assert.ok(E2E_ENTRY.includes('docker image inspect \\'))
-  assert.ok(E2E_ENTRY.includes('"${DISTRIBUTED_APP_IMAGE:-kk-studio-app:distributed}"'))
-  assert.ok(E2E_ENTRY.includes('"${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}"'))
-  assert.ok(E2E_ENTRY.includes('"$DISTRIBUTED_RUNNER" up --skip-build'))
-  assert.ok(!E2E_ENTRY.includes('up --skip-build ||'))
+test('distributed startup reuses only images for a clean HEAD and stamps both rebuilt images', (t) => {
+  // Run both shell entry points against real Git state and a Docker recorder, stopping before startup.
+  const root = mkdtempSync(path.join(tmpdir(), 'e2e-distributed-images-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const source = path.join(root, 'source')
+  const dev = path.join(root, 'dev')
+  const e2e = path.join(dev, 'verify/e2e')
+  for (const dir of [source, path.join(e2e, 'lib'), path.join(dev, 'lib')]) {
+    mkdirSync(dir, { recursive: true })
+  }
+  const git = (...args) => {
+    const result = spawnSync('git', ['-C', source, ...args], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout.trim()
+  }
+  git('init', '-q')
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
+    'commit', '--allow-empty', '-qm', 'Fixture')
+  const revision = git('rev-parse', 'HEAD')
+  writeFileSync(path.join(e2e, 'run.sh'), E2E_ENTRY)
+  writeFileSync(path.join(e2e, 'distributed.sh'), RUN_SCRIPT, { mode: 0o755 })
+  writeFileSync(path.join(e2e, 'lib.sh'), `
+REPO_ROOT="$FAKE_SOURCE"
+step() { echo "$*"; }
+`)
+  writeFileSync(path.join(dev, 'lib/repo-root.sh'), 'resolve_repo_root() { REPO_ROOT="$FAKE_SOURCE"; }\n')
+  writeFileSync(path.join(dev, 'lib/compose-stack.sh'), `
+stack_require_docker() { :; }
+stack_check_local_docker() { :; }
+stack_config_quiet() { :; }
+stack_create_tls() { echo 'simulated startup failure' >&2; exit 41; }
+`)
+  for (const name of ['studio-auth.sh', 'stack-bind.sh']) writeFileSync(path.join(e2e, 'lib', name), '')
+  writeFileSync(path.join(root, 'docker'), `#!/usr/bin/env bash
+set -eu
+case "$1 $2" in
+  'image inspect')
+    case "\${*: -1}" in
+      fixture-app|fixture-daemon)
+        [[ "$3 $4" == '--format {{index .Config.Labels "org.opencontainers.image.revision"}}' ]]
+        if [[ "\${*: -1}" == fixture-app ]]; then echo "$FAKE_APP_REVISION"; else echo "$FAKE_DAEMON_REVISION"; fi
+        ;;
+      kk-studio-minio-client:*) : ;;
+      *) exit 99 ;;
+    esac
+    ;;
+  'build --file')
+    shift 3
+    [[ "$1" == --label && "$3" == --tag ]]
+    echo "build $2 $4"
+    exit "$FAKE_BUILD_EXIT"
+    ;;
+  'ps -aq'|'network ls'|'volume ls') : ;;
+  *) exit 99 ;;
+esac
+`, { mode: 0o755 })
+
+  const run = (daemonRevision = revision, buildExit = 0) => spawnSync('bash', [path.join(e2e, 'run.sh'), '--distributed'], {
+    encoding: 'utf8',
+    env: {
+      PATH: `${root}${path.delimiter}${process.env.PATH}`,
+      FAKE_SOURCE: source,
+      FAKE_APP_REVISION: revision,
+      FAKE_DAEMON_REVISION: daemonRevision,
+      FAKE_BUILD_EXIT: String(buildExit),
+      DISTRIBUTED_APP_IMAGE: 'fixture-app',
+      DISTRIBUTED_DAEMON_IMAGE: 'fixture-daemon',
+    },
+  })
+  const builds = (result) => result.stdout.split('\n').filter((line) => line.startsWith('build '))
+  const expectedBuilds = (label) => ['fixture-app', 'fixture-daemon']
+    .map((image) => `build org.opencontainers.image.revision=${label} ${image}`)
+
+  const cached = run()
+  assert.match(cached.stdout, /Reusing distributed images/)
+  assert.match(cached.stderr, /simulated startup failure/)
+  assert.equal(cached.status, 41)
+  assert.deepEqual(builds(cached), [])
+
+  for (const staleLabel of ['', 'old-revision']) {
+    const stale = run(staleLabel)
+    assert.match(stale.stdout, /fixture-daemon is not labeled for HEAD/)
+    assert.equal(stale.status, 41)
+    assert.deepEqual(builds(stale), expectedBuilds(revision))
+  }
+  const buildFailed = run('old-revision', 37)
+  assert.equal(buildFailed.status, 37)
+  assert.deepEqual(builds(buildFailed), expectedBuilds(revision).slice(0, 1))
+
+  writeFileSync(path.join(source, 'untracked'), '')
+  const dirty = run()
+  assert.match(dirty.stdout, /worktree has uncommitted changes/)
+  assert.equal(dirty.status, 41)
+  assert.deepEqual(builds(dirty), expectedBuilds(''))
 })
 
 test('test intent: distributed stays a free mock topology and rejects paid or host-stack capabilities', () => {

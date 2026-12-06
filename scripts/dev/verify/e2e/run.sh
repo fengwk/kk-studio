@@ -155,6 +155,31 @@ fi
 
 DISTRIBUTED_RUNNER="$SCRIPT_DIR/distributed.sh"
 
+start_distributed() {
+  local revision worktree_status image image_revision
+  local -a images=("${DISTRIBUTED_APP_IMAGE:-kk-studio-app:distributed}" "${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}")
+  revision=$(git -C "$REPO_ROOT" rev-parse HEAD)
+  worktree_status=$(git -C "$REPO_ROOT" status --porcelain --untracked-files=normal)
+  if [ -n "$worktree_status" ]; then
+    step "Building distributed images: worktree has uncommitted changes"
+    "$DISTRIBUTED_RUNNER" up
+    return
+  fi
+  for image in "${images[@]}"; do
+    if ! image_revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null); then
+      step "Building distributed images: $image could not be inspected"
+    elif [ "$image_revision" != "$revision" ]; then
+      step "Building distributed images: $image is not labeled for HEAD $revision"
+    else
+      continue
+    fi
+    "$DISTRIBUTED_RUNNER" up
+    return
+  done
+  step "Reusing distributed images: both are labeled for clean HEAD $revision"
+  "$DISTRIBUTED_RUNNER" up --skip-build
+}
+
 # --distributed 是正交 capability：默认单实例路径完全不变；只有显式 --distributed
 # 才启停隔离的双节点免费 mock 栈，不与真实 Provider、宿主 Daemon、UI 或 storage
 # capability 组合。
@@ -175,14 +200,7 @@ if [ "$DISTRIBUTED" = "true" ]; then
   command -v docker >/dev/null 2>&1 || die "docker is required for --distributed"
   [ -x "$DISTRIBUTED_RUNNER" ] || die "missing distributed runner: $DISTRIBUTED_RUNNER"
   step "Ensuring distributed two-node stack"
-  # 两个镜像都已存在才复用；任一缺失就完整构建，不用「失败后重建」掩盖真实启动错误。
-  if docker image inspect \
-    "${DISTRIBUTED_APP_IMAGE:-kk-studio-app:distributed}" \
-    "${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}" >/dev/null 2>&1; then
-    "$DISTRIBUTED_RUNNER" up --skip-build
-  else
-    "$DISTRIBUTED_RUNNER" up
-  fi
+  start_distributed
   APP_A_PORT=${DISTRIBUTED_APP_A_PORT:-18082}
   APP_B_PORT=${DISTRIBUTED_APP_B_PORT:-18083}
   BACKEND_URL="http://127.0.0.1:$APP_A_PORT"

@@ -193,14 +193,25 @@ export async function submitTurn(ctx, threadId, { idempotencyKey, ...body }) {
   return json
 }
 
+async function chatSpaceMutation(ctx, method, path, options) {
+  let response
+  try {
+    response = await ctx.request(path, { ...options, method })
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error
+    throw new Error(`${method} ${path} failed: HTTP ${error.status}: ${error.body}`, { cause: error })
+  }
+  if (!(response.status >= 200 && response.status < 300)) {
+    const body = typeof response.json === 'string' ? response.json : JSON.stringify(response.json)
+    throw new Error(`${method} ${path} failed: HTTP ${response.status}: ${body}`)
+  }
+  return response.json
+}
+
 /** Create a ChatSpace; its creator is the owner and needs no separate membership assignment. */
 export async function createChatSpace(ctx, { title }) {
   assert(typeof title === 'string' && title.trim(), 'ChatSpace title must be non-blank')
-  const response = await ctx.request('/api/chat-spaces', {
-    method: 'POST',
-    body: { title },
-  })
-  const space = response.json ?? response
+  const space = await chatSpaceMutation(ctx, 'POST', '/api/chat-spaces', { body: { title } })
   canonicalUuid(space.id, 'chatSpace.id')
   assert(space.title === title, `ChatSpace title mismatch: ${JSON.stringify(space)}`)
   return space
@@ -211,8 +222,8 @@ export async function shareChatSpaceAssets(ctx, spaceId, { agentId, environmentI
   canonicalUuid(spaceId, 'spaceId')
   canonicalUuid(agentId, 'agentId')
   canonicalUuid(environmentId, 'environmentId')
-  await ctx.call('PUT', `/api/chat-spaces/${spaceId}/agents/${agentId}`)
-  await ctx.call('PUT', `/api/chat-spaces/${spaceId}/environments/${environmentId}`)
+  await chatSpaceMutation(ctx, 'PUT', `/api/chat-spaces/${spaceId}/agents/${agentId}`)
+  await chatSpaceMutation(ctx, 'PUT', `/api/chat-spaces/${spaceId}/environments/${environmentId}`)
 }
 
 /** Create a ChatSpace Session using explicit execution assets and an optional opening turn. */
@@ -234,12 +245,10 @@ export async function createChatSpaceSession(ctx, spaceId, {
   assert(typeof cwd === 'string' && cwd.startsWith('/'), 'cwd must be an absolute path')
   assert(contents === null || (Array.isArray(contents) && contents.length > 0), 'contents must be null or a non-empty array')
   await shareChatSpaceAssets(ctx, spaceId, { agentId, environmentId })
-  const response = await ctx.request(`/api/chat-spaces/${encodeURIComponent(spaceId)}/sessions`, {
-    method: 'POST',
+  const created = await chatSpaceMutation(ctx, 'POST', `/api/chat-spaces/${spaceId}/sessions`, {
     headers: { 'Idempotency-Key': idempotencyKey },
     body: { title, groupId, environmentId, cwd, agentId, contents },
   })
-  const created = response.json ?? response
   canonicalUuid(created.sessionId, 'created.sessionId')
   canonicalUuid(created.threadId, 'created.threadId')
   if (contents !== null) {
@@ -587,16 +596,17 @@ export async function stopThread(ctx, threadId, { turnId, stopRequestId, expecte
   const targetThreadId = canonicalUuid(threadId, 'threadId')
   canonicalUuid(turnId, 'turnId')
   canonicalUuid(stopRequestId, 'stopRequestId')
+  const path = `/api/harness/threads/${targetThreadId}/stop`
   const { status, json } = await ctx.call(
     'POST',
-    `/api/harness/threads/${encodeURIComponent(targetThreadId)}/stop`,
+    path,
     {
       turnId,
       stopRequestId,
       expectedVersion: nonNegativeDecimal(expectedVersion, 'expectedVersion'),
     },
   )
-  assert(status === 202, `stop status ${status}: ${JSON.stringify(json)}`)
+  if (status !== 202) throw new HttpError(status, JSON.stringify(json), path)
   const stop = json
   assert(stop?.thread, `expected stop result thread: ${JSON.stringify(json)}`)
   threadIdOf(stop.thread)
@@ -628,7 +638,7 @@ export async function stopThread(ctx, threadId, { turnId, stopRequestId, expecte
 export async function stopThreadForCleanup(
   ctx,
   threadId,
-  { maxAttempts = 8, retryDelayMs = 100 } = {},
+  { maxAttempts = 8 } = {},
 ) {
   assert(threadId && typeof threadId === 'string', 'threadId required')
   const stopRequestId = cid()
@@ -661,7 +671,6 @@ export async function stopThreadForCleanup(
         throw error
       }
       lastError = error
-      await sleep(retryDelayMs)
     }
   }
   throw lastError || new Error(`thread cleanup stop exhausted: ${threadId}`)

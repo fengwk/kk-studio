@@ -103,9 +103,17 @@ cleanup_failed_up() {
 }
 
 build_images() {
+  local revision worktree_status
+  revision=$(git -C "$REPO_ROOT" rev-parse HEAD)
+  worktree_status=$(git -C "$REPO_ROOT" status --porcelain --untracked-files=normal)
+  if [ -n "$worktree_status" ]; then
+    # A dirty build must not qualify for reuse when the worktree is cleaned at the same HEAD.
+    revision=""
+  fi
   step "Building app image"
   docker build \
     --file "$REPO_ROOT/deploy/local/Dockerfile" \
+    --label "org.opencontainers.image.revision=$revision" \
     --tag "${DISTRIBUTED_APP_IMAGE:-kk-studio-app:distributed}" \
     --build-arg "KK_STUDIO_BUILD_HTTP_PROXY=${KK_STUDIO_BUILD_HTTP_PROXY:-}" \
     --build-arg "KK_STUDIO_BUILD_HTTPS_PROXY=${KK_STUDIO_BUILD_HTTPS_PROXY:-}" \
@@ -115,6 +123,7 @@ build_images() {
   step "Building daemon image"
   docker build \
     --file "$REPO_ROOT/deploy/reliability/daemon.Dockerfile" \
+    --label "org.opencontainers.image.revision=$revision" \
     --tag "${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}" \
     "$REPO_ROOT"
 }
