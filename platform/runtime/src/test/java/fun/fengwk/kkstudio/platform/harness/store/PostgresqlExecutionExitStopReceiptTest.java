@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +74,38 @@ class PostgresqlExecutionExitStopReceiptTest {
             store,
             builtinRegistry(store, (threadId, rootSessionId, path, preparation) -> null),
             () -> new CompactionConfig(20_000));
+  }
+
+  @Test
+  void accessRevocationMarkerIsDurableAndIndependentOfExitEvidence() {
+    Tree tree = seedJoinAndUnconfirmedExecution();
+    ExecutionExitFact expected = findExecution(tree.executionId());
+    Instant revokedAt = expected.registeredAt().plusMillis(1);
+
+    store.transaction(
+        tx -> {
+          ExecutionExitLedger.lockAncestorChain(tx, tree.targetThreadId());
+          tx.exits().markAccessRevoked(expected, revokedAt);
+          tx.exits().markAccessRevoked(expected, revokedAt.plusMillis(1));
+          return null;
+        });
+
+    ExecutionExitFact marked = findExecution(tree.executionId());
+    assertEquals(ExecutionExitState.UNCONFIRMED, marked.state());
+    assertNull(marked.confirmedAt());
+    assertNull(marked.abandonedAt());
+    assertEquals(revokedAt, marked.accessRevokedAt());
+    assertEquals(
+        "ACCESS_REVOKED",
+        jdbcTemplate.queryForObject(
+            "select reason from harness_execution_exit where execution_id = ?",
+            String.class,
+            tree.executionId()));
+
+    assertTrue(confirmNotStarted(tree.targetThreadId(), expected));
+    ExecutionExitFact confirmed = findExecution(tree.executionId());
+    assertEquals(ExecutionExitState.NOT_STARTED, confirmed.state());
+    assertEquals(revokedAt, confirmed.accessRevokedAt());
   }
 
   @Test

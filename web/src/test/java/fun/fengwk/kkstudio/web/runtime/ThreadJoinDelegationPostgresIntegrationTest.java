@@ -13,6 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -83,6 +85,7 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnInputs.AgentSnapshotResolver;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -164,6 +167,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private Clock clock;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private AgentSnapshotResolver agentSnapshots;
+  @Autowired private HarnessTurnAuthorization turnAuthorization;
   @Autowired private AgentService agents;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private PlatformTransactionManager transactionManager;
@@ -224,19 +228,28 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     testExecutors.clear();
   }
 
-  /**
-   * Removing an AgentService delegation revokes only the delegated execution subtree, not its
-   * parent or another root in the same ChatSpace; restoring the edge cannot revive stopped work.
-   */
-  @Test
-  void removedDelegationStopsOnlyDerivedSubtreeAndRegrantDoesNotReviveIt() {
+  private enum DelegationRevocation {
+    REMOVE_EDGE,
+    ARCHIVE_CHILD,
+    ARCHIVE_PARENT
+  }
+
+  @ParameterizedTest
+  @EnumSource(DelegationRevocation.class)
+  void delegationRevocationStopsOnlyAffectedWorkAndRegrantDoesNotReviveIt(
+      DelegationRevocation revocation) {
     UUID ownerId = frozenAgent.ownerId();
-    AgentDTO childAgent = agents.createAgent(ownerId, localAgent("revoked-child", List.of()));
+    AgentDTO grandchildAgent =
+        agents.createAgent(ownerId, builtinAgent("revoked-grandchild", List.of()));
+    AgentDTO childAgent =
+        agents.createAgent(
+            ownerId, builtinAgent("revoked-child", List.of(grandchildAgent.getId())));
     AgentDTO parentAgent =
-        agents.createAgent(ownerId, localAgent("delegation-parent", List.of(childAgent.getId())));
-    AgentDTO unrelatedAgent = agents.createAgent(ownerId, localAgent("unrelated", List.of()));
+        agents.createAgent(ownerId, builtinAgent("delegation-parent", List.of(childAgent.getId())));
+    AgentDTO unrelatedAgent = agents.createAgent(ownerId, builtinAgent("unrelated", List.of()));
     TurnIdentity.AgentSnapshot parentSnapshot = resolveAgent(parentAgent.getId());
     TurnIdentity.AgentSnapshot childSnapshot = resolveAgent(childAgent.getId());
+    TurnIdentity.AgentSnapshot grandchildSnapshot = resolveAgent(grandchildAgent.getId());
     TurnIdentity.AgentSnapshot unrelatedSnapshot = resolveAgent(unrelatedAgent.getId());
 
     ChatSpaceService.Space space = chatSpaces.create(ownerId, "delegation-revocation-test");
@@ -253,7 +266,13 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID parentThreadId = UUID.randomUUID();
     UUID parentSessionId = UUID.randomUUID();
     acceptPlacedRootSession(
-        parentSessionId, parentThreadId, parentSnapshot, space.id(), environmentId, 0, "parent work");
+        parentSessionId,
+        parentThreadId,
+        parentSnapshot,
+        space.id(),
+        environmentId,
+        0,
+        "parent work");
     UUID unrelatedThreadId = UUID.randomUUID();
     UUID unrelatedSessionId = UUID.randomUUID();
     acceptPlacedRootSession(
@@ -268,20 +287,16 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID childSessionId = UUID.randomUUID();
     UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
-    UUID delegationTurnId = UUID.randomUUID();
-    String delegatedAuthorization =
-        "{\"spaceId\":\"%s\",\"rootAuthorization\":\"{}\",\"parentTurnId\":\"%s\","
-            .formatted(space.id(), delegationTurnId)
-            + "\"delegations\":[{\"ownerId\":\"%s\",\"parentAgentId\":\"%s\",\"subagentId\":\"%s\"}]}"
-                .formatted(ownerId, parentAgent.getId(), childAgent.getId());
+    TurnIdentity parentTurn = placedTurnIdentity(parentThreadId, parentSnapshot);
+    String childAuthorization = lockDelegation(parentThreadId, parentTurn, childAgent.getId());
     NewThreadCommand childPrompt = promptCommand(UUID.randomUUID(), "delegated work");
     TurnIdentity childIdentity =
         new TurnIdentity(
             childPrompt.idempotencyKey(),
             ownerId,
             childSnapshot,
-            null,
-            delegatedAuthorization,
+            parentTurn.placement(),
+            childAuthorization,
             headEntryId(parentThreadId));
     NewThreadCommand identifiedChildPrompt = withIdentity(childPrompt, childIdentity);
     runtime.spawn(
@@ -304,13 +319,15 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         AcceptancePreflight.IDENTITY);
     UUID grandchildThreadId = UUID.randomUUID();
     UUID grandchildPromptId = UUID.randomUUID();
+    String grandchildAuthorization =
+        lockDelegation(parentThreadId, childIdentity, grandchildAgent.getId());
     TurnIdentity grandchildIdentity =
         new TurnIdentity(
             grandchildPromptId,
             ownerId,
-            childSnapshot,
-            null,
-            delegatedAuthorization,
+            grandchildSnapshot,
+            childIdentity.placement(),
+            grandchildAuthorization,
             headEntryId(childThreadId));
     NewThreadCommand grandchildPrompt =
         withIdentity(
@@ -319,7 +336,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         new SpawnRequest(
             grandchildThreadId,
             UUID.randomUUID(),
-            childSnapshot.settings(),
+            grandchildSnapshot.settings(),
             List.of(grandchildPrompt),
             childThreadId,
             headEntryId(childThreadId),
@@ -335,16 +352,24 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         AcceptancePreflight.IDENTITY);
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(parentThreadId).executionControl());
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(childThreadId).executionControl());
-    assertEquals(ThreadExecutionControl.RUNNABLE, threadState(grandchildThreadId).executionControl());
-    assertEquals(ThreadExecutionControl.RUNNABLE, threadState(unrelatedThreadId).executionControl());
-
-    AgentUpdateDTO removeEdge = localAgentUpdate(parentAgent.getVersion(), List.of());
-    agents.updateAgent(ownerId, parentAgent.getName(), removeEdge);
-
     assertEquals(
-        ThreadExecutionControl.RUNNABLE,
-        threadState(parentThreadId).executionControl(),
-        "revoking a child delegation must not stop the delegating parent");
+        ThreadExecutionControl.RUNNABLE, threadState(grandchildThreadId).executionControl());
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE, threadState(unrelatedThreadId).executionControl());
+
+    switch (revocation) {
+      case REMOVE_EDGE -> agents.updateAgent(
+          ownerId, parentAgent.getName(), builtinAgentUpdate(parentAgent.getVersion(), List.of()));
+      case ARCHIVE_CHILD -> agents.archiveAgent(
+          ownerId, childAgent.getName(), childAgent.getVersion());
+      case ARCHIVE_PARENT -> agents.archiveAgent(
+          ownerId, parentAgent.getName(), parentAgent.getVersion());
+    }
+
+    boolean stopParent = revocation == DelegationRevocation.ARCHIVE_PARENT;
+    assertEquals(
+        stopParent ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE,
+        threadState(parentThreadId).executionControl());
     assertEquals(
         ThreadExecutionControl.STOPPED,
         threadState(childThreadId).executionControl(),
@@ -357,35 +382,40 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         ThreadExecutionControl.RUNNABLE,
         threadState(unrelatedThreadId).executionControl(),
         "another root in the same placed ChatSpace is unrelated");
-    UUID childStopBoundary = headEntryId(childThreadId);
-    assertStoppedHead(childThreadId, childStopBoundary);
-    assertEquals(TurnEndReason.ACCESS_REVOKED, turnEndReason(childThreadId, childStopBoundary));
-    UUID grandchildStopBoundary = headEntryId(grandchildThreadId);
-    assertStoppedHead(grandchildThreadId, grandchildStopBoundary);
-    assertEquals(
-        TurnEndReason.ACCESS_REVOKED,
-        turnEndReason(grandchildThreadId, grandchildStopBoundary));
+    UUID childHead = headEntryId(childThreadId);
+    assertRevokedBoundary(childThreadId);
+    UUID grandchildHead = headEntryId(grandchildThreadId);
+    assertRevokedBoundary(grandchildThreadId);
     assertEquals(ThreadCommandState.CANCELLED, commandsOf(childThreadId).getFirst().state());
+    assertEquals(ThreadCommandState.CANCELLED, commandsOf(grandchildThreadId).getFirst().state());
     assertEquals(
-        ThreadCommandState.CANCELLED, commandsOf(grandchildThreadId).getFirst().state());
-    assertTrue(commandsOf(parentThreadId).stream().anyMatch(command -> command.state().isQueued()));
-    assertTrue(commandsOf(unrelatedThreadId).stream().anyMatch(command -> command.state().isQueued()));
-    assertTrue(hasWork(WorkTargetType.THREAD, parentThreadId));
+        stopParent ? ThreadCommandState.CANCELLED : ThreadCommandState.QUEUED,
+        commandsOf(parentThreadId).getFirst().state());
+    assertTrue(
+        commandsOf(unrelatedThreadId).stream()
+            .anyMatch(command -> command.state() == ThreadCommandState.QUEUED));
+    assertEquals(!stopParent, hasWork(WorkTargetType.THREAD, parentThreadId));
     assertTrue(hasWork(WorkTargetType.THREAD, unrelatedThreadId));
     assertFalse(hasWork(WorkTargetType.THREAD, childThreadId));
     assertFalse(hasWork(WorkTargetType.THREAD, grandchildThreadId));
 
-    agents.updateAgent(
-        ownerId,
-        parentAgent.getName(),
-        localAgentUpdate(parentAgent.getVersion() + 1, List.of(childAgent.getId())));
+    switch (revocation) {
+      case REMOVE_EDGE -> agents.updateAgent(
+          ownerId,
+          parentAgent.getName(),
+          builtinAgentUpdate(parentAgent.getVersion() + 1, List.of(childAgent.getId())));
+      case ARCHIVE_CHILD -> agents.restoreAgent(
+          ownerId, childAgent.getId(), childAgent.getVersion() + 1);
+      case ARCHIVE_PARENT -> agents.restoreAgent(
+          ownerId, parentAgent.getId(), parentAgent.getVersion() + 1);
+    }
     assertEquals(ThreadExecutionControl.STOPPED, threadState(childThreadId).executionControl());
-    assertEquals(childStopBoundary, headEntryId(childThreadId));
+    assertEquals(childHead, headEntryId(childThreadId));
     assertEquals(ThreadCommandState.CANCELLED, commandsOf(childThreadId).getFirst().state());
-    assertEquals(ThreadExecutionControl.STOPPED, threadState(grandchildThreadId).executionControl());
-    assertEquals(grandchildStopBoundary, headEntryId(grandchildThreadId));
     assertEquals(
-        ThreadCommandState.CANCELLED, commandsOf(grandchildThreadId).getFirst().state());
+        ThreadExecutionControl.STOPPED, threadState(grandchildThreadId).executionControl());
+    assertEquals(grandchildHead, headEntryId(grandchildThreadId));
+    assertEquals(ThreadCommandState.CANCELLED, commandsOf(grandchildThreadId).getFirst().state());
   }
 
   /**
@@ -1222,22 +1252,55 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
   // ------------------------------------------------------------------ fixture
 
-  private AgentCreateDTO localAgent(String name, List<UUID> subagentIds) {
+  private AgentCreateDTO builtinAgent(String name, List<UUID> subagentIds) {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName(name + "-" + UUID.randomUUID());
-    dto.setDriver("local");
-    dto.setRuntime("pi");
+    dto.setDriver("builtin");
+    dto.setDefaultModelId(
+        jdbc.queryForObject(
+            "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
+            UUID.class,
+            frozenAgent.ownerId()));
+    dto.setVariant("default");
     dto.setSubagentIds(subagentIds);
     return dto;
   }
 
-  private static AgentUpdateDTO localAgentUpdate(long version, List<UUID> subagentIds) {
+  private AgentUpdateDTO builtinAgentUpdate(long version, List<UUID> subagentIds) {
     AgentUpdateDTO dto = new AgentUpdateDTO();
     dto.setExpectedVersion(version);
-    dto.setDriver("local");
-    dto.setRuntime("pi");
+    dto.setDriver("builtin");
+    dto.setDefaultModelId(
+        jdbc.queryForObject(
+            "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
+            UUID.class,
+            frozenAgent.ownerId()));
+    dto.setVariant("default");
     dto.setSubagentIds(subagentIds);
     return dto;
+  }
+
+  private TurnIdentity placedTurnIdentity(UUID threadId, TurnIdentity.AgentSnapshot agent) {
+    var grant =
+        Objects.requireNonNull(
+            new TransactionTemplate(transactionManager)
+                .execute(
+                    status ->
+                        turnAuthorization.lockStart(agent.ownerId(), threadId, agent.agentId())));
+    return new TurnIdentity(
+        UUID.randomUUID(),
+        agent.ownerId(),
+        agent,
+        grant.placement(),
+        grant.authorizationSource(),
+        headEntryId(threadId));
+  }
+
+  private String lockDelegation(UUID rootThreadId, TurnIdentity parent, UUID childAgentId) {
+    return Objects.requireNonNull(
+        new TransactionTemplate(transactionManager)
+            .execute(
+                status -> turnAuthorization.lockDelegation(rootThreadId, parent, childAgentId)));
   }
 
   private TurnIdentity.AgentSnapshot resolveAgent(UUID agentId) {
@@ -1283,20 +1346,20 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         .orElseThrow();
   }
 
-  private static NewThreadCommand withIdentity(
-      NewThreadCommand command, TurnIdentity identity) {
+  private static NewThreadCommand withIdentity(NewThreadCommand command, TurnIdentity identity) {
     var message = (UserMessageCommandPayload) command.payload();
-    return command.withPayload(
-        new UserMessageCommandPayload(message.message(), identity, null));
+    return command.withPayload(new UserMessageCommandPayload(message.message(), identity, null));
   }
 
-  private TurnEndReason turnEndReason(UUID threadId, UUID entryId) {
-    return store.transaction(
-        tx -> {
-          Entry entry = tx.entries().find(entryId).orElseThrow();
-          assertEquals(threadId, tx.threads().find(threadId).orElseThrow().id());
-          return assertInstanceOf(TurnEndPayload.class, entry.payload()).reason();
-        });
+  private void assertRevokedBoundary(UUID threadId) {
+    var request = commandsOf(threadId).getFirst().stopRequestId();
+    UUID boundaryId =
+        store.readSnapshot(
+            tx -> tx.stops().findReceipt(threadId, request).orElseThrow().stoppedTurnEndEntryId());
+    assertStoppedHead(threadId, boundaryId);
+    var boundary = store.readSnapshot(tx -> tx.entries().find(boundaryId).orElseThrow().payload());
+    assertEquals(
+        TurnEndReason.ACCESS_REVOKED, assertInstanceOf(TurnEndPayload.class, boundary).reason());
   }
 
   /** 接受一个根 Session（无执行父关系）。 */
@@ -1447,8 +1510,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             null,
             AUTHORIZATION_SOURCE,
             admittedAtEntryId);
-    return command.withPayload(
-        new UserMessageCommandPayload(message.message(), identity, null));
+    return command.withPayload(new UserMessageCommandPayload(message.message(), identity, null));
   }
 
   private static NewThreadCommand promptCommand(UUID idempotencyKey, String prompt) {
