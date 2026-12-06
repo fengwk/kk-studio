@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,11 +15,18 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthenticationException;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
+import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
+import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -54,7 +63,9 @@ class ClusterRelayControllerTest {
     remoteAuthentication =
         new HmacClusterInternalAuthentication(
             SECRET, REMOTE_NODE, clock, Duration.ofSeconds(30), 1024);
-    controller = new ClusterRelayController(localAuthentication, mock(RelayTarget.class));
+    controller =
+        new ClusterRelayController(
+            localAuthentication, mock(RelayTarget.class), mock(SystemSettingsSnapshot.class));
   }
 
   @Test
@@ -81,6 +92,59 @@ class ClusterRelayControllerTest {
     assertThrows(ClusterInternalAuthenticationException.class, () -> relay(request, response));
     assertNotEquals(409, response.getStatus());
     assertNull(response.getHeader(RESULT_HEADER));
+  }
+
+  @Test
+  void rtcUpgradeFlagMustBeCoveredByTheRelaySignature() {
+    var request = request(signedHeaders(REMOTE_NODE, LOCAL_NODE, false));
+    request.setQueryString(QUERY + RelayNodeClient.RTC_QUERY_SUFFIX);
+
+    assertThrows(
+        ClusterInternalAuthenticationException.class,
+        () -> relay(request, new MockHttpServletResponse()));
+  }
+
+  @Test
+  void answerReturnsOnlyToTheAdmittedHopFromTheCurrentTargetOnce() {
+    var connections = mock(RelayConnections.class);
+    var grants = mock(RelayGrants.class);
+    var target = new RelayTarget(connections, grants, null, Clock.systemUTC());
+    String ref = RelayTickets.encode(new byte[32]);
+    var daemon = new Daemon(ENVIRONMENT, INSTANCE, GENERATION, ref);
+    var otherGeneration = new Daemon(ENVIRONMENT, INSTANCE, REMOTE_NODE, ref);
+    var admission =
+        new RelayTarget.Open(
+            ref,
+            ref,
+            daemon,
+            RelayTickets.Operation.FILE,
+            System.currentTimeMillis() + 30_000,
+            null,
+            null,
+            null,
+            null,
+            null);
+    var offer = RelayRtcSignal.newBuilder().setTicketRef(ref).setOffer("offer").build();
+    var answer = RelayRtcSignal.newBuilder().setTicketRef(ref).setAnswer("answer").build();
+    when(grants.isCurrent(daemon)).thenReturn(true);
+    when(connections.signal(daemon, offer)).thenReturn(true);
+    var received = new ArrayList<String>();
+
+    target.offerRtc(admission, offer.getOffer(), received::add);
+    verify(connections).signal(daemon, offer);
+    target.answerRtc(otherGeneration, answer);
+    when(grants.isCurrent(daemon)).thenReturn(false);
+    target.answerRtc(daemon, answer);
+    assertEquals(List.of(), received);
+    when(grants.isCurrent(daemon)).thenReturn(true);
+    target.answerRtc(daemon, answer);
+    target.answerRtc(daemon, answer);
+    assertEquals(List.of("answer"), received);
+
+    target.offerRtc(admission, offer.getOffer(), received::add);
+    target.cancelRtc(admission);
+    target.answerRtc(daemon, answer);
+    assertEquals(List.of("answer"), received);
   }
 
   private MockHttpServletResponse invoke(UUID signer, UUID target, boolean tamper)

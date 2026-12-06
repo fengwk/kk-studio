@@ -116,6 +116,7 @@ export async function runRelayProbe({
       channelError.promise,
     ])
     const operationId = randomUUID()
+    const createKey = randomUUID()
     let target
     const targetGenerations = []
     const inner = await openWithRelayRelocation(async () => {
@@ -123,7 +124,7 @@ export async function runRelayProbe({
       assert(channel.send({
         type: 'relay-ticket', mode: 'upload', requestId: pending.requestId,
         environmentId, chatSpaceId, publicKey: relayPublicKey, cwd: '/workspace', operationId,
-        createRequestHash: createHash('sha256').update(operationId).digest('hex'),
+        createKey,
       }), 'could not send relay ticket request')
       const issued = await Promise.race([
         within(pending.promise, 'waiting for relay ticket', timeoutMs), channelError.promise,

@@ -83,6 +83,13 @@ test('Z0 distributed CLI case uses a unique mock route and the real shell tool',
   assert.ok(script.includes('test "$target_bytes" = "$source_bytes"'))
 })
 
+test('the Chromium RTC case requires the distributed stack, not the UI matrix', () => {
+  const z0Case = ALL_CASES.find((entry) => entry.id === 'distributed.z0_browser_daemon_rtc')
+  assert.ok(z0Case)
+  assert.equal(z0Case.level, 'L5')
+  assert.deepEqual([...z0Case.requires], ['distributed'])
+})
+
 test('createNodeCall forwards the body as JSON like the single-node path', async () => {
   // Test intent: dual-node routing must not change the httpJson wire contract.
   const seen = []

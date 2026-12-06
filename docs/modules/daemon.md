@@ -70,7 +70,7 @@ READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实
 - DATA 的每条消息是四字节无符号大端长度（不含长度字段）加 `ExecPacket`，正文至多 8224 字节。启动流中源每 2 秒发 `renew`；目标可分别发送至多 8 KiB 的 stdout / stderr，再发一个 `outcome` 和 FIN。租约为 5 秒，硬截止为 5 分钟，失联、FIN 或逾期后不再续租。目标尝试终止受管范围；无法证明退出时不编造退出码。查询方 ACK 后发 FIN，不发送 DATA；目标返回一个 `outcome` 和 FIN。
 - 回执按执行 ID、回合 ID 和 `operationId` 存在当前 Daemon 实例内存，不包含输出。状态是 `RUNNING`、带真实退出码的 `EXITED` 或 `UNKNOWN`；`exitConfirmed` 单独标识受管范围已证实退出或未启动。回执至少保留至准入截止加硬截止、清理预算和 5 分钟保留窗，重启或超过保留期返回未知。切线只查原操作，不重发启动。
 
-连接同一 Studio 节点的点对点端点可优先使用 WebRTC DataChannel；跨 Studio 节点走签名单跳中转。本机承载适配器位于 [`internal/transport/webrtc.go`](../../daemon/internal/transport/webrtc.go)，使用纯 Go 的 Pion 传输可靠有序的二进制记录。Studio 先按同一张票据受理外层 `relay`，在建连时读取 `mux.stunUrls`，并在已认证 `control` 流上交换含 ICE 候选的 SDP；空列表不配置公网 STUN。直连未建立时使用已受理的 `relay` 承载，不重新签发票据。选定承载后才开始内层 Noise Mux，`AUTH` 只提交一次。直连期间空闲的外层流保留授权复核；外层撤权或断开即关闭内层，已经受理的业务流按原操作 ID 对账，不自动重放。
+点对点端点优先使用 WebRTC DataChannel。端点分属不同 Studio 节点时，SDP 沿受理该票据的签名单跳 WebSocket 转发到 Daemon 所在节点，无须另建信令连接。本机承载适配器位于 [`internal/transport/webrtc.go`](../../daemon/internal/transport/webrtc.go)，使用纯 Go 的 Pion 传输可靠有序的二进制记录。Studio 先按同一张票据受理外层 `relay`，在建连时读取 `mux.stunUrls`，并在已认证 `control` 流上交换含 ICE 候选的 SDP；空列表不配置公网 STUN。直连未建立时使用已受理的 `relay` 承载，不重新签发票据。选定承载后才开始内层 Noise Mux，`AUTH` 只提交一次。直连期间空闲的外层流保留授权复核；外层撤权或断开即关闭内层，已经受理的业务流按原操作 ID 对账，不自动重放。
 
 ### 能力装配与运行时调度
 

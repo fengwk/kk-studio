@@ -69,7 +69,7 @@ class ManagedTempPublisherTest {
         .thenReturn(mock(ScheduledFuture.class));
 
     MuxStream outerStream = mock(MuxStream.class);
-    RelayTarget.Opened carrier = new RelayTarget.Opened(outerStream, () -> {});
+    RelayTarget.Opened carrier = new RelayTarget.Opened(outerStream, () -> {}, null);
     when(outerStream.awaitAcknowledgment()).thenReturn(new byte[0]);
     when(local.open(eq(daemon), any(byte[].class))).thenReturn(carrier);
 
