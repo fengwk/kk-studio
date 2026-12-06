@@ -9,11 +9,12 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Harness 执行树与 Session 深删除协调器：在单一事务内删除 Thread 执行事实与 join 回执，并释放 Session blob 引用。 */
+/**
+ * Coordinates deep Session deletion and releases Session blob references in the same transaction.
+ */
 @Service
 public class SessionDeletionOrchestrator {
 
@@ -24,29 +25,6 @@ public class SessionDeletionOrchestrator {
       ObjectProvider<HarnessRuntime> runtimes, SessionBlobRefManager refManager) {
     this.runtimes = Objects.requireNonNull(runtimes, "runtimes");
     this.refManager = Objects.requireNonNull(refManager, "refManager");
-  }
-
-  /** 深删已结算的公开执行根；调用方负责产品归属和定时目标门禁。 */
-  @Transactional
-  public void deleteThread(UUID rootThreadId) {
-    deleteThread(rootThreadId, null);
-  }
-
-  @Transactional
-  public void deleteThread(UUID rootThreadId, Long expectedVersion) {
-    requireRuntime()
-        .deleteThread(
-            rootThreadId,
-            expectedVersion,
-            (sessionId, removed, retained) -> {
-              Set<UUID> live = Set.copyOf(SessionEntryResources.blobIds(retained));
-              Set<UUID> held = Set.copyOf(refManager.listBlobIds(sessionId));
-              for (UUID blobId : SessionEntryResources.blobIds(removed)) {
-                if (!live.contains(blobId) && held.contains(blobId)) {
-                  refManager.releaseRef(sessionId, blobId);
-                }
-              }
-            });
   }
 
   @Transactional

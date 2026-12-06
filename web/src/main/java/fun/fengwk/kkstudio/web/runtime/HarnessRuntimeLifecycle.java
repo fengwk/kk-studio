@@ -114,9 +114,10 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
       AtomicReference<Throwable> stopFailure = new AtomicReference<>();
 
       try {
-        executionLifecycle.drain(drainTimeout);
+        // 在运输层停止发送 CANCEL、ToolProcessor 标记失权之前，不能打断等待远端结果的 body。
+        executionLifecycle.awaitDrain(drainTimeout);
       } catch (Throwable failure) {
-        recordFailure(stopFailure, "local execution drain", failure);
+        recordFailure(stopFailure, "await local execution drain", failure);
       }
 
       Thread cleanupThread =

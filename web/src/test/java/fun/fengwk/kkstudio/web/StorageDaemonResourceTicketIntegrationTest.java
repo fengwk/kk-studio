@@ -172,7 +172,10 @@ class StorageDaemonResourceTicketIntegrationTest extends WebPostgresTestSupport 
                   new EnvironmentCapabilityCall(
                       UUID.randomUUID().toString(),
                       mapper.writeValueAsString(Map.of("path", file.toString()))),
-                  Duration.ofSeconds(20));
+                  Duration.ofSeconds(20),
+                  null,
+                  null,
+                  settings.get().storageMedia().imageTier().wireName());
           var done = new CompletableFuture<EnvironmentCapabilityResult>();
           daemonServer.invoke(
               id,

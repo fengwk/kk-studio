@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
@@ -34,6 +35,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 
 import java.lang.reflect.Proxy;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -95,8 +97,10 @@ class ToolProcessorDrainTest {
                 Thread.sleep(60_000);
               } catch (InterruptedException e) {
                 waitInterruptedLatch.countDown();
+                return new ToolGateway.Cancelled(
+                    new ToolInvocationError("CANCELLED", "interrupted"));
               }
-              return ToolProcessorTestSupport.succeeded("call-1");
+              throw new AssertionError("remote wait must be interrupted by handover");
             });
 
     assertEquals(ProcessResult.STARTED, fixture.processor.process(claim(fixture)));
@@ -111,7 +115,13 @@ class ToolProcessorDrainTest {
                     .findFirst()
                     .orElseThrow());
 
-    // 触发排空移交
+    // 第一阶段已到期，但不能打断仍由原节点持有的远端等待。
+    var awaiting = fixture.lifecycle.awaitDrain(Duration.ZERO);
+    assertEquals(List.of(localFactBeforeDrain.executionId()), awaiting.unfinishedExecutionIds());
+    assertFalse(awaiting.retainsJournalLock());
+    assertFalse(fixture.lifecycle.accepting());
+    assertEquals(1, waitInterruptedLatch.getCount());
+
     fixture.processor.drain(ToolProcessorTestSupport.LEASE_CONFIG.leaseDuration());
 
     // 1. 本地执行体已停止

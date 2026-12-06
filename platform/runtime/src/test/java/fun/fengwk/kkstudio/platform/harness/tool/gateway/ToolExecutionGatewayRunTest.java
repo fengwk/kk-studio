@@ -460,6 +460,7 @@ class ToolExecutionGatewayRunTest {
 
     assertInstanceOf(ToolGateway.Failed.class, completion);
     UUID remoteExecutionId = UUID.fromString(transport.invocations.get(0).request().call().id());
+    assertEquals("1080P", transport.invocations.get(0).request().imageInputTier());
     assertEquals(List.of(remoteExecutionId), remoteExecutions.exitConfirmed);
     assertTrue(remoteExecutions.notStartedConfirmed.isEmpty());
   }

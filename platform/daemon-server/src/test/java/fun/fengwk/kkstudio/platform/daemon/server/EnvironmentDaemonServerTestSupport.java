@@ -493,7 +493,10 @@ final class EnvironmentDaemonServerTestSupport {
     return new EnvironmentCapabilityExecutionRequest(
         descriptor,
         new EnvironmentCapabilityCall(callId.toString(), "{\"path\":\"/srv/repo/README.md\"}"),
-        Duration.ofSeconds(5));
+        Duration.ofSeconds(5),
+        null,
+        null,
+        "1080P");
   }
 
   static DaemonRegistration registration(

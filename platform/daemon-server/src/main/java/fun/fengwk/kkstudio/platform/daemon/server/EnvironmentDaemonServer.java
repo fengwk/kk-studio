@@ -647,23 +647,22 @@ public final class EnvironmentDaemonServer
         .build();
   }
 
-  /**
-   * {@code fs.read} uses the tier frozen with the model call. Other capabilities keep the live
-   * system tier. A read without a frozen tier retains the historical 1080P behavior.
-   */
+  /** Harness calls provide the TURN_START tier; direct calls use the current system setting. */
   private static ImageInputTier invokeImageInputTier(
       EnvironmentCapabilityExecutionRequest request, EnvironmentServerSettings currentSettings) {
-    if (!EnvironmentCapabilityIds.FS_READ.equals(request.descriptor().id())) {
+    String tier = request.imageInputTier();
+    if (tier == null) {
+      if (EnvironmentCapabilityIds.FS_READ.equals(request.descriptor().id())) {
+        throw new IllegalArgumentException("fs.read requires an explicit image input tier");
+      }
       return currentSettings.imageInputTier();
     }
-    String frozen = request.imageInputTier();
-    if ("720P".equals(frozen)) {
-      return ImageInputTier.P720;
-    }
-    if ("ORIGINAL".equals(frozen)) {
-      return ImageInputTier.ORIGINAL;
-    }
-    return ImageInputTier.P1080;
+    return switch (tier) {
+      case "720P" -> ImageInputTier.P720;
+      case "1080P" -> ImageInputTier.P1080;
+      case "ORIGINAL" -> ImageInputTier.ORIGINAL;
+      default -> throw new IllegalArgumentException("unsupported image input tier: " + tier);
+    };
   }
 
   @Override
