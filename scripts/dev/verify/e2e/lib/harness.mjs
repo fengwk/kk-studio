@@ -134,20 +134,6 @@ export function threadIdOf(thread) {
 /** Thread 自身执行活动、退出等待与空闲状态；STOP 与这些状态正交。 */
 const THREAD_RUNTIME_STATUSES = new Set(['RUNNING', 'EXIT_PENDING', 'WAITING', 'IDLE'])
 
-/** 校验 nullable canonical Environment 名称：null 表示未选择；非 null 必须非 blank、无首尾空白、不含 '/' 且不超过 64 字符。 */
-export function canonicalEnvironmentName(value, field = 'environmentName') {
-  if (value === null) return null
-  assert(
-    typeof value === 'string',
-    `expected string or null for ${field}: ${JSON.stringify(value)}`,
-  )
-  assert(value.trim().length > 0, `${field} must not be blank`)
-  assert(value === value.trim(), `${field} must not contain surrounding whitespace`)
-  assert(!value.includes('/'), `${field} must not contain '/'`)
-  assert(value.length <= 64, `${field} must be <= 64 characters`)
-  return value
-}
-
 /** 由模型名和 variant 构造 Builtin execution。 */
 export function builtinExecution(modelName, variant = 'default') {
   assert(modelName, `modelName required: ${modelName}`)
@@ -160,19 +146,14 @@ export function builtinExecution(modelName, variant = 'default') {
   }
 }
 
-/** 由 Agent + Execution + Environment 引用构造完整 branchSettings（当前契约精确为 agentName + execution + environmentName）。 */
-export function branchSettingsOf(agent, executionOrModel, environmentName = null) {
+/** 构造仅包含 Agent 与 Execution 的 BranchSettings；Environment 由 Session 固定。 */
+export function branchSettingsOf(agent, executionOrModel) {
   assert(agent?.name, `agent name required: ${JSON.stringify(agent)}`)
   const execution = executionOrModel?.driver
     ? executionOrModel
     : builtinExecution(executionOrModel?.modelName, executionOrModel?.variant)
   assert(execution?.driver && execution?.settings, `execution required: ${JSON.stringify(executionOrModel)}`)
-  canonicalEnvironmentName(environmentName, 'environmentName')
-  return {
-    agentName: agent.name,
-    execution,
-    environmentName,
-  }
+  return { agentName: agent.name, execution }
 }
 
 // ---------- 唯一产品写入口 ----------
@@ -289,6 +270,14 @@ export async function getChatSpaceTree(ctx, spaceId) {
   const tree = response.json ?? response
   assert(tree && Array.isArray(tree.groups) && Array.isArray(tree.items), `expected flat ChatSpace tree: ${JSON.stringify(tree)}`)
   return tree
+}
+
+/** Assert the durable placement of a Session using the ChatSpace directory. */
+export async function assertChatSpaceSessionPlacement(ctx, spaceId, sessionId, { environmentId, cwd }) {
+  const { items } = await getChatSpaceTree(ctx, spaceId)
+  const session = items.find((item) => item.harnessSessionId === sessionId)
+  assert(session?.environmentId === environmentId && session.cwd === cwd,
+    `Session ${sessionId} placement mismatch: ${JSON.stringify(session)}`)
 }
 
 /** Archive a ChatSpace through its versioned member API. */

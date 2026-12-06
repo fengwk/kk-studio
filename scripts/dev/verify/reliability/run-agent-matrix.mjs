@@ -36,6 +36,7 @@ import {
 } from './report.mjs'
 import { assert, listResults, cid, createHttpClient } from '../e2e/lib/http.mjs'
 import {
+  assertChatSpaceSessionPlacement,
   assertRootYoloEnabled,
   canonicalUuid,
   getThreadSnapshot,
@@ -297,6 +298,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     })
     sessionId = accepted.sessionId
     threadId = accepted.threadId
+    await assertChatSpaceSessionPlacement(ctx, space.id, sessionId, { environmentId, cwd: testCase.casePath })
     const acceptedSnapshot = await getThreadSnapshot(ctx, threadId)
     assertThreadSettings(
       { thread: acceptedSnapshot.thread, acceptedCommands: [{ threadId }] },
@@ -669,7 +671,7 @@ export function assertThreadSettings(accepted, testCase, agentName) {
   )
   assert(
     Object.keys(thread.branchSettings ?? {}).sort().join(',')
-      === 'agentName,environmentName,execution',
+      === 'agentName,execution',
     `Thread branch settings shape mismatch: ${JSON.stringify(thread.branchSettings)}`,
   )
 }

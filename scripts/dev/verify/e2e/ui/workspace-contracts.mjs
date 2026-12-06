@@ -23,9 +23,9 @@ import {
   bindSplitThreads as bindWorkspaceSplitThreads,
   bindThreadComposer as bindWorkspaceThreadComposer,
   cleanupWorkspaceFixtureState,
-  resolveCatalogTarget,
   UI_LABELS,
   waitForThreadSubscription as waitForWorkspaceThreadSubscription,
+  waitForQueuedMessages as waitForWorkspaceQueuedMessages,
   withUiFixture as withWorkspaceUiFixture,
   resolveSessionPlacement,
 } from './workspace-helpers.mjs'
@@ -39,6 +39,7 @@ export async function runWorkspaceContractMatrix(ui) {
     apiCtx,
     consoleErrors,
     createWorkspaceHoldingQueueFixture,
+    createTwoWorkspaceHoldingFixture,
     daemonEnv,
     ensureSignedIn,
     expectNoFatal,
@@ -52,7 +53,117 @@ export async function runWorkspaceContractMatrix(ui) {
 
   await run(
     'ui.workspace.composer.settings_controls_batch',
-    'Composer 双层控制栏、Default/YOLO 与 Model→Variant 菜单形成同批设置命令',
+    '空闲 Thread 的 Composer Model→Variant 经 Start 生效',
+    async (caseArt) => {
+      await ensureSignedIn?.()
+      await withWorkspaceUiFixture(
+        page,
+        () => createWorkspaceHoldingQueueFixture(apiCtx, {
+          title: `e2e-ui-composer-start-model-${stamp}`,
+          historicalMessage: null,
+          idle: true,
+        }),
+        async (fixture) => {
+          const composer = await bindWorkspaceThreadComposer(page, goto, fixture)
+          const pane = page.locator('[data-pane-active]').first()
+          const model = pane.getByRole('button', { name: UI_LABELS.modelButton })
+          const send = pane.getByRole('button', { name: UI_LABELS.sendButton })
+          const add = pane.getByRole('button', { name: UI_LABELS.openCommandsButton })
+          const permission = pane.getByRole('button', { name: UI_LABELS.permissionButton })
+          await permission.waitFor({ state: 'hidden' })
+          const geometry = await composer.evaluate((editor) => {
+            const dock = editor.closest('.thread-dock')
+            const controls = dock?.querySelector('.thread-dock-controls')
+            if (!(dock instanceof HTMLElement) || !(controls instanceof HTMLElement)) return null
+            const dockRect = dock.getBoundingClientRect()
+            const editorRect = editor.getBoundingClientRect()
+            const controlsRect = controls.getBoundingClientRect()
+            return {
+              dockHeight: dockRect.height,
+              editorHeight: editorRect.height,
+              editorTop: editorRect.top,
+              editorBottom: editorRect.bottom,
+              controlsTop: controlsRect.top,
+            }
+          })
+          assert(geometry != null, 'Composer did not render a dock + controls structure')
+          assert(
+            geometry.dockHeight >= 90 && geometry.dockHeight <= 104
+            && geometry.editorHeight >= 32 && geometry.editorHeight <= 42
+            && geometry.editorTop < geometry.controlsTop
+            && geometry.editorBottom <= geometry.controlsTop + 2,
+            `Composer input/controls rows have invalid layout: ${JSON.stringify(geometry)}`,
+          )
+
+          const [addBox, modelBox, sendBox] = await Promise.all([add.boundingBox(), model.boundingBox(), send.boundingBox()])
+          assert(addBox && modelBox && sendBox && addBox.x < modelBox.x && modelBox.x < sendBox.x,
+            'idle Composer must place Model between Add and Send')
+          await model.click()
+          const modelOptions = page.getByRole('listbox', { name: UI_LABELS.modelOptions })
+          await modelOptions.waitFor({ state: 'visible', timeout: 10_000 })
+          await modelOptions.getByRole('option', { name: fixture.model.name, exact: true }).click()
+          const variants = page.getByRole('listbox', { name: UI_LABELS.variantOptions })
+          await variants.waitFor({ state: 'visible', timeout: 10_000 })
+          assert(
+            (await variants.getByRole('option').allTextContents()).some((text) => text.trim() === 'review'),
+            'Model menu did not expose the review Variant',
+          )
+          await variants.getByRole('option', { name: 'review', exact: true }).click()
+          assert((await model.innerText()).includes(`${fixture.model.name} (review)`),
+            'selected Model/Variant was not retained in the Composer')
+
+          const marker = `composer start model variant ${stamp}`
+          const startResponsePromise = page.waitForResponse(
+            (response) => response.url().includes(`/api/harness/threads/${fixture.threadId}/turns`)
+              && response.request().method() === 'POST',
+            { timeout: 15_000 },
+          )
+          await composer.fill(marker)
+          await send.click()
+          const startResponse = await startResponsePromise
+          assert(startResponse.status() === 200, `Start was not accepted: ${startResponse.status()}`)
+          const startWire = startResponse.request().postDataJSON()
+          const receipt = await startResponse.json()
+          assert(
+            startWire.expectedHeadEntryId != null
+            && startWire.agentId === fixture.agent.id
+            && JSON.stringify(startWire.modelOverride) === JSON.stringify({
+              driver: 'builtin',
+              settings: { modelName: fixture.model.name, variant: 'review' },
+            })
+            && JSON.stringify(startWire.contents) === JSON.stringify([{ type: 'TEXT', text: marker }]),
+            `Start wire did not carry selected Model→Variant: ${JSON.stringify(startWire)}`,
+          )
+          assert(receipt.threadId === fixture.threadId && typeof receipt.turnId === 'string',
+            `Start receipt did not accept the UI turn: ${JSON.stringify(receipt)}`)
+          const held = await fixture.mock.waitForRequest(marker)
+          const snapshot = await getThreadSnapshot(apiCtx, fixture.threadId)
+          assert(snapshot.activeTurnId === receipt.turnId,
+            `accepted Start did not become the authoritative active turn: ${JSON.stringify(snapshot.thread)}`)
+          const turnStart = snapshot.entries.find((entry) => entry.entryType === 'TURN_START')
+          const execution = turnStart?.payload?.settings?.execution
+          assert(
+            execution?.driver === 'builtin'
+            && execution?.settings?.modelName === fixture.model.name
+            && execution?.settings?.variant === 'review',
+            `accepted Start did not freeze selected Model→Variant into TURN_START: ${JSON.stringify(turnStart)}`,
+          )
+          const providerRequest = fixture.mock.requestDetails(held)
+          assert(providerRequest.model === fixture.model.modelId,
+            `selected Model did not reach Builtin Provider: ${providerRequest.model}`)
+          fixture.mock.release(held, `Model variant reply ${stamp}`)
+          await waitForQuiescentThread(apiCtx, fixture.threadId)
+
+          await shot(caseArt, 'composer-start-model-variant')
+          expectNoFatal(pageErrors, consoleErrors)
+        },
+      )
+    },
+  )
+
+  await run(
+    'ui.workspace.composer.active_append_yolo',
+    '活动 turn 的 Append 绑定权威 turnId，YOLO 直接控制面不改变排队顺序',
     async (caseArt) => {
       await ensureSignedIn?.()
       await withWorkspaceUiFixture(
@@ -97,20 +208,23 @@ export async function runWorkspaceContractMatrix(ui) {
             && geometry.editorBottom <= geometry.controlsTop + 2,
             `Composer is not a compact input row + controls row surface: ${JSON.stringify(geometry)}`,
           )
+          await model.waitFor({ state: 'hidden' })
           const controlBoxes = await Promise.all([
             add.boundingBox(),
             permission.boundingBox(),
-            model.boundingBox(),
             send.boundingBox(),
           ])
           assert(
             controlBoxes.every(Boolean)
             && controlBoxes[0].x < controlBoxes[1].x
-            && controlBoxes[1].x < controlBoxes[2].x
-            && controlBoxes[2].x < controlBoxes[3].x,
+            && controlBoxes[1].x < controlBoxes[2].x,
             `Composer control order is invalid: ${JSON.stringify(controlBoxes)}`,
           )
 
+          const before = await getThreadSnapshot(apiCtx, fixture.threadId)
+          const activeTurnId = before.activeTurnId
+          assert(activeTurnId != null && before.thread.status === 'RUNNING',
+            `fixture must hold an authoritative active turn: ${JSON.stringify(before.thread)}`)
           await permission.click()
           const permissionOptions = page.getByRole('listbox', { name: UI_LABELS.permissionOptions })
           await permissionOptions.waitFor({ state: 'visible', timeout: 10_000 })
@@ -121,49 +235,59 @@ export async function runWorkspaceContractMatrix(ui) {
             && UI_LABELS.permissionYolo.test(permissionTexts[1]?.trim() ?? ''),
             `Permission menu must contain only Default/YOLO: ${JSON.stringify(permissionTexts)}`,
           )
+          const yoloResponsePromise = page.waitForResponse(
+            (response) => response.url().includes(`/api/harness/threads/${fixture.threadId}/yolo`)
+              && response.request().method() === 'PUT',
+            { timeout: 15_000 },
+          )
           await permissionOptions.getByRole('option', { name: UI_LABELS.permissionYolo, exact: true }).click()
+          const yoloResponse = await yoloResponsePromise
+          assert(yoloResponse.status() === 200, `YOLO update was not accepted: ${yoloResponse.status()}`)
+          const yoloWire = yoloResponse.request().postDataJSON()
+          assert(yoloWire.turnId === activeTurnId && yoloWire.yoloEnabled === true,
+            `YOLO wire did not target the active turn: ${JSON.stringify(yoloWire)}`)
           assert((await permission.innerText()).includes('YOLO'), 'YOLO selection was not retained')
+          assertRootYoloEnabled((await getThreadSnapshot(apiCtx, fixture.threadId)).thread, true)
 
-          await model.click()
-          const modelOptions = page.getByRole('listbox', { name: UI_LABELS.modelOptions })
-          await modelOptions.waitFor({ state: 'visible', timeout: 10_000 })
-          await modelOptions.getByRole('option', {
-            name: fixture.model.name,
-            exact: true,
-          }).click()
-          const variantOptions = page.getByRole('listbox', { name: UI_LABELS.variantOptions })
-          await variantOptions.waitFor({ state: 'visible', timeout: 10_000 })
-          assert(
-            (await variantOptions.getByRole('option').allTextContents()).includes('review'),
-            'two-level Model menu did not expose the review Variant',
+          const marker = `composer active append yolo ${stamp}`
+          const requestPath = `/api/harness/threads/${fixture.threadId}/turns`
+          const acceptedResponsePromise = page.waitForResponse(
+            (response) => response.url().includes(requestPath) && response.request().method() === 'POST',
+            { timeout: 15_000 },
           )
-          await variantOptions.getByRole('option', { name: 'review', exact: true }).click()
-          assert(
-            (await model.innerText()).includes(`${fixture.model.name} (review)`),
-            'selected Model/Variant was not retained in the Composer',
-          )
-
-          const marker = `composer settings batch ${stamp}`
           await composer.fill(marker)
           await send.click()
-          const queued = await waitForQueuedSettingsBatch(apiCtx, fixture.threadId, marker)
+          const acceptedResponse = await acceptedResponsePromise
+          assert(acceptedResponse.status() === 200, `Append was not accepted: ${acceptedResponse.status()}`)
+          const appendWire = acceptedResponse.request().postDataJSON()
+          const receipt = await acceptedResponse.json()
           assert(
-            queued.map((command) => command.type).join(',') === 'SET_EXECUTION,USER_MESSAGE',
-            `settings and message were not queued in frozen order: ${JSON.stringify(queued)}`,
+            appendWire.turnId === activeTurnId
+            && JSON.stringify(appendWire.contents) === JSON.stringify([{ type: 'TEXT', text: marker }])
+            && !Object.hasOwn(appendWire, 'expectedHeadEntryId')
+            && !Object.hasOwn(appendWire, 'agentId')
+            && !Object.hasOwn(appendWire, 'modelOverride'),
+            `Append wire did not preserve active-turn contract: ${JSON.stringify(appendWire)}`,
           )
-          const executionPayload = queued[0].payload
+          assert(receipt.turnId === activeTurnId && receipt.threadId === fixture.threadId,
+            `Append receipt did not accept the active turn: ${JSON.stringify(receipt)}`)
+          const queuedSnapshot = await waitForWorkspaceQueuedMessages(apiCtx, fixture.threadId, 2)
+          const ordered = [...queuedSnapshot.queuedCommands].sort(
+            (left, right) => Number(BigInt(left.sequence) - BigInt(right.sequence)),
+          )
+          const queuedTexts = ordered.map((command) => JSON.stringify(command.payload))
           assert(
-            executionPayload.execution?.driver === 'builtin'
-            && executionPayload.execution?.settings?.modelName === fixture.model.name
-            && executionPayload.execution?.settings?.variant === 'review',
-            `queued SET_EXECUTION does not match the UI selection: ${JSON.stringify(executionPayload)}`,
+            ordered.every((command) => command.type === 'USER_MESSAGE')
+            && BigInt(ordered[0].sequence) < BigInt(ordered[1].sequence)
+            && queuedTexts[0].includes(`existing queued message ${stamp}`)
+            && queuedTexts[1].includes(marker),
+            `Append must follow the existing queued message without inserting settings commands: ${JSON.stringify(ordered)}`,
           )
-          // yolo 是直接控制面：选择 YOLO 立即 PUT /yolo（基于 snapshot version 的 CAS），
-          // 绝不进入 command batch；Thread 快照反映权威值。
           const fresh = await getThreadSnapshot(apiCtx, fixture.threadId)
+          assert(fresh.activeTurnId === activeTurnId, 'Append changed the authoritative active turn')
           assertRootYoloEnabled(fresh.thread, true)
 
-          await shot(caseArt, 'composer-settings-controls-batch')
+          await shot(caseArt, 'composer-active-append-yolo')
           expectNoFatal(pageErrors, consoleErrors)
         },
       )
@@ -177,7 +301,7 @@ export async function runWorkspaceContractMatrix(ui) {
       await ensureSignedIn?.()
       await withWorkspaceUiFixture(
         page,
-        () => createTwoWorkspaceSessionsFixture(apiCtx, {
+        () => createTwoWorkspaceHoldingFixture(apiCtx, {
           title: `e2e-ui-composer-multipane-${stamp}`,
           firstMessage: `multi pane first ${stamp}`,
           secondMessage: `multi pane second ${stamp}`,
@@ -190,20 +314,58 @@ export async function runWorkspaceContractMatrix(ui) {
             fixture.sessionId,
             fixture.secondSessionId,
           )
+          const [pane1Box, pane2Box] = await Promise.all([pane1.boundingBox(), pane2.boundingBox()])
+          assert(
+            pane1Box && pane2Box
+            && pane1Box.width > 0 && pane2Box.width > 0
+            && pane1Box.x < pane2Box.x
+            && pane1Box.x + pane1Box.width <= pane2Box.x + 2,
+            `Split-right Composer panes have invalid layout: ${JSON.stringify([pane1Box, pane2Box])}`,
+          )
+          const [thread1, thread2] = await Promise.all([
+            getThreadSnapshot(apiCtx, fixture.threadId),
+            getThreadSnapshot(apiCtx, fixture.secondThreadId),
+          ])
+          assert(
+            thread1.activeTurnId === fixture.firstTurnId
+            && thread2.activeTurnId === fixture.secondTurnId,
+            `both panes must display their deterministic held Builtin turns: ${JSON.stringify([
+              thread1.activeTurnId,
+              thread2.activeTurnId,
+            ])}`,
+          )
           const permission1 = pane1.getByRole('button', { name: UI_LABELS.permissionButton })
           const permission2 = pane2.getByRole('button', { name: UI_LABELS.permissionButton })
           await permission1.waitFor({ state: 'visible', timeout: 15_000 })
           await permission2.waitFor({ state: 'visible', timeout: 15_000 })
 
           await permission1.click()
+          const pane1YoloResponsePromise = page.waitForResponse(
+            (response) => response.url().includes(`/api/harness/threads/${fixture.threadId}/yolo`)
+              && response.request().method() === 'PUT',
+            { timeout: 15_000 },
+          )
           await page.getByRole('listbox', { name: UI_LABELS.permissionOptions })
             .getByRole('option', { name: UI_LABELS.permissionYolo, exact: true })
             .click()
+          const pane1YoloResponse = await pane1YoloResponsePromise
+          assert(pane1YoloResponse.status() === 200, 'pane-1 YOLO update was not accepted')
+          const pane1YoloWire = pane1YoloResponse.request().postDataJSON()
+          assert(
+            pane1YoloWire.turnId === fixture.firstTurnId && pane1YoloWire.yoloEnabled === true,
+            `pane-1 YOLO wire targeted the wrong turn: ${JSON.stringify(pane1YoloWire)}`,
+          )
           assert((await permission1.innerText()).includes('YOLO'), 'pane-1 did not retain YOLO')
           assert(
             UI_LABELS.permissionDefault.test((await permission2.innerText()).trim()),
             `pane-2 permission was polluted: ${await permission2.innerText()}`,
           )
+          const [pane1State, pane2State] = await Promise.all([
+            getThreadSnapshot(apiCtx, fixture.threadId),
+            getThreadSnapshot(apiCtx, fixture.secondThreadId),
+          ])
+          assertRootYoloEnabled(pane1State.thread, true)
+          assertRootYoloEnabled(pane2State.thread, false)
 
           await permission2.click()
           assert(
@@ -777,81 +939,6 @@ export async function runWorkspaceContractMatrix(ui) {
       }
     },
   )
-}
-
-async function createTwoWorkspaceSessionsFixture(
-  apiCtx,
-  { title, firstMessage, secondMessage },
-) {
-  const target = await resolveCatalogTarget(apiCtx)
-  const state = {
-    apiCtx,
-    space: null,
-    sessionIds: [],
-    threadIds: [],
-    sessionId: null,
-    secondSessionId: null,
-    threadId: null,
-    secondThreadId: null,
-  }
-  try {
-    const placement = await resolveSessionPlacement(apiCtx)
-    state.space = await createChatSpace(apiCtx, { title })
-    const first = await createChatSpaceSession(apiCtx, state.space.id, {
-      idempotencyKey: cid(),
-      title: firstMessage,
-      environmentId: placement.environmentId,
-      cwd: placement.cwd,
-      agentId: target.agent.id,
-      contents: [{ type: 'TEXT', text: firstMessage }],
-    })
-    const second = await createChatSpaceSession(apiCtx, state.space.id, {
-      idempotencyKey: cid(),
-      title: secondMessage,
-      environmentId: placement.environmentId,
-      cwd: placement.cwd,
-      agentId: target.agent.id,
-      contents: [{ type: 'TEXT', text: secondMessage }],
-    })
-    state.sessionId = String(first.sessionId)
-    state.threadId = String(first.threadId)
-    state.secondSessionId = String(second.sessionId)
-    state.secondThreadId = String(second.threadId)
-    state.sessionIds.push(state.sessionId, state.secondSessionId)
-    state.threadIds.push(state.threadId, state.secondThreadId)
-    await Promise.all([
-      waitForQuiescentThread(apiCtx, state.threadId, { timeoutMs: 60_000, intervalMs: 100 }),
-      waitForQuiescentThread(apiCtx, state.secondThreadId, { timeoutMs: 60_000, intervalMs: 100 }),
-    ])
-    return {
-      ...state,
-      dispose: () => cleanupWorkspaceFixtureState(state),
-    }
-  } catch (error) {
-    await cleanupWorkspaceFixtureState(state).catch(() => undefined)
-    throw error
-  }
-}
-
-async function waitForQueuedSettingsBatch(apiCtx, threadId, marker, timeoutMs = 15_000) {
-  const deadline = Date.now() + timeoutMs
-  let last = null
-  while (Date.now() < deadline) {
-    last = await getThreadSnapshot(apiCtx, threadId)
-    const commands = [...last.queuedCommands].sort(
-      (left, right) => Number(BigInt(left.sequence) - BigInt(right.sequence)),
-    )
-    const userIndex = commands.findIndex((command) =>
-      command.type === 'USER_MESSAGE' && JSON.stringify(command.payload).includes(marker),
-    )
-    if (userIndex > 0 && commands[userIndex - 1]?.type === 'SET_EXECUTION') {
-      // 只返回本次 batch：marker USER 与其紧邻的 preceding SET_EXECUTION，
-      // 不把更早已入队的 queued message 卷进来。
-      return [commands[userIndex - 1], commands[userIndex]]
-    }
-    await sleep(50)
-  }
-  throw new Error(`Composer settings batch did not stabilize: ${JSON.stringify(last)}`)
 }
 
 async function createCompletedUsageFixture(apiCtx, stamp) {

@@ -48,21 +48,61 @@ function assertSafeFrontendOrigin(baseURL, allowInsecureNonLoopback) {
   return url.origin
 }
 
-async function signIn(page, baseURL, credentials, label) {
+function recordStartupEvents(page) {
+  const browserEvents = []
+  const recordBrowserEvent = (event) => {
+    if (browserEvents.length < 20) browserEvents.push(event)
+  }
+  page.on('pageerror', (error) => recordBrowserEvent({ type: 'pageerror', name: error.name }))
+  page.on('requestfailed', (request) => recordBrowserEvent({
+    type: 'requestfailed',
+    resourceType: request.resourceType(),
+    error: request.failure()?.errorText ?? 'unknown',
+  }))
+  page.on('response', (response) => {
+    const type = response.request().resourceType()
+    if (['document', 'script', 'stylesheet'].includes(type) && response.status() >= 400) {
+      recordBrowserEvent({ type: 'resource-response', resourceType: type, status: response.status() })
+    }
+  })
+  return browserEvents
+}
+
+async function waitForPageSurface(page, locator, label, browserEvents) {
+  try {
+    await locator.waitFor({ state: 'visible', timeout: 15_000 })
+  } catch (error) {
+    const diagnostic = await page.evaluate(() => ({
+      readyState: document.readyState,
+      rootChildren: document.getElementById('root')?.childElementCount ?? null,
+      mainClass: document.querySelector('main')?.className ?? null,
+      signInFormPresent: Boolean(document.querySelector('main.account-gate form.sign-in-form')),
+    })).catch(() => ({ captureError: true }))
+    diagnostic.browserEvents = browserEvents
+    const safePath = new URL(page.url()).pathname
+    throw new Error(
+      `${label} not visible at ${safePath}; browser diagnostic: ${JSON.stringify(diagnostic)}`,
+      { cause: error },
+    )
+  }
+}
+
+async function signIn(page, baseURL, credentials, label, browserEvents) {
   const response = await page.goto(`${baseURL.replace(/\/$/u, '')}/`, {
-    waitUntil: 'networkidle',
+    waitUntil: 'domcontentloaded',
     timeout: 30_000,
   })
   assert(response?.ok(), `${label} frontend navigation failed: HTTP ${response?.status() ?? 'missing'}`)
   const form = page.locator('main.account-gate form.sign-in-form')
-  try {
-    await form.waitFor({ state: 'visible', timeout: 15_000 })
-  } catch (error) {
-    throw new Error(`${label} sign-in form not visible at ${page.url()}: ${(await page.locator('body').innerText()).slice(0, 500)}`, { cause: error })
-  }
+  await waitForPageSurface(page, form, `${label} sign-in form`, browserEvents)
   await form.getByLabel(LOGIN_LABELS.username).fill(credentials.username)
   await form.getByLabel(LOGIN_LABELS.password).fill(credentials.password)
-  await form.getByRole('button', { name: LOGIN_LABELS.signIn }).click()
+  const [loginResponse] = await Promise.all([
+    page.waitForResponse((candidate) => candidate.request().method() === 'POST'
+      && new URL(candidate.url()).pathname === '/api/auth/login', { timeout: 20_000 }),
+    form.getByRole('button', { name: LOGIN_LABELS.signIn }).click(),
+  ])
+  assert(loginResponse.ok(), `${label} sign-in failed: HTTP ${loginResponse.status()}`)
   await form.waitFor({ state: 'detached', timeout: 20_000 })
   const me = await page.evaluate(async () => {
     const response = await fetch('/api/auth/me', { credentials: 'same-origin' })
@@ -204,8 +244,10 @@ export async function runG2a({
   let primaryError
   let result
   try {
-    const owner = await signIn(ownerPage, baseURL, ownerCredentials, 'owner')
-    const member = await signIn(memberPage, baseURL, memberCredentials, 'member')
+    const ownerEvents = recordStartupEvents(ownerPage)
+    const memberEvents = recordStartupEvents(memberPage)
+    const owner = await signIn(ownerPage, baseURL, ownerCredentials, 'owner', ownerEvents)
+    const member = await signIn(memberPage, baseURL, memberCredentials, 'member', memberEvents)
     assert(owner.id !== member.id, 'owner and member browser sessions resolved to the same account')
     const secureContext = await memberPage.evaluate(() => window.isSecureContext)
     if (allowInsecureNonLoopback) assert(secureContext === false, 'Chromium must observe a non-secure context')
@@ -228,12 +270,12 @@ export async function runG2a({
     assert(memberAdded.status >= 200 && memberAdded.status < 300, `add space member failed: ${JSON.stringify(memberAdded)}`)
 
     const workspacePath = `/workspaces/${encodeURIComponent(state.space.id)}`
-    const ownerResponse = await ownerPage.goto(`${baseURL.replace(/\/$/u, '')}${workspacePath}`, { waitUntil: 'networkidle' })
+    const ownerResponse = await ownerPage.goto(`${baseURL.replace(/\/$/u, '')}${workspacePath}`, { waitUntil: 'domcontentloaded' })
     assert(ownerResponse?.ok(), `owner workspace route failed: HTTP ${ownerResponse?.status() ?? 'missing'}`)
-    await ownerPage.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
-    const memberResponse = await memberPage.goto(`${baseURL.replace(/\/$/u, '')}${workspacePath}`, { waitUntil: 'networkidle' })
+    await waitForPageSurface(ownerPage, ownerPage.locator('.workspace-shell'), 'owner workspace', ownerEvents)
+    const memberResponse = await memberPage.goto(`${baseURL.replace(/\/$/u, '')}${workspacePath}`, { waitUntil: 'domcontentloaded' })
     assert(memberResponse?.ok(), `member workspace route failed: HTTP ${memberResponse?.status() ?? 'missing'}`)
-    await memberPage.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
+    await waitForPageSurface(memberPage, memberPage.locator('.workspace-shell'), 'member workspace', memberEvents)
 
     // The newly added member can enter the real session dialog, but owner assets are absent before sharing.
     let dialog = await openSessionDialog(memberPage)
@@ -248,9 +290,9 @@ export async function runG2a({
     ])
     assert(shares.every((response) => response.status >= 200 && response.status < 300), `share assets failed: ${JSON.stringify(shares)}`)
     // Reload through the production route so its normal queries observe product-shared assets.
-    const reloaded = await memberPage.reload({ waitUntil: 'networkidle' })
+    const reloaded = await memberPage.reload({ waitUntil: 'domcontentloaded' })
     assert(reloaded?.ok(), `member workspace reload failed: HTTP ${reloaded?.status() ?? 'missing'}`)
-    await memberPage.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
+    await waitForPageSurface(memberPage, memberPage.locator('.workspace-shell'), 'member workspace', memberEvents)
 
     dialog = await openSessionDialog(memberPage)
     await dialog.getByLabel(SESSION_LABELS.title).fill(`G2a member session ${suffix}`)

@@ -33,6 +33,9 @@ export async function uploadPng(ctx, content = TINY_PNG, filename = 'tiny.png') 
     headers: pending.presignedPut.headers || {},
     body: content,
     signal: AbortSignal.timeout(15_000),
+  }).catch((error) => {
+    const { origin } = new URL(pending.presignedPut.url)
+    throw new Error(`presigned PNG PUT could not reach ${origin}: ${error.cause?.code ?? error.name}`, { cause: error })
   })
   assert(put.ok, `presigned PNG PUT failed: ${put.status}`)
   const { json: ready } = await ctx.call(

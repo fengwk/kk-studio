@@ -279,13 +279,21 @@ start_frontend() {
     cd "$REPO_ROOT/frontend"
     local -a test_env_unsets=()
     mapfile -d '' -t test_env_unsets < <(test_env_unset_args)
+    local -a vite_args=()
+    if [ "${WITH_UI:-false}" = "true" ]; then
+      # Exercise immutable production assets; dev module transforms and HMR are not part of browser E2E.
+      local assets_dir="$WORK_DIR/frontend-dist"
+      env "${test_env_unsets[@]}" "$REPO_ROOT/frontend/node_modules/.bin/vite" build \
+        --outDir "$assets_dir" >>"$log_file" 2>&1 || die "Frontend build failed; see $log_file"
+      vite_args=(preview --outDir "$assets_dir")
+    fi
     nohup env \
       "${test_env_unsets[@]}" \
       API_PROXY_TARGET="$BACKEND_URL" "$REPO_ROOT/frontend/node_modules/.bin/vite" \
-      --host "$FRONTEND_HOST" \
+      "${vite_args[@]}" --host "$FRONTEND_HOST" \
       --port "$FRONTEND_PORT" \
       --strictPort \
-      >"$log_file" 2>&1 &
+      >>"$log_file" 2>&1 &
     echo $! >"$WORK_DIR/frontend.pid"
   )
   local pid
