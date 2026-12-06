@@ -117,6 +117,12 @@ public final class RelayRouter {
         return;
       }
       Open open = JSON.readValue(params, Open.class);
+      if (source instanceof DaemonSource daemon) {
+        log.debug(
+            "Daemon relay OPEN source={} target={}",
+            daemon.daemon().environmentId(),
+            open.targetEnvironmentId());
+      }
       Grant grant = grants.reserve(open.ticketRef(), open.targetEnvironmentId(), source);
       if (grant == null) {
         stream.reset(MuxException.UNAUTHORIZED, "relay denied");
@@ -154,6 +160,16 @@ public final class RelayRouter {
                 ? new byte[0]
                 : JSON.writeValueAsBytes(new RtcSetup(relay.stunUrls)));
         RelayBridge.run(stream, peer);
+        if (source instanceof DaemonSource daemon
+            && peer instanceof RelayNodeClient.Hop hop
+            && log.isDebugEnabled()) {
+          log.debug(
+              "Daemon relay completed source={} target={} operation={} {}",
+              daemon.daemon().environmentId(),
+              grant.target().environmentId(),
+              grant.operation(),
+              hop.carrierSummary());
+        }
       } finally {
         rtc.remove(grant.ticketRef(), relay);
         active.remove(relay);

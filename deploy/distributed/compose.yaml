@@ -159,7 +159,7 @@ services:
       KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT: 10s
       KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION: 10s
       SPRING_APPLICATION_JSON: >-
-        {"kk-studio":{"cluster":{"internal-url":"https://daemon-ingress:8444","secret":"${DISTRIBUTED_CLUSTER_TEST_SECRET:-distributed-cluster-test-only}"}}}
+        {"kk-studio":{"cluster":{"internal-url":"https://daemon-ingress:8444","secret":"${DISTRIBUTED_CLUSTER_TEST_SECRET:-distributed-cluster-test-only}"}},"logging":{"level":{"fun.fengwk.kkstudio.web.daemon.RelayRouter":"DEBUG","fun.fengwk.kkstudio.platform.cluster.RelayGrants":"DEBUG"}}}
       JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/tls/truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit
     ports:
       - "127.0.0.1:${DISTRIBUTED_APP_A_PORT:-18082}:8080"

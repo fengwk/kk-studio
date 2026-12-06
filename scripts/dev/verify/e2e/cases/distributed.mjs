@@ -18,6 +18,8 @@ import {
   deleteChatSpaceSession,
 } from '../lib/harness.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
+import { connectDaemonsForDirectPhase } from '../lib/z0-daemon-peer-network.mjs'
+import { readDaemonRelayEvents, verifyDaemonRelayPhase } from '../lib/z0-daemon-relay-evidence.mjs'
 
 export const cases = []
 const registerCase = createCaseAdder(cases)
@@ -631,20 +633,32 @@ async function getThreadSnapshotFromNode(callNode, node, threadId) {
   return json
 }
 
-async function setDistributedOutboundAllowlist(ctx, allowedPrivateDestinations) {
+async function updateDistributedSettings(ctx, patch, description) {
   const { json: settings } = await ctx.call('GET', '/api/platform/settings')
   const update = await ctx.call('PUT', '/api/platform/settings', {
     tool: settings.tool,
     aiRuntime: settings.aiRuntime,
     environment: settings.environment,
-    backendNetwork: { ...settings.backendNetwork, allowedPrivateDestinations },
+    backendNetwork: { ...settings.backendNetwork, ...patch.backendNetwork },
     storageMedia: settings.storageMedia,
-    mux: settings.mux,
+    mux: { ...settings.mux, ...patch.mux },
     advanced: settings.advanced,
     expectedVersion: settings.version,
   })
-  assert(update.status === 200, `update outbound allowlist status ${update.status}: ${JSON.stringify(update.json)}`)
-  return settings.backendNetwork.allowedPrivateDestinations
+  assert(update.status === 200, `update ${description} status ${update.status}: ${JSON.stringify(update.json)}`)
+  return settings
+}
+
+async function setDistributedOutboundAllowlist(ctx, allowedPrivateDestinations) {
+  const original = await updateDistributedSettings(ctx, {
+    backendNetwork: { allowedPrivateDestinations },
+  }, 'outbound allowlist')
+  return original.backendNetwork.allowedPrivateDestinations
+}
+
+async function setDistributedStunUrls(ctx, stunUrls) {
+  const original = await updateDistributedSettings(ctx, { mux: { stunUrls } }, 'STUN URLs')
+  return original.mux.stunUrls
 }
 
 async function setupDistributedHarness(ctx, suffix, options = {}) {
@@ -804,12 +818,117 @@ async function restoreDistributedStack(ctx) {
   await ensureDistributedCRouteOwner(ctx, 'a')
 }
 
+async function runZ0CliEnvExecPhase(ctx, phase, leaseA, leaseB) {
+  const before = readDaemonRelayEvents().length
+  const suffix = `${phase}-${randomUUID().slice(0, 8)}`
+  let harness = null
+  let session = null
+  let allowlistCaptured = false
+  let originalAllowedPrivateDestinations
+  try {
+    originalAllowedPrivateDestinations = await setDistributedOutboundAllowlist(ctx, 'stub.local')
+    allowlistCaptured = true
+    harness = await setupDistributedHarness(ctx, suffix, {
+      modelId: 'kk-studio-z0-env-exec-cp',
+      systemPrompt: 'For the exact Z0 trigger, call the shell tool exactly once with the configured end-to-end check command. Do not modify the command or make other tool calls.',
+    })
+    session = await createDistributedSession(
+      ctx,
+      `z0-cli-${suffix}`,
+      harness.agent,
+      'KK_STUDIO_Z0_DISTRIBUTED_CLI_ENV_EXEC_CP_TRIGGER: perform the real kk-cli env exec and env cp acceptance check from daemon-a to daemon-b.',
+      ENV_A_ID,
+    )
+
+    let terminalSnapshot = null
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const snapshot = await getThreadSnapshotFromNode(ctx.callNode, 'a', session.threadId)
+      const turnEnds = (snapshot.entries ?? []).filter((entry) => entry.entryType === 'TURN_END')
+      const latestTurnEnd = turnEnds.at(-1)
+      if (snapshot.thread?.status === 'IDLE' && latestTurnEnd?.payload?.continueModel === false) {
+        terminalSnapshot = snapshot
+        break
+      }
+      await sleep(500)
+    }
+    assert(terminalSnapshot, `${phase}: Z0 CLI shell turn did not reach a terminal state`)
+    ctx.writeArtifact(`terminal-snapshot-${phase}.json`, JSON.stringify(terminalSnapshot, null, 2))
+    const settings = await ctx.call('GET', '/api/platform/settings')
+    ctx.writeArtifact(`outbound-policy-${phase}.json`, JSON.stringify({
+      allowedPrivateDestinations: settings.json?.backendNetwork?.allowedPrivateDestinations,
+    }, null, 2))
+    const toolCalls = (terminalSnapshot.entries ?? []).flatMap((entry) =>
+      entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'ASSISTANT'
+        ? (entry.payload.message.contents ?? []).filter((content) => content.type === 'tool_call')
+        : [],
+    )
+    const toolResults = (terminalSnapshot.entries ?? []).flatMap((entry) =>
+      entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'TOOL'
+        ? (entry.payload.message.contents ?? []).filter((content) => content.type === 'tool_result')
+        : [],
+    )
+    assert(toolCalls.length === 1, `${phase}: expected one tool call: ${JSON.stringify(toolCalls)}`)
+    assert(toolResults.length === 1, `${phase}: expected one tool result: ${JSON.stringify(toolResults)}`)
+    const toolCall = toolCalls[0]
+    assert(toolCall.toolName === 'shell', `${phase}: must exercise the actual shell tool, got ${toolCall.toolName}`)
+    const invocation = extractToolExecution(terminalSnapshot)
+    assert(invocation, `${phase}: shell tool result is missing`)
+    assert(invocation.status === 'SUCCEEDED', `${phase}: shell invocation failed: ${JSON.stringify(invocation)}`)
+    assert(toolResults[0].toolCallId === toolCall.toolCallId, `${phase}: shell tool result belongs to a different call`)
+    const finalAssistantText = (terminalSnapshot.entries ?? [])
+      .filter((entry) => entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'ASSISTANT')
+      .flatMap((entry) => entry.payload.message.contents ?? [])
+      .filter((content) => content.type === 'text')
+      .map((content) => content.text ?? '')
+      .join('\n')
+    assert(finalAssistantText.includes('Z0 cross-node kk-cli env exec and env cp completed successfully.'),
+      `${phase}: mock final response was not received: ${finalAssistantText}`)
+    const result = String(invocation.result ?? '')
+    for (const expected of [
+      'Z0_CLI_ENV_EXEC_SOURCE=',
+      'Z0_CLI_ENV_EXEC_ONCE=true',
+      'Z0_CLI_CP_JSON=',
+      '"status":"COMPLETE"',
+      'Z0_CLI_TARGET_BYTES_VERIFIED=true',
+      'Z0_CLI_SOURCE_RETAINED=true',
+    ]) {
+      assert(result.includes(expected), `${phase}: shell result missing ${expected}: ${result}`)
+    }
+    const evidence = await verifyDaemonRelayPhase(phase, before)
+    const summary = {
+      ...evidence,
+      modelId: harness.model.modelId,
+      phase,
+      networkMode: phase === 'direct' ? 'temporary-daemon-peer-network' : 'isolated-daemon-networks',
+      stunUrls: [],
+      nodeOwners: { daemonA: leaseA.owner, daemonB: leaseB.owner },
+      toolName: toolCall.toolName,
+      status: invocation.status,
+      result,
+    }
+    ctx.writeArtifact(`z0-cli-env-exec-cp-${phase}.json`, JSON.stringify(summary, null, 2))
+    return summary
+  } finally {
+    try {
+      await cleanupDistributedSession(ctx, session)
+    } finally {
+      try {
+        if (harness) await cleanupDistributedHarness(ctx, harness)
+      } finally {
+        if (allowlistCaptured) {
+          await setDistributedOutboundAllowlist(ctx, originalAllowedPrivateDestinations)
+        }
+      }
+    }
+  }
+}
+
 registerCase({
   id: 'distributed.z0_cli_env_exec_cp',
   level: 'L5',
   title: 'Deterministic cross-node kk-cli env exec and env cp',
   requires: ['distributed'],
-  docs: 'Run the real shell tool on daemon-a and use kk-cli env exec on daemon-b and env cp from daemon-a to daemon-b. Assert distinct READY owners, a COMPLETE receipt, matching bytes, and source retention.',
+  docs: '真实 kk-cli 跨节点运行 env exec/env cp：空 STUN 下连通两台 Daemon 验证 DataChannel，再隔离网络强制回落。核对每次签票/OPEN、relay 字节、一次执行副作用、复制回执与文件一致性。',
   async run(ctx) {
     assertDistributedContext(ctx)
     const leaseA = readDistributedReadyLease(ENV_A_ID)
@@ -817,94 +936,19 @@ registerCase({
     assert(leaseA && leaseB && leaseA.owner !== leaseB.owner,
       'daemon-a and daemon-b must have distinct READY node owners')
 
-    const suffix = randomUUID().slice(0, 8)
-    let harness = null
-    let session = null
-    let originalAllowedPrivateDestinations
-    let allowlistCaptured = false
+    const originalStunUrls = await setDistributedStunUrls(ctx, [])
     try {
-      originalAllowedPrivateDestinations = await setDistributedOutboundAllowlist(ctx, 'stub.local')
-      allowlistCaptured = true
-      harness = await setupDistributedHarness(ctx, suffix, {
-        modelId: 'kk-studio-z0-env-exec-cp',
-        systemPrompt: 'For the exact Z0 trigger, call the shell tool exactly once with the configured end-to-end check command. Do not modify the command or make other tool calls.',
-      })
-      session = await createDistributedSession(
-        ctx,
-        `z0-cli-${suffix}`,
-        harness.agent,
-        'KK_STUDIO_Z0_DISTRIBUTED_CLI_ENV_EXEC_CP_TRIGGER: perform the real kk-cli env exec and env cp acceptance check from daemon-a to daemon-b.',
-        ENV_A_ID,
-      )
-
-      let terminalSnapshot = null
-      for (let attempt = 0; attempt < 120; attempt++) {
-        const snapshot = await getThreadSnapshotFromNode(ctx.callNode, 'a', session.threadId)
-        const turnEnds = (snapshot.entries ?? []).filter((entry) => entry.entryType === 'TURN_END')
-        const latestTurnEnd = turnEnds.at(-1)
-        if (snapshot.thread?.status === 'IDLE' && latestTurnEnd?.payload?.continueModel === false) {
-          terminalSnapshot = snapshot
-          break
-        }
-        await sleep(500)
+      let direct
+      const disconnectPeerNetwork = connectDaemonsForDirectPhase()
+      try {
+        direct = await runZ0CliEnvExecPhase(ctx, 'direct', leaseA, leaseB)
+      } finally {
+        disconnectPeerNetwork()
       }
-      assert(terminalSnapshot, 'Z0 CLI shell turn did not reach a terminal state')
-      ctx.writeArtifact('terminal-snapshot.json', JSON.stringify(terminalSnapshot, null, 2))
-      const settings = await ctx.call('GET', '/api/platform/settings')
-      ctx.writeArtifact(
-        'outbound-policy.json',
-        JSON.stringify({ allowedPrivateDestinations: settings.json?.backendNetwork?.allowedPrivateDestinations }, null, 2),
-      )
-      const toolCalls = (terminalSnapshot.entries ?? []).flatMap((entry) =>
-        entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'ASSISTANT'
-          ? (entry.payload.message.contents ?? []).filter((content) => content.type === 'tool_call')
-          : [],
-      )
-      const toolResults = (terminalSnapshot.entries ?? []).flatMap((entry) =>
-        entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'TOOL'
-          ? (entry.payload.message.contents ?? []).filter((content) => content.type === 'tool_result')
-          : [],
-      )
-      assert(toolCalls.length === 1, `expected one tool call: ${JSON.stringify(toolCalls)}`)
-      assert(toolResults.length === 1, `expected one tool result: ${JSON.stringify(toolResults)}`)
-      const toolCall = toolCalls[0]
-      assert(toolCall.toolName === 'shell', `must exercise the actual shell tool, got ${toolCall.toolName}`)
-      const invocation = extractToolExecution(terminalSnapshot)
-      assert(invocation, 'shell tool result is missing')
-      assert(invocation.status === 'SUCCEEDED', `shell invocation failed: ${JSON.stringify(invocation)}`)
-      assert(toolResults[0].toolCallId === toolCall.toolCallId, 'shell tool result belongs to a different call')
-      const finalAssistantText = (terminalSnapshot.entries ?? [])
-        .filter((entry) => entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'ASSISTANT')
-        .flatMap((entry) => entry.payload.message.contents ?? [])
-        .filter((content) => content.type === 'text')
-        .map((content) => content.text ?? '')
-        .join('\n')
-      assert(finalAssistantText.includes('Z0 cross-node kk-cli env exec and env cp completed successfully.'),
-        `mock final response was not received: ${finalAssistantText}`)
-      const result = String(invocation.result ?? '')
-      for (const expected of [
-        'Z0_CLI_ENV_EXEC_SOURCE=',
-        'Z0_CLI_CP_JSON=',
-        '"status":"COMPLETE"',
-        'Z0_CLI_TARGET_BYTES_VERIFIED=true',
-        'Z0_CLI_SOURCE_RETAINED=true',
-      ]) {
-        assert(result.includes(expected), `shell result missing ${expected}: ${result}`)
-      }
-
-      ctx.writeArtifact('z0-cli-env-exec-cp.json', JSON.stringify({
-        modelId: harness.model.modelId,
-        nodeOwners: { daemonA: leaseA.owner, daemonB: leaseB.owner },
-        toolName: invocation.toolName,
-        status: invocation.status,
-        result,
-      }, null, 2))
+      const fallback = await runZ0CliEnvExecPhase(ctx, 'fallback', leaseA, leaseB)
+      ctx.writeArtifact('z0-cli-env-exec-cp.json', JSON.stringify({ direct, fallback }, null, 2))
     } finally {
-      await cleanupDistributedSession(ctx, session)
-      if (harness) await cleanupDistributedHarness(ctx, harness)
-      if (allowlistCaptured) {
-        await setDistributedOutboundAllowlist(ctx, originalAllowedPrivateDestinations)
-      }
+      await setDistributedStunUrls(ctx, originalStunUrls)
     }
   },
 })

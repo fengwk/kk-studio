@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.cluster;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -28,6 +29,7 @@ import java.util.UUID;
  * Node-local ticket authority. Route and access decisions are derived from current Studio facts.
  */
 @Component
+@Slf4j
 public final class RelayGrants {
   private final JdbcClient jdbc;
   private final ChatSpaceAccess access;
@@ -121,15 +123,19 @@ public final class RelayGrants {
       return null;
     }
     Daemon target = readyDaemon(targetId);
-    return target == null
-        ? null
-        : tickets.issueExec(
+    if (target == null) {
+      return null;
+    }
+    Issued issued =
+        tickets.issueExec(
             new DaemonSource(source, executionId),
             execution.actor(),
             execution.space(),
             source.publicKey(),
             target,
             scope);
+    reportIssued(source, target, Operation.EXEC);
+    return issued;
   }
 
   public Issued issueCopyDaemon(UUID executionId, UUID targetId, CopyScope scope) {
@@ -146,13 +152,24 @@ public final class RelayGrants {
     if (source == null || target == null) {
       return null;
     }
-    return tickets.issueCopy(
-        new DaemonSource(source, executionId),
-        execution.actor(),
-        execution.space(),
-        source.publicKey(),
-        target,
-        scope);
+    Issued issued =
+        tickets.issueCopy(
+            new DaemonSource(source, executionId),
+            execution.actor(),
+            execution.space(),
+            source.publicKey(),
+            target,
+            scope);
+    reportIssued(source, target, Operation.FILE);
+    return issued;
+  }
+
+  private static void reportIssued(Daemon source, Daemon target, Operation operation) {
+    log.debug(
+        "Daemon relay ticket issued source={} target={} operation={}",
+        source.environmentId(),
+        target.environmentId(),
+        operation);
   }
 
   public boolean allowCopy(CopyScope scope, UUID actor, UUID space, Daemon target) {
