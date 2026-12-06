@@ -88,6 +88,67 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
         "both INPUT and OUTPUT pins must be released upon success");
   }
 
+  /** 提交意图必须先于确认且只能写一次；被拒绝的迁移不修改持久状态或画布版本。 */
+  @Test
+  void rejectsOutOfOrderAndDuplicateSubmitIntent() {
+    UUID canvasId = addDocument();
+    UUID nodeId = addFunctionNode(canvasId, "output", configWithoutReferences());
+    ClaimedRun claim = claimStartedRun(canvasId, nodeId, REQUEST_1, UUID.randomUUID());
+    CanvasFunctionFrozenRun frozen = decode(claim.run());
+    long beforeIntent = version(canvasId);
+
+    IllegalStateException premature =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                transactions.execute(
+                    status -> runtimeTransactions.confirmSubmitted(frozen, claim.leaseToken())));
+    assertEquals("submission must be confirmed only after its intent", premature.getMessage());
+    assertEquals(claim.run(), runRepository.findByNodeId(nodeId).orElseThrow());
+    assertEquals(beforeIntent, version(canvasId));
+
+    transactions.execute(status -> runtimeTransactions.beginSubmit(frozen, claim.leaseToken()));
+    CanvasFunctionRun persisted = runRepository.findByNodeId(nodeId).orElseThrow();
+    assertEquals(CanvasFunctionSubmitState.SUBMITTING, decode(persisted).submitState());
+    IllegalStateException duplicate =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                transactions.execute(
+                    status -> runtimeTransactions.beginSubmit(frozen, claim.leaseToken())));
+    assertEquals("submit intent must be persisted once per FunctionRun", duplicate.getMessage());
+    assertEquals(persisted, runRepository.findByNodeId(nodeId).orElseThrow());
+    assertEquals(beforeIntent + 1, version(canvasId));
+  }
+
+  /** 取消已写提交意图但尚未确认的 Run，只能标记待核查并退出调度，输入 pin 必须保留。 */
+  @Test
+  void cancelWhileSubmittingRetainsInputsAndDoesNotRequeue() {
+    UUID canvasId = addDocument();
+    UUID sourceNodeId = addPlainNode(canvasId, "source");
+    addBlobResource(canvasId, sourceNodeId, 0, UUID.randomUUID());
+    UUID nodeId = addFunctionNode(canvasId, "output", configWithReference(sourceNodeId));
+    ClaimedRun claim = claimStartedRun(canvasId, nodeId, REQUEST_1, UUID.randomUUID());
+    CanvasFunctionFrozenRun frozen = decode(claim.run());
+    transactions.execute(status -> runtimeTransactions.beginSubmit(frozen, claim.leaseToken()));
+    var pins = pinRepository.findByRun(canvasId, nodeId, frozen.requestId());
+    assertEquals(1, pins.size());
+    long beforeCancel = version(canvasId);
+
+    transactions.execute(
+        status -> runtimeTransactions.cancel(canvasId, nodeId, REQUEST_1, PRINCIPAL));
+
+    CanvasFunctionRun current = runRepository.findByNodeId(nodeId).orElseThrow();
+    assertEquals(CanvasFunctionRunStatus.UNKNOWN, current.status());
+    assertEquals(CanvasFunctionSubmitState.SUBMITTING, decode(current).submitState());
+    assertEquals(
+        "external submission outcome is unknown; manual verification required", current.error());
+    assertEquals(pins, pinRepository.findByRun(canvasId, nodeId, frozen.requestId()));
+    assertFalse(runRepository.holdsLease(nodeId, claim.leaseToken()));
+    assertTrue(workStore.claimNext(Duration.ofSeconds(30), UUID.randomUUID()).isEmpty());
+    assertEquals(beforeCancel + 1, version(canvasId));
+  }
+
   /** 验收证据 2：SUBMITTING 崩溃恢复后收敛为 UNKNOWN 且保留 pin 与目标；resolve(RESUME) 回到 READY 且不再重新提交。 */
   @Test
   void resumedSubmittingRunConvergesToUnknownAndResumingAllowsQueryExecution() {

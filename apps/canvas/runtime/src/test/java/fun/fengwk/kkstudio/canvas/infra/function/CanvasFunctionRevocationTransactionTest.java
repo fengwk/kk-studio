@@ -3,11 +3,13 @@ package fun.fengwk.kkstudio.canvas.infra.function;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -17,14 +19,18 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import fun.fengwk.kkstudio.canvas.CanvasFunctionResourcePin;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionUnknownResolution;
 import fun.fengwk.kkstudio.canvas.CanvasResource;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -130,6 +136,110 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
     assertEquals(1, pinRepository.findByRun(canvasId, submittedNodeId, submittedRequestId).size());
     assertTrue(resourceRepository.findById(canvasId, target.id()).isPresent());
     assertEquals(CanvasFunctionRunStatus.READY, currentRun(otherNodeId).status());
+  }
+
+  /** 批量撤权区分待提交和可能已提交的 Run，同一画布只推进一次版本，Work 留给上层统一清理。 */
+  @Test
+  void bulkRevocationStopsRunsBeforeDeletingWorkAndKeepsUncertainOutput() {
+    AtomicBoolean eligible = new AtomicBoolean(true);
+    runtimeTransactions = transactionsFor(catalogSource.source(), chatSpaceAccess(eligible));
+    UUID canvasId = addDocument();
+    UUID submittedNodeId = addFunctionNode(canvasId, "submitted", configWithoutReferences());
+    ClaimedRun claim = claimStartedRun(canvasId, submittedNodeId, REQUEST_1, UUID.randomUUID());
+    CanvasFunctionFrozenRun submitting =
+        transactions.execute(
+            status -> runtimeTransactions.beginSubmit(decode(claim.run()), claim.leaseToken()));
+    CanvasFunctionFrozenRun submitted =
+        transactions.execute(
+            status -> runtimeTransactions.confirmSubmitted(submitting, claim.leaseToken()));
+    CanvasResource target =
+        materializeTarget(canvasId, submittedNodeId, submitted.requestId(), submitted.output(0));
+
+    UUID sourceNodeId = addPlainNode(canvasId, "source");
+    addBlobResource(canvasId, sourceNodeId, 0, UUID.randomUUID());
+    UUID pendingNodeId = addFunctionNode(canvasId, "pending", configWithReference(sourceNodeId));
+    CanvasFunctionRun pending = startRun(canvasId, pendingNodeId, REQUEST_2).run();
+    assertEquals(1, pinRepository.findByRun(canvasId, pendingNodeId, pending.requestId()).size());
+
+    UUID unaffectedCanvasId = addDocument();
+    UUID unaffectedNodeId =
+        addFunctionNode(unaffectedCanvasId, "unaffected", configWithoutReferences());
+    startRun(unaffectedCanvasId, unaffectedNodeId, REQUEST_1);
+    long beforeRevocation = version(canvasId);
+    PluginPromptTaskOrigin pendingOrigin =
+        new PluginPromptTaskOrigin(pendingNodeId, pending.requestId());
+    PluginPromptTaskOrigin submittedOrigin =
+        new PluginPromptTaskOrigin(submittedNodeId, submitting.requestId());
+
+    eligible.set(false);
+    transactions.executeWithoutResult(
+        status -> {
+          List<PluginPromptTaskOrigin> stopped =
+              runtimeTransactions.stopRevokedActorRuns(PRINCIPAL.userId(), List.of(canvasId));
+          assertEquals(Set.of(pendingOrigin, submittedOrigin), Set.copyOf(stopped));
+          assertEquals(2, stopped.size());
+          assertEquals(beforeRevocation + 1, version(canvasId));
+          assertTrue(hasCanvasWork(pendingNodeId));
+          assertTrue(hasCanvasWork(submittedNodeId));
+          // UNKNOWN 仍提供原任务以便上层停止执行树，但不再写 Run 或版本。
+          assertEquals(
+              List.of(submittedOrigin),
+              runtimeTransactions.stopRevokedActorRuns(PRINCIPAL.userId(), List.of(canvasId)));
+          assertEquals(beforeRevocation + 1, version(canvasId));
+          runtimeTransactions.deleteRevokedWork(
+              stopped.stream().map(PluginPromptTaskOrigin::nodeId).toList());
+        });
+
+    verifyNoInteractions(promptTasks);
+    assertFalse(hasCanvasWork(pendingNodeId));
+    assertFalse(hasCanvasWork(submittedNodeId));
+    assertTrue(hasCanvasWork(unaffectedNodeId));
+    assertEquals(CanvasFunctionRunStatus.READY, currentRun(unaffectedNodeId).status());
+    assertEquals(CanvasFunctionRunStatus.FAILED, currentRun(pendingNodeId).status());
+    assertTrue(pinRepository.findByRun(canvasId, pendingNodeId, pending.requestId()).isEmpty());
+    CanvasFunctionRun unknown = currentRun(submittedNodeId);
+    assertEquals(CanvasFunctionRunStatus.UNKNOWN, unknown.status());
+    assertEquals(CanvasFunctionSubmitState.SUBMITTED, decode(unknown).submitState());
+    assertEquals("Function Run actor no longer has access to this Canvas", unknown.error());
+    assertEquals(
+        List.of(
+            new CanvasFunctionResourcePin(
+                canvasId,
+                submittedNodeId,
+                unknown.requestId(),
+                target.id(),
+                CanvasFunctionResourcePin.Role.OUTPUT)),
+        pinRepository.findByRun(canvasId, submittedNodeId, unknown.requestId()));
+    assertTrue(resourceRepository.findById(canvasId, target.id()).isPresent());
+
+    // 即使访问资格恢复，撤权标记也禁止 UNKNOWN 回到调度队列。
+    eligible.set(true);
+    DomainException denied =
+        assertThrows(
+            DomainException.class,
+            () ->
+                transactions.execute(
+                    status ->
+                        runtimeTransactions.resolve(
+                            canvasId,
+                            submittedNodeId,
+                            REQUEST_1,
+                            CanvasFunctionUnknownResolution.RESUME,
+                            "original task was found",
+                            PRINCIPAL)));
+    assertEquals("FUNCTION_RUN_CONFLICT", denied.reason());
+    assertEquals("revoked FunctionRun cannot be resumed", denied.getMessage());
+    assertEquals(unknown, currentRun(submittedNodeId));
+    assertFalse(hasCanvasWork(submittedNodeId));
+    assertEquals(beforeRevocation + 1, version(canvasId));
+  }
+
+  private boolean hasCanvasWork(UUID nodeId) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "select exists (select 1 from durable_work where target_type = 'CANVAS_RUN' and target_id = ?)",
+            Boolean.class,
+            nodeId));
   }
 
   private ChatSpaceAccess chatSpaceAccess(AtomicBoolean eligible) {
