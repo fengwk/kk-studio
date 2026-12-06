@@ -18,7 +18,10 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 [`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、个人 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。当前空间归档或访问资格失效时，工作台切出原空间并提示。
 
-目录与环境视图读取 [ChatSpace API](chat-space.md)。空目录提供新建会话入口；目录对分组和内容分别排序，结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页区分自有、共享与在线状态，无可用环境时可打开环境设置；共享 Agent 区域为空时显示提示。Agent 通过 ChatSpace API 共享，界面可取消自己已共享的 Agent。分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
+目录与环境视图读取 [ChatSpace API](chat-space.md)。空目录提供新建会话入口；目录对分组和内容分别排序，结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页区分自有、共享与在线状态，无可用环境时可打开环境设置。分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
+
+空间成员可在环境页的「共享 Agent」区域选择「共享我的 Agent」，从自己未归档且尚未共享到该空间的 Agent 中选择；没有候选项时可打开 Agent 设置。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
+
 [`ChatSpaceSidebar`](../../frontend/src/features/chat-space/ChatSpaceSidebar.tsx) 负责侧栏尺寸、折叠状态和页签；`ChatSpaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
 i18n 文案按同一划分放在 [`catalogs`](../../frontend/src/shared/i18n/catalogs)，key 按业务领域维护固定前缀。
 [`application-contributions.ts`](../../frontend/src/app/application-contributions.ts) 在应用组合边界

@@ -62,6 +62,8 @@
 .chat-space-space-name { overflow-wrap: anywhere; }
 .chat-space-space-hint { margin: 0; color: var(--fg-muted); }
 .chat-space-space-asset { gap: var(--space-1); }
+.chat-space-shared-agents-title { margin: 0; }
+.chat-space-agent-candidate > button { width: 100%; justify-content: flex-start; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 @media (pointer: coarse) {
   .chat-space-shell .chat-space-inline-actions .chat-space-touch { min-width: var(--touch-target); min-height: var(--touch-target); }
 }

@@ -8,6 +8,8 @@ const OWNER_ID = 'f2000000-0000-4000-8000-000000000001'
 const MEMBER_ID = 'f2000000-0000-4000-8000-000000000002'
 const OWNER_ENVIRONMENT_ID = 'f3000000-0000-4000-8000-000000000001'
 const MEMBER_ENVIRONMENT_ID = 'f3000000-0000-4000-8000-000000000002'
+const MEMBER_AGENT_ID = 'f7000000-0000-4000-8000-000000000001'
+const MEMBER_AGENT = 'Sam helper'
 const GROUP_ID = 'f4000000-0000-4000-8000-000000000001'
 const ITEM_ID = 'f4000000-0000-4000-8000-000000000002'
 const SESSION_ID = 'f4000000-0000-4000-8000-000000000003'
@@ -22,6 +24,8 @@ type Member = { userId: string; username: string; role: 'OWNER' | 'MEMBER' }
 type CollaborationState = {
   invited: boolean
   shared: boolean
+  agentShared: boolean
+  agentRequests: Array<{ method: string; path: string }>
   movedSession: boolean
   emptyDirectory: boolean
   emptyEnvironments: boolean
@@ -182,12 +186,30 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       await route.fulfill({ json: [] })
       return
     }
+    if (path === '/api/platform/agents' && method === 'GET') {
+      const agents = account.id === MEMBER_ID
+        ? [{ id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', tools: [], skills: [], subagentIds: [], launchArgs: [],
+          archived: false, sharedSpaceCount: state.agentShared ? 1 : 0, version: '1', createdAt: 1, updatedAt: 1 }]
+        : []
+      await route.fulfill({ json: agents })
+      return
+    }
     if (path === '/api/harness/interactions' && method === 'GET') {
       await route.fulfill({ json: { items: [], nextCursor: null, total: 0, freshnessAt: null } })
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
-      await route.fulfill({ json: [] })
+      await route.fulfill({ json: state.agentShared
+        ? [{ id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin' }]
+        : [] })
+      return
+    }
+    if (path === `/api/chat-spaces/${SPACE_ID}/agents/${MEMBER_AGENT_ID}` && (method === 'PUT' || method === 'DELETE')) {
+      expect(account.id).toBe(MEMBER_ID)
+      state.agentRequests.push({ method, path })
+      state.agentShared = method === 'PUT'
+      await route.fulfill({ status: 204 })
+      notifySubscribers(state, 'chat-space', SPACE_ID)
       return
     }
 
@@ -210,7 +232,7 @@ async function capture(page: Page, testInfo: TestInfo, file: string) {
 }
 
 test('shows the mock Status view on desktop and narrow layouts', async ({ browser }, testInfo) => {
-  const state: CollaborationState = { invited: false, shared: false, movedSession: false, emptyDirectory: false, emptyEnvironments: false,
+  const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false, emptyDirectory: false, emptyEnvironments: false,
     statusFailures: 1, statusRequests: 0, snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   try {
@@ -240,7 +262,7 @@ test('shows the mock Status view on desktop and narrow layouts', async ({ browse
 })
 
 test('shows empty directory and environment guidance', async ({ browser }, testInfo) => {
-  const state: CollaborationState = { invited: false, shared: false, movedSession: false, emptyDirectory: true, emptyEnvironments: true,
+  const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false, emptyDirectory: true, emptyEnvironments: true,
     statusFailures: 0, statusRequests: 0, snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   try {
@@ -264,7 +286,7 @@ test('shows empty directory and environment guidance', async ({ browser }, testI
 })
 
 test('invites a member, shares an environment, and enforces member permissions across accounts', async ({ browser }, testInfo) => {
-  const state: CollaborationState = { invited: false, shared: false, movedSession: false, emptyDirectory: false, emptyEnvironments: false,
+  const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false, emptyDirectory: false, emptyEnvironments: false,
     statusFailures: 0, statusRequests: 0, snapshotReadFailures: 0, shareFailures: 1, subscribers: [] }
   const ownerContext = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   const memberContext = await browser.newContext({ viewport: { width: 1440, height: 960 } })
@@ -350,6 +372,35 @@ test('invites a member, shares an environment, and enforces member permissions a
     await expect(memberPage.getByText('Shared', { exact: true })).toBeVisible()
     await expect(sharedEnvironment.locator('..').getByText('Online', { exact: true })).toBeVisible()
     await expect(memberPage.getByRole('button', { name: `Actions for ${OWNER_ENVIRONMENT}` })).toHaveCount(0)
+
+    const shareAgentPicker = memberPage.getByRole('dialog', { name: 'Share my Agent' })
+    await memberPage.getByRole('button', { name: 'Share my Agent' }).click()
+    await expect(shareAgentPicker).toBeVisible()
+    await expect(shareAgentPicker.getByRole('button', { name: MEMBER_AGENT, exact: true })).toBeVisible()
+    await capture(memberPage, testInfo, 'desktop-share-agent-picker-member.png')
+    await shareAgentPicker.getByRole('button', { name: MEMBER_AGENT, exact: true }).click()
+
+    const agentConfirmation = memberPage.getByRole('alertdialog', { name: `Share ${MEMBER_AGENT}?` })
+    await expect(agentConfirmation).toBeVisible()
+    await expect(agentConfirmation.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await expect(agentConfirmation).toHaveAccessibleDescription(/Builtin Agent.*Provider credentials.*quota.*cannot see its system prompt or model settings/)
+    await capture(memberPage, testInfo, 'desktop-share-agent-confirmation-member.png')
+    expect(state.agentRequests).toEqual([])
+    await agentConfirmation.getByRole('button', { name: 'Share', exact: true }).click()
+    await expect(agentConfirmation).toBeHidden()
+    await expect(memberPage.getByText(MEMBER_AGENT, { exact: true })).toBeVisible()
+    await expect(ownerPage.getByText(MEMBER_AGENT, { exact: true })).toBeVisible()
+    await expect(ownerPage.getByRole('button', { name: 'Stop sharing', exact: true })).toHaveCount(0)
+    expect(state.agentRequests).toEqual([{ method: 'PUT', path: `/api/chat-spaces/${SPACE_ID}/agents/${MEMBER_AGENT_ID}` }])
+    await capture(memberPage, testInfo, 'desktop-shared-agent-member.png')
+
+    await memberPage.getByRole('button', { name: 'Stop sharing', exact: true }).click()
+    await expect(memberPage.getByText(MEMBER_AGENT, { exact: true })).toHaveCount(0)
+    await expect(ownerPage.getByText(MEMBER_AGENT, { exact: true })).toHaveCount(0)
+    expect(state.agentRequests).toEqual([
+      { method: 'PUT', path: `/api/chat-spaces/${SPACE_ID}/agents/${MEMBER_AGENT_ID}` },
+      { method: 'DELETE', path: `/api/chat-spaces/${SPACE_ID}/agents/${MEMBER_AGENT_ID}` },
+    ])
 
     await memberPage.setViewportSize({ width: 390, height: 844 })
     await memberPage.getByRole('button', { name: 'Open sidebar' }).click()

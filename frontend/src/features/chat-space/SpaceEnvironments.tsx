@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontal } from 'lucide-react'
-import type { ChatSpaceAssetDTO } from '@/shared/api/generated/contracts'
+import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
 import { agentService } from '@/shared/api/agent-service'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
+import { queryKeys } from '@/shared/lib/query-keys'
 import { apiErrorCategoryKey } from '@/shared/lib/user-facing-error'
 import { apiErrorDetail, isConflictReason } from '@/shared/api/client'
 import { Button } from '@/shared/ui/controls/Button'
@@ -17,7 +18,11 @@ import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { Menu } from '@/shared/ui/overlays/Menu'
 import { chatSpaceKeys } from './queries'
 import { useSpaceWrite } from './useSpaceWrite'
-import { listChatSpaceAgents, listChatSpaceEnvironments, shareChatSpaceEnvironment, unshareChatSpaceAgent, unshareChatSpaceEnvironment } from './chat-space-api'
+import { listChatSpaceAgents, listChatSpaceEnvironments, shareChatSpaceAgent, shareChatSpaceEnvironment, unshareChatSpaceAgent, unshareChatSpaceEnvironment } from './chat-space-api'
+
+type ShareStep = { kind: 'chooseAgent' }
+  | { kind: 'agent'; asset: Pick<AgentDTO, 'id' | 'name' | 'driver'> }
+  | { kind: 'environment'; asset: { id: string; name: string } }
 
 export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId: string }) {
   const { t } = useI18n()
@@ -27,16 +32,39 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
   const environments = useQuery({ queryKey: environmentsKey,
     queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal) })
   const agents = useQuery({ queryKey: agentsKey, queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal) })
+  const sharePromptId = useId()
+  const [shareStep, setShareStep] = useState<ShareStep>()
+  const choosingAgent = shareStep?.kind === 'chooseAgent'
+  const confirmation = choosingAgent ? undefined : shareStep
+  const personalAgentsKey = ['catalog-agents', userId]
   const hasSharedAgents = Boolean(agents.data?.length)
-  const personalAgents = useQuery({ queryKey: ['catalog-agents', userId],
-    queryFn: () => agentService.listAgents(), enabled: hasSharedAgents })
+  const personalAgents = useQuery({ queryKey: personalAgentsKey,
+    queryFn: () => agentService.listAgents(), enabled: hasSharedAgents || choosingAgent || shareStep?.kind === 'agent' })
   const personalAgentIds = new Set(personalAgents.data?.map(agent => agent.id) ?? [])
+  const sharedAgentIds = new Set(agents.data?.map(agent => agent.id) ?? [])
+  const candidates = personalAgents.data?.filter(agent => !agent.archived && !sharedAgentIds.has(agent.id)) ?? []
   useResourceSync({ kind: 'environments' }, {
     sync: () => client.invalidateQueries({ queryKey: environmentsKey }), syncOn: name => name === 'changed',
   })
-  const [confirmation, setConfirmation] = useState<ChatSpaceAssetDTO>()
   const [receipt, setReceipt] = useState<{ name: string; shared: boolean }>()
   const change = useSpaceWrite(spaceId)
+  const closeShare = () => { setShareStep(undefined); change.reset() }
+  const openShare = (step: ShareStep) => { setReceipt(undefined); change.reset(); setShareStep(step) }
+  const writeAgentShare = async (id: string, shared: boolean) => {
+    await (shared ? shareChatSpaceAgent(spaceId, id) : unshareChatSpaceAgent(spaceId, id))
+    // useSpaceWrite refreshes the space; the personal catalog also reports the share count.
+    await Promise.all([
+      client.invalidateQueries({ queryKey: queryKeys.agents.list }),
+      client.invalidateQueries({ queryKey: personalAgentsKey }),
+      client.invalidateQueries({ queryKey: ['thread-agent-identities', userId] }),
+    ])
+  }
+  const confirmShare = () => {
+    if (!confirmation) return
+    const { asset, kind } = confirmation
+    void change.run(() => kind === 'agent' ? writeAgentShare(asset.id, true) : shareChatSpaceEnvironment(spaceId, asset.id),
+      () => { setReceipt({ name: asset.name, shared: true }); setShareStep(undefined) })
+  }
   return <div className="chat-space-tree chat-space-space-fields">
     {environments.isPending && <StateBlock title={t('chatSpace.loading')} />}
     {environments.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
@@ -57,7 +85,7 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
             </div>
             {owned && <EnvironmentActions name={environment.name} shared={environment.sharedInSpace}
               disabled={change.pending || environments.isFetching}
-              share={() => { change.reset(); setReceipt(undefined); setConfirmation(environment) }}
+              share={() => openShare({ kind: 'environment', asset: environment })}
               unshare={() => {
                 setReceipt(undefined)
                 void change.run(() => unshareChatSpaceEnvironment(spaceId, environment.id),
@@ -66,8 +94,8 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
           </li>
         })}
       </ul>)}
-    <section>
-      <h3>{t('chatSpace.sharedAgents')}</h3>
+    <section className="chat-space-space-fields">
+      <h3 className="chat-space-shared-agents-title">{t('chatSpace.sharedAgents')}</h3>
       {agents.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
         action={<Button onClick={() => void agents.refetch()}>{t('shared.retry')}</Button>} />}
       {hasSharedAgents && personalAgents.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
@@ -79,24 +107,49 @@ export function SpaceEnvironments({ spaceId, userId }: { spaceId: string; userId
         {agents.data.map(agent => <li key={agent.id} className="chat-space-space-row">
           <span className="chat-space-space-name">{agent.name}</span>
           {personalAgentIds.has(agent.id) && <Button variant="secondary" size="compact" disabled={change.pending || agents.isFetching || personalAgents.isFetching}
-            onClick={() => void change.run(() => unshareChatSpaceAgent(spaceId, agent.id))}>{t('chatSpace.unshare')}</Button>}
+            onClick={() => {
+              setReceipt(undefined)
+              void change.run(() => writeAgentShare(agent.id, false), () => setReceipt({ name: agent.name, shared: false }))
+            }}>{t('chatSpace.unshare')}</Button>}
         </li>)}
       </ul>}
+      <div><Button variant="secondary" size="compact" disabled={change.pending}
+        onClick={() => openShare({ kind: 'chooseAgent' })}>{t('chatSpace.shareMyAgent')}</Button></div>
     </section>
     {receipt && <p role="status" className="chat-space-space-hint">{t(receipt.shared ? 'chatSpace.shareApplied' : 'chatSpace.unshareApplied', { name: receipt.name })}</p>}
-    {Boolean(change.error) && !confirmation && <FieldError role="alert">{errorMessage(change.error, t)}</FieldError>}
-    {confirmation && <Dialog role="alertdialog" title={t('chatSpace.shareEnvironment', { name: confirmation.name })}
-      pending={change.pending} onClose={() => { setConfirmation(undefined); change.reset() }}>
+    {Boolean(change.error) && !shareStep && <FieldError role="alert">{errorMessage(change.error, t)}</FieldError>}
+    {shareStep && <Dialog role={confirmation ? 'alertdialog' : 'dialog'}
+      title={confirmation ? t('chatSpace.shareAsset', { name: confirmation.asset.name }) : t('chatSpace.shareMyAgent')}
+      ariaDescribedBy={confirmation ? sharePromptId : undefined}
+      initialFocusSelector={confirmation ? '[data-autofocus]' : undefined} pending={change.pending} onClose={closeShare}>
       <div className="modal-body chat-space-space-fields">
-        <p className="chat-space-space-hint">{t('chatSpace.shareEnvironmentPrompt')}</p>
-        {Boolean(change.error) && <FieldError role="alert">{errorMessage(change.error, t)}</FieldError>}
+        {choosingAgent && <>
+          {(agents.isPending || personalAgents.isPending) && <StateBlock title={t('chatSpace.loading')} />}
+          {(agents.isError || personalAgents.isError) && <StateBlock tone="danger" title={t('shared.requestFailed')}
+            action={<Button onClick={() => {
+              if (agents.isError) void agents.refetch()
+              if (personalAgents.isError) void personalAgents.refetch()
+            }}>{t('shared.retry')}</Button>} />}
+          {agents.isSuccess && personalAgents.isSuccess && (candidates.length === 0
+            ? <StateBlock title={t('chatSpace.noAgentsToShare')}
+              action={<Link className="btn-secondary is-compact" to="/settings/agents">{t('chatSpace.openAgentSettings')}</Link>} />
+            : <ul className="chat-space-space-list">
+              {candidates.map(agent => <li key={agent.id} className="chat-space-agent-candidate">
+                <Button variant="secondary" onClick={() => setShareStep({ kind: 'agent', asset: agent })}>{agent.name}</Button>
+              </li>)}
+            </ul>)}
+        </>}
+        {confirmation && <>
+          <p id={sharePromptId} className="chat-space-space-hint">{t(confirmation.kind === 'environment' ? 'chatSpace.shareEnvironmentPrompt'
+            : confirmation.asset.driver === 'local' ? 'chatSpace.shareLocalAgentPrompt' : 'chatSpace.shareBuiltinAgentPrompt')}</p>
+          {Boolean(change.error) && <FieldError role="alert">{errorMessage(change.error, t)}</FieldError>}
+        </>}
       </div>
-      <div className="modal-footer">
+      {confirmation && <div className="modal-footer">
         <Button variant="secondary" data-autofocus disabled={change.pending}
-          onClick={() => { setConfirmation(undefined); change.reset() }}>{t('shared.cancel')}</Button>
-        <Button loading={change.pending} onClick={() => void change.run(() => shareChatSpaceEnvironment(spaceId, confirmation.id),
-          () => { setReceipt({ name: confirmation.name, shared: true }); setConfirmation(undefined) })}>{t('chatSpace.share')}</Button>
-      </div>
+          onClick={confirmation.kind === 'agent' ? () => openShare({ kind: 'chooseAgent' }) : closeShare}>{t('shared.cancel')}</Button>
+        <Button loading={change.pending} onClick={confirmShare}>{t('chatSpace.share')}</Button>
+      </div>}
     </Dialog>}
   </div>
 }

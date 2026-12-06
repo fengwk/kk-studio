@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
+import { queryKeys } from '@/shared/lib/query-keys'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
 import { SpaceEnvironments } from './SpaceEnvironments'
@@ -22,6 +23,7 @@ function mount(content: React.ReactNode, fetcher: typeof fetch) {
   render(<MemoryRouter><QueryClientProvider client={client}><ApplicationEventProvider channelFactory={sockets.factory}>
     {content}
   </ApplicationEventProvider></QueryClientProvider></MemoryRouter>)
+  return client
 }
 function memberView(userId: string, props?: { onLeft?: () => void; personalSpace?: boolean }) {
   return <SpaceMembersDialog space={{ ...space, defaultForUserId: props?.personalSpace ? userId : null }} userId={userId}
@@ -122,8 +124,8 @@ it('links to Environment settings when empty and always shows the Shared Agents 
   expect(await screen.findByText('No environments in this space')).toBeVisible()
   expect(screen.getByRole('link', { name: 'Open environment settings' })).toHaveAttribute('href', '/settings/environments')
   expect(screen.getByRole('heading', { name: 'Shared agents' })).toBeVisible()
-  expect(screen.getByText('No Agents are shared with this space.')).toBeVisible()
-  expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
+  expect(screen.getByText(/No Agents are shared with this space/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Share my Agent' })).toBeVisible()
 })
 
 it('shows the specific unavailable-asset conflict in the environment share confirmation', async () => {
@@ -179,6 +181,112 @@ it('shows no other accounts only after the owner directory successfully returns 
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(await screen.findByText('There are no other accounts to add.')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
+})
+
+// Only active, unshared Agents from the current user's personal directory are offered.
+it('offers only the current user’s unarchived Agents not already shared', async () => {
+  const shared = [{ id: 'already-shared', name: 'Shared helper', driver: 'builtin' }]
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input)
+    if (path === `${base}/environments`) return json([])
+    if (path === `${base}/agents`) return json(shared)
+    if (path === '/api/platform/agents') return json([
+      { id: 'builtin', name: 'Research helper', driver: 'builtin', archived: false },
+      { id: 'local', name: 'Build helper', driver: 'local', archived: false },
+      { id: 'archived', name: 'Old helper', driver: 'local', archived: true },
+      { id: 'already-shared', name: 'Shared helper', driver: 'builtin', archived: false },
+    ])
+    return empty()
+  })
+  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  expect(await screen.findByText('Shared helper')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Share my Agent' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Share my Agent' }))
+  const chooser = screen.getByRole('dialog', { name: 'Share my Agent' })
+  expect(await within(chooser).findByRole('button', { name: 'Research helper' })).toBeVisible()
+  expect(within(chooser).getByRole('button', { name: 'Build helper' })).toBeVisible()
+  expect(within(chooser).queryByRole('button', { name: 'Old helper' })).not.toBeInTheDocument()
+  expect(within(chooser).queryByRole('button', { name: 'Shared helper' })).not.toBeInTheDocument()
+  expect(fetcher.mock.calls.some(([input]) => String(input) === '/api/platform/agents')).toBe(true)
+})
+
+it('links to Agent settings from an empty share chooser', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input)
+    if (path === `${base}/environments` || path === `${base}/agents`) return json([])
+    if (path === '/api/platform/agents') return json([])
+    return empty()
+  })
+  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  fireEvent.click(await screen.findByRole('button', { name: 'Share my Agent' }))
+  const chooser = screen.getByRole('dialog', { name: 'Share my Agent' })
+  expect(await within(chooser).findByText('No Agents available to share')).toBeVisible()
+  expect(within(chooser).getByRole('link', { name: 'Open Agent settings' })).toHaveAttribute('href', '/settings/agents')
+})
+
+// Confirmation text distinguishes credential-backed Builtin Agents from Local Agents.
+it('confirms Builtin and Local sharing before writing, and invalidates all affected Agent queries', async () => {
+  let shared: { id: string; name: string; driver: string }[] = []
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    if (path === `${base}/environments`) return json([])
+    if (path === `${base}/agents`) return json(shared)
+    if (path === '/api/platform/agents') return json([
+      { id: 'builtin', name: 'Research helper', driver: 'builtin', archived: false },
+      { id: 'local', name: 'Build helper', driver: 'local', archived: false, sharedSpaceCount: shared.length },
+    ])
+    if (path === `${base}/agents/builtin` || path === `${base}/agents/local`) {
+      expect(init?.method).toBe('PUT')
+      const id = path.split('/').at(-1)!
+      shared = [...shared, { id, name: id === 'builtin' ? 'Research helper' : 'Build helper', driver: id === 'builtin' ? 'builtin' : 'local' }]
+      return empty()
+    }
+    return empty()
+  })
+  const client = mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  client.setQueryData(queryKeys.agents.list, [{ id: 'local', sharedSpaceCount: 0 }])
+  fireEvent.click(await screen.findByRole('button', { name: 'Share my Agent' }))
+  const chooser = screen.getByRole('dialog', { name: 'Share my Agent' })
+
+  fireEvent.click(await within(chooser).findByRole('button', { name: 'Research helper' }))
+  let confirmation = screen.getByRole('alertdialog', { name: 'Share Research helper?' })
+  expect(confirmation).toHaveAccessibleDescription('Space members can use this Builtin Agent. Model calls use your Provider credentials and count toward your quota. Members cannot see its system prompt or model settings.')
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.getByRole('dialog', { name: 'Share my Agent' })).toBeVisible())
+
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Share my Agent' })).getByRole('button', { name: 'Build helper' }))
+  confirmation = screen.getByRole('alertdialog', { name: 'Share Build helper?' })
+  expect(confirmation).toHaveAccessibleDescription('Space members can run this Local Agent on Environments they can use.')
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Share' }))
+  const withdraw = await screen.findByRole('button', { name: 'Stop sharing' })
+  await waitFor(() => expect(withdraw).toBeEnabled())
+  expect(fetcher).toHaveBeenCalledWith(`${base}/agents/local`, expect.objectContaining({ method: 'PUT' }))
+  expect(screen.getByText('Build helper', { exact: true })).toBeVisible()
+  expect(client.getQueryState(queryKeys.agents.list)?.isInvalidated).toBe(true)
+  expect(client.getQueryData(['catalog-agents', 'alex'])).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'local', sharedSpaceCount: 1 }),
+  ]))
+})
+
+it('shows the specific unavailable-Agent conflict in the share confirmation', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    if (path === `${base}/environments`) return json([])
+    if (path === `${base}/agents`) return json([])
+    if (path === '/api/platform/agents') return json([{ id: 'local', name: 'Build helper', driver: 'local', archived: false }])
+    expect(path).toBe(`${base}/agents/local`)
+    expect(init?.method).toBe('PUT')
+    return new Response(JSON.stringify({ title: 'Conflict', code: 'conflict', reason: 'ASSET_UNAVAILABLE' }),
+      { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+  })
+  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  fireEvent.click(await screen.findByRole('button', { name: 'Share my Agent' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Build helper' }))
+  const confirmation = screen.getByRole('alertdialog', { name: 'Share Build helper?' })
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Share' }))
+  expect(await within(confirmation).findByRole('alert')).toHaveTextContent('Resource unavailable')
 })
 
 // The personal catalog ID list, rather than space-directory origin metadata, determines which shares can be withdrawn.
