@@ -403,6 +403,7 @@ func TestResumeRequiresExpiredBindingAndRechecksLease(t *testing.T) {
 	}
 	resume := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
+	resume.ConnectionId = stringPointer("ffffffff-ffff-4fff-8fff-ffffffffffff")
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
 	proof := &protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
 		ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()),
@@ -442,7 +443,7 @@ func TestResumeRequiresExpiredBindingAndRechecksLease(t *testing.T) {
 	}
 }
 
-// Verifies resume advances the epoch and an old close cannot touch the new binding.
+// Verifies the current connection can resume during its lease and an old close cannot touch the new binding.
 func TestEpochCAS(t *testing.T) {
 	root := t.TempDir()
 	bridge, err := NewBridge()
@@ -459,7 +460,6 @@ func TestEpochCAS(t *testing.T) {
 	if !open.GetOk() {
 		t.Fatalf("open reply=%v", open)
 	}
-	expireBindingAuthorityForResume(t, service, open.GetViewId())
 	resume := openCommandForTest(root, open.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(open.GetBindingEpoch())

@@ -275,6 +275,13 @@ func (s *Service) resumeView(ctx context.Context, command parsedOpen, view *view
 	return s.reconcileResume(binding, registerErr)
 }
 
+// bindingBlocksResume reports whether a different physical connection still holds the binding.
+// The caller must hold s.mu.
+func (s *Service) bindingBlocksResume(command parsedOpen, view *viewRecord) bool {
+	return (view.eventNode != command.eventNode || view.connectionID != command.connectionID) &&
+		s.scheduler.Now().Before(view.bindingExpiresAt)
+}
+
 // admitsResume reports the current directory when the view may accept a new binding.
 func (s *Service) admitsResume(command parsedOpen, view *viewRecord) (string, error) {
 	s.mu.Lock()
@@ -291,7 +298,7 @@ func (s *Service) admitsResume(command parsedOpen, view *viewRecord) (string, er
 	if view.bindingEpoch != command.expectedEpoch {
 		return "", NewError("view binding changed", "STALE_BINDING")
 	}
-	if s.scheduler.Now().Before(view.bindingExpiresAt) {
+	if s.bindingBlocksResume(command, view) {
 		return "", NewError("current IDE binding is still active", "VIEW_IN_USE")
 	}
 	return view.directory, nil
@@ -304,7 +311,7 @@ func (s *Service) beginResume(command parsedOpen, view *viewRecord) (resumeBindi
 		s.mu.Unlock()
 		return resumeBinding{}, NewError("view binding changed", "STALE_BINDING")
 	}
-	if s.scheduler.Now().Before(view.bindingExpiresAt) {
+	if s.bindingBlocksResume(command, view) {
 		s.mu.Unlock()
 		return resumeBinding{}, NewError("current IDE binding is still active", "VIEW_IN_USE")
 	}
