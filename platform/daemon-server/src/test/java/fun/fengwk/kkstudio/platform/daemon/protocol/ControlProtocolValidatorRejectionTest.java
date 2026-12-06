@@ -102,7 +102,7 @@ class ControlProtocolValidatorRejectionTest {
     // Editable runtime limits stay within the same bound as the configuration contract.
     DaemonConfiguration config =
         DaemonConfiguration.newBuilder()
-            .setStudioUrl("https://studio.example")
+            .setBashExecutable("/usr/bin/bash")
             .setLocalAgent(LocalAgentConfiguration.newBuilder().setMaxConcurrentSessions(129))
             .build();
     assertRejected(

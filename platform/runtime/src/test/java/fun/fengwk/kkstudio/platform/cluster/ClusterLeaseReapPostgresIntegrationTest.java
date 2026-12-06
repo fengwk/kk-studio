@@ -439,7 +439,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
             """
         insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)
         values (?, ?, 'lease-test-environment', 'retained', repeat('a', 64),
-            '{"studioUrl":"https://studio.example.com"}'::jsonb, 0)
+            '{}'::jsonb, 0)
         """)
         .params(ENVIRONMENT_ID, ownerUserId)
         .update();

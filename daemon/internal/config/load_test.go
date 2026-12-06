@@ -18,12 +18,12 @@ func writeConfigFixture(t *testing.T, document string) string {
 
 // Validates the canonical envelope and derives local data and gateway locations without a token sidecar.
 func TestLoadCanonicalConfiguration(t *testing.T) {
-	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"4","daemonConfig":{"studioUrl":"https://studio.example/","bashExecutable":null,"lsp":{"servers":{"ts":{"command":["tsls"],"extensions":[".ts"],"rootMarkers":["package.json"],"firstMatchMarkers":[]},"go":{"command":["gopls","serve"],"extensions":[".go"],"rootMarkers":[],"firstMatchMarkers":[]}}},"proxyUrl":null}}`)
+	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"4","daemonConfig":{"bashExecutable":null,"lsp":{"servers":{"ts":{"command":["tsls"],"extensions":[".ts"],"rootMarkers":["package.json"],"firstMatchMarkers":[]},"go":{"command":["gopls","serve"],"extensions":[".go"],"rootMarkers":[],"firstMatchMarkers":[]}}},"proxyUrl":null}}`)
 	got, err := LoadDaemonCache(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.DataDir != filepath.Dir(path) || got.GatewayURL != "wss://studio.example/ws/daemon" {
+	if got.DataDir != filepath.Dir(path) {
 		t.Fatalf("unexpected paths/URL: %#v", got)
 	}
 	if len(got.LSP) != 2 || got.LSP[0].ID != "ts" || got.LSP[1].ID != "go" {
@@ -32,7 +32,7 @@ func TestLoadCanonicalConfiguration(t *testing.T) {
 }
 
 func TestLoadNormalizesBackslashMarkers(t *testing.T) {
-	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"4","daemonConfig":{"studioUrl":"https://studio.example","lsp":{"servers":{"ts":{"command":["tsls"],"extensions":[".ts"],"rootMarkers":["folder\\README.md"],"firstMatchMarkers":[]}}}}}`)
+	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"4","daemonConfig":{"lsp":{"servers":{"ts":{"command":["tsls"],"extensions":[".ts"],"rootMarkers":["folder\\README.md"],"firstMatchMarkers":[]}}}}}`)
 	got, err := LoadDaemonCache(path)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestLoadRejectsDuplicateKeys(t *testing.T) {
 
 // Cache loading validates configuration without creating local resources.
 func TestLoadDaemonCacheIsReadOnly(t *testing.T) {
-	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://localhost","lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`)
+	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`)
 	if _, err := LoadDaemonCache(path); err != nil {
 		t.Fatal(err)
 	}

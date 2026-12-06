@@ -286,7 +286,7 @@ func TestRuntimeConfigCandidateControlsIDEAdmission(t *testing.T) {
 
 	failed := make(chan ConfigApplyResult, 1)
 	go func() {
-		result, _ := manager.Submit(context.Background(), 2, changedConfiguration(initial, "https://failed.example"))
+		result, _ := manager.Submit(context.Background(), 2, changedConfiguration(initial, "http://failed.example:8080"))
 		failed <- result
 	}()
 	select {
@@ -341,7 +341,7 @@ func TestRuntimeConfigCandidateControlsIDEAdmission(t *testing.T) {
 		t.Fatalf("IDE command after candidate failure: %v", err)
 	}
 
-	result, err := manager.Submit(context.Background(), 3, changedConfiguration(initial, "https://applied.example"))
+	result, err := manager.Submit(context.Background(), 3, changedConfiguration(initial, "http://applied.example:8080"))
 	if err != nil || result.Kind != ConfigApplied {
 		t.Fatalf("successful candidate result = %+v, %v", result, err)
 	}
@@ -483,7 +483,7 @@ func TestRuntimeIDECommandCancelsAndWaitsForShutdown(t *testing.T) {
 	options.Connections = fixedConnectionFactory{connection: connection}
 	options.IDE = ide
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{StudioUrl: "https://studio.example"}}}}
+	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{}}}}
 	invocationID := "123e4567-e89b-42d3-a456-426614174000"
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS}}}
 	r, err := NewRuntime(options)
@@ -524,7 +524,7 @@ func TestRuntimeTemporaryResourceSweeperHotPolicyAndSafeFailure(t *testing.T) {
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{
 		TemporaryResourceTtlSeconds: int64Ptr(7), TemporaryResourceCleanupIntervalSeconds: int64Ptr(60),
 	}}}}
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{StudioUrl: "https://studio.example"}}}}
+	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{}}}}
 	seenTTL := make(chan time.Duration, 1)
 	reported := make(chan error, 1)
 	factory := &sequenceConnectionFactory{connections: []Connection{connection}}

@@ -27,14 +27,14 @@ func TestEnvironmentConfigInitialVersionZeroReplacesFreshBaseline(t *testing.T) 
 	}
 	defer manager.Close()
 
-	result, err := manager.Submit(context.Background(), 0, &protocol.DaemonConfiguration{StudioUrl: "https://configured.example"})
+	result, err := manager.Submit(context.Background(), 0, &protocol.DaemonConfiguration{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Kind != ConfigApplied || result.Config.ConfigVersion != 0 || result.Config.StudioURL != "https://configured.example" {
+	if result.Kind != ConfigApplied || result.Config.ConfigVersion != 0 {
 		t.Fatalf("initial version-zero snapshot result = %+v", result)
 	}
-	if !manager.HasAppliedConfiguration() || manager.Current().StudioURL != "https://configured.example" {
+	if !manager.HasAppliedConfiguration() || manager.Current().ConfigVersion != 0 {
 		t.Fatalf("version-zero snapshot was not initialized: %+v", manager.Current())
 	}
 	cache.mu.Lock()
@@ -117,10 +117,11 @@ func TestRuntimeSignalsConfigurationFailureAndAllowsRepair(t *testing.T) {
 	first := configurationOf(initial)
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: first}}}
 	invalid := configurationOf(initial)
-	invalid.StudioUrl = "file:///invalid"
+	invalid.BashExecutable = stringPtr(" ")
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: invalid}}}
 	repaired := configurationOf(initial)
-	repaired.StudioUrl = "https://repaired.example"
+	repaired.BashExecutable = stringPtr("/bin/bash")
+	repaired.ProxyUrl = stringPtr("http://repaired-proxy.example:8080")
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: repaired}}}
 	reconnected.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
 	reconnected.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: repaired}}}
@@ -141,7 +142,7 @@ func TestRuntimeSignalsConfigurationFailureAndAllowsRepair(t *testing.T) {
 				ready = true
 			case protocol.MessageType_RUNTIME_STATUS:
 				errorStatus := frame.GetRuntimeStatus().GetRuntimeStatus().GetStatus().GetConfiguration().GetError()
-				failure = failure || errorStatus != nil && errorStatus.GetField() == "studioUrl"
+				failure = failure || errorStatus != nil && errorStatus.GetField() == "bashExecutable"
 			}
 		}
 		return ready && failure
@@ -166,7 +167,7 @@ func TestRuntimeSignalsConfigurationFailureAndAllowsRepair(t *testing.T) {
 		case <-time.After(time.Millisecond):
 		}
 	}
-	if manager.Current().ConfigVersion != 3 || manager.Current().StudioURL != "https://repaired.example" {
+	if manager.Current().ConfigVersion != 3 {
 		t.Fatalf("repaired configuration was not published: %+v", manager.Current())
 	}
 	cancel()

@@ -40,12 +40,11 @@ func TestEnvironmentConfigCacheKeepsServerSnapshotIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(directory, "daemon.json")
-	document := fmt.Sprintf(`{"environmentId":%q,"version":"1","daemonConfig":{"studioUrl":"https://studio.example","bashExecutable":null,"lsp":{"servers":{"jdtls":{"command":[%q,"--stdio"],"extensions":[".java"],"rootMarkers":["pom.xml"],"firstMatchMarkers":[".git"]}}},"proxyUrl":null}}`, environmentID, configured)
+	document := fmt.Sprintf(`{"environmentId":%q,"version":"1","daemonConfig":{"bashExecutable":null,"lsp":{"servers":{"jdtls":{"command":[%q,"--stdio"],"extensions":[".java"],"rootMarkers":["pom.xml"],"firstMatchMarkers":[".git"]}}},"proxyUrl":null}}`, environmentID, configured)
 	if err := native.WritePrivateFile(configPath, []byte(document)); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := &protocol.DaemonConfiguration{
-		StudioUrl: "https://studio.example",
 		Lsp: &protocol.LspConfiguration{Servers: []*protocol.LspServer{{
 			Id: "jdtls", Command: []string{configured, "--stdio"}, Extensions: []string{".java"},
 			RootMarkers: []string{"pom.xml"}, FirstMatchMarkers: []string{".git"},
@@ -90,7 +89,6 @@ func TestEnvironmentConfigCacheKeepsServerSnapshotIdentity(t *testing.T) {
 func TestEnvironmentConfigReportsPreparationValidationFailure(t *testing.T) {
 	initial := initialRuntimeConfig()
 	snapshot := &protocol.DaemonConfiguration{
-		StudioUrl: "https://studio.example",
 		Lsp: &protocol.LspConfiguration{Servers: []*protocol.LspServer{{
 			Id: "jdtls", Command: []string{filepath.Join(t.TempDir(), "missing-jdtls")}, Extensions: []string{".java"},
 		}}},
@@ -136,13 +134,12 @@ func TestEnvironmentConfigRestartAcceptsNormalizedEquivalentSnapshot(t *testing.
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(directory, "daemon.json")
-	document := fmt.Sprintf(`{"environmentId":%q,"version":"1","daemonConfig":{"studioUrl":"https://studio.example","bashExecutable":null,"lsp":{"servers":{"jdtls":{"command":[%q,"--stdio"],"extensions":[".java"],"rootMarkers":["pom.xml"],"firstMatchMarkers":[".git"]}}},"proxyUrl":"http://proxy.example:8080"}}`, environmentID, configured)
+	document := fmt.Sprintf(`{"environmentId":%q,"version":"1","daemonConfig":{"bashExecutable":null,"lsp":{"servers":{"jdtls":{"command":[%q,"--stdio"],"extensions":[".java"],"rootMarkers":["pom.xml"],"firstMatchMarkers":[".git"]}}},"proxyUrl":"http://proxy.example:8080"}}`, environmentID, configured)
 	if err := native.WritePrivateFile(configPath, []byte(document)); err != nil {
 		t.Fatal(err)
 	}
 	wire := &protocol.DaemonConfiguration{
-		StudioUrl: "https://studio.example/",
-		ProxyUrl:  stringPtr("HTTP://proxy.example:8080"),
+		ProxyUrl: stringPtr("HTTP://proxy.example:8080"),
 		Lsp: &protocol.LspConfiguration{Servers: []*protocol.LspServer{{
 			Id: "jdtls", Command: []string{configured, "--stdio"}, Extensions: []string{" .JAVA "},
 			RootMarkers: []string{" pom.xml "}, FirstMatchMarkers: []string{" .git "},
@@ -186,7 +183,7 @@ func TestEnvironmentConfigRestartAcceptsNormalizedEquivalentSnapshot(t *testing.
 	if err != nil || result.Kind != ConfigApplied && result.Kind != ConfigConfirmed {
 		t.Fatalf("restart rejected a semantically identical snapshot: %+v, %v", result, err)
 	}
-	if repeated.StudioUrl != wire.StudioUrl || repeated.Lsp.Servers[0].Extensions[0] != wire.Lsp.Servers[0].Extensions[0] || repeated.Lsp.Servers[0].Command[0] != configured {
+	if repeated.Lsp.Servers[0].Extensions[0] != wire.Lsp.Servers[0].Extensions[0] || repeated.Lsp.Servers[0].Command[0] != configured {
 		t.Fatal("fingerprint normalization mutated the inbound snapshot")
 	}
 
@@ -217,11 +214,6 @@ func TestEnvironmentConfigRestartAcceptsNormalizedEquivalentSnapshot(t *testing.
 	unknown.ProtoReflect().SetUnknown([]byte{0x80, 0x01, 0x01})
 	if _, err := restarted.Submit(context.Background(), 1, unknown); err == nil || err.Error() != "the same environment config version must not change its content" {
 		t.Fatalf("unknown field = %v", err)
-	}
-	illegalURL := proto.Clone(wire).(*protocol.DaemonConfiguration)
-	illegalURL.StudioUrl = "file:///studio"
-	if _, err := restarted.Submit(context.Background(), 1, illegalURL); err == nil || err.Error() != "the same environment config version must not change its content" {
-		t.Fatalf("illegal URL = %v", err)
 	}
 	reordered := proto.Clone(wire).(*protocol.DaemonConfiguration)
 	reordered.Lsp.Servers[0].Extensions = []string{".java", ".JAVA"}

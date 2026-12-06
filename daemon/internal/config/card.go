@@ -44,8 +44,7 @@ func LoadCardConfig(dataDir, distribution, id, origin, publicKey string) (Daemon
 		return DaemonConfig{}, errors.New("cannot inspect settings cache")
 	}
 	// No Studio snapshot has been applied; the first valid Studio version may be zero.
-	initial := DaemonConfig{EnvironmentID: id, ConfigVersion: -1, DataDir: dataDir, ConfigPath: cache, DistributionDir: distribution,
-		StudioURL: origin, GatewayURL: gatewayURL(origin)}
+	initial := DaemonConfig{EnvironmentID: id, ConfigVersion: -1, DataDir: dataDir, ConfigPath: cache, DistributionDir: distribution}
 	if bash, err := ResolveBash(nil); err == nil {
 		initial.BashExecutable = &bash
 	}

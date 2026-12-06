@@ -1024,7 +1024,7 @@ class PostgresqlHarnessTransactionNotificationTest {
         """
         insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)
         values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),
-            '{"studioUrl":"https://studio.example.com","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, 0)
+            '{}'::jsonb, 0)
         on conflict (id) do nothing
         """,
         environment.value(),

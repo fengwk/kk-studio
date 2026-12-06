@@ -472,7 +472,7 @@ class DurableWorkStoreIntegrationTest {
         .update();
     jdbc.sql(
             "insert into environment (id, owner_user_id, name, daemon_config)"
-                + " values (?, ?, ?, '{\"studioUrl\":\"https://studio.example.com\"}'::jsonb)")
+                + " values (?, ?, ?, '{}'::jsonb)")
         .params(environmentId, ownerUserId, "env-" + environmentId)
         .update();
   }

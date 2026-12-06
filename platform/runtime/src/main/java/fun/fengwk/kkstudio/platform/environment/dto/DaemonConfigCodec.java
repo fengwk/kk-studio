@@ -71,7 +71,6 @@ public final class DaemonConfigCodec {
         node,
         "daemonConfig",
         Set.of(
-            "studioUrl",
             "bashExecutable",
             "lsp",
             "proxyUrl",
@@ -79,7 +78,6 @@ public final class DaemonConfigCodec {
             "builtinAgentsMdPath",
             "localAgent"));
     DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl(text(node.get("studioUrl"), "daemonConfig.studioUrl"));
     config.setBashExecutable(text(node.get("bashExecutable"), "daemonConfig.bashExecutable"));
     JsonNode lsp = node.get("lsp");
     config.setLsp(absent(lsp) ? null : parseLspNode(lsp));
@@ -197,7 +195,6 @@ public final class DaemonConfigCodec {
       throw invalid("daemonConfig", "must be an object");
     }
     DaemonConfigDTO result = new DaemonConfigDTO();
-    result.setStudioUrl(origin(config.getStudioUrl()).toString());
     result.setBashExecutable(bashExecutable(config.getBashExecutable()));
     result.setLsp(config.getLsp() == null ? null : validateLsp(config.getLsp()));
     result.setProxyUrl(proxy(config.getProxyUrl()));
@@ -291,40 +288,6 @@ public final class DaemonConfigCodec {
     String proxy = "http://" + uri.getRawAuthority();
     bounded(proxy, path, ControlProtocolValidator.MAX_CONFIG_URL_CHARS);
     return proxy;
-  }
-
-  private static URI origin(String value) {
-    String path = "daemonConfig.studioUrl";
-    nonblank(value, path);
-    URI uri;
-    try {
-      uri = new URI(value);
-    } catch (URISyntaxException error) {
-      throw invalid(path, "must be an HTTP(S) origin");
-    }
-    String scheme = uri.getScheme();
-    if (scheme == null
-        || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))
-        || uri.getHost() == null
-        || uri.getRawUserInfo() != null
-        || uri.getRawQuery() != null
-        || uri.getRawFragment() != null
-        || (uri.getRawPath() != null
-            && !uri.getRawPath().isEmpty()
-            && !uri.getRawPath().equals("/"))) {
-      throw invalid(path, "must be an HTTP(S) origin without userinfo, path, query or fragment");
-    }
-    String authority = uri.getRawAuthority();
-    String port =
-        authority.substring(
-            authority.startsWith("[") ? authority.indexOf(']') + 1 : uri.getHost().length());
-    if (!port.isEmpty()
-        && (!port.matches(":[0-9]+") || uri.getPort() < 1 || uri.getPort() > 65535)) {
-      throw invalid(path, "must have a valid authority and port");
-    }
-    String normalized = scheme.toLowerCase(Locale.ROOT) + "://" + authority;
-    bounded(normalized, path, ControlProtocolValidator.MAX_CONFIG_URL_CHARS);
-    return URI.create(normalized);
   }
 
   private static Map<String, DaemonMcpServerConfiguration> validateMcpServers(
@@ -694,7 +657,6 @@ public final class DaemonConfigCodec {
       throw invalid("daemonConfig", "must be an object");
     }
     DaemonConfigDTO result = new DaemonConfigDTO();
-    result.setStudioUrl(input.getStudioUrl());
     result.setBashExecutable(input.getBashExecutable());
     result.setProxyUrl(input.getProxyUrl());
     result.setBuiltinAgentsMdPath(input.getBuiltinAgentsMdPath());

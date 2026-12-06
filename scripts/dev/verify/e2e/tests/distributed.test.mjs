@@ -367,11 +367,9 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
     }
     assert.deepEqual(
       Object.keys(value).sort(),
-      ['bashExecutable', 'localAgent', 'lsp', 'proxyUrl', 'studioUrl'],
+      ['bashExecutable', 'localAgent', 'lsp', 'proxyUrl'],
       'PUT daemonConfig must be the complete canonical object',
     )
-    assert.equal(typeof value.studioUrl, 'string')
-    assert.ok(value.studioUrl.length > 0)
     assert.ok(value.lsp && typeof value.lsp === 'object')
     assert.ok(value.proxyUrl === null || typeof value.proxyUrl === 'string')
     assert.ok(value.bashExecutable === null || typeof value.bashExecutable === 'string')
@@ -457,7 +455,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   assert.deepEqual(validPut.body.daemonConfig, daemonConfigFixture({ proxyUrl: 'http://127.0.0.1:7891' }))
   assert.deepEqual(
     Object.keys(validPut.body.daemonConfig).sort(),
-    ['bashExecutable', 'localAgent', 'lsp', 'proxyUrl', 'studioUrl'],
+    ['bashExecutable', 'localAgent', 'lsp', 'proxyUrl'],
   )
 
   assert.equal(invalidPut.path, environmentPath)

@@ -22,7 +22,7 @@ type EnvironmentConfigError struct {
 func (e *EnvironmentConfigError) Error() string { return fmt.Sprintf("%s is invalid", e.Field) }
 
 // CanonicalConfiguration returns the snapshot used to compare configuration identity. It clones the
-// input and applies only the URL and LSP spelling rules that loading and building already accept,
+// input and applies the proxy URL and LSP spelling rules that loading and building already accept,
 // leaving command text, declaration order, duplicates, and unknown fields unchanged. A value the
 // existing parsers reject stays untouched so validation can still reject it.
 func CanonicalConfiguration(input *protocol.DaemonConfiguration) *protocol.DaemonConfiguration {
@@ -30,9 +30,6 @@ func CanonicalConfiguration(input *protocol.DaemonConfiguration) *protocol.Daemo
 		return nil
 	}
 	wire := proto.Clone(input).(*protocol.DaemonConfiguration)
-	if studio, err := parseStudioURL(wire.GetStudioUrl()); err == nil {
-		wire.StudioUrl = studio
-	}
 	if proxy, err := parseProxy(wire.ProxyUrl); err == nil {
 		wire.ProxyUrl = proxy
 	}
@@ -60,10 +57,6 @@ func BuildEnvironmentConfig(base DaemonConfig, version int64, input *protocol.Da
 	if input == nil || len(input.ProtoReflect().GetUnknown()) != 0 {
 		return DaemonConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "config"}
 	}
-	studio, err := parseStudioURL(input.GetStudioUrl())
-	if err != nil {
-		return DaemonConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "studioUrl"}
-	}
 	proxy, err := parseProxy(input.ProxyUrl)
 	if err != nil {
 		return DaemonConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "proxyUrl"}
@@ -89,8 +82,6 @@ func BuildEnvironmentConfig(base DaemonConfig, version int64, input *protocol.Da
 	}
 	base.LocalAgentMaxConcurrentSessions = localLimit
 	base.ConfigVersion = version
-	base.StudioURL = studio
-	base.GatewayURL = gatewayURL(studio)
 	base.BashExecutable = &bash
 	base.BashExecutableSetting = cloneString(bashSetting)
 	base.LSP = lsp
@@ -144,16 +135,6 @@ func snapshotLSPServer(server *protocol.LspServer) (LSPServerConfig, error) {
 		return LSPServerConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: field(suffix)}
 	}
 	return LSPServerConfig{ID: fields.id, Command: fields.command, Extensions: fields.extensions, RootMarkers: fields.rootMarkers, FirstMatchMarkers: fields.firstMatchMarkers}, nil
-}
-
-func gatewayURL(studio string) string {
-	gateway := strings.TrimSuffix(studio, "/")
-	if strings.HasPrefix(gateway, "https:") {
-		gateway = "wss:" + strings.TrimPrefix(gateway, "https:")
-	} else {
-		gateway = "ws:" + strings.TrimPrefix(gateway, "http:")
-	}
-	return gateway + "/ws/daemon"
 }
 
 func cloneStrings(values []string) []string { return append([]string(nil), values...) }

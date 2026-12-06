@@ -343,7 +343,8 @@ message EnvironmentConfig {
 }
 
 message DaemonConfiguration {
-  string studio_url = 1;
+  reserved 1;
+  reserved "studio_url";
   optional string bash_executable = 2;
   LspConfiguration lsp = 3;
   optional string proxy_url = 4;

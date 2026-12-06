@@ -238,9 +238,8 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 	registered := false // The runtime serializes connection attempts.
 	connections := connectionFactory(func(ctx context.Context, observer daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
 		applied := environmentConfig.Current()
-		applied.StudioURL = r.studioOrigin
 		connection, err := transport.Dial(ctx, transport.DialConfig{
-			Applied: applied, InstanceID: assembly.instanceID,
+			Applied: applied, Origin: r.studioOrigin, InstanceID: assembly.instanceID,
 			Token: r.token, StudioPublicKey: r.studioKey,
 			Observer: observer, Resolver: assembly.ideService, Temp: assembly.temporaryResources, LocalTurns: assembly.localTurns,
 			Exec: execTarget,

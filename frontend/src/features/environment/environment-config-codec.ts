@@ -28,7 +28,7 @@ function fail(field: string): never {
 // Java Character.isISOControl (C0 + C1) plus the JSON/JS line separators.
 // eslint-disable-next-line no-control-regex
 const controls = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
-const configFields = ['studioUrl', 'bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPath', 'localAgent', 'mcpServers']
+const configFields = ['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPath', 'localAgent', 'mcpServers']
 const serverFields = ['command', 'extensions', 'rootMarkers', 'firstMatchMarkers']
 const serverIdPattern = /^[A-Za-z0-9_.-]+$/
 const canonicalDecimal = /^(0|[1-9]\d*)$/
@@ -146,15 +146,6 @@ function parseHttpUrl(
   return { scheme, authority, port: parseAuthority(authority, field) }
 }
 
-/**
- * Studio HTTP(S) origin：无 userinfo/path/query/fragment，端口合法。
- * 与 DaemonConfigCodec.origin 一样只小写 scheme，保留 Backend 已接受的显式端口和 host 大小写，
- * 避免用户仅编辑备注/代理时产生无意的 studioUrl 变更。
- */
-function origin(value: unknown): string {
-  const parsed = parseHttpUrl(value, 'daemonConfig.studioUrl', ['http', 'https'])
-  return `${parsed.scheme}://${parsed.authority}`
-}
 
 /**
  * 卡片代理：null/空白表示显式直连；非空只接受无认证且带显式端口的 http://host:port。
@@ -304,11 +295,12 @@ export function changesExistingMcpServer(previous: DaemonConfigDTO['mcpServers']
 }
 
 /**
- * 返回与后端相同的完整 canonical 配置：origin 收敛、空白代理为直连、
+ * 返回与后端相同的完整 canonical 配置：空白代理为直连、
  * extensions 小写、markers 去空白、可选数组补空。
  */
 export function validateDaemonConfig(config: DaemonConfigDTO): DaemonConfigDTO {
-  if (!isPlainObject(config) || hasUnknownField(config, configFields)) fail('daemonConfig')
+  const input: unknown = config
+  if (!isPlainObject(input) || hasUnknownField(input, configFields)) fail('daemonConfig')
   const agentsPath = config.builtinAgentsMdPath
   if (agentsPath != null && (controls.test(agentsPath) || !/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(agentsPath))) {
     fail('daemonConfig.builtinAgentsMdPath')
@@ -318,7 +310,6 @@ export function validateDaemonConfig(config: DaemonConfigDTO): DaemonConfigDTO {
     fail('daemonConfig.localAgent')
   }
   return {
-    studioUrl: origin(config.studioUrl),
     bashExecutable: bashExecutable(config.bashExecutable),
     lsp: lspConfiguration(config.lsp),
     proxyUrl: proxy(config.proxyUrl),

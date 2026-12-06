@@ -46,10 +46,8 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		}
 	}
 	connection, err := Dial(ctx, DialConfig{
-		Applied: config.DaemonConfig{
-			EnvironmentID: os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"),
-			StudioURL:     os.Getenv("DAEMON_REGISTRATION_STUDIO_URL"),
-		},
+		Applied:         config.DaemonConfig{EnvironmentID: os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID")},
+		Origin:          os.Getenv("DAEMON_REGISTRATION_STUDIO_URL"),
 		InstanceID:      os.Getenv("DAEMON_REGISTRATION_INSTANCE_ID"),
 		Token:           os.Getenv("DAEMON_REGISTRATION_TOKEN"),
 		StudioPublicKey: os.Getenv("DAEMON_REGISTRATION_STUDIO_KEY"),

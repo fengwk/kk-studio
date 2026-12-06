@@ -56,7 +56,6 @@ const environmentPageCopy = {
   },
 } as const
 const savedConfig = testDaemonConfig({
-  studioUrl: 'https://saved.example.com',
   bashExecutable: '/bin/bash',
   lsp: { servers: { ts: { command: ['~/ts-server', "quote'$`"], extensions: ['.ts'] } } },
   proxyUrl: null,
@@ -234,10 +233,8 @@ for (const width of [1440, 390, 320]) {
     await card.getByRole('button', { name: '编辑配置 host-one', exact: true }).click()
     await expect(manage).toHaveCount(0)
     const edit = page.getByRole('dialog', { name: '编辑环境：host-one' })
+    await expect(edit.getByRole('textbox', { name: 'Studio 地址' })).toHaveCount(0)
     await expect(edit.getByRole('textbox', { name: '环境名称' })).toBeDisabled()
-    await expect(edit.getByRole('textbox', { name: 'Studio 地址' })).toHaveValue(
-      'https://saved.example.com',
-    )
     await expect(edit.getByRole('textbox', { name: '备注' })).toHaveValue('saved note')
     await expect(edit.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue('')
     await expect(edit.getByRole('checkbox')).toBeChecked()
@@ -274,10 +271,19 @@ for (const width of [1440, 390, 320]) {
     expect(mock.updateBodies[0]!.expectedVersion).toBe('7')
     expect(mock.updateBodies[1]!.expectedVersion).toBe('8')
     expect(mock.updateBodies[1]!.note).toBe("draft 汉字 '$`")
-    expect(mock.updateBodies[1]!.daemonConfig).toMatchObject({
-      studioUrl: 'https://saved.example.com',
+    expect(mock.updateBodies[1]!.daemonConfig).toEqual({
       bashExecutable: '/bin/bash',
       proxyUrl: 'http://127.0.0.1:7890',
+      lsp: {
+        servers: {
+          ts: {
+            command: ['~/ts-server', "quote'$`"],
+            extensions: ['.ts'],
+            rootMarkers: [],
+            firstMatchMarkers: [],
+          },
+        },
+      },
     })
 
     const beforeInstall = mock.calls.length
@@ -337,11 +343,9 @@ for (const width of [1280, 390]) {
     await page.goto(HARNESS_URL)
     await page.getByRole('button', { name: '新建环境', exact: true }).click()
     const create = page.getByRole('dialog', { name: '新建环境' })
+    await expect(create.getByRole('textbox', { name: 'Studio 地址' })).toHaveCount(0)
     await create.getByRole('textbox', { name: /环境名称/ }).fill(`fresh-${width}`)
     await create.getByRole('textbox', { name: '备注' }).fill('我的工作站')
-    await expect(create.getByRole('textbox', { name: 'Studio 地址' })).toHaveValue(
-      new URL(page.url()).origin,
-    )
     await create.getByRole('textbox', { name: 'Daemon 代理' }).fill('')
     await expect(create.getByRole('button', { name: /帮助：保存后的配置无需重装 Daemon/ })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath(`create-${width}.png`), fullPage: true })
@@ -349,11 +353,10 @@ for (const width of [1280, 390]) {
 
     await expect(create).toHaveCount(0)
     expect(mock.createBodies).toHaveLength(1)
-    expect(mock.createBodies[0]).toMatchObject({
+    expect(mock.createBodies[0]).toEqual({
       name: `fresh-${width}`,
       note: '我的工作站',
       daemonConfig: {
-        studioUrl: new URL(page.url()).origin,
         bashExecutable: null,
         lsp: null,
         proxyUrl: null,

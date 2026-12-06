@@ -15,7 +15,7 @@ public class EnvironmentCreateDTO {
   /** 卡片备注；空白归一化为 null。 */
   private @Nullable String note;
 
-  /** 完整 Daemon 配置；studioUrl 必填，其余可空。MCP secret values 通过 mcpSecretPatch 单独提交。 */
+  /** 完整 Daemon 配置，可为空对象。MCP secret values 通过 mcpSecretPatch 单独提交。 */
   private DaemonConfigDTO daemonConfig;
 
   /** 按 MCP server id 提交的 secret 更新；不写入普通读取 DTO。 */

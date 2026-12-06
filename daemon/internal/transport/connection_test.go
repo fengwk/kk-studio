@@ -147,7 +147,8 @@ func TestDialRegistersOverPinnedNoiseAndOpensControlFirst(t *testing.T) {
 	defer server.Close()
 
 	connection, err := Dial(ctx, DialConfig{
-		Applied:    config.DaemonConfig{StudioURL: server.URL, EnvironmentID: productionEnvironmentID},
+		Applied:    config.DaemonConfig{EnvironmentID: productionEnvironmentID},
+		Origin:     server.URL,
 		InstanceID: "instance", Token: "card-token", StudioPublicKey: pinned,
 	})
 	if err != nil {
@@ -199,8 +200,8 @@ func TestDialMapsUnauthorizedAUTHToRegistrationRejected(t *testing.T) {
 	}))
 	defer server.Close()
 	_, err = Dial(ctx, DialConfig{
-		Applied: config.DaemonConfig{StudioURL: server.URL, EnvironmentID: productionEnvironmentID},
-		Token:   "card-token", StudioPublicKey: base64.StdEncoding.EncodeToString(studioKey.Public),
+		Applied: config.DaemonConfig{EnvironmentID: productionEnvironmentID}, Origin: server.URL,
+		Token: "card-token", StudioPublicKey: base64.StdEncoding.EncodeToString(studioKey.Public),
 	})
 	if !errors.Is(err, runtimeapi.ErrRegistrationRejected) {
 		t.Fatalf("unauthorized AUTH error = %v, want registration rejected", err)

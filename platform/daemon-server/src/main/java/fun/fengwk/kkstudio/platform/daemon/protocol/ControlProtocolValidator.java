@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
  */
 public final class ControlProtocolValidator {
 
-  /** 卡片 Daemon 配置中 URL 字段（{@code studioUrl} / {@code proxyUrl}）的字符上限。 */
+  /** Daemon 配置中代理与 MCP URL 的字符上限。 */
   public static final int MAX_CONFIG_URL_CHARS = 2048;
 
   /** 卡片 Daemon 配置中 {@code bashExecutable} 的字符上限。 */
@@ -471,10 +471,6 @@ public final class ControlProtocolValidator {
   }
 
   private static void validateDaemonConfiguration(DaemonConfiguration config, String path) {
-    requireHttpOrigin(
-        requireText(true, config.getStudioUrl(), path + ".studioUrl", MAX_CONFIG_URL_CHARS, true),
-        path + ".studioUrl",
-        false);
     if (config.hasBashExecutable()) {
       requireSingleLine(
           true, config.getBashExecutable(), path + ".bashExecutable", MAX_BASH_EXECUTABLE_CHARS);

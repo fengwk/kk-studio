@@ -97,7 +97,7 @@ func TestResolveExecutableBranches(t *testing.T) {
 
 // Cache loading does not depend on a sibling credential file.
 func TestLoadDaemonCacheDoesNotRequireTokenSidecar(t *testing.T) {
-	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://localhost","lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`)
+	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`)
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "daemon.token")); !os.IsNotExist(err) {
 		t.Fatalf("fixture unexpectedly has a token sidecar: %v", err)
 	}
@@ -108,9 +108,8 @@ func TestLoadDaemonCacheDoesNotRequireTokenSidecar(t *testing.T) {
 
 // Exercise additional environment validation branches.
 func TestLoadRejectsInvalidConfigurationBranches(t *testing.T) {
-	base := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://localhost","lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`
+	base := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`
 	cases := []string{
-		strings.Replace(base, `"studioUrl":"http://localhost"`, `"studioUrl":"http://localhost?query=secret"`, 1),
 		strings.Replace(base, `"lsp":{"servers":`, `"lsp":{"servers":{}}`, 1),
 		strings.Replace(base, `"command":["x"]`, `"command":[]`, 1),
 		strings.Replace(base, `"extensions":[".x"]`, `"extensions":[]`, 1),
@@ -118,9 +117,9 @@ func TestLoadRejectsInvalidConfigurationBranches(t *testing.T) {
 		strings.Replace(base, `"extensions":[".x"]`, `"extensions":[".x\\y"]`, 1),
 		strings.Replace(base, `"extensions":[".x"]`, `"extensions":[".x\\n"]`, 1),
 		strings.Replace(base, `"extensions":[".x"]`, `"extensions":[".x"],"rootMarkers":["../escape"]`, 1),
-		strings.Replace(base, `"studioUrl":"http://localhost"`, `"studioUrl":"http://localhost","bashExecutable":"  "`, 1),
-		strings.Replace(base, `"studioUrl":"http://localhost"`, `"studioUrl":"http://localhost","proxyUrl":"https://proxy.example:1234"`, 1),
-		strings.Replace(base, `"studioUrl":"http://localhost"`, `"studioUrl":"http://localhost","unknown":true`, 1),
+		strings.Replace(base, `"lsp":`, `"bashExecutable":"  ","lsp":`, 1),
+		strings.Replace(base, `"lsp":`, `"proxyUrl":"https://proxy.example:1234","lsp":`, 1),
+		strings.Replace(base, `"lsp":{"servers":`, `"lsp":{"extra":true,"servers":`, 1),
 	}
 	for index, document := range cases {
 		path := writeConfigFixture(t, document)
@@ -137,7 +136,7 @@ func TestLoadOptionalFieldsAndDistributionPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"9","daemonConfig":{"studioUrl":"https://studio.example/","bashExecutable":` + string(bashJSON) + `,"proxyUrl":"http://proxy.example:8080","lsp":{"servers":{"go":{"command":["gopls"],"extensions":[".go"],"rootMarkers":["go.mod"],"firstMatchMarkers":["go.work"]}}}}}`
+	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"9","daemonConfig":{"bashExecutable":` + string(bashJSON) + `,"proxyUrl":"http://proxy.example:8080","lsp":{"servers":{"go":{"command":["gopls"],"extensions":[".go"],"rootMarkers":["go.mod"],"firstMatchMarkers":["go.work"]}}}}}`
 	path := writeConfigFixture(t, document)
 	got, err := LoadDaemonCache(path)
 	if err != nil {
@@ -165,11 +164,9 @@ func TestLoadRejectsOversizedConfig(t *testing.T) {
 
 // Cover malformed nested configuration fields.
 func TestLoadRejectsInvalidConfigShapes(t *testing.T) {
-	base := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://localhost","lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`
+	base := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`
 	cases := []string{
 		`[]`,
-		strings.Replace(base, `"studioUrl":"http://localhost"`, `"studioUrl":"https://user@localhost"`, 1),
-		strings.Replace(base, `"studioUrl":"http://localhost"`, `"studioUrl":"http://localhost/path"`, 1),
 		strings.Replace(base, `"version":"0"`, `"version":"01"`, 1),
 		strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"INVALID"`, 1),
 		strings.Replace(base, `"lsp":{"servers":`, `"lsp":{"extra":1,"servers":`, 1),

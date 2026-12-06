@@ -1569,9 +1569,9 @@ registerCase({
     ], 'environment')
     assertExactFields(
       match.daemonConfig,
-      ['studioUrl', ...[
+      [
         'bashExecutable', 'lsp', 'proxyUrl', 'mcpServers', 'builtinAgentsMdPath', 'localAgent',
-      ].filter((key) => Object.hasOwn(match.daemonConfig, key))],
+      ].filter((key) => Object.hasOwn(match.daemonConfig, key)),
       'environment.daemonConfig',
     )
     assert(match.ready === true, safeDiagnosticJson(match))

@@ -912,8 +912,8 @@ install -m 600 scripts/dev/shared-preview.env.example ~/.config/kk-studio/shared
 试图承担 Harness worker，都会直接报错，不会让本机进程成为第二个迁移执行者或第二个 worker。
 
 Environment Daemon 不属于服务端 App 容器。需要在某台主机上执行文件、命令与检索时，先在卡片中保存
-`daemonConfig`，再通过安装弹窗选择 OS、复制命令并执行；宿主 Daemon 按配置中的 studioUrl 连接服务端 App 的
-`wss://<studio-origin>/ws/daemon?environmentId=<UUID>`，query 中的环境 ID 仅作只读路由提示。
+`daemonConfig`，再通过安装弹窗选择 OS、复制命令并执行；`kk-cli daemon bind --studio <origin> --env <uuid>` 将连接 origin 写入本地绑定卡片，宿主 Daemon 只连接该 origin 的
+`wss://<studio-origin>/ws/daemon?environmentId=<UUID>`，query 中的环境 ID 仅作只读路由提示。Studio 地址变更需停止 Daemon 并重新绑定；代理编辑应用后会主动重连。
 
 ### 共享数据库重建
 

@@ -14,7 +14,7 @@ import (
 func TestRuntimeEnvironmentConfigControlEdges(t *testing.T) {
 	base := runtimeOptionsForTest()
 	r, connection := newReadyRuntimeForTest(t, base)
-	wire := &protocol.DaemonConfiguration{StudioUrl: "https://studio.example", Lsp: &protocol.LspConfiguration{}}
+	wire := &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}
 	r.mu.Lock()
 	r.config = config.DaemonConfig{EnvironmentID: "env", ConfigVersion: 2}
 	r.configProto = config.CanonicalConfiguration(wire)
@@ -32,7 +32,7 @@ func TestRuntimeEnvironmentConfigControlEdges(t *testing.T) {
 		t.Fatalf("idempotent configuration = %v", err)
 	}
 	changed := proto.Clone(wire).(*protocol.DaemonConfiguration)
-	changed.StudioUrl = "https://changed.example"
+	changed.BashExecutable = stringPtr("/bin/bash")
 	if err := r.handleEnvironmentConfig(context.Background(), &protocol.Envelope{Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: changed}}}); err == nil || err.Error() != "the same environment config version must not change its content" {
 		t.Fatalf("same-version drift = %v", err)
 	}
@@ -57,5 +57,20 @@ func TestRuntimeEnvironmentConfigControlEdges(t *testing.T) {
 	}
 	if r.config.ConfigVersion != 3 || !connection.sent(protocol.MessageType_RUNTIME_STATUS) {
 		t.Fatalf("configuration snapshot/status not updated: %+v", r.config)
+	}
+}
+
+// Only a proxy change affects the control connection; other applied settings stay in-session.
+func TestEndpointsChangedOnlyTracksProxy(t *testing.T) {
+	previous := config.DaemonConfig{ConfigVersion: 1, BashExecutable: stringPtr("/bin/bash")}
+	next := previous
+	next.ConfigVersion = 2
+	next.BashExecutable = stringPtr("/usr/bin/bash")
+	if endpointsChanged(previous, next) {
+		t.Fatal("non-proxy configuration change requested a reconnect")
+	}
+	next.ProxyURL = stringPtr("http://proxy.example:8080")
+	if !endpointsChanged(previous, next) {
+		t.Fatal("proxy configuration change did not request a reconnect")
 	}
 }

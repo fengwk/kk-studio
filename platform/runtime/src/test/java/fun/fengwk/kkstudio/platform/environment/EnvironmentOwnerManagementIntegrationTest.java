@@ -283,7 +283,6 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     EnvironmentCreateDTO request = new EnvironmentCreateDTO();
     request.setName(name);
     DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl("https://studio.example.com");
     request.setDaemonConfig(config);
     return request;
   }
@@ -292,7 +291,6 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     EnvironmentUpdateDTO request = new EnvironmentUpdateDTO();
     request.setExpectedVersion(version);
     request.setDaemonConfig(new DaemonConfigDTO());
-    request.getDaemonConfig().setStudioUrl("https://studio.example.com");
     return request;
   }
 

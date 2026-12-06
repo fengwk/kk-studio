@@ -29,7 +29,7 @@ class ConfigSyncPlatformEntriesTest {
     server.put("type", "stdio");
     server.put("command", "mcp-server");
     Map<String, Object> config = new LinkedHashMap<>();
-    config.put("studioUrl", "https://studio.example.com");
+    config.put("proxyUrl", "http://127.0.0.1:7890");
     config.put("mcpServers", Map.of("ordinary", server));
     Map<String, Object> raw = new LinkedHashMap<>();
     raw.put("name", "development");
@@ -44,7 +44,7 @@ class ConfigSyncPlatformEntriesTest {
     assertEquals(List.of("development"), declared);
     assertEquals("development", spec.name());
     assertEquals("local", spec.note());
-    assertEquals("https://studio.example.com", spec.daemonConfig().getStudioUrl());
+    assertEquals("http://127.0.0.1:7890", spec.daemonConfig().getProxyUrl());
     assertNotNull(spec.daemonConfig().getMcpServers().get("ordinary"));
   }
 
@@ -63,7 +63,6 @@ class ConfigSyncPlatformEntriesTest {
 
     Map<String, Object> nestedConfig = new LinkedHashMap<>();
     nestedConfig.put("studioUrl", "https://studio.example.com");
-    nestedConfig.put("unsupported", true);
     Map<String, Object> withUnknownConfigField = validEntry();
     withUnknownConfigField.put("daemonConfig", nestedConfig);
     assertThrows(
@@ -78,7 +77,6 @@ class ConfigSyncPlatformEntriesTest {
       Map<String, Object> server = new LinkedHashMap<>();
       server.put(secretField, Map.of("TOKEN", "hidden"));
       Map<String, Object> config = new LinkedHashMap<>();
-      config.put("studioUrl", "https://studio.example.com");
       config.put("mcpServers", Map.of("private", server));
       Map<String, Object> raw = validEntry();
       raw.put("daemonConfig", config);
@@ -100,7 +98,6 @@ class ConfigSyncPlatformEntriesTest {
   void acceptsMcpServerMapsWithoutSecretMapsAndRequiresObjectConfig() {
     for (Object mcpServers : Arrays.asList(null, Map.of())) {
       Map<String, Object> config = new LinkedHashMap<>();
-      config.put("studioUrl", "https://studio.example.com");
       config.put("mcpServers", mcpServers);
       Map<String, Object> raw = validEntry();
       raw.put("daemonConfig", config);
@@ -109,7 +106,6 @@ class ConfigSyncPlatformEntriesTest {
               new ConfigSyncEntry(raw, "environments[0]"), new ArrayList<>(), new ArrayList<>()));
     }
     Map<String, Object> invalidServers = new LinkedHashMap<>();
-    invalidServers.put("studioUrl", "https://studio.example.com");
     invalidServers.put("mcpServers", "not-a-map");
     Map<String, Object> invalidServersEntry = validEntry();
     invalidServersEntry.put("daemonConfig", invalidServers);
@@ -134,7 +130,7 @@ class ConfigSyncPlatformEntriesTest {
   private static Map<String, Object> validEntry() {
     Map<String, Object> raw = new LinkedHashMap<>();
     raw.put("name", "development");
-    raw.put("daemonConfig", Map.of("studioUrl", "https://studio.example.com"));
+    raw.put("daemonConfig", Map.of());
     return raw;
   }
 }

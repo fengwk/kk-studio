@@ -140,7 +140,7 @@ class EnvironmentUpdateServiceTest {
     EnvironmentDTO card = service.create(OWNER_ID, create);
 
     assertNull(card.getNote());
-    assertEquals("https://studio.example.com", card.getDaemonConfig().getStudioUrl());
+    assertEquals("http://127.0.0.1:7890", card.getDaemonConfig().getProxyUrl());
   }
 
   private static EnvironmentService service(EnvironmentRepository repo) {
@@ -166,7 +166,7 @@ class EnvironmentUpdateServiceTest {
 
   private static DaemonConfigDTO daemonConfig() {
     DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl("https://studio.example.com");
+    config.setProxyUrl("http://127.0.0.1:7890");
     return config;
   }
 }

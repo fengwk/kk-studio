@@ -8,8 +8,8 @@ const registerCase = createCaseAdder(cases)
 registerCase({
   id: 'environment.card_config_cas_roundtrip',
   level: 'L1',
-  title: 'Environment 卡片 daemonConfig PUT CAS 持久化与往返',
-  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+daemonConfig，stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、非法 studioUrl、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；GET 返回同一卡片配置',
+  title: 'Environment 卡片 daemonConfig（不含连接 origin）PUT CAS 持久化与往返',
+  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig（不含绑定的 Studio origin）；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+daemonConfig，stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；GET 返回同一卡片配置',
   async run(ctx) {
     const name = `e2e-card-cfg-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -59,7 +59,6 @@ registerCase({
         })),
         { expectedVersion: version, note, daemonConfig: null },
         { expectedVersion: version, note },
-        { expectedVersion: version, note, daemonConfig: daemonConfigFixture({ studioUrl: 'ftp://nope' }) },
         { expectedVersion: version, note, daemonConfig: daemonConfigFixture({ unknown: '/opt/jdk' }) },
         { expectedVersion: version, note, daemonConfig: daemonConfigFixture(), unknownField: '/opt/jdk' },
       ]
@@ -169,7 +168,7 @@ registerCase({
   id: 'environment.bind_code_install_scripts',
   level: 'L1',
   title: 'Environment 绑定码签发与按 OS 安装指引',
-  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 5 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version，不返回注册令牌）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS，返回 UTF-8 纯文本安装指引并打印 kk-cli daemon bind --studio <origin> --env <uuid>，不包含绑定码、配置或凭据；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
+  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 5 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version，不返回注册令牌）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS，返回 UTF-8 纯文本安装指引并打印 kk-cli daemon bind --studio <origin> --env <uuid>，不包含绑定码、配置或凭据；非回环 HTTP 请求使用可用的 localhost 绑定提示，远程主机需经 HTTPS 获取指引；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
   async run(ctx) {
     const name = `e2e-bind-code-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -263,7 +262,7 @@ registerCase({
         assertNoStore(headers, 'uninstall script')
         assertUninstallScript(script, {
           environmentId,
-          secrets: [issued.code, secondCode.code, note, created.daemonConfig.studioUrl, bound.daemonToken, bound.studioPublicKey],
+          secrets: [issued.code, secondCode.code, note, bound.daemonToken, bound.studioPublicKey],
           operatingSystem,
         })
       }

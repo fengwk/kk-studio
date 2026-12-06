@@ -955,7 +955,6 @@ export interface CreateStudioUserRequestDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO */
 export interface DaemonConfigDTO {
-  studioUrl: string
   bashExecutable?: string | null
   lsp?: DaemonLspConfiguration | null
   proxyUrl?: string | null

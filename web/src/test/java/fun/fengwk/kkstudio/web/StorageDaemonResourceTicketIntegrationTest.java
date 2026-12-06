@@ -107,8 +107,7 @@ class StorageDaemonResourceTicketIntegrationTest extends WebPostgresTestSupport 
     var mapper = JsonMapper.builder().build();
     String studio = "http://127.0.0.1:" + studioPort;
     String registration =
-        mapper.writeValueAsString(
-            Map.of("name", "read-image-daemon", "daemonConfig", Map.of("studioUrl", studio)));
+        mapper.writeValueAsString(Map.of("name", "read-image-daemon", "daemonConfig", Map.of()));
     var create =
         adminRequest(URI.create(studio + "/api/platform/environments"))
             .timeout(Duration.ofSeconds(15))

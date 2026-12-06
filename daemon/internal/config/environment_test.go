@@ -16,7 +16,6 @@ func validEnvironmentConfig(t *testing.T) *protocol.DaemonConfiguration {
 	bash := writeExecutableFixture(t, "bash")
 	proxy := "http://proxy.example:8080"
 	return &protocol.DaemonConfiguration{
-		StudioUrl:      "https://studio.example/",
 		BashExecutable: &bash,
 		ProxyUrl:       &proxy,
 		Lsp: &protocol.LspConfiguration{Servers: []*protocol.LspServer{
@@ -50,7 +49,7 @@ func TestBuildEnvironmentConfigPreservesBaseAndServerOrder(t *testing.T) {
 	if got.EnvironmentID != base.EnvironmentID || got.ConfigPath != base.ConfigPath || got.DataDir != base.DataDir || got.DistributionDir != base.DistributionDir {
 		t.Fatalf("local config paths changed: %+v", got)
 	}
-	if got.ConfigVersion != 17 || got.StudioURL != "https://studio.example" || got.GatewayURL != "wss://studio.example/ws/daemon" || got.ProxyURL == nil || *got.ProxyURL != "http://proxy.example:8080" {
+	if got.ConfigVersion != 17 || got.ProxyURL == nil || *got.ProxyURL != "http://proxy.example:8080" {
 		t.Fatalf("configuration normalization failed: %+v", got)
 	}
 	if len(got.LSP) != 2 || got.LSP[0].ID != "typescript" || got.LSP[1].ID != "go" {
@@ -70,7 +69,7 @@ func TestCanonicalConfigurationPreservesRejectedSnapshotFields(t *testing.T) {
 	if CanonicalConfiguration(nil) != nil {
 		t.Fatal("an absent snapshot must stay absent")
 	}
-	input := &protocol.DaemonConfiguration{StudioUrl: "https://studio.example/", Lsp: &protocol.LspConfiguration{}}
+	input := &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}
 	unknown := []byte{0x80, 0x01, 0x01}
 	input.Lsp.ProtoReflect().SetUnknown(unknown)
 	canonical := CanonicalConfiguration(input)
@@ -144,7 +143,6 @@ func TestBuildEnvironmentConfigRejectsInvalidCandidateFields(t *testing.T) {
 		mutate func(*protocol.DaemonConfiguration)
 		field  string
 	}{
-		{name: "studio URL", mutate: func(c *protocol.DaemonConfiguration) { c.StudioUrl = "https://user:secret@studio.example/path" }, field: "studioUrl"},
 		{name: "proxy URL", mutate: func(c *protocol.DaemonConfiguration) { bad := "https://proxy.example:8080"; c.ProxyUrl = &bad }, field: "proxyUrl"},
 		{name: "proxy port range", mutate: func(c *protocol.DaemonConfiguration) { bad := "http://proxy.example:65536"; c.ProxyUrl = &bad }, field: "proxyUrl"},
 		{name: "empty bash", mutate: func(c *protocol.DaemonConfiguration) { empty := "  "; c.BashExecutable = &empty }, field: "bashExecutable"},
@@ -159,7 +157,7 @@ func TestBuildEnvironmentConfigRejectsInvalidCandidateFields(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			base := DaemonConfig{EnvironmentID: "env", ConfigVersion: 2, StudioURL: "https://old.example"}
+			base := DaemonConfig{EnvironmentID: "env", ConfigVersion: 2}
 			input := validEnvironmentConfig(t)
 			test.mutate(input)
 			_, err := BuildEnvironmentConfig(base, 3, input)
@@ -167,7 +165,7 @@ func TestBuildEnvironmentConfigRejectsInvalidCandidateFields(t *testing.T) {
 			if !errors.As(err, &validation) || validation.Field != test.field || validation.Code != "VALIDATION_FAILED" {
 				t.Fatalf("unexpected candidate validation error: %#v", err)
 			}
-			if base.ConfigVersion != 2 || base.StudioURL != "https://old.example" {
+			if base.ConfigVersion != 2 {
 				t.Fatal("failed candidate mutated the previously applied snapshot")
 			}
 		})
@@ -175,7 +173,7 @@ func TestBuildEnvironmentConfigRejectsInvalidCandidateFields(t *testing.T) {
 }
 
 func TestEnvironmentConfigErrorAndNilClone(t *testing.T) {
-	if got := (&EnvironmentConfigError{Field: "studioUrl"}).Error(); got != "studioUrl is invalid" {
+	if got := (&EnvironmentConfigError{Field: "config"}).Error(); got != "config is invalid" {
 		t.Fatalf("validation diagnostic = %q", got)
 	}
 	if cloneString(nil) != nil {

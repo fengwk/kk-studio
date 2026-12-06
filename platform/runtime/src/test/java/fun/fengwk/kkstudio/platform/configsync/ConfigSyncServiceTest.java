@@ -243,7 +243,7 @@ class ConfigSyncServiceTest {
         format: kk-studio-user-config-v1
         environments:
           - name: archived
-            daemonConfig: {studioUrl: 'https://studio.example.com'}
+            daemonConfig: {}
         """);
     request.setKeepExisting(true);
 

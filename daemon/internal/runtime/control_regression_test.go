@@ -14,7 +14,7 @@ func settingsEnvelope() *protocol.Envelope {
 }
 
 func configEnvelope(version int64) *protocol.Envelope {
-	return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: &protocol.DaemonConfiguration{StudioUrl: "https://studio.example", Lsp: &protocol.LspConfiguration{}}}}}
+	return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}}
 }
 
 // Repeated SETTINGS refreshes resource policy without clearing READY or republishing the handshake.
@@ -73,7 +73,7 @@ func TestRuntimeSettingsInvokeReconnectRecover(t *testing.T) {
 		t.Fatal(err)
 	}
 	drift := configEnvelope(1)
-	drift.Payload.(*protocol.Envelope_EnvironmentConfig).EnvironmentConfig.Config.StudioUrl = "https://drift.example"
+	drift.Payload.(*protocol.Envelope_EnvironmentConfig).EnvironmentConfig.Config.BashExecutable = stringPtr("/bin/bash")
 	if err := runtime.handleEnvironmentConfig(context.Background(), drift); err == nil {
 		t.Fatal("same-version configuration drift was accepted after SETTINGS refresh")
 	}

@@ -7,9 +7,6 @@ import (
 )
 
 func validateDaemonConfig(c *DaemonConfiguration) error {
-	if err := validateStudioURL(c.GetStudioUrl()); err != nil {
-		return err
-	}
 	if c.BashExecutable != nil && (strings.TrimSpace(*c.BashExecutable) == "" || hasControl(*c.BashExecutable)) {
 		return invalid("environmentConfig.config.bashExecutable is invalid")
 	}
@@ -110,14 +107,6 @@ func validMCPURL(value string) bool {
 
 func hasMCPControl(value string) bool {
 	return hasControl(value) || strings.ContainsAny(value, "\u2028\u2029")
-}
-
-func validateStudioURL(value string) error {
-	u, err := url.Parse(value)
-	if err != nil || (strings.ToLower(u.Scheme) != "http" && strings.ToLower(u.Scheme) != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return invalid("environmentConfig.config.studioUrl has invalid syntax")
-	}
-	return nil
 }
 
 func validateLSPServers(servers []*LspServer) error {

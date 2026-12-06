@@ -191,8 +191,6 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
                     "name", name,
                     "daemonConfig",
                         Map.of(
-                            "studioUrl",
-                            "https://studio.example.com",
                             "mcpServers",
                             Map.of("mcp", Map.of("type", "stdio", "command", "mcp-test"))),
                     "mcpSecretPatch",

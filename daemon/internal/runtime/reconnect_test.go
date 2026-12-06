@@ -163,7 +163,6 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 		want time.Duration
 	}{
 		{"disconnect after READY", initialDelay},
-		{"Studio URL changed", 0},
 		{"proxy URL changed", 0},
 		{"GOAWAY then dial failure", 2 * initialDelay},
 	} {
@@ -225,11 +224,7 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 					observer.NotifyGoaway(0)
 				default:
 					next := configurationOf(initial)
-					if tc.name == "Studio URL changed" {
-						next.StudioUrl = "https://new-studio.example"
-					} else {
-						next.ProxyUrl = stringPtr("http://new-proxy.example:8080")
-					}
+					next.ProxyUrl = stringPtr("http://new-proxy.example:8080")
 					conn.in <- environmentFrame(initial.ConfigVersion+1, next)
 				}
 				select {

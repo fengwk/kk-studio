@@ -16,7 +16,7 @@ class ControlProtocolLocalAgentConfigurationTest {
                 .setVersion(1)
                 .setConfig(
                     DaemonConfiguration.newBuilder()
-                        .setStudioUrl("https://studio.example.test")
+                        .setBashExecutable("/usr/bin/bash")
                         .setLocalAgent(
                             LocalAgentConfiguration.newBuilder()
                                 .setMaxConcurrentSessions(maxConcurrentSessions)))

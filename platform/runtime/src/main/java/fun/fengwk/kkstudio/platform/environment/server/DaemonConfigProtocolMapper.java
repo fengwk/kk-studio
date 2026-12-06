@@ -25,8 +25,7 @@ public final class DaemonConfigProtocolMapper {
 
   public static DaemonConfiguration toProtocol(DaemonConfigDTO config) {
     Objects.requireNonNull(config, "config");
-    DaemonConfiguration.Builder builder =
-        DaemonConfiguration.newBuilder().setStudioUrl(config.getStudioUrl());
+    DaemonConfiguration.Builder builder = DaemonConfiguration.newBuilder();
     if (config.getBashExecutable() != null) {
       builder.setBashExecutable(config.getBashExecutable());
     }

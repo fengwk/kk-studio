@@ -569,9 +569,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             .header("Content-Type", "application/json")
             .POST(
                 HttpRequest.BodyPublishers.ofString(
-                    mapper.writeValueAsString(
-                        Map.of(
-                            "name", name, "daemonConfig", Map.of("studioUrl", studio.toString())))))
+                    mapper.writeValueAsString(Map.of("name", name, "daemonConfig", Map.of()))))
             .build();
     HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
     assertEquals(201, response.statusCode(), response.body());

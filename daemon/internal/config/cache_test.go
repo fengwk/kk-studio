@@ -10,7 +10,6 @@ func TestSerializeDaemonCachePreservesConfigurationOrder(t *testing.T) {
 	got, err := SerializeDaemonCache(DaemonConfig{
 		EnvironmentID: "id",
 		ConfigVersion: 4,
-		StudioURL:     "https://studio.example",
 		LSP: []LSPServerConfig{
 			{ID: "ts", Command: []string{"typescript-language-server"}, Extensions: []string{".ts"}},
 			{ID: "go", Command: []string{"gopls"}, Extensions: []string{".go"}},
@@ -19,7 +18,7 @@ func TestSerializeDaemonCachePreservesConfigurationOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"environmentId":"id","version":"4","daemonConfig":{"studioUrl":"https://studio.example","bashExecutable":null,"lsp":{"servers":{"ts":{"command":["typescript-language-server"],"extensions":[".ts"]},"go":{"command":["gopls"],"extensions":[".go"]}}},"proxyUrl":null}}`
+	want := `{"environmentId":"id","version":"4","daemonConfig":{"bashExecutable":null,"lsp":{"servers":{"ts":{"command":["typescript-language-server"],"extensions":[".ts"]},"go":{"command":["gopls"],"extensions":[".go"]}}},"proxyUrl":null}}`
 	if string(got) != want {
 		t.Fatalf("serialized cache = %s, want %s", got, want)
 	}
@@ -32,7 +31,6 @@ func TestSerializeDaemonCacheEmitsOptionalValues(t *testing.T) {
 	got, err := SerializeDaemonCache(DaemonConfig{
 		EnvironmentID:         "env",
 		ConfigVersion:         9,
-		StudioURL:             "http://studio.example",
 		BashExecutableSetting: &bash,
 		ProxyURL:              &proxy,
 		LSP: []LSPServerConfig{{
@@ -51,7 +49,7 @@ func TestSerializeDaemonCacheEmitsOptionalValues(t *testing.T) {
 			t.Errorf("serialized cache lacks %s: %s", value, got)
 		}
 	}
-	got, err = SerializeDaemonCache(DaemonConfig{EnvironmentID: "env", StudioURL: "http://studio.example"})
+	got, err = SerializeDaemonCache(DaemonConfig{EnvironmentID: "env"})
 	if err != nil || !bytes.Contains(got, []byte(`"lsp":null`)) {
 		t.Fatalf("empty LSP cache = %s, %v", got, err)
 	}

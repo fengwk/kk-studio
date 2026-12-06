@@ -378,7 +378,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     jdbc.update(
         """
         insert into environment(id,owner_user_id,name,daemon_config)
-        values (?,?,?,'{"studioUrl":"http://127.0.0.1:8080"}'::jsonb)
+        values (?,?,?,'{}'::jsonb)
         """,
         id,
         owner,

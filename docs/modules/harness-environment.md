@@ -171,8 +171,8 @@ Studio -> IDE_LEASE(round, bindings)
 ```
 
 `SETTINGS` 只通告临时资源策略（`temporary_resource_ttl_seconds` / `temporary_resource_cleanup_interval_seconds`），不携带代理或显示名。每个 `INVOKE` 携带 `max_output_bytes` 与必填 `image_input_tier`：输出上限按发送时的当前系统工具输出设置（MiB）换算为字节；Harness 工具调用对所有 capability 使用其 `TURN_START` 冻结档位（Builtin 在冻结模型调用时读取系统设置 `storageMedia.imageTier`），确保一次回合内不受后续设置变化影响。非 Harness 直接调用使用当前系统档位；其中 `fs.read` 调用方必须显式提供该档位，缺失时在发送前拒绝。档位只能是 `P720`、`P1080` 或 `ORIGINAL`，任何无效字符串均拒绝。Daemon 使用该次调用携带的值：`fs.read` 读图片时按该档位缩放，非图片输出不受影响。平台在每个 `RESOURCE_UPLOAD_REQUEST` 到达时按当前设置复核上传声明大小；超限会返回该调用的 `FAILED` 上传票据与统一工具输出超限错误，不会断开连接。
-同一连接上随后下发 `ENVIRONMENT_CONFIG` 完整卡片配置快照（`version` + `studio_url`、
-`bash_executable`、LSP servers、`proxy_url`）；Daemon 应用成功后才回执 `READY`。后续配置变更仍使用
+同一连接上随后下发 `ENVIRONMENT_CONFIG` 完整卡片配置快照（`version`、
+`bash_executable`、LSP servers、`proxy_url`）；Studio origin 使用绑定卡片中的唯一连接 origin，不随配置快照下发。Daemon 应用成功后才回执 `READY`。后续配置变更仍使用
 `ENVIRONMENT_CONFIG` 下发完整快照，不重复发送 READY；配置校验失败时已有可用快照继续运行并上报
 `RUNTIME_STATUS` 错误，尚无可用快照的会话保持 CONNECTING。
 

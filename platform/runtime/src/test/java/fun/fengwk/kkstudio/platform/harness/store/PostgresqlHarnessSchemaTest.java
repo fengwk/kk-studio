@@ -298,7 +298,7 @@ class PostgresqlHarnessSchemaTest {
             + " daemon_config, created_at, updated_at)"
             + " values (?, ?, 'env-1', null,"
             + " '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',"
-            + " '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,"
+            + " '{\"bashExecutable\":null,"
             + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, now(), now())",
         envId,
         ownerUserId);

@@ -6,8 +6,10 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Objects;
@@ -79,18 +81,51 @@ public final class EnvironmentInstallScripts {
   }
 
   private static String bindCommand(String origin, UUID id, boolean windows) {
-    return windows
-        ? "Write-Host \"Next: kk-cli daemon bind --studio "
-            + ps(origin)
+    URI uri = URI.create(origin);
+    boolean trusted = isTrustedStudioOrigin(uri);
+    String bindOrigin =
+        trusted ? origin : "http://localhost" + (uri.getPort() == -1 ? "" : ":" + uri.getPort());
+    String command =
+        "Next: run kk-cli daemon bind --studio "
+            + (windows ? ps(bindOrigin) : sh(bindOrigin))
             + " --env "
-            + ps(id.toString())
-            + "\""
-        : "printf '%s\\n' "
-            + sh(
-                "Next: run kk-cli daemon bind --studio "
-                    + sh(origin)
-                    + " --env "
-                    + sh(id.toString()));
+            + (windows ? ps(id.toString()) : sh(id.toString()));
+    if (trusted) {
+      return printLine(command, windows);
+    }
+    String lineBreak = windows ? "\n  " : "\n";
+    return String.join(
+        lineBreak,
+        printLine("First binding requires HTTPS or the Studio host's loopback address.", windows),
+        printLine(command, windows),
+        printLine("For other hosts, use your Studio HTTPS origin.", windows));
+  }
+
+  private static String printLine(String text, boolean windows) {
+    return windows ? "Write-Host \"" + text + "\"" : "printf '%s\\n' " + sh(text);
+  }
+
+  private static boolean isTrustedStudioOrigin(URI uri) {
+    String host = uri.getHost();
+    if (host.indexOf('%') >= 0) {
+      return false; // kk-cli does not accept scoped IPv6 literals.
+    }
+    if ("https".equals(uri.getScheme())) {
+      return true;
+    }
+    if ("localhost".equalsIgnoreCase(host)) {
+      return true;
+    }
+    if (host.startsWith("[")) {
+      try {
+        // URI has already parsed the bracketed host as an IPv6 literal; no DNS lookup.
+        return InetAddress.getByName(host).isLoopbackAddress();
+      } catch (UnknownHostException invalidLiteral) {
+        return false;
+      }
+    }
+    // URI has validated the octet ranges; kk-cli also disallows leading zeroes in IPv4.
+    return host.matches("127(?:\\.(?:0|[1-9][0-9]{0,2})){3}");
   }
 
   static void requireInstallableOperatingSystem(DaemonOperatingSystem operatingSystem) {

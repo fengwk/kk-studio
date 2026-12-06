@@ -53,7 +53,7 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
         .sql(
             "insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)"
                 + " values (?, ?, 'cluster-env', null, repeat('a', 64),"
-                + " '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,"
+                + " '{\"bashExecutable\":null,"
                 + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)")
         .params(ENV.value(), ownerId)
         .update();

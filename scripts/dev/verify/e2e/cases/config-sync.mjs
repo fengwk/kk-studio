@@ -257,7 +257,6 @@ registerCase({
       const yaml = exported?.yaml
       assert(typeof yaml === 'string' && yaml.includes(`format: ${USER_FORMAT}`), 'export must use the personal format marker')
       assert(yaml.includes(envName) && yaml.includes('daemonConfig'), 'export must contain the selected portable card')
-      assert(yaml.includes('http://127.0.0.1:18081'), 'baseline daemonConfig must remain portable data')
       assert(!yaml.includes(created.id), 'Environment UUID must not be exported')
       assert(!yaml.includes(created.registrationToken), 'registration token must not be exported')
       assert(!/registrationTokenHash|\b(env|headers)\s*:/.test(yaml), 'registration identity and MCP secrets must not be exported')
@@ -291,11 +290,11 @@ registerCase({
     const owner = await ctx.createUser()
     const suffix = cid().slice(0, 8)
     const invalidEntries = [
-      { installConfig: { operatingSystem: 'linux', daemon: { studioUrl: 'ftp://invalid' } } },
+      { installConfig: { operatingSystem: 'linux', daemon: {} } },
       { operatingSystem: 'linux', daemonConfig: daemonConfigFixture() },
       {},
       { daemonConfig: null },
-      { daemonConfig: { studioUrl: 'ftp://invalid' } },
+      { daemonConfig: { proxyUrl: 'https://127.0.0.1:7890' } },
       { daemonConfig: daemonConfigFixture({ unsupported: true }) },
     ]
     const before = (await owner.call('GET', '/api/platform/environments')).json

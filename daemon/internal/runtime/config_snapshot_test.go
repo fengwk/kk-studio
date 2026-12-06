@@ -32,9 +32,9 @@ func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 		if v == 2 {
 			close(secondConfigApplied)
 		}
-		return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: v, StudioURL: fmt.Sprintf("https://v%d.example", v)}, nil
+		return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: v}, nil
 	}, Capabilities: map[string]CapabilityExecutor{"echo": func(callCtx context.Context, call CapabilityCall, cc CapabilityContext) (CapabilityResult, error) {
-		observed <- cc.Config.StudioURL
+		observed <- fmt.Sprint(cc.Config.ConfigVersion)
 		budgets <- struct {
 			id    string
 			bytes int64
@@ -62,7 +62,7 @@ func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 		cancel()
 		t.Fatal("first invocation did not start")
 	}
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: &protocol.DaemonConfiguration{StudioUrl: "https://v2.example", Lsp: &protocol.LspConfiguration{}}}}}
+	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}}
 	select {
 	case <-secondConfigApplied:
 	case <-time.After(time.Second):
@@ -73,7 +73,7 @@ func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: stringPtr("env"), InvocationId: &secondID, Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(secondBudget), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}}
 	select {
 	case got := <-observed:
-		if got != "https://v1.example" {
+		if got != "1" {
 			release()
 			cancel()
 			t.Fatalf("first invocation snapshot = %q", got)
@@ -85,7 +85,7 @@ func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 	}
 	select {
 	case got := <-observed:
-		if got != "https://v2.example" {
+		if got != "2" {
 			release()
 			cancel()
 			t.Fatalf("second invocation snapshot = %q", got)

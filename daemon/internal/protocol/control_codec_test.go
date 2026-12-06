@@ -146,16 +146,16 @@ func TestCodec_InvokeOutputBudget(t *testing.T) {
 }
 
 func TestCodec_EnvironmentConfig(t *testing.T) {
-	e := testEnvelope(MessageType_ENVIRONMENT_CONFIG, "", &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{Version: proto.Int64(0), Config: &DaemonConfiguration{StudioUrl: "https://studio.example"}}})
+	e := testEnvelope(MessageType_ENVIRONMENT_CONFIG, "", &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{Version: proto.Int64(0), Config: &DaemonConfiguration{}}})
 	if _, err := MarshalEnvelope(e); err != nil {
 		t.Fatalf("valid snapshot rejected: %v", err)
 	}
-	bad := testEnvelope(MessageType_ENVIRONMENT_CONFIG, "", &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{Version: proto.Int64(-1), Config: &DaemonConfiguration{StudioUrl: "https://studio.example"}}})
+	bad := testEnvelope(MessageType_ENVIRONMENT_CONFIG, "", &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{Version: proto.Int64(-1), Config: &DaemonConfiguration{}}})
 	if _, err := MarshalEnvelope(bad); err == nil {
 		t.Fatal("negative version accepted")
 	}
 	server := &LspServer{Id: "gopls", Command: []string{"gopls"}, Extensions: []string{".go"}, RootMarkers: []string{"go.mod"}}
-	withLsp := testEnvelope(MessageType_ENVIRONMENT_CONFIG, "", &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{Version: proto.Int64(1), Config: &DaemonConfiguration{StudioUrl: "https://studio.example", Lsp: &LspConfiguration{Servers: []*LspServer{server}}}}})
+	withLsp := testEnvelope(MessageType_ENVIRONMENT_CONFIG, "", &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{Version: proto.Int64(1), Config: &DaemonConfiguration{Lsp: &LspConfiguration{Servers: []*LspServer{server}}}}})
 	if _, err := MarshalEnvelope(withLsp); err != nil {
 		t.Fatalf("valid LSP config rejected: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestCodec_EnvironmentConfigMCP(t *testing.T) {
 			&Envelope_EnvironmentConfig{
 				EnvironmentConfig: &EnvironmentConfig{
 					Version: proto.Int64(1),
-					Config:  &DaemonConfiguration{StudioUrl: "https://studio.example", McpServers: servers},
+					Config:  &DaemonConfiguration{McpServers: servers},
 				},
 			},
 		)

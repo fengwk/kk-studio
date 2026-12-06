@@ -42,7 +42,6 @@ func TestEnvironmentConfigTreatsEmptyLSPRepresentationsAsSameContent(t *testing.
 			t.Fatalf("startup cache snapshot = %+v, %v", cachedResult, err)
 		}
 		platformSnapshot := &protocol.DaemonConfiguration{
-			StudioUrl:      initial.StudioURL,
 			BashExecutable: cloneConfigString(initial.BashExecutableSetting),
 			Lsp:            &protocol.LspConfiguration{},
 		}
@@ -66,7 +65,6 @@ func TestEnvironmentConfigTreatsEmptyLSPRepresentationsAsSameContent(t *testing.
 			t.Fatalf("startup cache snapshot = %+v, %v", cachedResult, err)
 		}
 		platformSnapshot := &protocol.DaemonConfiguration{
-			StudioUrl:      initial.StudioURL,
 			BashExecutable: cloneConfigString(initial.BashExecutableSetting),
 			Lsp: &protocol.LspConfiguration{Servers: []*protocol.LspServer{{
 				Id: "go", Command: append([]string(nil), initial.LSP[0].Command...), Extensions: []string{".go"}, RootMarkers: []string{}, FirstMatchMarkers: []string{},
@@ -109,7 +107,7 @@ func TestEnvironmentConfigSameContentPreparesEachNewVersion(t *testing.T) {
 	if result, err := manager.Submit(context.Background(), 1, configurationOf(initial)); err != nil || result.Kind != ConfigStale {
 		t.Fatalf("stale version = %+v, %v", result, err)
 	}
-	if _, err := manager.Submit(context.Background(), 2, changedConfiguration(initial, "https://drift.example")); err == nil || err.Error() != "the same environment config version must not change its content" {
+	if _, err := manager.Submit(context.Background(), 2, changedConfiguration(initial, "http://proxy-drift.example:8080")); err == nil || err.Error() != "the same environment config version must not change its content" {
 		t.Fatalf("same-version content drift error = %v", err)
 	}
 }
@@ -219,13 +217,13 @@ func TestEnvironmentConfigInitialQueueKeepsHighestPendingVersion(t *testing.T) {
 	}()
 	secondDone := make(chan ConfigApplyResult, 1)
 	go func() {
-		result, _ := manager.Submit(context.Background(), 2, changedConfiguration(initial, "https://v2.example"))
+		result, _ := manager.Submit(context.Background(), 2, changedConfiguration(initial, "http://proxy-v2.example:8080"))
 		secondDone <- result
 	}()
 	waitForPendingVersion(t, manager, 2)
 	thirdDone := make(chan ConfigApplyResult, 1)
 	go func() {
-		result, _ := manager.Submit(context.Background(), 3, changedConfiguration(initial, "https://v3.example"))
+		result, _ := manager.Submit(context.Background(), 3, changedConfiguration(initial, "http://proxy-v3.example:8080"))
 		thirdDone <- result
 	}()
 	waitForPendingVersion(t, manager, 3)
@@ -259,16 +257,16 @@ func TestEnvironmentConfigValidationFailureKeepsCurrentSnapshot(t *testing.T) {
 		t.Fatalf("initial apply = %+v, %v", result, err)
 	}
 	invalid := configurationOf(initial)
-	invalid.StudioUrl = "file:///not-an-origin"
+	invalid.BashExecutable = stringPtr(" ")
 	result, err := manager.Submit(context.Background(), 2, invalid)
-	if err != nil || result.Kind != ConfigFailed || result.Code != "VALIDATION_FAILED" || result.Field != "studioUrl" {
+	if err != nil || result.Kind != ConfigFailed || result.Code != "VALIDATION_FAILED" || result.Field != "bashExecutable" {
 		t.Fatalf("invalid candidate = %+v, %v", result, err)
 	}
 	if manager.Current().ConfigVersion != 1 {
 		t.Fatalf("failed candidate changed current version to %d", manager.Current().ConfigVersion)
 	}
 	failure, ok := manager.options.Status.ConfigurationError()
-	if !ok || failure.Version != 2 || failure.Field != "studioUrl" {
+	if !ok || failure.Version != 2 || failure.Field != "bashExecutable" {
 		t.Fatalf("configuration status error = %+v, present=%t", failure, ok)
 	}
 }
@@ -448,8 +446,6 @@ func initialRuntimeConfig() config.DaemonConfig {
 		ConfigVersion:         1,
 		ConfigPath:            "/data/daemon.json",
 		DataDir:               "/data",
-		StudioURL:             "https://studio.example",
-		GatewayURL:            "wss://studio.example/ws/daemon",
 		BashExecutable:        &bash,
 		BashExecutableSetting: &bashSetting,
 		LSP:                   []config.LSPServerConfig{{ID: "go", Command: []string{lspExecutable}, Extensions: []string{".go"}}},
@@ -457,9 +453,9 @@ func initialRuntimeConfig() config.DaemonConfig {
 	}
 }
 
-func changedConfiguration(initial config.DaemonConfig, studioURL string) *protocol.DaemonConfiguration {
+func changedConfiguration(initial config.DaemonConfig, proxyURL string) *protocol.DaemonConfiguration {
 	wire := configurationOf(initial)
-	wire.StudioUrl = studioURL
+	wire.ProxyUrl = &proxyURL
 	return wire
 }
 

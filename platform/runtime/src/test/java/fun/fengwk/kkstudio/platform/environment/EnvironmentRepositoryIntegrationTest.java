@@ -54,8 +54,8 @@ class EnvironmentRepositoryIntegrationTest {
     UUID beta = insert("beta", "token-beta");
 
     assertThat(repository.getById(alpha).getName()).isEqualTo("alpha");
-    assertThat(repository.getById(alpha).getDaemonConfig().getStudioUrl())
-        .isEqualTo("https://studio.example.com");
+    assertThat(repository.getById(alpha).getDaemonConfig().getProxyUrl())
+        .isEqualTo("http://127.0.0.1:7890");
     assertThat(repository.getByName("beta").getId()).isEqualTo(beta);
     assertThat(
             repository.getByRegistrationTokenHash(RegistrationTokens.hash("token-alpha")).getId())
@@ -102,7 +102,7 @@ class EnvironmentRepositoryIntegrationTest {
         insert into environment (id, owner_user_id, name, note, registration_token_hash,
           daemon_config, created_at, updated_at, version)
         values (:id, :owner, :name, null, :hash,
-          '{"studioUrl":"https://studio.example.com"}'::jsonb,
+          '{"proxyUrl":"http://127.0.0.1:7890"}'::jsonb,
           current_timestamp, current_timestamp, 0)
         """)
             .param("id", id)

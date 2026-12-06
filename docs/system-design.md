@@ -334,8 +334,7 @@ WebSocket 隧道）、浏览器会话与使用身份、跨节点路由，以及 
 ### 环境注册与对账
 
 环境身份由不可变 name 与内部 UUID 共同表达：name 创建后不变，UUID 用于连接、Work、安装目录与服务定位。
-`environment` 行保存 `note` 与完整 `daemon_config`（`studioUrl`、`bashExecutable`、`lsp`、`proxyUrl`），
-`version` 既是 CAS 版本也是配置快照版本；每次显式保存都推进版本并发布 `environment_changed`。
+`environment` 行保存 `note` 与完整 `daemon_config`（`bashExecutable`、`lsp`、`proxyUrl` 等卡片设置）；Studio origin 由本地绑定卡片持有，是 Daemon 唯一连接 origin，不属于 `daemon_config`。更换 origin 需停止 Daemon 并运行 `kk-cli daemon bind --studio <new-origin> --env <uuid>`。`version` 既是 CAS 版本也是配置快照版本；每次显式保存都推进版本并发布 `environment_changed`。
 `environment_connection` 同时承载路由租约、连接状态、`ready_metadata`（Daemon 版本与宿主信息）与运维事件窗口；
 `cluster_node` 记录节点身份与存活。READY、HEARTBEAT 与断开都以
 `(environment_id, owner_node_id, lease_token)` 为围栏，心跳只续租，状态、宿主信息与运维事件真正变化时才发布

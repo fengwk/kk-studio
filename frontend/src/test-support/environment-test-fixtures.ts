@@ -6,10 +6,9 @@ import type {
   EnvironmentUpdateProgressDTO,
 } from '@/shared/api/generated/contracts'
 
-/** 完整卡片默认配置：studioUrl 必填，其余可空；proxy null 表示直连。 */
+/** 完整卡片默认配置：可选字段可空；proxy null 表示直连。 */
 export function testDaemonConfig(overrides: Partial<DaemonConfigDTO> = {}): DaemonConfigDTO {
   return {
-    studioUrl: 'https://studio.example.com',
     bashExecutable: null,
     lsp: null,
     proxyUrl: null,

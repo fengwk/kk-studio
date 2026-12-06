@@ -12,7 +12,7 @@ Studio 保存的可编辑配置由运行中的 Daemon 通过控制连接接收�
 
 ## 同一台机器接入多套 Studio
 
-同一环境供多个 Workspace 使用时，不需要为每个空间安装 Daemon。需要同时连接两套**独立部署**的 Studio 时，在两边分别新建环境卡片，确认 UUID 不同，在目标设备分别安装运行时并为各卡片执行绑定命令。每张卡片有自己的 Studio origin、凭据与 OS 服务；修改卡片的 Studio origin 是切换重连目标，不是增加一条到另一套 Studio 的并行连接。
+同一环境供多个 Workspace 使用时，不需要为每个空间安装 Daemon。需要同时连接两套**独立部署**的 Studio 时，在两边分别新建环境卡片，确认 UUID 不同，在目标设备分别安装运行时并为各卡片执行绑定命令。每张卡片只连接绑定时指定的 Studio origin，并有自己的凭据与 OS 服务；该 origin 不属于可编辑的 `daemonConfig`。更换连接目标需停止 Daemon，再为目标环境签发绑定码并运行 `kk-cli daemon bind --studio <new-origin> --env <uuid>`；这会切换该卡片的唯一连接目标，不会增加并行连接。
 
 本地路径只按当前 OS 用户和卡片 UUID 区分，不含 Studio 地址。如果第二套 Studio 是从第一套数据库克隆的，不要在同一个 OS 账号下用克隆出的同 UUID 卡片做第二套安装；这会命中第一套的目录和服务。不同卡片也不隔离 OS 权限，两套 Studio 不应接触彼此文件或本地 CLI 凭据时，分别使用隔离的 OS 账号或容器。
 
@@ -38,7 +38,7 @@ stdout/stderr。
 
 Environment 卡片属于创建它的 User；只有卡片所有者可以读取和修改，管理员不获得额外访问权限。
 
-1. 用自己的账号打开设置中的 [Environment](http://localhost:8080/settings/environments)，创建卡片并填写配置：名称创建后不可变；备注仅用于卡片展示与提示词；Studio 地址只接受 origin；Bash、LSP 与代理按需配置。保存卡片不代表宿主已连接。
+1. 用自己的账号打开设置中的 [Environment](http://localhost:8080/settings/environments)，创建卡片并填写配置：名称创建后不可变；备注仅用于卡片展示与提示词；Bash、LSP 与代理按需配置。Studio 连接 origin 由绑定命令确定，不在卡片配置中编辑。保存卡片不代表宿主已连接。
 2. 在卡片的安装弹窗中选择目标 OS 并执行二进制安装命令。安装下载并验证 `kk-cli`，不创建服务、卡片配置或 token。
 3. 单独签发 **5 分钟有效**的一次性绑定码，在目标主机运行绑定命令。绑定码在私密提示中输入，不回显。通过可验证 Studio 身份的 HTTPS 或可信本机执行；后续 Noise 握手不能保护首次普通 HTTP 兑换。
 4. 需要由 OS 服务托管时，在已绑定卡片上运行 standalone service installer 的 `install`，用 UUID 与发行版本作为参数；否则可在前台直接运行 `kk-cli daemon start <uuid>`。服务上线后在 Studio 的 Environment 页面确认 `READY`。
@@ -47,7 +47,7 @@ Environment 卡片属于创建它的 User；只有卡片所有者可以读取和
 kk-cli daemon bind --studio https://studio.example.com --env <environment-uuid>
 ```
 
-绑定码由 `POST /api/platform/environments/{environmentId}/bind-codes` 签发，请求为 `{expectedVersion}`，响应为 `{code, expiresAt}`；Studio 只保存绑定码 SHA-256 摘要。安装指引来自 `GET /api/platform/environments/{environmentId}/install-script?os=linux`（OS 可为 `linux`、`macos` 或 `windows`），不包含绑定码、配置或注册 token。脚本下载不需要 Cookie，只按目标 OS 生成指引。
+绑定码由 `POST /api/platform/environments/{environmentId}/bind-codes` 签发，请求为 `{expectedVersion}`，响应为 `{code, expiresAt}`；Studio 只保存绑定码 SHA-256 摘要。安装指引来自 `GET /api/platform/environments/{environmentId}/install-script?os=linux`（OS 可为 `linux`、`macos` 或 `windows`），不包含绑定码、配置或注册 token。脚本下载不需要 Cookie，只按目标 OS 生成指引。若通过非回环 HTTP 地址请求指引，安装脚本会给出可用的 localhost 绑定提示；从另一台主机连接时，请通过 HTTPS 打开 Studio 并使用 HTTPS origin。
 
 `kk-cli daemon bind` 使用 `POST /api/daemon/bind` 兑换绑定码。绑定码只能使用一次；成功重绑会使此前注册凭据失效。若卡片已有 Daemon 正运行，绑定会被拒绝；先停止对应服务再绑定。过期、错误及重复使用均返回 `401 {"code":"BIND_CODE_INVALID"}`。请勿分享绑定码或临时凭据。
 
@@ -147,7 +147,6 @@ Studio 保存的完整卡片配置：
   "name": "archlinux",
   "note": "日常开发环境",
   "daemonConfig": {
-    "studioUrl": "https://studio.example.com",
     "bashExecutable": null,
     "lsp": {
       "servers": {
@@ -168,11 +167,7 @@ Studio 保存的完整卡片配置：
 服务端、安装脚本、本地 JSON 与控制协议使用同一份严格配置契约，未知字段、错误类型与越界值都会被
 拒绝，错误只报告字段路径与规则、不回显输入值：
 
-- `studioUrl` 必填，只能是 HTTP(S) origin，至多 2048 字符：拒绝 userinfo、path、query、fragment 与非法端口。
-  Daemon 由它派生连接入口 `ws(s)://<authority>/ws/daemon?environmentId=<UUID>`；query 中的环境 ID
-  只是只读路由提示，不携带认证 header。Daemon 使用卡片固定的 Studio Noise IK 公钥，在加密 Mux `AUTH`
-  中发送 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`；接受注册的 `AUTH_ACK` 携带新生成的 route generation UUID。
-  随后单条 WebSocket 连接承载一个 Protobuf `control` 流和 IDE Mux 流，资源预签名 PUT 仍由 Daemon 直接请求对象存储。
+- Studio origin 由 `kk-cli daemon bind --studio <origin> --env <uuid>` 写入本地绑定卡片，是该 Daemon 唯一的连接 origin；它不属于 `daemonConfig`，配置同步也不携带它。Daemon 由绑定 origin 派生连接入口 `ws(s)://<authority>/ws/daemon?environmentId=<UUID>`；query 中的环境 ID只是只读路由提示，不携带认证 header。Daemon 使用卡片固定的 Studio Noise IK 公钥，在加密 Mux `AUTH` 中发送 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`；接受注册的 `AUTH_ACK` 携带新生成的 route generation UUID。随后单条 WebSocket 连接承载一个 Protobuf `control` 流和 IDE Mux 流，资源预签名 PUT 仍由 Daemon 直接请求对象存储。
 - `bashExecutable` 可选；空值保存为 `null`，表示使用宿主 PATH 中的 `bash`。非空值必须单行：不能是空白、
   含控制字符、带首尾空白或超过 4096 字符；Daemon 应用配置时确认它能解析为可执行文件，解析失败上报 `VALIDATION_FAILED`。
   Daemon 只用自身 PATH 解析这个 Bash；命令仍每次以该 Bash 的非交互登录 shell（`bash -lc`）执行。
@@ -224,7 +219,6 @@ environments:
   - name: env
     note: 日常开发环境
     daemonConfig:
-      studioUrl: https://studio.example.com
       bashExecutable: /bin/bash
       lsp:
         servers:
@@ -235,7 +229,7 @@ environments:
             firstMatchMarkers: [".git"]
 ```
 
-配置同步不携带卡片 UUID、注册令牌摘要、连接身份，也会移除 MCP server 的 `env` 和 `headers`。导入在当前用户命名空间按 name 新建；同名卡片是冲突，只有在明确确认冲突后才保留目标现有卡片，不会覆盖或接管其身份。新建卡片在目标实例获得自己的本地身份，Daemon 需通过正常绑定流程取得新凭据。文件省略 `note` 即清空新卡片备注；`daemonConfig` 必须完整并通过同一 codec 的结构、必填字段、长度、URL、命令数组与根标记校验，非法配置在预检查阶段硬拒绝。
+配置同步不携带卡片 UUID、注册令牌摘要、连接身份或绑定的 Studio origin，也会移除 MCP server 的 `env` 和 `headers`。导入在当前用户命名空间按 name 新建；同名卡片是冲突，只有在明确确认冲突后才保留目标现有卡片，不会覆盖或接管其身份。新建卡片在目标实例获得自己的本地身份，Daemon 需通过正常绑定流程取得新凭据并确定连接 origin。文件省略 `note` 即清空新卡片备注；`daemonConfig` 必须完整并通过同一 codec 的结构、长度、命令数组与根标记校验，非法配置在预检查阶段硬拒绝。
 
 ## 可选 LSP
 
@@ -332,9 +326,7 @@ Daemon 自身环境。启动语言服务器时，采样到的变量覆盖 Daemon
   代理**。`withLoopbackResponse` 是 code-server/IDE bridge 的专用直连通道。
 - 人工安装/覆盖使用的下载命令继承执行时的宿主代理环境；在线更新的独立作业只构造本次下载所需的
   大小写代理变量，值为当前卡片代理，`null` 时显式直连，不改 `process.env` 或通用进程监督器。
-- 修改 `studioUrl` 或 `proxyUrl` 后，Daemon 完成快照切换即按新参数主动重连；旧连接上已受理的
-  执行继续收敛。代理或地址错误可能使执行端失联，此时只能恢复原网络可达性后接收修正，或者修正卡片
-  后重新执行安装引导。没有隐式直连回退、自动恢复旧配置或额外救援连接。
+- 修改并保存 `proxyUrl` 后，Daemon 完成快照切换即按新代理主动重连；旧连接上已受理的执行继续收敛。更换 Studio 地址不是配置编辑：停止 Daemon 后重新签发绑定码，并运行 `kk-cli daemon bind --studio <new-origin> --env <uuid>`。代理或地址错误可能使执行端失联，此时只能恢复原网络可达性后接收修正，或按上述方式修正代理/重新绑定；没有隐式直连回退、自动恢复旧配置或额外救援连接。
 
 Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 → 网络**（`backendNetwork`）
 单独治理，和卡片代理互不覆盖。透明 VPN/TUN 的底层路由由宿主网络栈决定。
@@ -391,9 +383,9 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
 
 ## 修改配置、轮换 token 与更新
 
-**改配置不需要重装。** 在卡片配置中修改 Studio 地址、Bash、LSP 或代理后保存，Studio 推进版本并
+**编辑 Daemon 设置不需要重装。** 在卡片配置中修改 Bash、LSP 或代理后保存，Studio 推进版本并
 通知当前 owner；Daemon 读取完整快照、准备新网络/LSP generation、原子写入本地缓存并同步切换运行
-快照。配置身份按 URL、后缀大小写与 marker 分隔符的规范化值比较，命令文本、声明顺序与重复项仍参与身份判定；
+快照。代理更新应用后会主动重连；Studio origin 不在卡片配置内，切换地址需停止 Daemon 并重新绑定。配置身份按 URL、后缀大小写与 marker 分隔符的规范化值比较，命令文本、声明顺序与重复项仍参与身份判定；
 缓存回读与 READY 重发采用相同规则，已接受版本不能改写实质内容。仅版本推进而内容相同的保存只更新确认版本，
 不重建客户端或 LSP。配置错误时已有可用快照继续运行，新版本报错并等待下一次保存或重连。
 
@@ -510,7 +502,7 @@ Unix 若只剩 `.work/previous-lib` 而 `lib/` 缺失，先按上文重试更新
 | `服务停止后仍持有运行锁` | 目标进程未在窗口内退出；检查进程与日志后重试，不放宽检查、不强行删锁 |
 | 卡片文件权限失败 | Unix 确认卡片目录与文件属主权限；Windows 检查当前用户 ACL。不要手工放宽私有卡片权限 |
 | `服务启动失败` / `start-limit-hit` | 查看服务状态与本次启动日志，先处理退出原因；重新运行安装器会清除旧失败计数，无需放宽启动限流 |
-| 服务存活但未 READY | 核对 studioUrl、token、网络与代理；Linux 看 journal，macOS 看卡片日志，Windows 用前台复现 |
+| 服务存活但未 READY | 核对绑定的 Studio origin、token、网络与代理；Linux 看 journal，macOS 看卡片日志，Windows 用前台复现 |
 | 配置状态显示“应用失败” | 按错误中的字段与规则修正卡片配置后重新保存；恢复网络可达性不能替代配置修正 |
 | LSP 显示未安装或查询失败 | 检查卡片 `lsp` JSON、登录环境中的程序路径（改登录配置后重新保存卡片或重启 Daemon）、服务器依赖与项目根；read header 的 supported 只证明配置/程序发现，不证明服务器能初始化 |
 | WebSocket close code 1010 | 终止浏览器侧 WebSocket（`/ws/client` 与 IDE 视图）的代理层启用 `permessage-deflate`（Daemon 与 Studio 之间的 WSS 不协商压缩扩展） |

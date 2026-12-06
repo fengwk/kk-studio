@@ -6,8 +6,6 @@ type DaemonConfig struct {
 	ConfigVersion         int64
 	ConfigPath            string
 	DataDir               string
-	StudioURL             string
-	GatewayURL            string
 	BashExecutable        *string
 	BashExecutableSetting *string
 	// LoginEnvironmentDigest tracks the runtime sample without retaining it in the configuration.

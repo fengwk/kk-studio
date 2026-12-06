@@ -41,7 +41,7 @@ describe('environmentService', () => {
   /** 测试意图：PUT 整体替换 note 与 daemonConfig，并携带 CAS 版本；请求不含 name。 */
   it('updates card configuration with the expected version', async () => {
     apiRequest.mockResolvedValue(testEnvironment({ version: '9' }))
-    const daemonConfig = testDaemonConfig({ studioUrl: 'https://studio.example.com' })
+    const daemonConfig = testDaemonConfig()
     expect(
       await service.updateEnvironment('env/a', {
         expectedVersion: '8',
