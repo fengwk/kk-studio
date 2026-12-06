@@ -477,7 +477,7 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 | `--real` | 启用可能计费的真实 Provider case；默认同步并检查全部四组完整 `TEST_*_BASE_URL` / `TEST_*_API_KEY` |
 | `--real-model <idSuffix>` | 隐含 `--real`，只同步并检查所选模型对应的一组 credential pair，并将所选模型用于真实模型 case，包括 UI、stop、branch 与 Tool；可用值见「真实 Provider 与付费边界」。该选择不绕过 Tool、UI、存储等 capability 前置条件 |
 | `--results-only` | 隔离付费验收只保留固定 case ID、状态、耗时和计数；须与真实模式并用，可叠加 `--ui` |
-| `--with-tools` | 启动 Daemon，启用依赖 READY Environment 的 case（包含 ChatSpace 会话创建及 cwd 探测）；`daemon.ready` 校验能力目录，包括 `find` 对应的 `fs.find-files` |
+| `--with-tools` | 启动 Daemon，启用依赖 READY Environment 的 case（包含通过 `fs.read` 校验 cwd 的 ChatSpace 会话创建）；`daemon.ready` 校验能力目录，包括 `find` 对应的 `fs.find-files` |
 | `--with-branch` | 启用 branch case，并自动打开 `--real`；与 `--real-model` 并用时 branch 使用所选模型 |
 | `--with-canvas-storage` | 打开附件存储用例的能力门槛，不隐含 `--real`。`real.image_input.*` 另需 `--real`，`tool.read_turn` 还需 `--with-tools`；L1 的 Session/Canvas Blob 契约不需要此开关；创建会话的用例仍需 READY Environment |
 | `--with-canvas-function` | 启用 fake Canvas Function，隐含 storage、rebuild 与 `KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true`；与 `--ui` 组合时同时启用 ChatSpace Canvas fake 链路 UI 用例，该用例在 UI 添加 `fake-image` 节点、编辑提示词并运行，验证保存与生成图片，不会提交付费 Function |

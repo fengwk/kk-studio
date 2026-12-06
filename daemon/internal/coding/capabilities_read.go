@@ -124,18 +124,22 @@ func readDirectory(call runtime.CapabilityCall, args arguments) (runtime.Capabil
 	}
 	sort.Strings(names)
 	prefix := fmt.Sprintf("path: %s\nkind: directory\n", filepath.ToSlash(args.Path))
+	var listing string
 	if args.Offset > len(names) {
-		return textResult(call.InvocationID, prefix+fmt.Sprintf("\n[Showing 0 entries of %d.]", len(names))), nil
+		listing = prefix + fmt.Sprintf("\n[Showing 0 entries of %d.]", len(names))
+	} else {
+		page, actualEnd, err := directoryPage(names, args.Offset, args.Limit, len(prefix))
+		if err != nil {
+			return errorResult(call.InvocationID, err), nil
+		}
+		listing = prefix + "\n" + strings.Join(page, "\n")
+		if actualEnd < len(names) {
+			listing += "\n\n" + directoryContinuation(args.Offset, actualEnd, len(names))
+		}
 	}
-	page, actualEnd, err := directoryPage(names, args.Offset, args.Limit, len(prefix))
-	if err != nil {
-		return errorResult(call.InvocationID, err), nil
-	}
-	result := prefix + "\n" + strings.Join(page, "\n")
-	if actualEnd < len(names) {
-		result += "\n\n" + directoryContinuation(args.Offset, actualEnd, len(names))
-	}
-	return textResult(call.InvocationID, result), nil
+	result := textResult(call.InvocationID, listing)
+	result.Details = mustJSON(map[string]string{"kind": "directory"})
+	return result, nil
 }
 
 // directoryPage collects the entries that fit in one response and reports the last entry shown.

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/runtime"
 )
@@ -43,8 +45,12 @@ func TestReadDirectoryAndBinaryFile(t *testing.T) {
 	}
 	directory := invokeCoding(t, Provider{}, "fs.read", map[string]any{"path": root}, nil)
 	wantDirectory := "path: " + filepath.ToSlash(resolvedTestPath(t, root)) + "\nkind: directory\n\na.txt\nz.txt"
-	if directory.Error || directory.Contents[0].Text != wantDirectory {
-		t.Fatalf("directory=%#v want=%q", directory, wantDirectory)
+	if directory.Error || directory.Contents[0].Text != wantDirectory || string(directory.Details) != `{"kind":"directory"}` {
+		t.Fatalf("directory=%#v details=%s want=%q", directory, directory.Details, wantDirectory)
+	}
+	file := invokeCoding(t, Provider{}, "fs.read", map[string]any{"path": filepath.Join(root, "a.txt"), "limit": 1}, nil)
+	if file.Error || len(file.Details) != 0 {
+		t.Fatalf("file=%#v details=%s", file, file.Details)
 	}
 	binaryPath := filepath.Join(root, "binary.dat")
 	if err := os.WriteFile(binaryPath, []byte{0, 1, 2, 3}, 0600); err != nil {
@@ -53,6 +59,34 @@ func TestReadDirectoryAndBinaryFile(t *testing.T) {
 	binary := invokeCoding(t, Provider{}, "fs.read", map[string]any{"path": binaryPath}, nil)
 	if !binary.Error || !strings.Contains(binary.Contents[0].Text, "is a binary file (it contains NUL bytes)") {
 		t.Fatalf("binary=%#v", binary)
+	}
+}
+
+// The cwd probe reads one page of immediate entries, even with a large subtree below them.
+func TestReadDirectoryForCwdProbeDoesNotTraverseDescendants(t *testing.T) {
+	root := t.TempDir()
+	for dir := range 51 {
+		child := filepath.Join(root, fmt.Sprintf("dir-%02d", dir))
+		if err := os.Mkdir(child, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for file := range 1000 {
+			if err := os.WriteFile(filepath.Join(child, fmt.Sprintf("file-%03d", file)), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	start := time.Now()
+	result := invokeCoding(t, Provider{}, "fs.read", map[string]any{"path": root, "limit": 1}, nil)
+	elapsed := time.Since(start)
+	t.Logf("fs.read on a directory with 51,000 descendant files took %s", elapsed)
+	if elapsed >= 2*time.Second {
+		t.Fatalf("one-level read took %s", elapsed)
+	}
+	want := "\n\ndir-00/\n\n[Showing entries 1-1 of 51. Re-run read with offset=2 to continue.]"
+	if result.Error || string(result.Details) != `{"kind":"directory"}` || !strings.HasSuffix(result.Contents[0].Text, want) {
+		t.Fatalf("result=%#v details=%s", result, result.Details)
 	}
 }
 

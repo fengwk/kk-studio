@@ -18,7 +18,7 @@ ChatSpace 的成员可共同维护目录。OWNER 管理空间和成员，至少�
 
 ### 会话与定时任务
 
-`POST /{spaceId}/sessions` 接收 `Idempotency-Key`、标题、可选分组、Environment、绝对 cwd、Agent 和可选首条消息。创建前在事务外经宿主探测目录，再在同一个事务中复核资格、持久化不可变的 Environment/cwd、建立执行根，并在有首条消息时接纳回合。回执包含 Session、Thread、创建后树版本及可选 `initialCommandId`。相同请求重放返回原回执，改用同键提交不同内容返回冲突。首条消息的 Temp 回执绑定 Actor、空间、创建键、Environment 和 cwd，在回合接纳事务中消费。
+`POST /{spaceId}/sessions` 接收 `Idempotency-Key`、标题、可选分组、Environment、绝对 cwd、Agent 和可选首条消息。新建会话与 `NEW_SESSION` 定时任务目标使用同一 cwd 校验：Studio 在事务外调用在线宿主的 `fs.read`（`path: cwd`、`limit: 1`），以成功结果的 `details.kind: directory` 确认目录。Daemon 只枚举 cwd 的直接条目，不遍历子树；Studio 不返回条目或宿主诊断。会话创建随后在同一个事务中复核资格、持久化不可变的 Environment/cwd、建立执行根，并在有首条消息时接纳回合。回执包含 Session、Thread、创建后树版本及可选 `initialCommandId`。相同请求重放返回原回执，改用同键提交不同内容返回冲突。首条消息的 Temp 回执绑定 Actor、空间、创建键、Environment 和 cwd，在回合接纳事务中消费。
 
 `POST /{spaceId}/threads/{sourceId}/branches` 在同一会话下新建执行根并接纳首条消息，要求提供当前 `expectedHeadEntryId` 或合法的历史 `turnEndEntryId`，两者只能选一个。树目录展示会话标题与公开执行分支。`PATCH` / `DELETE /{spaceId}/sessions/{id}` 校验 `expectedTreeVersion`，不要求使用其 Environment；深删拒绝未结算执行或仍被排期使用的会话；成功时按 Harness 给出的会话闭包移除本空间内已有的放置并收拢同级排序。未放置的子会话不占目录位置，深删不会删除宿主文件。
 

@@ -34,7 +34,6 @@ import java.util.concurrent.TimeoutException;
 public class SessionCwdProbe {
 
   private static final Duration DEADLINE = Duration.ofSeconds(15);
-  private static final String PROBE_GLOB = "*";
   private static final int PROBE_LIMIT = 1;
 
   public enum Outcome {
@@ -51,7 +50,7 @@ public class SessionCwdProbe {
   }
 
   /**
-   * Checks a candidate cwd without returning search results or daemon diagnostics.
+   * Checks a candidate cwd without returning directory entries or daemon diagnostics.
    *
    * <p>Callers must authorize the Environment before probing. The remote call runs outside any
    * surrounding database transaction.
@@ -68,14 +67,17 @@ public class SessionCwdProbe {
     UUID callId = UUID.randomUUID();
     var arguments = JsonNodeFactory.instance.objectNode();
     arguments.put("path", cwd);
-    arguments.put("glob", PROBE_GLOB);
     arguments.put("limit", PROBE_LIMIT);
-    var descriptor = EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_FIND_FILES);
+    var descriptor = EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_READ);
     var request =
         new EnvironmentCapabilityExecutionRequest(
             descriptor,
             new EnvironmentCapabilityCall(callId.toString(), JsonValues.write(arguments)),
-            DEADLINE);
+            DEADLINE,
+            null,
+            null,
+            // fs.read requires an explicit image tier even though directories yield no images.
+            "720P");
 
     CompletableFuture<EnvironmentCapabilityResult> terminal = new CompletableFuture<>();
     EnvironmentCapabilityExecutionListener listener =
@@ -113,7 +115,7 @@ public class SessionCwdProbe {
       if (result == null || !callId.toString().equals(result.callId())) {
         return Outcome.FAILED;
       }
-      return result.error() ? classifyErrorResult(result) : Outcome.VALID;
+      return classifyResult(result);
     } catch (TimeoutException timedOut) {
       handle.terminate(EnvironmentCapabilityTerminationCause.TIMED_OUT);
       return Outcome.FAILED;
@@ -127,19 +129,19 @@ public class SessionCwdProbe {
     }
   }
 
-  private static Outcome classifyErrorResult(EnvironmentCapabilityResult result) {
-    try {
-      JsonNode codeNode = JsonValues.readTree(result.detailsJson()).get("code");
-      if (codeNode != null && codeNode.isString()) {
-        String code = codeNode.stringValue();
-        if ("INVALID_ARGUMENT".equals(code) || "NOT_FOUND".equals(code)) {
-          return Outcome.INVALID_CWD;
-        }
-      }
-    } catch (IllegalArgumentException malformedDetails) {
-      return Outcome.FAILED;
+  private static Outcome classifyResult(EnvironmentCapabilityResult result) {
+    JsonNode details = JsonValues.readTree(result.detailsJson());
+    if (!result.error()) {
+      JsonNode kind = details.path("kind");
+      return kind.isString() && "directory".equals(kind.stringValue())
+          ? Outcome.VALID
+          : Outcome.INVALID_CWD;
     }
-    return Outcome.FAILED;
+    JsonNode codeNode = details.path("code");
+    String code = codeNode.isString() ? codeNode.stringValue() : null;
+    return "INVALID_ARGUMENT".equals(code) || "NOT_FOUND".equals(code)
+        ? Outcome.INVALID_CWD
+        : Outcome.FAILED;
   }
 
   private static Outcome classifyFailure(Throwable failure) {
