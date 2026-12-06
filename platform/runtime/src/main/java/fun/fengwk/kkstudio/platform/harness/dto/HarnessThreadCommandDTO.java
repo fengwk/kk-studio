@@ -26,7 +26,7 @@ public class HarnessThreadCommandDTO {
 
   /**
    * 命令类型，取 {@code ThreadCommandType} 枚举名：USER_MESSAGE / CUSTOM_MESSAGE / SET_EXECUTION /
-   * SET_ENVIRONMENT / NOTIFICATION。
+   * NOTIFICATION。
    */
   private ThreadCommandType type;
 
