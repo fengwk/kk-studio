@@ -9,7 +9,7 @@ import { WorkspaceRoute } from '@/app/WorkspaceRoute'
 import { AccountContext } from '@/features/account/account-context'
 import { serializePaneState } from '@/features/workspace/panes/usePaneState'
 import { workspaceKeys } from '@/features/workspace/queries'
-import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { sessionExpiry } from '@/shared/api/session-expiry'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
@@ -21,6 +21,9 @@ const first = id(1), recent = id(2), thread = id(3), canvas = id(4), blob = id(5
 const listResource = { kind: 'chat-spaces' } as const
 const listChanged = { type: 'event', resource: listResource, name: 'changed', data: {} } as const
 const workspaceResource = { kind: 'chat-space', id: first } as const
+const workspaceTreeResource = { kind: 'chat-space-tree', id: first } as const
+const emptyTree: ChatSpaceTreeDTO = { treeVersion: '0', groups: [], items: [] }
+let tree: ChatSpaceTreeDTO
 let scopedClient: QueryClient | undefined
 vi.mock('@/features/canvas/CanvasWorkbench', () => ({ CanvasWorkbench: function Probe() {
   scopedClient = useQueryClient()
@@ -32,10 +35,10 @@ vi.mock('@/features/canvas/CanvasWorkbench', () => ({ CanvasWorkbench: function 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 const summary = (id: string, title: string): ChatSpaceDTO => ({ id, title, version: '0', treeVersion: '0', defaultForUserId: null })
 
-function renderApp(path: string, channels = new FakeApplicationEventChannelHarness()) {
+function renderApp(path: string, channels = fakeChannels(), beforeConnect?: (socket: FakeApplicationEventChannel) => void) {
   const router = createMemoryRouter([{
     path: '*',
-    element: <AppProviders channelFactory={channels.factory}><App /></AppProviders>,
+    element: <AppProviders channelFactory={eventChannelFactory(channels, beforeConnect)}><App /></AppProviders>,
   }], { initialEntries: [path] })
   render(<RouterProvider router={router} />)
   return router
@@ -45,22 +48,59 @@ function fakeChannels() {
   return new FakeApplicationEventChannelHarness()
 }
 
+const connectedSockets = new WeakSet<FakeApplicationEventChannel>()
+const treeBaselines = new WeakMap<FakeApplicationEventChannel, Set<string>>()
+
+function eventChannelFactory(channels: FakeApplicationEventChannelHarness, beforeConnect?: (socket: FakeApplicationEventChannel) => void) {
+  return (url: string, handlers: Parameters<typeof channels.factory>[1]) => {
+    const socket = channels.factory(url, handlers) as FakeApplicationEventChannel
+    beforeConnect?.(socket)
+    if (channels.channels.length === 1) setTimeout(() => connect(socket), 10)
+    return socket
+  }
+}
+
 function connect(socket: FakeApplicationEventChannel, connectionId = recent) {
+  if (connectedSockets.has(socket)) return
+  connectedSockets.add(socket)
+  // Buffer replies until the connected frame: it is always the first server frame on the wire.
+  let handshaken = false
+  const baselines = new Set<string>()
+  treeBaselines.set(socket, baselines)
+  const replyToSubscription = (message: ReturnType<FakeApplicationEventChannel['sentMessages']>[number]) => {
+    if (!handshaken || message.type !== 'subscribe') return
+    const resource = message.resource
+    if (resource.kind === 'chat-spaces') {
+      socket.emitServer({ type: 'subscribed', resource, cursor: '0' })
+    } else if (resource.kind === 'chat-space-tree') {
+      const snapshot = resource.id === workspaceTreeResource.id ? tree : emptyTree
+      socket.emitServer({ type: 'subscribed', resource, cursor: snapshot.treeVersion })
+      if (message.afterTreeVersion == null) {
+        socket.emitServer({ type: 'event', resource, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
+        baselines.add(resource.id)
+      }
+    }
+  }
+  const previousOnSend = socket.onSend
+  socket.onSend = message => {
+    previousOnSend?.(message)
+    replyToSubscription(message)
+  }
   act(() => {
     socket.open()
     socket.emitServer({ type: 'connected', eventNodeId: first, connectionId, heartbeatIntervalMillis: '60000' })
-    expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: listResource })
-    socket.emitServer({ type: 'subscribed', resource: listResource, cursor: '0' })
+    handshaken = true
+    socket.sentMessages().forEach(replyToSubscription)
   })
 }
 
 describe('workspace routes', () => {
   let spaces: ChatSpaceDTO[]
   let role: 'ADMIN' | 'USER'
-  let tree: unknown
   beforeEach(() => {
     localStorage.clear()
     setLocale('en-US')
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     scopedClient = undefined
     role = 'USER'
     tree = { treeVersion: '0', groups: [], items: [] }
@@ -90,8 +130,9 @@ describe('workspace routes', () => {
     const sockets = fakeChannels()
     const router = renderApp(`/workspaces/${first}`, sockets)
     await waitFor(() => expect(sockets.channels).toHaveLength(1))
-    const socket = sockets.openLatest()
+    const socket = sockets.latest!
     connect(socket)
+    expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: listResource })
     const changes = () => socket.emitServer(listChanged)
     const countTreeGets = () => vi.mocked(fetch).mock.calls.filter(([path]) => String(path).endsWith('/tree')).length
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
@@ -100,6 +141,8 @@ describe('workspace routes', () => {
     spaces = [summary(first, 'Assigned elsewhere')]
     act(changes)
     await screen.findByRole('button', { name: 'Assigned elsewhere' })
+    expect(socket.sentMessages()).toContainEqual(expect.objectContaining({ type: 'subscribe', resource: workspaceTreeResource }))
+    expect(treeBaselines.get(socket)).toContain(first)
     expect(router.state.location.pathname).toBe(`/workspaces/${first}`)
     const baseline = countTreeGets()
 
@@ -175,7 +218,7 @@ describe('workspace routes', () => {
     const sockets = fakeChannels()
     const router = renderApp(`/workspaces/${first}`, sockets)
     await screen.findByRole('button', { name: 'First' })
-    const socket = sockets.openLatest()
+    const socket = sockets.latest!
     connect(socket)
     spaces = [{ ...spaces[0]!, archivedAt: 123, version: '1' }, spaces[1]!]
     act(() => socket.emitServer(listChanged))
@@ -232,7 +275,7 @@ describe('workspace routes', () => {
     const router = renderApp(`/workspaces/${first}`, sockets)
     expect(await screen.findByText('Old canvas contentOld signed URL')).toBeInTheDocument()
     const oldClient = scopedClient!
-    const socket = sockets.openLatest()
+    const socket = sockets.latest!
     connect(socket)
     await waitFor(() => expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: workspaceResource }))
 
@@ -252,7 +295,7 @@ describe('workspace routes', () => {
   it('does not open a cached workspace when the initial membership read fails', async () => {
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     query.setQueryData(workspaceKeys.spaces('member'), [summary(first, 'Previous workspace title')])
-    const sockets = new FakeApplicationEventChannelHarness()
+    const sockets = fakeChannels()
     const router = createMemoryRouter([{ path: '/workspaces/:workspaceId', element: <WorkspaceRoute /> }], { initialEntries: [`/workspaces/${first}?thread=${thread}`] })
     const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
     let failing = true
@@ -261,7 +304,7 @@ describe('workspace routes', () => {
       : fetchCurrent(path, init))
     render(<QueryClientProvider client={query}>
       <AccountContext.Provider value={{ user: { id: 'member', username: 'member', role: 'USER' }, refresh: async () => undefined, signOut: async () => undefined }}>
-        <ApplicationEventProvider channelFactory={sockets.factory}><RouterProvider router={router} /></ApplicationEventProvider>
+        <ApplicationEventProvider channelFactory={eventChannelFactory(sockets)}><RouterProvider router={router} /></ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>)
 
@@ -297,18 +340,21 @@ describe('workspace routes', () => {
       }
       return baseFetch(path, init)
     })
-    renderApp(`/workspaces/${first}`, sockets)
-    await screen.findByRole('button', { name: 'First' })
-    const connectIde = (socket: FakeApplicationEventChannel, connectionId = recent) => {
-      socket.onSend = (message) => {
+    const respondToIdeUse = (socket: FakeApplicationEventChannel) => {
+      socket.onSend = message => {
         if (message.type === 'ide-use') socket.emitServer({ type: 'ide-use-accepted', revision: message.revision,
-          intents: message.views.filter((view) => 'action' in view).map((view) => ({
+          intents: message.views.filter(view => 'action' in view).map(view => ({
             viewId: view.viewId, claimId: view.claimId, intentRevision: message.revision,
           })) })
       }
+    }
+    renderApp(`/workspaces/${first}`, sockets, respondToIdeUse)
+    await screen.findByRole('button', { name: 'First' })
+    const connectIde = (socket: FakeApplicationEventChannel, connectionId = recent) => {
+      respondToIdeUse(socket)
       connect(socket, connectionId)
     }
-    const initialChannel = sockets.openLatest()
+    const initialChannel = sockets.latest!
     connectIde(initialChannel)
     const iframe = await screen.findByTestId('ide-iframe') as HTMLIFrameElement
     const workbenchReady = () => act(() => window.dispatchEvent(new MessageEvent('message', {
@@ -403,13 +449,13 @@ describe('workspace routes', () => {
     }))
     renderApp(`/workspaces/${first}`, sockets)
     const canvasView = await screen.findByText('Old canvas contentOld signed URL')
-    connect(sockets.openLatest())
+    connect(sockets.latest!)
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/chat-spaces')).toHaveLength(2))
     const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation((path, init) => path === '/api/chat-spaces'
       ? Promise.resolve(new Response(null, { status: 503 }))
       : fetchCurrent(path, init))
-    act(() => sockets.openLatest().emitServer(listChanged))
+    act(() => sockets.latest!.emitServer(listChanged))
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
     expect(canvasView).toBeInTheDocument()
     expect(canvasView).not.toBeVisible()
@@ -423,11 +469,11 @@ describe('workspace routes', () => {
 
   it('does not reuse another account’s workspace or issue placement reads for an unassigned deep link', async () => {
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const socket = new FakeApplicationEventChannelHarness()
+    const socket = fakeChannels()
     const router = createMemoryRouter([{ path: '/workspaces/:workspaceId', element: <WorkspaceRoute /> }], { initialEntries: [`/workspaces/${first}?thread=${thread}`] })
     const wrap = (user: string) => <QueryClientProvider client={query}>
       <AccountContext.Provider value={{ user: { id: user, username: user, role: 'USER' }, refresh: async () => undefined, signOut: async () => undefined }}>
-        <ApplicationEventProvider channelFactory={socket.factory}><RouterProvider router={router} /></ApplicationEventProvider>
+        <ApplicationEventProvider channelFactory={eventChannelFactory(socket)}><RouterProvider router={router} /></ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>
     const view = render(wrap('member'))
@@ -540,7 +586,7 @@ describe('workspace routes', () => {
       const oldClient = scopedClient!
       await waitFor(() => expect(sockets.channels).toHaveLength(1))
       await waitFor(() => expect(heldLocks.size).toBe(1))
-      connect(sockets.openLatest())
+      connect(sockets.latest!)
 
       await user.click(await screen.findByRole('button', { name: 'First' }))
       await user.click(await screen.findByRole('menuitem', { name: 'Recent' }))

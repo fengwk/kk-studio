@@ -112,7 +112,7 @@ Thread Snapshot 只有一份 query 缓存，通过
 
 执行树的服务端 wire 契约以完整 actor-visible DTO 列表的 canonical JSON SHA-256（小写 64 位 hex）作为 `cursor`；节点包括 Thread status、`currentActorId`、`headEntryId` 与 Thread `version`。完整 `snapshot` 帧携带顶层 cursor，增量 `delta` 携带新 cursor 与 `{fromCursor,nodes,removedThreadIds}`。客户端可用 `afterTreeCursor` 请求基线补差；服务端仅在该 actor/root 的有界缓存仍有精确基线时补差，否则发 `resync`。完整树或 delta 超过单帧预算时发不含版本的 `snapshot-ref`，由客户端回读权威 HTTP 树；队列 backpressure 不等同快照回退。
 
-Thread 数据层通过 `GET /api/harness/threads/{threadId}/tree` 确认执行根并加载初始树。随后共享 events 客户端在本地基线上合并增量，向窗格交付已经合并的投影；断线续订传递最新合并的 `afterTreeCursor`。缺口用 `refresh` 控制帧取得新基线；帧超预算时收到 `snapshot-ref` 才回读 HTTP。合法的 WS 投影会取消并取代迟到的 HTTP 结果，不做定时轮询。
+Thread 窗格使用绑定的 `threadId` 订阅 `thread-tree`，由服务端解析执行根并发送初始树。共享 events 客户端在本地基线上合并增量，向窗格交付完整投影；断线续订传递最新合并的 `afterTreeCursor`。缺口用 `refresh` 控制帧取得新基线；收到 `snapshot-ref` 才通过 `GET /api/harness/threads/{threadId}/tree` 回读。合法的 WS 投影会取消并取代迟到的 HTTP 结果，不做定时轮询。窗格所用的会话环境与工作目录来自工作台的目录缓存，不单独加载目录。
 
 ChatSpace 目录由 `{kind:'chat-space-tree',id:spaceId}` 提供，而非 `chat-space` 元数据失效提示。冷载通过 WS 完整树 snapshot 填充 Query cache，不自动 HTTP bootstrap；订阅/重连使用本地 `treeVersion` 作为 `afterTreeVersion`。后端若保有 actor/space 精确基线，返回聚合 delta `{fromCursor,groups,items,removedGroupIds,removedItemIds}`，前端只在 `fromCursor` 与本地 cursor 一致时应用；cursor 缺失或不连续时发起重新订阅，服务器无法补差时回 `resync`。`snapshot-ref` 触发一次权威 `/tree` HTTP 回读；完整 snapshot 能替换晚到的较旧结果。正常目录操作与空闲时不做整树 HTTP 重取。`chat-space` 元数据事件仍单独失效读取空间元数据。
 

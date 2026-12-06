@@ -678,6 +678,78 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   private record TestHistoryEntry(UUID id, UUID parentId, EntryPayload payload) {}
 
   @Test
+  void threadTreeResumesFromPostgresAndUnknownCursorRequestsSnapshotOverJetty() throws Exception {
+    String threadId = createChatSpaceThread("tree cursor");
+
+    FrameCollector baselineCollector = new FrameCollector();
+    MuxWebSocketTestClient baselineSocket = connect(baselineCollector);
+    assertConnected(baselineCollector);
+    baselineSocket
+        .sendText(subscribeThreadTreeFrame(threadId, null), true)
+        .get(10, TimeUnit.SECONDS);
+    JsonNode baselineAck = MAPPER.readTree(baselineCollector.nextText());
+    assertEquals(threadId, baselineAck.path("resource").path("id").asText());
+    JsonNode baseline = MAPPER.readTree(baselineCollector.nextText());
+    assertEquals("snapshot", baseline.path("name").asText());
+    assertEquals(threadId, baseline.path("data").path("nodes").get(0).path("threadId").asText());
+    String cursor = baseline.path("cursor").asText();
+    baselineSocket.sendClose(WebSocket.NORMAL_CLOSURE, "resume").get(10, TimeUnit.SECONDS);
+
+    jdbc.sql(
+            "update harness_thread set name = 'resumed tree', version = version + 1 where id = :id")
+        .param("id", UUID.fromString(threadId))
+        .update();
+
+    FrameCollector resumedCollector = new FrameCollector();
+    MuxWebSocketTestClient resumedSocket = connect(resumedCollector);
+    assertConnected(resumedCollector);
+    resumedSocket
+        .sendText(subscribeThreadTreeFrame(threadId, cursor), true)
+        .get(10, TimeUnit.SECONDS);
+    JsonNode resumedAck = MAPPER.readTree(resumedCollector.nextText());
+    assertEquals(threadId, resumedAck.path("resource").path("id").asText());
+    JsonNode delta = MAPPER.readTree(resumedCollector.nextText());
+    assertEquals("delta", delta.path("name").asText());
+    assertEquals(threadId, delta.path("resource").path("id").asText());
+    assertEquals(cursor, delta.path("data").path("fromCursor").asText());
+    assertTrue(delta.path("data").path("nodes").toString().contains("resumed tree"));
+    resumedSocket.sendClose(WebSocket.NORMAL_CLOSURE, "gap").get(10, TimeUnit.SECONDS);
+
+    FrameCollector gapCollector = new FrameCollector();
+    MuxWebSocketTestClient gapSocket = connect(gapCollector);
+    assertConnected(gapCollector);
+    gapSocket
+        .sendText(subscribeThreadTreeFrame(threadId, "0".repeat(64)), true)
+        .get(10, TimeUnit.SECONDS);
+    assertEquals(
+        threadId, MAPPER.readTree(gapCollector.nextText()).path("resource").path("id").asText());
+    JsonNode resync = MAPPER.readTree(gapCollector.nextText());
+    assertEquals("resync", resync.path("type").asText());
+    assertEquals(threadId, resync.path("resource").path("id").asText());
+    gapSocket
+        .sendText(
+            "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
+                + threadId
+                + "\"}}",
+            true)
+        .get(10, TimeUnit.SECONDS);
+    JsonNode recovered = MAPPER.readTree(gapCollector.nextText());
+    assertEquals("snapshot", recovered.path("name").asText());
+    assertEquals(threadId, recovered.path("resource").path("id").asText());
+    assertEquals(delta.path("cursor"), recovered.path("cursor"));
+    assertEquals("resumed tree", recovered.path("data").path("nodes").get(0).path("name").asText());
+    gapSocket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+  }
+
+  private static String subscribeThreadTreeFrame(String threadId, String cursor) {
+    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
+        + threadId
+        + "\"}"
+        + (cursor == null ? "" : ",\"afterTreeCursor\":\"" + cursor + "\"")
+        + "}";
+  }
+
+  @Test
   void subscribeExistingThreadAcknowledgesBeforeDurableCatchUp() throws Exception {
     // 走真实 HTTP 首载和 WS 续接，验证 ACK 先于权威 snapshot，而不是 Thread version 通知。
     HttpClient http = HttpClient.newHttpClient();

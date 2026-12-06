@@ -268,6 +268,9 @@ export class ApplicationEventManager {
     if (entry == null || entry.refs.size === 0) {
       return false
     }
+    if (entry.subscribedCursor == null) {
+      return this.sendSubscribe(entry)
+    }
     return this.connection.send({ type: 'refresh', resource })
   }
 
@@ -427,7 +430,7 @@ export class ApplicationEventManager {
     }
   }
 
-  private sendSubscribe(entry: SubscriptionEntry): void {
+  private sendSubscribe(entry: SubscriptionEntry): boolean {
     entry.subscribedCursor = null
     const candidates = [...entry.refs.keys()]
     const afterEntryId = entry.resource.kind === 'thread'
@@ -438,7 +441,7 @@ export class ApplicationEventManager {
       : undefined
     const validTreeVersion = afterTreeVersion != null && /^(0|[1-9][0-9]*)$/.test(afterTreeVersion)
       ? afterTreeVersion : undefined
-    this.connection.send({
+    return this.connection.send({
       type: 'subscribe',
       resource: entry.resource,
       ...(afterEntryId == null ? {} : { afterEntryId }),
@@ -510,7 +513,7 @@ export class ApplicationEventManager {
         return
       }
       if (message.resource.kind === 'thread-tree') entry.recoveringTree = false
-      if (message.code === 'SUBSCRIBE_FAILED' || message.code === 'RESOURCE_NOT_SUBSCRIBED') {
+      if (message.code === 'SUBSCRIBE_FAILED' || message.code === 'RESOURCE_NOT_SUBSCRIBED' || message.code === 'RESOURCE_NOT_FOUND') {
         entry.subscribedCursor = null
       }
       this.notifyListeners(entry, (listener) => {

@@ -27,7 +27,7 @@ import { TempAttachmentContext } from '@/features/thread/runtime/thread-panel/me
 import { bindTempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/workspace/pane-target'
-import { workspaceKeys } from '@/features/workspace/queries'
+import { workspaceTreeQuery } from '@/features/workspace/workspace-tree-query'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
 import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
 import type { ChatSpaceDTO, EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
@@ -139,10 +139,8 @@ function RootPane({
   const applicationEvents = useApplicationEvents()
   const { threadId, timeline, sessionId } = projection
   const placement = useQuery({
-    queryKey: [...workspaceKeys.tree(space.id), 'temp-placement'],
-    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/tree', { path: { spaceId: space.id } }, { signal }),
-    select: snapshot => snapshot.items?.find(item => item.harnessSessionId === sessionId) ?? null,
-    enabled: sessionId != null,
+    ...workspaceTreeQuery(space.id),
+    select: snapshot => sessionId == null ? null : snapshot.items.find(item => item.harnessSessionId === sessionId) ?? null,
   }).data
   const forkPlacement = placement?.environmentId && placement.cwd
     ? { environmentId: placement.environmentId, cwd: placement.cwd }

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { AccountProvider } from '@/features/account/AccountProvider'
 import { ThreadPaneRenderer } from '@/features/thread/workspace/ThreadPaneRenderer'
 import type { PaneRendererProps } from '@/features/workspace/pane-target'
+import { useWorkspaceRealtime } from '@/features/workspace/useWorkspaceRealtime'
 import { setLocale } from '@/shared/i18n'
 import '@/styles.css'
 import { LOCAL_COMPOSER_SPACE, LOCAL_COMPOSER_THREAD_ID } from './composer-local-fixtures'
@@ -21,13 +22,18 @@ const props: PaneRendererProps<{ kind: 'thread'; threadId: string }> = {
 }
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
+export function WorkspaceThread() {
+  useWorkspaceRealtime(LOCAL_COMPOSER_SPACE.id)
+  return <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
+    <ThreadPaneRenderer {...props} />
+  </div>
+}
+
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
     <MemoryRouter>
       <AccountProvider>
-        <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
-          <ThreadPaneRenderer {...props} />
-        </div>
+        <WorkspaceThread />
       </AccountProvider>
     </MemoryRouter>
   </QueryClientProvider>,

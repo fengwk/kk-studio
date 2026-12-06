@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscription;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
@@ -41,6 +42,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
@@ -204,7 +206,11 @@ class ClientWebSocketHandlerTest {
         .thenAnswer(
             invocation -> {
               Collection<?> threadIds = invocation.getArgument(1);
-              return Collections.singletonMap((UUID) threadIds.iterator().next(), null);
+              UUID threadId = (UUID) threadIds.iterator().next();
+              return Collections.singletonMap(
+                  threadId,
+                  new HarnessVisibility.VisibleThread(
+                      new ThreadRoot(threadId, threadId, threadId, ThreadKind.USER), null));
             });
     when(chatSpaceAccess.isMember(any(), any())).thenReturn(true);
     when(chatSpaceAccess.visiblePlacement(any(), any(), any()))
@@ -594,6 +600,43 @@ class ClientWebSocketHandlerTest {
   }
 
   @Test
+  void visibleChildThreadUsesRootHintsAndProjectionButKeepsRequestedResourceId() throws Exception {
+    HarnessInvalidationChanges executionTree = mock(HarnessInvalidationChanges.class);
+    when(harnessChanges.executionTree()).thenReturn(executionTree);
+    when(executionTree.subscribe(any(), any())).thenReturn(subscribed(0L, () -> {}));
+    doReturn(
+            Collections.singletonMap(
+                THREAD,
+                new HarnessVisibility.VisibleThread(
+                    new ThreadRoot(THREAD, BASE, BASE, ThreadKind.SUBAGENT), null)))
+        .when(harnessVisibility)
+        .visibleThreads(any(), any());
+    var root = treeNode("root");
+    root.setThreadId(BASE.toString());
+    var child = treeNode("child");
+    child.setParentThreadId(BASE.toString());
+    when(treeThreadService.getTree(any(StudioPrincipal.class), eq(BASE)))
+        .thenReturn(List.of(root, child));
+    connection = openEvents();
+
+    handleMessage(
+        null,
+        textMessage(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
+                + THREAD
+                + "\"}}"));
+
+    assertTrue(recorder.sent.get(0).contains("\"id\":\"" + THREAD + "\""));
+    recorder.complete(0);
+    JsonNode snapshot = JsonMapper.builder().build().readTree(recorder.sent.get(1));
+    assertEquals(THREAD.toString(), snapshot.path("resource").path("id").asText());
+    assertEquals(
+        BASE.toString(), snapshot.path("data").path("nodes").get(0).path("threadId").asText());
+    verify(executionTree).subscribe(eq(BASE), any());
+    verify(treeThreadService).getTree(any(StudioPrincipal.class), eq(BASE));
+  }
+
+  @Test
   void threadTreeBaselineFailureIsReportedWithoutResync() throws Exception {
     HarnessInvalidationChanges executionTree = mock(HarnessInvalidationChanges.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);
@@ -759,7 +802,7 @@ class ClientWebSocketHandlerTest {
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(58));
     handleMessage(null, textMessage("{\"type\":\"refresh\",\"resource\":" + tree + "}"));
 
-    verify(hub, never()).requestThreadTreeSnapshot(THREAD_TREE_KEY);
+    verify(hub, never()).requestThreadTreeSnapshot(any());
     verify(releaseTree).close();
     verify(releaseCanvas, never()).close();
     assertEquals(
@@ -813,7 +856,7 @@ class ClientWebSocketHandlerTest {
                 + THREAD
                 + "\"}}"));
 
-    verify(hub, times(2)).requestThreadTreeSnapshot(THREAD_TREE_KEY);
+    verify(hub, times(2)).requestThreadTreeSnapshot(any());
     verify(executionTree).subscribe(any(), any());
     assertEquals(4, recorder.sent.size());
     assertTrue(recorder.sent.get(3).contains("\"name\":\"snapshot\""));

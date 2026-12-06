@@ -130,7 +130,12 @@ class ApplicationEventHubTest {
 
     consumer.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
     consumer.get().accept(new HarnessInvalidationChanges.Event.Resync());
-    assertTrue(hub.requestThreadTreeSnapshot(THREAD_TREE_KEY));
+    List<Signal> otherPane = new ArrayList<>();
+    Subscription other = hub.subscribe(THREAD_TREE_KEY, otherPane::add);
+    other.activate();
+    assertTrue(hub.requestThreadTreeSnapshot(subscription));
+    assertTrue(otherPane.isEmpty());
+    other.close();
 
     assertEquals(
         List.of(

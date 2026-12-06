@@ -124,7 +124,19 @@ test('renders the active Local turn and forks a completed turn to another space'
 
   await routeApplicationEvents(page, (frame, send) => {
     if (frame.type !== 'subscribe' || frame.resource == null) return
-    send({ type: 'subscribed', resource: frame.resource, cursor: '0' })
+    const resource = frame.resource as { kind?: string; id?: string }
+    if (resource.kind === 'chat-space-tree' && resource.id === SOURCE_SPACE_ID) {
+      send({ type: 'subscribed', resource, cursor: threadTree.treeVersion })
+      send({ type: 'event', resource, name: 'snapshot', cursor: threadTree.treeVersion, data: threadTree })
+      return
+    }
+    if (resource.kind === 'thread-tree' && resource.id === THREAD_ID) {
+      const cursor = 'a'.repeat(64)
+      send({ type: 'subscribed', resource, cursor })
+      send({ type: 'event', resource, name: 'snapshot', cursor, data: { nodes: LOCAL_COMPOSER_THREAD_TREE } })
+      return
+    }
+    send({ type: 'subscribed', resource, cursor: '0' })
     if (!sentRealtimeDelta && isThreadResource(frame.resource)) {
       sentRealtimeDelta = true
       send({
@@ -163,11 +175,6 @@ test('renders the active Local turn and forks a completed turn to another space'
       await route.fulfill({ json: environmentsBySpace[environmentMatch[1] ?? ''] ?? [] })
       return
     }
-    const spaceTreeMatch = pathname.match(/^\/api\/chat-spaces\/([^/]+)\/tree$/)
-    if (method === 'GET' && spaceTreeMatch && spaceTreeMatch[1] === SOURCE_SPACE_ID) {
-      await route.fulfill({ json: threadTree })
-      return
-    }
     if (method === 'GET' && pathname === '/api/harness/interactions') {
       await route.fulfill({ json: emptyInteractions })
       return
@@ -198,10 +205,6 @@ test('renders the active Local turn and forks a completed turn to another space'
     }
     if (method === 'GET' && pathname === `/api/harness/threads/${THREAD_ID}/compaction-availability`) {
       await route.fulfill({ json: { available: false, disabledReason: 'EXECUTION_UNSUPPORTED' } })
-      return
-    }
-    if (method === 'GET' && pathname === `/api/harness/threads/${THREAD_ID}/tree`) {
-      await route.fulfill({ json: LOCAL_COMPOSER_THREAD_TREE })
       return
     }
     if (method === 'POST' && pathname === `/api/harness/builtin/threads/${THREAD_ID}/stream-catchup`) {

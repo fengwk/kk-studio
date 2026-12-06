@@ -8,6 +8,7 @@ import { EnvironmentList } from '@/features/environment/ide/EnvironmentList'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
+import { ThreadPaneRenderer } from '@/features/thread/workspace'
 import { WorkspaceShell, type WorkspaceShellProps } from '@/features/workspace/WorkspaceShell'
 import type { PaneRendererProps, PaneRenderers, PaneTarget } from '@/features/workspace/pane-target'
 import { SpaceNameDialog } from '@/features/workspace/SpaceNameDialog'
@@ -25,7 +26,7 @@ function CanvasPane({ target }: PaneRendererProps<Extract<PaneTarget, { kind: 'c
   if (!user) return null
   return <CanvasWorkbench canvasId={target.canvasId} viewSlot={target.viewSlot} userId={user.id} />
 }
-const renderers: Partial<PaneRenderers> = { canvas: CanvasPane, vscode: VsCodePaneRenderer }
+const renderers: Partial<PaneRenderers> = { canvas: CanvasPane, vscode: VsCodePaneRenderer, thread: ThreadPaneRenderer }
 const account = (hasUnsentContent: boolean) => <AccountMenu hasUnsentContent={hasUnsentContent} />
 const pathToWorkspace = (id: string) => `/workspaces/${id}`
 

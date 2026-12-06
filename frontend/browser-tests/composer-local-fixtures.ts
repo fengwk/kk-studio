@@ -142,6 +142,9 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
 
 export const LOCAL_COMPOSER_THREAD_TREE: HarnessThreadTreeNodeDTO[] = [{
   threadId: LOCAL_COMPOSER_THREAD_ID,
+  headEntryId: '00000000-0000-4000-8000-000000000113',
+  version: '3',
+  currentActorId: null,
   kind: 'USER',
   parentThreadId: null,
   name: 'Local composer example',

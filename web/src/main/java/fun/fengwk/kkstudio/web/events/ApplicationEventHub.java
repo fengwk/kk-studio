@@ -438,8 +438,11 @@ final class ApplicationEventHub implements AutoCloseable {
     return true;
   }
 
-  boolean requestThreadTreeSnapshot(ResourceKey resource) {
-    if (resource.kind() != ResourceKind.THREAD_TREE) {
+  /** Re-establish the requesting tree subscription without refreshing other panes on the root. */
+  boolean requestThreadTreeSnapshot(Subscription subscription) {
+    ResourceKey resource = subscription.resource();
+    if (resource.kind() != ResourceKind.THREAD_TREE
+        || !(subscription instanceof ApplicationEventLocalSubscription local)) {
       return false;
     }
     ApplicationEventResourceState state = resources.get(resource);
@@ -447,11 +450,11 @@ final class ApplicationEventHub implements AutoCloseable {
       return false;
     }
     synchronized (state) {
-      if (state.retired || state.subscribers.isEmpty()) {
+      if (state.retired || !state.subscribers.contains(local)) {
         return false;
       }
     }
-    fanout(state, new Signal.ThreadTreeRefreshRequested());
+    local.deliver(new Signal.ThreadTreeRefreshRequested());
     return true;
   }
 
