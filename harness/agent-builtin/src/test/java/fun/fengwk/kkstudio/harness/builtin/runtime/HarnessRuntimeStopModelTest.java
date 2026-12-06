@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
+import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -58,6 +59,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -380,24 +382,28 @@ class HarnessRuntimeStopModelTest {
               UUID threadId = tx.nextId();
               UUID userId = tx.nextId();
               UUID modelId = tx.nextId();
+              var request = HarnessRuntimeTestSupport.tooledModelRequest(List.of("bash"));
+              var capabilities =
+                  new TurnCapabilities(
+                      request.subagentBindings(),
+                      new TurnMediaCapabilities(
+                          request.model().inputModalities(),
+                          request.providerType().mediaCapabilities().userModalities(),
+                          request.providerType().mediaCapabilities().toolResultModalities()),
+                      request.imageInputTier());
               tx.sessions().insert(HarnessRuntimeTestSupport.session(sessionId));
               tx.entries().insert(HarnessRuntimeTestSupport.rootEntry(rootId, sessionId));
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.turnStartEntry(
-                          turnId, sessionId, rootId, T5, threadId));
+                          turnId, sessionId, rootId, T5, threadId, capabilities));
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.userMessageEntry(userId, sessionId, turnId, T5));
               tx.threads().insert(HarnessRuntimeTestSupport.thread(threadId, sessionId, userId));
               ModelInvocation model =
                   HarnessRuntimeTestSupport.modelInvocationWithRequest(
-                      modelId,
-                      threadId,
-                      turnId,
-                      userId,
-                      HarnessRuntimeTestSupport.tooledModelRequest(List.of("bash")),
-                      T5);
+                      modelId, threadId, turnId, userId, request, T5);
               builtin(store, tx).insertModelInvocation(model);
               ModelInvocation running = model.markRunning(T5);
               builtin(store, tx).updateModelInvocation(running);

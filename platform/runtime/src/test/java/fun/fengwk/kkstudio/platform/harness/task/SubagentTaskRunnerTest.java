@@ -55,8 +55,10 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskAcceptance;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
@@ -148,7 +150,9 @@ class SubagentTaskRunnerTest {
     List<SubagentBinding> allowed =
         allowedSubagents.stream().map(name -> new SubagentBinding(name, name)).toList();
     when(turnStartEntry.payload()).thenReturn(turnStart);
-    when(turnStart.capabilities()).thenReturn(new TurnCapabilities(allowed));
+    when(turnStart.capabilities())
+        .thenReturn(
+            new TurnCapabilities(allowed, TurnMediaCapabilities.NONE, ImageInputTier.P1080));
     when(turnStart.identity())
         .thenReturn(
             new TurnIdentity(

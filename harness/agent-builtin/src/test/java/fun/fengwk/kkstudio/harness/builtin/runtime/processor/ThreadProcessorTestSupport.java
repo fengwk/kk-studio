@@ -57,6 +57,7 @@ import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessS
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -91,6 +92,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
@@ -238,6 +240,11 @@ public final class ThreadProcessorTestSupport {
 
   static OpenTurnBaseline seedOpenInputTurn(
       InMemoryBuiltinHarnessStore store, List<ToolBinding> toolBindings) {
+    return seedOpenInputTurn(store, threadId -> resolvedInputTurnStart(threadId, toolBindings));
+  }
+
+  static OpenTurnBaseline seedOpenInputTurn(
+      InMemoryBuiltinHarnessStore store, Function<UUID, TurnStartPayload> turnStart) {
     return store.transaction(
         tx -> {
           UUID sessionId = tx.nextId();
@@ -252,11 +259,7 @@ public final class ThreadProcessorTestSupport {
           tx.entries()
               .insert(
                   new Entry(
-                      turnStartEntryId,
-                      sessionId,
-                      rootEntryId,
-                      resolvedInputTurnStart(threadId, toolBindings),
-                      NOW));
+                      turnStartEntryId, sessionId, rootEntryId, turnStart.apply(threadId), NOW));
           tx.entries()
               .insert(
                   new Entry(
@@ -889,7 +892,7 @@ public final class ThreadProcessorTestSupport {
         MAX_OUTPUT_TOKENS,
         null,
         null,
-        new TurnCapabilities(List.of()));
+        new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080));
   }
 
   /** Resolver 成功后的 COMPACTION TurnStart：owner 为创建 Thread，contextWindow 已冻结。 */

@@ -185,6 +185,15 @@ class ModelRequestSpecJsonCodecTest {
         fieldNames);
   }
 
+  /** 请求重放必须读取原档位，缺失时不能替换为默认值。 */
+  @Test
+  void rejectsMissingFrozenImageInputTier() {
+    ObjectNode encoded = codec.encodeNode(environmentModelRequest());
+    encoded.remove("imageInputTier");
+    var error = assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(encoded));
+    assertTrue(error.getMessage().contains("imageInputTier"));
+  }
+
   /**
    * 测试意图：systemInstruction 是唯一的冻结系统指令，必须在 encode/decode 之间逐字保留；解码器若忽略该字段（回退为固定占位文本）， 重放的 invocation
    * 就会悄悄换成另一条系统指令。这里显式断言往返保真，而不只断言相等性经由同一 spec 构造。

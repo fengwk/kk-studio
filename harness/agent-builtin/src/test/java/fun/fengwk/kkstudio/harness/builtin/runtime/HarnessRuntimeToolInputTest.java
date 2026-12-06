@@ -58,6 +58,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.codec.HistoryPayloadMapper;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
@@ -585,7 +586,7 @@ class HarnessRuntimeToolInputTest {
     ToolInvocation acceptedTool =
         store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
     HistoryPayloadMapper mapper = new HistoryPayloadMapper();
-    MessagePayload payload = mapper.toolResultPayload(acceptedTool);
+    MessagePayload payload = mapper.toolResultPayload(acceptedTool, ImageInputTier.P1080);
 
     UUID newEntryId = TestIds.id(50);
     store.transaction(
@@ -894,7 +895,8 @@ class HarnessRuntimeToolInputTest {
   /** 按生产 mapper 物化 terminal 调用：追加 TOOL 结果 Entry、推进 head，并物理删除调用行。 */
   private void materializeTerminalTool(UUID threadId, UUID toolId, UUID entryId) {
     ToolInvocation terminal = store.transaction(tx -> tx.tools().find(toolId).orElseThrow());
-    MessagePayload payload = new HistoryPayloadMapper().toolResultPayload(terminal);
+    MessagePayload payload =
+        new HistoryPayloadMapper().toolResultPayload(terminal, ImageInputTier.P1080);
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();

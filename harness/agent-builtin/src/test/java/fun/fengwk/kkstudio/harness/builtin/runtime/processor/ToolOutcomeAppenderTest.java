@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.codec.HistoryPayloadMapper;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.driver.ToolOutcomeAppender;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
@@ -54,7 +55,7 @@ class ToolOutcomeAppenderTest {
 
       MessagePayload actual =
           assertInstanceOf(MessagePayload.class, entry(store, applied.headEntryId()).payload());
-      assertEquals(PAYLOAD_MAPPER.toolResultPayload(invocation), actual);
+      assertEquals(PAYLOAD_MAPPER.toolResultPayload(invocation, ImageInputTier.P1080), actual);
     }
   }
 

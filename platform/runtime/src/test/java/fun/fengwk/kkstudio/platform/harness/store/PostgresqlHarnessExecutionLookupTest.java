@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
@@ -37,6 +38,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Duration;
 import java.util.List;
@@ -209,7 +211,7 @@ class PostgresqlHarnessExecutionLookupTest {
             StoreTestSupport.MAX_OUTPUT_TOKENS,
             null,
             null,
-            new TurnCapabilities(List.of()),
+            new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080),
             identity);
     var now = StoreTestSupport.T1;
     var call = new ToolCall(toolCallId, "shell", "{}");

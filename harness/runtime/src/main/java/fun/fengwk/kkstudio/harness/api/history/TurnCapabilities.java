@@ -18,16 +18,6 @@ public record TurnCapabilities(
     TurnMediaCapabilities mediaCapabilities,
     ImageInputTier imageInputTier) {
 
-  public TurnCapabilities(List<SubagentBinding> subagentBindings) {
-    this(subagentBindings, TurnMediaCapabilities.NONE, ImageInputTier.P1080);
-  }
-
-  /** Older callers freeze the historical host-read default until a model call records its tier. */
-  public TurnCapabilities(
-      List<SubagentBinding> subagentBindings, TurnMediaCapabilities mediaCapabilities) {
-    this(subagentBindings, mediaCapabilities, ImageInputTier.P1080);
-  }
-
   public TurnCapabilities {
     subagentBindings = List.copyOf(Objects.requireNonNull(subagentBindings, "subagentBindings"));
     mediaCapabilities = Objects.requireNonNull(mediaCapabilities, "mediaCapabilities");

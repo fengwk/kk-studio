@@ -28,15 +28,14 @@ import java.util.Set;
 /**
  * TURN_START 的嵌套值形态：turn capabilities、media modalities 与 compaction start。
  *
- * <p>由 {@link HistoryEntryPayloadJsonCodec} 组合使用；字段集合、写入顺序与拒绝条件保持原样。
+ * <p>由 {@link HistoryEntryPayloadJsonCodec} 组合使用。非空的 capabilities 必须包含已冻结的图片档位。
  */
 final class HistoryTurnStartJsonCodec {
 
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private static final Set<String> TURN_CAPABILITIES_FIELDS =
-      orderedSet("subagentBindings", "mediaCapabilities");
-  private static final Set<String> TURN_CAPABILITIES_OPTIONAL = orderedSet("imageInputTier");
+      orderedSet("subagentBindings", "mediaCapabilities", "imageInputTier");
   private static final Set<String> SUBAGENT_BINDING_FIELDS = orderedSet("name", "description");
   private static final Set<String> TURN_MEDIA_CAPABILITIES_FIELDS =
       orderedSet("inputModalities", "userModalities", "toolResultModalities");
@@ -80,8 +79,7 @@ final class HistoryTurnStartJsonCodec {
 
   static TurnCapabilities decodeTurnCapabilities(JsonNode value) {
     ObjectNode node = object(value, "TURN_START.capabilities");
-    JsonCodecSupport.requireFields(
-        node, TURN_CAPABILITIES_FIELDS, TURN_CAPABILITIES_OPTIONAL, "TURN_START.capabilities");
+    JsonCodecSupport.requireFields(node, TURN_CAPABILITIES_FIELDS, "TURN_START.capabilities");
     ArrayNode subagentValues =
         array(node.get("subagentBindings"), "TURN_START.capabilities.subagentBindings");
     List<SubagentBinding> subagentBindings = new ArrayList<>(subagentValues.size());
@@ -95,10 +93,8 @@ final class HistoryTurnStartJsonCodec {
               HistoryValueCodecs.text(subagent, "description")));
     }
     ImageInputTier imageInputTier =
-        node.has("imageInputTier")
-            ? ImageInputTier.fromWireName(
-                HistoryValueCodecs.requiredText(node, "imageInputTier", "TURN_START.capabilities"))
-            : ImageInputTier.P1080;
+        ImageInputTier.fromWireName(
+            HistoryValueCodecs.requiredText(node, "imageInputTier", "TURN_START.capabilities"));
     return new TurnCapabilities(
         subagentBindings,
         decodeTurnMediaCapabilities(node.get("mediaCapabilities")),

@@ -315,7 +315,7 @@ SQL 校验引用、唯一性、枚举和 JSON 容器，Java 值类型与 codec �
 回合原因有 `INPUT`、`CONTINUATION`、`COMPACTION`、`COMPACTION_BRANCH_INPUT`、`COMPACTION_BRANCH_CONTINUATION` 和 `STOP`。一条路径同一时刻最多一个开放回合，普通回合最多一个 Assistant 结果。工具结果归属同一回合，并按 Assistant 的声明顺序写入。`SYSTEM`、`SETTINGS`、`FORK` 和 `NATIVE_COMPACTION` 位于回合之间。回合文法和完整 JSON 契约分别由 [TurnPathValidator](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnPathValidator.java) 和 [Entry payload codec](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/codec/HistoryEntryPayloadJsonCodec.java) 维护。
 
 - **设置与放置**：`BranchSettings` 是 `{agentName, execution}`；`execution` 是 `{driver, settings}`，Builtin 的 `settings` 包含 `modelName` 与 `variant`，`variant=null` 表示未指定。Driver 在 Thread 创建时固定。Environment 与 cwd 属于 ChatSpace 放置并作为每回合的 placement 传入，不是 `BranchSettings` 字段；回合接受时冻结该放置。YOLO 保存在 Thread 的运行控制字段。
-- **能力**：`capabilities` 冻结 `subagentBindings` 和 `mediaCapabilities`；`compaction` 在压缩回合保存 `trigger`、`execution`、`outputBudget`、`cutEntryId`、`childThreadId`、`joinInvocationId`。`executedSelection` 记录实际采用的执行配置覆盖项。
+- **能力**：`capabilities` 冻结 `subagentBindings`、`mediaCapabilities` 和必填的 `imageInputTier`。未冻结能力的回合可保存 `capabilities=null`，但工具执行及其终态结果投影必须读取原回合冻结的能力。`compaction` 在压缩回合保存 `trigger`、`execution`、`outputBudget`、`cutEntryId`、`childThreadId`、`joinInvocationId`。`executedSelection` 记录实际采用的执行配置覆盖项。
 - **消息**：`contents` 是有序的带 `type` 的内容块，包括 `text`、`thinking`、`redacted_thinking`、`json`、`tool_call`、`tool_result`、`resource`。接受阶段将上传 ID 解析成持久 Resource，历史保存该引用。Tool 结果 metadata 记录 `assistantEntryId`、`toolCallId`、`callIndex`、`status`、`synthetic`、`reason`、`inputReceipt`、`invocationId`、`toolName`，用于调用行删除后的回溯和重放核对。
 
 ### Command、Invocation 与模型配置
@@ -334,7 +334,7 @@ SQL 校验引用、唯一性、枚举和 JSON 容器，Java 值类型与 codec �
 
 | JSON 列 | 保存内容 |
 | --- | --- |
-| [`request_spec`](../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/store/ModelRequestSpecJsonCodec.java) | `providerType`、`model`、`variant`、`outputTokens`、`systemInstruction`、`systemSections`、`toolBindings`、`subagentBindings`、可选 `groupExecution` |
+| [`request_spec`](../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/store/ModelRequestSpecJsonCodec.java) | `providerType`、`model`、`variant`、`outputTokens`、`systemInstruction`、`systemSections`、`toolBindings`、`subagentBindings`、`imageInputTier`、可选 `groupExecution` |
 | `stream_checkpoint` | `attempt`、`sequence`、累计 `text` 和 `thinking` |
 | `failed_attempts` | 失败尝试、最后的输出进度、模型、错误、时间和重试时间 |
 | `group_execution` | `groupName`、`groupVersion`、`memberIndex`、`memberAttempts` |

@@ -51,10 +51,11 @@ public final class ToolOutcomeQuery {
       if (start == null) {
         return Optional.empty();
       }
-      ImageInputTier imageInputTier =
-          start.capabilities() == null
-              ? ImageInputTier.P1080
-              : start.capabilities().imageInputTier();
+      if (start.capabilities() == null) {
+        throw new IllegalStateException(
+            "tool invocation " + invocation.id() + " has no frozen turn capabilities");
+      }
+      ImageInputTier imageInputTier = start.capabilities().imageInputTier();
       return Optional.of(
           fromPayload(
               thread.id(), PAYLOAD_MAPPER.toolResultPayload(invocation, imageInputTier), null));

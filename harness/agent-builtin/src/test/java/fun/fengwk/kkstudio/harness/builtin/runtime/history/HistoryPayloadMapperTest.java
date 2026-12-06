@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.harness.builtin.history.BuiltinHistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.codec.HistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -324,7 +325,7 @@ class HistoryPayloadMapperTest {
                 List.of(new TextResultContent("plain"), new JsonResultContent("{\"a\":1}")),
                 false,
                 "{}"));
-    MessagePayload payload = MAPPER.toolResultPayload(invocation);
+    MessagePayload payload = MAPPER.toolResultPayload(invocation, ImageInputTier.P1080);
     ToolResultMessageContent result =
         (ToolResultMessageContent) payload.message().contents().get(0);
     assertFalse(result.error());
@@ -360,7 +361,7 @@ class HistoryPayloadMapperTest {
             new ToolResult(
                 "call-1", List.of(new TextResultContent(shortText)), false, detailsJson));
 
-    MessagePayload payload = MAPPER.toolResultPayload(invocation);
+    MessagePayload payload = MAPPER.toolResultPayload(invocation, ImageInputTier.P1080);
     ToolResultMessageContent result =
         (ToolResultMessageContent) payload.message().contents().get(0);
 
@@ -387,7 +388,7 @@ class HistoryPayloadMapperTest {
                 List.of(new ResourceResultContent(resource, "complete preview")),
                 false,
                 "{}"));
-    MessagePayload payload = MAPPER.toolResultPayload(invocation);
+    MessagePayload payload = MAPPER.toolResultPayload(invocation, ImageInputTier.P1080);
     ToolResultMessageContent result =
         (ToolResultMessageContent) payload.message().contents().getFirst();
     ResourceMessageContent mapped = (ResourceMessageContent) result.contents().getFirst();
@@ -420,7 +421,7 @@ class HistoryPayloadMapperTest {
     ToolInvocation invocation =
         succeededInvocation(
             new ToolResult("call-1", List.of(new TextResultContent("")), false, "{}"));
-    MessagePayload payload = MAPPER.toolResultPayload(invocation);
+    MessagePayload payload = MAPPER.toolResultPayload(invocation, ImageInputTier.P1080);
     ToolResultMessageContent result =
         (ToolResultMessageContent) payload.message().contents().get(0);
     assertEquals(1, result.contents().size());
@@ -436,7 +437,7 @@ class HistoryPayloadMapperTest {
             ToolInvocationStatus.UNKNOWN)) {
       ToolInvocation invocation =
           terminalInvocation(status, new ToolInvocationError("KIND_X", "boom"));
-      MessagePayload payload = MAPPER.toolResultPayload(invocation);
+      MessagePayload payload = MAPPER.toolResultPayload(invocation, ImageInputTier.P1080);
       ToolResultMessageContent result =
           (ToolResultMessageContent) payload.message().contents().get(0);
       assertTrue(result.error());
@@ -462,7 +463,7 @@ class HistoryPayloadMapperTest {
   void toolResultPayloadSucceededWithEmptyContentsFallsBackToEmptyText() {
     ToolInvocation invocation =
         succeededInvocation(new ToolResult("call-1", List.of(), false, "{}"));
-    MessagePayload payload = MAPPER.toolResultPayload(invocation);
+    MessagePayload payload = MAPPER.toolResultPayload(invocation, ImageInputTier.P1080);
     ToolResultMessageContent result =
         (ToolResultMessageContent) payload.message().contents().get(0);
     assertEquals(1, result.contents().size());
@@ -474,7 +475,7 @@ class HistoryPayloadMapperTest {
     ToolInvocation invocation =
         succeededInvocation(
             new ToolResult("call-1", List.of(new TextResultContent("boom")), true, "{}"));
-    MessagePayload payload = MAPPER.toolResultPayload(invocation);
+    MessagePayload payload = MAPPER.toolResultPayload(invocation, ImageInputTier.P1080);
     ToolResultMessageContent result =
         (ToolResultMessageContent) payload.message().contents().get(0);
     assertTrue(result.error());
@@ -510,7 +511,9 @@ class HistoryPayloadMapperTest {
             null,
             NOW,
             NOW);
-    assertThrows(IllegalArgumentException.class, () -> MAPPER.toolResultPayload(ready));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> MAPPER.toolResultPayload(ready, ImageInputTier.P1080));
   }
 
   @Test
@@ -552,7 +555,7 @@ class HistoryPayloadMapperTest {
             new ToolInvocationError("UNKNOWN_TOOL", "unknown tool: undeclared"),
             NOW,
             NOW);
-    MessagePayload payload = MAPPER.toolResultPayload(invocation);
+    MessagePayload payload = MAPPER.toolResultPayload(invocation, ImageInputTier.P1080);
     assertNull(payload.toolResultMetadata().toolName());
     ToolResultMessageContent result =
         (ToolResultMessageContent) payload.message().contents().get(0);
@@ -585,7 +588,7 @@ class HistoryPayloadMapperTest {
             NOW,
             receipt);
 
-    MessagePayload payload = MAPPER.toolResultPayload(answered);
+    MessagePayload payload = MAPPER.toolResultPayload(answered, ImageInputTier.P1080);
 
     assertEquals(receipt, payload.toolResultMetadata().inputReceipt());
     assertEquals(ToolResultStatus.SUCCEEDED, payload.toolResultMetadata().status());
@@ -596,7 +599,8 @@ class HistoryPayloadMapperTest {
     assertNull(
         MAPPER
             .toolResultPayload(
-                succeededInvocation(new ToolResult("call-1", List.of(), false, "{}")))
+                succeededInvocation(new ToolResult("call-1", List.of(), false, "{}")),
+                ImageInputTier.P1080)
             .toolResultMetadata()
             .inputReceipt());
     assertNull(

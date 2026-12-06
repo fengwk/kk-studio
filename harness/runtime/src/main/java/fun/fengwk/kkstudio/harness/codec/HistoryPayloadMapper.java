@@ -55,13 +55,9 @@ public final class HistoryPayloadMapper {
   /**
    * terminal ToolInvocation 的 TOOL MESSAGE payload：SUCCEEDED 映射稳定的 Text/JSON/Resource 内容（Resource
    * 必须是 Session 已持有的 {@code resource://} 引用）；空结果回退空 text。FAILED / CANCELLED / UNKNOWN 使用 error
-   * message + codec 详情且 error=true。metadata 精确映射 invocation terminal status。
+   * message + codec 详情且 error=true。metadata 精确映射 invocation terminal status。Builtin host read
+   * 使用发起调用的回合冻结档位。
    */
-  public MessagePayload toolResultPayload(ToolInvocation invocation) {
-    return toolResultPayload(invocation, ImageInputTier.P1080);
-  }
-
-  /** Builtin host reads keep the tier frozen on the model call that requested them. */
   public MessagePayload toolResultPayload(
       ToolInvocation invocation, ImageInputTier imageInputTier) {
     Objects.requireNonNull(imageInputTier, "imageInputTier");

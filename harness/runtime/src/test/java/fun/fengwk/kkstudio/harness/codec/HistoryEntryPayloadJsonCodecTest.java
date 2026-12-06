@@ -642,6 +642,15 @@ class HistoryEntryPayloadJsonCodecTest {
     assertFalse(encoded.contains("toolBindings"));
     assertTrue(encoded.contains("\"imageInputTier\":\"720P\""));
     assertEquals(payload, CODEC.decode(EntryType.TURN_START, encoded));
+
+    // 非空能力对象缺少冻结档位时不能解码成 1080P。
+    var error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                CODEC.decode(
+                    EntryType.TURN_START, encoded.replace(",\"imageInputTier\":\"720P\"", "")));
+    assertTrue(error.getMessage().contains("imageInputTier"));
   }
 
   /** 模型回退的 turn 记录实际调用的型号；settings 保持 Thread 自己的设置。 */
