@@ -25,7 +25,7 @@ import { parseArgs } from 'node:util'
 
 const EXPECTED_SERVICE_NETWORKS = {
   postgres: ['node-a-db', 'node-b-db'],
-  minio: ['node-a-db', 'node-b-db'],
+  minio: ['node-a-db', 'node-b-db', 'minio-ingress'],
   'http-mock': ['node-a-db', 'node-b-db'],
   'minio-init': ['node-a-db'],
   'workspace-init': ['daemon-a'],
@@ -46,6 +46,7 @@ const EXPECTED_NETWORKS = [
   'daemon-c',
   'app-ingress-a',
   'app-ingress-b',
+  'minio-ingress',
 ]
 const EXPECTED_HOST_PORTS = {
   postgres: ['15433'],
@@ -131,6 +132,10 @@ export function validate(config) {
     if (!sameSet(actual, expected)) {
       throw new TopologyError(`${service} host ports ${sortedList(actual)} != ${sortedList(expected)}`)
     }
+  }
+
+  if (config.networks['minio-ingress'].internal || services.minio.ports[0]?.host_ip !== '127.0.0.1') {
+    throw new TopologyError('MinIO requires non-internal ingress with a loopback-only host port')
   }
 
   for (const service of ['app-a', 'app-b']) {

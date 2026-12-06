@@ -69,6 +69,8 @@ services:
     networks:
       - node-a-db
       - node-b-db
+      # Docker cannot publish a port for a service on only internal networks.
+      - minio-ingress
 
   # 一次性 bucket 初始化：创建私有 bucket 后成功退出。没有 healthcheck；消费者用
   # `service_completed_successfully` 等待它，也只有该条件能让 `up --wait` 接受已退出容器。
@@ -338,4 +340,6 @@ networks:
   app-ingress-a:
     driver: bridge
   app-ingress-b:
+    driver: bridge
+  minio-ingress:
     driver: bridge

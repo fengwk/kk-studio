@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { cid } from '../../e2e/lib/http.mjs'
-import { branchSettingsOf } from '../../e2e/lib/harness.mjs'
+import { assertChatSpaceSessionPlacement, branchSettingsOf } from '../../e2e/lib/harness.mjs'
 import { MODELS, TOOL_NAMES, VARIANT } from '../matrix.mjs'
 import {
   assertThreadSettings,
@@ -45,6 +45,8 @@ test('run-agent-matrix creates a named Chat Space and submits an idempotent, exp
   const sessionId = cid()
   const threadId = cid()
   const initialCommandId = cid()
+  const testCase = { ...fakeCase(fakeModel()), id: 'fixture-case', casePath: '/workspace/cases/fixture-case' }
+  let storedCwd = testCase.casePath
   const calls = []
   const ctx = {
     async call(method, requestPath, body, timeoutMs, headers) {
@@ -55,10 +57,12 @@ test('run-agent-matrix creates a named Chat Space and submits an idempotent, exp
       if (method === 'POST' && requestPath === `/api/chat-spaces/${spaceId}/sessions`) {
         return { status: 200, json: { sessionId, threadId, treeVersion: '1', initialCommandId } }
       }
+      if (method === 'GET' && requestPath === `/api/chat-spaces/${spaceId}/tree`) {
+        return { status: 200, json: { groups: [], items: [{ harnessSessionId: sessionId, environmentId, cwd: storedCwd }] } }
+      }
       throw new Error(`unexpected request: ${method} ${requestPath}`)
     },
   }
-  const testCase = { ...fakeCase(fakeModel()), id: 'fixture-case', casePath: '/workspace/cases/fixture-case' }
   const agent = { id: agentId, name: 'reliability-probe' }
   const space = await createReliabilitySpace(ctx, testCase)
   const receipt = await createReliabilitySession(ctx, {
@@ -71,9 +75,12 @@ test('run-agent-matrix creates a named Chat Space and submits an idempotent, exp
 
   assert.equal(space.id, spaceId)
   assert.equal(receipt.initialCommandId, initialCommandId)
+  const placement = { environmentId, cwd: testCase.casePath }
+  await assertChatSpaceSessionPlacement(ctx, spaceId, receipt.sessionId, placement)
   assert.deepEqual(calls.map(({ method, requestPath }) => [method, requestPath]), [
     ['POST', '/api/chat-spaces'],
     ['POST', `/api/chat-spaces/${spaceId}/sessions`],
+    ['GET', `/api/chat-spaces/${spaceId}/tree`],
   ])
   assert.match(calls[0].body.title, /^reliability-fixture-case-[0-9a-f]{8}$/)
   assert.deepEqual(Object.keys(calls[0].body), ['title'])
@@ -87,6 +94,11 @@ test('run-agent-matrix creates a named Chat Space and submits an idempotent, exp
     contents: [{ type: 'TEXT', text: 'repair this case' }],
   })
   assert.match(calls[1].headers['Idempotency-Key'], /^[0-9a-f-]{36}$/)
+  storedCwd = '/workspace/wrong'
+  await assert.rejects(
+    assertChatSpaceSessionPlacement(ctx, spaceId, receipt.sessionId, placement),
+    /placement mismatch/,
+  )
 })
 
 test('run-agent-matrix contract: accepted snapshot assertions enforce the canonical envelope', () => {

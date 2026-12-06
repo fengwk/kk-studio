@@ -216,11 +216,11 @@ function topology(overrides = {}) {
   const port = (published, host_ip = '127.0.0.1') => ({ ports: [{ published, host_ip }] })
   return {
     networks: Object.fromEntries(
-      ['node-a-db', 'node-b-db', 'daemon-a', 'daemon-b', 'daemon-c', 'app-ingress-a', 'app-ingress-b'].map((name) => [name, {}]),
+      ['node-a-db', 'node-b-db', 'daemon-a', 'daemon-b', 'daemon-c', 'app-ingress-a', 'app-ingress-b', 'minio-ingress'].map((name) => [name, {}]),
     ),
     services: {
       postgres: service(['node-a-db', 'node-b-db'], port(15433)),
-      minio: service(['node-a-db', 'node-b-db'], port(19001)),
+      minio: service(['node-a-db', 'node-b-db', 'minio-ingress'], port(19001)),
       'http-mock': service(['node-a-db', 'node-b-db'], port(18090)),
       'minio-init': service(['node-a-db']),
       'workspace-init': service(['daemon-a']),
@@ -263,6 +263,15 @@ test('test intent: daemon-a accepts only the exact read-only CLI test bind mount
   const extraMount = topology()
   extraMount.services['daemon-a'].volumes.push({ type: 'bind', source: cliMount.source, target: '/unexpected', read_only: true })
   assert.throws(() => validate(extraMount), /daemon-a has an invalid/)
+})
+
+test('MinIO ingress must publish only to loopback and cannot be internal', () => {
+  const internal = topology()
+  internal.networks['minio-ingress'].internal = true
+  assert.throws(() => validate(internal), /MinIO requires non-internal ingress/)
+  const exposed = topology()
+  exposed.services.minio.ports[0].host_ip = '0.0.0.0'
+  assert.throws(() => validate(exposed), /loopback-only/)
 })
 
 test('test intent: an unexpected host port is rejected', () => {

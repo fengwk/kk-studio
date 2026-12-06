@@ -949,12 +949,13 @@ export async function runComposerMatrix(ui) {
     ...ui,
     createWorkspaceDurableHistoryFixture,
     createWorkspaceHoldingQueueFixture,
+    createTwoWorkspaceHoldingFixture,
   })
 }
 
 async function createWorkspaceHoldingQueueFixture(
   apiCtx,
-  { title, historicalMessage, queuedMessages = [] },
+  { title, historicalMessage, queuedMessages = [], idle = false },
 ) {
   const suffix = cid().slice(0, 8)
   const mock = new HoldingOpenAiMock()
@@ -966,8 +967,11 @@ async function createWorkspaceHoldingQueueFixture(
     mock,
     model: null,
     provider: null,
+    placement: null,
     sessionId: null,
+    sessionIds: [],
     threadId: null,
+    threadIds: [],
   }
   try {
     await mock.start()
@@ -1039,6 +1043,7 @@ async function createWorkspaceHoldingQueueFixture(
     state.agent = agentResponse.json
 
     const placement = await resolveSessionPlacement(apiCtx)
+    state.placement = placement
     state.space = await createChatSpace(apiCtx, { title })
     const created = await createChatSpaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
@@ -1050,42 +1055,46 @@ async function createWorkspaceHoldingQueueFixture(
     })
     state.threadId = String(created.threadId)
     state.sessionId = String(created.sessionId)
+    state.threadIds.push(state.threadId)
+    state.sessionIds.push(state.sessionId)
 
-    // Start the fixture's first turn only after the controlled Provider observer is armed.
-    const initialHead = await getThreadSnapshot(apiCtx, state.threadId)
-    const bootstrapHold = mock.waitForRequest(state.bootstrapMessage)
-    await submitTurn(apiCtx, state.threadId, {
-      idempotencyKey: cid(),
-      expectedHeadEntryId: initialHead.thread.headEntryId,
-      agentId: state.agent.id,
-      contents: [{ type: 'TEXT', text: state.bootstrapMessage }],
-    })
-    mock.release(await bootstrapHold, `Bootstrap reply ${suffix}`)
-    await waitForQuiescentThread(apiCtx, state.threadId, {
-      timeoutMs: 60_000,
-      intervalMs: 100,
-    })
+    if (!idle) {
+      // Start the fixture's first turn only after the controlled Provider observer is armed.
+      const initialHead = await getThreadSnapshot(apiCtx, state.threadId)
+      const bootstrapHold = mock.waitForRequest(state.bootstrapMessage)
+      await submitTurn(apiCtx, state.threadId, {
+        idempotencyKey: cid(),
+        expectedHeadEntryId: initialHead.thread.headEntryId,
+        agentId: state.agent.id,
+        contents: [{ type: 'TEXT', text: state.bootstrapMessage }],
+      })
+      mock.release(await bootstrapHold, `Bootstrap reply ${suffix}`)
+      await waitForQuiescentThread(apiCtx, state.threadId, {
+        timeoutMs: 60_000,
+        intervalMs: 100,
+      })
 
-    const idle = await getThreadSnapshot(apiCtx, state.threadId)
-    const historicalHold = mock.waitForRequest(historicalMessage)
-    const historicalTurn = await submitTurn(apiCtx, state.threadId, {
-      idempotencyKey: cid(),
-      expectedHeadEntryId: idle.thread.headEntryId,
-      agentId: state.agent.id,
-      contents: [{ type: 'TEXT', text: historicalMessage }],
-    })
-    await historicalHold
+      const idleSnapshot = await getThreadSnapshot(apiCtx, state.threadId)
+      const historicalHold = mock.waitForRequest(historicalMessage)
+      const historicalTurn = await submitTurn(apiCtx, state.threadId, {
+        idempotencyKey: cid(),
+        expectedHeadEntryId: idleSnapshot.thread.headEntryId,
+        agentId: state.agent.id,
+        contents: [{ type: 'TEXT', text: historicalMessage }],
+      })
+      await historicalHold
 
-    if (queuedMessages.length > 0) {
-      await waitForWorkspaceActiveModel(apiCtx, state.threadId)
-      for (const message of queuedMessages) {
-        await submitTurn(apiCtx, state.threadId, {
-          idempotencyKey: cid(),
-          turnId: historicalTurn.turnId,
-          contents: [{ type: 'TEXT', text: message }],
-        })
+      if (queuedMessages.length > 0) {
+        await waitForWorkspaceActiveModel(apiCtx, state.threadId)
+        for (const message of queuedMessages) {
+          await submitTurn(apiCtx, state.threadId, {
+            idempotencyKey: cid(),
+            turnId: historicalTurn.turnId,
+            contents: [{ type: 'TEXT', text: message }],
+          })
+        }
+        await waitForWorkspaceQueuedMessages(apiCtx, state.threadId, queuedMessages.length)
       }
-      await waitForWorkspaceQueuedMessages(apiCtx, state.threadId, queuedMessages.length)
     }
     return {
       ...state,
@@ -1093,6 +1102,48 @@ async function createWorkspaceHoldingQueueFixture(
     }
   } catch (error) {
     await cleanupWorkspaceFixtureState(state).catch(() => undefined)
+    throw error
+  }
+}
+
+async function createTwoWorkspaceHoldingFixture(apiCtx, { title, firstMessage, secondMessage }) {
+  let fixture = null
+  try {
+    fixture = await createWorkspaceHoldingQueueFixture(apiCtx, {
+      title,
+      historicalMessage: null,
+      idle: true,
+    })
+    const second = await createChatSpaceSession(apiCtx, fixture.space.id, {
+      idempotencyKey: cid(),
+      title: secondMessage,
+      environmentId: fixture.placement.environmentId,
+      cwd: fixture.placement.cwd,
+      agentId: fixture.agent.id,
+      contents: null,
+    })
+    fixture.secondSessionId = String(second.sessionId)
+    fixture.secondThreadId = String(second.threadId)
+    fixture.sessionIds.push(fixture.secondSessionId)
+    fixture.threadIds.push(fixture.secondThreadId)
+
+    const startHeldTurn = async (threadId, message) => {
+      const snapshot = await getThreadSnapshot(apiCtx, threadId)
+      const heldRequest = fixture.mock.waitForRequest(message)
+      const receipt = await submitTurn(apiCtx, threadId, {
+        idempotencyKey: cid(),
+        expectedHeadEntryId: snapshot.thread.headEntryId,
+        agentId: fixture.agent.id,
+        contents: [{ type: 'TEXT', text: message }],
+      })
+      await heldRequest
+      return receipt.turnId
+    }
+    fixture.firstTurnId = await startHeldTurn(fixture.threadId, firstMessage)
+    fixture.secondTurnId = await startHeldTurn(fixture.secondThreadId, secondMessage)
+    return fixture
+  } catch (error) {
+    await fixture?.dispose().catch(() => undefined)
     throw error
   }
 }
@@ -1291,6 +1342,12 @@ class HoldingOpenAiMock {
     }
   }
 
+  requestDetails(response) {
+    const held = this.responses.get(response)
+    assert(held, 'held provider request is no longer available')
+    return held.body
+  }
+
   release(response, text) {
     const held = this.responses.get(response)
     assert(held && !response.destroyed && !response.writableEnded, 'model response is no longer held')
@@ -1341,7 +1398,7 @@ class HoldingOpenAiMock {
       Connection: 'keep-alive',
     })
     response.write(': hold\n\n')
-    this.responses.set(response, { model: body.model, userText })
+    this.responses.set(response, { model: body.model, userText, body })
     response.once('close', () => this.responses.delete(response))
     this.events.emit('held')
   }

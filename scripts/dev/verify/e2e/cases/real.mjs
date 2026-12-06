@@ -11,6 +11,7 @@ import {
 import {
   approveToolInvocation,
   archiveChatSpace,
+  assertChatSpaceSessionPlacement,
   canonicalUuid,
   createChatSpaceSession,
   createChatSpaceBranch,
@@ -1650,12 +1651,12 @@ registerCase({
       writeFileSync(fixturePath, fixtureContent)
       const environment = (await listEnvironments(ctx)).find((candidate) => candidate.name === ctx.daemonEnv)
       assert(environment, `daemon Environment ${ctx.daemonEnv} is missing`)
+      const placement = { environmentId: environment.id, cwd: envRoot }
       space = { id: await ctx.createSpace(`e2e-tool-space-${suffix}`) }
       const created = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
         title: `e2e-tool-space-${suffix}`,
-        environmentId: environment.id,
-        cwd: '/',
+        ...placement,
         agentId: toolAgent.id,
         contents: [{
           type: 'TEXT',
@@ -1665,11 +1666,8 @@ registerCase({
       sessionId = created.sessionId
       tid = created.threadId
       const createdThread = await getThread(ctx, tid)
-      assert(
-        createdThread.branchSettings.environmentName === ctx.daemonEnv,
-        `ChatSpace Environment id must resolve to daemon name: ${safeDiagnosticJson(createdThread.branchSettings)}`,
-      )
-      assertExactFields(createdThread.branchSettings, ['agentName', 'execution', 'environmentName'], 'thread branchSettings')
+      assertExactFields(createdThread.branchSettings, ['agentName', 'execution'], 'thread branchSettings')
+      await assertChatSpaceSessionPlacement(ctx, space.id, sessionId, placement)
       let waiting = null
       let readInvocation = null
       let terminal = null
