@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
 
 import java.util.ArrayList;
@@ -145,7 +146,8 @@ public final class LocalAgentDriver implements AgentDriver {
             .setNativeAgent(settings.nativeAgent())
             .addAllLaunchArgs(settings.launchArgs())
             .setCwd(placement.cwd())
-            .setInput(input);
+            .setInput(input)
+            .addAllAllowedOperations(ControlProtocolValidator.EXECUTION_OPERATIONS);
     if (reuse) {
       plan.setNativeSessionId(previous.nativeSessionId()).setFreshSessionContext(reminder);
     }

@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.harness.api.ActiveToolExecution;
+import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
@@ -35,15 +35,15 @@ class HarnessExecutionLookup implements ExecutionLookup {
     var runtime = runtimes.getIfAvailable();
     return runtime == null
         ? Optional.empty()
-        : runtime.findActiveToolExecution(executionId).flatMap(this::authorize);
+        : runtime.findActiveExecution(executionId).flatMap(this::authorize);
   }
 
-  private Optional<Execution> authorize(ActiveToolExecution shell) {
-    var turn = shell.turn();
+  private Optional<Execution> authorize(ActiveExecution active) {
+    var turn = active.turn();
     var actor = turn.actorId();
-    var current = access.visiblePlacement(actor, ItemKind.SESSION, shell.sessionId()).orElse(null);
+    var current = access.visiblePlacement(actor, ItemKind.SESSION, active.sessionId()).orElse(null);
     var frozen = turn.placement();
-    UUID environment = shell.environmentId().value();
+    UUID environment = active.environmentId().value();
     if (current == null
         || frozen == null
         || !environment.equals(current.environmentId())
@@ -74,8 +74,8 @@ class HarnessExecutionLookup implements ExecutionLookup {
         new Execution(
             turn.turnId(),
             actor,
-            shell.sessionId(),
-            shell.rootThreadId(),
+            active.sessionId(),
+            active.rootThreadId(),
             current.spaceId(),
             environment,
             current.cwd()));

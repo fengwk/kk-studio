@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.harness.api.ActiveToolExecution;
+import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -66,7 +66,7 @@ class ExecutionOperationsTest {
     operations =
         new ExecutionOperations(
             lookup, List.of(new ExecutionEnvironmentList(directory, spaces, json)));
-    when(runtime.findActiveToolExecution(EXECUTION)).thenReturn(Optional.of(activeToolExecution()));
+    when(runtime.findActiveExecution(EXECUTION)).thenReturn(Optional.of(activeExecution()));
     when(access.visiblePlacement(ACTOR, ItemKind.SESSION, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)));
     when(access.canUseEnv(ACTOR, ENVIRONMENT, SPACE)).thenReturn(true);
@@ -84,7 +84,7 @@ class ExecutionOperationsTest {
 
     assertTrue(result.hasResultJson());
     assertEquals("{\"environments\":[]}", result.getResultJson());
-    verify(runtime).findActiveToolExecution(EXECUTION);
+    verify(runtime).findActiveExecution(EXECUTION);
 
     var wrongSource = operations.handle(EnvironmentId.parse(UUID.randomUUID().toString()), request);
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongSource.getErrorCode());
@@ -226,7 +226,7 @@ class ExecutionOperationsTest {
     assertFalse(result.hasErrorCode());
   }
 
-  private static ActiveToolExecution activeToolExecution() {
+  private static ActiveExecution activeExecution() {
     var settings = StoreTestSupport.branchSettings();
     var identity =
         new TurnIdentity(
@@ -242,7 +242,7 @@ class ExecutionOperationsTest {
                     new Qualification(
                         new Asset(AssetKind.ENVIRONMENT, ENVIRONMENT), ACTOR, Source.OWNED))),
             UUID.randomUUID());
-    return new ActiveToolExecution(
+    return new ActiveExecution(
         identity, SESSION, ROOT, EnvironmentId.parse(ENVIRONMENT.toString()));
   }
 

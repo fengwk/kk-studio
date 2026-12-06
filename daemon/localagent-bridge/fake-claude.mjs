@@ -1,8 +1,16 @@
 #!/usr/bin/env node
 // Test-only stream-json executable. No accounts, vendor binary, or provider.
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
+
+function writePrivateFile(file, contents) {
+  const temporaryFile = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporaryFile, contents, { mode: 0o600 });
+  chmodSync(temporaryFile, 0o600);
+  renameSync(temporaryFile, file);
+}
 
 if (process.argv[2] === '--version') {
   console.log('2.1.330 (Claude Code)');
@@ -14,6 +22,11 @@ if (process.argv[2] === '--version') {
   if (production) {
     assert.match(process.env.KK_IPC_ADDR, /^127\.0\.0\.1:\d+$/u);
     assert.match(sessionId ?? '', /^[0-9a-f-]{36}$/u);
+    const authorizationFile = `fixture-cli-auth-${sessionId}.json`;
+    writePrivateFile(
+      authorizationFile,
+      JSON.stringify({ address: process.env.KK_IPC_ADDR, handle: process.env.KK_EXECUTION_HANDLE }),
+    );
     if (resume) appendFileSync('fixture-resume-attempts', `${resume}\n`);
   } else {
     assert(args.includes('--resume=saved-session'));
@@ -52,6 +65,29 @@ if (process.argv[2] === '--version') {
       }
       if (production) {
         const input = message.message.content[0].text;
+        if (
+          !resume &&
+          existsSync('fixture-cli-operations.json') &&
+          !existsSync('fixture-cli-results.json')
+        ) {
+          const config = JSON.parse(readFileSync('fixture-cli-operations.json', 'utf8'));
+          const invoke = (...argv) => execFileSync('kk-cli', argv, { encoding: 'utf8' });
+          const results = {
+            spaceInspect: invoke('space', 'inspect'),
+            sessionHistory: invoke('session', 'history'),
+            environmentList: invoke('env', 'list'),
+            environmentExec: invoke(
+              'env', 'exec', '--env', config.targetEnvironment, '--workdir', config.targetWorkdir,
+              '--', 'sh', '-c', 'printf "fixture-remote-exec\\n"',
+            ),
+            environmentCopy: invoke(
+              'env', 'cp', '--from', config.sourceEnvironment, '--to', config.targetEnvironment,
+              config.sourceFile, config.targetFile,
+            ),
+            pluginList: invoke('plugin', 'list'),
+          };
+          writePrivateFile('fixture-cli-results.json', JSON.stringify(results));
+        }
         if (resume) {
           assert.equal(input, 'fixture input');
         } else {

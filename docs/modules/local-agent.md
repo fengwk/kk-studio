@@ -14,6 +14,12 @@ HTTP 和 WebSocket 使用相同的 Thread 快照字段 `localRuntimeCapabilities
 
 忙时追加先进入持久队列。已确认支持 steer 的当前会话可按队列顺序接收文本；收到接受回执后，Studio 将输入记入当前回合并原子消费队列命令。已知未投递时保留命令，待进程退出后作为后续回合输入。丢失 RPC 回执时以同一执行和命令序号对账 Daemon journal，不重复调用原生 CLI；若最终无法确认投递，记录未知结果，不自动作为下一回合输入重送。
 
+## 回合内宿主命令
+
+Local 回合与 Builtin `shell` 使用同一组 `kk-cli` 执行期操作：查询空间、读取或导出会话历史、使用环境操作，以及列出或调用 MCP 和插件工具。Daemon 按冻结计划签发只绑定本次执行的句柄；Studio 按当前空间放置及 Actor 的 Environment、Agent 和委派资格授权。回合结束、停止或撤权后，旧执行不能再发起操作或续租。
+
+跨环境 `env exec` 和 `env cp` 各以独立 `REMOTE` 子代次记账，父为发起它们的 `LOCAL_TURN`。父回合结束不替子操作确认退出；真实退出或确定未启动的回执可在父回合结束后结算。仍有待确认代次时不收割排队输入；显式放弃等待不构成退出证据。
+
 ## 实现位置
 
 [`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动，由 Web 组合根注册。`PostgresqlLocalTurnJournal` 在同一事务验证 READY 路由、锁定 Thread 和私有行，并在提交前复核 Work 租约。增量在提交游标后通过助手输出实时通道发送，并聚合到有界私有 checkpoint，供断线回读和接管后生成完整的历史消息；不逐条生成 Entry。流正文缺失时保留游标不动，逻辑终态可记录为历史缺口；独立退出回执仍按原代次结算。

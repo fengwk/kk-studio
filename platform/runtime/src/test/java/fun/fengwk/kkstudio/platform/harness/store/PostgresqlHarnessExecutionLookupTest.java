@@ -10,11 +10,13 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -29,6 +31,8 @@ import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -46,10 +50,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * PostgreSQL-backed proof that only a live shell invocation with its durable exit ledger is
- * exposed.
- */
+/** PostgreSQL coverage for live host command sources and their independent remote receipts. */
 class PostgresqlHarnessExecutionLookupTest {
   private static final EnvironmentId ENVIRONMENT =
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
@@ -67,12 +68,12 @@ class PostgresqlHarnessExecutionLookupTest {
   void resolvesFrozenIdentityOnlyWhileShellRemoteAndToolExitsAreUnconfirmed() {
     Seed seed = seedRunningShell();
 
-    var active = runtime.findActiveToolExecution(seed.remoteId()).orElseThrow();
+    var active = runtime.findActiveExecution(seed.remoteId()).orElseThrow();
     assertEquals(seed.identity(), active.turn());
     assertEquals(seed.sessionId(), active.sessionId());
     assertEquals(seed.threadId(), active.rootThreadId());
     assertEquals(ENVIRONMENT, active.environmentId());
-    assertTrue(runtime.findActiveToolExecution(UUID.randomUUID()).isEmpty());
+    assertTrue(runtime.findActiveExecution(UUID.randomUUID()).isEmpty());
 
     store.transaction(
         tx -> {
@@ -83,7 +84,7 @@ class PostgresqlHarnessExecutionLookupTest {
               .orElseThrow();
           return null;
         });
-    assertTrue(runtime.findActiveToolExecution(seed.remoteId()).isEmpty());
+    assertTrue(runtime.findActiveExecution(seed.remoteId()).isEmpty());
   }
 
   @Test
@@ -120,7 +121,7 @@ class PostgresqlHarnessExecutionLookupTest {
     assertNotNull(remoteExit.accessRevokedAt());
     assertFalse(
         ledger.isRegistered(operationId, seed.remoteId(), ENVIRONMENT.value(), target.value()));
-    assertTrue(runtime.findActiveToolExecution(seed.remoteId()).isPresent());
+    assertTrue(runtime.findActiveExecution(seed.remoteId()).isPresent());
     assertTrue(ledger.confirmExit(ENVIRONMENT.value(), seed.remoteId(), operationId));
 
     // A revoked source handle is also denied even while the underlying shell is still RUNNING.
@@ -128,7 +129,7 @@ class PostgresqlHarnessExecutionLookupTest {
         List.of(seed.rootThreadId()),
         turn -> false,
         (turn, fact) -> seed.remoteId().equals(fact.executionId()));
-    assertTrue(runtime.findActiveToolExecution(seed.remoteId()).isEmpty());
+    assertTrue(runtime.findActiveExecution(seed.remoteId()).isEmpty());
     assertFalse(
         ledger.registerOperation(
             seed.remoteId(), ENVIRONMENT.value(), UUID.randomUUID(), target.value()));
@@ -138,7 +139,7 @@ class PostgresqlHarnessExecutionLookupTest {
   void resolvesChildShellWithItsOwnTurnIdentityAndExecutionRoot() {
     Seed seed = seedRunningShell(true);
 
-    var active = runtime.findActiveToolExecution(seed.remoteId()).orElseThrow();
+    var active = runtime.findActiveExecution(seed.remoteId()).orElseThrow();
 
     assertEquals(seed.identity(), active.turn());
     assertEquals(seed.rootThreadId(), active.rootThreadId());
@@ -154,7 +155,7 @@ class PostgresqlHarnessExecutionLookupTest {
           tx.exits().abandon(remote, tx.now()).orElseThrow();
           return null;
         });
-    assertTrue(runtime.findActiveToolExecution(abandoned.remoteId()).isEmpty());
+    assertTrue(runtime.findActiveExecution(abandoned.remoteId()).isEmpty());
 
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
@@ -168,8 +169,174 @@ class PostgresqlHarnessExecutionLookupTest {
                       1, ThreadExecutionControl.STOPPED, tx.now()));
           return null;
         });
-    assertTrue(runtime.findActiveToolExecution(stopped.remoteId()).isEmpty());
+    assertTrue(runtime.findActiveExecution(stopped.remoteId()).isEmpty());
   }
+
+  @Test
+  void localTurnWithoutWorkerLeaseCanRegisterChildrenAndSettleReceiptsAfterClosing() {
+    var local = seedLocalTurn();
+    UUID source = ENVIRONMENT.value();
+    UUID target = UUID.randomUUID();
+    UUID started = UUID.randomUUID();
+    UUID notStarted = UUID.randomUUID();
+    var ledger = new PostgresqlEnvExecLedger(store);
+    assertEquals(local.identity(), runtime.findActiveExecution(local.id()).orElseThrow().turn());
+    assertTrue(ledger.registerOperation(local.id(), source, started, target));
+    assertTrue(ledger.registerOperation(local.id(), source, notStarted, target));
+    assertFalse(ledger.registerOperation(local.id(), source, started, target));
+    assertTrue(
+        runtime.findActiveExecution(started).isEmpty(), "a remote child is not a command source");
+    assertTrue(ledger.isRegistered(started, local.id(), source, target));
+    var operation = store.readSnapshot(tx -> tx.exits().find(started).orElseThrow());
+    assertEquals(local.id(), operation.parentExecutionId());
+    assertEquals(local.startId(), operation.turnStartEntryId());
+    assertFalse(ledger.confirmExit(target, local.id(), started));
+
+    // Logical completion invalidates old command sources but is not physical exit evidence.
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(local.threadId()).orElseThrow();
+          UUID assistant = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      assistant,
+                      thread.sessionId(),
+                      thread.headEntryId(),
+                      StoreTestSupport.assistantPayload(),
+                      tx.now()));
+          UUID end = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      end,
+                      thread.sessionId(),
+                      assistant,
+                      new TurnEndPayload(
+                          local.startId(), TurnEndOutcome.COMPLETED, false, null, null),
+                      tx.now()));
+          tx.threads().update(thread.advanceHead(end, tx.now()));
+          return null;
+        });
+    assertTrue(runtime.findActiveExecution(local.id()).isEmpty());
+    assertFalse(ledger.registerOperation(local.id(), source, UUID.randomUUID(), target));
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.readSnapshot(tx -> tx.exits().find(local.id()).orElseThrow().state()));
+    var wake = new WorkTarget(WorkTargetType.THREAD, local.threadId());
+    store.transaction(
+        tx -> {
+          tx.threads().lock(local.threadId()).orElseThrow();
+          var parent = tx.exits().find(local.id()).orElseThrow();
+          tx.exits()
+              .confirm(parent, ExecutionExitState.REMOTE_ACKNOWLEDGED, tx.now())
+              .orElseThrow();
+          tx.work().request(wake);
+          return null;
+        });
+    var claim =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1))
+                    .orElseThrow());
+    // The scope has exited, but a waking processor must not resolve a new turn yet.
+    var processor =
+        new ThreadProcessor(
+            store,
+            new DriverRegistry(),
+            new ThreadProcessorConfig(() -> Duration.ofSeconds(1), () -> null));
+    processor.process(claim);
+    assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
+    assertTrue(ledger.confirmExit(source, local.id(), started));
+    assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
+    assertTrue(ledger.confirmNotStarted(source, local.id(), notStarted));
+    assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isPresent());
+    assertEquals(
+        ExecutionExitState.REMOTE_ACKNOWLEDGED,
+        store.readSnapshot(tx -> tx.exits().find(started).orElseThrow().state()));
+    assertEquals(
+        ExecutionExitState.NOT_STARTED,
+        store.readSnapshot(tx -> tx.exits().find(notStarted).orElseThrow().state()));
+  }
+
+  @Test
+  void revokingLocalSourceAndChildDisablesOperationsButStillAllowsExitEvidence() {
+    var local = seedLocalTurn();
+    var ledger = new PostgresqlEnvExecLedger(store);
+    UUID target = UUID.randomUUID();
+    UUID operation = UUID.randomUUID();
+    assertTrue(ledger.registerOperation(local.id(), ENVIRONMENT.value(), operation, target));
+    runtime.stopRevokedTurns(List.of(local.threadId()), turn -> false, (turn, fact) -> true);
+    assertTrue(runtime.findActiveExecution(local.id()).isEmpty());
+    assertFalse(
+        ledger.registerOperation(local.id(), ENVIRONMENT.value(), UUID.randomUUID(), target));
+    assertFalse(ledger.isRegistered(operation, local.id(), ENVIRONMENT.value(), target));
+    var child = store.readSnapshot(tx -> tx.exits().find(operation).orElseThrow());
+    assertNotNull(child.accessRevokedAt());
+    assertEquals(ExecutionExitState.UNCONFIRMED, child.state());
+    assertTrue(ledger.confirmExit(ENVIRONMENT.value(), local.id(), operation));
+  }
+
+  private LocalSeed seedLocalTurn() {
+    return store.transaction(
+        tx -> {
+          UUID session = tx.nextId();
+          UUID thread = tx.nextId();
+          UUID root = tx.nextId();
+          UUID start = tx.nextId();
+          UUID turn = tx.nextId();
+          var now = tx.now();
+          var settings = StoreTestSupport.branchSettings();
+          var identity =
+              new TurnIdentity(
+                  turn,
+                  tx.nextId(),
+                  new TurnIdentity.AgentSnapshot(
+                      tx.nextId(), tx.nextId(), "v1", "local", settings, "{}"),
+                  new TurnIdentity.Placement(ENVIRONMENT.value(), "/workspace"),
+                  "{}",
+                  root);
+          tx.sessions().insert(StoreTestSupport.session(session));
+          tx.entries().insert(StoreTestSupport.rootEntry(root, session));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      start,
+                      session,
+                      root,
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT,
+                          settings,
+                          thread,
+                          null,
+                          null,
+                          null,
+                          null,
+                          new TurnCapabilities(
+                              List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080),
+                          identity),
+                      now));
+          UUID input = tx.nextId();
+          tx.entries()
+              .insert(new Entry(input, session, start, StoreTestSupport.userMessagePayload(), now));
+          tx.threads().insert(StoreTestSupport.threadState(thread, session, input, 1, 0, now, now));
+          ExecutionExitLedger.register(
+              tx,
+              turn,
+              thread,
+              turn,
+              1,
+              tx.nextId(),
+              ExecutionExitKind.LOCAL_TURN,
+              null,
+              ENVIRONMENT,
+              start);
+          return new LocalSeed(turn, thread, start, identity);
+        });
+  }
+
+  private record LocalSeed(UUID id, UUID threadId, UUID startId, TurnIdentity identity) {}
 
   private Seed seedRunningShell() {
     return seedRunningShell(false);

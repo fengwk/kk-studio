@@ -214,11 +214,18 @@ public final class ThreadProcessor {
         return;
       }
     }
-    // A queued append can retain its wake after the logical end. Only the Daemon exit
-    // transaction may release the physical-execution barrier and wake this Thread again.
+    // A queued append can retain its wake after the logical end. The managed Local scope
+    // and its remote children each need independent exit evidence before collecting it.
     if (openTurn.isEmpty()
         && tx.exits().loadUnconfirmed(thread.id()).stream()
-            .anyMatch(fact -> fact.kind() == ExecutionExitKind.LOCAL_TURN)) {
+            .anyMatch(
+                fact ->
+                    fact.kind() == ExecutionExitKind.LOCAL_TURN
+                        || (fact.kind() == ExecutionExitKind.REMOTE
+                            && tx.exits()
+                                .find(fact.parentExecutionId())
+                                .filter(parent -> parent.kind() == ExecutionExitKind.LOCAL_TURN)
+                                .isPresent()))) {
       WorkClaims.complete(tx, claim);
       return;
     }
