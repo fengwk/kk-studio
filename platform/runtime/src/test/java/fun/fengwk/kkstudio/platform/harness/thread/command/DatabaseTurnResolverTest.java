@@ -1440,12 +1440,16 @@ class DatabaseTurnResolverTest {
   @Test
   void rejectsInvalidGroupSelections() {
     Fixture fixture = groupFixture(Set.of(ModelInputModality.TEXT));
-    ModelRequestSpec selectedGroupMember =
-        fixture.resolved(
-            fixture.path(
-                new BranchSettings(
-                    "assistant", BuiltinExecution.of(ModelSelection.model("group", "default")))));
-    assertEquals(frozenModelName(), selectedGroupMember.model().modelName());
+    assertEquals(
+        "model variant not found: group variant=default",
+        fixture
+            .rejected(
+                fixture.path(
+                    new BranchSettings(
+                        "assistant",
+                        BuiltinExecution.of(ModelSelection.model("group", "default")))))
+            .error()
+            .message());
     EntryPath path =
         fixture.path(
             new BranchSettings("assistant", BuiltinExecution.of(ModelSelection.group("group"))));
@@ -1631,7 +1635,20 @@ class DatabaseTurnResolverTest {
         "wire-second",
         "second-provider-config");
     when(fixture.modelConfigParser.parse("{\"fixtureConfig\":\"model-config\"}"))
-        .thenReturn(Fixture.parsedModel());
+        .thenReturn(
+            new ParsedAgentModelConfig(
+                4096,
+                1024,
+                Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
+                true,
+                true,
+                true,
+                true,
+                List.of(
+                    new ModelVariant("custom", "medium", PromptCacheRetention.NONE, null),
+                    new ModelVariant("deep", "max", PromptCacheRetention.NONE, null)),
+                "custom",
+                pricing()));
     when(fixture.modelConfigParser.parse("{\"fixtureConfig\":\"second-provider-config\"}"))
         .thenReturn(
             new ParsedAgentModelConfig(
