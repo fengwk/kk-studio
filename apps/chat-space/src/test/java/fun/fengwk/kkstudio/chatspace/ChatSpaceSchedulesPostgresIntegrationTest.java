@@ -1,7 +1,11 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -43,6 +47,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
@@ -50,6 +55,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO.Type;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
@@ -101,10 +107,16 @@ import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 @Testcontainers
 class ChatSpaceSchedulesPostgresIntegrationTest {
@@ -241,7 +253,18 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   @AfterEach
   void closeContext() {
-    context.close();
+    try {
+      // Only this test's schedules may be eligible for the next test's unscoped claim.
+      if (space != null) {
+        jdbc.sql(
+                "delete from durable_work where target_type='SCHEDULE' and target_id in"
+                    + " (select id from chat_space_schedule where chat_space_id=:space)")
+            .param("space", space)
+            .update();
+      }
+    } finally {
+      context.close();
+    }
   }
 
   @Test
@@ -394,6 +417,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .single());
   }
 
+  /** Manual replay returns the recorded run without adding a second history entry. */
   @Test
   void newSessionScheduleUsesCreatorAndReplayDoesNotCreateAnotherRoot() {
     var target =
@@ -423,6 +447,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var run = schedules.run(actor, space, schedule.id(), key);
     assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, run.result(), run::reason);
     assertEquals(run, schedules.run(actor, space, schedule.id(), key));
+    assertEquals(List.of(run), schedules.runs(actor, space, schedule.id(), null).items());
     var state = harness.findThreadState(run.outputThreadId()).orElseThrow();
     var placement =
         context
@@ -537,6 +562,449 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(manual, sessionCreation.branch(actor, space, thread, manualKey, request));
     assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
+  }
+
+  /** The create key identifies one draft, and list returns its persisted work-backed due time. */
+  @Test
+  void createReplaysOnlyTheSameDraft() {
+    var key = UUID.randomUUID();
+    var trigger = once("2099-01-01");
+    var draft = draft("scheduled input", trigger, continueTarget());
+    var fromPreview = schedules.preview(actor, space, trigger, "UTC");
+    assertEquals(List.of(Instant.parse("2099-01-01T12:00:00Z")), fromPreview);
+    var created = schedules.create(actor, space, key, draft);
+
+    assertEquals(created, schedules.create(actor, space, key, draft));
+    assertEquals(
+        "IDEMPOTENCY_KEY_REUSED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    schedules.create(
+                        actor, space, key, draft("different", trigger, continueTarget())))
+            .reason());
+    assertEquals(List.of(created), schedules.list(actor, space));
+    assertEquals(fromPreview.getFirst(), created.nextDueAt());
+  }
+
+  /** Metadata edits preserve an existing due time; timing edits and resume recompute it. */
+  @Test
+  void patchChecksVersionAndUpdatesWorkOnlyForTheEffectiveTiming() {
+    var created = create(once("2099-01-01"));
+    var renamed =
+        schedules.patch(
+            actor,
+            space,
+            created.id(),
+            new ChatSpaceSchedulePatchDTO("1", "Renamed", "Updated", null, null, null, null, null));
+    assertEquals("Renamed", renamed.title());
+    assertEquals("Updated", renamed.message());
+    assertEquals(created.nextDueAt(), renamed.nextDueAt());
+    assertEquals(2L, renamed.version());
+    assertEquals(
+        DomainErrorCode.VERSION_CONFLICT,
+        assertThrows(
+                DomainException.class,
+                () -> schedules.patch(actor, space, created.id(), pause("1")))
+            .code());
+    assertEquals(
+        DomainErrorCode.VERSION_CONFLICT,
+        assertThrows(DomainException.class, () -> schedules.delete(actor, space, created.id(), 1L))
+            .code());
+
+    var retimed =
+        schedules.patch(
+            actor,
+            space,
+            created.id(),
+            new ChatSpaceSchedulePatchDTO(
+                "2", null, null, null, once("2099-01-02"), "Asia/Tokyo", null, null));
+    assertEquals(Instant.parse("2099-01-02T03:00:00Z"), retimed.nextDueAt());
+    var editedWhilePausing =
+        schedules.patch(
+            actor,
+            space,
+            created.id(),
+            new ChatSpaceSchedulePatchDTO(
+                "3", null, "Pause and edit", false, null, null, null, null));
+    assertFalse(editedWhilePausing.enabled());
+    assertNull(editedWhilePausing.nextDueAt());
+    assertNull(workDue(created.id()));
+
+    var resumed =
+        schedules.patch(
+            actor,
+            space,
+            created.id(),
+            new ChatSpaceSchedulePatchDTO("4", null, null, true, null, null, null, null));
+    assertTrue(resumed.enabled());
+    assertEquals(5L, resumed.version());
+    assertEquals(retimed.nextDueAt(), resumed.nextDueAt());
+    assertEquals(resumed.nextDueAt(), workDue(created.id()));
+  }
+
+  /** A space OWNER can pause another user's schedule without using the private target assets. */
+  @Test
+  void onlyCreatorOrSpaceOwnerCanPauseButOutsidersCannotSeeSchedules() {
+    var created = create(once("2099-01-01"));
+    UUID outsider = user("outsider");
+    UUID member = addMember("MEMBER");
+    UUID owner = addMember("OWNER");
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(DomainException.class, () -> schedules.list(outsider, space)).code());
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(
+                DomainException.class,
+                () -> schedules.patch(outsider, space, created.id(), pause("1")))
+            .code());
+    assertEquals(
+        "SCHEDULE_OWNER_REQUIRED",
+        assertThrows(
+                DomainException.class,
+                () -> schedules.patch(member, space, created.id(), pause("1")))
+            .reason());
+    assertEquals(
+        "SCHEDULE_OWNER_REQUIRED",
+        assertThrows(
+                DomainException.class,
+                () -> schedules.run(owner, space, created.id(), UUID.randomUUID()))
+            .reason());
+
+    var paused = schedules.patch(owner, space, created.id(), pause("1"));
+    assertFalse(paused.enabled());
+    assertEquals(actor, paused.ownerUserId());
+    assertEquals(2L, paused.version());
+    assertNull(workDue(created.id()));
+    assertEquals(paused, schedules.patch(owner, space, created.id(), pause("2")));
+  }
+
+  /** Rejects invalid target shapes and targets that are not available in this space. */
+  @Test
+  void validatesEachTargetBeforePersistingASchedule() {
+    var trigger = once("2099-01-01");
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(Type.CONTINUE, null, null, null, null));
+    assertTargetRejected(
+        "RESOURCE_NOT_FOUND",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(Type.CONTINUE, UUID.randomUUID(), null, null, null));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(Type.BRANCH, thread, null, environment, null));
+    assertTargetRejected(
+        "RESOURCE_NOT_FOUND",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(Type.BRANCH, UUID.randomUUID(), null, null, null));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(Type.NEW_SESSION, null, null, environment, "relative"));
+    assertTargetRejected(
+        "RESOURCE_NOT_FOUND",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            Type.NEW_SESSION, null, null, UUID.randomUUID(), "/schedule-work"));
+    assertTrue(schedules.list(actor, space).isEmpty());
+  }
+
+  /** Enabled schedules require a future occurrence, and invalid timing is a domain error. */
+  @Test
+  void rejectsInvalidTimingAndEnablingAnElapsedOnceSchedule() {
+    assertEquals(
+        "INVALID_SCHEDULE",
+        assertThrows(
+                DomainException.class,
+                () -> schedules.preview(actor, space, once("2099-01-01"), "no/such-zone"))
+            .reason());
+    assertEquals(
+        "INVALID_SCHEDULE",
+        assertThrows(DomainException.class, () -> create(once("2000-01-01"))).reason());
+    var elapsed =
+        schedules.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceScheduleDraftDTO(
+                "Elapsed", "input", false, once("2000-01-01"), "UTC", agent, continueTarget()));
+    assertEquals(
+        "INVALID_SCHEDULE",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    schedules.patch(
+                        actor,
+                        space,
+                        elapsed.id(),
+                        new ChatSpaceSchedulePatchDTO(
+                            "1", null, null, true, null, null, null, null)))
+            .reason());
+    assertEquals(List.of(elapsed), schedules.list(actor, space));
+    assertNull(workDue(elapsed.id()));
+  }
+
+  /** A missed daily tick is recorded once, and replay advances the same wake without a turn. */
+  @Test
+  void dispatchSkipsAnExpiredTickAndIgnoresItsReplay() {
+    var missed = databaseNow().minus(Duration.ofHours(1)).truncatedTo(ChronoUnit.MINUTES);
+    var daily =
+        new ScheduleTriggerDTO(
+            ScheduleTriggerDTO.Type.REPEAT,
+            ScheduleTriggerDTO.Frequency.DAILY,
+            null,
+            missed.atOffset(ZoneOffset.UTC).toLocalTime().toString(),
+            null,
+            null,
+            null,
+            null);
+    var created = create(daily);
+    setWorkDue(created.id(), missed);
+    var claim = schedules.claim().orElseThrow();
+    assertEquals(created.id(), claim.targetId());
+    schedules.release(claim);
+    assertEquals(missed, workDue(created.id()));
+    schedules.dispatch(schedules.claim().orElseThrow());
+
+    var page = schedules.runs(actor, space, created.id(), null);
+    assertEquals(1, page.items().size());
+    var expired = page.items().getFirst();
+    assertEquals(ChatSpaceScheduleRunDTO.Result.SKIPPED, expired.result());
+    assertEquals("EXPIRED", expired.reason());
+    assertEquals(missed, expired.scheduledAt());
+    assertNull(expired.startedAt());
+    assertEquals(created.nextDueAt(), workDue(created.id()));
+
+    setWorkDue(created.id(), missed);
+    schedules.dispatch(schedules.claim().orElseThrow());
+    assertEquals(page, schedules.runs(actor, space, created.id(), null));
+    assertEquals(created.nextDueAt(), workDue(created.id()));
+    assertNoTurn();
+  }
+
+  /**
+   * A reconfiguration during host preparation fences the old occurrence and leaves the new wake.
+   */
+  @Test
+  void dispatchLeavesTheNewConfigurationWhenItsClaimIsSuperseded() {
+    var created = create(everyMinute());
+    var due = databaseNow().minus(Duration.ofMinutes(1)).truncatedTo(ChronoUnit.MINUTES);
+    setWorkDue(created.id(), due);
+    var claim = schedules.claim().orElseThrow();
+    when(context.getBean(BuiltinHostPreparation.class).prepare(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              schedules.patch(
+                  actor,
+                  space,
+                  created.id(),
+                  new ChatSpaceSchedulePatchDTO(
+                      "1", null, "New message", null, null, null, null, null));
+              return invocation.getArgument(0);
+            });
+
+    schedules.dispatch(claim);
+
+    var updated = schedules.list(actor, space).getFirst();
+    assertEquals(2L, updated.version());
+    assertEquals("New message", updated.message());
+    assertEquals(due, updated.nextDueAt());
+    assertEquals(created.id(), schedules.claim().orElseThrow().targetId());
+    assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
+    assertNoTurn();
+  }
+
+  /** Dispatch fails closed when eligibility disappears without the normal suspension path. */
+  @Test
+  void dispatchPausesWhenTheCreatorsAgentIsArchived() {
+    var created = create(everyMinute());
+    setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
+    var claim = schedules.claim().orElseThrow();
+    archiveAgent();
+
+    schedules.dispatch(claim);
+
+    assertPausedWithoutRun(created.id());
+  }
+
+  /** A manual attempt returns the authorization error and also stops future work. */
+  @Test
+  void manualRunPausesWhenTheCreatorsAgentIsArchived() {
+    var created = create(once("2099-01-01"));
+    archiveAgent();
+
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(
+                DomainException.class,
+                () -> schedules.run(actor, space, created.id(), UUID.randomUUID()))
+            .code());
+    assertPausedWithoutRun(created.id());
+  }
+
+  /** Cursor pagination uses the run ID as a tiebreaker and is scoped to the schedule. */
+  @Test
+  void paginatesManualRunsWithEqualTimestampsAndRejectsAForeignCursor() {
+    var created = create(once("2099-01-01"));
+    var other = create(once("2099-01-01"));
+    var runIds =
+        IntStream.range(0, 6)
+            .mapToObj(i -> schedules.run(actor, space, created.id(), UUID.randomUUID()).id())
+            .sorted(Comparator.comparing(UUID::toString).reversed())
+            .toList();
+    jdbc.sql("update chat_space_schedule_run set scheduled_at = :at where schedule_id=:id")
+        .param("at", databaseNow().atOffset(ZoneOffset.UTC))
+        .param("id", created.id())
+        .update();
+
+    var first = schedules.runs(actor, space, created.id(), null);
+    assertEquals(
+        runIds.subList(0, 5), first.items().stream().map(ChatSpaceScheduleRunDTO::id).toList());
+    assertNotNull(first.olderCursor());
+    var older = schedules.runs(actor, space, created.id(), first.olderCursor());
+    assertEquals(
+        List.of(runIds.getLast()),
+        older.items().stream().map(ChatSpaceScheduleRunDTO::id).toList());
+    assertNull(older.olderCursor());
+    assertEquals(
+        "INVALID_ARGUMENT",
+        assertThrows(
+                DomainException.class,
+                () -> schedules.runs(actor, space, other.id(), first.olderCursor()))
+            .reason());
+  }
+
+  /** A claim received before deletion cannot resurrect the schedule or its history. */
+  @Test
+  void deleteRemovesRunsAndWorkEvenWithAnOutstandingClaim() {
+    var created = create(everyMinute());
+    schedules.run(actor, space, created.id(), UUID.randomUUID());
+    setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
+    var claim = schedules.claim().orElseThrow();
+
+    schedules.delete(actor, space, created.id(), created.version());
+    schedules.dispatch(claim);
+
+    assertTrue(schedules.list(actor, space).isEmpty());
+    assertNull(workDue(created.id()));
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from chat_space_schedule_run where schedule_id=:id")
+            .param("id", created.id())
+            .query(Long.class)
+            .single());
+  }
+
+  private ChatSpaceScheduleDTO create(ScheduleTriggerDTO trigger) {
+    return schedules.create(
+        actor, space, UUID.randomUUID(), draft("scheduled input", trigger, continueTarget()));
+  }
+
+  private ChatSpaceScheduleDraftDTO draft(
+      String message, ScheduleTriggerDTO trigger, ChatSpaceScheduleTargetDTO target) {
+    return new ChatSpaceScheduleDraftDTO("Scheduled", message, true, trigger, "UTC", agent, target);
+  }
+
+  private ChatSpaceScheduleTargetDTO continueTarget() {
+    return new ChatSpaceScheduleTargetDTO(Type.CONTINUE, thread, null, null, null);
+  }
+
+  private static ScheduleTriggerDTO once(String date) {
+    return new ScheduleTriggerDTO(
+        ScheduleTriggerDTO.Type.ONCE, null, date, "12:00", null, null, null, null);
+  }
+
+  private static ScheduleTriggerDTO everyMinute() {
+    return new ScheduleTriggerDTO(
+        ScheduleTriggerDTO.Type.REPEAT,
+        ScheduleTriggerDTO.Frequency.CRON,
+        null,
+        null,
+        null,
+        null,
+        "* * * * *",
+        null);
+  }
+
+  private static ChatSpaceSchedulePatchDTO pause(String version) {
+    return new ChatSpaceSchedulePatchDTO(version, null, null, false, null, null, null, null);
+  }
+
+  private UUID addMember(String role) {
+    UUID id = user("extra-member");
+    jdbc.sql("insert into chat_space_member(chat_space_id,user_id,role) values(:space,:user,:role)")
+        .param("space", space)
+        .param("user", id)
+        .param("role", role)
+        .update();
+    return id;
+  }
+
+  private void assertTargetRejected(
+      String reason, ScheduleTriggerDTO trigger, ChatSpaceScheduleTargetDTO target) {
+    assertEquals(
+        reason,
+        assertThrows(
+                DomainException.class,
+                () ->
+                    schedules.create(
+                        actor, space, UUID.randomUUID(), draft("input", trigger, target)))
+            .reason());
+  }
+
+  private Instant databaseNow() {
+    return jdbc.sql("select date_trunc('milliseconds', statement_timestamp())")
+        .query(OffsetDateTime.class)
+        .single()
+        .toInstant();
+  }
+
+  private void setWorkDue(UUID scheduleId, Instant due) {
+    assertEquals(
+        1,
+        jdbc.sql(
+                "update durable_work set available_at=:due where target_type='SCHEDULE' and target_id=:id")
+            .param("due", due.atOffset(ZoneOffset.UTC))
+            .param("id", scheduleId)
+            .update());
+  }
+
+  private Instant workDue(UUID scheduleId) {
+    return jdbc.sql(
+            "select available_at from durable_work where target_type='SCHEDULE' and target_id=:id")
+        .param("id", scheduleId)
+        .query(OffsetDateTime.class)
+        .optional()
+        .map(OffsetDateTime::toInstant)
+        .orElse(null);
+  }
+
+  private void archiveAgent() {
+    jdbc.sql("update agent set archived_at=statement_timestamp() where id=:id")
+        .param("id", agent)
+        .update();
+  }
+
+  private void assertPausedWithoutRun(UUID scheduleId) {
+    var paused = schedules.list(actor, space).getFirst();
+    assertEquals(scheduleId, paused.id());
+    assertFalse(paused.enabled());
+    assertEquals(2L, paused.version());
+    assertNull(workDue(scheduleId));
+    assertTrue(schedules.runs(actor, space, scheduleId, null).items().isEmpty());
+    assertNoTurn();
+  }
+
+  private void assertNoTurn() {
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from harness_thread_command where thread_id=:thread")
+            .param("thread", thread)
+            .query(Long.class)
+            .single());
   }
 
   private SessionInitialSettings mockSettings() {
