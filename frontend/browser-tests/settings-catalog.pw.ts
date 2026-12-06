@@ -24,7 +24,7 @@ test('retry backoff strategy options save and clear dirty state', async ({ page 
 
 /** en-US 页签文案最长，作为页签栏宽度的回归基准。 */
 const EN_TAB_LABELS = [
-  'Preferences', 'Agent', 'Models', 'Providers', 'Environments', 'Plugins',
+  'Preferences', 'Agent', 'Models', 'Providers', 'Environments', 'Plugins', 'Sync',
   'General', 'Users',
   'AI Runtime',
   'Tools & Permissions',
@@ -33,7 +33,6 @@ const EN_TAB_LABELS = [
   'Storage & Media',
   'Network traversal',
   'Advanced',
-  'Sync',
 ]
 
 const EN_SETTINGS_URL = '/browser-tests/settings-catalog-harness.html?locale=en-US'

@@ -291,7 +291,7 @@ describe('ChatSpace routes', () => {
     expect(screen.queryByText(/Old canvas content|Old signed URL/)).not.toBeInTheDocument()
   })
 
-  // A list owned by this same actor may still be cached after leaving the workbench.
+  // A same-actor list may be cached. Drive the socket only after HTTP membership verification.
   it('does not open a cached space when the initial membership read fails', async () => {
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     query.setQueryData(chatSpaceKeys.spaces('member'), [summary(first, 'Previous space title')])
@@ -304,7 +304,7 @@ describe('ChatSpace routes', () => {
       : fetchCurrent(path, init))
     render(<QueryClientProvider client={query}>
       <AccountContext.Provider value={{ user: { id: 'member', username: 'member', role: 'USER' }, refresh: async () => undefined, signOut: async () => undefined }}>
-        <ApplicationEventProvider channelFactory={eventChannelFactory(sockets)}><RouterProvider router={router} /></ApplicationEventProvider>
+        <ApplicationEventProvider channelFactory={sockets.factory}><RouterProvider router={router} /></ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>)
 
@@ -315,6 +315,10 @@ describe('ChatSpace routes', () => {
 
     failing = false
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    // Wait for the retry to authorize the space before the subscription ACK can trigger another read.
+    await waitFor(() => expect(localStorage.getItem('chat-space-last-active:member')).toBe(first))
+    expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/chat-spaces')).toHaveLength(2)
+    connect(sockets.latest!)
     expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
   })
 
@@ -469,15 +473,18 @@ describe('ChatSpace routes', () => {
 
   it('does not reuse another account’s space or issue placement reads for an unassigned deep link', async () => {
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const socket = fakeChannels()
+    const sockets = fakeChannels()
     const router = createMemoryRouter([{ path: '/spaces/:spaceId', element: <ChatSpaceRoute /> }], { initialEntries: [`/spaces/${first}?thread=${thread}`] })
     const wrap = (user: string) => <QueryClientProvider client={query}>
       <AccountContext.Provider value={{ user: { id: user, username: user, role: 'USER' }, refresh: async () => undefined, signOut: async () => undefined }}>
-        <ApplicationEventProvider channelFactory={eventChannelFactory(socket)}><RouterProvider router={router} /></ApplicationEventProvider>
+        <ApplicationEventProvider channelFactory={sockets.factory}><RouterProvider router={router} /></ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>
     const view = render(wrap('member'))
+    connect(sockets.latest!)
     await screen.findByRole('button', { name: 'First' })
+    // Drop the previous account's subscriptions before measuring the new account's initial read.
+    act(() => sockets.latest!.closeWith())
     spaces = [summary(recent, 'Recent')]
     vi.mocked(fetch).mockClear()
     view.rerender(wrap('unassigned'))
