@@ -24,8 +24,13 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -65,6 +70,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -339,6 +345,74 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
+  @Test
+  void realCliSessionExportPublishesOnlyVisibleHistoryAndRejectsCrossSpace(@TempDir Path temp)
+      throws Exception {
+    URI studio = URI.create("http://127.0.0.1:" + port);
+    HttpClient http = HttpClient.newHttpClient();
+    StudioAccountService.Login admin = accounts.login("kkstudio", PASSWORD);
+    Environment environment = createEnvironment(http, studio, admin.token(), "session-export");
+    Path binary =
+        DaemonBinary.build(
+            Path.of("..").toAbsolutePath().normalize(),
+            temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
+    String privateMarker = "PRIVATE-SESSION-EXPORT-CWD-" + UUID.randomUUID();
+    Path workdir = Files.createDirectory(temp.resolve("session-export-" + privateMarker));
+    Path cardRoot = temp.resolve("cards");
+    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), environment));
+
+    try (DaemonProcess daemon = startDaemon(binary, environment, cardRoot, workdir)) {
+      awaitReady(environment.id());
+
+      UUID space = chatSpaces.create(ADMIN_ID, "session-export-" + UUID.randomUUID()).id();
+      Seed seed =
+          seedRunningShell(environment.id().value(), space, workdir.toString(), privateMarker);
+      claimToolWork(seed, environment.id().value());
+      registerExecution(seed, environment.id().value());
+
+      UUID otherSpace =
+          chatSpaces.create(ADMIN_ID, "session-export-other-" + UUID.randomUUID()).id();
+      Seed otherSpaceSeed =
+          seedRunningShell(environment.id().value(), otherSpace, workdir.toString());
+      CapabilityOutcome exported =
+          invokeCliProcessExec(
+              environment.id(), binary, workdir, seed, "session export " + seed.sessionId());
+      assertFalse(exported.error(), exported.text());
+      JsonNode receipt = mapper.readTree(exported.text());
+      String returnedPath = receipt.path("path").asText();
+      assertFalse(returnedPath.isBlank(), exported.text());
+      Path exportPath = Path.of(returnedPath).toAbsolutePath().normalize();
+      Path managedTemp =
+          workdir.resolve(".kk-studio/temp").resolve(environment.id().value().toString());
+      assertEquals(managedTemp, exportPath.getParent().getParent(), returnedPath);
+      UUID receiptId = UUID.fromString(exportPath.getParent().getFileName().toString());
+      assertEquals(receiptId.toString(), exportPath.getParent().getFileName().toString());
+      assertEquals(
+          "session-" + seed.sessionId() + "-history.md", exportPath.getFileName().toString());
+      assertTrue(Files.isRegularFile(exportPath), returnedPath);
+      byte[] exportedBytes = Files.readAllBytes(exportPath);
+      String exportedText = new String(exportedBytes, StandardCharsets.UTF_8);
+      assertTrue(exportedText.contains("hello"), exportedText);
+      assertEquals(
+          1,
+          exportedText.split("Shared Chat Space context was injected\\.", -1).length - 1,
+          exportedText);
+      assertFalse(exportedText.contains(privateMarker), exportedText);
+
+      long publishedReceipts = countDirectories(managedTemp);
+      CapabilityOutcome denied =
+          invokeCliProcessExec(
+              environment.id(),
+              binary,
+              workdir,
+              seed,
+              "session export " + otherSpaceSeed.sessionId());
+      assertTrue(denied.error(), "a session in another Chat Space must be rejected");
+      denied.assertCapabilityFailure();
+      assertEquals(publishedReceipts, countDirectories(managedTemp));
+    }
+  }
+
   private Environment createEnvironment(HttpClient http, URI studio, String token, String name)
       throws Exception {
     HttpRequest request =
@@ -400,8 +474,33 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   private Seed seedRunningShell(UUID environment, UUID space) {
+    return seedRunningShell(environment, space, "/workspace");
+  }
+
+  private Seed seedRunningShell(UUID environment, UUID space, String cwd) {
+    return seedRunningShell(environment, space, cwd, null);
+  }
+
+  private String sharedSpaceReminder(UUID sessionId, UUID threadId, UUID environment, String cwd) {
+    return """
+        <system-reminder>
+        You are working in a shared ChatSpace. A Session is a conversation tree bound to one Environment (a host machine) and one working directory (cwd). You are executing on one Thread (branch) of it.
+
+        Context:
+        - session_id: %s
+        - thread_id: %s
+        - environment: %s
+        - cwd: %s
+        </system-reminder>
+        """
+        .formatted(sessionId, threadId, environment, cwd)
+        .stripTrailing();
+  }
+
+  private Seed seedRunningShell(UUID environment, UUID space, String cwd, String privateMarker) {
     UUID sessionId = UUID.randomUUID();
     UUID rootId = UUID.randomUUID();
+    UUID systemEntryId = privateMarker == null ? null : UUID.randomUUID();
     UUID turnStartId = UUID.randomUUID();
     UUID userEntryId = UUID.randomUUID();
     UUID assistantId = UUID.randomUUID();
@@ -424,7 +523,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             ADMIN_ID,
             new TurnIdentity.AgentSnapshot(
                 agentId, agentOwnerId, "fixture-v1", "builtin", settings, "{}"),
-            new TurnIdentity.Placement(environment, "/workspace"),
+            new TurnIdentity.Placement(environment, cwd),
             "{}",
             userEntryId);
     var turnStart =
@@ -461,15 +560,32 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         tx -> {
           tx.sessions().insert(StoreTestSupport.session(sessionId));
           tx.entries().insert(StoreTestSupport.rootEntry(rootId, sessionId));
-          tx.entries().insert(new Entry(turnStartId, sessionId, rootId, turnStart, now));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      userEntryId,
-                      sessionId,
-                      turnStartId,
-                      StoreTestSupport.userMessagePayload(),
-                      now));
+          UUID turnStartParentId = rootId;
+          if (systemEntryId != null) {
+            tx.entries()
+                .insert(
+                    new Entry(
+                        systemEntryId,
+                        sessionId,
+                        rootId,
+                        new SystemPayload(
+                            Map.of("agent", privateMarker), List.of(), List.of(), false),
+                        now));
+            turnStartParentId = systemEntryId;
+          }
+          tx.entries().insert(new Entry(turnStartId, sessionId, turnStartParentId, turnStart, now));
+          String injectedContext =
+              privateMarker == null
+                  ? null
+                  : sharedSpaceReminder(sessionId, threadId, environment, cwd);
+          var userPayload =
+              new MessagePayload(
+                  new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))),
+                  null,
+                  null,
+                  injectedContext,
+                  List.of());
+          tx.entries().insert(new Entry(userEntryId, sessionId, turnStartId, userPayload, now));
           tx.entries()
               .insert(
                   new Entry(
@@ -489,10 +605,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           return null;
         });
     jdbc.update(
-        "insert into chat_space_item (chat_space_id, harness_session_id, position, environment_id, cwd, created_by_user_id) values (?, ?, 0, ?, '/workspace', ?)",
+        "insert into chat_space_item (chat_space_id, harness_session_id, position, environment_id, cwd, created_by_user_id) values (?, ?, 0, ?, ?, ?)",
         space,
         sessionId,
         environment,
+        cwd,
         ADMIN_ID);
     return new Seed(
         sessionId, threadId, invocationId, turnId, parentExecutionId, remoteId, ownerLease);
@@ -611,6 +728,49 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           public void onExitConfirmed() {}
         });
     return done;
+  }
+
+  private CapabilityOutcome invokeCliProcessExec(
+      EnvironmentId environment, Path binary, Path workdir, Seed seed, String args)
+      throws Exception {
+    var request =
+        new EnvironmentCapabilityExecutionRequest(
+            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
+            new EnvironmentCapabilityCall(
+                UUID.randomUUID().toString(),
+                mapper.writeValueAsString(
+                    Map.of(
+                        "command",
+                        shellQuote(binary.toAbsolutePath().toString()) + " " + args,
+                        "workdir",
+                        workdir.toAbsolutePath().toString()))),
+            Duration.ofSeconds(90),
+            new Execution(seed.remoteId(), seed.turnId()));
+    var done = new CompletableFuture<CapabilityOutcome>();
+    daemonServer.invoke(
+        environment,
+        request,
+        new EnvironmentCapabilityExecutionListener() {
+          @Override
+          public void onComplete(EnvironmentCapabilityResult result) {
+            done.complete(new CapabilityOutcome(result, null));
+          }
+
+          @Override
+          public void onError(Throwable error) {
+            done.complete(new CapabilityOutcome(null, error));
+          }
+
+          @Override
+          public void onExitConfirmed() {}
+        });
+    return done.get(100, TimeUnit.SECONDS);
+  }
+
+  private long countDirectories(Path path) throws IOException {
+    try (var entries = Files.list(path)) {
+      return entries.filter(Files::isDirectory).count();
+    }
   }
 
   private CapabilityOutcome invokeEnvironmentCopy(

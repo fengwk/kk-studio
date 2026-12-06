@@ -28,7 +28,7 @@ public final class ProviderRequestPreviewService {
     String modelName;
     if (head.payload() instanceof MessagePayload message
         && message.message().role() == AgentMessageRole.ASSISTANT
-        && message.nativeToolCalls().isEmpty()) {
+        && VisibleHistory.localSummary(message) == null) {
       modelName =
           message.assistantMetadata() == null || message.assistantMetadata().model() == null
               ? null

@@ -99,7 +99,7 @@ Session 的 `GET /api/harness/sessions/{sessionId}/threads` 返回全部 Thread 
 
 Session 的 `GET /api/harness/sessions/{sessionId}/entries?cursor&limit` 按存储追加顺序（创建顺序）返回一页 Entry，
 同一 Session 内父节点必先于子节点出现；`cursor` 是上一页最后一条 Entry 的 canonical UUID，
-`limit` 默认 100、最大 200，响应为 `{items, nextCursor}`，`nextCursor` 为 null 表示末页。导出可沿游标读取同一可见历史。Thread HTTP 和 WS 与此入口共用条目投影：私有 SYSTEM 或原生压缩审计只保留游标坐标，正文不返回；原生工具只呈现操作数量，不带输入、输出或文件路径。
+`limit` 默认 100、最大 200，响应为 `{items, nextCursor}`，`nextCursor` 为 null 表示末页。导出可沿游标读取同一可见历史。Thread HTTP 和 WS 与此入口共用条目投影：私有 SYSTEM 或原生压缩审计只保留游标坐标，正文不返回；Local 消息的 `localHistory` 只呈现共享 Chat Space 上下文是否注入，以及原生工具的识别名称、输入和输出的记录状态、执行状态、退出码、文件变更计数。最多列出前 16 次操作，另保留总数；原始输入、输出、文件路径和调用 ID 不返回。CLI 历史读取相同的条目视图；Markdown 导出和 Fork 保留同一摘要。
 
 Thread 的公开输入入口为 `POST /api/harness/threads/{threadId}/turns`，必带 `Idempotency-Key`，返回 200 和 `{sessionId, threadId, commandSequence, turnId}` 接受回执；重放返回同一接受事实，执行由 dispatcher 异步推进。Start 请求以 `expectedHeadEntryId`、`agentId` 和可选 `modelOverride` 为目标，Append 请求以活动 `turnId` 为目标；两种请求互斥，均携带有序 `contents`。未知 variant/字段由严格 HTTP mapper 拒绝。绑定 Environment 的 Composer 发送 `{"type":"TEMP_ATTACHMENT","receiptId":"<UUID>"}`；接受事务复核已锁定的发送放置并一次性消费回执，保存 `temp_file`（回执 ID、文件名、宿主管理的相对路径）。精确重放不再次消费；模型默认只收到附件路径，不收到原字节。直接上传到 Storage 的 `ATTACHMENT` 则仍在接受事务内物化为 Session Resource。
 

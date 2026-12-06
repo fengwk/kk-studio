@@ -99,14 +99,16 @@ class HarnessRuntimeResponseMapperSnapshotTest {
                 List.of(new NativeToolCall("Bash", "{}", "output", "completed", 0, List.of()))),
             NOW);
 
-    var userProjection = HarnessRuntimeResponseMapper.toEntryDto(userEntry, null).getPayload();
-    var assistantProjection =
-        HarnessRuntimeResponseMapper.toEntryDto(assistantEntry, null).getPayload();
+    var userProjection = HarnessRuntimeResponseMapper.toEntryDto(userEntry, null);
+    var assistantProjection = HarnessRuntimeResponseMapper.toEntryDto(assistantEntry, null);
 
-    assertFalse(userProjection.has("injectedContext"));
-    assertFalse(assistantProjection.has("nativeToolCalls"));
-    assertTrue(assistantProjection.toString().contains("Native tool operations: 1"));
-    assertFalse(assistantProjection.toString().contains("Bash"));
+    assertFalse(userProjection.getPayload().has("injectedContext"));
+    assertNull(userProjection.getLocalHistory());
+    assertFalse(assistantProjection.getPayload().has("nativeToolCalls"));
+    var summary = assistantProjection.getLocalHistory();
+    assertEquals(1, summary.nativeToolCallCount());
+    assertEquals("BASH", summary.nativeTools().getFirst().toolName().name());
+    assertEquals("RECORDED", summary.nativeTools().getFirst().outputSummary().name());
   }
 
   @Test

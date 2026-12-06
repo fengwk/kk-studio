@@ -556,7 +556,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                     AgentMessage.user("shared question"),
                     null,
                     null,
-                    "private injected context",
+                    "<system-reminder>\nYou are working in a shared ChatSpace. private injected context\n</system-reminder>",
                     List.of())),
             new TestHistoryEntry(
                 assistantId,
@@ -658,7 +658,17 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertTrue(serialized.contains("shared follow-up"));
     assertFalse(serialized.contains("private frozen snapshot"));
     assertFalse(serialized.contains(historical.agent().ownerId().toString()));
-    assertTrue(serialized.contains("Native tool operations: 1"));
+    JsonNode entriesView = snapshot.path("data").path("entries");
+    assertTrue(entriesView.get(2).path("localHistory").path("sharedContextInjected").asBoolean());
+    JsonNode assistantSummary = entriesView.get(3).path("localHistory");
+    assertEquals(1, assistantSummary.path("nativeToolCallCount").asInt());
+    assertEquals(
+        MAPPER.readTree(
+            """
+        {"toolName":"SHELL","inputSummary":"RECORDED","outputSummary":"RECORDED",
+         "status":"COMPLETED","exitCode":0,"fileChangeCount":1}
+        """),
+        assistantSummary.path("nativeTools").get(0));
     assertFalse(serialized.contains("private system instruction"));
     assertFalse(serialized.contains("private injected context"));
     assertFalse(serialized.contains("private native input"));
@@ -672,6 +682,14 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, delta.statusCode());
     assertEquals(MAPPER.readTree(delta.body()), snapshot.path("data"));
+    HttpResponse<String> history =
+        http.send(
+            adminRequest(uri("/api/harness/sessions/" + sessionId + "/entries?cursor=" + rootId))
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, history.statusCode());
+    assertEquals(entriesView, MAPPER.readTree(history.body()).path("items"));
     socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
   }
 

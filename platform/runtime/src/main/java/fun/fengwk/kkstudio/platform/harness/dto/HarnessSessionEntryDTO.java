@@ -6,6 +6,7 @@ import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary;
 
 import java.time.Instant;
 
@@ -29,6 +30,10 @@ public class HarnessSessionEntryDTO {
 
   /** canonical JSON（HistoryEntryPayloadJsonCodec 编码），内容形态随 entryType 变化。 */
   private JsonNode payload;
+
+  /** Shared Local facts, separate from the raw MESSAGE fields. */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private @Nullable LocalHistorySummary localHistory;
 
   /** Entry 创建时间（UTC Instant）。 */
   private Instant createdAt;
