@@ -26,6 +26,8 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -68,7 +70,10 @@ class SessionDirectoryProbeTest {
   private static SessionDirectoryProbe probe(
       EnvironmentRegistry registry, EnvironmentCapabilityTransport transport) {
     return new SessionDirectoryProbe(
-        registry, transport, Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
+        registry,
+        transport,
+        Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC),
+        new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT));
   }
 
   private static EnvironmentCapabilityTransport respondingTransport(String text) {
@@ -80,6 +85,7 @@ class SessionDirectoryProbeTest {
           EnvironmentCapabilityExecutionListener listener) {
         assertEquals(EnvironmentCapabilityIds.FS_READ, request.descriptor().id());
         assertEquals(Duration.ofSeconds(10), request.timeout());
+        assertEquals("1080P", request.imageInputTier());
         assertTrue(request.call().argumentsJson().contains("\"offset\":2147483647"));
         assertTrue(request.call().argumentsJson().contains("\"limit\":1"));
         listener.onComplete(EnvironmentCapabilityResult.text(request.call().id(), text));

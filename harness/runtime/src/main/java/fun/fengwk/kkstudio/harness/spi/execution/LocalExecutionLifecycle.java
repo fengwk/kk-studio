@@ -30,6 +30,9 @@ public interface LocalExecutionLifecycle extends AutoCloseable {
   LocalExecutionHandle begin(
       LocalExecutionIdentity identity, LocalExecutionRegistration registration);
 
+  /** 停止新登记并有界等待自然退出；不取消仍在等待远端结果的执行，也不取消其他本地 body。 */
+  LocalExecutionDrain awaitDrain(Duration timeout);
+
   /**
    * 停止新登记并在 deadline 前等待全部物理句柄结束；超时后请求取消剩余本地 body，并返回仍未结束的执行。
    *

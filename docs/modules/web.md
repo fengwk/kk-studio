@@ -49,7 +49,7 @@ PluginResourceGateway 留在 Harness 组合内，因为它需要 Harness 会话�
 
 | 生命周期 owner | 启停职责 |
 | --- | --- |
-| `HarnessRuntimeLifecycle` | 节点优雅退出排空编排（Phase `Integer.MAX_VALUE`，早于 `ClusterNodeLifecycle`）：1) 停止 claim 与本地执行准入并标记排空；2) 按 `LocalExecutionLifecycle` 的物理句柄在 `drainTimeout` 内等待 body 与资源结束；3) 使用同一总 deadline 的剩余预算中断未结束的本地 body、`EnvironmentDaemonServer.drain()` GOAWAY 并释放环境租约、交由 `ToolProcessor.drain()` 移交可 reattach 的远端工具并 release TOOL Work；4) 已产生的退出证据先持久化，无法证明退出时保留日志目录锁到 JVM 退出。默认 `60s + 30s = 90s`，下层不得各自重开预算；线程池由同一 deadline 的 shutdown/await 收尾，不另做无界 close 等待；`workersEnabled=false` 时不启动 dispatcher |
+| `HarnessRuntimeLifecycle` | 节点优雅退出排空编排（Phase `Integer.MAX_VALUE`，早于 `ClusterNodeLifecycle`）：1) 停止 claim 与本地执行准入并标记排空；2) 按 `LocalExecutionLifecycle` 的物理句柄在 `drainTimeout` 内等待 body 与资源自然结束，不中断仍在运行的执行；3) 使用同一总 deadline 的剩余预算，先由 `EnvironmentDaemonServer.drain()` 停发 CANCEL、发送 GOAWAY 并释放环境租约，再由 `ToolProcessor.drain()` 移交可重挂的远端工具并释放 TOOL Work，不终止宿主执行；4) 收尾剩余本地 body，持久化已产生的退出证据，无法证明退出时保留日志目录锁到 JVM 退出。默认 `60s + 30s = 90s`，下层不得各自重开预算；线程池由同一 deadline 的 shutdown/await 收尾，不另做无界 close 等待；`workersEnabled=false` 时不启动 dispatcher |
 | `canvasFunctionDispatcherLifecycle` | 启动 wake，周期 poll，stop 关闭 drain；独立于 Harness worker 开关 |
 | `PostgresNotificationBus` | 控制类通知与 Harness realtime 各使用一条 LISTEN 连接；重连后对应订阅对账，关闭时中止连接并有界等待线程退出 |
 | ApplicationEventHub、sender 与 heartbeat scheduler | 关闭订阅与发送围栏，释放连接和 timer |

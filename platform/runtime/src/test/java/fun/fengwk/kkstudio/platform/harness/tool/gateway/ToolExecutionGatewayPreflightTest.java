@@ -306,6 +306,7 @@ class ToolExecutionGatewayPreflightTest {
         EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
         transport.invocations.get(0).request().descriptor().id());
     assertEquals(environmentId, transport.invocations.get(0).environmentId());
+    assertEquals("1080P", transport.invocations.get(0).request().imageInputTier());
 
     transport.action = ToolGatewayTestSupport.FakeTransport.InvokeAction.THROW_UNAVAILABLE;
     ToolGateway.Deny deny =

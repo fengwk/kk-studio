@@ -37,7 +37,6 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -84,7 +83,8 @@ class HarnessRuntimeLifecycleTest {
     verify(executionLifecycle).start();
     verify(dispatcher).start();
     verify(dispatcher).stop();
-    verify(executionLifecycle, times(2)).drain(any());
+    verify(executionLifecycle).awaitDrain(any());
+    verify(executionLifecycle).drain(any());
     verify(executionLifecycle).close();
     assertFalse(lifecycle.isRunning());
   }
@@ -164,11 +164,13 @@ class HarnessRuntimeLifecycleTest {
     assertEquals("dispatcher stop failed", thrown.getMessage());
     verify(dispatcher).stop();
     assertTrue(lifecycle.isRunning());
+    verify(executionLifecycle, never()).awaitDrain(any());
     verify(executionLifecycle, never()).drain(any());
 
     lifecycle.stop();
     verify(dispatcher, times(2)).stop();
-    verify(executionLifecycle, times(2)).drain(any());
+    verify(executionLifecycle).awaitDrain(any());
+    verify(executionLifecycle).drain(any());
     assertFalse(lifecycle.isRunning());
   }
 
@@ -281,7 +283,7 @@ class HarnessRuntimeLifecycleTest {
 
     InOrder inOrder = inOrder(dispatcher, executionLifecycle, daemonServerProvider, toolProcessor);
     inOrder.verify(dispatcher).stop();
-    inOrder.verify(executionLifecycle).drain(DRAIN_TIMEOUT);
+    inOrder.verify(executionLifecycle).awaitDrain(DRAIN_TIMEOUT);
     inOrder.verify(daemonServerProvider).ifAvailable(any());
     inOrder.verify(toolProcessor).drain(any());
     inOrder.verify(executionLifecycle).drain(any());
@@ -347,7 +349,8 @@ class HarnessRuntimeLifecycleTest {
       assertTrue(daemonEntered.await(5, TimeUnit.SECONDS), "daemon cleanup must start");
       assertEquals(
           1, toolEntered.getCount(), "daemon cleanup must still be blocking tool handover");
-      verify(executionLifecycle, times(2)).drain(any());
+      verify(executionLifecycle).awaitDrain(any());
+      verify(executionLifecycle).drain(any());
       verify(executionLifecycle).close();
 
       daemonRelease.countDown();
@@ -376,22 +379,17 @@ class HarnessRuntimeLifecycleTest {
         defaultLifecycle(
             true, dispatcher, physical, mock(ToolProcessor.class), provider(null), Duration.ZERO);
     IllegalStateException failure = new IllegalStateException("local lifecycle failure");
-    AtomicInteger drains = new AtomicInteger();
-    when(physical.drain(any()))
-        .thenAnswer(
-            invocation -> {
-              if (drains.incrementAndGet() == failingStage) {
-                throw failure;
-              }
-              return new LocalExecutionDrain(List.of(), false);
-            });
-    if (failingStage == 3) {
-      doThrow(failure).when(physical).close();
+    switch (failingStage) {
+      case 1 -> when(physical.awaitDrain(any())).thenThrow(failure);
+      case 2 -> when(physical.drain(any())).thenThrow(failure);
+      case 3 -> doThrow(failure).when(physical).close();
+      default -> throw new AssertionError(failingStage);
     }
     lifecycle.start();
 
     assertSame(failure, assertThrows(IllegalStateException.class, lifecycle::stop));
-    verify(physical, times(2)).drain(any());
+    verify(physical).awaitDrain(any());
+    verify(physical).drain(any());
     verify(physical).close();
     assertFalse(lifecycle.isRunning());
   }
@@ -436,11 +434,11 @@ class HarnessRuntimeLifecycleTest {
     lifecycle.stop();
 
     ArgumentCaptor<Duration> lifecycleBudgets = ArgumentCaptor.forClass(Duration.class);
-    verify(executionLifecycle, times(2)).drain(lifecycleBudgets.capture());
-    assertEquals(DRAIN_TIMEOUT, lifecycleBudgets.getAllValues().get(0));
+    verify(executionLifecycle).awaitDrain(DRAIN_TIMEOUT);
+    verify(executionLifecycle).drain(lifecycleBudgets.capture());
 
     Duration totalBudget = DRAIN_TIMEOUT.plus(LEASE_DURATION);
-    Duration remainingBudget = lifecycleBudgets.getAllValues().get(1);
+    Duration remainingBudget = lifecycleBudgets.getValue();
     assertTrue(
         remainingBudget.compareTo(totalBudget) <= 0,
         "remaining lifecycle drain must stay inside the total budget: " + remainingBudget);
@@ -496,9 +494,9 @@ class HarnessRuntimeLifecycleTest {
 
     verify(dispatcher).stop();
     ArgumentCaptor<Duration> lifecycleBudgets = ArgumentCaptor.forClass(Duration.class);
-    verify(executionLifecycle, times(2)).drain(lifecycleBudgets.capture());
-    assertEquals(Duration.ZERO, lifecycleBudgets.getAllValues().get(0));
-    assertTrue(lifecycleBudgets.getAllValues().get(1).compareTo(LEASE_DURATION) <= 0);
+    verify(executionLifecycle).awaitDrain(Duration.ZERO);
+    verify(executionLifecycle).drain(lifecycleBudgets.capture());
+    assertTrue(lifecycleBudgets.getValue().compareTo(LEASE_DURATION) <= 0);
     verify(toolProcessor).drain(any());
     assertFalse(lifecycle.isRunning());
   }

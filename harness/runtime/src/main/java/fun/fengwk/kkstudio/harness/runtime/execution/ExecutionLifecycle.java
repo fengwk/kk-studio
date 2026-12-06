@@ -167,7 +167,16 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
   }
 
   @Override
+  public LocalExecutionDrain awaitDrain(Duration timeout) {
+    return drain(timeout, false);
+  }
+
+  @Override
   public LocalExecutionDrain drain(Duration timeout) {
+    return drain(timeout, true);
+  }
+
+  private LocalExecutionDrain drain(Duration timeout, boolean cancelUnfinished) {
     Objects.requireNonNull(timeout, "timeout");
     if (timeout.isNegative()) {
       throw new IllegalArgumentException("drain timeout must not be negative");
@@ -188,7 +197,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
           break;
         }
       }
-      if (!active.isEmpty()) {
+      if (cancelUnfinished && !active.isEmpty()) {
         // 同一 deadline 已到：只请求取消，不从物理集合移除，也不伪造退出。
         for (Handle handle : active.values()) {
           handle.requestCancel();

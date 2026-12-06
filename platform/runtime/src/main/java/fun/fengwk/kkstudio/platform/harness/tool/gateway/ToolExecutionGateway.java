@@ -219,7 +219,11 @@ public final class ToolExecutionGateway implements ToolGateway {
               reviewCapability(resolved.contribution().tool());
           if (previewCapability != null) {
             yield EditReviewPreflight.prepare(
-                capabilityTransport, request, reason, previewCapability);
+                capabilityTransport,
+                request,
+                reason,
+                previewCapability,
+                Objects.requireNonNull(scope, "scope").imageInputTier().wireName());
           }
           yield new ToolGateway.Ask(reason);
         }

@@ -157,9 +157,9 @@ class EnvironmentCapabilityContractTest {
             .toList());
   }
 
-  /** 图片输入档位只允许用于 fs.read，且只接受运行时支持的三个档位。 */
+  /** 图片档位可伴随任意 capability，但只接受运行时支持的三个档位。 */
   @Test
-  void validatesImageInputTierScopeAndValues() {
+  void validatesImageInputTierValuesForEveryCapability() {
     EnvironmentCapabilityDescriptor read =
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_READ);
     for (String tier : List.of("720P", "1080P", "ORIGINAL")) {
@@ -173,23 +173,22 @@ class EnvironmentCapabilityContractTest {
               tier);
       assertEquals(tier, request.imageInputTier());
     }
+    EnvironmentCapabilityExecutionRequest writeRequest =
+        new EnvironmentCapabilityExecutionRequest(
+            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_WRITE),
+            new EnvironmentCapabilityCall(
+                "write-call", "{\"path\":\"/srv/a.png\",\"content\":\"x\"}"),
+            Duration.ZERO,
+            null,
+            null,
+            "720P");
+    assertEquals("720P", writeRequest.imageInputTier());
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new EnvironmentCapabilityExecutionRequest(
-                EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_WRITE),
-                new EnvironmentCapabilityCall(
-                    "write-call", "{\"path\":\"/srv/a.png\",\"content\":\"x\"}"),
-                Duration.ZERO,
-                null,
-                null,
-                "720P"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new EnvironmentCapabilityExecutionRequest(
-                read,
-                new EnvironmentCapabilityCall("read-call", "{\"path\":\"/srv/a.png\"}"),
+                EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_GREP),
+                new EnvironmentCapabilityCall("grep-call", "{\"pattern\":\"x\",\"path\":\"/srv\"}"),
                 Duration.ZERO,
                 null,
                 null,

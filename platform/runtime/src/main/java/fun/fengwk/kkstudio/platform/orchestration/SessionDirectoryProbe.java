@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -50,12 +51,17 @@ public final class SessionDirectoryProbe {
   private final EnvironmentRegistry registry;
   private final EnvironmentCapabilityTransport transport;
   private final Clock clock;
+  private final SystemSettingsSnapshot settingsSnapshot;
 
   public SessionDirectoryProbe(
-      EnvironmentRegistry registry, EnvironmentCapabilityTransport transport, Clock clock) {
+      EnvironmentRegistry registry,
+      EnvironmentCapabilityTransport transport,
+      Clock clock,
+      SystemSettingsSnapshot settingsSnapshot) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.transport = Objects.requireNonNull(transport, "transport");
     this.clock = Objects.requireNonNull(clock, "clock");
+    this.settingsSnapshot = Objects.requireNonNull(settingsSnapshot, "settingsSnapshot");
   }
 
   /**
@@ -92,7 +98,10 @@ public final class SessionDirectoryProbe {
         new EnvironmentCapabilityExecutionRequest(
             EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_READ),
             new EnvironmentCapabilityCall(callId.toString(), JsonValues.write(arguments)),
-            PROBE_TIMEOUT);
+            PROBE_TIMEOUT,
+            null,
+            null,
+            settingsSnapshot.get().storageMedia().imageTier().wireName());
 
     CompletableFuture<EnvironmentCapabilityResult> terminal = new CompletableFuture<>();
     EnvironmentCapabilityExecutionListener listener =

@@ -100,6 +100,7 @@ class EditReviewPreflightTest {
               executed.set(true);
               assertEquals(ENV_ID, envId);
               assertEquals(EnvironmentCapabilityIds.FS_EDIT_PREVIEW, request.descriptor().id());
+              assertEquals("1080P", request.imageInputTier());
               // 预览不是 Thread Tool body：退出通知只应被安全忽略。
               listener.onExitConfirmed();
               listener.onComplete(
@@ -116,7 +117,8 @@ class EditReviewPreflightTest {
             transport,
             createRequest(),
             "Permission rules require approval",
-            EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
 
     assertTrue(executed.get());
     ToolGateway.Ask ask = assertInstanceOf(ToolGateway.Ask.class, result);
@@ -142,7 +144,11 @@ class EditReviewPreflightTest {
 
     ToolGateway.PreflightResult result =
         EditReviewPreflight.prepare(
-            transport, createRequest(), "reason", EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            transport,
+            createRequest(),
+            "reason",
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
 
     ToolEditReview review = assertInstanceOf(ToolGateway.Ask.class, result).editReview();
     assertEquals(new ToolEditReview.LossyDecode("GB18030", 2), review.lossyDecode());
@@ -182,7 +188,11 @@ class EditReviewPreflightTest {
 
     ToolGateway.PreflightResult result =
         EditReviewPreflight.prepare(
-            transport, createRequest(), "reason", EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            transport,
+            createRequest(),
+            "reason",
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     ToolGateway.Deny deny = assertInstanceOf(ToolGateway.Deny.class, result);
     assertTrue(deny.error().message().contains("exceeds the result limit"));
   }
@@ -196,7 +206,11 @@ class EditReviewPreflightTest {
             });
     ToolGateway.PreflightResult busyResult =
         EditReviewPreflight.prepare(
-            busyTransport, createRequest(), "reason", EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            busyTransport,
+            createRequest(),
+            "reason",
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     ToolGateway.Deny busyDeny = assertInstanceOf(ToolGateway.Deny.class, busyResult);
     assertEquals("EDIT_REVIEW_FAILED", busyDeny.error().kind());
     assertTrue(busyDeny.error().message().contains("daemon busy"));
@@ -211,7 +225,8 @@ class EditReviewPreflightTest {
             unavailableTransport,
             createRequest(),
             "reason",
-            EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     ToolGateway.Deny unavailDeny = assertInstanceOf(ToolGateway.Deny.class, unavailResult);
     assertEquals("EDIT_REVIEW_FAILED", unavailDeny.error().kind());
     assertTrue(unavailDeny.error().message().contains("daemon offline"));
@@ -226,7 +241,8 @@ class EditReviewPreflightTest {
             nullHandleTransport,
             createRequest(),
             "reason",
-            EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     ToolGateway.Deny deny = assertInstanceOf(ToolGateway.Deny.class, result);
     assertEquals("EDIT_REVIEW_FAILED", deny.error().kind());
     assertTrue(
@@ -243,7 +259,11 @@ class EditReviewPreflightTest {
             });
     ToolGateway.PreflightResult result =
         EditReviewPreflight.prepare(
-            errorTransport, createRequest(), "reason", EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            errorTransport,
+            createRequest(),
+            "reason",
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     ToolGateway.Deny deny = assertInstanceOf(ToolGateway.Deny.class, result);
     assertEquals("EDIT_REVIEW_FAILED", deny.error().kind());
     assertTrue(deny.error().message().contains("preview failed on daemon"));
@@ -268,7 +288,8 @@ class EditReviewPreflightTest {
             errorResultTransport,
             createRequest(),
             "reason",
-            EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     ToolGateway.Deny deny = assertInstanceOf(ToolGateway.Deny.class, result);
     assertEquals("EDIT_REVIEW_FAILED", deny.error().kind());
     assertTrue(deny.error().message().contains("File not found on disk"));
@@ -286,7 +307,8 @@ class EditReviewPreflightTest {
             blankErrorTransport,
             createRequest(),
             "reason",
-            EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     ToolGateway.Deny blankDeny = assertInstanceOf(ToolGateway.Deny.class, blankResult);
     assertTrue(
         blankDeny.error().message().contains("Edit preview failed without an error description"));
@@ -311,7 +333,8 @@ class EditReviewPreflightTest {
             mismatchIdTransport,
             createRequest(),
             "reason",
-            EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     ToolGateway.Deny mismatchDeny = assertInstanceOf(ToolGateway.Deny.class, mismatchResult);
     assertTrue(mismatchDeny.error().message().contains("mismatched call ID"));
 
@@ -327,7 +350,8 @@ class EditReviewPreflightTest {
             nullResultTransport,
             createRequest(),
             "reason",
-            EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     assertInstanceOf(ToolGateway.Deny.class, nullResult);
 
     // Non-JSON content
@@ -344,7 +368,11 @@ class EditReviewPreflightTest {
             });
     ToolGateway.PreflightResult nonJsonResult =
         EditReviewPreflight.prepare(
-            nonJsonTransport, createRequest(), "reason", EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            nonJsonTransport,
+            createRequest(),
+            "reason",
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     ToolGateway.Deny nonJsonDeny = assertInstanceOf(ToolGateway.Deny.class, nonJsonResult);
     assertTrue(
         nonJsonDeny
@@ -370,7 +398,8 @@ class EditReviewPreflightTest {
             multipleContentTransport,
             createRequest(),
             "reason",
-            EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     assertInstanceOf(ToolGateway.Deny.class, multipleResult);
   }
 
@@ -400,7 +429,11 @@ class EditReviewPreflightTest {
 
     ToolGateway.PreflightResult result =
         EditReviewPreflight.prepare(
-            hugeTransport, createRequest(), "reason", EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+            hugeTransport,
+            createRequest(),
+            "reason",
+            EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+            "1080P");
     ToolGateway.Deny deny = assertInstanceOf(ToolGateway.Deny.class, result);
     assertEquals("EDIT_REVIEW_FAILED", deny.error().kind());
     assertTrue(deny.error().message().contains("exceeds the result limit"));
@@ -420,7 +453,11 @@ class EditReviewPreflightTest {
     try {
       ToolGateway.PreflightResult result =
           EditReviewPreflight.prepare(
-              transport, createRequest(), "reason", EnvironmentCapabilityIds.FS_EDIT_PREVIEW);
+              transport,
+              createRequest(),
+              "reason",
+              EnvironmentCapabilityIds.FS_EDIT_PREVIEW,
+              "1080P");
       ToolGateway.Deny deny = assertInstanceOf(ToolGateway.Deny.class, result);
       assertEquals("EDIT_REVIEW_FAILED", deny.error().kind());
       assertTrue(handle.cancelled.get());

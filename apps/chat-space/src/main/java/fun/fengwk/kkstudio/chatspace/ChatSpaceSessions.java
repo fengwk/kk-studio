@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 
+import java.util.List;
 import java.util.UUID;
 
 /** Serializes Session metadata changes with ChatSpace directory edits. */
@@ -89,25 +90,41 @@ public class ChatSpaceSessions {
           "SESSION_SCHEDULE_TARGET",
           "Remove or change schedules targeting the session before deleting it");
     }
-    deletion.deleteSession(
-        session,
-        ids -> {
-          jdbc.sql(
-                  "delete from chat_space_item where chat_space_id = :space and harness_session_id = :session")
-              .param("space", space)
-              .param("session", session)
-              .update();
-          jdbc.sql(
-                  """
+    deletion.deleteSession(session, ids -> deletePlacements(space, ids));
+    return spaces.advanceTree(space);
+  }
+
+  private void deletePlacements(UUID space, List<UUID> sessionIds) {
+    if (sessionIds.isEmpty()) {
+      return;
+    }
+    var placements =
+        jdbc.sql(
+                """
+        select group_id, position from chat_space_item
+        where chat_space_id = :space and harness_session_id in (:sessions)
+        order by group_id nulls first, position desc
+        """)
+            .param("space", space)
+            .param("sessions", sessionIds)
+            .query(Placement.class)
+            .list();
+    jdbc.sql(
+            "delete from chat_space_item where chat_space_id = :space and harness_session_id in (:sessions)")
+        .param("space", space)
+        .param("sessions", sessionIds)
+        .update();
+    for (Placement removed : placements) {
+      jdbc.sql(
+              """
           update chat_space_item set position = position - 1 where chat_space_id = :space
             and group_id is not distinct from :group and position > :position
           """)
-              .param("space", space)
-              .param("group", placement.groupId())
-              .param("position", placement.position())
-              .update();
-        });
-    return spaces.advanceTree(space);
+          .param("space", space)
+          .param("group", removed.groupId())
+          .param("position", removed.position())
+          .update();
+    }
   }
 
   private static void requireVersion(ChatSpaceService.Space space, long expected) {

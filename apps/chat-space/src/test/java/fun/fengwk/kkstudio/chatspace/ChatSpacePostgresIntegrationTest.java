@@ -745,6 +745,54 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals("/pinned", directory.list(actor, space).items().getFirst().cwd());
   }
 
+  /** Deep Session deletion removes placements for its closure, including an unplaced child. */
+  @Test
+  void sessionDeletionRemovesPlacedAndUnplacedDescendantSessions() {
+    UUID actor = user("session-closure-owner", false);
+    UUID space = spaces.create(actor, "Session closure").id();
+    UUID environment = environment(actor, "session-closure-environment");
+    var settings =
+        new BranchSettings(
+            "session-closure-agent",
+            new ExecutionSelection("builtin", "{\"modelName\":\"test-model\",\"variant\":null}"));
+    UUID rootSession = UUID.randomUUID();
+    UUID rootEntry = UUID.randomUUID();
+    UUID rootThread = UUID.randomUUID();
+    seedHarnessRoot(rootSession, rootEntry, rootThread, settings);
+    UUID placedChildSession = UUID.randomUUID();
+    seedHarnessSubagent(placedChildSession, rootThread, settings);
+    UUID unplacedChildSession = UUID.randomUUID();
+    seedHarnessSubagent(unplacedChildSession, rootThread, settings);
+    UUID siblingSession = UUID.randomUUID();
+    seedHarnessRoot(siblingSession, UUID.randomUUID(), UUID.randomUUID(), settings);
+
+    insertSessionPlacement(space, actor, environment, rootSession, 0);
+    insertSessionPlacement(space, actor, environment, placedChildSession, 1);
+    insertSessionPlacement(space, actor, environment, siblingSession, 2);
+
+    assertEquals(1, context.getBean(ChatSpaceSessions.class).delete(actor, space, rootSession, 0));
+
+    assertFalse(harness().sessionExists(rootSession));
+    assertFalse(harness().sessionExists(placedChildSession));
+    assertFalse(harness().sessionExists(unplacedChildSession));
+    assertTrue(harness().sessionExists(siblingSession));
+    assertEquals(
+        List.of(siblingSession),
+        jdbc.sql(
+                "select harness_session_id from chat_space_item where chat_space_id=:space order by position")
+            .param("space", space)
+            .query(UUID.class)
+            .list());
+    assertEquals(
+        0,
+        jdbc.sql(
+                "select position from chat_space_item where chat_space_id=:space and harness_session_id=:session")
+            .param("space", space)
+            .param("session", siblingSession)
+            .query(Integer.class)
+            .single());
+  }
+
   /** Revocation waits for admission, then stops the queued turn of a surviving borrower. */
   @Test
   void memberRemovalStopsQueuedTurnAuthorizedByRemovedMembersSharedAgent() throws Exception {
@@ -955,6 +1003,57 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         original, access.visiblePlacement(member, ItemKind.SESSION, session).orElseThrow());
     assertEquals(moved, directory.list(member, space).treeVersion());
+  }
+
+  private void seedHarnessSubagent(UUID sessionId, UUID parentThreadId, BranchSettings settings) {
+    harnessStore()
+        .transaction(
+            storeTx -> {
+              Instant now = storeTx.now();
+              UUID rootEntryId = UUID.randomUUID();
+              UUID threadId = UUID.randomUUID();
+              storeTx.sessions().insert(new Session(sessionId, "child", now));
+              storeTx
+                  .entries()
+                  .insert(new Entry(rootEntryId, sessionId, null, new RootPayload(settings), now));
+              storeTx
+                  .threads()
+                  .insert(
+                      new ThreadState(
+                          threadId,
+                          sessionId,
+                          parentThreadId,
+                          rootEntryId,
+                          "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                          "child",
+                          parentThreadId,
+                          false,
+                          ThreadKind.SUBAGENT,
+                          ThreadConstraints.NONE,
+                          ThreadExecutionControl.RUNNABLE,
+                          0,
+                          1,
+                          0,
+                          now,
+                          now));
+              return null;
+            });
+  }
+
+  private void insertSessionPlacement(
+      UUID space, UUID actor, UUID environment, UUID session, int position) {
+    jdbc.sql(
+            """
+        insert into chat_space_item
+          (chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+        values (:space, :position, :session, :environment, '/pinned', :actor)
+        """)
+        .param("space", space)
+        .param("position", position)
+        .param("session", session)
+        .param("environment", environment)
+        .param("actor", actor)
+        .update();
   }
 
   private HarnessRuntime harness() {

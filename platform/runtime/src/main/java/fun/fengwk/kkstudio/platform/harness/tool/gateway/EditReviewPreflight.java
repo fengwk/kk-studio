@@ -54,7 +54,8 @@ final class EditReviewPreflight {
       EnvironmentCapabilityTransport transport,
       ToolInvocationRequest request,
       String reason,
-      EnvironmentCapabilityId previewCapabilityId) {
+      EnvironmentCapabilityId previewCapabilityId,
+      String imageInputTier) {
     EnvironmentCapabilityDescriptor descriptor =
         EnvironmentCapabilityCatalog.require(previewCapabilityId);
     String previewId = UUID.randomUUID().toString();
@@ -67,7 +68,10 @@ final class EditReviewPreflight {
               new EnvironmentCapabilityExecutionRequest(
                   descriptor,
                   new EnvironmentCapabilityCall(previewId, request.call().argumentsJson()),
-                  descriptor.defaultTimeout()),
+                  descriptor.defaultTimeout(),
+                  null,
+                  null,
+                  imageInputTier),
               new EnvironmentCapabilityExecutionListener() {
                 @Override
                 public void onComplete(EnvironmentCapabilityResult result) {

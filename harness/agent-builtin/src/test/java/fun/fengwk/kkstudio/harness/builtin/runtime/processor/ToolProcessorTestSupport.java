@@ -260,6 +260,7 @@ public final class ToolProcessorTestSupport {
       store.setClock(clock);
     }
 
+    final LocalExecutionLifecycle lifecycle = testLifecycle(store, clock);
     final FakeToolGateway gateway = new FakeToolGateway();
     final RecordingSink sink = new RecordingSink();
     final ScheduledExecutorService scheduler;
@@ -331,7 +332,7 @@ public final class ToolProcessorTestSupport {
               clock,
               scheduler,
               Runnable::run,
-              testLifecycle(store, clock),
+              lifecycle,
               TestExecutionExitConfirmer.create(store, clock),
               STABLE_MATERIALIZER);
     }

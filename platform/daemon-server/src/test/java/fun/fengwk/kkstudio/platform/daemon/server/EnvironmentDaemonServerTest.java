@@ -778,7 +778,10 @@ class EnvironmentDaemonServerTest {
             new EnvironmentCapabilityCall(
                 CALL_ONE.toString(),
                 "{\"path\":\"/srv/repo/" + "a".repeat(ControlFraming.MAX_MESSAGE_BYTES) + "\"}"),
-            Duration.ofSeconds(5));
+            Duration.ofSeconds(5),
+            null,
+            null,
+            "1080P");
 
     assertThrows(
         ControlProtocolException.class,
@@ -2346,7 +2349,10 @@ class EnvironmentDaemonServerTest {
               descriptor,
               new EnvironmentCapabilityCall(
                   CALL_ONE.toString(), "{\"path\":\"/srv/repo/App.java\"" + fields + "}"),
-              Duration.ofSeconds(5)),
+              Duration.ofSeconds(5),
+              null,
+              null,
+              "1080P"),
           new RecordingListener());
       assertEquals(List.of(MessageType.SETTINGS, MessageType.INVOKE), channel.messageTypes());
 
@@ -2358,7 +2364,10 @@ class EnvironmentDaemonServerTest {
               descriptor,
               new EnvironmentCapabilityCall(
                   CALL_TWO.toString(), "{\"path\":\"src/App.java\"" + fields + "}"),
-              Duration.ofSeconds(5)),
+              Duration.ofSeconds(5),
+              null,
+              null,
+              "1080P"),
           relativeListener);
       assertEquals(
           List.of(MessageType.SETTINGS, MessageType.INVOKE, MessageType.INVOKE),
@@ -4022,21 +4031,24 @@ class EnvironmentDaemonServerTest {
     assertFalse(channel.lastEnvelope().getInvoke().getExpectedFile().hasSha256());
   }
 
-  /** 测试意图：受信 fs.read 的 INVOKE 固定发送协议 P1080 图片档位，不随当前系统图片档位变化。 */
+  /** 测试意图：fs.read 必须携带冻结档位；缺失时拒绝，不再默认为 P1080。 */
   @Test
-  void fsReadInvokeAlwaysUsesP1080ImageInputTier() {
+  void fsReadInvokeRequiresExplicitImageInputTier() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("channel-fs-read-image-tier");
 
-    fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
-    Envelope firstInvoke = channel.lastEnvelope();
-    assertEquals(
-        EnvironmentCapabilityIds.FS_READ.value(), firstInvoke.getInvoke().getCapabilityId());
-    assertEquals(ImageInputTier.P1080, firstInvoke.getInvoke().getImageInputTier());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            fixture.server.invoke(
+                ENVIRONMENT_ID,
+                new EnvironmentCapabilityExecutionRequest(
+                    descriptor(),
+                    new EnvironmentCapabilityCall(CALL_ONE.toString(), "{\"path\":\"/srv/repo\"}"),
+                    Duration.ofSeconds(5)),
+                new RecordingListener()));
+    assertEquals(0, channel.countOf(MessageType.INVOKE));
 
-    fixture.settings.set(
-        new EnvironmentServerSettings(
-            Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.ORIGINAL, 259200L, 1800L));
     fixture.server.invoke(
         ENVIRONMENT_ID,
         new EnvironmentCapabilityExecutionRequest(
@@ -4047,8 +4059,9 @@ class EnvironmentDaemonServerTest {
             null,
             "720P"),
         new RecordingListener());
-
-    assertEquals(2, channel.countOf(MessageType.INVOKE));
+    assertEquals(
+        EnvironmentCapabilityIds.FS_READ.value(),
+        channel.lastEnvelope().getInvoke().getCapabilityId());
     assertEquals(ImageInputTier.P720, channel.lastEnvelope().getInvoke().getImageInputTier());
   }
 
@@ -4071,6 +4084,29 @@ class EnvironmentDaemonServerTest {
 
     assertEquals(2, channel.countOf(MessageType.INVOKE));
     assertEquals(ImageInputTier.ORIGINAL, channel.lastEnvelope().getInvoke().getImageInputTier());
+  }
+
+  /** 测试意图：非 fs.read 的 Harness INVOKE 也必须优先使用调用携带的冻结档位。 */
+  @Test
+  void nonReadInvokeUsesProvidedFrozenImageInputTierInsteadOfCurrentSettings() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("channel-frozen-image-tier");
+    fixture.settings.set(
+        new EnvironmentServerSettings(
+            Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.ORIGINAL, 259200L, 1800L));
+    EnvironmentCapabilityExecutionRequest request =
+        new EnvironmentCapabilityExecutionRequest(
+            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_GREP),
+            new EnvironmentCapabilityCall(
+                CALL_ONE.toString(), "{\"pattern\":\"value\",\"path\":\"/srv/repo\"}"),
+            Duration.ofSeconds(5),
+            null,
+            null,
+            "720P");
+
+    fixture.server.invoke(ENVIRONMENT_ID, request, new RecordingListener());
+
+    assertEquals(ImageInputTier.P720, channel.lastEnvelope().getInvoke().getImageInputTier());
   }
 
   @Test
