@@ -68,7 +68,7 @@ function projectUserMessage(
 ): void {
   const text = contents.map(contentText).filter(Boolean).join('\n')
   const displayContents = toDialogueContents(contents)
-  if (displayContents.length > 0) {
+  if (displayContents.length > 0 || entry.localHistory != null) {
     messages.push({
       id: entry.entryId,
       role: 'user',
@@ -77,6 +77,7 @@ function projectUserMessage(
       contents: displayContents,
       createdAt: entry.createdAt,
       status: 'done',
+      ...(entry.localHistory != null ? { localHistory: entry.localHistory } : {}),
     })
     return
   }
@@ -107,7 +108,7 @@ function projectAssistantMessage(
   }
   const text = contents.filter((content) => getString(content.type) === 'text').map(contentText).join('')
   const thinking = contents.filter((content) => getString(content.type) === 'thinking').map(contentText).join('')
-  if (text || thinking) {
+  if (text || thinking || entry.localHistory != null) {
     messages.push({
       id: entry.entryId,
       role: 'assistant',
@@ -116,12 +117,13 @@ function projectAssistantMessage(
       thinking: thinking || undefined,
       createdAt: entry.createdAt,
       status: 'done',
+      ...(entry.localHistory != null ? { localHistory: entry.localHistory } : {}),
     })
   }
   toolCalls.forEach((content, index) => {
     messages.push(projectToolCall(entry, content, index))
   })
-  if (!text && !thinking && toolCalls.length === 0) {
+  if (!text && !thinking && toolCalls.length === 0 && entry.localHistory == null) {
     messages.push(projectEmptyMessageEntry(entry, 'ASSISTANT'))
   }
   // 价格是读取投影（entry.usageCost），不属于历史 payload；usage 的 token 事实仍来自

@@ -37,8 +37,6 @@ interface ThreadPaneActivityInput {
   onDismissActionError?: () => void
   /** EXIT_PENDING + RUNNABLE 时把“停止并处理”接到现有 Stop 流程；只读视图可不提供。 */
   onStop?: () => void
-  /** A successful Stop receipt proves ownership of this exact Local turn in this pane. */
-  confirmedStopTurnId?: string
   stopPending?: boolean
   stopPhase?: StopOperationPhase
   widgets?: ReactNode
@@ -147,8 +145,6 @@ export function ThreadPane({
             rootThreadId={projection.thread?.rootThreadId ?? ''}
             executionControl={projection.thread?.executionControl ?? 'RUNNABLE'}
             executions={unconfirmedExecutions}
-            abandonableExecutionId={unconfirmedExecutions.find(item => item.kind === 'LOCAL_TURN'
-              && item.turnId === activity.confirmedStopTurnId)?.executionId}
             onStop={activity.onStop}
             stopPending={activity.stopPending}
           />

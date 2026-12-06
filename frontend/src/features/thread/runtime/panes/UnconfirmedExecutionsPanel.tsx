@@ -23,7 +23,6 @@ export function UnconfirmedExecutionsPanel({
   rootThreadId,
   executionControl,
   executions,
-  abandonableExecutionId,
   onStop,
   stopPending = false,
 }: {
@@ -31,7 +30,6 @@ export function UnconfirmedExecutionsPanel({
   rootThreadId: string
   executionControl: ThreadExecutionControl
   executions: readonly UnconfirmedExecution[]
-  abandonableExecutionId?: string
   onStop?: () => void
   stopPending?: boolean
 }) {
@@ -49,7 +47,6 @@ export function UnconfirmedExecutionsPanel({
     rootThreadId,
     executionControl,
     executions,
-    abandonableExecutionId,
   })
 
   if (executions.length === 0) {
@@ -68,7 +65,8 @@ export function UnconfirmedExecutionsPanel({
         </h3>
         <p className="thread-unconfirmed-executions-hint">
           {executionControl === 'STOPPED'
-            ? t(canAbandon ? 'ai.runtime.unconfirmedExecutions.hint' : 'ai.runtime.thread.exitPending')
+            ? t(executions.some(canAbandon)
+              ? 'ai.runtime.unconfirmedExecutions.hint' : 'ai.runtime.thread.exitPending')
             : t('ai.runtime.unconfirmedExecutions.hintRunnable')}
         </p>
       </header>
@@ -90,7 +88,7 @@ export function UnconfirmedExecutionsPanel({
                 executionId: execution.executionId,
               })}</code>
             </div>
-            {canAbandon && execution.executionId === abandonableExecutionId ? (
+            {canAbandon(execution) ? (
               <Button
                 variant="secondary"
                 size="compact"
@@ -125,7 +123,7 @@ export function UnconfirmedExecutionsPanel({
       ) : null}
       <ConfirmActionModal
         className="modal-touch-target"
-        modal={!canAbandon || target == null || target.executionId !== abandonableExecutionId
+        modal={target == null
           ? null
           : {
               title: t('ai.runtime.unconfirmedExecutions.confirmTitle', {

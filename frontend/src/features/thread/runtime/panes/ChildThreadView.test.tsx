@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import type { ReactNode } from 'react'
@@ -10,10 +10,22 @@ import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/t
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { setLocale } from '@/shared/i18n'
+import { AccountContext } from '@/features/account/account-context'
+import { ApiError } from '@/shared/api/client'
+import { harnessService } from '@/shared/api/harness-service'
+import * as threadSnapshotCache from '@/features/thread/runtime/state/thread-snapshot-cache'
 import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
 const CHILD_THREAD_ID = '22222222-2222-4333-8444-555555555555'
 const ROOT_THREAD_ID = '11111111-2222-4333-8444-555555555555'
+const EXECUTION_ID = '33333333-2222-4333-8444-555555555555'
+const ACTOR_ID = 'actor-1'
+
+vi.mock('@/shared/api/harness-service', () => ({
+  harnessService: {
+    abandonExecution: vi.fn(),
+  },
+}))
 
 function mockChildSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): HarnessThreadSnapshotDTO {
   return {
@@ -124,6 +136,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
   beforeEach(() => {
     sockets = new FakeApplicationEventChannelHarness()
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    vi.mocked(harnessService.abandonExecution).mockReset()
     act(() => setLocale('zh-CN'))
   })
 
@@ -134,15 +147,22 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     act(() => setLocale('zh-CN'))
   })
 
-  const wrapper = ({ children }: { children: ReactNode }) => (
+  const makeWrapper = (userId = ACTOR_ID) => ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
-        <MemoryRouter>
-          {children}
-        </MemoryRouter>
-      </ApplicationEventProvider>
+      <AccountContext.Provider value={{
+        user: { id: userId, username: 'tester', role: 'USER' },
+        refresh: async () => {},
+        signOut: async () => {},
+      }}>
+        <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
+          <MemoryRouter>
+            {children}
+          </MemoryRouter>
+        </ApplicationEventProvider>
+      </AccountContext.Provider>
     </QueryClientProvider>
   )
+  const wrapper = makeWrapper()
 
   it('在子观察面板正确接线并展示只读待处理补充要求，包含实际文本与稳定 sequence', () => {
     const snapshot = mockChildSnapshot()
@@ -173,6 +193,103 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /send|发送/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /delete|remove|cancel|删除|取消/i })).not.toBeInTheDocument()
+  })
+
+  it('shows abandon from the snapshot to its actor in a child pane and submits its exact version after confirmation', async () => {
+    const base = mockChildSnapshot()
+    const summary = {
+      executionId: EXECUTION_ID,
+      kind: 'LOCAL_TURN' as const,
+      registeredAt: 1774958460,
+      turnId: 'turn-1',
+      actorId: ACTOR_ID,
+      expectedVersion: '9',
+    }
+    const snapshot: HarnessThreadSnapshotDTO = {
+      ...base,
+      thread: { ...base.thread, status: 'EXIT_PENDING', executionControl: 'STOPPED' },
+      unconfirmedExecutions: [summary],
+    }
+    vi.mocked(harnessService.abandonExecution).mockResolvedValue(snapshot)
+    const renderSnapshot = (data: HarnessThreadSnapshotDTO) => (
+      <ThreadView threadId={CHILD_THREAD_ID} projection={createMockProjection(data)}
+        environments={[]} onParent={vi.fn()} />
+    )
+    const { rerender } = render(renderSnapshot(snapshot), { wrapper })
+    const abandonButton = screen.getByRole('button', { name: /放弃等待.*LOCAL_TURN/ })
+    fireEvent.click(abandonButton)
+    expect(await screen.findByRole('alertdialog')).toBeVisible()
+
+    // A new version revokes the old confirmation; it cannot silently change the request.
+    rerender(renderSnapshot({ ...snapshot, unconfirmedExecutions: [{ ...summary, expectedVersion: '10' }] }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(harnessService.abandonExecution).not.toHaveBeenCalled()
+    fireEvent.click(abandonButton)
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '放弃等待' }))
+
+    await waitFor(() => expect(harnessService.abandonExecution).toHaveBeenCalledWith(
+      CHILD_THREAD_ID,
+      EXECUTION_ID,
+      { expectedVersion: '10' },
+    ))
+  })
+
+  it('keeps a visible snapshot summary read-only for an account other than its actor', () => {
+    const base = mockChildSnapshot()
+    const snapshot: HarnessThreadSnapshotDTO = {
+      ...base,
+      thread: { ...base.thread, status: 'EXIT_PENDING', executionControl: 'STOPPED' },
+      unconfirmedExecutions: [{
+        executionId: EXECUTION_ID,
+        kind: 'LOCAL_TURN',
+        registeredAt: 1774958460,
+        turnId: 'turn-1',
+        actorId: ACTOR_ID,
+        expectedVersion: '9',
+      }],
+    }
+    render(
+      <ThreadView threadId={CHILD_THREAD_ID} projection={createMockProjection(snapshot)}
+        environments={[]} onParent={vi.fn()} />,
+      { wrapper: makeWrapper('another-actor') },
+    )
+
+    expect(screen.getByText(`执行 ${EXECUTION_ID}`)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /放弃等待/ })).not.toBeInTheDocument()
+  })
+
+  it.each([403, 404, 409])('shows abandon rejection reason and refreshes authoritative facts on HTTP %s', async (status) => {
+    const base = mockChildSnapshot()
+    const snapshot: HarnessThreadSnapshotDTO = {
+      ...base,
+      thread: { ...base.thread, status: 'EXIT_PENDING', executionControl: 'STOPPED' },
+      unconfirmedExecutions: [{
+        executionId: EXECUTION_ID,
+        kind: 'LOCAL_TURN',
+        registeredAt: 1774958460,
+        turnId: 'turn-1',
+        actorId: ACTOR_ID,
+        expectedVersion: '9',
+      }],
+    }
+    const refresh = vi.spyOn(threadSnapshotCache, 'requestThreadSnapshotRefresh')
+      .mockResolvedValue(undefined)
+    const reason = `ABANDON_REJECTED_${status}`
+    vi.mocked(harnessService.abandonExecution).mockRejectedValueOnce(
+      new ApiError('Abandon was rejected', status, status === 409 ? 'conflict' : 'not_found', undefined, reason),
+    )
+    render(
+      <ThreadView threadId={CHILD_THREAD_ID} projection={createMockProjection(snapshot)}
+        environments={[]} onParent={vi.fn()} />,
+      { wrapper },
+    )
+    fireEvent.click(screen.getByRole('button', { name: /放弃等待.*LOCAL_TURN/ }))
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '放弃等待' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(reason)
+    expect(refresh).toHaveBeenCalledWith(expect.anything(), expect.anything(), CHILD_THREAD_ID)
   })
 
   it('支持中英语言切换（zh-CN 待处理补充要求 / en-US Pending supplementary requirement）', () => {

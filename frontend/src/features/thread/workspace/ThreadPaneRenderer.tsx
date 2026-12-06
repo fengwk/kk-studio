@@ -169,11 +169,10 @@ function RootPane({
   const unsent = hasMessageContent(controller.draft) || controller.pendingMessage != null
   useLayoutEffect(() => { onUnsentChange(unsent) }, [onUnsentChange, unsent])
 
-  const activeTurnId = projection.snapshotQuery.data?.activeTurnId
+  const { activeTurnId, localRuntimeCapabilities } = projection.snapshotQuery.data ?? {}
   const thread = projection.thread
-  const driver = thread?.branchSettings.execution.driver
-  const stopInProgress = controller.stopPending || controller.stopReplayPending
-    || (activeTurnId != null && activeTurnId === controller.confirmedStopTurnId)
+  const driver = localRuntimeCapabilities ? 'local' : thread?.branchSettings.execution.driver
+  const stopInProgress = controller.stopBlocksInput
   const canAppend = Boolean(activeTurnId) && thread?.status !== 'EXIT_PENDING'
     && thread?.executionControl !== 'STOPPED' && !stopInProgress
   const canStart = thread?.status === 'IDLE' && !activeTurnId && !stopInProgress
@@ -187,7 +186,7 @@ function RootPane({
     bound: projection.bound,
     isRoot: projection.isRoot === true,
     boundThreadId: threadId,
-    enabled: true,
+    enabled: driver === 'builtin',
     snapshotRevision,
   })
   const stopAvailability: StopCommandAvailability = controller.stopPending
@@ -209,7 +208,7 @@ function RootPane({
           }
         : { disabled: !activeTurnId && !projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN') }
   const commands = buildThreadCommands({
-    includeCompact: projection.isRoot === true && !(
+    includeCompact: projection.isRoot === true && driver === 'builtin' && !(
       compactionState?.status === 'ready' && compactionState.availability.disabledReason === 'EXECUTION_UNSUPPORTED'
     ),
     compactionState,
@@ -302,7 +301,6 @@ function RootPane({
                 },
                 onStop: activeTurnId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN')
                   ? () => void controller.stopThread() : undefined,
-                confirmedStopTurnId: controller.confirmedStopTurnId,
                 stopPending: controller.stopPending,
                 stopPhase: controller.stopPhase,
               }}
@@ -310,8 +308,9 @@ function RootPane({
                 hidden={debug || covered}
                 interactionsEnabled={!stopInProgress && thread?.executionControl !== 'STOPPED' && thread?.status !== 'EXIT_PENDING'}
                 localInteractionsOnly={driver === 'local'}
+                nativeQuestionTurnId={canAppend && localRuntimeCapabilities?.answer === true ? activeTurnId ?? undefined : undefined}
                 notice={<>
-                  {canAppend && <div className="thread-draft-notice" role="status">{t(projection.snapshotQuery.data?.localRuntimeCapabilities?.steer
+                  {canAppend && <div className="thread-draft-notice" role="status">{t(localRuntimeCapabilities?.steer === true
                     ? 'ai.runtime.draft.steerCurrentTurn' : 'ai.runtime.draft.queuedNextTurn')}</div>}
                   {forkedSpace && <div className="thread-draft-notice" role="status">
                     {t('ai.runtime.branch.forkCreated', { space: forkedSpace.title })}

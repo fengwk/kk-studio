@@ -59,6 +59,11 @@
   background: var(--surface-raised);
 }
 
+.thread-unconfirmed-executions-item > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .thread-unconfirmed-executions-facts {
   display: flex;
   flex-wrap: wrap;

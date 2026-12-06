@@ -19,6 +19,13 @@ const TURN_END_ENTRY_ID = 'f8000000-0000-4000-8000-000000000003'
 const TREE_CURSOR = 'a'.repeat(64)
 const MESSAGE = 'Route-level thread renderer check'
 const CREATED_MESSAGE = 'Created session thread is active'
+const LOCAL_EXECUTION_ID = 'fa000000-0000-4000-8000-000000000001'
+const LOCAL_TURN_ID = 'fa000000-0000-4000-8000-000000000002'
+const LOCAL_USER_ENTRY_ID = 'fa000000-0000-4000-8000-000000000003'
+const LOCAL_ASSISTANT_ENTRY_ID = 'fa000000-0000-4000-8000-000000000004'
+const LOCAL_TURN_END_ENTRY_ID = 'fa000000-0000-4000-8000-000000000005'
+const LOCAL_ASSISTANT_TEXT = 'The workspace scan is complete.'
+const LOCAL_USER_TEXT = 'Inspect the workspace and summarize the changes.'
 
 const branchSettings = { agentName: 'assistant', execution: { driver: 'builtin', settings: { modelName: 'Test model' } } }
 const tree = {
@@ -29,28 +36,56 @@ const tree = {
     environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
 }
 
-function mockThreadSnapshot(threadId: string, sessionId: string, sentMessage?: string) {
-  const threadVersion = sentMessage ? '2' : '1'
+function mockThreadSnapshot(
+  threadId: string,
+  sessionId: string,
+  sentMessage?: string,
+  localTurn = false,
+  actorId = USER_ID,
+  abandoned = false,
+) {
+  const threadVersion = localTurn ? (abandoned ? '8' : '7') : sentMessage ? '2' : '1'
   const messageEntries = sentMessage ? [
     { entryId: MESSAGE_ENTRY_ID, sessionId, parentEntryId: ROOT_ENTRY_ID, entryType: 'MESSAGE',
       payload: { message: { role: 'USER', contents: [{ type: 'text', text: sentMessage }] } }, createdAt: 1, usageCost: null },
     { entryId: TURN_END_ENTRY_ID, sessionId, parentEntryId: MESSAGE_ENTRY_ID, entryType: 'TURN_END',
       payload: { reason: 'COMPLETED' }, createdAt: 2, usageCost: null },
   ] : []
+  const localEntries = localTurn ? [
+    { entryId: LOCAL_USER_ENTRY_ID, sessionId, parentEntryId: ROOT_ENTRY_ID, entryType: 'MESSAGE',
+      payload: { message: { role: 'USER', contents: [{ type: 'text', text: LOCAL_USER_TEXT }] } },
+      localHistory: { sharedContextInjected: true, nativeToolCallCount: 0, nativeTools: [] }, createdAt: 1, usageCost: null },
+    { entryId: LOCAL_ASSISTANT_ENTRY_ID, sessionId, parentEntryId: LOCAL_USER_ENTRY_ID, entryType: 'MESSAGE',
+      payload: { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: LOCAL_ASSISTANT_TEXT }] } },
+      localHistory: { sharedContextInjected: false, nativeToolCallCount: 1, nativeTools: [
+        { toolName: 'BASH', inputSummary: 'RECORDED', outputSummary: 'RECORDED', status: 'COMPLETED', exitCode: 0, fileChangeCount: 2 },
+      ] }, createdAt: 2, usageCost: null },
+    { entryId: LOCAL_TURN_END_ENTRY_ID, sessionId, parentEntryId: LOCAL_ASSISTANT_ENTRY_ID, entryType: 'TURN_END',
+      payload: { reason: 'COMPLETED' }, createdAt: 3, usageCost: null },
+  ] : []
   return {
     version: threadVersion,
     activeTurnId: null,
+    currentActorId: null,
     thread: {
-      threadId, name: 'assistant', sessionId, headEntryId: sentMessage ? TURN_END_ENTRY_ID : ROOT_ENTRY_ID,
+      threadId, name: 'assistant', sessionId,
+      headEntryId: localTurn ? LOCAL_TURN_END_ENTRY_ID : sentMessage ? TURN_END_ENTRY_ID : ROOT_ENTRY_ID,
       parentThreadId: null, rootThreadId: threadId, yoloEnabled: false, nextCommandSequence: '1',
-      version: threadVersion, status: 'IDLE', executionControl: 'RUNNABLE', branchSettings,
+      version: threadVersion, status: localTurn && !abandoned ? 'EXIT_PENDING' : 'IDLE',
+      executionControl: localTurn ? 'STOPPED' : 'RUNNABLE', branchSettings: localTurn
+        ? { agentName: 'assistant', execution: { driver: 'local', settings: { runtime: 'claude' } } }
+        : branchSettings,
       createdAt: 1, updatedAt: 1,
     },
     baseEntryId: null,
     entries: [{ entryId: ROOT_ENTRY_ID, sessionId, parentEntryId: null, entryType: 'ROOT',
-      payload: { settings: { ...branchSettings, environmentName: null } }, createdAt: 0, usageCost: null }, ...messageEntries],
+      payload: { settings: { ...(localTurn
+        ? { agentName: 'assistant', execution: { driver: 'local', settings: { runtime: 'claude' } } }
+        : branchSettings), environmentName: null } }, createdAt: 0, usageCost: null },
+    ...(localTurn ? localEntries : messageEntries)],
     queuedCommands: [], activeAssistantOutput: null, generationFailures: [], toolInvocations: [], stopReceipts: [],
-    unconfirmedExecutions: [],
+    unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, turnId: LOCAL_TURN_ID, actorId,
+      expectedVersion: '7', kind: 'LOCAL_TURN', registeredAt: 1 }] : [],
   }
 }
 
@@ -60,17 +95,24 @@ function mockThreadTreeNode(threadId: string) {
     status: 'IDLE', executionControl: 'RUNNABLE', turnCount: 0, toolCallCount: 0, outcome: null, updatedAt: 1 }]
 }
 
-async function mockWorkspace(context: BrowserContext) {
+async function mockWorkspace(
+  context: BrowserContext,
+  options: { localTurn?: boolean; actorId?: string } = {},
+) {
+  const { localTurn = false, actorId = USER_ID } = options
   await context.route('**/workspaces/*', async route => {
     const entry = await route.fetch({ url: new URL('/browser-tests/workspace-route.html', route.request().url()).toString() })
     await route.fulfill({ response: entry })
   })
   const snapshots = new Map<string, { sessionId: string; text?: string }>([[THREAD_ID, { sessionId: SESSION_ID }]])
   const sentRequests: Array<{ threadId: string; body: Record<string, unknown> }> = []
+  const abandonRequests: Array<{ threadId: string; executionId: string; body: Record<string, unknown> }> = []
+  const unhandledApiRequests: string[] = []
   const threadSubscriptions = new Set<string>()
   const treeSubscriptions: string[] = []
   const treeGets: string[] = []
   let created: { threadId: string; sessionId: string } | undefined
+  let abandoned = false
   let push: ((frame: unknown) => void) | undefined
 
   await routeApplicationEvents(context, (frame, send) => {
@@ -85,7 +127,11 @@ async function mockWorkspace(context: BrowserContext) {
         send({ type: 'subscribed', resource, cursor: '0' })
         const id = resource.id!
         const current = snapshots.get(id)
-        if (current) send({ type: 'event', resource, name: 'snapshot', data: mockThreadSnapshot(id, current.sessionId, current.text) })
+        if (current) {
+          const event = { type: 'event', resource, name: 'snapshot', data: mockThreadSnapshot(id, current.sessionId, current.text, localTurn, actorId, abandoned) }
+          expect(decodeServerMessage(JSON.stringify(event))).toMatchObject({ type: 'event' })
+          send(event)
+        }
       } else if (resource.kind === 'thread-tree') {
         treeSubscriptions.push(resource.id!)
         send({ type: 'subscribed', resource, cursor: TREE_CURSOR })
@@ -98,7 +144,7 @@ async function mockWorkspace(context: BrowserContext) {
     const resource = frame.resource as { kind?: string; id?: string } | undefined
     if (frame.type === 'refresh' && resource?.kind === 'thread') {
       const current = snapshots.get(resource.id!)
-      if (current) send({ type: 'event', resource, name: 'snapshot', data: mockThreadSnapshot(resource.id!, current.sessionId, current.text) })
+      if (current) send({ type: 'event', resource, name: 'snapshot', data: mockThreadSnapshot(resource.id!, current.sessionId, current.text, localTurn, actorId, abandoned) })
     }
   })
 
@@ -115,18 +161,22 @@ async function mockWorkspace(context: BrowserContext) {
       return json([{ id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID, online: true, sharedInSpace: false }])
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
-      return json([{ id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null }])
+      return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin', description: null,
+        runtime: localTurn ? 'claude' : null }])
     }
     if (path === '/api/platform/environment-summaries' && method === 'GET') {
       return json([{ id: ENVIRONMENT_ID, name: 'Test environment', status: 'READY', ready: true, capabilities: [] }])
     }
-    if (path === '/api/platform/agent-summaries' && method === 'GET') return json([{ name: 'assistant', driver: 'builtin' }])
+    if (path === '/api/platform/agent-summaries' && method === 'GET') return json([
+      { name: 'assistant', driver: localTurn ? 'local' : 'builtin' },
+    ])
     if (path === '/api/platform/model-summaries' && method === 'GET') {
       return json([{ name: 'Test model', type: 'MODEL', defaultVariant: 'default', variantIds: ['default'] }])
     }
     if (path === '/api/platform/agents' && method === 'GET') {
-      return json([{ id: AGENT_ID, name: 'assistant', driver: 'builtin', tools: [], skills: [], subagentIds: [],
-        launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }])
+      return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin',
+        runtime: localTurn ? 'claude' : null, tools: [], skills: [], subagentIds: [], launchArgs: [],
+        archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }])
     }
     if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, total: 0, freshnessAt: null })
 
@@ -143,13 +193,21 @@ async function mockWorkspace(context: BrowserContext) {
       return json({ ...created, treeVersion: '2' })
     }
 
+    const abandonMatch = path.match(/^\/api\/harness\/threads\/([0-9a-f-]+)\/executions\/([0-9a-f-]+)\/abandon$/)
+    if (method === 'POST' && abandonMatch) {
+      const body = request.postDataJSON() as Record<string, unknown>
+      abandonRequests.push({ threadId: abandonMatch[1]!, executionId: abandonMatch[2]!, body })
+      abandoned = true
+      return json(mockThreadSnapshot(abandonMatch[1]!, SESSION_ID, undefined, localTurn, actorId, abandoned))
+    }
+
     const threadMatch = path.match(/^\/api\/harness\/threads\/([0-9a-f-]+)(?:\/(tree|turns|compaction-availability))?$/)
     if (threadMatch) {
       const threadId = threadMatch[1]!
       const endpoint = threadMatch[2]
       const current = snapshots.get(threadId)
       if (!current) return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
-      if (method === 'GET' && endpoint === undefined) return json(mockThreadSnapshot(threadId, current.sessionId, current.text))
+      if (method === 'GET' && endpoint === undefined) return json(mockThreadSnapshot(threadId, current.sessionId, current.text, localTurn, actorId, abandoned))
       if (method === 'GET' && endpoint === 'compaction-availability') return json({ available: false, disabledReason: 'NOT_AVAILABLE' })
       if (method === 'POST' && endpoint === 'turns') {
         const body = request.postDataJSON() as Record<string, unknown>
@@ -165,9 +223,10 @@ async function mockWorkspace(context: BrowserContext) {
       }
     }
 
+    unhandledApiRequests.push(`${method} ${path}`)
     return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404, detail: `Unhandled browser-test API request: ${method} ${path}` } })
   })
-  return { sentRequests, threadSubscriptions, treeSubscriptions, treeGets, getCreated: () => created }
+  return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets, getCreated: () => created }
 }
 
 async function capture(page: Page, testInfo: TestInfo, file: string) {
@@ -213,4 +272,70 @@ test('production workspace opens and sends to a directory thread, then creates a
     await capture(page, testInfo, 'workspace-thread-route-narrow.png')
     expect(mock.treeSubscriptions).toEqual([THREAD_ID, NEW_THREAD_ID])
     expect(mock.treeGets).toEqual([])
+})
+
+test('production workspace renders Local history and actor-owned exit confirmation at desktop and narrow sizes', async ({ page, context }, testInfo) => {
+  const mock = await mockWorkspace(context, { localTurn: true })
+  const abandonButton = page.getByRole('button', { name: /Abandon waiting|放弃等待/ })
+
+  for (const viewport of [
+    { width: 1440, height: 1000, suffix: 'desktop' },
+    { width: 390, height: 844, suffix: 'narrow' },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height })
+    if (viewport.width === 1440) {
+      await page.goto(`/workspaces/${SPACE_ID}`)
+      await page.getByRole('treeitem', { name: 'Project session', exact: true }).click()
+    }
+
+    const threadPane = page.locator('.workspace-thread-view')
+    await expect(threadPane).toBeVisible()
+    await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
+    await expect(page.getByText(LOCAL_USER_TEXT, { exact: true })).toBeVisible()
+    await expect(page.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
+    await expect(page.getByText('Conversation failed to load', { exact: true })).toHaveCount(0)
+    await expect(page.locator('.thread-local-history-context')).toBeVisible()
+    const toolSummary = page.locator('.thread-local-history').filter({ hasText: 'Bash' })
+    await expect(toolSummary).toBeVisible()
+    await expect(toolSummary).toContainText('Bash')
+    await expect(toolSummary).toContainText('Completed')
+    await expect(toolSummary).toContainText('Recorded')
+    await expect(page.locator('.thread-unconfirmed-executions[data-execution-control="STOPPED"]')).toBeVisible()
+    await expect(page.getByText(/waiting.*exit confirmation|等待.*退出确认/i)).toBeVisible()
+    await expect(abandonButton).toBeVisible()
+    await expect(abandonButton).toBeEnabled()
+    await capture(page, testInfo, `workspace-local-turn-${viewport.suffix}.png`)
+
+    await abandonButton.click()
+    const confirmation = page.getByRole('alertdialog')
+    await expect(confirmation).toBeVisible()
+    await expect(confirmation).toContainText(LOCAL_EXECUTION_ID)
+    await capture(page, testInfo, `workspace-local-abandon-confirm-${viewport.suffix}.png`)
+    if (viewport.width === 1440) {
+      await confirmation.getByRole('button', { name: /Cancel|取消/ }).click()
+      await expect(confirmation).toHaveCount(0)
+    }
+  }
+
+  await page.getByRole('alertdialog').getByRole('button', { name: /Abandon waiting|放弃等待/ }).click()
+  await expect.poll(() => mock.abandonRequests).toEqual([{
+    threadId: THREAD_ID,
+    executionId: LOCAL_EXECUTION_ID,
+    body: { expectedVersion: '7' },
+  }])
+  await expect(abandonButton).toHaveCount(0)
+  expect(mock.sentRequests).toEqual([])
+  expect(mock.unhandledApiRequests).toEqual([])
+})
+
+test('production workspace hides Local abandon action from a different Actor', async ({ page, context }) => {
+  const OTHER_ACTOR_ID = 'f2000000-0000-4000-8000-000000000099'
+  const mock = await mockWorkspace(context, { localTurn: true, actorId: OTHER_ACTOR_ID })
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(`/workspaces/${SPACE_ID}`)
+  await page.getByRole('treeitem', { name: 'Project session', exact: true }).click()
+  await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
+  await expect(page.locator('.thread-unconfirmed-executions[data-execution-control="STOPPED"]')).toBeVisible()
+  await expect(page.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Abandon waiting|放弃等待/ })).toHaveCount(0)
 })
