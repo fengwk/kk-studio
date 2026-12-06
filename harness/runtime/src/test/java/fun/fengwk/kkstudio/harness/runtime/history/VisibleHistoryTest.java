@@ -18,6 +18,11 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.NativeToolSummary;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Presence;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Status;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Tool;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
@@ -38,6 +43,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
+import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
@@ -105,7 +111,7 @@ class VisibleHistoryTest {
   }
 
   @Test
-  void localHistoryReplaysNativeCallsAsTextAndNeverReplaysRawInjection() {
+  void localHistoryReplaysSummariesAndNeverReplaysRawInjection() {
     List<Entry> entries = new ArrayList<>();
     append(entries, new RootPayload(LOCAL));
     var turn = append(entries, start(identity(1, 1, 2, LOCAL, "local")));
@@ -138,11 +144,89 @@ class VisibleHistoryTest {
     var projected = VisibleHistory.forExecution(new EntryPath(entries), false);
     assertEquals(
         new MessagePayload(AgentMessage.user("question"), null, null), message(projected, user));
+    var projectedAnswer = message(projected, answer);
+    assertEquals(List.of(new TextMessageContent("answer")), projectedAnswer.message().contents());
     assertEquals(
         List.of(
-            new TextMessageContent("answer"), new TextMessageContent("Native tool operations: 1")),
-        message(projected, answer).message().contents());
-    assertTrue(message(projected, answer).nativeToolCalls().isEmpty());
+            new NativeToolSummary(
+                Tool.SHELL, Presence.RECORDED, Presence.RECORDED, Status.COMPLETED, 0, 1)),
+        projectedAnswer.localHistory().nativeTools());
+    assertEquals(
+        List.of(
+            "Native tool operations: 1",
+            "- SHELL: COMPLETED; input RECORDED; output RECORDED; file changes: 1; exit code: 0"),
+        VisibleHistory.localSummaryLines(projectedAnswer));
+    assertTrue(projectedAnswer.nativeToolCalls().isEmpty());
+  }
+
+  @Test
+  void boundsNativeSummaryAndDiscardsUnrecognizedNativeStrings() {
+    var calls =
+        new ArrayList<>(
+            List.of(
+                new NativeToolCall(
+                    "private custom name", "{}", null, "private status", null, List.of()),
+                new NativeToolCall("Bash", "", "[]", "running", null, List.of()),
+                new NativeToolCall("Read", "null", "\"\"", "error", 1, List.of()),
+                new NativeToolCall("Edit", "[]", "{}", "cancelled", null, List.of())));
+    for (String name :
+        List.of("PowerShell", "Write", "Glob", "Grep", "Apply_patch", "Mcp_tool_call")) {
+      calls.add(
+          new NativeToolCall(name, "secret".repeat(1000), "secret", "completed", null, List.of()));
+    }
+    while (calls.size() <= LocalHistorySummary.MAX_TOOLS) {
+      calls.add(calls.getFirst());
+    }
+    var source =
+        new MessagePayload(
+            new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("answer"))),
+            new AssistantMessageMetadata(
+                GenerationStopReason.COMPLETE, new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
+            null,
+            null,
+            calls);
+    var projected = (MessagePayload) VisibleHistory.sharedPayload(source);
+    var summary = projected.localHistory();
+    assertEquals(calls.size(), summary.nativeToolCallCount());
+    assertEquals(LocalHistorySummary.MAX_TOOLS, summary.nativeTools().size());
+    assertEquals(
+        List.of(
+            new NativeToolSummary(
+                Tool.OTHER, Presence.EMPTY, Presence.NOT_RECORDED, Status.UNKNOWN, null, 0),
+            new NativeToolSummary(
+                Tool.BASH, Presence.EMPTY, Presence.EMPTY, Status.RUNNING, null, 0),
+            new NativeToolSummary(
+                Tool.READ, Presence.NOT_RECORDED, Presence.EMPTY, Status.FAILED, 1, 0),
+            new NativeToolSummary(
+                Tool.EDIT, Presence.EMPTY, Presence.EMPTY, Status.CANCELLED, null, 0)),
+        summary.nativeTools().subList(0, 4));
+    assertEquals(
+        List.of(Tool.POWERSHELL, Tool.WRITE, Tool.GLOB, Tool.GREP, Tool.APPLY_PATCH, Tool.MCP),
+        summary.nativeTools().subList(4, 10).stream().map(NativeToolSummary::toolName).toList());
+    var codec = new HistoryEntryPayloadJsonCodec();
+    var stored = codec.encodeNode(projected);
+    assertFalse(stored.toString().contains("secret"));
+    assertFalse(stored.toString().contains("private"));
+    assertEquals(projected, codec.decode(projected.type(), stored.toString()));
+    assertEquals(projected, VisibleHistory.sharedPayload(projected));
+  }
+
+  @Test
+  void disclosesOnlyTheFixedSharedContextFact() {
+    var source =
+        new MessagePayload(
+            AgentMessage.user("question"),
+            null,
+            null,
+            "<system-reminder>\nYou are working in a shared ChatSpace. secret\n</system-reminder>\nprivate handoff",
+            List.of());
+    var projected = (MessagePayload) VisibleHistory.sharedPayload(source);
+    assertEquals(new LocalHistorySummary(true, 0, List.of()), projected.localHistory());
+    assertEquals(
+        List.of("Shared Chat Space context was injected."),
+        VisibleHistory.localSummaryLines(projected));
+    assertEquals(source.message(), projected.message());
+    assertFalse(VisibleHistory.publicPayload(source).toString().contains("secret"));
   }
 
   @Test

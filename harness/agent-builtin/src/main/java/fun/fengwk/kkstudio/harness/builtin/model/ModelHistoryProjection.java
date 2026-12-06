@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
+import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -193,6 +194,12 @@ final class ModelHistoryProjection {
 
   private void appendMessage(Entry entry, MessagePayload message, int index) {
     AgentMessage projected = message.message();
+    if (message.localHistory() != null) {
+      var contents = new ArrayList<>(projected.contents());
+      VisibleHistory.localSummaryLines(message)
+          .forEach(line -> contents.add(new TextMessageContent(line)));
+      projected = new AgentMessage(projected.role(), contents);
+    }
     if (projected.role() == AgentMessageRole.ASSISTANT
         && index > thinkingDropFrom
         && index < thinkingDropBefore) {

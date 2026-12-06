@@ -29,7 +29,7 @@ import java.util.UUID;
  * 在投影时重建），否则从 ROOT 之后的完整历史起；两者都以切点（fork 边界，ROOT 或已闭合 TURN_END）收尾。因此每个复制的 Turn 都完整，绝不修补半轮。
  *
  * <p>只复制共享历史事实：重写跨 Entry 的引用（压缩 cut / turn prefix 引用与 tool result 的 assistantEntryId）到新
- * id，绝不复用旧身份；USER 注入上下文与 ASSISTANT 原生工具诊断属于私有执行记录，不进入 Fork。invocation / command / join 与执行控制绝不复制。
+ * id，绝不复用旧身份；Local 只保留投影摘要，原始注入和原生工具诊断不进入 Fork。invocation / command / join 与执行控制绝不复制。
  */
 final class SessionForkCopy {
 
@@ -157,7 +157,13 @@ final class SessionForkCopy {
                   metadata.reason(),
                   metadata.inputReceipt(),
                   metadata.toolName());
-      return new MessagePayload(message.message(), message.assistantMetadata(), copiedMetadata);
+      return new MessagePayload(
+          message.message(),
+          message.assistantMetadata(),
+          copiedMetadata,
+          null,
+          List.of(),
+          message.localHistory());
     }
     return payload;
   }

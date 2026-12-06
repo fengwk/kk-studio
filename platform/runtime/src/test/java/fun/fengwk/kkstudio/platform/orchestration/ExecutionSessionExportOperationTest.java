@@ -11,12 +11,18 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.platform.harness.HistoryTempMaterializer;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory.FixedThreadHistory;
@@ -24,6 +30,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory.FixedT
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 class ExecutionSessionExportOperationTest {
@@ -45,12 +52,34 @@ class ExecutionSessionExportOperationTest {
                 "private injected context",
                 List.of()),
             Instant.EPOCH.plusSeconds(1));
+    Entry assistant =
+        new Entry(
+            UUID.randomUUID(),
+            session,
+            user.id(),
+            new MessagePayload(
+                new AgentMessage(
+                    AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("reply"))),
+                new AssistantMessageMetadata(
+                    GenerationStopReason.COMPLETE,
+                    new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
+                null,
+                null,
+                List.of(
+                    new NativeToolCall(
+                        "commandExecution",
+                        "private input",
+                        "[]",
+                        "ok",
+                        0,
+                        List.of("private path")))),
+            Instant.EPOCH.plusSeconds(2));
     ThreadState thread =
         new ThreadState(
             threadId,
             session,
             null,
-            user.id(),
+            assistant.id(),
             "0".repeat(64),
             "main",
             threadId,
@@ -75,7 +104,7 @@ class ExecutionSessionExportOperationTest {
             "/work");
     var histories = mock(ExecutionSessionHistory.class);
     when(histories.fixedSessionHistories(execution, session))
-        .thenReturn(List.of(new FixedThreadHistory(thread, List.of(root, user))));
+        .thenReturn(List.of(new FixedThreadHistory(thread, List.of(root, user, assistant))));
     String path = "/work/managed/history.md";
     var materializer =
         new HistoryTempMaterializer(
@@ -84,8 +113,11 @@ class ExecutionSessionExportOperationTest {
               assertThat(placement).isEqualTo(execution);
               assertThat(name).isEqualTo("session-" + session + "-history.md");
               assertThat(new String(content, StandardCharsets.UTF_8))
-                  .contains("visible text")
-                  .doesNotContain("private injected context");
+                  .contains(
+                      "visible text",
+                      "reply",
+                      "SHELL: COMPLETED; input RECORDED; output EMPTY; file changes: 1; exit code: 0")
+                  .doesNotContain("private injected context", "private input", "private path");
               return path;
             });
     var json = JsonMapper.builder().build();

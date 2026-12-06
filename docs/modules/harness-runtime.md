@@ -51,7 +51,7 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 | `ROOT` | 唯一根，保存初始 [`BranchSettings`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/BranchSettings.java)：agent 与 [`ExecutionSelection`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/ExecutionSelection.java)（`driver` + `settings` JSON 对象）；Environment 不属于分支设置 |
 | `TURN_START` | 打开回合，冻结完整 settings、实际执行配置 `executedSelection`、owner Thread、启动原因（`INPUT` / `CONTINUATION` / `COMPACTION` / `STOP`）与解析出的上下文窗口和输出预算 |
 | `SYSTEM` | 回合间的系统上下文基线或增量，保存具名 prompt sections 与模型可见工具定义 |
-| `MESSAGE` | USER 可带 `injectedContext`，ASSISTANT 可记录原生 CLI 的 `NativeToolCall`（不登记 Harness invocation）；这两类原始记录不进入普通响应。Provider 原生数据保存在各自内容块上 |
+| `MESSAGE` | USER 可带 `injectedContext`，ASSISTANT 可记录原生 CLI 的 `NativeToolCall`（不登记 Harness invocation）；这两类原始记录不进入普通响应。Fork 仅保存 `VisibleHistory` 生成的 `localHistory` 摘要，不携带对应的原始记录。Provider 原生数据保存在各自内容块上 |
 | `CUSTOM_MESSAGE` | 可信调用方注入的消息 |
 | `MODEL_ATTEMPT_FAILURE` | 与 Provider 无关的重试审计 |
 | `ASSISTANT_ERROR` / `ASSISTANT_ABORTED` | 异常与中止屏障 |

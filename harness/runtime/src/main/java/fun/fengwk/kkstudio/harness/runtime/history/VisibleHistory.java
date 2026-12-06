@@ -14,10 +14,16 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.NativeToolSummary;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Presence;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Status;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary.Tool;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
@@ -38,6 +44,7 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -180,6 +187,8 @@ public final class VisibleHistory {
       return JsonNodeFactory.instance.objectNode();
     }
     ObjectNode result = CODEC.encodeNode(shared);
+    // Local history has a typed projection beside this generic payload on transport DTOs.
+    result.remove("localHistory");
     if (shared instanceof TurnEndPayload) {
       result.remove("closeRequestId");
     }
@@ -208,7 +217,7 @@ public final class VisibleHistory {
           null);
       case MessagePayload message -> sharedMessage(message);
       case AssistantAbortedPayload aborted -> new AssistantAbortedPayload(
-          sharedMessage(aborted.message(), 0));
+          sharedMessage(aborted.message()));
       case AssistantErrorPayload error -> new AssistantErrorPayload(
           publicError(error.error()), publicAttempt(error.attempt()));
       case ModelAttemptFailurePayload failure -> new ModelAttemptFailurePayload(
@@ -280,20 +289,111 @@ public final class VisibleHistory {
               null,
               tool.toolName());
     }
-    // Injected context has no independently shareable fields. Native records are not protocol
-    // calls.
     return new MessagePayload(
-        sharedMessage(message.message(), message.nativeToolCalls().size()),
+        sharedMessage(message.message()),
         message.assistantMetadata(),
-        tool);
+        tool,
+        null,
+        List.of(),
+        localSummary(message));
   }
 
-  private static AgentMessage sharedMessage(AgentMessage message, int nativeCalls) {
-    return new AgentMessage(message.role(), sharedContents(message.contents(), nativeCalls));
+  /** Projects raw Local records once; Fork stores only the result and can project it again. */
+  public static LocalHistorySummary localSummary(MessagePayload message) {
+    if (message.localHistory() != null) {
+      return message.localHistory();
+    }
+    var calls = message.nativeToolCalls();
+    if (!calls.isEmpty()) {
+      return new LocalHistorySummary(
+          false,
+          calls.size(),
+          calls.stream()
+              .limit(LocalHistorySummary.MAX_TOOLS)
+              .map(VisibleHistory::nativeSummary)
+              .toList());
+    }
+    String context = message.injectedContext();
+    // The producer's fixed introduction is shareable. None of its interpolated fields, or
+    // appended handoff/private instructions, have disclosure provenance in the raw string.
+    if (context != null
+        && context.startsWith("<system-reminder>\nYou are working in a shared ChatSpace. ")
+        && context.contains("\n</system-reminder>")) {
+      return new LocalHistorySummary(true, 0, List.of());
+    }
+    return null;
   }
 
-  private static List<AgentMessageContent> sharedContents(
-      List<AgentMessageContent> source, int nativeCalls) {
+  private static NativeToolSummary nativeSummary(NativeToolCall call) {
+    Tool tool =
+        switch (call.toolName().toLowerCase(Locale.ROOT)) {
+          case "shell", "commandexecution", "command_execution", "exec_command" -> Tool.SHELL;
+          case "bash" -> Tool.BASH;
+          case "powershell" -> Tool.POWERSHELL;
+          case "read", "read_file" -> Tool.READ;
+          case "write", "write_file" -> Tool.WRITE;
+          case "edit", "edit_file", "replace" -> Tool.EDIT;
+          case "glob" -> Tool.GLOB;
+          case "grep" -> Tool.GREP;
+          case "apply_patch", "filechange", "file_change" -> Tool.APPLY_PATCH;
+          case "mcptoolcall", "mcp_tool_call" -> Tool.MCP;
+          default -> Tool.OTHER;
+        };
+    Status status =
+        switch (call.status()) {
+          case "running", "in_progress" -> Status.RUNNING;
+          case "ok", "completed", "success", "succeeded" -> Status.COMPLETED;
+          case "failed", "error" -> Status.FAILED;
+          case "cancelled", "canceled", "aborted" -> Status.CANCELLED;
+          default -> Status.UNKNOWN;
+        };
+    return new NativeToolSummary(
+        tool,
+        presence(call.input()),
+        presence(call.output()),
+        status,
+        call.exitCode(),
+        call.fileChanges().size());
+  }
+
+  private static Presence presence(String value) {
+    return value == null || "null".equals(value)
+        ? Presence.NOT_RECORDED
+        : value.isEmpty() || "{}".equals(value) || "[]".equals(value) || "\"\"".equals(value)
+            ? Presence.EMPTY
+            : Presence.RECORDED;
+  }
+
+  /** The same safe facts in text for Markdown and for cross-driver model history. */
+  public static List<String> localSummaryLines(MessagePayload message) {
+    var summary = localSummary(message);
+    if (summary == null) {
+      return List.of();
+    }
+    if (summary.sharedContextInjected()) {
+      return List.of("Shared Chat Space context was injected.");
+    }
+    var lines = new ArrayList<String>();
+    lines.add("Native tool operations: " + summary.nativeToolCallCount());
+    for (var tool : summary.nativeTools()) {
+      lines.add(
+          "- %s: %s; input %s; output %s; file changes: %d%s"
+              .formatted(
+                  tool.toolName(),
+                  tool.status(),
+                  tool.inputSummary(),
+                  tool.outputSummary(),
+                  tool.fileChangeCount(),
+                  tool.exitCode() == null ? "" : "; exit code: " + tool.exitCode()));
+    }
+    return List.copyOf(lines);
+  }
+
+  private static AgentMessage sharedMessage(AgentMessage message) {
+    return new AgentMessage(message.role(), sharedContents(message.contents()));
+  }
+
+  private static List<AgentMessageContent> sharedContents(List<AgentMessageContent> source) {
     List<AgentMessageContent> contents = new ArrayList<>();
     for (AgentMessageContent content : source) {
       switch (content) {
@@ -315,14 +415,11 @@ public final class VisibleHistory {
                 result.toolCallId(),
                 result.toolName(),
                 result.rendererKey(),
-                sharedContents(result.contents(), 0),
+                sharedContents(result.contents()),
                 result.error(),
                 result.detailsJson()));
         default -> contents.add(content);
       }
-    }
-    if (nativeCalls > 0) {
-      contents.add(new TextMessageContent("Native tool operations: " + nativeCalls));
     }
     if (contents.isEmpty()
         || (contents.stream()

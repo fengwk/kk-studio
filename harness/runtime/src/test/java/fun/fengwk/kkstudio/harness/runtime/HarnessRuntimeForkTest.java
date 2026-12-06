@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -172,11 +173,29 @@ class HarnessRuntimeForkTest {
                           AgentMessage.user("shared question"),
                           null,
                           null,
-                          "private injection",
+                          "<system-reminder>\nYou are working in a shared ChatSpace. private injection\n</system-reminder>",
                           List.of()),
                       T0);
+              var assistant = HarnessRuntimeTestSupport.assistantPayload();
               var output =
-                  HarnessRuntimeTestSupport.assistantEntry(tx.nextId(), sessionId, input.id(), T0);
+                  new Entry(
+                      tx.nextId(),
+                      sessionId,
+                      input.id(),
+                      new MessagePayload(
+                          assistant.message(),
+                          assistant.assistantMetadata(),
+                          null,
+                          null,
+                          List.of(
+                              new NativeToolCall(
+                                  "Read",
+                                  "private input",
+                                  "private output",
+                                  "completed",
+                                  null,
+                                  List.of("private path")))),
+                      T0);
               var end =
                   HarnessRuntimeTestSupport.turnEndEntry(
                       tx.nextId(), sessionId, output.id(), T0, start.id(), false);
@@ -202,6 +221,11 @@ class HarnessRuntimeForkTest {
     var input = (MessagePayload) copied.entries().get(2).payload();
     assertEquals(AgentMessage.user("shared question"), input.message());
     assertNull(input.injectedContext());
+    assertTrue(input.localHistory().sharedContextInjected());
+    var output = (MessagePayload) copied.entries().get(3).payload();
+    assertTrue(output.nativeToolCalls().isEmpty());
+    assertEquals(1, output.localHistory().nativeToolCallCount());
+    assertEquals(1, output.localHistory().nativeTools().getFirst().fileChangeCount());
     assertFalse(VisibleHistory.ownsOpenTurnConfiguration(copied, TestIds.id(1)));
   }
 

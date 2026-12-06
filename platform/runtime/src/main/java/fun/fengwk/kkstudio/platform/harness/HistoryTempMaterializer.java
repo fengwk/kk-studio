@@ -57,6 +57,10 @@ public class HistoryTempMaterializer {
         var payload = VisibleHistory.sharedPayload(entry.payload());
         if (payload instanceof MessagePayload message) {
           appendMessage(output, message.message());
+          var facts = VisibleHistory.localSummaryLines(message);
+          if (!facts.isEmpty()) {
+            output.append(String.join("\n", facts)).append("\n\n");
+          }
         } else if (payload instanceof AssistantAbortedPayload aborted) {
           appendMessage(output, aborted.message());
         } else if (payload instanceof CompactionPayload compaction) {

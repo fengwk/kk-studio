@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.ForkMode;
 import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.JsonObjects;
+import fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
@@ -93,7 +94,7 @@ public final class HistoryEntryPayloadJsonCodec {
   private static final Set<String> MESSAGE_FIELDS =
       orderedSet("message", "assistantMetadata", "toolResultMetadata");
   private static final Set<String> MESSAGE_OPTIONAL_FIELDS =
-      orderedSet("injectedContext", "nativeToolCalls");
+      orderedSet("injectedContext", "nativeToolCalls", "localHistory");
   private static final Set<String> NATIVE_TOOL_CALL_FIELDS =
       orderedSet("toolName", "input", "output", "status", "exitCode", "fileChanges");
   private static final Set<String> MODEL_ATTEMPT_FAILURE_FIELDS =
@@ -283,6 +284,9 @@ public final class HistoryEntryPayloadJsonCodec {
     }
     if (value.injectedContext() != null) {
       node.put("injectedContext", value.injectedContext());
+    }
+    if (value.localHistory() != null) {
+      node.set("localHistory", MAPPER.valueToTree(value.localHistory()));
     }
     if (!value.nativeToolCalls().isEmpty()) {
       ArrayNode nativeToolCalls = node.putArray("nativeToolCalls");
@@ -534,7 +538,12 @@ public final class HistoryEntryPayloadJsonCodec {
         nativeToolCalls.add(decodeNativeToolCall(call));
       }
     }
-    return new MessagePayload(message, metadata, toolResult, injectedContext, nativeToolCalls);
+    LocalHistorySummary localHistory =
+        node.has("localHistory")
+            ? MAPPER.treeToValue(node.get("localHistory"), LocalHistorySummary.class)
+            : null;
+    return new MessagePayload(
+        message, metadata, toolResult, injectedContext, nativeToolCalls, localHistory);
   }
 
   private static ObjectNode encodeNativeToolCall(NativeToolCall call) {
