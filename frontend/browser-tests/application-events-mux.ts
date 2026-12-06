@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import type { BrowserContext, Page, WebSocketRoute } from '@playwright/test'
-import { ErrorCode, MuxSession, type MuxIncomingStream } from '../src/platform/mux'
+import { ErrorCode, MuxError, MuxSession, type MuxIncomingStream } from '../src/platform/mux'
 
 type ApplicationEvent = { type?: string; resource?: unknown; [key: string]: unknown }
 type EventHandler = (frame: ApplicationEvent, send: (frame: unknown) => void) => void
@@ -39,20 +39,22 @@ export function createApplicationEventsMuxPeer(
         const message = new Uint8Array(4 + payload.length)
         new DataView(message.buffer).setUint32(0, payload.length)
         message.set(payload, 4)
-        void stream.write(message)
+        stream.write(message).catch(ignorePeerEnd)
       }
       send({
         type: 'connected',
         ...connectedIdentity,
         heartbeatIntervalMillis: '20000',
       })
-      void readEvents(stream, frame => {
+      readEvents(stream, frame => {
         if (onEvent) onEvent(frame, send)
         else if (frame.type === 'subscribe') send({ type: 'subscribed', resource: frame.resource, cursor: '0' })
-      })
+      }).catch(ignorePeerEnd)
     },
   })
 
+  // The page owns the connection: closing its socket ends this peer and its keepalive timers.
+  socket.onClose(() => session.close())
   socket.onMessage(raw => {
     if (typeof raw === 'string') {
       session.close()
@@ -60,6 +62,15 @@ export function createApplicationEventsMuxPeer(
     }
     session.receive(raw instanceof Uint8Array ? raw : new Uint8Array(raw as ArrayBuffer))
   })
+}
+
+/**
+ * The fake peer lives only as long as the page connection. A session that ends after the page
+ * is gone must not surface in whichever later test shares the Playwright worker; Mux protocol
+ * failures are covered by the Mux unit and interop suites, and other errors still fail the test.
+ */
+function ignorePeerEnd(error: unknown): void {
+  if (!(error instanceof MuxError)) throw error
 }
 
 export async function routeApplicationEvents(page: Page | BrowserContext, onEvent?: EventHandler): Promise<void> {
