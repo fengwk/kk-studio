@@ -388,15 +388,27 @@ class ExecutionExitFactTest {
   }
 
   @Test
-  void remoteParentMustBeTheSameGenerationLocalToolOrDriver() {
+  void remoteParentMustBeTheSameGenerationToolDriverOrLocalTurn() {
     ExecutionExitFact remote = remote();
     ExecutionExitFact tool = tool();
     ExecutionExitFact agentParent =
         unconfirmed(
             TOOL_EXECUTION_ID, THREAD_ID, INVOCATION_ID, 1, LEASE, ExecutionExitKind.DRIVER, null);
+    // kk-cli operations issued inside a Local turn hang off that turn's own execution.
+    ExecutionExitFact localTurnParent =
+        unconfirmed(
+            TOOL_EXECUTION_ID,
+            THREAD_ID,
+            INVOCATION_ID,
+            1,
+            LEASE,
+            ExecutionExitKind.LOCAL_TURN,
+            null,
+            ENV);
 
     assertDoesNotThrow(() -> remote.requireRemoteParent(tool));
     assertDoesNotThrow(() -> remote.requireRemoteParent(agentParent));
+    assertDoesNotThrow(() -> remote.requireRemoteParent(localTurnParent));
     // REMOTE 不能作为父代，即使其余 identity 与合法父代一致。
     ExecutionExitFact remoteParent =
         unconfirmed(
@@ -408,7 +420,7 @@ class ExecutionExitFactTest {
             ExecutionExitKind.REMOTE,
             OTHER_PARENT_ID);
     assertEquals(
-        "remote execution parent must be the same generation's TOOL or DRIVER execution",
+        "remote execution parent must be the same generation's TOOL, DRIVER or LOCAL_TURN execution",
         assertThrows(IllegalArgumentException.class, () -> remote.requireRemoteParent(remoteParent))
             .getMessage());
     assertThrows(

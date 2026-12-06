@@ -1382,7 +1382,7 @@ public abstract class HarnessStoreJoinContract {
                       return tx.exits().register(wrongKindRemote);
                     }));
     assertEquals(
-        "remote execution parent must be the same generation's TOOL or DRIVER execution",
+        "remote execution parent must be the same generation's TOOL, DRIVER or LOCAL_TURN execution",
         wrongKindParentFailure.getMessage());
     IllegalArgumentException wrongLeaseParentFailure =
         assertThrows(
@@ -1394,7 +1394,7 @@ public abstract class HarnessStoreJoinContract {
                       return tx.exits().register(wrongIdentityRemote);
                     }));
     assertEquals(
-        "remote execution parent must be the same generation's TOOL or DRIVER execution",
+        "remote execution parent must be the same generation's TOOL, DRIVER or LOCAL_TURN execution",
         wrongLeaseParentFailure.getMessage());
     assertTrue(store.transaction(tx -> tx.exits().find(wrongKindRemote.executionId())).isEmpty());
     assertTrue(
