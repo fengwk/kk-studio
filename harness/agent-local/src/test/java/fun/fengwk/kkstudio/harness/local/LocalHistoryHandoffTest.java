@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.local;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,8 +29,6 @@ class LocalHistoryHandoffTest {
     UUID rootId = UUID.randomUUID();
     UUID startId = UUID.randomUUID();
     UUID userId = UUID.randomUUID();
-    UUID environmentId = UUID.randomUUID();
-    UUID turnId = UUID.randomUUID();
     UUID ownerThreadId = UUID.randomUUID();
     var settings = new BranchSettings("agent", new ExecutionSelection("local", "{}"));
     var entries =
@@ -57,16 +54,12 @@ class LocalHistoryHandoffTest {
                     List.of()),
                 Instant.EPOCH));
 
-    var handoff =
-        LocalHistoryHandoff.create(
-            new EntryPath(entries), userId, "C:\\work\\repo\\", environmentId, turnId);
-
-    assertEquals(
-        "C:/work/repo/.kk-studio/temp/" + environmentId + "/" + turnId + "/history.md",
-        handoff.path());
-    assertTrue(handoff.markdown().contains("continue this task"));
-    assertFalse(handoff.markdown().contains("private injected context"));
-    assertTrue(handoff.context().startsWith("<handoff_context>"));
-    assertTrue(handoff.context().contains(handoff.path()));
+    String path = "/work/.kk-studio/temp/env/entry/history.md";
+    String context =
+        LocalHistoryHandoff.context(LocalHistoryHandoff.summarize(new EntryPath(entries)), path);
+    assertTrue(context.contains("continue this task"));
+    assertFalse(context.contains("private injected context"));
+    assertTrue(context.startsWith("<handoff_context>"));
+    assertTrue(context.contains(path));
   }
 }

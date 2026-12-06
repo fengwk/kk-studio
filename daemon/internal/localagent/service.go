@@ -232,7 +232,7 @@ func (s *Service) start(ctx context.Context, route Route, out *p.LocalTurnResult
 		out.ErrorCode = "UNAVAILABLE"
 		return out
 	}
-	if plan == nil || !runtimeName(plan.Runtime) || !filepath.IsAbs(plan.Cwd) || proto.Size(plan) > 256<<10 || (compact && (plan.NativeSessionId == "" || plan.Input != "" || plan.InjectedContext != "")) || (!compact && plan.Input == "") || (plan.NativeAgent != "" && plan.Runtime != "claude") || (plan.Runtime == "pi" && len(plan.LaunchArgs) != 0) {
+	if plan == nil || !runtimeName(plan.Runtime) || !filepath.IsAbs(plan.Cwd) || proto.Size(plan) > 256<<10 || (compact && (plan.NativeSessionId == "" || plan.Input != "" || plan.InjectedContext != "")) || (!compact && plan.Input == "") || (plan.FreshSessionContext != "" && (compact || plan.NativeSessionId == "")) || (plan.NativeAgent != "" && plan.Runtime != "claude") || (plan.Runtime == "pi" && len(plan.LaunchArgs) != 0) {
 		out.ErrorCode = "INVALID_PLAN"
 		return out
 	}
@@ -290,6 +290,9 @@ func (s *Service) launch(id string, r *record, compact bool, handle string, live
 		input = p.InjectedContext + "\n\n" + input
 	}
 	plan := Plan{TurnID: id, Runtime: p.Runtime, Cwd: p.Cwd, Input: input, NativeSessionID: p.NativeSessionId, Model: p.Model, Effort: p.Effort, NativeAgent: p.NativeAgent, LaunchArgs: p.LaunchArgs, IPCAddr: s.ipc, ExecutionHandle: handle}
+	if p.FreshSessionContext != "" {
+		plan.FreshSessionInput = p.FreshSessionContext + "\n\n" + p.Input
+	}
 	observe := func(e Event) {
 		if terminalEvent(e.Type) {
 			revoke()

@@ -92,7 +92,7 @@ final class HistoryTurnStartJsonCodec {
       subagentBindings.add(
           new SubagentBinding(
               HistoryValueCodecs.requiredText(subagent, "name", context),
-              HistoryValueCodecs.requiredText(subagent, "description", context)));
+              HistoryValueCodecs.text(subagent, "description")));
     }
     ImageInputTier imageInputTier =
         node.has("imageInputTier")

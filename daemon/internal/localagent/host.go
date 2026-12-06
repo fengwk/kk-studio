@@ -40,17 +40,18 @@ type LocalRuntimeHost interface {
 }
 
 type Plan struct {
-	TurnID          string   `json:"turnId"`
-	Runtime         string   `json:"runtime"`
-	Cwd             string   `json:"cwd"`
-	Input           string   `json:"input,omitempty"`
-	NativeSessionID string   `json:"nativeSessionId,omitempty"`
-	Model           string   `json:"model,omitempty"`
-	Effort          string   `json:"effort,omitempty"`
-	NativeAgent     string   `json:"nativeAgent,omitempty"`
-	LaunchArgs      []string `json:"launchArgs,omitempty"`
-	IPCAddr         string   `json:"-"`
-	ExecutionHandle string   `json:"-"`
+	TurnID            string   `json:"turnId"`
+	Runtime           string   `json:"runtime"`
+	Cwd               string   `json:"cwd"`
+	Input             string   `json:"input,omitempty"`
+	NativeSessionID   string   `json:"nativeSessionId,omitempty"`
+	FreshSessionInput string   `json:"freshSessionInput,omitempty"`
+	Model             string   `json:"model,omitempty"`
+	Effort            string   `json:"effort,omitempty"`
+	NativeAgent       string   `json:"nativeAgent,omitempty"`
+	LaunchArgs        []string `json:"launchArgs,omitempty"`
+	IPCAddr           string   `json:"-"`
+	ExecutionHandle   string   `json:"-"`
 }
 
 type Capabilities struct {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Test-only stream-json executable. No accounts, vendor binary, or provider.
 import assert from 'node:assert/strict';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 if (process.argv[2] === '--version') {
@@ -8,13 +9,12 @@ if (process.argv[2] === '--version') {
 } else {
   const args = process.argv.slice(2);
   const production = process.env.KK_IPC_ADDR !== '127.0.0.1:1';
-  const sessionId = production
-    ? args.find(arg => arg.startsWith('--session-id='))?.slice('--session-id='.length)
-    : 'saved-session';
+  const resume = args.find(arg => arg.startsWith('--resume='))?.slice('--resume='.length);
+  const sessionId = resume ?? args.find(arg => arg.startsWith('--session-id='))?.slice('--session-id='.length);
   if (production) {
     assert.match(process.env.KK_IPC_ADDR, /^127\.0\.0\.1:\d+$/u);
     assert.match(sessionId ?? '', /^[0-9a-f-]{36}$/u);
-    assert(!args.some(arg => arg.startsWith('--resume')));
+    if (resume) appendFileSync('fixture-resume-attempts', `${resume}\n`);
   } else {
     assert(args.includes('--resume=saved-session'));
     assert.equal(process.env.PATH.split(':')[0], process.cwd());
@@ -25,6 +25,11 @@ if (process.argv[2] === '--version') {
   for await (const line of createInterface({ input: process.stdin })) {
     const message = JSON.parse(line);
     if (message.type === 'control_request') {
+      if (production && resume && message.request.subtype === 'initialize' && existsSync('fixture-missing-history')) {
+        send({ type: 'result', subtype: 'error_during_execution', is_error: true,
+          errors: [`No conversation found with session ID: ${resume}`] });
+        continue;
+      }
       const replies = {
         initialize: { commands: [{ name: 'compact', builtin: true }] },
         get_status: { sections: [{ title: 'Session', rows: [{ label: 'Session ID', value: sessionId }] }] },
@@ -42,12 +47,28 @@ if (process.argv[2] === '--version') {
       send({ type: 'result', subtype: 'success', is_error: false, user_message_uuid: message.uuid });
     } else if (message.type === 'user') {
       if (production) {
-        assert.match(message.message.content[0].text, /^<system-reminder>[\s\S]*\n\nfixture input$/u);
+        const input = message.message.content[0].text;
+        if (resume) {
+          assert.equal(input, 'fixture input');
+        } else {
+          assert.match(input, /^<system-reminder>[\s\S]*\n\nfixture input$/u);
+          const history = input.match(/^Full history: (.*\/history\.md)$/mu)?.[1];
+          if (existsSync('fixture-missing-history') || existsSync('fixture-expect-handoff')) {
+            assert(history);
+            assert.match(history, /^(\/|[A-Za-z]:[\\/])/u);
+            assert(readFileSync(history, 'utf8').includes('fixture text'));
+            assert(input.includes('<handoff_context>'));
+            assert(input.includes('ASSISTANT: fixture text'));
+          }
+        }
+        appendFileSync('fixture-inputs', `${sessionId}\n`);
       } else {
         assert.deepEqual(message.message.content, [{ type: 'text', text: 'fixture input' }]);
       }
       const text = production ? 'fixture text' : `fixture text ${process.env.KK_EXECUTION_HANDLE}`;
-      send({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text }] } });
+      const content = [{ type: 'text', text }];
+      if (production) content.push({ type: 'tool_use', id: 'native-call', name: 'Read', input: { file_path: 'private-native-argument' } });
+      send({ type: 'assistant', message: { id: 'm1', content } });
       send({ type: 'control_request', request_id: 'native-question', request: {
         subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions: [{ question: 'Continue?' }] },
       } });

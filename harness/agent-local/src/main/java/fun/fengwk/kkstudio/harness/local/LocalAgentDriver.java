@@ -134,12 +134,7 @@ public final class LocalAgentDriver implements AgentDriver {
     var placement = identity.placement();
     String reminder = reminder(thread, identity);
     var next = binding(thread, identity, identity.acceptedHeadEntryId(), null);
-    boolean available =
-        JSON.readTree(identity.agent().effectiveParameters())
-            .path("localHistoryAvailable")
-            .asBoolean(false);
-    boolean reuse =
-        previous != null && available && hasRuntimeVersion(identity) && matches(previous, next);
+    boolean reuse = previous != null && hasRuntimeVersion(identity) && matches(previous, next);
     var plan =
         LocalTurnPlan.newBuilder()
             .setRuntime(settings.runtime())
@@ -150,7 +145,7 @@ public final class LocalAgentDriver implements AgentDriver {
             .setCwd(placement.cwd())
             .setInput(input);
     if (reuse) {
-      plan.setNativeSessionId(previous.nativeSessionId());
+      plan.setNativeSessionId(previous.nativeSessionId()).setFreshSessionContext(reminder);
     }
     if (!reuse || !next.contextHash().equals(previous.contextHash())) {
       plan.setInjectedContext(reminder);
