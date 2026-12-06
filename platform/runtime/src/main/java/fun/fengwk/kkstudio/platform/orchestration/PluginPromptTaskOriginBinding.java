@@ -5,7 +5,10 @@ import java.util.UUID;
 
 /** Plugin configuration identity frozen by the accepted Canvas Function Run. */
 public record PluginPromptTaskOriginBinding(
-    UUID actorUserId, String pluginId, long configurationRevision, String configurationFingerprint) {
+    UUID actorUserId,
+    String pluginId,
+    long configurationRevision,
+    String configurationFingerprint) {
 
   public PluginPromptTaskOriginBinding {
     Objects.requireNonNull(actorUserId, "actorUserId");

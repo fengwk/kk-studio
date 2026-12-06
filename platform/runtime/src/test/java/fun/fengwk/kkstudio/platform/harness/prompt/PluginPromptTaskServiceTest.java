@@ -54,9 +54,11 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
+import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
@@ -95,6 +97,10 @@ class PluginPromptTaskServiceTest {
   private static final UUID ROOT_HEAD_ID = UUID.randomUUID();
   private static final UUID ACTOR_ID = UUID.randomUUID();
   private static final UUID AGENT_ID = UUID.randomUUID();
+  private static final String PLUGIN_ID = "test.prompt";
+  private static final String CONFIG_FINGERPRINT = "a".repeat(64);
+  private static final PluginPromptTaskOriginBinding ORIGIN_BINDING =
+      new PluginPromptTaskOriginBinding(ACTOR_ID, PLUGIN_ID, 1L, CONFIG_FINGERPRINT);
   private static final PluginPromptTaskOrigin ORIGIN =
       new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
 
@@ -103,6 +109,7 @@ class PluginPromptTaskServiceTest {
   private AgentRepository agents;
   private CatalogAgentSnapshotAdapter agentSnapshots;
   private PluginPromptTaskOriginResolver origins;
+  private PluginAgentDependencies pluginAgentDependencies;
   private TestThreadChangeSource changeSource;
   private StorageUploadService uploadService;
   private SessionBlobRefManager refManager;
@@ -118,6 +125,7 @@ class PluginPromptTaskServiceTest {
     agents = mock(AgentRepository.class);
     agentSnapshots = mock(CatalogAgentSnapshotAdapter.class);
     origins = mock(PluginPromptTaskOriginResolver.class);
+    pluginAgentDependencies = mock(PluginAgentDependencies.class);
     PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
     ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
@@ -141,7 +149,11 @@ class PluginPromptTaskServiceTest {
             .version(1L)
             .build();
     when(origins.actor(ORIGIN)).thenReturn(ACTOR_ID);
-    when(origins.lockActiveActor(ORIGIN)).thenReturn(ACTOR_ID);
+    when(origins.activeBinding(ORIGIN)).thenReturn(ORIGIN_BINDING);
+    when(origins.lockActiveBinding(ORIGIN)).thenReturn(ORIGIN_BINDING);
+    when(pluginAgentDependencies.matchesPromptAgent(
+            ACTOR_ID, PLUGIN_ID, 1L, CONFIG_FINGERPRINT, AGENT_ID))
+        .thenReturn(true);
     when(origins.lockAcceptedActor(ORIGIN)).thenReturn(ACTOR_ID);
     when(origins.taskExists(any(UUID.class))).thenReturn(true);
     when(origins.rootHead(any(UUID.class), any(UUID.class))).thenReturn(ROOT_HEAD_ID);
@@ -161,6 +173,7 @@ class PluginPromptTaskServiceTest {
             agents,
             agentSnapshots,
             origins,
+            pluginAgentDependencies,
             changeSource,
             resources,
             transactionManager);
@@ -170,7 +183,8 @@ class PluginPromptTaskServiceTest {
     PluginPromptTaskOrigin origin =
         new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
     when(origins.actor(origin)).thenReturn(ACTOR_ID);
-    when(origins.lockActiveActor(origin)).thenReturn(ACTOR_ID);
+    when(origins.activeBinding(origin)).thenReturn(ORIGIN_BINDING);
+    when(origins.lockActiveBinding(origin)).thenReturn(ORIGIN_BINDING);
     when(origins.lockAcceptedActor(origin)).thenReturn(ACTOR_ID);
     when(origins.taskExists(PluginPromptTaskService.taskId(origin))).thenReturn(true);
     UUID taskId = PluginPromptTaskService.taskId(origin);
@@ -199,7 +213,7 @@ class PluginPromptTaskServiceTest {
   void submitFailsClosedForUnknownOrigin() {
     PluginPromptTaskOrigin unknown =
         new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
-    when(origins.actor(unknown)).thenThrow(new IllegalStateException("unavailable"));
+    when(origins.activeBinding(unknown)).thenThrow(new IllegalStateException("unavailable"));
     assertThrows(
         IllegalStateException.class,
         () -> service.submit(unknown, AGENT_ID, "system", textContents()));
@@ -242,13 +256,41 @@ class PluginPromptTaskServiceTest {
     assertEquals(target.requestHash(), command.getValue().commands().get(0).requestHash());
     // Authority and configuration are exact UUIDs from the accepted Canvas operation and plugin
     // config.
-    InOrder authorization = inOrder(origins, agents, runtime);
-    authorization.verify(origins).actor(ORIGIN);
+    InOrder authorization = inOrder(origins, agents, pluginAgentDependencies, runtime);
+    authorization.verify(origins).activeBinding(ORIGIN);
     authorization.verify(origins).lockActor(ACTOR_ID);
     authorization.verify(agents).getByIdForUpdate(ACTOR_ID, AGENT_ID);
-    authorization.verify(origins).lockActiveActor(ORIGIN);
+    authorization
+        .verify(pluginAgentDependencies)
+        .matchesPromptAgent(ACTOR_ID, PLUGIN_ID, 1L, CONFIG_FINGERPRINT, AGENT_ID);
+    authorization.verify(origins).lockActiveBinding(ORIGIN);
     authorization.verify(runtime).spawn(any(SpawnRequest.class), any());
     verify(materializer).materialize(ACTOR_ID, AGENT_ID, "worker");
+  }
+
+  /** A valid private Agent is still rejected unless the bound plugin config declares its UUID. */
+  @Test
+  void submitRejectsAgentNotDeclaredByBoundPluginConfiguration() {
+    UUID wrongAgentId = UUID.randomUUID();
+    Agent wrongAgent =
+        Agent.builder()
+            .id(wrongAgentId)
+            .ownerUserId(ACTOR_ID)
+            .name("other-worker")
+            .driver(BuiltinExecution.DRIVER)
+            .tools(List.of())
+            .version(1L)
+            .build();
+    when(agents.getByIdForUpdate(ACTOR_ID, wrongAgentId)).thenReturn(wrongAgent);
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> service.submit(ORIGIN, wrongAgentId, "system", textContents()));
+
+    verify(pluginAgentDependencies)
+        .matchesPromptAgent(ACTOR_ID, PLUGIN_ID, 1L, CONFIG_FINGERPRINT, wrongAgentId);
+    verify(origins, never()).lockActiveBinding(ORIGIN);
+    verify(runtime, never()).spawn(any(), any());
   }
 
   /** 空白 system 文本不得伪造提醒段：提交形态与接受事务内的 durable 形态都不注入。 */
@@ -407,6 +449,7 @@ class PluginPromptTaskServiceTest {
             agents,
             agentSnapshots,
             origins,
+            pluginAgentDependencies,
             changeSource,
             resources,
             transactionManager);
@@ -479,14 +522,12 @@ class PluginPromptTaskServiceTest {
 
   @Test
   void submitValidatesItsInputsBeforeAcceptance() {
+    var missing = new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
+    when(origins.activeBinding(missing))
+        .thenThrow(new IllegalStateException("plugin prompt task origin is unavailable"));
     assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            service.submit(
-                new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID()),
-                AGENT_ID,
-                "system",
-                textContents()));
+        IllegalStateException.class,
+        () -> service.submit(missing, AGENT_ID, "system", textContents()));
     assertThrows(
         NullPointerException.class, () -> service.submit(ORIGIN, null, "system", textContents()));
     assertThrows(

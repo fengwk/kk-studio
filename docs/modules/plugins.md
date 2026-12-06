@@ -41,7 +41,7 @@ Agent 在持有有效执行句柄时用 `kk-cli plugin list [<plugin>]` 查阅�
   - `baseUrl`：ComfyUI 服务的 HTTP(S) 地址（默认 `http://127.0.0.1:8188`）；
   - `authMode`：认证头模式（`NONE` 或 `BEARER`，默认 `NONE`）；
   - `connectTimeoutMillis`、`requestTimeoutMillis`、`pollIntervalMillis`、`maxWaitMillis`：连接、请求与轮询超时控制；
-  - `promptAgentId`、`promptMaxWaitMillis`：H3 策略使用的个人、零工具 Builtin Agent UUID 与等待超时；Actor 来自已接受的 Canvas Function Run，提示任务不绑定 Environment。配置同步文件使用 Agent 名称，导入时映射为目标所有者的 UUID；
+  - `promptAgentId`、`promptMaxWaitMillis`：H3 策略使用的个人、零工具 Builtin Agent UUID 与等待超时；Actor 与插件 ID、配置修订及指纹来自已接受的 Canvas Function Run。宿主只接受与该绑定精确匹配的 Actor 配置行或默认配置，并通过插件声明的 Agent 字段核对 UUID；当前配置（含默认配置）无法匹配绑定、修订或指纹漂移、UUID 未声明时均拒绝提示任务。提示任务不绑定 Environment。配置同步文件使用 Agent 名称，导入时映射为目标所有者的 UUID；
   - `workflows`：受控 ComfyUI 工作流定义列表，默认包含内置的 MiniMax H3 视频生成工作流。
 - **内置 H3 视频生成**：
   - 内置工作流模板：[`minimax-h3-ref2va-workflow.json`](../../plugins/comfyui/src/main/resources/fun/fengwk/kkstudio/plugin/comfyui/minimax-h3-ref2va-workflow.json)，基于 MiniMax H3 架构实现参考图加音频生成视频；

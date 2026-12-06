@@ -9,7 +9,9 @@ public interface PluginPromptTaskOriginAccess {
 
   UUID actor(PluginPromptTaskOrigin origin);
 
-  UUID lockActiveActor(PluginPromptTaskOrigin origin);
+  PluginPromptTaskOriginBinding activeBinding(PluginPromptTaskOrigin origin);
+
+  PluginPromptTaskOriginBinding lockActiveBinding(PluginPromptTaskOrigin origin);
 
   UUID lockAcceptedActor(PluginPromptTaskOrigin origin);
 }

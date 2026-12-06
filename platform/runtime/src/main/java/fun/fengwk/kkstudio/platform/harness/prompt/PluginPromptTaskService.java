@@ -28,10 +28,12 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
+import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -60,6 +62,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   private final AgentRepository agents;
   private final CatalogAgentSnapshotAdapter agentSnapshots;
   private final PluginPromptTaskOriginResolver origins;
+  private final PluginAgentDependencies pluginAgentDependencies;
   private final HarnessThreadChangeSource changeSource;
   private final PluginPromptResourceBridge resources;
   private final TransactionTemplate transactions;
@@ -71,6 +74,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       AgentRepository agents,
       CatalogAgentSnapshotAdapter agentSnapshots,
       PluginPromptTaskOriginResolver origins,
+      PluginAgentDependencies pluginAgentDependencies,
       HarnessThreadChangeSource changeSource,
       PluginPromptResourceBridge resources,
       PlatformTransactionManager transactionManager) {
@@ -80,6 +84,8 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     this.agents = Objects.requireNonNull(agents, "agents");
     this.agentSnapshots = Objects.requireNonNull(agentSnapshots, "agentSnapshots");
     this.origins = Objects.requireNonNull(origins, "origins");
+    this.pluginAgentDependencies =
+        Objects.requireNonNull(pluginAgentDependencies, "pluginAgentDependencies");
     this.changeSource = Objects.requireNonNull(changeSource, "changeSource");
     this.resources = Objects.requireNonNull(resources, "resources");
     this.transactions = new TransactionTemplate(transactionManager);
@@ -120,10 +126,19 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       UUID agentId,
       String systemText,
       List<PluginPromptContent> contents) {
-    UUID actorUserId = requireActor(origin);
+    PluginPromptTaskOriginBinding candidateBinding = origins.activeBinding(origin);
+    UUID actorUserId = candidateBinding.actorUserId();
     origins.lockActor(actorUserId);
     Agent selectedAgent = requireBuiltinAgentForUpdate(actorUserId, agentId);
-    if (!actorUserId.equals(origins.lockActiveActor(origin))) {
+    if (!pluginAgentDependencies.matchesPromptAgent(
+        actorUserId,
+        candidateBinding.pluginId(),
+        candidateBinding.configurationRevision(),
+        candidateBinding.configurationFingerprint(),
+        agentId)) {
+      throw new IllegalStateException("Agent is not declared by the bound plugin configuration");
+    }
+    if (!candidateBinding.equals(origins.lockActiveBinding(origin))) {
       throw new IllegalStateException("plugin prompt task origin changed");
     }
     var settings = settingsMaterializer.materialize(actorUserId, agentId, selectedAgent.name());
