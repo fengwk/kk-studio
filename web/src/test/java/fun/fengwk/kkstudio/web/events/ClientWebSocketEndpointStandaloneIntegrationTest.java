@@ -54,6 +54,7 @@ import java.net.http.WebSocketHandshakeException;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -276,6 +277,21 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     @Bean
     RelayRouter relayRouter() {
       return mock(RelayRouter.class);
+    }
+
+    @Bean
+    ChatSpaceTreeEventPublisher chatSpaceTreeEventPublisher() {
+      return mock(ChatSpaceTreeEventPublisher.class);
+    }
+
+    @Bean
+    ThreadTreeEventPublisher threadTreeEventPublisher() {
+      return mock(ThreadTreeEventPublisher.class);
+    }
+
+    @Bean("applicationEventTreeExecutor")
+    Executor applicationEventTreeExecutor() {
+      return Runnable::run;
     }
 
     @Bean
