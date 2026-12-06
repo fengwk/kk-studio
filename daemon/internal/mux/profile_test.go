@@ -496,6 +496,10 @@ func TestProfileNoiseInnerConnectionOnRelayStreamExceedsWindow(t *testing.T) {
 
 	leftKey, rightKey := profileNoiseKey(t, 0x91), profileNoiseKey(t, 0xa1)
 	innerResults := make(chan error, 1)
+	// The receiver keeps its session open until the writer has returned. Closing it first resets
+	// the relay stream and can fail a Write whose last frame was delivered but not yet recorded.
+	release := make(chan struct{})
+	defer close(release)
 	go func() {
 		s, err := Accept(ctx, rightRelay, Config{
 			Noise: &NoiseConfig{StaticKey: rightKey},
@@ -523,6 +527,7 @@ func TestProfileNoiseInnerConnectionOnRelayStreamExceedsWindow(t *testing.T) {
 			}
 		}
 		innerResults <- err
+		<-release
 	}()
 	leftInner, err := Dial(ctx, leftRelay, Config{
 		Noise: &NoiseConfig{StaticKey: leftKey, PeerStatic: rightKey.Public}, AuthPayload: []byte("relay-auth"),
