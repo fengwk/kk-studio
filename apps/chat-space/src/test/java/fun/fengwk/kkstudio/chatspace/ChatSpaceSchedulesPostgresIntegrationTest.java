@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResou
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
@@ -508,14 +509,34 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 "UTC",
                 agent,
                 new ChatSpaceScheduleTargetDTO(Type.BRANCH, thread, null, null, null)));
-    var run = schedules.run(actor, space, schedule.id(), UUID.randomUUID());
+    long treeVersion = spaces.requireMember(actor, space).treeVersion();
+    UUID requestKey = UUID.randomUUID();
+    var run = schedules.run(actor, space, schedule.id(), requestKey);
     assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, run.result(), run::reason);
+    assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
+    assertEquals(run, schedules.run(actor, space, schedule.id(), requestKey));
+    assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     var source = harness.findThreadState(thread).orElseThrow();
     var branch = harness.findThreadState(run.outputThreadId()).orElseThrow();
     assertEquals(source.sessionId(), branch.sessionId());
     assertEquals(head, source.headEntryId());
     assertEquals(head, branch.headEntryId());
     assertEquals(branch.id(), branch.rootThreadId());
+
+    var sessionCreation = context.getBean(ChatSpaceSessionCreation.class);
+    long beforeManualBranch = spaces.requireMember(actor, space).treeVersion();
+    UUID manualKey = UUID.randomUUID();
+    var request =
+        new ChatSpaceBranchCreateDTO(
+            "Manual branch",
+            head,
+            null,
+            agent,
+            List.of(new HarnessUserMessageContentDTO.TextDTO("manual input")));
+    var manual = sessionCreation.branch(actor, space, thread, manualKey, request);
+    assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
+    assertEquals(manual, sessionCreation.branch(actor, space, thread, manualKey, request));
+    assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
   }
 
   private SessionInitialSettings mockSettings() {

@@ -371,7 +371,8 @@ public class ChatSpaceSchedules {
                     schedule.chatSpaceId(),
                     target == null ? null : target.sessionId(),
                     schedule.agentId(),
-                    schedule.target());
+                    schedule.target(),
+                    false);
                 ChatSpaceScheduleDTO current =
                     repository
                         .find(schedule.chatSpaceId(), schedule.id(), true)
@@ -429,7 +430,8 @@ public class ChatSpaceSchedules {
                         schedule.chatSpaceId(),
                         initial.sessionId(),
                         schedule.agentId(),
-                        schedule.target());
+                        schedule.target(),
+                        schedule.target().type() == Type.BRANCH);
                 ChatSpaceScheduleDTO current =
                     repository
                         .find(schedule.chatSpaceId(), schedule.id(), true)
@@ -501,7 +503,8 @@ public class ChatSpaceSchedules {
                       schedule.chatSpaceId(),
                       sessionId,
                       schedule.agentId(),
-                      schedule.target());
+                      schedule.target(),
+                      false);
               ChatSpaceScheduleDTO current =
                   repository
                       .find(schedule.chatSpaceId(), schedule.id(), true)
@@ -529,7 +532,8 @@ public class ChatSpaceSchedules {
       UUID spaceId,
       @Nullable UUID sessionId,
       UUID agentId,
-      ChatSpaceScheduleTargetDTO target) {
+      ChatSpaceScheduleTargetDTO target,
+      boolean exclusiveBranchSpace) {
     if (target.type() == Type.NEW_SESSION) {
       var grant =
           authorization.lockNewSession(
@@ -547,7 +551,10 @@ public class ChatSpaceSchedules {
     if (!sessionId.equals(root.sessionId()) || root.kind() != ThreadKind.USER) {
       throw DomainException.conflict("SCHEDULE_TARGET_CHANGED", "Schedule Thread changed");
     }
-    Grant grant = authorization.lockStart(actor, threadId, agentId, spaceId);
+    Grant grant =
+        exclusiveBranchSpace && target.type() == Type.BRANCH
+            ? authorization.lockBranchStart(actor, threadId, agentId, spaceId)
+            : authorization.lockStart(actor, threadId, agentId, spaceId);
     var locked =
         relations
             .lockPlacement(spaceId, ItemKind.SESSION, sessionId)
@@ -667,7 +674,7 @@ public class ChatSpaceSchedules {
     }
     var source = source(target);
     UUID session = source == null ? null : source.sessionId();
-    lockTarget(actor, spaceId, session, agentId, target);
+    lockTarget(actor, spaceId, session, agentId, target, false);
     return session;
   }
 
@@ -709,6 +716,7 @@ public class ChatSpaceSchedules {
           .submitTurn(opening.at(target.threadId(), initial.headEntryId()), limit, null)
           .threadId();
       case BRANCH -> {
+        boolean replay = harness.getObject().findThreadState(newThread).isPresent();
         var receipt =
             acceptance
                 .getObject()
@@ -720,6 +728,9 @@ public class ChatSpaceSchedules {
                     "Scheduled " + key,
                     opening,
                     limit);
+        if (!replay) {
+          spaces.advanceTree(schedule.chatSpaceId());
+        }
         // Branch admission still holds the source row lock. Pending input can leave head unchanged.
         if (placements.hasPendingInputOrTurn(target.threadId())) {
           throw DomainException.conflict("TURN_BUSY", "Source has pending execution");
