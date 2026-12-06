@@ -52,7 +52,7 @@ const sourceEnvironment: ChatSpaceAssetDTO = {
   id: SOURCE_ENVIRONMENT_ID,
   name: 'Local source environment',
   ownerId: USER_ID,
-  online: true,
+  online: false,
   sharedInSpace: false,
 }
 const targetEnvironment: ChatSpaceAssetDTO = {
@@ -91,8 +91,8 @@ const localAgent: AgentDTO = {
 const environmentSummary: EnvironmentSummaryDTO = {
   id: SOURCE_ENVIRONMENT_ID,
   name: 'Local source environment',
-  status: 'READY',
-  ready: true,
+  status: 'OFFLINE',
+  ready: false,
   capabilities: [],
 }
 const threadTree: ChatSpaceTreeDTO = {
@@ -239,6 +239,12 @@ test('renders the active Local turn and forks a completed turn to another space'
   await expect(page.locator('.thread-block-thinking')).toContainText('Checking the local project state before replying.')
   await expect(page.locator('[data-turn-end="00000000-0000-4000-8000-000000000109"]')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Fork to new session' })).toBeVisible()
+  await expect(page.locator('.thread-draft-notice').getByText('Local Agent', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Open commands' }).click()
+  const agentCommand = page.getByRole('option', { name: /^agent\b/i })
+  await expect(agentCommand).toBeDisabled()
+  await expect(agentCommand).toContainText('You can change the Agent when the thread is idle.')
+  await page.keyboard.press('Escape')
   await page.screenshot({ path: testInfo.outputPath('composer-local-turn-desktop.png'), fullPage: true })
   await expectNoHorizontalOverflow(page)
 
@@ -250,6 +256,9 @@ test('renders the active Local turn and forks a completed turn to another space'
   const dialog = page.getByRole('dialog', { name: 'Fork to new session' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('textbox', { name: 'Session name' })).toHaveValue('Local composer example · Fork')
+  await expect(dialog.getByRole('alert')).toContainText('The inherited Environment is offline.')
+  await expect(dialog.getByRole('button', { name: 'Environment' })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled()
   await page.setViewportSize({ width: 1440, height: 1000 })
   await expectNoHorizontalOverflow(page)
   await page.screenshot({ path: testInfo.outputPath('composer-local-fork-desktop.png'), fullPage: true })
@@ -257,6 +266,8 @@ test('renders the active Local turn and forks a completed turn to another space'
   await dialog.getByRole('button', { name: 'Target space' }).click()
   await page.getByRole('option', { name: 'Fork destination' }).click()
   await expect(dialog.getByRole('button', { name: 'Environment' })).toContainText('Target environment')
+  await expect(dialog.getByText('Enter an absolute working directory.')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled()
   await dialog.getByRole('textbox', { name: 'Working directory' }).fill(TARGET_CWD)
   await page.setViewportSize({ width: 390, height: 844 })
   await expectNoHorizontalOverflow(page)

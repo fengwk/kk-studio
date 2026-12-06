@@ -12,9 +12,9 @@ ChatSpace 的成员可共同维护目录。OWNER 管理空间和成员，至少�
 
 `GET /api/chat-spaces` 列出当前账号的空间并确保默认空间存在。`POST /api/chat-spaces` 新建空间，`PATCH /{spaceId}` 改名，`PUT /{spaceId}/archive` 切换归档状态（以上相对 `/api/chat-spaces`）。改名和归档校验 `expectedVersion`。`GET /{spaceId}/members` 列出成员及角色，`PUT` / `DELETE /{spaceId}/members/{userId}` 管理成员，`DELETE /{spaceId}/membership` 退出；`GET /{spaceId}/user-directory` 只返回启用账号的 `id` 与 `username`。
 
-`GET /{spaceId}/environments` 列出自有及已共享的可用环境，返回 `id`、名称、所有者、在线状态和 `sharedInSpace`。`GET /{spaceId}/agents` 只列出本空间共享且可用的 Agent，返回 `id`、`name`、`description`、`driver`、`runtime`，不返回所有者或私有配置。对 `/environments/{id}` 或 `/agents/{id}` 执行 `PUT` / `DELETE` 以共享或撤回本人资产。独立 IDE 使用自有环境；在 IDE open 请求中显式指定 `chatSpaceId` 可使用该空间的共享环境，视图数据授权按绑定的空间复核。
+`GET /{spaceId}/environments` 列出自有及已共享的可用环境，返回 `id`、名称、所有者、在线状态和 `sharedInSpace`。`GET /{spaceId}/agents` 按 Agent ID 升序列出本空间共享且可用的 Agent，返回 `id`、`name`、`description`、`driver`、`runtime`，不返回所有者或私有配置。对 `/environments/{id}` 或 `/agents/{id}` 执行 `PUT` / `DELETE` 以共享或撤回本人资产。独立 IDE 使用自有环境；在 IDE open 请求中显式指定 `chatSpaceId` 可使用该空间的共享环境，视图数据授权按绑定的空间复核。
 
-`GET /{spaceId}/tree` 返回 `treeVersion` 以及扁平 `groups`、`items`，由 `parentId` / `groupId` 与 `position` 还原分组和内容序列。WebSocket 的 `chat-space-tree` 资源用同一 `treeVersion` 作游标：初次订阅发送全量基线，带 `afterTreeVersion` 重连时仅在 actor/space 有界缓存保留精确基线时发送聚合 delta；否则返回 `resync`。Delta 包含 `fromCursor`、变更的 groups/items 与删除 ID；通知只提示服务端重读权威投影，不保证交付。超单帧预算时发 `snapshot-ref`，客户端回读该 HTTP 树。通过 `/groups` 及 `/groups/{groupId}` 创建、改名、删除分组，通过 `/groups/{groupId}/position` 或 `/items/{id}/position` 移动和排序（`PUT`、零基同级索引）。`/canvases` 创建需要 `Idempotency-Key`；`PATCH` / `DELETE /canvases/{id}` 同时校验 `expectedTreeVersion` 与 `expectedRevision`。版本使用十进制字符串，过期版本返回 HTTP 409。
+`GET /{spaceId}/tree` 返回 `treeVersion` 以及扁平 `groups`、`items`，由 `parentId` / `groupId` 与 `position` 还原分组和内容序列。WebSocket 的 `chat-space-tree` 资源用同一 `treeVersion` 作游标：初次订阅发送全量基线，带 `afterTreeVersion` 重连时仅在 actor/space 有界缓存保留精确基线时发送聚合 delta；否则返回 `resync`。Delta 包含 `fromCursor`、变更的 groups/items 与删除 ID；通知只提示服务端重读权威投影，不保证交付。超单帧预算时发 `snapshot-ref`，客户端回读该 HTTP 树。通过 `/groups` 及 `/groups/{groupId}` 创建、改名、删除分组，通过 `/groups/{groupId}/position` 或 `/items/{id}/position` 移动和排序（`PUT`、零基同级索引）。同级位置在树版本校验后的同一事务内批量更新；跨组移动同时重排来源和目标。`/canvases` 创建需要 `Idempotency-Key`；`PATCH` / `DELETE /canvases/{id}` 同时校验 `expectedTreeVersion` 与 `expectedRevision`。版本使用十进制字符串，过期版本返回 HTTP 409。
 
 ### 会话与定时任务
 

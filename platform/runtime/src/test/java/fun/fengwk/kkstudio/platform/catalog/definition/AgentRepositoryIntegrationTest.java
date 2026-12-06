@@ -93,14 +93,30 @@ class AgentRepositoryIntegrationTest {
     assertThat(repository.getByName(otherOwner, "parent")).isNull();
     assertThat(repository.lockReferences(owner, modelId, List.of(childId))).isTrue();
     assertThat(repository.lockReferences(otherOwner, modelId, List.of(childId))).isFalse();
-    assertThat(repository.sharedProjection(owner, parentId))
-        .isEqualTo(new AgentSharedProjection(parentId, "parent", null, "builtin", null));
+    UUID foreignId = UUID.randomUUID();
+    repository.create(local(foreignId, otherOwner, "foreign"));
+    // The owner and ID must match as a pair, not as two independent sets.
+    var keys =
+        List.of(
+            new AgentSharedProjection.Key(owner, parentId),
+            new AgentSharedProjection.Key(owner, foreignId),
+            new AgentSharedProjection.Key(otherOwner, foreignId),
+            new AgentSharedProjection.Key(otherOwner, childId),
+            new AgentSharedProjection.Key(owner, childId));
+    var parentProjection = new AgentSharedProjection(parentId, "parent", null, "builtin", null);
+    var foreignProjection =
+        new AgentSharedProjection(foreignId, "foreign", "foreign", "local", "pi");
+    var childProjection = new AgentSharedProjection(childId, "child", "child", "local", "pi");
+    assertThat(repository.sharedProjections(keys))
+        .containsExactly(parentProjection, foreignProjection, childProjection);
 
     assertThat(repository.archive(owner, parentId, 0L)).isTrue();
     assertThat(repository.listAll(owner))
         .extracting(Agent::name)
         .containsExactly("child", "parent");
-    assertThat(repository.sharedProjection(owner, parentId)).isNull();
+    assertThat(repository.sharedProjections(keys))
+        .containsExactly(foreignProjection, childProjection);
+    assertThat(repository.sharedProjections(List.of())).isEmpty();
   }
 
   private void insertUser(UUID id, String username) {

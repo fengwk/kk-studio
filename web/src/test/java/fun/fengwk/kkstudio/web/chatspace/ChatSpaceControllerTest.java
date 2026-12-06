@@ -125,10 +125,12 @@ class ChatSpaceControllerTest {
             List.of(
                 new ChatSpaceDirectoryInputs.Environment(ENVIRONMENT_ID, "dev", ACTOR_ID, true)));
     when(shares.sharedAgents(ACTOR_ID, SPACE_ID)).thenReturn(List.of(AGENT_ID));
-    when(directoryInputs.sharedAgentCandidates(List.of(AGENT_ID)))
-        .thenReturn(List.of(new ChatSpaceDirectoryInputs.AgentCandidate(AGENT_ID, ACTOR_ID)));
-    when(agentService.sharedProjection(ACTOR_ID, AGENT_ID))
-        .thenReturn(new AgentSharedProjection(AGENT_ID, "agent", "description", "local", "claude"));
+    var agentKeys = List.of(new AgentSharedProjection.Key(ACTOR_ID, AGENT_ID));
+    when(directoryInputs.sharedAgentCandidates(List.of(AGENT_ID))).thenReturn(agentKeys);
+    when(agentService.sharedProjections(agentKeys))
+        .thenReturn(
+            List.of(
+                new AgentSharedProjection(AGENT_ID, "agent", "description", "local", "claude")));
     when(treeProjection.project(ACTOR_ID, SPACE_ID))
         .thenReturn(new ChatSpaceTreeDTO("7", List.of(), List.of()));
     when(directory.createGroup(any(), any(), any()))
@@ -223,7 +225,8 @@ class ChatSpaceControllerTest {
     verify(directoryInputs).environments(ACTOR_ID, List.of(ENVIRONMENT_ID));
     verify(shares).sharedAgents(ACTOR_ID, SPACE_ID);
     verify(directoryInputs).sharedAgentCandidates(List.of(AGENT_ID));
-    verify(agentService).sharedProjection(ACTOR_ID, AGENT_ID);
+    verify(agentService)
+        .sharedProjections(List.of(new AgentSharedProjection.Key(ACTOR_ID, AGENT_ID)));
     verify(shares).share(ACTOR_ID, SPACE_ID, AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
     verify(shares).unshare(ACTOR_ID, SPACE_ID, AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
     verify(shares).share(ACTOR_ID, SPACE_ID, AssetKind.AGENT, AGENT_ID);

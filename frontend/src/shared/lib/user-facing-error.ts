@@ -24,7 +24,7 @@ export function errorDetailMessage(error: unknown): string | null {
  * 其余 4xx（字段校验）返回 null，由去敏 detail 继续决定字段文案。
  * 传输层失败没有 status，client 用稳定 code 表达。
  */
-function apiErrorCategoryKey(error: unknown): TranslationKey | null {
+export function apiErrorCategoryKey(error: unknown): TranslationKey | null {
   if (!(error instanceof ApiError)) {
     return null
   }

@@ -399,7 +399,7 @@ models.dev v2 目录导入文本 token 价格；`web_search` 等独立费用及�
 非法的文本费率、单位、倍率或已知条件格式，以及其余无法等价转换的文本规则，仍会使整份候选价格不可导入。
 这类候选仍可填入其他模型信息，已有价格不会被零价覆盖。
 
-Builtin Agent 写入时按所有者锁定并验证默认模型、可选 Variant 与子 Agent；引用 Model Group 时无组级 Variant。Local Agent 保存运行时和可选启动参数，不包含 Builtin 指令或委派。归档的 Agent 不再进入选择或共享投影。本人可用 `POST /api/platform/agents/{agentId}/restore` 提交当前 `version` 恢复，返回更新后的 Agent；版本过期或名称冲突时拒绝，不恢复归档时删除的共享关系。本人目录的 `sharedSpaceCount` 只计入自己仍是成员的活跃空间，不返回空间身份。
+Builtin Agent 写入时按所有者锁定并验证默认模型、可选 Variant 与子 Agent；引用 Model Group 时无组级 Variant。Local Agent 保存运行时和可选启动参数，不包含 Builtin 指令或委派。归档的 Agent 不再进入选择或共享投影。空间目录在同一只读快照内确定可用共享项，再按所有者和 Agent ID 成对批量读取投影，保留候选项顺序。本人可用 `POST /api/platform/agents/{agentId}/restore` 提交当前 `version` 恢复，返回更新后的 Agent；版本过期或名称冲突时拒绝，不恢复归档时删除的共享关系。本人目录的 `sharedSpaceCount` 只计入自己仍是成员的活跃空间，不返回空间身份。
 
 ## 命令接受、产品归属与派发
 

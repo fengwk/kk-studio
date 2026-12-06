@@ -54,6 +54,8 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
     queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId: targetSpaceId } }, { signal }),
   })
   const onlineEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.online), [environments.data])
+  const inheritedEnvironmentOffline = environmentId === placement.environmentId
+    && environments.data?.some(item => item.id === placement.environmentId && !item.online) === true
   const mutation = useMutation({
     mutationFn: ({ body, key, targetSpace: selectedSpace }: { body: ChatSpaceForksRequest; key: string; targetSpace: ChatSpaceDTO }) => request(
       'POST /api/chat-spaces/{spaceId}/forks', { path: { spaceId: selectedSpace.id }, body }, { idempotencyKey: key },
@@ -78,7 +80,6 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
       : null
   const needsDraftConfirmation = hasUnsent && targetSpaceId === space.id
   const absoluteCwd = /^(\/|[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(cwd.trim())
-  const invalidCwd = cwd.trim() !== '' && !absoluteCwd
   const canCreate = targetSpace != null && normalizedTitle != null && (!needsDraftConfirmation || continueWithoutDraft)
     && absoluteCwd && onlineEnvironments.some(item => item.id === environmentId)
   const disabled = mutation.isPending || frozen != null
@@ -129,16 +130,20 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
       <div className="turn-cut-field">
         <FieldLabel htmlFor={`${inputId}-environment`}>{t('ai.runtime.branch.forkEnvironment')}</FieldLabel>
         <Select id={`${inputId}-environment`} aria-label={t('ai.runtime.branch.forkEnvironment')} value={environmentId}
-          options={environmentOptions} disabled={disabled || environments.isPending || environments.isError}
+          options={environmentOptions} disabled={disabled || environments.isError || environmentOptions.length === 0}
+          aria-describedby={inheritedEnvironmentOffline ? `${inputId}-environment-error` : undefined}
           placeholder={t('chatSpace.scheduleChooseEnvironment')} onChange={setEnvironmentId} />
+        {inheritedEnvironmentOffline && <FieldError id={`${inputId}-environment-error`} role="alert">
+          {t('chatSpace.forkInheritedEnvironmentOffline')}{onlineEnvironments.length === 0 ? ` ${t('chatSpace.sessionNoEnvironment')}` : ''}
+        </FieldError>}
       </div>
       <div className="turn-cut-field">
         <FieldLabel htmlFor={`${inputId}-cwd`}>{t('ai.runtime.branch.forkCwd')}</FieldLabel>
         <TextInput id={`${inputId}-cwd`} value={cwd} disabled={disabled} placeholder="/path/to/project"
-          aria-invalid={invalidCwd}
-          aria-describedby={invalidCwd ? `${inputId}-cwd-error` : undefined}
+          aria-invalid={!absoluteCwd}
+          aria-describedby={!absoluteCwd ? `${inputId}-cwd-error` : undefined}
           onChange={event => setCwd(event.target.value)} />
-        {invalidCwd && <FieldError id={`${inputId}-cwd-error`}>{t('chatSpace.sessionAbsoluteCwd')}</FieldError>}
+        {!absoluteCwd && <FieldError id={`${inputId}-cwd-error`}>{t('chatSpace.sessionAbsoluteCwd')}</FieldError>}
       </div>
       <p className="chat-space-space-hint">{t('ai.runtime.branch.yoloStartsOff')}</p>
       {needsDraftConfirmation && <Checkbox checked={continueWithoutDraft} onChange={setContinueWithoutDraft}

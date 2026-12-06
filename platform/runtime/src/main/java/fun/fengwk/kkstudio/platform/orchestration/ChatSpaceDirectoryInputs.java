@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -12,8 +14,6 @@ public class ChatSpaceDirectoryInputs {
   public record User(UUID id, String username) {}
 
   public record Environment(UUID id, String name, UUID ownerId, boolean online) {}
-
-  public record AgentCandidate(UUID id, UUID ownerId) {}
 
   private final JdbcClient jdbc;
 
@@ -58,7 +58,7 @@ public class ChatSpaceDirectoryInputs {
     return query.query(Environment.class).list();
   }
 
-  public List<AgentCandidate> sharedAgentCandidates(List<UUID> sharedIds) {
+  public List<AgentSharedProjection.Key> sharedAgentCandidates(List<UUID> sharedIds) {
     if (sharedIds.isEmpty()) {
       return List.of();
     }
@@ -70,7 +70,7 @@ public class ChatSpaceDirectoryInputs {
             order by a.id
             """)
         .param("shared", sharedIds)
-        .query(AgentCandidate.class)
+        .query(AgentSharedProjection.Key.class)
         .list();
   }
 

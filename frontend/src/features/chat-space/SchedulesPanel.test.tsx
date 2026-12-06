@@ -80,11 +80,11 @@ describe('SchedulesPanel', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Environment' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Environment' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Local (Yours)' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Trigger / 触发方式' }))
-    fireEvent.click(await screen.findByRole('option', { name: 'Once / 单次' }))
-    fireEvent.change(screen.getByLabelText('Date / 日期'), { target: { value: '2026-12-25' } })
-    fireEvent.change(screen.getByLabelText('Time / 时间'), { target: { value: '17:45' } })
-    fireEvent.change(screen.getByLabelText('Catch-up window (minutes) / 补跑窗口（分钟）'), { target: { value: '45' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Trigger' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Once' }))
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-25' } })
+    fireEvent.change(screen.getByLabelText('Time'), { target: { value: '17:45' } })
+    fireEvent.change(screen.getByLabelText('Catch-up window (minutes)'), { target: { value: '45' } })
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Create schedule' }).at(-1)!)
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
@@ -111,27 +111,27 @@ describe('SchedulesPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Schedules' }))
     const dialog = await screen.findByRole('dialog', { name: 'Schedules' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create schedule' }))
-    fireEvent.change(screen.getByLabelText('Catch-up window (minutes) / 补跑窗口（分钟）'), { target: { value: '180' } })
+    fireEvent.change(screen.getByLabelText('Catch-up window (minutes)'), { target: { value: '180' } })
     const chooseFrequency = async (frequency: string, option: string) => {
-      fireEvent.click(screen.getByRole('button', { name: 'Frequency / 频率' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Frequency' }))
       fireEvent.click(await screen.findByRole('option', { name: option }))
-      expect(screen.getByRole('button', { name: 'Frequency / 频率' })).toHaveAttribute('data-value', frequency)
-      expect(screen.getByLabelText('Catch-up window (minutes) / 补跑窗口（分钟）')).toHaveValue(180)
+      expect(screen.getByRole('button', { name: 'Frequency' })).toHaveAttribute('data-value', frequency)
+      expect(screen.getByLabelText('Catch-up window (minutes)')).toHaveValue(180)
     }
 
-    await chooseFrequency('WEEKDAYS', 'Weekdays / 工作日')
-    expect(screen.getByLabelText('Time / 时间')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Weekday / 星期')).not.toBeInTheDocument()
-    await chooseFrequency('WEEKLY', 'Weekly / 每周')
-    fireEvent.click(screen.getByRole('button', { name: 'Weekday / 星期' }))
-    fireEvent.click(await screen.findByRole('option', { name: 'Sunday / 星期日' }))
-    expect(screen.getByRole('button', { name: 'Weekday / 星期' })).toHaveAttribute('data-value', 'SUNDAY')
-    await chooseFrequency('HOURLY', 'Hourly / 每小时')
-    expect(screen.getByLabelText('Minute (0–59) / 分钟 (0–59)')).toHaveValue(0)
-    expect(screen.queryByLabelText('Time / 时间')).not.toBeInTheDocument()
-    await chooseFrequency('CRON', 'Cron / Cron 表达式')
-    expect(screen.getByLabelText('5-field cron / 五段 Cron')).toHaveValue('0 * * * *')
-    expect(screen.queryByLabelText('Minute (0–59) / 分钟 (0–59)')).not.toBeInTheDocument()
+    await chooseFrequency('WEEKDAYS', 'Weekdays')
+    expect(screen.getByLabelText('Time')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Weekday')).not.toBeInTheDocument()
+    await chooseFrequency('WEEKLY', 'Weekly')
+    fireEvent.click(screen.getByRole('button', { name: 'Weekday' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Sunday' }))
+    expect(screen.getByRole('button', { name: 'Weekday' })).toHaveAttribute('data-value', 'SUNDAY')
+    await chooseFrequency('HOURLY', 'Hourly')
+    expect(screen.getByLabelText('Minute (0–59)')).toHaveValue(0)
+    expect(screen.queryByLabelText('Time')).not.toBeInTheDocument()
+    await chooseFrequency('CRON', 'Cron')
+    expect(screen.getByLabelText('5-field cron')).toHaveValue('0 * * * *')
+    expect(screen.queryByLabelText('Minute (0–59)')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Target' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Continue thread' }))
@@ -174,10 +174,83 @@ describe('SchedulesPanel', () => {
     expect(submitted.parentElement?.textContent).toContain(userId)
     expect(submitted.parentElement?.textContent).toContain(id(21))
     expect(submitted.parentElement?.textContent).toContain(id(23))
-    fireEvent.click(screen.getByRole('button', { name: 'Older / 更早' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Older' }))
     const skipped = await screen.findByText('SKIPPED')
     expect(skipped.parentElement?.textContent).toContain(userId)
     expect(skipped.parentElement?.textContent).toContain('BUSY')
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), 'http://localhost').searchParams.get('before') === 'older-cursor')).toBe(true))
+  })
+
+  it.each([
+    [403, undefined, 'You do not have permission to perform this action.'],
+    [404, undefined, 'The resource does not exist or has been deleted.'],
+    [409, undefined, 'Schedule conflict. Review the list and try again.'],
+    [409, 'STALE_VERSION', 'This schedule changed. Review the latest version and try again.'],
+    [500, undefined, 'The service is temporarily unavailable. Please try again later.'],
+    [503, 'transport', 'Network error. Please try again later.'],
+  ] as const)('shows the classified mutation error for %s %s', async (status, reason, expected) => {
+    const schedule = {
+      id: id(30), chatSpaceId: spaceId, title: 'Morning', message: 'Check', enabled: true,
+      trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC',
+      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, cwd: '/' }, version: '1',
+    }
+    let scheduleReads = 0
+    const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
+        if (reason === 'transport') throw new TypeError('offline')
+        return new Response(JSON.stringify({ title: 'Conflict', reason }), { status, headers: { 'Content-Type': 'application/problem+json' } })
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) { scheduleReads += 1; return json([schedule]) }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/agents` || url.pathname === '/api/platform/agents') return json([])
+      return json({}, 404)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={query}><SchedulesPanel spaceId={spaceId} userId={userId} tree={{ treeVersion: '0', groups: [], items: [] }} /></QueryClientProvider>)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Schedules' }))
+    const pause = await screen.findByRole('button', { name: 'Pause' })
+    fireEvent.click(pause)
+    expect(await screen.findByText(expected)).toBeInTheDocument()
+    if (status === 409) await waitFor(() => expect(scheduleReads).toBeGreaterThan(1))
+  })
+
+  it('refreshes schedules after a stale edit conflict without discarding the draft', async () => {
+    const schedule = {
+      id: id(31), chatSpaceId: spaceId, title: 'Morning', message: 'Check', enabled: true,
+      trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00', catchUpMinutes: 10 }, timeZone: 'UTC',
+      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, cwd: '/' }, version: '2',
+    }
+    let scheduleReads = 0
+    const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
+        return new Response(JSON.stringify({ title: 'Conflict', reason: 'STALE_VERSION' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) { scheduleReads += 1; return json([schedule]) }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([{ id: environmentId, name: 'Local', ownerId: userId, online: true }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant', archived: false }])
+      return json({}, 404)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={query}><SchedulesPanel spaceId={spaceId} userId={userId} tree={{ treeVersion: '0', groups: [], items: [] }} /></QueryClientProvider>)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Schedules' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    fireEvent.change(title, { target: { value: 'My unsaved edit' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your edits are still here.')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('My unsaved edit')
+    await waitFor(() => expect(scheduleReads).toBeGreaterThan(1))
   })
 })

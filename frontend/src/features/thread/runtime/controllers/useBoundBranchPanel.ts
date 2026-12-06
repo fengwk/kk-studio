@@ -450,6 +450,7 @@ export function useBoundBranchPanel({
         ? { ...current, draft, selectedAgentId: agent.id } : current)
     },
     selectedAgent,
+    agentOptionsLoaded: agentIdentities.isSuccess && (spaceId == null || sharedAgents.isSuccess),
     agentOptions: agents.map(({ id, name, driver, runtime, owned }) => ({
       value: id,
       label: `${name} · ${driver === 'local' ? ['Local', runtime].filter(Boolean).join(' / ') : 'Builtin'} · ${t(owned ? 'ai.runtime.draft.ownAgent' : 'ai.runtime.draft.sharedAgent')}`,

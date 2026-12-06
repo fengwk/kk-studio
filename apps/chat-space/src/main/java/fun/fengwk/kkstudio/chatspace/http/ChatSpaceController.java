@@ -52,7 +52,6 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -193,10 +192,7 @@ public class ChatSpaceController {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ChatSpaceAgentDTO> agents(StudioPrincipal actor, @PathVariable UUID spaceId) {
     List<UUID> shared = shares.sharedAgents(actor.userId(), spaceId);
-    return directoryInputs.sharedAgentCandidates(shared).stream()
-        .map(
-            agent ->
-                Objects.requireNonNull(agentService.sharedProjection(agent.ownerId(), agent.id())))
+    return agentService.sharedProjections(directoryInputs.sharedAgentCandidates(shared)).stream()
         .map(
             agent ->
                 new ChatSpaceAgentDTO(
