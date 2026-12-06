@@ -105,7 +105,7 @@ case "$1 $2" in
   'image inspect')
     case "\${*: -1}" in
       fixture-app|fixture-daemon)
-        [[ "$3 $4" == '--format {{index .Config.Labels "org.opencontainers.image.revision"}}' ]]
+        [[ "$3 $4" == '--format {{with index .Config "Labels"}}{{index . "org.opencontainers.image.revision"}}{{end}}' ]]
         if [[ "\${*: -1}" == fixture-app ]]; then echo "$FAKE_APP_REVISION"; else echo "$FAKE_DAEMON_REVISION"; fi
         ;;
       kk-studio-minio-client:*) : ;;

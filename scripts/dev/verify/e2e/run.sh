@@ -166,7 +166,7 @@ start_distributed() {
     return
   fi
   for image in "${images[@]}"; do
-    if ! image_revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null); then
+    if ! image_revision=$(docker image inspect --format '{{with index .Config "Labels"}}{{index . "org.opencontainers.image.revision"}}{{end}}' "$image" 2>/dev/null); then
       step "Building distributed images: $image could not be inspected"
     elif [ "$image_revision" != "$revision" ]; then
       step "Building distributed images: $image is not labeled for HEAD $revision"

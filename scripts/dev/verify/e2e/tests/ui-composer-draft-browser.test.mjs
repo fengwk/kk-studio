@@ -106,16 +106,19 @@ test('Chromium persists drafts for a real bound Thread in the authenticated Inde
   t.after(() => browser.close())
   const page = await browser.newPage()
   const goto = (p) => page.goto(`${frontendUrl}${p}`, { waitUntil: 'domcontentloaded' })
-  const signIn = async () => {
-    await goto('/')
-    const form = page.locator('main.account-gate form.sign-in-form')
-    if (await form.count() === 0) return
-    await form.getByLabel(/^(?:Username|用户名)$/).fill(process.env.E2E_STUDIO_USER || 'kkstudio')
-    await form.getByLabel(/^(?:Password|密码)$/).fill(process.env.E2E_STUDIO_PASS || 'kkstudio')
-    await form.getByRole('button', { name: /^(?:Sign in|登录)$/ }).click()
-    await form.waitFor({ state: 'detached', timeout: 20_000 })
-  }
-  await signIn()
+  // A fresh page is unauthenticated; DOMContentLoaded can precede the sign-in form mounting.
+  await goto('/')
+  const form = page.locator('main.account-gate form.sign-in-form')
+  await form.waitFor({ state: 'visible', timeout: 20_000 })
+  await form.getByLabel(/^(?:Username|用户名)$/).fill(process.env.E2E_STUDIO_USER || 'kkstudio')
+  await form.getByLabel(/^(?:Password|密码)$/).fill(process.env.E2E_STUDIO_PASS || 'kkstudio')
+  const [loginResponse] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/auth/login'),
+    form.getByRole('button', { name: /^(?:Sign in|登录)$/ }).click(),
+  ])
+  assert.ok(loginResponse.ok(), `browser login returned ${loginResponse.status()}`)
+  await form.waitFor({ state: 'detached', timeout: 20_000 })
   const userId = await page.evaluate(async () => {
     const response = await fetch('/api/auth/me', { credentials: 'same-origin' })
     if (!response.ok) return null
@@ -147,7 +150,8 @@ test('Chromium persists drafts for a real bound Thread in the authenticated Inde
   await composer.fill(draft)
   await expectStorage(page, { threadId }, draft, { timeoutMs: 5_000 })
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.locator(`[data-tree-row="${fixture.sessionId}"]`).waitFor({ state: 'visible', timeout: 15_000 })
+  // Reload restores the durable draft; bind the same Session before inspecting its composer.
+  await page.locator(`[data-tree-row="${fixture.sessionId}"]`).click({ timeout: 15_000 })
   await expectComposerText(page, draft)
   await expectStorage(page, { threadId }, draft, { timeoutMs: 1_000 })
 
