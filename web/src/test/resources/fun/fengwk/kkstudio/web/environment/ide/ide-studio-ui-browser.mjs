@@ -199,7 +199,7 @@ async function observe(context, config, lines) {
   at('resume-inventory')
   await page.evaluate(() => { window.__studioSameDocumentMarker = 'same-doc-marker' })
   await page.getByRole('button', { name: 'IDE benchmark', exact: true }).click()
-  await page.getByRole('menu', { name: 'Workspaces', exact: true })
+  await page.getByRole('menu', { name: 'Spaces', exact: true })
     .getByRole('menuitem', { name: 'IDE resume', exact: true }).click()
   await page.getByRole('button', { name: 'IDE resume', exact: true }).waitFor({ state: 'visible' })
   check(await page.evaluate(() => window.__studioSameDocumentMarker === 'same-doc-marker'),
