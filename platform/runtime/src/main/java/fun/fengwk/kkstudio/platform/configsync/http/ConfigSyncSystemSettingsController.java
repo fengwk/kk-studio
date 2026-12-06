@@ -41,7 +41,7 @@ public class ConfigSyncSystemSettingsController {
 
   private static void requireAdmin(StudioPrincipal principal) {
     if (principal == null || principal.role() != StudioRole.ADMIN) {
-      throw DomainException.forbidden("admin_required", "administrator access is required");
+      throw DomainException.forbidden("ADMIN_REQUIRED", "administrator access is required");
     }
   }
 }

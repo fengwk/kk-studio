@@ -1,32 +1,53 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
-import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
-/** Verify that application writes follow create-only plans under the transaction advisory lock. */
+/** Verify planned create-only writes, provider locking, and imported Agent edge handling. */
 class ConfigSyncApplierTest {
 
   private final JdbcClient jdbc = mock(JdbcClient.class);
@@ -65,35 +86,231 @@ class ConfigSyncApplierTest {
     when(lockResult.single()).thenReturn(true);
   }
 
+  // A planned Provider write follows acquisition of the transaction-scoped lock.
   @Test
   void createsProviderUnderTransactionAdvisoryLock() {
-    ProviderCreateDTO properties = new ProviderCreateDTO();
-    properties.setName("portable-provider");
-    properties.setProviderType(ProviderType.OPENAI);
-    properties.setBaseUrl("https://api.example.com/v1");
-    properties.setCredential(SecretUpdate.set("synthetic-secret"));
+    ProviderCreateDTO properties = providerProperties("portable-provider");
     ConfigSyncParser.ProviderSpec provider =
         new ConfigSyncParser.ProviderSpec("portable-provider", properties);
-    ConfigSyncPlan plan =
-        new ConfigSyncPlan(
-            List.of(provider), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
 
-    applier.apply(ConfigSyncFixtures.OWNER_USER_ID, plan);
+    applier.apply(
+        ConfigSyncFixtures.OWNER_USER_ID,
+        plan(List.of(provider), List.of(), List.of(), List.of(), List.of()));
 
-    verify(jdbc).sql("select true from pg_advisory_xact_lock(?::int, ?::int)");
-    verify(providers).createProvider(ConfigSyncFixtures.OWNER_USER_ID, properties);
+    var order = inOrder(lockResult, providers);
+    order.verify(lockResult).single();
+    order.verify(providers).createProvider(ConfigSyncFixtures.OWNER_USER_ID, properties);
   }
 
+  // A mixed plan forwards each category and resolves imported Agent edges after creation.
   @Test
-  void emptyPlanPerformsNoCatalogWrites() {
+  void appliesAllPlanCategoriesAndCopiesAgentProperties() {
+    UUID importedModelId = UUID.randomUUID();
+    when(models.getByName(ConfigSyncFixtures.OWNER_USER_ID, "builtin-model"))
+        .thenReturn(Model.builder().id(importedModelId).build());
+    when(pluginAgentDependencies.importPortableValues(
+            ConfigSyncFixtures.OWNER_USER_ID, "portable.plugin", 3L, "{\"enabled\":true}"))
+        .thenReturn("{\"enabled\":true}");
+
+    SingleModelCreateDTO modelProperties = new SingleModelCreateDTO();
+    modelProperties.setName("portable-model");
+    modelProperties.setProviderName("portable-provider");
+    modelProperties.setModelId("model-id");
+    modelProperties.setConfig(ConfigSyncFixtures.modelConfig());
+    ConfigSyncParser.ModelSpec model =
+        new ConfigSyncParser.ModelSpec("portable-model", null, modelProperties);
+    DaemonConfigDTO daemonConfig = new DaemonConfigDTO();
+    daemonConfig.setStudioUrl("https://studio.example.com");
+    ConfigSyncParser.EnvironmentSpec environment =
+        new ConfigSyncParser.EnvironmentSpec("portable-env", "note", daemonConfig);
+
+    AgentEditablePropertiesDTO properties = editableProperties();
+    ConfigSyncParser.AgentSpec leaf =
+        new ConfigSyncParser.AgentSpec("leaf", null, properties, List.of());
+    ConfigSyncParser.AgentSpec root =
+        new ConfigSyncParser.AgentSpec(
+            "root", new ModelSelection("builtin-model", "default"), properties, List.of("leaf"));
     ConfigSyncPlan plan =
-        new ConfigSyncPlan(
-            List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+        plan(
+            List.of(
+                new ConfigSyncParser.ProviderSpec(
+                    "portable-provider", providerProperties("portable-provider"))),
+            List.of(model),
+            List.of(environment),
+            List.of(leaf, root),
+            List.of(new ConfigSyncPlan.PluginImport("portable.plugin", 3L, "{\"enabled\":true}")));
+    UUID leafId = UUID.randomUUID();
+    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "root"))
+        .thenReturn(Agent.builder().version(7L).build());
+    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "leaf"))
+        .thenReturn(Agent.builder().id(leafId).build());
 
     applier.apply(ConfigSyncFixtures.OWNER_USER_ID, plan);
+
+    verify(modelService).createModel(ConfigSyncFixtures.OWNER_USER_ID, modelProperties);
+    ArgumentCaptor<EnvironmentCreateDTO> environmentCaptor =
+        ArgumentCaptor.forClass(EnvironmentCreateDTO.class);
+    verify(environments).create(eq(ConfigSyncFixtures.OWNER_USER_ID), environmentCaptor.capture());
+    assertEquals("portable-env", environmentCaptor.getValue().getName());
+    assertEquals("note", environmentCaptor.getValue().getNote());
+    assertEquals(daemonConfig, environmentCaptor.getValue().getDaemonConfig());
+
+    ArgumentCaptor<AgentCreateDTO> createCaptor = ArgumentCaptor.forClass(AgentCreateDTO.class);
+    verify(agentService, times(2))
+        .createAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), createCaptor.capture());
+    assertEquals(List.of(), createCaptor.getAllValues().get(0).getSubagentIds());
+    assertEquals("description", createCaptor.getAllValues().get(1).getDescription());
+    assertEquals(importedModelId, createCaptor.getAllValues().get(1).getDefaultModelId());
+    assertEquals(List.of("tool"), createCaptor.getAllValues().get(1).getTools());
+    assertEquals("default", createCaptor.getAllValues().get(1).getVariant());
+
+    ArgumentCaptor<AgentUpdateDTO> updateCaptor = ArgumentCaptor.forClass(AgentUpdateDTO.class);
+    verify(agentService)
+        .updateAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), eq("root"), updateCaptor.capture());
+    assertEquals(7L, updateCaptor.getValue().getExpectedVersion());
+    assertEquals(List.of(leafId), updateCaptor.getValue().getSubagentIds());
+    verify(pluginAgentDependencies)
+        .importPortableValues(
+            ConfigSyncFixtures.OWNER_USER_ID, "portable.plugin", 3L, "{\"enabled\":true}");
+    verify(plugins)
+        .configure(
+            ConfigSyncFixtures.OWNER_USER_ID,
+            "portable.plugin",
+            3L,
+            "{\"enabled\":true}",
+            Map.of(),
+            false);
+  }
+
+  // Single Models lock their existing Provider; Groups need no Provider lookup.
+  @Test
+  void acceptsReferencedExistingProviderAndGroupModelWithoutProviderReference() {
+    when(providerRepository.getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "existing"))
+        .thenReturn(ConfigSyncFixtures.provider("existing"));
+    SingleModelCreateDTO properties = new SingleModelCreateDTO();
+    properties.setName("model");
+    properties.setProviderName("existing");
+    ModelGroupCreateDTO groupProperties = new ModelGroupCreateDTO();
+    groupProperties.setName("group");
+    applier.apply(
+        ConfigSyncFixtures.OWNER_USER_ID,
+        plan(
+            List.of(),
+            List.of(
+                new ConfigSyncParser.ModelSpec("model", null, properties),
+                new ConfigSyncParser.ModelSpec("group", null, groupProperties)),
+            List.of(),
+            List.of(),
+            List.of()));
+
+    verify(providerRepository).getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "existing");
+    verify(modelService).createModel(ConfigSyncFixtures.OWNER_USER_ID, properties);
+    verify(modelService).createModel(ConfigSyncFixtures.OWNER_USER_ID, groupProperties);
+    verify(providers, never()).createProvider(any(), any());
+  }
+
+  // A missing Provider reference aborts before creating the requested Model.
+  @Test
+  void rejectsReferencedProviderThatDoesNotExist() {
+    SingleModelCreateDTO properties = new SingleModelCreateDTO();
+    properties.setProviderName("missing");
+    ConfigSyncPlan plan =
+        plan(
+            List.of(),
+            List.of(new ConfigSyncParser.ModelSpec("model", null, properties)),
+            List.of(),
+            List.of(),
+            List.of());
+
+    assertThrows(
+        DomainException.class, () -> applier.apply(ConfigSyncFixtures.OWNER_USER_ID, plan));
+    verify(modelService, never()).createModel(any(), any());
+  }
+
+  // Agent creation requires any declared built-in Model to resolve first.
+  @Test
+  void rejectsAgentWhoseBuiltinModelIsMissing() {
+    ConfigSyncParser.AgentSpec agent =
+        new ConfigSyncParser.AgentSpec(
+            "agent", new ModelSelection("missing", "default"), editableProperties(), List.of());
+
+    assertThrows(
+        DomainException.class,
+        () ->
+            applier.apply(
+                ConfigSyncFixtures.OWNER_USER_ID,
+                plan(List.of(), List.of(), List.of(), List.of(agent), List.of())));
+    verify(agentService, never()).createAgent(any(), any());
+  }
+
+  // Portable edges cannot target missing or archived Agents.
+  @Test
+  void rejectsMissingOrArchivedPortableSubagent() {
+    ConfigSyncParser.AgentSpec parent =
+        new ConfigSyncParser.AgentSpec("parent", null, editableProperties(), List.of("child"));
+    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "parent"))
+        .thenReturn(Agent.builder().version(1L).build());
+
+    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "child")).thenReturn(null);
+    assertThrows(
+        DomainException.class,
+        () ->
+            applier.apply(
+                ConfigSyncFixtures.OWNER_USER_ID,
+                plan(List.of(), List.of(), List.of(), List.of(parent), List.of())));
+
+    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "child"))
+        .thenReturn(Agent.builder().archivedAt(Instant.EPOCH).build());
+    assertThrows(
+        DomainException.class,
+        () ->
+            applier.apply(
+                ConfigSyncFixtures.OWNER_USER_ID,
+                plan(List.of(), List.of(), List.of(), List.of(parent), List.of())));
+    verify(agentService, never()).updateAgent(any(), anyString(), any());
+  }
+
+  // An empty plan still takes the lock but emits no catalog writes.
+  @Test
+  void emptyPlanPerformsNoCatalogWrites() {
+    applier.apply(
+        ConfigSyncFixtures.OWNER_USER_ID,
+        plan(List.of(), List.of(), List.of(), List.of(), List.of()));
 
     verify(providers, never()).createProvider(any(), any());
     verify(modelService, never()).createModel(any(), any());
     verify(agentService, never()).createAgent(any(), any());
+    verify(environments, never()).create(any(), any());
+    verify(plugins, never())
+        .configure(any(), anyString(), anyLong(), anyString(), any(), anyBoolean());
+  }
+
+  private static ConfigSyncPlan plan(
+      List<ConfigSyncParser.ProviderSpec> providers,
+      List<ConfigSyncParser.ModelSpec> models,
+      List<ConfigSyncParser.EnvironmentSpec> environments,
+      List<ConfigSyncParser.AgentSpec> agents,
+      List<ConfigSyncPlan.PluginImport> plugins) {
+    return new ConfigSyncPlan(
+        providers, models, environments, agents, plugins, List.of(), List.of());
+  }
+
+  private static ProviderCreateDTO providerProperties(String name) {
+    ProviderCreateDTO properties = new ProviderCreateDTO();
+    properties.setName(name);
+    properties.setProviderType(ProviderType.OPENAI);
+    properties.setBaseUrl("https://api.example.com/v1");
+    return properties;
+  }
+
+  private static AgentEditablePropertiesDTO editableProperties() {
+    AgentEditablePropertiesDTO properties = new AgentEditablePropertiesDTO();
+    properties.setDescription("description");
+    properties.setDriver("builtin");
+    properties.setSystemPrompt("system");
+    properties.setVariant("default");
+    properties.setTools(List.of("tool"));
+    properties.setSkills(List.of("skill"));
+    return properties;
   }
 }
