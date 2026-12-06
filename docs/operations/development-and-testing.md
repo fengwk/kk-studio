@@ -469,7 +469,7 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 | `--results-only` | 隔离付费验收只保留固定 case ID、状态、耗时和计数；须与真实模式并用，可叠加 `--ui` |
 | `--with-tools` | 启动 Daemon，启用依赖 READY Environment 的 case（包含 ChatSpace 会话创建及 cwd 探测）；`daemon.ready` 校验能力目录，包括 `find` 对应的 `fs.find-files` |
 | `--with-branch` | 启用 branch case，并自动打开 `--real`；与 `--real-model` 并用时 branch 使用所选模型 |
-| `--with-canvas-storage` | 打开附件存储用例的能力门槛，不隐含 `--real`。`real.image_input.*` 另需 `--real`，`tool.read_turn` 还需 `--with-tools`；默认 L1 的 Session/Canvas Blob 契约不需要此开关 |
+| `--with-canvas-storage` | 打开附件存储用例的能力门槛，不隐含 `--real`。`real.image_input.*` 另需 `--real`，`tool.read_turn` 还需 `--with-tools`；L1 的 Session/Canvas Blob 契约不需要此开关；创建会话的用例仍需 READY Environment |
 | `--with-canvas-function` | 启用 fake Canvas Function，隐含 storage、rebuild 与 `KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true`；与 `--ui` 组合时同时启用 ChatSpace Canvas fake 链路 UI 用例，该用例在 UI 添加 `fake-image` 节点、编辑提示词并运行，验证保存与生成图片，不会提交付费 Function |
 | `--distributed` | 启停 [deploy/distributed](../../deploy/distributed) 双节点 mock topology，不与 `--real`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-*` 组合 |
 | `--ui` | 在 API 矩阵后执行 Playwright 工作台 UI 矩阵，截图并入同一 run |
@@ -495,7 +495,7 @@ API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选�
 
 默认 L1 case inventory、前置条件及契约以矩阵 `--list` / `--docs` 输出为准；退役旧空间管理和 Session 路由的专用 case 已从活动矩阵移除。保留的通用 API case 仍检查 Environment 绑定码、Harness/Canvas、附件、事件和错误响应等独立契约。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
 
-L1 `catalog.internal_tools_hidden` 核对 Agent 可选工具目录不包含内部 HOST Tool 或独立插件工具。
+L1 `catalog.internal_tools_hidden` 核对 Agent 可选工具目录包含 `task`，不包含内部 `compact` 或独立插件工具。Catalog seed 与 CRUD 同时校验资源 UUID、扁平 Agent 字段及 UUID 引用。
 L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系统设置，核对无已知模型上限时使用系统档位和数量预算，并检查必需的 mux STUN 设置 section；它不调用真实 Provider。真实图片识别属于 L2。
 
 个人设置的 L1 契约用例 `crud.agent.archive_restore` 验证 Agent 恢复版本和共享计数，`environment.mcp_secret_status` 验证 MCP 已配置状态和秘密值不回显。两项均不依赖模型或 Daemon，可用 `--only` 单独运行。
@@ -503,6 +503,7 @@ L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系
 阅读 case 结果时还需保留两个边界：
 
 - 无 READY owner 的 IDE 用例验证无 query 的视图集合读取及视图读写（含仅带实例围栏的 recover）在路由层以 `409 unavailable + DAEMON_NOT_READY` 拒绝，且不伪造视图或绑定。它不覆盖 READY 后的绑定或续租。已提交 resume 的只读重放和跨连接恢复由 Java 三节点回环测试 `IdeThreeNodeHttpFixtureTest` 覆盖，无需真实 Daemon。
+- 默认 L1 的 `session.attachment_missing_session` 和 `thread.model_request_debug_missing_thread` 分别验证无对应会话的 Blob 访问和不存在 Thread 的预览请求被拒绝。正向用例 `session.attachment_sign_and_stream` 与 `thread.model_request_debug_draft_settings` 创建真实 ChatSpace 会话，需通过 `--with-tools` 提供 READY Environment；前者另需宿主 `ffmpeg` 生成预览。默认矩阵不运行这两个正向用例。Session 附件持有、签名和流读取也由 `AttachmentOwnershipHttpIntegrationTest` 在不启用真实 Daemon 的条件下验证。
 - `node --test scripts/dev/verify/e2e/tests/*.test.mjs` 只验证 case 与 HTTP mock 的脚本契约，
   不能替代对真实服务执行对应 case。
 

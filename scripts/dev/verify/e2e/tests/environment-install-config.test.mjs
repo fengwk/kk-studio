@@ -142,11 +142,13 @@ test('environment install case verifies binding codes and credential-free OS scr
   let note
   let deleted = false
   let issueCount = 0
+  let pendingCode = null
   const calls = []
   const anonymousCalls = []
   const secrets = []
   const card = { id: ENVIRONMENT_ID, name: 'fixture', note: null, daemonConfig: daemonConfigFixture(), version }
   const ctx = {
+    baseUrl: 'https://studio-context.example.test:18443/some/path',
     writeArtifact(name, content) { secrets.push({ name, content: String(content) }) },
     async call(method, path, body) {
       calls.push({ method, path, body })
@@ -171,9 +173,9 @@ test('environment install case verifies binding codes and credential-free OS scr
       }
       if (method === 'POST' && path === `${environmentPath}/bind-codes`) {
         if (body.expectedVersion !== version) throw problemError(409, 'version_conflict', 'version conflict', path)
-        issueCount++
+        pendingCode = `synthetic-bind-code-${++issueCount}`
         return {
-          json: { code: `synthetic-bind-code-${issueCount}`, expiresAt: Date.now() + 300_000 },
+          json: { code: pendingCode, expiresAt: Date.now() + 300_000 },
           headers: new Headers({ 'cache-control': 'no-store' }),
         }
       }
@@ -183,7 +185,7 @@ test('environment install case verifies binding codes and credential-free OS scr
         const os = url.searchParams.get('os')
         if (!os || !['linux', 'windows', 'macos'].includes(os)) throw problemError(400, 'validation', 'invalid os', path)
         return {
-          json: `kk-cli daemon bind --studio ${new URL(savedConfig.studioUrl).origin} --env ${ENVIRONMENT_ID}\n`,
+          json: `kk-cli daemon bind --studio ${new URL(ctx.baseUrl).origin} --env ${ENVIRONMENT_ID}\n`,
           headers: scriptHeaders(),
         }
       }
@@ -194,6 +196,7 @@ test('environment install case verifies binding codes and credential-free OS scr
         return { json: `uninstall ${ENVIRONMENT_ID}\n`, headers: scriptHeaders() }
       }
       if (method === 'DELETE' && path.startsWith(`${environmentPath}?`)) {
+        assert.equal(new URL(path, 'http://matrix.local').searchParams.get('expectedVersion'), version)
         deleted = true
         return { json: null }
       }
@@ -204,7 +207,9 @@ test('environment install case verifies binding codes and credential-free OS scr
       assert.equal(method, 'POST')
       assert.equal(path, '/api/daemon/bind')
       assert.deepEqual(Object.keys(body).sort(), ['bindCode', 'environmentId'])
-      if (anonymousCalls.length === 1) {
+      if (body.bindCode === pendingCode) {
+        pendingCode = null
+        version = String(BigInt(version) + 1n)
         return {
           status: 200,
           json: {
@@ -222,10 +227,12 @@ test('environment install case verifies binding codes and credential-free OS scr
 
   await getCase(SCRIPT_CASE_ID).run(ctx)
   assert.equal(issueCount, 2, 'case must test original and replacement bind codes')
-  assert.equal(anonymousCalls.length, 2, 'case must redeem once and replay the same code')
-  assert.deepEqual(anonymousCalls[0], anonymousCalls[1], 'replay must use the same anonymous bind request')
-  assert.equal(anonymousCalls[0].body.environmentId, ENVIRONMENT_ID)
-  assert.equal(anonymousCalls[0].body.bindCode, 'synthetic-bind-code-1')
+  assert.deepEqual(anonymousCalls.map(({ body }) => body), [
+    { environmentId: ENVIRONMENT_ID, bindCode: 'synthetic-bind-code-1' },
+    { environmentId: ENVIRONMENT_ID, bindCode: 'synthetic-bind-code-2' },
+    { environmentId: ENVIRONMENT_ID, bindCode: 'synthetic-bind-code-2' },
+  ], 'case must reject the replaced code, redeem the replacement, then reject replay')
+  assert.equal(version, '1')
   assert.equal(deleted, true)
   assert.deepEqual(secrets, [], 'case must not write code, script or credential artifacts')
   assert.equal(calls.filter((call) => call.path.endsWith('/bind-codes')).length, 2)

@@ -61,7 +61,7 @@ registerCase({
   level: 'L1',
   title: 'SystemSettings 完整聚合、严格校验、CAS 与恢复',
   docs:
-    'GET 七 section + decimal-string Long/version，mux.stunUrls 为最多 16 个 stun:/stuns: 主机 URI 数组且精确去重保序（空数组允许）；aiRuntime.modelHttpRetryStatusCodes 为 400–599 整数数组，storageMedia 的 tmp TTL/扫描间隔为正整数字符串、imageTier 为 720P/1080P/ORIGINAL、maxImagesPerRequest 为正整数；Composer 图片输入接口只返回有效数量上限（未指定模型时取系统上限）；PUT 全局代理、STUN 列表与重试名单 roundtrip；非法代理/凭据/重试名单形状和缺 backendNetwork 400 fail-closed；mux_static_key 不得出现在 HTTP 设置；严格权限和 CAS；finally 用最新版本恢复原值',
+    'GET 七 section + decimal-string Long/version，mux.stunUrls 为最多 16 个 stun:/stuns: 主机 URI 数组且精确去重保序（空数组允许）；aiRuntime.modelHttpRetryStatusCodes 为 400–599 整数数组，storageMedia 的 tmp TTL/扫描间隔为正整数字符串、imageTier 为 720P/1080P/ORIGINAL、maxImagesPerRequest 为正整数；Composer 图片输入接口只返回有效数量上限（未指定模型时取系统上限）；PUT 全局代理、STUN 列表与重试名单 roundtrip，保留字符串 backendNetwork.allowedPrivateDestinations；非法代理/凭据/重试名单形状和缺 backendNetwork 400 fail-closed；mux_static_key 不得出现在 HTTP 设置；严格权限和 CAS；finally 用最新版本恢复原值',
   async run(ctx) {
     const readSettings = async () => {
       const { json } = await ctx.call('GET', '/api/platform/settings')
@@ -133,6 +133,10 @@ registerCase({
     const original = before.aiRuntime.retryBaseDelayMillis
     const changed = original === '2501' ? '2502' : '2501'
     const originalNetwork = structuredClone(before.backendNetwork)
+    assert(
+      typeof originalNetwork.allowedPrivateDestinations === 'string',
+      'backendNetwork.allowedPrivateDestinations must be a string',
+    )
     const originalRetryCodes = before.aiRuntime.modelHttpRetryStatusCodes.slice()
     // 选择一份与当前默认不同的合法名单，确保 CAS roundtrip 真正证明持久化。
     const changedRetryCodes = JSON.stringify(originalRetryCodes) === JSON.stringify([429, 503])
@@ -143,7 +147,11 @@ registerCase({
       update.aiRuntime.retryBaseDelayMillis = changed
       update.aiRuntime.modelHttpRetryStatusCodes = changedRetryCodes
       // 仅保存重启生效配置，不连接代理、不更改运行期客户端。
-      update.backendNetwork = { proxyUrl: 'http://proxy.example.test:3128', noProxyHosts: '' }
+      update.backendNetwork = {
+        ...update.backendNetwork,
+        proxyUrl: 'http://proxy.example.test:3128',
+        noProxyHosts: '',
+      }
       const { json } = await ctx.call('PUT', '/api/platform/settings', update)
       const saved = json
       assertDecimalVersion(saved.version, 'saved system settings version')
@@ -166,6 +174,10 @@ registerCase({
         assert(
           JSON.stringify(actual.mux) === JSON.stringify(update.mux),
           'mux.stunUrls did not roundtrip unchanged',
+        )
+        assert(
+          actual.backendNetwork.allowedPrivateDestinations === originalNetwork.allowedPrivateDestinations,
+          'backendNetwork.allowedPrivateDestinations did not roundtrip unchanged',
         )
       }
       // 非法 URL / 凭据 / 缺 section 都不得推进版本或改变已保存代理。
@@ -198,7 +210,8 @@ registerCase({
       assert(
         afterInvalid.version === saved.version &&
           afterInvalid.backendNetwork.proxyUrl === saved.backendNetwork.proxyUrl &&
-          afterInvalid.backendNetwork.noProxyHosts === saved.backendNetwork.noProxyHosts,
+          afterInvalid.backendNetwork.noProxyHosts === saved.backendNetwork.noProxyHosts &&
+          afterInvalid.backendNetwork.allowedPrivateDestinations === originalNetwork.allowedPrivateDestinations,
         'invalid backendNetwork update must leave persisted settings unchanged',
       )
       // 重试名单严格整数形状：非数组/小数/字符串/越界/重复/null 元素一律 400，且不推进版本、不改已保存名单。
@@ -262,7 +275,8 @@ registerCase({
           JSON.stringify(latest.aiRuntime.modelHttpRetryStatusCodes) ===
             JSON.stringify(originalRetryCodes) &&
           (latest.backendNetwork.proxyUrl ?? null) === (originalNetwork.proxyUrl ?? null) &&
-          latest.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts
+          latest.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts &&
+          latest.backendNetwork.allowedPrivateDestinations === originalNetwork.allowedPrivateDestinations
         ) {
           break
         }
@@ -301,7 +315,8 @@ registerCase({
       )
       assert(
         (restored.backendNetwork.proxyUrl ?? null) === (originalNetwork.proxyUrl ?? null) &&
-          restored.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts,
+          restored.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts &&
+          restored.backendNetwork.allowedPrivateDestinations === originalNetwork.allowedPrivateDestinations,
         'SystemSettings backendNetwork restore retries exhausted',
       )
     }

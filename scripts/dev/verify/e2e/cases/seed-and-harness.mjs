@@ -11,6 +11,7 @@ import {
   cid,
 } from '../lib/http.mjs'
 import {
+  canonicalUuid,
   createChatSpaceSession,
   deleteChatSpaceSession,
   getThreadSnapshot,
@@ -78,10 +79,11 @@ registerCase({
       })}`,
     )
     for (const model of models) {
+      canonicalUuid(model.id, 'ModelDTO.id')
       if (model.type === 'MODEL') {
         assertExactFields(
           model,
-          ['name', 'type', 'providerName', 'modelId', 'description', 'config', 'version', 'createdAt', 'updatedAt'],
+          ['id', 'name', 'type', 'providerName', 'modelId', 'description', 'config', 'version', 'createdAt', 'updatedAt'],
           'ModelDTO(MODEL)',
         )
         assert(model.group === undefined, 'MODEL wire contract must omit group')
@@ -95,7 +97,7 @@ registerCase({
       } else if (model.type === 'GROUP') {
         assertExactFields(
           model,
-          ['name', 'type', 'description', 'config', 'group', 'version', 'createdAt', 'updatedAt'],
+          ['id', 'name', 'type', 'description', 'config', 'group', 'version', 'createdAt', 'updatedAt'],
           'ModelDTO(GROUP)',
         )
         assert(model.group && Array.isArray(model.group.members), 'GROUP wire contract must include group with members')
@@ -114,20 +116,28 @@ registerCase({
   id: 'seed.agent_and_provider',
   level: 'L1',
   title: 'Agent/Provider seed 可用',
-  docs: 'seed Agent 以 name/execution 引用；Provider 以 name 标识，八种协议映射及 nullable baseUrl wire 形态正确',
+  docs: 'seed Agent 返回扁平 Builtin 配置，以 defaultModelId UUID 关联种子 Model；Provider 返回 UUID、名称、八种协议映射及 nullable baseUrl',
   async run(ctx) {
     const { json: agentsJson } = await ctx.call('GET', '/api/platform/agents')
     const agents = listResults(agentsJson)
     assert(agents.length > 0, 'no agents')
     const agent = agents.find((candidate) => candidate.name === 'default-assistant')
-      || agents.find((candidate) => candidate.execution?.driver === 'builtin')
-    assert(agent, 'need an Agent with a configured builtin execution')
-    assertExactFields(
-      agent,
-      ['name', 'description', 'systemPrompt', 'execution', 'config', 'version', 'createdAt', 'updatedAt'],
-      'AgentDTO',
-    )
-    assert(agent.name && agent.execution?.driver === 'builtin' && agent.execution.settings?.modelName && agent.config, JSON.stringify(agent))
+    assert(agent, 'missing default-assistant seed Agent')
+    assertExactFields(agent, [
+      'id', 'name', 'description', 'systemPrompt', 'driver', 'defaultModelId', 'variant',
+      'tools', 'skills', 'subagentIds', 'launchArgs', 'archived', 'sharedSpaceCount',
+      'version', 'createdAt', 'updatedAt',
+    ], 'AgentDTO')
+    canonicalUuid(agent.id, 'AgentDTO.id')
+    canonicalUuid(agent.defaultModelId, 'AgentDTO.defaultModelId')
+    assert(agent.driver === 'builtin' && !agent.archived && agent.sharedSpaceCount === 0, JSON.stringify(agent))
+    for (const field of ['tools', 'skills', 'subagentIds', 'launchArgs']) {
+      assert(isDeepStrictEqual(agent[field], []), `seed Agent ${field} must be empty`)
+    }
+    const models = listResults((await ctx.call('GET', '/api/platform/models')).json)
+    const model = models.find((candidate) => candidate.id === agent.defaultModelId)
+    assert(model?.name === 'MiniMax-M2.7' && model.config?.variants.some((variant) => variant.id === agent.variant),
+      'seed Agent must reference the seeded Model and a supported variant')
     ctx.vars.agent = agent
 
     const { json: providersJson } = await ctx.call('GET', '/api/platform/providers')
@@ -145,6 +155,7 @@ registerCase({
     for (const [name, providerType] of expectedProviderTypes) {
       const provider = providers.find((candidate) => candidate.name === name)
       assert(provider?.providerType === providerType, JSON.stringify({ name, providerType, provider }))
+      canonicalUuid(provider.id, 'ProviderDTO.id')
       const hasBaseUrl = Object.hasOwn(provider, 'baseUrl')
       assert(
         !hasBaseUrl || (typeof provider.baseUrl === 'string' && provider.baseUrl.length > 0),
@@ -153,7 +164,7 @@ registerCase({
       assertExactFields(
         provider,
         [
-          'name', 'description', 'providerType', ...(hasBaseUrl ? ['baseUrl'] : []), 'credential',
+          'id', 'name', 'description', 'providerType', ...(hasBaseUrl ? ['baseUrl'] : []), 'credential',
           'modelCallTimeoutMillis', 'modelCallIdleTimeoutMillis', 'modelHttpRetryStatusCodes',
           'promptCacheRetentions', 'version', 'createdAt', 'updatedAt',
         ],
@@ -168,25 +179,41 @@ registerCase({
   id: 'catalog.internal_tools_hidden',
   level: 'L1',
   title: '内部 HOST Tool 与插件工具不进入 Agent 可选目录',
-  docs: 'GET /api/platform/tools 只返回 SELECTABLE Tool，不含独立插件工具；task 由 subagents 派生激活，不能直接写入 Agent config.tools；每条目录项精确为 name/description/environmentSupport/provider，provider 精确为 kind/id/name',
+  docs: 'GET /api/platform/tools 返回可选工具（含 task，不含内部 compact 或独立插件工具）；每条目录项精确为 name/description/environmentSupport/provider，provider 精确为 kind/id/name',
   async run(ctx) {
     const tools = (await ctx.call('GET', '/api/platform/tools')).json
     assert(Array.isArray(tools), JSON.stringify(tools))
     const names = tools.map((tool) => String(tool.name))
-    assert(!names.includes('task'), `task must be internal: ${JSON.stringify(names)}`)
+    assert(names.includes('task') && !names.includes('compact'), `incorrect tool visibility: ${JSON.stringify(names)}`)
     for (const tool of tools) {
       assertExactFields(tool, ['name', 'description', 'environmentSupport', 'provider'], 'Tool catalog entry')
       assertExactFields(tool.provider, ['kind', 'id', 'name'], 'Tool catalog entry provider')
-      assert(tool.provider.kind !== 'PLUGIN', 'independent plugin tools must not be selectable')
+      assert(tool.provider.kind === 'BUILTIN', 'default stack must not expose independent plugin tools')
     }
+  },
+})
+
+registerCase({
+  id: 'thread.model_request_debug_missing_thread',
+  level: 'L1',
+  title: 'Model Request Debug 不暴露不存在的 Thread',
+  docs: '无 Daemon：POST 对未分配的 Thread UUID 返回 404 not_found + RESOURCE_NOT_FOUND；GET 不受支持（405 validation）',
+  async run(ctx) {
+    const endpoint = `/api/harness/builtin/threads/${cid()}/model-request-debug`
+    await expectHttpError(
+      () => ctx.call('POST', endpoint, { model: { modelName: 'MiniMax-M2.7' }, environmentName: null }),
+      { status: 404, code: 'not_found', reason: 'RESOURCE_NOT_FOUND' },
+    )
+    await expectHttpError(() => ctx.call('GET', endpoint), { status: 405, code: 'validation' })
   },
 })
 
 registerCase({
   id: 'thread.model_request_debug_draft_settings',
   level: 'L1',
+  requires: ['tools'],
   title: 'Model Request Debug 草稿设置只读投影',
-  docs: 'POST /api/harness/builtin/threads/{threadId}/model-request-debug 以 UI 草稿 {model, environmentName}（environmentName 可空，null 表示未选 Environment）在真实 snapshot 上只读现算；响应回显草稿 model/env，tools/skills/subagents 投影符合预览契约；frozenInvocation 与草稿选择相互独立（本 Thread 无活动 Invocation 时显式 null）；缺 model 或非 canonical environmentName => 400，GET => 405；查询不改变 head/version/nextCommandSequence、不入队命令、不启动 Invocation',
+  docs: '创建 Thread 需 READY Environment，不发模型请求。POST /api/harness/builtin/threads/{threadId}/model-request-debug 回显草稿 model/environmentName，投影 tools/subagents；无活动 Invocation 时 frozenInvocation 显式为 null；缺 model 或非 canonical environmentName => 400，GET => 405；查询不改变 head/version/nextCommandSequence、不入队命令、不启动 Invocation',
   async run(ctx) {
     const target = await resolveAnyCatalogTarget(ctx)
     assert(target.agent.id, 'ChatSpace session creation requires the Agent UUID')
@@ -203,7 +230,7 @@ registerCase({
         agentId: target.agent.id,
         contents: null,
       })
-      // 不发送 contents，创建没有初始 Turn 的 Thread；预览只读取 catalog 草稿，不会调用 Provider.
+      // 不发送 contents，创建没有初始 Turn 的 Thread；只读预览不会调用 Provider。
       await waitForQuiescentThread(ctx, created.threadId, { timeoutMs: 60_000, intervalMs: 100 })
       const before = await getThreadSnapshot(ctx, created.threadId)
       const endpoint = `/api/harness/builtin/threads/${encodeURIComponent(created.threadId)}/model-request-debug`
@@ -215,7 +242,7 @@ registerCase({
       assert(json?.kind === 'NEXT_REQUEST_PREVIEW', JSON.stringify(json))
       assert(isDeepStrictEqual(json.model, target.model), JSON.stringify(json.model))
       assert(json.environmentName === null, JSON.stringify(json))
-      assert(Array.isArray(json.tools) && Array.isArray(json.skills) && Array.isArray(json.subagents), JSON.stringify(json))
+      assert(Array.isArray(json.tools) && Array.isArray(json.subagents) && !('skills' in json), JSON.stringify(json))
       assert(json.frozenInvocation === null, JSON.stringify(json.frozenInvocation))
       await expectHttpError(() => ctx.call('POST', endpoint, { environmentName: null }), {
         status: 400,
@@ -245,7 +272,7 @@ registerCase({
   id: 'frontend.proxy_model_contract',
   level: 'L1',
   title: 'Frontend 代理 model 契约',
-  docs: '5173 /api/platform/models 返回 name-based 结构化 config',
+  docs: 'Vite 代理 /api/platform/models 返回 Model UUID 与结构化 config',
   async run(ctx) {
     assert(ctx.vars.frontendUrl, 'frontendUrl required')
     const { json } = await httpJson(ctx.vars.frontendUrl, 'GET', '/api/platform/models')
@@ -253,9 +280,10 @@ registerCase({
     assert(model?.type === 'MODEL' && model?.providerName && model?.name && model?.config?.defaultVariant, JSON.stringify(model))
     assertExactFields(
       model,
-      ['name', 'type', 'providerName', 'modelId', 'description', 'config', 'version', 'createdAt', 'updatedAt'],
+      ['id', 'name', 'type', 'providerName', 'modelId', 'description', 'config', 'version', 'createdAt', 'updatedAt'],
       'ModelDTO(MODEL)',
     )
+    canonicalUuid(model.id, 'proxied ModelDTO.id')
     assert(model.group === undefined, 'MODEL wire contract must omit group')
   },
 })
@@ -267,8 +295,11 @@ async function resolveAnyCatalogTarget(ctx) {
   for (const agent of agents) {
     if (agent.driver !== 'builtin' || !agent.defaultModelId) continue
     const model = models.find((candidate) => candidate.id === agent.defaultModelId)
-    if (model?.name && (agent.variant === null || typeof agent.variant === 'string')) {
-      return { agent, model: { modelName: model.name, variant: agent.variant } }
+    if (model?.name) {
+      return { agent, model: {
+        modelName: model.name,
+        ...(agent.variant == null ? {} : { variant: agent.variant }),
+      } }
     }
   }
   throw new Error(`no resolvable Agent/Model in current Catalog: ${JSON.stringify({ agents, models })}`)

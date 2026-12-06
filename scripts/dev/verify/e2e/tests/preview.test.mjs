@@ -8,19 +8,20 @@ import { problemError } from './fixtures/problem.mjs'
 const id = (n) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`
 const userId = id(90)
 
-test('seed case reads the execution contract, including a null builtin variant', async () => {
+test('seed case reads the flat Agent contract and checks its UUID-based Model reference', async () => {
   // Execute the registered case against a faithful catalog response, not a source-text probe.
   const agent = {
-    name: 'fixture-agent', description: 'fixture', systemPrompt: 'prompt',
-    execution: { driver: 'builtin', settings: { modelName: 'fixture-model', variant: null } },
-    config: {}, version: '0', createdAt: 0, updatedAt: 0,
+    id: id(10), name: 'default-assistant', description: 'fixture', systemPrompt: 'prompt',
+    driver: 'builtin', defaultModelId: id(12), variant: 'high',
+    tools: [], skills: [], subagentIds: [], launchArgs: [], archived: false, sharedSpaceCount: 0,
+    version: '0', createdAt: 0, updatedAt: 0,
   }
   const providers = Object.entries({
     minimax: 'openai_responses', openai: 'openai_responses', xai: 'openai_responses',
     deepseek: 'openai', google: 'google', anthropic: 'anthropic', zai: 'openai',
     'minimax-anthropic': 'anthropic',
-  }).map(([name, providerType]) => ({
-    name, description: 'fixture', providerType, credential: { configured: false },
+  }).map(([name, providerType], i) => ({
+    id: id(20 + i), name, description: 'fixture', providerType, credential: { configured: false },
     modelCallTimeoutMillis: null, modelCallIdleTimeoutMillis: null, modelHttpRetryStatusCodes: null,
     promptCacheRetentions: ['NONE', 'SHORT'], version: '0', createdAt: 0, updatedAt: 0,
   }))
@@ -31,18 +32,25 @@ test('seed case reads the execution contract, including a null builtin variant',
       if (path.startsWith('/api/platform/agents')) {
         return { json: [agent] }
       }
+      if (path === '/api/platform/models') {
+        return { json: [{ id: id(12), name: 'MiniMax-M2.7', config: { variants: [{ id: 'high' }] } }] }
+      }
+      assert.equal(path, '/api/platform/providers')
       return { json: providers }
     },
   }
   await getCase('seed.agent_and_provider').run(ctx)
-  assert.deepEqual(ctx.vars.agent.execution, agent.execution)
+  assert.equal(ctx.vars.agent.defaultModelId, id(12))
+  agent.defaultModelId = id(13)
+  await assert.rejects(getCase('seed.agent_and_provider').run(ctx), /must reference the seeded Model/)
+  agent.defaultModelId = id(12)
   agent.model = 'fixture-model'
   await assert.rejects(getCase('seed.agent_and_provider').run(ctx), /AgentDTO/)
 })
 
 /**
  * 只 fake HTTP 的 Model Request Debug 后端：按当前契约建模只读 POST（草稿 model/environmentName
- * 回显、缺失 Agent 确定性 PLANNING_FAILED 的安全空投影）与缺 model / 非 canonical environmentName
+ * 回显、无活动回合的安全空投影）与缺 model / 非 canonical environmentName
  * 的 400、GET 的 405，用来真实执行 `thread.model_request_debug_draft_settings` case。
  */
 function modelRequestDebugFixture() {
@@ -145,10 +153,9 @@ function modelRequestDebugFixture() {
           environmentName: body.environmentName ?? null,
           systemInstruction: '',
           tools: [],
-          skills: [],
           subagents: [],
           cacheControl: null,
-          planningError: 'PLANNING_FAILED',
+          planningError: 'REQUEST_PREVIEW_UNAVAILABLE',
           frozenInvocation: null,
         },
       }

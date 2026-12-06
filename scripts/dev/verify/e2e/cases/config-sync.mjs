@@ -137,7 +137,7 @@ registerCase({
 
       await expectHttpError(
         () => owner.call('POST', `${USER_SYNC}/import`, { yaml, allowPartial: false }),
-        { status: 409 },
+        { status: 409, code: 'conflict', reason: 'CONFIG_SYNC_CONFLICTS' },
       )
       await expectHttpError(
         () => owner.call('POST', `${USER_SYNC}/import`, {
@@ -146,7 +146,7 @@ registerCase({
           confirmedConflicts: [],
           allowPartial: false,
         }),
-        { status: 409 },
+        { status: 409, code: 'conflict', reason: 'CONFIG_SYNC_CONFLICTS' },
       )
       const { json: result } = await owner.call('POST', `${USER_SYNC}/import`, {
         yaml,
