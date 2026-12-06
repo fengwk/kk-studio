@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -360,7 +361,8 @@ public final class LocalAgentDriver implements AgentDriver {
       EntryPath path,
       LockedDriverState state,
       DriverCommit commit,
-      UUID stopRequestId) {
+      UUID stopRequestId,
+      TurnEndReason reason) {
     // Runtime materializes the logical Stop. Do not declare this Work for deletion on Stop:
     // the daemon scope remains attached until there is independent exit evidence.
     var local = commit.privateStorage(LocalTurnStore.class);
@@ -381,7 +383,11 @@ public final class LocalAgentDriver implements AgentDriver {
             thread.sessionId(),
             path.head().id(),
             new AssistantErrorPayload(
-                new AssistantError(AssistantError.CANCELLED_CODE, "The Local turn was stopped."),
+                new AssistantError(
+                    AssistantError.CANCELLED_CODE,
+                    reason == TurnEndReason.ACCESS_REVOKED
+                        ? "Access revoked"
+                        : "The Local turn was stopped."),
                 null),
             commit.now()));
     return new DriverStopResult(barrier, List.of());

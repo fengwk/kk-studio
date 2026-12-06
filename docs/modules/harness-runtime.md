@@ -27,7 +27,9 @@ Join                         一次子执行委派的票据，只记凭据与冻
 
 每个控制操作在**一个** [`HarnessStore.Transaction`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/store/HarnessStore.java) 内完成全部写入并原子提交；手工压缩也只用一个短事务（锁内复验、同步 resolve、提交）。查询同样走 Store 事务，快照查询会加锁。Stop 的本地取消登记在 `afterCommit` 上，只在物理事务真正提交后执行，外层回滚即不取消，取消失败也不回滚已提交的事实。
 
-平台撤权先锁定上层资格，再调用 `stopRevokedTurns`。Harness 在根锁内读取已接受未消费的开轮命令或当前回合的冻结身份，由调用方匹配失效资格；命中后复用树级 Stop，取消排队输入、清理 Work 并保存停止回执。这个系统入口不要求原 Actor 发起 Stop；再次授权只能准入新执行，不能恢复已取消的命令。
+平台撤权先锁定上层资格，再调用 `stopRevokedTurns`。Harness 在执行根锁内匹配当前或已接受但未开轮的冻结授权。命中委派子回合时只停止其派生子树；父回合仅在自己的授权也失效时停止。Stop 取消排队输入、清理调度 Work 并保存回执。系统停止不冒充原 Actor，历史以 `TURN_END(STOPPED, reason=ACCESS_REVOKED)` 标记；用户 Stop 仍记录 `reason=USER_STOP`。
+
+尚无真实退出证据的代次按退出账本的 `turn_start_entry_id` 匹配原回合，而不是当前 head。撤权事务可以只给旧代次或某个远端操作记下 Stop 意图，不改写已关闭回合，也不停止下一回合。Local Worker 读取该意图后禁止启动或回答，仍可挂接、请求 Abort 和记录真实退出。重新授权只能准入新执行，不能使被撤权的代次、句柄或 relay 票据恢复。
 
 业务拒绝使用通用 [`DomainException`](../../common/src/main/java/fun/fengwk/kkstudio/common/error/DomainException.java)：资源不存在为 `not_found`，业务冲突为 `conflict`，其稳定 reason 来自 [`HarnessConflictReason`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/HarnessConflictReason.java)，涵盖游标冲突、幂等身份复用、审批或输入不适用、压缩不可用等；被破坏的持久化不变量（所有权错误、sibling 混合挂接、`callIndex` 不连续）以 `IllegalStateException` 拒绝继续，绝不降级为业务错误。
 
@@ -55,7 +57,7 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 | `ASSISTANT_ERROR` / `ASSISTANT_ABORTED` | 异常与中止屏障 |
 | `COMPACTION` | 摘要结果：非空 `summaryText` 与真实模型输出的元数据 |
 | `NATIVE_COMPACTION` | 原生压缩审计事实：保存 Provider 或外部 Agent 原生压缩的触发器与 token 统计，不承载真实模型 settings，也不改变回合边界 |
-| `TURN_END` | 关闭回合，保存 [`TurnEndOutcome`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnEndOutcome.java)（`COMPLETED` / `FAILED` / `STOPPED` / `CANCELLED`，失败原因含 `EXECUTION_FAILED`）与 `continueModel` 延续义务 |
+| `TURN_END` | 关闭回合，保存 [`TurnEndOutcome`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnEndOutcome.java)（`COMPLETED` / `FAILED` / `STOPPED` / `CANCELLED`，失败原因含 `EXECUTION_FAILED`；停止原因区分 `USER_STOP` 与 `ACCESS_REVOKED`）与 `continueModel` 延续义务 |
 | `NOTIFICATION` | 系统通知（子结果交付、任务预算提醒），对模型投影为上下文 USER，但不提升权限，也不是产品可提交的输入 |
 | `SETTINGS` | 回合间安全边界上的 settings 应用快照，不调度模型 |
 | `FORK` | 分支事实节点 `{mode, sourceEntryId, sourceThreadId}`，模型可见文本是固定英文通知 |
@@ -66,7 +68,7 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 
 - `SETTINGS`、`FORK`、`NATIVE_COMPACTION` 是透明节点，不打开也不关闭回合，且只能位于回合之间；`SYSTEM` 同样只能位于回合之间，并在后续使用该上下文的 `TURN_START` 之前；其余节点必须落在唯一 open 的 `TURN_START` 内，前一回合未关闭时不得再开。
 - 每回合至多一个 Assistant 结果（ASSISTANT 消息、`ASSISTANT_ERROR`、`ASSISTANT_ABORTED` 或 `COMPACTION`）；TOOL 消息紧随带 `ToolCall` 的 ASSISTANT 消息，`callIndex` 从 0 起严格连续，调用 ID、工具名与所属 Assistant 精确匹配。
-- `INPUT` 回合在 Assistant 结果前至少有一条 USER 或 `CUSTOM_MESSAGE`；`CONTINUATION` 偿还上一回合的 `continueModel=true`，不消费用户消息；`COMPACTION` 不出现 USER 或 `CUSTOM_MESSAGE`，成功结果只能是 `COMPACTION`；`STOP` 是显式停止的持久屏障，只含一条 `ASSISTANT_ERROR(CANCELLED)` 与随后的 `STOPPED` `TURN_END`。
+- `INPUT` 回合在 Assistant 结果前至少有一条 USER 或 `CUSTOM_MESSAGE`；`CONTINUATION` 偿还上一回合的 `continueModel=true`，不消费用户消息；`COMPACTION` 不出现 USER 或 `CUSTOM_MESSAGE`，成功结果只能是 `COMPACTION`；`STOP` 是 Stop 控制操作的持久屏障，只含一条 `ASSISTANT_ERROR(CANCELLED)` 与随后的 `STOPPED` `TURN_END`。
 - `TURN_END` 只能关闭当前 open 的回合，并按结局校验前置条件。路径可以在任意前缀截断，用于恢复未闭合的回合。
 
 `SYSTEM` Entry 是每条 Thread 路径的持久请求上下文：首条记录具名 system prompt sections、模型可见 client tool definitions（name / description / input schema）与完整 vendor-hosted tool definitions，之后只追加变更的 sections / tools；路径规约出的当前上下文用于规划下一回合。首次基线或上下文变化与对应 `TURN_START` 在同一事务提交，未变化时复用现有基线。分支沿用来源路径上的 SYSTEM Entries；模型可见工具定义只在 SYSTEM 中保存，`TURN_START` 与 tool-result metadata 只保留工具名。压缩回合不重建基线，压缩后的普通回合需要新基线。

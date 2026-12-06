@@ -52,7 +52,7 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'local_thread_binding', 'local_turn_execution', 'login_session', 'model',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
-        'session_blob_ref', 'storage_blob', 'storage_image_model_view',
+        'session_blob_ref', 'session_temp_archive', 'storage_blob', 'storage_image_model_view',
         'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_setting'
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
@@ -463,6 +463,18 @@ select pg_temp.rejects('an operation must retain its parent execution',
 select pg_temp.rejects('logical terminal does not establish exit evidence',
     $$update harness_execution_exit set state='REMOTE_ACKNOWLEDGED' where execution_id=pg_temp.uid(110)$$,
     '23514', 'ck_harness_execution_exit_evidence');
+select pg_temp.rejects('access revocation requires its reason and timestamp together',
+    $$update harness_execution_exit set access_revoked_at=now() where execution_id=pg_temp.uid(110)$$,
+    '23514', 'ck_harness_execution_exit_reason');
+select pg_temp.rejects('user stop is not a system access revocation',
+    $$update harness_execution_exit set reason='USER_STOP', access_revoked_at=now()
+      where execution_id=pg_temp.uid(110)$$,
+    '23514', 'ck_harness_execution_exit_reason');
+update harness_execution_exit set reason='ACCESS_REVOKED', access_revoked_at=now()
+    where execution_id=pg_temp.uid(110);
+select pg_temp.assert_true('access revocation leaves exit unconfirmed',
+    (select state='UNCONFIRMED' and confirmed_at is null from harness_execution_exit
+      where execution_id=pg_temp.uid(110)));
 update harness_execution_exit set state='ABANDONED', abandoned_at=now() where execution_id=pg_temp.uid(110);
 update harness_execution_exit set state='REMOTE_ACKNOWLEDGED', confirmed_at=now() where execution_id=pg_temp.uid(110);
 select pg_temp.assert_true('a confirmed exit preserves abandonment and does not settle children',

@@ -8,7 +8,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * 一次具体执行代次的不可变身份与退出证据。
+ * 一次具体执行代次的不可变身份、退出证据与正交的访问资格撤销标记。
  *
  * <p>身份在登记后不可更换。逻辑 Invocation 被删除、Work 被 Stop 清掉，都不改变这一行；旧代确认也不能确认新代。
  */
@@ -25,7 +25,40 @@ public record ExecutionExitFact(
     ExecutionExitState state,
     Instant registeredAt,
     Instant confirmedAt,
-    Instant abandonedAt) {
+    Instant abandonedAt,
+    Instant accessRevokedAt) {
+
+  /** Constructor preserving the pre-revocation-marker fact shape. */
+  public ExecutionExitFact(
+      UUID executionId,
+      UUID threadId,
+      UUID turnStartEntryId,
+      UUID invocationId,
+      int attempt,
+      UUID ownerLeaseToken,
+      ExecutionExitKind kind,
+      UUID parentExecutionId,
+      EnvironmentId environmentId,
+      ExecutionExitState state,
+      Instant registeredAt,
+      Instant confirmedAt,
+      Instant abandonedAt) {
+    this(
+        executionId,
+        threadId,
+        turnStartEntryId,
+        invocationId,
+        attempt,
+        ownerLeaseToken,
+        kind,
+        parentExecutionId,
+        environmentId,
+        state,
+        registeredAt,
+        confirmedAt,
+        abandonedAt,
+        null);
+  }
 
   /** Convenience constructor for trusted synthetic or unattributed facts. */
   public ExecutionExitFact(
@@ -54,7 +87,8 @@ public record ExecutionExitFact(
         state,
         registeredAt,
         confirmedAt,
-        abandonedAt);
+        abandonedAt,
+        null);
   }
 
   public ExecutionExitFact {
@@ -95,7 +129,11 @@ public record ExecutionExitFact(
     registeredAt = MillisecondTime.requireMillisecondPrecision(registeredAt);
     confirmedAt = MillisecondTime.requireMillisecondPrecision(confirmedAt);
     abandonedAt = MillisecondTime.requireMillisecondPrecision(abandonedAt);
+    accessRevokedAt = MillisecondTime.requireMillisecondPrecision(accessRevokedAt);
     Objects.requireNonNull(registeredAt, "registeredAt");
+    if (accessRevokedAt != null && accessRevokedAt.isBefore(registeredAt)) {
+      throw new IllegalArgumentException("access revocation cannot precede registration");
+    }
     if (state == ExecutionExitState.UNCONFIRMED) {
       if (confirmedAt != null) {
         throw new IllegalArgumentException("an unconfirmed execution has no confirmation time");
@@ -182,7 +220,36 @@ public record ExecutionExitFact(
         ExecutionExitState.ABANDONED,
         registeredAt,
         null,
-        abandoned);
+        abandoned,
+        accessRevokedAt);
+  }
+
+  /** Mark this unconfirmed generation as access-revoked without changing its exit evidence. */
+  public ExecutionExitFact markAccessRevoked(Instant at) {
+    Instant revoked = MillisecondTime.requireMillisecondPrecision(at);
+    Objects.requireNonNull(revoked, "accessRevokedAt");
+    if (accessRevokedAt != null) {
+      return this;
+    }
+    if (state.confirmed()) {
+      throw new IllegalArgumentException(
+          "execution " + executionId + " cannot be marked access-revoked from " + state);
+    }
+    return new ExecutionExitFact(
+        executionId,
+        threadId,
+        turnStartEntryId,
+        invocationId,
+        attempt,
+        ownerLeaseToken,
+        kind,
+        parentExecutionId,
+        environmentId,
+        state,
+        registeredAt,
+        confirmedAt,
+        abandonedAt,
+        revoked);
   }
 
   /**
@@ -217,7 +284,8 @@ public record ExecutionExitFact(
         next,
         registeredAt,
         confirmed,
-        abandonedAt);
+        abandonedAt,
+        accessRevokedAt);
   }
 
   private static UUID requireLeaseToken(UUID token) {

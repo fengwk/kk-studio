@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.threadState;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -188,6 +189,57 @@ class PostgresqlLocalTurnStorageTest {
         ExecutionExitState.REMOTE_ACKNOWLEDGED,
         store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
+  }
+
+  @Test
+  void revocationMarksClosedLocalGenerationWithoutRewritingItsTurnAndPreventsRestart() {
+    var store = resetStore();
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    var env = EnvironmentId.of(UUID.randomUUID());
+    UUID turnId = UUID.randomUUID();
+    UUID node = UUID.randomUUID();
+    UUID daemon = UUID.randomUUID();
+    UUID generation = UUID.randomUUID();
+    seedRoute(jdbc, env, node, daemon, generation);
+    var fixture = seedLocalTurn(store, env, turnId);
+    var runtime = runtime(store, node);
+    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {});
+    var route = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
+    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
+    journal.prepare(claim, route);
+    journal.beforeStart(claim, route);
+    journal.commitEvent(
+        claim,
+        route,
+        event(turnId, UUID.randomUUID().toString(), 1)
+            .setTerminal(
+                LocalTurnTerminal.newBuilder()
+                    .setEventJson(
+                        """
+        {"type":"turn_ended","outcome":{"kind":"completed"}}
+        """))
+            .build());
+    var before = runtime.getThreadSnapshot(fixture.threadId());
+    UUID endEntryId = privateTurn(store, turnId).endEntryId();
+
+    runtime.stopRevokedTurns(
+        List.of(fixture.threadId()), identity -> identity.turnId().equals(turnId));
+
+    var after = runtime.getThreadSnapshot(fixture.threadId());
+    assertEquals(before.thread(), after.thread());
+    assertEquals(endEntryId, privateTurn(store, turnId).endEntryId());
+    store.readSnapshot(
+        tx -> {
+          var turn = privateStore(tx).find(turnId).orElseThrow();
+          var end = (TurnEndPayload) tx.entries().find(turn.endEntryId()).orElseThrow().payload();
+          assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
+          var exit = tx.exits().find(turnId).orElseThrow();
+          assertEquals(ExecutionExitState.UNCONFIRMED, exit.state());
+          assertNotNull(exit.accessRevokedAt());
+          return null;
+        });
+    assertTrue(journal.prepare(claim, route).abort());
+    assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
   }
 
   @Test
@@ -407,6 +459,10 @@ class PostgresqlLocalTurnStorageTest {
         .setTurnId(turn.toString())
         .setStreamEpoch(epoch)
         .setCursor(cursor);
+  }
+
+  private static LocalTurnStore.Turn privateTurn(HarnessStore store, UUID turnId) {
+    return store.readSnapshot(tx -> privateStore(tx).find(turnId).orElseThrow());
   }
 
   private static LocalTurnStore privateStore(HarnessStore.Transaction tx) {

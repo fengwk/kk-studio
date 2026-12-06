@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +30,8 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
@@ -78,6 +82,54 @@ class PostgresqlHarnessExecutionLookupTest {
           return null;
         });
     assertTrue(runtime.findActiveToolExecution(seed.remoteId()).isEmpty());
+  }
+
+  @Test
+  void targetRevocationFencesOnlyTheRegisteredEnvExecGeneration() {
+    Seed seed = seedRunningShell();
+    var target = EnvironmentId.of(UUID.randomUUID());
+    UUID operationId = UUID.randomUUID();
+    var ownerLease =
+        store.transaction(
+            tx -> {
+              tx.threads().lock(seed.threadId()).orElseThrow();
+              tx.work().request(new WorkTarget(WorkTargetType.TOOL, seed.invocationId()));
+              return tx.exits().find(seed.remoteId()).orElseThrow().ownerLeaseToken();
+            });
+    store.transaction(
+        tx ->
+            tx.work()
+                .claimNext(WorkTargetType.TOOL, ownerLease, Duration.ofMinutes(2))
+                .orElseThrow());
+    var ledger = new PostgresqlEnvExecLedger(store);
+    assertTrue(
+        ledger.registerOperation(
+            seed.remoteId(), ENVIRONMENT.value(), operationId, target.value()));
+    assertTrue(
+        ledger.isRegistered(operationId, seed.remoteId(), ENVIRONMENT.value(), target.value()));
+
+    runtime.stopRevokedTurns(
+        List.of(seed.rootThreadId()),
+        turn -> false,
+        (turn, fact) -> target.equals(fact.environmentId()));
+
+    var remoteExit = store.readSnapshot(tx -> tx.exits().find(operationId).orElseThrow());
+    assertEquals(ExecutionExitState.UNCONFIRMED, remoteExit.state());
+    assertNotNull(remoteExit.accessRevokedAt());
+    assertFalse(
+        ledger.isRegistered(operationId, seed.remoteId(), ENVIRONMENT.value(), target.value()));
+    assertTrue(runtime.findActiveToolExecution(seed.remoteId()).isPresent());
+    assertTrue(ledger.confirmExit(ENVIRONMENT.value(), seed.remoteId(), operationId));
+
+    // A revoked source handle is also denied even while the underlying shell is still RUNNING.
+    runtime.stopRevokedTurns(
+        List.of(seed.rootThreadId()),
+        turn -> false,
+        (turn, fact) -> seed.remoteId().equals(fact.executionId()));
+    assertTrue(runtime.findActiveToolExecution(seed.remoteId()).isEmpty());
+    assertFalse(
+        ledger.registerOperation(
+            seed.remoteId(), ENVIRONMENT.value(), UUID.randomUUID(), target.value()));
   }
 
   @Test
@@ -257,7 +309,9 @@ class PostgresqlHarnessExecutionLookupTest {
               1,
               ownerLease,
               ExecutionExitKind.TOOL,
-              null);
+              null,
+              null,
+              turnStartId);
           ExecutionExitLedger.register(
               tx,
               remoteId,

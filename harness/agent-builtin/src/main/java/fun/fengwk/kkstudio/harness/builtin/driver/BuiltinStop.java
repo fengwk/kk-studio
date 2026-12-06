@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -43,22 +44,28 @@ final class BuiltinStop {
     this.modelWrites = modelWrites;
   }
 
-  DriverStopResult stop(EntryPath path, BuiltinState builtin, DriverCommit commit) {
+  DriverStopResult stop(
+      EntryPath path, BuiltinState builtin, DriverCommit commit, TurnEndReason reason) {
     ModelInvocation model = builtin.model();
     if (builtin.activity() != DriverActivity.ACTIVE) {
       discardAttachedIfHead(model, path);
       return new DriverStopResult(null, List.of());
     }
     Instant now = commit.now();
+    String cancellationMessage = cancellationMessage(reason);
     ModelInvocationError error =
-        new ModelInvocationError(ProviderErrorKind.CANCELLED, CANCELLED_MESSAGE);
+        new ModelInvocationError(ProviderErrorKind.CANCELLED, cancellationMessage);
     UUID parentId =
         ModelAttemptFailureAppender.append(
             commit, path.root().sessionId(), path.head().id(), model);
     UUID barrierId = commit.nextId();
     commit.insertEntry(
         new Entry(
-            barrierId, path.root().sessionId(), parentId, barrier(model.streamCheckpoint()), now));
+            barrierId,
+            path.root().sessionId(),
+            parentId,
+            barrier(model.streamCheckpoint(), cancellationMessage),
+            now));
     modelWrites.updateModelInvocation(model.cancel(error, now).attachResultEntry(barrierId, now));
     modelWrites.deleteModelInvocation(model.id());
     return new DriverStopResult(barrierId, List.of(model.id()));
@@ -74,9 +81,9 @@ final class BuiltinStop {
   }
 
   /** 有 partial 时以 AssistantAborted 固化已产出内容，否则写明确的取消错误。 */
-  private static EntryPayload barrier(StreamCheckpoint checkpoint) {
+  private static EntryPayload barrier(StreamCheckpoint checkpoint, String cancellationMessage) {
     if (checkpoint == null) {
-      return cancellationError();
+      return cancellationError(cancellationMessage);
     }
     List<AgentMessageContent> contents = new ArrayList<>(2);
     if (!checkpoint.thinking().isEmpty()) {
@@ -86,13 +93,17 @@ final class BuiltinStop {
       contents.add(new TextMessageContent(checkpoint.text()));
     }
     if (contents.isEmpty()) {
-      return cancellationError();
+      return cancellationError(cancellationMessage);
     }
     return new AssistantAbortedPayload(new AgentMessage(AgentMessageRole.ASSISTANT, contents));
   }
 
-  private static AssistantErrorPayload cancellationError() {
+  private static AssistantErrorPayload cancellationError(String cancellationMessage) {
     return new AssistantErrorPayload(
-        new AssistantError(AssistantError.CANCELLED_CODE, CANCELLED_MESSAGE), null);
+        new AssistantError(AssistantError.CANCELLED_CODE, cancellationMessage), null);
+  }
+
+  private static String cancellationMessage(TurnEndReason reason) {
+    return reason == TurnEndReason.ACCESS_REVOKED ? "Access revoked" : CANCELLED_MESSAGE;
   }
 }

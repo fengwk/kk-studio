@@ -15,6 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.harness.api.ActiveToolExecution;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
@@ -22,9 +23,13 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Qualification;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.AuthorizationSource;
 
 import java.util.List;
 import java.util.Map;
@@ -229,7 +234,13 @@ class ExecutionOperationsTest {
             ACTOR,
             new TurnIdentity.AgentSnapshot(AGENT, AGENT_OWNER, "v1", "builtin", settings, "{}"),
             new TurnIdentity.Placement(ENVIRONMENT, CWD),
-            "chat-space-member",
+            HarnessJson.STRICT.writeValueAsString(
+                new AuthorizationSource(
+                    SPACE,
+                    new Qualification(
+                        new Asset(AssetKind.AGENT, AGENT), AGENT_OWNER, Source.SHARED),
+                    new Qualification(
+                        new Asset(AssetKind.ENVIRONMENT, ENVIRONMENT), ACTOR, Source.OWNED))),
             UUID.randomUUID());
     return new ActiveToolExecution(
         identity, SESSION, ROOT, EnvironmentId.parse(ENVIRONMENT.toString()));

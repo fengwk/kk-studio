@@ -12,7 +12,7 @@ import java.util.UUID;
 /**
  * 执行退出账本聚合的事务内视图。
  *
- * <p>登记身份不可更换；确认与放弃都只做单向推进，且不获取新的行锁。
+ * <p>登记身份不可更换；确认、放弃与访问资格撤销标记都不获取新的行锁。
  */
 public interface ExecutionExitStore {
 
@@ -25,6 +25,9 @@ public interface ExecutionExitStore {
 
   /** 用用户显式放弃解除收敛阻塞；不是物理退出。 */
   Optional<ExecutionExitFact> abandon(ExecutionExitFact expected, Instant abandonedAt);
+
+  /** 为精确执行代次记录访问权限撤销时间，不改变退出证据。仅允许 owning Thread 已锁定且事实仍未确认时首次写入； 同一代次的重复调用保留首次时间。 */
+  void markAccessRevoked(ExecutionExitFact expected, Instant at);
 
   /** 读取 Thread 上尚未确认退出的执行代次。 */
   List<ExecutionExitFact> loadUnconfirmed(UUID threadId);

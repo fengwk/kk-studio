@@ -92,6 +92,21 @@ final class InMemoryExecutionExitStore implements ExecutionExitStore {
   }
 
   @Override
+  public void markAccessRevoked(ExecutionExitFact expected, Instant at) {
+    tx.checkOpen();
+    Objects.requireNonNull(expected, "expected");
+    Objects.requireNonNull(at, "at");
+    ExecutionExitFact stored = this.state.executions.get(expected.executionId());
+    if (stored == null) {
+      throw new IllegalArgumentException("execution " + expected.executionId() + " does not exist");
+    }
+    tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.thread(stored.threadId()));
+    requireSameIdentity(stored, expected);
+    ExecutionExitFact marked = stored.markAccessRevoked(at);
+    this.state.executions.put(expected.executionId(), marked);
+  }
+
+  @Override
   public List<ExecutionExitFact> loadUnconfirmed(UUID threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");

@@ -1,11 +1,12 @@
 package fun.fengwk.kkstudio.platform.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvExecLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
@@ -57,9 +59,12 @@ class RelayGrantsTest {
     Execution execution = execution();
     ExecutionLookup lookup =
         executionId -> executionId.equals(EXECUTION) ? Optional.of(execution) : Optional.empty();
-    RelayGrants grants = grants(jdbc, access, lookup);
+    var ledger = mock(PostgresqlEnvExecLedger.class);
+    RelayGrants grants = grants(jdbc, access, lookup, ledger);
 
     ExecScope scope = scope(execution);
+    when(ledger.isRegistered(scope.operationId(), EXECUTION, SOURCE_ENV, TARGET_ENV))
+        .thenReturn(true);
     Issued issued = grants.issueDaemon(EXECUTION, source, TARGET_ENV, scope);
 
     assertNotNull(issued);
@@ -70,14 +75,20 @@ class RelayGrantsTest {
     assertEquals(SPACE, grant.spaceId());
     assertEquals(scope, grant.execScope());
     assertEquals(target, issued.target());
-    verify(access).canUseEnv(ACTOR, TARGET_ENV, SPACE);
+    assertTrue(grants.allowed(grant));
+    when(ledger.isRegistered(scope.operationId(), EXECUTION, SOURCE_ENV, TARGET_ENV))
+        .thenReturn(false);
+    // Current access and the source handle can stay valid; this old relay must still be denied.
+    assertFalse(grants.allowed(grant));
+    assertNull(grants.issueDaemon(EXECUTION, source, TARGET_ENV, scope));
   }
 
   @Test
   void failsClosedWhenExecutionIsInactive() {
     JdbcClient jdbc = mock(JdbcClient.class);
     ChatSpaceAccess access = mock(ChatSpaceAccess.class);
-    RelayGrants grants = grants(jdbc, access, id -> Optional.empty());
+    RelayGrants grants =
+        grants(jdbc, access, id -> Optional.empty(), mock(PostgresqlEnvExecLedger.class));
 
     assertNull(
         grants.issueDaemon(
@@ -94,30 +105,35 @@ class RelayGrantsTest {
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
     Execution execution = execution();
     ExecutionLookup lookup = executionId -> Optional.of(execution);
-    RelayGrants grants = grants(jdbc, access, lookup);
+    RelayGrants grants = grants(jdbc, access, lookup, mock(PostgresqlEnvExecLedger.class));
 
     assertNull(grants.issueDaemon(EXECUTION, stale, TARGET_ENV, scope(execution)));
   }
 
   private static RelayGrants grants(
-      JdbcClient jdbc, ChatSpaceAccess access, ExecutionLookup lookup) {
+      JdbcClient jdbc,
+      ChatSpaceAccess access,
+      ExecutionLookup lookup,
+      PostgresqlEnvExecLedger ledger) {
     return new RelayGrants(
         jdbc,
         access,
         lookup,
         Clock.fixed(Instant.parse("2026-08-30T10:00:00Z"), ZoneOffset.UTC),
-        mock(TempRelayAuthorization.class));
+        mock(TempRelayAuthorization.class),
+        ledger);
   }
 
   private static JdbcClient jdbcFor(Daemon source, Daemon target) {
     JdbcClient jdbc = mock(JdbcClient.class);
+    JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class);
     JdbcClient.StatementSpec sourceStatement = mock(JdbcClient.StatementSpec.class);
     JdbcClient.StatementSpec targetStatement = mock(JdbcClient.StatementSpec.class);
     JdbcClient.MappedQuerySpec<Daemon> sourceQuery = mock(JdbcClient.MappedQuerySpec.class);
     JdbcClient.MappedQuerySpec<Daemon> targetQuery = mock(JdbcClient.MappedQuerySpec.class);
-    when(jdbc.sql(READY_DAEMON_SQL)).thenReturn(sourceStatement, targetStatement);
-    when(sourceStatement.param("id", SOURCE_ENV)).thenReturn(sourceStatement);
-    when(targetStatement.param("id", TARGET_ENV)).thenReturn(targetStatement);
+    when(jdbc.sql(READY_DAEMON_SQL)).thenReturn(statement);
+    when(statement.param("id", SOURCE_ENV)).thenReturn(sourceStatement);
+    when(statement.param("id", TARGET_ENV)).thenReturn(targetStatement);
     when(sourceStatement.query(any(RowMapper.class))).thenReturn(sourceQuery);
     when(targetStatement.query(any(RowMapper.class))).thenReturn(targetQuery);
     when(sourceQuery.optional()).thenReturn(Optional.of(source));

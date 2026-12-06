@@ -107,6 +107,30 @@ class ExecutionExitFactTest {
     assertTrue(confirmed.sameIdentity(tool));
   }
 
+  @Test
+  void accessRevocationMarkerIsOrthogonalAndSurvivesStateTransitions() {
+    Instant revokedAt = REGISTERED_AT.plusMillis(2);
+    ExecutionExitFact fact = tool();
+    ExecutionExitFact marked = fact.markAccessRevoked(revokedAt);
+
+    assertEquals(ExecutionExitState.UNCONFIRMED, marked.state());
+    assertNull(marked.confirmedAt());
+    assertNull(marked.abandonedAt());
+    assertEquals(revokedAt, marked.accessRevokedAt());
+    assertTrue(marked.sameIdentity(fact));
+    assertSame(marked, marked.markAccessRevoked(revokedAt.plusMillis(1)));
+    Instant later = revokedAt.plusSeconds(1);
+    assertEquals(revokedAt, marked.abandon(later).accessRevokedAt());
+    assertEquals(marked.abandon(later), fact.abandon(later).markAccessRevoked(revokedAt));
+    assertEquals(
+        revokedAt, marked.confirm(ExecutionExitState.STUDIO_EXITED, later).accessRevokedAt());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            fact.confirm(ExecutionExitState.STUDIO_EXITED, CONFIRMED_AT)
+                .markAccessRevoked(revokedAt));
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("identityMismatches")
   void sameIdentityRejectsEveryIdentityMismatch(
