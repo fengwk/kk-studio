@@ -1,0 +1,386 @@
+package fun.fengwk.kkstudio.web.chatspace;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.json.JsonMapper;
+
+import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
+import fun.fengwk.kkstudio.chatspace.http.ChatSpaceController;
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
+import fun.fengwk.kkstudio.platform.i18n.MessageService;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
+import fun.fengwk.kkstudio.web.StrictJsonHttpMessageConverter;
+import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
+
+import java.util.List;
+import java.util.UUID;
+
+/** Standalone HTTP coverage for each ChatSpace mapping and its request boundary. */
+class ChatSpaceControllerTest {
+  private static final String BASE = "/api/chat-spaces";
+  private static final UUID ACTOR_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID SPACE_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
+  private static final UUID TARGET_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
+  private static final UUID KEY = UUID.fromString("00000000-0000-0000-0000-000000000004");
+  private static final UUID ENVIRONMENT_ID =
+      UUID.fromString("00000000-0000-0000-0000-000000000005");
+  private static final UUID AGENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000006");
+  private static final UUID ENTRY_ID = UUID.fromString("00000000-0000-0000-0000-000000000007");
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(ACTOR_ID, "alice", StudioRole.USER);
+
+  private MockMvc mvc;
+  private ChatSpaceService spaces;
+  private ChatSpaceDirectory directory;
+  private ChatSpaceShares shares;
+  private ChatSpaceCanvases canvases;
+  private ChatSpaceDirectoryInputs directoryInputs;
+  private AgentService agentService;
+  private ChatSpaceSessions sessions;
+  private ChatSpaceSessionCreation sessionCreation;
+  private ChatSpaceTreeProjection treeProjection;
+
+  @BeforeEach
+  void setUp() {
+    spaces = mock(ChatSpaceService.class);
+    directory = mock(ChatSpaceDirectory.class);
+    shares = mock(ChatSpaceShares.class);
+    canvases = mock(ChatSpaceCanvases.class);
+    directoryInputs = mock(ChatSpaceDirectoryInputs.class);
+    agentService = mock(AgentService.class);
+    sessions = mock(ChatSpaceSessions.class);
+    sessionCreation = mock(ChatSpaceSessionCreation.class);
+    treeProjection = mock(ChatSpaceTreeProjection.class);
+
+    ChatSpaceController controller =
+        new ChatSpaceController(
+            spaces,
+            directory,
+            shares,
+            canvases,
+            directoryInputs,
+            agentService,
+            sessions,
+            sessionCreation,
+            treeProjection);
+    JsonMapper mapper = StrictHttpJsonMapperTestSupport.strictHttp();
+    mvc =
+        standaloneSetup(controller)
+            .defaultRequest(
+                get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
+            .setMessageConverters(new StrictJsonHttpMessageConverter(mapper))
+            .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
+            .setControllerAdvice(new ProblemAdvice(new MessageService()))
+            .build();
+
+    when(spaces.openWorkbench(ACTOR_ID, "My ChatSpace")).thenReturn(List.of(space("Workbench")));
+    when(spaces.create(ACTOR_ID, "Created")).thenReturn(space("Created"));
+    when(spaces.rename(ACTOR_ID, SPACE_ID, 4L, "Renamed")).thenReturn(space("Renamed"));
+    when(spaces.setArchived(ACTOR_ID, SPACE_ID, 4L, true)).thenReturn(space("Archived"));
+    when(spaces.members(ACTOR_ID, SPACE_ID))
+        .thenReturn(List.of(new ChatSpaceService.Member(ACTOR_ID, Role.OWNER)));
+    when(directoryInputs.enabledUsers())
+        .thenReturn(List.of(new ChatSpaceDirectoryInputs.User(ACTOR_ID, "alice")));
+    when(shares.sharedEnvironments(ACTOR_ID, SPACE_ID)).thenReturn(List.of(ENVIRONMENT_ID));
+    when(directoryInputs.environments(ACTOR_ID, List.of(ENVIRONMENT_ID)))
+        .thenReturn(
+            List.of(
+                new ChatSpaceDirectoryInputs.Environment(ENVIRONMENT_ID, "dev", ACTOR_ID, true)));
+    when(shares.sharedAgents(ACTOR_ID, SPACE_ID)).thenReturn(List.of(AGENT_ID));
+    when(directoryInputs.sharedAgentCandidates(List.of(AGENT_ID)))
+        .thenReturn(List.of(new ChatSpaceDirectoryInputs.AgentCandidate(AGENT_ID, ACTOR_ID)));
+    when(agentService.sharedProjection(ACTOR_ID, AGENT_ID))
+        .thenReturn(new AgentSharedProjection(AGENT_ID, "agent", "description", "local", "claude"));
+    when(treeProjection.project(ACTOR_ID, SPACE_ID))
+        .thenReturn(new ChatSpaceTreeDTO("7", List.of(), List.of()));
+    when(directory.createGroup(any(), any(), any()))
+        .thenReturn(
+            new ChatSpaceDirectory.CreatedGroup(
+                new ChatSpaceDirectory.Group(TARGET_ID, null, "Group", 0), 8L));
+    when(sessionCreation.create(
+            eq(ACTOR_ID), eq(SPACE_ID), eq(KEY), any(ChatSpaceSessionCreateDTO.class)))
+        .thenReturn(new ChatSpaceSessionCreatedDTO(TARGET_ID, KEY, "8", null));
+    when(sessionCreation.branch(
+            eq(ACTOR_ID),
+            eq(SPACE_ID),
+            eq(TARGET_ID),
+            eq(KEY),
+            any(ChatSpaceBranchCreateDTO.class)))
+        .thenReturn(new TurnReceipt(TARGET_ID, SPACE_ID, 2L, KEY));
+    when(canvases.create(
+            ACTOR_ID, SPACE_ID, KEY, new ChatSpaceCanvases.CreateRequest(null, "Canvas", 7L)))
+        .thenReturn(new ChatSpaceCanvases.CreatedCanvas(TARGET_ID, 8L));
+  }
+
+  /** Intent: exercise the space and membership routes with their version and role values. */
+  @Test
+  void spacesAndMembershipRoutesBindTheirInputs() throws Exception {
+    mvc.perform(get(BASE))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].title").value("Workbench"))
+        .andExpect(jsonPath("$[0].version").value("3"));
+    mvc.perform(
+            post(BASE).contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Created\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.title").value("Created"));
+    mvc.perform(
+            patch(BASE + "/" + SPACE_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Renamed\",\"expectedVersion\":\"4\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.title").value("Renamed"));
+    mvc.perform(
+            put(BASE + "/" + SPACE_ID + "/archive")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"archived\":true,\"expectedVersion\":\"4\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(get(BASE + "/" + SPACE_ID + "/members"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].username").value("alice"));
+    mvc.perform(
+            put(BASE + "/" + SPACE_ID + "/members/" + TARGET_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"role\":\"MEMBER\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(delete(BASE + "/" + SPACE_ID + "/members/" + TARGET_ID)).andExpect(status().isOk());
+    mvc.perform(delete(BASE + "/" + SPACE_ID + "/membership")).andExpect(status().isOk());
+
+    verify(spaces).openWorkbench(ACTOR_ID, "My ChatSpace");
+    verify(spaces).create(ACTOR_ID, "Created");
+    verify(spaces).rename(ACTOR_ID, SPACE_ID, 4L, "Renamed");
+    verify(spaces).setArchived(ACTOR_ID, SPACE_ID, 4L, true);
+    verify(spaces).putMember(ACTOR_ID, SPACE_ID, TARGET_ID, Role.MEMBER);
+    verify(spaces).removeMember(ACTOR_ID, SPACE_ID, TARGET_ID);
+    verify(spaces).removeMember(ACTOR_ID, SPACE_ID, ACTOR_ID);
+  }
+
+  /**
+   * Intent: directory projections and all four asset-sharing mutations use the requested asset
+   * kind.
+   */
+  @Test
+  void directoryAndSharingRoutesProjectAndMutateAssets() throws Exception {
+    mvc.perform(get(BASE + "/" + SPACE_ID + "/user-directory"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(ACTOR_ID.toString()))
+        .andExpect(jsonPath("$[0].username").value("alice"));
+    mvc.perform(get(BASE + "/" + SPACE_ID + "/environments"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].name").value("dev"))
+        .andExpect(jsonPath("$[0].sharedInSpace").value(true));
+    mvc.perform(get(BASE + "/" + SPACE_ID + "/agents"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(AGENT_ID.toString()))
+        .andExpect(jsonPath("$[0].name").value("agent"));
+    mvc.perform(put(BASE + "/" + SPACE_ID + "/environments/" + ENVIRONMENT_ID))
+        .andExpect(status().isOk());
+    mvc.perform(delete(BASE + "/" + SPACE_ID + "/environments/" + ENVIRONMENT_ID))
+        .andExpect(status().isOk());
+    mvc.perform(put(BASE + "/" + SPACE_ID + "/agents/" + AGENT_ID)).andExpect(status().isOk());
+    mvc.perform(delete(BASE + "/" + SPACE_ID + "/agents/" + AGENT_ID)).andExpect(status().isOk());
+
+    verify(spaces).requireMember(ACTOR_ID, SPACE_ID);
+    verify(directoryInputs).enabledUsers();
+    verify(shares).sharedEnvironments(ACTOR_ID, SPACE_ID);
+    verify(directoryInputs).environments(ACTOR_ID, List.of(ENVIRONMENT_ID));
+    verify(shares).sharedAgents(ACTOR_ID, SPACE_ID);
+    verify(directoryInputs).sharedAgentCandidates(List.of(AGENT_ID));
+    verify(agentService).sharedProjection(ACTOR_ID, AGENT_ID);
+    verify(shares).share(ACTOR_ID, SPACE_ID, AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+    verify(shares).unshare(ACTOR_ID, SPACE_ID, AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+    verify(shares).share(ACTOR_ID, SPACE_ID, AssetKind.AGENT, AGENT_ID);
+    verify(shares).unshare(ACTOR_ID, SPACE_ID, AssetKind.AGENT, AGENT_ID);
+  }
+
+  /**
+   * Intent: directory mutations receive parsed versions, nullable placement, and exact identifiers.
+   */
+  @Test
+  void treeAndDirectoryRoutesBindVersionsAndPlacement() throws Exception {
+    mvc.perform(get(BASE + "/" + SPACE_ID + "/tree"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.treeVersion").value("7"));
+    mvc.perform(
+            post(BASE + "/" + SPACE_ID + "/groups")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Group\",\"expectedTreeVersion\":\"7\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(TARGET_ID.toString()))
+        .andExpect(jsonPath("$.treeVersion").value("8"));
+    mvc.perform(
+            patch(BASE + "/" + SPACE_ID + "/groups/" + TARGET_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Renamed group\",\"expectedTreeVersion\":\"7\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            delete(BASE + "/" + SPACE_ID + "/groups/" + TARGET_ID)
+                .param("expectedTreeVersion", "7"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            put(BASE + "/" + SPACE_ID + "/groups/" + TARGET_ID + "/position")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"position\":0,\"expectedTreeVersion\":\"7\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            put(BASE + "/" + SPACE_ID + "/items/" + TARGET_ID + "/position")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"position\":0,\"expectedTreeVersion\":\"7\"}"))
+        .andExpect(status().isOk());
+
+    verify(treeProjection).project(ACTOR_ID, SPACE_ID);
+    verify(directory)
+        .createGroup(ACTOR_ID, SPACE_ID, new ChatSpaceDirectory.CreateGroup(null, "Group", 7L));
+    verify(directory).renameGroup(ACTOR_ID, SPACE_ID, TARGET_ID, "Renamed group", 7L);
+    verify(directory).deleteGroup(ACTOR_ID, SPACE_ID, TARGET_ID, 7L);
+    verify(directory).moveGroup(ACTOR_ID, SPACE_ID, TARGET_ID, null, 0, 7L);
+    verify(directory).moveItem(ACTOR_ID, SPACE_ID, TARGET_ID, null, 0, 7L);
+  }
+
+  /**
+   * Intent: required session inputs and idempotency headers are deserialized into the collaborator
+   * DTOs.
+   */
+  @Test
+  void sessionAndCanvasRoutesBindCompleteRequests() throws Exception {
+    ChatSpaceSessionCreateDTO sessionRequest =
+        new ChatSpaceSessionCreateDTO(
+            "First session",
+            null,
+            ENVIRONMENT_ID,
+            "/workspace",
+            AGENT_ID,
+            List.of(new TextDTO("Please inspect this project.")));
+    mvc.perform(
+            post(BASE + "/" + SPACE_ID + "/sessions")
+                .header("Idempotency-Key", KEY.toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"title\":\"First session\",\"groupId\":null,\"environmentId\":\""
+                        + ENVIRONMENT_ID
+                        + "\",\"cwd\":\"/workspace\",\"agentId\":\""
+                        + AGENT_ID
+                        + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Please inspect this project.\"}]}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.sessionId").value(TARGET_ID.toString()));
+
+    ChatSpaceBranchCreateDTO branchRequest =
+        new ChatSpaceBranchCreateDTO(
+            "Review branch",
+            ENTRY_ID,
+            null,
+            AGENT_ID,
+            List.of(new TextDTO("Try another approach.")));
+    mvc.perform(
+            post(BASE + "/" + SPACE_ID + "/threads/" + TARGET_ID + "/branches")
+                .header("Idempotency-Key", KEY.toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"title\":\"Review branch\",\"expectedHeadEntryId\":\""
+                        + ENTRY_ID
+                        + "\",\"agentId\":\""
+                        + AGENT_ID
+                        + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Try another approach.\"}]}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.commandSequence").value(2));
+
+    mvc.perform(
+            patch(BASE + "/" + SPACE_ID + "/sessions/" + TARGET_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Session renamed\",\"expectedTreeVersion\":\"7\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            delete(BASE + "/" + SPACE_ID + "/sessions/" + TARGET_ID)
+                .param("expectedTreeVersion", "7"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            post(BASE + "/" + SPACE_ID + "/canvases")
+                .header("Idempotency-Key", KEY.toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Canvas\",\"expectedTreeVersion\":\"7\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.treeVersion").value("8"));
+    mvc.perform(
+            patch(BASE + "/" + SPACE_ID + "/canvases/" + TARGET_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"title\":\"Renamed canvas\",\"expectedTreeVersion\":\"7\",\"expectedRevision\":\"2\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            delete(BASE + "/" + SPACE_ID + "/canvases/" + TARGET_ID)
+                .param("expectedTreeVersion", "7")
+                .param("expectedRevision", "2"))
+        .andExpect(status().isOk());
+
+    verify(sessionCreation).create(ACTOR_ID, SPACE_ID, KEY, sessionRequest);
+    verify(sessionCreation).branch(ACTOR_ID, SPACE_ID, TARGET_ID, KEY, branchRequest);
+    verify(sessions).rename(ACTOR_ID, SPACE_ID, TARGET_ID, "Session renamed", 7L);
+    verify(sessions).delete(ACTOR_ID, SPACE_ID, TARGET_ID, 7L);
+    verify(canvases)
+        .create(ACTOR_ID, SPACE_ID, KEY, new ChatSpaceCanvases.CreateRequest(null, "Canvas", 7L));
+    verify(canvases).rename(ACTOR_ID, SPACE_ID, TARGET_ID, "Renamed canvas", 7L, 2L);
+    verify(canvases).delete(ACTOR_ID, SPACE_ID, TARGET_ID, 7L, 2L);
+  }
+
+  /**
+   * Intent: malformed idempotency input and missing required query parameters use the real problem
+   * advice contract.
+   */
+  @Test
+  void invalidKeyAndMissingQueryParameterReturnProblemJson() throws Exception {
+    mvc.perform(
+            post(BASE + "/" + SPACE_ID + "/canvases")
+                .header("Idempotency-Key", "not-a-uuid")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Canvas\",\"expectedTreeVersion\":\"7\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value(DomainErrorCode.VALIDATION.code()));
+
+    mvc.perform(delete(BASE + "/" + SPACE_ID + "/groups/" + TARGET_ID))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(400));
+  }
+
+  private static ChatSpaceService.Space space(String title) {
+    return new ChatSpaceService.Space(SPACE_ID, title, ACTOR_ID, null, 3L, 7L);
+  }
+}

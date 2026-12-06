@@ -6,13 +6,23 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.flywaydb.core.Flyway;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
@@ -45,6 +55,8 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResou
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -67,7 +79,14 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -129,6 +148,9 @@ class ChatSpacePostgresIntegrationTest {
   private ChatSpaceDirectory directory;
   private ChatSpaceAccess access;
   private ChatSpaceRevocations revocations;
+  private ChatSpaceSessionCreation sessionCreation;
+  private HarnessCommandAcceptanceOrchestrator acceptance;
+  private EnvironmentCapabilityTransport cwdTransport;
 
   @BeforeAll
   static void migrate() {
@@ -178,9 +200,8 @@ class ChatSpacePostgresIntegrationTest {
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     context.registerBean(SessionInitialSettings.class, () -> mock(SessionInitialSettings.class));
     context.registerBean(BuiltinHostPreparation.class, () -> mock(BuiltinHostPreparation.class));
-    context.registerBean(
-        HarnessCommandAcceptanceOrchestrator.class,
-        () -> mock(HarnessCommandAcceptanceOrchestrator.class));
+    acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
+    context.registerBean(HarnessCommandAcceptanceOrchestrator.class, () -> acceptance);
     context.registerBean(
         ModelImageCountLimitResolver.class, () -> mock(ModelImageCountLimitResolver.class));
     HarnessStore harnessStore =
@@ -209,11 +230,310 @@ class ChatSpacePostgresIntegrationTest {
     directory = context.getBean(ChatSpaceDirectory.class);
     access = context.getBean(ChatSpaceAccess.class);
     revocations = context.getBean(ChatSpaceRevocations.class);
+    sessionCreation = context.getBean(ChatSpaceSessionCreation.class);
+    cwdTransport = context.getBean(EnvironmentCapabilityTransport.class);
   }
 
   @AfterEach
   void closeContext() {
     context.close();
+  }
+
+  /** Required session fields and the branch-cut XOR reject malformed public requests. */
+  @Test
+  void sessionCreationRejectsInvalidTitlesRequiredFieldsAndBranchCuts() {
+    UUID environment = UUID.randomUUID();
+    UUID agent = UUID.randomUUID();
+    assertDomainFailure(
+        DomainErrorCode.VALIDATION,
+        "title",
+        () ->
+            sessionCreation.create(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                new ChatSpaceSessionCreateDTO(" ", null, environment, "/work", agent, null)));
+
+    assertSessionRequired(
+        new ChatSpaceSessionCreateDTO("Session", null, null, "/work", agent, null));
+    assertSessionRequired(
+        new ChatSpaceSessionCreateDTO("Session", null, environment, "/work", null, null));
+    assertSessionRequired(
+        new ChatSpaceSessionCreateDTO("Session", null, environment, null, agent, null));
+    assertSessionRequired(
+        new ChatSpaceSessionCreateDTO("Session", null, environment, " ", agent, null));
+
+    assertBranchInvalid(
+        new ChatSpaceBranchCreateDTO("Branch", UUID.randomUUID(), null, null, List.of()));
+    assertBranchInvalid(new ChatSpaceBranchCreateDTO("Branch", null, null, agent, List.of()));
+    assertBranchInvalid(
+        new ChatSpaceBranchCreateDTO(
+            "Branch", UUID.randomUUID(), UUID.randomUUID(), agent, List.of()));
+  }
+
+  /** Membership does not authorize use of unshared Environment or Agent assets. */
+  @Test
+  void sessionCreationRejectsEnvironmentAndAgentThatAreNotAvailableToMember() {
+    UUID actor = user("session-assets-actor", false);
+    UUID outsider = user("session-assets-outsider", false);
+    UUID space = spaces.create(actor, "Session assets").id();
+    UUID outsiderEnvironment = environment(outsider, "session-assets-env");
+    UUID outsiderAgent = agent(outsider, "session-assets-agent");
+    assertDomainFailure(
+        DomainErrorCode.NOT_FOUND,
+        "session-assets",
+        () ->
+            sessionCreation.create(
+                actor,
+                space,
+                UUID.randomUUID(),
+                new ChatSpaceSessionCreateDTO(
+                    "Session", null, outsiderEnvironment, "/work", outsiderAgent, null)));
+
+    UUID usableEnvironment = environment(actor, "session-assets-owned-env");
+    assertDomainFailure(
+        DomainErrorCode.NOT_FOUND,
+        "session-assets",
+        () ->
+            sessionCreation.create(
+                actor,
+                space,
+                UUID.randomUUID(),
+                new ChatSpaceSessionCreateDTO(
+                    "Session", null, usableEnvironment, "/work", outsiderAgent, null)));
+  }
+
+  /**
+   * A no-opening public create commits once, replays without a probe, and rejects foreign groups.
+   */
+  @Test
+  void sessionCreationCreatesInGroupReplaysAndRejectsForeignGroup() {
+    UUID actor = user("session-create-owner", false);
+    UUID foreignOwner = user("session-create-foreign", false);
+    UUID space = spaces.create(actor, "Session creation").id();
+    UUID foreignSpace = spaces.create(foreignOwner, "Foreign space").id();
+    UUID environment = environment(actor, "session-create-env");
+    UUID agent = agent(actor, "session-create-agent");
+    var group =
+        directory.createGroup(actor, space, new ChatSpaceDirectory.CreateGroup(null, "Local", 0));
+    var foreignGroup =
+        directory.createGroup(
+            foreignOwner, foreignSpace, new ChatSpaceDirectory.CreateGroup(null, "Foreign", 0));
+
+    var initialSettings = context.getBean(SessionInitialSettings.class);
+    var branchSettings =
+        new BranchSettings(
+            "session-create-agent",
+            new ExecutionSelection("builtin", "{\"modelName\":\"test-model\",\"variant\":null}"));
+    when(initialSettings.resolve(any(), any(), isNull()))
+        .thenAnswer(
+            invocation ->
+                new TurnIdentity.AgentSnapshot(
+                    invocation.getArgument(0),
+                    invocation.getArgument(1),
+                    "v1",
+                    "builtin",
+                    branchSettings,
+                    "{}"));
+    when(acceptance.createSession(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation ->
+                harness()
+                    .createSession(
+                        invocation.getArgument(0),
+                        invocation.getArgument(1),
+                        invocation.getArgument(2),
+                        invocation.getArgument(3),
+                        invocation.getArgument(4),
+                        invocation.getArgument(5),
+                        AcceptancePreflight.IDENTITY));
+
+    long treeVersion = spaces.requireMember(actor, space).treeVersion();
+    UUID key = UUID.randomUUID();
+    var request =
+        new ChatSpaceSessionCreateDTO(
+            "Session", group.group().id(), environment, "/work", agent, null);
+    mockCwdResponse(false, "{}");
+    var created = sessionCreation.create(actor, space, key, request);
+    assertEquals(treeVersion + 1, Long.parseLong(created.treeVersion()));
+    assertTrue(harness().sessionExists(created.sessionId()));
+    assertNull(created.initialCommandId());
+    verify(cwdTransport)
+        .invoke(
+            any(EnvironmentId.class),
+            any(EnvironmentCapabilityExecutionRequest.class),
+            any(EnvironmentCapabilityExecutionListener.class));
+
+    reset(cwdTransport);
+    doThrow(new EnvironmentCapabilityUnavailableException("private transport failure"))
+        .when(cwdTransport)
+        .invoke(
+            any(EnvironmentId.class),
+            any(EnvironmentCapabilityExecutionRequest.class),
+            any(EnvironmentCapabilityExecutionListener.class));
+    assertEquals(created, sessionCreation.create(actor, space, key, request));
+    verify(cwdTransport, never())
+        .invoke(
+            any(EnvironmentId.class),
+            any(EnvironmentCapabilityExecutionRequest.class),
+            any(EnvironmentCapabilityExecutionListener.class));
+    assertEquals(
+        "IDEMPOTENCY_KEY_REUSED",
+        assertDomainFailure(
+                DomainErrorCode.CONFLICT,
+                null,
+                () ->
+                    sessionCreation.create(
+                        actor,
+                        space,
+                        key,
+                        new ChatSpaceSessionCreateDTO(
+                            "Different", group.group().id(), environment, "/work", agent, null)))
+            .reason());
+    assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
+    assertEquals(
+        1L,
+        jdbc.sql(
+                "select count(*) from chat_space_item "
+                    + "where chat_space_id=:space and harness_session_id is not null")
+            .param("space", space)
+            .query(Long.class)
+            .single());
+    assertEquals(
+        group.group().id(),
+        jdbc.sql("select group_id from chat_space_item where harness_session_id=:session")
+            .param("session", created.sessionId())
+            .query(UUID.class)
+            .single());
+
+    reset(cwdTransport);
+    mockCwdResponse(false, "{}");
+    assertDomainFailure(
+        DomainErrorCode.NOT_FOUND,
+        "chat-space-group",
+        () ->
+            sessionCreation.create(
+                actor,
+                space,
+                UUID.randomUUID(),
+                new ChatSpaceSessionCreateDTO(
+                    "Foreign group",
+                    foreignGroup.group().id(),
+                    environment,
+                    "/work",
+                    agent,
+                    null)));
+    assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
+    assertEquals(
+        1L,
+        jdbc.sql(
+                "select count(*) from chat_space_item "
+                    + "where chat_space_id=:space and harness_session_id is not null")
+            .param("space", space)
+            .query(Long.class)
+            .single());
+    verify(acceptance).createSession(any(), any(), any(), any(), any(), any(), any(), any());
+  }
+
+  /** cwd probe results preserve their validation, offline, and generic-failure reasons. */
+  @Test
+  void sessionCreationTranslatesCwdProbeOutcomes() {
+    mockCwdResponse(false, "{}");
+    sessionCreation.requireCwd(UUID.randomUUID(), "/work");
+
+    reset(cwdTransport);
+    doThrow(new EnvironmentCapabilityUnavailableException("private transport failure"))
+        .when(cwdTransport)
+        .invoke(
+            any(EnvironmentId.class),
+            any(EnvironmentCapabilityExecutionRequest.class),
+            any(EnvironmentCapabilityExecutionListener.class));
+    assertEquals(
+        "ENVIRONMENT_OFFLINE",
+        assertDomainFailure(
+                DomainErrorCode.CONFLICT,
+                null,
+                () -> sessionCreation.requireCwd(UUID.randomUUID(), "/work"))
+            .reason());
+
+    reset(cwdTransport);
+    mockCwdResponse(true, "{\"code\":\"NOT_FOUND\"}");
+    assertDomainFailure(
+        DomainErrorCode.VALIDATION,
+        "cwd",
+        () -> sessionCreation.requireCwd(UUID.randomUUID(), "/missing"));
+
+    reset(cwdTransport);
+    mockCwdResponse(true, "{\"code\":\"PERMISSION_DENIED\"}");
+    assertEquals(
+        "CWD_PROBE_FAILED",
+        assertDomainFailure(
+                DomainErrorCode.CONFLICT,
+                null,
+                () -> sessionCreation.requireCwd(UUID.randomUUID(), "/work"))
+            .reason());
+  }
+
+  /** An interrupted cwd probe reports failure and restores the caller's interrupt status. */
+  @Test
+  void sessionCreationRestoresInterruptWhenCwdProbeIsInterrupted() {
+    EnvironmentCapabilityExecutionHandle handle = mock(EnvironmentCapabilityExecutionHandle.class);
+    doAnswer(invocation -> handle)
+        .when(cwdTransport)
+        .invoke(
+            any(EnvironmentId.class),
+            any(EnvironmentCapabilityExecutionRequest.class),
+            any(EnvironmentCapabilityExecutionListener.class));
+    Thread.currentThread().interrupt();
+    try {
+      DomainException interrupted =
+          assertThrows(
+              DomainException.class, () -> sessionCreation.requireCwd(UUID.randomUUID(), "/work"));
+      assertEquals("CWD_PROBE_FAILED", interrupted.reason());
+      assertTrue(Thread.currentThread().isInterrupted());
+      verify(handle).terminate(EnvironmentCapabilityTerminationCause.CANCELLED);
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
+  private void assertSessionRequired(ChatSpaceSessionCreateDTO request) {
+    assertDomainFailure(
+        DomainErrorCode.VALIDATION,
+        "session",
+        () ->
+            sessionCreation.create(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), request));
+  }
+
+  private void assertBranchInvalid(ChatSpaceBranchCreateDTO request) {
+    assertDomainFailure(
+        DomainErrorCode.VALIDATION,
+        "branch",
+        () ->
+            sessionCreation.branch(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                request));
+  }
+
+  private void mockCwdResponse(boolean error, String details) {
+    EnvironmentCapabilityExecutionHandle handle = mock(EnvironmentCapabilityExecutionHandle.class);
+    doAnswer(
+            invocation -> {
+              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(1);
+              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(2);
+              listener.onComplete(
+                  new EnvironmentCapabilityResult(request.call().id(), List.of(), error, details));
+              return handle;
+            })
+        .when(cwdTransport)
+        .invoke(
+            any(EnvironmentId.class),
+            any(EnvironmentCapabilityExecutionRequest.class),
+            any(EnvironmentCapabilityExecutionListener.class));
   }
 
   /** Competing workbench entries must both observe the same committed space and owner. */
@@ -960,6 +1280,8 @@ class ChatSpacePostgresIntegrationTest {
                 directory.moveGroup(
                     owner, space, first.group().id(), child.group().id(), 0, child.treeVersion()));
     assertEquals("GROUP_CYCLE", cycle.reason());
+    assertEquals(child.treeVersion(), directory.list(owner, space).treeVersion());
+    assertEquals(first.group().id(), directory.list(owner, space).groups().getFirst().id());
     DomainException stale =
         assertThrows(
             DomainException.class,
@@ -967,6 +1289,7 @@ class ChatSpacePostgresIntegrationTest {
                 directory.createGroup(
                     owner, space, new ChatSpaceDirectory.CreateGroup(null, "Stale", 0)));
     assertEquals("version_conflict", stale.code().code());
+    assertEquals(child.treeVersion(), directory.list(owner, space).treeVersion());
 
     long reordered =
         directory.moveGroup(owner, space, second.group().id(), null, 0, child.treeVersion());
@@ -1003,6 +1326,261 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         original, access.visiblePlacement(member, ItemKind.SESSION, session).orElseThrow());
     assertEquals(moved, directory.list(member, space).treeVersion());
+  }
+
+  /** Rejected directory writes must preserve versions, paths, and existing Canvas placement. */
+  @Test
+  void directoryRejectsInvalidNamesAndCrossSpaceTargetsWithoutMutation() {
+    UUID owner = user("directory-scope-owner", false);
+    UUID member = user("directory-scope-member", false);
+    UUID stranger = user("directory-stranger", false);
+    UUID space = spaces.create(owner, "Directory scope").id();
+    UUID foreignSpace = spaces.create(owner, "Foreign directory").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+
+    var root =
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Root", 0));
+    long unchangedVersion =
+        directory.renameGroup(owner, space, root.group().id(), "Root", root.treeVersion());
+    assertEquals(root.treeVersion(), unchangedVersion);
+    long rootVersion =
+        directory.renameGroup(owner, space, root.group().id(), "Renamed root", unchangedVersion);
+    var child =
+        directory.createGroup(
+            member,
+            space,
+            new ChatSpaceDirectory.CreateGroup(root.group().id(), "Child", rootVersion));
+    var foreign =
+        directory.createGroup(
+            owner, foreignSpace, new ChatSpaceDirectory.CreateGroup(null, "Foreign", 0));
+    long treeVersion = child.treeVersion();
+
+    for (String invalidName : List.of(" ", "bad\nname", "x".repeat(257))) {
+      assertDomainFailure(
+          DomainErrorCode.VALIDATION,
+          "name",
+          () ->
+              directory.createGroup(
+                  owner,
+                  space,
+                  new ChatSpaceDirectory.CreateGroup(null, invalidName, treeVersion)));
+    }
+    assertDomainFailure(
+        DomainErrorCode.DUPLICATE,
+        "chat-space-group",
+        () ->
+            directory.createGroup(
+                owner,
+                space,
+                new ChatSpaceDirectory.CreateGroup(root.group().id(), "Child", treeVersion)));
+    for (Executable foreignPath :
+        List.<Executable>of(
+            () ->
+                directory.createGroup(
+                    owner,
+                    space,
+                    new ChatSpaceDirectory.CreateGroup(
+                        foreign.group().id(), "Invalid", treeVersion)),
+            () ->
+                directory.moveGroup(
+                    owner, space, child.group().id(), foreign.group().id(), 0, treeVersion))) {
+      assertDomainFailure(DomainErrorCode.NOT_FOUND, "chat-space-group", foreignPath);
+    }
+
+    DomainException stale =
+        assertDomainFailure(
+            DomainErrorCode.VERSION_CONFLICT,
+            "chat-space-tree",
+            () -> directory.renameGroup(owner, space, root.group().id(), "Stale", 0));
+    assertEquals(0L, stale.expectedVersion());
+    assertEquals(treeVersion, stale.actualVersion());
+    DomainException strangerDenied =
+        assertDomainFailure(
+            DomainErrorCode.NOT_FOUND,
+            null,
+            () ->
+                directory.createGroup(
+                    stranger,
+                    space,
+                    new ChatSpaceDirectory.CreateGroup(null, "Denied", treeVersion)));
+    assertEquals("RESOURCE_NOT_FOUND", strangerDenied.reason());
+    assertEquals(treeVersion, spaces.requireMember(owner, space).treeVersion());
+    assertEquals(2, directory.list(owner, space).groups().size());
+
+    DomainException parentNotEmpty =
+        assertDomainFailure(
+            DomainErrorCode.CONFLICT,
+            null,
+            () -> directory.deleteGroup(owner, space, root.group().id(), treeVersion));
+    assertEquals("GROUP_NOT_EMPTY", parentNotEmpty.reason());
+    assertEquals(treeVersion, spaces.requireMember(owner, space).treeVersion());
+
+    ChatSpaceCanvases canvases = context.getBean(ChatSpaceCanvases.class);
+    var canvas =
+        canvases.create(
+            member,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceCanvases.CreateRequest(child.group().id(), "Placed", treeVersion));
+    DomainException childNotEmpty =
+        assertDomainFailure(
+            DomainErrorCode.CONFLICT,
+            null,
+            () -> directory.deleteGroup(owner, space, child.group().id(), canvas.treeVersion()));
+    assertEquals("GROUP_NOT_EMPTY", childNotEmpty.reason());
+    assertEquals(canvas.treeVersion(), spaces.requireMember(owner, space).treeVersion());
+    assertDomainFailure(
+        DomainErrorCode.NOT_FOUND,
+        "chat-space-group",
+        () ->
+            directory.moveItem(
+                owner, space, canvas.canvasId(), foreign.group().id(), 0, canvas.treeVersion()));
+    assertDomainFailure(
+        DomainErrorCode.VALIDATION,
+        "position",
+        () ->
+            directory.moveItem(
+                owner, space, canvas.canvasId(), root.group().id(), 2, canvas.treeVersion()));
+    assertEquals(canvas.treeVersion(), spaces.requireMember(owner, space).treeVersion());
+    assertEquals(child.group().id(), directory.list(owner, space).items().getFirst().groupId());
+
+    long moved =
+        directory.moveItem(
+            owner, space, canvas.canvasId(), root.group().id(), 0, canvas.treeVersion());
+    assertEquals(moved + 1, directory.deleteGroup(owner, space, child.group().id(), moved));
+    assertEquals(root.group().id(), directory.list(member, space).groups().getFirst().id());
+  }
+
+  /** Canvas validation and scope failures leave both the directory CAS and document untouched. */
+  @Test
+  void canvasRejectsInvalidScopeAndVersionsWithoutMutation() {
+    UUID owner = user("canvas-scope-owner", false);
+    UUID space = spaces.create(owner, "Canvas scope").id();
+    UUID foreignSpace = spaces.create(owner, "Foreign canvas scope").id();
+    var group =
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Group", 0));
+    var foreignGroup =
+        directory.createGroup(
+            owner, foreignSpace, new ChatSpaceDirectory.CreateGroup(null, "Foreign", 0));
+    ChatSpaceCanvases canvases = context.getBean(ChatSpaceCanvases.class);
+
+    for (Executable invalidRequest :
+        List.<Executable>of(
+            () ->
+                canvases.create(
+                    owner,
+                    space,
+                    null,
+                    new ChatSpaceCanvases.CreateRequest(null, "Canvas", group.treeVersion())),
+            () -> canvases.create(owner, space, UUID.randomUUID(), null))) {
+      assertEquals(
+          "INVALID_ARGUMENT",
+          assertDomainFailure(DomainErrorCode.VALIDATION, null, invalidRequest).reason());
+    }
+    for (String invalidTitle : new String[] {null, " ", "bad\tTitle", "x".repeat(257)}) {
+      assertDomainFailure(
+          DomainErrorCode.VALIDATION,
+          "title",
+          () ->
+              canvases.create(
+                  owner,
+                  space,
+                  UUID.randomUUID(),
+                  new ChatSpaceCanvases.CreateRequest(null, invalidTitle, group.treeVersion())));
+    }
+    assertDomainFailure(
+        DomainErrorCode.NOT_FOUND,
+        "chat-space-group",
+        () ->
+            canvases.create(
+                owner,
+                space,
+                UUID.randomUUID(),
+                new ChatSpaceCanvases.CreateRequest(
+                    foreignGroup.group().id(), "Wrong space", group.treeVersion())));
+    DomainException staleCreate =
+        assertDomainFailure(
+            DomainErrorCode.VERSION_CONFLICT,
+            "chat-space-tree",
+            () ->
+                canvases.create(
+                    owner,
+                    space,
+                    UUID.randomUUID(),
+                    new ChatSpaceCanvases.CreateRequest(null, "Stale", 0)));
+    assertEquals(0L, staleCreate.expectedVersion());
+    assertEquals(group.treeVersion(), staleCreate.actualVersion());
+    assertEquals(group.treeVersion(), spaces.requireMember(owner, space).treeVersion());
+    assertEquals(
+        0L,
+        jdbc.sql(
+                "select count(*) from chat_space_item "
+                    + "where chat_space_id=:space and canvas_id is not null")
+            .param("space", space)
+            .query(Long.class)
+            .single());
+
+    var created =
+        canvases.create(
+            owner,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceCanvases.CreateRequest(
+                group.group().id(), "Original", group.treeVersion()));
+    long version = created.treeVersion();
+    assertDomainFailure(
+        DomainErrorCode.VERSION_CONFLICT,
+        "chat-space-tree",
+        () -> canvases.rename(owner, space, created.canvasId(), "Stale", group.treeVersion(), 0));
+    assertEquals(
+        "RESOURCE_NOT_FOUND",
+        assertDomainFailure(
+                DomainErrorCode.NOT_FOUND,
+                "chat-space-item",
+                () ->
+                    canvases.rename(
+                        owner,
+                        foreignSpace,
+                        created.canvasId(),
+                        "Wrong space",
+                        foreignGroup.treeVersion(),
+                        0))
+            .reason());
+    assertDomainFailure(
+        DomainErrorCode.VALIDATION,
+        "title",
+        () -> canvases.rename(owner, space, created.canvasId(), " ", version, 0));
+    DomainException staleRevision =
+        assertDomainFailure(
+            DomainErrorCode.VERSION_CONFLICT,
+            "canvas",
+            () -> canvases.rename(owner, space, created.canvasId(), "Changed", version, 1));
+    assertEquals(1L, staleRevision.expectedVersion());
+    assertEquals(0L, staleRevision.actualVersion());
+    assertEquals(version, spaces.requireMember(owner, space).treeVersion());
+    assertEquals(
+        "Original:0",
+        jdbc.sql("select title || ':' || revision from canvas_document where id=:canvas")
+            .param("canvas", created.canvasId())
+            .query(String.class)
+            .single());
+
+    assertEquals(
+        version + 1, canvases.rename(owner, space, created.canvasId(), "Renamed", version, 0));
+    assertEquals(
+        "Renamed:1",
+        jdbc.sql("select title || ':' || revision from canvas_document where id=:canvas")
+            .param("canvas", created.canvasId())
+            .query(String.class)
+            .single());
+  }
+
+  private static DomainException assertDomainFailure(
+      DomainErrorCode code, @Nullable String resource, Executable operation) {
+    DomainException failure = assertThrows(DomainException.class, operation);
+    assertEquals(code, failure.code());
+    assertEquals(resource, failure.resource());
+    return failure;
   }
 
   private void seedHarnessSubagent(UUID sessionId, UUID parentThreadId, BranchSettings settings) {
