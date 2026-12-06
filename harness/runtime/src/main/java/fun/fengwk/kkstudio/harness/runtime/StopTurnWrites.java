@@ -345,8 +345,8 @@ final class StopTurnWrites {
     for (ToolInvocation sibling : active.siblings()) {
       ToolInvocation terminal =
           switch (sibling.status()) {
-            case WAITING_APPROVAL, WAITING_INPUT, WAITING_CHILD, READY ->
-                sibling.cancel(cancelledError, now);
+            case WAITING_APPROVAL, WAITING_INPUT, WAITING_CHILD, READY -> sibling.cancel(
+                cancelledError, now);
             case RUNNING -> sibling.call().toolName().equals("task")
                 ? sibling.cancel(cancelledError, now)
                 : sibling.unknown(unknownError, now);

@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SessionEntryPage;
@@ -67,6 +68,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -668,14 +670,23 @@ public final class HarnessRuntime {
 
   /**
    * System-only revocation entry point. The caller must already hold the product qualification
-   * guards. The selector examines the current frozen turn under its root lock; it must not acquire
+   * guards. Selectors examine frozen turn identity and execution facts; they must not acquire
    * product locks or perform I/O.
    */
   public void stopRevokedTurns(Collection<UUID> rootThreadIds, Predicate<TurnIdentity> revoked) {
+    stopRevokedTurns(rootThreadIds, revoked, (turn, fact) -> false);
+  }
+
+  /** Also marks generations with a revoked dependency that does not invalidate the whole turn. */
+  public void stopRevokedTurns(
+      Collection<UUID> rootThreadIds,
+      Predicate<TurnIdentity> revoked,
+      BiPredicate<TurnIdentity, ExecutionExitFact> revokedExecution) {
     if (!rootThreadIds.isEmpty()) {
       stopControl.stopRevokedTurns(
           rootThreadIds,
           revoked,
+          revokedExecution,
           stopped -> {
             cancelLocalExecutions(driverExecutionCanceller, "Driver", stopped.driverExecutionIds());
             cancelLocalExecutions(toolExecutionCanceller, "Tool", stopped.toolExecutionIds());

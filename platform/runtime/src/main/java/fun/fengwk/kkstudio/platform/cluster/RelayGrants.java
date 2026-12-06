@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Source;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvExecLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
@@ -32,18 +33,21 @@ public final class RelayGrants {
   private final ExecutionLookup executions;
   private final RelayTickets tickets;
   private final TempRelayAuthorization temp;
+  private final PostgresqlEnvExecLedger execLedger;
 
   public RelayGrants(
       JdbcClient jdbc,
       ChatSpaceAccess access,
       ExecutionLookup executions,
       Clock clock,
-      TempRelayAuthorization temp) {
+      TempRelayAuthorization temp,
+      PostgresqlEnvExecLedger execLedger) {
     this.jdbc = jdbc;
     this.access = access;
     this.executions = executions;
     this.tickets = new RelayTickets(clock);
     this.temp = temp;
+    this.execLedger = execLedger;
   }
 
   public Issued issueBrowser(
@@ -110,7 +114,9 @@ public final class RelayGrants {
         || !source.environmentId().equals(execution.environment())
         || !source.equals(readyDaemon(source.environmentId()))
         || source.environmentId().equals(targetId)
-        || !access.canUseEnv(execution.actor(), targetId, execution.space())) {
+        || !access.canUseEnv(execution.actor(), targetId, execution.space())
+        || !execLedger.isRegistered(
+            scope.operationId(), executionId, execution.environment(), targetId)) {
       return null;
     }
     Daemon target = readyDaemon(targetId);
@@ -146,7 +152,12 @@ public final class RelayGrants {
                           && active.turnId().equals(scope.turnId())
                           && active.environment().equals(daemon.daemon().environmentId()))
               .isPresent()
-          && isCurrent(daemon.daemon());
+          && isCurrent(daemon.daemon())
+          && execLedger.isRegistered(
+              scope.operationId(),
+              daemon.executionId(),
+              daemon.daemon().environmentId(),
+              grant.target().environmentId());
     }
     try {
       FileIntent file = grant.file();

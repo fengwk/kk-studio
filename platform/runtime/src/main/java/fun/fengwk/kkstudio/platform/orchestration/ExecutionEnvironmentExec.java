@@ -1,8 +1,11 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
@@ -12,6 +15,8 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvExecLedger;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 
 import java.time.Clock;
@@ -28,6 +33,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
   private final ChatSpaceAccess access;
   private final Clock clock;
   private final EnvironmentRegistry registry;
+  private final TransactionTemplate transactions;
 
   ExecutionEnvironmentExec(
       PostgresqlEnvExecLedger ledger,
@@ -35,13 +41,15 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
       ObjectMapper json,
       ChatSpaceAccess access,
       Clock clock,
-      EnvironmentRegistry registry) {
+      EnvironmentRegistry registry,
+      PlatformTransactionManager transactionManager) {
     this.ledger = ledger;
     this.grants = grants;
     this.json = json;
     this.access = access;
     this.clock = clock;
     this.registry = registry;
+    this.transactions = new TransactionTemplate(transactionManager);
   }
 
   @Override
@@ -111,7 +119,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     } catch (IllegalArgumentException invalid) {
       return invalid();
     }
-    if (!ledger.registerOperation(executionId, execution.environment(), operationId, targetId)) {
+    if (!register(execution, executionId, operationId, targetId)) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
     ExecScope scope =
@@ -123,6 +131,25 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
     }
     return ExecutionOperations.success(json, ticketResult(issued));
+  }
+
+  private boolean register(Execution execution, UUID executionId, UUID operationId, UUID targetId) {
+    return Boolean.TRUE.equals(
+        transactions.execute(
+            status -> {
+              try {
+                access.lockUse(
+                    execution.actor(),
+                    execution.space(),
+                    List.of(new Asset(AssetKind.ENVIRONMENT, targetId)),
+                    false);
+              } catch (DomainException denied) {
+                status.setRollbackOnly();
+                return false;
+              }
+              return ledger.registerOperation(
+                  executionId, execution.environment(), operationId, targetId);
+            }));
   }
 
   private ExecutionResult status(Execution execution, UUID executionId, List<String> args) {

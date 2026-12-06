@@ -60,6 +60,7 @@ READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实
 
 - 内层流类型为 `exec`、优先级为 2。OPEN 是至多 8 KiB 的 `ExecOpen`，包含 `operationId` 和 `start` 或 `status`。`start` 携带绝对工作目录、原样 argv、可选的有限字节 stdin；目标不拼接 shell 命令或传递执行句柄。ACK 无负载，只表示接受流，不证明进程已经启动。
 - 目标用 Studio 票据绑定的执行 ID、回合 ID、操作 ID 和请求种类隔离启动与查询，启动还校验票据绑定的工作目录与固定准入截止时间。OPEN 本身不携带执行授权；`status` 流不能启动进程或续租。
+- Studio 在登记操作时锁定目标 Environment 的使用资格；撤销源执行授权或仅撤销目标资格，都将对应操作标记为不可恢复授权。签发、开流和活动 relay 复核均检查原操作；重新共享不会恢复旧票据。撤权关闭承载后，目标按现有租约收敛受管范围，Studio 只凭独立退出证据结算。
 - DATA 的每条消息是四字节无符号大端长度（不含长度字段）加 `ExecPacket`，正文至多 8224 字节。启动流中源每 2 秒发 `renew`；目标可分别发送至多 8 KiB 的 stdout / stderr，再发一个 `outcome` 和 FIN。租约为 5 秒，硬截止为 5 分钟，失联、FIN 或逾期后不再续租。目标尝试终止受管范围；无法证明退出时不编造退出码。查询方 ACK 后发 FIN，不发送 DATA；目标返回一个 `outcome` 和 FIN。
 - 回执按执行 ID、回合 ID 和 `operationId` 存在当前 Daemon 实例内存，不包含输出。状态是 `RUNNING`、带真实退出码的 `EXITED` 或 `UNKNOWN`；`exitConfirmed` 单独标识受管范围已证实退出或未启动。回执至少保留至准入截止加硬截止、清理预算和 5 分钟保留窗，重启或超过保留期返回未知。切线只查原操作，不重发启动。
 

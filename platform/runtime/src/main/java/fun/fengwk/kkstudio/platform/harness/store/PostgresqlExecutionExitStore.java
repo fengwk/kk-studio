@@ -47,8 +47,8 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         insert into harness_execution_exit (
             execution_id, thread_id, turn_start_entry_id, invocation_id, attempt,
             owner_lease_token, kind, parent_execution_id, environment_id, state,
-            registered_at, confirmed_at, abandoned_at
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            registered_at, confirmed_at, abandoned_at, access_revoked_at, reason
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         fact.executionId(),
         fact.threadId(),
@@ -62,7 +62,9 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         fact.state().name(),
         PostgresqlHarnessRows.timestamp(fact.registeredAt()),
         PostgresqlHarnessRows.timestamp(fact.confirmedAt()),
-        PostgresqlHarnessRows.timestamp(fact.abandonedAt()));
+        PostgresqlHarnessRows.timestamp(fact.abandonedAt()),
+        PostgresqlHarnessRows.timestamp(fact.accessRevokedAt()),
+        fact.accessRevokedAt() == null ? null : "ACCESS_REVOKED");
     return fact;
   }
 
@@ -126,6 +128,31 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         PostgresqlHarnessRows.timestamp(abandoned.abandonedAt()),
         expected.executionId());
     return tx.exits().find(expected.executionId());
+  }
+
+  @Override
+  public void markAccessRevoked(ExecutionExitFact expected, Instant at) {
+    tx.checkOpen();
+    Objects.requireNonNull(expected, "expected");
+    Objects.requireNonNull(at, "at");
+    ExecutionExitFact stored = tx.exits().find(expected.executionId()).orElse(null);
+    if (stored == null) {
+      throw new IllegalArgumentException("execution " + expected.executionId() + " does not exist");
+    }
+    tx.requireLocked(LockKey.thread(stored.threadId()));
+    requireSameExecutionIdentity(stored, expected);
+    ExecutionExitFact marked = stored.markAccessRevoked(at);
+    if (marked == stored) {
+      return;
+    }
+    tx.updateJdbc(
+        """
+        update harness_execution_exit
+           set access_revoked_at = ?, reason = 'ACCESS_REVOKED'
+         where execution_id = ? and confirmed_at is null and access_revoked_at is null
+        """,
+        PostgresqlHarnessRows.timestamp(marked.accessRevokedAt()),
+        expected.executionId());
   }
 
   @Override

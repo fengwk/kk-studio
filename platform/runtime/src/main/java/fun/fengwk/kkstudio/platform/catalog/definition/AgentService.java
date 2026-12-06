@@ -208,7 +208,6 @@ public class AgentService {
   private void archiveLockedAgent(UUID owner, UUID agentId, long expectedVersion) {
     Agent locked = references.requireAgentForUpdate(owner, agentId);
     ensureVersion(locked, expectedVersion);
-    references.ensureNotReferencedAsSubagent(owner, locked.id());
     if (!repository.archive(owner, locked.id(), expectedVersion)) {
       Agent actual = repository.getById(owner, locked.id());
       throw DomainException.versionConflict(

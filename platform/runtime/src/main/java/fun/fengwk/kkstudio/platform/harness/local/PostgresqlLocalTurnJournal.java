@@ -418,7 +418,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     boolean stopped() {
       return thread.executionControl().isStopped()
           || data.path("stop").asBoolean()
-          || fact != null && fact.abandonedAt() != null;
+          || fact != null && (fact.abandonedAt() != null || fact.accessRevokedAt() != null);
     }
 
     void save() {

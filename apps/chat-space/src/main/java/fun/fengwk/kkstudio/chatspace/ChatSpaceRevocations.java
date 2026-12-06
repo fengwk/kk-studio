@@ -11,6 +11,8 @@ import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
@@ -26,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -77,7 +80,12 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     deleteShare(kind, assetId);
 
     List<UUID> schedules = lockArchiveSchedules(kind, assetId);
-    stopTurns(spaces, identity -> usesAsset(identity, kind, assetId, ownerId));
+    stopTurns(
+        spaces,
+        List.of(),
+        identity -> usesAsset(identity, kind, assetId, ownerId),
+        (identity, fact) ->
+            kind == AssetKind.ENVIRONMENT && usesRemoteEnvironment(fact, List.of(assetId)));
     suspend(schedules);
     notifications.publish(ACCESS_TOPIC, "archive:" + assetType(kind) + ":" + assetId);
     publishChanged(spaces);
@@ -131,7 +139,8 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
             identity.actorId().equals(userId)
                 || identity.agent().ownerId().equals(userId)
                 || (identity.placement() != null
-                    && currentEnvironments.contains(identity.placement().environmentId())));
+                    && currentEnvironments.contains(identity.placement().environmentId())),
+        (identity, fact) -> usesRemoteEnvironment(fact, currentEnvironments));
     canvasRuns.deleteRevokedWork(
         stoppedCanvas.stream().map(PluginPromptTaskOrigin::nodeId).toList());
     suspend(schedules);
@@ -177,7 +186,9 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
                 || HarnessTurnAuthorization.dependsOnShare(
                     identity, spaceId, AssetKind.AGENT, memberId, agents)
                 || HarnessTurnAuthorization.dependsOnShare(
-                    identity, spaceId, AssetKind.ENVIRONMENT, memberId, environments));
+                    identity, spaceId, AssetKind.ENVIRONMENT, memberId, environments),
+        (identity, fact) ->
+            !identity.actorId().equals(memberId) && usesRemoteEnvironment(fact, environments));
     canvasRuns.deleteRevokedWork(
         stoppedCanvas.stream().map(PluginPromptTaskOrigin::nodeId).toList());
     suspend(schedules);
@@ -207,9 +218,14 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     AssetKind kind = environment ? AssetKind.ENVIRONMENT : AssetKind.AGENT;
     stopTurns(
         List.of(spaceId),
+        List.of(),
         identity ->
             HarnessTurnAuthorization.dependsOnShare(
-                identity, spaceId, kind, ownerId, List.of(assetId)));
+                identity, spaceId, kind, ownerId, List.of(assetId)),
+        (identity, fact) ->
+            environment
+                && !identity.actorId().equals(ownerId)
+                && usesRemoteEnvironment(fact, List.of(assetId)));
     suspend(schedules);
     notifications.publish(
         ACCESS_TOPIC, spaceId + (environment ? ":environment:" : ":agent:") + assetId);
@@ -232,13 +248,14 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
   }
 
   private void stopTurns(List<UUID> spaces, Predicate<TurnIdentity> revoked) {
-    stopTurns(spaces, List.of(), revoked);
+    stopTurns(spaces, List.of(), revoked, (identity, fact) -> false);
   }
 
   private void stopTurns(
       List<UUID> spaces,
       List<PluginPromptTaskOrigin> promptOrigins,
-      Predicate<TurnIdentity> revoked) {
+      Predicate<TurnIdentity> revoked,
+      BiPredicate<TurnIdentity, ExecutionExitFact> revokedExecution) {
     if (spaces.isEmpty()) {
       return;
     }
@@ -254,7 +271,11 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     // Prompt roots have no ChatSpace placement. Include them before the kernel locks any tree.
     var roots = new ArrayList<>(harness.findExecutionRoots(sessions));
     promptOrigins.stream().map(PluginPromptTaskService::taskId).forEach(roots::add);
-    harness.stopRevokedTurns(roots, revoked);
+    harness.stopRevokedTurns(roots, revoked, revokedExecution);
+  }
+
+  private static boolean usesRemoteEnvironment(ExecutionExitFact fact, Collection<UUID> ids) {
+    return fact.kind() == ExecutionExitKind.REMOTE && ids.contains(fact.environmentId().value());
   }
 
   private static boolean usesAsset(

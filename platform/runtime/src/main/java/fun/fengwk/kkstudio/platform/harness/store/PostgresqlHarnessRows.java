@@ -226,7 +226,8 @@ final class PostgresqlHarnessRows {
               ExecutionExitState.valueOf(resultSet.getString("state")),
               instant(resultSet, "registered_at"),
               nullableInstant(resultSet, "confirmed_at"),
-              nullableInstant(resultSet, "abandoned_at"));
+              nullableInstant(resultSet, "abandoned_at"),
+              nullableInstant(resultSet, "access_revoked_at"));
 
   static final RowMapper<EnvironmentToolWaitRow> ENVIRONMENT_TOOL_WAIT =
       (resultSet, rowNumber) ->

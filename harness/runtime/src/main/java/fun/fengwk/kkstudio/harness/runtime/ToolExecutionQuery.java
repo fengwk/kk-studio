@@ -17,13 +17,15 @@ final class ToolExecutionQuery {
     var remote = tx.exits().find(executionId).orElse(null);
     if (remote == null
         || remote.kind() != ExecutionExitKind.REMOTE
-        || remote.state() != ExecutionExitState.UNCONFIRMED) {
+        || remote.state() != ExecutionExitState.UNCONFIRMED
+        || remote.accessRevokedAt() != null) {
       return Optional.empty();
     }
     var parent = tx.exits().find(remote.parentExecutionId()).orElse(null);
     if (parent == null
         || parent.kind() != ExecutionExitKind.TOOL
-        || parent.state() != ExecutionExitState.UNCONFIRMED) {
+        || parent.state() != ExecutionExitState.UNCONFIRMED
+        || parent.accessRevokedAt() != null) {
       return Optional.empty();
     }
     var tool = tx.tools().find(remote.invocationId()).orElse(null);

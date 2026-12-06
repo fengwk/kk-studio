@@ -33,7 +33,8 @@ public class PostgresqlEnvExecLedger {
                 .filter(
                     fact ->
                         validSibling(
-                            tx, fact, sourceExecutionId, sourceEnvironment, targetEnvironment))
+                                tx, fact, sourceExecutionId, sourceEnvironment, targetEnvironment)
+                            && fact.accessRevokedAt() == null)
                 .isPresent());
   }
 
@@ -52,7 +53,10 @@ public class PostgresqlEnvExecLedger {
               || thread.executionControl().isStopped()
               || tx.exits()
                   .find(sourceExecutionId)
-                  .filter(fact -> fact.state() == ExecutionExitState.UNCONFIRMED)
+                  .filter(
+                      fact ->
+                          fact.state() == ExecutionExitState.UNCONFIRMED
+                              && fact.accessRevokedAt() == null)
                   .isEmpty()) {
             return false;
           }
@@ -90,7 +94,8 @@ public class PostgresqlEnvExecLedger {
           ExecutionExitFact parent = tx.exits().find(sourceFact.parentExecutionId()).orElse(null);
           if (parent == null
               || parent.kind() != ExecutionExitKind.TOOL
-              || parent.state() != ExecutionExitState.UNCONFIRMED) {
+              || parent.state() != ExecutionExitState.UNCONFIRMED
+              || parent.accessRevokedAt() != null) {
             return false;
           }
           try {

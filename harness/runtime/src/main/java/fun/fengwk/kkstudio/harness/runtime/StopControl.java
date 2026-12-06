@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -40,8 +41,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * 特性本地的同步 Stop transaction。
@@ -88,13 +91,16 @@ final class StopControl {
         afterCommit);
   }
 
-  private record RevokedRoot(StopCommand command, StopTreeCollector.Tree tree) {}
+  private record RevokedSubtree(StopCommand command, TurnIdentity identity) {}
 
   void stopRevokedTurns(
-      Collection<UUID> rootIds, Predicate<TurnIdentity> revoked, Consumer<Commit> afterCommit) {
+      Collection<UUID> rootIds,
+      Predicate<TurnIdentity> revoked,
+      BiPredicate<TurnIdentity, ExecutionExitFact> revokedExecution,
+      Consumer<Commit> afterCommit) {
     store.transaction(
         tx -> {
-          List<RevokedRoot> roots = new ArrayList<>();
+          List<StopTreeCollector.Tree> roots = new ArrayList<>();
           for (UUID rootId : rootIds.stream().distinct().sorted(UuidOrder.COMPARATOR).toList()) {
             tx.threads().lockTree(rootId);
             tx.threads()
@@ -106,14 +112,14 @@ final class StopControl {
                             "revocation target must be an execution root");
                       }
                       var command = new StopCommand(rootId, tx.nextId(), root.version());
-                      roots.add(new RevokedRoot(command, StopTreeCollector.collect(tx, command)));
+                      roots.add(StopTreeCollector.collect(tx, command));
                     });
           }
           // Acquire each rank across the whole batch. Sequential stopTurn calls would try to
           // take the second tree's row locks after locking Work for the first tree.
           for (UUID sessionId :
               roots.stream()
-                  .flatMap(root -> root.tree().sessionIds().stream())
+                  .flatMap(root -> root.sessionIds().stream())
                   .distinct()
                   .sorted(UuidOrder.COMPARATOR)
                   .toList()) {
@@ -122,54 +128,83 @@ final class StopControl {
           Map<UUID, ThreadState> locked = new HashMap<>();
           for (UUID threadId :
               roots.stream()
-                  .flatMap(root -> root.tree().threadIds().stream())
+                  .flatMap(root -> root.threadIds().stream())
                   .distinct()
                   .sorted(UuidOrder.COMPARATOR)
                   .toList()) {
             locked.put(threadId, tx.threads().lock(threadId).orElseThrow());
           }
-          Map<UUID, TurnIdentity> identities = new HashMap<>();
+          List<RevokedSubtree> subtrees = new ArrayList<>();
           List<StopTreeCollector.Candidate> candidates = new ArrayList<>();
-          for (RevokedRoot root : roots) {
-            ThreadState target = locked.get(root.command().threadId());
-            TurnIdentity identity = TurnAdmission.current(tx, target);
-            if (identity == null) {
-              identity = closedLocalAwaitingExit(tx, target);
-            }
-            // A descendant can hold the revoked delegation while the root records only its own
-            // grant.
-            boolean affected =
-                (identity != null && revoked.test(identity))
-                    || root.tree().candidates().stream()
-                        .map(candidate -> locked.get(candidate.thread().id()))
-                        .map(thread -> TurnAdmission.current(tx, thread))
-                        .filter(Objects::nonNull)
-                        .anyMatch(revoked);
-            if (affected) {
-              identities.put(target.id(), identity);
-              candidates.addAll(requireUnusedStopIdentities(tx, root.tree(), locked));
+          Map<UUID, UUID> subtreeByThread = new HashMap<>();
+          for (var root : roots) {
+            // Parent-first discovery ensures that overlapping matches converge only once.
+            for (var candidate : root.candidates()) {
+              ThreadState thread = locked.get(candidate.thread().id());
+              if (!subtreeByThread.containsKey(thread.id())) {
+                TurnIdentity identity = TurnAdmission.current(tx, thread);
+                if (identity != null && revoked.test(identity)) {
+                  var command = new StopCommand(thread.id(), tx.nextId(), thread.version());
+                  var subtree = StopTreeCollector.collect(tx, command);
+                  var members = requireUnusedStopIdentities(tx, subtree, locked);
+                  for (var member : members) {
+                    subtreeByThread.put(member.thread().id(), thread.id());
+                  }
+                  subtrees.add(new RevokedSubtree(command, identity));
+                  candidates.addAll(members);
+                }
+              }
+              // The current head is not evidence of which turn owns a surviving generation.
+              // Mark ledger-bound generations independently, even if their Thread is already idle
+              // or was stopped by a user. Never rewrite a previously closed turn.
+              markRevokedExecutions(tx, thread, revoked, revokedExecution);
             }
           }
-          Map<UUID, List<ThreadStopContext>> byRoot = new HashMap<>();
+          Map<UUID, List<ThreadStopContext>> byTarget = new HashMap<>();
           for (ThreadStopContext ctx : lockStopRows(tx, candidates)) {
-            byRoot.computeIfAbsent(ctx.thread().rootThreadId(), id -> new ArrayList<>()).add(ctx);
+            byTarget
+                .computeIfAbsent(subtreeByThread.get(ctx.thread().id()), id -> new ArrayList<>())
+                .add(ctx);
           }
-          for (RevokedRoot root : roots) {
-            UUID rootId = root.command().threadId();
-            if (identities.containsKey(rootId)) {
-              Commit commit =
-                  converge(
-                      tx,
-                      root.command(),
-                      locked.get(rootId),
-                      byRoot.get(rootId),
-                      identities.get(rootId),
-                      TurnEndReason.ACCESS_REVOKED);
-              store.afterCommit(() -> afterCommit.accept(commit));
-            }
+          for (var subtree : subtrees) {
+            UUID target = subtree.command().threadId();
+            Commit commit =
+                converge(
+                    tx,
+                    subtree.command(),
+                    locked.get(target),
+                    byTarget.get(target),
+                    subtree.identity(),
+                    TurnEndReason.ACCESS_REVOKED);
+            store.afterCommit(() -> afterCommit.accept(commit));
           }
           return null;
         });
+  }
+
+  private static void markRevokedExecutions(
+      HarnessStore.Transaction tx,
+      ThreadState thread,
+      Predicate<TurnIdentity> revoked,
+      BiPredicate<TurnIdentity, ExecutionExitFact> revokedExecution) {
+    var exits =
+        Stream.concat(
+                tx.exits().loadUnconfirmed(thread.id()).stream(),
+                tx.exits().loadAbandoned(thread.id()).stream())
+            .iterator();
+    while (exits.hasNext()) {
+      var fact = exits.next();
+      if (fact.accessRevokedAt() != null || fact.turnStartEntryId() == null) {
+        continue;
+      }
+      var anchor = tx.entries().find(fact.turnStartEntryId()).orElseThrow();
+      if (anchor.payload() instanceof TurnStartPayload start
+          && start.ownerThreadId().equals(thread.id())
+          && start.identity() != null
+          && (revoked.test(start.identity()) || revokedExecution.test(start.identity(), fact))) {
+        tx.exits().markAccessRevoked(fact, tx.now());
+      }
+    }
   }
 
   private Commit stop(

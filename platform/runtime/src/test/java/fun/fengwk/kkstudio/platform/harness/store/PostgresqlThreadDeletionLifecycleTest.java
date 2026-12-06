@@ -20,6 +20,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
@@ -335,7 +336,8 @@ class PostgresqlThreadDeletionLifecycleTest {
         EntryPath path,
         LockedDriverState state,
         DriverCommit commit,
-        UUID stopRequestId) {
+        UUID stopRequestId,
+        TurnEndReason reason) {
       throw new UnsupportedOperationException();
     }
   }
