@@ -156,11 +156,11 @@ system-reminder 结果；IDLE 表示本地义务及直接异步结果都已收�
 都不得被误当空闲或已完成。
 
 Snapshot 的 `unconfirmedExecutions` 列出该 Thread 尚未确认退出的执行摘要，含冻结回合与原 Actor（若有）。只有 `EXIT_PENDING` 才展示详情：
-Local 的 TURN_END 与宿主退出确认分别显示；退出未确认时不发送或接受新的人工输入。RUNNABLE 时提供 Stop；`STOPPED` 后，只有当前窗格曾成功为同一 Local 回合提交 Stop，才显示该执行的“放弃等待”。服务端仍按原 Actor 和执行代次校验。
+Local 的 TURN_END 与宿主退出确认分别显示；退出未确认时不发送或接受新的人工输入。`RUNNABLE` 时可停止 Local 回合；`STOPPED` 后，原 Actor 可在任意窗格或刷新后根据该执行的快照摘要看到“放弃等待”，不依赖本地 Stop 回执。
 正常正在执行且带有 UNCONFIRMED 事实的 RUNNING Thread 不作为异常告警展示。
 “放弃等待”按单个 executionId 与摘要的 `expectedVersion` 显式确认，不自动批量；确认文案必须说明它只停止
 等待退出确认，不终止本地或远端执行，执行可能继续产生副作用，恢复也可能与其重叠。成功以服务端完整快照
-刷新投影与执行树，命令可用性随快照更新；失败保留原事实并显示友好错误，409 只回读最新事实让用户重新选择，
+刷新投影与执行树，命令可用性随快照更新；权限或版本冲突显示服务端原因并回读最新事实，让用户重新选择，
 绝不自动重试或自动恢复执行。
 
 ### Thread Debug
@@ -203,9 +203,9 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 `PaneTarget` 有四种状态：`draft`（新会话草稿，携带 `draftId` 与可选 `folderId`）、
 `thread`（既有 Thread，携带 `threadId`）、
 `canvas`（画布视图，携带 `canvasId` 与 `viewSlot`）与 `vscode`（受管环境 IDE 视图，携带 `environmentId` 与 `viewId`）。
-`/agent` 从已加载的个人与空间共享目录选择 Builtin 或 Local Agent（目录提供 runtime 时一并显示），只修改当前窗格的草稿，不向宿主转发命令。开轮发送 `expectedHeadEntryId`、`agentId` 和可选的模型覆盖；个人 Builtin Agent 可在发送前选择模型与变体。409 保留草稿并显示冲突原因，不把开轮自动改成忙时追加。活动回合追加只提交 `turnId` 和内容，不切换 Agent；未确认 steer 能力时提示将在下一回合发送。YOLO 仅用于 Builtin 活动回合。Environment 与 cwd 来自会话放置，不属于 `BranchSettings`。
+`/agent` 从已加载的个人与空间共享目录选择 Builtin 或 Local Agent（目录提供 runtime 时一并显示），只修改当前窗格的草稿，不向宿主转发命令。开轮发送 `expectedHeadEntryId`、`agentId` 和可选的模型覆盖；个人 Builtin Agent 可在发送前选择模型与变体。409 保留草稿并显示冲突原因，不把开轮自动改成忙时追加。活动回合追加只提交 `turnId` 和内容，不切换 Agent；Local 快照明确确认 `steer` 时，忙时输入提示“插入当前回合”；否则提示“将在下一回合发送”，由服务端持久排队。YOLO 仅用于 Builtin 活动回合。Environment 与 cwd 来自会话放置，不属于 `BranchSettings`。
 
-Local 使用当前快照与实时增量显示文本和思考，只展示服务端投影中可见的历史内容；收到原生提问时支持回答或拒答，不显示按次工具审批与原生图片档位覆盖。`/compact` 以服务端可用性为准。子 Thread 的查看头部显示实际 Agent、
+Local 使用当前快照与实时增量显示文本和思考。历史消息只展示 `localHistory` 可见摘要：注入上下文标记、工具名称、输入和输出的记录状态、执行状态、退出码与变更文件数；超出可见列表的条目仅显示数量。当前回合的 `answer` 能力确认后，待处理原生提问可回答或拒答；Local 不显示按次工具审批或原生图片档位覆盖。手动 `/compact` 仅用于服务端确认可用的 Builtin 执行根，Studio 暂无 Local 手动压缩入口。子 Thread 的查看头部显示实际 Agent、
 `modelName (variant)`、可复制的 Thread ID 与只读状态；返回时恢复前一层。
 模型与变体组合统一使用括号格式，包括输入区底栏及其提示、设置变更记录、执行树和 Agent 卡片；
 变体来自实际选择，不换算为 reasoningEffort。模型引用和单独选择模型的选项都使用全局逻辑
