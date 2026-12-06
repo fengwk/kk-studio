@@ -46,7 +46,7 @@ class ControlProtocolValidatorSnapshotTest {
   void validatesMcpTransportsDimensionsAndUrlsWithoutReflectingSecrets() {
     DaemonConfiguration valid =
         DaemonConfiguration.newBuilder()
-            .setStudioUrl("https://studio.example")
+            .setBashExecutable("/usr/bin/bash")
             .addMcpServers(
                 McpServer.newBuilder()
                     .setId("stdio")
@@ -68,7 +68,7 @@ class ControlProtocolValidatorSnapshotTest {
     Envelope invalidUrl =
         environmentConfig(
             DaemonConfiguration.newBuilder()
-                .setStudioUrl("https://studio.example")
+                .setBashExecutable("/usr/bin/bash")
                 .addMcpServers(
                     McpServer.newBuilder()
                         .setId("bad-url")
@@ -87,7 +87,7 @@ class ControlProtocolValidatorSnapshotTest {
     }
     DaemonConfiguration tooManyHeaders =
         DaemonConfiguration.newBuilder()
-            .setStudioUrl("https://studio.example")
+            .setBashExecutable("/usr/bin/bash")
             .addMcpServers(McpServer.newBuilder().setId("headers").setHttp(oversizedHeaders))
             .build();
     assertThrows(
@@ -131,7 +131,7 @@ class ControlProtocolValidatorSnapshotTest {
   }
 
   @Test
-  void rejectsNonOriginProxyAndNonOriginStudioUrl() {
+  void rejectsNonOriginProxy() {
     assertThrows(
         ControlProtocolException.class,
         () ->
@@ -144,21 +144,6 @@ class ControlProtocolValidatorSnapshotTest {
                                     .setAppliedVersion(1)
                                     .setProxyUrl("https://127.0.0.1:7890")))
                         .build())));
-
-    EnvironmentConfig badStudio =
-        EnvironmentConfig.newBuilder()
-            .setVersion(1)
-            .setConfig(DaemonConfiguration.newBuilder().setStudioUrl("https://a.b/path"))
-            .build();
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                Envelope.newBuilder()
-                    .setMessageType(MessageType.ENVIRONMENT_CONFIG)
-                    .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
-                    .setEnvironmentConfig(badStudio)
-                    .build()));
   }
 
   @Test
@@ -223,7 +208,7 @@ class ControlProtocolValidatorSnapshotTest {
             ControlProtocolCodec.encodeBinary(
                 environmentConfig(
                     DaemonConfiguration.newBuilder()
-                        .setStudioUrl("https://studio.example.com")
+                        .setBashExecutable("/usr/bin/bash")
                         .setLsp(LspConfiguration.getDefaultInstance()))));
 
     // 服务器 id 违反 [A-Za-z0-9_.-]+
@@ -233,7 +218,7 @@ class ControlProtocolValidatorSnapshotTest {
             ControlProtocolCodec.encodeBinary(
                 environmentConfig(
                     DaemonConfiguration.newBuilder()
-                        .setStudioUrl("https://studio.example.com")
+                        .setBashExecutable("/usr/bin/bash")
                         .setLsp(lsp(LspServer.newBuilder().setId("bad id").addCommand("java"))))));
 
     // 重复 id
@@ -243,7 +228,7 @@ class ControlProtocolValidatorSnapshotTest {
             ControlProtocolCodec.encodeBinary(
                 environmentConfig(
                     DaemonConfiguration.newBuilder()
-                        .setStudioUrl("https://studio.example.com")
+                        .setBashExecutable("/usr/bin/bash")
                         .setLsp(
                             LspConfiguration.newBuilder()
                                 .addServers(LspServer.newBuilder().setId("java").addCommand("java"))
@@ -257,7 +242,7 @@ class ControlProtocolValidatorSnapshotTest {
             ControlProtocolCodec.encodeBinary(
                 environmentConfig(
                     DaemonConfiguration.newBuilder()
-                        .setStudioUrl("https://studio.example.com")
+                        .setBashExecutable("/usr/bin/bash")
                         .setLsp(lsp(LspServer.newBuilder().setId("java"))))));
 
     // extensions 必须以点开头
@@ -267,7 +252,7 @@ class ControlProtocolValidatorSnapshotTest {
             ControlProtocolCodec.encodeBinary(
                 environmentConfig(
                     DaemonConfiguration.newBuilder()
-                        .setStudioUrl("https://studio.example.com")
+                        .setBashExecutable("/usr/bin/bash")
                         .setLsp(
                             lsp(
                                 LspServer.newBuilder()
@@ -283,7 +268,7 @@ class ControlProtocolValidatorSnapshotTest {
                 ControlProtocolCodec.encodeBinary(
                     environmentConfig(
                         DaemonConfiguration.newBuilder()
-                            .setStudioUrl("https://studio.example.com")
+                            .setBashExecutable("/usr/bin/bash")
                             .setLsp(
                                 lsp(LspServer.newBuilder().setId("java").addCommand("java"))))));
     assertTrue(
@@ -300,7 +285,6 @@ class ControlProtocolValidatorSnapshotTest {
             ControlProtocolCodec.encodeBinary(
                 environmentConfig(
                     DaemonConfiguration.newBuilder()
-                        .setStudioUrl("https://studio.example.com")
                         .setBashExecutable("/usr/bin/bash")
                         .setLsp(
                             lsp(

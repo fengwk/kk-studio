@@ -3253,7 +3253,6 @@ func (x *EnvironmentConfig) GetConfig() *DaemonConfiguration {
 
 type DaemonConfiguration struct {
 	state          protoimpl.MessageState   `protogen:"open.v1"`
-	StudioUrl      string                   `protobuf:"bytes,1,opt,name=studio_url,json=studioUrl,proto3" json:"studio_url,omitempty"`
 	BashExecutable *string                  `protobuf:"bytes,2,opt,name=bash_executable,json=bashExecutable,proto3,oneof" json:"bash_executable,omitempty"`
 	Lsp            *LspConfiguration        `protobuf:"bytes,3,opt,name=lsp,proto3" json:"lsp,omitempty"`
 	ProxyUrl       *string                  `protobuf:"bytes,4,opt,name=proxy_url,json=proxyUrl,proto3,oneof" json:"proxy_url,omitempty"`
@@ -3292,13 +3291,6 @@ func (x *DaemonConfiguration) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DaemonConfiguration.ProtoReflect.Descriptor instead.
 func (*DaemonConfiguration) Descriptor() ([]byte, []int) {
 	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{24}
-}
-
-func (x *DaemonConfiguration) GetStudioUrl() string {
-	if x != nil {
-		return x.StudioUrl
-	}
-	return ""
 }
 
 func (x *DaemonConfiguration) GetBashExecutable() string {
@@ -7290,10 +7282,8 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\aversion\x18\x01 \x01(\x03H\x00R\aversion\x88\x01\x01\x12I\n" +
 	"\x06config\x18\x02 \x01(\v21.kkstudio.environment.control.DaemonConfigurationR\x06configB\n" +
 	"\n" +
-	"\b_version\"\x8a\x03\n" +
-	"\x13DaemonConfiguration\x12\x1d\n" +
-	"\n" +
-	"studio_url\x18\x01 \x01(\tR\tstudioUrl\x12,\n" +
+	"\b_version\"\xfd\x02\n" +
+	"\x13DaemonConfiguration\x12,\n" +
 	"\x0fbash_executable\x18\x02 \x01(\tH\x00R\x0ebashExecutable\x88\x01\x01\x12@\n" +
 	"\x03lsp\x18\x03 \x01(\v2..kkstudio.environment.control.LspConfigurationR\x03lsp\x12 \n" +
 	"\tproxy_url\x18\x04 \x01(\tH\x01R\bproxyUrl\x88\x01\x01\x12V\n" +
@@ -7303,7 +7293,8 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"mcpServersB\x12\n" +
 	"\x10_bash_executableB\f\n" +
 	"\n" +
-	"_proxy_url\"\xa5\x01\n" +
+	"_proxy_urlJ\x04\b\x01\x10\x02R\n" +
+	"studio_url\"\xa5\x01\n" +
 	"\tMcpServer\x12\x0e\n" +
 	"\x02id\x18< \x01(\tR\x02id\x12>\n" +
 	"\x05stdio\x18> \x01(\v2&.kkstudio.environment.control.McpStdioH\x00R\x05stdio\x12;\n" +

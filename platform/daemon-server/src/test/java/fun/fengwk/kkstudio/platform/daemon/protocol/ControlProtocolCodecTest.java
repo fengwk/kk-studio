@@ -771,7 +771,6 @@ class ControlProtocolCodecTest {
                     .setVersion(4)
                     .setConfig(
                         DaemonConfiguration.newBuilder()
-                            .setStudioUrl("https://studio.example.com")
                             .setBashExecutable("/usr/bin/bash")
                             .setProxyUrl("http://127.0.0.1:7890")
                             .setLsp(

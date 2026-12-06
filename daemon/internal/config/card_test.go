@@ -38,7 +38,7 @@ func TestLoadCardConfigFreshCard(t *testing.T) {
 	if got.EnvironmentID != cardConfigTestEnvironmentID || got.ConfigVersion != -1 || got.DataDir != dataDir || got.ConfigPath != cardCachePath(dataDir, origin, publicKey) {
 		t.Fatalf("fresh card identity/cache paths = %+v", got)
 	}
-	if got.StudioURL != origin || got.DistributionDir != distribution || len(got.LSP) != 0 {
+	if got.DistributionDir != distribution || len(got.LSP) != 0 {
 		t.Fatalf("fresh card settings/resource directory = %+v", got)
 	}
 }
@@ -49,7 +49,7 @@ func TestLoadCardConfigReusesIssuerCacheAndRetainsDistribution(t *testing.T) {
 	origin, publicKey := "https://studio.example", "card-key"
 	cachePath := cardCachePath(dataDir, origin, publicKey)
 	cached, err := SerializeDaemonCache(DaemonConfig{
-		EnvironmentID: cardConfigTestEnvironmentID, ConfigVersion: 7, StudioURL: "https://applied.example",
+		EnvironmentID: cardConfigTestEnvironmentID, ConfigVersion: 7,
 		LSP: []LSPServerConfig{{ID: "go", Command: []string{"gopls"}, Extensions: []string{".go"}}},
 	})
 	if err != nil {
@@ -64,7 +64,7 @@ func TestLoadCardConfigReusesIssuerCacheAndRetainsDistribution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ConfigVersion != 7 || got.StudioURL != "https://applied.example" || len(got.LSP) != 1 || got.LSP[0].ID != "go" {
+	if got.ConfigVersion != 7 || len(got.LSP) != 1 || got.LSP[0].ID != "go" {
 		t.Fatalf("issuer cache was not reused: %+v", got)
 	}
 	if got.ConfigPath != cachePath || got.DataDir != dataDir || got.DistributionDir != distribution {
@@ -77,7 +77,7 @@ func TestLoadCardConfigDoesNotReuseAnotherIssuerCache(t *testing.T) {
 	dataDir := privateCardData(t)
 	origin, publicKey := "https://studio.example", "card-key"
 	cached, err := SerializeDaemonCache(DaemonConfig{
-		EnvironmentID: cardConfigTestEnvironmentID, ConfigVersion: 7, StudioURL: "https://applied.example",
+		EnvironmentID: cardConfigTestEnvironmentID, ConfigVersion: 7,
 		LSP: []LSPServerConfig{{ID: "go", Command: []string{"gopls"}, Extensions: []string{".go"}}},
 	})
 	if err != nil {
@@ -101,7 +101,7 @@ func TestLoadCardConfigDoesNotReuseAnotherIssuerCache(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.ConfigVersion != -1 || got.StudioURL != test.origin || len(got.LSP) != 0 {
+			if got.ConfigVersion != -1 || len(got.LSP) != 0 {
 				t.Fatalf("another issuer's settings were reused: %+v", got)
 			}
 			if got.ConfigPath != cardCachePath(dataDir, test.origin, test.publicKey) || got.DistributionDir != distribution {

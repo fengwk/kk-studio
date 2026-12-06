@@ -10,7 +10,7 @@ try {
     let environment = listResults(json).find((item) => item.name === name)
     if (!environment) {
       environment = (await httpJson(baseUrl, 'POST', environments, {
-        name, daemonConfig: { studioUrl: value },
+        name, daemonConfig: {},
       })).json
     }
     if (!/^[0-9a-f-]{36}$/.test(environment.id)) throw new Error('invalid environment ID')

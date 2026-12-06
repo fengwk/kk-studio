@@ -17,11 +17,7 @@ func SerializeDaemonCache(value DaemonConfig) ([]byte, error) {
 	if err := appendJSON(&output, strconv.FormatInt(value.ConfigVersion, 10)); err != nil {
 		return nil, err
 	}
-	output.WriteString(`,"daemonConfig":{"studioUrl":`)
-	if err := appendJSON(&output, value.StudioURL); err != nil {
-		return nil, err
-	}
-	output.WriteString(`,"bashExecutable":`)
+	output.WriteString(`,"daemonConfig":{"bashExecutable":`)
 	if err := appendJSON(&output, value.BashExecutableSetting); err != nil {
 		return nil, err
 	}

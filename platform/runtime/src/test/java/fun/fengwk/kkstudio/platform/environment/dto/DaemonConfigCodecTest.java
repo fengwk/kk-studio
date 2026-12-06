@@ -27,6 +27,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 class DaemonConfigCodecTest {
@@ -34,7 +35,7 @@ class DaemonConfigCodecTest {
 
   @Test
   void normalizesWithoutMutatingInputAndPreservesOrder() throws Exception {
-    ObjectNode json = MAPPER.createObjectNode().put("studioUrl", "https://studio.example/");
+    ObjectNode json = MAPPER.createObjectNode();
     json.put("bashExecutable", "/opt/custom bash").put("proxyUrl", "http://127.0.0.1:7890");
     ObjectNode servers = json.putObject("lsp").putObject("servers");
     for (String id : List.of("z", "a")) {
@@ -45,50 +46,12 @@ class DaemonConfigCodecTest {
       server.putArray("firstMatchMarkers").add(".git");
     }
     DaemonConfigDTO parsed = DaemonConfigCodec.parse(json);
-    assertEquals("https://studio.example", parsed.getStudioUrl());
     assertEquals("http://127.0.0.1:7890", parsed.getProxyUrl());
     assertEquals(List.of("z", "a"), List.copyOf(parsed.getLsp().getServers().keySet()));
     assertEquals(List.of(".java"), parsed.getLsp().getServers().get("z").getExtensions());
     assertEquals(
         " argument with spaces ", parsed.getLsp().getServers().get("z").getCommand().get(1));
-    assertEquals("https://studio.example/", json.get("studioUrl").stringValue());
     assertEquals(parsed, DaemonConfigCodec.validate(parsed));
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {"http://localhost", "https://host:65535/", "http://[::1]:8080", "HTTPS://host/"})
-  void acceptsOrigins(String origin) {
-    DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl(origin);
-    assertNotNull(DaemonConfigCodec.validate(config).getStudioUrl());
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "",
-        "ws://host",
-        "https://user:SECRET@host",
-        "https://host/SECRET",
-        "https://host?SECRET",
-        "https://host#SECRET",
-        "https://host:",
-        "https://host:0",
-        "https://host:65536",
-        "https://host:-1",
-        "https://host:abc",
-        "https://host:999999999999",
-        "https:///host",
-        "https://bad_host",
-        "https://[not-ip]",
-        "https://host\n",
-        "https://host\u007f"
-      })
-  void rejectsInvalidOriginsWithoutValues(String origin) {
-    DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl(origin);
-    assertSafe(() -> DaemonConfigCodec.validate(config), "daemonConfig.studioUrl");
   }
 
   @ParameterizedTest
@@ -125,21 +88,25 @@ class DaemonConfigCodecTest {
     assertSafe(() -> DaemonConfigCodec.validate(config), "daemonConfig.proxyUrl");
   }
 
+  @Test
+  void removedStudioUrlIsRejectedAsUnknownField() {
+    assertSafe(() -> DaemonConfigCodec.read("{\"studioUrl\":\"https://host\"}"), "daemonConfig");
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
         "null",
         "[]",
         "true",
-        "{}",
-        "{\"studioUrl\":1}",
-        "{\"studioUrl\":\"https://host\",\"note\":\"removed\"}",
-        "{\"studioUrl\":\"https://host\",\"bashExecutable\":[]}",
-        "{\"studioUrl\":\"https://host\",\"SECRET\":\"SECRET\"}",
-        "{\"studioUrl\":\"https://host\",\"lsp\":[]}",
-        "{\"studioUrl\":\"https://host\",\"lsp\":{}}",
-        "{\"studioUrl\":\"https://host\",\"lsp\":{\"servers\":{}}}",
-        "{\"studioUrl\":\"https://host\",\"lsp\":{\"servers\":[]}}"
+        "{\"proxyUrl\":1}",
+        "{\"note\":\"removed\"}",
+        "{\"bashExecutable\":[]}",
+        "{\"SECRET\":\"SECRET\"}",
+        "{\"lsp\":[]}",
+        "{\"lsp\":{}}",
+        "{\"lsp\":{\"servers\":{}}}",
+        "{\"lsp\":{\"servers\":[]}}"
       })
   void rejectsWrongStructure(String json) throws Exception {
     var node = MAPPER.readTree(json);
@@ -153,14 +120,13 @@ class DaemonConfigCodecTest {
   void optionalNullsAndOmittedMarkersAreAccepted() throws Exception {
     DaemonConfigDTO config =
         DaemonConfigCodec.parse(
-            MAPPER.readTree(
-                "{\"studioUrl\":\"http://host\",\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}"));
+            MAPPER.readTree("{\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}"));
     assertNull(config.getProxyUrl());
     assertNull(config.getLsp());
     DaemonConfigDTO configWithLsp =
         DaemonConfigCodec.parse(
             MAPPER.readTree(
-                "{\"studioUrl\":\"http://host\",\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\" .JAVA \"]}}}}"));
+                "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\" .JAVA \"]}}}}"));
     var lsp = configWithLsp.getLsp();
     assertEquals(List.of(".java"), lsp.getServers().get("java").getExtensions());
     assertEquals(List.of(), lsp.getServers().get("java").getRootMarkers());
@@ -176,9 +142,7 @@ class DaemonConfigCodecTest {
         "{\"command\":[\"jdtls\"],\"extensions\":[]}"
       })
   void rejectsMissingEmptyOrNullExtensions(String server) throws Exception {
-    var node =
-        MAPPER.readTree(
-            "{\"studioUrl\":\"http://host\",\"lsp\":{\"servers\":{\"java\":" + server + "}}}");
+    var node = MAPPER.readTree("{\"lsp\":{\"servers\":{\"java\":" + server + "}}}");
     assertSafe(() -> DaemonConfigCodec.parse(node), "daemonConfig.lsp.servers.java.extensions");
   }
 
@@ -265,7 +229,7 @@ class DaemonConfigCodecTest {
         "{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"requestTimeoutMs\":1}}}"
       })
   void rejectsInvalidServers(String json) throws Exception {
-    var node = MAPPER.readTree("{\"studioUrl\":\"http://host\",\"lsp\":" + json + "}");
+    var node = MAPPER.readTree("{\"lsp\":" + json + "}");
     assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.parse(node));
   }
 
@@ -286,18 +250,18 @@ class DaemonConfigCodecTest {
   void strictReaderRejectsDuplicateKeysAndTrailingTokensWithoutLeak() {
     for (String json :
         List.of(
-            "{\"studioUrl\":\"http://host\",\"studioUrl\":\"SECRET\"}",
-            "{\"studioUrl\":\"http://host\",\"lsp\":{\"servers\":{\"java\":{},\"java\":{\"SECRET\":true}}}}",
-            "{\"studioUrl\":\"http://host\"} {\"SECRET\":true}",
-            "{\"studioUrl\":\"SECRET")) {
+            "{\"proxyUrl\":\"http://host:8080\",\"proxyUrl\":\"SECRET\"}",
+            "{\"lsp\":{\"servers\":{\"java\":{},\"java\":{\"SECRET\":true}}}}",
+            "{} {\"SECRET\":true}",
+            "{\"proxyUrl\":\"SECRET")) {
       assertSafe(() -> DaemonConfigCodec.read(json), "daemonConfig");
     }
     assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.read(null));
   }
 
   @Test
-  void canonicalWriterEmitsExplicitNullOptionalValues() throws Exception {
-    DaemonConfigDTO config = basic();
+  void emptyObjectUsesCanonicalConfigWithExplicitNullOptionalValues() throws Exception {
+    DaemonConfigDTO config = DaemonConfigCodec.read("{}");
     String json = DaemonConfigCodec.write(config);
     JsonNode node = MAPPER.readTree(json);
     assertTrue(node.has("proxyUrl"));
@@ -306,15 +270,17 @@ class DaemonConfigCodecTest {
     assertTrue(node.get("bashExecutable").isNull());
     assertTrue(node.has("lsp"));
     assertTrue(node.get("lsp").isNull());
-    assertEquals("https://host", DaemonConfigCodec.read(json).getStudioUrl());
-    assertFalse(json.contains("note"));
+    assertEquals(
+        Set.of(
+            "bashExecutable", "lsp", "proxyUrl", "mcpServers", "builtinAgentsMdPath", "localAgent"),
+        Set.copyOf(node.propertyNames()));
   }
 
   @Test
   void parsesNewEnvironmentConfigFieldsAndDefaultsLocalAgentLimit() throws Exception {
     DaemonConfigDTO config =
         DaemonConfigCodec.read(
-            "{\"studioUrl\":\"https://host\",\"builtinAgentsMdPath\":\"/etc/agents.md\","
+            "{\"builtinAgentsMdPath\":\"/etc/agents.md\","
                 + "\"mcpServers\":{\"search\":{\"type\":\"stdio\",\"command\":\"mcp-search\","
                 + "\"args\":[\"--stdio\"],\"env\":{\"TOKEN\":\"private-token\"}}}}");
     assertEquals(4, config.getLocalAgent().getMaxConcurrentSessions());
@@ -331,7 +297,7 @@ class DaemonConfigCodecTest {
   void redactsAllMcpSecretsWithoutMutatingPersistedConfig() throws Exception {
     DaemonConfigDTO config =
         DaemonConfigCodec.read(
-            "{\"studioUrl\":\"https://host\",\"mcpServers\":{"
+            "{\"mcpServers\":{"
                 + "\"search\":{\"type\":\"stdio\",\"command\":\"mcp\","
                 + "\"env\":{\"TOKEN\":\"private-env\"}},"
                 + "\"api\":{\"type\":\"http\",\"url\":\"https://mcp.example/api\","
@@ -458,7 +424,7 @@ class DaemonConfigCodecTest {
   void publicDaemonConfigBindingCannotAcceptSecretFields() throws Exception {
     DaemonConfigDTO config =
         MAPPER.readValue(
-            "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"server\":{\"type\":\"stdio\","
+            "{\"mcpServers\":{\"server\":{\"type\":\"stdio\","
                 + "\"command\":\"mcp\",\"env\":{\"TOKEN\":\"ignored\"},"
                 + "\"headers\":{\"Authorization\":\"ignored\"}}}}",
             DaemonConfigDTO.class);
@@ -469,14 +435,14 @@ class DaemonConfigCodecTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "{\"studioUrl\":\"https://host\",\"builtinAgentsMdPath\":\"relative.md\"}",
-        "{\"studioUrl\":\"https://host\",\"localAgent\":{\"maxConcurrentSessions\":0}}",
-        "{\"studioUrl\":\"https://host\",\"localAgent\":{\"maxConcurrentSessions\":4294967297}}",
-        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"http\",\"url\":\"https://host/api?token=value\"}}}",
-        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"http\"}}}",
-        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"url\":\"https://host\"}}}",
-        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"headers\":{\"Authorization\":\"secret\"}}}}",
-        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"http\",\"url\":\"https://host/api\",\"env\":{\"TOKEN\":\"secret\"}}}}"
+        "{\"builtinAgentsMdPath\":\"relative.md\"}",
+        "{\"localAgent\":{\"maxConcurrentSessions\":0}}",
+        "{\"localAgent\":{\"maxConcurrentSessions\":4294967297}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"http\",\"url\":\"https://host/api?token=value\"}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"http\"}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"url\":\"https://host\"}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"headers\":{\"Authorization\":\"secret\"}}}}",
+        "{\"mcpServers\":{\"x\":{\"type\":\"http\",\"url\":\"https://host/api\",\"env\":{\"TOKEN\":\"secret\"}}}}"
       })
   void rejectsInvalidNewConfigShapes(String json) {
     assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.read(json));
@@ -587,8 +553,6 @@ class DaemonConfigCodecTest {
                 .put("a".repeat(257), config.getLsp().getServers().get("java")));
     assertSameAcceptance(config -> config.setBashExecutable("/bin/\ud800bash"));
     assertSameAcceptance(config -> config.setProxyUrl("http://host:" + "1".repeat(4) + "0"));
-    assertSameAcceptance(config -> config.setStudioUrl("https://" + "a".repeat(2040)));
-    assertSameAcceptance(config -> config.setStudioUrl("https://" + "a".repeat(2041)));
     assertSameAcceptance(config -> config.setProxyUrl("http://" + "a".repeat(2040) + ":8080"));
     assertSameAcceptance(config -> config.setProxyUrl("http://" + "a".repeat(2041) + ":8080"));
   }
@@ -656,7 +620,6 @@ class DaemonConfigCodecTest {
 
   private static DaemonConfigDTO basic() {
     DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl("https://host");
     return config;
   }
 

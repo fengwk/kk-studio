@@ -34,7 +34,6 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     String path = "/api/platform/environments/" + id;
     assertEquals(0, created.path("version").asInt());
     assertEquals("host note", created.path("note").asText());
-    assertEquals("https://studio.example.com", created.at("/daemonConfig/studioUrl").asText());
     assertEquals("/bin/bash", created.at("/daemonConfig/bashExecutable").asText());
     assertEquals("http://127.0.0.1:7890", created.at("/daemonConfig/proxyUrl").asText());
     assertEquals("jdtls", created.at("/daemonConfig/lsp/servers/jdtls/command/0").asText());
@@ -44,7 +43,6 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertEquals("host note", storedNote(id));
     assertEquals(0, storedVersion(id));
     JsonNode stored = storedConfig(id);
-    assertEquals("https://studio.example.com", stored.path("studioUrl").asText());
     assertEquals("/bin/bash", stored.path("bashExecutable").asText());
     assertEquals("http://127.0.0.1:7890", stored.path("proxyUrl").asText());
 
@@ -61,13 +59,11 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     JsonNode updated = putData(path, update("0", "updated note", changedConfig()));
     assertEquals(1, updated.path("version").asInt());
     assertEquals("updated note", updated.path("note").asText());
-    assertEquals("https://changed.example.com", updated.at("/daemonConfig/studioUrl").asText());
     assertEquals("/usr/bin/bash", updated.at("/daemonConfig/bashExecutable").asText());
     assertEquals("http://127.0.0.1:7891", updated.at("/daemonConfig/proxyUrl").asText());
     assertFalse(updated.path("daemonConfig").has("lsp"));
     assertEquals("updated note", storedNote(id));
     assertEquals(1, storedVersion(id));
-    assertEquals("https://changed.example.com", storedConfig(id).path("studioUrl").asText());
 
     JsonNode beforeStale = getData(path);
     perform(
@@ -105,14 +101,13 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
         List.of(
             "{\"expectedVersion\":\"0\"}",
             "{\"expectedVersion\":\"0\",\"daemonConfig\":null}",
-            "{\"expectedVersion\":\"0\",\"daemonConfig\":{}}",
-            "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"studioUrl\":42}}",
-            "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\",\"lsp\":{\"servers\":[]}}}",
+            "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}",
+            "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"lsp\":{\"servers\":[]}}}",
             "{\"expectedVersion\":\"0\",\"installConfig\":{\"operatingSystem\":\"linux\"}}",
             "{\"expectedVersion\":\"0\",\"operatingSystem\":\"linux\"}",
-            "{\"expectedVersion\":\" 0\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}",
-            "{\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}",
-            "{\"expectedVersion\":\"0\",\"note\":\"bad\\u0000note\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}")) {
+            "{\"expectedVersion\":\" 0\",\"daemonConfig\":{}}",
+            "{\"daemonConfig\":{}}",
+            "{\"expectedVersion\":\"0\",\"note\":\"bad\\u0000note\",\"daemonConfig\":{}}")) {
       perform(put(path).contentType(MediaType.APPLICATION_JSON).content(json), 400);
     }
 
@@ -120,8 +115,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
         .perform(
             put(path)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    "{\"expectedVersion\":\"0\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\",\"lsp\":{\"servers\":{}}}}"))
+                .content("{\"expectedVersion\":\"0\",\"daemonConfig\":{\"lsp\":{\"servers\":{}}}}"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.type").value("about:blank"))
@@ -136,6 +130,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     for (String json :
         List.of(
             "{\"name\":\"old-create\"}",
+            "{\"name\":\"old-create\",\"daemonConfig\":{\"studioUrl\":\"https://studio.example.com\"}}",
             "{\"name\":\"old-create\",\"installConfig\":{\"operatingSystem\":\"linux\"}}",
             "{\"name\":\"old-create\",\"operatingSystem\":\"linux\"}")) {
       perform(
@@ -147,6 +142,20 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertEquals(note, storedNote(id));
     assertEquals(config, storedConfigJson(id));
     assertEquals(1, countEnvironments());
+  }
+
+  @Test
+  void emptyDaemonConfigIsAcceptedOnCreateAndUpdate() throws Exception {
+    JsonNode created =
+        postData(
+            "/api/platform/environments", Map.of("name", "empty-config", "daemonConfig", Map.of()));
+    String path = "/api/platform/environments/" + created.path("id").asText();
+    JsonNode config = created.path("daemonConfig");
+    assertEquals(List.of("localAgent"), List.copyOf(config.propertyNames()));
+    assertEquals(4, config.at("/localAgent/maxConcurrentSessions").asInt());
+    JsonNode updated = putData(path, update("0", null, Map.of()));
+    assertEquals(config, updated.path("daemonConfig"));
+    assertEquals(1, updated.path("version").asInt());
   }
 
   @Test
@@ -194,8 +203,6 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
 
   private static Map<String, Object> config() {
     return Map.of(
-        "studioUrl",
-        "https://studio.example.com",
         "bashExecutable",
         "/bin/bash",
         "proxyUrl",
@@ -218,7 +225,6 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
 
   private static Map<String, Object> changedConfig() {
     return Map.of(
-        "studioUrl", "https://changed.example.com",
         "bashExecutable", "/usr/bin/bash",
         "proxyUrl", "http://127.0.0.1:7891");
   }

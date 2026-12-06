@@ -219,7 +219,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
     jdbcTemplate.update(
         "insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)"
             + " values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
-            + " '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,"
+            + " '{\"bashExecutable\":null,"
             + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, ?)",
         id,
         OWNER_ID,
@@ -231,7 +231,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
 
   private static DaemonConfigDTO daemonConfig() {
     DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl("https://studio.example.com");
+    config.setProxyUrl("http://127.0.0.1:7890");
     return config;
   }
 

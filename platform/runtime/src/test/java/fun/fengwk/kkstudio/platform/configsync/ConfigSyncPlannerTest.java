@@ -229,7 +229,6 @@ class ConfigSyncPlannerTest {
             + "environments:\n"
             + "  - name: env\n"
             + "    daemonConfig:\n"
-            + "      studioUrl: https://studio.example.com\n"
             + "      bashExecutable: null\n"
             + "      lsp: null\n"
             + "      proxyUrl: null\n";

@@ -34,7 +34,7 @@ class PostgresqlHarnessStoreFixtureResetTest {
     UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         "insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config)"
-            + " values (?, ?, ?, null, ?, '{\"studioUrl\":\"https://studio.example.com\","
+            + " values (?, ?, ?, null, ?, '{"
             + "\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb)",
         UUID.randomUUID(),
         ownerId,

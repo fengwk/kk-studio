@@ -11,7 +11,6 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provide
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +24,7 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Exported user files contain portable configuration only, never credentials or runtime identity.
@@ -129,7 +129,11 @@ class ConfigSyncExporterTest {
     Map<String, Object> environmentEntry =
         ((List<Map<String, Object>>) document.get("environments")).get(0);
     assertEquals("env", environmentEntry.get("name"));
-    assertTrue(environmentEntry.containsKey("daemonConfig"));
+    Map<?, ?> daemonConfig = (Map<?, ?>) environmentEntry.get("daemonConfig");
+    assertEquals(
+        Set.of(
+            "bashExecutable", "lsp", "proxyUrl", "mcpServers", "builtinAgentsMdPath", "localAgent"),
+        daemonConfig.keySet());
     assertFalse(environmentEntry.containsKey("registrationToken"));
     assertFalse(environmentEntry.containsKey("registrationTokenHash"));
     assertFalse(environmentEntry.containsKey("id"));

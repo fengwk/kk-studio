@@ -743,8 +743,8 @@ class EnvironmentServiceTest {
     assertThrows(DomainException.class, () -> EnvironmentService.validateNote("x".repeat(513)));
     assertThrows(DomainException.class, () -> EnvironmentService.validateDaemonConfig(null));
     assertEquals(
-        "https://studio.example.com",
-        EnvironmentService.validateDaemonConfig(daemonConfig()).getStudioUrl());
+        "http://127.0.0.1:7890",
+        EnvironmentService.validateDaemonConfig(daemonConfig()).getProxyUrl());
     for (String invalid : new String[] {null, "", "token", "A".repeat(64), "a".repeat(63)}) {
       assertThrows(
           DomainException.class, () -> EnvironmentService.validateRegistrationTokenHash(invalid));
@@ -884,7 +884,7 @@ class EnvironmentServiceTest {
 
   private static DaemonConfigDTO daemonConfig() {
     DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl("https://studio.example.com");
+    config.setProxyUrl("http://127.0.0.1:7890");
     return config;
   }
 

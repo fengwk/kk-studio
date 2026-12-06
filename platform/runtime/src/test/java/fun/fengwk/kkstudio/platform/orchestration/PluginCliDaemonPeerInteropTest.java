@@ -348,11 +348,7 @@ class PluginCliDaemonPeerInteropTest {
   }
 
   private EnvironmentDaemonServer environmentServer(ExecutionCallHandler calls) {
-    var configuration =
-        DaemonConfiguration.newBuilder()
-            .setStudioUrl("https://studio.example.org")
-            .setBashExecutable("/bin/bash")
-            .build();
+    var configuration = DaemonConfiguration.newBuilder().setBashExecutable("/bin/bash").build();
     return new EnvironmentDaemonServer(
         new FakeLeaseStore(),
         environment -> Optional.of(new EnvironmentConfigSnapshot(0, configuration)),

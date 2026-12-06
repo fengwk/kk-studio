@@ -467,7 +467,6 @@ func matchesAccepted(accepted, incoming *protocol.DaemonConfiguration, initializ
 
 func configurationOf(value config.DaemonConfig) *protocol.DaemonConfiguration {
 	wire := &protocol.DaemonConfiguration{
-		StudioUrl:      value.StudioURL,
 		BashExecutable: cloneConfigString(value.BashExecutableSetting),
 		ProxyUrl:       cloneConfigString(value.ProxyURL),
 	}

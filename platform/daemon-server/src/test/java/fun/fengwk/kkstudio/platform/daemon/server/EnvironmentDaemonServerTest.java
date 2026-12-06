@@ -2081,8 +2081,7 @@ class EnvironmentDaemonServerTest {
         List.of(MessageType.SETTINGS, MessageType.ENVIRONMENT_CONFIG), channel.allMessageTypes());
     assertEquals(0L, channel.lastEnvelope().getEnvironmentConfig().getVersion());
     assertEquals(
-        "https://studio.example.org",
-        channel.lastEnvelope().getEnvironmentConfig().getConfig().getStudioUrl());
+        "/bin/bash", channel.lastEnvelope().getEnvironmentConfig().getConfig().getBashExecutable());
 
     fixture.configs.put(
         ENVIRONMENT_ID,

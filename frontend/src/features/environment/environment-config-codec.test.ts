@@ -9,7 +9,6 @@ import {
 import type { DaemonConfigDTO } from '@/shared/api/generated/contracts'
 
 const config = (): DaemonConfigDTO => ({
-  studioUrl: 'https://daemon.example.com/',
   bashExecutable: "/bin/汉字 '$`",
   lsp: {
     servers: {
@@ -25,10 +24,9 @@ const config = (): DaemonConfigDTO => ({
 })
 
 describe('validateDaemonConfig', () => {
-  it('normalizes origin, proxy, extension case and marker whitespace like the Java codec', () => {
+  it('normalizes proxy, extension case and marker whitespace like the Java codec', () => {
     expect(
       validateDaemonConfig({
-        studioUrl: 'HTTPS://Host:8443/',
         bashExecutable: ' bash ',
         lsp: {
           servers: {
@@ -43,7 +41,6 @@ describe('validateDaemonConfig', () => {
         proxyUrl: 'http://127.0.0.1:7890/',
       }),
     ).toEqual({
-      studioUrl: 'https://Host:8443',
       bashExecutable: ' bash ',
       lsp: {
         servers: {
@@ -59,14 +56,9 @@ describe('validateDaemonConfig', () => {
     })
   })
 
-  it('preserves explicit default ports and host case so a canonical card is idempotent', () => {
-    // 后端保存 https://Host:443 与 http://Proxy:80；前端不能借 URL 归一化改写它们。
-    const canonical = validateDaemonConfig({
-      studioUrl: 'https://Studio.Example:443',
-      proxyUrl: 'http://Proxy.Example:80',
-    })
+  it('preserves explicit proxy ports and host case so a canonical card is idempotent', () => {
+    const canonical = validateDaemonConfig({ proxyUrl: 'http://Proxy.Example:80' })
     expect(canonical).toEqual({
-      studioUrl: 'https://Studio.Example:443',
       bashExecutable: null,
       lsp: null,
       proxyUrl: 'http://Proxy.Example:80',
@@ -76,9 +68,8 @@ describe('validateDaemonConfig', () => {
 
   it('treats null and blank proxy values as explicit direct and keeps bash optional', () => {
     expect(
-      validateDaemonConfig({ studioUrl: 'http://[::1]:8080/', proxyUrl: '' }),
+      validateDaemonConfig({ proxyUrl: '' }),
     ).toEqual({
-      studioUrl: 'http://[::1]:8080',
       bashExecutable: null,
       lsp: null,
       proxyUrl: null,
@@ -110,44 +101,15 @@ describe('validateDaemonConfig', () => {
     )
   })
 
-  it.each([
-    'ftp://host',
-    'https://user:pass@host',
-    'https://@host',
-    'https://host:',
-    'https://host:0',
-    'https://host /',
-    'https://host/path',
-    'https://host?x',
-    'https://host#x',
-    'https://host?',
-    'https://host#',
-    'https://host/?',
-    'https://host/#',
-    'https://host:99999',
-    'https://',
-    'https://host\\path',
-    'https://host\n',
-    'https://host//',
-    'https://[::1',
-    'https://host:abc',
-    'https://例え.jp',
-  ])('rejects unsafe studio origin %s', (studioUrl) => {
-    expect(() => validateDaemonConfig({ ...config(), studioUrl })).toThrow(
-      /daemonConfig\.studioUrl/,
-    )
-  })
-
   it('rejects invalid top-level values without echoing them', () => {
     const cases: unknown[] = [
       { ...config(), extra: 'value' },
-      { studioUrl: '' },
-      { studioUrl: 'https://host', bashExecutable: 'a\nb' },
-      { studioUrl: 'https://host', bashExecutable: '  ' },
-      { studioUrl: 'https://host', proxyUrl: 'http://a:1\n' },
+      { ...config(), studioUrl: 'https://host' },
+      { ...config(), bashExecutable: 'a\nb' },
+      { ...config(), bashExecutable: '  ' },
+      { ...config(), proxyUrl: 'http://a:1\n' },
       null,
       [],
-      {},
     ]
     for (const value of cases) {
       expect(() => validateDaemonConfig(value as DaemonConfigDTO)).toThrow(
@@ -220,7 +182,6 @@ describe('validateDaemonConfig', () => {
     'preserves the valid LSP server id %s as an own JSON field',
     (id) => {
       const normalized = validateDaemonConfig({
-        studioUrl: 'https://studio.example.com',
         proxyUrl: null,
         lsp: {
           servers: Object.fromEntries([

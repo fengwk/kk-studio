@@ -106,7 +106,6 @@ const ids = [
 const environment = {
   id: identity.eventNodeId, name: 'fixture', status: 'READY', ready: true,
   daemonConfig: {
-    studioUrl: 'http://127.0.0.1:18081',
     bashExecutable: null,
     lsp: null,
     proxyUrl: null,

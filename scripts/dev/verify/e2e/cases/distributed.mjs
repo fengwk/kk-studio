@@ -380,12 +380,8 @@ registerCase({
       assert(afterUpdateOnA.note === updatedNote, 'node A after update: note mismatch')
       assertExactFields(
         afterUpdateOnA.daemonConfig,
-        ['studioUrl', 'bashExecutable', 'lsp', 'proxyUrl', 'localAgent'],
+        ['bashExecutable', 'lsp', 'proxyUrl', 'localAgent'],
         'node A after update daemonConfig',
-      )
-      assert(
-        afterUpdateOnA.daemonConfig.studioUrl === updatedConfig.studioUrl,
-        'node A after update: studioUrl mismatch',
       )
       assert(
         afterUpdateOnA.daemonConfig.bashExecutable === updatedConfig.bashExecutable,

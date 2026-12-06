@@ -42,7 +42,6 @@ function fieldMessage(t: Translate, field: string): string {
   if (field === 'name') return t('ai.environment.form.invalidName')
   if (field === 'note') return t('ai.environment.form.invalidNote')
   if (field === 'daemonConfig') return t('ai.environment.form.invalidConfig')
-  if (field === 'daemonConfig.studioUrl') return t('ai.environment.form.invalidStudioUrl')
   if (field === 'daemonConfig.bashExecutable') return t('ai.environment.form.invalidBash')
   if (field === 'daemonConfig.proxyUrl') return t('ai.environment.form.invalidProxy')
   if (field === 'daemonConfig.builtinAgentsMdPath') return t('ai.environment.form.invalidAgentsPath')
@@ -89,9 +88,6 @@ export function EnvironmentConfigModal({
   const editing = environment != null
   const [name, setName] = useState(environment?.name ?? '')
   const [note, setNote] = useState(environment?.note ?? '')
-  const [studioUrl, setStudioUrl] = useState(
-    environment?.daemonConfig.studioUrl ?? window.location.origin,
-  )
   const [bashExecutable, setBashExecutable] = useState(
     environment?.daemonConfig.bashExecutable ?? '',
   )
@@ -132,7 +128,6 @@ export function EnvironmentConfigModal({
       }
     } else if (baseline?.daemonConfig.mcpServers != null) publicMcpConfig = null
     return validateDaemonConfig({
-      studioUrl: studioUrl.trim(),
       bashExecutable: optionalText(bashExecutable),
       lsp,
       proxyUrl: proxyUrl.trim() ? proxyUrl.trim() : null,
@@ -265,20 +260,6 @@ export function EnvironmentConfigModal({
               invalid={errorField === 'note'}
             />
           </label>
-
-          <div className="form-group">
-            <FieldLabel required htmlFor={`${id}-studio-url`} help={t('ai.environment.form.studioUrlHelp')}>
-              {t('ai.environment.form.studioUrl')}
-            </FieldLabel>
-            <TextInput
-              id={`${id}-studio-url`}
-              value={studioUrl}
-              onChange={(e) => setStudioUrl(e.target.value)}
-              placeholder={t('ai.environment.form.studioUrlPlaceholder')}
-              required
-              invalid={errorField === 'daemonConfig.studioUrl'}
-            />
-          </div>
 
           <div className="form-group">
             <FieldLabel htmlFor={`${id}-bash`} help={t('ai.environment.form.bashHelp')}>

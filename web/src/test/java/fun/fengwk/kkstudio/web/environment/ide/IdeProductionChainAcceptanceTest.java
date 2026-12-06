@@ -1616,11 +1616,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     JsonNode created =
         postJson(
             "/api/platform/environments",
-            "{\"name\":\"ide-acceptance-"
-                + suffix()
-                + "\",\"daemonConfig\":{\"studioUrl\":\""
-                + baseUrl()
-                + "\"}}",
+            "{\"name\":\"ide-acceptance-" + suffix() + "\",\"daemonConfig\":{}}",
             201);
     JsonNode card = created;
     String environmentId = card.path("id").asText();
@@ -1804,7 +1800,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
   private static String daemonWireConfig(JsonNode environmentConfig) throws IOException {
     Map<String, JsonNode> config = new LinkedHashMap<>();
-    for (String key : List.of("studioUrl", "bashExecutable", "lsp", "proxyUrl")) {
+    for (String key : List.of("bashExecutable", "lsp", "proxyUrl")) {
       JsonNode value = environmentConfig.path(key);
       if (!value.isMissingNode() && !value.isNull()) {
         config.put(key, value);

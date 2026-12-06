@@ -66,6 +66,61 @@ class EnvironmentInstallScriptsTest {
   }
 
   @Test
+  void trustedLoopbackHttpOriginsKeepTheDirectBindingGuidance() {
+    for (String origin :
+        new String[] {
+          "http://LOCALHOST:3000", "http://127.4.5.6", "http://[::1]", "http://[::ffff:127.0.0.1]"
+        }) {
+      String unix =
+          EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.LINUX, RELEASE);
+      String windows =
+          EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.WINDOWS, RELEASE);
+
+      assertTrue(unix.contains("Next: run kk-cli daemon bind --studio"));
+      assertTrue(unix.contains(origin));
+      assertFalse(unix.contains("First binding requires HTTPS"));
+      assertTrue(windows.contains("Next: run kk-cli daemon bind --studio"));
+      assertTrue(windows.contains(origin));
+      assertFalse(windows.contains("First binding requires HTTPS"));
+    }
+  }
+
+  @Test
+  void untrustedHttpOriginsGuideBothInstallersToSameHostLoopback() {
+    String origin = "http://studio.example.test:3000";
+    String unix =
+        EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.LINUX, RELEASE);
+    String windows =
+        EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.WINDOWS, RELEASE);
+
+    assertTrue(unix.contains("First binding requires HTTPS or the Studio host"));
+    assertTrue(
+        unix.contains(
+            "--studio '\\''http://localhost:3000'\\'' --env '\\''" + ENV_ID + "'\\'''\n"));
+    assertTrue(unix.contains("For other hosts, use your Studio HTTPS origin."));
+    assertTrue(
+        windows.contains("First binding requires HTTPS or the Studio host's loopback address."));
+    assertTrue(windows.contains("--studio 'http://localhost:3000' --env '" + ENV_ID + "'\"\n"));
+    assertTrue(windows.contains("For other hosts, use your Studio HTTPS origin."));
+    assertFalse(unix.contains(origin));
+    assertFalse(windows.contains("--studio '" + origin + "'"));
+  }
+
+  @Test
+  void untrustedHttpWithoutPortUsesBareLocalhostFallback() {
+    String origin = "http://studio.example.test";
+    String unix =
+        EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.LINUX, RELEASE);
+    String windows =
+        EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.WINDOWS, RELEASE);
+
+    assertTrue(unix.contains("http://localhost"));
+    assertTrue(windows.contains("--studio 'http://localhost'"));
+    assertFalse(unix.contains("http://localhost:"));
+    assertFalse(windows.contains("http://localhost:"));
+  }
+
+  @Test
   void uninstallKeepsTheExistingPerCardInstallerFlow() {
     String command =
         EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.LINUX, RELEASE);

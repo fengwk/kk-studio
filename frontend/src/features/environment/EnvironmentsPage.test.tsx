@@ -334,7 +334,6 @@ describe('EnvironmentsPage', () => {
       name: 'new-env',
       note: 'fresh card',
       daemonConfig: {
-        studioUrl: window.location.origin,
         bashExecutable: null,
         lsp: null,
         proxyUrl: null,
@@ -356,7 +355,6 @@ describe('EnvironmentsPage', () => {
         note: 'before',
         version: '3',
         daemonConfig: testDaemonConfig({
-          studioUrl: 'https://saved.example.com',
           bashExecutable: '/bin/bash',
           proxyUrl: null,
         }),
@@ -372,7 +370,7 @@ describe('EnvironmentsPage', () => {
         id: 'env-1',
         name: 'my-box',
         version: '4',
-        daemonConfig: testDaemonConfig({ studioUrl: 'https://saved.example.com' }),
+        daemonConfig: testDaemonConfig(),
       }),
     )
     renderPage()
@@ -380,9 +378,6 @@ describe('EnvironmentsPage', () => {
     await user.click(within(await cardFor('my-box')).getByRole('button', { name: '编辑配置 my-box' }))
     const modal = await screen.findByRole('dialog', { name: '编辑环境：my-box' })
     expect(within(modal).getByRole('textbox', { name: '环境名称' })).toBeDisabled()
-    expect(within(modal).getByRole('textbox', { name: 'Studio 地址' })).toHaveValue(
-      'https://saved.example.com',
-    )
     await user.clear(within(modal).getByRole('textbox', { name: '备注' }))
     await user.type(within(modal).getByRole('textbox', { name: '备注' }), 'after')
     const proxy = within(modal).getByRole('textbox', { name: 'Daemon 代理' })
@@ -393,7 +388,6 @@ describe('EnvironmentsPage', () => {
       expectedVersion: '3',
       note: 'after',
       daemonConfig: {
-        studioUrl: 'https://saved.example.com',
         bashExecutable: '/bin/bash',
         lsp: null,
         proxyUrl: 'http://127.0.0.1:7890',

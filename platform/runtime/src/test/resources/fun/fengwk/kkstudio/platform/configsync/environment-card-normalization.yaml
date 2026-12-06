@@ -2,7 +2,6 @@ environments:
   - name: env
     note: "  trimmed note  "
     daemonConfig:
-      studioUrl: https://studio.example.com/
       bashExecutable: null
       proxyUrl: "  "
       lsp:

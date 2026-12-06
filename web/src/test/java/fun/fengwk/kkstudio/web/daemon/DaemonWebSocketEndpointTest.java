@@ -89,12 +89,7 @@ class DaemonWebSocketEndpointTest {
     leaseStore = new FakeLeaseStore(INITIAL_GENERATION, VALID_TOKEN);
     EnvironmentConfigSource configSource =
         ignored ->
-            Optional.of(
-                new EnvironmentConfigSnapshot(
-                    1,
-                    DaemonConfiguration.newBuilder()
-                        .setStudioUrl("https://studio.example")
-                        .build()));
+            Optional.of(new EnvironmentConfigSnapshot(1, DaemonConfiguration.getDefaultInstance()));
     EnvironmentSessionListener sessionListener = ignored -> leaseStore.ready.countDown();
     EnvironmentUpdateListener updateListener = (environmentId, result) -> {};
     DaemonResourceTicketService ticketService = mock(DaemonResourceTicketService.class);
@@ -270,7 +265,7 @@ class DaemonWebSocketEndpointTest {
         new ProcessBuilder(
             System.getenv("IDE_MUX_TEST_PEER"), "-test.run=^TestDaemonRegistrationInteropPeer$");
     builder.environment().put("DAEMON_REGISTRATION_TEST_MODE", mode);
-    builder.environment().put("DAEMON_REGISTRATION_STUDIO_URL", studioUrl());
+    builder.environment().put("DAEMON_REGISTRATION_STUDIO_URL", studioOrigin());
     builder.environment().put("DAEMON_REGISTRATION_ENVIRONMENT_ID", HINT.toString());
     builder.environment().put("DAEMON_REGISTRATION_INSTANCE_ID", INSTANCE_ID.toString());
     builder.environment().put("DAEMON_REGISTRATION_TOKEN", token);
@@ -312,7 +307,7 @@ class DaemonWebSocketEndpointTest {
     }
   }
 
-  private String studioUrl() {
+  private String studioOrigin() {
     return "http://127.0.0.1:" + connector.getLocalPort();
   }
 

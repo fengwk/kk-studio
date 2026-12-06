@@ -336,7 +336,7 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	connection.send(&protocol.Envelope{
 		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.String(e2eEnvironmentID),
 		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{
-			Version: proto.Int64(1), Config: &protocol.DaemonConfiguration{StudioUrl: "https://studio.example", Lsp: &protocol.LspConfiguration{}},
+			Version: proto.Int64(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}},
 		}},
 	})
 	waitProductionFrames(t, underTest, func(frames []*protocol.Envelope) bool {

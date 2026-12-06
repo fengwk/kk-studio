@@ -56,15 +56,14 @@ class ConfigSyncParserTest {
     var environment = parse(valid).environments().get(0);
     assertNotNull(environment.daemonConfig());
     assertEquals("日常开发环境 'quoted'", environment.note());
-    assertEquals("https://studio.example.com", environment.daemonConfig().getStudioUrl());
+    assertEquals("http://127.0.0.1:7890", environment.daemonConfig().getProxyUrl());
     for (String invalid :
         List.of(
             valid.replace("http://127.0.0.1:7890", "https://proxy:7890"),
             // bashExecutable 只接受非空白字符串：即使条目另含未知字段，空白值也必须硬错。
             valid.replace("bashExecutable: /bin/bash", "bashExecutable: \"  \""),
             valid.replace("\"pom.xml\"", "\"../outside\""),
-            valid.replace("\".java\"", "\"java\""),
-            valid.replace("https://studio.example.com/", "https://studio.example.com/private"))) {
+            valid.replace("\".java\"", "\"java\""))) {
       // 每个 mutation 都必须真正改动 fixture，否则断言会退化为对同一份合法文档的重复解析。
       assertNotEquals(valid, invalid, () -> "mutation must change the fixture: " + invalid);
       assertThrows(
@@ -79,7 +78,6 @@ class ConfigSyncParserTest {
     var environment = parse(yamlText).environments().get(0);
 
     assertEquals("trimmed note", environment.note());
-    assertEquals("https://studio.example.com", environment.daemonConfig().getStudioUrl());
     assertNull(environment.daemonConfig().getProxyUrl());
     assertEquals(
         List.of(".java"),
@@ -407,7 +405,6 @@ class ConfigSyncParserTest {
                     + "  - name: env\n"
                     + "    registrationTokenHash: 1a7674eb4ee78df7e1ac439a93c3fa8e3c945784d4dec9fd8e3011738b2f1d62\n"
                     + "    daemonConfig:\n"
-                    + "      studioUrl: https://studio.example.com\n"
                     + "      bashExecutable: null\n"
                     + "      lsp: null\n"
                     + "      proxyUrl: null\n"
@@ -462,7 +459,6 @@ class ConfigSyncParserTest {
                     + "  - name: env\n"
                     + "    registrationTokenHash: ''\n"
                     + "    daemonConfig:\n"
-                    + "      studioUrl: https://studio.example.com\n"
                     + "      bashExecutable: null\n"
                     + "      lsp: null\n"
                     + "      proxyUrl: null\n"

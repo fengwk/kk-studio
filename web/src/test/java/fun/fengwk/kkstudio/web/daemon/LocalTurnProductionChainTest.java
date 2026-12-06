@@ -106,11 +106,10 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     jdbc.update(
         """
         insert into environment(id,owner_user_id,name,daemon_config,registration_token_hash)
-        values (?,?,'Local fixture',jsonb_build_object('studioUrl', cast(? as text)),?)
+        values (?,?,'Local fixture','{}'::jsonb,?)
         """,
         environment,
         actor,
-        origin(),
         RegistrationTokens.hash(token));
     String agent =
         request(
@@ -142,11 +141,10 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       jdbc.update(
           """
           insert into environment(id,owner_user_id,name,daemon_config,registration_token_hash)
-          values (?,?,'Local secondary fixture',jsonb_build_object('studioUrl', cast(? as text)),?)
+          values (?,?,'Local secondary fixture','{}'::jsonb,?)
           """,
           secondaryEnvironment,
           actor,
-          origin(),
           RegistrationTokens.hash(secondaryToken));
       jdbc.update(
           "insert into chat_space_environment(chat_space_id,environment_id,shared_by_user_id) values (?,?,?)",

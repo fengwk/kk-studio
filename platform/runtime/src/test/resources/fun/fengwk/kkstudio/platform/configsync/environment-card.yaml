@@ -2,7 +2,6 @@ environments:
   - name: env
     note: "日常开发环境 'quoted'"
     daemonConfig:
-      studioUrl: https://studio.example.com/
       bashExecutable: /bin/bash
       proxyUrl: http://127.0.0.1:7890
       lsp:

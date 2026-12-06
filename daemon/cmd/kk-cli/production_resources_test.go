@@ -30,8 +30,8 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 	}
 	initial := config.DaemonConfig{
 		EnvironmentID: e2eEnvironmentID, ConfigPath: filepath.Join(dir, "daemon.json"), DataDir: dir,
-		StudioURL: "https://studio.example", BashExecutableSetting: &executable,
-		LSP: []config.LSPServerConfig{{ID: "cached", Command: []string{executable}, Extensions: []string{".cached"}}},
+		BashExecutableSetting: &executable,
+		LSP:                   []config.LSPServerConfig{{ID: "cached", Command: []string{executable}, Extensions: []string{".cached"}}},
 	}
 	attempts := 0
 	load := func(context.Context, string) ([]string, error) {
@@ -66,8 +66,8 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 	}
 	defer manager.Close()
 	snapshot := &protocol.DaemonConfiguration{
-		StudioUrl: initial.StudioURL, BashExecutable: &executable,
-		Lsp: &protocol.LspConfiguration{Servers: []*protocol.LspServer{{Id: "sampled", Command: []string{filepath.Base(executable)}, Extensions: []string{".sampled"}}}},
+		BashExecutable: &executable,
+		Lsp:            &protocol.LspConfiguration{Servers: []*protocol.LspServer{{Id: "sampled", Command: []string{filepath.Base(executable)}, Extensions: []string{".sampled"}}}},
 	}
 	result, err := manager.Submit(ctx, 1, snapshot)
 	if err != nil || result.Kind != daemonruntime.ConfigFailed || result.Code != "VALIDATION_FAILED" {

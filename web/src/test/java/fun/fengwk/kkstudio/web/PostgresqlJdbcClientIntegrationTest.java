@@ -40,9 +40,7 @@ class PostgresqlJdbcClientIntegrationTest extends WebPostgresTestSupport {
     row.setOwnerUserId(WebAccountTestFixture.adminUserId(template));
     row.setName("jdbc-client-test");
     row.setRegistrationTokenHash("0".repeat(64));
-    DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl("https://studio.example.com");
-    row.setDaemonConfig(config);
+    row.setDaemonConfig(new DaemonConfigDTO());
     TransactionTemplate transaction = new TransactionTemplate(transactionManager);
     assertEquals(Boolean.TRUE, transaction.execute(status -> repository.create(row)));
     assertNotNull(repository.getById(row.getId()));

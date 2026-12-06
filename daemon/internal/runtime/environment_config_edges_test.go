@@ -64,7 +64,7 @@ func TestEnvironmentConfigHooksAndCleanupErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager.AddSessionHooks(func(config.DaemonConfig, config.DaemonConfig) { candidateCalls.Add(10) }, func(config.DaemonConfig, config.DaemonConfig) { abortCalls.Add(10) }, func(config.DaemonConfig, config.DaemonConfig) { appliedCalls.Add(1) })
-	result, err := manager.Submit(context.Background(), 2, changedConfiguration(initial, "https://candidate.example"))
+	result, err := manager.Submit(context.Background(), 2, changedConfiguration(initial, "http://candidate.example:8080"))
 	if err != nil || result.Kind != ConfigFailed {
 		t.Fatalf("prepare failure = %+v, %v", result, err)
 	}
@@ -77,7 +77,7 @@ func TestEnvironmentConfigHooksAndCleanupErrors(t *testing.T) {
 	prepared := &testPreparedConfiguration{config: func() config.DaemonConfig {
 		candidate := initial
 		candidate.ConfigVersion = 2
-		candidate.StudioURL = "https://candidate.example"
+		candidate.ProxyURL = stringPtr("http://candidate-proxy.example:8080")
 		return candidate
 	}(), cleanup: func() error { return cleanupErr }}
 	var cleanupReported atomic.Int32
@@ -89,7 +89,7 @@ func TestEnvironmentConfigHooksAndCleanupErrors(t *testing.T) {
 			cleanupReported.Add(1)
 		}
 	}
-	result, err = manager.Submit(context.Background(), 2, changedConfiguration(initial, "https://candidate.example"))
+	result, err = manager.Submit(context.Background(), 2, changedConfiguration(initial, "http://candidate.example:8080"))
 	if err != nil || result.Kind != ConfigApplied {
 		t.Fatalf("cleanup candidate apply = %+v, %v", result, err)
 	}
@@ -167,7 +167,7 @@ func TestEnvironmentConfigPreparationReceivesPreviousSnapshot(t *testing.T) {
 	if result, err := manager.Submit(context.Background(), 1, configurationOf(initial)); err != nil || result.Kind != ConfigApplied {
 		t.Fatalf("initial configuration = %+v, %v", result, err)
 	}
-	changed := changedConfiguration(initial, "https://next.example")
+	changed := changedConfiguration(initial, "http://next.example:8080")
 	if result, err := manager.Submit(context.Background(), 2, changed); err != nil || result.Kind != ConfigApplied {
 		t.Fatalf("changed configuration = %+v, %v", result, err)
 	}

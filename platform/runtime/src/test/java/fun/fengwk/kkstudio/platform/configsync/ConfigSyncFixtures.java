@@ -255,7 +255,7 @@ final class ConfigSyncFixtures {
     environment.setNote("note-" + name);
     environment.setRegistrationTokenHash(RegistrationTokens.hash("token-" + name));
     DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl("https://studio.example.com");
+
     environment.setDaemonConfig(config);
     return environment;
   }

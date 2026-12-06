@@ -29,6 +29,7 @@ import (
 // DialConfig contains the applied snapshot and the bound card credentials for one session.
 type DialConfig struct {
 	Applied                config.DaemonConfig
+	Origin                 string
 	InstanceID             string
 	Token, StudioPublicKey string
 	Observer               runtimeapi.ControlObserver
@@ -40,7 +41,7 @@ type DialConfig struct {
 
 // Dial establishes a pinned Noise IK session, registers it and opens the sole control stream.
 func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
-	wsURL, err := daemonWebSocketURL(c.Applied.StudioURL, c.Applied.EnvironmentID)
+	wsURL, err := daemonWebSocketURL(c.Origin, c.Applied.EnvironmentID)
 	if err != nil {
 		return nil, err
 	}

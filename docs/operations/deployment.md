@@ -530,8 +530,7 @@ WebSocket 转发共用该 bundle 的 SSLContext（通常是包含集群 CA 的�
 边界见[开发与测试](development-and-testing.md#本机-preview-的外部数据面)。
 
 Environment Daemon 不属于服务端 App 容器：需要主机能力时，先在 Studio 保存该卡片的
-`daemonConfig`，再到目标主机通过安装弹窗选择 OS、复制命令并执行；宿主 Daemon 按配置中的
-studioUrl 连接服务端 App 的 `wss://<studio-origin>/ws/daemon`。安装机制、卡片配置字段、注册
+`daemonConfig`，再到目标主机通过安装弹窗选择 OS、复制命令并执行；`kk-cli daemon bind --studio <origin> --env <uuid>` 将 Studio origin 写入本地绑定卡片，Daemon 只连接该绑定 origin，对应 WebSocket 路径为 `wss://<studio-origin>/ws/daemon`。更换 Studio 地址需停止 Daemon 并重新绑定；代理配置更新会使 Daemon 主动重连。安装机制、卡片配置字段、注册
 token 文件、更新与卸载见 [Environment Daemon 安装与运行](environment-daemon.md)。
 
 ### 发布产物与凭据边界

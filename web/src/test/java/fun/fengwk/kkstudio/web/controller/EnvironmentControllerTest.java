@@ -269,9 +269,7 @@ class EnvironmentControllerTest {
     EnvironmentDTO dto = new EnvironmentDTO();
     dto.setId(ENV_ID.toString());
     dto.setName(name);
-    DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setStudioUrl("https://studio.example.test");
-    dto.setDaemonConfig(config);
+    dto.setDaemonConfig(new DaemonConfigDTO());
     return dto;
   }
 

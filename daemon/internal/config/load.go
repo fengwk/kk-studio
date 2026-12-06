@@ -34,7 +34,6 @@ type configEnvelope struct {
 }
 
 type wireDaemonConfig struct {
-	StudioURL      string  `json:"studioUrl"`
 	BashExecutable *string `json:"bashExecutable"`
 	LSP            wireLSP `json:"lsp"`
 	ProxyURL       *string `json:"proxyUrl"`
@@ -72,7 +71,7 @@ func LoadDaemonCache(path string) (DaemonConfig, error) {
 	if err != nil {
 		return DaemonConfig{}, err
 	}
-	studio, proxy, err := validateConnectionSettings(wire)
+	proxy, err := validateConnectionSettings(wire)
 	if err != nil {
 		return DaemonConfig{}, err
 	}
@@ -91,8 +90,7 @@ func LoadDaemonCache(path string) (DaemonConfig, error) {
 	}
 	return DaemonConfig{
 		EnvironmentID: env.EnvironmentID, ConfigVersion: int64(env.version), ConfigPath: path, DataDir: dataDir,
-		StudioURL: studio, GatewayURL: gatewayURL(studio), BashExecutable: bash,
-		BashExecutableSetting: wire.BashExecutable, LSP: lsp, ProxyURL: proxy, DistributionDir: filepath.Dir(executable),
+		BashExecutable: bash, BashExecutableSetting: wire.BashExecutable, LSP: lsp, ProxyURL: proxy, DistributionDir: filepath.Dir(executable),
 	}, nil
 }
 
@@ -149,7 +147,7 @@ func decodeConfigEnvelope(b []byte) (configEnvelope, error) {
 // order, which the first-match rule depends on.
 func validateLSPDeclaration(daemonConfig json.RawMessage) ([]string, error) {
 	var raw map[string]json.RawMessage
-	if err := jsonv2.Unmarshal(daemonConfig, &raw); err != nil || raw == nil || hasUnknown(raw, "studioUrl", "bashExecutable", "lsp", "proxyUrl") {
+	if err := jsonv2.Unmarshal(daemonConfig, &raw); err != nil || raw == nil || hasUnknown(raw, "bashExecutable", "lsp", "proxyUrl") {
 		return nil, errors.New("config: daemonConfig is invalid")
 	}
 	lspRaw, ok := raw["lsp"]
@@ -190,20 +188,16 @@ func decodeWireConfig(daemonConfig json.RawMessage) (wireDaemonConfig, error) {
 	return wire, nil
 }
 
-// validateConnectionSettings normalizes the studio and proxy URLs and rejects a blank bash value.
-func validateConnectionSettings(wire wireDaemonConfig) (string, *string, error) {
-	studio, err := parseStudioURL(wire.StudioURL)
-	if err != nil {
-		return "", nil, errors.New("config: studioUrl is invalid")
-	}
+// validateConnectionSettings normalizes the proxy URL and rejects a blank bash value.
+func validateConnectionSettings(wire wireDaemonConfig) (*string, error) {
 	proxy, err := parseProxy(wire.ProxyURL)
 	if err != nil {
-		return "", nil, errors.New("config: proxyUrl is invalid")
+		return nil, errors.New("config: proxyUrl is invalid")
 	}
 	if wire.BashExecutable != nil && (strings.TrimSpace(*wire.BashExecutable) == "" || hasControl(*wire.BashExecutable)) {
-		return "", nil, errors.New("config: bashExecutable is invalid")
+		return nil, errors.New("config: bashExecutable is invalid")
 	}
-	return studio, proxy, nil
+	return proxy, nil
 }
 
 // buildLSPConfig validates every declared server and returns them in declaration order.
@@ -230,19 +224,6 @@ func buildLSPConfig(servers map[string]wireLSPConfig, order []string) ([]LSPServ
 	return lsp, nil
 }
 
-func parseStudioURL(s string) (string, error) {
-	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return "", errors.New("invalid")
-	}
-	if port := u.Port(); port != "" {
-		value, err := strconv.Atoi(port)
-		if err != nil || value < 1 || value > 65535 {
-			return "", errors.New("invalid")
-		}
-	}
-	return u.Scheme + "://" + u.Host, nil
-}
 func parseProxy(p *string) (*string, error) {
 	if p == nil {
 		return nil, nil

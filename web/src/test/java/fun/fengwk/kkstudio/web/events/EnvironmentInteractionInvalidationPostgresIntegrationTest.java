@@ -48,8 +48,7 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
       jdbc.update(
           "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config) values (?, ?, ?,"
               + " encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
-              + " '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,"
-              + "\"lsp\":null,\"proxyUrl\":null}'::jsonb)",
+              + " '{\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb)",
           environmentId,
           ownerId,
           "notification-routing",

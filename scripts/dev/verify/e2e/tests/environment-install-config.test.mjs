@@ -90,8 +90,7 @@ test('environment card-config case exercises CAS persistence, version advance an
           || config == null
           || typeof config !== 'object'
           || Array.isArray(config)
-          || Object.keys(config).some((key) => !['studioUrl', 'bashExecutable', 'lsp', 'proxyUrl', 'localAgent'].includes(key))
-          || config.studioUrl !== 'http://127.0.0.1:18081'
+          || Object.keys(config).some((key) => !['bashExecutable', 'lsp', 'proxyUrl', 'localAgent'].includes(key))
           || (config.lsp != null && Object.values(config.lsp.servers).some((server) => !Array.isArray(server.extensions) || server.extensions.length === 0))
         ) {
           throw problemError(400, 'validation', 'environment daemonConfig is invalid', path)

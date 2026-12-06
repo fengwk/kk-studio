@@ -604,11 +604,7 @@ final class EnvironmentDaemonServerTestSupport {
 
     static EnvironmentConfigSnapshot configSnapshot(EnvironmentId environmentId, long version) {
       return new EnvironmentConfigSnapshot(
-          version,
-          DaemonConfiguration.newBuilder()
-              .setStudioUrl("https://studio.example.org")
-              .setBashExecutable("/bin/bash")
-              .build());
+          version, DaemonConfiguration.newBuilder().setBashExecutable("/bin/bash").build());
     }
 
     void updateSettings(long ttlSeconds, long cleanupIntervalSeconds) {

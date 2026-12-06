@@ -25,7 +25,6 @@ const card = testEnvironment({
   note: 'saved note',
   version: '7',
   daemonConfig: testDaemonConfig({
-    studioUrl: 'https://saved.example.com',
     bashExecutable: '/bin/bash',
     proxyUrl: 'http://127.0.0.1:7890',
     lsp: {
@@ -73,19 +72,15 @@ describe('EnvironmentConfigModal', () => {
     const user = userEvent.setup()
     const { created } = open()
     expect(screen.getByRole('dialog', { name: '新建环境' })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Studio 地址' })).toHaveValue(window.location.origin)
+    expect(screen.queryByRole('textbox', { name: 'Studio 地址' })).not.toBeInTheDocument()
     await user.type(screen.getByRole('textbox', { name: '环境名称' }), ' new-host ')
     await user.type(screen.getByRole('textbox', { name: '备注' }), '  my note  ')
-    const studio = screen.getByRole('textbox', { name: 'Studio 地址' })
-    await user.clear(studio)
-    await user.type(studio, 'https://studio.example.com/')
     await user.click(createButton())
     await waitFor(() =>
       expect(environmentService.createEnvironment).toHaveBeenCalledWith({
         name: 'new-host',
         note: 'my note',
         daemonConfig: {
-          studioUrl: 'https://studio.example.com',
           bashExecutable: null,
           lsp: null,
           proxyUrl: null,
@@ -104,7 +99,6 @@ describe('EnvironmentConfigModal', () => {
     expect(name).toBeDisabled()
     expect(name).toHaveValue('host-one')
     expect(screen.getByRole('textbox', { name: '备注' })).toHaveValue('saved note')
-    expect(screen.getByRole('textbox', { name: 'Studio 地址' })).toHaveValue('https://saved.example.com')
     expect(screen.getByRole('textbox', { name: 'Bash 可执行文件' })).toHaveValue('/bin/bash')
     expect(screen.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue('http://127.0.0.1:7890')
     expect(screen.getByRole('checkbox')).toBeChecked()
@@ -122,7 +116,6 @@ describe('EnvironmentConfigModal', () => {
         expectedVersion: '7',
         note: 'updated',
         daemonConfig: {
-          studioUrl: 'https://saved.example.com',
           bashExecutable: '/bin/bash',
           lsp: {
             servers: {
@@ -227,36 +220,27 @@ describe('EnvironmentConfigModal', () => {
       new ApiError('conflict', 409, 'version_conflict', undefined, undefined, 'card changed'),
     )
     open(card)
-    const studio = screen.getByRole('textbox', { name: 'Studio 地址' })
-    await user.clear(studio)
-    await user.type(studio, 'https://draft.example.com')
+    const proxy = screen.getByRole('textbox', { name: 'Daemon 代理' })
+    await user.clear(proxy)
+    await user.type(proxy, 'http://draft.example.com:8081')
     await user.click(saveButton())
     const conflict = await screen.findByRole('alertdialog', { name: '数据已发生变化' })
     expect(environmentService.getEnvironment).not.toHaveBeenCalled()
     vi.mocked(environmentService.getEnvironment).mockResolvedValue({ ...card, version: '12' })
     await user.click(within(conflict).getByRole('button', { name: '刷新' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    expect(screen.getByRole('textbox', { name: 'Studio 地址' })).toHaveValue('https://draft.example.com')
+    expect(screen.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue('http://draft.example.com:8081')
     await user.click(saveButton())
     await waitFor(() =>
       expect(vi.mocked(environmentService.updateEnvironment).mock.calls[1]![1].expectedVersion).toBe('12'),
     )
-    expect(vi.mocked(environmentService.updateEnvironment).mock.calls[1]![1].daemonConfig.studioUrl)
-      .toBe('https://draft.example.com')
+    expect(vi.mocked(environmentService.updateEnvironment).mock.calls[1]![1].daemonConfig.proxyUrl)
+      .toBe('http://draft.example.com:8081')
   })
 
-  it('validates studio address, proxy, LSP JSON and note before calling the API', async () => {
+  it('validates proxy, LSP JSON and note before calling the API', async () => {
     const user = userEvent.setup()
     open()
-    const studio = screen.getByRole('textbox', { name: 'Studio 地址' })
-    await user.clear(studio)
-    await user.type(studio, 'https://host/path')
-    await user.click(createButton())
-    expect(await screen.findByRole('alert')).toHaveTextContent('Studio 地址无效')
-    expect(environmentService.createEnvironment).not.toHaveBeenCalled()
-
-    await user.clear(studio)
-    await user.type(studio, 'https://valid.example.com')
     const proxy = screen.getByRole('textbox', { name: 'Daemon 代理' })
     await user.type(proxy, 'https://host:8080')
     await user.click(createButton())

@@ -527,18 +527,6 @@ export const environmentCatalog = {
     'en-US': 'e.g. Development workstation',
     'zh-CN': '例如：开发工作站',
   },
-  'ai.environment.form.studioUrl': {
-    'en-US': 'Studio address',
-    'zh-CN': 'Studio 地址',
-  },
-  'ai.environment.form.studioUrlPlaceholder': {
-    'en-US': 'https://studio.example.com',
-    'zh-CN': 'https://studio.example.com',
-  },
-  'ai.environment.form.studioUrlHelp': {
-    'en-US': 'HTTP(S) origin used by the Daemon to connect to this Studio; no path, query or credentials.',
-    'zh-CN': 'Daemon 连接此 Studio 使用的 HTTP(S) 源地址；不含路径、查询参数或凭据。',
-  },
   'ai.environment.form.bashExecutable': {
     'en-US': 'Bash executable',
     'zh-CN': 'Bash 可执行文件',
@@ -590,10 +578,6 @@ export const environmentCatalog = {
   'ai.environment.form.invalidNote': {
     'en-US': 'The note must be a single nonblank line of at most 512 characters, or empty.',
     'zh-CN': '备注必须为单行、最多 512 字符，或留空。',
-  },
-  'ai.environment.form.invalidStudioUrl': {
-    'en-US': 'Studio address is invalid: use an HTTP(S) origin without path, query or credentials.',
-    'zh-CN': 'Studio 地址无效：请填写 HTTP(S) 源地址，不含路径、查询参数或凭据。',
   },
   'ai.environment.form.invalidBash': {
     'en-US': 'Bash executable is invalid: it must be nonblank without control characters.',

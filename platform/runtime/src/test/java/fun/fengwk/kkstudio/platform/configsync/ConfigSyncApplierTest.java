@@ -120,7 +120,7 @@ class ConfigSyncApplierTest {
     ConfigSyncParser.ModelSpec model =
         new ConfigSyncParser.ModelSpec("portable-model", null, modelProperties);
     DaemonConfigDTO daemonConfig = new DaemonConfigDTO();
-    daemonConfig.setStudioUrl("https://studio.example.com");
+    daemonConfig.setProxyUrl("http://127.0.0.1:7890");
     ConfigSyncParser.EnvironmentSpec environment =
         new ConfigSyncParser.EnvironmentSpec("portable-env", "note", daemonConfig);
 

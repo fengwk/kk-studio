@@ -333,8 +333,6 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     String configJson =
         mapper.writeValueAsString(
             Map.of(
-                "studioUrl",
-                "https://studio.example.test",
                 "mcpServers",
                 Map.of(
                     "local", Map.of("type", "stdio", "command", "mcp-server"),

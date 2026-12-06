@@ -84,11 +84,7 @@ class DaemonConnectionSessionConfigLifecycleTest {
     fixture.configs.put(
         ENVIRONMENT_ID,
         new EnvironmentConfigSnapshot(
-            3L,
-            DaemonConfiguration.newBuilder()
-                .setStudioUrl("https://studio.example.org")
-                .setBashExecutable(" /opt/secret-token ")
-                .build()));
+            3L, DaemonConfiguration.newBuilder().setBashExecutable(" /opt/secret-token ").build()));
 
     try (ConfigLog log = new ConfigLog()) {
       fixture.server.environmentChanged(ENVIRONMENT_ID);

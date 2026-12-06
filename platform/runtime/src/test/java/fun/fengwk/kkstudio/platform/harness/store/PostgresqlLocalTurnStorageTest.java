@@ -531,7 +531,7 @@ class PostgresqlLocalTurnStorageTest {
     jdbc.update(
         """
         insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config)
-        values (?, ?, 'fixture', repeat('a', 64), '{"studioUrl":"https://studio.example.com"}'::jsonb)
+        values (?, ?, 'fixture', repeat('a', 64), '{}'::jsonb)
         """,
         env.value(),
         owner);

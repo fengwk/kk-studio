@@ -250,9 +250,9 @@ func (r *Runtime) bindEnvironmentHooks(environmentConfig *EnvironmentConfigRunti
 	)
 }
 
-// endpointsChanged reports whether a configuration swap changes the control connection target.
+// endpointsChanged reports whether a configuration swap changes the proxy used by the control connection.
 func endpointsChanged(previous, next config.DaemonConfig) bool {
-	return previous.GatewayURL != next.GatewayURL || !sameOptionalString(previous.ProxyURL, next.ProxyURL)
+	return !sameOptionalString(previous.ProxyURL, next.ProxyURL)
 }
 
 // ShutdownFailures returns the shutdown release and diagnostic failures recorded by this runtime.

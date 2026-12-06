@@ -94,12 +94,12 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
         OWNER_ID);
     // Environment rows require an owning account just like production rows.
     jdbcTemplate.update(
-        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config, version) values (?, ?, 'dev', encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
+        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config, version) values (?, ?, 'dev', encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{}'::jsonb, 0)",
         DEV.value(),
         OWNER_ID,
         DEV_TOKEN);
     jdbcTemplate.update(
-        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config, version) values (?, ?, 'prod', encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
+        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config, version) values (?, ?, 'prod', encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{}'::jsonb, 0)",
         PROD.value(),
         OWNER_ID,
         PROD_TOKEN);
