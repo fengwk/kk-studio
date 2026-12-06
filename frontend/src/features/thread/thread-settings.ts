@@ -17,7 +17,6 @@ import type {
 export interface BranchDraft {
   agentName: string
   execution: HarnessExecutionSelectionDTO
-  environmentName: string | null
   yoloEnabled: boolean
 }
 
@@ -33,7 +32,6 @@ export function branchDraftFromBranchSettings(
   return {
     agentName: settings.agentName,
     execution: settings.execution,
-    environmentName: null,
     yoloEnabled,
   }
 }
@@ -41,7 +39,6 @@ export function branchDraftFromBranchSettings(
 export function branchDraftsEqual(left: BranchDraft, right: BranchDraft): boolean {
   return left.agentName === right.agentName
     && isSameExecution(left.execution, right.execution)
-    && left.environmentName === right.environmentName
     && left.yoloEnabled === right.yoloEnabled
 }
 

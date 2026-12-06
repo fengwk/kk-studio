@@ -11,7 +11,7 @@ import type { StorageService } from '@/shared/api/storage-service'
 import { removeStoredUnknownUpload } from '@/features/thread/composer/composer-draft'
 
 export interface UploadRegistryOptions {
-  service: StorageService
+  service?: StorageService
   scope?: string
   parts?: ComposerPart[]
   onError?: (error: AttachmentUploadError) => void
@@ -35,7 +35,7 @@ export function useUploadRegistry({ service, scope, parts, onError }: UploadRegi
     onErrorRef.current = onError
   }, [onError])
 
-  const [uploads, setUploads] = useState<AttachmentUpload[]>(() => unknownUploadsAsRecords(scope))
+  const [uploads, setUploads] = useState<AttachmentUpload[]>(() => service ? unknownUploadsAsRecords(scope) : [])
   const uploadsRef = useRef<AttachmentUpload[]>(uploads)
   const filesRef = useRef(new Map<string, File>())
   const previewUrlsRef = useRef(new Map<string, string>())
@@ -67,11 +67,11 @@ export function useUploadRegistry({ service, scope, parts, onError }: UploadRegi
       for (const localId of previewUrlsRef.current.keys()) {
         revokePreviewUrl(localId, previewUrlsRef.current)
       }
-      const fresh = unknownUploadsAsRecords(scope)
+      const fresh = service ? unknownUploadsAsRecords(scope) : []
       setUploads(fresh)
       uploadsRef.current = fresh
     }
-  }, [scope])
+  }, [scope, service])
 
   const updateUploads = useCallback(
     (updater: (current: AttachmentUpload[]) => AttachmentUpload[]) => {
@@ -120,10 +120,10 @@ export function useUploadRegistry({ service, scope, parts, onError }: UploadRegi
       }
       // 已随消息进入提交/发送管道的句柄已被引用，绝不调用 deleteUpload
       const uploadId = record.uploadId
-      if (uploadId && !record.detached) {
+      if (service && uploadId && !record.detached) {
         void service.deleteUpload(uploadId).catch(() => undefined)
       }
-      if (scope) {
+      if (service && scope) {
         removeStoredUnknownUpload(scope, localId)
       }
       dropUpload(localId)
@@ -148,7 +148,7 @@ export function useUploadRegistry({ service, scope, parts, onError }: UploadRegi
         revokePreviewUrl(localId, previewUrlsRef.current)
       }
       for (const upload of uploadsRef.current) {
-        if (upload.uploadId && upload.status === 'ready' && !upload.detached) {
+        if (service && upload.uploadId && upload.status === 'ready' && !upload.detached) {
           // 若草稿仍持有该 uploadId，保留至服务端 TTL 作为补偿，不破坏草稿恢复契约
           const isReferencedInDraft = partsRef.current && uploadOccurrence(upload, partsRef.current) > 0
           if (!isReferencedInDraft) {

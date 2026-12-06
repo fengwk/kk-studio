@@ -13,8 +13,8 @@ import type {
 /**
  * 390 宽 Composer 控件行回归基座：`?locale=zh-CN|en-US`。
  *
- * 模型名、variant 后缀与环境名取 R2-9 截图同一组真实值（`gpt-mock-large (default)`
- * 与 `dev-workstation`），用来验证窄屏下两者都保留可辨认的前缀。
+ * 模型名与 variant 后缀使用 R2-9 截图中的真实值（`gpt-mock-large (default)`），
+ * 用来验证窄屏下模型仍保留可辨认的前缀。
  * 页面只铺满视口，不加额外内边距，使 Composer 的行宽与真实 Thread 面板一致。
  */
 const params = new URLSearchParams(window.location.search)
@@ -22,7 +22,6 @@ const locale: AppLocale = params.get('locale') === 'en-US' ? 'en-US' : 'zh-CN'
 setLocale(locale)
 
 const MODEL_NAME = 'gpt-mock-large'
-const ENVIRONMENT_NAME = 'dev-workstation'
 
 const MODELS: readonly ThreadComposerModelOption[] = [
   {
@@ -43,7 +42,6 @@ export function ComposerControlsHarnessApp() {
     modelName: MODEL_NAME,
     variant: 'default',
   })
-  const [environmentName, setEnvironmentName] = useState<string | null>(ENVIRONMENT_NAME)
   const [yoloEnabled, setYoloEnabled] = useState(false)
 
   return (
@@ -60,11 +58,8 @@ export function ComposerControlsHarnessApp() {
           modelSelection: model,
           models: MODELS,
           yoloEnabled,
-          environmentName,
-          environments: [{ name: ENVIRONMENT_NAME }, { name: 'python-dev' }],
           onModelChange: setModel,
           onYoloChange: setYoloEnabled,
-          onEnvironmentChange: setEnvironmentName,
         }}
       />
     </div>

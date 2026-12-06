@@ -4,7 +4,7 @@ import type { SelectableItem } from '@/features/thread/runtime/thread-panel/comp
 import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
 
 /**
- * 底栏的 anchored menu：permission/environment/model 的单级列表，model 附带搜索框，
+ * 底栏的 anchored menu：permission/model 的单级列表，model 附带搜索框，
  * variant 是 model 的第二级（带返回按钮）。
  *
  * 纯展示：键盘游标、查询与选中结果都由 {@link useComposerControlMenu} 持有；
@@ -18,7 +18,6 @@ export function ComposerControlMenuPanel({
   listLabel,
   backLabel,
   search,
-  hint,
   currentOf,
   listRef,
   searchRef,
@@ -35,7 +34,6 @@ export function ComposerControlMenuPanel({
   listLabel: string
   backLabel: string | null
   search: { label: string; placeholder: string } | null
-  hint: string | null
   currentOf: (itemId: string) => boolean
   listRef: RefObject<HTMLUListElement | null>
   searchRef: RefObject<HTMLInputElement | null>
@@ -49,7 +47,7 @@ export function ComposerControlMenuPanel({
     <div
       className={[
         'thread-composer-menu',
-        menu === 'permission' ? 'permission' : menu === 'environment' ? 'environment' : 'model',
+        menu === 'permission' ? 'permission' : 'model',
       ].join(' ')}
     >
       {backLabel == null ? null : (
@@ -104,9 +102,6 @@ export function ComposerControlMenuPanel({
           )
         })}
       </ul>
-      {hint == null ? null : (
-        <p className="thread-composer-menu-hint" role="status">{hint}</p>
-      )}
     </div>
   )
 }

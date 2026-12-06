@@ -1,4 +1,4 @@
-/* Thread Composer 控件条：模型/环境/权限下拉与状态。 */
+/* Thread Composer 控件条：模型/权限下拉与状态。 */
 .thread-composer-controls {
   position: relative;
   min-width: 0;
@@ -64,10 +64,6 @@
   flex: 0 0 13px;
 }
 
-.thread-composer-environment-control {
-  max-width: min(100%, 200px);
-}
-
 .thread-composer-settings-status {
   flex: 0 0 auto;
   padding: 0 6px;
@@ -102,8 +98,7 @@
   overflow: hidden;
 }
 
-.thread-composer-menu.permission,
-.thread-composer-menu.environment {
+.thread-composer-menu.permission {
   left: 0;
 }
 
@@ -183,23 +178,10 @@
   color: currentColor;
 }
 
-.thread-composer-menu-hint {
-  margin: 0;
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.4;
-}
-
 @container (max-width: 520px) {
-  /* 模型名较长，先多让出一些空间，避免环境名缩成一两个字符。 */
+  /* 模型名较长时为权限控件留出空间。 */
   .thread-composer-controls-left {
     flex: 0 1 auto;
-  }
-
-  .thread-composer-environment-control {
-    min-width: calc(var(--space-8) + var(--space-4));
   }
 
   .thread-composer-controls-right {
@@ -218,9 +200,5 @@
 
   .thread-composer-control {
     padding-inline: var(--space-1);
-  }
-
-  .thread-composer-environment-control {
-    min-width: calc(2 * var(--space-8));
   }
 }

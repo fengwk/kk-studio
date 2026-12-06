@@ -53,7 +53,6 @@ export function ComposerHarnessApp() {
 
   const [yoloEnabled, setYoloEnabled] = useState(false)
   const [model, setModel] = useState<ThreadComposerModelSelection>({ modelName: 'MiniMax-M2.7', variant: 'default' })
-  const [environmentName, setEnvironmentName] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [lastCommand, setLastCommand] = useState<string | null>(null)
   const [submitPayloads, setSubmitPayloads] = useState<string[]>([])
@@ -110,11 +109,8 @@ export function ComposerHarnessApp() {
     modelSelection: model,
     models: INITIAL_MODELS,
     yoloEnabled,
-    environmentName,
-    environments: [{ name: 'node-dev' }, { name: 'python-dev' }],
     onModelChange: setModel,
     onYoloChange: setYoloEnabled,
-    onEnvironmentChange: setEnvironmentName,
   }
 
   useEffect(() => {

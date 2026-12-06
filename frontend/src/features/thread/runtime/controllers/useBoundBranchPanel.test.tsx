@@ -319,7 +319,6 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.draft).toEqual({
       agentName: 'coder',
       execution: createBuiltinExecution('GPT-5', 'v2'),
-      environmentName: null,
       yoloEnabled: false,
     })
     expect(result.current.effectiveBase?.agentName).toBe('assistant')
@@ -697,7 +696,6 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.draft).toEqual({
       agentName: 'assistant2',
       execution: createBuiltinExecution('Claude', 'v1'),
-      environmentName: null,
       yoloEnabled: true,
     })
     expect(result.current.dirty).toBe(false)
@@ -765,7 +763,6 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.draft).toEqual({
       agentName: 'assistant2',
       execution: createBuiltinExecution('Claude', 'v1'),
-      environmentName: null,
       yoloEnabled: true,
     })
     expect(result.current.dirty).toBe(false)
@@ -931,7 +928,6 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.draft).toEqual({
       agentName: 'fresh',
       execution: createBuiltinExecution('MiniMax', 'default'),
-      environmentName: null,
       yoloEnabled: true,
     })
     expect(result.current.dirty).toBe(false)

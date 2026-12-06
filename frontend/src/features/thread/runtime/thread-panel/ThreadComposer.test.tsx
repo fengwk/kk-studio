@@ -334,11 +334,8 @@ describe('ThreadComposer and commands', () => {
             },
           ],
           yoloEnabled: false,
-          environmentName: null,
-          environments: [],
           onModelChange: vi.fn(),
           onYoloChange: vi.fn(),
-          onEnvironmentChange: vi.fn(),
         }}
       />,
     )
@@ -386,11 +383,8 @@ describe('ThreadComposer and commands', () => {
             },
           ],
           yoloEnabled: false,
-          environmentName: null,
-          environments: [],
           onModelChange,
           onYoloChange,
-          onEnvironmentChange: vi.fn(),
         }}
       />,
     )
@@ -436,11 +430,8 @@ describe('ThreadComposer and commands', () => {
             },
           ],
           yoloEnabled: false,
-          environmentName: null,
-          environments: [],
           onModelChange: vi.fn(),
           onYoloChange: vi.fn(),
-          onEnvironmentChange: vi.fn(),
         }}
       />,
     )
@@ -567,6 +558,7 @@ describe('ThreadComposer and commands', () => {
     it('does not re-restore duplicate items when parts change', () => {
       // 测试意图：验证当输入框 parts 频繁变化时，不会重复从 scope 恢复导致 Strip 出现重复附件
       const scope = 'scope-dedup-check'
+      const { service } = fakeStorage()
       storeUnknownUploads(scope, [
         {
           localId: 'loc-single',
@@ -587,6 +579,7 @@ describe('ThreadComposer and commands', () => {
           onSubmit={vi.fn()}
           onCommand={vi.fn()}
           scope={scope}
+          storageService={service}
         />,
       )
 
@@ -605,6 +598,7 @@ describe('ThreadComposer and commands', () => {
           onSubmit={vi.fn()}
           onCommand={vi.fn()}
           scope={scope}
+          storageService={service}
         />,
       )
 
@@ -1126,11 +1120,8 @@ describe('ThreadComposer interactions', () => {
       modelSelection: { modelName: 'MiniMax', variant: 'default' },
       models: [{ type: 'MODEL', name: 'MiniMax', config: { defaultVariant: 'default', variants: [{ id: 'default' }] } }],
       yoloEnabled: false,
-      environmentName: null,
-      environments: [],
       onModelChange: vi.fn(),
       onYoloChange: vi.fn(),
-      onEnvironmentChange: vi.fn(),
     }
     render(<InteractionComposer focusOnEscape settings={dummySettings} onSubmit={vi.fn()} onCommand={vi.fn()} />)
     const editor = screen.getByLabelText('给 AI 发送消息')
@@ -1329,11 +1320,8 @@ const MODEL_SETTINGS: ThreadComposerSettingsInput = {
     },
   ],
   yoloEnabled: false,
-  environmentName: null,
-  environments: [],
   onModelChange: vi.fn(),
   onYoloChange: vi.fn(),
-  onEnvironmentChange: vi.fn(),
 }
 
 /** 受控 Harness：把 parts 状态回显到 DOM，便于精确断言草稿内容。 */

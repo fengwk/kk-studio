@@ -22,10 +22,6 @@ export interface ThreadComposerModelOption {
   } | null
 }
 
-interface ThreadComposerEnvironmentOption {
-  name: string
-}
-
 /**
  * 设置选择的状态：draft=本地草稿，将随下一条消息一起生效；pending=已提交，等待安全点生效；
  * null=无需要展示的差异（已生效或未编辑）。applied 不做常驻提示。
@@ -39,15 +35,9 @@ export interface ThreadComposerSettingsInput {
   showPermission?: boolean
   showModel?: boolean
   showImageTiers?: boolean
-  environmentName: string | null
-  defaultEnvironmentLabel?: string
-  environments: readonly ThreadComposerEnvironmentOption[]
   status?: ThreadComposerSettingsStatus
-  /** 执行根有正在运行的子代理时的环境切换提示；由宿主按执行树决定，不在 Composer 内推断。 */
-  environmentSwitchNotice?: string | null
   onModelChange: (model: ThreadComposerModelSelection) => void
   onYoloChange: (enabled: boolean) => void
-  onEnvironmentChange: (environmentName: string | null) => void
 }
 
-export type ThreadComposerControlMenu = 'permission' | 'environment' | 'model' | 'variant' | null
+export type ThreadComposerControlMenu = 'permission' | 'model' | 'variant' | null

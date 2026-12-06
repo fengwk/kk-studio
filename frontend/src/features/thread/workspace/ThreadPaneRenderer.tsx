@@ -349,12 +349,9 @@ function RootPane({
                     showModel: canPickModel,
                     showPermission: canToggleYolo,
                     showImageTiers: canChooseImageTier,
-                    environmentName: draft.environmentName,
-                    environments,
                     yoloEnabled: draft.yoloEnabled,
                     status: settingsStatus,
                     onModelChange: selectModel,
-                    onEnvironmentChange: () => {},
                     onYoloChange: setYoloEnabled,
                   },
                 }} />}

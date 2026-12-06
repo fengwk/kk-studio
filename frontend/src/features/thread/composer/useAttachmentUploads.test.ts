@@ -2,10 +2,11 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/shared/api/client'
 import type { StorageUploadDTO } from '@/shared/api/generated/contracts'
-import type { StorageService } from '@/shared/api/storage-service'
+import { storageService, type StorageService } from '@/shared/api/storage-service'
 import { createAttachmentPart, partsToMessageContents } from '@/features/thread/composer/composer-parts'
 import { resolveSubmissionPayload } from '@/features/thread/runtime/thread-panel/composer-submission'
 import { TempFileError } from '@/platform/mux/tempFile'
+import { translate } from '@/shared/i18n'
 import { loadUnknownUploads, persistPendingUnknownUpload } from '@/features/thread/composer/composer-draft'
 import { createWorkerHasher } from '@/shared/lib/upload-file'
 import type { TempAttachmentUpload } from '@/platform/mux/temp-attachments'
@@ -102,6 +103,47 @@ describe('Attachment uploads lifecycle & safety', () => {
     expect(partsToMessageContents(resolveSubmissionPayload(parts, result.current.uploads))).toEqual([
       { type: 'TEMP_ATTACHMENT', receiptId },
     ])
+  })
+
+  it('creates the Temp preview from the uploaded original and revokes it on removal or unmount', async () => {
+    const source = new File(['original bytes'], 'preview.png', { type: 'image/png' })
+    const upload = vi.fn<TempAttachmentUpload>().mockResolvedValue('temp-receipt')
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValueOnce('blob:removed').mockReturnValueOnce('blob:unmounted')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    const { result, unmount } = renderHook(() => useAttachmentUploads({ tempUpload: upload }))
+
+    let localId = ''
+    await act(async () => { localId = result.current.addFiles([source])[0]!.localId })
+    expect(result.current.uploads[0]).toMatchObject({ previewUrl: 'blob:removed', status: 'ready' })
+    expect(create).toHaveBeenCalledExactlyOnceWith(source)
+    expect(upload.mock.calls[0]?.[1]).toBe(source)
+    act(() => result.current.releaseUpload(localId))
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:removed')
+
+    await act(async () => { result.current.addFiles([source]) })
+    unmount()
+    expect(revoke.mock.calls).toEqual([['blob:removed'], ['blob:unmounted']])
+  })
+
+  it.each([undefined, null])('blocks unplaced uploads without reserving shared storage (Temp: %s)', async (tempUpload) => {
+    const reserve = vi.spyOn(storageService, 'reserveUpload').mockRejectedValue(new Error('unexpected storage upload'))
+    const onError = vi.fn()
+    const scope = 'session-scope'
+    persistPendingUnknownUpload(scope, {
+      localId: 'previous-local', uploadId: 'previous-upload', filename: 'old.txt',
+      mediaType: 'text/plain', sizeBytes: 1, sha256: 'old-hash',
+    })
+    const { result } = renderHook(() => useAttachmentUploads({ tempUpload, scope, onError }))
+
+    await act(async () => {
+      expect(result.current.addFiles([new File(['new'], 'new.txt', { type: 'text/plain' })])).toEqual([])
+      await result.current.retryComplete('previous-local')
+    })
+    expect(result.current.uploads).toEqual([])
+    expect(reserve).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({
+      filename: 'new.txt', reason: translate('ai.runtime.composer.uploadPlacementUnavailable'),
+    }))
   })
 
   it('persists the same original image dimensions in its reservation and unknown-upload identity', async () => {

@@ -52,7 +52,8 @@ export interface ThreadPanelMainView {
  * 因此不会挂载草稿、上传与人工执行 Hook。
  */
 export interface ThreadPanelComposerInput {
-  tempUpload?: TempAttachmentUpload | null
+  /** 只允许会话的 Temp 上传；缺少放置时为 null。 */
+  tempUpload: TempAttachmentUpload | null
   parts: ComposerPart[]
   pending: boolean
   disabled: boolean

@@ -30,6 +30,29 @@ test.describe('Temp Composer uploads', () => {
     await expect(attachment.locator('.attachment-reference-progress')).toHaveCount(0)
   })
 
+  test('opens a Temp image thumbnail at its original resolution in the lightbox', async ({ page }) => {
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'preview.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="teal"/></svg>'),
+    })
+
+    const preview = page.getByRole('button', { name: 'Preview preview.svg' })
+    const thumbnail = preview.locator('img')
+    await expect(thumbnail).toBeVisible()
+    await expect(thumbnail).toHaveJSProperty('naturalWidth', 800)
+    const url = await thumbnail.getAttribute('src')
+    expect(url).toMatch(/^blob:/)
+
+    await preview.click()
+    const dialog = page.getByRole('dialog', { name: 'Preview preview.svg' })
+    await expect(dialog.locator('img')).toHaveAttribute('src', url!)
+    await expect(dialog.locator('img')).toHaveJSProperty('naturalWidth', 800)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(preview).toBeFocused()
+  })
+
   test('renders the offline TempFileError status', async ({ page }) => {
     await page.locator('input[type="file"]').setInputFiles(textFile('offline.txt'))
 

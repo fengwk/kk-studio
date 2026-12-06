@@ -5,8 +5,8 @@ import { expect, test, type Locator, type Page } from './fixture'
 /**
  * Review 第 2 轮第 2 项回归：390 宽 Composer 控件行的截断优先级。
  *
- * 要求模型与环境在空间不足时仍保留可辨认前缀；
- * 1440 宽不得回退。断言只依赖可访问名、真实几何与计算样式，不读实现内部类名状态。
+ * Environment 由会话 placement 固定，不在 Composer 提供选择入口；控件行仍需保证窄屏模型可辨认、宽屏模型完整显示。
+ * 断言只依赖可访问名、真实几何与计算样式，不读实现内部类名状态。
  */
 const HARNESS_URL = '/browser-tests/composer-controls-harness.html'
 const SHOTS_DIR = process.env.KK_COMPOSER_CONTROLS_SHOTS_DIR
@@ -14,15 +14,14 @@ const SHOTS_DIR = process.env.KK_COMPOSER_CONTROLS_SHOTS_DIR
 const LOCALES = ['zh-CN', 'en-US'] as const
 type Locale = (typeof LOCALES)[number]
 
-/** 触发按钮的可访问名，来自 ai.runtime.composer.{environment,modelVariant}。 */
+/** 触发按钮的可访问名；Environment 名仅用于确认该选择器不存在。 */
 const CONTROL_LABEL: Record<Locale, { environment: string; model: string; permission: string; permissionValue: string }> = {
   'zh-CN': { environment: '环境', model: '模型与预设', permission: '权限模式', permissionValue: '默认' },
   'en-US': { environment: 'Environment', model: 'Model and Variant', permission: 'Permission mode', permissionValue: 'Default' },
 }
 
-/** 与 R2-9 证据同一组真实选择：模型名带 variant 后缀，环境名保持 dev-workstation。 */
+/** 回归中使用的模型选择：名称带 Variant 后缀。 */
 const MODEL_LABEL = 'gpt-mock-large (default)'
-const ENVIRONMENT_LABEL = 'dev-workstation'
 /** 模型名必须保留的可辨认前缀（英文、中文界面同为模型名的开头 4 个字符）。 */
 const RECOGNIZABLE_PREFIX = 'gpt-'
 
@@ -46,17 +45,15 @@ interface Rect {
 
 async function openHarness(page: Page, locale: Locale): Promise<{
   row: Locator
-  environment: Locator
   model: Locator
 }> {
   await page.goto(`${HARNESS_URL}?locale=${locale}`)
   const row = page.locator('.thread-composer-controls')
-  const environment = page.getByRole('button', { name: CONTROL_LABEL[locale].environment, exact: true })
   const model = page.getByRole('button', { name: CONTROL_LABEL[locale].model, exact: true })
   await expect(row).toBeVisible()
-  await expect(environment).toBeVisible()
+  await expect(page.getByRole('button', { name: CONTROL_LABEL[locale].environment, exact: true })).toHaveCount(0)
   await expect(model).toBeVisible()
-  return { row, environment, model }
+  return { row, model }
 }
 
 /** 控件内的标签 span：省略号裁切就发生在这一层。 */
@@ -133,29 +130,20 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 }
 
 for (const locale of LOCALES) {
-  test(`390 宽控件行保留可辨认的环境名和模型名 (${locale})`, async ({
+  test(`390 宽控件行不提供 Environment 选择且保留可辨认模型名 (${locale})`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
-    const { row, environment, model } = await openHarness(page, locale)
+    const { row, model } = await openHarness(page, locale)
 
-    const environmentLabel = await readLabel(environment)
     const modelLabel = await readLabel(model)
-
-    // 放不下才省略。不同系统的字体宽度可能让某个标签恰好完整显示。
-    expectEllipsisStyle(environmentLabel, '环境标签')
     expectEllipsisStyle(modelLabel, '模型标签')
-
-    await expectPrefixVisible(environment, ENVIRONMENT_LABEL.slice(0, 8))
     await expectPrefixVisible(model, RECOGNIZABLE_PREFIX)
     const { permission, permissionValue } = CONTROL_LABEL[locale]
     const permissionControl = row.getByRole('button', { name: permission, exact: true })
     expectWhole(await readLabel(permissionControl), permissionValue, '权限模式')
     const modelRect = await rectOf(model)
-    const environmentRect = await rectOf(environment)
-    expect(environmentRect.x + environmentRect.width).toBeLessThanOrEqual(modelRect.x + 0.5)
     await expect(model).toHaveAttribute('title', MODEL_LABEL)
-    await expect(environment).toHaveAttribute('title', ENVIRONMENT_LABEL)
 
     // 控件不越出控件行，行内不折行；页面无横向溢出。
     const rowRect = await rectOf(row)
@@ -164,19 +152,14 @@ for (const locale of LOCALES) {
     await expectNoHorizontalOverflow(page)
   })
 
-  test(`1440 宽控件行不回退：模型与环境完整显示且分列两端 (${locale})`, async ({ page }) => {
+  test(`1440 宽控件行不回退：模型完整显示并贴住右端 (${locale})`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
-    const { row, environment, model } = await openHarness(page, locale)
+    const { row, model } = await openHarness(page, locale)
 
-    const environmentLabel = await readLabel(environment)
-    const modelLabel = await readLabel(model)
-    expectWhole(environmentLabel, ENVIRONMENT_LABEL, '1440 宽环境标签')
-    expectWhole(modelLabel, MODEL_LABEL, '1440 宽模型标签')
+    expectWhole(await readLabel(model), MODEL_LABEL, '1440 宽模型标签')
 
     const rowRect = await rectOf(row)
-    const environmentRect = await rectOf(environment)
     const modelRect = await rectOf(model)
-    expect(environmentRect.x, '环境仍排在模型左侧').toBeLessThan(modelRect.x)
     expect(
       rowRect.x + rowRect.width - (modelRect.x + modelRect.width),
       '模型仍贴住控件行右端',

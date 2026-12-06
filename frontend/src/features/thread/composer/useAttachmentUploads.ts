@@ -14,8 +14,9 @@ import type { TempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import { TempFileError } from '@/platform/mux/tempFile'
 import { useUploadPipeline } from '@/features/thread/composer/useUploadPipeline'
 import { useUploadRegistry } from '@/features/thread/composer/useUploadRegistry'
-import { storageService, type StorageService } from '@/shared/api/storage-service'
-import { createWorkerHasher, mediaKindOf, validateUploadFile, type HashFile } from '@/shared/lib/upload-file'
+import type { StorageService } from '@/shared/api/storage-service'
+import { useI18n } from '@/shared/i18n'
+import { createWorkerHasher, validateUploadFile, type HashFile } from '@/shared/lib/upload-file'
 
 export type {
   AttachmentUpload,
@@ -44,7 +45,10 @@ export function useAttachmentUploads(options?: {
   modelName?: string
   tempUpload?: TempAttachmentUpload | null
 }) {
-  const service = options?.storageService ?? storageService
+  const { t } = useI18n()
+  const tempUpload = options?.tempUpload
+  // Shared storage is explicit opt-in; a missing session placement never enables it.
+  const service = tempUpload === undefined ? options?.storageService : undefined
   const hashFile = options?.hashFile ?? defaultHashFile
   const registry = useUploadRegistry({
     service,
@@ -68,7 +72,6 @@ export function useAttachmentUploads(options?: {
     updateUploads,
   } = registry
 
-  const tempUpload = options?.tempUpload
   const runTemp = useCallback(async (record: AttachmentUpload, file: File, retry: boolean) => {
     if (!tempUpload) return
     const { localId } = record
@@ -115,8 +118,9 @@ export function useAttachmentUploads(options?: {
       const fresh: AttachmentUpload[] = []
       for (const file of files) {
         const localId = createPartId()
-        const validationError = tempUpload === null ? 'No Environment placement' : tempUpload
-          ? (file.size > 2 ** 31 ? 'QUOTA_EXCEEDED' : null) : validateUploadFile(file)
+        const validationError = tempUpload
+          ? (file.size > 2 ** 31 ? 'QUOTA_EXCEEDED' : null)
+          : service ? validateUploadFile(file) : t('ai.runtime.composer.uploadPlacementUnavailable')
         if (validationError) {
           registry.onErrorRef.current?.({
             filename: file.name,
@@ -125,7 +129,7 @@ export function useAttachmentUploads(options?: {
           })
           continue
         }
-        const previewUrl = mediaKindOf(file.type) === 'video' ? createPreviewUrl(file) : null
+        const previewUrl = createPreviewUrl(file)
         if (previewUrl) {
           previewUrlsRef.current.set(localId, previewUrl)
         }
@@ -168,6 +172,8 @@ export function useAttachmentUploads(options?: {
       registry.onErrorRef,
       runPipeline,
       runTemp,
+      service,
+      t,
       tempUpload,
       updateUploads,
     ],

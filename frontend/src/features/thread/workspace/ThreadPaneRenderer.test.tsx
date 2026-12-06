@@ -198,6 +198,17 @@ describe('ThreadPaneRenderer', () => {
     expect(screen.queryByRole('button', { name: '从此处新建会话' })).toBeNull()
   })
 
+  it('reports unavailable attachment uploads when the session has no placement', async () => {
+    const user = userEvent.setup()
+    const { container } = renderThreadPane()
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    await user.upload(input, new File(['original'], 'photo.png', { type: 'image/png' }))
+
+    expect(await screen.findByText('photo.png 上传失败：会话的 Environment 暂不可上传附件')).toBeVisible()
+    expect(screen.queryByRole('list', { name: '附件' })).toBeNull()
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/storage/uploads'))).toBe(false)
+  })
+
   it('keeps the stored Thread draft when the user browses sent messages with ArrowUp', async () => {
     // 浏览历史只改变编辑区显示；刷新后应恢复的是用户自己写的草稿，而不是召回的旧消息。
     await saveThreadDraftParts('u-test', THREAD, [createTextPart('my unsent draft')], [])
