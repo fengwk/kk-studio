@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provide
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,11 +31,13 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncInventoryDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncItem;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
+import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 测试意图：锁定应用服务编排——inventory/export 在单一只读快照上构图与展开依赖；import 把解析、计划与事务写入串起来，并保证
@@ -225,6 +228,96 @@ class ConfigSyncServiceTest {
         DomainException.class, () -> service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request));
     verify(snapshotReader, never()).read(any());
     verify(applier, never()).apply(any(), any());
+  }
+
+  // An archived Environment still owns its name; keeping it must not write or revive it.
+  @Test
+  void archivedEnvironmentRequiresExactConflictConfirmation() {
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
+        .thenReturn(
+            new ConfigSyncSnapshot(
+                List.of(), List.of(), List.of(), List.of(), Set.of("archived"), List.of()));
+    ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
+    request.setYaml(
+        """
+        format: kk-studio-user-config-v1
+        environments:
+          - name: archived
+            daemonConfig: {studioUrl: 'https://studio.example.com'}
+        """);
+    request.setKeepExisting(true);
+
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () -> service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request));
+    assertEquals("review the current conflicts before importing", error.getMessage());
+
+    request.setConfirmedConflicts(
+        List.of(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "archived")));
+    var result = service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request);
+
+    assertEquals(List.of(), result.getImported());
+    assertEquals(
+        List.of(
+            new ConfigSyncSkipped(
+                ConfigSyncKind.ENVIRONMENTS, "archived", "existing configuration kept")),
+        result.getSkipped());
+    verify(applier, never()).apply(any(), any());
+  }
+
+  // Only the Environment with an MCP server is listed as needing credential setup.
+  @Test
+  void checkImportReportsEnvironmentCredentialsOnlyForMcpServers() {
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(emptySnapshot());
+    ConfigSyncImportCheckRequestDTO request = new ConfigSyncImportCheckRequestDTO();
+    request.setYaml(ConfigSyncFixtures.resourceYaml("environment-credentials.yaml"));
+
+    var result = service.checkImport(ConfigSyncFixtures.OWNER_USER_ID, request);
+
+    var withMcp = new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "with-mcp");
+    assertEquals(
+        List.of(withMcp, new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "plain")),
+        result.getCreated());
+    assertEquals(List.of(withMcp), result.getCredentialsRequired());
+    verify(applier, never()).apply(any(), any());
+  }
+
+  // An uninstalled plugin requires partial import consent even when there are no name conflicts.
+  @Test
+  void skippedPluginRequiresPartialImportConsent() {
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(emptySnapshot());
+    ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
+    request.setYaml(
+        """
+        format: kk-studio-user-config-v1
+        plugins:
+          - pluginId: not-installed
+            valuesJson: '{}'
+        """);
+
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () -> service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request));
+    assertEquals("partial import requires explicit confirmation", error.getMessage());
+    verify(applier, never()).apply(any(), any());
+  }
+
+  // Apply-time conflicts must reach the caller rather than being rewritten as validation errors.
+  @Test
+  void downstreamConflictIsPreserved() {
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(emptySnapshot());
+    DomainException conflict = DomainException.conflict("NAME_ALREADY_EXISTS", "name now exists");
+    doThrow(conflict).when(applier).apply(any(), any());
+    ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
+    request.setYaml(ConfigSyncFixtures.providerAndModelYaml());
+
+    assertSame(
+        conflict,
+        assertThrows(
+            DomainException.class,
+            () -> service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request)));
   }
 
   @Test
