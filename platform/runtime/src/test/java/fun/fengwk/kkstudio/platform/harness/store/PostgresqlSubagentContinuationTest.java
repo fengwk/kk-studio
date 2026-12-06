@@ -128,10 +128,13 @@ class PostgresqlSubagentContinuationTest {
         null,
         ignored -> {},
         AcceptancePreflight.IDENTITY);
+    ThreadState root = snapshot(parentThreadId).thread();
     AcceptedCommands parent =
         runtime.acceptCommands(
             new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(parentThreadId), List.of(prompt("parent task"))),
+                new AcceptCommandsTarget.Thread(
+                    parentThreadId, root.headEntryId(), root.nextCommandSequence()),
+                List.of(prompt("parent task"))),
             AcceptancePreflight.IDENTITY);
     processNext(parent.thread().id());
     finishModel(parent.thread().id(), "parent final");

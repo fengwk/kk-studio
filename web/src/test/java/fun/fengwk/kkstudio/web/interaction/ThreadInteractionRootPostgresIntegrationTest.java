@@ -501,12 +501,17 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertEquals(DomainErrorCode.CONFLICT, conflict.code());
     assertEquals(HarnessConflictReason.APPROVAL_DECISION_MISMATCH.name(), conflict.reason());
 
+    // 审批不会改写 C 的直接派发边界；撤权止动前，Join 仍以 A 为父。
+    assertEquals(tree.a(), joinParentOf(tree.c()));
+
     // 即使是精确重放，撤权后也不得返回已持久化的审批回执。
     var successor =
         accounts.create(
             "interaction-space-owner", "interaction-space-owner-password", StudioRole.USER);
     chatSpaces.putMember(PRINCIPAL.userId(), workspaceId, successor.id(), Role.OWNER);
     chatSpaces.removeMember(PRINCIPAL.userId(), workspaceId, PRINCIPAL.userId());
+    // Revocation may stop the active tree; the rejected replay itself must not write.
+    long versionAfterRevocation = threadState(tree.c()).version();
     DomainException revoked =
         assertThrows(
             DomainException.class,
@@ -522,10 +527,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                         ACTOR,
                         null)));
     assertEquals(DomainErrorCode.NOT_FOUND, revoked.code());
-    assertEquals(versionAfterDecision, threadState(tree.c()).version());
-
-    // 后续回执仍沿直接派发边界：C 的 join parent 是 A，人工审批不产生任何发给 R 的结果命令。
-    assertEquals(tree.a(), joinParentOf(tree.c()));
+    assertEquals(versionAfterRevocation, threadState(tree.c()).version());
   }
 
   /** 作答只写回 C：接受产生 durable 回执并请求 C 自己的 THREAD Work；同 submissionId+actor+答案重放不产生第二次持久化；同身份改答案冲突。 */

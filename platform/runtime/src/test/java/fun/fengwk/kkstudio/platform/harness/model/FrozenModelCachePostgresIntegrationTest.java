@@ -78,7 +78,8 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
     BranchSettings settings = firstIdentity.agent().settings();
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     Entry root = new Entry(rootId, session, null, new RootPayload(settings), now);
-    EntryPath path = path(root, firstIdentity, thread, session, now);
+    Entry firstStart = turnStart(firstIdentity, thread, session, now);
+    EntryPath path = new EntryPath(List.of(root, firstStart));
     ModelRequestSpec frozen =
         assertInstanceOf(LiveTurnPlan.Planned.class, resolver.planLive(thread, session, path))
             .spec();
@@ -123,9 +124,12 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         "update model set config = ?::jsonb, version = version + 1 where id = ?",
         config("LONG"),
         modelId);
-    UUID nextTurnId = UUID.randomUUID();
-    TurnIdentity nextIdentity = snapshot(agentId, ownerUserId, nextTurnId, turnId);
-    EntryPath nextPath = path(root, nextIdentity, thread, session, now);
+    // Plan a different turn while the original invocation is still in flight.
+    UUID nextThread = UUID.randomUUID();
+    TurnIdentity nextIdentity = snapshot(agentId, ownerUserId, UUID.randomUUID(), rootId);
+    EntryPath nextPath =
+        new EntryPath(
+            List.of(root, turnStart(nextIdentity, nextThread, session, now.plusSeconds(1))));
 
     ModelRequestSpec durable =
         codec.decode(
@@ -138,9 +142,13 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         ProviderCacheControl.session(PromptCacheRetention.SHORT, session.toString()),
         new ModelRequestMaterializer().materialize(path, durable).cacheControl());
     ModelRequestSpec next =
-        assertInstanceOf(LiveTurnPlan.Planned.class, resolver.planLive(thread, session, nextPath))
+        assertInstanceOf(
+                LiveTurnPlan.Planned.class, resolver.planLive(nextThread, session, nextPath))
             .spec();
     assertEquals(PromptCacheRetention.LONG, next.variant().promptCacheRetention());
+    assertEquals(
+        ProviderCacheControl.session(PromptCacheRetention.LONG, session.toString()),
+        new ModelRequestMaterializer().materialize(nextPath, next).cacheControl());
   }
 
   private TurnIdentity snapshot(UUID agentId, UUID actorId, UUID turnId, UUID acceptedHeadId) {
@@ -150,26 +158,23 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
     return new TurnIdentity(turnId, actorId, agent, null, "{}", acceptedHeadId);
   }
 
-  private static EntryPath path(
-      Entry root, TurnIdentity identity, UUID threadId, UUID sessionId, Instant now) {
-    return new EntryPath(
-        List.of(
-            root,
-            new Entry(
-                identity.turnId(),
-                sessionId,
-                root.id(),
-                new TurnStartPayload(
-                    TurnStartReason.INPUT,
-                    identity.agent().settings(),
-                    threadId,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    identity),
-                now)));
+  private static Entry turnStart(
+      TurnIdentity identity, UUID threadId, UUID sessionId, Instant now) {
+    return new Entry(
+        identity.turnId(),
+        sessionId,
+        identity.acceptedHeadEntryId(),
+        new TurnStartPayload(
+            TurnStartReason.INPUT,
+            identity.agent().settings(),
+            threadId,
+            null,
+            null,
+            null,
+            null,
+            null,
+            identity),
+        now);
   }
 
   private static String config(String retention) {

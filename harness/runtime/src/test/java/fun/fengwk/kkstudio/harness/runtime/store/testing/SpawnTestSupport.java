@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
+import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -123,18 +123,18 @@ public final class SpawnTestSupport {
   /** Accepts a ticketed batch on an existing Thread. */
   public static AcceptedCommands acceptAndJoin(
       HarnessRuntime runtime,
-      AcceptCommandsTarget.Thread source,
-      List<NewThreadCommand> commands,
+      AcceptCommandsCommand source,
       Ticket ticket,
       AcceptancePreflight preflight) {
+    var target = source.target();
     return runtime.spawn(
         request(
-            source.threadId(),
+            target.threadId(),
             null,
             defaultSettings(),
-            commands,
+            source.commands(),
             new SpawnRequest.Continuation(
-                source.expectedHeadEntryId(), source.expectedNextCommandSequence()),
+                target.expectedHeadEntryId(), target.expectedNextCommandSequence()),
             false,
             ticket),
         preflight);

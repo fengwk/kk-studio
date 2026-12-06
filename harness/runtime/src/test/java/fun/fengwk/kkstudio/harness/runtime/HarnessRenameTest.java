@@ -11,19 +11,14 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
 import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestWorkTypes;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -48,17 +43,16 @@ class HarnessRenameTest {
     runtime = HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
   }
 
-  private AcceptedCommands newSession(
-      UUID sessionId, UUID threadId, List<NewThreadCommand> commands) {
-    return SpawnTestSupport.acceptAndJoin(
-        runtime,
-        new Child(sessionId, threadId, null, commands),
-        Ticket.task(UUID.randomUUID(), null, null, SpawnTestSupport.HASH, "assistant", 3, 3, 2, 3),
+  private Session newSession(UUID sessionId, UUID threadId) {
+    runtime.createSession(
+        sessionId,
+        threadId,
+        "hello",
+        HarnessRuntimeTestSupport.settings(),
+        null,
+        ignored -> {},
         AcceptancePreflight.IDENTITY);
-  }
-
-  private static NewThreadCommand userText(String text) {
-    return HarnessRuntimeTestSupport.userMessageCommand(UUID.randomUUID(), text);
+    return runtime.getSession(sessionId);
   }
 
   @Test
@@ -66,7 +60,7 @@ class HarnessRenameTest {
     // 直接控制面：重命名只替换 name；createdAt 与 id 不变；getSession 返回当前投影。
     UUID sessionId = TestIds.id(101);
     UUID threadId = TestIds.id(102);
-    Session created = newSession(sessionId, threadId, List.of(userText("hello"))).session();
+    Session created = newSession(sessionId, threadId);
     Session renamed = runtime.renameSession(new RenameSessionCommand(sessionId, "  new  name  "));
     assertEquals("new name", renamed.name());
     assertEquals(created.id(), renamed.id());
@@ -80,9 +74,7 @@ class HarnessRenameTest {
   void renameSessionSameNormalizedNameIsNoOp() {
     // 同名（规范化后相同）重命名必须 no-op：不改变任何字段（version-less Session 按对象全等判断）。
     UUID sessionId = TestIds.id(103);
-    newSession(sessionId, TestIds.id(104), List.of(userText("hello")));
-    runtime.renameSession(new RenameSessionCommand(sessionId, "hello"));
-    Session current = runtime.getSession(sessionId);
+    Session current = newSession(sessionId, TestIds.id(104));
     Session again = runtime.renameSession(new RenameSessionCommand(sessionId, " hello "));
     assertEquals(current, again);
   }

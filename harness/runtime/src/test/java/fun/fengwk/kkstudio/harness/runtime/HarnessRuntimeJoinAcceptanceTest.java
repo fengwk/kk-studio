@@ -77,6 +77,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     return acceptAndJoin(
         runtime,
         child(session, thread, null),
+        settings(),
         Ticket.task(TestIds.id(session + 50_000), null, null, HASH, "assistant", 3, 3, 2, 3),
         AcceptancePreflight.IDENTITY);
   }
@@ -613,11 +614,12 @@ class HarnessRuntimeJoinAcceptanceTest {
         () ->
             acceptAndJoin(
                 runtime,
-                new AcceptCommandsTarget.Thread(
-                    normal.thread().id(),
-                    normal.thread().headEntryId(),
-                    normal.thread().nextCommandSequence()),
-                List.of(cmdAlone),
+                new AcceptCommandsCommand(
+                    new AcceptCommandsTarget.Thread(
+                        normal.thread().id(),
+                        normal.thread().headEntryId(),
+                        normal.thread().nextCommandSequence()),
+                    List.of(cmdAlone)),
                 newJoinOnReplayed,
                 AcceptancePreflight.IDENTITY));
 
@@ -827,12 +829,13 @@ class HarnessRuntimeJoinAcceptanceTest {
     Ticket second =
         Ticket.task(secondInvocation, parentId, parentHead, HASH, "assistant", 3, 3, 2, 3);
     var continuation =
-        new AcceptCommandsTarget.Thread(
-            childId, childState.headEntryId(), childState.nextCommandSequence());
-    var commands = List.of(userMessageCommand(TestIds.id(906), "more work"));
+        new AcceptCommandsCommand(
+            new AcceptCommandsTarget.Thread(
+                childId, childState.headEntryId(), childState.nextCommandSequence()),
+            List.of(userMessageCommand(TestIds.id(906), "more work")));
 
     AcceptedCommands continued =
-        acceptAndJoin(runtime, continuation, commands, second, AcceptancePreflight.IDENTITY);
+        acceptAndJoin(runtime, continuation, second, AcceptancePreflight.IDENTITY);
     assertTrue(continued.joinReplaced());
 
     ThreadJoin oldJoin = runtime.findJoin(first.invocationId()).orElseThrow();
@@ -856,7 +859,7 @@ class HarnessRuntimeJoinAcceptanceTest {
 
     // 同 invocation 重放幂等：不重复 supersede，也不改写既有 join。
     AcceptedCommands replay =
-        acceptAndJoin(runtime, continuation, commands, second, AcceptancePreflight.IDENTITY);
+        acceptAndJoin(runtime, continuation, second, AcceptancePreflight.IDENTITY);
     assertTrue(replay.replayed());
     assertFalse(replay.joinReplaced());
     assertEquals(oldJoin, runtime.findJoin(first.invocationId()).orElseThrow());
