@@ -14,12 +14,14 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelTestData;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
@@ -39,6 +41,7 @@ class AgentServicePostgresIntegrationTest {
   private UUID otherOwner;
   private AgentRepository repository;
   private AgentService service;
+  private List<UUID> revokedDelegations;
 
   @BeforeAll
   static void beforeAll() {
@@ -61,6 +64,7 @@ class AgentServicePostgresIntegrationTest {
     otherOwner = UUID.randomUUID();
     insertUser(owner, "owner" + owner.toString().substring(0, 8));
     insertUser(otherOwner, "other" + otherOwner.toString().substring(0, 8));
+    revokedDelegations = List.of();
     repository = new AgentRepository(jdbcClient);
     ObjectMapper mapper = JsonMapper.builder().build();
     service =
@@ -71,33 +75,34 @@ class AgentServicePostgresIntegrationTest {
             new ModelRuntimeConfigParser(mapper),
             new AgentConfigValidator(mock(RuntimeToolCatalogSource.class)),
             new AgentConfigCodec(mapper),
-            new AgentAccessQuery(jdbcClient));
-    service.setProductAccessRevocation(
-        new ProductAccessRevocation() {
-          @Override
-          public void archiveAsset(
-              UUID ownerId, AssetKind kind, UUID assetId, Runnable archiveWrite) {
-            assertThat(ownerId).isEqualTo(owner);
-            assertThat(kind).isEqualTo(AssetKind.AGENT);
-            archiveWrite.run();
-          }
+            new AgentAccessQuery(jdbcClient),
+            new ProductAccessRevocation() {
+              @Override
+              public void archiveAsset(
+                  UUID ownerId, AssetKind kind, UUID assetId, Runnable archiveWrite) {
+                assertThat(ownerId).isEqualTo(owner);
+                assertThat(kind).isEqualTo(AssetKind.AGENT);
+                archiveWrite.run();
+              }
 
-          @Override
-          public void disableAccount(UUID userId, Runnable disableWrite) {
-            throw new UnsupportedOperationException();
-          }
+              @Override
+              public void disableAccount(UUID userId, Runnable disableWrite) {
+                throw new UnsupportedOperationException();
+              }
 
-          @Override
-          public <T> T updateAgentDelegations(
-              UUID ownerId,
-              UUID parentAgentId,
-              List<UUID> removedSubagentIds,
-              Supplier<T> updateWrite) {
-            assertThat(ownerId).isEqualTo(owner);
-            assertThat(removedSubagentIds).isNotEmpty();
-            return updateWrite.get();
-          }
-        });
+              @Override
+              public <T> T updateAgentDelegations(
+                  UUID ownerId,
+                  UUID parentAgentId,
+                  List<UUID> removedSubagentIds,
+                  Supplier<T> updateWrite) {
+                assertThat(ownerId).isEqualTo(owner);
+                assertThat(repository.getById(ownerId, parentAgentId).subagentIds())
+                    .containsExactlyElementsOf(removedSubagentIds);
+                revokedDelegations = List.copyOf(removedSubagentIds);
+                return updateWrite.get();
+              }
+            });
   }
 
   @Test
@@ -191,14 +196,28 @@ class AgentServicePostgresIntegrationTest {
   @Test
   void removingSubagentEdgeUsesProductRevocationBoundaryBeforeMutation() {
     var child = service.createAgent(owner, local("child", "pi", null, List.of()));
-    var parentInput = local("parent", "pi", null, List.of());
+    UUID modelId = insertBuiltinModel();
+    AgentCreateDTO parentInput = new AgentCreateDTO();
+    parentInput.setName("parent");
+    parentInput.setDriver(BuiltinExecution.DRIVER);
+    parentInput.setDefaultModelId(modelId);
+    parentInput.setVariant("default");
+    parentInput.setTools(List.of());
+    parentInput.setSkills(List.of());
     parentInput.setSubagentIds(List.of(child.getId()));
     var parent = service.createAgent(owner, parentInput);
-    AgentUpdateDTO update = localUpdate(parent.getVersion(), "pi");
+    AgentUpdateDTO update = new AgentUpdateDTO();
+    update.setExpectedVersion(parent.getVersion());
+    update.setDriver(BuiltinExecution.DRIVER);
+    update.setDefaultModelId(modelId);
+    update.setVariant("default");
+    update.setTools(List.of());
+    update.setSkills(List.of());
     update.setSubagentIds(List.of());
 
     var result = service.updateAgent(owner, "parent", update);
 
+    assertThat(revokedDelegations).containsExactly(child.getId());
     assertThat(result.getSubagentIds()).isEmpty();
     assertThat(result.getVersion()).isEqualTo(parent.getVersion() + 1);
   }
@@ -251,13 +270,28 @@ class AgentServicePostgresIntegrationTest {
     assertThrows(DomainException.class, () -> service.createAgent(owner, withNullSubagent));
   }
 
-  private static AgentUpdateDTO localUpdate(long expectedVersion, String runtime) {
-    AgentUpdateDTO update = new AgentUpdateDTO();
-    update.setExpectedVersion(expectedVersion);
-    update.setDriver("local");
-    update.setRuntime(runtime);
-    update.setSubagentIds(List.of());
-    return update;
+  private UUID insertBuiltinModel() {
+    UUID providerId = UUID.randomUUID();
+    UUID modelId = UUID.randomUUID();
+    jdbcClient
+        .sql(
+            "insert into provider(id,owner_user_id,name,provider_type,config) values"
+                + " (:id,:owner,'builtin-provider','openai','{}'::jsonb)")
+        .param("id", providerId)
+        .param("owner", owner)
+        .update();
+    jdbcClient
+        .sql(
+            "insert into model(id,owner_user_id,name,kind,provider_id,model_id,config) values"
+                + " (:id,:owner,'builtin-model','MODEL',:provider,'wire-model',cast(:config as jsonb))")
+        .param("id", modelId)
+        .param("owner", owner)
+        .param("provider", providerId)
+        .param(
+            "config",
+            JsonMapper.builder().build().writeValueAsString(ModelTestData.executableConfig()))
+        .update();
+    return modelId;
   }
 
   private void insertUser(UUID id, String username) {

@@ -497,7 +497,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .param("environment", environment)
         .param("actor", actor)
         .update();
-    var settings = new BranchSettings("history-agent", new ExecutionSelection("local", "{}"));
+    var settings =
+        new BranchSettings(
+            "history-agent", new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     var codec = new HistoryEntryPayloadJsonCodec();
     UUID systemId = UUID.randomUUID();
     UUID turnId = UUID.randomUUID();

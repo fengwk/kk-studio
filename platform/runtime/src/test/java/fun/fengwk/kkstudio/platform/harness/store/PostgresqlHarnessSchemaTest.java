@@ -122,7 +122,9 @@ class PostgresqlHarnessSchemaTest {
             "state",
             "registered_at",
             "confirmed_at",
-            "abandoned_at"),
+            "abandoned_at",
+            "access_revoked_at",
+            "reason"),
         columns);
     List<String> checks =
         jdbc.queryForList(
@@ -139,6 +141,7 @@ class PostgresqlHarnessSchemaTest {
         List.of(
             "ck_harness_execution_exit_evidence",
             "ck_harness_execution_exit_kind",
+            "ck_harness_execution_exit_reason",
             "ck_harness_execution_exit_scope",
             "ck_harness_execution_exit_state",
             "ck_harness_execution_exit_time"),
@@ -173,7 +176,47 @@ class PostgresqlHarnessSchemaTest {
                     executionId));
     assertTrue(unknownKind.getMessage().contains("ck_harness_execution_exit_kind"));
 
-    // ABANDONED 只写 abandoned_at；后续 OWNER_EXITED 增加真实确认时间并保留原放弃证据，二者独立。
+    DataIntegrityViolationException missingRevocationReason =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.update(
+                    "update harness_execution_exit"
+                        + " set access_revoked_at = registered_at + interval '1 millisecond'"
+                        + " where execution_id = ?",
+                    executionId));
+    assertTrue(missingRevocationReason.getMessage().contains("ck_harness_execution_exit_reason"));
+
+    DataIntegrityViolationException invalidRevocationReason =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.update(
+                    "update harness_execution_exit"
+                        + " set reason = 'USER_STOP',"
+                        + " access_revoked_at = registered_at + interval '1 millisecond'"
+                        + " where execution_id = ?",
+                    executionId));
+    assertTrue(invalidRevocationReason.getMessage().contains("ck_harness_execution_exit_reason"));
+
+    // Access revocation is audit metadata, independent of the underlying execution exit state.
+    jdbc.update(
+        "update harness_execution_exit"
+            + " set reason = 'ACCESS_REVOKED',"
+            + " access_revoked_at = registered_at + interval '1 millisecond'"
+            + " where execution_id = ?",
+        executionId);
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from harness_execution_exit"
+                + " where execution_id = ? and state = 'UNCONFIRMED'"
+                + " and confirmed_at is null and reason = 'ACCESS_REVOKED'"
+                + " and access_revoked_at >= registered_at",
+            Integer.class,
+            executionId));
+
+    // ABANDONED 只写 abandoned_at;后续 OWNER_EXITED 增加真实确认时间并保留原放弃证据，二者独立。
     jdbc.update(
         "update harness_execution_exit"
             + " set state = 'ABANDONED', confirmed_at = null,"

@@ -40,11 +40,12 @@ class ConfigSyncGraphTest {
             new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID)));
   }
 
-  private static ConfigSyncSnapshot pluginSnapshot(String requiredAgent, boolean agentPresent) {
+  private static ConfigSyncSnapshot pluginSnapshot(
+      String agentName, boolean agentPresent, String configuredPromptAgentId) {
     List<Agent> agents =
         agentPresent
             ? List.of(
-                agent(requiredAgent, "m", agentConfig(List.of(), List.of(), List.of())).toBuilder()
+                agent(agentName, "m", agentConfig(List.of(), List.of(), List.of())).toBuilder()
                     .id(PROMPT_AGENT_ID)
                     .build())
             : List.of();
@@ -55,7 +56,7 @@ class ConfigSyncGraphTest {
         List.of(),
         List.of(
             ConfigSyncFixtures.pluginRow(
-                PLUGIN_ID, 3L, "{\"promptAgentId\":\"" + PROMPT_AGENT_ID + "\"}")));
+                PLUGIN_ID, 3L, "{\"promptAgentId\":\"" + configuredPromptAgentId + "\"}")));
   }
 
   private ConfigSyncSnapshot richSnapshot() {
@@ -147,7 +148,8 @@ class ConfigSyncGraphTest {
   @Test
   void pluginClosureFollowsDeclaredRequiredAgents() {
     ConfigSyncGraph pluginGraph = pluginGraph();
-    ConfigSyncGraph.Graph prepared = pluginGraph.graph(pluginSnapshot("h3", true));
+    ConfigSyncGraph.Graph prepared =
+        pluginGraph.graph(pluginSnapshot("h3", true, PROMPT_AGENT_ID.toString()));
 
     List<ConfigSyncRef> expanded =
         pluginGraph.expand(prepared, List.of(new ConfigSyncRef(ConfigSyncKind.PLUGINS, PLUGIN_ID)));
@@ -168,7 +170,8 @@ class ConfigSyncGraphTest {
   @Test
   void pluginExportRejectsMissingRequiredAgent() {
     ConfigSyncGraph pluginGraph = pluginGraph();
-    ConfigSyncGraph.Graph prepared = pluginGraph.graph(pluginSnapshot("ghost", false));
+    ConfigSyncGraph.Graph prepared =
+        pluginGraph.graph(pluginSnapshot("ghost", false, PROMPT_AGENT_ID.toString()));
 
     assertThrows(
         DomainException.class,
@@ -201,7 +204,8 @@ class ConfigSyncGraphTest {
 
     DomainException error =
         assertThrows(
-            DomainException.class, () -> pluginGraph.graph(pluginSnapshot("!secret", false)));
+            DomainException.class,
+            () -> pluginGraph.graph(pluginSnapshot("unused", false, "!secret")));
 
     assertEquals("plugin configuration is invalid: " + PLUGIN_ID, error.getMessage());
     assertTrue(error.getCause() == null);
@@ -216,6 +220,8 @@ class ConfigSyncGraphTest {
             ConfigSyncFixtures.agentDependencies(
                 new ConfigSyncFixtures.FailingAgentDeclarationPlugin(PLUGIN_ID)));
 
-    assertThrows(IllegalStateException.class, () -> failingGraph.graph(pluginSnapshot("h3", true)));
+    assertThrows(
+        IllegalStateException.class,
+        () -> failingGraph.graph(pluginSnapshot("h3", true, PROMPT_AGENT_ID.toString())));
   }
 }
