@@ -47,11 +47,13 @@ class EnvironmentCapabilityContractTest {
     assertEquals(Duration.class, components[2].getType());
   }
 
-  /** 文件前置条件与 process.exec 的执行身份属于执行元数据；不把 workdir 或模型参数提升为第二份执行状态。 */
+  /** 请求显式承载文件前置条件、process.exec 身份和 fs.read 图片档位，但不提升 workdir 为通用状态。 */
   @Test
   void requestContainsOnlyCapabilityExecutionFields() {
     assertArrayEquals(
-        new String[] {"descriptor", "call", "timeout", "expectedFile", "execution"},
+        new String[] {
+          "descriptor", "call", "timeout", "expectedFile", "execution", "imageInputTier"
+        },
         componentNames(EnvironmentCapabilityExecutionRequest.class.getRecordComponents()));
   }
 
@@ -138,7 +140,7 @@ class EnvironmentCapabilityContractTest {
     assertEquals(Duration.ZERO, request.timeout());
   }
 
-  /** timeout 不能为负；请求外壳不携带 workdir（目录只存在于 arguments）。 */
+  /** timeout 不能为负；请求不携带 workdir，图片输入档位是 fs.read 专用执行元数据。 */
   @Test
   void validatesRequestTimeoutAndCarriesNoWorkdir() {
     assertThrows(
@@ -149,10 +151,49 @@ class EnvironmentCapabilityContractTest {
                 new EnvironmentCapabilityCall("call-1", "{\"path\":\"/srv/a\"}"),
                 Duration.ofSeconds(-1)));
     assertEquals(
-        List.of("descriptor", "call", "timeout", "expectedFile", "execution"),
+        List.of("descriptor", "call", "timeout", "expectedFile", "execution", "imageInputTier"),
         Arrays.stream(EnvironmentCapabilityExecutionRequest.class.getRecordComponents())
             .map(RecordComponent::getName)
             .toList());
+  }
+
+  /** 图片输入档位只允许用于 fs.read，且只接受运行时支持的三个档位。 */
+  @Test
+  void validatesImageInputTierScopeAndValues() {
+    EnvironmentCapabilityDescriptor read =
+        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_READ);
+    for (String tier : List.of("720P", "1080P", "ORIGINAL")) {
+      EnvironmentCapabilityExecutionRequest request =
+          new EnvironmentCapabilityExecutionRequest(
+              read,
+              new EnvironmentCapabilityCall("read-call", "{\"path\":\"/srv/a.png\"}"),
+              Duration.ZERO,
+              null,
+              null,
+              tier);
+      assertEquals(tier, request.imageInputTier());
+    }
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new EnvironmentCapabilityExecutionRequest(
+                EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_WRITE),
+                new EnvironmentCapabilityCall(
+                    "write-call", "{\"path\":\"/srv/a.png\",\"content\":\"x\"}"),
+                Duration.ZERO,
+                null,
+                null,
+                "720P"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new EnvironmentCapabilityExecutionRequest(
+                read,
+                new EnvironmentCapabilityCall("read-call", "{\"path\":\"/srv/a.png\"}"),
+                Duration.ZERO,
+                null,
+                null,
+                "480P"));
   }
 
   /** 新文件的 fs.write 前置条件不带 SHA；edit 仍必须引用现有文件的内容哈希。 */

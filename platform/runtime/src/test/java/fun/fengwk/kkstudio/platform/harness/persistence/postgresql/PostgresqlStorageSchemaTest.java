@@ -14,6 +14,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -193,9 +195,22 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
           queryLong(conn, commentCount("storage_upload", 0)),
           "storage_upload table comment is missing");
       assertEquals(
-          12L,
-          queryLong(conn, commentCount("storage_upload", 1)),
-          "every documented storage_upload column must be commented");
+          Set.of(
+              "id",
+              "candidate_blob_id",
+              "blob_id",
+              "filename",
+              "declared_media_type",
+              "declared_size",
+              "declared_sha256",
+              "presigned_put_expires_at",
+              "cleanup_requested_at",
+              "cleanup_token",
+              "cleanup_until",
+              "created_at",
+              "create_request_hash"),
+          documentedColumnNames(conn, "storage_upload"),
+          "documented storage_upload columns must match the current contract");
       assertEquals(
           1L,
           queryLong(conn, commentCount("storage_object_cleanup", 0)),
@@ -226,6 +241,29 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
             "index comment is missing: " + index);
       }
     }
+  }
+
+  private static Set<String> documentedColumnNames(Connection conn, String table)
+      throws SQLException {
+    Set<String> columns = new HashSet<>();
+    try (PreparedStatement statement =
+        conn.prepareStatement(
+            "select a.attname from pg_description d"
+                + " join pg_class c on c.oid = d.objoid"
+                + " join pg_namespace n on n.oid = c.relnamespace"
+                + " join pg_attribute a on a.attrelid = c.oid and a.attnum = d.objsubid"
+                + " where n.nspname = 'public' and c.relname = ?"
+                + " and d.objsubid > 0 and a.attnum > 0"
+                + " and d.description is not null and btrim(d.description) <> ''"
+                + " order by a.attnum")) {
+      statement.setString(1, table);
+      try (ResultSet resultSet = statement.executeQuery()) {
+        while (resultSet.next()) {
+          columns.add(resultSet.getString(1));
+        }
+      }
+    }
+    return Set.copyOf(columns);
   }
 
   private static String commentCount(String table, int columnComment) {

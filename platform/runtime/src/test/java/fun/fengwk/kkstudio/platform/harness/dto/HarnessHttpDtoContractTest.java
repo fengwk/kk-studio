@@ -44,7 +44,8 @@ class HarnessHttpDtoContractTest {
             .map(Class::getSimpleName)
             .collect(Collectors.toSet()));
     assertEquals(
-        Set.of("TEXT", "ATTACHMENT", "RESOURCE"), subtypes(HarnessUserMessageContentDTO.class));
+        Set.of("TEXT", "ATTACHMENT", "TEMP_ATTACHMENT", "RESOURCE"),
+        subtypes(HarnessUserMessageContentDTO.class));
   }
 
   @Test
