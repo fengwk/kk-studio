@@ -43,6 +43,7 @@ type relayRequest struct {
 	ExpiresAt int64           `json:"expiresAt"`
 	File      *relayFile      `json:"file"`
 	ExecGrant *relayExecGrant `json:"execGrant"`
+	CopyGrant *copyGrant      `json:"copyGrant"`
 	StunURLs  []string        `json:"stunUrls"`
 }
 
@@ -147,8 +148,8 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 		!uuid.Canonical(request.Target.Generation) || request.Target.EnvironmentID != environmentID ||
 		request.Target.InstanceID != instanceID || request.Target.Generation != generation ||
 		request.Operation != "FILE" && request.Operation != "EXEC" ||
-		request.Operation == "EXEC" && (request.File != nil || !request.ExecGrant.valid()) ||
-		request.Operation == "FILE" && request.ExecGrant != nil ||
+		request.Operation == "EXEC" && (request.File != nil || request.CopyGrant != nil || !request.ExecGrant.valid()) ||
+		request.Operation == "FILE" && (request.ExecGrant != nil || request.File != nil && request.CopyGrant != nil || request.CopyGrant != nil && !request.CopyGrant.valid()) ||
 		request.ExpiresAt <= time.Now().UnixMilli() {
 		_ = stream.Reset(mux.Unauthorized)
 		return

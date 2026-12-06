@@ -55,6 +55,34 @@ test('createNodeCall routes by node id and rejects unknown nodes', async () => {
   }
 })
 
+test('Z0 distributed CLI case uses a unique mock route and the real shell tool', () => {
+  // Intent: lock the opt-in deterministic trigger to the real shell tool, CLI binary,
+  // distinct node targets, and required cp completion shape without starting Docker.
+  const z0Case = ALL_CASES.find((entry) => entry.id === 'distributed.z0_cli_env_exec_cp')
+  assert.ok(z0Case)
+  assert.equal(z0Case.level, 'L5')
+  assert.ok(z0Case.requires.has('distributed'))
+
+  const routes = JSON.parse(readFileSync(path.join(REPO_ROOT, 'deploy/distributed/mock-routes.json'), 'utf8')).routes
+  const toolRoute = routes.find((route) => route.bodyIncludes === 'KK_STUDIO_Z0_DISTRIBUTED_CLI_ENV_EXEC_CP_TRIGGER')
+  const responseLine = toolRoute.body.split('\n')[0]
+  const chunk = JSON.parse(responseLine.slice('data: '.length))
+  const toolCall = chunk.choices[0].delta.tool_calls[0]
+  const toolArgs = JSON.parse(toolCall.function.arguments)
+  assert.equal(chunk.model, 'kk-studio-z0-env-exec-cp')
+  assert.equal(toolCall.function.name, 'shell')
+  assert.equal(toolArgs.command, 'bash /test/z0-cli-env-exec.sh')
+  assert.equal(toolArgs.workdir, '/workspace')
+
+  const compose = readFileSync(path.join(REPO_ROOT, 'deploy/distributed/compose.yaml'), 'utf8')
+  const script = readFileSync(path.join(REPO_ROOT, 'deploy/distributed/z0-cli-env-exec.sh'), 'utf8')
+  assert.ok(compose.includes('./z0-cli-env-exec.sh:/test/z0-cli-env-exec.sh:ro'))
+  assert.ok(script.includes('"$cli" env exec --env "$env_b"'))
+  assert.ok(script.includes('"$cli" env cp --from "$env_a" --to "$env_b"'))
+  assert.match(script, /result\.status !== "COMPLETE"/)
+  assert.ok(script.includes('test "$target_bytes" = "$source_bytes"'))
+})
+
 test('createNodeCall forwards the body as JSON like the single-node path', async () => {
   // Test intent: dual-node routing must not change the httpJson wire contract.
   const seen = []

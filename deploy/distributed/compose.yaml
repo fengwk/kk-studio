@@ -245,6 +245,7 @@ services:
     volumes:
       - daemon-workspace-a:/workspace
       - ${STACK_TLS_DIR:-/dev}/ca.crt:/tls/ca.crt:ro
+      - ./z0-cli-env-exec.sh:/test/z0-cli-env-exec.sh:ro
     networks:
       - daemon-a
 

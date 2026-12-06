@@ -52,6 +52,12 @@ READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实
 
 `read` 不接受额外 OPEN 参数，`READ` ACK 提供实际发布的大小与摘要，DATA 直接承载受租约保护的文件字节。缺失或清理过的条目返回 `REMOVED`，超过期限的条目返回 `EXPIRED`；有租约的读取不因 Temp 清理中断。上传与读取共享命令输出所用的单一 Temp Manager 和配额。
 
+#### 跨环境文件复制
+
+`kk-cli env cp --from <Environment UUID> --to <Environment UUID> <绝对源路径> <绝对目标路径>` 复制普通文件。Studio 复核两端资格；发起 Daemon 在本地处理同宿主的一端，其他端使用 Noise AUTH 下的 `file` 票据。票据只允许指定操作的读取、上传或回执查询；路径由 Studio 授权，不从内层 OPEN 自报。
+
+目标使用同目录 `.part` 暂存，校验实际大小和 SHA-256 后原子发布；目标已存在则不覆盖，源始终保留。成功输出含 `operationId` 与 `status: COMPLETE`。上传回执丢失时仅按原 ID 查询，不重传。若实例重启、回执已淘汰或无法查询，CLI 报告 `UNKNOWN`，退出账本保持待确认。
+
 #### `exec` 流契约
 
 `kk-cli env exec --env <Environment UUID> --workdir <绝对目录> -- <cmd...>` 通过本机 `POST /v1/exec` 校验执行句柄。源 Daemon 向 Studio 申请仅允许 `exec` 的票据，再经认证的点对点连接执行；CLI 分别输出 stdout/stderr 并以目标退出码退出。不确定结果显示原 `operationId`，不自动重跑命令。CLI 不读取 stdin；`exec` 线协议及本机 IPC 支持有限的可选 stdin 字节。

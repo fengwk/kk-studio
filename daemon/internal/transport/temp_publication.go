@@ -21,6 +21,14 @@ type relayFile struct {
 }
 
 func (c *ControlConnection) serveRelayTempFile(ctx context.Context, stream *mux.Stream, request relayRequest) {
+	if request.CopyGrant != nil {
+		if request.File != nil || c.temporary == nil {
+			_ = stream.Reset(mux.Unauthorized)
+			return
+		}
+		serveCopyFile(ctx, stream, request.CopyGrant, c.temporary)
+		return
+	}
 	file := request.File
 	if c.temporary == nil || file == nil {
 		_ = stream.Reset(mux.Unauthorized)

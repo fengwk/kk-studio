@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization.Publication;
 import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization.UploadGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.CopyScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
@@ -59,10 +60,14 @@ final class RelayTarget {
       UUID actor,
       UUID space,
       FileIntent file,
-      ExecScope execGrant) {}
+      ExecScope execGrant,
+      CopyScope copyScope) {}
 
   private record FileGrant(
       String cwd, UUID operationId, String operationKey, UUID managedEntryId) {}
+
+  private record CopyGrant(
+      UUID executionId, UUID turnId, UUID operationId, String mode, String path) {}
 
   private record DaemonOpen(
       String ticketRef,
@@ -72,6 +77,7 @@ final class RelayTarget {
       long expiresAt,
       FileGrant file,
       ExecScope execGrant,
+      CopyGrant copyGrant,
       List<String> stunUrls) {}
 
   Opened open(Daemon target, byte[] params) throws IOException {
@@ -91,7 +97,7 @@ final class RelayTarget {
       throw new IOException("Relay grant is no longer valid");
     }
     if (open.operation() == Operation.EXEC) {
-      if (open.file() != null || open.execGrant() == null) {
+      if (open.file() != null || open.execGrant() == null || open.copyScope() != null) {
         throw new IOException("Exec grant metadata is incomplete");
       }
       byte[] daemonParams =
@@ -104,12 +110,38 @@ final class RelayTarget {
                   open.expiresAt(),
                   null,
                   open.execGrant(),
+                  null,
                   stunUrls));
       MuxStream stream = connections.open(target, daemonParams);
       return stream == null ? null : new Opened(stream, () -> {});
     }
     if (open.operation() != Operation.FILE || open.execGrant() != null) {
       throw new IOException("Invalid relay operation scope");
+    }
+    if (open.copyScope() != null) {
+      CopyScope copy = open.copyScope();
+      if (open.file() != null || !grants.allowCopy(copy, open.actor(), open.space(), target)) {
+        throw new IOException("Copy grant denied by the target owner");
+      }
+      byte[] daemonParams =
+          JSON.writeValueAsBytes(
+              new DaemonOpen(
+                  open.ticketRef(),
+                  open.sourceKey(),
+                  target,
+                  open.operation(),
+                  open.expiresAt(),
+                  null,
+                  null,
+                  new CopyGrant(
+                      copy.executionId(),
+                      copy.turnId(),
+                      copy.operationId(),
+                      copy.mode(),
+                      copy.path()),
+                  stunUrls));
+      MuxStream stream = connections.open(target, daemonParams);
+      return stream == null ? null : new Opened(stream, () -> {});
     }
     if (open.file() == null) {
       byte[] metadata = params;
@@ -155,6 +187,7 @@ final class RelayTarget {
                 open.operation(),
                 open.expiresAt(),
                 resolved,
+                null,
                 null,
                 stunUrls));
     Runnable release = () -> {};

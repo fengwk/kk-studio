@@ -69,6 +69,7 @@ class RelayRouterTest {
             Operation.FILE,
             Clock.systemUTC().millis() + TimeUnit.MINUTES.toMillis(1),
             null,
+            null,
             null);
 
     RelayGrants grants = mock(RelayGrants.class);

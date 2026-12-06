@@ -230,7 +230,8 @@ public final class RelayRouter {
                 grant.userId(),
                 grant.spaceId(),
                 grant.file(),
-                grant.execScope()));
+                grant.execScope(),
+                grant.copyScope()));
     var environment = new EnvironmentId(target.environmentId());
     ClusterOwnerRoute route = nodes.route(environment).orElse(null);
     for (int attempt = 0; attempt < 2 && route != null; attempt++) {

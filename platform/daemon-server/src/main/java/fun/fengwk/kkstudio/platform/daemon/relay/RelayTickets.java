@@ -68,6 +68,35 @@ public final class RelayTickets {
     }
   }
 
+  /** Trusted FILE authorization for one endpoint of an Environment copy operation. */
+  public record CopyScope(
+      UUID executionId,
+      UUID turnId,
+      UUID operationId,
+      String mode,
+      String path,
+      UUID endpointId,
+      UUID otherEndpointId) {
+    public CopyScope {
+      Objects.requireNonNull(executionId);
+      Objects.requireNonNull(turnId);
+      Objects.requireNonNull(operationId);
+      Objects.requireNonNull(mode);
+      Objects.requireNonNull(path);
+      Objects.requireNonNull(endpointId);
+      Objects.requireNonNull(otherEndpointId);
+      if (endpointId.equals(otherEndpointId)) {
+        throw new IllegalArgumentException("Copy endpoints must be distinct");
+      }
+      if (!mode.equals("read") && !mode.equals("upload") && !mode.equals("status")) {
+        throw new IllegalArgumentException("Invalid copy grant mode");
+      }
+      if (mode.equals("status") ? !path.isEmpty() : path.isBlank()) {
+        throw new IllegalArgumentException("Invalid copy grant path");
+      }
+    }
+  }
+
   /** Browser file intent before Studio turns a create key into a trusted internal binding hash. */
   public record BrowserFileIntent(
       UUID operationId, String cwd, UUID sessionId, UUID createKey, UUID receiptId) {
@@ -110,7 +139,8 @@ public final class RelayTickets {
       Operation operation,
       long expiresAt,
       FileIntent file,
-      ExecScope execScope) {}
+      ExecScope execScope,
+      CopyScope copyScope) {}
 
   /**
    * Called only after resolving the authenticated user or execution and checking use eligibility.
@@ -126,7 +156,7 @@ public final class RelayTickets {
     if (operation != Operation.FILE) {
       throw new IllegalArgumentException("EXEC relay grants require an explicit execution scope");
     }
-    return issueScoped(source, userId, spaceId, sourceKey, target, operation, file, null);
+    return issueScoped(source, userId, spaceId, sourceKey, target, operation, file, null, null);
   }
 
   /** Issues an EXEC ticket only with Studio-authorized execution metadata. */
@@ -138,7 +168,21 @@ public final class RelayTickets {
       Daemon target,
       ExecScope execScope) {
     Objects.requireNonNull(execScope, "execScope");
-    return issueScoped(source, userId, spaceId, sourceKey, target, Operation.EXEC, null, execScope);
+    return issueScoped(
+        source, userId, spaceId, sourceKey, target, Operation.EXEC, null, execScope, null);
+  }
+
+  /** Issues a daemon FILE ticket carrying an authorized copy scope, never a browser file intent. */
+  public synchronized Issued issueCopy(
+      DaemonSource source,
+      UUID userId,
+      UUID spaceId,
+      String sourceKey,
+      Daemon target,
+      CopyScope copyScope) {
+    Objects.requireNonNull(copyScope, "copyScope");
+    return issueScoped(
+        source, userId, spaceId, sourceKey, target, Operation.FILE, null, null, copyScope);
   }
 
   private Issued issueScoped(
@@ -149,13 +193,15 @@ public final class RelayTickets {
       Daemon target,
       Operation operation,
       FileIntent file,
-      ExecScope execScope) {
+      ExecScope execScope,
+      CopyScope copyScope) {
     requireKey(sourceKey);
     Objects.requireNonNull(target);
     Objects.requireNonNull(userId);
     Objects.requireNonNull(operation);
     if ((operation == Operation.EXEC) != (execScope != null)
-        || (operation == Operation.EXEC && file != null)) {
+        || (operation == Operation.EXEC && file != null)
+        || (copyScope != null && (operation != Operation.FILE || file != null))) {
       throw new IllegalArgumentException("Relay operation scope mismatch");
     }
     switch (source) {
@@ -163,17 +209,23 @@ public final class RelayTickets {
         if (!browser.userId().equals(userId)
             || operation != Operation.FILE
             || file == null
+            || copyScope != null
             || spaceId == null) {
           throw new IllegalArgumentException("Invalid browser relay grant");
         }
       }
       case DaemonSource daemon -> {
-        if (file != null
+        if ((operation == Operation.EXEC && (file != null || copyScope != null))
+            || (operation == Operation.FILE && (file != null) == (copyScope != null))
             || !daemon.daemon().publicKey().equals(sourceKey)
             || daemon.daemon().environmentId().equals(target.environmentId())
             || (operation == Operation.EXEC
                 && (daemon.executionId() == null
-                    || !daemon.executionId().equals(execScope.executionId())))) {
+                    || !daemon.executionId().equals(execScope.executionId())))
+            || (copyScope != null
+                && (daemon.executionId() == null
+                    || !daemon.executionId().equals(copyScope.executionId())
+                    || !copyScope.endpointId().equals(target.environmentId())))) {
           throw new IllegalArgumentException("Invalid daemon relay grant");
         }
       }
@@ -198,7 +250,8 @@ public final class RelayTickets {
             operation,
             now + TTL.toMillis(),
             file,
-            execScope));
+            execScope,
+            copyScope));
     return new Issued(ENCODER.encodeToString(secret), reference, target);
   }
 

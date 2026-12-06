@@ -236,7 +236,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           hasAcknowledgedRemote(seed, crossSpaceTarget.id()),
           "an inaccessible target must never report a remote execution exit");
 
-      long remoteCountBeforeInactive = remoteFactCount(seed);
+      long remoteCountBeforeInvalidWorkdir = remoteFactCount(seed);
       CapabilityOutcome invalidWorkdir =
           invokeProcessExec(
               fixtureSource.id(),
@@ -248,7 +248,69 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               "exit 0");
       invalidWorkdir.assertCapabilityFailure();
       assertTrue(invalidWorkdir.text().contains("invalid execution command arguments"));
-      assertEquals(remoteCountBeforeInactive, remoteFactCount(seed));
+      assertEquals(remoteCountBeforeInvalidWorkdir, remoteFactCount(seed));
+      Path sourceFile = sourceWorkdir.resolve("copy-source.txt");
+      Path targetFile = targetWorkdir.resolve("copy-target.txt");
+      Files.writeString(sourceFile, "copied through kk-cli\n");
+      long acknowledgedBeforeCopy = acknowledgedRemoteCount(seed, fixtureTarget.id());
+      CapabilityOutcome copied =
+          invokeEnvironmentCopy(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureSource.id(),
+              fixtureTarget.id(),
+              sourceFile,
+              targetFile,
+              seed);
+      assertFalse(copied.error(), copied.text());
+      JsonNode receipt = mapper.readTree(copied.text());
+      assertEquals(2, receipt.size(), copied.text());
+      String operationId = receipt.path("operationId").asText();
+      assertEquals(operationId, UUID.fromString(operationId).toString());
+      assertEquals("COMPLETE", receipt.path("status").asText(), copied.text());
+      assertEquals("copied through kk-cli\n", Files.readString(targetFile));
+      assertEquals(
+          acknowledgedBeforeCopy + 1,
+          acknowledgedRemoteCount(seed, fixtureTarget.id()),
+          "a completed copy must acknowledge one target-side remote operation");
+
+      Files.writeString(sourceFile, "replacement must not be copied\n");
+      CapabilityOutcome noOverwrite =
+          invokeEnvironmentCopy(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureSource.id(),
+              fixtureTarget.id(),
+              sourceFile,
+              targetFile,
+              seed);
+      noOverwrite.assertCapabilityFailure();
+      assertTrue(noOverwrite.text().contains("DESTINATION_EXISTS"), noOverwrite.text());
+      assertEquals("copied through kk-cli\n", Files.readString(targetFile));
+
+      Path inaccessibleFile = crossSpaceWorkdir.resolve("must-not-exist.txt");
+      long remoteCountBeforeCrossSpaceCopy = remoteFactCount(seed);
+      CapabilityOutcome crossSpaceCopy =
+          invokeEnvironmentCopy(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureSource.id(),
+              crossSpaceTarget.id(),
+              sourceFile,
+              inaccessibleFile,
+              seed);
+      crossSpaceCopy.assertCapabilityFailure();
+      assertTrue(crossSpaceCopy.text().contains("not permitted"), crossSpaceCopy.text());
+      assertFalse(Files.exists(inaccessibleFile));
+      assertEquals(
+          remoteCountBeforeCrossSpaceCopy,
+          remoteFactCount(seed),
+          "cross-space copy must be denied before registering a remote execution fact");
+
+      long remoteCountBeforeInactive = remoteFactCount(seed);
       store.transaction(
           tx -> {
             var thread = tx.threads().lock(seed.threadId()).orElseThrow();
@@ -363,7 +425,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             new TurnIdentity.AgentSnapshot(
                 agentId, agentOwnerId, "fixture-v1", "builtin", settings, "{}"),
             new TurnIdentity.Placement(environment, "/workspace"),
-            "chat-space-member",
+            "{}",
             userEntryId);
     var turnStart =
         new TurnStartPayload(
@@ -549,6 +611,58 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           public void onExitConfirmed() {}
         });
     return done;
+  }
+
+  private CapabilityOutcome invokeEnvironmentCopy(
+      EnvironmentId source,
+      Path binary,
+      Path sourceWorkdir,
+      EnvironmentId from,
+      EnvironmentId to,
+      Path sourceFile,
+      Path targetFile,
+      Seed seed)
+      throws Exception {
+    String command =
+        shellQuote(binary.toAbsolutePath().toString())
+            + " env cp --from "
+            + from.value()
+            + " --to "
+            + to.value()
+            + " "
+            + shellQuote(sourceFile.toAbsolutePath().toString())
+            + " "
+            + shellQuote(targetFile.toAbsolutePath().toString());
+    var execution = new Execution(seed.remoteId(), seed.turnId());
+    var request =
+        new EnvironmentCapabilityExecutionRequest(
+            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
+            new EnvironmentCapabilityCall(
+                UUID.randomUUID().toString(),
+                mapper.writeValueAsString(
+                    Map.of(
+                        "command", command, "workdir", sourceWorkdir.toAbsolutePath().toString()))),
+            Duration.ofSeconds(90),
+            execution);
+    var done = new CompletableFuture<CapabilityOutcome>();
+    daemonServer.invoke(
+        source,
+        request,
+        new EnvironmentCapabilityExecutionListener() {
+          @Override
+          public void onComplete(EnvironmentCapabilityResult result) {
+            done.complete(new CapabilityOutcome(result, null));
+          }
+
+          @Override
+          public void onError(Throwable error) {
+            done.complete(new CapabilityOutcome(null, error));
+          }
+
+          @Override
+          public void onExitConfirmed() {}
+        });
+    return done.get(100, TimeUnit.SECONDS);
   }
 
   private void awaitMarker(Path marker) throws Exception {
