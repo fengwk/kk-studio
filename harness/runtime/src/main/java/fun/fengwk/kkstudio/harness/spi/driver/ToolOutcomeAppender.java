@@ -53,9 +53,11 @@ public final class ToolOutcomeAppender {
       throw new IllegalStateException(
           "tool invocation has no matching turn start: " + invocation.id());
     }
-    return start.capabilities() == null
-        ? ImageInputTier.P1080
-        : start.capabilities().imageInputTier();
+    if (start.capabilities() == null) {
+      throw new IllegalStateException(
+          "tool invocation " + invocation.id() + " has no frozen turn capabilities");
+    }
+    return start.capabilities().imageInputTier();
   }
 
   /** append 操作的返回值：包含追加后最新的 head entry id。 */

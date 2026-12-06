@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
@@ -40,6 +41,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
 
 import java.util.ArrayList;
@@ -457,7 +459,8 @@ public final class LocalAgentDriver implements AgentDriver {
 
     @Override
     public TurnCapabilities capabilities() {
-      return new TurnCapabilities(List.of());
+      // Local 的原生工具不使用 Studio 的图片缩放策略。
+      return new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080);
     }
 
     @Override

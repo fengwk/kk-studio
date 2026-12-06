@@ -2,11 +2,15 @@ package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.NOW;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.assistantPayload;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.branchSettings;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.insertAssistantWithCalls;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.path;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.realToolResultPayload;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.resolvedInputTurnStart;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedClosedTurn;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedOpenInputTurn;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedToolChain;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedToolInvocation;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.succeedToolWith;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.tool;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.userMessagePayload;
@@ -20,9 +24,11 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.ToolOutcomeView;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -37,6 +43,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.ClosedTurnBaseline;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.codec.HistoryPayloadMapper;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.runtime.ToolOutcomeQuery;
 import fun.fengwk.kkstudio.harness.spi.driver.ToolOutcomeAppender;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -94,6 +101,44 @@ class ToolOutcomeQueryTest {
     assertEquals(current.assistantEntryId(), historical.assistantEntryId());
     assertEquals(current.toolCallId(), historical.toolCallId());
     assertEquals(current.callIndex(), historical.callIndex());
+  }
+
+  /** 终态工具没有冻结能力时，读取和落历史都必须拒绝，而不是猜测档位。 */
+  @Test
+  void rejectsTerminalOutcomeWithoutFrozenTurnCapabilities() {
+    var store = new InMemoryBuiltinHarnessStore();
+    var turn =
+        seedOpenInputTurn(
+            store,
+            threadId ->
+                new TurnStartPayload(
+                    TurnStartReason.INPUT, branchSettings(), threadId, 4096, 1024, null, null));
+    UUID assistantId = insertAssistantWithCalls(store, turn, List.of("call-1"));
+    UUID toolId =
+        seedToolInvocation(
+            store,
+            turn.threadId(),
+            turn.turnStartEntryId(),
+            assistantId,
+            0,
+            "call-1",
+            ToolInvocationStatus.FAILED);
+    var invocation = tool(store, toolId);
+    String expected = "tool invocation " + toolId + " has no frozen turn capabilities";
+    assertEquals(
+        expected,
+        assertThrows(IllegalStateException.class, () -> find(store, turn.threadId(), toolId))
+            .getMessage());
+    assertEquals(
+        expected,
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                    store.transaction(
+                        tx ->
+                            ToolOutcomeAppender.append(
+                                tx, turn.sessionId(), assistantId, invocation, NOW)))
+            .getMessage());
   }
 
   @Test
@@ -162,7 +207,8 @@ class ToolOutcomeQueryTest {
     assertEquals(ToolResultStatus.FAILED, live.status());
     assertTrue(live.resultError());
     assertEquals(new ToolInvocationError("FAILED", "tool failed"), live.error());
-    MessagePayload valid = new HistoryPayloadMapper().toolResultPayload(tool(store, toolId));
+    MessagePayload valid =
+        new HistoryPayloadMapper().toolResultPayload(tool(store, toolId), ImageInputTier.P1080);
     ToolResultMessageContent result =
         (ToolResultMessageContent) valid.message().contents().getFirst();
     MessagePayload corrupted =

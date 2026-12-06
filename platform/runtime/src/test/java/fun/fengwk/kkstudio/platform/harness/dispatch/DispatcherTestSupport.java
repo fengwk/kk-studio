@@ -54,6 +54,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -214,7 +215,8 @@ final class DispatcherTestSupport {
                           16_384,
                           null,
                           null,
-                          new TurnCapabilities(List.of())),
+                          new TurnCapabilities(
+                              List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080)),
                       NOW));
           tx.entries().insert(userEntry(userEntryId, sessionId, turnStartEntryId));
           // SUCCEEDED assistant 由同一 request/response 经 mapper 派生（strict attach 校验要求全等）：请求带 bash

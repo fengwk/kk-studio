@@ -74,12 +74,10 @@ public final class ModelRequestSpecJsonCodec {
                 "systemInstruction",
                 "systemSections",
                 "toolBindings",
-                "subagentBindings"));
+                "subagentBindings",
+                "imageInputTier"));
     if (node.has("groupExecution")) {
       fields.add("groupExecution");
-    }
-    if (node.has("imageInputTier")) {
-      fields.add("imageInputTier");
     }
     InvocationJsonSupport.requireFields(node, CONTEXT, fields.toArray(String[]::new));
     ArrayNode toolNodes =
@@ -119,10 +117,7 @@ public final class ModelRequestSpecJsonCodec {
         subagentBindings,
         node.has("groupExecution") ? decodeGroup(node.get("groupExecution")) : null,
         systemSections,
-        node.has("imageInputTier")
-            ? ImageInputTier.fromWireName(
-                InvocationJsonSupport.text(node, "imageInputTier", CONTEXT))
-            : ImageInputTier.P1080);
+        ImageInputTier.fromWireName(InvocationJsonSupport.text(node, "imageInputTier", CONTEXT)));
   }
 
   private static ObjectNode encodeGroup(ModelGroupExecution group) {

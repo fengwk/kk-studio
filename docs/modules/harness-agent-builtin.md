@@ -37,8 +37,10 @@ RUNNING -> SUCCEEDED / FAILED / CANCELLED / UNKNOWN / READY（重试）
 ```text
 providerType / model / variant / outputTokens
 systemInstruction / systemSections / toolBindings / subagentBindings
-groupExecution?
+imageInputTier / groupExecution?
 ```
+
+`imageInputTier` 是必填的冻结图片档位；重放时直接读取，缺失或非法的值会使解码失败。
 
 完整历史、Provider tools、YOLO、凭证与端点都留在各自事实源里；`systemInstruction` 是这些 sections 按名称自然排序、以空行连接的当前值视图。SYSTEM 历史只保存模型可见工具定义；Environment、Contributor 等执行路由保留在冻结的 `ModelRequestSpec` / `ToolBinding` 中。[`ModelRequestMaterializer`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/model/ModelRequestMaterializer.java) 每次 attempt 从不可变 `EntryPath` 与冻结 Spec 纯内存重建供应商中立的 `ProviderRequest`。存在完成压缩时，以摘要 wrapper 替代切点前历史，并从切点原样回放保留段；Claude 保留段的 thinking 因签名绑定旧前缀而被移除。Anthropic 压缩分支的首个请求可尝试复用切点前最后一条 assistant 的输入前缀。只有该回复记录了相同逻辑模型与 variant、原请求的 `requestedAt`，且全部非零缓存写入都归入同一个已报告 TTL 桶时，才以 `requestedAt + TTL` 作为到期时间；时间顺序不可信或分支开始时已到期则不生成候选。候选指向该 assistant 之前的逻辑消息，由 [Harness Model](harness-model.md) 在编码时再次校验时效、当前端点能力和目标块。当前请求仍使用冻结的 `ModelVariant.promptCacheRetention` 档位和 Session UUID 缓存键。
 

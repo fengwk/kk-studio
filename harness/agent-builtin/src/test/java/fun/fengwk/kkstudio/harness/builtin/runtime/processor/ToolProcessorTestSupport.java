@@ -50,6 +50,7 @@ import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessS
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -428,7 +429,8 @@ public final class ToolProcessorTestSupport {
                           new TurnCapabilities(
                               List.of(),
                               new TurnMediaCapabilities(
-                                  Set.of(ModelInputModality.TEXT), Set.of(), Set.of()))),
+                                  Set.of(ModelInputModality.TEXT), Set.of(), Set.of()),
+                              ImageInputTier.P1080)),
                       now.plusMillis(1)));
           tx.entries()
               .insert(
@@ -544,7 +546,8 @@ public final class ToolProcessorTestSupport {
                               new TurnMediaCapabilities(
                                   Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
                                   Set.of(ModelInputModality.TEXT),
-                                  Set.of(ModelInputModality.IMAGE)))),
+                                  Set.of(ModelInputModality.IMAGE)),
+                              ImageInputTier.P1080)),
                       now.plusMillis(1)));
           tx.entries()
               .insert(
@@ -644,7 +647,8 @@ public final class ToolProcessorTestSupport {
                               new TurnMediaCapabilities(
                                   Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
                                   Set.of(ModelInputModality.TEXT),
-                                  Set.of(ModelInputModality.IMAGE)))),
+                                  Set.of(ModelInputModality.IMAGE)),
+                              ImageInputTier.P1080)),
                       now.plusMillis(1)));
           tx.entries()
               .insert(
