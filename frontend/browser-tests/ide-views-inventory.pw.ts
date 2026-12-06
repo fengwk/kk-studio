@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixture'
+import { createApplicationEventsMuxPeer } from './application-events-mux'
 import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 
@@ -60,23 +61,12 @@ async function setupInventoryHarness(page: Page, options: {
     { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }
   >()
 
-  await page.routeWebSocket(/\/ws\/events$/, (socket) => {
+  await page.routeWebSocket('**/ws/client', (socket) => {
     const connectionId = `f1000000-0000-4000-8000-${String(++connections).padStart(12, '0')}`
-    let connected = false
     pendingIntents = new Map()
-    socket.onMessage((raw) => {
-      const message = JSON.parse(String(raw))
-      if (!connected) {
-        connected = true
-        socket.send(JSON.stringify({
-          type: 'connected',
-          eventNodeId: NODE,
-          connectionId,
-          heartbeatIntervalMillis: '20000',
-        }))
-      }
+    createApplicationEventsMuxPeer(socket, (message, send) => {
       if (message.type === 'subscribe') {
-        socket.send(JSON.stringify({ type: 'subscribed', resource: message.resource, cursor: '0' }))
+        send({ type: 'subscribed', resource: message.resource, cursor: '0' })
       } else if (message.type === 'ide-use') {
         usage = Array.isArray(message.views) ? message.views : []
         const nextPending = new Map<
@@ -99,13 +89,9 @@ async function setupInventoryHarness(page: Page, options: {
           }
         }
         pendingIntents = nextPending
-        socket.send(JSON.stringify({
-          type: 'ide-use-accepted',
-          revision: message.revision,
-          intents,
-        }))
+        send({ type: 'ide-use-accepted', revision: message.revision, intents })
       }
-    })
+    }, { eventNodeId: NODE, connectionId })
   })
 
   await page.route('**/api/**', async (route) => {

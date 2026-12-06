@@ -252,14 +252,15 @@ test('scrolls to and focuses an inline capability error on submit', async ({ pag
   await expectSubmitCount(page, 1)
 
   // 错误在下方能力区：提交后滚到可见并聚焦。
-  const skillError = dialog.locator('.field-error').filter({
-    hasText: 'Skills 名称冲突，请检查勾选项',
-  })
-  await expect(skillError).toHaveText('Skills 名称冲突，请检查勾选项')
+  const message = 'skills 名称不能重复：host-review'
+  const skills = dialog.getByRole('textbox', { name: '技能', exact: true })
+  const skillError = dialog.locator('.field-error').filter({ hasText: message })
+  await expect(skills).toHaveAttribute('aria-invalid', 'true')
+  await expect(skills).toHaveAccessibleDescription(message)
+  await expect(skillError).toHaveText(message)
   await expect(skillError).toBeVisible()
   await expect(skillError).toBeInViewport()
-  await expectFocusedInside(page, 'label.form-group')
-  expect(await page.evaluate(() => document.activeElement?.classList.contains('field-error'))).toBe(true)
+  await expect(skillError).toBeFocused()
   // 与内联错误同文，不再重复弹出 banner。
   await expect(dialog.getByRole('alert')).toHaveCount(0)
   await page.screenshot({ path: '../reports/layout/catalog-editor-agent-error-expand.png', fullPage: true })

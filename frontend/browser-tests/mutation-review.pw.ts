@@ -2,12 +2,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Locator, type Page } from './fixture'
+import { routeApplicationEvents } from './application-events-mux'
 import { LONG_WRITE_CONTENT, MULTI_HUNK_DIFF } from './mutation-review-fixtures'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const REPORTS_DIR = process.env.KK_MUTATION_REPORTS_DIR ?? path.resolve(__dirname, '../../reports/mutation-review')
 const HARNESS_URL = '/browser-tests/mutation-review-harness.html'
+const ACTIVE_TURN_ID = 'turn-mutation-review'
 
 /** 时间线短窗口：write/edit 固定尾部 10 个逻辑行，与执行阶段无关。 */
 const PREVIEW_LINES = 10
@@ -122,14 +124,11 @@ test.beforeAll(() => {
 
 test.beforeEach(async ({ page }) => {
   // 独立审批卡不订阅资源，但仍使用真实事件 Provider。
-  await page.routeWebSocket(/\/ws\/events$/, (ws) => {
-    ws.send(JSON.stringify({
-      type: 'connected',
-      eventNodeId: 'a1000000-0000-4000-8000-0000000000e1',
-      connectionId: 'a1000000-0000-4000-8000-0000000000e2',
-      heartbeatIntervalMillis: '60000',
-    }))
-  })
+  await routeApplicationEvents(page)
+  // 审批绑定当前回合；独立卡片没有工作台预填的 Thread 快照。
+  await page.route('**/api/harness/threads/thread-1', (route) =>
+    route.fulfill({ json: { activeTurnId: ACTIVE_TURN_ID } }),
+  )
   await page.goto(HARNESS_URL)
   await expect(page.locator('[data-testid="active-scenario"]')).toBeVisible()
 })
@@ -507,6 +506,7 @@ test.describe('Mutation Review UI Acceptance & Browser Regression', () => {
     expect(request.postDataJSON()).toEqual({
       decision: 'DENY',
       decisionId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      turnId: ACTIVE_TURN_ID,
       reason: null,
     })
     await expect(denyBtn).toBeEnabled()
@@ -536,6 +536,7 @@ test.describe('Mutation Review UI Acceptance & Browser Regression', () => {
       expect(request.postDataJSON()).toEqual({
         decision: 'DENY',
         decisionId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        turnId: ACTIVE_TURN_ID,
         reason: null,
       })
       await expect(approvalPane.getByRole('button', { name: '拒绝' })).toBeEnabled()

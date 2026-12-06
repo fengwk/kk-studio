@@ -91,8 +91,8 @@ const ERROR_FIXTURES: Record<string, SubmitErrors> = {
     formError: '保存失败，请检查表单后重试',
   },
   skills: {
-    fieldErrors: { skills: 'Skills 名称冲突，请检查勾选项' },
-    formError: 'Skills 名称冲突，请检查勾选项',
+    fieldErrors: { skills: 'skills 名称不能重复：host-review' },
+    formError: 'skills 名称不能重复：host-review',
   },
 }
 

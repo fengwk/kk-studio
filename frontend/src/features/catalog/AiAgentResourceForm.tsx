@@ -49,6 +49,7 @@ export function AgentForm({
   const nameId = useId()
   const descriptionId = useId()
   const driverId = useId()
+  const skillsId = useId()
   const modelId = useId()
   const variantId = useId()
   const runtimeId = useId()
@@ -60,6 +61,7 @@ export function AgentForm({
   const nameErrorId = useFieldErrorId(fieldErrors.name)
   const modelErrorId = useFieldErrorId(fieldErrors.defaultModelId)
   const variantErrorId = useFieldErrorId(fieldErrors.variant)
+  const skillsErrorId = useFieldErrorId(fieldErrors.skills)
   const runtimeErrorId = useFieldErrorId(fieldErrors.runtime)
   const variants = variantOptionsFromModel(models.find((model) => model.id === draft.defaultModelId))
   const variantOptions = variants.map((value) => ({ value, label: value }))
@@ -195,15 +197,18 @@ export function AgentForm({
               error={fieldErrors.tools}
               onToggle={(value) => onChange({ ...draft, tools: toggleValue(draft.tools, value) })}
             />
-            <label className="form-group">
-              <FieldLabel>{t('ai.catalog.form.agentSkills')}</FieldLabel>
+            <div className={`form-group${fieldErrors.skills ? ' is-error' : ''}`}>
+              <FieldLabel htmlFor={skillsId}>{t('ai.catalog.form.agentSkills')}</FieldLabel>
               <TextArea
-                aria-label={t('ai.catalog.form.agentSkills')}
+                id={skillsId}
+                invalid={Boolean(fieldErrors.skills)}
+                aria-describedby={skillsErrorId}
                 value={draft.skills.join('\n')}
                 onChange={(event) => onChange({ ...draft, skills: event.target.value === '' ? [] : event.target.value.split('\n') })}
                 rows={3}
               />
-            </label>
+              {fieldErrors.skills ? <FieldError id={skillsErrorId}>{fieldErrors.skills}</FieldError> : null}
+            </div>
             <CapabilitySelectionPanel
               label={t('ai.catalog.form.agentSubagents')}
               searchLabel={t('ai.catalog.form.searchSubagents')}
