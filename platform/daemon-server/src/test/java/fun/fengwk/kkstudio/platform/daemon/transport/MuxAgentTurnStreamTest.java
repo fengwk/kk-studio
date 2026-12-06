@@ -1,228 +1,295 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.protobuf.UnknownFieldSet;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.function.Executable;
 
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
-import fun.fengwk.kkstudio.mux.MuxTransport;
+import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnAck;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
 import java.nio.ByteBuffer;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
+@Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class MuxAgentTurnStreamTest {
+  // OPEN is the only handshake step; the helper future lets this thread drive both Mux endpoints.
   @Test
   void readsConsecutiveEventsAndOnlyExplicitlyAcknowledgesCommittedCursor() throws Exception {
-    try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-      CompletableFuture<Void> peerDone = new CompletableFuture<>();
-      CountDownLatch subscriptionClosed = new CountDownLatch(1);
-      Thread peerThread =
-          Thread.startVirtualThread(
-              () -> {
-                try (Socket socket = listener.accept();
-                    MuxSession peer = MuxSession.plaintext(carrier(socket), false)) {
-                  MuxStream stream = peer.accept();
-                  assertEquals("agent-turn", stream.name());
-                  assertEquals(Long.MAX_VALUE, readOpen(stream.parameters()).getCommittedCursor());
-                  stream.acknowledge(new byte[0]);
-                  writeMessage(
-                      stream,
-                      AgentTurnEvent.newBuilder()
-                          .setTurnId("turn-1")
-                          .setStreamEpoch("epoch-1")
-                          .setCursor(Long.MIN_VALUE)
-                          .setRuntimeEventJson("{}")
-                          .build()
-                          .toByteArray());
-                  assertTrue(subscriptionClosed.await(5, TimeUnit.SECONDS));
-                  AgentTurnAck ack = readAck(stream);
-                  assertEquals(Long.MIN_VALUE, ack.getCommittedCursor());
-                  assertEquals(-1, stream.input().read());
-                  peerDone.complete(null);
-                } catch (Throwable error) {
-                  peerDone.completeExceptionally(error);
-                }
-              });
-      try (Socket socket = new Socket("127.0.0.1", listener.getLocalPort());
-          MuxSession session = MuxSession.plaintext(carrier(socket), true)) {
-        try (MuxAgentTurnStream stream =
-            MuxAgentTurnStream.open(
-                session,
-                AgentTurnOpen.newBuilder()
-                    .setTurnId("turn-1")
-                    .setExecutionId("exec-1")
-                    .setStreamEpoch("epoch-1")
-                    .setCommittedCursor(Long.MAX_VALUE)
-                    .build())) {
-          AgentTurnEvent event = stream.readEvent();
-          assertEquals(Long.MIN_VALUE, event.getCursor());
-          assertEquals(Long.MAX_VALUE, stream.acknowledgedCursor());
-          stream.acknowledge(Long.MIN_VALUE);
-          assertEquals(Long.MIN_VALUE, stream.acknowledgedCursor());
-          stream.acknowledge(Long.MIN_VALUE);
-          assertThrows(IllegalArgumentException.class, () -> stream.acknowledge(Long.MAX_VALUE));
-          stream.finish();
-        }
-        subscriptionClosed.countDown();
-        peerDone.get(5, TimeUnit.SECONDS);
-      }
-      peerThread.join();
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      Opened opened = open(pair, openAt(Long.MAX_VALUE));
+      assertEquals("agent-turn", opened.peer().name());
+      assertEquals(
+          Long.MAX_VALUE, AgentTurnOpen.parseFrom(opened.peer().parameters()).getCommittedCursor());
+      writeMessage(opened.peer(), event(Long.MIN_VALUE));
+      writeMessage(opened.peer(), event(Long.MIN_VALUE + 1));
+      AgentTurnEvent first = opened.client().readEvent();
+      AgentTurnEvent second = opened.client().readEvent();
+      assertEquals(Long.MIN_VALUE, first.getCursor());
+      assertEquals(Long.MIN_VALUE + 1, second.getCursor());
+      assertEquals(second.getCursor(), opened.client().receivedCursor());
+      assertEquals(Long.MAX_VALUE, opened.client().acknowledgedCursor());
+
+      opened.client().acknowledge(second.getCursor());
+      opened.client().acknowledge(second.getCursor());
+      assertEquals(second.getCursor(), opened.client().acknowledgedCursor());
+      assertIllegalAck(opened.client(), Long.MAX_VALUE);
+      opened.client().finish();
+      assertIoMessage("AgentTurn stream is closed", opened.client()::readEvent);
+      assertIoMessage(
+          "AgentTurn stream is closed", () -> opened.client().acknowledge(second.getCursor()));
+      AgentTurnAck ack = readAck(opened.peer());
+      assertEquals(second.getCursor(), ack.getCommittedCursor());
+      assertEquals(-1, opened.peer().input().read());
     }
   }
 
+  // Identity, encoded size, and protobuf extensions are rejected before an OPEN is sent.
   @Test
-  void rejectsEventFromWrongEpochOrNonConsecutiveCursor() throws Exception {
-    try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-      CompletableFuture<Void> peerDone = new CompletableFuture<>();
-      Thread.startVirtualThread(
-          () -> {
-            try (Socket socket = listener.accept();
-                MuxSession peer = MuxSession.plaintext(carrier(socket), false)) {
-              MuxStream stream = peer.accept();
-              stream.acknowledge(new byte[0]);
-              writeMessage(
-                  stream,
-                  AgentTurnEvent.newBuilder()
-                      .setTurnId("turn-1")
-                      .setStreamEpoch("wrong-epoch")
-                      .setCursor(2)
-                      .setRuntimeEventJson("{}")
-                      .build()
-                      .toByteArray());
-              peerDone.complete(null);
-            } catch (Throwable error) {
-              peerDone.completeExceptionally(error);
-            }
-          });
-      try (Socket socket = new Socket("127.0.0.1", listener.getLocalPort());
-          MuxSession session = MuxSession.plaintext(carrier(socket), true);
-          MuxAgentTurnStream stream =
-              MuxAgentTurnStream.open(
-                  session,
-                  AgentTurnOpen.newBuilder()
-                      .setTurnId("turn-1")
-                      .setExecutionId("exec-1")
-                      .setStreamEpoch("epoch-1")
-                      .setCommittedCursor(Long.MAX_VALUE)
-                      .build())) {
-        assertThrows(IOException.class, stream::readEvent);
-      }
-      peerDone.get(5, TimeUnit.SECONDS);
+  void rejectsInvalidOpenIdentitySizeUnknownFieldsAndNullArguments() throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      MuxSession session = pair.client();
+      AgentTurnOpen valid = openAt(0);
+      NullPointerException missingSession =
+          assertThrows(NullPointerException.class, () -> MuxAgentTurnStream.open(null, valid));
+      assertEquals("session", missingSession.getMessage());
+      NullPointerException missingOpen =
+          assertThrows(NullPointerException.class, () -> MuxAgentTurnStream.open(session, null));
+      assertEquals("open", missingOpen.getMessage());
+      assertInvalidOpen(session, valid.toBuilder().setTurnId(" ").build());
+      assertInvalidOpen(session, valid.toBuilder().setExecutionId("").build());
+      assertInvalidOpen(session, valid.toBuilder().setStreamEpoch(" ").build());
+      assertInvalidOpen(session, valid.toBuilder().setExecutionId("x".repeat(1100)).build());
+      assertInvalidOpen(
+          session,
+          valid.toBuilder()
+              .setUnknownFields(
+                  UnknownFieldSet.newBuilder()
+                      .addField(100, UnknownFieldSet.Field.newBuilder().addVarint(1).build())
+                      .build())
+              .build());
     }
   }
 
+  // OPEN returns an IOException for a bad ACK and queues CANCEL before propagating the error.
   @Test
-  void closeResetsAStreamWhileReadIsBlocked() throws Exception {
-    try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-      CountDownLatch peerReady = new CountDownLatch(1);
-      CompletableFuture<Void> peerDone = new CompletableFuture<>();
-      Thread.startVirtualThread(
-          () -> {
-            try (Socket socket = listener.accept();
-                MuxSession peer = MuxSession.plaintext(carrier(socket), false)) {
-              MuxStream stream = peer.accept();
-              stream.acknowledge(new byte[0]);
-              peerReady.countDown();
-              stream.input().read();
-              throw new AssertionError("reset stream unexpectedly returned data");
-            } catch (IOException expected) {
-              peerDone.complete(null);
-            } catch (Throwable error) {
-              peerDone.completeExceptionally(error);
-            }
-          });
-      try (Socket socket = new Socket("127.0.0.1", listener.getLocalPort());
-          MuxSession session = MuxSession.plaintext(carrier(socket), true);
-          MuxAgentTurnStream subscription =
-              MuxAgentTurnStream.open(
-                  session,
-                  AgentTurnOpen.newBuilder()
-                      .setTurnId("turn-blocked")
-                      .setExecutionId("exec-blocked")
-                      .setStreamEpoch("epoch-blocked")
-                      .build())) {
-        assertTrue(peerReady.await(2, TimeUnit.SECONDS));
-        AtomicReference<Thread> readerThread = new AtomicReference<>();
-        CompletableFuture<IOException> readFailure = new CompletableFuture<>();
-        Thread reader =
-            Thread.startVirtualThread(
-                () -> {
-                  readerThread.set(Thread.currentThread());
-                  try {
-                    subscription.readEvent();
-                    readFailure.completeExceptionally(
-                        new AssertionError("blocked read unexpectedly returned data"));
-                  } catch (IOException error) {
-                    readFailure.complete(error);
-                  }
-                });
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-        while ((readerThread.get() == null || readerThread.get().getState() != Thread.State.WAITING)
-            && System.nanoTime() < deadline) {
-          Thread.sleep(1);
-        }
-        assertEquals(Thread.State.WAITING, readerThread.get().getState());
-        CompletableFuture.runAsync(subscription::close).get(2, TimeUnit.SECONDS);
-        assertTrue(readFailure.get(2, TimeUnit.SECONDS).getMessage() != null);
-        reader.join();
-      }
-      peerDone.get(2, TimeUnit.SECONDS);
+  void rejectsNonemptyOpenAckAndResetsStream() throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      FutureTask<AgentTurnSubscription> openTask = openAsync(pair.client(), openAt(0));
+      MuxStream peer = pair.peer().accept();
+      peer.acknowledge(new byte[] {1});
+      ExecutionException openFailure =
+          assertThrows(ExecutionException.class, () -> openTask.get(2, TimeUnit.SECONDS));
+      assertTrue(openFailure.getCause() instanceof IOException);
+      assertEquals("AgentTurn OPEN_ACK must be empty", openFailure.getCause().getMessage());
+      assertReset(peer, MuxException.CANCEL);
     }
   }
 
-  private static AgentTurnOpen readOpen(byte[] bytes) throws IOException {
-    return AgentTurnOpen.parseFrom(bytes);
+  // Unsigned ACK range checks hold, duplicate ACKs emit no frame, and FIN follows committed ACK
+  // data.
+  @Test
+  void validatesAckCursorRangeAndMonotonicity() throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      Opened opened = open(pair, openAt(0));
+      assertIllegalAck(opened.client(), 1);
+      writeMessage(opened.peer(), event(1));
+      assertEquals(1, opened.client().readEvent().getCursor());
+      opened.client().acknowledge(1);
+      assertIllegalAck(opened.client(), 0);
+      assertIllegalAck(opened.client(), 2);
+      opened.client().acknowledge(1);
+      opened.client().finish();
+      assertEquals(1, readAck(opened.peer()).getCommittedCursor());
+      assertEquals(-1, opened.peer().input().read());
+    }
+  }
+
+  // Event identity, cursor progression, and body validation reject invalid events with exact
+  // errors.
+  @Test
+  void rejectsEventsWithoutBodyOrWithWrongIdentityOrCursor() throws Exception {
+    assertRejectedEvent(
+        AgentTurnEvent.newBuilder()
+            .setTurnId("turn-1")
+            .setStreamEpoch("epoch-1")
+            .setCursor(1)
+            .build(),
+        0);
+    assertRejectedEvent(
+        AgentTurnEvent.newBuilder()
+            .setTurnId("other")
+            .setStreamEpoch("epoch-1")
+            .setCursor(1)
+            .setRuntimeEventJson("{}")
+            .build(),
+        0);
+    assertRejectedEvent(
+        event(1).toBuilder()
+            .setUnknownFields(
+                UnknownFieldSet.newBuilder()
+                    .addField(100, UnknownFieldSet.Field.newBuilder().addVarint(1).build())
+                    .build())
+            .build(),
+        0);
+    assertRejectedEvent(event(0), -1);
+    assertRejectedEvent(event(2), 0);
+    assertRejectedEvent(event(1).toBuilder().setStreamEpoch("wrong-epoch").build(), 0);
+  }
+
+  // Framing and protobuf failures have distinct checked-I/O messages, including truncated payloads.
+  @Test
+  void rejectsMalformedAndTruncatedEventFrames() throws Exception {
+    assertRejectedFrame(ByteBuffer.allocate(4).putInt(0).array(), "Invalid AgentTurnEvent length");
+    assertRejectedFrame(
+        ByteBuffer.allocate(4).putInt(16 * 1024 * 1024 + 1).array(),
+        "Invalid AgentTurnEvent length");
+    assertRejectedFrame(new byte[] {0, 0, 0, 1, (byte) 0xff}, "Invalid AgentTurnEvent protobuf");
+    assertRejectedFrame(new byte[] {0, 0, 0, 5, 1}, "Truncated AgentTurnEvent");
+  }
+
+  // Closing a parked reader must wake it with CANCEL and send the same reset to the peer.
+  @Test
+  void closeCancelsReadAndResetsPeerStream() throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      Opened opened = open(pair, openAt(0));
+      var readTask = new FutureTask<>(opened.client()::readEvent);
+      var reader = Thread.startVirtualThread(readTask);
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (reader.getState() != Thread.State.WAITING
+          && !readTask.isDone()
+          && System.nanoTime() < deadline) {
+        Thread.sleep(1);
+      }
+      assertEquals(Thread.State.WAITING, reader.getState(), "reader must be parked before closing");
+      opened.client().close();
+      var failure = assertThrows(ExecutionException.class, () -> readTask.get(5, TimeUnit.SECONDS));
+      assertEquals(
+          MuxException.CANCEL, assertInstanceOf(MuxException.class, failure.getCause()).code());
+      assertReset(opened.peer(), MuxException.CANCEL);
+    }
+  }
+
+  private static Opened open(MuxTestPair pair, AgentTurnOpen request) throws Exception {
+    FutureTask<AgentTurnSubscription> openTask = openAsync(pair.client(), request);
+    MuxStream peer = pair.peer().accept();
+    peer.acknowledge(new byte[0]);
+    return new Opened(openTask.get(2, TimeUnit.SECONDS), peer);
+  }
+
+  private static FutureTask<AgentTurnSubscription> openAsync(
+      MuxSession session, AgentTurnOpen request) {
+    FutureTask<AgentTurnSubscription> openTask =
+        new FutureTask<>(() -> daemonStreams(session).openAgentTurn(request));
+    Thread.startVirtualThread(openTask);
+    return openTask;
+  }
+
+  private static void assertInvalidOpen(MuxSession session, AgentTurnOpen open) {
+    IllegalArgumentException error =
+        assertThrows(IllegalArgumentException.class, () -> MuxAgentTurnStream.open(session, open));
+    assertEquals("AgentTurnOpen identity or size is invalid", error.getMessage());
+  }
+
+  private static void assertIllegalAck(AgentTurnSubscription subscription, long cursor)
+      throws IOException {
+    IllegalArgumentException error =
+        assertThrows(IllegalArgumentException.class, () -> subscription.acknowledge(cursor));
+    assertEquals("ACK cursor must be monotonic and within received events", error.getMessage());
+  }
+
+  private static void assertIoMessage(String expected, Executable action) {
+    IOException error = assertThrows(IOException.class, action);
+    assertEquals(expected, error.getMessage());
+  }
+
+  private static void assertRejectedEvent(AgentTurnEvent event, long committedCursor)
+      throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      Opened opened = open(pair, openAt(committedCursor));
+      writeMessage(opened.peer(), event);
+      assertIoMessage(
+          "AgentTurnEvent identity, cursor, or body is invalid", opened.client()::readEvent);
+    }
+  }
+
+  private static void assertRejectedFrame(byte[] frame, String expectedMessage) throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      Opened opened = open(pair, openAt(0));
+      opened.peer().output().write(frame);
+      opened.peer().output().close();
+      assertIoMessage(expectedMessage, opened.client()::readEvent);
+    }
+  }
+
+  private static void assertReset(MuxStream peer, int expectedCode) throws IOException {
+    MuxException reset = assertThrows(MuxException.class, peer.input()::read);
+    assertEquals(expectedCode, reset.code());
   }
 
   private static AgentTurnAck readAck(MuxStream stream) throws IOException {
-    int length = new DataInputStream(stream.input()).readInt();
-    byte[] bytes = stream.input().readNBytes(length);
+    DataInputStream input = new DataInputStream(stream.input());
+    int length = input.readInt();
+    byte[] bytes = input.readNBytes(length);
     if (bytes.length != length) {
-      throw new IOException("truncated ACK");
+      throw new EOFException("truncated ACK");
     }
     return AgentTurnAck.parseFrom(bytes);
   }
 
-  private static void writeMessage(MuxStream stream, byte[] bytes) throws IOException {
-    stream.output().write(ByteBuffer.allocate(4).putInt(bytes.length).array());
-    stream.output().write(bytes);
-    stream.output().flush();
+  private static void writeMessage(MuxStream stream, AgentTurnEvent event) throws IOException {
+    byte[] bytes = event.toByteArray();
+    ByteArrayOutputStream framed = new ByteArrayOutputStream(Integer.BYTES + bytes.length);
+    DataOutputStream output = new DataOutputStream(framed);
+    output.writeInt(bytes.length);
+    output.write(bytes);
+    stream.output().write(framed.toByteArray());
   }
 
-  private static MuxTransport carrier(Socket socket) throws IOException {
-    InputStream in = socket.getInputStream();
-    OutputStream out = socket.getOutputStream();
-    return new MuxTransport() {
-      @Override
-      public InputStream input() {
-        return in;
-      }
-
-      @Override
-      public OutputStream output() {
-        return out;
-      }
-
-      @Override
-      public void close() throws IOException {
-        socket.close();
-      }
-    };
+  private static AgentTurnEvent event(long cursor) {
+    return AgentTurnEvent.newBuilder()
+        .setTurnId("turn-1")
+        .setStreamEpoch("epoch-1")
+        .setCursor(cursor)
+        .setRuntimeEventJson("{}")
+        .build();
   }
+
+  private static AgentTurnOpen openAt(long cursor) {
+    return AgentTurnOpen.newBuilder()
+        .setTurnId("turn-1")
+        .setExecutionId("exec-1")
+        .setStreamEpoch("epoch-1")
+        .setCommittedCursor(cursor)
+        .build();
+  }
+
+  private static DaemonMuxIdeStreams daemonStreams(MuxSession session) {
+    EnvironmentId environmentId =
+        new EnvironmentId(UUID.fromString("11111111-2222-4333-8444-555555555555"));
+    return new DaemonMuxIdeStreams(
+        new DaemonConnectionIdentity(environmentId, "daemon-agent-turn"), session);
+  }
+
+  private record Opened(AgentTurnSubscription client, MuxStream peer) {}
 }
