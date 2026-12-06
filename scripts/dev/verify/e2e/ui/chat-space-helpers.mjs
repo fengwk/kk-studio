@@ -54,10 +54,20 @@ function escapeRegExp(value) {
 
 export async function resolveSessionPlacement(apiCtx) {
   const environments = await listEnvironments(apiCtx)
+  const fixtureCwd = process.env.DAEMON_ENV_ROOT
+  const fixtureEnvironment = process.env.DAEMON_ENV_NAME
+  const localFixture = fixtureCwd !== undefined
+  // run.sh provisions this directory on its own Daemon. Probing the advertised login home
+  // would recursively scan the host's unrelated files, even with a result limit of one.
   const environment = environments.find((item) => item.ready && item.status === 'READY'
-    && typeof item.homeDirectory === 'string' && item.homeDirectory.startsWith('/'))
-  assert(environment, 'a READY Environment with an absolute homeDirectory is required for ChatSpace sessions')
-  return { environmentId: environment.id, cwd: environment.homeDirectory, environment }
+    && (localFixture ? item.name === fixtureEnvironment
+      : typeof item.homeDirectory === 'string' && item.homeDirectory.startsWith('/')))
+  assert(environment, localFixture
+    ? `the E2E Environment ${fixtureEnvironment} must be READY for ChatSpace sessions`
+    : 'a READY Environment with an absolute homeDirectory is required for ChatSpace sessions')
+  const cwd = fixtureCwd ?? environment.homeDirectory
+  assert(cwd.startsWith('/'), 'ChatSpace fixture cwd must be absolute')
+  return { environmentId: environment.id, cwd, environment }
 }
 
 async function authenticatedUserId(page) {

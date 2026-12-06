@@ -484,7 +484,12 @@ export async function runComposerMatrix(ui) {
           const draftKey = { threadId: fixture.threadId }
           await composer.fill(submitted)
           await expectChatSpaceStorage(page, draftKey, submitted)
-          await page.getByRole('button', { name: UI_LABELS.sendButton }).click()
+          const [turnResponse] = await Promise.all([
+            page.waitForResponse((response) => response.request().method() === 'POST'
+              && new URL(response.url()).pathname === `/api/harness/threads/${fixture.threadId}/turns`),
+            page.getByRole('button', { name: UI_LABELS.sendButton }).click(),
+          ])
+          assert(turnResponse.ok(), `start Thread turn returned ${turnResponse.status()}`)
 
           await expectChatSpaceComposerText(page, '')
           await expectChatSpaceStorage(page, draftKey, null)
@@ -493,6 +498,8 @@ export async function runComposerMatrix(ui) {
             timeout: 15_000,
           })
 
+          // The message can be visible while the mock turn still advances the Thread version.
+          await waitForQuiescentThread(apiCtx, fixture.threadId)
           await shot(caseArt, 'composer-submit-clears-draft')
           expectNoFatal(pageErrors, consoleErrors)
         },

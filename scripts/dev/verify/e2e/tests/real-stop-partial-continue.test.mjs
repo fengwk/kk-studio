@@ -221,6 +221,10 @@ function createStopCaseContext({ exitConverges = true } = {}) {
     },
     async request(url, options = {}) {
       const method = options.method || 'GET'
+      if (method === 'PUT' && (url === `/api/chat-spaces/${spaceId}/agents/${agentId}`
+        || url === `/api/chat-spaces/${spaceId}/environments/${environmentId}`)) {
+        return { status: 204, json: null }
+      }
       if (url === '/api/chat-spaces' && method === 'POST') {
         return { status: 201, json: { id: spaceId, title: options.body.title } }
       }
@@ -296,12 +300,6 @@ function createStopCaseContext({ exitConverges = true } = {}) {
     async call(method, url, body) {
       if (method === 'DELETE') {
         deleted.push(url)
-        return { status: 204, json: null }
-      }
-      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/agents/${agentId}`) {
-        return { status: 204, json: null }
-      }
-      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/environments/${environmentId}`) {
         return { status: 204, json: null }
       }
       if (method === 'GET' && url === '/api/platform/environments') {
