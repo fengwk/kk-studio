@@ -121,7 +121,7 @@ async function pickManageAction(page: Page, name: string, label: string) {
   await expect(dialog).toHaveCount(0)
 }
 
-test('LAN HTTP offers a Studio-host bind command and updates the live connection status', async ({ page, context, baseURL }, testInfo) => {
+test('LAN HTTP offers all Studio-host commands and updates the live connection status', async ({ page, context, baseURL }, testInfo) => {
   const origin = 'http://192.0.2.10:8080'
   await page.setViewportSize({ width: 390, height: 844 })
   // Replay the local harness at a non-loopback origin without depending on the machine’s LAN address.
@@ -132,7 +132,9 @@ test('LAN HTTP offers a Studio-host bind command and updates the live connection
   const card = testEnvironment({ id: 'env-new', name: 'fresh-box', status: 'OFFLINE', ready: false, lastSeenAt: null })
   let connected = false
   await page.route(`${origin}/api/platform/environments**`, async route => {
-    if (route.request().url().endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
+    const { pathname } = new URL(route.request().url())
+    if (pathname.endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
+    if (pathname.endsWith('/events')) return route.fulfill({ json: [] })
     return route.fulfill({ json: [connected ? { ...card, status: 'READY', ready: true, lastSeenAt: Date.now() } : card] })
   })
   let notifyConnected: (() => void) | undefined
@@ -153,13 +155,21 @@ test('LAN HTTP offers a Studio-host bind command and updates the live connection
   await expect(statusBadge(page, card.name)).toHaveText('Not connected yet')
   await page.getByRole('button', { name: `Install / Overwrite ${card.name}` }).click()
   const dialog = page.getByRole('dialog', { name: 'Install / Overwrite' })
-  await expect(dialog.getByRole('alert')).toContainText('Open Studio over HTTPS')
-  const command = 'kk-cli daemon bind --studio http://localhost:8080 --env env-new'
+  const httpsWarning = 'For other hosts, open Studio over HTTPS'
+  await expect(dialog.getByRole('alert')).toContainText(httpsWarning)
+  const studioHost = 'http://localhost:8080'
+  const command = `kk-cli daemon bind --studio ${studioHost} --env env-new`
   await expect(dialog.getByText(command, { exact: true })).toBeVisible()
   await expect(dialog).not.toContainText(origin)
   await expect(dialog.getByRole('status')).toHaveText('Waiting for the Daemon to connect…')
   await page.screenshot({ path: testInfo.outputPath('environment-install-lan-http.png') })
-  await dialog.getByRole('button', { name: 'Copy bind command for Studio host' }).click()
+  await dialog.getByRole('button', { name: 'Operating system' }).click()
+  await page.getByRole('option', { name: 'Linux', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Copy installation command for Studio host', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-copied-command',
+    `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/env-new/install-script?os=linux' | bash)`)
+  await expect(page.locator('.ui-toast[role="status"]')).toContainText('Installation command copied.')
+  await dialog.getByRole('button', { name: 'Copy bind command for Studio host', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-copied-command', command)
   await expect(page.locator('.ui-toast[role="status"]')).toContainText('Bind command copied.')
 
@@ -167,6 +177,21 @@ test('LAN HTTP offers a Studio-host bind command and updates the live connection
   connected = true
   notifyConnected?.()
   await expect(dialog.getByRole('status')).toHaveText('Connected')
+  await expectNoHorizontalOverflow(page, 390)
+  await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
+
+  await page.getByRole('button', { name: `Manage ${card.name}`, exact: true }).click()
+  await page.getByRole('dialog', { name: `Manage Environment: ${card.name}` })
+    .getByRole('button', { name: 'Uninstall', exact: true }).click()
+  const uninstall = page.getByRole('dialog', { name: 'Uninstall environment' })
+  await expect(uninstall.getByRole('alert')).toContainText(httpsWarning)
+  await page.screenshot({ path: testInfo.outputPath('environment-uninstall-lan-http.png') })
+  await uninstall.getByRole('button', { name: 'Operating system' }).click()
+  await page.getByRole('option', { name: 'Linux', exact: true }).click()
+  await uninstall.getByRole('button', { name: 'Copy uninstall command for Studio host', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-copied-command',
+    `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/env-new/uninstall-script?os=linux' | bash)`)
+  await expect(page.locator('.ui-toast[role="status"]')).toContainText('Uninstall command copied.')
   await expectNoHorizontalOverflow(page, 390)
 })
 

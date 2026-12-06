@@ -395,12 +395,16 @@ export const environmentCatalog = {
     'zh-CN': '已连接',
   },
   'ai.environment.install.untrustedOrigin': {
-    'en-US': 'First binding requires HTTPS or the Studio host’s loopback address. Open Studio over HTTPS and copy the command there. If the Daemon runs on the Studio host, use the localhost bind command below.',
-    'zh-CN': '首次绑定需要 HTTPS 或 Studio 主机的回环地址。请通过 HTTPS 打开 Studio 并复制命令。如果 Daemon 运行在 Studio 主机上，请使用下方的 localhost 绑定命令。',
+    'en-US': 'Run these localhost commands on the Studio host. For other hosts, open Studio over HTTPS and copy the commands there.',
+    'zh-CN': '请在 Studio 主机上运行这些 localhost 命令。如需在其他主机上运行，请通过 HTTPS 打开 Studio 后复制命令。',
   },
-  'ai.environment.install.openTrustedOrigin': {
-    'en-US': 'Open Studio over HTTPS or on the Studio host’s loopback address to copy this command.',
-    'zh-CN': '请通过 HTTPS 或 Studio 主机的回环地址打开 Studio，再复制命令。',
+  'ai.environment.install.copyStudioHostInstall': {
+    'en-US': 'Copy installation command for Studio host',
+    'zh-CN': '复制用于 Studio 主机的安装命令',
+  },
+  'ai.environment.install.copyStudioHostUninstall': {
+    'en-US': 'Copy uninstall command for Studio host',
+    'zh-CN': '复制用于 Studio 主机的卸载命令',
   },
   'ai.environment.install.copyStudioHostBindCommand': {
     'en-US': 'Copy bind command for Studio host',
