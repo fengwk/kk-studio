@@ -29,23 +29,41 @@ class SessionCwdProbeTest {
       EnvironmentId.of(UUID.fromString("e30755ec-6f20-4a31-8a30-20d2c0304c5a"));
   private static final String CWD = "/host/work space";
 
+  // The probe needs only structured directory details, not the returned listing.
   @Test
-  void validProbeUsesFixedBoundedFindAndNeverReturnsFileNames() throws Exception {
+  void validProbeUsesFixedReadAndNeverReturnsDirectoryEntries() throws Exception {
     FakeTransport transport =
         new FakeTransport(
             (request, listener) ->
-                listener.onComplete(result(request, false, "{}", "a-secret-file.txt")));
+                listener.onComplete(
+                    result(request, false, "{\"kind\":\"directory\"}", "a-secret-file.txt")));
 
     SessionCwdProbe.Outcome outcome = new SessionCwdProbe(transport).probe(ENVIRONMENT_ID, CWD);
 
     assertEquals(SessionCwdProbe.Outcome.VALID, outcome);
     assertEquals(ENVIRONMENT_ID, transport.environmentId);
-    assertEquals(EnvironmentCapabilityIds.FS_FIND_FILES, transport.request.descriptor().id());
+    assertEquals(EnvironmentCapabilityIds.FS_READ, transport.request.descriptor().id());
     assertEquals(Duration.ofSeconds(15), transport.request.timeout());
+    assertEquals("720P", transport.request.imageInputTier());
     JsonNode arguments = JsonValues.readTree(transport.request.call().argumentsJson());
+    assertEquals(2, arguments.size());
     assertEquals(CWD, arguments.get("path").stringValue());
-    assertEquals("*", arguments.get("glob").stringValue());
     assertEquals(1, arguments.get("limit").intValue());
+  }
+
+  // A successful file read cannot pass cwd validation, even if its text looks like a listing.
+  @Test
+  void successfulReadWithoutDirectoryKindIsInvalid() throws Exception {
+    String path = CWD + "/README.txt";
+    for (String details : List.of("{}", "{\"kind\":\"file\"}", "{\"kind\":1}")) {
+      FakeTransport transport =
+          new FakeTransport(
+              (request, listener) ->
+                  listener.onComplete(result(request, false, details, "kind: directory")));
+      assertEquals(
+          SessionCwdProbe.Outcome.INVALID_CWD,
+          new SessionCwdProbe(transport).probe(ENVIRONMENT_ID, path));
+    }
   }
 
   @Test
@@ -54,7 +72,8 @@ class SessionCwdProbeTest {
       FakeTransport transport =
           new FakeTransport(
               (request, listener) ->
-                  listener.onComplete(result(request, true, code, "raw daemon detail")));
+                  listener.onComplete(
+                      result(request, true, "{\"code\":\"" + code + "\"}", "raw daemon detail")));
 
       assertEquals(
           SessionCwdProbe.Outcome.INVALID_CWD,
@@ -75,7 +94,8 @@ class SessionCwdProbeTest {
     FakeTransport failed =
         new FakeTransport(
             (request, listener) ->
-                listener.onComplete(result(request, true, "PERMISSION_DENIED", "private")));
+                listener.onComplete(
+                    result(request, true, "{\"code\":\"PERMISSION_DENIED\"}", "private")));
     assertEquals(
         SessionCwdProbe.Outcome.FAILED, new SessionCwdProbe(failed).probe(ENVIRONMENT_ID, CWD));
   }
@@ -85,7 +105,8 @@ class SessionCwdProbeTest {
   void windowsAbsolutePathIsAcceptedAndNullOrNonabsolutePathsAreRejectedLocally() throws Exception {
     FakeTransport transport =
         new FakeTransport(
-            (request, listener) -> listener.onComplete(result(request, false, "{}", "ignored")));
+            (request, listener) ->
+                listener.onComplete(result(request, false, "{\"kind\":\"directory\"}", "ignored")));
 
     assertEquals(
         SessionCwdProbe.Outcome.VALID,
@@ -150,7 +171,8 @@ class SessionCwdProbeTest {
         SessionCwdProbe.Outcome.FAILED,
         new SessionCwdProbe(asynchronousFailure).probe(ENVIRONMENT_ID, CWD));
 
-    for (String details : List.of("{}", "{\"code\":1}", "{", "{\"code\":\"DENIED\"}")) {
+    for (String details :
+        List.of("{}", "{\"code\":1}", "{", "{\"kind\":\"directory\"}", "{\"code\":\"DENIED\"}")) {
       FakeTransport transport =
           new FakeTransport(
               (request, listener) ->
@@ -199,8 +221,7 @@ class SessionCwdProbeTest {
   }
 
   private static EnvironmentCapabilityResult result(
-      EnvironmentCapabilityExecutionRequest request, boolean error, String code, String text) {
-    String details = "{}".equals(code) ? code : "{\"code\":\"" + code + "\"}";
+      EnvironmentCapabilityExecutionRequest request, boolean error, String details, String text) {
     return new EnvironmentCapabilityResult(
         request.call().id(), List.of(new TextResultContent(text)), error, details);
   }

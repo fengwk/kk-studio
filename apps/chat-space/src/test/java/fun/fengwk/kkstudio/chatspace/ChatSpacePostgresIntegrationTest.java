@@ -353,7 +353,7 @@ class ChatSpacePostgresIntegrationTest {
     var request =
         new ChatSpaceSessionCreateDTO(
             "Session", group.group().id(), environment, "/work", agent, null);
-    mockCwdResponse(false, "{}");
+    mockCwdResponse(false, "{\"kind\":\"directory\"}");
     var created = sessionCreation.create(actor, space, key, request);
     assertEquals(treeVersion + 1, Long.parseLong(created.treeVersion()));
     assertTrue(harness().sessionExists(created.sessionId()));
@@ -407,7 +407,7 @@ class ChatSpacePostgresIntegrationTest {
             .single());
 
     reset(cwdTransport);
-    mockCwdResponse(false, "{}");
+    mockCwdResponse(false, "{\"kind\":\"directory\"}");
     assertDomainFailure(
         DomainErrorCode.NOT_FOUND,
         "chat-space-group",
@@ -438,7 +438,7 @@ class ChatSpacePostgresIntegrationTest {
   /** cwd probe results preserve their validation, offline, and generic-failure reasons. */
   @Test
   void sessionCreationTranslatesCwdProbeOutcomes() {
-    mockCwdResponse(false, "{}");
+    mockCwdResponse(false, "{\"kind\":\"directory\"}");
     sessionCreation.requireCwd(UUID.randomUUID(), "/work");
 
     reset(cwdTransport);
