@@ -345,7 +345,8 @@ class PostgresqlHarnessSchemaTest {
         sessionId);
     jdbc.update(
         "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload,"
-            + " created_at) values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb,"
+            + " path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, 0, 0,"
             + " statement_timestamp())",
         rootEntryId,
         sessionId);
@@ -509,6 +510,7 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_thread_command_queued",
             "idx_harness_thread_command_stop_request",
             "idx_harness_thread_join_child_pending",
+            "idx_harness_thread_join_parent_pending",
             "idx_harness_thread_parent",
             "idx_harness_thread_root",
             "idx_harness_thread_session",
@@ -545,6 +547,7 @@ class PostgresqlHarnessSchemaTest {
         indexDefinition("idx_harness_entry_session_seq").contains("(session_id, entry_seq)"));
     String stopRequest = indexDefinition("idx_harness_thread_command_stop_request");
     String childPending = indexDefinition("idx_harness_thread_join_child_pending");
+    String parentPending = indexDefinition("idx_harness_thread_join_parent_pending");
     String toolNonterminal = indexDefinition("idx_harness_tool_invocation_thread_nonterminal");
     // 索引必须保持既定形状；Work 的 claim 与过期扫描索引覆盖全部 target type。
     assertTrue(modelResult.contains("WHERE (result_entry_id IS NOT NULL)"));
@@ -565,6 +568,14 @@ class PostgresqlHarnessSchemaTest {
     assertTrue(
         childPending.contains(
             "WHERE ((terminal_entry_id IS NULL) AND (superseded_by_invocation_id IS NULL))"));
+    assertTrue(parentPending.contains("(parent_thread_id)"));
+    assertTrue(
+        parentPending.contains(
+            "WHERE ((terminal_entry_id IS NULL) AND (superseded_by_invocation_id IS NULL))"));
+    assertTrue(
+        indexDefinition("idx_local_turn_execution_thread_open")
+            .contains(
+                "ON public.local_turn_execution USING btree (thread_id) WHERE (turn_end_entry_id IS NULL)"));
     // 执行代次只增不删到 Thread 深删：按 thread_id 删除与 Thread 外键检查、以及自引用 parent 外键检查都必须走索引。
     assertTrue(indexDefinition("idx_harness_execution_exit_thread").contains("(thread_id)"));
     String exitParent = indexDefinition("idx_harness_execution_exit_parent");
@@ -607,13 +618,13 @@ class PostgresqlHarnessSchemaTest {
         "insert into harness_session (id, name, created_at) values (?, 'session-demo', statement_timestamp())",
         sessionId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, 0, 0, statement_timestamp())",
         rootEntryId,
         sessionId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, ?, 'TURN_START', '{\"reason\":\"INPUT\"}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, ?, 'TURN_START', '{\"reason\":\"INPUT\"}'::jsonb, 1, 0, statement_timestamp())",
         turnStartEntryId,
         sessionId,
         rootEntryId);
@@ -632,9 +643,9 @@ class PostgresqlHarnessSchemaTest {
         turnStartEntryId,
         threadId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
             + " values (?, ?, ?, 'MESSAGE',"
-            + " '{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[]}}'::jsonb,"
+            + " '{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[]}}'::jsonb, 1, 0,"
             + " statement_timestamp())",
         assistantEntryId,
         sessionId,
@@ -798,8 +809,8 @@ class PostgresqlHarnessSchemaTest {
     UUID rootEntryId = UUID.fromString("00000000-0000-0000-0000-000000000022");
     UUID threadId = UUID.fromString("00000000-0000-0000-0000-000000000023");
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, 0, 0, statement_timestamp())",
         rootEntryId,
         sessionId);
     jdbc.update(
@@ -885,8 +896,8 @@ class PostgresqlHarnessSchemaTest {
         "insert into harness_session (id, name, created_at) values (?, 'session-demo', statement_timestamp())",
         sessionId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, 0, 0, statement_timestamp())",
         rootEntryId,
         sessionId);
 
@@ -992,25 +1003,25 @@ class PostgresqlHarnessSchemaTest {
         "insert into harness_session (id, name, created_at) values (?, 'session-demo', statement_timestamp())",
         sessionId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, 0, 0, statement_timestamp())",
         rootEntryId,
         sessionId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, ?, 'TURN_START', '{\"reason\":\"INPUT\"}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, ?, 'TURN_START', '{\"reason\":\"INPUT\"}'::jsonb, 1, 0, statement_timestamp())",
         turnStartEntryId,
         sessionId,
         rootEntryId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, ?, 'MESSAGE', '{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"done\"}]}}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, ?, 'MESSAGE', '{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"done\"}]}}'::jsonb, 1, 0, statement_timestamp())",
         terminalEntryId,
         sessionId,
         turnStartEntryId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, ?, 'MESSAGE', '{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"summary\"}]}}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, ?, 'MESSAGE', '{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"summary\"}]}}'::jsonb, 1, 0, statement_timestamp())",
         finalAnswerEntryId,
         sessionId,
         turnStartEntryId);
@@ -1083,19 +1094,19 @@ class PostgresqlHarnessSchemaTest {
         "insert into harness_session (id, name, created_at) values (?, 'session-demo', statement_timestamp())",
         sessionId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, 0, 0, statement_timestamp())",
         rootEntryId,
         sessionId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, ?, 'TURN_START', '{\"reason\":\"INPUT\"}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, ?, 'TURN_START', '{\"reason\":\"INPUT\"}'::jsonb, 1, 0, statement_timestamp())",
         turnStartEntryId,
         sessionId,
         rootEntryId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, ?, 'MESSAGE', '{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"done\"}]}}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, ?, 'MESSAGE', '{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"done\"}]}}'::jsonb, 1, 0, statement_timestamp())",
         terminalEntryId,
         sessionId,
         turnStartEntryId);
@@ -1167,8 +1178,8 @@ class PostgresqlHarnessSchemaTest {
         "insert into harness_session (id, name, created_at) values (?, 'session-demo', statement_timestamp())",
         sessionId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, 0, 0, statement_timestamp())",
         rootEntryId,
         sessionId);
     jdbc.update(
@@ -1233,13 +1244,13 @@ class PostgresqlHarnessSchemaTest {
         "insert into harness_session (id, name, created_at) values (?, 'session-demo', statement_timestamp())",
         sessionId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, 0, 0, statement_timestamp())",
         rootEntryId,
         sessionId);
     jdbc.update(
-        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)"
-            + " values (?, ?, ?, 'MESSAGE', '{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"done\"}]}}'::jsonb, statement_timestamp())",
+        "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, ?, 'MESSAGE', '{\"message\":{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"done\"}]}}'::jsonb, 0, 0, statement_timestamp())",
         terminalEntryId,
         sessionId,
         rootEntryId);

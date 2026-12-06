@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.threadState;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -60,14 +61,123 @@ import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
+import javax.sql.DataSource;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 class PostgresqlLocalTurnStorageTest {
+  @Test
+  void openTurnQueriesOnlyReturnTurnsWithoutAnEndEntry() {
+    var store = resetStore();
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    UUID environmentId = UUID.randomUUID();
+    UUID daemon = UUID.randomUUID();
+    UUID node = UUID.randomUUID();
+    UUID route = UUID.randomUUID();
+    seedRoute(jdbc, EnvironmentId.of(environmentId), node, daemon, route);
+
+    UUID openTurnId = UUID.randomUUID();
+    UUID closedTurnId = UUID.randomUUID();
+    var open = seedLocalTurn(store, EnvironmentId.of(environmentId), openTurnId);
+    var closed = seedLocalTurn(store, EnvironmentId.of(environmentId), closedTurnId);
+    store.transaction(
+        tx -> {
+          privateStore(tx).lock(closedTurnId).orElseThrow();
+          privateStore(tx).end(closedTurnId, closed.input(), "SUCCEEDED");
+          return null;
+        });
+
+    assertFalse(store.<Boolean>readSnapshot(tx -> privateStore(tx).hasOpenTurn(UUID.randomUUID())));
+    assertTrue(store.<Boolean>readSnapshot(tx -> privateStore(tx).hasOpenTurn(open.threadId())));
+    assertEquals(
+        List.of(openTurnId),
+        store.readSnapshot(
+            tx ->
+                privateStore(tx).openTurns(open.threadId()).stream()
+                    .map(LocalTurnStore.Turn::id)
+                    .toList()));
+    assertFalse(store.<Boolean>readSnapshot(tx -> privateStore(tx).hasOpenTurn(closed.threadId())));
+    assertTrue(
+        store.<Boolean>readSnapshot(tx -> privateStore(tx).openTurns(closed.threadId()).isEmpty()));
+  }
+
+  @Test
+  void localTurnAndJoinOpenQueriesHaveEligiblePartialIndexPlans() {
+    PostgresqlHarnessStoreFixture.reset();
+    DataSource target = PostgresqlHarnessStoreFixture.dataSource();
+    var seedStore = createStore(target);
+    var jdbc = new JdbcTemplate(target);
+    UUID environmentId = UUID.randomUUID();
+    seedRoute(
+        jdbc,
+        EnvironmentId.of(environmentId),
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        UUID.randomUUID());
+    var open = seedLocalTurn(seedStore, EnvironmentId.of(environmentId), UUID.randomUUID());
+
+    AtomicReference<String> queryPlan = new AtomicReference<>();
+    // Force index eligibility in these EXPLAINs; this tests the partial-index predicates, not cost
+    // choice.
+    DataSource countDataSource =
+        PostgresqlEntrySliceProbe.probingDataSource(target, queryPlan, "select count(*)", 1);
+    HarnessStore countStore = createStore(countDataSource);
+    countStore.transaction(
+        tx -> {
+          new JdbcTemplate(countDataSource).execute("set local enable_seqscan = off");
+          assertEquals(0, tx.joins().countIncompleteChildren(UUID.randomUUID()));
+          return null;
+        });
+    assertPlanUsesIndex(queryPlan, "idx_harness_thread_join_parent_pending");
+
+    queryPlan.set(null);
+    DataSource ownerDataSource =
+        PostgresqlEntrySliceProbe.probingDataSource(target, queryPlan, "select exists(", 1);
+    HarnessStore ownerStore = createStore(ownerDataSource);
+    ownerStore.transaction(
+        tx -> {
+          new JdbcTemplate(ownerDataSource).execute("set local enable_seqscan = off");
+          assertFalse(tx.joins().hasIncompleteOwnerChild(UUID.randomUUID()));
+          return null;
+        });
+    assertPlanUsesIndex(queryPlan, "idx_harness_thread_join_parent_pending");
+
+    queryPlan.set(null);
+    DataSource hasTurnDataSource =
+        PostgresqlEntrySliceProbe.probingDataSource(
+            target, queryPlan, "select exists(select 1 from local_turn_execution", 1);
+    HarnessStore hasTurnStore = createStore(hasTurnDataSource);
+    hasTurnStore.transaction(
+        tx -> {
+          new JdbcTemplate(hasTurnDataSource).execute("set local enable_seqscan = off");
+          assertTrue(privateStore(tx).hasOpenTurn(open.threadId()));
+          return null;
+        });
+    assertPlanUsesIndex(queryPlan, "idx_local_turn_execution_thread_open");
+
+    queryPlan.set(null);
+    DataSource turnDataSource =
+        PostgresqlEntrySliceProbe.probingDataSource(
+            target,
+            queryPlan,
+            "select * from local_turn_execution where thread_id = ? and turn_end_entry_id is null",
+            1);
+    HarnessStore turnStore = createStore(turnDataSource);
+    turnStore.transaction(
+        tx -> {
+          new JdbcTemplate(turnDataSource).execute("set local enable_seqscan = off");
+          assertEquals(1, privateStore(tx).openTurns(open.threadId()).size());
+          return null;
+        });
+    assertPlanUsesIndex(queryPlan, "idx_local_turn_execution_thread_open");
+  }
+
   @Test
   void replacementResumesAtCommittedCursorAndOnlyConfirmedExitClearsBusy() {
     var store = resetStore();
@@ -401,13 +511,22 @@ class PostgresqlLocalTurnStorageTest {
 
   private static HarnessStore resetStore() {
     PostgresqlHarnessStoreFixture.reset();
-    var dataSource = PostgresqlHarnessStoreFixture.dataSource();
+    return createStore(PostgresqlHarnessStoreFixture.dataSource());
+  }
+
+  private static HarnessStore createStore(DataSource dataSource) {
     return new PostgresqlBuiltinHarnessStore(
         dataSource,
         new DataSourceTransactionManager(dataSource),
         PostgresqlHarnessStoreFixture.idGenerator(),
         PostgresqlHarnessStoreFixture.notificationBus(dataSource),
         List.of(PostgresqlLocalTurnStorage.factory()));
+  }
+
+  private static void assertPlanUsesIndex(AtomicReference<String> plan, String index) {
+    String explain = plan.get();
+    assertNotNull(explain, "expected an EXPLAIN plan for the production query");
+    assertTrue(explain.contains(index), explain);
   }
 
   private static HarnessRuntime runtime(HarnessStore store, UUID node) {

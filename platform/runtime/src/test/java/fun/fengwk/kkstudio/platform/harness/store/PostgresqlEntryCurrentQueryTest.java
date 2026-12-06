@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
@@ -29,14 +30,18 @@ import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -46,6 +51,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import javax.sql.DataSource;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -262,16 +268,19 @@ class PostgresqlEntryCurrentQueryTest {
         });
   }
 
-  /** 测试意图：计数只含 INPUT/CONTINUATION 与 ASSISTANT tool_call，且 SQL 不返回历史正文。 */
+  /** 测试意图：计数只读取路径计数列的主键点查；同事务显式 loadPath 仍须执行完整路径 CTE。 */
   @Test
-  void metricsCountExactTurnsAndAssistantToolCallsWithoutMaterializingPayload() {
+  void metricsUsePrimaryKeyLookupAndDoNotPopulatePathCache() {
     DataSource counting =
         PostgresqlEntryPathCteCounter.countingDataSource(
             PostgresqlHarnessStoreFixture.dataSource(), fullPathCounter);
-    store =
-        PostgresqlHarnessStoreFixture.create(
-            PostgresqlEntrySliceProbe.probingDataSource(
-                counting, plan, "with recursive metric_path", 1));
+    DataSource probing =
+        PostgresqlEntrySliceProbe.probingDataSource(
+            counting,
+            plan,
+            "select path_turn_count, path_tool_call_count from harness_entry where id = ?",
+            1);
+    store = PostgresqlHarnessStoreFixture.create(probing);
     Baseline baseline = seedThreadBaseline(store);
     UUID input =
         insert(
@@ -280,12 +289,14 @@ class PostgresqlEntryCurrentQueryTest {
             turn(baseline, TurnStartReason.INPUT, settings("live")),
             1);
     UUID user = insert(baseline, input, userPayload(), 2);
-    UUID assistant = insert(baseline, user, assistantPayload(), 3);
-    UUID inputEnd = insert(baseline, assistant, closed(input), 4);
+    UUID assistant = insert(baseline, user, assistantPayload(1), 3);
+    UUID toolResult = insert(baseline, assistant, toolResultPayload(assistant), 4);
+    UUID inputEnd = insert(baseline, toolResult, closed(input), 5);
     UUID continuation =
         insert(
-            baseline, inputEnd, turn(baseline, TurnStartReason.CONTINUATION, settings("live")), 5);
-    UUID continuationEnd = insert(baseline, continuation, closed(continuation), 6);
+            baseline, inputEnd, turn(baseline, TurnStartReason.CONTINUATION, settings("live")), 6);
+    UUID continuationAssistant = insert(baseline, continuation, assistantPayload(0), 7);
+    UUID continuationEnd = insert(baseline, continuationAssistant, closed(continuation), 8);
     UUID compaction =
         insert(
             baseline,
@@ -298,34 +309,120 @@ class PostgresqlEntryCurrentQueryTest {
                 null,
                 CompactionStart.pending(CompactionTrigger.MANUAL, baseline.rootEntryId()),
                 null),
-            7);
-    UUID summary = insert(baseline, compaction, new CompactionPayload("summary", null), 8);
-    UUID compactionEnd = insert(baseline, summary, closed(compaction), 9);
+            9);
+    UUID summary = insert(baseline, compaction, new CompactionPayload("summary", null), 10);
+    UUID compactionEnd = insert(baseline, summary, closed(compaction), 11);
     UUID stop =
-        insert(baseline, compactionEnd, turn(baseline, TurnStartReason.STOP, settings("live")), 10);
+        insert(baseline, compactionEnd, turn(baseline, TurnStartReason.STOP, settings("live")), 12);
     fullPathCounter.set(0);
 
-    EntryPathMetrics metrics = store.transaction(tx -> tx.entries().loadPathMetrics(stop));
-
-    assertEquals(new EntryPathMetrics(2, 1), metrics);
-    assertEquals(0, fullPathCounter.get(), "冷计数不得先读取完整路径");
-    assertRecursiveRows(12, "计数遍历祖先元数据，但不先读取完整路径");
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> store.transaction(tx -> tx.entries().loadPathMetrics(UUID.randomUUID())));
     store.transaction(
         tx -> {
-          tx.entries().loadPath(stop);
+          // Use an index plan on the small fixture; the assertion checks the lookup shape.
+          new JdbcTemplate(probing).execute("set local enable_seqscan = off");
+          EntryPathMetrics metrics = tx.entries().loadPathMetrics(stop);
+          assertEquals(new EntryPathMetrics(2, 1), metrics);
+          assertEquals(0, fullPathCounter.get(), "metrics 点查不得先读取完整路径");
+          assertMetricsPointLookupPlan();
+
+          EntryPath path = tx.entries().loadPath(stop);
+          assertEquals(1, fullPathCounter.get(), "同事务 loadPath 证明 metrics 未填充完整路径缓存");
+          assertEquals(metrics, EntryPathMetrics.from(path.entries()));
           assertEquals(metrics, tx.entries().loadPathMetrics(stop));
+          assertEquals(1, fullPathCounter.get(), "缓存命中的 metrics 仍是点查，不递归读取路径");
           return null;
         });
-    fullPathCounter.set(0);
-    store.transaction(
-        tx -> {
-          assertEquals(metrics, EntryPathMetrics.from(tx.entries().loadPath(stop).entries()));
-          assertEquals(1, fullPathCounter.get(), "冷计数不得进入完整路径缓存");
-          return null;
-        });
+
+    UUID missing = UUID.randomUUID();
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> store.transaction(tx -> tx.entries().loadPathMetrics(missing)));
+    assertEquals("entry " + missing + " does not exist", error.getMessage());
+  }
+
+  /** 测试意图：从共享闭合前缀生成多分支；不同回合原因与 assistant 0/1/n tool_call 均匹配独立期望和完整路径参考。 */
+  @Test
+  void generatedBranchMetricsMatchFullEntryPathReference() {
+    Baseline baseline = seedThreadBaseline(store);
+    assertMetricsMatchFullPath(baseline.rootEntryId(), new EntryPathMetrics(0, 0));
+    UUID prefixStart =
+        insert(
+            baseline,
+            baseline.rootEntryId(),
+            turn(baseline, TurnStartReason.INPUT, settings("prefix")),
+            1);
+    UUID prefixUser = insert(baseline, prefixStart, userPayload(), 2);
+    UUID prefixAssistant = insert(baseline, prefixUser, assistantPayload(0), 3);
+    UUID closedPrefix = insert(baseline, prefixAssistant, closed(prefixStart), 4);
+    assertMetricsMatchFullPath(closedPrefix, new EntryPathMetrics(1, 0));
+
+    UUID inputStart =
+        insert(baseline, closedPrefix, turn(baseline, TurnStartReason.INPUT, settings("input")), 5);
+    UUID inputUser = insert(baseline, inputStart, userPayload(), 6);
+    UUID inputAssistant = insert(baseline, inputUser, assistantPayload(0), 7);
+    UUID inputEnd = insert(baseline, inputAssistant, closed(inputStart), 8);
+    assertMetricsMatchFullPath(inputEnd, new EntryPathMetrics(2, 0));
+
+    UUID continuationStart =
+        insert(
+            baseline,
+            closedPrefix,
+            turn(baseline, TurnStartReason.CONTINUATION, settings("continuation")),
+            9);
+    UUID continuationAssistant = insert(baseline, continuationStart, assistantPayload(0), 10);
+    UUID continuationEnd = insert(baseline, continuationAssistant, closed(continuationStart), 11);
+    assertMetricsMatchFullPath(continuationEnd, new EntryPathMetrics(2, 0));
+
+    UUID stop =
+        insert(baseline, closedPrefix, turn(baseline, TurnStartReason.STOP, settings("stop")), 12);
+    assertMetricsMatchFullPath(stop, new EntryPathMetrics(1, 0));
+
+    UUID compaction =
+        insert(
+            baseline,
+            closedPrefix,
+            new TurnStartPayload(
+                TurnStartReason.COMPACTION,
+                settings("compaction"),
+                baseline.threadId(),
+                null,
+                null,
+                CompactionStart.pending(CompactionTrigger.MANUAL, baseline.rootEntryId()),
+                null),
+            13);
+    assertMetricsMatchFullPath(compaction, new EntryPathMetrics(1, 0));
+
+    int[] toolCallCounts = {0, 1, 5};
+    for (int index = 0; index < toolCallCounts.length; index++) {
+      UUID start =
+          insert(
+              baseline,
+              closedPrefix,
+              turn(baseline, TurnStartReason.INPUT, settings("tools-" + index)),
+              14 + index * 3);
+      UUID user = insert(baseline, start, userPayload(), 15 + index * 3);
+      UUID assistant =
+          insert(baseline, user, assistantPayload(toolCallCounts[index]), 16 + index * 3);
+      // Incomplete tool results are intentionally left at the path head; no child is appended.
+      assertMetricsMatchFullPath(assistant, new EntryPathMetrics(2, toolCallCounts[index]));
+    }
+  }
+
+  private void assertMetricsPointLookupPlan() {
+    String explain = plan.get();
+    assertTrue(
+        explain.contains("harness_entry_pkey"),
+        () -> "metrics plan must use the harness_entry primary-key index:\\n" + explain);
+    assertFalse(
+        explain.contains("Recursive Union"), () -> "metrics must not recurse:\\n" + explain);
+  }
+
+  private void assertMetricsMatchFullPath(UUID headEntryId, EntryPathMetrics expected) {
+    EntryPathMetrics fromSql = store.transaction(tx -> tx.entries().loadPathMetrics(headEntryId));
+    EntryPath path = store.transaction(tx -> tx.entries().loadPath(headEntryId));
+    assertEquals(expected, fromSql, "SQL metrics match independent expected counts");
+    assertEquals(expected, EntryPathMetrics.from(path.entries()), "full path reference metrics");
   }
 
   private void assertRecursiveRows(int rows, String reason) {
@@ -372,11 +469,35 @@ class PostgresqlEntryCurrentQueryTest {
         null);
   }
 
-  private static MessagePayload assistantPayload() {
+  private static MessagePayload toolResultPayload(UUID assistantEntryId) {
+    String callId = "call-0";
     return new MessagePayload(
         new AgentMessage(
-            AgentMessageRole.ASSISTANT,
-            List.of(new ToolCallMessageContent("call-1", "bash", "bash", "{}"))),
+            AgentMessageRole.TOOL,
+            List.of(
+                new ToolResultMessageContent(
+                    callId, "bash", "bash", List.of(new TextMessageContent("ok")), false, "{}"))),
+        null,
+        new ToolResultMetadata(
+            UUID.randomUUID(),
+            assistantEntryId,
+            callId,
+            0,
+            ToolResultStatus.SUCCEEDED,
+            false,
+            null,
+            null,
+            "bash"));
+  }
+
+  private static MessagePayload assistantPayload(int toolCallCount) {
+    List<AgentMessageContent> contents = new ArrayList<>();
+    contents.add(new TextMessageContent("answer"));
+    for (int index = 0; index < toolCallCount; index++) {
+      contents.add(new ToolCallMessageContent("call-" + index, "bash", "bash", "{}"));
+    }
+    return new MessagePayload(
+        new AgentMessage(AgentMessageRole.ASSISTANT, contents),
         new AssistantMessageMetadata(
             GenerationStopReason.COMPLETE, new ModelUsage(1L, 1L, 0L, 0L, Map.of(), 0L, 2L)),
         null);

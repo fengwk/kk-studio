@@ -605,16 +605,21 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                 followupMessage,
                 followupStart,
                 new MessagePayload(AgentMessage.user("shared follow-up"), null, null)));
+    int pathTurnCount = 0;
     for (TestHistoryEntry entry : entries) {
+      if (entry.payload() instanceof TurnStartPayload) {
+        pathTurnCount++;
+      }
       String payload = codec.encodeNode(entry.payload()).toString();
       jdbc.sql(
-              "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at) "
-                  + "values (:id, :sessionId, :parentId, :type, cast(:payload as jsonb), clock_timestamp())")
+              "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) "
+                  + "values (:id, :sessionId, :parentId, :type, cast(:payload as jsonb), :turnCount, 0, clock_timestamp())")
           .param("id", entry.id())
           .param("sessionId", sessionId)
           .param("parentId", entry.parentId())
           .param("type", entry.payload().type().name())
           .param("payload", payload)
+          .param("turnCount", pathTurnCount)
           .update();
     }
     jdbc.sql(

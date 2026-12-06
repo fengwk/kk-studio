@@ -104,26 +104,26 @@ class HarnessThreadTreeActorQueryPostgresTest {
         SESSION_ID,
         now);
     jdbc.update(
-        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, created_at) "
-            + "values (?, ?, null, 'ROOT', '{}'::jsonb, ?)",
+        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) "
+            + "values (?, ?, null, 'ROOT', '{}'::jsonb, 0, 0, ?)",
         ROOT_ENTRY_ID,
         SESSION_ID,
         now);
     jdbc.update(
-        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, created_at) "
-            + "values (?, ?, ?, 'TURN_START', ?::jsonb, ?)",
+        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) "
+            + "values (?, ?, ?, 'TURN_START', ?::jsonb, 1, 0, ?)",
         TURN_START_ID,
         SESSION_ID,
         ROOT_ENTRY_ID,
-        "{\"ownerThreadId\":\""
+        "{\"reason\":\"INPUT\",\"ownerThreadId\":\""
             + THREAD_ID
             + "\",\"identity\":{\"actorId\":\""
             + TURN_ACTOR_ID
             + "\"}}",
         now);
     jdbc.update(
-        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, created_at) "
-            + "values (?, ?, ?, 'MESSAGE', '{}'::jsonb, ?)",
+        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) "
+            + "values (?, ?, ?, 'MESSAGE', '{}'::jsonb, 1, 0, ?)",
         ASSISTANT_ENTRY_ID,
         SESSION_ID,
         TURN_START_ID,
@@ -154,8 +154,8 @@ class HarnessThreadTreeActorQueryPostgresTest {
             + continueModel
             + "}";
     jdbc.update(
-        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, created_at) "
-            + "values (?, ?, ?, 'TURN_END', ?::jsonb, current_timestamp)",
+        "insert into harness_entry(id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at) "
+            + "values (?, ?, ?, 'TURN_END', ?::jsonb, 1, 0, current_timestamp)",
         entryId,
         SESSION_ID,
         parentEntryId,

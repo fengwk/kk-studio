@@ -365,8 +365,8 @@ class PostgresqlHarnessTransactionNotificationTest {
         jdbc.update(
             """
         with history as (
-            insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at)
-            select gen_random_uuid(), e.session_id, e.parent_entry_id, e.entry_type, e.payload, e.created_at
+            insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, path_turn_count, path_tool_call_count, created_at)
+            select gen_random_uuid(), e.session_id, e.parent_entry_id, e.entry_type, e.payload, e.path_turn_count, e.path_tool_call_count, e.created_at
             from builtin_model_invocation m join harness_entry e on e.id = m.turn_start_entry_id
             cross join generate_series(1, 256)
             where m.thread_id = ?

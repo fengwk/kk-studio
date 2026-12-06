@@ -394,6 +394,8 @@ create table harness_entry (
     parent_entry_id uuid,
     entry_type varchar(32) not null,
     payload jsonb not null check (jsonb_typeof(payload) = 'object'),
+    path_turn_count integer not null,
+    path_tool_call_count integer not null,
     created_at timestamptz(3) not null,
     entry_seq bigint generated always as identity,
     constraint uk_harness_entry_session_id unique (session_id, id),
@@ -425,6 +427,9 @@ create table harness_entry (
     ),
     constraint ck_harness_entry_parent_not_self check (
         parent_entry_id is null or parent_entry_id <> id
+    ),
+    constraint ck_harness_entry_path_counts_nonnegative check (
+        path_turn_count >= 0 and path_tool_call_count >= 0
     )
 );
 
@@ -434,6 +439,8 @@ comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
 comment on column harness_entry.entry_type is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK）';
 comment on column harness_entry.payload is '按 entry_type 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall';
+comment on column harness_entry.path_turn_count is '从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数';
+comment on column harness_entry.path_tool_call_count is '从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数';
 comment on column harness_entry.created_at is 'Entry 创建时间（毫秒精度，不承担排序）';
 comment on column harness_entry.entry_seq is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
 
@@ -820,6 +827,12 @@ create index idx_harness_thread_join_child_pending
     where terminal_entry_id is null and superseded_by_invocation_id is null;
 
 comment on index idx_harness_thread_join_child_pending is '子 Thread 变为空闲或执行结束时检索等待匹配的 pending join';
+
+create index idx_harness_thread_join_parent_pending
+    on harness_thread_join (parent_thread_id)
+    where terminal_entry_id is null and superseded_by_invocation_id is null;
+
+comment on index idx_harness_thread_join_parent_pending is '按父 Thread 检索尚未匹配且未被取代的 pending join';
 
 create table harness_thread_stop_receipt (
     thread_id uuid not null,
@@ -1376,6 +1389,11 @@ create table local_turn_execution (
 
 create index idx_local_turn_execution_environment_open
     on local_turn_execution (environment_id, id) where terminal_status is null;
+
+create index idx_local_turn_execution_thread_open
+    on local_turn_execution (thread_id) where turn_end_entry_id is null;
+
+comment on index idx_local_turn_execution_thread_open is '按 Thread 检索尚未记录 TURN_END 的 Local turn execution';
 
 comment on table local_turn_execution is '稳定 turnId 对应 durable_work(LOCAL_TURN, id)；开始准入、消费游标与逻辑终态分别持久化，实际退出另记账';
 

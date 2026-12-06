@@ -153,7 +153,7 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
         "lifecycle-test-session");
     jdbc.update(
         "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload,"
-            + " created_at) values (?, ?, null, 'ROOT', ?::jsonb, now())",
+            + " path_turn_count, path_tool_call_count, created_at) values (?, ?, null, 'ROOT', ?::jsonb, 0, 0, now())",
         ROOT_ENTRY_ID,
         SESSION_ID,
         ROOT_PAYLOAD_JSON);
