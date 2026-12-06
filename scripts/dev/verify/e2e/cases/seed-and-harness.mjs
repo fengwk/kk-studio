@@ -219,6 +219,10 @@ registerCase({
     assert(target.agent.id, 'ChatSpace session creation requires the Agent UUID')
     const environment = (await listEnvironments(ctx)).find((candidate) => candidate.ready)
     assert(environment, 'model request debug requires a READY Environment')
+    assert(
+      typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
+      'READY Environment must expose an absolute homeDirectory for cwd validation',
+    )
     const space = { id: await ctx.createSpace(`e2e-model-debug-${cid().slice(0, 8)}`) }
     let created
     try {
@@ -226,7 +230,7 @@ registerCase({
         idempotencyKey: cid(),
         title: 'model request debug',
         environmentId: environment.id,
-        cwd: '/',
+        cwd: environment.homeDirectory,
         agentId: target.agent.id,
         contents: null,
       })

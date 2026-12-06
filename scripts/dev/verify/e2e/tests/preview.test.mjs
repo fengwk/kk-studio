@@ -82,7 +82,7 @@ function modelRequestDebugFixture() {
       return { status: 200, json: [model] }
     }
     if (method === 'GET' && pathname === '/api/platform/environments') {
-      return { status: 200, json: [{ id: id(11), name: 'fixture-env', ready: true, status: 'READY', statusExpiresAt: null }] }
+      return { status: 200, json: [{ id: id(11), name: 'fixture-env', ready: true, status: 'READY', statusExpiresAt: null, homeDirectory: '/workspace/fixture' }] }
     }
     if (method === 'POST' && pathname === '/api/chat-spaces') {
       space = { id: id(1), title: body.title, version: '0', treeVersion: '0', archivedAt: null }
@@ -96,7 +96,7 @@ function modelRequestDebugFixture() {
     }
     if (method === 'POST' && pathname === `/api/chat-spaces/${space?.id}/sessions`) {
       assert.deepEqual(body, {
-        title: 'model request debug', groupId: null, environmentId: id(11), cwd: '/', agentId: agent.id, contents: null,
+        title: 'model request debug', groupId: null, environmentId: id(11), cwd: '/workspace/fixture', agentId: agent.id, contents: null,
       })
       session = { sessionId: id(3), threadId: id(4), initialCommandId: null, treeVersion: '1' }
       const { threadId, sessionId } = session

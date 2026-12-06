@@ -1195,6 +1195,7 @@ registerCase({
       const stopRequestId = cid()
       const expectedVersion = beforeStop.version
       const stop = await stopThread(ctx, tid, {
+        turnId: startResult.turnId,
         stopRequestId,
         expectedVersion,
       })
@@ -1264,6 +1265,7 @@ registerCase({
       )
 
       const replay = await stopThread(ctx, tid, {
+        turnId: startResult.turnId,
         stopRequestId,
         expectedVersion,
       })
@@ -1566,9 +1568,9 @@ registerCase({
     ], 'environment')
     assertExactFields(
       match.daemonConfig,
-      ['studioUrl', ...['bashExecutable', 'lsp', 'proxyUrl'].filter(
-        (key) => Object.hasOwn(match.daemonConfig, key),
-      )],
+      ['studioUrl', ...[
+        'bashExecutable', 'lsp', 'proxyUrl', 'mcpServers', 'builtinAgentsMdPath', 'localAgent',
+      ].filter((key) => Object.hasOwn(match.daemonConfig, key))],
       'environment.daemonConfig',
     )
     assert(match.ready === true, safeDiagnosticJson(match))
@@ -1599,6 +1601,7 @@ registerCase({
       tools: ['read'],
       skills: [],
       subagentIds: [],
+      launchArgs: [],
     })
     const toolAgent = agentJson
     assert(toolAgent?.name, safeDiagnosticJson(agentJson))

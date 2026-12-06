@@ -6,12 +6,12 @@ import {
   listEnvironments,
   createChatSpaceSession,
   deleteChatSpaceSession,
-  stopThread,
   submitTurn,
   waitForModelTextDeltaAfterEventSubscribed,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
 import { baseModelConfig, encodePathTail } from '../lib/fixtures.mjs'
+import { allowHostMockLoopback } from '../lib/host-mock-settings.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -47,11 +47,16 @@ registerCase({
     let space = null
     let sessionId = null
     let threadId = null
+    let activeTurnId = null
     let activeSnapshot = null
     let firstFinalSnapshot = null
     let secondFinalSnapshot = null
     let primaryError = null
+    let restoreHostMockLoopback = null
     let activeFailurePromise = null
+    let rejectActiveFailure
+    const activeFailureGuard = new Promise((_, reject) => { rejectActiveFailure = reject })
+    activeFailureGuard.catch(() => {})
     const activeFailureAbort = new AbortController()
     const cleanupErrors = []
 
@@ -60,6 +65,11 @@ registerCase({
         (item) => item.ready && item.status === 'READY',
       )
       assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
+      assert(
+        typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
+        'READY Environment must expose an absolute homeDirectory for cwd validation',
+      )
+      restoreHostMockLoopback = await allowHostMockLoopback(ctx)
       await mock.start()
 
       const providerResponse = await ctx.call('POST', '/api/platform/providers', {
@@ -103,6 +113,7 @@ registerCase({
         tools: [],
         skills: [],
         subagentIds: [],
+        launchArgs: [],
       })
       agent = agentResponse.json
       assert(agent?.name && agent.driver === 'builtin' && agent.defaultModelId === model.id, JSON.stringify(agentResponse.json))
@@ -113,7 +124,7 @@ registerCase({
         idempotencyKey: cid(),
         title: `e2e-attempt-visibility-${suffix}`,
         environmentId: environment.id,
-        cwd: '/',
+        cwd: environment.homeDirectory,
         agentId: agent.id,
       })
       sessionId = created.sessionId
@@ -123,25 +134,33 @@ registerCase({
         intervalMs: 100,
       })
 
-      const { signal: firstPublishedDelta, startResult } =
-        await waitForModelTextDeltaAfterEventSubscribed(
-          ctx,
-          threadId,
-          () => {
-            activeFailurePromise = waitForActiveAttemptFailure(ctx, threadId, {
-              initialMarker,
-              partialText: PARTIAL_TEXT,
-              signal: activeFailureAbort.signal,
-            })
-            return submitTurn(ctx, threadId, {
-              idempotencyKey: cid(),
-              expectedHeadEntryId: idleThread.headEntryId,
-              agentId: agent.id,
-              contents: [{ type: 'TEXT', text: initialMarker }],
-            })
-          },
-          { timeoutMs: 30_000 },
-        )
+      const deltaWait = waitForModelTextDeltaAfterEventSubscribed(
+        ctx,
+        threadId,
+        async () => {
+          activeFailurePromise = waitForActiveAttemptFailure(ctx, threadId, {
+            initialMarker,
+            partialText: PARTIAL_TEXT,
+            signal: activeFailureAbort.signal,
+          }).catch((error) => {
+            rejectActiveFailure(error)
+            return { error }
+          })
+          const receipt = await submitTurn(ctx, threadId, {
+            idempotencyKey: cid(),
+            expectedHeadEntryId: idleThread.headEntryId,
+            agentId: agent.id,
+            contents: [{ type: 'TEXT', text: initialMarker }],
+          })
+          activeTurnId = receipt.turnId
+          return receipt
+        },
+        { timeoutMs: 30_000 },
+      )
+      const { signal: firstPublishedDelta, startResult } = await Promise.race([
+        deltaWait,
+        activeFailureGuard,
+      ])
       assert(
         startResult?.threadId === threadId
           && startResult.sessionId === sessionId
@@ -157,6 +176,7 @@ registerCase({
 
       assert(activeFailurePromise != null, 'active failure observation was not started')
       const activeResult = await activeFailurePromise
+      if (activeResult.error) throw activeResult.error
       activeSnapshot = activeResult.snapshot
       const activeFailure = activeSnapshot.generationFailures[0]
       assert(
@@ -295,10 +315,18 @@ registerCase({
           || snapshot.queuedCommands.length > 0
           || snapshot.activeAssistantOutput !== null
         ) {
-          await stopThread(ctx, threadId, {
-            stopRequestId: cid(),
-            expectedVersion: snapshot.thread.version,
-          })
+          assert(activeTurnId, 'active turn ID required to stop the thread')
+          const { status, json } = await ctx.call(
+            'POST',
+            `/api/harness/threads/${encodeURIComponent(threadId)}/stop`,
+            {
+              turnId: activeTurnId,
+              stopRequestId: cid(),
+              expectedVersion: snapshot.thread.version,
+            },
+          )
+          assert(status === 202, `stop status ${status}: ${JSON.stringify(json)}`)
+          await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })
         }
       })
       await cleanup('mock server', cleanupErrors, () => mock.close())
@@ -330,6 +358,9 @@ registerCase({
             `/api/platform/providers/${encodeURIComponent(provider.name)}?expectedVersion=${encodeURIComponent(provider.version)}`,
           )
         }
+      })
+      await cleanup('restore host-mock outbound allowlist', cleanupErrors, async () => {
+        if (restoreHostMockLoopback) await restoreHostMockLoopback()
       })
       await cleanup('write mock artifact', cleanupErrors, () => {
         ctx.writeArtifact(
@@ -655,6 +686,12 @@ class OpenAiAttemptMock {
 
   async handle(request, response) {
     if (request.method !== 'POST' || request.url !== '/v1/chat/completions') {
+      this.requests.push({
+        index: this.requests.length + 1,
+        method: request.method,
+        url: request.url,
+        outcome: 'unexpected-endpoint',
+      })
       response.writeHead(request.method === 'POST' ? 404 : 405, { Connection: 'close' })
       response.end()
       return

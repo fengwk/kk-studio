@@ -27,6 +27,10 @@ registerCase({
   async run(ctx) {
     const environment = (await listEnvironments(ctx)).find((candidate) => candidate.ready)
     assert(environment, 'session attachment requires a READY Environment')
+    assert(
+      typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
+      'READY Environment must expose an absolute homeDirectory for cwd validation',
+    )
     const agents = listResults((await ctx.call('GET', '/api/platform/agents')).json)
     const agent = agents.find((candidate) => candidate.name === 'default-assistant' && candidate.driver === 'builtin')
     const models = listResults((await ctx.call('GET', '/api/platform/models')).json)
@@ -37,7 +41,7 @@ registerCase({
       'session attachment requires an unconfigured seed Provider')
 
     const spaceId = await ctx.createSpace(`e2e-attachment-${cid().slice(0, 8)}`)
-    const placement = { environmentId: environment.id, cwd: '/', agentId: agent.id }
+    const placement = { environmentId: environment.id, cwd: environment.homeDirectory, agentId: agent.id }
     const upload = await uploadPng(ctx)
     let held
     let unrelated

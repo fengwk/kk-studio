@@ -94,15 +94,14 @@ export async function resolveCatalogTarget(apiCtx) {
   const agents = Array.isArray(agentsResponse.json) ? agentsResponse.json : []
   const models = Array.isArray(modelsResponse.json) ? modelsResponse.json : []
   for (const agent of agents) {
-    if (agent.execution?.driver !== 'builtin') continue
-    const { modelName, variant } = agent.execution.settings || {}
-    if (!modelName || (variant !== null && typeof variant !== 'string')) continue
-    const model = models.find((candidate) => candidate.name === modelName)
-    if (model) {
-      return {
-        agent,
-        model: { modelName, variant },
-      }
+    if (agent.driver !== 'builtin' || typeof agent.defaultModelId !== 'string') continue
+    const model = models.find((candidate) => candidate.id === agent.defaultModelId)
+    const variant = agent.variant
+    if (!model || typeof variant !== 'string'
+      || !model.config?.variants?.some((candidate) => candidate.id === variant)) continue
+    return {
+      agent,
+      model: { modelName: model.name, variant },
     }
   }
   throw new Error(

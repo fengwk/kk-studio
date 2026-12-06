@@ -110,6 +110,7 @@ const environment = {
     bashExecutable: null,
     lsp: null,
     proxyUrl: null,
+    localAgent: { maxConcurrentSessions: 4 },
   },
   userName: 'test', homeDirectory: '/home/test', statusExpiresAt: Date.parse('2099-01-01T00:00:00Z'),
   version: '0', createdAt: Date.parse('2026-01-01T00:00:00Z'), updatedAt: Date.parse('2026-01-01T00:00:00Z'),
@@ -158,6 +159,7 @@ test('tool.read_turn uses the explicit model after the fixture daemon is ready',
       assert.deepEqual(body.tools, ['read'])
       assert.deepEqual(body.skills, [])
       assert.deepEqual(body.subagentIds, [])
+      assert.deepEqual(body.launchArgs, [])
       assert.ok(!Object.hasOwn(body, 'execution'))
       assert.ok(!Object.hasOwn(body, 'config'))
       throw stopBeforeExecution

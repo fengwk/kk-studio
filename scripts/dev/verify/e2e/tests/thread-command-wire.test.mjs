@@ -143,6 +143,7 @@ test('stopThread validates per-thread receipts', async () => {
   // 测试意图：Stop 结果的权威形状是每个受影响 Thread 一条回执。
   const threadId = cid()
   const stopRequestId = cid()
+  const turnId = cid()
   const stoppedTurnEndEntryId = cid()
   const receipt = {
     threadId,
@@ -157,7 +158,10 @@ test('stopThread validates per-thread receipts', async () => {
     }],
   }
   const stopCtx = {
-    async call() {
+    async call(method, path, body) {
+      assert.equal(method, 'POST')
+      assert.equal(path, `/api/harness/threads/${threadId}/stop`)
+      assert.deepEqual(body, { turnId, stopRequestId, expectedVersion: '1' })
       return {
         status: 202,
         json: {
@@ -172,7 +176,7 @@ test('stopThread validates per-thread receipts', async () => {
       }
     },
   }
-  const stop = await stopThread(stopCtx, threadId, { stopRequestId, expectedVersion: '1' })
+  const stop = await stopThread(stopCtx, threadId, { turnId, stopRequestId, expectedVersion: '1' })
   assert.equal(stop.status, 'STOPPED')
   assert.equal(stop.thread.executionControl, 'STOPPED')
   assert.equal(stop.stoppedThreads[0].cancelledInputs[0].type, 'USER_MESSAGE')
@@ -190,7 +194,7 @@ test('stopThread validates per-thread receipts', async () => {
       stopThread(
         { call: async () => ({ status: 202, json: malformed }) },
         threadId,
-        { stopRequestId, expectedVersion: '1' },
+        { turnId, stopRequestId, expectedVersion: '1' },
       ),
     )
   }

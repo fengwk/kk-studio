@@ -83,6 +83,22 @@ test('Z0 distributed CLI case uses a unique mock route and the real shell tool',
   assert.ok(script.includes('test "$target_bytes" = "$source_bytes"'))
 })
 
+test('distributed failover mock route calls the configured shell tool with the intended command', () => {
+  // Intent: the failover prompt must use the model-visible shell binding, not the internal bash executable name.
+  const routes = JSON.parse(readFileSync(path.join(REPO_ROOT, 'deploy/distributed/mock-routes.json'), 'utf8')).routes
+  const toolRoute = routes.find((route) => route.bodyIncludes === 'sleep 20')
+  assert.ok(toolRoute)
+  const responseLine = toolRoute.body.split('\n')[0]
+  const chunk = JSON.parse(responseLine.slice('data: '.length))
+  const toolCall = chunk.choices[0].delta.tool_calls[0]
+  const toolArgs = JSON.parse(toolCall.function.arguments)
+  assert.equal(toolCall.function.name, 'shell')
+  assert.deepEqual(toolArgs, {
+    command: 'sleep 20 && echo handover-done',
+    workdir: '/workspace',
+  })
+})
+
 test('the Chromium RTC case requires the distributed stack, not the UI matrix', () => {
   const z0Case = ALL_CASES.find((entry) => entry.id === 'distributed.z0_browser_daemon_rtc')
   assert.ok(z0Case)
