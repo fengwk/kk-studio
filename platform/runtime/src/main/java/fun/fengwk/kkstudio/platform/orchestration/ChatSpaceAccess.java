@@ -20,6 +20,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -207,12 +208,15 @@ public class ChatSpaceAccess {
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<Placement> visiblePlacement(UUID actor, ItemKind kind, UUID item) {
-    if (!enabled(actor)) {
-      return Optional.empty();
+    return Optional.ofNullable(visiblePlacements(actor, kind, List.of(item)).get(item));
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Map<UUID, Placement> visiblePlacements(UUID actor, ItemKind kind, Collection<UUID> items) {
+    if (items.isEmpty() || !enabled(actor)) {
+      return Map.of();
     }
-    return relations
-        .placement(kind, item)
-        .filter(placement -> relations.membership(placement.spaceId(), actor).isPresent());
+    return relations.visiblePlacements(actor, kind, items);
   }
 
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)

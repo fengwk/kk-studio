@@ -1,14 +1,18 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Repository
 class ChatSpaceJdbcRelations implements ChatSpaceRelations {
@@ -92,6 +96,33 @@ class ChatSpaceJdbcRelations implements ChatSpaceRelations {
   }
 
   @Override
+  public Map<UUID, Placement> visiblePlacements(
+      UUID actor, ItemKind kind, Collection<UUID> itemIds) {
+    return jdbc
+        .sql(
+            """
+            select i.%1$s as item_id, i.chat_space_id, i.environment_id, i.cwd
+            from chat_space_item i
+            join chat_space_member m on m.chat_space_id = i.chat_space_id and m.user_id = :actor
+            where i.%1$s = any(:items)
+            """
+                .formatted(itemColumn(kind)))
+        .param("actor", actor)
+        .param("items", new SqlArrayValue("uuid", itemIds.toArray(UUID[]::new)))
+        .query(
+            (rs, row) ->
+                Map.entry(
+                    rs.getObject("item_id", UUID.class),
+                    new Placement(
+                        rs.getObject("chat_space_id", UUID.class),
+                        rs.getObject("environment_id", UUID.class),
+                        rs.getString("cwd"))))
+        .list()
+        .stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<Placement> lockPlacement(UUID spaceId, ItemKind kind, UUID itemId) {
     return jdbc.sql(selection(kind) + " and chat_space_id = :space for share")
@@ -107,8 +138,12 @@ class ChatSpaceJdbcRelations implements ChatSpaceRelations {
 
   private static String selection(ItemKind kind) {
     return "select chat_space_id as space_id, environment_id, cwd from chat_space_item where "
-        + (kind == ItemKind.SESSION ? "harness_session_id" : "canvas_id")
+        + itemColumn(kind)
         + " = :item";
+  }
+
+  private static String itemColumn(ItemKind kind) {
+    return kind == ItemKind.SESSION ? "harness_session_id" : "canvas_id";
   }
 
   static String shareTable(AssetKind kind) {

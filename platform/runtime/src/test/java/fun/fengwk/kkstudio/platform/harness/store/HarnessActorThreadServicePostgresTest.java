@@ -8,7 +8,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -54,9 +54,12 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 class HarnessActorThreadServicePostgresTest {
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
@@ -67,7 +70,7 @@ class HarnessActorThreadServicePostgresTest {
   private HarnessRuntime runtime;
   private HarnessActorThreadService service;
   private TransactionTemplate reads;
-  private ChatSpaceAccess access;
+  private final Set<UUID> hiddenSessions = new HashSet<>();
 
   @BeforeEach
   void setUp() {
@@ -77,9 +80,14 @@ class HarnessActorThreadServicePostgresTest {
     runtime =
         new HarnessRuntime(
             store, builtinRegistry(store, (thread, session, path, prep) -> null), () -> null);
-    access = mock(ChatSpaceAccess.class);
-    when(access.visiblePlacement(eq(actor), eq(ItemKind.SESSION), any()))
-        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), UUID.randomUUID(), "/")));
+    var access = mock(ChatSpaceAccess.class);
+    var visiblePlacement = new Placement(UUID.randomUUID(), UUID.randomUUID(), "/");
+    when(access.visiblePlacements(eq(actor), eq(ItemKind.SESSION), anyCollection()))
+        .thenAnswer(
+            invocation ->
+                invocation.<Collection<UUID>>getArgument(2).stream()
+                    .filter(id -> !hiddenSessions.contains(id))
+                    .collect(Collectors.toMap(id -> id, id -> visiblePlacement)));
     service =
         new HarnessActorThreadService(runtime, placement, new HarnessVisibility(access, placement));
     reads = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
@@ -165,8 +173,7 @@ class HarnessActorThreadServicePostgresTest {
       var root = newRoot(id);
       queue(root.id(), actor, id == 52 ? 2 : 1);
       if (id == 52) {
-        when(access.visiblePlacement(actor, ItemKind.SESSION, root.sessionId()))
-            .thenReturn(Optional.empty());
+        hiddenSessions.add(root.sessionId());
       }
     }
     var rows = list();

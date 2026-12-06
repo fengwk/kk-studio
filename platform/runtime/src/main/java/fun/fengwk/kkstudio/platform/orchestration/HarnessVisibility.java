@@ -13,7 +13,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -58,14 +57,18 @@ public class HarnessVisibility {
     if (threadIds.isEmpty()) {
       return Map.of();
     }
+    var roots = harness.threadRoots(threadIds);
+    var placements =
+        access.visiblePlacements(
+            principal.userId(),
+            ItemKind.SESSION,
+            roots.stream().map(ThreadRoot::sessionId).distinct().toList());
     Map<UUID, VisibleThread> visible = new HashMap<>();
-    Map<UUID, Optional<Placement>> placements = new HashMap<>();
-    for (ThreadRoot root : harness.threadRoots(threadIds)) {
-      var placement =
-          placements.computeIfAbsent(
-              root.sessionId(),
-              session -> access.visiblePlacement(principal.userId(), ItemKind.SESSION, session));
-      placement.ifPresent(value -> visible.put(root.threadId(), new VisibleThread(root, value)));
+    for (ThreadRoot root : roots) {
+      var placement = placements.get(root.sessionId());
+      if (placement != null) {
+        visible.put(root.threadId(), new VisibleThread(root, placement));
+      }
     }
     return visible;
   }

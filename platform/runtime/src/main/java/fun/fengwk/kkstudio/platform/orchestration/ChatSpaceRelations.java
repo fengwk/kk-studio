@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -40,6 +42,9 @@ public interface ChatSpaceRelations {
 
   /** An actorless placement describes scope, not permission. */
   Optional<Placement> placement(ItemKind kind, UUID itemId);
+
+  /** Placements in spaces where the actor is a member, including archived spaces. */
+  Map<UUID, Placement> visiblePlacements(UUID actor, ItemKind kind, Collection<UUID> itemIds);
 
   Optional<Placement> lockPlacement(UUID spaceId, ItemKind kind, UUID itemId);
 }

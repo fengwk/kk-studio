@@ -115,6 +115,8 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationChannel;
 import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
@@ -192,6 +194,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Autowired private HarnessThreadService threadService;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private ChatSpaceRelations chatSpaceRelations;
   @Autowired private HarnessTurnAuthorization turnAuthorization;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private StudioAccountService accounts;
@@ -340,6 +343,85 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         viewerSocket.abort();
       }
     }
+  }
+
+  /**
+   * Compare the complete, ordered list against the per-session rule across a scan-page boundary.
+   */
+  @Test
+  void interactionPagesMatchPerSessionVisibility() {
+    var viewerId = accounts.create("page-viewer", "interaction-page-test", StudioRole.USER).id();
+    var viewer = new StudioPrincipal(viewerId, "page-viewer", StudioRole.USER);
+    var archived = seedStandaloneRoot(false, "{}", true, true, false);
+    UUID archivedSpace = bindChatSpace(archived.sessionId());
+    chatSpaces.putMember(PRINCIPAL.userId(), archivedSpace, viewerId, Role.MEMBER);
+    jdbc.update("update chat_space set archived_at = now() where id = ?", archivedSpace);
+
+    var nonMember = seedStandaloneRoot(false, "{}", true, true, false);
+    bindChatSpace(nonMember.sessionId());
+    var removedMember = seedStandaloneRoot(false, "{}", true, true, false);
+    UUID removedSpace = bindChatSpace(removedMember.sessionId());
+    chatSpaces.putMember(PRINCIPAL.userId(), removedSpace, viewerId, Role.MEMBER);
+    chatSpaces.removeMember(PRINCIPAL.userId(), removedSpace, viewerId);
+    var unplaced = seedStandaloneRoot(false, "{}", true, true, false);
+
+    var member = seedStandaloneRoot(false, "{}", true, true, false);
+    UUID memberSpace = bindChatSpace(member.sessionId());
+    chatSpaces.putMember(PRINCIPAL.userId(), memberSpace, viewerId, Role.MEMBER);
+    var candidates = new ArrayList<>(List.of(archived, nonMember, removedMember, unplaced, member));
+    for (int position = 1; position < 200; position++) {
+      var seed = seedStandaloneRoot(false, "{}", true, true, false);
+      candidates.add(seed);
+      jdbc.update(
+          """
+          insert into chat_space_item (
+              chat_space_id, harness_session_id, position, environment_id, cwd, created_by_user_id
+          ) select chat_space_id, ?, ?, environment_id, cwd, created_by_user_id
+            from chat_space_item where harness_session_id = ?
+          """,
+          seed.sessionId(),
+          position,
+          member.sessionId());
+    }
+
+    // Reconstruct the old placement + membership rule independently of the batched join.
+    var expected =
+        candidates.stream()
+            .filter(
+                seed ->
+                    chatSpaceRelations
+                        .placement(ItemKind.SESSION, seed.sessionId())
+                        .filter(
+                            placement ->
+                                chatSpaceRelations
+                                    .membership(placement.spaceId(), viewerId)
+                                    .isPresent())
+                        .isPresent())
+            .map(seed -> seed.threadId().toString())
+            .toList();
+    assertEquals(201, expected.size());
+    assertEquals(archived.threadId().toString(), expected.getFirst());
+
+    var actual = new ArrayList<String>();
+    String cursor = null;
+    for (int pageNumber = 0; pageNumber < 3; pageNumber++) {
+      var page = queryService.listInteractions(viewer, null, cursor, 100);
+      assertEquals(expected.size(), page.getTotal());
+      assertEquals(pageNumber < 2 ? 100 : 1, page.getItems().size());
+      page.getItems().stream().map(InteractionDTO::rootThreadId).forEach(actual::add);
+      cursor = page.getNextCursor();
+      if (pageNumber < 2) {
+        assertNotNull(cursor);
+      }
+    }
+    assertNull(cursor);
+    assertEquals(expected, actual);
+
+    jdbc.update("update studio_user set disabled_at = now() where id = ?", viewerId);
+    var disabled = queryService.listInteractions(viewer, null, null, 100);
+    assertEquals(0, disabled.getTotal());
+    assertTrue(disabled.getItems().isEmpty());
+    assertNull(disabled.getNextCursor());
   }
 
   /**

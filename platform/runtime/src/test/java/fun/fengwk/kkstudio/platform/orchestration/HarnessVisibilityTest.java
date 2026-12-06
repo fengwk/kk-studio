@@ -3,11 +3,18 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -20,8 +27,10 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 class HarnessVisibilityTest {
   private static final UUID ACTOR = id(1);
@@ -51,6 +60,39 @@ class HarnessVisibilityTest {
     visibility.requireThread(PRINCIPAL, CHILD);
 
     verify(access).visiblePlacement(ACTOR, ItemKind.SESSION, SESSION);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 200})
+  void resolvesDistinctSessionsWithOneAccountCheckAndOnePlacementRead(int count) {
+    var jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
+    var relations = mock(ChatSpaceRelations.class);
+    var visibility =
+        new HarnessVisibility(new ChatSpaceAccess(relations, null, jdbc, null, null), harness);
+    when(jdbc.sql(anyString()).param("id", ACTOR).query(Boolean.class).optional())
+        .thenReturn(Optional.of(true));
+    var roots =
+        IntStream.range(0, count)
+            .mapToObj(
+                i -> new ThreadRoot(id(1000 + i), id(1000 + i), id(2000 + i), ThreadKind.USER))
+            .toList();
+    var threads = roots.stream().map(ThreadRoot::threadId).toList();
+    var sessions = roots.stream().map(ThreadRoot::sessionId).toList();
+    when(harness.threadRoots(threads)).thenReturn(roots);
+    Placement placement = new Placement(SPACE, null, null);
+    when(relations.visiblePlacements(ACTOR, ItemKind.SESSION, sessions))
+        .thenReturn(Map.of(sessions.getFirst(), placement));
+
+    // A full scan page with distinct sessions costs the same as a singleton page.
+    clearInvocations(jdbc);
+    assertEquals(
+        Map.of(
+            threads.getFirst(), new HarnessVisibility.VisibleThread(roots.getFirst(), placement)),
+        visibility.visibleThreads(PRINCIPAL, threads));
+    verify(harness).threadRoots(threads);
+    verify(jdbc).sql(anyString());
+    verify(relations).visiblePlacements(ACTOR, ItemKind.SESSION, sessions);
+    verifyNoMoreInteractions(relations);
   }
 
   @Test
