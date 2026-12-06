@@ -188,7 +188,8 @@ async function createMockCatalog(apiCtx, mock, state, suffix) {
 }
 
 async function openSessionDialog(page) {
-  await page.getByRole('button', { name: SESSION_LABELS.dialog }).click()
+  // An empty directory also renders a "New session" action; use the directory toolbar's entry.
+  await page.locator('.chat-space-tree-tools').getByRole('button', { name: SESSION_LABELS.dialog }).click()
   const dialog = page.getByRole('dialog', { name: SESSION_LABELS.dialog })
   await dialog.waitFor({ state: 'visible', timeout: 15_000 })
   return dialog
