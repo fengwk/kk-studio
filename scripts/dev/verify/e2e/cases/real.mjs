@@ -1584,7 +1584,7 @@ registerCase({
   level: 'L4',
   title: '非 YOLO tool turn：WAITING_APPROVAL、ALLOW 后 read 内联结果',
   requires: ['real', 'tools', 'canvas-storage'],
-  docs: '要求 backend S3 enabled（GlobalStorageToolResultHistoryMaterializer bean，否则 Resource 引用 fail-closed 无法进入 durable history）：Agent definition 不携带任何 Environment 绑定（environmentId 不是 Agent 字段），会话创建请求通过 environmentId 绑定 Daemon 所属环境；yolo=false 时 read ToolInvocation 进入 WAITING_APPROVAL（Thread status 为 RUNNING，审批等待不是 Thread 活动状态；ToolInvocationDTO 只暴露扁平 environmentId，无 location/environment wrapper）；approval ALLOW（decisionId 幂等）后执行；daemon 投影 32 行文本窗口，durable tool_result.contents 内联完整 canonical 文本（path/ends_with_newline/range header 与编号正文，无 lsp 行、无截断元数据）且不产生 resource；后续模型轮次在结果内联后成功返回非空 Assistant 回复并以 TURN_END(COMPLETED, continueModel=false) 收束；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
+  docs: '要求 backend S3 enabled（GlobalStorageToolResultHistoryMaterializer bean，否则 Resource 引用 fail-closed 无法进入 durable history）：Agent definition 不携带任何 Environment 绑定（environmentId 不是 Agent 字段），会话创建请求通过 environmentId 绑定 Daemon 所属环境；yolo=false 时 read ToolInvocation 进入 WAITING_APPROVAL（Thread status 为 RUNNING，审批等待不是 Thread 活动状态；ToolInvocationDTO 只暴露扁平 environmentId，无 location/environment wrapper）；approval ALLOW 指向等待审批快照的 activeTurnId（同一 turnId 与 decisionId 重放）后执行；daemon 投影 32 行文本窗口，durable tool_result.contents 内联完整 canonical 文本（path/ends_with_newline/range header 与编号正文，无 lsp 行、无截断元数据）且不产生 resource；后续模型轮次在结果内联后成功返回非空 Assistant 回复并以 TURN_END(COMPLETED, continueModel=false) 收束；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
   async run(ctx) {
     await getCase('daemon.ready').run(ctx)
     const model = await requireBuiltinModel(ctx)
@@ -1743,11 +1743,9 @@ registerCase({
       )
 
       const decisionId = cid()
-      const decided = await approveToolInvocation(ctx, tid, readInvocation.id, {
-        decision: 'ALLOW',
-        decisionId,
-        reason: null,
-      })
+      // 审批和重放都指向观测到 WAITING_APPROVAL 的同一回合。
+      const decision = { turnId: waiting.activeTurnId, decision: 'ALLOW', decisionId, reason: null }
+      const decided = await approveToolInvocation(ctx, tid, readInvocation.id, decision)
       assert(String(decided.id) === String(readInvocation.id), safeDiagnosticJson(decided))
       assert(decided.status === 'READY', safeDiagnosticJson(decided))
       const decidedApproval = decided.approval ?? {}
@@ -1755,11 +1753,7 @@ registerCase({
         decidedApproval.decision === 'ALLOWED' && decidedApproval.decisionId === decisionId,
         `durable decision is ALLOWED (input is ALLOW): ${safeDiagnosticJson(decidedApproval)}`,
       )
-      const replay = await approveToolInvocation(ctx, tid, readInvocation.id, {
-        decision: 'ALLOW',
-        decisionId,
-        reason: null,
-      })
+      const replay = await approveToolInvocation(ctx, tid, readInvocation.id, decision)
       const replayApproval = replay.approval ?? {}
       assert(
         replayApproval.decision === 'ALLOWED'
