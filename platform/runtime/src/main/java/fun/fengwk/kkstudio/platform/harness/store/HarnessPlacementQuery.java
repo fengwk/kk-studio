@@ -25,33 +25,38 @@ public class HarnessPlacementQuery {
 
   public record PublicThread(UUID id, UUID sessionId, UUID rootId, String title, long version) {}
 
-  public record ActorThread(
-      UUID id, UUID sessionId, String title, long version, Instant updatedAt) {}
+  public record ActorThread(UUID id, UUID sessionId, String title) {}
 
   /** Recent user execution roots with a durable turn identity attributable to this Actor. */
   public List<ActorThread> recentActorThreads(UUID actorId, int limit) {
     return jdbc.sql(
             """
-        select t.id, t.session_id, t.name as title, t.version, t.updated_at
-        from harness_thread t
+        with activity as (
+          select cast(e.payload #>> '{ownerThreadId}' as uuid) as thread_id,
+            e.session_id, max(e.created_at) as last_activity
+          from harness_entry e
+          where e.entry_type = 'TURN_START'
+            and e.payload #>> '{identity,actorId}' = cast(:actor as text)
+          group by 1, 2
+          union all
+          select c.thread_id, cast(null as uuid), max(c.created_at)
+          from harness_thread_command c
+          where c.cancelled_at is null
+            and c.payload #>> '{identity,actorId}' = cast(:actor as text)
+          group by c.thread_id
+        )
+        select t.id, t.session_id, t.name as title
+        from activity a
         cross join lateral (
-          select max(activity.at) as last_actor_activity
-          from (
-            select e.created_at as at
-            from harness_entry e
-            where e.session_id = t.session_id and e.entry_type = 'TURN_START'
-              and e.payload #>> '{ownerThreadId}' = cast(t.id as text)
-              and e.payload #>> '{identity,actorId}' = cast(:actor as text)
-            union all
-            select c.created_at as at
-            from harness_thread_command c
-            where c.thread_id = t.id and c.cancelled_at is null
-              and c.payload #>> '{identity,actorId}' = cast(:actor as text)
-          ) activity
-        ) recent
+          -- One primary-key lookup per activity group; do not scan the Thread table.
+          select id, session_id, name, kind, parent_thread_id, root_thread_id
+          from harness_thread where id = a.thread_id
+          limit 1
+        ) t
         where t.kind = 'USER' and t.parent_thread_id is null and t.id = t.root_thread_id
-          and recent.last_actor_activity is not null
-        order by recent.last_actor_activity desc, t.id
+          and (a.session_id is null or a.session_id = t.session_id)
+        group by t.id, t.session_id, t.name
+        order by max(a.last_activity) desc, t.id
         limit :limit
         """)
         .param("actor", actorId)
@@ -61,9 +66,7 @@ public class HarnessPlacementQuery {
                 new ActorThread(
                     rs.getObject("id", UUID.class),
                     rs.getObject("session_id", UUID.class),
-                    rs.getString("title"),
-                    rs.getLong("version"),
-                    rs.getTimestamp("updated_at").toInstant()))
+                    rs.getString("title")))
         .list();
   }
 

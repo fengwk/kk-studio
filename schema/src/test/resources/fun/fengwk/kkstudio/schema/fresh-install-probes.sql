@@ -57,6 +57,18 @@ select pg_temp.assert_true('exact V1 public table inventory',
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
 
+-- The Actor lookup uses an expression key and must keep cancelled commands out of its index.
+select pg_temp.assert_true('actor activity partial expression indexes',
+    (select count(*) = 2 and bool_and(i.indisvalid and i.indnkeyatts = 1 and
+        pg_get_indexdef(i.indexrelid, 1, true) = '(payload #>> ''{identity,actorId}''::text[])')
+     from pg_index i
+     where (i.indexrelid, i.indrelid, pg_get_expr(i.indpred, i.indrelid)) in (
+        ('idx_harness_entry_turn_actor'::regclass, 'harness_entry'::regclass,
+            '((entry_type)::text = ''TURN_START''::text)'),
+        ('idx_harness_thread_command_actor'::regclass, 'harness_thread_command'::regclass,
+            '(cancelled_at IS NULL)')
+     )));
+
 insert into studio_user (id, username, password_hash, role) values
     (pg_temp.uid(1), 'probe-owner', 'not-a-real-hash', 'USER'),
     (pg_temp.uid(2), 'probe-other', 'not-a-real-hash', 'USER');
