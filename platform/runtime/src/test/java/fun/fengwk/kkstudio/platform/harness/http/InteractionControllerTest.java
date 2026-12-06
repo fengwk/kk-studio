@@ -70,7 +70,7 @@ class InteractionControllerTest {
     // 默认 limit=50；每个条目只携带自身形态的字段，判别属性为 type。
     InteractionPageDTO page = new InteractionPageDTO();
     InteractionSourceDTO source = new InteractionSourceDTO();
-    source.setKind("WORKSPACE");
+    source.setKind("CHAT_SPACE");
     source.setId("workspace-1");
     source.setLink("/spaces/workspace-1");
     page.setItems(
@@ -100,7 +100,7 @@ class InteractionControllerTest {
         .andExpect(jsonPath("$.items[0].type").value("INPUT"))
         .andExpect(jsonPath("$.items[0].toolInvocationId").value(INVOCATION.toString()))
         .andExpect(jsonPath("$.items[0].threadId").value(THREAD.toString()))
-        .andExpect(jsonPath("$.items[0].source.kind").value("WORKSPACE"))
+        .andExpect(jsonPath("$.items[0].source.kind").value("CHAT_SPACE"))
         .andExpect(jsonPath("$.items[0].source.link").value("/spaces/workspace-1"))
         .andExpect(jsonPath("$.items[0].owner").doesNotExist())
         .andExpect(jsonPath("$.items[0].argumentsJson").value("{\"questions\":[]}"))

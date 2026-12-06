@@ -11,12 +11,12 @@ function newPage() {
     evaluate: async () => ({ first: true, card: true, visible: true, contained: true }),
   }
   const card = {
-    locator: () => ({ allInnerTexts: async () => ['Install', 'Uninstall', 'Edit', 'Manage'] }),
+    locator: () => ({ allInnerTexts: async () => ['Install', 'Uninstall', 'Edit', 'Manage', 'Archive Environment'] }),
     getByRole: () => button,
   }
   const manageDialog = {
     waitFor,
-    locator: () => ({ allInnerTexts: async () => ['Update Daemon', 'Rotate Token', 'Delete'] }),
+    locator: () => ({ allInnerTexts: async () => ['Update Daemon', 'Delete', 'Archive Environment'] }),
     getByRole: () => button,
   }
   return {

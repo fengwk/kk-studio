@@ -126,7 +126,7 @@ class InteractionRootAttributionConsistencyTest {
     assertEquals(childThreadId.toString(), dto.threadId());
     assertEquals(rootThreadId.toString(), dto.rootThreadId());
     assertEquals(workspaceId.toString(), dto.source().getId());
-    assertEquals("WORKSPACE", dto.source().getKind());
+    assertEquals("CHAT_SPACE", dto.source().getKind());
     assertEquals("Chat space", dto.source().getTitle());
 
     // 提交：同一后代来源也按相同 Runtime 事实解析真实根。
@@ -161,7 +161,7 @@ class InteractionRootAttributionConsistencyTest {
     UUID session = id(2);
     stubSingleRoot(root, session, ThreadKind.PLUGIN_TASK);
     InteractionDTO dto = queryService.listInteractions(ACTOR, null, null, 10).getItems().get(0);
-    assertEquals("WORKSPACE", dto.source().getKind());
+    assertEquals("CHAT_SPACE", dto.source().getKind());
     assertEquals(id(500).toString(), dto.source().getId());
     assertEquals("Chat space", dto.source().getTitle());
     assertEquals("/spaces/" + id(500), dto.source().getLink());

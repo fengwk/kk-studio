@@ -254,7 +254,7 @@ Thread ID 前 8 位，悬停查看完整值，复制按钮复制完整 ID。
 
 根交互区与工作区共用 `InteractionCardBody` / `ApprovalCard`。非文件变更工具的审批显示一次完整 `argumentsJson`（`shell` 显式指定时包含 `workdir`），
 默认权限原因本地化，额外原因完整展示；允许是唯一主动作，拒绝复用共享 Button 的 ghost + danger。
-跨空间待办列表展示所属 ChatSpace 并跳转到对应空间与执行根；来源用 `source.kind` 区分 `WORKSPACE` 与 `AGENT_TASK`。根面板内交互卡片只按需呈现 `subagent` 入口，不重复显示归属标签。
+跨空间待办列表展示所属 ChatSpace（`source.kind = CHAT_SPACE`）并跳转到对应空间与执行根。根面板内交互卡片只按需呈现 `subagent` 入口，不重复显示归属标签。
 审批与问卷的写回仍使用原始 Thread 与 invocation 身份，来源导航不改变它。两者遇到 409 时与成功提交一样
 先回读最新事实（失效交互列表并请求 Thread 快照刷新）：事项已不在待处理列表就按已由其他端处理移出列表，
 仍在待处理就解除锁定、改用新的决定或提交身份，等用户重新确认，不重放被拒的旧决定。

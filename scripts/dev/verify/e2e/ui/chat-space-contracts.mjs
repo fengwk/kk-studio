@@ -743,7 +743,7 @@ export async function runChatSpaceContractMatrix(ui) {
                   rootThreadId: fixture.threadId,
                   sessionId: fixture.sessionId,
                   source: {
-                    kind: 'WORKSPACE',
+                    kind: 'CHAT_SPACE',
                     id: fixture.space.id,
                     title: fixture.space.title,
                     link: `/spaces/${fixture.space.id}`,

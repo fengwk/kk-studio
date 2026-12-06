@@ -326,11 +326,10 @@ Daemon 从当前 READY 会话发送 `EXECUTION_CALL`（40），Studio 以同一�
 Harness 只读取调用和 Work 事实，在分页之前完成分组；平台环境服务用数据库时间判断
 READY 租约并补齐名称，过滤在线环境后继续扫描候选，确保跨页不拆分同一分组。
 分组用最早调用的 `(createdAt, id)` 排序，与人工等待做 keyset 归并；`total` 是
-当前用户及根过滤条件下的完整可见待处理数，不是当前页长度。待办来源以 `source.kind` 区分：
-ChatSpace 空间任务为 `WORKSPACE`，系统插件任务为 `AGENT_TASK`。Harness 批量解析候选执行根及其 Session，
-再由 ChatSpace 按去重后的 Session ID 批量查询放置空间和当前用户成员关系；未放置与已放置但非成员
-保持可区分。只有持久事实证明目标属于系统创建时标记为 `PLUGIN_TASK` 的执行根，且根 Session 未放置到产品空间，
-才允许管理员处理该插件任务；普通孤立 Session、已放置但非成员、归属缺失或查询失败均不构成例外。
+当前用户及根过滤条件下的完整可见待处理数，不是当前页长度。待办来源 `source.kind` 为 `CHAT_SPACE`，
+指向待办所在的空间。Harness 批量解析候选执行根及其 Session，再由 ChatSpace 按去重后的 Session ID
+批量查询放置空间和当前用户成员关系；只有当前用户是成员的已放置执行根进入待办。插件内部提示任务（`PLUGIN_TASK`）
+不放置到任何空间，不进入待办；管理员角色不带来任何例外。
 查询不加载成员名册，显示名称不参与权限判断。分页可扫描并过滤不可见候选，对外游标只取最后一条可见项，且仅在确认还有可见项时返回；`freshnessAt` 只反映可见等待的变化。工具快照还独立批量读取当前 Work 的
 `requiredEnvironmentId`、`requiredEnvironmentName`、`waitingForEnvironment` 和
 `environmentWaitFreshnessAt`，不从聚合卡片反推调用。名称沿 Work 冻结身份读取环境目录，

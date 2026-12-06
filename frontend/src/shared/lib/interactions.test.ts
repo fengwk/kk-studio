@@ -6,7 +6,7 @@ import {
 } from '@/shared/lib/interactions'
 
 const source = {
-  kind: 'WORKSPACE' as const,
+  kind: 'CHAT_SPACE' as const,
   id: 'space-1',
   title: 'Space',
   link: '/spaces/space-1',

@@ -35,26 +35,18 @@ class HarnessPlacementQueryPostgresTest {
 
   /** A cross-session descendant uses the actual root; an invalid root link cannot prove access. */
   @Test
-  void resolvesCanonicalRootsAndRecognizesOnlyPurePluginSessions() {
+  void resolvesCanonicalRootsAcrossSessions() {
     UUID pluginSession = session();
     UUID childSession = session();
-    UUID mixedSession = session();
     UUID orphanSession = session();
     UUID pluginRoot = thread(pluginSession, "plugin-root", null, null, ThreadKind.PLUGIN_TASK);
     UUID child = thread(childSession, "child", pluginRoot, pluginRoot, ThreadKind.SUBAGENT);
-    thread(mixedSession, "plugin-root", null, null, ThreadKind.PLUGIN_TASK);
-    thread(mixedSession, "other-root", null, null, ThreadKind.USER);
     UUID invalid = thread(orphanSession, "invalid", null, child, ThreadKind.SUBAGENT);
     UUID missing = UUID.randomUUID();
 
     assertEquals(
         List.of(new ThreadRoot(child, pluginRoot, pluginSession, ThreadKind.PLUGIN_TASK)),
         query.threadRoots(List.of(child, invalid, missing)));
-    assertTrue(query.isPluginTaskSession(pluginSession));
-    assertFalse(query.isPluginTaskSession(mixedSession));
-    assertFalse(query.isPluginTaskSession(childSession));
-    assertFalse(query.isPluginTaskSession(orphanSession));
-    assertFalse(query.isPluginTaskSession(missing));
   }
 
   /**

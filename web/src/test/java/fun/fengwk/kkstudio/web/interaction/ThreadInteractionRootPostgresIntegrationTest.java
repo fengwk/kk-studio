@@ -51,6 +51,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -101,6 +102,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -245,7 +247,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertEquals(tree.c().toString(), item.threadId(), "source thread stays the grandchild");
     assertEquals(tree.cSessionId().toString(), item.sessionId());
     assertEquals(tree.root().toString(), item.rootThreadId(), "root is the execution root");
-    assertEquals("WORKSPACE", item.source().getKind());
+    assertEquals("CHAT_SPACE", item.source().getKind());
     assertEquals(workspaceId.toString(), item.source().getId());
     assertEquals("ask_user", item.toolName());
     assertEquals(QUESTIONNAIRE, item.argumentsJson());
@@ -297,7 +299,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
               .findFirst()
               .orElseThrow()
               .get("source");
-      assertEquals("WORKSPACE", archivedOwner.get("kind").asText());
+      assertEquals("CHAT_SPACE", archivedOwner.get("kind").asText());
       assertEquals(archived.toString(), archivedOwner.get("id").asText());
       assertEquals("Chat space", archivedOwner.get("title").asText());
       assertTrue(
@@ -813,7 +815,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertEquals(seed.invocationId().toString(), item.toolInvocationId());
     assertEquals(seed.threadId().toString(), item.rootThreadId());
     assertEquals(seed.threadId().toString(), item.threadId());
-    assertEquals("WORKSPACE", item.source().getKind());
+    assertEquals("CHAT_SPACE", item.source().getKind());
     assertEquals(workspaceId.toString(), item.source().getId());
   }
 
@@ -890,12 +892,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         firstEnvironmentId,
         2,
         firstRepresentativeCreatedAt,
-        "WORKSPACE",
+        "CHAT_SPACE",
         workspaceId.toString());
     assertEnvironmentWait(
-        all.get(1), second.threadId(), firstEnvironmentId, 1, null, "WORKSPACE", null);
+        all.get(1), second.threadId(), firstEnvironmentId, 1, null, "CHAT_SPACE", null);
     assertEnvironmentWait(
-        all.get(2), third.threadId(), secondEnvironmentId, 1, null, "WORKSPACE", null);
+        all.get(2), third.threadId(), secondEnvironmentId, 1, null, "CHAT_SPACE", null);
     assertEquals(
         Set.of(tree.root().toString(), second.threadId().toString(), third.threadId().toString()),
         all.stream().map(InteractionDTO::rootThreadId).collect(Collectors.toSet()));
@@ -907,7 +909,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         firstEnvironmentId,
         2,
         firstRepresentativeCreatedAt,
-        "WORKSPACE",
+        "CHAT_SPACE",
         workspaceId.toString());
     assertFalse(
         all.stream().anyMatch(item -> ownerless.threadId().toString().equals(item.rootThreadId())));
@@ -934,7 +936,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     List<InteractionDTO> afterReady = drain(null, 10);
     assertEquals(1, afterReady.size());
     assertEnvironmentWait(
-        afterReady.get(0), third.threadId(), secondEnvironmentId, 1, null, "WORKSPACE", null);
+        afterReady.get(0), third.threadId(), secondEnvironmentId, 1, null, "CHAT_SPACE", null);
     // limit=1 必须跨过多个在线候选分组，而不是在过滤后丢失后面的离线分组。
     InteractionPageDTO filteredPage = queryService.listInteractions(PRINCIPAL, null, null, 1);
     assertEquals(1, filteredPage.getTotal());
@@ -1010,13 +1012,13 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         environmentId,
         1,
         toolInvocation(due.invocationId()).createdAt(),
-        "WORKSPACE",
+        "CHAT_SPACE",
         null);
     assertEquals(
         manual.invocationId().toString(),
         input(items.get(1)).toolInvocationId(),
         "the manual input keeps its operable tool invocation id");
-    assertEquals("WORKSPACE", items.get(1).source().getKind());
+    assertEquals("CHAT_SPACE", items.get(1).source().getKind());
     assertEquals(manualWorkspaceId.toString(), items.get(1).source().getId());
 
     // 真实 snapshot HTTP 不把聚合页的全局 freshnessAt 复制给每个调用。
@@ -1500,7 +1502,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                     16_384,
                     null,
                     null,
-                    null,
+                    // Tool outcomes read the image tier frozen with the turn.
+                    new TurnCapabilities(
+                        List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080),
                     identity),
                 now));
     ThreadState afterTurnStart = thread.advanceHead(turnStartEntryId, now);
@@ -1509,7 +1513,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     UUID userEntryId = tx.nextId();
     tx.entries().insert(new Entry(userEntryId, sessionId, turnStartEntryId, userMessage(), now));
 
-    ToolBinding binding = humanInput ? askUserBinding() : bashBinding();
+    ToolBinding binding = humanInput ? askUserBinding() : shellBinding();
     String toolName = binding.descriptor().name();
     String callId = "call-" + toolName;
     ModelRequestSpec requestSpec = requestSpec(binding);
@@ -1687,18 +1691,18 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         null);
   }
 
-  private static ToolBinding bashBinding() {
+  private static ToolBinding shellBinding() {
     return new ToolBinding(
         new AgentToolDefinition(
             new ToolDescriptor(
-                "bash",
+                "shell",
                 "run a shell command",
-                "bash",
+                "shell",
                 new InputSchema("arguments", Map.of(), Set.of(), false),
                 ToolSideEffect.READ_ONLY,
                 Duration.ofSeconds(30)),
             ToolVisibility.SELECTABLE),
-        new ContributorBinding("core", "bash"),
+        new ContributorBinding("core", "shell"),
         EnvironmentSupport.NONE,
         null,
         null);

@@ -55,7 +55,7 @@ import java.util.UUID;
 class InteractionQueryServiceTest {
 
   private static final UUID ZERO_UUID = new UUID(0L, 0L);
-  private static final UUID WORKSPACE = id(9000);
+  private static final UUID SPACE = id(9000);
   private static final StudioPrincipal ACTOR =
       new StudioPrincipal(id(1), "tester", StudioRole.ADMIN);
 
@@ -150,7 +150,7 @@ class InteractionQueryServiceTest {
   }
 
   private void visibleWorkspace(UUID source, UUID root, UUID session) {
-    visible(source, root, session, ThreadKind.USER, new Placement(WORKSPACE, null, null));
+    visible(source, root, session, ThreadKind.USER, new Placement(SPACE, null, null));
   }
 
   private void visible(UUID source, UUID root, UUID session, ThreadKind kind, Placement placement) {
@@ -344,8 +344,8 @@ class InteractionQueryServiceTest {
     assertEquals("{\"path\":\"/a/b\"}", dto.argumentsJson());
     assertEquals(2, dto.queuedSameFileCount());
     assertInstanceOf(InteractionSourceDTO.class, dto.source());
-    assertEquals("WORKSPACE", dto.source().getKind());
-    assertEquals("/spaces/" + WORKSPACE, dto.source().getLink());
+    assertEquals("CHAT_SPACE", dto.source().getKind());
+    assertEquals("/spaces/" + SPACE, dto.source().getLink());
   }
 
   /**

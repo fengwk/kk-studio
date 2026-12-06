@@ -11,7 +11,7 @@ const childInvocation: InteractionApproval = {
   threadId: '0f3c9a2e-1111-4000-8000-000000000001',
   rootThreadId: '9a2e0f3c-2222-4000-8000-000000000002',
   sessionId: 'session-1',
-  source: { kind: 'WORKSPACE', id: 'space-1', title: '产品空间', link: '/spaces/space-1' },
+  source: { kind: 'CHAT_SPACE', id: 'space-1', title: '产品空间', link: '/spaces/space-1' },
   toolCallId: 'call-1',
   toolName: 'shell',
   argumentsJson: '{"command":"ls"}',

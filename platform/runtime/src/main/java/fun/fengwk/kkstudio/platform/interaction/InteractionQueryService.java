@@ -304,7 +304,7 @@ public class InteractionQueryService {
           rootId -> {
             var source = new InteractionSourceDTO();
             var placement = thread.placement();
-            source.setKind("WORKSPACE");
+            source.setKind("CHAT_SPACE");
             source.setId(placement.spaceId().toString());
             source.setTitle("Chat space");
             source.setLink("/spaces/" + placement.spaceId());

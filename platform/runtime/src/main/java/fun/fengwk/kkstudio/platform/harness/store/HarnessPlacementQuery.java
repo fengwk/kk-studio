@@ -91,24 +91,6 @@ public class HarnessPlacementQuery {
         .list();
   }
 
-  /** Session-only access requires a plugin root in the Session and no unrelated execution tree. */
-  public boolean isPluginTaskSession(UUID sessionId) {
-    return jdbc.sql(
-            """
-        select exists (
-          select 1 from harness_thread r
-          where r.session_id = :session and r.id = r.root_thread_id
-            and r.parent_thread_id is null and r.kind = 'PLUGIN_TASK'
-            and not exists (
-              select 1 from harness_thread t where t.session_id = r.session_id and t.root_thread_id <> r.id
-            )
-        )
-        """)
-        .param("session", sessionId)
-        .query(Boolean.class)
-        .single();
-  }
-
   public record EnvironmentWorkFreshness(
       UUID rootId, UUID environmentId, @Nullable Instant workChangeAt) {}
 

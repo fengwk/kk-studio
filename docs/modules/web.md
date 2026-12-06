@@ -75,7 +75,7 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | Thread | `/api/harness/threads/{threadId}` | Snapshot、执行树、compact、yolo、stop、tool approval；YOLO、Stop、approval 与 input 控制均携带目标 `turnId`；不提供 Session CRUD 或 Thread 改名 |
 | Session resource | `/api/harness/sessions/{sessionId}/blobs/{blobId}/{download-url,preview-url}`、`/api/harness/sessions/{sessionId}/resources/{resourceId}` | 按 Session 归属和持有边提供预签名取址，以及 Markdown 资源链接的同源流式预览／下载 |
 | Builtin | `/api/harness/builtin/...` | Model Request Debug、历史 Provider 请求重建与活动模型请求追帧 |
-| Interaction | `/api/harness/interactions`、`/api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input` | 等待分页（条目是 `INPUT`/`APPROVAL`/`ENVIRONMENT_WAIT` 判别联合，`total` 是同一过滤条件下真实可见的待处理计数）；来源用 `source.kind` 区分 `WORKSPACE` 与 `AGENT_TASK`；问卷回答/拒答提交 |
+| Interaction | `/api/harness/interactions`、`/api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input` | 等待分页（条目是 `INPUT`/`APPROVAL`/`ENVIRONMENT_WAIT` 判别联合，`total` 是同一过滤条件下真实可见的待处理计数）；来源 `source.kind` 为 `CHAT_SPACE`，链接指向 `/spaces/{spaceId}`；问卷回答/拒答提交 |
 
 | Canvas | `/api/canvas/canvases/{canvasId}`、`/api/canvas/canvases/{canvasId}/blobs/{blobId}/{download-url,preview-url}` | 按已归属 ID 读取 Snapshot、commands、节点 Function Run；Canvas Blob 取址按归属与持有边授权；Canvas 创建和删除由 ChatSpace 空间入口控制 |
 | Function catalog | `/api/canvas/functions` | 函数 schema、输出计划、可用性 |
