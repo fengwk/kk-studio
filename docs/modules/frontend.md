@@ -151,12 +151,12 @@ system-reminder 结果；IDLE 表示本地义务及直接异步结果都已收�
 都不得被误当空闲或已完成。
 
 Snapshot 的 `unconfirmedExecutions` 列出该 Thread 尚未退出的具体执行。只有 `EXIT_PENDING` 才展示详情：
-RUNNABLE 时提供“停止并处理”的既有 Stop 入口，不开放放弃确认；`STOPPED` 时才允许逐项“放弃等待”。
+Local 的 TURN_END 与宿主退出确认分别显示；退出未确认时不发送或接受新的人工输入。RUNNABLE 时提供 Stop；`STOPPED` 后，只有当前窗格曾成功为同一 Local 回合提交 Stop，才显示该执行的“放弃等待”。服务端仍按原 Actor 和执行代次校验。
 正常正在执行且带有 UNCONFIRMED 事实的 RUNNING Thread 不作为异常告警展示。
 “放弃等待”按单个 executionId 与当前 `expectedVersion` 显式确认，不自动批量；确认文案必须说明它只停止
 等待退出确认，不终止本地或远端执行，执行可能继续产生副作用，恢复也可能与其重叠。成功以服务端完整快照
 刷新投影与执行树，命令可用性随快照更新；失败保留原事实并显示友好错误，409 只回读最新事实让用户重新选择，
-绝不自动重试或自动恢复执行。该维护动作随投影在根和可查看的只读子代理 Thread 上都可用，其余写入口仍只属于根。
+绝不自动重试或自动恢复执行。普通快照不提供未确认执行的 Actor 归属；没有同一回合的成功 Stop 回执时只显示退出状态。
 
 ### Thread Debug
 
@@ -175,7 +175,9 @@ Thread 异步操作按 `(threadId, binding epoch)` 隔离；即使 A → B → A
 Session 的完整 Entry 历史是一棵树，Thread 只是树上一条已命名的分支；窗格自身只保存
 view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状态。
 
-已关闭 `TURN_END` 回合可打开 [Fork 对话框](../../frontend/src/features/thread/workspace/ForkSessionDialog.tsx)，以 `Idempotency-Key` 提交 `POST /api/chat-spaces/{spaceId}/forks`。工作台选择当前会话的 Environment 与 cwd 作为目标放置；没有完整放置时不显示入口。HTTP 支持独立的来源 Session 与目标空间。
+历史 `TURN_END` 可在原会话新建执行分支；当前 head 为 `TURN_END` 时，`/branch` 按该 head 新建分支。分支选择 Agent 和首条任务，在另一窗格打开，不带走原草稿。
+
+[已完成回合可分叉为新会话](../../frontend/src/features/thread/workspace/ForkSessionDialog.tsx)。目标默认继承来源空间、Environment 和 cwd，也可选择其他空间及其中的在线 Environment，并输入绝对工作目录。Fork 提交 `POST /api/chat-spaces/{spaceId}/forks`，路径中的 ID 是目标空间。跨空间成功后提供目标空间入口，不替换原窗格。两个创建表单都在结果未知时沿用原请求和 `Idempotency-Key`；明确被拒绝时保留表单以供修改。新 Actor 或 Fork 不继承 YOLO。
 
 新建会话对话框选择 Environment 和绝对 cwd 后，可将首条消息附件的原字节上传到该宿主的 Temp。附件回执绑定同一个创建键和放置，携带回执的会话创建重试沿用原请求。
 隐藏或窄屏位置有在途接受、队列或未发送附件时，
@@ -196,10 +198,9 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 `PaneTarget` 有四种状态：`draft`（新会话草稿，携带 `draftId` 与可选 `folderId`）、
 `thread`（既有 Thread，携带 `threadId`）、
 `canvas`（画布视图，携带 `canvasId` 与 `viewSlot`）与 `vscode`（受管环境 IDE 视图，携带 `environmentId` 与 `viewId`）。
-新会话草稿按当前 ChatSpace 的可用资源选择 Agent 与 Environment；已有 Session 固定 Agent，
-仅执行根 Thread 可调整模型、变体与 YOLO，并选择执行放置使用的 Environment，子任务 Thread 只读。
-回合输入不再通过公开命令批提交：新回合发送 `expectedHeadEntryId`、`agentId` 与可选 `modelOverride`，活动回合追加只发送 `turnId` 与消息内容。模型变更保留为本地草稿并在可开始新回合时纳入 Start；YOLO 走独立的回合范围控制入口。Environment 与 cwd 是 ChatSpace 放置事实，不属于 `BranchSettings`。
-执行根仍有子代理时，环境菜单提示放置选择的作用范围；已接受的回合继续使用冻结的 Environment/cwd placement，后续回合按新放置解析。提示只说明生效范围，不改变放置路径。窗格标题由 `PaneHeader` 呈现。子 Thread 的查看头部显示实际 Agent、
+`/agent` 从已加载的个人与空间共享目录选择 Builtin 或 Local Agent（目录提供 runtime 时一并显示），只修改当前窗格的草稿，不向宿主转发命令。开轮发送 `expectedHeadEntryId`、`agentId` 和可选的模型覆盖；个人 Builtin Agent 可在发送前选择模型与变体。409 保留草稿并显示冲突原因，不把开轮自动改成忙时追加。活动回合追加只提交 `turnId` 和内容，不切换 Agent；未确认 steer 能力时提示将在下一回合发送。YOLO 仅用于 Builtin 活动回合。Environment 与 cwd 来自会话放置，不属于 `BranchSettings`。
+
+Local 使用当前快照与实时增量显示文本和思考，只展示服务端投影中可见的历史内容；收到原生提问时支持回答或拒答，不显示按次工具审批与原生图片档位覆盖。`/compact` 以服务端可用性为准。子 Thread 的查看头部显示实际 Agent、
 `modelName (variant)`、可复制的 Thread ID 与只读状态；返回时恢复前一层。
 模型与变体组合统一使用括号格式，包括输入区底栏及其提示、设置变更记录、执行树和 Agent 卡片；
 变体来自实际选择，不换算为 reasoningEffort。模型引用和单独选择模型的选项都使用全局逻辑
