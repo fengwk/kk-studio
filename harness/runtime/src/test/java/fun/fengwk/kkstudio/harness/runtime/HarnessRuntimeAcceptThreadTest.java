@@ -266,6 +266,48 @@ class HarnessRuntimeAcceptThreadTest {
     assertEquals(1L, threadState.version());
   }
 
+  /** Preflight 必须返回与请求一一对应的命令，不能把新输入静默丢弃。 */
+  @Test
+  void rejectsPreflightThatDropsCommand() {
+    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
+    AcceptCommandsCommand request =
+        pure(baseline.threadId(), userMessageCommand(TestIds.id(1), "hello"));
+
+    IllegalStateException error =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                runtime.acceptCommands(
+                    request, (session, commands, copied, settings) -> List.of()));
+
+    assertEquals("command preflight must return exactly 1 commands, got 0", error.getMessage());
+    ThreadState thread =
+        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
+    assertEquals(1L, thread.nextCommandSequence());
+  }
+
+  /** 即使幂等键相同，也不能用物化后重算的 hash 替换原始请求 hash。 */
+  @Test
+  void rejectsPreflightThatChangesRequestHash() {
+    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
+    UUID key = TestIds.id(1);
+    AcceptCommandsCommand request = pure(baseline.threadId(), userMessageCommand(key, "raw"));
+    NewThreadCommand rehashed = userMessageCommand(key, "materialized");
+
+    IllegalStateException error =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                runtime.acceptCommands(
+                    request, (session, commands, copied, settings) -> List.of(rehashed)));
+
+    assertEquals(
+        "command preflight must preserve idempotencyKey and requestHash at index 0",
+        error.getMessage());
+    assertTrue(
+        store.<Boolean>transaction(tx -> loadCommandsByThread(tx, baseline.threadId()).isEmpty()));
+  }
+
   /** replay 校验首 sequence 必须等于 expected next：cursor-bound 批次期望不匹配是 order 冲突。 */
   @Test
   void orderedReplayRequiresFirstSequenceToMatchExpectedNext() {
