@@ -471,7 +471,7 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 | `--with-branch` | 启用 branch case，并自动打开 `--real`；与 `--real-model` 并用时 branch 使用所选模型 |
 | `--with-canvas-storage` | 打开附件存储用例的能力门槛，不隐含 `--real`。`real.image_input.*` 另需 `--real`，`tool.read_turn` 还需 `--with-tools`；L1 的 Session/Canvas Blob 契约不需要此开关；创建会话的用例仍需 READY Environment |
 | `--with-canvas-function` | 启用 fake Canvas Function，隐含 storage、rebuild 与 `KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true`；与 `--ui` 组合时同时启用 ChatSpace Canvas fake 链路 UI 用例，该用例在 UI 添加 `fake-image` 节点、编辑提示词并运行，验证保存与生成图片，不会提交付费 Function |
-| `--distributed` | 启停 [deploy/distributed](../../deploy/distributed) 双节点 mock topology，不与 `--real`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-*` 组合 |
+| `--distributed` | 启停 [deploy/distributed](../../deploy/distributed) 双节点 mock topology，不与 `--real`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-*` 组合；`distributed.z0_browser_daemon_rtc` 是 API case 内的 Chromium 验收，不需要 `--ui`，需先安装 frontend 依赖和 Chromium |
 | `--ui` | 在 API 矩阵后执行 Playwright 工作台 UI 矩阵，截图并入同一 run |
 | `--only CASE_ID` | 只运行指定 API 或 UI case，可重复；UI case 需同时传 `--ui`，可混选 API 与 UI |
 | `--level L1\|L2\|L3\|L4\|L5` | 过滤 API level，可重复；UI 不受此过滤器影响 |
@@ -481,13 +481,16 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 
 运行分布式用例前执行 `npm --prefix frontend ci` 并将 `JAVA_HOME=/usr/local/opt/jdk21`（或本机 JDK 21 路径）设为环境变量。`distributed.sh up` 为本次运行生成临时 CA 和服务端证书，经受信 HTTPS 申请绑定码，再通过标准输入交给真实 `kk-cli daemon bind`；三张卡片只写入各自的 Daemon 私有卷。普通 HTTP API 默认绑定 loopback `18082`/`18083`，独立 TLS 入口默认绑定 `18482`/`18483`。端口、TLS、named volume 与手动生命周期见[部署与运行](deployment.md#deploydistributed双节点零-app-to-app-网络栈)。
 
-API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、租约路由、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转和租约换主。可信中转用例在节点 A 签发票据，经节点 B 连接目标 Daemon，验证内层 Noise 的 `file` 上传与 Temp 回执。换主用例停止 Daemon C 的原所有者节点，检查新代次 READY、未受理的 relay OPEN 重新签票一次，以及已经受理的 FILE 流中断且不重放。运行这两项 L5 回归：
+API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、租约路由、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转、RTC 与租约换主。可信中转用例在节点 A 签发票据，经节点 B 连接目标 Daemon，验证内层 Noise 的 `file` 上传与 Temp 回执。RTC Z0 用例由真实 Chromium 连接 A 的 `/ws/client`，分别验证到 B 的 RTC DataChannel 记录传输，以及强制 answer 失败后通过原票据回退完成上传；它核对当前 READY 租约、每次只签一张票据并取得独立 Temp 回执；另在 FILE 已受理时断开直连的授权流，验证不会重新开流。换主用例停止 Daemon C 的原所有者节点，检查新代次 READY、未受理的 relay OPEN 重新签票一次，以及已经受理的 FILE 流中断且不重放。运行这些 L5 回归：
 
 ```bash
 ./scripts/dev/verify/e2e/run.sh --distributed \
   --only distributed-trusted-relay \
+  --only distributed.z0_browser_daemon_rtc \
   --only distributed-lease-generation-failover
 ```
+
+首次运行 Chromium Z0 用例前，在 `frontend/` 执行 `npx playwright install chromium`；只运行该项可保留上面对应的一个 `--only`。报告中的 `z0-browser-daemon-rtc.json` 保存目标路由、签票与 OPEN 次数、DataChannel 记录数及回执结果。
 
 使用 `./scripts/dev/verify/e2e/run.sh --distributed --only distributed.z0_cli_env_exec_cp` 验证真实 `kk-cli` 在不同 Studio 节点持有的两台 Daemon 之间执行命令和复制文件。该用例以免费 mock 发起 `shell`，验证目标输出、发布回执、字节一致及源文件保留；入口退出时删除本次栈的容器、网络、卷和临时 TLS。
 

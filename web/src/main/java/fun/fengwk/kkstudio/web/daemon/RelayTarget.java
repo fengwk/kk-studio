@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
 import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization.Publication;
 import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization.UploadGrant;
+import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.CopyScope;
@@ -29,6 +30,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /** Target-owner admission shared by local relay OPEN and authenticated cluster ingress. */
 @Component
@@ -40,6 +42,9 @@ final class RelayTarget {
   private final TempRelayAuthorization temp;
   private final Clock clock;
   private final ConcurrentHashMap<String, UploadGrant> uploads = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, PendingRtc> rtc = new ConcurrentHashMap<>();
+
+  private record PendingRtc(Open admission, Consumer<String> reply) {}
 
   RelayTarget(
       RelayConnections connections, RelayGrants grants, TempRelayAuthorization temp, Clock clock) {
@@ -113,7 +118,7 @@ final class RelayTarget {
                   null,
                   stunUrls));
       MuxStream stream = connections.open(target, daemonParams);
-      return stream == null ? null : new Opened(stream, () -> {});
+      return stream == null ? null : new Opened(stream, () -> {}, stunUrls == null ? null : open);
     }
     if (open.operation() != Operation.FILE || open.execGrant() != null) {
       throw new IOException("Invalid relay operation scope");
@@ -141,7 +146,7 @@ final class RelayTarget {
                       copy.path()),
                   stunUrls));
       MuxStream stream = connections.open(target, daemonParams);
-      return stream == null ? null : new Opened(stream, () -> {});
+      return stream == null ? null : new Opened(stream, () -> {}, stunUrls == null ? null : open);
     }
     if (open.file() == null) {
       byte[] metadata = params;
@@ -151,7 +156,7 @@ final class RelayTarget {
         metadata = JSON.writeValueAsBytes(rtcMetadata);
       }
       MuxStream stream = connections.open(target, metadata);
-      return stream == null ? null : new Opened(stream, () -> {});
+      return stream == null ? null : new Opened(stream, () -> {}, stunUrls == null ? null : open);
     }
     FileIntent file = open.file();
     UploadGrant upload = null;
@@ -202,11 +207,46 @@ final class RelayTarget {
     try {
       MuxStream stream = connections.open(target, daemonParams);
       attached = stream != null;
-      return attached ? new Opened(stream, release) : null;
+      return attached ? new Opened(stream, release, stunUrls == null ? null : open) : null;
     } finally {
       if (!attached) {
         release.run();
       }
+    }
+  }
+
+  void offerRtc(Open admission, String sdp, Consumer<String> reply) {
+    if (admission.expiresAt() <= clock.millis() || !grants.isCurrent(admission.target())) {
+      return;
+    }
+    var pending = new PendingRtc(admission, reply);
+    if (rtc.putIfAbsent(admission.ticketRef(), pending) == null
+        && !connections.signal(
+            admission.target(),
+            RelayRtcSignal.newBuilder()
+                .setTicketRef(admission.ticketRef())
+                .setOffer(sdp)
+                .build())) {
+      rtc.remove(admission.ticketRef(), pending);
+    }
+  }
+
+  void answerRtc(Daemon authenticated, RelayRtcSignal signal) {
+    var pending = rtc.get(signal.getTicketRef());
+    if (pending != null
+        && pending.admission().target().equals(authenticated)
+        && pending.admission().expiresAt() > clock.millis()
+        && grants.isCurrent(authenticated)
+        && rtc.remove(signal.getTicketRef(), pending)) {
+      pending.reply().accept(signal.getAnswer());
+    }
+  }
+
+  void cancelRtc(Open admission) {
+    if (admission != null) {
+      rtc.computeIfPresent(
+          admission.ticketRef(),
+          (ref, pending) -> pending.admission() == admission ? null : pending);
     }
   }
 
@@ -239,7 +279,7 @@ final class RelayTarget {
     }
   }
 
-  record Opened(MuxStream stream, Runnable release) implements MuxTransport {
+  record Opened(MuxStream stream, Runnable release, Open rtcAdmission) implements MuxTransport {
     @Override
     public InputStream input() {
       return stream.input();

@@ -16,12 +16,14 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthenticationExcepti
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalRequests;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
@@ -31,6 +33,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 
 /** Authenticated one-hop relay ingress; it never looks up or forwards to a remote daemon. */
 @Controller
@@ -40,11 +43,15 @@ public final class ClusterRelayController {
 
   private final ClusterInternalAuthentication authentication;
   private final RelayTarget destination;
+  private final SystemSettingsSnapshot settings;
 
   public ClusterRelayController(
-      ClusterInternalAuthentication authentication, RelayTarget destination) {
+      ClusterInternalAuthentication authentication,
+      RelayTarget destination,
+      SystemSettingsSnapshot settings) {
     this.authentication = Objects.requireNonNull(authentication, "authentication");
     this.destination = Objects.requireNonNull(destination, "destination");
+    this.settings = settings;
   }
 
   @GetMapping("/internal/relay/{environmentId}/{generation}/{instanceId}/{publicKey}")
@@ -68,6 +75,8 @@ public final class ClusterRelayController {
 
     final RelayTickets.Daemon target;
     final byte[] parameters;
+    String query = request.getQueryString();
+    boolean rtc = query != null && query.endsWith(RelayNodeClient.RTC_QUERY_SUFFIX);
     try {
       target =
           new RelayTickets.Daemon(
@@ -75,7 +84,11 @@ public final class ClusterRelayController {
               canonicalUuid(instanceId),
               canonicalUuid(generation),
               publicKey);
-      parameters = decodeParameters(request.getQueryString());
+      parameters =
+          decodeParameters(
+              rtc
+                  ? query.substring(0, query.length() - RelayNodeClient.RTC_QUERY_SUFFIX.length())
+                  : query);
     } catch (IllegalArgumentException invalid) {
       response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Malformed relay target or metadata");
       return;
@@ -90,7 +103,10 @@ public final class ClusterRelayController {
     RelayTarget.Opened opened = null;
     boolean upgraded = false;
     try {
-      opened = destination.open(target, parameters);
+      opened =
+          rtc
+              ? destination.open(target, parameters, settings.get().mux().stunUrls())
+              : destination.open(target, parameters);
       if (opened == null) {
         notOwner(response);
         return;
@@ -101,10 +117,10 @@ public final class ClusterRelayController {
       if (container == null) {
         container = JettyWebSocketServerContainer.ensureContainer(request.getServletContext());
       }
-      MuxTransport acknowledged = opened;
+      RelayTarget.Opened acknowledged = opened;
       upgraded =
           container.upgrade(
-              (upgradeRequest, upgradeResponse) -> new RelaySocket(acknowledged),
+              (upgradeRequest, upgradeResponse) -> new RelaySocket(acknowledged, destination),
               request,
               response);
       if (!upgraded && !response.isCommitted()) {
@@ -177,22 +193,28 @@ public final class ClusterRelayController {
             .anyMatch("upgrade"::equalsIgnoreCase);
   }
 
-  /** Public for Jetty's listener method-handle dispatch. */
+  /** One admitted lease: optional SDP in text frames, untouched relay bytes in binary frames. */
   public static final class RelaySocket implements Session.Listener {
-    private final MuxTransport stream;
+    private final RelayTarget.Opened stream;
+    private final RelayTarget destination;
+    private final Object writeLock = new Object();
+    private boolean offered;
+    private boolean binaryStarted;
     private Session socket;
     private ByteBuffer pending;
     private boolean closed;
     private CompletableFuture<Void> writing;
 
-    public RelaySocket(MuxTransport stream) {
+    RelaySocket(RelayTarget.Opened stream, RelayTarget destination) {
       this.stream = stream;
+      this.destination = destination;
     }
 
     @Override
     public void onWebSocketOpen(Session session) {
       socket = session;
       session.setMaxBinaryMessageSize(MAX_BINARY_MESSAGE_SIZE);
+      session.setMaxTextMessageSize(RelayNodeClient.MAX_SDP_BYTES);
       session.demand();
       Thread.startVirtualThread(() -> RelayBridge.run(stream, new SocketTransport()));
     }
@@ -204,6 +226,10 @@ public final class ClusterRelayController {
       synchronized (this) {
         accepted = !closed && pending == null;
         if (accepted && hasPayload) {
+          if (!binaryStarted) {
+            binaryStarted = true;
+            destination.cancelRtc(stream.rtcAdmission());
+          }
           pending = ByteBuffer.allocate(payload.remaining());
           pending.put(payload.duplicate()).flip();
         }
@@ -225,7 +251,37 @@ public final class ClusterRelayController {
 
     @Override
     public void onWebSocketText(String message) {
-      closeSocket(1003, "Binary frames required");
+      synchronized (this) {
+        var admission = stream.rtcAdmission();
+        if (!closed
+            && !binaryStarted
+            && !offered
+            && admission != null
+            && !message.isEmpty()
+            && message.getBytes(StandardCharsets.UTF_8).length <= RelayNodeClient.MAX_SDP_BYTES) {
+          offered = true;
+          destination.offerRtc(
+              admission, message, answer -> Thread.startVirtualThread(() -> sendAnswer(answer)));
+          socket.demand();
+          return;
+        }
+      }
+      closeSocket(1003, "Unexpected relay text frame");
+    }
+
+    private void sendAnswer(String answer) {
+      synchronized (writeLock) {
+        synchronized (this) {
+          if (closed || binaryStarted) {
+            return;
+          }
+        }
+        try {
+          send(callback -> socket.sendText(answer, callback));
+        } catch (IOException failure) {
+          closeSocket(1011, "Relay signaling write failed");
+        }
+      }
     }
 
     @Override
@@ -237,6 +293,7 @@ public final class ClusterRelayController {
     public void onWebSocketClose(int statusCode, String reason, Callback callback) {
       synchronized (this) {
         closed = true;
+        destination.cancelRtc(stream.rtcAdmission());
         notifyAll();
         if (writing != null) {
           writing.completeExceptionally(new IOException("Relay WebSocket closed"));
@@ -299,30 +356,34 @@ public final class ClusterRelayController {
           if (length == 0) {
             return;
           }
-          CompletableFuture<Void> sent = new CompletableFuture<>();
-          synchronized (RelaySocket.this) {
-            if (closed) {
-              throw new IOException("Relay WebSocket closed");
-            }
-            writing = sent;
-          }
-          try {
-            socket.sendBinary(
-                ByteBuffer.wrap(bytes, offset, length),
-                Callback.from(() -> sent.complete(null), sent::completeExceptionally));
-            sent.get(10, TimeUnit.SECONDS);
-          } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new InterruptedIOException("Interrupted sending relay bytes");
-          } catch (ExecutionException | TimeoutException failure) {
-            throw new IOException("Relay WebSocket write failed", failure);
-          } finally {
-            synchronized (RelaySocket.this) {
-              writing = null;
-            }
+          synchronized (writeLock) {
+            send(callback -> socket.sendBinary(ByteBuffer.wrap(bytes, offset, length), callback));
           }
         }
       };
+    }
+
+    private void send(Consumer<Callback> write) throws IOException {
+      CompletableFuture<Void> sent = new CompletableFuture<>();
+      synchronized (this) {
+        if (closed) {
+          throw new IOException("Relay WebSocket closed");
+        }
+        writing = sent;
+      }
+      try {
+        write.accept(Callback.from(() -> sent.complete(null), sent::completeExceptionally));
+        sent.get(10, TimeUnit.SECONDS);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw new InterruptedIOException("Interrupted sending relay bytes");
+      } catch (ExecutionException | TimeoutException failure) {
+        throw new IOException("Relay WebSocket write failed", failure);
+      } finally {
+        synchronized (RelaySocket.this) {
+          writing = null;
+        }
+      }
     }
 
     private void closeSocket(int status, String reason) {
@@ -332,6 +393,7 @@ public final class ClusterRelayController {
           return;
         }
         closed = true;
+        destination.cancelRtc(stream.rtcAdmission());
         pending = null;
         notifyAll();
         if (writing != null) {

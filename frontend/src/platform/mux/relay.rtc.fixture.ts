@@ -1,11 +1,24 @@
-// Bundled only by the production Studio/Chromium interop test.
+// Shared by the production Studio/Chromium interop and distributed probes.
 import { createApplicationEventMuxChannel } from '@/shared/app-events/channel'
 import { relayPublicKey } from './relay'
+import { MuxSession } from './session'
 import { uploadTempFile, type TempFileIntent } from './tempFile'
 
 export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode: 'direct' | 'fallback' | 'wrong-ticket' | 'wrong-relay-ticket' | 'cut-after-open') {
   let answers = 0
+  let answerFailures = 0
   let records = 0
+  let ticketRequests = 0
+  let tickets = 0
+  let relayOpens = 0
+  let fileUploads = 0
+  const targets: Array<{ environmentId: string; instanceId: string; generation: string }> = []
+  const originalOpenStream = MuxSession.prototype.openStream
+  MuxSession.prototype.openStream = function (type, params: Uint8Array = new Uint8Array(), priority = 1) {
+    if (type === 'relay') relayOpens++
+    if (type === 'file' && JSON.parse(new TextDecoder().decode(params)).mode === 'upload') fileUploads++
+    return originalOpenStream.call(this, type, params, priority)
+  }
   const wrongTicket = mode === 'wrong-ticket' || mode === 'wrong-relay-ticket'
   const NativeRtc = RTCPeerConnection
   globalThis.RTCPeerConnection = class extends NativeRtc {
@@ -17,7 +30,10 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
     }
     override async setRemoteDescription(description: RTCSessionDescriptionInit) {
       answers++
-      if (mode === 'fallback' || mode === 'wrong-relay-ticket') throw new Error('forced negotiation failure')
+      if (mode === 'fallback' || mode === 'wrong-relay-ticket') {
+        answerFailures++
+        throw new Error('forced negotiation failure')
+      }
       await super.setRemoteDescription(description)
     }
   }
@@ -26,7 +42,7 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
   const outcome = new Promise<string>((yes, no) => { resolve = yes; reject = no })
   const requestId = crypto.randomUUID()
   const url = new URL('/ws/client', location.href)
-  url.protocol = 'ws:'
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   const channel = createApplicationEventMuxChannel(url.href, {
     onOpen() {},
     onClose: ({ code }) => {
@@ -35,10 +51,17 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
     onProtocolError: () => reject(new Error('Studio protocol error')),
     onMessage(message) {
       if (message.type === 'connected') {
+        ticketRequests++
         channel.send({ ...intent, type: 'relay-ticket', requestId, publicKey: relayPublicKey })
       } else if (message.type === 'relay-ticket-result' && message.requestId === requestId) {
+        tickets++
         if (!message.issued) return reject(new Error(`Ticket rejected: ${message.status}`))
         const issued = message.issued
+        targets.push({
+          environmentId: issued.target.environmentId,
+          instanceId: issued.target.instanceId,
+          generation: issued.target.generation,
+        })
         if (wrongTicket) issued.ticket = `${issued.ticket[0] === 'A' ? 'B' : 'A'}${issued.ticket.slice(1)}`
         void channel.openRelay!(issued).then(async session => {
           try {
@@ -69,15 +92,17 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
       }
     },
   })
+  const timeout = setTimeout(() => reject(new Error(`RTC probe timed out (${mode})`)), 25_000)
   try {
-    try {
-      return { receipt: await outcome, answers, records, rejected: false }
-    } catch (error) {
+    const receipt = await outcome.catch(error => {
       if (!wrongTicket || !(error instanceof Error) || !('code' in error) || error.code !== 7) throw error
-      return { answers, records, rejected: true }
-    }
+      return undefined
+    })
+    return { receipt, answers, answerFailures, records, ticketRequests, tickets, relayOpens, fileUploads, targets, rejected: receipt === undefined }
   } finally {
+    clearTimeout(timeout)
     channel.close()
     globalThis.RTCPeerConnection = NativeRtc
+    MuxSession.prototype.openStream = originalOpenStream
   }
 }

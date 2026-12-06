@@ -9,6 +9,7 @@ import {
   readDistributedReadyLease,
 } from '../lib/distributed.mjs'
 import { runRelayProbe } from '../lib/relay-probe.mjs'
+import { distributedRtcBrowserBaseUrl, runDistributedRtcBrowserProbe } from '../lib/distributed-rtc-browser.mjs'
 import { createDurationTimer } from '../lib/time.mjs'
 import { baseModelConfig, daemonConfigFixture, environmentCreateBody } from '../lib/fixtures.mjs'
 import {
@@ -50,6 +51,60 @@ registerCase({
     const relay = await relayThrough('a', ENV_B_ID, await createRelaySpace(ctx))
     assert(relay.targetGeneration === b.generation, 'FILE upload must use the current node B generation')
     ctx.writeArtifact('relay.json', JSON.stringify(relay, null, 2))
+  },
+})
+
+registerCase({
+  id: 'distributed.z0_browser_daemon_rtc',
+  title: 'Chromium direct RTC and same-ticket fallback to Daemon B',
+  level: 'L5',
+  requires: ['distributed'],
+  docs: '在真实 Chromium 中由 A 的 /ws/client 向 B 的 Daemon 上传 Temp：分别验证 RTC DataChannel、强制 RTC answer 失败后同票据中转，以及 FILE 受理后中断授权流不重放；核对 B 路由与上传回执。',
+  async run(ctx) {
+    assertDistributedContext(ctx)
+    const leaseA = readDistributedReadyLease(ENV_A_ID)
+    const leaseB = readDistributedReadyLease(ENV_B_ID)
+    assert(leaseA && leaseB && leaseA.owner !== leaseB.owner, 'expected distinct READY owners on Studio A and B')
+    const chatSpaceId = await createRelaySpace(ctx)
+    const baseUrl = distributedRtcBrowserBaseUrl()
+    const direct = await runDistributedRtcBrowserProbe({
+      baseUrl, environmentId: ENV_B_ID, chatSpaceId, mode: 'direct',
+    })
+    const fallback = await runDistributedRtcBrowserProbe({
+      baseUrl, environmentId: ENV_B_ID, chatSpaceId, mode: 'fallback',
+    })
+    const cut = await runDistributedRtcBrowserProbe({
+      baseUrl, environmentId: ENV_B_ID, chatSpaceId, mode: 'cut-after-open',
+    })
+    for (const [label, result] of [['direct', direct], ['fallback', fallback], ['cut', cut]]) {
+      assert(result.ticketRequests === 1, `${label} transfer must request exactly one relay ticket, got ${result.ticketRequests}`)
+      assert(result.tickets === 1, `${label} upload must receive exactly one relay ticket, got ${result.tickets}`)
+      assert(result.relayOpens === 1, `${label} transfer must open exactly one relay lease, got ${result.relayOpens}`)
+      assert(result.fileUploads === 1, `${label} transfer must open exactly one FILE upload, got ${result.fileUploads}`)
+      assert(result.targets.length === 1, `${label} upload must report exactly one ticket target`)
+      const target = result.targets[0]
+      assert(target.environmentId === ENV_B_ID, `${label} ticket did not route to daemon-b Environment`)
+      assert(target.instanceId === leaseB.daemonInstanceId, `${label} ticket did not route to daemon-b's current owner`)
+      assert(target.generation === leaseB.generation, `${label} ticket did not use daemon-b's current generation`)
+      if (label !== 'cut') {
+        assert(typeof result.receipt === 'string' && /^[0-9a-f-]{36}$/.test(result.receipt),
+          `${label} upload did not return a Temp receipt`)
+      }
+      assert(result.rejected === false, `${label} ticket was rejected`)
+      assert(result.answers === 1, `${label} upload must attempt exactly one RTC answer`)
+    }
+    assert(direct.answerFailures === 0, 'direct RTC answer must be accepted')
+    assert(direct.records > 0, 'direct RTC must carry Mux records over its DataChannel')
+    assert(fallback.answerFailures === 1, 'fallback must be caused by exactly one forced RTC answer failure')
+    assert(fallback.records === 0, 'forced-answer fallback must not send Mux records over RTC')
+    assert(direct.receipt !== fallback.receipt, 'independent transfers must publish distinct receipts')
+    assert(cut.records > 0 && cut.receipt === 'closed', 'accepted direct FILE must end with its relay lease')
+    ctx.writeArtifact('z0-browser-daemon-rtc.json', JSON.stringify({
+      route: { environmentId: ENV_B_ID, owner: leaseB.owner, instanceId: leaseB.daemonInstanceId, generation: leaseB.generation },
+      direct,
+      fallback,
+      cut,
+    }, null, 2))
   },
 })
 

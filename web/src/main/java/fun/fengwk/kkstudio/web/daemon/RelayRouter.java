@@ -206,8 +206,12 @@ public final class RelayRouter {
                       .build()));
     } else {
       Active relay = rtc.get(signal.getTicketRef());
-      if (relay != null && relay.grant.target().equals(peer) && relay.allowed()) {
-        relay.answer(signal.getAnswer());
+      if (relay != null) {
+        if (relay.grant.target().equals(peer) && relay.allowed()) {
+          relay.answer(signal.getAnswer());
+        }
+      } else {
+        destination.answerRtc(peer, signal);
       }
     }
   }
@@ -232,11 +236,11 @@ public final class RelayRouter {
                 grant.file(),
                 grant.execScope(),
                 grant.copyScope()));
+    var stunUrls = rtcRequested ? settings.get().mux().stunUrls() : null;
     var environment = new EnvironmentId(target.environmentId());
     ClusterOwnerRoute route = nodes.route(environment).orElse(null);
     for (int attempt = 0; attempt < 2 && route != null; attempt++) {
       if (route.local()) {
-        var stunUrls = rtcRequested ? settings.get().mux().stunUrls() : null;
         RelayTarget.Opened opened = destination.open(target, params, stunUrls);
         if (opened != null) {
           if (!activeRelay.attach(opened)) {
@@ -254,8 +258,9 @@ public final class RelayRouter {
           }
         }
       } else {
-        MuxTransport peer = remote.open(route, target, params);
+        var peer = remote.open(route, target, params, rtcRequested);
         if (peer != null) {
+          activeRelay.stunUrls = stunUrls;
           return peer;
         }
       }
@@ -302,6 +307,16 @@ public final class RelayRouter {
       }
       offered = true;
       answer = reply;
+      if (peer instanceof RelayNodeClient.Hop hop) {
+        hop.offer(
+            offer,
+            sdp -> {
+              if (allowed()) {
+                answer(sdp);
+              }
+            });
+        return;
+      }
       if (!connections.signal(
           grant.target(),
           RelayRtcSignal.newBuilder().setTicketRef(grant.ticketRef()).setOffer(offer).build())) {

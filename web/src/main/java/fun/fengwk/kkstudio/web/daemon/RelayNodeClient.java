@@ -17,6 +17,7 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -24,12 +25,16 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** Opens one authenticated WebSocket hop to the READY owner and exposes it as a byte transport. */
 @Component
 public final class RelayNodeClient {
   // Base64URL plus the route path remains below the cluster authentication path limit.
   static final int MAX_PARAMETERS = 5376;
+  static final String RTC_QUERY_SUFFIX = "&rtc=1";
+  static final int MAX_SDP_BYTES = 16 * 1024;
   private static final int MAX_RECEIVE_BYTES = 16 * 1024;
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
   private static final Duration WRITE_TIMEOUT = Duration.ofSeconds(10);
@@ -48,6 +53,11 @@ public final class RelayNodeClient {
    */
   public MuxTransport open(ClusterOwnerRoute route, RelayTickets.Daemon target, byte[] params)
       throws IOException {
+    return open(route, target, params, false);
+  }
+
+  Hop open(ClusterOwnerRoute route, RelayTickets.Daemon target, byte[] params, boolean rtc)
+      throws IOException {
     Objects.requireNonNull(route, "route");
     Objects.requireNonNull(target, "target");
     Objects.requireNonNull(params, "params");
@@ -57,9 +67,9 @@ public final class RelayNodeClient {
     if (params.length > MAX_PARAMETERS) {
       throw new IllegalArgumentException("Relay parameters exceed the metadata limit");
     }
-    String path = requestPath(target, params);
+    String path = requestPath(target, params) + (rtc ? RTC_QUERY_SUFFIX : "");
     URI endpoint = endpoint(route.internalUrl(), path);
-    RelayListener listener = new RelayListener();
+    Hop listener = new Hop(rtc);
     WebSocket.Builder builder = client.newWebSocketBuilder().connectTimeout(CONNECT_TIMEOUT);
     try {
       authentication.sign("GET", path, route.nodeInstanceId()).forEach(builder::header);
@@ -128,11 +138,40 @@ public final class RelayNodeClient {
   }
 
   /** JDK callbacks are demand-driven and queue only a fixed amount of data. */
-  private static final class RelayListener implements WebSocket.Listener, MuxTransport {
+  static final class Hop implements WebSocket.Listener, MuxTransport {
+    private final boolean rtc;
+    private final Object writeLock = new Object();
+    private final StringBuilder text = new StringBuilder();
+    private Consumer<String> answer;
+    private boolean answered;
+    private boolean binaryStarted;
     private ByteBuffer pending;
     private boolean closed;
     private WebSocket socket;
     private CompletableFuture<WebSocket> writing;
+
+    Hop(boolean rtc) {
+      this.rtc = rtc;
+    }
+
+    void offer(String sdp, Consumer<String> reply) {
+      Thread.startVirtualThread(
+          () -> {
+            synchronized (writeLock) {
+              synchronized (this) {
+                if (!rtc || closed || binaryStarted) {
+                  return;
+                }
+                answer = reply;
+              }
+              try {
+                send(ws -> ws.sendText(sdp, true));
+              } catch (IOException failure) {
+                close();
+              }
+            }
+          });
+    }
 
     @Override
     public void onOpen(WebSocket webSocket) {
@@ -172,7 +211,34 @@ public final class RelayNodeClient {
 
     @Override
     public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-      closeSocket(WebSocket.NORMAL_CLOSURE, "Binary relay frames required");
+      Consumer<String> reply = null;
+      String sdp = null;
+      boolean invalid;
+      synchronized (this) {
+        invalid =
+            !rtc || answered || answer == null || data.length() > MAX_SDP_BYTES - text.length();
+        if (!invalid) {
+          text.append(data);
+          if (last) {
+            sdp = text.toString();
+            text.setLength(0);
+            invalid = sdp.isEmpty() || sdp.getBytes(StandardCharsets.UTF_8).length > MAX_SDP_BYTES;
+            answered = true;
+            reply = binaryStarted || closed ? null : answer;
+            answer = null;
+          }
+        }
+      }
+      if (invalid) {
+        closeSocket(WebSocket.NORMAL_CLOSURE, "Unexpected relay text frame");
+      } else {
+        webSocket.request(1);
+        if (reply != null) {
+          var callback = reply;
+          var description = sdp;
+          Thread.startVirtualThread(() -> callback.accept(description));
+        }
+      }
       return CompletableFuture.completedFuture(null);
     }
 
@@ -211,13 +277,13 @@ public final class RelayNodeClient {
         @Override
         public int read(byte[] bytes, int offset, int length) throws IOException {
           Objects.checkFromIndexSize(offset, length, bytes.length);
-          synchronized (RelayListener.this) {
+          synchronized (Hop.this) {
             if (length == 0) {
               return 0;
             }
             while (pending == null && !closed) {
               try {
-                RelayListener.this.wait();
+                Hop.this.wait();
               } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 throw new InterruptedIOException("Interrupted waiting for relay bytes");
@@ -253,39 +319,48 @@ public final class RelayNodeClient {
           if (length == 0) {
             return;
           }
-          WebSocket current;
-          CompletableFuture<WebSocket> sent = new CompletableFuture<>();
-          synchronized (RelayListener.this) {
-            if (closed || socket == null) {
-              throw new IOException("Relay WebSocket closed");
+          synchronized (writeLock) {
+            synchronized (Hop.this) {
+              binaryStarted = true;
             }
-            current = socket;
-            writing = sent;
-          }
-          try {
-            current
-                .sendBinary(ByteBuffer.wrap(bytes, offset, length), true)
-                .whenComplete(
-                    (webSocket, failure) -> {
-                      if (failure == null) {
-                        sent.complete(webSocket);
-                      } else {
-                        sent.completeExceptionally(failure);
-                      }
-                    });
-            sent.get(WRITE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-          } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new InterruptedIOException("Interrupted sending relay bytes");
-          } catch (ExecutionException | TimeoutException failure) {
-            throw new IOException("Relay WebSocket write failed", failure);
-          } finally {
-            synchronized (RelayListener.this) {
-              writing = null;
-            }
+            send(ws -> ws.sendBinary(ByteBuffer.wrap(bytes, offset, length), true));
           }
         }
       };
+    }
+
+    private void send(Function<WebSocket, CompletableFuture<WebSocket>> write) throws IOException {
+      WebSocket current;
+      CompletableFuture<WebSocket> sent = new CompletableFuture<>();
+      synchronized (this) {
+        if (closed || socket == null) {
+          throw new IOException("Relay WebSocket closed");
+        }
+        current = socket;
+        writing = sent;
+      }
+      try {
+        write
+            .apply(current)
+            .whenComplete(
+                (webSocket, failure) -> {
+                  if (failure == null) {
+                    sent.complete(webSocket);
+                  } else {
+                    sent.completeExceptionally(failure);
+                  }
+                });
+        sent.get(WRITE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw new InterruptedIOException("Interrupted sending relay bytes");
+      } catch (ExecutionException | TimeoutException failure) {
+        throw new IOException("Relay WebSocket write failed", failure);
+      } finally {
+        synchronized (this) {
+          writing = null;
+        }
+      }
     }
 
     @Override

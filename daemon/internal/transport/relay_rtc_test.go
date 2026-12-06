@@ -14,14 +14,19 @@ import (
 )
 
 // Relay the actual control protobufs and use one admitted relay for carrier
-// selection. A corrupted answer forces fallback before AUTH, on the same ticket.
+// selection. Missing or invalid signaling must fall back before AUTH on that lease.
 func TestRelayRTCSelectsOneNoiseCarrier(t *testing.T) {
-	for _, fallback := range []bool{false, true} {
-		name := "direct"
-		if fallback {
-			name = "fallback"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		dropOffer     bool
+		corruptAnswer bool
+	}{
+		{name: "direct"},
+		{name: "fallback after invalid answer", corruptAnswer: true},
+		{name: "fallback when offer is unavailable", dropOffer: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Leave room for the production RTC offer timeout while bounding teardown.
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			sourceKey, err := processNoiseKey()
@@ -38,10 +43,11 @@ func TestRelayRTCSelectsOneNoiseCarrier(t *testing.T) {
 			targetControl := &ControlConnection{ctx: ctx, environmentID: grant.Target.EnvironmentID}
 			sourceControl := &ControlConnection{ctx: ctx, session: sourceMux, environmentID: grant.Target.InstanceID}
 			// Each fixture peer has a real control stream, distinct from the relay lease.
+			offerDropped := make(chan struct{}, 1)
 			for _, side := range []struct {
-				from, to *ControlConnection
-				corrupt  bool
-			}{{sourceControl, targetControl, false}, {targetControl, sourceControl, fallback}} {
+				from, to                 *ControlConnection
+				dropOffer, corruptAnswer bool
+			}{{sourceControl, targetControl, test.dropOffer, false}, {targetControl, sourceControl, false, test.corruptAnswer}} {
 				client, studio := net.Pipe()
 				out, in := relayTestOuter(t, ctx, client, studio)
 				defer out.Close()
@@ -67,7 +73,11 @@ func TestRelayRTCSelectsOneNoiseCarrier(t *testing.T) {
 						e, err := protocol.UnmarshalEnvelope(b)
 						if err == nil && e.GetRelayRtcSignal() != nil {
 							signal := e.GetRelayRtcSignal()
-							if side.corrupt {
+							if side.dropOffer && signal.GetOffer() != "" {
+								offerDropped <- struct{}{}
+								return
+							}
+							if side.corruptAnswer {
 								signal.Description = &protocol.RelayRtcSignal_Answer{Answer: "bad SDP"}
 							}
 							side.to.receiveRTC(signal)
@@ -141,8 +151,10 @@ func TestRelayRTCSelectsOneNoiseCarrier(t *testing.T) {
 			_ = inner.Close()
 			select {
 			case n := <-bridged:
-				if (!fallback && n != 1) || (fallback && n <= 1) {
-					t.Fatalf("unexpected bytes relayed: %d (fallback=%t)", n, fallback)
+				if (!test.dropOffer && !test.corruptAnswer && n != 1) ||
+					((test.dropOffer || test.corruptAnswer) && n <= 1) {
+					t.Fatalf("unexpected bytes relayed: %d (dropOffer=%t, corruptAnswer=%t)",
+						n, test.dropOffer, test.corruptAnswer)
 				}
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
@@ -151,6 +163,13 @@ func TestRelayRTCSelectsOneNoiseCarrier(t *testing.T) {
 			case <-targetDone:
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
+			}
+			if test.dropOffer {
+				select {
+				case <-offerDropped:
+				default:
+					t.Fatal("RTC offer was not observed and dropped")
+				}
 			}
 		})
 	}
