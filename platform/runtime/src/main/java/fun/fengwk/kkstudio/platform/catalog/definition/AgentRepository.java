@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -269,23 +270,25 @@ public class AgentRepository {
         .single();
   }
 
-  public AgentSharedProjection sharedProjection(UUID owner, UUID id) {
+  public List<AgentSharedProjection> sharedProjections(List<AgentSharedProjection.Key> keys) {
+    if (keys.isEmpty()) {
+      return List.of();
+    }
+    UUID[] owners = keys.stream().map(AgentSharedProjection.Key::ownerId).toArray(UUID[]::new);
+    UUID[] ids = keys.stream().map(AgentSharedProjection.Key::id).toArray(UUID[]::new);
     return jdbcClient
         .sql(
-            "select id,name,description,driver,config->>'runtime' as runtime from agent where"
-                + " owner_user_id=:owner and id=:id and archived_at is null")
-        .param("owner", owner)
-        .param("id", id)
-        .query(
-            (rs, row) ->
-                new AgentSharedProjection(
-                    rs.getObject("id", UUID.class),
-                    rs.getString("name"),
-                    rs.getString("description"),
-                    rs.getString("driver"),
-                    rs.getString("runtime")))
-        .optional()
-        .orElse(null);
+            """
+            select a.id, a.name, a.description, a.driver, a.config->>'runtime' as runtime
+            from unnest(:owners::uuid[], :ids::uuid[]) with ordinality as k(owner_id, id, ordinal)
+            join agent a on a.owner_user_id = k.owner_id and a.id = k.id
+            where a.archived_at is null
+            order by k.ordinal
+            """)
+        .param("owners", new SqlArrayValue("uuid", owners))
+        .param("ids", new SqlArrayValue("uuid", ids))
+        .query(AgentSharedProjection.class)
+        .list();
   }
 
   private Agent withReferences(Agent agent) {

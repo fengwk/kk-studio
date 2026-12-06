@@ -33,6 +33,8 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -1034,6 +1036,72 @@ public abstract class HarnessStoreCommandContract {
         store.transaction(tx -> tx.threads().listUserBySession(baseline.sessionId())).stream()
             .map(ThreadState::id)
             .toList());
+  }
+
+  /** 撤权只发现指定 Session 的 USER 执行根；插件根和派生 Thread 不混入。 */
+  @Test
+  void executionRootDiscoveryBatchesSessionsAndReturnsOnlyUserRoots() {
+    Baseline second = seedThreadBaseline(store);
+    seedThreadBaseline(store); // A third USER root outside the requested sessions.
+    UUID pluginSession =
+        store.transaction(
+            tx -> {
+              UUID id = tx.nextId();
+              UUID entryId = tx.nextId();
+              UUID rootId = tx.nextId();
+              tx.sessions().insert(StoreTestSupport.session(id));
+              tx.entries().insert(StoreTestSupport.rootEntry(entryId, id));
+              tx.threads()
+                  .insert(
+                      discoveryThread(rootId, id, null, entryId, rootId, ThreadKind.PLUGIN_TASK));
+              return id;
+            });
+    inTransaction(
+        store,
+        tx ->
+            tx.threads()
+                .insert(
+                    discoveryThread(
+                        tx.nextId(),
+                        second.sessionId(),
+                        second.threadId(),
+                        second.rootEntryId(),
+                        second.threadId(),
+                        ThreadKind.SUBAGENT)));
+
+    var harness = new HarnessRuntime(store, new DriverRegistry(), () -> null);
+    assertEquals(
+        List.of(baseline.threadId(), second.threadId()),
+        harness.findExecutionRoots(
+            List.of(second.sessionId(), pluginSession, baseline.sessionId(), second.sessionId())));
+    assertEquals(List.of(), harness.findExecutionRoots(List.of()));
+    // A valid session with no USER roots differs from a missing session.
+    UUID missing = TestIds.id(999);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> harness.findExecutionRoots(List.of(pluginSession, missing)));
+    assertEquals(List.of(), harness.findExecutionRoots(List.of(pluginSession)));
+  }
+
+  private static ThreadState discoveryThread(
+      UUID id, UUID sessionId, UUID parentId, UUID entryId, UUID rootId, ThreadKind kind) {
+    return new ThreadState(
+        id,
+        sessionId,
+        parentId,
+        entryId,
+        StoreTestSupport.CREATION_REQUEST_HASH,
+        kind.name(),
+        rootId,
+        false,
+        kind,
+        ThreadConstraints.NONE,
+        ThreadExecutionControl.RUNNABLE,
+        0L,
+        1,
+        0,
+        T0,
+        T0);
   }
 
   /** listThreadsBySession：按 (created_at, id) 确定性序返回同 Session 的 Thread，跨 Session 不混入。 */

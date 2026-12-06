@@ -178,11 +178,7 @@ public final class HarnessRuntime {
   public List<UUID> findExecutionRoots(Collection<UUID> sessionIds) {
     return store.transaction(
         tx ->
-            sessionIds.stream()
-                .flatMap(sessionId -> tx.threads().listUserBySession(sessionId).stream())
-                .filter(thread -> thread.id().equals(thread.rootThreadId()))
-                .map(ThreadState::id)
-                .distinct()
+            tx.threads().listUserExecutionRoots(sessionIds).stream()
                 .sorted(UuidOrder.COMPARATOR)
                 .toList());
   }

@@ -300,9 +300,9 @@ public class AgentService {
     return new AgentSnapshot(agent, expectedOwnerUserId, expectedVersion, model, effectiveVariant);
   }
 
-  /** Five-field caller projection; authorization remains the caller's responsibility. */
-  public AgentSharedProjection sharedProjection(UUID owner, UUID id) {
-    return repository.sharedProjection(owner, id);
+  /** Projects matching, unarchived Agents in input order; callers authorize the keys. */
+  public List<AgentSharedProjection> sharedProjections(List<AgentSharedProjection.Key> keys) {
+    return repository.sharedProjections(keys);
   }
 
   public void validateImport(String name, AgentEditablePropertiesDTO properties) {

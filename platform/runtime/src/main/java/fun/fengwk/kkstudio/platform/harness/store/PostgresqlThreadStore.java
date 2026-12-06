@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.L
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockRank;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -176,6 +177,37 @@ final class PostgresqlThreadStore implements ThreadStore {
         """,
         PostgresqlHarnessRows.THREAD,
         sessionId);
+  }
+
+  @Override
+  public List<UUID> listUserExecutionRoots(Collection<UUID> sessionIds) {
+    tx.checkOpen();
+    if (sessionIds.isEmpty()) {
+      return List.of();
+    }
+    // Keep missing-session validation in the same query, including sessions with no USER roots.
+    return tx
+        .queryList(
+            """
+            select requested.id as requested_id, s.id as session_id, t.id as root_id
+            from unnest(?::uuid[]) with ordinality as requested(id, ord)
+            left join harness_session s on s.id = requested.id
+            left join harness_thread t on t.session_id = s.id
+                and t.kind = 'USER' and t.id = t.root_thread_id
+            order by requested.ord
+            """,
+            (rs, ignored) -> {
+              if (rs.getObject("session_id", UUID.class) == null) {
+                UUID sessionId =
+                    Objects.requireNonNull(rs.getObject("requested_id", UUID.class), "sessionId");
+                throw new IllegalArgumentException("session " + sessionId + " does not exist");
+              }
+              return Optional.ofNullable(rs.getObject("root_id", UUID.class));
+            },
+            new SqlArrayValue("uuid", new LinkedHashSet<>(sessionIds).toArray(UUID[]::new)))
+        .stream()
+        .flatMap(Optional::stream)
+        .toList();
   }
 
   @Override

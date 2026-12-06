@@ -206,26 +206,32 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     mvc.perform(
             write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
         .andExpect(status().isOk());
-    UUID sharedAgent = directoryAgent(aliceId, "shared-agent", "shared description");
-    UUID privateAgent = directoryAgent(aliceId, "private-agent", "private description");
-    mvc.perform(write(put(BASE + "/" + spaceId + "/agents/" + sharedAgent), alice, ""))
+    UUID aliceAgent = UUID.fromString("80000000-0000-0000-0000-000000000001");
+    UUID bobAgent = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    UUID archivedAgent = UUID.randomUUID();
+    UUID privateAgent = UUID.randomUUID();
+    directoryAgent(aliceAgent, aliceId, "shared-agent", "shared description");
+    directoryAgent(bobAgent, bobId, "bob-agent", "bob description");
+    directoryAgent(archivedAgent, aliceId, "archived-agent", "archived description");
+    directoryAgent(privateAgent, aliceId, "private-agent", "private description");
+    mvc.perform(write(put(BASE + "/" + spaceId + "/agents/" + aliceAgent), alice, ""))
         .andExpect(status().isOk());
+    mvc.perform(write(put(BASE + "/" + spaceId + "/agents/" + bobAgent), bob, ""))
+        .andExpect(status().isOk());
+    mvc.perform(write(put(BASE + "/" + spaceId + "/agents/" + archivedAgent), alice, ""))
+        .andExpect(status().isOk());
+    // Leave the share edge in place to exercise the directory's own archive filter.
+    jdbc.update("update agent set archived_at = current_timestamp where id = ?", archivedAgent);
 
     JsonNode directory =
         json(
             mvc.perform(get(BASE + "/" + spaceId + "/agents").cookie(bob))
                 .andExpect(status().isOk())
                 .andReturn());
-    assertEquals(1, directory.size());
-    JsonNode projection = directory.get(0);
-    assertEquals(5, projection.size());
-    assertEquals(sharedAgent.toString(), projection.get("id").asText());
-    assertEquals("shared-agent", projection.get("name").asText());
-    assertEquals("shared description", projection.get("description").asText());
-    assertEquals("local", projection.get("driver").asText());
-    assertEquals("claude", projection.get("runtime").asText());
-    assertFalse(projection.has("ownerId"));
-    assertFalse(projection.has("config"));
+    assertEquals(2, directory.size());
+    assertDirectoryAgent(directory.get(0), bobAgent, "bob-agent", "bob description");
+    assertDirectoryAgent(directory.get(1), aliceAgent, "shared-agent", "shared description");
+    assertFalse(directory.toString().contains(archivedAgent.toString()));
     assertFalse(directory.toString().contains(privateAgent.toString()));
     mvc.perform(get(BASE + "/" + spaceId + "/agents").cookie(studioAdmin))
         .andExpect(status().isNotFound());
@@ -380,8 +386,19 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     return id;
   }
 
-  private UUID directoryAgent(UUID owner, String name, String description) {
-    UUID id = UUID.randomUUID();
+  private static void assertDirectoryAgent(
+      JsonNode projection, UUID id, String name, String description) {
+    assertEquals(5, projection.size());
+    assertEquals(id.toString(), projection.get("id").asText());
+    assertEquals(name, projection.get("name").asText());
+    assertEquals(description, projection.get("description").asText());
+    assertEquals("local", projection.get("driver").asText());
+    assertEquals("claude", projection.get("runtime").asText());
+    assertFalse(projection.has("ownerId"));
+    assertFalse(projection.has("config"));
+  }
+
+  private void directoryAgent(UUID id, UUID owner, String name, String description) {
     jdbc.update(
         "insert into agent(id,owner_user_id,name,description,driver,config) values (?,?,?,?,'local',?::jsonb)",
         id,
@@ -389,7 +406,6 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         name,
         description,
         "{\"runtime\":\"claude\",\"credential\":\"must-not-leak\"}");
-    return id;
   }
 
   private UUID agent(UUID owner, String name) {

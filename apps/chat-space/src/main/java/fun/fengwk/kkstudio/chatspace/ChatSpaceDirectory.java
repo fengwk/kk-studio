@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.chatspace;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -329,27 +330,37 @@ public class ChatSpaceDirectory {
   }
 
   private void reorderGroups(UUID spaceId, @Nullable UUID parentId, List<UUID> ids) {
-    for (int index = 0; index < ids.size(); index++) {
-      jdbc.sql(
-              "update chat_space_group set position = :position where chat_space_id = :space and parent_id is not distinct from :parent and id = :id")
-          .param("position", index)
-          .param("space", spaceId)
-          .param("parent", parentId)
-          .param("id", ids.get(index))
-          .update();
+    if (ids.isEmpty()) {
+      return;
     }
+    jdbc.sql(
+            """
+            update chat_space_group g set position = o.ordinal - 1
+            from unnest(:ids::uuid[]) with ordinality as o(id, ordinal)
+            where g.chat_space_id = :space and g.parent_id is not distinct from :parent
+                and g.id = o.id
+            """)
+        .param("space", spaceId)
+        .param("parent", parentId)
+        .param("ids", new SqlArrayValue("uuid", ids.toArray(UUID[]::new)))
+        .update();
   }
 
   private void reorderItems(UUID spaceId, @Nullable UUID groupId, List<UUID> ids) {
-    for (int index = 0; index < ids.size(); index++) {
-      jdbc.sql(
-              "update chat_space_item set position = :position where chat_space_id = :space and group_id is not distinct from :group and id = :id")
-          .param("position", index)
-          .param("space", spaceId)
-          .param("group", groupId)
-          .param("id", ids.get(index))
-          .update();
+    if (ids.isEmpty()) {
+      return;
     }
+    jdbc.sql(
+            """
+            update chat_space_item i set position = o.ordinal - 1
+            from unnest(:ids::uuid[]) with ordinality as o(id, ordinal)
+            where i.chat_space_id = :space and i.group_id is not distinct from :group
+                and i.id = o.id
+            """)
+        .param("space", spaceId)
+        .param("group", groupId)
+        .param("ids", new SqlArrayValue("uuid", ids.toArray(UUID[]::new)))
+        .update();
   }
 
   private static void requirePosition(int position, int siblingCountAfterRemoval) {
