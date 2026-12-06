@@ -118,6 +118,32 @@ class IdeBrowserSessionRegistryTest {
   }
 
   @Test
+  void renewalRequiresTheCurrentPersonalBinding() {
+    // A stale epoch or a shared-space binding cannot extend a personal cookie's lifetime.
+    MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+    Duration ttl = Duration.ofHours(1);
+    IdeBrowserSessionRegistry registry = registry(clock, ttl);
+    String viewId = UUID.randomUUID().toString();
+    String token = registry.open(IDENTITY, viewId, 2L, "/workspace", USER_ID);
+    var stale = new IdeBrowserSessionRegistry.Session(IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    var shared =
+        new IdeBrowserSessionRegistry.Session(
+            IDENTITY, viewId, 2L, "/workspace", USER_ID, CHAT_SPACE_ID);
+    var current =
+        new IdeBrowserSessionRegistry.Session(IDENTITY, viewId, 2L, "/workspace", USER_ID);
+    Instant originalExpiry = clock.instant().plus(ttl);
+    clock.advance(Duration.ofMinutes(30));
+
+    assertTrue(registry.renew(token, stale).isEmpty());
+    assertTrue(registry.renew(token, shared).isEmpty());
+    assertEquals(
+        originalExpiry, registry.inspect(token, ENV, viewId).orElseThrow().timing().expiresAt());
+    var renewed = registry.renew(token, current).orElseThrow();
+    assertEquals(clock.instant().plus(ttl), renewed.expiresAt());
+    assertEquals(renewed, registry.inspect(token, ENV, viewId).orElseThrow().timing());
+  }
+
+  @Test
   void lookupIsScopedByEnvironmentViewAndKnownToken() {
     IdeBrowserSessionRegistry registry = registry();
     String viewId = UUID.randomUUID().toString();

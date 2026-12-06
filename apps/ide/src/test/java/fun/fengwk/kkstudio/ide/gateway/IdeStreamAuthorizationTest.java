@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.ide.gateway;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -12,8 +14,10 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream.Exchange;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.transport.MuxIdeStream;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -24,6 +28,7 @@ import java.net.Socket;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -33,7 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-/** Tests authorization revocation against an actual Java Mux stream rather than a fake exchange. */
+/** Tests authorization review and the effect of revocation on active exchanges. */
 @Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class IdeStreamAuthorizationTest {
   private static final EnvironmentId ENV =
@@ -43,6 +48,7 @@ class IdeStreamAuthorizationTest {
   @Test
   void notificationRechecksAuthorizationAndResetsMuxStreamWhileResponseIsPending()
       throws Exception {
+    // Losing access resets both ends of a real Mux exchange, including a pending response.
     var bus = new TestNotificationBus();
     var authorization = new IdeStreamAuthorization(bus, () -> 0L);
     var authorized = new AtomicBoolean(true);
@@ -71,13 +77,49 @@ class IdeStreamAuthorizationTest {
       FutureTask<?> pendingResponse = pendingResponse(exchange);
 
       authorized.set(false);
-      bus.notify(CHAT_SPACE_ACCESS);
+      bus.notify(CHAT_SPACE_ACCESS, "changed");
 
       assertTrue(deniedCheck.await(5, TimeUnit.SECONDS));
       assertIOException(pendingResponse);
       assertThrows(IOException.class, () -> peerStream.input().read());
       assertEquals(2, checks.get());
     } finally {
+      authorization.stop();
+    }
+  }
+
+  @Test
+  void archiveNotificationRechecksAfterAnInFlightApproval() throws Exception {
+    // An archive hint arriving during the initial check must not be lost when that check approves.
+    var bus = new TestNotificationBus();
+    var authorization = new IdeStreamAuthorization(bus, () -> 0L);
+    var initialCheck = new CountDownLatch(1);
+    var initialDecision = new CompletableFuture<Boolean>();
+    var checks = new AtomicInteger();
+    var closed = new CountDownLatch(1);
+    authorization.start();
+    try {
+      authorization.protect(
+          ENV,
+          exchangeWithCloseSignal(closed),
+          () -> {
+            if (checks.incrementAndGet() == 1) {
+              initialCheck.countDown();
+              return initialDecision.join();
+            }
+            return false;
+          });
+      assertTrue(initialCheck.await(5, TimeUnit.SECONDS));
+
+      bus.notify(EnvironmentChangeNotifier.ARCHIVED_TOPIC, ENV.value().toString());
+      assertEquals(1, checks.get(), "the initial check is still in flight");
+      initialDecision.complete(true);
+
+      assertTrue(
+          closed.await(5, TimeUnit.SECONDS), "the queued archive check must close the stream");
+      assertEquals(2, checks.get());
+    } finally {
+      initialDecision.complete(false);
       authorization.stop();
     }
   }
@@ -120,6 +162,37 @@ class IdeStreamAuthorizationTest {
       releaseCheck.countDown();
       authorization.stop();
     }
+  }
+
+  @Test
+  void unavailableAuthorityClosesTheExchange() throws Exception {
+    // A failed registration check must close the stream even if the authority throws.
+    var authorization = new IdeStreamAuthorization(new TestNotificationBus(), () -> 0L);
+    var closed = new CountDownLatch(1);
+    try {
+      authorization.protect(
+          ENV,
+          exchangeWithCloseSignal(closed),
+          () -> {
+            throw new IllegalStateException("authority unavailable");
+          });
+
+      assertTrue(closed.await(5, TimeUnit.SECONDS), "an authority error must close the stream");
+    } finally {
+      authorization.stop();
+    }
+  }
+
+  private static Exchange exchangeWithCloseSignal(CountDownLatch closed) {
+    Exchange delegate = mock(Exchange.class);
+    doAnswer(
+            invocation -> {
+              closed.countDown();
+              return null;
+            })
+        .when(delegate)
+        .close();
+    return delegate;
   }
 
   private static FutureTask<?> pendingResponse(MuxIdeStream exchange) {
@@ -205,8 +278,8 @@ class IdeStreamAuthorizationTest {
       listeners.put(topic, onMessage);
     }
 
-    private void notify(String topic) {
-      listeners.get(topic).accept("changed");
+    private void notify(String topic, String payload) {
+      listeners.get(topic).accept(payload);
     }
   }
 }
