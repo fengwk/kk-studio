@@ -791,9 +791,11 @@ function isCancelledInput(value: unknown): boolean {
 }
 
 function isExecutionExit(value: unknown): boolean {
-  return hasExactFields(value, ['executionId', 'invocationId', 'attempt', 'kind', 'registeredAt'])
-    && isRecord(value) && isCanonicalUuid(value.executionId) && isCanonicalUuid(value.invocationId)
-    && Number.isSafeInteger(value.attempt) && Number(value.attempt) > 0
+  return hasExactFields(value, ['executionId', 'kind', 'registeredAt', 'turnId', 'actorId', 'expectedVersion'])
+    && isRecord(value) && isCanonicalUuid(value.executionId)
+    && (value.turnId === null || isCanonicalUuid(value.turnId))
+    && (value.actorId === null || isCanonicalUuid(value.actorId))
+    && typeof value.expectedVersion === 'string' && CANONICAL_DECIMAL.test(value.expectedVersion)
     && EXECUTION_EXIT_KIND_VALUES.includes(value.kind as (typeof EXECUTION_EXIT_KIND_VALUES)[number])
     && finiteNumber(value.registeredAt)
 }

@@ -66,7 +66,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         PostgresqlHarnessRows.timestamp(fact.accessRevokedAt()),
         fact.accessRevokedAt() == null ? null : "ACCESS_REVOKED");
     if (fact.state() == ExecutionExitState.UNCONFIRMED) {
-      notifyExecutionTree(fact.threadId());
+      notifyUnconfirmedChange(fact.threadId());
     }
     return fact;
   }
@@ -105,7 +105,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         PostgresqlHarnessRows.timestamp(confirmed.confirmedAt()),
         expected.executionId());
     if (stored.state() == ExecutionExitState.UNCONFIRMED) {
-      notifyExecutionTree(stored.threadId());
+      notifyUnconfirmedChange(stored.threadId());
     }
     return tx.exits().find(expected.executionId());
   }
@@ -133,7 +133,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         """,
         PostgresqlHarnessRows.timestamp(abandoned.abandonedAt()),
         expected.executionId());
-    notifyExecutionTree(stored.threadId());
+    notifyUnconfirmedChange(stored.threadId());
     return tx.exits().find(expected.executionId());
   }
 
@@ -160,6 +160,9 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         """,
         PostgresqlHarnessRows.timestamp(marked.accessRevokedAt()),
         expected.executionId());
+    if (stored.state() == ExecutionExitState.UNCONFIRMED) {
+      notifyUnconfirmedChange(stored.threadId());
+    }
   }
 
   @Override
@@ -232,7 +235,8 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         executionId);
   }
 
-  private void notifyExecutionTree(UUID threadId) {
+  private void notifyUnconfirmedChange(UUID threadId) {
+    tx.notifyThreadSnapshotChanged(threadId);
     tx.notifyExecutionTree(tx.executionRootOfThread(threadId));
   }
 

@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -60,6 +61,22 @@ public final class ExecutionExitAbandonment {
               }
               return Optional.of(new Target(thread.rootThreadId(), entry.id(), start.identity()));
             });
+  }
+
+  /**
+   * Projects the same immutable ownership used by abandonment, without exposing authorization
+   * facts.
+   */
+  public static UnconfirmedExecution summarize(
+      HarnessStore.Transaction tx, ThreadState thread, ExecutionExitFact exit) {
+    TurnIdentity identity = target(tx, thread, exit).map(Target::identity).orElse(null);
+    return new UnconfirmedExecution(
+        exit.executionId(),
+        exit.kind(),
+        exit.registeredAt(),
+        identity == null ? null : identity.turnId(),
+        identity == null ? null : identity.actorId(),
+        thread.version());
   }
 
   /** 执行一次放弃；原 Actor 与精确目标在锁内重验，重放也不能绕过。 */

@@ -8,7 +8,7 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
@@ -347,7 +347,7 @@ final class HarnessRuntimeResponseMapperTestSupport {
       List<StoppedThreadReceipt> stopReceipts,
       int incompleteChildJoins,
       boolean unconsumedAppliedNotifications,
-      List<ExecutionExitFact> unconfirmedExecutions,
+      List<UnconfirmedExecution> unconfirmedExecutions,
       boolean hasIncompleteOwnerChildJoin) {
     return HarnessRuntimeTestFixtures.snapshot(
         thread,

@@ -12,7 +12,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -207,7 +207,7 @@ public final class HarnessRuntimeTestFixtures {
       List<StoppedThreadReceipt> stoppedReceipts,
       int runningSubagentCount,
       boolean continuationBlocked,
-      List<ExecutionExitFact> exitFacts,
+      List<UnconfirmedExecution> exitFacts,
       boolean inFlightInterrupted) {
     return snapshot(
         thread,
@@ -236,7 +236,7 @@ public final class HarnessRuntimeTestFixtures {
       List<StoppedThreadReceipt> stoppedReceipts,
       int runningSubagentCount,
       boolean continuationBlocked,
-      List<ExecutionExitFact> exitFacts,
+      List<UnconfirmedExecution> exitFacts,
       boolean inFlightInterrupted) {
     return new ThreadSnapshot(
         thread,

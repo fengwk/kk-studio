@@ -1425,10 +1425,11 @@ export interface HarnessExecutionAbandonDTO {
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionExitDTO */
 export interface HarnessExecutionExitDTO {
   executionId: string
-  invocationId: string
-  attempt: number
   kind: ExecutionExitKind
   registeredAt: number
+  turnId: string | null
+  actorId: string | null
+  expectedVersion: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO */

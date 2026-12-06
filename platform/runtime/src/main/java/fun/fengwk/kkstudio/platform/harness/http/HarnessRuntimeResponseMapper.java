@@ -13,7 +13,7 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -429,13 +429,14 @@ public final class HarnessRuntimeResponseMapper {
     return failureDto;
   }
 
-  private static HarnessExecutionExitDTO toExecutionExitDto(ExecutionExitFact fact) {
+  private static HarnessExecutionExitDTO toExecutionExitDto(UnconfirmedExecution summary) {
     HarnessExecutionExitDTO execution = new HarnessExecutionExitDTO();
-    execution.setExecutionId(fact.executionId().toString());
-    execution.setInvocationId(fact.invocationId().toString());
-    execution.setAttempt(fact.attempt());
-    execution.setKind(fact.kind());
-    execution.setRegisteredAt(fact.registeredAt());
+    execution.setExecutionId(summary.executionId().toString());
+    execution.setKind(summary.kind());
+    execution.setRegisteredAt(summary.registeredAt());
+    execution.setTurnId(summary.turnId() == null ? null : summary.turnId().toString());
+    execution.setActorId(summary.actorId() == null ? null : summary.actorId().toString());
+    execution.setExpectedVersion(summary.expectedVersion());
     return execution;
   }
 

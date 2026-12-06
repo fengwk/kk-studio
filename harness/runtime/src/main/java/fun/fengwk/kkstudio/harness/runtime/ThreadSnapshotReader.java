@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -59,7 +60,10 @@ final class ThreadSnapshotReader {
     var stops = tx.stops().loadByThread(thread.id());
     int incompleteChildren = tx.joins().countIncompleteChildren(thread.id());
     boolean unconsumedNotifications = ThreadInputDemand.hasUnconsumedNotification(tx, thread);
-    var unconfirmedExecutions = tx.exits().loadUnconfirmed(thread.id());
+    var unconfirmedExecutions =
+        tx.exits().loadUnconfirmed(thread.id()).stream()
+            .map(exit -> ExecutionExitAbandonment.summarize(tx, thread, exit))
+            .toList();
     boolean incompleteOwnerChild = tx.joins().hasIncompleteOwnerChild(thread.id());
 
     Map<UUID, EntrySlice> slicesByCursor = new HashMap<>();

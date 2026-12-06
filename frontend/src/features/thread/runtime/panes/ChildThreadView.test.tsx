@@ -281,8 +281,9 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       },
       unconfirmedExecutions: [{
         executionId: 'execution-child',
-        invocationId: 'turn-child',
-        attempt: 2,
+        turnId: 'turn-child',
+        actorId: 'actor-child',
+        expectedVersion: '7',
         kind: 'LOCAL_TURN',
         registeredAt: 1767225600000,
       }],

@@ -994,17 +994,20 @@ registerCase({
       )
       const { threadId } = session
 
-      let toolId = null
+      let ownerExecutionId = null
       for (let i = 0; i < 60; i++) {
         const snap = await getThreadSnapshotFromNode(ctx.callNode, ownerNode, threadId)
         const tool = snap.toolInvocations?.[0]
-        if (tool && tool.status === 'RUNNING') {
-          toolId = tool.id
+        const ownerExit = snap.unconfirmedExecutions.find((exit) =>
+          exit.kind === 'TOOL' && exit.turnId != null && exit.turnId === snap.activeTurnId,
+        )
+        if (tool?.status === 'RUNNING' && tool.attempt === 1 && ownerExit) {
+          ownerExecutionId = ownerExit.executionId
           break
         }
         await sleep(500)
       }
-      assert(toolId, 'tool invocation did not enter RUNNING')
+      assert(ownerExecutionId, 'missing first RUNNING attempt and its TOOL execution summary')
 
       // 强杀当前持有节点（不排空，不释放租约与 Work）
       // 崩溃接管用例受 Environment 路由断线宽限期约束（被杀节点的路由未主动释放，
@@ -1044,7 +1047,7 @@ registerCase({
       // 根据 ThreadActivityEvaluator 不变式，未确认代次存在时 Thread 运行时状态不虚构收敛，在显式 abandon 前严格保持 RUNNING。
       const unconfirmed = finalSnapshot.unconfirmedExecutions || []
       assert(
-        unconfirmed.some((e) => e.kind === 'TOOL' && e.attempt === 1),
+        unconfirmed.some((e) => e.kind === 'TOOL' && e.executionId === ownerExecutionId),
         `expected unconfirmedExecutions to retain killed node TOOL fact: ${JSON.stringify(unconfirmed)}`,
       )
       assert(
