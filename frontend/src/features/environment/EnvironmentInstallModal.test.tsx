@@ -23,19 +23,19 @@ const copyInstall = () => screen.getByRole('button', { name: '复制安装命令
 const issueBindCode = () => screen.getByRole('button', { name: '签发绑定码' })
 const copyUninstall = () => screen.getByRole('button', { name: '复制卸载命令' })
 
-function open(options: { uninstall?: boolean } = {}) {
+function open(options: { uninstall?: boolean; environment?: typeof card } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const close = vi.fn()
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <EnvironmentInstallModal environment={card} uninstall={options.uninstall} onClose={close} />
+      <EnvironmentInstallModal environment={options.environment ?? card} uninstall={options.uninstall} onClose={close} />
     </QueryClientProvider>,
   )
   return { ...view, close }
 }
 
-function installCommandUrl(os: 'linux' | 'macos' | 'windows') {
-  return `${window.location.origin}${url('GET /api/platform/environments/{environmentId}/install-script', {
+function installCommandUrl(os: 'linux' | 'macos' | 'windows', origin = window.location.origin) {
+  return `${origin}${url('GET /api/platform/environments/{environmentId}/install-script', {
     path: { environmentId: 'env-1' }, query: { os },
   })}`
 }
@@ -58,6 +58,69 @@ describe('EnvironmentInstallModal', () => {
     )
     expect(vi.mocked(copyTextToClipboard).mock.calls[0]![0]).not.toContain('code=')
     expect(environmentService.createBindCode).not.toHaveBeenCalled()
+  })
+
+  // The install-to-bind flow and uninstall must all work from the same Studio-host terminal.
+  it.each([
+    {
+      locale: 'en-US',
+      os: 'Operating system',
+      https: 'For other hosts, open Studio over HTTPS',
+      install: 'Copy installation command for Studio host',
+      bind: 'Copy bind command for Studio host',
+      uninstall: 'Copy uninstall command for Studio host',
+    },
+    {
+      locale: 'zh-CN',
+      os: '操作系统',
+      https: '如需在其他主机上运行，请通过 HTTPS 打开 Studio',
+      install: '复制用于 Studio 主机的安装命令',
+      bind: '复制用于 Studio 主机的绑定命令',
+      uninstall: '复制用于 Studio 主机的卸载命令',
+    },
+  ] as const)('copies all commands for the Studio host on untrusted HTTP ($locale)', async (copy) => {
+    setLocale(copy.locale)
+    const realWindow = window
+    vi.stubGlobal('window', new Proxy(realWindow, {
+      get(target, property) {
+        if (property === 'location') {
+          return { origin: 'http://untrusted.example:5173', port: '5173' }
+        }
+        const value = Reflect.get(target, property, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    }))
+    try {
+      const user = userEvent.setup()
+      const origin = 'http://localhost:5173'
+      const installView = open()
+      const dialog = screen.getByRole('dialog')
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(copy.https)
+      const bindCommand = `kk-cli daemon bind --studio ${origin} --env env-1`
+      expect(dialog).toHaveTextContent(bindCommand)
+      expect(dialog).not.toHaveTextContent('untrusted.example')
+      await chooseSelectOption(user, copy.os, 'macOS')
+      await user.click(within(dialog).getByRole('button', { name: copy.install }))
+      await user.click(within(dialog).getByRole('button', { name: copy.bind }))
+      installView.unmount()
+
+      open({ uninstall: true })
+      expect(screen.getByRole('alert')).toHaveTextContent(copy.https)
+      await chooseSelectOption(user, copy.os, 'Linux')
+      await user.click(screen.getByRole('button', { name: copy.uninstall }))
+      const uninstallUrl = `${origin}${url('GET /api/platform/environments/{environmentId}/uninstall-script', {
+        path: { environmentId: 'env-1' }, query: { os: 'linux' },
+      })}`
+      expect(vi.mocked(copyTextToClipboard).mock.calls).toEqual([
+        [`(set -o pipefail; curl -fsSL $'${installCommandUrl('macos', origin)}' | bash)`],
+        [bindCommand],
+        [`(set -o pipefail; curl -fsSL $'${uninstallUrl}' | bash)`],
+      ])
+      expect(environmentService.createBindCode).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+      setLocale('zh-CN')
+    }
   })
 
   it('issues and displays a one-time code separately from the bind command', async () => {

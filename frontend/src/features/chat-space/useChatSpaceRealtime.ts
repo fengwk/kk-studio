@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useApplicationEvents } from '@/shared/app-events'
@@ -18,7 +18,10 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
   const cursorRef = useRef<{ spaceId: string; cursor?: string }>({ spaceId })
   const restartingRef = useRef(false)
   const snapshotRecoveryRef = useRef<SnapshotRecovery | undefined>(undefined)
+  const missedThroughRef = useRef<string | undefined>(undefined)
   const accessLostRef = useRef(false)
+  const [snapshotRecoveryFailed, setSnapshotRecoveryFailed] = useState(false)
+  const [snapshotRecoveryLoading, setSnapshotRecoveryLoading] = useState(false)
   const reportAccessLost = () => {
     if (accessLostRef.current) return
     accessLostRef.current = true
@@ -29,6 +32,9 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
     cursorRef.current = { spaceId }
     restartingRef.current = false
     accessLostRef.current = false
+    missedThroughRef.current = undefined
+    setSnapshotRecoveryFailed(false)
+    setSnapshotRecoveryLoading(false)
     return () => {
       snapshotRecoveryRef.current?.controller.abort()
       snapshotRecoveryRef.current = undefined
@@ -48,19 +54,44 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
     },
   })
 
-  const restartTree = () => {
+  const restartTree = useCallback(() => {
     if (restartingRef.current) return
     restartingRef.current = true
-    events.restartResource(treeResource)
-  }
-  const saveSnapshot = (snapshot: ChatSpaceTreeDTO, cursor: string) => {
+    events.restartResource({ kind: 'chat-space-tree', id: spaceId })
+  }, [events, spaceId])
+  const saveSnapshot = useCallback((snapshot: ChatSpaceTreeDTO, cursor: string, allowOlder = restartingRef.current) => {
     const cached = query.getQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId))
     const current = cursorRef.current.spaceId === spaceId ? cursorRef.current.cursor ?? cached?.treeVersion : cached?.treeVersion
-    if (!restartingRef.current && current != null && BigInt(cursor) < BigInt(current)) return
+    if (!allowOlder && current != null && BigInt(cursor) < BigInt(current)) return
     cursorRef.current = { spaceId, cursor }
     restartingRef.current = false
     query.setQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId), snapshot)
-  }
+  }, [query, spaceId])
+  const recoverSnapshot = useCallback(() => {
+    if (snapshotRecoveryRef.current != null) return
+    const recovery: SnapshotRecovery = { controller: new AbortController(), through: missedThroughRef.current }
+    snapshotRecoveryRef.current = recovery
+    setSnapshotRecoveryLoading(true)
+    const { signal } = recovery.controller
+    void getChatSpaceTree(spaceId, signal).then(snapshot => {
+      if (signal.aborted) return
+      saveSnapshot(snapshot, snapshot.treeVersion, false)
+      missedThroughRef.current = undefined
+      setSnapshotRecoveryFailed(false)
+      if (recovery.through != null && BigInt(snapshot.treeVersion) < BigInt(recovery.through)) restartTree()
+    }, error => {
+      if (!signal.aborted) {
+        console.error('ChatSpace tree snapshot recovery failed', error)
+        missedThroughRef.current = recovery.through
+        setSnapshotRecoveryFailed(true)
+      }
+    }).finally(() => {
+      if (snapshotRecoveryRef.current === recovery) {
+        snapshotRecoveryRef.current = undefined
+        setSnapshotRecoveryLoading(false)
+      }
+    })
+  }, [spaceId, saveSnapshot, restartTree])
 
   useResourceSync(treeResource, {
     sync: () => undefined,
@@ -75,6 +106,8 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
       if (name === 'snapshot' && cursor != null) {
         snapshotRecoveryRef.current?.controller.abort()
         saveSnapshot(data as ChatSpaceTreeDTO, cursor)
+        missedThroughRef.current = undefined
+        setSnapshotRecoveryFailed(false)
       } else if (name === 'delta' && cursor != null) {
         const recovery = snapshotRecoveryRef.current
         if (recovery != null && !recovery.controller.signal.aborted) {
@@ -95,23 +128,10 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
       }
     },
     onResync: restartTree,
-    onSnapshotRef: () => {
-      if (snapshotRecoveryRef.current != null) return
-      const recovery: SnapshotRecovery = { controller: new AbortController() }
-      snapshotRecoveryRef.current = recovery
-      const { signal } = recovery.controller
-      void getChatSpaceTree(spaceId, signal).then(snapshot => {
-        if (signal.aborted) return
-        saveSnapshot(snapshot, snapshot.treeVersion)
-        if (recovery.through != null && BigInt(snapshot.treeVersion) < BigInt(recovery.through)) restartTree()
-      }, error => {
-        if (!signal.aborted) console.error('ChatSpace tree snapshot recovery failed', error)
-      }).finally(() => {
-        if (snapshotRecoveryRef.current === recovery) snapshotRecoveryRef.current = undefined
-      })
-    },
+    onSnapshotRef: recoverSnapshot,
     onError: code => {
       if (code === 'RESOURCE_NOT_FOUND') reportAccessLost()
     },
   })
+  return { snapshotRecoveryFailed, snapshotRecoveryLoading, retrySnapshotRecovery: recoverSnapshot }
 }

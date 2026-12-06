@@ -135,6 +135,9 @@ export function EnvironmentsPage() {
   useEnvironmentStatusRecheck(environments, invalidateEnvironments)
 
   const managedEnvironment = environments.find(({ id }) => id === manageId)
+  const liveInstallTarget = installTarget == null
+    ? null
+    : environments.find(({ id }) => id === installTarget.id) ?? installTarget
   const retryList = () => void environmentsQuery.refetch({ cancelRefetch: false })
   const retryButton = (
     <Button size="compact" variant="secondary" disabled={environmentsQuery.isFetching} onClick={retryList}>
@@ -196,6 +199,7 @@ export function EnvironmentsPage() {
             {cards.map((environment) => {
               const runtimeQuery = runtimeById.get(environment.id)!
               const displayStatus = environmentDisplayStatus(environment)
+              const neverConnected = !environment.ready && environment.lastSeenAt == null
               const status = environment.status
               const runtimeUnavailable = status === 'OFFLINE' ||
                 isEnvironmentRuntimeUnavailableError(runtimeQuery.error)
@@ -254,8 +258,8 @@ export function EnvironmentsPage() {
                   badge={environment.archivedAt ? (
                     <Badge tone="warning">{t('ai.environment.archived')}</Badge>
                   ) : (
-                    <Badge tone={connectionBadgeTone(displayStatus)} title={displayStatus}>
-                      {t(ENVIRONMENT_STATUS_LABEL_KEY[displayStatus])}
+                    <Badge tone={neverConnected ? 'neutral' : connectionBadgeTone(displayStatus)} title={neverConnected ? undefined : displayStatus}>
+                      {t(neverConnected ? 'ai.environment.install.notConnectedYet' : ENVIRONMENT_STATUS_LABEL_KEY[displayStatus])}
                     </Badge>
                   )}
                   meta={rows}
@@ -374,9 +378,9 @@ export function EnvironmentsPage() {
         />
       )}
 
-      {installTarget && (
+      {liveInstallTarget && (
         <EnvironmentInstallModal
-          environment={installTarget}
+          environment={liveInstallTarget}
           onClose={() => setInstallTarget(null)}
         />
       )}

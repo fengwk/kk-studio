@@ -216,7 +216,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交回答' }))
 
     await waitFor(() => {
-      expect(screen.getByText(/此事项已变更，请刷新查看最新状态/)).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent('请选择“重新载入”，查看最新状态后再继续。')
     })
     expect(interactionService.submitToolInput).toHaveBeenCalledWith('th-409', 'int-409', {
       type: 'ANSWER',
@@ -229,9 +229,10 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     // 草稿保留作查看：选项依旧高亮选中
     expect(optA).toHaveClass('is-selected')
 
-    // 禁用继续提交/重试
-    const submitBtn = screen.getByRole('button', { name: '提交回答' })
-    expect(submitBtn).toBeDisabled()
+    // 继续提交前必须重新载入，不能重试已经被拒绝的提交。
+    expect(optA).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '提交回答' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新载入' })).toBeEnabled()
   })
 
   // 场景 4: 权限结果

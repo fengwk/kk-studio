@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/shared/app-events'
@@ -26,9 +26,9 @@ function setup(onAccessLost = vi.fn()) {
   const fetchMock = vi.fn(async () => response(baseline))
   vi.stubGlobal('fetch', fetchMock)
   function ChatSpace() {
-    useChatSpaceRealtime(spaceId, onAccessLost)
+    const realtime = useChatSpaceRealtime(spaceId, onAccessLost)
     const tree = useQuery(chatSpaceTreeQuery(spaceId))
-    return <div>{tree.data?.groups[0]?.name}</div>
+    return <><div>{tree.data?.groups[0]?.name}</div>{realtime.snapshotRecoveryFailed && <button type="button" onClick={realtime.retrySnapshotRecovery}>Retry snapshot</button>}</>
   }
   render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={channels.factory}><ChatSpace /></ApplicationEventProvider></QueryClientProvider>)
   return { channels, fetchMock, onAccessLost, query }
@@ -83,6 +83,26 @@ it('restarts from a cursorless subscription when a delta does not continue the l
   expect(subscriptions).toHaveLength(2)
   expect(subscriptions.at(-1)).toEqual({ type: 'subscribe', resource: treeResource })
   expect(fetchMock).not.toHaveBeenCalled()
+})
+
+it('surfaces snapshot-ref HTTP failures, retries the read, and never replaces a newer snapshot', async () => {
+  const { channels, fetchMock, query } = setup()
+  const socket = connect(channels)
+  fetchMock.mockRejectedValueOnce(new Error('HTTP recovery failed'))
+  act(() => socket.emitServer({ type: 'snapshot-ref', resource: treeResource }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Retry snapshot' })).toBeInTheDocument())
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+
+  let resolveRead: ((response: Response) => void) | undefined
+  fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveRead = resolve }))
+  fireEvent.click(screen.getByRole('button', { name: 'Retry snapshot' }))
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  const newest: ChatSpaceTreeDTO = { ...baseline, treeVersion: '12', groups: [{ ...baseline.groups[0]!, name: 'Newest' }] }
+  act(() => socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '12', data: newest }))
+  await act(async () => { resolveRead?.(response(baseline)) })
+
+  await waitFor(() => expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(newest))
+  expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull()
 })
 
 it('reports lost membership on a per-space resource error', () => {

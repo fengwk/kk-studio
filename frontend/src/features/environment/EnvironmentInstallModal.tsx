@@ -18,6 +18,7 @@ import {
   type InstallOperatingSystem,
 } from './install-command'
 import './environment-install.css'
+import { isTrustedDaemonOrigin, studioHostOrigin } from './environment-install-origin'
 import type { EnvironmentBindCodeDTO, EnvironmentDTO } from '@/shared/api/generated/contracts'
 
 /** 选择器的操作系统取值来自生成契约；名称只属于界面展示。 */
@@ -57,6 +58,11 @@ export function EnvironmentInstallModal({
   const active = useRef(true)
   const busy = useRef(false)
   const disabled = pending
+  const pageOrigin = window.location.origin
+  const trustedOrigin = isTrustedDaemonOrigin(pageOrigin)
+  const commandOrigin = trustedOrigin
+    ? pageOrigin
+    : studioHostOrigin(window.location.port)
 
   useEffect(() => {
     active.current = true
@@ -103,14 +109,8 @@ export function EnvironmentInstallModal({
     setError(null)
     setFeedback(null)
     try {
-      const downloadOrigin = window.location.origin
-      if (uninstall) {
-        await copyCommand(
-          generateUninstallCommand(downloadOrigin, environment.id, os),
-        )
-        return
-      }
-      await copyCommand(generateInstallCommand(downloadOrigin, environment.id, os))
+      const generateCommand = uninstall ? generateUninstallCommand : generateInstallCommand
+      await copyCommand(generateCommand(commandOrigin, environment.id, os))
     } catch (err) {
       if (!active.current) return
       if (!uninstall && isConflictError(err)) {
@@ -125,7 +125,7 @@ export function EnvironmentInstallModal({
   }
 
   async function copyBindCommand() {
-    const copied = await copyTextToClipboard(generateBindCommand(window.location.origin, environment.id))
+    const copied = await copyTextToClipboard(generateBindCommand(commandOrigin, environment.id))
     if (!active.current) return
     if (!copied) {
       setError(t('ai.environment.install.clipboardFailed'))
@@ -192,8 +192,18 @@ export function EnvironmentInstallModal({
             )}
           </p>
           {!uninstall && (
-            <p className="field-help install-notice-detail">
-              {t('ai.environment.install.noticeDetail')}
+            <>
+              <p className="field-help install-notice-detail">
+                {t('ai.environment.install.noticeDetail')}
+              </p>
+              <p className="field-help" role="status">
+                {t(environment.ready ? 'ai.environment.install.connected' : 'ai.environment.install.waitingForConnection')}
+              </p>
+            </>
+          )}
+          {!trustedOrigin && (
+            <p className="field-help install-origin-warning" role="alert">
+              {t('ai.environment.install.untrustedOrigin')}
             </p>
           )}
           <div className="form-group">
@@ -224,9 +234,11 @@ export function EnvironmentInstallModal({
                 </div>
               )}
               <div className="field-help bind-code-details">
-                <p>{t('ai.environment.install.bindCommandLabel')}: <code>{generateBindCommand(window.location.origin, environment.id)}</code></p>
+                <p>{t('ai.environment.install.bindCommandLabel')}: <code>{generateBindCommand(commandOrigin, environment.id)}</code></p>
                 <Button type="button" variant="secondary" onClick={() => void copyBindCommand()}>
-                  {t('ai.environment.install.copyBindCommand')}
+                  {t(trustedOrigin
+                    ? 'ai.environment.install.copyBindCommand'
+                    : 'ai.environment.install.copyStudioHostBindCommand')}
                 </Button>
               </div>
             </>
@@ -237,11 +249,9 @@ export function EnvironmentInstallModal({
             {t('ai.environment.close')}
           </Button>
           <Button type="submit" disabled={disabled}>
-            {t(
-              uninstall
-                ? 'ai.environment.install.copyUninstall'
-                : 'ai.environment.install.copyInstall',
-            )}
+            {t(uninstall
+              ? (trustedOrigin ? 'ai.environment.install.copyUninstall' : 'ai.environment.install.copyStudioHostUninstall')
+              : (trustedOrigin ? 'ai.environment.install.copyInstall' : 'ai.environment.install.copyStudioHostInstall'))}
           </Button>
         </div>
       </form>

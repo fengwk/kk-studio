@@ -5,6 +5,7 @@ import { ApiError, apiErrorDetail, isNotFoundError } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
+import { Button } from '@/shared/ui/controls/Button'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
@@ -23,7 +24,7 @@ import { SpaceEnvironments } from './SpaceEnvironments'
 import { SchedulesPanel } from './SchedulesPanel'
 import { StatusPanel } from './StatusPanel'
 import { useChatSpaceRealtime } from './useChatSpaceRealtime'
-import { useApplicationEvents } from '@/shared/app-events'
+import { useApplicationEventConnectionState, useApplicationEvents } from '@/shared/app-events'
 import { useChatSpacePanes, type OpenTarget } from './useChatSpacePanes'
 import { DEFAULT_SIDEBAR_WIDTH, ChatSpaceSidebar, type SidebarTab } from './ChatSpaceSidebar'
 import { ChatSpaceTree } from './ChatSpaceTree'
@@ -60,17 +61,33 @@ export function ChatSpaceShell(props: ChatSpaceShellProps) {
   const [denied, setDenied] = useState(false)
   const { onAccessLost } = props
   const reject = useCallback(() => { setDenied(true); onAccessLost?.() }, [onAccessLost])
-  useChatSpaceRealtime(props.space.id, reject)
+  const realtime = useChatSpaceRealtime(props.space.id, reject)
+  const connection = useApplicationEventConnectionState()
   const { id } = props.space
   const tree = useQuery(chatSpaceTreeQuery(id))
   const notFound = isNotFoundError(tree.error)
   useEffect(() => { if (notFound) reject() }, [notFound, reject])
   if (denied || notFound || !tree.data) {
     const unavailable = denied || tree.isError
-    return <StateBlock title={t(unavailable ? 'chatSpace.unavailable' : 'chatSpace.loading')} tone={unavailable ? 'danger' : undefined} />
+    const connectionMessage = !unavailable && connection.status === 'backoff'
+      ? 'chatSpace.realtime.reconnecting'
+      : !unavailable && connection.status === 'stopped'
+        ? 'chatSpace.realtime.interrupted'
+        : undefined
+    const recoveryFailed = realtime.snapshotRecoveryFailed && !unavailable
+    const title = unavailable
+      ? 'chatSpace.unavailable'
+      : recoveryFailed
+        ? 'chatSpace.realtime.snapshotRecoveryFailed'
+        : connectionMessage ?? 'chatSpace.loading'
+    const retry = recoveryFailed
+      ? <Button variant="secondary" loading={realtime.snapshotRecoveryLoading}
+        onClick={realtime.retrySnapshotRecovery}>{t('chatSpace.realtime.retrySnapshot')}</Button>
+      : undefined
+    return <StateBlock title={t(title)} tone={unavailable || recoveryFailed ? 'danger' : undefined} action={retry} />
   }
   return <Activity mode={props.verifyingAccess ? 'hidden' : 'visible'}>
-    <ChatSpaceBody key={props.space.id} {...props} tree={tree.data} />
+    <ChatSpaceBody key={props.space.id} {...props} tree={tree.data} realtime={realtime} />
   </Activity>
 }
 
@@ -90,8 +107,8 @@ function isNarrowViewport() {
     || window.innerWidth <= 640
 }
 
-function ChatSpaceBody({ userId, space, spaces, tree, selectSpace, goToSettings, renderers, account, environments: Environments,
-  closeView, wrapPanes, link, openCreateSpace, refreshSpaces, onAccessLost }: ChatSpaceShellProps & { tree: ChatSpaceTreeDTO }) {
+function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goToSettings, renderers, account, environments: Environments,
+  closeView, wrapPanes, link, openCreateSpace, refreshSpaces, onAccessLost }: ChatSpaceShellProps & { tree: ChatSpaceTreeDTO; realtime: ReturnType<typeof useChatSpaceRealtime> }) {
   const { t } = useI18n()
   const query = useQueryClient()
   const events = useApplicationEvents()
@@ -329,7 +346,12 @@ function ChatSpaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
       schedules={<SchedulesPanel key={space.id} spaceId={space.id} userId={userId} tree={tree} />}
       environments={Environments && tab === 'directory' && <Environments open={open} />}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
-    <main className="chat-space-main" inert={drawer || undefined}>
+    <main className="chat-space-main" data-recovery-failed={realtime.snapshotRecoveryFailed || undefined} inert={drawer || undefined}>
+      {realtime.snapshotRecoveryFailed && <div className="chat-space-realtime-warning" role="alert">
+        <span>{t('chatSpace.realtime.snapshotRecoveryFailed')}</span>
+        <Button variant="secondary" size="compact" loading={realtime.snapshotRecoveryLoading}
+          onClick={realtime.retrySnapshotRecovery}>{t('chatSpace.realtime.retrySnapshot')}</Button>
+      </div>}
       {wrapPanes(<PaneLayout {...panes.layoutProps} activeHeaderLeading={!fullscreen && <div className="chat-space-mobile-bar">
         <IconButton ref={narrowTrigger} className="chat-space-touch" label={t('chatSpace.expandSidebar')} onClick={() => setDrawer(true)}><PanelLeftOpen /></IconButton>
       </div>} />, panes.removeView)}

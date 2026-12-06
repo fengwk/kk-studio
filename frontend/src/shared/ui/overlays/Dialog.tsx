@@ -30,6 +30,7 @@ export interface DialogProps {
   /** 无障碍名称。与 ariaLabelledBy 二选一。 */
   ariaLabel?: string
   ariaLabelledBy?: string
+  ariaDescribedBy?: string
   role?: 'dialog' | 'alertdialog'
   /** 标准头部标题；与 header 二选一。 */
   title?: ReactNode
@@ -58,6 +59,7 @@ export function Dialog({
   className,
   ariaLabel,
   ariaLabelledBy,
+  ariaDescribedBy,
   role = 'dialog',
   title,
   headerIcon,
@@ -183,6 +185,7 @@ export function Dialog({
         data-ui-focus="none"
         aria-modal="true"
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
         aria-labelledby={ariaLabel ? undefined : (ariaLabelledBy ?? (title !== undefined ? titleId : undefined))}
         tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}

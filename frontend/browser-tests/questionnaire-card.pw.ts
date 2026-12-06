@@ -61,6 +61,35 @@ test.describe('questionnaire card semantics, selection surface and focus ring', 
     expect(selectedStyle.indicatorRadius).toBe('50%')
   })
 
+  test('fenced questionnaire reload survives an unavailable read and preserves its selected draft', async ({ page }, testInfo) => {
+    await page.goto('/browser-tests/questionnaire-card-harness.html?locale=zh-CN&state=single&fenced=true')
+
+    const list = page.locator('[data-fenced-list-ready]')
+    await expect(list).toHaveAttribute('data-fenced-list-ready', 'true')
+    await expect(list).toHaveAttribute('data-fenced-list-reads', '1')
+
+    const radios = page.getByRole('radiogroup', { name: '请选择本次发布窗口' }).getByRole('radio')
+    const selectedRadio = radios.nth(1)
+    const reload = page.getByRole('button', { name: '重新载入' })
+    await expect(selectedRadio).toHaveAttribute('aria-checked', 'true')
+    await expect(selectedRadio).toBeDisabled()
+
+    await page.screenshot({ path: testInfo.outputPath('questionnaire-fenced.png') })
+
+    // A failed authoritative read must leave the fence and local selection untouched.
+    await reload.click()
+    await expect(list).toHaveAttribute('data-fenced-list-reads', '2')
+    await expect(selectedRadio).toHaveAttribute('aria-checked', 'true')
+    await expect(selectedRadio).toBeDisabled()
+
+    // The next complete read confirms it is still pending, unlocks confirmation, and keeps the draft.
+    await reload.click()
+    await expect(list).toHaveAttribute('data-fenced-list-reads', '3')
+    await expect(page.getByText('此事项的最新状态已重新载入，请重新确认后提交。')).toBeVisible()
+    await expect(selectedRadio).toHaveAttribute('aria-checked', 'true')
+    await expect(selectedRadio).toBeEnabled()
+  })
+
   test('multi-choice checkbox keeps independent toggle, 16px square indicator, and soft selected surface', async ({
     page,
   }) => {

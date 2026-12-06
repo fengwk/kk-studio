@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { tokenColor } from './fixture'
+import { routeApplicationEvents } from './application-events-mux'
 import { url } from '@/shared/api/client'
 import type { EnvironmentBindCodeDTO, EnvironmentDTO } from '@/shared/api/generated/contracts'
 import {
@@ -25,6 +26,7 @@ const environmentPageCopy = {
     ready: '就绪',
     connecting: '连接中',
     offline: '离线',
+    neverConnected: '尚未连接',
     unavailable: '不可用',
     searchLabel: '搜索环境',
     searchPlaceholder: '搜索环境名称或 ID',
@@ -42,6 +44,7 @@ const environmentPageCopy = {
     ready: 'Ready',
     connecting: 'Connecting',
     offline: 'Offline',
+    neverConnected: 'Not connected yet',
     unavailable: 'Unavailable',
     searchLabel: 'Search environments',
     searchPlaceholder: 'Search environment name or ID',
@@ -116,6 +119,80 @@ async function pickManageAction(page: Page, name: string, label: string) {
   await dialog.getByRole('button', { name: label, exact: true }).click()
   await expect(dialog).toHaveCount(0)
 }
+
+test('LAN HTTP offers all Studio-host commands and updates the live connection status', async ({ page, context, baseURL }, testInfo) => {
+  const origin = 'http://192.0.2.10:8080'
+  await page.setViewportSize({ width: 390, height: 844 })
+  // Replay the local harness at a non-loopback origin without depending on the machine’s LAN address.
+  await page.route(`${origin}/**`, async route => {
+    const { pathname, search } = new URL(route.request().url())
+    await route.fulfill({ response: await route.fetch({ url: new URL(pathname + search, baseURL).href }) })
+  })
+  const card = testEnvironment({ id: 'env-new', name: 'fresh-box', status: 'OFFLINE', ready: false, lastSeenAt: null })
+  let connected = false
+  await page.route(`${origin}/api/platform/environments**`, async route => {
+    const { pathname } = new URL(route.request().url())
+    if (pathname.endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
+    if (pathname.endsWith('/events')) return route.fulfill({ json: [] })
+    return route.fulfill({ json: [connected ? { ...card, status: 'READY', ready: true, lastSeenAt: Date.now() } : card] })
+  })
+  let notifyConnected: (() => void) | undefined
+  await routeApplicationEvents(context, (frame, send) => {
+    if (frame.type !== 'subscribe') return
+    send({ type: 'subscribed', resource: frame.resource, cursor: '0' })
+    if (JSON.stringify(frame.resource) === '{"kind":"environments"}') {
+      notifyConnected = () => send({ type: 'event', resource: frame.resource, name: 'changed', data: {} })
+    }
+  })
+  await page.addInitScript(() => {
+    document.addEventListener('copy', () => {
+      const area = document.activeElement
+      if (area instanceof HTMLTextAreaElement) document.documentElement.dataset.copiedCommand = area.value
+    })
+  })
+  await page.goto(`${origin}${HARNESS_URL}?locale=en-US`)
+  await expect(statusBadge(page, card.name)).toHaveText('Not connected yet')
+  await page.getByRole('button', { name: `Install / Overwrite ${card.name}` }).click()
+  const dialog = page.getByRole('dialog', { name: 'Install / Overwrite' })
+  const httpsWarning = 'For other hosts, open Studio over HTTPS'
+  await expect(dialog.getByRole('alert')).toContainText(httpsWarning)
+  const studioHost = 'http://localhost:8080'
+  const command = `kk-cli daemon bind --studio ${studioHost} --env env-new`
+  await expect(dialog.getByText(command, { exact: true })).toBeVisible()
+  await expect(dialog).not.toContainText(origin)
+  await expect(dialog.getByRole('status')).toHaveText('Waiting for the Daemon to connect…')
+  await page.screenshot({ path: testInfo.outputPath('environment-install-lan-http.png') })
+  await dialog.getByRole('button', { name: 'Operating system' }).click()
+  await page.getByRole('option', { name: 'Linux', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Copy installation command for Studio host', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-copied-command',
+    `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/env-new/install-script?os=linux' | bash)`)
+  await expect(page.locator('.ui-toast[role="status"]')).toContainText('Installation command copied.')
+  await dialog.getByRole('button', { name: 'Copy bind command for Studio host', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-copied-command', command)
+  await expect(page.locator('.ui-toast[role="status"]')).toContainText('Bind command copied.')
+
+  await expect.poll(() => Boolean(notifyConnected)).toBe(true)
+  connected = true
+  notifyConnected?.()
+  await expect(dialog.getByRole('status')).toHaveText('Connected')
+  await expectNoHorizontalOverflow(page, 390)
+  await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
+
+  await page.getByRole('button', { name: `Manage ${card.name}`, exact: true }).click()
+  await page.getByRole('dialog', { name: `Manage Environment: ${card.name}` })
+    .getByRole('button', { name: 'Uninstall', exact: true }).click()
+  const uninstall = page.getByRole('dialog', { name: 'Uninstall environment' })
+  await expect(uninstall.getByRole('alert')).toContainText(httpsWarning)
+  await page.screenshot({ path: testInfo.outputPath('environment-uninstall-lan-http.png') })
+  await uninstall.getByRole('button', { name: 'Operating system' }).click()
+  await page.getByRole('option', { name: 'Linux', exact: true }).click()
+  await uninstall.getByRole('button', { name: 'Copy uninstall command for Studio host', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-copied-command',
+    `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/env-new/uninstall-script?os=linux' | bash)`)
+  await expect(page.locator('.ui-toast[role="status"]')).toContainText('Uninstall command copied.')
+  await expectNoHorizontalOverflow(page, 390)
+})
 
 async function api(page: Page) {
   let card: EnvironmentDTO = testEnvironment({
@@ -289,13 +366,14 @@ for (const width of [1440, 390, 320]) {
     const beforeInstall = mock.calls.length
     await card.getByRole('button', { name: '安装 / 覆盖 host-one', exact: true }).click()
     const install = page.getByRole('dialog', { name: '安装 / 覆盖' })
+    await expect(install.getByRole('status')).toBeVisible()
     await expect(install.getByRole('textbox', { name: 'Studio 地址' })).toHaveCount(0)
     await expect(install.getByRole('textbox', { name: 'Bash 可执行文件' })).toHaveCount(0)
     await install.getByRole('button', { name: '操作系统' }).click()
     await page.getByRole('option', { name: 'macOS', exact: true }).click()
     await install.getByRole('button', { name: '复制安装命令' }).click()
-    await expect(page.getByRole('status')).toContainText('安装命令已复制')
-    await expect(page.getByRole('status')).toHaveCSS('opacity', '1')
+    await expect(page.locator('.ui-toast[role="status"]')).toContainText('安装命令已复制')
+    await expect(page.locator('.ui-toast[role="status"]')).toHaveCSS('opacity', '1')
     const command = await page.evaluate(() => navigator.clipboard.readText())
     const pageOrigin = new URL(page.url()).origin
     const installUrl = `${pageOrigin}${url(
@@ -306,7 +384,8 @@ for (const width of [1440, 390, 320]) {
     expect(command).not.toContain(token)
     await install.getByRole('button', { name: '签发绑定码' }).click()
     await expect(install).toContainText('browser-install-code')
-    await expect(install).toContainText('kk-cli daemon bind --studio')
+    await expect(install).toContainText(`kk-cli daemon bind --studio ${new URL(page.url()).origin} --env env-1`)
+    await expect(install).not.toContainText('untrusted')
     expect(mock.calls.slice(beforeInstall).filter(call => !call.endsWith('/events'))).toEqual([
       'POST /api/platform/environments/env-1/bind-codes',
     ])
@@ -321,7 +400,7 @@ for (const width of [1440, 390, 320]) {
     await uninstall.getByRole('button', { name: '操作系统' }).click()
     await page.getByRole('option', { name: 'Windows', exact: true }).click()
     await uninstall.getByRole('button', { name: '复制卸载命令' }).click()
-    await expect(page.getByRole('status')).toContainText('卸载命令已复制')
+    await expect(page.locator('.ui-toast[role="status"]')).toContainText('卸载命令已复制')
     const uninstallCommand = await page.evaluate(() => navigator.clipboard.readText())
     const uninstallUrl = `${pageOrigin}${url(
       'GET /api/platform/environments/{environmentId}/uninstall-script',
@@ -369,7 +448,7 @@ for (const width of [1280, 390]) {
     await install.getByRole('button', { name: '操作系统' }).click()
     await page.getByRole('option', { name: 'Linux', exact: true }).click()
     await install.getByRole('button', { name: '复制安装命令' }).click()
-    await expect(page.getByRole('status')).toContainText('安装命令已复制')
+    await expect(page.locator('.ui-toast[role="status"]')).toContainText('安装命令已复制')
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
       '/api/platform/environments/env-new/install-script?os=linux',
     )
@@ -1128,12 +1207,13 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       page,
     }) => {
       await page.setViewportSize(viewport)
-      // 四种可见连接状态：就绪、租约过期降级、连接中、离线。
+      const lastSeenAt = 1_784_505_600_000
       const cards = [
-        testEnvironment({ id: 'env-ready', name: 'ready-box', status: 'READY', ready: true }),
-        testEnvironment({ id: 'env-stale', name: 'stale-box', status: 'READY', ready: false }),
-        testEnvironment({ id: 'env-connecting', name: 'connecting-box', status: 'CONNECTING', ready: false }),
-        testEnvironment({ id: 'env-offline', name: 'offline-box', status: 'OFFLINE', ready: false }),
+        testEnvironment({ id: 'env-ready', name: 'ready-box', status: 'READY', ready: true, lastSeenAt }),
+        testEnvironment({ id: 'env-stale', name: 'stale-box', status: 'READY', ready: false, lastSeenAt }),
+        testEnvironment({ id: 'env-connecting', name: 'connecting-box', status: 'CONNECTING', ready: false, lastSeenAt }),
+        testEnvironment({ id: 'env-offline', name: 'offline-box', status: 'OFFLINE', ready: false, lastSeenAt }),
+        testEnvironment({ id: 'env-new', name: 'fresh-box', status: 'OFFLINE', ready: false, lastSeenAt: null }),
       ]
       await page.route('**/api/platform/environments**', async route => {
         const path = new URL(route.request().url()).pathname
@@ -1142,7 +1222,8 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       })
 
       await page.goto(`${HARNESS_URL}?locale=${locale}`)
-      await expect(page.locator('.environment-card')).toHaveCount(4, { timeout: 15000 })
+      await expect(page.locator('.environment-card')).toHaveCount(cards.length, { timeout: 15000 })
+      await expect(statusBadge(page, 'fresh-box')).toHaveText(labels.neverConnected)
       await expect(statusBadge(page, 'ready-box')).toHaveText(labels.ready)
       await expect(statusBadge(page, 'stale-box')).toHaveText(labels.unavailable)
       await expect(statusBadge(page, 'connecting-box')).toHaveText(labels.connecting)
@@ -1155,14 +1236,14 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       // 版本行在兄弟卡片上共用同一标签：就绪卡（实时快照）与离线卡（未上报）不改写行名。
       const versionRows = page.locator('.environment-card .resource-card-meta-row')
         .filter({ has: page.getByText(labels.daemonVersionRow, { exact: true }) })
-      await expect(versionRows).toHaveCount(4)
+      await expect(versionRows).toHaveCount(cards.length)
       // 标签只按词边界换行，宽窄屏都不把单词拆开；390 下每个标签都单行。
       expect(await versionRows.locator('.resource-card-meta-label').evaluateAll((nodes) => (
         nodes.map((node) => {
           const style = getComputedStyle(node)
           return Math.round(node.getBoundingClientRect().height / Number.parseFloat(style.lineHeight))
         })
-      ))).toEqual([1, 1, 1, 1])
+      ))).toEqual(cards.map(() => 1))
       await expectNoHorizontalOverflow(page, viewport.width)
       await sliceShot(page, `environment-cards-${locale}-${viewport.width}`)
     })

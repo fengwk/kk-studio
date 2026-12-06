@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useApplicationEvents } from '@/shared/app-events'
+import { reconcileInteractionConflict } from './interaction-conflict'
 import { Check, RotateCw } from 'lucide-react'
 import { useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -56,6 +57,7 @@ export function QuestionnaireCard({
   const questionLabelIdBase = useId()
   /** 单选组只保留一个 Tab 停靠点：记录每题最近聚焦的选项。 */
   const [focusedOption, setFocusedOption] = useState<Record<number, number>>({})
+  const [reloading, setReloading] = useState(false)
   const optionRefs = useRef<Record<number, Array<HTMLButtonElement | null>>>({})
 
   const native = localQuestion !== undefined
@@ -88,11 +90,33 @@ export function QuestionnaireCard({
       localQuestion,
       queryClient,
       applicationEvents,
-      conflictErrorText: t('ai.interaction.nonRecoverable'),
+      conflictErrorText: t('ai.interaction.questionnaireReloadRequired'),
       conflictStillPendingText: t('ai.interaction.conflictStillPending'),
       fallbackErrorText: t('ai.common.operationFailed'),
       onSuccess,
     })
+  }
+
+  const handleReload = async () => {
+    if (reloading) return
+    setReloading(true)
+    try {
+      const outcome = await reconcileInteractionConflict({
+        queryClient,
+        applicationEvents,
+        threadId,
+        toolInvocationId: interactionId,
+      })
+      if (outcome === 'resolved') {
+        onSuccess?.()
+      } else if (outcome === 'pending') {
+        interactionDraftStore.markConflictStillPending(interactionId, t('ai.interaction.conflictStillPending'))
+      }
+    } catch {
+      // Keep the read-only fence when the authoritative reload fails.
+    } finally {
+      setReloading(false)
+    }
   }
 
   const handleDecline = () => {
@@ -326,7 +350,12 @@ export function QuestionnaireCard({
         </Button>
 
         <div className="interaction-actions-right">
-          {!draft.isNonRecoverable && draft.error && draft.frozenSubmissionId ? (
+          {draft.isNonRecoverable ? (
+            <Button variant="secondary" loading={reloading} onClick={() => void handleReload()}>
+              <RotateCw size={14} />
+              <span>{t('ai.interaction.reload')}</span>
+            </Button>
+          ) : draft.error && draft.frozenSubmissionId ? (
             <Button
               className="interaction-retry-btn"
               disabled={draft.isSubmitting}

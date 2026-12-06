@@ -382,6 +382,34 @@ export const environmentCatalog = {
     'en-US': 'The command downloads the matching official installer and starts this environment service. No JRE or Node installation is required; make sure Bash is available. Overwriting interrupts tool calls in progress; local configuration and data are kept.',
     'zh-CN': '命令会下载配套的官方安装器并启动该环境的服务。无需预装 JRE 或 Node；请确保 Bash 可用。覆盖安装会中断当前工具调用；本地配置和数据保留。',
   },
+  'ai.environment.install.notConnectedYet': {
+    'en-US': 'Not connected yet',
+    'zh-CN': '尚未连接',
+  },
+  'ai.environment.install.waitingForConnection': {
+    'en-US': 'Waiting for the Daemon to connect…',
+    'zh-CN': '正在等待 Daemon 连接…',
+  },
+  'ai.environment.install.connected': {
+    'en-US': 'Connected',
+    'zh-CN': '已连接',
+  },
+  'ai.environment.install.untrustedOrigin': {
+    'en-US': 'Run these localhost commands on the Studio host. For other hosts, open Studio over HTTPS and copy the commands there.',
+    'zh-CN': '请在 Studio 主机上运行这些 localhost 命令。如需在其他主机上运行，请通过 HTTPS 打开 Studio 后复制命令。',
+  },
+  'ai.environment.install.copyStudioHostInstall': {
+    'en-US': 'Copy installation command for Studio host',
+    'zh-CN': '复制用于 Studio 主机的安装命令',
+  },
+  'ai.environment.install.copyStudioHostUninstall': {
+    'en-US': 'Copy uninstall command for Studio host',
+    'zh-CN': '复制用于 Studio 主机的卸载命令',
+  },
+  'ai.environment.install.copyStudioHostBindCommand': {
+    'en-US': 'Copy bind command for Studio host',
+    'zh-CN': '复制用于 Studio 主机的绑定命令',
+  },
   'ai.environment.install.credentialNote': {
     'en-US': 'Install the daemon first, then issue a one-time bind code and enter it when the host prompts you. Use trusted HTTPS or a trusted local Studio connection.',
     'zh-CN': '请先安装 Daemon，再签发一次性绑定码并在主机提示时输入。请使用可信的 HTTPS 或本机 Studio 连接。',

@@ -22,6 +22,17 @@ const tree: ChatSpaceTreeDTO = {
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
+function setupWithoutTree() {
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const sockets = new FakeApplicationEventChannelHarness()
+  render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
+    <ChatSpaceShell userId={id(1)} space={space} spaces={[space]} selectSpace={vi.fn()}
+      goToSettings={vi.fn()} renderers={{}} account={() => null} closeView={async () => true}
+      wrapPanes={content => content} link={{ search: '', consume: vi.fn() }} />
+  </MemoryRouter></ApplicationEventProvider></QueryClientProvider>)
+  return { query, sockets }
+}
+
 function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search = '', spaces: ChatSpaceDTO[] = [space]) {
   vi.stubGlobal('fetch', fetchImpl)
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -59,6 +70,20 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 beforeEach(() => { setLocale('en-US') })
 
 describe('ChatSpaceShell with ChatSpace data', () => {
+  it('shows reconnecting while the event connection backs off before the first tree snapshot', () => {
+    const { sockets } = setupWithoutTree()
+    const socket = sockets.latest!
+    act(() => { socket.open(); socket.fail() })
+    expect(screen.getByText('Live updates interrupted. Reconnecting…')).toBeVisible()
+  })
+
+  it('shows interrupted when the event connection is terminal before the first tree snapshot', () => {
+    const { sockets } = setupWithoutTree()
+    const socket = sockets.latest!
+    act(() => { socket.open(); socket.closeWith(1008) })
+    expect(screen.getByText('Live space updates are interrupted.')).toBeVisible()
+  })
+
   it('validates persisted empty, Canvas, and VS Code pane target shapes', () => {
     // Unbound panes hold no draft identity; session creation uses the dialog instead.
     expect(isPaneTarget({ kind: 'empty' })).toBe(true)

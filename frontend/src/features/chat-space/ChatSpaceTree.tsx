@@ -288,6 +288,10 @@ export function ChatSpaceTree({
       <IconButton ref={createButton} className="chat-space-touch" label={t('chatSpace.newFolder')} disabled={editorLocked} onClick={() => startCreate()}><Plus /></IconButton>
       <IconButton className="chat-space-touch" label={t('chatSpace.scheduleNewSession')} onClick={() => createSession()}><MessageCircle /></IconButton>
     </div>
+    {roots.length === 0 && !filter.trim() && <div className="chat-space-tree-empty">
+      <p>{t('chatSpace.noSessions')}</p>
+      <Button size="compact" onClick={() => createSession()}>{t('chatSpace.scheduleNewSession')}</Button>
+    </div>}
     <div className="chat-space-tree" role="tree" aria-label={t('chatSpace.directory')} ref={list}
       onPointerMove={event => {
         if (pointerInsideRef.current || !selected || menu || editing) return

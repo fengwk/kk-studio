@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '@/shared/i18n'
 import type { InteractionDTO } from '@/shared/api/generated/contracts'
@@ -28,6 +28,7 @@ const thread = (threadId: string, status: string) => ({
 describe('StatusPanel', () => {
   beforeEach(() => {
     setLocale('en-US')
+    vi.unstubAllGlobals()
     interactionState.items = []
     interactionState.hasMore = false
     interactionState.isFetchingMore = false
@@ -63,6 +64,64 @@ describe('StatusPanel', () => {
     expect(screen.getByRole('heading', { name: 'Failed' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Completed' })).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/api/harness/actor-threads', expect.any(Object))
+    query.clear()
+  })
+
+  it('offers a retry from the error state and disables refresh while retrying', async () => {
+    let resolveRetry!: (response: Response) => void
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error('network unavailable'))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveRetry = resolve }))
+    vi.stubGlobal('fetch', fetchMock)
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={query}><StatusPanel onOpenThread={vi.fn()} /></QueryClientProvider>)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Status is unavailable')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('button', { name: 'Refresh status' })).toBeDisabled()
+
+    await act(async () => { resolveRetry(json([])) })
+    expect(await screen.findByText('Nothing needs your attention right now.')).toBeInTheDocument()
+    query.clear()
+  })
+
+  it('refreshes on demand and disables the refresh control while the request is in flight', async () => {
+    let resolveRefresh!: (response: Response) => void
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json([]))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve }))
+    vi.stubGlobal('fetch', fetchMock)
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={query}><StatusPanel onOpenThread={vi.fn()} /></QueryClientProvider>)
+
+    const refresh = screen.getByRole('button', { name: 'Refresh status' })
+    await waitFor(() => expect(refresh).toBeEnabled())
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    fireEvent.click(refresh)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(refresh).toBeDisabled()
+    await act(async () => { resolveRefresh(json([])) })
+    await waitFor(() => expect(refresh).toBeEnabled())
+    query.clear()
+  })
+
+  it('refetches stale status when refocused and when the panel remounts', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json([]))
+    vi.stubGlobal('fetch', fetchMock)
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })
+    const panel = () => <QueryClientProvider client={query}><StatusPanel onOpenThread={vi.fn()} /></QueryClientProvider>
+    const view = render(panel())
+    await screen.findByText('Nothing needs your attention right now.')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    act(() => { focusManager.setFocused(false) })
+    act(() => { focusManager.setFocused(true) })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+
+    view.unmount()
+    render(panel())
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     query.clear()
   })
 
