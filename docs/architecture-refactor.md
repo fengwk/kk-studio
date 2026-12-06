@@ -1,6 +1,6 @@
 # kk-studio 整体架构重构方案
 
-> 状态：目标设计，分层方向已定，原型与生产放行分别受 §10 门禁约束。落地方式：重写唯一 V1 Schema，空库初始化，不保留旧接口、旧数据与兼容层。现行行为以[系统设计](system-design.md)、共享 Workspace 与 [V1__schema.sql](../schema/src/main/resources/db/migration/V1__schema.sql) 为准。
+> 状态：目标设计，分层方向已定，原型与生产放行分别受 §10 门禁约束。落地方式：重写唯一 V1 Schema，空库初始化，不保留旧接口、旧数据与兼容层。现行行为以[系统设计](system-design.md)与 [V1__schema.sql](../schema/src/main/resources/db/migration/V1__schema.sql) 为准。
 
 ## 1. 目标与范围
 
@@ -342,7 +342,7 @@ SYSTEM Entry 记录基线与变化；同一授权与内容下保持字节一致�
 
 LocalAgent 没有 `system_prompt`、`tools`、`skills`、Subagent 配置。原生提示词、`CLAUDE.md` 与 `<cwd>/AGENTS.md` 等规则文件、原生工具、原生技能都按 CLI 自身行为生效。
 
-Daemon 的 `LocalRuntimeHost` 负责能力探测、开轮、挂接、取消与回收，并按能力暴露本回合 steer、专用压缩/原生命令、回答等操作。适配层封装固定版本的 OAR（Apache-2.0，要求 Node ≥ 24），由 `internal/native` 监管本回合进程范围。优先使用 code-server 归档中经实测满足要求的 Node；否则在 Daemon 发行包中单独固定 Node 24。原型可以使用记录来源及版本的开发 Node，不能替代实际发行归档验收。Studio、Schema、产品 API 不依赖适配库。
+Daemon 的 `LocalRuntimeHost` 负责能力探测、开轮、挂接、取消与回收，并按能力暴露本回合 steer、专用压缩/原生命令、回答等操作。Thread 快照（HTTP 与 WS 同形）以 `localRuntimeCapabilities` 给出已证实的 steer、原生回答、手动压缩与原生 Agent，未证实即不支持；支持 steer 时忙时输入插入当前回合，否则持久排队到下一回合。适配层封装固定版本的 OAR（Apache-2.0，要求 Node ≥ 24），由 `internal/native` 监管本回合进程范围。优先使用 code-server 归档中经实测满足要求的 Node；否则在 Daemon 发行包中单独固定 Node 24。原型可以使用记录来源及版本的开发 Node，不能替代实际发行归档验收。Studio、Schema、产品 API 不依赖适配库。
 
 一个回合的执行链：
 
@@ -371,7 +371,7 @@ sequenceDiagram
 
 - `LOCAL_TURN` 是 `environmentAffinity = true` 的 Driver Work。Worker 租约只允许当前合格节点提交结果（旧 Worker 围栏拒写），不是 START 许可或退出证据。启动资格绑定 `turnId`、冻结计划及原宿主实例/路由代次；Daemon 在启动和投递前持久接受。同身份同计划的重复 START 只返回既有状态，不同计划拒绝；没有可验证的未启动证明，不重发 prompt。回执丢失、新 Worker 领取和宿主换代都先对账，不创建第二个同 ID 执行。
 - 启动默认**一回合一个受管进程范围和临时句柄**，不是每回合重置原生历史。`turn_ended` 结束逻辑回合、失效句柄并触发正常回收。仍由该次执行负责的后台任务与远程命令按操作身份登记；只有监管层关于该代受管范围或该操作的退出证据才能结算。Abort 被接受、`Dispose` 返回、Daemon 重启或断线都不能代替退出。若实测某运行时需要保活，只有可界定并独立结算回合任务且可安全注入每回合凭据才启用；空闲容器不计忙，未结算的回合子任务仍须等待或按 §5.6 处理。每张 Environment 的受管本地执行共享并发上限（`daemon_config.localAgent.maxConcurrentSessions`，默认 4，含子委派）。
-- 等待提问、节点排空或领取节点崩溃不改变宿主执行身份；后续合格 Worker 用 `turnId`、原执行/流标识和已提交的 journal cursor 对账。Worker 更换不重置 journal cursor。原生 `seq` 仅在该事件源的 stream epoch 内有意义，重启或重新打开产生的新 epoch 不能接成旧流。只有同源且正文完整时补发，Entry、状态和消费 cursor 同事务提交后才 ACK；增量仅实时显示。
+- 等待提问、节点排空或领取节点崩溃不改变宿主执行身份。优雅排空到期时节点交出 Work 与环境租约，不向宿主发送取消，由接管节点重挂同一执行；后续合格 Worker 用 `turnId`、原执行/流标识和已提交的 journal cursor 对账。Worker 更换不重置 journal cursor。原生 `seq` 仅在该事件源的 stream epoch 内有意义，重启或重新打开产生的新 epoch 不能接成旧流。只有同源且正文完整时补发，Entry、状态和消费 cursor 同事务提交后才 ACK；增量仅实时显示。
 - 复用 Daemon journal 持久化接受、状态、待投递输入/回答及未 ACK 的必要事件和退出回执；保留按时间和大小有界，协议显式区分已确认未启动、已接受、正文已裁剪、已超保留窗、未知。正文缺失不推进消费 cursor；保留已提交历史，标明缺口并结算或报告未确认，不将已删除日志当作未启动。等待提问持久记录原 `questionId`、`turnId` 和答案幂等回执，进程退出后失效。
 - 默认消息附件只给受管路径或引用；按 §7.6 处理有效 Temp 和正式附件，不自动追加原生图片输入。
 
@@ -445,7 +445,7 @@ ComfyUI H3 等插件通过 `PluginPromptTasks` 调用 Agent 改写提示词。�
 ### 7.3 执行句柄
 
 - Daemon 为每次执行签发 256 位随机执行句柄，通过环境变量 `KK_IPC_ADDR`（本机回环地址）与 `KK_EXECUTION_HANDLE` 注入子进程，并把 `kk-cli` 所在目录加到 `PATH` 最前。
-- 句柄不可变绑定 `executionId/turnId` 与允许的操作；Builtin `shell` 限一次 tool invocation，Local 限本回合受管进程。逻辑终态、撤权与放弃等待均使其失效，旧 bearer 不能延续为新执行身份，即使对应原生历史能恢复。
+- 句柄不可变绑定 `executionId/turnId` 与允许的操作；Builtin `shell` 限一次 tool invocation，Local 限本回合受管进程；两者冻结同一组执行期操作（§7.4 全部子命令）。逻辑终态、撤权与放弃等待均使其失效，旧 bearer 不能延续为新执行身份，即使对应原生历史能恢复。
 - Daemon 仅在执行活跃且授权有效时接受本机调用；转发时附执行身份，不转发 bearer。Studio 由执行记录解析 Actor、空间、会话与 Environment，再按 §4.2 验具体操作。普通终端、IDE 终端等无有效句柄的调用被拒；不承诺隔离同 OS 账号下的恶意进程。
 - 运行时若通过 login shell 重排 `PATH`，按实测使用 PATH 或在 `<system-reminder>` 中给出绝对路径。
 
@@ -474,17 +474,17 @@ ComfyUI H3 等插件通过 `PluginPromptTasks` 调用 Agent 改写提示词。�
 
 宿主 MCP：Environment 所有者在 `daemon_config.mcpServers` 配置 stdio 或 HTTP server。Studio 保管秘密并经受保护通道下发，只写更新（`SecretUpdate`）；普通读取、导出和诊断均剔除秘密。Daemon 用官方 Go MCP SDK 建立并复用连接，Studio 不连接 MCP server。配置换代后旧连接只服务已在途的请求，到达期限、停止或退出时结算并释放。
 
-Plugin：插件以 `PluginTool`（名称、说明、输入 Schema、执行函数）声明工具。`kk-cli plugin call` 经 Daemon 转到 Studio；按 `(ownerUserId,pluginId)` 为 Actor 按需租用有界实例，刷新、回调、在途任务与恢复还匹配配置代次。Canvas Function Run 用同一所有权规则，并保留 Canvas 自身的资源引用。文件参数由 `kk-cli` 上传经核验的原件，传操作范围内的 Blob 引用；消费前由上传者/操作持有，确定失败释放，结果未知短期保留并按原操作对账。正式会话结果由 Session retain 后按需物化到 Temp。BuiltinAgent 与 LocalAgent 都只通过 `kk-cli plugin` 使用插件工具；BuiltinAgent 需启用 `shell`。
+Plugin：插件以 `PluginTool`（名称、说明、输入 Schema、执行函数）声明工具。`kk-cli plugin call` 经 Daemon 转到 Studio；按 `(ownerUserId,pluginId)` 为 Actor 按需租用有界实例，刷新、回调、在途任务与恢复还匹配配置代次。Canvas Function Run 用同一所有权规则，并保留 Canvas 自身的资源引用；外部提交结果未知时 Run 保持 `UNKNOWN`，由成员核查后收敛，不重复提交。文件参数由 `kk-cli` 上传经核验的原件，传操作范围内的 Blob 引用；消费前由上传者/操作持有，确定失败释放，结果未知短期保留并按原操作对账。正式会话结果由 Session retain 后按需物化到 Temp。BuiltinAgent 与 LocalAgent 都只通过 `kk-cli plugin` 使用插件工具；BuiltinAgent 需启用 `shell`。
 
 ### 7.6 Temp、正式附件与模型图片
 
-**默认用户附件。** 图片和其它文件均由浏览器经 `file` 通道将原字节传到所选 Environment 的 `<cwd>/.kk-studio/temp/...`，中转不改变目的地。Daemon 先写 `.part`，按实际字节校验大小、SHA-256 和适用的媒体限制后原子发布，返回可对账的上传回执。浏览器不可信：回执由受信宿主发布并登记授权，绑定上传者、目标空间/会话放置、Environment/cwd 和受管条目（新建会话时绑定创建请求）；发送事务复核并消费该回执，不接收浏览器自报路径或 Blob ID 作为持有证明。相同发送重放只返回既有结果。消息默认只附受管路径/引用，不自动入 S3，也不因附图自动喂给模型。读取需要当前环境权限和有效条目；过期、被清理或宿主离线不保证历史下载。
+**默认用户附件。** 图片和其它文件均由浏览器经 `file` 通道将原字节传到所选 Environment 的 `<cwd>/.kk-studio/temp/...`，中转不改变目的地。Daemon 先写 `.part`，按实际字节校验大小、SHA-256 和适用的媒体限制后原子发布，返回可对账的上传回执。浏览器不可信：回执由受信宿主发布并登记授权，绑定上传者、目标空间/会话放置、Environment/cwd 和受管条目（新建会话时绑定创建摘要 SHA-256(Actor ‖ 空间 ‖ 创建请求 `Idempotency-Key`)，由 Studio 计算）；发送事务复核并消费该回执，不接收浏览器自报路径或 Blob ID 作为持有证明。相同发送重放只返回既有结果。消息默认只附受管路径/引用，不自动入 S3，也不因附图自动喂给模型。读取需要当前环境权限和有效条目；过期、被清理或宿主离线不保证历史下载。
 
 **正式附件与实际持有。** 显式“保存到会话”或确有持有关系的产品正式附件才归档未缩放的原件（`blobs/<blobId>/original`）；可从仍有效且有权访问的 Temp 归档，不改变先传 Temp 的默认路径。正式会话附件用 `session_blob_ref` 持有，持有效会话授权可独立于 Daemon 在线状态下载。Canvas、Plugin 和模型实际需要持有的资源继续使用有明确持有关系的 Blob；只有最后一个持有释放后才异步清理。需要宿主使用正式资源时，按有效持有引用授权物化副本；不能以 Temp 引用去偷取对象存储中的同内容，也不因 Temp 丢失而自动重取过期文件。
 
 **去重不授予权利。** 正式归档和新 Blob 上传必须由受信端收到并验证实际字节后才能物理去重、建立持有关系；只有能够核验本人当前持有边、且本次操作有权复用时才允许免传。全局 SHA-256、Blob ID、命中结果与曾经的空间权限都不是授权。共享会话附件按其授权引用下载，不自动成为个人资产。两位隔离用户不能凭同摘要/大小取得对方引用，各自真实提交相同字节仍只落一份对象；这是 §10 所列 2a 的独立硬门槛。
 
-**图片档位。** Studio 在冻结每次 Builtin 模型调用时读取系统设置 `storageMedia.imageTier`，将档位写入模型请求和对应的 `TURN_START`。Builtin `read` 显式读宿主图片时向 Daemon 传递同一档位 `720P`、`1080P`（默认）或 `ORIGINAL`；缩放副本只在 Daemon 生成，`ORIGINAL` 不缩放，不改宿主原件和正式下载的字节。浏览器不预缩。Local 原生 `read` 由 runtime 自己处理，Studio 不统一控制档位。
+**图片档位。** Studio 在冻结每次 Builtin 模型调用时读取系统设置 `storageMedia.imageTier`，将档位写入模型请求和对应的 `TURN_START`。Builtin `read` 显式读宿主图片时向 Daemon 传递同一档位 `720P`、`1080P`（默认）或 `ORIGINAL`；缩放副本只在 Daemon 生成，`ORIGINAL` 不缩放，不改宿主原件和正式下载的字节。Harness 的能力调用一律携带所属回合冻结的档位，非 Harness 的直接调用使用当前系统档位；`fs.read` 缺档位或档位非法即失败。浏览器不预缩。Local 原生 `read` 由 runtime 自己处理，Studio 不统一控制档位。
 
 **Temp 管理。** 导出、交接历史、MCP 与 Plugin 物化、大段命令输出同样用受管条目；位置在 `cwd` 下，供宿主工具或原生 CLI 按其工作区规则读取。Daemon 按发布时刻计 72 小时，每 30 分钟清理；每张 Environment 合计 2 GiB，计入 `.part` 和在途预留。只在无占用条目中先清过期、再按最早发布清理；活跃读/写和执行持有的条目即使过期也不抢删，到期后不接受新的普通读取租约；空间仍不足则拒绝写入。Daemon 按清单只处理自己创建、仍在对应 `cwd` 下的条目，不跟随越界链接、不清扫整个 `cwd`。首次创建目录时可独占创建 `.gitignore`（内容为 `*`），绝不覆盖用户已有文件；只读目录明确报不可写。归档后 Temp 仍走原有到期/占用规则。
 
@@ -549,7 +549,7 @@ Daemon 参与的连接固定使用 `Noise_IK_25519_ChaChaPoly_SHA256`。Client �
 
 - 中转最多经过一次节点间转发：发起端所在节点 → 对端所在节点 → 对端。
 - 公网端点与节点间内部端点分开。内部端点只查本机连接表，并校验 HMAC 签名中的 `targetNodeId` 等于本节点；目标不在本机时返回 `409 NOT_OWNER`，不再转发。
-- Daemon 不为其他 Daemon 转发。仅对确认尚未受理的 OPEN 因节点漂移重新定位一次；WebRTC 信令失败可回落中转，已受理的 `file/exec` 切线按原操作 ID 查状态，不自动重发命令或发布。
+- Daemon 不为其他 Daemon 转发。票据绑定目标路由代次，代次变化后旧票据失效；仅对确认尚未受理的 OPEN 因节点漂移重新定位一次（Studio 返回 `TARGET_RELOCATED`，客户端重签一次）；WebRTC 信令失败可回落中转，已受理的 `file/exec` 切线按原操作 ID 查状态，不自动重发命令或发布。
 
 ### 8.5 部署模式
 
@@ -565,7 +565,7 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 
 浏览器 → Studio 同源网关 `/ide/<environmentId>/<viewId>/...` → Daemon 所在节点 → `MuxStream(ide)` → Daemon → 本机 code-server。保留网关认证、bootstrap 票据与 Cookie；所有部署模式使用这一个 HTTP/WS 数据面。授权除视图外须实时验证环境使用资格（§4.2、§5.5）。
 
-持有环境路由的一端按用户＋view 原子裁决活动文档连接及 `binding epoch`；请求和在途流必须属于当前绑定，旧 epoch 不可接管。当前物理连接可以恢复自身窗口并生成新 epoch；刷新换连接只在旧绑定已权威释放或失效后重新绑定；复制、重叠刷新或恢复遇冲突时创建新视图身份或明确等待，不能凭旧标签沉默接管。Web Locks、BroadcastChannel 仅加速提示，不裁决互斥。前端权限复核期间只遮罩并禁止交互，不因切标签卸载 iframe；确定失权后卸载，保护流到期未获确认即停。
+持有环境路由的一端按用户＋view 原子裁决活动文档连接及 `binding epoch`；请求和在途流必须属于当前绑定，旧 epoch 不可接管。当前物理连接凭精确的旧 epoch 恢复自身窗口并生成新 epoch；其他连接在原授权有效期内收到 409 `VIEW_IN_USE`。刷新换连接只在旧绑定已权威释放或失效后重新绑定；复制、重叠刷新或恢复遇冲突时创建新视图身份或明确等待，不能凭旧标签沉默接管。Web Locks、BroadcastChannel 仅加速提示，不裁决互斥。前端权限复核期间只遮罩并禁止交互，不因切标签卸载 iframe；确定失权后卸载，保护流到期未获确认即停。受管视图租约到期回收后，未保存的草稿留在宿主，由宿主操作者用 `kk-cli ide-recovery export` 取回，不自动回放到新视图。
 
 ### 8.7 订阅
 
@@ -613,7 +613,7 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 | `system_setting` | 新增 `mux_static_key`（不经设置 API 读写）；新增设置项 `mux.stunUrls`：默认 Cloudflare 公共 STUN，空列表表示不使用公网 STUN；只在建立或重建 WebRTC 连接时读取，不打断健康连接 |
 | `plugin_*` | 加入 `owner_user_id`，主键扩展为 `(owner_user_id, plugin_id)`（认证尝试同理） |
 | `harness_thread_command` | 新增 `submitted_by`，记录命令意图、目标身份与接受回执；命令类型删除 `SET_ENVIRONMENT` |
-| `storage_upload` 与 `storage_blob` | 按类型区分 Temp 回执与正式 Blob 上传；Temp 绑定上传者、目标范围、受管条目标识和期限，无 `blob_id`，在发送接受事务消费。正式上传只有经内容校验或当前有效持有证明才进 READY。Blob 保持按摘要/大小去重，不存储 ZIP 归档索引，不增加 Blob 全局 owner |
+| `storage_upload` 与 `storage_blob` | 按类型区分 Temp 回执与正式 Blob 上传；Temp 绑定上传者、目标范围、受管条目标识和期限，无 `blob_id`，在发送接受事务消费；新建会话的回执以 `create_request_hash` 保存创建绑定摘要（§7.6），不同于 `chat_space_item` 的完整创建请求摘要。正式上传只有经内容校验或当前有效持有证明才进 READY。Blob 保持按摘要/大小去重，不存储 ZIP 归档索引，不增加 Blob 全局 owner |
 | `storage_image_model_view` | 保留为实际持有的正式模型图片资源记录；派生键仅支持 `720P`、`1080P`，`ORIGINAL` 复用原件；Temp 宿主 `read` 不通过此表自动归档 |
 | `canvas_function_run` | `actor_user_id` 非空并引用 `studio_user`，从已接受的操作确定 |
 | `chat_space` | `id`、`title`、`default_for_user_id`（唯一，引用 `studio_user`）、`archived_at`、`version`、`tree_version`；默认空间不能归档 |
@@ -625,7 +625,7 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 | `chat_space_schedule` | 创建者 `owner_user_id` 引用 `studio_user`，不引用成员行以保留移除后的暂停任务。`NEW_SESSION` 必填 Environment/cwd 与 Agent，不含源 Session/Thread，可指定同空间分组（不指定为根）；`CONTINUE`/`BRANCH` 必填 Session/Thread 与 Agent，使用源会话绑定，不另指定 Environment/cwd 或分组。Environment 与 Agent 各引用资产 ID；`(chat_space_id, group_id)` 引用分组，`(chat_space_id, harness_session_id)` 引用会话放置，`(harness_session_id, thread_id)` 引用 `harness_thread(session_id, id)`；业务准入验执行根与实时授权。启用项按创建者及所依赖资产/空间可定位并暂停 |
 | `local_thread_binding` | `thread_id` 主键且外键随 Thread 删除，8 个复用因子、`native_session_id`、`last_context_hash` |
 | `local_turn_execution` | `id` 为稳定 `turnId`；`(thread_id, turn_start_entry_id)` 复合唯一；用 `session_id` 与 Thread ID、Entry ID 分别复合引用 `harness_thread(session_id, id)`、`harness_entry(session_id, id)`，确保起止 Entry 同 Session；冻结计划、原宿主/路由代次、原生会话 ID、stream epoch、event cursor 与逻辑终态分列记录，对应 `durable_work('LOCAL_TURN', id)` |
-| `harness_execution_exit` | 保持按具体 `execution_id` 记账，Local 回合的受管范围与其后台/跨环境子操作分别挂账；退出回执、未启动证明与放弃等待分开，不以 Work 或 TURN_END 替代 |
+| `harness_execution_exit` | 按具体 `execution_id` 记账并以 `turn_start_entry_id` 关联所属回合；种类为 `DRIVER`、`TOOL`、`LOCAL_TURN`、`REMOTE`，跨环境操作以 `REMOTE` 挂在发起执行（Builtin `shell` 的 `TOOL` 或 Local 的 `LOCAL_TURN`）下；退出回执、未启动证明与放弃等待（`abandoned_at`）分开；撤权审计独立记 `access_revoked_at` 与 `reason = ACCESS_REVOKED`，不改变退出证据状态；不以 Work 或 TURN_END 替代 |
 
 根级分组和内容都以 `NULL` 表示父级，各自唯一排序。目录渲染同级先列分组，再列会话与 Canvas；各段独立排序，不将两张表的唯一约束误当作跨表混排约束。
 
