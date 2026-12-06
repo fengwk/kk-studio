@@ -19,15 +19,14 @@ import { listChatSpaceAgents, listChatSpaceEnvironments, listChatSpaceMembers } 
 
 type Target = ChatSpaceScheduleTargetDTO
 type Schedule = ChatSpaceScheduleDTO
-type ScheduleTrigger = ScheduleTriggerDTO & { catchUpMinutes?: number | null }
-type Draft = Omit<ChatSpaceScheduleDraftDTO, 'trigger'> & { trigger: ScheduleTrigger }
+type Draft = ChatSpaceScheduleDraftDTO
 const scheduleKey = (spaceId: string) => [...workspaceKeys.space(spaceId), 'schedules']
 const today = () => {
   const date = new Date()
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-function repeatTrigger(frequency: NonNullable<ScheduleTriggerDTO['frequency']>, catchUpMinutes = 10): ScheduleTrigger {
+function repeatTrigger(frequency: NonNullable<ScheduleTriggerDTO['frequency']>, catchUpMinutes = 10): ScheduleTriggerDTO {
   if (frequency === 'HOURLY') return { type: 'REPEAT', frequency, minute: 0, catchUpMinutes }
   if (frequency === 'CRON') return { type: 'REPEAT', frequency, cron: '0 * * * *', catchUpMinutes }
   return { type: 'REPEAT', frequency, time: '09:00', catchUpMinutes, ...(frequency === 'WEEKLY' ? { weekday: 'MONDAY' } : {}) }
@@ -142,7 +141,7 @@ function ScheduleEditor({ draft, edit, loading, unavailable, agents, ownAgentIds
   const { t } = useI18n()
   const target = draft.target
   const trigger = draft.trigger
-  const triggerChange = (next: ScheduleTrigger) => onChange({ trigger: next })
+  const triggerChange = (next: ScheduleTriggerDTO) => onChange({ trigger: next })
   return <form className="workspace-space-fields" onSubmit={event => { event.preventDefault(); onSave() }}>
     <label>{t('workspace.scheduleTitle')}</label><TextInput aria-label={t('workspace.scheduleTitle')} value={draft.title} onChange={event => onChange({ title: event.target.value })} />
     <label>{t('workspace.scheduleMessage')}</label><TextInput aria-label={t('workspace.scheduleMessage')} value={draft.message} onChange={event => onChange({ message: event.target.value })} />
@@ -219,7 +218,7 @@ function ScheduleRow({ item, isCreator, isSpaceOwner, busy, onEdit, onToggle, on
   </article>
 }
 
-function formatTrigger(trigger: ScheduleTrigger) {
+function formatTrigger(trigger: ScheduleTriggerDTO) {
   if (trigger.type === 'ONCE') return `${trigger.localDate ?? ''} ${trigger.time ?? ''}`
   switch (trigger.frequency) {
     case 'DAILY': return `Daily ${trigger.time ?? ''}`

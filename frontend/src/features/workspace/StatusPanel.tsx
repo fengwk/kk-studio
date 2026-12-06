@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import type { InteractionDTO } from '@/shared/api/generated/contracts'
 import { request } from '@/shared/api/client'
+import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
+import { formatBackendDate } from '@/shared/lib/date-format'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { InteractionCardBody } from '@/features/thread/runtime/interactions/InteractionCardBody'
 import { InteractionOwnerSource } from '@/features/thread/runtime/interactions/InteractionOwnerSource'
@@ -9,25 +10,12 @@ import { useInteractionsController } from '@/features/thread/runtime/interaction
 import { interactionActionId, interactionIdentity } from '@/shared/lib/interactions'
 import './status-panel.css'
 
-type ActorThread = {
-  threadId: string
-  sessionId: string
-  name: string
-  headEntryId: string
-  status: 'RUNNING' | 'FAILED' | 'COMPLETED'
-  currentActorId: string | null
-  version: number
-  updatedAt: string
-}
-
-const statusRequest = request as unknown as (route: string, args: Record<string, never>) => Promise<ActorThread[]>
-
 /** Workspace Status view. Parent owns navigation and supplies the pane-opening callback. */
 export function StatusPanel({ onOpenThread }: { onOpenThread: (threadId: string, sessionId: string) => void }) {
   const { t } = useI18n()
   const threads = useQuery({
     queryKey: ['workspace', 'actor-threads'],
-    queryFn: () => statusRequest('GET /api/harness/actor-threads', {}),
+    queryFn: () => request('GET /api/harness/actor-threads', {}),
   })
   const interactions = useInteractionsController(null, 100)
   const actionable = interactions.items.filter(item => item.type !== 'ENVIRONMENT_WAIT')
@@ -59,7 +47,7 @@ export function StatusPanel({ onOpenThread }: { onOpenThread: (threadId: string,
 
 function StatusGroup({ title, rows, onOpen }: {
   title: string
-  rows: ActorThread[]
+  rows: HarnessActorThreadDTO[]
   onOpen: (threadId: string, sessionId: string) => void
 }) {
   return <section className="workspace-status-section"><h2>{title}</h2>
@@ -68,12 +56,12 @@ function StatusGroup({ title, rows, onOpen }: {
 }
 
 function ThreadRow({ thread, onOpen }: {
-  thread: ActorThread
+  thread: HarnessActorThreadDTO
   onOpen: (threadId: string, sessionId: string) => void
 }) {
   return <button className="workspace-status-thread" type="button" onClick={() => onOpen(thread.threadId, thread.sessionId)}>
     <span>{thread.name}</span>
-    <time dateTime={thread.updatedAt}>{new Date(thread.updatedAt).toLocaleString()}</time>
+    <time dateTime={new Date(thread.updatedAt).toISOString()}>{formatBackendDate(thread.updatedAt)}</time>
   </button>
 }
 

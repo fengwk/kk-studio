@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { act, cleanup, render, waitFor } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/shared/app-events'
@@ -9,20 +9,26 @@ import { useWorkspaceRealtime } from './useWorkspaceRealtime'
 import { workspaceTreeQuery } from './workspace-tree-query'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const resource = { kind: 'chat-space', id: id(1) } as const
-const treeKey = workspaceKeys.tree(resource.id)
-const flatTree: ChatSpaceTreeDTO = { treeVersion: '10', groups: [{ id: id(2), parentId: null, name: 'Root', position: 0 }], items: [] }
+const spaceId = id(1)
+const treeResource = { kind: 'chat-space-tree', id: spaceId } as const
+const chatSpaceResource = { kind: 'chat-space', id: spaceId } as const
+const treeKey = workspaceKeys.tree(spaceId)
+const baseline: ChatSpaceTreeDTO = {
+  treeVersion: '10',
+  groups: [{ id: id(2), parentId: null, name: 'Root', position: 0 }],
+  items: [],
+}
 const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 
 function setup(onAccessLost = vi.fn()) {
   const channels = new FakeApplicationEventChannelHarness()
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const fetchMock = vi.fn(async () => response(flatTree))
+  const fetchMock = vi.fn(async () => response(baseline))
   vi.stubGlobal('fetch', fetchMock)
   function Workspace() {
-    useWorkspaceRealtime(resource.id, onAccessLost)
-    useQuery(workspaceTreeQuery(query, resource.id))
-    return null
+    useWorkspaceRealtime(spaceId, onAccessLost)
+    const tree = useQuery(workspaceTreeQuery(spaceId))
+    return <div>{tree.data?.groups[0]?.name}</div>
   }
   render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={channels.factory}><Workspace /></ApplicationEventProvider></QueryClientProvider>)
   return { channels, fetchMock, onAccessLost, query }
@@ -33,27 +39,59 @@ function connect(channels: FakeApplicationEventChannelHarness) {
   act(() => {
     socket.open()
     socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
-    expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource }])
-    socket.emitServer({ type: 'subscribed', resource, cursor: '0' })
+    expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: chatSpaceResource })
+    expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: treeResource })
+    socket.emitServer({ type: 'subscribed', resource: chatSpaceResource, cursor: '0' })
+    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '10' })
+    socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '10', data: baseline })
   })
   return socket
 }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+function emitDelta(socket: ReturnType<FakeApplicationEventChannelHarness['openLatest']>, cursor: string, fromCursor: string, name: string) {
+  socket.emitRawServer(JSON.stringify({
+    type: 'event', resource: treeResource, name: 'delta', cursor,
+    data: { fromCursor, groups: [{ ...baseline.groups[0]!, name }], items: [], removedGroupIds: [], removedItemIds: [] },
+  }))
+}
 
-it('subscribes to ChatSpace and refreshes its directory on changed', async () => {
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+it('keeps a one-minute idle directory on its baseline and applies deltas without tree GETs', async () => {
+  vi.useFakeTimers()
   const { channels, fetchMock, query } = setup()
-  await waitFor(() => expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)?.groups[0]?.name).toBe('Root'))
   const socket = connect(channels)
-  fetchMock.mockResolvedValueOnce(response({ ...flatTree, treeVersion: '11', groups: [{ ...flatTree.groups[0]!, name: 'Renamed' }] }))
-  act(() => socket.emitServer({ type: 'event', resource, name: 'changed', data: {} }))
-  await waitFor(() => expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)?.groups[0]?.name).toBe('Renamed'))
-  expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2)
+  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(baseline)
+  expect(fetchMock).not.toHaveBeenCalled()
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+  expect(fetchMock).not.toHaveBeenCalled()
+
+  act(() => emitDelta(socket, '11', '10', 'Renamed'))
+  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual({
+    ...baseline, treeVersion: '11', groups: [{ ...baseline.groups[0]!, name: 'Renamed' }],
+  })
+  expect(fetchMock).not.toHaveBeenCalled()
 })
 
-it('reports lost membership on a per-space resource error', async () => {
-  const { channels, onAccessLost } = setup()
+it('restarts from a cursorless subscription when a delta does not continue the local cursor', () => {
+  const { channels, fetchMock } = setup()
   const socket = connect(channels)
-  act(() => socket.emitServer({ type: 'error', resource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' }))
+  act(() => emitDelta(socket, '12', '8', 'Must not apply'))
+  expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: treeResource })
+  const subscriptions = socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree')
+  expect(subscriptions).toHaveLength(2)
+  expect(subscriptions.at(-1)).toEqual({ type: 'subscribe', resource: treeResource })
+  expect(fetchMock).not.toHaveBeenCalled()
+})
+
+it('reports lost membership on a per-space resource error', () => {
+  const { channels, onAccessLost } = setup()
+  const socket = channels.latest!
+  act(() => {
+    socket.open()
+    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'error', resource: chatSpaceResource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' })
+  })
   expect(onAccessLost).toHaveBeenCalledOnce()
 })

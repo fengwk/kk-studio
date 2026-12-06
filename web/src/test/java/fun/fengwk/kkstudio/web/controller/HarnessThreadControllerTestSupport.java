@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugServi
 import fun.fengwk.kkstudio.platform.harness.http.HarnessModelRequestDebugController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
@@ -79,6 +80,7 @@ abstract class HarnessThreadControllerTestSupport {
                 runtime,
                 usageCostProjectionService,
                 new EnvironmentWaitProjectionService(runtime, environmentService),
+                mock(HarnessThreadTreeActorQuery.class),
                 visibility,
                 turnAuthorization,
                 transactionManager),

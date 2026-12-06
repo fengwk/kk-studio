@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.events;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscription;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
@@ -29,8 +30,9 @@ import java.util.function.IntSupplier;
  *
  * <p>每个资源只有一组共享上游：Thread 使用快照失效订阅 + realtime source，Canvas 使用 version source，Chat Space
  * 使用按空间失效源，Chat Spaces 使用按用户隔离的失效源，Interactions 和 Environments 使用全局失效源，Tree 使用按执行根的失效
- * source。首个本地订阅建立上游，最后一个释放时关闭；重复订阅幂等由传输层保证。订阅原子返回建立瞬间的 durable cursor 作为 {@code subscribed} ack
- * 游标（全局提示型资源固定为 0，无持久游标的 Tree 资源同样为 0）。
+ * source。首个本地订阅建立上游，最后一个释放时关闭；重复订阅幂等由传输层保证。Hub 游标为 Canvas 与 Thread 等共享上游提供建立瞬间的 durable cursor；
+ * actor-scoped thread-tree / ChatSpace tree 的 cursor 由 WebSocket 层在 hint 注册后读取权威投影并返回。全局与普通提示型资源的
+ * ACK cursor 固定为 0。
  *
  * <p>同一资源的状态（上游句柄、订阅者集合、early 缓冲）由 {@link ApplicationEventResourceState} 的监视器串行化；map
  * 只做「生命周期围栏内创建/获取」与「状态锁内的 identity 条件删除」。{@link #lifecycleFence} 只把「{@link #closed} 边界」与「向 map
@@ -49,6 +51,7 @@ final class ApplicationEventHub implements AutoCloseable {
     CANVAS,
     THREAD_TREE,
     CHAT_SPACE,
+    CHAT_SPACE_TREE,
     CHAT_SPACES,
     INTERACTIONS,
     ENVIRONMENTS
@@ -69,7 +72,8 @@ final class ApplicationEventHub implements AutoCloseable {
       return kind == ResourceKind.THREAD
           || kind == ResourceKind.CANVAS
           || kind == ResourceKind.THREAD_TREE
-          || kind == ResourceKind.CHAT_SPACE;
+          || kind == ResourceKind.CHAT_SPACE
+          || kind == ResourceKind.CHAT_SPACE_TREE;
     }
   }
 
@@ -80,10 +84,17 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.ThreadSnapshotFailed,
           Signal.Realtime,
           Signal.ThreadTreeSnapshot,
+          Signal.ThreadTreeDelta,
+          Signal.ThreadTreeChanged,
+          Signal.ThreadTreeRefreshRequested,
           Signal.ThreadTreeSnapshotFailed,
           Signal.InteractionsChanged,
           Signal.EnvironmentChanged,
           Signal.ChatSpaceChanged,
+          Signal.ChatSpaceTreeSnapshot,
+          Signal.ChatSpaceTreeSnapshotFailed,
+          Signal.ChatSpaceTreeDelta,
+          Signal.ChatSpaceTreeChanged,
           Signal.ChatSpacesChanged,
           Signal.Resync {
     record Version(String version) implements Signal {}
@@ -94,12 +105,19 @@ final class ApplicationEventHub implements AutoCloseable {
 
     record Realtime(RealtimeEvent event) implements Signal {}
 
-    /** 小体积完整权威树快照；不附加 Thread.version 游标。 */
-    record ThreadTreeSnapshot(List<HarnessThreadTreeNodeDTO> nodes) implements Signal {
+    /** Actor-visible canonical execution-tree snapshot with its opaque content cursor. */
+    record ThreadTreeSnapshot(String cursor, List<HarnessThreadTreeNodeDTO> nodes)
+        implements Signal {
       public ThreadTreeSnapshot {
         nodes = List.copyOf(nodes);
       }
     }
+
+    record ThreadTreeDelta(ThreadTreeEventPublisher.Delta delta) implements Signal {}
+
+    record ThreadTreeChanged() implements Signal {}
+
+    record ThreadTreeRefreshRequested() implements Signal {}
 
     /** 执行树权威快照生成或投递失败；保留客户端旧缓存，不触发自动 resync。 */
     record ThreadTreeSnapshotFailed() implements Signal {}
@@ -115,6 +133,14 @@ final class ApplicationEventHub implements AutoCloseable {
     record EnvironmentChanged() implements Signal {}
 
     record ChatSpaceChanged() implements Signal {}
+
+    record ChatSpaceTreeSnapshot(ChatSpaceTreeDTO snapshot) implements Signal {}
+
+    record ChatSpaceTreeSnapshotFailed() implements Signal {}
+
+    record ChatSpaceTreeDelta(ChatSpaceTreeEventPublisher.Delta delta) implements Signal {}
+
+    record ChatSpaceTreeChanged() implements Signal {}
 
     record ChatSpacesChanged() implements Signal {}
 
@@ -147,7 +173,6 @@ final class ApplicationEventHub implements AutoCloseable {
   private final CanvasVersionEventSource canvasVersionSource;
   private final NotificationInvalidationSource environmentChangeSource;
   private final IntSupplier maxBufferedSignals;
-  private final ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher;
   private final ThreadSnapshotPublisher threadSnapshotPublisher;
   private final Consumer<UUID> threadValidator;
   private final Consumer<UUID> threadTreeValidator;
@@ -171,8 +196,7 @@ final class ApplicationEventHub implements AutoCloseable {
       RealtimeSubscriptionService realtimeSubscriptions,
       CanvasVersionEventSource canvasVersionSource,
       NotificationInvalidationSource environmentChangeSource,
-      IntSupplier maxBufferedSignals,
-      ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher) {
+      IntSupplier maxBufferedSignals) {
     this(
         harnessChanges,
         realtimeSource,
@@ -180,7 +204,6 @@ final class ApplicationEventHub implements AutoCloseable {
         canvasVersionSource,
         environmentChangeSource,
         maxBufferedSignals,
-        threadTreeSnapshotPublisher,
         null);
   }
 
@@ -191,7 +214,6 @@ final class ApplicationEventHub implements AutoCloseable {
       CanvasVersionEventSource canvasVersionSource,
       NotificationInvalidationSource environmentChangeSource,
       IntSupplier maxBufferedSignals,
-      ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher,
       ThreadSnapshotPublisher threadSnapshotPublisher) {
     this(
         harnessChanges,
@@ -200,7 +222,6 @@ final class ApplicationEventHub implements AutoCloseable {
         canvasVersionSource,
         environmentChangeSource,
         maxBufferedSignals,
-        threadTreeSnapshotPublisher,
         threadSnapshotPublisher,
         null,
         null);
@@ -213,7 +234,6 @@ final class ApplicationEventHub implements AutoCloseable {
       CanvasVersionEventSource canvasVersionSource,
       NotificationInvalidationSource environmentChangeSource,
       IntSupplier maxBufferedSignals,
-      ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher,
       ThreadSnapshotPublisher threadSnapshotPublisher,
       Consumer<UUID> threadValidator,
       Consumer<UUID> threadTreeValidator) {
@@ -224,7 +244,6 @@ final class ApplicationEventHub implements AutoCloseable {
         canvasVersionSource,
         environmentChangeSource,
         maxBufferedSignals,
-        threadTreeSnapshotPublisher,
         threadSnapshotPublisher,
         threadValidator,
         threadTreeValidator,
@@ -238,7 +257,6 @@ final class ApplicationEventHub implements AutoCloseable {
       CanvasVersionEventSource canvasVersionSource,
       NotificationInvalidationSource environmentChangeSource,
       IntSupplier maxBufferedSignals,
-      ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher,
       ThreadSnapshotPublisher threadSnapshotPublisher,
       Consumer<UUID> threadValidator,
       Consumer<UUID> threadTreeValidator,
@@ -250,7 +268,6 @@ final class ApplicationEventHub implements AutoCloseable {
         canvasVersionSource,
         environmentChangeSource,
         maxBufferedSignals,
-        threadTreeSnapshotPublisher,
         threadSnapshotPublisher,
         threadValidator,
         threadTreeValidator,
@@ -265,7 +282,6 @@ final class ApplicationEventHub implements AutoCloseable {
       CanvasVersionEventSource canvasVersionSource,
       NotificationInvalidationSource environmentChangeSource,
       IntSupplier maxBufferedSignals,
-      ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher,
       ThreadSnapshotPublisher threadSnapshotPublisher,
       Consumer<UUID> threadValidator,
       Consumer<UUID> threadTreeValidator,
@@ -281,8 +297,6 @@ final class ApplicationEventHub implements AutoCloseable {
     this.environmentChangeSource =
         Objects.requireNonNull(environmentChangeSource, "environmentChangeSource");
     this.maxBufferedSignals = Objects.requireNonNull(maxBufferedSignals, "maxBufferedSignals");
-    this.threadTreeSnapshotPublisher =
-        Objects.requireNonNull(threadTreeSnapshotPublisher, "threadTreeSnapshotPublisher");
     this.threadSnapshotPublisher = threadSnapshotPublisher;
     this.threadValidator = threadValidator;
     this.threadTreeValidator = threadTreeValidator;
@@ -326,7 +340,6 @@ final class ApplicationEventHub implements AutoCloseable {
                     existing != null ? existing : new ApplicationEventResourceState(key));
       }
       ApplicationEventLocalSubscription subscription;
-      ThreadTreeSnapshotPublisher.Handle snapshotHandle;
       ThreadSnapshotPublisher.Handle[] threadHandle = new ThreadSnapshotPublisher.Handle[1];
       synchronized (state) {
         if (state.retired) {
@@ -375,11 +388,6 @@ final class ApplicationEventHub implements AutoCloseable {
         }
         state.early.clear();
         state.earlyCollapsed = false;
-        snapshotHandle = state.threadTreeSnapshotHandle;
-      }
-      // 每个本地 thread-tree listener 都需首帧；同 root 的 publisher 会合并并只 fan-out 一份快照。
-      if (snapshotHandle != null) {
-        snapshotHandle.request(true);
       }
       return subscription;
     }
@@ -410,6 +418,8 @@ final class ApplicationEventHub implements AutoCloseable {
     Signal signal;
     if (resource.kind() == ResourceKind.CHAT_SPACE) {
       signal = new Signal.ChatSpaceChanged();
+    } else if (resource.kind() == ResourceKind.CHAT_SPACE_TREE) {
+      signal = new Signal.ChatSpaceTreeChanged();
     } else if (resource.kind() == ResourceKind.CHAT_SPACES) {
       signal = new Signal.ChatSpacesChanged();
     } else {
@@ -436,14 +446,12 @@ final class ApplicationEventHub implements AutoCloseable {
     if (state == null) {
       return false;
     }
-    ThreadTreeSnapshotPublisher.Handle handle;
     synchronized (state) {
       if (state.retired || state.subscribers.isEmpty()) {
         return false;
       }
-      handle = state.threadTreeSnapshotHandle;
     }
-    handle.request(true);
+    fanout(state, new Signal.ThreadTreeRefreshRequested());
     return true;
   }
 
@@ -502,12 +510,6 @@ final class ApplicationEventHub implements AutoCloseable {
         state.cursor = version.cursor();
       }
       case THREAD_TREE -> {
-        // The source may deliver an invalidation synchronously during subscribe.
-        state.threadTreeSnapshotHandle =
-            threadTreeSnapshotPublisher.subscribe(
-                state.key.id(),
-                nodes -> fanout(state, new Signal.ThreadTreeSnapshot(nodes)),
-                () -> fanout(state, new Signal.ThreadTreeSnapshotFailed()));
         HarnessChangeSubscription subscription =
             harnessChanges
                 .executionTree()
@@ -517,6 +519,9 @@ final class ApplicationEventHub implements AutoCloseable {
       case CHAT_SPACE -> state.invalidationRelease =
           chatSpaceNotifications.subscribeSpace(
               state.key.id(), event -> fanout(state, chatSpaceSignal(event, false)));
+      case CHAT_SPACE_TREE -> state.invalidationRelease =
+          chatSpaceNotifications.subscribeSpace(
+              state.key.id(), event -> fanout(state, chatSpaceTreeSignal(event)));
       case CHAT_SPACES -> state.invalidationRelease =
           chatSpaceNotifications.subscribeLists(
               event -> fanout(state, chatSpaceSignal(event, true)));
@@ -546,6 +551,13 @@ final class ApplicationEventHub implements AutoCloseable {
     }
   }
 
+  private static Signal chatSpaceTreeSignal(NotificationInvalidationSource.Event event) {
+    if (event instanceof NotificationInvalidationSource.Event.Resync) {
+      return new Signal.Resync();
+    }
+    return new Signal.ChatSpaceTreeChanged();
+  }
+
   private static Signal chatSpaceSignal(NotificationInvalidationSource.Event event, boolean list) {
     if (event instanceof NotificationInvalidationSource.Event.Resync) {
       return new Signal.Resync();
@@ -556,14 +568,16 @@ final class ApplicationEventHub implements AutoCloseable {
   /** 执行树按资源自带根 id 定点失效，事件本身不携带额外坐标。 */
   private void onExecutionTreeChange(
       ApplicationEventResourceState state, HarnessInvalidationChanges.Event event) {
-    ThreadTreeSnapshotPublisher.Handle handle;
     synchronized (state) {
       if (state.retired) {
         return;
       }
-      handle = state.threadTreeSnapshotHandle;
     }
-    handle.request(event instanceof HarnessInvalidationChanges.Event.Resync);
+    if (event instanceof HarnessInvalidationChanges.Event.Resync) {
+      fanout(state, new Signal.Resync());
+    } else {
+      fanout(state, new Signal.ThreadTreeChanged());
+    }
   }
 
   /** 待处理交互是全局资源：changed 携带真实执行根，resync 要求整体回读。 */
@@ -706,7 +720,6 @@ final class ApplicationEventHub implements AutoCloseable {
     closeQuietly(state.realtimeHandle);
     closeQuietly(state.canvasVersionHandle);
     closeQuietly(state.invalidationRelease);
-    closeQuietly(state.threadTreeSnapshotHandle);
   }
 
   private static void closeQuietly(AutoCloseable handle) {

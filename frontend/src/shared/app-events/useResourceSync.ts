@@ -19,6 +19,8 @@ export interface ResourceSyncOptions {
   syncOn?: (name: ApplicationEventName, data: unknown) => boolean
   /** 订阅建立后追加的动作。 */
   onSubscribed?: () => void
+  /** Explicit recovery when a tree cursor cannot be resumed. */
+  onResync?: () => void
   /** Last applied ChatSpace tree cursor, used for bounded replay after reconnect. */
   getAfterTreeVersion?: () => string | undefined
   /**
@@ -76,7 +78,7 @@ export function useResourceSync(
           current.onEvent?.(name, data, cursor)
         }
       },
-      onResync: runSync,
+      onResync: () => (optionsRef.current.onResync ?? runSync)(),
       onSnapshotRef: (message) => {
         const current = optionsRef.current
         if (current.onSnapshotRef != null) {

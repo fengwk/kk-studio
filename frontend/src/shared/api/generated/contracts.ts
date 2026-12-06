@@ -1680,6 +1680,9 @@ export interface HarnessThreadStreamCatchupDTO {
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO */
 export interface HarnessThreadTreeNodeDTO {
   threadId: string
+  headEntryId: string
+  version: string
+  currentActorId: string | null
   kind: ThreadKind
   parentThreadId: string | null
   name: string

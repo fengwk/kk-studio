@@ -18,6 +18,9 @@ const node = (
   status: 'RUNNING' | 'WAITING' | 'IDLE' = 'IDLE',
 ): ActiveThreadTreeNode => ({
   threadId,
+  headEntryId: '00000000-0000-4000-8000-000000000001',
+  version: '0',
+  currentActorId: null,
   kind: parentThreadId == null ? 'USER' : 'SUBAGENT',
   parentThreadId,
   agentName,

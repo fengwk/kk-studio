@@ -35,18 +35,19 @@ import java.util.UUID;
 /**
  * 事件通道帧的严格 JSON codec：客户端帧手工字段校验（duplicate/trailing/unknown/missing/wrong-type 全部拒绝），服务端帧确定性编码。
  *
- * <p>客户端帧 {@code {type:'subscribe'|'unsubscribe'|'refresh',resource}} 与 {@code
- * {type:'ide-use',browserSessionId,revision,views}} 字段集精确。refresh 只允许已订阅的 thread 或 thread-tree
- * 资源。服务端帧 {@code connected{eventNodeId,connectionId,heartbeatIntervalMillis}} / {@code
- * subscribed{resource,cursor}} / {@code event{resource,name,data}} / {@code resync{resource}} /
- * {@code snapshot-ref{resource[,version]}} / {@code heartbeat} / {@code
- * ide-use-accepted{revision,intents}} / {@code error{code,message[,resource]}}。游标是 canonical
- * 非负十进制字符串（{@code 0|[1-9][0-9]*}，不超 bigint）；revision 与 bindingEpoch 是 canonical 正整数且不超过 {@link
- * Long#MAX_VALUE}。
+ * <p>客户端 subscribe 可为 Thread 提供 {@code afterEntryId}、ChatSpace tree 提供 canonical 十进制 {@code
+ * afterTreeVersion}、thread-tree 提供 lowercase SHA-256 hex {@code afterTreeCursor}。refresh 只允许已订阅的
+ * thread、thread-tree、chat-space tree、chat-space 或 chat-spaces 资源。所有帧字段集精确。服务端 event cursor 对
+ * Canvas/ChatSpace tree 是 canonical 非负十进制，对 thread-tree 是 lowercase SHA-256 hex；其它游标按资源类型约束。
+ *
+ * <p>Thread-tree snapshot event 使用顶层 opaque cursor 且 data 为 {@code {nodes:[...]}}；delta event 使用顶层
+ * cursor 且 data 为 {@code {fromCursor,nodes,removedThreadIds}}。cursor 是完整 actor-visible DTO 列表的规范化
+ * JSON 经 SHA-256 的 lowercase hex。 ChatSpace tree snapshot cursor 与 DTO treeVersion 相等，delta cursor
+ * 与当前 treeVersion 对应。
  *
  * <p>{@code snapshot-ref} 表示该资源的权威快照本身超出单帧预算，正文不在 wire 上，客户端必须回读 HTTP 事实。Thread 必带顶层 {@code
- * version}（真实 DTO version 的 canonical 十进制，不是合成游标），执行树不带 {@code version}；两者都不带 {@code name}/{@code
- * data}。
+ * version}（真实 DTO version 的 canonical 十进制，不是合成游标），执行树保持现有不带 version 的 snapshot-ref 形式；两者都不带 {@code
+ * name}/{@code data}。
  */
 final class EventFrameCodec {
 
@@ -82,6 +83,7 @@ final class EventFrameCodec {
   private static final String CANVAS = ResourceKind.CANVAS.name().toLowerCase();
   private static final String THREAD_TREE = "thread-tree";
   private static final String CHAT_SPACE = "chat-space";
+  private static final String CHAT_SPACE_TREE = "chat-space-tree";
   private static final String CHAT_SPACES = "chat-spaces";
   private static final String INTERACTIONS = ResourceKind.INTERACTIONS.name().toLowerCase();
   private static final String ENVIRONMENTS = ResourceKind.ENVIRONMENTS.name().toLowerCase();
@@ -104,10 +106,19 @@ final class EventFrameCodec {
     UNSUBSCRIBE
   }
 
-  record SubscriptionFrame(SubscriptionType type, ResourceKey resource, UUID afterEntryId)
+  record SubscriptionFrame(
+      SubscriptionType type,
+      ResourceKey resource,
+      UUID afterEntryId,
+      String afterTreeVersion,
+      String afterTreeCursor)
       implements ClientFrame {
     SubscriptionFrame(SubscriptionType type, ResourceKey resource) {
-      this(type, resource, null);
+      this(type, resource, null, null, null);
+    }
+
+    SubscriptionFrame(SubscriptionType type, ResourceKey resource, UUID afterEntryId) {
+      this(type, resource, afterEntryId, null, null);
     }
   }
 
@@ -165,14 +176,44 @@ final class EventFrameCodec {
                 && resourceNode.has("kind")
                 && resourceNode.get("kind").isString()
                 && THREAD.equals(resourceNode.get("kind").stringValue());
+        boolean chatSpaceTree =
+            resourceNode != null
+                && resourceNode.isObject()
+                && resourceNode.has("kind")
+                && resourceNode.get("kind").isString()
+                && CHAT_SPACE_TREE.equals(resourceNode.get("kind").stringValue());
+        boolean threadTree =
+            resourceNode != null
+                && resourceNode.isObject()
+                && resourceNode.has("kind")
+                && resourceNode.get("kind").isString()
+                && THREAD_TREE.equals(resourceNode.get("kind").stringValue());
         JsonCodecSupport.requireFields(
-            node, SUBSCRIPTION_FIELDS, thread ? Set.of("afterEntryId") : Set.of(), "frame");
+            node,
+            SUBSCRIPTION_FIELDS,
+            thread
+                ? Set.of("afterEntryId")
+                : chatSpaceTree
+                    ? Set.of("afterTreeVersion")
+                    : threadTree ? Set.of("afterTreeCursor") : Set.of(),
+            "frame");
         ResourceKey resource = parseResource(resourceNode);
         UUID afterEntryId =
             node.has("afterEntryId")
                 ? parseUuid(requiredText(node, "afterEntryId", "frame"), "frame.afterEntryId")
                 : null;
-        yield new SubscriptionFrame(SubscriptionType.SUBSCRIBE, resource, afterEntryId);
+        String afterTreeVersion =
+            node.has("afterTreeVersion")
+                ? canonicalCursor(
+                    requiredText(node, "afterTreeVersion", "frame"), "frame.afterTreeVersion")
+                : null;
+        String afterTreeCursor =
+            node.has("afterTreeCursor")
+                ? canonicalTreeCursor(
+                    requiredText(node, "afterTreeCursor", "frame"), "frame.afterTreeCursor")
+                : null;
+        yield new SubscriptionFrame(
+            SubscriptionType.SUBSCRIBE, resource, afterEntryId, afterTreeVersion, afterTreeCursor);
       }
       case "unsubscribe" -> {
         JsonCodecSupport.requireFields(node, SUBSCRIPTION_FIELDS, "frame");
@@ -284,7 +325,18 @@ final class EventFrameCodec {
   }
 
   /** 编码 {@code subscribed} ack 帧（{@code cursor} 为 canonical 非负十进制）。 */
+  String subscribed(ResourceKey resource, String cursor) {
+    if (resource.kind() == ResourceKind.THREAD_TREE) {
+      canonicalTreeCursor(cursor, "subscribed.cursor");
+      return subscribedNode(resource, cursor);
+    }
+    return subscribed(resource, Long.parseLong(canonicalCursor(cursor, "subscribed.cursor")));
+  }
+
   String subscribed(ResourceKey resource, long cursor) {
+    if (resource.kind() == ResourceKind.THREAD_TREE) {
+      throw new IllegalArgumentException("thread-tree requires an opaque cursor");
+    }
     if (cursor < 0) {
       throw new IllegalArgumentException("cursor must be non-negative");
     }
@@ -296,10 +348,14 @@ final class EventFrameCodec {
     if (cursor != 0 && isHintResource(resource.kind())) {
       throw new IllegalArgumentException("hint resource cursor must be zero");
     }
+    return subscribedNode(resource, Long.toString(cursor));
+  }
+
+  private String subscribedNode(ResourceKey resource, String cursor) {
     ObjectNode node = NODES.objectNode();
     node.put("type", "subscribed");
     node.set("resource", resourceNode(resource));
-    node.put("cursor", Long.toString(cursor));
+    node.put("cursor", cursor);
     return write(node);
   }
 
@@ -331,14 +387,48 @@ final class EventFrameCodec {
       }
       node.put("name", "realtime");
       node.set("data", realtimeCodec.encodeNode(realtime.event()));
+    } else if (signal instanceof Signal.ChatSpaceTreeSnapshot snapshot) {
+      if (resource.kind() != ResourceKind.CHAT_SPACE_TREE) {
+        throw new IllegalArgumentException("chat-space-tree snapshot requires a tree resource");
+      }
+      node.put("name", "snapshot");
+      node.put("cursor", snapshot.snapshot().treeVersion());
+      node.set("data", snapshotMapper.valueToTree(snapshot.snapshot()));
+    } else if (signal instanceof Signal.ChatSpaceTreeDelta delta) {
+      if (resource.kind() != ResourceKind.CHAT_SPACE_TREE) {
+        throw new IllegalArgumentException("chat-space-tree delta requires a tree resource");
+      }
+      node.put("name", "delta");
+      node.put("cursor", delta.delta().cursor());
+      ObjectNode data = NODES.objectNode();
+      data.put("fromCursor", delta.delta().fromCursor());
+      data.set("groups", snapshotMapper.valueToTree(delta.delta().groups()));
+      data.set("items", snapshotMapper.valueToTree(delta.delta().items()));
+      data.set("removedGroupIds", snapshotMapper.valueToTree(delta.delta().removedGroupIds()));
+      data.set("removedItemIds", snapshotMapper.valueToTree(delta.delta().removedItemIds()));
+      node.set("data", data);
     } else if (signal instanceof Signal.ThreadTreeSnapshot snapshot) {
       if (resource.kind() != ResourceKind.THREAD_TREE) {
         throw new IllegalArgumentException(
             "thread-tree snapshot signal requires the thread-tree resource");
       }
       node.put("name", "snapshot");
+      node.put("cursor", canonicalTreeCursor(snapshot.cursor(), "thread-tree snapshot cursor"));
       ObjectNode data = NODES.objectNode();
       data.set("nodes", snapshotMapper.valueToTree(snapshot.nodes()));
+      node.set("data", data);
+    } else if (signal instanceof Signal.ThreadTreeDelta delta) {
+      if (resource.kind() != ResourceKind.THREAD_TREE) {
+        throw new IllegalArgumentException("thread-tree delta requires the thread-tree resource");
+      }
+      node.put("name", "delta");
+      node.put("cursor", canonicalTreeCursor(delta.delta().cursor(), "thread-tree delta cursor"));
+      ObjectNode data = NODES.objectNode();
+      data.put(
+          "fromCursor",
+          canonicalTreeCursor(delta.delta().fromCursor(), "thread-tree delta fromCursor"));
+      data.set("nodes", snapshotMapper.valueToTree(delta.delta().nodes()));
+      data.set("removedThreadIds", snapshotMapper.valueToTree(delta.delta().removedThreadIds()));
       node.set("data", data);
     } else if (signal instanceof Signal.InteractionsChanged interactionsChanged) {
       if (resource.kind() != ResourceKind.INTERACTIONS) {
@@ -393,9 +483,10 @@ final class EventFrameCodec {
    */
   String snapshotRef(ResourceKey resource, Long version) {
     boolean thread = resource.kind() == ResourceKind.THREAD;
-    if (!thread && resource.kind() != ResourceKind.THREAD_TREE) {
-      throw new IllegalArgumentException(
-          "snapshot-ref is only supported for thread and thread-tree resources");
+    if (!thread
+        && resource.kind() != ResourceKind.THREAD_TREE
+        && resource.kind() != ResourceKind.CHAT_SPACE_TREE) {
+      throw new IllegalArgumentException("snapshot-ref requires a thread or tree resource");
     }
     if (thread && version == null) {
       throw new IllegalArgumentException("thread snapshot-ref requires the snapshot version");
@@ -527,6 +618,9 @@ final class EventFrameCodec {
     if (CHAT_SPACE.equals(kindName)) {
       return new ResourceKey(ResourceKind.CHAT_SPACE, resourceId(node));
     }
+    if (CHAT_SPACE_TREE.equals(kindName)) {
+      return new ResourceKey(ResourceKind.CHAT_SPACE_TREE, resourceId(node));
+    }
     if (INTERACTIONS.equals(kindName)) {
       JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
       return new ResourceKey(ResourceKind.INTERACTIONS, null);
@@ -555,6 +649,7 @@ final class EventFrameCodec {
       case CANVAS -> node.put("kind", CANVAS);
       case THREAD_TREE -> node.put("kind", THREAD_TREE);
       case CHAT_SPACE -> node.put("kind", CHAT_SPACE);
+      case CHAT_SPACE_TREE -> node.put("kind", CHAT_SPACE_TREE);
       case CHAT_SPACES -> node.put("kind", CHAT_SPACES);
       case INTERACTIONS -> node.put("kind", INTERACTIONS);
       case ENVIRONMENTS -> node.put("kind", ENVIRONMENTS);
@@ -568,11 +663,29 @@ final class EventFrameCodec {
   /** 提示型（无持久游标）资源：ack cursor 恒为 0，只提示回读。 */
   private static boolean isHintResource(ResourceKind kind) {
     return kind == ResourceKind.THREAD
-        || kind == ResourceKind.THREAD_TREE
         || kind == ResourceKind.CHAT_SPACE
         || kind == ResourceKind.CHAT_SPACES
         || kind == ResourceKind.INTERACTIONS
         || kind == ResourceKind.ENVIRONMENTS;
+  }
+
+  private static String canonicalTreeCursor(String value, String field) {
+    if (!value.matches("[0-9a-f]{64}")) {
+      throw new IllegalArgumentException(field + " must be a lowercase SHA-256 hex cursor");
+    }
+    return value;
+  }
+
+  private static String canonicalCursor(String value, String field) {
+    if (!value.matches("0|[1-9][0-9]*")) {
+      throw new IllegalArgumentException(field + " must be a canonical non-negative decimal");
+    }
+    try {
+      Long.parseLong(value);
+    } catch (NumberFormatException error) {
+      throw new IllegalArgumentException(field + " is out of range", error);
+    }
+    return value;
   }
 
   private static String requiredText(ObjectNode node, String field, String context) {

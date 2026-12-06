@@ -77,14 +77,25 @@ public final class HarnessRuntimeResponseMapper {
    * <p>只取名称、当前模型、运行状态和当前路径计数；不序列化 Entry、Command 或 Tool 载荷。
    */
   public static List<HarnessThreadTreeNodeDTO> toThreadTreeDtos(List<ThreadTreeNode> nodes) {
-    Objects.requireNonNull(nodes, "nodes");
-    return mapAll(nodes, HarnessRuntimeResponseMapper::toThreadTreeNodeDto);
+    return toThreadTreeDtos(nodes, Map.of());
   }
 
-  private static HarnessThreadTreeNodeDTO toThreadTreeNodeDto(ThreadTreeNode node) {
+  public static List<HarnessThreadTreeNodeDTO> toThreadTreeDtos(
+      List<ThreadTreeNode> nodes, Map<UUID, UUID> currentActorIds) {
+    Objects.requireNonNull(nodes, "nodes");
+    Objects.requireNonNull(currentActorIds, "currentActorIds");
+    return mapAll(nodes, node -> toThreadTreeNodeDto(node, currentActorIds));
+  }
+
+  private static HarnessThreadTreeNodeDTO toThreadTreeNodeDto(
+      ThreadTreeNode node, Map<UUID, UUID> currentActorIds) {
     Objects.requireNonNull(node, "node");
     HarnessThreadTreeNodeDTO dto = new HarnessThreadTreeNodeDTO();
     dto.setThreadId(node.thread().id().toString());
+    dto.setHeadEntryId(node.thread().headEntryId().toString());
+    dto.setVersion(node.thread().version());
+    UUID currentActorId = currentActorIds.get(node.thread().id());
+    dto.setCurrentActorId(currentActorId == null ? null : currentActorId.toString());
     dto.setKind(node.thread().kind());
     dto.setParentThreadId(
         node.thread().parentThreadId() == null ? null : node.thread().parentThreadId().toString());

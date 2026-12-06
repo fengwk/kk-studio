@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopResultDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
@@ -49,6 +50,7 @@ public class HarnessThreadService {
   private final HarnessRuntime runtime;
   private final UsageCostProjectionService usageCostProjectionService;
   private final EnvironmentWaitProjectionService environmentWaitProjectionService;
+  private final HarnessThreadTreeActorQuery treeActorQuery;
   private final HarnessVisibility visibility;
   private final HarnessTurnAuthorization turnAuthorization;
   private final TransactionTemplate reads;
@@ -58,12 +60,14 @@ public class HarnessThreadService {
       HarnessRuntime runtime,
       UsageCostProjectionService usageCostProjectionService,
       EnvironmentWaitProjectionService environmentWaitProjectionService,
+      HarnessThreadTreeActorQuery treeActorQuery,
       HarnessVisibility visibility,
       HarnessTurnAuthorization turnAuthorization,
       PlatformTransactionManager transactionManager) {
     this.runtime = runtime;
     this.usageCostProjectionService = usageCostProjectionService;
     this.environmentWaitProjectionService = environmentWaitProjectionService;
+    this.treeActorQuery = treeActorQuery;
     this.visibility = visibility;
     this.turnAuthorization = turnAuthorization;
     this.reads = new TransactionTemplate(transactionManager);
@@ -100,8 +104,10 @@ public class HarnessThreadService {
     return reads.execute(
         status -> {
           visibility.requireThread(actor, threadId);
+          var nodes = PublicExecutionTreeQuery.get(runtime, threadId);
+          var threadIds = nodes.stream().map(node -> node.thread().id()).toList();
           return HarnessRuntimeResponseMapper.toThreadTreeDtos(
-              PublicExecutionTreeQuery.get(runtime, threadId));
+              nodes, treeActorQuery.currentActors(threadIds));
         });
   }
 

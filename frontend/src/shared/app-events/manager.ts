@@ -19,6 +19,7 @@ import type {
   ApplicationEventServerMessage,
   SnapshotRefMessage,
 } from '@/shared/app-events/protocol'
+import type { HarnessThreadTreeNodeDTO } from '@/shared/api/generated/contracts'
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord, isValidIdeDirectory } from '@/shared/lib/value'
 
@@ -64,6 +65,8 @@ interface SubscriptionEntry {
   subscribedCursor: string | null
   /** listener -> refcount：同一 listener 重复 subscribe 也计真实引用。 */
   refs: Map<ApplicationEventListener, number>
+  threadTree?: { cursor: string; nodes: HarnessThreadTreeNodeDTO[] }
+  recoveringTree?: boolean
 }
 
 export type ApplicationEventIdeUseRequest = Omit<ApplicationEventIdeUse, 'revision'>
@@ -176,15 +179,13 @@ export class ApplicationEventManager {
       // 首 ref：listener 已登记，此时才发首 subscribe（wire 响应可同步到达）。
       this.sendSubscribe(entry)
     } else if (previous === 0) {
-      if (resource.kind === 'thread-tree') {
-        // 同 root 的新 listener 复用 wire ref，但仍需一份当前权威快照。
-        this.requestResourceRefresh(resource)
-      }
       if (!entry.suspended && entry.subscribedCursor !== null) {
         const cursor = entry.subscribedCursor
         this.notifyListener(listener, (target) => {
           target.onSubscribed?.(cursor)
         })
+        const tree = entry.threadTree
+        if (tree != null) this.notifyListener(listener, target => target.onEvent?.('snapshot', { nodes: tree.nodes }, tree.cursor))
       }
     }
     return () => {
@@ -268,6 +269,15 @@ export class ApplicationEventManager {
       return false
     }
     return this.connection.send({ type: 'refresh', resource })
+  }
+
+  /** Start one new baseline without a stale cursor; preserve the local subscribers. */
+  restartResource(resource: Extract<ApplicationEventResource, { kind: 'chat-space-tree' }>): void {
+    const entry = this.subscriptions.get(resourceKey(resource))
+    if (entry == null || entry.recoveringTree) return
+    entry.recoveringTree = true
+    this.connection.send({ type: 'unsubscribe', resource })
+    this.sendSubscribe(entry)
   }
 
   /** Request one relay ticket and open it over this connection's physical Mux session. */
@@ -405,6 +415,7 @@ export class ApplicationEventManager {
   private clearSubscribedCursors(): void {
     for (const entry of this.subscriptions.values()) {
       entry.subscribedCursor = null
+      if (entry.resource.kind === 'thread-tree') entry.recoveringTree = false
     }
   }
 
@@ -422,7 +433,7 @@ export class ApplicationEventManager {
     const afterEntryId = entry.resource.kind === 'thread'
       ? candidates.map((listener) => listener.getAfterEntryId?.()).find(Boolean)
       : undefined
-    const afterTreeVersion = entry.resource.kind === 'chat-space-tree'
+    const afterTreeVersion = entry.resource.kind === 'chat-space-tree' && !entry.recoveringTree
       ? candidates.map((listener) => listener.getAfterTreeVersion?.()).find(Boolean)
       : undefined
     const validTreeVersion = afterTreeVersion != null && /^(0|[1-9][0-9]*)$/.test(afterTreeVersion)
@@ -432,6 +443,7 @@ export class ApplicationEventManager {
       resource: entry.resource,
       ...(afterEntryId == null ? {} : { afterEntryId }),
       ...(validTreeVersion == null ? {} : { afterTreeVersion: validTreeVersion }),
+      ...(entry.resource.kind !== 'thread-tree' || entry.threadTree == null ? {} : { afterTreeCursor: entry.threadTree.cursor }),
     })
   }
 
@@ -497,6 +509,7 @@ export class ApplicationEventManager {
       if (entry == null || entry.suspended) {
         return
       }
+      if (message.resource.kind === 'thread-tree') entry.recoveringTree = false
       if (message.code === 'SUBSCRIBE_FAILED' || message.code === 'RESOURCE_NOT_SUBSCRIBED') {
         entry.subscribedCursor = null
       }
@@ -518,6 +531,40 @@ export class ApplicationEventManager {
       && entry.subscribedCursor !== null
     ) {
       entry.subscribedCursor = message.cursor
+    }
+    if (message.type === 'resync' && message.resource.kind === 'thread-tree') {
+      if (!entry.recoveringTree) entry.recoveringTree = this.requestResourceRefresh(message.resource)
+      return
+    }
+    if (message.type === 'snapshot-ref') {
+      entry.threadTree = undefined
+      entry.recoveringTree = false
+    }
+    if (message.type === 'event' && message.resource.kind === 'chat-space-tree' && message.name === 'snapshot') {
+      entry.recoveringTree = false
+    }
+    // The pane consumes local projections; only the shared event transport sees wire deltas.
+    if (message.type === 'event' && message.resource.kind === 'thread-tree' && 'nodes' in message.data
+      && 'cursor' in message && (message.name === 'snapshot' || message.name === 'delta')) {
+      if (message.name === 'snapshot') {
+        entry.threadTree = { nodes: message.data.nodes, cursor: message.cursor }
+        entry.recoveringTree = false
+      } else if ('removedThreadIds' in message.data) {
+        const base = entry.threadTree
+        if (base == null || base.cursor !== message.data.fromCursor) {
+          if (!entry.recoveringTree) {
+            entry.recoveringTree = this.requestResourceRefresh(message.resource)
+          }
+          return
+        }
+        const nodes = new Map(base.nodes.map(node => [node.threadId, node]))
+        for (const id of message.data.removedThreadIds) nodes.delete(id)
+        for (const node of message.data.nodes) nodes.set(node.threadId, node)
+        entry.threadTree = { nodes: [...nodes.values()], cursor: message.cursor }
+      }
+      const tree = entry.threadTree
+      if (tree != null) this.notifyListeners(entry, listener => listener.onEvent?.('snapshot', { nodes: tree.nodes }, tree.cursor))
+      return
     }
     this.notifyListeners(entry, (listener) => {
       if (message.type === 'subscribed') {

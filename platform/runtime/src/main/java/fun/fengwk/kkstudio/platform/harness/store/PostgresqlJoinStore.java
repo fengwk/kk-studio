@@ -73,6 +73,9 @@ final class PostgresqlJoinStore implements JoinStore {
     tx.notifyThreadSnapshotChanged(join.childThreadId());
     if (join.parentThreadId() != null) {
       tx.notifyThreadSnapshotChanged(join.parentThreadId());
+      if (isIncompleteForParent(join)) {
+        tx.notifyExecutionTree(tx.executionRootOfThread(join.parentThreadId()));
+      }
     }
   }
 
@@ -268,11 +271,20 @@ final class PostgresqlJoinStore implements JoinStore {
       tx.notifyThreadSnapshotChanged(join.childThreadId());
       if (join.parentThreadId() != null) {
         tx.notifyThreadSnapshotChanged(join.parentThreadId());
+        if (isIncompleteForParent(old) != isIncompleteForParent(join)) {
+          tx.notifyExecutionTree(tx.executionRootOfThread(join.parentThreadId()));
+        }
       }
     }
   }
 
   /** 0 行更新有两种来源：行已被删除，或前像已被并发改写。后者是并发冲突，必须与「不存在」区分，否则排障会把并发写竞争误读成数据缺失。 */
+  private static boolean isIncompleteForParent(ThreadJoin join) {
+    return join.parentThreadId() != null
+        && join.terminalEntryId() == null
+        && join.supersededByInvocationId() == null;
+  }
+
   private RuntimeException joinUpdateFailure(ThreadJoin join) {
     if (tx.joins().find(join.invocationId()).isPresent()) {
       return new IllegalStateException(

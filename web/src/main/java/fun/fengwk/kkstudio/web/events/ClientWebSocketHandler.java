@@ -54,6 +54,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -88,6 +90,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   private final StudioAccountService accounts;
   private final ChatSpaceAccess chatSpaces;
   private final HarnessVisibility harnessVisibility;
+  private final ChatSpaceTreeEventPublisher chatSpaceTreePublisher;
+  private final ThreadTreeEventPublisher threadTreePublisher;
+  private final Executor chatSpaceTreeExecutor;
   private final ScheduledFuture<?> heartbeatTask;
   private final RelayRouter relays;
 
@@ -102,7 +107,10 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       StudioAccountService accounts,
       ChatSpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
-      RelayRouter relays) {
+      RelayRouter relays,
+      ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
+      ThreadTreeEventPublisher threadTreePublisher,
+      @Qualifier("applicationEventTreeExecutor") Executor chatSpaceTreeExecutor) {
     this(
         hub,
         codec,
@@ -114,7 +122,10 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         accounts,
         chatSpaces,
         harnessVisibility,
-        relays);
+        relays,
+        chatSpaceTreePublisher,
+        threadTreePublisher,
+        chatSpaceTreeExecutor);
   }
 
   ClientWebSocketHandler(
@@ -129,6 +140,68 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ChatSpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
       RelayRouter relays) {
+    this(
+        hub,
+        codec,
+        settingsProvider,
+        eventNodeId,
+        browserUseRegistry,
+        heartbeatScheduler,
+        nanoClock,
+        accounts,
+        chatSpaces,
+        harnessVisibility,
+        relays,
+        null,
+        null,
+        Runnable::run);
+  }
+
+  ClientWebSocketHandler(
+      ApplicationEventHub hub,
+      EventFrameCodec codec,
+      Supplier<ApplicationEventSettings> settingsProvider,
+      UUID eventNodeId,
+      IdeBrowserUseRegistry browserUseRegistry,
+      ScheduledExecutorService heartbeatScheduler,
+      LongSupplier nanoClock,
+      StudioAccountService accounts,
+      ChatSpaceAccess chatSpaces,
+      HarnessVisibility harnessVisibility,
+      RelayRouter relays,
+      ChatSpaceTreeEventPublisher chatSpaceTreePublisher) {
+    this(
+        hub,
+        codec,
+        settingsProvider,
+        eventNodeId,
+        browserUseRegistry,
+        heartbeatScheduler,
+        nanoClock,
+        accounts,
+        chatSpaces,
+        harnessVisibility,
+        relays,
+        chatSpaceTreePublisher,
+        null,
+        Runnable::run);
+  }
+
+  ClientWebSocketHandler(
+      ApplicationEventHub hub,
+      EventFrameCodec codec,
+      Supplier<ApplicationEventSettings> settingsProvider,
+      UUID eventNodeId,
+      IdeBrowserUseRegistry browserUseRegistry,
+      ScheduledExecutorService heartbeatScheduler,
+      LongSupplier nanoClock,
+      StudioAccountService accounts,
+      ChatSpaceAccess chatSpaces,
+      HarnessVisibility harnessVisibility,
+      RelayRouter relays,
+      ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
+      ThreadTreeEventPublisher threadTreePublisher,
+      Executor chatSpaceTreeExecutor) {
     this.hub = Objects.requireNonNull(hub, "hub");
     this.codec = Objects.requireNonNull(codec, "codec");
     this.eventNodeId = Objects.requireNonNull(eventNodeId, "eventNodeId");
@@ -138,6 +211,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     this.accounts = Objects.requireNonNull(accounts, "accounts");
     this.chatSpaces = Objects.requireNonNull(chatSpaces, "chatSpaces");
     this.harnessVisibility = Objects.requireNonNull(harnessVisibility, "harnessVisibility");
+    this.chatSpaceTreePublisher = chatSpaceTreePublisher;
+    this.threadTreePublisher = threadTreePublisher;
+    this.chatSpaceTreeExecutor = chatSpaceTreeExecutor;
     this.relays = relays;
     sendScheduler.setRemoveOnCancelPolicy(true);
     this.heartbeatTask =
@@ -361,6 +437,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             accounts,
             chatSpaces,
             harnessVisibility,
+            chatSpaceTreePublisher,
+            threadTreePublisher,
+            chatSpaceTreeExecutor,
             nanoClock.getAsLong());
     try {
       state.start();
@@ -473,6 +552,13 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private final StudioAccountService accounts;
     private final ChatSpaceAccess chatSpaces;
     private final HarnessVisibility harnessVisibility;
+    private final ChatSpaceTreeEventPublisher chatSpaceTreePublisher;
+    private final ThreadTreeEventPublisher threadTreePublisher;
+    private final Executor chatSpaceTreeExecutor;
+    private final Map<ResourceKey, ChatSpaceTreeEventPublisher.State> chatSpaceTreeStates =
+        new HashMap<>();
+    private final Map<ResourceKey, ThreadTreeEventPublisher.State> threadTreeStates =
+        new HashMap<>();
     private long lastPeriodicAuthenticationCheckNanos;
     private final Map<ResourceKey, ActiveSubscription> subscriptions = new HashMap<>();
 
@@ -501,6 +587,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         StudioAccountService accounts,
         ChatSpaceAccess chatSpaces,
         HarnessVisibility harnessVisibility,
+        ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
+        ThreadTreeEventPublisher threadTreePublisher,
+        Executor chatSpaceTreeExecutor,
         long nowNanos) {
       this.hub = hub;
       this.codec = codec;
@@ -514,6 +603,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       this.accounts = accounts;
       this.chatSpaces = chatSpaces;
       this.harnessVisibility = harnessVisibility;
+      this.chatSpaceTreePublisher = chatSpaceTreePublisher;
+      this.threadTreePublisher = threadTreePublisher;
+      this.chatSpaceTreeExecutor = chatSpaceTreeExecutor;
       this.lastPeriodicAuthenticationCheckNanos = nowNanos;
       this.lastHeartbeatNanos = nowNanos;
     }
@@ -558,7 +650,11 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         case SubscriptionFrame subscription -> {
           ResourceKey resource = bindResource(subscription.resource());
           if (subscription.type() == EventFrameCodec.SubscriptionType.SUBSCRIBE) {
-            subscribe(resource, subscription.afterEntryId());
+            subscribe(
+                resource,
+                subscription.afterEntryId(),
+                subscription.afterTreeVersion(),
+                subscription.afterTreeCursor());
           } else {
             unsubscribe(resource);
           }
@@ -577,7 +673,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       return resource;
     }
 
-    private void subscribe(ResourceKey resource, UUID afterEntryId) {
+    private void subscribe(
+        ResourceKey resource, UUID afterEntryId, String afterTreeVersion, String afterTreeCursor) {
       while (!closed) {
         StudioPrincipal actor = recheckAuthentication();
         if (actor == null) {
@@ -603,14 +700,15 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             return;
           }
         }
-        if (installSubscription(resource, afterEntryId)) {
+        if (installSubscription(resource, afterEntryId, afterTreeVersion, afterTreeCursor)) {
           return;
         }
       }
     }
 
     /** The Hub may read/write its upstream lease here; do not hold the connection lock. */
-    private boolean installSubscription(ResourceKey resource, UUID afterEntryId) {
+    private boolean installSubscription(
+        ResourceKey resource, UUID afterEntryId, String afterTreeVersion, String afterTreeCursor) {
       final Subscription handle;
       ActiveSubscription[] current = new ActiveSubscription[1];
       try {
@@ -618,15 +716,28 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             hub.subscribe(
                 resource,
                 signal -> {
-                  synchronized (closeLock) {
-                    if (closed || current[0] == null || subscriptions.get(resource) != current[0]) {
-                      return;
+                  if (resource.kind() == ResourceKind.CHAT_SPACE_TREE
+                      && (signal instanceof Signal.ChatSpaceTreeChanged
+                          || signal instanceof Signal.Resync)) {
+                    try {
+                      chatSpaceTreeExecutor.execute(
+                          () -> processChatSpaceTreeHint(resource, current[0]));
+                    } catch (RejectedExecutionException rejected) {
+                      deliverSignal(resource, current[0], new Signal.Resync());
                     }
-                    if (!enqueueSignal(resource, current[0], signal)
-                        && signal instanceof Signal.ThreadSnapshot) {
-                      // 发布器只在成功入队后推进游标。出站拒绝会撤销该订阅，而不会沿用其游标。
-                      throw new IllegalStateException("thread snapshot was not queued");
+                  } else if (resource.kind() == ResourceKind.THREAD_TREE
+                      && (signal instanceof Signal.ThreadTreeChanged
+                          || signal instanceof Signal.ThreadTreeRefreshRequested
+                          || signal instanceof Signal.Resync)) {
+                    boolean refresh = signal instanceof Signal.ThreadTreeRefreshRequested;
+                    try {
+                      chatSpaceTreeExecutor.execute(
+                          () -> processThreadTreeHint(resource, current[0], refresh));
+                    } catch (RejectedExecutionException rejected) {
+                      deliverSignal(resource, current[0], new Signal.Resync());
                     }
+                  } else {
+                    deliverSignal(resource, current[0], signal);
                   }
                 },
                 afterEntryId);
@@ -638,16 +749,87 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         }
         return true;
       }
+      ChatSpaceTreeEventPublisher.Initial treeInitial = null;
+      ThreadTreeEventPublisher.Initial threadTreeInitial = null;
+      StudioPrincipal treeActor = null;
+      if (resource.kind() == ResourceKind.CHAT_SPACE_TREE
+          || resource.kind() == ResourceKind.THREAD_TREE) {
+        treeActor = recheckAuthentication();
+        if (treeActor == null) {
+          handle.close();
+          return true;
+        }
+        try {
+          if (resource.kind() == ResourceKind.CHAT_SPACE_TREE && chatSpaceTreePublisher != null) {
+            treeInitial =
+                chatSpaceTreePublisher.initialize(
+                    treeActor.userId(), resource.id(), afterTreeVersion);
+          } else if (resource.kind() == ResourceKind.THREAD_TREE && threadTreePublisher != null) {
+            threadTreeInitial =
+                threadTreePublisher.initialize(treeActor, resource.id(), afterTreeCursor);
+          } else {
+            throw new IllegalStateException("tree event publisher is unavailable");
+          }
+        } catch (RuntimeException error) {
+          handle.close();
+          log.warn("Tree baseline projection failed for {}", resource, error);
+          enqueueResourceError(
+              EventFrameCodec.TREE_SNAPSHOT_FAILED, "authoritative tree snapshot failed", resource);
+          return true;
+        }
+      }
       synchronized (closeLock) {
         if (!closed && !subscriptions.containsKey(resource)) {
           ActiveSubscription subscription = new ActiveSubscription(handle);
           current[0] = subscription;
           subscriptions.put(resource, subscription);
-          if (!sender.enqueue(
-              codec.subscribed(resource, handle.cursor()),
-              admission(resource, subscription, null))) {
+          if (treeInitial != null) {
+            chatSpaceTreeStates.put(
+                resource,
+                chatSpaceTreePublisher.state(userId, resource.id(), treeInitial.current()));
+          }
+          if (threadTreeInitial != null) {
+            threadTreeStates.put(
+                resource,
+                threadTreePublisher.state(
+                    treeActor,
+                    resource.id(),
+                    threadTreeInitial.cursor(),
+                    threadTreeInitial.current()));
+          }
+          String treeCursor =
+              treeInitial != null
+                  ? treeInitial.current().treeVersion()
+                  : threadTreeInitial == null ? null : threadTreeInitial.cursor();
+          String ack =
+              treeCursor == null
+                  ? codec.subscribed(resource, handle.cursor())
+                  : codec.subscribed(resource, treeCursor);
+          if (!sender.enqueue(ack, admission(resource, subscription, null))) {
             fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
           } else {
+            Signal initialSignal =
+                treeInitial != null
+                    ? treeInitial.resync()
+                        ? new Signal.Resync()
+                        : treeInitial.snapshot() != null
+                            ? new Signal.ChatSpaceTreeSnapshot(treeInitial.snapshot())
+                            : treeInitial.delta() != null
+                                ? new Signal.ChatSpaceTreeDelta(treeInitial.delta())
+                                : null
+                    : threadTreeInitial != null
+                        ? threadTreeInitial.resync()
+                            ? new Signal.Resync()
+                            : threadTreeInitial.snapshot() != null
+                                ? new Signal.ThreadTreeSnapshot(
+                                    threadTreeInitial.cursor(), threadTreeInitial.snapshot())
+                                : threadTreeInitial.delta() != null
+                                    ? new Signal.ThreadTreeDelta(threadTreeInitial.delta())
+                                    : null
+                        : null;
+            if (initialSignal != null) {
+              enqueueSignal(resource, subscription, initialSignal);
+            }
             handle.activate();
           }
           return true;
@@ -655,6 +837,86 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       }
       handle.close();
       return false;
+    }
+
+    private void processChatSpaceTreeHint(ResourceKey resource, ActiveSubscription subscription) {
+      final ChatSpaceTreeEventPublisher.State treeState;
+      synchronized (closeLock) {
+        if (closed || subscription == null || subscriptions.get(resource) != subscription) {
+          return;
+        }
+        treeState = chatSpaceTreeStates.get(resource);
+      }
+      if (treeState == null) {
+        return;
+      }
+      Signal signal;
+      synchronized (treeState) {
+        try {
+          ChatSpaceTreeEventPublisher.Advance advance = chatSpaceTreePublisher.advance(treeState);
+          signal =
+              advance.resync()
+                  ? new Signal.Resync()
+                  : advance.delta() == null ? null : new Signal.ChatSpaceTreeDelta(advance.delta());
+        } catch (RuntimeException error) {
+          log.warn("ChatSpace tree projection failed for {}", resource, error);
+          signal = new Signal.ChatSpaceTreeSnapshotFailed();
+        }
+        // Keep cursor advancement and frame enqueue in the same per-tree order.
+        if (signal != null) {
+          deliverSignal(resource, subscription, signal);
+        }
+      }
+    }
+
+    private void processThreadTreeHint(
+        ResourceKey resource, ActiveSubscription subscription, boolean refresh) {
+      final ThreadTreeEventPublisher.State treeState;
+      synchronized (closeLock) {
+        if (closed || subscription == null || subscriptions.get(resource) != subscription) {
+          return;
+        }
+        treeState = threadTreeStates.get(resource);
+      }
+      if (treeState == null) {
+        return;
+      }
+      Signal signal;
+      synchronized (treeState) {
+        try {
+          if (refresh) {
+            ThreadTreeEventPublisher.Snapshot snapshot = threadTreePublisher.refresh(treeState);
+            signal = new Signal.ThreadTreeSnapshot(snapshot.cursor(), snapshot.nodes());
+          } else {
+            ThreadTreeEventPublisher.Advance advance = threadTreePublisher.advance(treeState);
+            signal =
+                advance.resync()
+                    ? new Signal.Resync()
+                    : advance.delta() == null ? null : new Signal.ThreadTreeDelta(advance.delta());
+          }
+        } catch (RuntimeException error) {
+          log.warn("Thread tree projection failed for {}", resource, error);
+          signal = new Signal.ThreadTreeSnapshotFailed();
+        }
+        // Keep cursor advancement and frame enqueue in the same per-tree order.
+        if (signal != null) {
+          deliverSignal(resource, subscription, signal);
+        }
+      }
+    }
+
+    private void deliverSignal(
+        ResourceKey resource, ActiveSubscription subscription, Signal signal) {
+      synchronized (closeLock) {
+        if (closed || subscription == null || subscriptions.get(resource) != subscription) {
+          return;
+        }
+        if (!enqueueSignal(resource, subscription, signal)
+            && signal instanceof Signal.ThreadSnapshot) {
+          // The publisher advances its cursor only after successful enqueue.
+          throw new IllegalStateException("thread snapshot was not queued");
+        }
+      }
     }
 
     private void unsubscribe(ResourceKey resource) {
@@ -669,6 +931,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
 
     private ActiveSubscription detach(ResourceKey resource) {
       overflowedSnapshotVersions.remove(resource);
+      chatSpaceTreeStates.remove(resource);
+      threadTreeStates.remove(resource);
       return subscriptions.remove(resource);
     }
 
@@ -690,6 +954,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         }
         boolean chatSpace =
             resource.kind() == ResourceKind.CHAT_SPACE
+                || resource.kind() == ResourceKind.CHAT_SPACE_TREE
                 || resource.kind() == ResourceKind.CHAT_SPACES;
         if (!thread && resource.kind() != ResourceKind.THREAD_TREE && !chatSpace) {
           enqueueResourceError(
@@ -800,42 +1065,48 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
      */
     private boolean enqueueSignal(
         ResourceKey resource, ActiveSubscription subscription, Signal signal) {
+      Signal delivered = signal;
       String frame;
-      if (signal instanceof Signal.ThreadSnapshotFailed) {
+      if (delivered instanceof Signal.ThreadSnapshotFailed) {
         frame =
             codec.error(
                 EventFrameCodec.THREAD_SNAPSHOT_FAILED,
                 "authoritative thread snapshot failed",
                 resource);
-      } else if (signal instanceof Signal.Resync) {
+      } else if (delivered instanceof Signal.Resync) {
         frame = codec.resync(resource);
-      } else if (signal instanceof Signal.ThreadTreeSnapshotFailed) {
-        frame =
-            codec.error(
-                EventFrameCodec.TREE_SNAPSHOT_FAILED,
-                "authoritative thread-tree snapshot failed",
-                resource);
+      } else if (delivered instanceof Signal.ThreadTreeSnapshotFailed
+          || delivered instanceof Signal.ChatSpaceTreeSnapshotFailed) {
+        String message =
+            delivered instanceof Signal.ThreadTreeSnapshotFailed
+                ? "authoritative thread-tree snapshot failed"
+                : "authoritative chat-space tree snapshot failed";
+        frame = codec.error(EventFrameCodec.TREE_SNAPSHOT_FAILED, message, resource);
       } else {
-        frame = codec.event(resource, signal);
+        frame = codec.event(resource, delivered);
       }
-      BooleanSupplier guard = admission(resource, subscription, signal);
+      BooleanSupplier guard = admission(resource, subscription, delivered);
       if (!sender.enqueue(frame, guard)) {
-        if (sender.exceedsFrameBudget(frame) && isOversizedSnapshotFrame(signal)) {
-          return enqueueSnapshotRef(resource, signal, guard);
+        if (sender.exceedsFrameBudget(frame) && isOversizedSnapshotFrame(delivered)) {
+          return enqueueSnapshotRef(resource, delivered, guard);
         }
         fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
         return false;
       }
-      if (isOversizedSnapshotFrame(signal)) {
+      if (isOversizedSnapshotFrame(delivered)) {
         // 正常快照已交付：该资源不再处于溢出提示状态。
         overflowedSnapshotVersions.remove(resource);
       }
       return true;
     }
 
-    /** 只有完整权威快照会因体积单独超限；其他帧超预算就只能是真实积压。 */
+    /** Large projections fall back to the resource's authoritative HTTP snapshot. */
     private static boolean isOversizedSnapshotFrame(Signal signal) {
-      return signal instanceof Signal.ThreadSnapshot || signal instanceof Signal.ThreadTreeSnapshot;
+      return signal instanceof Signal.ThreadSnapshot
+          || signal instanceof Signal.ThreadTreeSnapshot
+          || signal instanceof Signal.ChatSpaceTreeSnapshot
+          || signal instanceof Signal.ChatSpaceTreeDelta
+          || signal instanceof Signal.ThreadTreeDelta;
     }
 
     /**
@@ -920,7 +1191,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private BooleanSupplier admission(
         ResourceKey resource, ActiveSubscription subscription, Signal signal) {
       return switch (resource.kind()) {
-        case THREAD, THREAD_TREE, CANVAS, CHAT_SPACE -> new FrameAdmission(
+        case THREAD, THREAD_TREE, CANVAS, CHAT_SPACE, CHAT_SPACE_TREE -> new FrameAdmission(
             resource, subscription, null);
         case INTERACTIONS -> signal instanceof Signal.InteractionsChanged changed
             ? new FrameAdmission(resource, subscription, changed.rootThreadId())
@@ -975,7 +1246,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         case CANVAS -> chatSpaces
             .visiblePlacement(actor.userId(), ItemKind.CANVAS, resource.id())
             .isPresent();
-        case CHAT_SPACE -> chatSpaces.isMember(actor.userId(), resource.id());
+        case CHAT_SPACE, CHAT_SPACE_TREE -> chatSpaces.isMember(actor.userId(), resource.id());
         case CHAT_SPACES -> true;
         case INTERACTIONS, ENVIRONMENTS -> true;
       };
@@ -1027,6 +1298,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         sender.discard();
         var released = List.copyOf(subscriptions.values());
         subscriptions.clear();
+        chatSpaceTreeStates.clear();
+        threadTreeStates.clear();
         overflowedSnapshotVersions.clear();
         browserUseRegistry.unregister(identity, generation);
         releaseSubscriptions(released);

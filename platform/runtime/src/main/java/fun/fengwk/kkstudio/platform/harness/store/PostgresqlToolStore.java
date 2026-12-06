@@ -231,6 +231,7 @@ final class PostgresqlToolStore implements ToolStore {
     Set<UUID> ids = new HashSet<>();
     Set<UUID> interactionIds = new LinkedHashSet<>();
     Set<UUID> snapshotThreadIds = new LinkedHashSet<>();
+    Set<UUID> treeRootIds = new LinkedHashSet<>();
     for (ToolInvocation invocation : copied) {
       MillisecondTime.requireMillisecondPrecision(invocation.createdAt());
       MillisecondTime.requireMillisecondPrecision(invocation.updatedAt());
@@ -248,6 +249,9 @@ final class PostgresqlToolStore implements ToolStore {
       ToolInvocation.validateTransition(stored, invocation);
       if (!stored.equals(invocation)) {
         snapshotThreadIds.add(invocation.threadId());
+      }
+      if (stored.status() != invocation.status()) {
+        treeRootIds.add(tx.executionRootOfThread(invocation.threadId()));
       }
       // 写前或写后任一状态为等待态：等待集合发生变化，按真实执行根发布交互失效。
       if (PostgresqlHarnessTransaction.isWaitingInteraction(stored.status())
@@ -284,6 +288,9 @@ final class PostgresqlToolStore implements ToolStore {
     }
     for (UUID interactionId : interactionIds) {
       tx.notifyToolInteraction(tx.executionRootOfToolInvocation(interactionId));
+    }
+    for (UUID rootThreadId : treeRootIds) {
+      tx.notifyExecutionTree(rootThreadId);
     }
   }
 

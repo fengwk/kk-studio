@@ -41,6 +41,10 @@ class EventFrameCodecTest {
   private static final ResourceKey CANVAS_KEY = new ResourceKey(ResourceKind.CANVAS, CANVAS);
   private static final ResourceKey THREAD_TREE_KEY =
       new ResourceKey(ResourceKind.THREAD_TREE, THREAD);
+  private static final String TREE_CURSOR =
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  private static final String PREVIOUS_TREE_CURSOR =
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
   private static final ResourceKey INTERACTIONS_KEY =
       new ResourceKey(ResourceKind.INTERACTIONS, null);
   private static final ResourceKey ENVIRONMENTS_KEY =
@@ -48,6 +52,9 @@ class EventFrameCodecTest {
   private static final UUID CHAT_SPACE = UUID.fromString("77777777-7777-7777-7777-777777777777");
   private static final ResourceKey CHAT_SPACE_KEY =
       new ResourceKey(ResourceKind.CHAT_SPACE, CHAT_SPACE);
+  private static final ResourceKey CHAT_SPACE_TREE_KEY =
+      new ResourceKey(ResourceKind.CHAT_SPACE_TREE, CHAT_SPACE);
+  private static final UUID CHAT_GROUP = UUID.fromString("88888888-8888-8888-8888-888888888888");
   private static final ResourceKey CHAT_SPACES_KEY =
       new ResourceKey(ResourceKind.CHAT_SPACES, null);
   private static final EventFrameCodec CODEC = newCodec();
@@ -91,6 +98,35 @@ class EventFrameCodecTest {
                 "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\",\"id\":\""
                     + CHAT_SPACE
                     + "\"}}"));
+  }
+
+  @Test
+  void chatSpaceTreeDeltaUsesTheDurableCursorEnvelope() {
+    assertEquals(
+        new EventFrameCodec.SubscriptionFrame(
+            EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACE_TREE_KEY, null, "17", null),
+        CODEC.decode(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
+                + CHAT_SPACE
+                + "\"},\"afterTreeVersion\":\"17\"}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
+                    + CHAT_SPACE
+                    + "\"},\"afterTreeVersion\":\"017\"}"));
+    assertEquals(
+        "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
+            + CHAT_SPACE
+            + "\"},\"name\":\"delta\",\"cursor\":\"18\",\"data\":{\"fromCursor\":\"17\",\"groups\":[],\"items\":[],\"removedGroupIds\":[\""
+            + CHAT_GROUP
+            + "\"],\"removedItemIds\":[]}}",
+        CODEC.event(
+            CHAT_SPACE_TREE_KEY,
+            new Signal.ChatSpaceTreeDelta(
+                new ChatSpaceTreeEventPublisher.Delta(
+                    "18", "17", List.of(), List.of(), List.of(CHAT_GROUP), List.of()))));
   }
 
   @Test
@@ -373,7 +409,7 @@ class EventFrameCodecTest {
   }
 
   @Test
-  void encodesThreadSubscribedFrameWithZeroCursor() {
+  void encodesThreadAndOpaqueTreeSubscribedCursors() {
     assertEquals(
         "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"thread\",\"id\":\""
             + THREAD
@@ -385,8 +421,10 @@ class EventFrameCodecTest {
     assertEquals(
         "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
             + THREAD
-            + "\"},\"cursor\":\"0\"}",
-        CODEC.subscribed(THREAD_TREE_KEY, 0L));
+            + "\"},\"cursor\":\""
+            + TREE_CURSOR
+            + "\"}",
+        CODEC.subscribed(THREAD_TREE_KEY, TREE_CURSOR));
     assertEquals(
         "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"interactions\"},\"cursor\":\"0\"}",
         CODEC.subscribed(INTERACTIONS_KEY, 0L));
@@ -436,8 +474,10 @@ class EventFrameCodecTest {
     assertEquals(
         "{\"type\":\"event\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
             + THREAD
-            + "\"},\"name\":\"snapshot\",\"data\":{\"nodes\":[]}}",
-        CODEC.event(THREAD_TREE_KEY, new Signal.ThreadTreeSnapshot(List.of())));
+            + "\"},\"name\":\"snapshot\",\"cursor\":\""
+            + TREE_CURSOR
+            + "\",\"data\":{\"nodes\":[]}}",
+        CODEC.event(THREAD_TREE_KEY, new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of())));
     assertEquals(
         "{\"type\":\"event\",\"resource\":{\"kind\":\"environments\"},\"name\":\"changed\",\"data\":{}}",
         CODEC.event(ENVIRONMENTS_KEY, new Signal.EnvironmentChanged()));
@@ -449,7 +489,42 @@ class EventFrameCodecTest {
   }
 
   @Test
-  void encodesAuthoritativeTreeSnapshotWithoutInventingVersionCursor() {
+  void treeCursorSubscribeAndDeltaWireUseOpaqueCursors() {
+    assertEquals(
+        new EventFrameCodec.SubscriptionFrame(
+            EventFrameCodec.SubscriptionType.SUBSCRIBE, THREAD_TREE_KEY, null, null, TREE_CURSOR),
+        CODEC.decode(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
+                + THREAD
+                + "\"},\"afterTreeCursor\":\""
+                + TREE_CURSOR
+                + "\"}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
+                    + THREAD
+                    + "\"},\"afterTreeCursor\":\""
+                    + TREE_CURSOR.toUpperCase()
+                    + "\"}"));
+    assertEquals(
+        "{\"type\":\"event\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
+            + THREAD
+            + "\"},\"name\":\"delta\",\"cursor\":\""
+            + TREE_CURSOR
+            + "\",\"data\":{\"fromCursor\":\""
+            + PREVIOUS_TREE_CURSOR
+            + "\",\"nodes\":[],\"removedThreadIds\":[\"old-node\"]}}",
+        CODEC.event(
+            THREAD_TREE_KEY,
+            new Signal.ThreadTreeDelta(
+                new ThreadTreeEventPublisher.Delta(
+                    TREE_CURSOR, PREVIOUS_TREE_CURSOR, List.of(), List.of("old-node")))));
+  }
+
+  @Test
+  void encodesAuthoritativeTreeSnapshotWithOpaqueCursor() {
     HarnessThreadTreeNodeDTO treeNode = new HarnessThreadTreeNodeDTO();
     treeNode.setThreadId("00000000-0000-0000-0000-000000000001");
     treeNode.setName("root");
@@ -459,7 +534,9 @@ class EventFrameCodecTest {
         JsonMapper.builder()
             .build()
             .readTree(
-                CODEC.event(THREAD_TREE_KEY, new Signal.ThreadTreeSnapshot(List.of(treeNode))));
+                CODEC.event(
+                    THREAD_TREE_KEY,
+                    new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of(treeNode))));
 
     assertEquals("event", frame.path("type").asText());
     assertEquals("thread-tree", frame.path("resource").path("kind").asText());
@@ -467,14 +544,14 @@ class EventFrameCodecTest {
     assertEquals(1, frame.path("data").path("nodes").size());
     assertEquals("root", frame.path("data").path("nodes").get(0).path("name").asText());
     assertTrue(frame.path("data").path("nodes").get(0).path("updatedAt").isNumber());
-    assertTrue(frame.path("cursor").isMissingNode());
+    assertEquals(TREE_CURSOR, frame.path("cursor").asText());
   }
 
   @Test
   void treeSnapshotAndHintSignalsRequireTheirOwnResourceKind() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> CODEC.event(ENVIRONMENTS_KEY, new Signal.ThreadTreeSnapshot(List.of())));
+        () -> CODEC.event(ENVIRONMENTS_KEY, new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of())));
     assertThrows(
         IllegalArgumentException.class,
         () -> CODEC.event(THREAD_TREE_KEY, new Signal.EnvironmentChanged()));
@@ -483,7 +560,7 @@ class EventFrameCodecTest {
         () -> CODEC.event(THREAD_TREE_KEY, new Signal.InteractionsChanged(THREAD)));
     assertThrows(
         IllegalArgumentException.class,
-        () -> CODEC.event(INTERACTIONS_KEY, new Signal.ThreadTreeSnapshot(List.of())));
+        () -> CODEC.event(INTERACTIONS_KEY, new Signal.ThreadTreeSnapshot(TREE_CURSOR, List.of())));
   }
 
   /**

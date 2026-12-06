@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
@@ -58,7 +59,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
-import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -118,6 +118,8 @@ class ClientWebSocketHandlerTest {
   private StudioAccountService accounts;
   private ScheduledExecutorService heartbeatScheduler;
   private ScheduledExecutorService snapshotScheduler;
+  private HarnessThreadService treeThreadService;
+  private ThreadTreeEventPublisher threadTreePublisher;
 
   @BeforeEach
   @SuppressWarnings("unchecked")
@@ -143,7 +145,6 @@ class ClientWebSocketHandlerTest {
             canvasVersionSource,
             environmentChangeSource,
             () -> 512,
-            treePublisher(),
             null,
             null,
             null,
@@ -190,6 +191,11 @@ class ClientWebSocketHandlerTest {
         .when(heartbeatScheduler)
         .scheduleAtFixedRate(any(Runnable.class), anyLong(), anyLong(), any(TimeUnit.class));
     accounts = mock(StudioAccountService.class);
+    treeThreadService = mock(HarnessThreadService.class);
+    when(treeThreadService.getTree(any(StudioPrincipal.class), any(UUID.class)))
+        .thenReturn(List.of());
+    threadTreePublisher =
+        new ThreadTreeEventPublisher(treeThreadService, JsonMapper.builder().build());
     var principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
     when(accounts.authenticate("test-session")).thenReturn(Optional.of(principal));
     chatSpaceAccess = mock(ChatSpaceAccess.class);
@@ -207,8 +213,9 @@ class ClientWebSocketHandlerTest {
         new ClientWebSocketHandler(
             hub,
             testCodec(),
-            new ApplicationEventSettings(
-                capacity, maxBytes, TEST_SEND_TIMEOUT_MILLIS, TEST_HEARTBEAT_INTERVAL_MILLIS),
+            () ->
+                new ApplicationEventSettings(
+                    capacity, maxBytes, TEST_SEND_TIMEOUT_MILLIS, TEST_HEARTBEAT_INTERVAL_MILLIS),
             EVENT_NODE,
             browserUseRegistry,
             heartbeatScheduler,
@@ -216,7 +223,10 @@ class ClientWebSocketHandlerTest {
             accounts,
             chatSpaceAccess,
             harnessVisibility,
-            mock(RelayRouter.class));
+            mock(RelayRouter.class),
+            null,
+            threadTreePublisher,
+            Runnable::run);
     recorder = new SentRecorder(capacity, maxBytes);
     sender = recorder.sender;
     connection = null;
@@ -584,27 +594,12 @@ class ClientWebSocketHandlerTest {
   }
 
   @Test
-  void snapshotFailureIsReportedAsResourceErrorWithoutResync() throws Exception {
-    Queue<Runnable> tasks = new ArrayDeque<>();
+  void threadTreeBaselineFailureIsReportedWithoutResync() throws Exception {
     HarnessInvalidationChanges executionTree = mock(HarnessInvalidationChanges.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);
     when(executionTree.subscribe(any(), any())).thenReturn(subscribed(0L, () -> {}));
-    ThreadTreeSnapshotPublisher publisher =
-        new ThreadTreeSnapshotPublisher(
-            tasks::add,
-            ignored -> {
-              throw new IllegalStateException("projection failed");
-            });
-    hub =
-        new ApplicationEventHub(
-            harnessChanges,
-            realtimeSource,
-            realtimeSubscriptions,
-            canvasVersionSource,
-            environmentChangeSource,
-            () -> 512,
-            publisher);
-    rebuildHandler(DEFAULT_SENDER_CAPACITY);
+    when(treeThreadService.getTree(any(StudioPrincipal.class), any(UUID.class)))
+        .thenThrow(new IllegalStateException("projection failed"));
     connection = openEvents();
 
     handleMessage(
@@ -613,14 +608,11 @@ class ClientWebSocketHandlerTest {
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
                 + "\"}}"));
-    assertEquals(1, recorder.sent.size(), "ack must be sent before the initial snapshot failure");
-    tasks.remove().run();
-    recorder.complete(0);
 
-    assertEquals(2, recorder.sent.size());
-    assertTrue(recorder.sent.get(1).contains("\"code\":\"TREE_SNAPSHOT_FAILED\""));
-    assertTrue(recorder.sent.get(1).contains("\"type\":\"error\""));
-    assertFalse(recorder.sent.get(1).contains("\"type\":\"resync\""));
+    assertEquals(1, recorder.sent.size());
+    assertTrue(recorder.sent.getFirst().contains("\"code\":\"TREE_SNAPSHOT_FAILED\""));
+    assertTrue(recorder.sent.getFirst().contains("\"type\":\"error\""));
+    assertFalse(recorder.sent.getFirst().contains("\"type\":\"resync\""));
   }
 
   @Test
@@ -636,7 +628,6 @@ class ClientWebSocketHandlerTest {
             canvasVersionSource,
             environmentChangeSource,
             () -> 512,
-            treePublisher(),
             null,
             null,
             ignored -> {
@@ -794,7 +785,6 @@ class ClientWebSocketHandlerTest {
     when(harnessChanges.executionTree()).thenReturn(executionTree);
     when(executionTree.subscribe(any(), any())).thenReturn(subscribed(0L, () -> {}));
     hub = spy(hub);
-    doReturn(true).when(hub).requestThreadTreeSnapshot(THREAD_TREE_KEY);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
 
@@ -804,12 +794,18 @@ class ClientWebSocketHandlerTest {
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
                 + "\"}}"));
+    recorder.complete(0);
+    assertTrue(recorder.sent.get(1).contains("\"name\":\"snapshot\""));
+    recorder.complete(1);
+
     handleMessage(
         null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
                 + "\"}}"));
+    assertTrue(recorder.sent.get(2).contains("\"name\":\"snapshot\""));
+    recorder.complete(2);
     handleMessage(
         null,
         textMessage(
@@ -819,7 +815,8 @@ class ClientWebSocketHandlerTest {
 
     verify(hub, times(2)).requestThreadTreeSnapshot(THREAD_TREE_KEY);
     verify(executionTree).subscribe(any(), any());
-    assertEquals(1, recorder.sent.size(), "refresh does not enqueue another subscribed ack");
+    assertEquals(4, recorder.sent.size());
+    assertTrue(recorder.sent.get(3).contains("\"name\":\"snapshot\""));
   }
 
   @Test
@@ -889,7 +886,6 @@ class ClientWebSocketHandlerTest {
             canvasVersionSource,
             environmentChangeSource,
             () -> DEFAULT_SENDER_CAPACITY,
-            treePublisher(),
             publisher);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
@@ -1038,8 +1034,8 @@ class ClientWebSocketHandlerTest {
   }
 
   /**
-   * 测试意图：执行树单帧超限不再按发送积压关闭整个 socket，而是发不带 version 的 {@code snapshot-ref}；同一 socket 上后续变化的较小树照常作为普通
-   * {@code event} 投递。
+   * Oversized execution-tree baselines keep the existing HTTP snapshot-ref fallback; later hints
+   * continue as deltas rather than resetting the socket.
    */
   @Test
   void oversizedThreadTreeSnapshotSendsRefWithoutVersionAndKeepsConnection() throws Exception {
@@ -1054,20 +1050,10 @@ class ClientWebSocketHandlerTest {
               return subscribed(0L, () -> {});
             });
     AtomicBoolean oversized = new AtomicBoolean(true);
-    ThreadTreeSnapshotPublisher publisher =
-        new ThreadTreeSnapshotPublisher(
-            Runnable::run,
-            ignored -> List.of(oversized.get() ? largeTreeNode("large") : smallTreeNode("small")));
-    hub =
-        new ApplicationEventHub(
-            harnessChanges,
-            realtimeSource,
-            realtimeSubscriptions,
-            canvasVersionSource,
-            environmentChangeSource,
-            () -> DEFAULT_SENDER_CAPACITY,
-            publisher);
     rebuildHandler(DEFAULT_SENDER_CAPACITY, treeSnapshotRefBudget());
+    when(treeThreadService.getTree(any(StudioPrincipal.class), eq(THREAD)))
+        .thenAnswer(
+            ignored -> List.of(oversized.get() ? largeTreeNode("large") : smallTreeNode("small")));
     connection = openEvents();
     handleMessage(
         null,
@@ -1089,10 +1075,12 @@ class ClientWebSocketHandlerTest {
     recorder.complete(1);
     treeChange.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
     assertEquals(3, recorder.sent.size());
-    JsonNode healthy = JsonMapper.builder().build().readTree(recorder.sent.get(2));
-    assertEquals("event", healthy.path("type").asText());
-    assertEquals("snapshot", healthy.path("name").asText());
-    assertEquals("small", healthy.path("data").path("nodes").get(0).path("name").asText());
+    JsonNode delta = JsonMapper.builder().build().readTree(recorder.sent.get(2));
+    assertEquals("event", delta.path("type").asText());
+    assertEquals("delta", delta.path("name").asText());
+    assertEquals("small", delta.path("data").path("nodes").get(0).path("name").asText());
+    assertTrue(delta.path("data").has("fromCursor"));
+    assertTrue(delta.path("data").has("removedThreadIds"));
   }
 
   @Test
@@ -1278,12 +1266,7 @@ class ClientWebSocketHandlerTest {
         canvasVersionSource,
         environmentChangeSource,
         () -> DEFAULT_SENDER_CAPACITY,
-        treePublisher(),
         publisher);
-  }
-
-  private static ThreadTreeSnapshotPublisher treePublisher() {
-    return new ThreadTreeSnapshotPublisher(Runnable::run, ignored -> List.of());
   }
 
   /** 最小可发送的 Thread 快照；名称决定单帧体积。 */
@@ -1323,8 +1306,9 @@ class ClientWebSocketHandlerTest {
 
   private static long treeSnapshotRefBudget() {
     return frameBytes(
-            new Signal.ThreadTreeSnapshot(List.of(smallTreeNode("small"))), THREAD_TREE_KEY)
-        + 64L;
+            new Signal.ThreadTreeSnapshot("a".repeat(64), List.of(smallTreeNode("small"))),
+            THREAD_TREE_KEY)
+        + 256L;
   }
 
   private static EventFrameCodec testCodec() {

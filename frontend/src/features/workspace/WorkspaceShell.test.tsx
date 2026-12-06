@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
@@ -17,7 +17,7 @@ const space: ChatSpaceDTO = { id: spaceId, title: 'Studio', version: '0', treeVe
 const tree: ChatSpaceTreeDTO = {
   treeVersion: '1',
   groups: [{ id: groupId, parentId: null, name: 'General', position: 0 }],
-  items: [{ id: itemId, groupId, position: 0, kind: 'CANVAS', harnessSessionId: null, canvasId, canvasTitle: 'Architecture', environmentId: null, cwd: null, createdByUserId: id(1) }],
+  items: [{ id: itemId, groupId, position: 0, kind: 'CANVAS', harnessSessionId: null, canvasId, canvasTitle: 'Architecture', sessionTitle: null, branches: null, environmentId: null, cwd: null, createdByUserId: id(1) }],
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -40,7 +40,18 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
       environments={({ open }) => <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>}
       wrapPanes={content => content} link={{ search, consume }} />
   </ApplicationEventProvider></QueryClientProvider>)
-  return { query, sockets, consume, selectSpace }
+  const socket = sockets.latest!
+  act(() => {
+    socket.open()
+    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space', id: spaceId }, cursor: '0' })
+    socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space-tree', id: spaceId }, cursor: tree.treeVersion })
+    socket.emitServer({ type: 'event', resource: { kind: 'chat-space-tree', id: spaceId }, name: 'snapshot', cursor: tree.treeVersion, data: tree })
+  })
+  const publishSnapshot = (snapshot: ChatSpaceTreeDTO) => act(() => {
+    socket.emitServer({ type: 'event', resource: { kind: 'chat-space-tree', id: spaceId }, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
+  })
+  return { query, sockets, consume, selectSpace, publishSnapshot }
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
@@ -96,7 +107,7 @@ describe('WorkspaceShell with ChatSpace data', () => {
     expect(within(directory).getByRole('treeitem', { name: 'General' })).toBeInTheDocument()
     const canvasRow = within(directory).getByRole('treeitem', { name: 'Architecture' })
     expect(canvasRow.querySelector('.lucide-palette')).not.toBeNull()
-    expect(screen.queryByRole('tab', { name: 'Status' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Status' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Schedules' })).not.toBeInTheDocument()
     expect(screen.getByRole('banner', { name: 'Empty pane' })).toBeInTheDocument()
   })
@@ -105,6 +116,7 @@ describe('WorkspaceShell with ChatSpace data', () => {
     const sessionId = id(70), threadId = id(71), placementId = id(72), environmentId = id(73), agentId = id(74)
     let current = tree
     let sessionAttempts = 0
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
@@ -128,13 +140,15 @@ describe('WorkspaceShell with ChatSpace data', () => {
         if (sessionAttempts === 1) return json({ code: 'unavailable' }, 503)
         current = { ...tree, treeVersion: '2', items: [...tree.items, {
           id: placementId, groupId: null, position: 0, kind: 'SESSION', harnessSessionId: sessionId,
-          sessionTitle: 'Planning', environmentId, cwd: '/project', createdByUserId: id(1),
+          sessionTitle: 'Planning', canvasId: null, canvasTitle: null, branches: null,
+          environmentId, cwd: '/project', createdByUserId: id(1),
         }] }
+        publish(current)
         return json({ sessionId, threadId, treeVersion: '2' }, 201)
       }
       return json({}, 404)
     })
-    setup(fetchMock)
+    publish = setup(fetchMock).publishSnapshot
     await screen.findByRole('tree', { name: 'Directory' })
     fireEvent.click(screen.getByRole('button', { name: 'New session' }))
     const dialog = await screen.findByRole('dialog', { name: 'New session' })
@@ -149,6 +163,7 @@ describe('WorkspaceShell with ChatSpace data', () => {
     expect(requests).toHaveLength(2)
     expect(new Headers(requests[0]?.[1]?.headers).get('Idempotency-Key'))
       .toBe(new Headers(requests[1]?.[1]?.headers).get('Idempotency-Key'))
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/tree'))).toHaveLength(0)
     expect(await screen.findByRole('treeitem', { name: 'Planning' })).toBeInTheDocument()
   })
 
@@ -210,7 +225,7 @@ describe('WorkspaceShell with ChatSpace data', () => {
     const { consume } = setup(fetchMock, `?thread=${id(50)}`)
     expect(await screen.findByRole('dialog', { name: 'Resource unavailable' })).toBeInTheDocument()
     expect(consume).toHaveBeenCalledOnce()
-    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('filters the ChatSpace directory rows by group or Canvas title', async () => {
@@ -237,17 +252,19 @@ describe('WorkspaceShell with ChatSpace data', () => {
 
   it('renames a group with the ChatSpace tree-version precondition', async () => {
     let current = tree
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
       if (url.pathname === `/api/chat-spaces/${spaceId}/groups/${groupId}` && init?.method === 'PATCH') {
         expect(JSON.parse(String(init.body))).toEqual({ name: 'Reference', expectedTreeVersion: '1' })
         current = { ...tree, treeVersion: '2', groups: [{ ...tree.groups[0]!, name: 'Reference' }] }
+        publish(current)
         return json({ treeVersion: '2' })
       }
       return json({}, 404)
     })
-    setup(fetchMock)
+    publish = setup(fetchMock).publishSnapshot
     const directory = await screen.findByRole('tree', { name: 'Directory' })
     fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'General' }), { key: 'F2' })
     const name = screen.getByRole('textbox', { name: 'Rename General' })
@@ -259,24 +276,29 @@ describe('WorkspaceShell with ChatSpace data', () => {
   it('renames and deletes a session through the versioned session endpoints', async () => {
     const sessionId = id(60), placementId = id(61)
     let current: ChatSpaceTreeDTO = { ...tree, items: [...tree.items, {
-      id: placementId, groupId, position: 1, kind: 'SESSION', harnessSessionId: sessionId, sessionTitle: 'Before', cwd: '/project', createdByUserId: id(1),
+      id: placementId, groupId, position: 1, kind: 'SESSION', harnessSessionId: sessionId, sessionTitle: 'Before',
+      canvasId: null, canvasTitle: null, branches: null, environmentId: null, cwd: '/project', createdByUserId: id(1),
     }] }
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
       if (url.pathname === `/api/chat-spaces/${spaceId}/sessions/${sessionId}` && init?.method === 'PATCH') {
         expect(JSON.parse(String(init.body))).toEqual({ title: 'After', expectedTreeVersion: current.treeVersion })
         current = { ...current, treeVersion: '2', items: current.items.map(item => item.harnessSessionId === sessionId ? { ...item, sessionTitle: 'After' } : item) }
+        publish(current)
         return json({ treeVersion: '2' })
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/sessions/${sessionId}` && init?.method === 'DELETE') {
         expect(url.searchParams.get('expectedTreeVersion')).toBe('2')
         current = { ...current, treeVersion: '3', items: current.items.filter(item => item.harnessSessionId !== sessionId) }
+        publish(current)
         return json({ treeVersion: '3' })
       }
       return json({}, 404)
     })
-    setup(fetchMock)
+    publish = setup(fetchMock).publishSnapshot
+    publish(current)
     const directory = await screen.findByRole('tree', { name: 'Directory' })
     const row = within(directory).getByRole('treeitem', { name: 'Before' })
     fireEvent.keyDown(row, { key: 'F2' })
@@ -296,6 +318,7 @@ describe('WorkspaceShell with ChatSpace data', () => {
 
   it('creates a group through the ChatSpace group endpoint using the current tree version', async () => {
     let current = tree
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
@@ -303,11 +326,12 @@ describe('WorkspaceShell with ChatSpace data', () => {
         const body = JSON.parse(String(init.body))
         expect(body).toEqual({ parentId: null, name: 'Plans', expectedTreeVersion: '1' })
         current = { treeVersion: '2', groups: [...tree.groups, { id: id(40), parentId: null, name: 'Plans', position: 1 }], items: tree.items }
+        publish(current)
         return json({ id: id(40), treeVersion: '2' }, 201)
       }
       return json({}, 404)
     })
-    setup(fetchMock)
+    publish = setup(fetchMock).publishSnapshot
     await screen.findByRole('tree', { name: 'Directory' })
     fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
     const input = screen.getByRole('textbox')
@@ -315,16 +339,19 @@ describe('WorkspaceShell with ChatSpace data', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('treeitem', { name: 'Plans' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes(`/api/chat-spaces/${spaceId}/groups`))).toBe(true)
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/tree'))).toHaveLength(0)
   })
 
   // DnD submits placement IDs in content order, and a stale drop must not overwrite a concurrent edit.
   it('refreshes a conflicting session drag and uses the new revision for a subsequent drop', async () => {
     const sessionId = id(60), placementId = id(61)
     let snapshot: ChatSpaceTreeDTO = { ...tree, items: [...tree.items, {
-      id: placementId, groupId, position: 1, kind: 'SESSION', harnessSessionId: sessionId, cwd: '/project', createdByUserId: id(1),
+      id: placementId, groupId, position: 1, kind: 'SESSION', harnessSessionId: sessionId, sessionTitle: null,
+      canvasId: null, canvasTitle: null, branches: null, environmentId: null, cwd: '/project', createdByUserId: id(1),
     }] }
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
     const versions: string[] = []
-    setup(vi.fn(async (path, init) => {
+    const fetchMock = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
       if (String(path).endsWith('/tree')) return json(snapshot)
       expect(path).toBe(`/api/chat-spaces/${spaceId}/items/${placementId}/position`)
       const body = JSON.parse(String(init?.body))
@@ -332,11 +359,15 @@ describe('WorkspaceShell with ChatSpace data', () => {
       expect(body).toEqual({ groupId, position: 0, expectedTreeVersion: versions.length === 1 ? '1' : '2' })
       if (versions.length === 1) {
         snapshot = { ...snapshot, treeVersion: '2', items: snapshot.items.map(item => item.canvasId ? { ...item, canvasTitle: 'Updated canvas' } : item) }
+        publish(snapshot)
         return new Response(JSON.stringify({ code: 'version_conflict' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
       }
       snapshot = { ...snapshot, treeVersion: '3', items: snapshot.items.map(item => ({ ...item, position: item.id === placementId ? 0 : 1 })) }
+      publish(snapshot)
       return json({ treeVersion: '3' })
-    }))
+    })
+    publish = setup(fetchMock).publishSnapshot
+    publish(snapshot)
     const directory = await screen.findByRole('tree')
     const source = within(directory).getByRole('treeitem', { name: '/project' })
     let target = within(directory).getByRole('treeitem', { name: 'Architecture' })
@@ -362,15 +393,12 @@ describe('WorkspaceShell with ChatSpace data', () => {
     }
   })
 
-  it('refreshes the ChatSpace tree after a per-space changed event', async () => {
+  it('keeps ChatSpace metadata events separate from the pushed directory tree', () => {
     const fetchMock = vi.fn(async () => json(tree))
     const { sockets, query } = setup(fetchMock)
-    await waitFor(() => expect(query.getQueryData(workspaceKeys.tree(spaceId))).toBeDefined())
     const socket = sockets.latest!
-    socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
-    expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: { kind: 'chat-space', id: spaceId } })
-    socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space', id: spaceId }, cursor: '0' })
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2))
+    act(() => socket.emitServer({ type: 'event', resource: { kind: 'chat-space', id: spaceId }, name: 'changed', data: {} }))
+    expect(query.getQueryData(workspaceKeys.tree(spaceId))).toEqual(tree)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
