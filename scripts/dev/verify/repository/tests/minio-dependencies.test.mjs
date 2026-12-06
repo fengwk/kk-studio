@@ -27,7 +27,8 @@ test('all isolated stacks share the verified server pin and locally built client
     assert.match(service('minio'), /^    platform: linux\/amd64$/m)
     assert.match(service('minio-init'), /^    build:\n      context: \.\.\/dependencies\/minio-client$/m)
     assert.match(service('minio-init'), new RegExp(`^    image: kk-studio-minio-client:${version}$`, 'm'))
-    assert.match(service('minio-init'), /^    pull_policy: build$/m)
+    // 本地构建或只用已构建镜像（distributed 由入口脚本先构建），都不会从镜像仓库拉取同名客户端。
+    assert.match(service('minio-init'), /^    pull_policy: (?:build|never)$/m)
     assert.match(service('minio-init'), /entrypoint: \["\/bin\/sh", "\/usr\/local\/bin\/init-bucket\.sh"\]/)
     assert.doesNotMatch(compose, /(?:minio\/minio|(?:quay\.io\/)?minio\/mc)(?=[:@])/)
   }

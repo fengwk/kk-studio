@@ -42,7 +42,7 @@ test('Docker pull requests reuse Java gates without entering the publish path', 
   const validate = nonPublish.split('\n  validate:\n')[1]?.split(/\n  [\w-]+:\n/)[0]
   assert.match(validate, /needs: preflight\n    if: github\.event_name == 'pull_request' \|\| github\.ref_name == 'main' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.validate_only\)\n/)
   assert.match(validate, /mvn -B -ntp -Pdistribution verify/)
-  assert.match(validate, /jacoco:merge@merge-workspace-coverage jacoco:check@check-workspace-merged-coverage/)
+  assert.match(validate, /jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage/)
   assert.match(validate, /-Dtest=WebApplicationStartupSubprocessTest/)
   assert.match(validate, /name: Stage the verified distribution artifact\n        if: github\.event_name != 'pull_request'\n/)
   assert.match(validate, /name: Upload the verified distribution artifact\n        if: github\.event_name != 'pull_request'\n        uses: actions\/upload-artifact@/)

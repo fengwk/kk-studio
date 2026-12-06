@@ -293,6 +293,14 @@ find . -path '*/target/site/jacoco/index.html' -print
 ```
 
 覆盖率门禁由各模块 POM 声明；CI 在 Java `verify` 后执行相应门禁。
+ChatSpace 的 HTTP、会话、目录树、共享、定时与撤权路径主要由 `web` 集成测试执行，
+因此 [`apps/chat-space/pom.xml`](../../apps/chat-space/pom.xml) 的门禁合并本模块与 `web` 的执行数据，
+在 reactor `verify` 之后运行：
+
+```bash
+env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl apps/chat-space \
+  jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage
+```
 
 关键逻辑改动查看本次报告的行覆盖率与未覆盖路径，分支覆盖率作为参考；
 低于模块配置的门禁会使 `verify` 失败。不要把静态检查、跳过测试或其它平台的结果算作本次覆盖。

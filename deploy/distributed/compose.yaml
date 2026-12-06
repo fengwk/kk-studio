@@ -78,7 +78,7 @@ services:
     build:
       context: ../dependencies/minio-client
     image: kk-studio-minio-client:RELEASE.2025-04-16T18-13-26Z
-    pull_policy: missing
+    pull_policy: never
     restart: "no"
     depends_on:
       minio:
