@@ -12,7 +12,7 @@ const featureDependencies = {
     'extensions/PluginsTab',
     'catalog/agent-capability-candidates',
   ],
-  thread: ['account/account-context', 'catalog', 'workspace/pane-target', 'workspace/queries'],
+  thread: ['account/account-context', 'catalog', 'workspace/pane-target', 'workspace/queries', 'workspace/workspace-tree-query'],
   catalog: ['environment/environment-service'],
   environment: ['workspace/pane-target'],
   workspace: [

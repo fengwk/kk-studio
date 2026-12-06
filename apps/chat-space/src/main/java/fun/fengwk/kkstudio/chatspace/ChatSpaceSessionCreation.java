@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
 import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
@@ -46,6 +47,7 @@ public class ChatSpaceSessionCreation {
   private final ObjectProvider<SessionInitialSettings> settings;
   private final ObjectProvider<BuiltinHostPreparation> host;
   private final ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance;
+  private final ObjectProvider<HarnessRuntime> harness;
   private final ObjectProvider<ModelImageCountLimitResolver> limits;
   private final JdbcClient jdbc;
   private final TransactionTemplate writes;
@@ -58,6 +60,7 @@ public class ChatSpaceSessionCreation {
       ObjectProvider<SessionInitialSettings> settings,
       ObjectProvider<BuiltinHostPreparation> host,
       ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance,
+      ObjectProvider<HarnessRuntime> harness,
       ObjectProvider<ModelImageCountLimitResolver> limits,
       JdbcClient jdbc,
       PlatformTransactionManager transactions) {
@@ -68,6 +71,7 @@ public class ChatSpaceSessionCreation {
     this.settings = settings;
     this.host = host;
     this.acceptance = acceptance;
+    this.harness = harness;
     this.limits = limits;
     this.jdbc = jdbc;
     writes = new TransactionTemplate(transactions);
@@ -194,7 +198,7 @@ public class ChatSpaceSessionCreation {
     return Objects.requireNonNull(
         writes.execute(
             status -> {
-              var grant = authorization.lockStart(actor, source, request.agentId(), space);
+              var grant = authorization.lockBranchStart(actor, source, request.agentId(), space);
               if (!initial.grant().equals(grant)
                   || !initial
                       .agent()
@@ -214,16 +218,23 @@ public class ChatSpaceSessionCreation {
                       prepared,
                       grant.placement(),
                       grant.authorizationSource());
-              return acceptance
-                  .getObject()
-                  .createExecutionBranch(
-                      source,
-                      request.expectedHeadEntryId(),
-                      request.turnEndEntryId(),
-                      id("branch-thread", actor.toString() + source + key),
-                      title,
-                      opening,
-                      limits.getObject().resolve(prepared));
+              UUID branchThread = id("branch-thread", actor.toString() + source + key);
+              boolean replay = harness.getObject().findThreadState(branchThread).isPresent();
+              var receipt =
+                  acceptance
+                      .getObject()
+                      .createExecutionBranch(
+                          source,
+                          request.expectedHeadEntryId(),
+                          request.turnEndEntryId(),
+                          branchThread,
+                          title,
+                          opening,
+                          limits.getObject().resolve(prepared));
+              if (!replay) {
+                spaces.advanceTree(space);
+              }
+              return receipt;
             }));
   }
 

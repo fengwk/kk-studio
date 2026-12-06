@@ -29,6 +29,26 @@ const HEAD_TURN_END_ENTRY = 'aaaaaaaa-2222-4333-8444-555555555555'
 const BRANCH_AGENT_ID = 'bbbbbbbb-2222-4333-8444-555555555555'
 const BRANCHED_THREAD_ID = 'cccccccc-2222-4333-8444-555555555555'
 
+function treeNode(threadId: string, parentThreadId: string | null = null) {
+  return {
+    threadId,
+    headEntryId: ROOT_ENTRY,
+    version: '1',
+    currentActorId: null,
+    kind: parentThreadId == null ? 'USER' as const : 'SUBAGENT' as const,
+    parentThreadId,
+    name: 'Main',
+    agentName: 'agent',
+    execution: { driver: 'builtin', settings: {} },
+    status: 'IDLE' as const,
+    executionControl: 'RUNNABLE' as const,
+    turnCount: 0,
+    toolCallCount: 0,
+    outcome: null,
+    updatedAt: 0,
+  }
+}
+
 /** 一个已发送过用户消息、当前空闲的 Thread：ArrowUp 可以召回这条消息。 */
 function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
   const root = {
@@ -129,6 +149,10 @@ function renderThreadPane({
   if (seedSnapshot) {
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), idleThreadWithSentMessage())
   }
+  // Thread tree bootstrap is seeded explicitly; these renderer tests do not mock its retired HTTP endpoint.
+  if (queryClient.getQueryData(queryKeys.threads.tree(threadId)) == null) {
+    queryClient.setQueryData(queryKeys.threads.tree(threadId), [treeNode(threadId)])
+  }
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <AccountContext.Provider value={{
@@ -210,7 +234,7 @@ describe('ThreadPaneRenderer', () => {
   it('confirms unsent input before forking from TURN_END, then toggles debug and inspects a child thread', async () => {
     const user = userEvent.setup()
     await saveThreadDraftParts('u-test', THREAD, [createTextPart('unsent draft')], [])
-    queryClient.setQueryData([...workspaceKeys.tree('space'), 'temp-placement'], {
+    queryClient.setQueryData(workspaceKeys.tree('space'), {
       treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
         environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
@@ -227,6 +251,9 @@ describe('ThreadPaneRenderer', () => {
     const treeNodes = [
       {
         threadId: THREAD,
+        headEntryId: ROOT_ENTRY,
+        version: '1',
+        currentActorId: null,
         kind: 'USER' as const,
         parentThreadId: null,
         name: 'Main',
@@ -241,6 +268,9 @@ describe('ThreadPaneRenderer', () => {
       },
       {
         threadId: CHILD_THREAD,
+        headEntryId: ROOT_ENTRY,
+        version: '1',
+        currentActorId: null,
         kind: 'SUBAGENT' as const,
         parentThreadId: THREAD,
         name: 'Child worker',
@@ -255,7 +285,6 @@ describe('ThreadPaneRenderer', () => {
       },
     ]
     queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
-    vi.spyOn(harnessService, 'getThreadTree').mockResolvedValue(treeNodes)
     let forkCallCount = 0
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/platform/environment-summaries') return []
@@ -265,10 +294,6 @@ describe('ThreadPaneRenderer', () => {
         { id: 'env-current', name: 'Current environment', ownerId: 'u-test', online: true, sharedInSpace: true },
       ]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return []
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/tree') return {
-        treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
-          environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
-      }
       if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') {
         forkCallCount += 1
         if (forkCallCount === 1) throw new Error('fork outcome unknown')
@@ -399,12 +424,12 @@ describe('ThreadPaneRenderer', () => {
       return []
     }) as unknown as typeof apiClient.request)
     const treeNodes = [{
-      threadId: THREAD, kind: 'USER' as const, parentThreadId: null, name: 'Main', agentName: 'agent',
+      threadId: THREAD, headEntryId: ROOT_ENTRY, version: '1', currentActorId: null,
+      kind: 'USER' as const, parentThreadId: null, name: 'Main', agentName: 'agent',
       execution: { driver: 'builtin', settings: {} }, status: 'IDLE' as const,
       executionControl: 'RUNNABLE' as const, turnCount: 0, toolCallCount: 0, outcome: null, updatedAt: 0,
     }]
     queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
-    vi.spyOn(harnessService, 'getThreadTree').mockResolvedValue(treeNodes)
     const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn')
       .mockRejectedValue(new ApiError('agent unavailable', 409, 'conflict', undefined, 'AGENT_UNAVAILABLE'))
 
@@ -471,7 +496,6 @@ describe('ThreadPaneRenderer', () => {
       executionControl: 'RUNNABLE' as const, turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 0,
     }]
     queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
-    vi.spyOn(harnessService, 'getThreadTree').mockResolvedValue(treeNodes)
     vi.spyOn(harnessService, 'getCompactionAvailability').mockResolvedValue({
       available: false,
       disabledReason: 'EXECUTION_UNSUPPORTED',
@@ -534,7 +558,7 @@ describe('ThreadPaneRenderer', () => {
       id: BRANCH_AGENT_ID, name: 'agent', driver: 'builtin', tools: [], skills: [], subagentIds: [],
       launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
-    queryClient.setQueryData([...workspaceKeys.tree('space'), 'temp-placement'], {
+    queryClient.setQueryData(workspaceKeys.tree('space'), {
       treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
         environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)

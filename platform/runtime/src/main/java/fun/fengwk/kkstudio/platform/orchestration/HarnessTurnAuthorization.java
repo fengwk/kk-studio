@@ -43,12 +43,18 @@ public class HarnessTurnAuthorization {
   /** Resolves membership and locks both assets and their shares before locking the placement. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public Grant lockStart(UUID actorId, UUID threadId, UUID agentId) {
-    return lockStart(actorId, threadId, agentId, null, List.of());
+    return lockStart(actorId, threadId, agentId, null, List.of(), false);
   }
 
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public Grant lockStart(UUID actorId, UUID threadId, UUID agentId, UUID expectedSpace) {
-    return lockStart(actorId, threadId, agentId, expectedSpace, List.of());
+    return lockStart(actorId, threadId, agentId, expectedSpace, List.of(), false);
+  }
+
+  /** Acquires the exclusive ChatSpace tree guard before authorizing a same-session branch. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public Grant lockBranchStart(UUID actorId, UUID threadId, UUID agentId, UUID expectedSpace) {
+    return lockStart(actorId, threadId, agentId, expectedSpace, List.of(), true);
   }
 
   private Grant lockStart(
@@ -56,7 +62,8 @@ public class HarnessTurnAuthorization {
       UUID threadId,
       UUID agentId,
       @Nullable UUID expectedSpace,
-      List<Delegation> edges) {
+      List<Delegation> edges,
+      boolean exclusiveSpace) {
     var root =
         harness.threadRoots(List.of(threadId)).stream()
             .filter(thread -> thread.threadId().equals(thread.rootId()))
@@ -77,8 +84,8 @@ public class HarnessTurnAuthorization {
     List<Asset> directAssets = environment == null ? List.of(agent) : List.of(environment, agent);
     List<Qualification> grants =
         edges.isEmpty()
-            ? access.lockUse(actorId, space, directAssets, false)
-            : access.lockUse(actorId, space, directAssets, false, edges);
+            ? access.lockUse(actorId, space, directAssets, exclusiveSpace)
+            : access.lockUse(actorId, space, directAssets, exclusiveSpace, edges);
     var placement =
         relations
             .lockPlacement(space, ItemKind.SESSION, root.sessionId())
@@ -140,7 +147,8 @@ public class HarnessTurnAuthorization {
                 rootThreadId,
                 root.agent().asset().id(),
                 root.spaceId(),
-                delegated.delegations());
+                delegated.delegations(),
+                false);
     UUID expectedOwner = root == null ? target.agent().ownerId() : root.agent().ownerId();
     String expectedSource =
         root == null ? target.authorizationSource() : delegated.rootAuthorization();
@@ -164,7 +172,13 @@ public class HarnessTurnAuthorization {
     }
     edges.add(new Delegation(parent.agent().ownerId(), parent.agent().agentId(), childAgentId));
     Grant current =
-        lockStart(parent.actorId(), rootThreadId, root.agent().asset().id(), root.spaceId(), edges);
+        lockStart(
+            parent.actorId(),
+            rootThreadId,
+            root.agent().asset().id(),
+            root.spaceId(),
+            edges,
+            false);
     if (!rootAuthorization.equals(current.authorizationSource())
         || !Objects.equals(parent.placement(), current.placement())) {
       throw DomainException.conflict(

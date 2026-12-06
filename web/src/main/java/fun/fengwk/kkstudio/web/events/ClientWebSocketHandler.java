@@ -680,9 +680,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         if (actor == null) {
           return;
         }
+        final UUID treeRootId;
         final boolean readable;
         try {
-          readable = canRead(resource, actor);
+          boolean threadTree = resource.kind() == ResourceKind.THREAD_TREE;
+          treeRootId = threadTree ? visibleThreadRoot(actor, resource.id()) : null;
+          readable = threadTree ? treeRootId != null : canRead(resource, actor);
         } catch (RuntimeException error) {
           authorizationFailed(error);
           return;
@@ -700,7 +703,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             return;
           }
         }
-        if (installSubscription(resource, afterEntryId, afterTreeVersion, afterTreeCursor)) {
+        if (installSubscription(
+            resource, treeRootId, afterEntryId, afterTreeVersion, afterTreeCursor)) {
           return;
         }
       }
@@ -708,13 +712,19 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
 
     /** The Hub may read/write its upstream lease here; do not hold the connection lock. */
     private boolean installSubscription(
-        ResourceKey resource, UUID afterEntryId, String afterTreeVersion, String afterTreeCursor) {
+        ResourceKey resource,
+        UUID treeRootId,
+        UUID afterEntryId,
+        String afterTreeVersion,
+        String afterTreeCursor) {
+      ResourceKey routeResource =
+          treeRootId == null ? resource : new ResourceKey(ResourceKind.THREAD_TREE, treeRootId);
       final Subscription handle;
       ActiveSubscription[] current = new ActiveSubscription[1];
       try {
         handle =
             hub.subscribe(
-                resource,
+                routeResource,
                 signal -> {
                   if (resource.kind() == ResourceKind.CHAT_SPACE_TREE
                       && (signal instanceof Signal.ChatSpaceTreeChanged
@@ -759,6 +769,21 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
           handle.close();
           return true;
         }
+        UUID authorizedRoot = treeRootId;
+        if (resource.kind() == ResourceKind.THREAD_TREE) {
+          try {
+            authorizedRoot = visibleThreadRoot(treeActor, resource.id());
+          } catch (RuntimeException error) {
+            handle.close();
+            authorizationFailed(error);
+            return true;
+          }
+          if (authorizedRoot == null || !authorizedRoot.equals(treeRootId)) {
+            handle.close();
+            resourceNotFound(resource);
+            return true;
+          }
+        }
         try {
           if (resource.kind() == ResourceKind.CHAT_SPACE_TREE && chatSpaceTreePublisher != null) {
             treeInitial =
@@ -766,7 +791,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
                     treeActor.userId(), resource.id(), afterTreeVersion);
           } else if (resource.kind() == ResourceKind.THREAD_TREE && threadTreePublisher != null) {
             threadTreeInitial =
-                threadTreePublisher.initialize(treeActor, resource.id(), afterTreeCursor);
+                threadTreePublisher.initialize(treeActor, treeRootId, afterTreeCursor);
           } else {
             throw new IllegalStateException("tree event publisher is unavailable");
           }
@@ -793,7 +818,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
                 resource,
                 threadTreePublisher.state(
                     treeActor,
-                    resource.id(),
+                    treeRootId,
                     threadTreeInitial.cursor(),
                     threadTreeInitial.current()));
           }
@@ -988,7 +1013,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         } else if (!(thread
             ? hub.requestThreadSnapshot(subscription.handle())
             : resource.kind() == ResourceKind.THREAD_TREE
-                ? hub.requestThreadTreeSnapshot(resource)
+                ? hub.requestThreadTreeSnapshot(subscription.handle())
                 : hub.requestChatSpaceRefresh(resource))) {
           enqueueResourceError(
               thread
@@ -1236,6 +1261,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         }
         return false;
       }
+    }
+
+    private UUID visibleThreadRoot(StudioPrincipal actor, UUID threadId) {
+      HarnessVisibility.VisibleThread visible =
+          harnessVisibility.visibleThreads(actor, List.of(threadId)).get(threadId);
+      return visible == null ? null : visible.root().rootId();
     }
 
     private boolean canRead(ResourceKey resource, StudioPrincipal actor) {

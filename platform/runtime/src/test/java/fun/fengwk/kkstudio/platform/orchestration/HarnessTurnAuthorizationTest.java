@@ -71,6 +71,23 @@ class HarnessTurnAuthorizationTest {
     assertEquals(new TurnIdentity.Placement(ENVIRONMENT, "/test"), grant.placement());
   }
 
+  /** Branch admission takes the exclusive space guard before assets and placement. */
+  @Test
+  void branchStartLocksExclusiveSpaceBeforePlacement() {
+    when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), true))
+        .thenReturn(
+            List.of(
+                new Qualification(ENVIRONMENT_ASSET, ACTOR, Source.OWNED),
+                new Qualification(AGENT_ASSET, AGENT_OWNER, Source.SHARED)));
+
+    authorization.lockBranchStart(ACTOR, ROOT, AGENT, SPACE);
+
+    var order = inOrder(relations, access);
+    order.verify(relations).placement(ItemKind.SESSION, SESSION);
+    order.verify(access).lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), true);
+    order.verify(relations).lockPlacement(SPACE, ItemKind.SESSION, SESSION);
+  }
+
   /**
    * A placed session can execute without an Environment, while retaining its space and Agent grant.
    */
