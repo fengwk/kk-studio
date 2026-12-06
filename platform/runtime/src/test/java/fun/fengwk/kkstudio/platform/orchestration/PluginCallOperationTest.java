@@ -6,11 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.getField;
+import static org.springframework.test.util.ReflectionTestUtils.invokeMethod;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -19,17 +22,22 @@ import org.mockito.InOrder;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.BinaryResultContent;
+import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaElement;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
+import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransferPhase;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResultHistoryMaterializer;
+import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Binding;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
@@ -40,6 +48,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime.Lease;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
+import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginResourceScope;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
@@ -57,6 +66,7 @@ import java.util.Set;
 import java.util.UUID;
 
 class PluginCallOperationTest {
+  private static final UUID INPUT_UPLOAD = UUID.fromString("11111111-1111-4111-8111-111111111111");
   private static final String FILE_SHA256 = "a".repeat(64);
 
   private final ObjectMapper json = new ObjectMapper();
@@ -66,12 +76,11 @@ class PluginCallOperationTest {
   private final PluginTool tool = mock(PluginTool.class);
   private final StorageUploadService uploadService = mock(StorageUploadService.class);
   private final StorageBlobManager blobManager = mock(StorageBlobManager.class);
+  private final GlobalStorageToolResultHistoryMaterializer materializer =
+      mock(GlobalStorageToolResultHistoryMaterializer.class);
   private final PluginExecutionStorage storage =
       new PluginExecutionStorage(
-          uploadService,
-          blobManager,
-          mock(GlobalStorageToolResultHistoryMaterializer.class),
-          mock(SessionBlobRefManager.class));
+          uploadService, blobManager, materializer, mock(SessionBlobRefManager.class));
   private final UUID actor = UUID.randomUUID();
   private final UUID session = UUID.randomUUID();
   private final List<PluginCallOperation> operations = new ArrayList<>();
@@ -317,7 +326,7 @@ class PluginCallOperationTest {
     assertEquals(invoked.getResultJson(), duplicate.getResultJson());
     assertEquals(invoked.getResultJson(), status.getResultJson());
     verify(tool).execute(any());
-    verify(uploadService).delete(UUID.fromString("11111111-1111-4111-8111-111111111111"));
+    verify(uploadService).delete(INPUT_UPLOAD);
   }
 
   @Test
@@ -358,7 +367,7 @@ class PluginCallOperationTest {
     assertEquals("{}", aborted.getResultJson());
     assertTrue(invoke.getResultJson().contains("cancelled"));
     verify(tool, never()).execute(any());
-    verify(uploadService).delete(UUID.fromString("11111111-1111-4111-8111-111111111111"));
+    verify(uploadService).delete(INPUT_UPLOAD);
   }
 
   @Test
@@ -389,7 +398,7 @@ class PluginCallOperationTest {
         () -> true);
 
     InOrder order = inOrder(uploadService, tool);
-    order.verify(uploadService).complete(UUID.fromString("11111111-1111-4111-8111-111111111111"));
+    order.verify(uploadService).complete(INPUT_UPLOAD);
     order.verify(tool).execute(any());
     var request = ArgumentCaptor.forClass(PluginTool.Request.class);
     verify(tool).execute(request.capture());
@@ -397,10 +406,16 @@ class PluginCallOperationTest {
   }
 
   @Test
-  void retainsUploadAndUnknownReceiptWhenToolThrows() throws Exception {
+  void retainsInputAndStagedOutputUntilUnknownTransferExpires() throws Exception {
     prepareFileUpload();
     prepareTool("my.plugin.run", null);
-    when(tool.execute(any())).thenThrow(new IllegalStateException("connection lost"));
+    var outputUpload = UUID.randomUUID();
+    when(tool.execute(any()))
+        .thenAnswer(
+            invocation -> {
+              recordOutput(outputUpload);
+              throw new IllegalStateException("connection lost");
+            });
     var operation = operation(registry("my.plugin"));
     var execution = execution();
     UUID executionId = UUID.randomUUID();
@@ -442,7 +457,131 @@ class PluginCallOperationTest {
     assertEquals(unknown.getResultJson(), status.getResultJson());
     assertEquals(unknown.getResultJson(), retry.getResultJson());
     verify(tool).execute(any());
+
+    // A status read and a pre-expiry sweep leave both uploads held by the original operation.
+    var ledger = (PluginTransferLedger) getField(operation, "transfers");
+    ledger.stop();
+    var binding = new Binding(executionId, execution, "my.plugin.run");
+    var entry = ledger.find(operationId, binding);
+    assertNotNull(entry);
+    ledger.sweep();
     verify(uploadService, never()).delete(any());
+    synchronized (entry) {
+      entry.expires = System.nanoTime() - 1;
+    }
+    ledger.sweep();
+    ledger.sweep();
+    verify(uploadService).delete(INPUT_UPLOAD);
+    verify(uploadService).delete(outputUpload);
+    assertNull(ledger.find(operationId, binding));
+    verify(materializer, never()).materialize(any(), any(), any());
+  }
+
+  @Test
+  void statusReturnsSuccessfulReceiptWithoutMaterializingAgain() throws Exception {
+    prepareFileUpload();
+    prepareTool("my.plugin.run", null);
+    var call = operation(registry("my.plugin"));
+    var binding = new Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+    var operationId = UUID.randomUUID();
+    var outputUpload = UUID.randomUUID();
+    var blobId = UUID.randomUUID();
+    var stable = resource(ResourceRef.sessionResourceUri(blobId));
+    when(materializer.materialize(eq(session), eq("plugin-execution"), any()))
+        .thenReturn(new ToolResult("plugin-execution", List.of(stable), false, "{}"));
+    var blob = new StorageBlob();
+    blob.setRefCount(1);
+    blob.setSizeBytes(1);
+    blob.setMediaType("image/png");
+    blob.setSha256(FILE_SHA256);
+    when(blobManager.getBlob(blobId)).thenReturn(blob);
+    when(blobManager.presignOriginalUrl(blobId))
+        .thenReturn(StoragePresignedUrlDTO.builder().url("https://storage.test/get").build());
+    when(tool.execute(any()))
+        .thenAnswer(
+            invocation -> {
+              recordOutput(outputUpload);
+              // The peer can see unknown while the original invocation is still producing its
+              // result.
+              var pending =
+                  transferCall(
+                      call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS);
+              assertTrue(pending.getResultJson().contains("unknown"));
+              verify(uploadService, never()).delete(any());
+              return new PluginTool.Result(
+                  List.of(resource(ResourceRef.blobUploadUri(outputUpload))), false, "{}");
+            });
+    transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE);
+    var result =
+        transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE);
+    assertEquals("download", json.readTree(result.getResultJson()).at("/contents/0/type").asText());
+    for (int i = 0; i < 2; i++) {
+      assertEquals(
+          result,
+          transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS));
+    }
+    verify(tool).execute(any());
+    verify(materializer).materialize(eq(session), eq("plugin-execution"), any());
+    var order = inOrder(materializer, uploadService);
+    order.verify(materializer).materialize(eq(session), eq("plugin-execution"), any());
+    order.verify(uploadService).delete(outputUpload);
+    verify(uploadService).delete(outputUpload);
+    verify(uploadService).delete(INPUT_UPLOAD);
+    verify(blobManager).presignOriginalUrl(blobId);
+  }
+
+  @Test
+  void knownFailureReleasesStagedOutputWithoutMaterializing() throws Exception {
+    // A plugin-reported failure is definitive even if the tool staged an output before failing.
+    prepareFileUpload();
+    prepareTool("my.plugin.run", null);
+    var call = operation(registry("my.plugin"));
+    var binding = new Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+    var operationId = UUID.randomUUID();
+    var outputUpload = UUID.randomUUID();
+    when(tool.execute(any()))
+        .thenAnswer(
+            invocation -> {
+              recordOutput(outputUpload);
+              return PluginTool.Result.failure("failed");
+            });
+
+    transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE);
+    var result =
+        transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE);
+    assertEquals("{\"error\":true}", result.getResultJson());
+    assertEquals(
+        result,
+        transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS));
+    verify(tool).execute(any());
+    verify(materializer, never()).materialize(any(), any(), any());
+    verify(uploadService).delete(outputUpload);
+    verify(uploadService).delete(INPUT_UPLOAD);
+  }
+
+  private static void recordOutput(UUID uploadId) {
+    // Simulate the resource gateway recording a completed staging operation inside the tool scope.
+    invokeMethod(PluginResourceScope.class, "recordStagedOutput", uploadId);
+  }
+
+  private static ResourceResultContent resource(String uri) {
+    return new ResourceResultContent(
+        new ResourceRef(uri, "image/png", "output.png", 1L, FILE_SHA256));
+  }
+
+  private ExecutionResult transferCall(
+      PluginCallOperation call, Binding binding, UUID operationId, PluginTransferPhase phase) {
+    var args =
+        phase == PluginTransferPhase.PLUGIN_TRANSFER_RESERVE
+            ? List.of(binding.target(), fileArgument())
+            : List.of(binding.target());
+    return call.execute(
+        binding.execution(),
+        args,
+        null,
+        binding.executionId(),
+        transfer(operationId, phase),
+        () -> true);
   }
 
   private PluginCallOperation operation(PluginRegistry plugins) {
@@ -468,7 +607,7 @@ class PluginCallOperationTest {
   }
 
   private void prepareFileUpload(UUID blobId) {
-    UUID uploadId = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    UUID uploadId = INPUT_UPLOAD;
     var put =
         StoragePresignedUrlDTO.builder().url("https://storage.test/put").headers(Map.of()).build();
     when(uploadService.reserveStaged(any()))

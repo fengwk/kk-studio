@@ -9,15 +9,17 @@ import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Node-local admission and receipts for one-shot file-backed calls. Storage expiry handles node
- * loss.
+ * Node-local admission, upload retention and receipts for one-shot file-backed calls. Storage
+ * expiry handles node loss.
  */
 @Slf4j
 final class PluginTransferLedger {
@@ -37,6 +39,8 @@ final class PluginTransferLedger {
   static final class Entry {
     final Binding binding;
     final Map<String, UUID> uploads = new LinkedHashMap<>();
+    // Written by the invocation while RUNNING; settlement makes it visible to cleanup.
+    final Set<UUID> stagedOutputs = new LinkedHashSet<>();
     Phase phase = Phase.RESERVING;
     long expires = System.nanoTime() + TTL;
     ExecutionResult receipt;
@@ -85,7 +89,7 @@ final class PluginTransferLedger {
       }
     }
     if (!retain) {
-      releaseInputs(entry);
+      releaseUploads(entry);
     }
   }
 
@@ -98,11 +102,13 @@ final class PluginTransferLedger {
     }
   }
 
-  private void releaseInputs(Entry entry) {
-    ArrayList<UUID> uploads;
+  private void releaseUploads(Entry entry) {
+    Set<UUID> uploads;
     synchronized (entry) {
-      uploads = new ArrayList<>(entry.uploads.values());
+      uploads = new LinkedHashSet<>(entry.uploads.values());
+      uploads.addAll(entry.stagedOutputs);
       entry.uploads.clear();
+      entry.stagedOutputs.clear();
     }
     uploads.forEach(this::release);
   }
@@ -123,7 +129,7 @@ final class PluginTransferLedger {
         }
       }
     }
-    expired.forEach(this::releaseInputs);
+    expired.forEach(this::releaseUploads);
   }
 
   void stop() {

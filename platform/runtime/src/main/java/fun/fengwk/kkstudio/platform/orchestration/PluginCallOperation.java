@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Binding;
+import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Entry;
 import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Phase;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
@@ -94,7 +95,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       return withTool(
           execution,
           target,
-          tool -> invoke(tool, execution, parameters, requestId, Map.of(), authorized).result());
+          tool -> invoke(tool, execution, parameters, requestId, null, authorized).result());
     }
     var operation = UUID.fromString(transfer.getOperationId());
     var binding = new Binding(executionId, execution, target);
@@ -177,13 +178,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
             binding.target(),
             tool -> {
               Outcome outcome =
-                  invoke(
-                      tool,
-                      binding.execution(),
-                      args,
-                      operation.toString(),
-                      entry.uploads,
-                      authorized);
+                  invoke(tool, binding.execution(), args, operation.toString(), entry, authorized);
               retain[0] = outcome.unknown();
               return outcome.result();
             });
@@ -223,8 +218,9 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       Execution execution,
       List<String> args,
       String operationId,
-      Map<String, UUID> uploads,
+      Entry transfer,
       BooleanSupplier authorized) {
+    Map<String, UUID> uploads = transfer == null ? Map.of() : transfer.uploads;
     var inputIds = new LinkedHashSet<UUID>();
     String arguments;
     try {
@@ -282,7 +278,11 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       } catch (RuntimeException failure) {
         return new Outcome(issue("plugin result could not be materialized"), false);
       } finally {
-        if (!unknown) {
+        if (transfer != null) {
+          // Hand over ownership before settlement publishes the receipt or makes the entry
+          // sweepable.
+          transfer.stagedOutputs.addAll(scope.stagedOutputIds());
+        } else if (!unknown) {
           scope.stagedOutputIds().forEach(transfers::release);
         }
       }
