@@ -20,6 +20,9 @@ public final class ChatSpaceInput {
   }
 
   public static UUID uuid(String value) {
+    if (value == null) {
+      throw invalid("Expected a canonical UUID");
+    }
     try {
       UUID parsed = UUID.fromString(value);
       if (parsed.toString().equals(value)) {
