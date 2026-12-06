@@ -72,7 +72,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if got := call(retry); got.State != notStarted || got.ErrorCode != "CAPACITY" {
 		t.Fatalf("quota: %v", got)
 	}
-	writeFrame(t, bridge.toHost, Event{Type: "session", StreamEpoch: epoch, Seq: 1, NativeSessionID: "saved", Capabilities: Capabilities{Answer: true}})
+	writeFrame(t, bridge.toHost, Event{Type: "session", StreamEpoch: epoch, Seq: 1, NativeSessionID: "saved", Capabilities: Capabilities{Answer: true, Steer: true}})
 	writeFrame(t, bridge.toHost, Event{Type: "question", StreamEpoch: epoch, Seq: 2, RequestID: "question-1"})
 	open := &p.AgentTurnOpen{TurnId: id, ExecutionId: execution, StreamEpoch: epoch}
 	var stream *Subscription
@@ -107,6 +107,23 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if err := stream.Ack(ack, 2); err != nil {
 		t.Fatal(err)
 	}
+	steer := &p.LocalTurnControl{TurnId: id, RequestId: "steer:2", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "one input"}}}
+	steerCtx, stopSteer := context.WithCancel(ctx)
+	defer stopSteer()
+	steerReply := make(chan *p.LocalTurnResult, 1)
+	go func() { steerReply <- service.Control(steerCtx, route, steer, true) }()
+	if err := reader.Decode(&cmd); err != nil || cmd.Type != "steer" || cmd.Input != "one input" {
+		t.Fatalf("steer: %v, %v", cmd, err)
+	}
+	stopSteer() // The native input was written; disconnect cannot cancel this receipt.
+	if got := call(steer); got.ErrorCode != "DELIVERY_PENDING" {
+		t.Fatalf("steer still in flight: %v", got)
+	}
+	writeFrame(t, bridge.toHost, map[string]any{"type": "result", "id": cmd.ID, "outcome": ControlResult{Kind: "accepted"}})
+	gotSteer := <-steerReply
+	if got := call(steer); gotSteer.ErrorCode != "" || got.ControlReceiptJson != gotSteer.ControlReceiptJson || got.ControlReceiptJson == "" {
+		t.Fatalf("steer receipt did not reconcile: %v (original %v)", got, gotSteer)
+	}
 	// Copy the private on-disk image as it would be seen after loss of the process.
 	restartDir := t.TempDir()
 	body, err := os.ReadFile(service.file(id))
@@ -121,6 +138,9 @@ func TestJournalTurnLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	otherRoute := Route{uuid.New(), uuid.New()}
+	if replay := restarted.Control(ctx, otherRoute, steer, false); replay.ControlReceiptJson != gotSteer.ControlReceiptJson {
+		t.Fatalf("steer receipt after daemon restart: %v", replay)
+	}
 	if got := restarted.Control(ctx, otherRoute, start, true); got.State != unknown || got.AckedCursor != 2 || got.QuestionId != "" {
 		t.Fatalf("restart: %v", got)
 	}

@@ -9,6 +9,8 @@ const result = await build({
   outfile: test ? 'dist/fixture.mjs' : 'dist/bridge.mjs',
   bundle: true,
   platform: 'node',
+  // OAR's OpenCode adapter uses jsonc-parser; its UMD entry hides relative requires.
+  alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
   target: 'node24',
   format: 'esm',
   write: test,

@@ -311,7 +311,8 @@ function RootPane({
                 interactionsEnabled={!stopInProgress && thread?.executionControl !== 'STOPPED' && thread?.status !== 'EXIT_PENDING'}
                 localInteractionsOnly={driver === 'local'}
                 notice={<>
-                  {canAppend && <div className="thread-draft-notice" role="status">{t('ai.runtime.draft.queuedNextTurn')}</div>}
+                  {canAppend && <div className="thread-draft-notice" role="status">{t(projection.snapshotQuery.data?.localRuntimeCapabilities?.steer
+                    ? 'ai.runtime.draft.steerCurrentTurn' : 'ai.runtime.draft.queuedNextTurn')}</div>}
                   {forkedSpace && <div className="thread-draft-notice" role="status">
                     {t('ai.runtime.branch.forkCreated', { space: forkedSpace.title })}
                     <Link to={`/workspaces/${forkedSpace.id}`} target="_blank" rel="noopener">{t('ai.runtime.branch.openTargetSpace')}</Link>

@@ -466,12 +466,13 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('keep after conflict'))
   })
 
-  it('hides Local-incompatible settings and compaction, while appending Local text to the active turn', async () => {
+  it.each([false, true])('shows Local append availability (native steer: %s)', async (steer) => {
     const user = userEvent.setup()
     const base = idleThreadWithSentMessage()
     const running: HarnessThreadSnapshotDTO = {
       ...base,
       activeTurnId: 'turn-running',
+      localRuntimeCapabilities: { runtime: 'claude', steer, answer: false, compact: false, nativeAgent: false },
       thread: {
         ...base.thread,
         status: 'RUNNING',
@@ -506,7 +507,7 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     expect(screen.queryByRole('button', { name: /permission/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /model variant/i })).toBeNull()
-    expect(screen.getByText(/next turn|下一回合/iu)).toBeInTheDocument()
+    expect(screen.getByText(steer ? /current turn|当前回合/iu : /next turn|下一回合/iu)).toBeInTheDocument()
     const editor = screen.getByRole('textbox')
     await user.type(editor, '/compact')
     expect(screen.queryByRole('option', { name: /^compact/i })).toBeNull()

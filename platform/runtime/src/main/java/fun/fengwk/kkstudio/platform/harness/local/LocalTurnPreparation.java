@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityU
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClients;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeCapability;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeProbe;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
 
@@ -40,12 +41,18 @@ public final class LocalTurnPreparation {
     ObjectNode parameters =
         (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(agent.effectiveParameters());
     String runtime = parameters.path("agent").path("runtime").asString("");
-    String version = probe(placement.environmentId(), runtime);
-    if (version.isBlank()) {
+    var evidence = probe(placement.environmentId(), runtime);
+    if (evidence == null) {
       return agent;
     }
     // PROBE describes the runtime, not the existence or validity of any native session history.
-    parameters.put("localRuntimeVersion", version);
+    parameters.put("localRuntimeVersion", evidence.getVersion());
+    parameters
+        .putObject("localRuntimeCapabilities")
+        .put("answer", evidence.getAnswer())
+        .put("compact", evidence.getCompact())
+        .put("nativeAgent", evidence.getNativeAgent())
+        .put("steer", evidence.getSteer());
     return new AgentSnapshot(
         agent.agentId(),
         agent.ownerId(),
@@ -55,14 +62,14 @@ public final class LocalTurnPreparation {
         parameters.toString());
   }
 
-  private String probe(UUID environmentId, String runtime) {
+  private LocalRuntimeCapability probe(UUID environmentId, String runtime) {
     if (runtime.isBlank()) {
-      return "";
+      return null;
     }
     var client =
         clients.stream().flatMap(source -> source.localTurn(environmentId).stream()).findFirst();
     if (client.isEmpty()) {
-      return "";
+      return null;
     }
     var request =
         LocalTurnControl.newBuilder()
@@ -76,15 +83,17 @@ public final class LocalTurnPreparation {
       if (!result.getErrorCode().isEmpty()
           || !request.getTurnId().equals(result.getTurnId())
           || !request.getRequestId().equals(result.getRequestId())) {
-        return "";
+        return null;
       }
       return result.getCapabilitiesList().stream()
           .filter(
               item ->
-                  runtime.equals(item.getRuntime()) && item.getInstalled() && item.getSupported())
-          .map(item -> item.getVersion())
+                  runtime.equals(item.getRuntime())
+                      && item.getInstalled()
+                      && item.getSupported()
+                      && !item.getVersion().isBlank())
           .findFirst()
-          .orElse("");
+          .orElse(null);
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Local runtime probe interrupted", interrupted);
@@ -92,7 +101,7 @@ public final class LocalTurnPreparation {
         | TimeoutException
         | EnvironmentCapabilityUnavailableException unavailable) {
       // A missing probe is not evidence of an installed runtime or recoverable history.
-      return "";
+      return null;
     }
   }
 }

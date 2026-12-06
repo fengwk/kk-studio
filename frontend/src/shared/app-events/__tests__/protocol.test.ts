@@ -55,6 +55,21 @@ function invalidPayload(
   }
 }
 
+it('decodes the Local runtime capability update and rejects a non-boolean capability', () => {
+  const localRuntimeCapabilities = {
+    runtime: 'claude', version: '2.1.330', steer: true, answer: true, compact: true, nativeAgent: true,
+  }
+  const frame = {
+    type: 'event', resource: threadResource, name: 'snapshot',
+    data: { ...threadSnapshot(), localRuntimeCapabilities },
+  }
+  expect(decodeServerMessage(JSON.stringify(frame))).toEqual(frame)
+  expect(decodeServerMessage(JSON.stringify({
+    ...frame,
+    data: { ...frame.data, localRuntimeCapabilities: { ...localRuntimeCapabilities, steer: 'true' } },
+  }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
+})
+
 describe('encodeClientMessage', () => {
   it('encodes Thread catch-up cursors and preserves other resource subscribe frames', () => {
     expect(JSON.parse(encodeClientMessage({

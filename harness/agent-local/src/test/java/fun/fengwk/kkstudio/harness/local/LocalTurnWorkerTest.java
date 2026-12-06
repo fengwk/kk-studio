@@ -96,6 +96,29 @@ class LocalTurnWorkerTest {
   }
 
   @Test
+  void lostSteerReplyIsRecoveredWithTheSameRequestBeforeTerminalIsCommitted() {
+    var journal =
+        new FakeJournal(
+            new LocalTurnWorker.Launch(AUTHORIZATION, PLAN, true, EPOCH, 1, false, null));
+    journal.steer = new LocalTurnWorker.Steer(2, "steer:2", "insert this");
+    var first = new FakeClient(ORIGINAL_ROUTE);
+    first.reply(LocalTurnState.LOCAL_TURN_RUNNING, EPOCH, 1);
+    first.loseSteerReply = true;
+    worker(first, journal).accept(claim());
+    assertEquals(List.of("prepare", "yield"), journal.order);
+    journal.order.clear();
+
+    var second = new FakeClient(REPLACEMENT_ROUTE);
+    second.reply(LocalTurnState.LOCAL_TURN_LOGICAL_END, EPOCH, 2);
+    second.events.add(terminal(2));
+    worker(second, journal).accept(claim());
+    assertEquals(first.controls.get(1), second.controls.get(1));
+    assertEquals(
+        List.of("prepare", "steer:accepted", "observe", "commit:2", "ack:2", "yield"),
+        journal.order);
+  }
+
+  @Test
   void terminalAndExitAreCommittedAsIndependentFactsBeforeTheirAcknowledgements() throws Exception {
     FakeJournal journal =
         new FakeJournal(
@@ -248,6 +271,7 @@ class LocalTurnWorkerTest {
     private boolean logicalTerminalCommitted;
     private boolean exitCommitted;
     private int yieldCount;
+    private LocalTurnWorker.Steer steer;
 
     private FakeJournal(LocalTurnWorker.Launch launch) {
       this.launch = launch;
@@ -282,6 +306,24 @@ class LocalTurnWorkerTest {
         LocalTurnWorker.Answer answer,
         LocalTurnResult reply) {
       throw new AssertionError("no answer is part of these scenarios");
+    }
+
+    @Override
+    public LocalTurnWorker.Steer reserveSteer(
+        ClaimedWork claim, LocalTurnRouteIdentity route, LocalTurnResult snapshot) {
+      return steer;
+    }
+
+    @Override
+    public void recordSteer(
+        ClaimedWork claim,
+        LocalTurnRouteIdentity route,
+        LocalTurnWorker.Steer steer,
+        LocalTurnResult reply) {
+      assertEquals(this.steer, steer);
+      assertEquals("{\"kind\":\"accepted\"}", reply.getControlReceiptJson());
+      order.add("steer:accepted");
+      this.steer = null;
     }
 
     @Override
@@ -324,6 +366,7 @@ class LocalTurnWorkerTest {
     private FakeJournal journal;
     private AgentTurnOpen open;
     private int openCount;
+    private boolean loseSteerReply;
 
     private FakeClient(LocalTurnRouteIdentity route) {
       this.route = route;
@@ -357,6 +400,15 @@ class LocalTurnWorkerTest {
       if (control.getActionCase() == LocalTurnControl.ActionCase.START
           && !startFailures.isEmpty()) {
         return CompletableFuture.failedFuture(startFailures.remove(0));
+      }
+      if (control.hasSteer()) {
+        if (loseSteerReply) {
+          return CompletableFuture.failedFuture(new IOException("native steer receipt was lost"));
+        }
+        return CompletableFuture.completedFuture(
+            snapshot(control, LocalTurnState.LOCAL_TURN_LOGICAL_END, EPOCH, 2).toBuilder()
+                .setControlReceiptJson("{\"kind\":\"accepted\"}")
+                .build());
       }
       LocalTurnResult data = replies.remove();
       return CompletableFuture.completedFuture(

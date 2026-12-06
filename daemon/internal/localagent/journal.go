@@ -30,6 +30,7 @@ type receipt struct {
 	Question string `json:",omitempty"`
 	Result   string `json:",omitempty"`
 	Error    string `json:",omitempty"`
+	inFlight bool   // only in this process; after restart persisted pending means unknown
 }
 
 type record struct {
