@@ -54,19 +54,25 @@ import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 
 /** Real Studio HTTP/Work/PostgreSQL and packaged-layout Go daemon; only the native CLI is fake. */
@@ -120,6 +126,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     String thread = "/api/harness/threads/" + root.thread();
     Path log = files.resolve("daemon.log");
     Process daemon = launchDaemon(repo, files, environment, token, log);
+    Process secondaryDaemon = null;
     var liveOutput = new CompletableFuture<ModelDelta>();
     try (var subscription =
         realtime.subscribe(
@@ -130,6 +137,42 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               }
             },
             () -> {})) {
+      UUID secondaryEnvironment = UUID.randomUUID();
+      String secondaryToken = RegistrationTokens.generate();
+      jdbc.update(
+          """
+          insert into environment(id,owner_user_id,name,daemon_config,registration_token_hash)
+          values (?,?,'Local secondary fixture',jsonb_build_object('studioUrl', cast(? as text)),?)
+          """,
+          secondaryEnvironment,
+          actor,
+          origin(),
+          RegistrationTokens.hash(secondaryToken));
+      jdbc.update(
+          "insert into chat_space_environment(chat_space_id,environment_id,shared_by_user_id) values (?,?,?)",
+          root.space(),
+          secondaryEnvironment,
+          actor);
+      Path secondaryCwd = Files.createDirectory(files.resolve("secondary-work"));
+      Process launchedSecondaryDaemon =
+          launchDaemonInDistribution(
+              files,
+              files.resolve("distribution"),
+              secondaryEnvironment,
+              secondaryToken,
+              files.resolve("secondary-daemon.log"),
+              "secondary-home");
+      secondaryDaemon = launchedSecondaryDaemon;
+      Files.writeString(cwd.resolve("fixture-copy-source.txt"), "copied from local turn\n");
+      Files.writeString(
+          cwd.resolve("fixture-cli-operations.json"),
+          json.writeValueAsString(
+              Map.of(
+                  "sourceEnvironment", environment.toString(),
+                  "targetEnvironment", secondaryEnvironment.toString(),
+                  "targetWorkdir", secondaryCwd.toString(),
+                  "sourceFile", cwd.resolve("fixture-copy-source.txt").toString(),
+                  "targetFile", secondaryCwd.resolve("fixture-copy-target.txt").toString())));
       await(
           () -> {
             assertTrue(daemon.isAlive(), () -> "Daemon exited before READY; see " + log);
@@ -144,9 +187,26 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                 : null;
           },
           "READY daemon");
+      await(
+          () -> {
+            assertTrue(
+                launchedSecondaryDaemon.isAlive(),
+                () -> "Secondary daemon exited; see " + files.resolve("secondary-daemon.log"));
+            return Boolean.TRUE.equals(
+                    jdbc.queryForObject(
+                        """
+          select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')
+          """,
+                        Boolean.class,
+                        secondaryEnvironment))
+                ? Boolean.TRUE
+                : null;
+          },
+          "secondary daemon READY");
       workers.start();
       String turn = startAndObserveRuntimeCapabilities(root, thread, agent);
       JsonNode question = question(root.thread(), turn);
+      assertLocalCliOperations(turn, root, environment, cwd, secondaryCwd, secondaryEnvironment);
       ModelDelta delta = liveOutput.get(10, TimeUnit.SECONDS);
       assertEquals(UUID.fromString(turn), delta.subject().id());
       assertEquals(new TextDelta("fixture text"), delta.delta());
@@ -162,6 +222,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       assertSupportedSteer(thread, turn, cwd);
       answerAndWait(thread, turn, question);
       assertTrue(request(thread, null, null, 200).toString().contains("fixture text"));
+      assertOldHandleDenied(
+          files.resolve("distribution/kk-cli"),
+          cwd.resolve("fixture-cli-auth-" + localFact(turn, "native_session_id") + ".json"));
       String original = localFact(turn, "native_session_id");
       String resumed = startAtHead(thread, agent);
       answerAndWait(thread, resumed, question(root.thread(), resumed));
@@ -213,8 +276,11 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
       String stopTurn = startAtHead(thread, agent);
       question(root.thread(), stopTurn);
+      Path revokedHandle =
+          cwd.resolve("fixture-cli-auth-" + localFact(stopTurn, "native_session_id") + ".json");
       stop(thread, stopTurn);
       assertCancelledAndExited(stopTurn);
+      assertOldHandleDenied(files.resolve("distribution/kk-cli"), revokedHandle);
       assertDelegation(actor, member, environment, cwd, builtin, agent);
 
       var stopParent = place(actor, environment, cwd);
@@ -228,6 +294,11 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       start(
           "/api/harness/threads/" + revokeParent.thread(), builtin, revokeParent.head().toString());
       String revokedChild = delegatedQuestion(revokeParent).required("turnId").asString();
+      Path revokedChildHandle =
+          cwd.resolve("fixture-cli-auth-" + localFact(revokedChild, "native_session_id") + ".json");
+      await(
+          () -> Files.exists(revokedChildHandle) ? Boolean.TRUE : null,
+          "revoked Local child authorization capture");
       var update = new AgentUpdateDTO();
       update.setExpectedVersion(builtinAgent.required("version").asLong());
       update.setDriver("builtin");
@@ -235,6 +306,13 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       update.setTools(List.of("task"));
       agents.updateAgent(actor, "builtin-fixture", update);
       assertCancelledAndExited(revokedChild);
+      assertOldHandleDenied(files.resolve("distribution/kk-cli"), revokedChildHandle);
+      assertEquals(
+          "ACCESS_REVOKED",
+          jdbc.queryForObject(
+              "select reason from harness_execution_exit where execution_id = ?",
+              String.class,
+              UUID.fromString(revokedChild)));
       assertUnsupportedSteer(actor, environment, cwd);
     } finally {
       workers.stop();
@@ -242,6 +320,13 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       if (!daemon.waitFor(15, TimeUnit.SECONDS)) {
         daemon.descendants().forEach(ProcessHandle::destroyForcibly);
         assertTrue(daemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
+      }
+      if (secondaryDaemon != null) {
+        secondaryDaemon.destroy();
+        if (!secondaryDaemon.waitFor(15, TimeUnit.SECONDS)) {
+          secondaryDaemon.descendants().forEach(ProcessHandle::destroyForcibly);
+          assertTrue(secondaryDaemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
+        }
       }
     }
   }
@@ -286,6 +371,110 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     var frame = json.readTree(socket.nextText());
     return "snapshot".equals(frame.path("name").asString()) ? frame.required("data") : null;
   }
+
+  private void assertLocalCliOperations(
+      String turn,
+      Root root,
+      UUID environment,
+      Path cwd,
+      Path secondaryCwd,
+      UUID secondaryEnvironment)
+      throws Exception {
+    String session = localFact(turn, "native_session_id");
+    Path authFile = cwd.resolve("fixture-cli-auth-" + session + ".json");
+    await(() -> Files.exists(authFile) ? Boolean.TRUE : null, "private CLI authorization capture");
+    assertEquals(
+        Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+        Files.getPosixFilePermissions(authFile));
+    JsonNode auth = json.readTree(Files.readString(authFile));
+    String handle = auth.required("handle").asString();
+    assertEquals(43, handle.length());
+
+    Path resultsFile = cwd.resolve("fixture-cli-results.json");
+    await(
+        () -> Files.exists(resultsFile) ? Boolean.TRUE : null, "all six in-turn kk-cli operations");
+    JsonNode results = json.readTree(Files.readString(resultsFile));
+    JsonNode space = json.readTree(results.required("spaceInspect").asString());
+    assertEquals(root.space().toString(), space.required("space").required("id").asString());
+    assertEquals(environment.toString(), space.required("environmentId").asString());
+    assertEquals(cwd.toString(), space.required("cwd").asString());
+    JsonNode history = json.readTree(results.required("sessionHistory").asString());
+    assertEquals(root.thread().toString(), history.required("threadId").asString());
+    assertTrue(
+        results.required("environmentList").asString().contains(secondaryEnvironment.toString()));
+    assertTrue(results.required("environmentExec").asString().contains("fixture-remote-exec"));
+    assertEquals(
+        "COMPLETE",
+        json.readTree(results.required("environmentCopy").asString())
+            .required("status")
+            .asString());
+    assertEquals(
+        List.of("REMOTE_ACKNOWLEDGED", "REMOTE_ACKNOWLEDGED"),
+        jdbc.queryForList(
+            """
+            select child.state from harness_execution_exit child
+            join harness_execution_exit source on child.parent_execution_id = source.execution_id
+            where source.execution_id = ? and source.kind = 'LOCAL_TURN' and child.kind = 'REMOTE'
+              and child.turn_start_entry_id = source.turn_start_entry_id and child.environment_id = ?
+            """,
+            String.class,
+            UUID.fromString(turn),
+            secondaryEnvironment));
+    assertTrue(results.required("pluginList").isTextual());
+    assertEquals(
+        "copied from local turn\n",
+        Files.readString(secondaryCwd.resolve("fixture-copy-target.txt")));
+    assertFalse(Files.readString(resultsFile).contains(handle));
+  }
+
+  private void assertOldHandleDenied(Path executable, Path authFile) throws Exception {
+    await(() -> Files.exists(authFile) ? Boolean.TRUE : null, "captured execution authorization");
+    assertEquals(
+        Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+        Files.getPosixFilePermissions(authFile));
+    JsonNode auth = json.readTree(Files.readString(authFile));
+    CliResult result =
+        runAuthorizedCli(
+            executable,
+            auth.required("address").asString(),
+            auth.required("handle").asString(),
+            "space",
+            "inspect");
+    assertNotEquals(0, result.exitCode());
+    assertTrue(result.output().contains("execution handle"));
+  }
+
+  private CliResult runAuthorizedCli(Path executable, String address, String handle, String... args)
+      throws Exception {
+    var command = new ArrayList<String>();
+    command.add(executable.toString());
+    command.addAll(List.of(args));
+    ProcessBuilder builder = new ProcessBuilder(command).directory(executable.getParent().toFile());
+    builder.redirectErrorStream(true);
+    builder.environment().put("KK_IPC_ADDR", address);
+    builder.environment().put("KK_EXECUTION_HANDLE", handle);
+    Process process = builder.start();
+    var output =
+        CompletableFuture.supplyAsync(
+            () -> {
+              try {
+                return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+              } catch (IOException failure) {
+                throw new CompletionException(failure);
+              }
+            });
+    boolean exited = process.waitFor(10, TimeUnit.SECONDS);
+    if (!exited) {
+      process.descendants().forEach(ProcessHandle::destroyForcibly);
+      process.destroyForcibly();
+      assertTrue(process.waitFor(5, TimeUnit.SECONDS), "kk-cli subprocess could not be stopped");
+    }
+    String text = output.get(5, TimeUnit.SECONDS);
+    assertTrue(exited, "kk-cli subprocess timed out");
+    return new CliResult(process.exitValue(), text);
+  }
+
+  private record CliResult(int exitCode, String output) {}
 
   private void assertSupportedSteer(String thread, String turn, Path cwd) throws Exception {
     String key = UUID.randomUUID().toString();
@@ -653,8 +842,15 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     Files.createSymbolicLink(bridge.resolve("node"), node);
     Files.copy(
         repo.resolve("daemon/localagent-bridge/dist/bridge.mjs"), bridge.resolve("bridge.mjs"));
-    Path executable = DaemonBinary.build(repo, distribution.resolve("kk-cli"));
-    Path home = Files.createDirectory(files.resolve("home"));
+    DaemonBinary.build(repo, distribution.resolve("kk-cli"));
+    return launchDaemonInDistribution(files, distribution, environment, token, log, "home");
+  }
+
+  private Process launchDaemonInDistribution(
+      Path files, Path distribution, UUID environment, String token, Path log, String homeName)
+      throws Exception {
+    Path node = Path.of(System.getenv("KK_LOCALAGENT_TEST_NODE")).toRealPath();
+    Path home = Files.createDirectory(files.resolve(homeName));
     var privateDirectory =
         PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
     Path cards =
@@ -669,7 +865,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             token));
     var builder =
         new ProcessBuilder(
-                executable.toString(),
+                distribution.resolve("kk-cli").toString(),
                 "daemon",
                 "start",
                 environment.toString(),

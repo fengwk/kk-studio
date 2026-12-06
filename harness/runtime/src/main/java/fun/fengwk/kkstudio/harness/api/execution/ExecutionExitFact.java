@@ -174,13 +174,15 @@ public record ExecutionExitFact(
         && Objects.equals(environmentId, other.environmentId);
   }
 
-  /** 远端事实只能挂在同 Thread / invocation / attempt / lease 的本地 TOOL 或 DRIVER 代次下。 */
+  /** 远端事实只能挂在同 Thread / invocation / attempt / lease 的 TOOL、DRIVER 或 LOCAL_TURN 代次下。 */
   public void requireRemoteParent(ExecutionExitFact parent) {
     Objects.requireNonNull(parent, "parent");
     if (kind != ExecutionExitKind.REMOTE) {
       throw new IllegalArgumentException("only a remote execution has a parent");
     }
-    if ((parent.kind() != ExecutionExitKind.TOOL && parent.kind() != ExecutionExitKind.DRIVER)
+    if ((parent.kind() != ExecutionExitKind.TOOL
+            && parent.kind() != ExecutionExitKind.DRIVER
+            && parent.kind() != ExecutionExitKind.LOCAL_TURN)
         || !parent.executionId().equals(parentExecutionId)
         || !parent.threadId().equals(threadId)
         || !parent.invocationId().equals(invocationId)
@@ -188,7 +190,7 @@ public record ExecutionExitFact(
         || !parent.ownerLeaseToken().equals(ownerLeaseToken)
         || !Objects.equals(parent.turnStartEntryId(), turnStartEntryId)) {
       throw new IllegalArgumentException(
-          "remote execution parent must be the same generation's TOOL or DRIVER execution");
+          "remote execution parent must be the same generation's TOOL, DRIVER or LOCAL_TURN execution");
     }
   }
 

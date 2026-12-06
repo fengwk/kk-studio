@@ -803,10 +803,10 @@ public final class ControlProtocolValidator {
     requireUuid(true, execution.getTurnId(), path + ".turnId");
   }
 
-  private static void validateExecutionCall(ExecutionCall call) {
-    validateExecutionIdentity(call.getExecution(), "executionCall.execution");
-    switch (call.getOperation()) {
-      case "space.inspect",
+  /** Host operations exposed by Builtin shell and managed Local turns. */
+  public static final List<String> EXECUTION_OPERATIONS =
+      List.of(
+          "space.inspect",
           "session.history",
           "session.export",
           "env.list",
@@ -815,8 +815,12 @@ public final class ControlProtocolValidator {
           "mcp.list",
           "mcp.call",
           "plugin.list",
-          "plugin.call" -> {}
-      default -> throw new ControlProtocolException("executionCall.operation is not allowed");
+          "plugin.call");
+
+  private static void validateExecutionCall(ExecutionCall call) {
+    validateExecutionIdentity(call.getExecution(), "executionCall.execution");
+    if (!EXECUTION_OPERATIONS.contains(call.getOperation())) {
+      throw new ControlProtocolException("executionCall.operation is not allowed");
     }
     if (call.hasPluginTransfer()) {
       var transfer = call.getPluginTransfer();

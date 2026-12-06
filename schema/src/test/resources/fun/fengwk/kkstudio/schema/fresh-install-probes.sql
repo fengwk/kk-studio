@@ -449,8 +449,6 @@ insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,in
     attempt,owner_lease_token,kind,parent_execution_id,environment_id,state,registered_at)
     values(pg_temp.uid(110),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'LOCAL_TURN',null,pg_temp.uid(40),'UNCONFIRMED',now()),
-          (pg_temp.uid(111),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
-        'LOCAL_OPERATION',pg_temp.uid(110),pg_temp.uid(40),'UNCONFIRMED',now()),
           (pg_temp.uid(112),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'REMOTE',pg_temp.uid(110),pg_temp.uid(41),'UNCONFIRMED',now());
 select pg_temp.rejects('execution turn association must reference an entry',
@@ -458,7 +456,7 @@ select pg_temp.rejects('execution turn association must reference an entry',
       where execution_id=pg_temp.uid(110)$$,
     '23503', 'fk_harness_execution_exit_turn_start');
 select pg_temp.rejects('an operation must retain its parent execution',
-    $$update harness_execution_exit set parent_execution_id=null where execution_id=pg_temp.uid(111)$$,
+    $$update harness_execution_exit set parent_execution_id=null where execution_id=pg_temp.uid(112)$$,
     '23514', 'ck_harness_execution_exit_scope');
 select pg_temp.rejects('logical terminal does not establish exit evidence',
     $$update harness_execution_exit set state='REMOTE_ACKNOWLEDGED' where execution_id=pg_temp.uid(110)$$,
@@ -480,7 +478,7 @@ update harness_execution_exit set state='REMOTE_ACKNOWLEDGED', confirmed_at=now(
 select pg_temp.assert_true('a confirmed exit preserves abandonment and does not settle children',
     (select state='REMOTE_ACKNOWLEDGED' and abandoned_at is not null from harness_execution_exit
       where execution_id=pg_temp.uid(110)) and
-    (select count(*)=2 from harness_execution_exit where parent_execution_id=pg_temp.uid(110)
+    (select count(*)=1 from harness_execution_exit where parent_execution_id=pg_temp.uid(110)
       and state='UNCONFIRMED'));
 
 rollback;

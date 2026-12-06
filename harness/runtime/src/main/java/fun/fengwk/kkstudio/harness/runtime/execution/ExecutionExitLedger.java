@@ -297,12 +297,26 @@ public final class ExecutionExitLedger {
       if (settleClosedTurn(tx, observed)) {
         return;
       }
-      if (hasActionableIncompleteJoin(tx, observed.id())) {
+      if (hasActionableIncompleteJoin(tx, observed.id())
+          || releasesLocalOperationBarrier(tx, confirmation.fact())) {
         tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
       }
       return;
     }
     settleStoppedAncestors(tx, threadId);
+  }
+
+  private static boolean releasesLocalOperationBarrier(
+      HarnessStore.Transaction tx, ExecutionExitFact fact) {
+    // The wake from the managed scope's exit may have been consumed waiting for this child.
+    return fact.kind() == ExecutionExitKind.REMOTE
+        && tx.exits()
+            .find(fact.parentExecutionId())
+            .filter(
+                parent ->
+                    parent.kind() == ExecutionExitKind.LOCAL_TURN && parent.state().confirmed())
+            .isPresent()
+        && !hasUnconfirmed(tx, fact.threadId());
   }
 
   /** 只有源命令已应用、可在后续处理中结算的 Join 才需要 THREAD wake；未应用源命令不得抢先唤醒。 */

@@ -5,9 +5,9 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.ActiveExecutionQuery;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -44,69 +44,20 @@ public class PostgresqlEnvExecLedger {
         tx -> {
           ExecutionExitFact sourceFact = tx.exits().find(sourceExecutionId).orElse(null);
           if (sourceFact == null
-              || sourceFact.kind() != ExecutionExitKind.REMOTE
+              || targetEnvironment.equals(sourceEnvironment)
               || !sourceEnvironment.equals(value(sourceFact.environmentId()))) {
             return false;
           }
-          var thread = tx.threads().lock(sourceFact.threadId()).orElse(null);
-          if (thread == null
-              || thread.executionControl().isStopped()
-              || tx.exits()
-                  .find(sourceExecutionId)
-                  .filter(
-                      fact ->
-                          fact.state() == ExecutionExitState.UNCONFIRMED
-                              && fact.accessRevokedAt() == null)
-                  .isEmpty()) {
+          ExecutionExitLedger.lockAncestorChain(tx, sourceFact.threadId());
+          if (ActiveExecutionQuery.find(tx, sourceExecutionId).isEmpty()) {
             return false;
           }
-          var invocationSnapshot = tx.tools().find(sourceFact.invocationId()).orElse(null);
-          if (invocationSnapshot == null) {
-            return false;
-          }
-          var siblings = tx.tools().lockByAssistantEntry(invocationSnapshot.assistantEntryId());
-          var invocation =
-              siblings.stream()
-                  .filter(candidate -> candidate.id().equals(sourceFact.invocationId()))
-                  .findFirst()
-                  .orElse(null);
-          var work =
-              tx.work()
-                  .lock(new WorkTarget(WorkTargetType.TOOL, sourceFact.invocationId()))
-                  .orElse(null);
-          if (invocation == null
-              || invocation.status() != ToolInvocationStatus.RUNNING
-              || invocation.attempt() != sourceFact.attempt()
-              || !invocation.threadId().equals(sourceFact.threadId())
-              || !"shell".equals(invocation.call().toolName())
-              || !sourceEnvironment.equals(value(invocation.requiredEnvironmentId()))
-              || work == null
-              || !work.isOwnedBy(sourceFact.ownerLeaseToken(), tx.now())) {
-            return false;
-          }
-          EntryCurrentState current = tx.entries().loadCurrent(thread.headEntryId());
-          if (current
-              .openTurnStart()
-              .filter(entry -> entry.id().equals(invocation.turnStartEntryId()))
-              .isEmpty()) {
-            return false;
-          }
-          ExecutionExitFact parent = tx.exits().find(sourceFact.parentExecutionId()).orElse(null);
+          var parent = operationParent(tx, sourceFact);
+          // LOCAL_TURN workers yield between polls; the managed execution, not that lease,
+          // owns the command scope. Builtin shell still requires its running TOOL lease.
           if (parent == null
-              || parent.kind() != ExecutionExitKind.TOOL
-              || parent.state() != ExecutionExitState.UNCONFIRMED
-              || parent.accessRevokedAt() != null) {
-            return false;
-          }
-          try {
-            sourceFact.requireRemoteParent(parent);
-          } catch (IllegalArgumentException invalidParent) {
-            return false;
-          }
-          if (targetEnvironment.equals(sourceEnvironment)) {
-            return false;
-          }
-          if (tx.exits().find(operationId).isPresent()) {
+              || (sourceFact.kind() == ExecutionExitKind.REMOTE && !ownsToolLease(tx, sourceFact))
+              || tx.exits().find(operationId).isPresent()) {
             return false;
           }
           ExecutionExitLedger.register(
@@ -117,10 +68,25 @@ public class PostgresqlEnvExecLedger {
               sourceFact.attempt(),
               sourceFact.ownerLeaseToken(),
               ExecutionExitKind.REMOTE,
-              sourceFact.parentExecutionId(),
+              parent.executionId(),
               EnvironmentId.of(targetEnvironment));
           return true;
         });
+  }
+
+  private static boolean ownsToolLease(HarnessStore.Transaction tx, ExecutionExitFact source) {
+    var invocation = tx.tools().find(source.invocationId()).orElse(null);
+    return invocation != null
+        && tx.tools().lockByAssistantEntry(invocation.assistantEntryId()).stream()
+            .anyMatch(
+                tool ->
+                    tool.id().equals(source.invocationId())
+                        && tool.status() == ToolInvocationStatus.RUNNING
+                        && tool.attempt() == source.attempt())
+        && tx.work()
+            .lock(new WorkTarget(WorkTargetType.TOOL, source.invocationId()))
+            .filter(work -> work.isOwnedBy(source.ownerLeaseToken(), tx.now()))
+            .isPresent();
   }
 
   public boolean confirmExit(UUID sourceEnvironment, UUID sourceExecutionId, UUID operationId) {
@@ -185,17 +151,32 @@ public class PostgresqlEnvExecLedger {
       UUID sourceEnvironment) {
     if (source == null
         || operation == null
-        || source.kind() != ExecutionExitKind.REMOTE
         || operation.kind() != ExecutionExitKind.REMOTE
         || !sourceEnvironment.equals(value(source.environmentId()))
         || source.executionId().equals(operation.executionId())
-        || !source.threadId().equals(operation.threadId())
-        || !source.invocationId().equals(operation.invocationId())
-        || source.attempt() != operation.attempt()
-        || !source.ownerLeaseToken().equals(operation.ownerLeaseToken())
-        || !source.parentExecutionId().equals(operation.parentExecutionId())
         || sourceEnvironment.equals(value(operation.environmentId()))) {
       return false;
+    }
+    var parent = operationParent(tx, source);
+    if (parent == null) {
+      return false;
+    }
+    try {
+      operation.requireRemoteParent(parent);
+      return true;
+    } catch (IllegalArgumentException invalidParent) {
+      return false;
+    }
+  }
+
+  /** The receipt may arrive after the source stopped, was revoked, or exited. */
+  private static ExecutionExitFact operationParent(
+      HarnessStore.Transaction tx, ExecutionExitFact source) {
+    if (source.kind() == ExecutionExitKind.LOCAL_TURN) {
+      return source;
+    }
+    if (source.kind() != ExecutionExitKind.REMOTE) {
+      return null;
     }
     ExecutionExitFact parent = tx.exits().find(source.parentExecutionId()).orElse(null);
     var invocation = tx.tools().find(source.invocationId()).orElse(null);
@@ -203,15 +184,14 @@ public class PostgresqlEnvExecLedger {
         || parent.kind() != ExecutionExitKind.TOOL
         || invocation == null
         || !"shell".equals(invocation.call().toolName())
-        || !sourceEnvironment.equals(value(invocation.requiredEnvironmentId()))) {
-      return false;
+        || !source.environmentId().equals(invocation.requiredEnvironmentId())) {
+      return null;
     }
     try {
       source.requireRemoteParent(parent);
-      operation.requireRemoteParent(parent);
-      return true;
+      return parent;
     } catch (IllegalArgumentException invalidParent) {
-      return false;
+      return null;
     }
   }
 
