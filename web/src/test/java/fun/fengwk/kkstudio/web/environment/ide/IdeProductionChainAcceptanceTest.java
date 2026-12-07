@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.environment.ide;
 
+import static org.eclipse.jetty.server.Request.getRemoteAddr;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -15,6 +16,10 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
+import org.eclipse.jetty.http.HttpException;
+import org.eclipse.jetty.server.HttpConfiguration;
+import org.eclipse.jetty.server.HttpConnectionFactory;
+import org.eclipse.jetty.server.ServerConnector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
@@ -23,7 +28,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jetty.JettyWebServer;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -53,6 +60,9 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
@@ -104,6 +114,7 @@ import java.util.concurrent.TimeoutException;
 @Import(WebStorageS3TestConfiguration.class)
 @TestPropertySource(
     properties = {
+      "server.address=127.0.0.1",
       "kk-studio.storage.s3.endpoint=http://minio.example.local:9000",
       "kk-studio.storage.s3.public-endpoint=https://cdn.example.com",
       "kk-studio.storage.s3.region=us-east-1",
@@ -118,6 +129,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   static final String NODE_BINARY_PROPERTY = "kk-studio.it.ide.node";
   static final String PLAYWRIGHT_MODULE_PROPERTY = "kk-studio.it.ide.playwright-module";
   static final String RECORDS_DIR_PROPERTY = "kk-studio.it.ide.records-dir";
+  private static final String STUDIO_UI_LAN_IPV4_PROPERTY = "kk-studio.it.ide.studio-ui.lan-ipv4";
 
   private static final String CLUSTER_SECRET = "ide-production-chain-acceptance-secret";
   private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
@@ -132,6 +144,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   }
 
   @LocalServerPort private int port;
+
+  @Autowired private ServletWebServerApplicationContext webContext;
 
   @Autowired private EnvironmentDaemonServer daemonServer;
 
@@ -1638,13 +1652,41 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     String otherSpace = createBrowserChatSpace("IDE other scope", environmentId);
     assertFalse(daemon.hasCodeServer(), "cold open must begin before code-server starts");
 
+    ServerConnector lan = openStudioUiLanConnector();
+    try {
+      String uiOrigin =
+          lan == null ? baseUrl() : "http://" + lan.getHost() + ":" + lan.getLocalPort();
+      observeStudioUi(
+          node, playwright, environmentId, firstSpace, otherSpace, uiOrigin, lan != null);
+    } finally {
+      if (lan != null) {
+        try {
+          lan.stop();
+        } finally {
+          lan.getServer().removeConnector(lan);
+        }
+      }
+    }
+  }
+
+  private void observeStudioUi(
+      Path node,
+      Path playwright,
+      String environmentId,
+      String firstSpace,
+      String otherSpace,
+      String uiOrigin,
+      boolean lanHttp)
+      throws Exception {
     browserDriver = BrowserDriver.start(node, recordsDir(), "ide-studio-ui-browser.mjs");
     browserDriver.send(
         Map.of(
             "playwrightModule",
             playwright.toString(),
             "baseUrl",
-            baseUrl(),
+            uiOrigin,
+            "lanHttp",
+            lanHttp,
             "accountCookie",
             adminCookieHeader(),
             "environmentId",
@@ -1697,6 +1739,45 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         .build()
         .writerWithDefaultPrettyPrinter()
         .writeValue(evidence.toFile(), timings);
+  }
+
+  /** Open only for this scenario; the normal Spring connector and Daemon origin stay loopback. */
+  private ServerConnector openStudioUiLanConnector() throws Exception {
+    String host = System.getProperty(STUDIO_UI_LAN_IPV4_PROPERTY);
+    if (host == null) {
+      return null;
+    }
+    // Require a literal before calling the address API so this opt-in cannot resolve DNS.
+    assertTrue(host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}"), "LAN IPv4 must be a literal");
+    InetAddress address = InetAddress.getByName(host);
+    assertTrue(
+        address instanceof Inet4Address
+            && host.equals(address.getHostAddress())
+            && address.isSiteLocalAddress()
+            && NetworkInterface.getByInetAddress(address) != null,
+        "LAN IPv4 must be an RFC1918 address assigned to this host");
+
+    var server = ((JettyWebServer) webContext.getWebServer()).getServer();
+    var http = new HttpConfiguration();
+    // The browser runs on this host too. Do not expose the fixture to other LAN clients.
+    http.addCustomizer(
+        (request, headers) -> {
+          if (!host.equals(getRemoteAddr(request))) {
+            throw new HttpException.RuntimeException(403, "Local acceptance browser only");
+          }
+          return request;
+        });
+    var connector = new ServerConnector(server, new HttpConnectionFactory(http));
+    connector.setHost(host);
+    connector.setPort(0);
+    server.addConnector(connector);
+    try {
+      connector.start();
+      return connector;
+    } catch (Exception e) {
+      server.removeConnector(connector);
+      throw e;
+    }
   }
 
   private String createBrowserChatSpace(String title, String environmentId) throws IOException {

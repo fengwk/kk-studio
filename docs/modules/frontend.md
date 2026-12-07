@@ -434,7 +434,7 @@ IDE 侧栏和空间环境页共用 `GET /api/chat-spaces/{spaceId}/environments`
 
 `sessionStorage` 按账号保存当前标签页的 `browserSessionId` 及各视图的恢复记录，其中包括冻结的 `chatSpaceId`。切换空间不覆盖其他空间的记录；不保存入口 URL、引导票据或 cookie。共享窗格布局只引用视图，没有本标签页的恢复记录时不自动创建视图。
 
-BroadcastChannel 只在新文档启动时提示复制标签页，不参与互斥；没有提示也能打开、恢复和关闭 IDE。非安全 HTTP 源只提示依赖安全上下文的 Webview 功能不可用。环境 READY、连接身份变化与 BFCache 返回都进入同一对账入口。收到明确的 RESUME 409 `VIEW_IN_USE` 时显示等待，按有上限的退避登记新意图并重试；用户也可在同一环境、目录和空间新开独立视图，不关闭旧窗口。结果未知仍走只读对账。连接内只允许一个在途绑定操作；旧响应必须核对 claim、连接、实例与 epoch。
+BroadcastChannel 只在新文档启动时提示复制标签页，不参与互斥；没有提示也能打开、恢复和关闭 IDE。非安全上下文不阻止前端发起绑定；窗格提示 Webview 功能需要安全上下文，工作台加载仍须通过 [IDE 同源网关](ide.md)校验。环境 READY、连接身份变化与 BFCache 返回都进入同一对账入口。收到明确的 RESUME 409 `VIEW_IN_USE` 时显示等待，按有上限的退避登记新意图并重试；用户也可在同一环境、目录和空间新开独立视图，不关闭旧窗口。结果未知仍走只读对账。连接内只允许一个在途绑定操作；旧响应必须核对 claim、连接、实例与 epoch。
 视图绑定跟随事件通道的连接身份。前端通过 `ide-use` 登记操作，等待 ACK 并持久化对应 `intentRevision` 后，
 用 `connected` 帧给出的连接身份发起一次 PUT。结果未知时沿用原操作对账；连接换代则用 `recover` 核对原 claim，
 取得已确认绑定后才可 `resume`，不把缺失快照当成未创建的证据。详见 [IDE 开窗与使用证明](ide.md#开窗与使用证明)。

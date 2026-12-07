@@ -147,7 +147,7 @@ iframe 使用同源视图作用域路径 `/ide/{environmentId}/{viewId}/...`。�
 
 ChatSpace 内的视图（包括本人的环境）随恢复记录保存开窗空间。HTTP `create`、`resume`、`recover` 均携带该 `chatSpaceId`；`ide-use` 只登记连接所持有的视图和绑定意图。前端不从当前路由重新推断已有视图的授权作用域。
 
-非安全上下文（`window.isSecureContext === false`）下，IDE 窗格提示 Webview 功能需要可信 HTTPS 或 localhost；核心编辑仍可使用。
+IDE 窗格不依赖 Web Locks 建立浏览器会话；Webview 功能需要可信 HTTPS 或 localhost。工作台的数据面仍须通过同源网关的校验：若浏览器在普通 LAN HTTP 导航中既不发送 `Origin` 也不发送 `Sec-Fetch-Site`，网关拒绝该请求。复验入口见[真实链路验收](../operations/development-and-testing.md)。
 
 使用证明由 [`IdeLeaseCoordinator`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeLeaseCoordinator.java) 在心跳轮次上驱动：Daemon 的心跳带 `ideLeaseRound`，owner 先用 `LIST_VIEWS` 读取当前权威快照，再对 OPEN 且未释放的绑定按 eventNode/connection/browserSession 分组向事件节点查询已确认的持有列表；它按快照记录的原始 `chatSpaceId`（缺省为个人范围）和认证用户复核 `canUseEnv`，并要求 environment/view/browserSession/epoch 精确匹配后才写进 `IDE_LEASE`。无法确认用户、权限不再有效或查询失败均不续租。IDE owner 订阅 `chat_space_access` 提示并重新核验当前绑定；仅 `canUseEnv` 明确拒绝时才向 Daemon 发送精确 `REVOKE_VIEW_ACCESS`，通知中的 actor 不直接决定关闭名单。心跳本身不续租，查询失败不写证明，也不重放旧轮次；同一 Environment 同一时刻只有一轮在途。Daemon 仅接受当前未过期的轮次一次；迟到、过期或已消费的合法证明不续租，也不影响控制连接继续处理消息。有效证明按该轮发出时刻计算 600 秒到期；延迟清理不会延长绑定授权，到期回收只在取得安全证据时发生，规则见下节。
 
