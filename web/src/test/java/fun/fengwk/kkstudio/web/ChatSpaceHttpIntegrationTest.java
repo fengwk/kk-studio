@@ -473,7 +473,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
                         DaemonOperatingSystem.LINUX,
                         "UTC",
                         "tester",
-                        "/home/tester",
+                        "/fixture/home",
                         "/tmp",
                         "amd64")));
     jdbc.update(
