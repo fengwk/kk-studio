@@ -345,12 +345,13 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   let note = null
   let daemonConfig = null
   let version = '0'
+  let archivedAt = null
   let bindCodeSequence = 0
   let deleted = false
   const calls = []
   const artifacts = []
 
-  const snapshot = () => ({ id: environmentId, name: environmentName, note, daemonConfig, version })
+  const snapshot = () => ({ id: environmentId, name: environmentName, note, daemonConfig, version, archivedAt })
 
   function requireExpectedVersion(body, requestPath) {
     if (!body || !Object.hasOwn(body, 'expectedVersion')) {
@@ -387,6 +388,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
         note = body.note
         daemonConfig = body.daemonConfig
         version = '0'
+        archivedAt = null
         return { json: snapshot() }
       }
       if (method === 'GET' && pathname === environmentPath) {
@@ -423,10 +425,19 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
         version = String(BigInt(version) + 1n)
         return { json: snapshot() }
       }
+      if (method === 'POST' && pathname === `${environmentPath}/archive`) {
+        if (body?.expectedVersion !== version) {
+          throw problemError(409, 'version_conflict', 'version conflict', pathname)
+        }
+        archivedAt = Date.now()
+        version = String(BigInt(version) + 1n)
+        return { json: snapshot() }
+      }
       if (method === 'DELETE' && pathname === environmentPath) {
         if (url.searchParams.get('expectedVersion') !== version) {
           throw problemError(409, 'version_conflict', 'version conflict', pathname)
         }
+        assert.ok(archivedAt, 'Environment must be archived before deletion')
         deleted = true
         return { json: null }
       }
@@ -468,7 +479,11 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
     String(BigInt(validPut.body.expectedVersion) + 1n),
     'rename request must carry the version advanced by the valid edit',
   )
-  assert.equal(version, invalidPut.body.expectedVersion, 'rejected rename must not advance version')
+  assert.equal(
+    invalidPut.body.expectedVersion,
+    String(BigInt(validPut.body.expectedVersion) + 1n),
+    'rejected rename must not advance version before archive',
+  )
 
   const deleteCall = calls.find((call) => call.method === 'DELETE')
   assert.ok(deleteCall, 'case must delete the environment')
@@ -478,6 +493,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   assert.equal(artifacts.length, 1)
   const artifact = JSON.parse(artifacts[0].data)
   assert.equal(artifact.immutableName, environmentName)
+  assert.equal(version, String(BigInt(invalidPut.body.expectedVersion) + 1n), 'archive must advance the Environment version before delete')
   assert.equal(artifact.finalVersion, version)
   assert.equal(artifact.deleted, true)
   assert.equal(artifacts[0].data.includes('opaque-bind-code'), false)

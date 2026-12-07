@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -12,6 +13,7 @@ import static org.mockito.Mockito.doAnswer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -19,6 +21,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
@@ -48,9 +51,14 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -77,6 +85,9 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
@@ -118,10 +129,243 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @MockitoSpyBean private ExecutionOperations executionOperations;
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
+  @Autowired private ThreadProcessor threadProcessor;
+  @Autowired private EnvironmentCapabilityTransport capabilityTransport;
+  @Autowired private ExecutionExitConfirmer exitConfirmer;
+  @Autowired private PostgresqlEnvOperationLedger envOperationLedger;
+
+  @Autowired
+  @Qualifier("nodeInstanceId")
+  private UUID nodeInstanceId;
+
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private ChatSpaceShares chatSpaceShares;
   @Autowired private StudioAccountService accounts;
   @Autowired private JsonMapper mapper;
+
+  @Test
+  void deletingArchivedRemoteExitEnvironmentPreservesUnconfirmedEvidenceForSourceAbandonment(
+      @TempDir Path temp) throws Exception {
+    URI studio = URI.create("http://127.0.0.1:" + port);
+    HttpClient http = HttpClient.newHttpClient();
+    StudioAccountService.Login admin = accounts.login("kkstudio", PASSWORD);
+    Environment source = createEnvironment(http, studio, admin.token(), "exit-retention-source");
+    Environment evidence =
+        createEnvironment(http, studio, admin.token(), "exit-retention-evidence");
+    UUID agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = 'default-assistant'",
+            UUID.class,
+            ADMIN_ID);
+    UUID space = chatSpaces.create(ADMIN_ID, "exit-retention-" + UUID.randomUUID()).id();
+    chatSpaceShares.share(ADMIN_ID, space, AssetKind.ENVIRONMENT, source.id().value());
+    chatSpaceShares.share(ADMIN_ID, space, AssetKind.AGENT, agentId);
+
+    Path binary =
+        DaemonBinary.build(
+            Path.of("..").toAbsolutePath().normalize(),
+            temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
+    Path sourceWorkdir = Files.createDirectory(temp.resolve("source-workspace"));
+    Path cardRoot = temp.resolve("cards");
+    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), source));
+
+    try (DaemonProcess sourceDaemon = startDaemon(binary, source, cardRoot, sourceWorkdir)) {
+      awaitReady(source.id());
+      var sessionRequest =
+          HttpRequest.newBuilder(studio.resolve("/api/chat-spaces/" + space + "/sessions"))
+              .header("Origin", studio.toString())
+              .header("Cookie", StudioBrowserSession.COOKIE + "=" + admin.token())
+              .header("Content-Type", "application/json")
+              .header("Idempotency-Key", UUID.randomUUID().toString())
+              .POST(
+                  HttpRequest.BodyPublishers.ofString(
+                      mapper.writeValueAsString(
+                          Map.of(
+                              "title",
+                              "Exit retention",
+                              "environmentId",
+                              source.id().value(),
+                              "cwd",
+                              sourceWorkdir.toString(),
+                              "agentId",
+                              agentId,
+                              "contents",
+                              List.of(
+                                  Map.of(
+                                      "type", "TEXT", "text", "Keep this accepted turn open."))))));
+      HttpResponse<String> sessionResponse =
+          http.send(sessionRequest.build(), HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, sessionResponse.statusCode(), sessionResponse.body());
+      var sessionJson = mapper.readTree(sessionResponse.body());
+      UUID sessionId = UUID.fromString(sessionJson.path("sessionId").asText());
+      UUID threadId = UUID.fromString(sessionJson.path("threadId").asText());
+      assertFalse(sessionJson.path("initialCommandId").isNull());
+
+      UUID sourceNode =
+          jdbc.queryForObject(
+              "select owner_node_id from environment_connection where environment_id = ?",
+              UUID.class,
+              source.id().value());
+      UUID workLease = UUID.randomUUID();
+      var threadClaim =
+          store
+              .transaction(
+                  tx ->
+                      tx.work()
+                          .claimNext(
+                              WorkTargetType.THREAD, workLease, Duration.ofMinutes(5), sourceNode))
+              .orElseThrow();
+      assertEquals(threadId, threadClaim.target().id());
+      assertEquals(ThreadProcessResult.COMPLETED, threadProcessor.process(threadClaim));
+
+      UUID turnStartEntryId =
+          store.readSnapshot(
+              tx ->
+                  tx.entries().loadBySession(sessionId).stream()
+                      .filter(
+                          entry ->
+                              entry.payload() instanceof TurnStartPayload start
+                                  && threadId.equals(start.ownerThreadId()))
+                      .map(Entry::id)
+                      .findFirst()
+                      .orElseThrow());
+      var acceptedIdentity =
+          store.readSnapshot(
+              tx ->
+                  ((TurnStartPayload) tx.entries().find(turnStartEntryId).orElseThrow().payload())
+                      .identity());
+      assertEquals(ADMIN_ID, acceptedIdentity.actorId());
+      assertEquals(source.id().value(), acceptedIdentity.placement().environmentId());
+      var authorizationSource = mapper.readTree(acceptedIdentity.authorizationSource());
+      assertEquals(space.toString(), authorizationSource.path("spaceId").asText());
+      assertEquals(
+          source.id().value().toString(),
+          authorizationSource.path("environment").path("asset").path("id").asText());
+
+      UUID invocationId = UUID.randomUUID();
+      UUID parentExecutionId = UUID.randomUUID();
+      UUID remoteExecutionId = UUID.randomUUID();
+      UUID ownerLease = UUID.randomUUID();
+      store.transaction(
+          tx -> {
+            tx.threads().lock(threadId).orElseThrow();
+            ExecutionExitLedger.register(
+                tx,
+                parentExecutionId,
+                threadId,
+                invocationId,
+                1,
+                ownerLease,
+                ExecutionExitKind.TOOL,
+                null,
+                null,
+                turnStartEntryId);
+            ExecutionExitLedger.register(
+                tx,
+                remoteExecutionId,
+                threadId,
+                invocationId,
+                1,
+                ownerLease,
+                ExecutionExitKind.REMOTE,
+                parentExecutionId,
+                evidence.id());
+            return null;
+          });
+      var remoteExit = store.readSnapshot(tx -> tx.exits().find(remoteExecutionId).orElseThrow());
+      assertEquals(ExecutionExitState.UNCONFIRMED, remoteExit.state());
+      assertEquals(evidence.id().value(), remoteExit.environmentId().value());
+      assertEquals(turnStartEntryId, remoteExit.turnStartEntryId());
+
+      runtime.stop(
+          new StopCommand(
+              threadId,
+              UUID.randomUUID(),
+              store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().version())));
+      HttpResponse<String> archived =
+          http.send(
+              HttpRequest.newBuilder(
+                      studio.resolve("/api/platform/environments/" + evidence.id() + "/archive"))
+                  .header("Origin", studio.toString())
+                  .header("Cookie", StudioBrowserSession.COOKIE + "=" + admin.token())
+                  .header("Content-Type", "application/json")
+                  .POST(
+                      HttpRequest.BodyPublishers.ofString(
+                          mapper.writeValueAsString(
+                              Map.of("expectedVersion", Long.parseLong(evidence.version())))))
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, archived.statusCode(), archived.body());
+      long archivedVersion =
+          Long.parseLong(mapper.readTree(archived.body()).path("version").asText());
+      HttpResponse<String> deleted =
+          http.send(
+              HttpRequest.newBuilder(
+                      studio.resolve(
+                          "/api/platform/environments/"
+                              + evidence.id()
+                              + "?expectedVersion="
+                              + archivedVersion))
+                  .header("Origin", studio.toString())
+                  .header("Cookie", StudioBrowserSession.COOKIE + "=" + admin.token())
+                  .DELETE()
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(204, deleted.statusCode(), deleted.body());
+      assertEquals(
+          0,
+          jdbc.queryForObject(
+              "select count(*) from environment where id = ?",
+              Integer.class,
+              evidence.id().value()));
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "select count(*) from environment where id = ? and archived_at is null",
+              Integer.class,
+              source.id().value()));
+      assertEquals(
+          ExecutionExitState.UNCONFIRMED,
+          store.readSnapshot(tx -> tx.exits().find(remoteExecutionId).orElseThrow().state()));
+
+      var environmentOperations =
+          new EnvOperationExitQueries(
+              nodeInstanceId, envOperationLedger, daemonServer, Runnable::run);
+      RemoteExitReconciler reconciler =
+          new RemoteExitReconciler(
+              store, capabilityTransport, exitConfirmer, Runnable::run, environmentOperations);
+      assertDoesNotThrow(() -> environmentOperations.reconcile(evidence.id()));
+      assertDoesNotThrow(() -> reconciler.onEnvironmentReady(evidence.id()));
+      assertEquals(
+          ExecutionExitState.UNCONFIRMED,
+          store.readSnapshot(tx -> tx.exits().find(remoteExecutionId).orElseThrow().state()));
+
+      long expectedVersion =
+          store.readSnapshot(tx -> tx.threads().find(threadId).orElseThrow().version());
+      HttpResponse<String> abandoned =
+          http.send(
+              HttpRequest.newBuilder(
+                      studio.resolve(
+                          "/api/harness/threads/"
+                              + threadId
+                              + "/executions/"
+                              + remoteExecutionId
+                              + "/abandon"))
+                  .header("Origin", studio.toString())
+                  .header("Cookie", StudioBrowserSession.COOKIE + "=" + admin.token())
+                  .header("Content-Type", "application/json")
+                  .POST(
+                      HttpRequest.BodyPublishers.ofString(
+                          mapper.writeValueAsString(Map.of("expectedVersion", expectedVersion))))
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, abandoned.statusCode(), abandoned.body());
+      assertEquals(
+          ExecutionExitState.ABANDONED,
+          store.readSnapshot(tx -> tx.exits().find(remoteExecutionId).orElseThrow().state()));
+    }
+  }
 
   @Test
   void realCliExecStreamsAndRejectsCrossSpaceAndInactiveExecution(@TempDir Path temp)

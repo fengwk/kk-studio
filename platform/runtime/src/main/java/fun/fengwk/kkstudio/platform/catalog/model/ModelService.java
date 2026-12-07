@@ -31,10 +31,11 @@ import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClas
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Owner-scoped Model and Model Group CRUD with provider/member locking, reference validation and
@@ -124,7 +125,8 @@ public class ModelService {
     if (mutation.kind() == ModelKind.MODEL) {
       mutation = lockProviderAndValidate(ownerUserId, mutation);
     } else {
-      validateMembers(ownerUserId, mutation.group());
+      validateMembers(
+          ownerUserId, mutation.group(), lockMembers(ownerUserId, null, mutation.group()));
     }
     Model model =
         Model.builder()
@@ -165,21 +167,27 @@ public class ModelService {
       throw DomainException.validation(RESOURCE, "expectedVersion is required");
     }
     String name = canonicalName(modelName);
-    Mutation singleMutation = null;
-    if (updateDTO instanceof SingleModelUpdateDTO) {
-      singleMutation = mutation(updateDTO);
-      // 单模型写入与导入统一先锁目标 Provider，再锁模型。
-      singleMutation = lockProviderAndValidate(ownerUserId, singleMutation);
-    } else if (updateDTO instanceof ModelGroupUpdateDTO groupUpdate) {
-      Model snapshot = repository.getByName(ownerUserId, name);
-      if (snapshot != null && snapshot.kind() == ModelKind.GROUP) {
-        // 先锁成员再锁组行，避免组配置引用已删除的成员或 Variant。
-        lockMembers(ownerUserId, snapshot, groupUpdate.getGroup());
+    Mutation mutation = mutation(updateDTO);
+    Model groupCandidate = null;
+    Map<String, Model> members = Map.of();
+    if (mutation.kind() == ModelKind.MODEL) {
+      mutation = lockProviderAndValidate(ownerUserId, mutation);
+    } else {
+      groupCandidate = repository.getByName(ownerUserId, name);
+      if (groupCandidate == null) {
+        throw DomainException.notFound(RESOURCE);
       }
+      if (groupCandidate.kind() != ModelKind.GROUP) {
+        throw DomainException.validation(RESOURCE, "model type cannot be changed");
+      }
+      ensureExpectedVersion(groupCandidate, expected);
+      members = lockMembers(ownerUserId, groupCandidate, mutation.group());
     }
     Model current = requireModelForUpdate(ownerUserId, name);
     ensureExpectedVersion(current, expected);
-    Mutation mutation = singleMutation != null ? singleMutation : mutation(updateDTO);
+    if (groupCandidate != null && !groupCandidate.id().equals(current.id())) {
+      throw DomainException.conflict("MODEL_CHANGED", "Model group changed during update");
+    }
     if (current.kind() != mutation.kind()) {
       throw DomainException.validation(RESOURCE, "model type cannot be changed");
     }
@@ -192,7 +200,7 @@ public class ModelService {
         }
       }
     } else {
-      validateMembers(ownerUserId, mutation.group());
+      validateMembers(ownerUserId, mutation.group(), members);
     }
     Model model =
         current.toBuilder()
@@ -350,44 +358,33 @@ public class ModelService {
         mutation.group());
   }
 
-  /**
-   * 校验组结构，并在锁定组自身行之前按 canonical 名称顺序锁定旧、新成员行。组更新与成员改名/删除共用同一把成员行锁，避免旧成员在更新期间被改名导致 JSON
-   * 失效，也避免新成员被并发删除。
-   */
-  private void lockMembers(UUID ownerUserId, Model existing, ModelGroupConfigDTO group) {
-    if (group == null) {
-      return;
-    }
-    groupCodec.validateShape(group);
-    Set<String> names = new TreeSet<>();
-    if (existing.groupConfigJson() != null) {
-      repository
-          .listGroupMembers(ownerUserId, existing.id())
-          .forEach(member -> names.add(member.getModelName()));
-    }
-    group.getMembers().forEach(member -> names.add(member.getModelName()));
-    names.forEach(memberName -> repository.getByNameForUpdate(ownerUserId, memberName));
+  /** Lock the old and new single-model members in UUID order before locking the group. */
+  private Map<String, Model> lockMembers(
+      UUID ownerUserId, Model existing, ModelGroupConfigDTO group) {
+    List<String> names =
+        group.getMembers().stream().map(ModelGroupMemberDTO::getModelName).distinct().toList();
+    return repository
+        .lockMembers(ownerUserId, existing == null ? null : existing.id(), names)
+        .stream()
+        .collect(Collectors.toMap(Model::name, Function.identity()));
   }
 
   /** 成员必须是已存在的单 MODEL，Variant 由该 Model 当前 config 声明，且成员之间存在共同输入模态。 */
-  private void validateMembers(UUID ownerUserId, ModelGroupConfigDTO group) {
-    group.getMembers().stream()
-        .map(ModelGroupMemberDTO::getModelName)
-        .distinct()
-        .sorted()
-        .forEach(memberName -> repository.getByNameForUpdate(ownerUserId, memberName));
+  private void validateMembers(
+      UUID ownerUserId, ModelGroupConfigDTO group, Map<String, Model> locked) {
     List<ModelConfigDTO> memberConfigs = new ArrayList<>();
     for (int index = 0; index < group.getMembers().size(); index++) {
       ModelGroupMemberDTO member = group.getMembers().get(index);
       String path = "group.members[" + index + "]";
-      Model model = repository.getByNameForUpdate(ownerUserId, member.getModelName());
+      Model model = locked.get(member.getModelName());
       if (model == null) {
+        Model found = repository.getByName(ownerUserId, member.getModelName());
+        if (found != null && found.kind() == ModelKind.GROUP) {
+          throw DomainException.validation(
+              RESOURCE, path + ".modelName must reference a MODEL, not a GROUP");
+        }
         throw DomainException.validation(
             RESOURCE, path + ".modelName references an unknown model: " + member.getModelName());
-      }
-      if (model.kind() != ModelKind.MODEL) {
-        throw DomainException.validation(
-            RESOURCE, path + ".modelName must reference a MODEL, not a GROUP");
       }
       ModelConfigDTO config;
       try {

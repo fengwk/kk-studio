@@ -51,6 +51,9 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
@@ -71,6 +74,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
@@ -124,6 +128,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private ChatSpaceSessionCreation sessions;
   @Autowired private ChatSpaceSchedules schedules;
   @Autowired private ChatSpaceService spaces;
+  @Autowired private StudioAccountService accounts;
   @Autowired private ThreadProcessor threadProcessor;
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ToolProcessor toolProcessor;
@@ -135,6 +140,114 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
   @DynamicPropertySource
   static void fastWorkPoll(DynamicPropertyRegistry registry) {
     registry.add("kk-studio.harness.dispatcher.poll-interval", () -> "20ms");
+  }
+
+  /** A queued production HTTP Local opening survives rejected deletion, then archive revokes it. */
+  @Test
+  void activeLocalAgentDeletePreservesQueuedHttpOpeningUntilArchive() throws Exception {
+    UUID actor = fixtureActor();
+    UUID environment = UUID.randomUUID();
+    UUID daemonId = UUID.randomUUID();
+    UUID generation = UUID.randomUUID();
+    UUID space = UUID.randomUUID();
+    UUID agent = createLocalAgent(actor);
+    insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
+    localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
+    when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
+
+    String username = "local-archive-member";
+    String password = "test-password";
+    UUID member = accounts.create(username, password, StudioRole.USER).id();
+    spaces.putMember(actor, space, member, Role.MEMBER);
+    String cookie = StudioBrowserSession.COOKIE + "=" + accounts.login(username, password).token();
+    var openRequest =
+        HttpRequest.newBuilder(URI.create(origin() + "/api/chat-spaces/" + space + "/sessions"))
+            .header("Origin", origin())
+            .header("Cookie", cookie)
+            .header("Content-Type", "application/json")
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .POST(
+                HttpRequest.BodyPublishers.ofString(
+                    json.writeValueAsString(
+                        new ChatSpaceSessionCreateDTO(
+                            "Local opening",
+                            null,
+                            environment,
+                            "/work",
+                            agent,
+                            List.of(new TextDTO("queued Local turn"))))))
+            .build();
+    HttpResponse<String> createdResponse =
+        http.send(openRequest, HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, createdResponse.statusCode(), createdResponse.body());
+    ChatSpaceSessionCreatedDTO created =
+        json.readValue(createdResponse.body(), ChatSpaceSessionCreatedDTO.class);
+    UUID threadId = created.threadId();
+    assertEquals(
+        "SHARED",
+        jdbc.queryForObject(
+            "select (payload #>> '{identity,authorizationSource}')::jsonb #>> '{agent,source}'"
+                + " from harness_thread_command where thread_id = ? and command_type = 'USER_MESSAGE'",
+            String.class,
+            threadId));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+            Integer.class,
+            threadId));
+
+    long agentVersion =
+        jdbc.queryForObject("select version from agent where id = ?", Long.class, agent);
+    var deleteRequest =
+        HttpRequest.newBuilder(
+                URI.create(
+                    origin()
+                        + "/api/platform/agents/turn-preparation-local-fixture?expectedVersion="
+                        + agentVersion))
+            .header("Origin", origin())
+            .header("Cookie", adminCookieHeader())
+            .DELETE()
+            .build();
+    HttpResponse<String> deleteResponse =
+        http.send(deleteRequest, HttpResponse.BodyHandlers.ofString());
+    assertEquals(409, deleteResponse.statusCode(), deleteResponse.body());
+    assertEquals(
+        "AGENT_NOT_ARCHIVED", json.readTree(deleteResponse.body()).path("reason").asString());
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+            Integer.class,
+            threadId));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_agent where agent_id = ?", Integer.class, agent));
+
+    var archiveRequest =
+        HttpRequest.newBuilder(
+                URI.create(
+                    origin()
+                        + "/api/platform/agents/turn-preparation-local-fixture/archive?expectedVersion="
+                        + agentVersion))
+            .header("Origin", origin())
+            .header("Cookie", adminCookieHeader())
+            .POST(HttpRequest.BodyPublishers.noBody())
+            .build();
+    HttpResponse<String> archiveResponse =
+        http.send(archiveRequest, HttpResponse.BodyHandlers.ofString());
+    assertEquals(204, archiveResponse.statusCode(), archiveResponse.body());
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+            Integer.class,
+            threadId));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_agent where agent_id = ?", Integer.class, agent));
   }
 
   @Test

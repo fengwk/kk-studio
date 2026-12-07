@@ -69,6 +69,7 @@ test('environment card-config case exercises CAS persistence, version advance an
   let version = '0'
   let note = null
   let saved = null
+  let archivedAt = null
   let deleted = false
   const requests = []
   const ctx = {
@@ -78,7 +79,7 @@ test('environment card-config case exercises CAS persistence, version advance an
         assert.deepEqual(Object.keys(body).sort(), ['daemonConfig', 'name', 'note'])
         note = body.note
         saved = body.daemonConfig
-        return { json: { id: environmentId, name: body.name, note, daemonConfig: saved, version } }
+        return { json: { id: environmentId, name: body.name, note, daemonConfig: saved, version, archivedAt } }
       }
       if (method === 'PUT' && path === `/api/platform/environments/${environmentId}`) {
         if (body.expectedVersion !== version) throw problemError(409, 'version_conflict', 'version conflict', path)
@@ -101,10 +102,17 @@ test('environment card-config case exercises CAS persistence, version advance an
         return { json: { id: environmentId, note, daemonConfig: saved, version } }
       }
       if (method === 'GET' && path === `/api/platform/environments/${environmentId}`) {
-        return { json: { id: environmentId, note, daemonConfig: saved, version } }
+        return { json: { id: environmentId, note, daemonConfig: saved, version, archivedAt } }
+      }
+      if (method === 'POST' && path === `/api/platform/environments/${environmentId}/archive`) {
+        assert.equal(body.expectedVersion, version)
+        archivedAt = 1
+        version = String(BigInt(version) + 1n)
+        return { json: null }
       }
       if (method === 'DELETE' && path.startsWith(`/api/platform/environments/${environmentId}?`)) {
         assert.ok(path.includes(`expectedVersion=${version}`))
+        if (!archivedAt) throw problemError(409, 'conflict', 'Environment is not archived', path, 'ENVIRONMENT_NOT_ARCHIVED')
         deleted = true
         return { json: null }
       }
@@ -113,7 +121,7 @@ test('environment card-config case exercises CAS persistence, version advance an
   }
 
   await getCase(CASE_ID).run(ctx)
-  assert.equal(version, '2')
+  assert.equal(version, '3')
   assert.equal(note, 'e2e environment note')
   assert.equal(saved.lsp.servers.jdtls.command[0], '/usr/bin/jdtls')
   assert.equal(deleted, true)
@@ -140,6 +148,7 @@ test('environment install case verifies binding codes and credential-free OS scr
   let savedConfig
   let note
   let deleted = false
+  let archivedAt = null
   let issueCount = 0
   let pendingCode = null
   const calls = []
@@ -178,7 +187,7 @@ test('environment install case verifies binding codes and credential-free OS scr
           headers: new Headers({ 'cache-control': 'no-store' }),
         }
       }
-      if (method === 'GET' && path === environmentPath) return { json: { ...card, version } }
+      if (method === 'GET' && path === environmentPath) return { json: { ...card, version, archivedAt } }
       if (method === 'GET' && path.startsWith(`${environmentPath}/install-script`)) {
         const url = new URL(path, 'http://matrix.local')
         const os = url.searchParams.get('os')
@@ -194,8 +203,15 @@ test('environment install case verifies binding codes and credential-free OS scr
         if (!os || !['linux', 'windows', 'macos'].includes(os)) throw problemError(400, 'validation', 'invalid os', path)
         return { json: `uninstall ${ENVIRONMENT_ID}\n`, headers: scriptHeaders() }
       }
+      if (method === 'POST' && path === `${environmentPath}/archive`) {
+        assert.equal(body.expectedVersion, version)
+        archivedAt = 1
+        version = String(BigInt(version) + 1n)
+        return { json: null }
+      }
       if (method === 'DELETE' && path.startsWith(`${environmentPath}?`)) {
         assert.equal(new URL(path, 'http://matrix.local').searchParams.get('expectedVersion'), version)
+        assert.ok(archivedAt, 'active Environment must be archived before deletion')
         deleted = true
         return { json: null }
       }
@@ -231,7 +247,7 @@ test('environment install case verifies binding codes and credential-free OS scr
     { environmentId: ENVIRONMENT_ID, bindCode: 'synthetic-bind-code-2' },
     { environmentId: ENVIRONMENT_ID, bindCode: 'synthetic-bind-code-2' },
   ], 'case must reject the replaced code, redeem the replacement, then reject replay')
-  assert.equal(version, '1')
+  assert.equal(version, '2')
   assert.equal(deleted, true)
   assert.deepEqual(secrets, [], 'case must not write code, script or credential artifacts')
   assert.equal(calls.filter((call) => call.path.endsWith('/bind-codes')).length, 2)

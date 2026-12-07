@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 
@@ -73,7 +72,6 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @Autowired private ObjectMapper mapper;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceShares chatSpaceShares;
-  @Autowired private EnvironmentService environments;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
   @MockitoBean private EnvironmentDaemonServer capabilityTransport;
@@ -264,17 +262,78 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     assertRevocationStoppedTurn(before, after);
   }
 
-  // The accepted turn uses another user's environment, archived through the real product API.
+  // Deleting the active Agent must not revoke access; real HTTP archive stops the accepted turn.
+  @Test
+  void deletingActiveAgentPreservesAcceptedTurnUntilArchive() throws Exception {
+    Scenario scenario = createScenario();
+    ThreadState before = threadState(scenario.threadId());
+    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+    UUID agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = 'default-assistant'",
+            UUID.class,
+            owner);
+    long version =
+        jdbc.queryForObject("select version from agent where id = ?", Long.class, agentId);
+
+    MvcResult deleteResponse =
+        mvc.perform(
+                delete("/api/platform/agents/default-assistant")
+                    .cookie(adminCookie)
+                    .header("Origin", ORIGIN)
+                    .param("expectedVersion", Long.toString(version)))
+            .andExpect(status().isConflict())
+            .andReturn();
+    assertEquals("AGENT_NOT_ARCHIVED", json(deleteResponse).path("reason").asText());
+    assertEquals(before, threadState(scenario.threadId()));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_agent where chat_space_id = ? and agent_id = ?",
+            Integer.class,
+            scenario.spaceId(),
+            agentId));
+
+    mvc.perform(
+            post("/api/platform/agents/default-assistant/archive")
+                .cookie(adminCookie)
+                .header("Origin", ORIGIN)
+                .param("expectedVersion", Long.toString(version)))
+        .andExpect(status().isNoContent());
+
+    assertRevocationStoppedTurn(before, threadState(scenario.threadId()));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_agent where chat_space_id = ? and agent_id = ?",
+            Integer.class,
+            scenario.spaceId(),
+            agentId));
+  }
+
+  // The shared Environment revokes its accepted turn, but the placement remains a live reference.
   @Test
   void archivingEnvironmentStopsAcceptedSessionTurn() throws Exception {
     Scenario scenario = createScenario();
     ThreadState before = threadState(scenario.threadId());
-    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
-    EnvironmentId id = EnvironmentId.of(ENVIRONMENT_ID);
-
-    environments.archive(owner, id, environments.get(owner, id).getVersion());
-
+    String path = "/api/platform/environments/" + ENVIRONMENT_ID;
+    mvc.perform(
+            post(path + "/archive")
+                .cookie(adminCookie)
+                .header("Origin", ORIGIN)
+                .contentType("application/json")
+                .content("{\"expectedVersion\":\"0\"}"))
+        .andExpect(status().isOk());
     assertRevocationStoppedTurn(before, threadState(scenario.threadId()));
+    MvcResult rejected =
+        mvc.perform(
+                delete(path)
+                    .cookie(adminCookie)
+                    .header("Origin", ORIGIN)
+                    .param("expectedVersion", "1"))
+            .andExpect(status().isConflict())
+            .andReturn();
+    assertEquals("in_use", json(rejected).path("code").asText());
   }
 
   // The actor remains enabled; the frozen authorization used the disabled owner's assets.

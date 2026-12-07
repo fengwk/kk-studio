@@ -140,6 +140,34 @@ describe('AI resource cards', () => {
     expect(onDelete).toHaveBeenCalledOnce()
   })
 
+  it('offers Archive for active agents and Delete plus Restore for archived agents', async () => {
+    const user = userEvent.setup()
+    const onDelete = vi.fn()
+    const onRestore = vi.fn()
+    const { rerender } = render(
+      <AgentResourceCard agent={agent()} models={[]} onEdit={vi.fn()} onDelete={onDelete} deletePending={false} />,
+    )
+    expect(screen.getByRole('button', { name: '归档 assistant' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除 assistant' })).toBeNull()
+
+    rerender(
+      <AgentResourceCard
+        agent={agent({ archived: true })}
+        models={[]}
+        onEdit={vi.fn()}
+        onDelete={onDelete}
+        deletePending={false}
+        onRestore={onRestore}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: '归档 assistant' })).toBeNull()
+    expect(screen.getByRole('button', { name: '删除 assistant' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '恢复 assistant' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑 assistant' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: '删除 assistant' }))
+    expect(onDelete).toHaveBeenCalledOnce()
+  })
+
   it('projects skill names as tags on the agent card', () => {
     render(
       <AgentResourceCard

@@ -642,8 +642,42 @@ export async function deleteEnvironmentFixture(ctx, environmentId) {
     }
     throw error
   }
+  if (!card.archivedAt) {
+    await ctx.call(
+      'POST',
+      `${path}/archive`,
+      { expectedVersion: String(card.version) },
+    )
+    const { json } = await ctx.call('GET', path)
+    card = json
+  }
   await ctx.call(
     'DELETE',
     `${path}?expectedVersion=${encodeURIComponent(String(card.version))}`,
+  )
+}
+
+/** Agent fixture 清理：按权威目录版本先归档，再硬删除已归档资产。 */
+export async function deleteAgentFixture(ctx, agentName) {
+  if (!agentName) return
+  const base = '/api/platform/agents'
+  const findAgent = async () => {
+    const { json } = await ctx.call('GET', base)
+    assert(Array.isArray(json), 'Agent list must be an array during cleanup')
+    return json.find((agent) => agent.name === agentName)
+  }
+  let agent = await findAgent()
+  if (!agent) return
+  if (agent.archived !== true) {
+    await ctx.call(
+      'POST',
+      `${base}/${encodeURIComponent(agentName)}/archive?expectedVersion=${encodeURIComponent(String(agent.version))}`,
+    )
+    agent = await findAgent()
+    assert(agent, `Agent ${agentName} must remain listed after archive`)
+  }
+  await ctx.call(
+    'DELETE',
+    `${base}/${encodeURIComponent(agentName)}?expectedVersion=${encodeURIComponent(String(agent.version))}`,
   )
 }

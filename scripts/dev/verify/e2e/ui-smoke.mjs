@@ -112,18 +112,32 @@ async function apiJson(backendUrl, method, requestPath, body, headers) {
 
 async function apiDeleteByName(backendUrl, resource, name) {
   const resourcePath = `/api/platform/${resource}`
-  const listRes = await apiJson(backendUrl, 'GET', resourcePath)
-  const list = Array.isArray(listRes.json) ? listRes.json : []
-  const hit = list.find((item) => item.name === name)
+  const findResource = async () => {
+    const { json } = await apiJson(backendUrl, 'GET', resourcePath)
+    return (Array.isArray(json) ? json : []).find((item) => item.name === name)
+  }
+  let hit = await findResource()
   if (!hit) return false
   const tail = resource === 'models'
     ? encodePathTail(hit.name)
     : encodeURIComponent(hit.name)
-  await apiJson(
+  if (resource === 'agents' && hit.archived !== true) {
+    const archived = await apiJson(
+      backendUrl,
+      'POST',
+      `${resourcePath}/${tail}/archive?expectedVersion=${encodeURIComponent(hit.version)}`,
+    )
+    assert(archived.status >= 200 && archived.status < 300, `failed to archive Agent before cleanup: ${JSON.stringify(archived)}`)
+    hit = await findResource()
+    assert(hit?.archived === true, `Agent ${name} must be archived before cleanup`)
+  }
+  const deleted = await apiJson(
     backendUrl,
     'DELETE',
     `${resourcePath}/${tail}?expectedVersion=${encodeURIComponent(hit.version)}`,
   )
+  assert(deleted.status === 200 || deleted.status === 204 || deleted.status === 404,
+    `failed to delete ${resource} fixture: ${JSON.stringify(deleted)}`)
   return true
 }
 
@@ -753,11 +767,12 @@ async function main(argv) {
 
     const environmentCards = page.locator('.environment-card')
     assert(await environmentCards.count() > 0, 'environments page has no cards')
-    const firstCard = environmentCards.first()
+    const firstCard = environmentCards.filter({ has: page.getByRole('button', { name: /^(?:Manage|管理)(?:\s|$)/ }) }).first()
+    assert(await firstCard.count() > 0, 'environments page must expose an active card with Manage')
     const cardActions = firstCard.locator('.resource-card-actions button')
     const collectedLabels = await cardActions.allInnerTexts()
 
-    await firstCard.getByRole('button', { name: /^(?:Manage|管理)\b/ }).click()
+    await firstCard.getByRole('button', { name: /^(?:Manage|管理)(?:\s|$)/ }).click()
     const manageDialog = page.getByRole('dialog')
     await manageDialog.waitFor({ state: 'visible', timeout: 10_000 })
     const modalActionLabels = await manageDialog.locator('.environment-management-actions button').allInnerTexts()
@@ -767,8 +782,8 @@ async function main(argv) {
 
     const allLabels = [...collectedLabels, ...modalActionLabels]
     assert(
-      collectedLabels.length === 5 && modalActionLabels.length === 3 && allLabels.length === 8,
-      `environment card and management modal must expose 5 and 3 actions respectively, got ${JSON.stringify({ card: collectedLabels, modal: modalActionLabels })}`,
+      collectedLabels.length === 4 && modalActionLabels.length === 3 && allLabels.length === 7,
+      `active environment card and management modal must expose 4 and 3 actions respectively, got ${JSON.stringify({ card: collectedLabels, modal: modalActionLabels })}`,
     )
     const actionKinds = [
       ['Install', /安装|Install/],
@@ -776,7 +791,6 @@ async function main(argv) {
       ['Edit', /编辑|Edit/],
       ['Manage', /管理|Manage/],
       ['Update Daemon', /更新 Daemon|Update Daemon/],
-      ['Delete', /删除|Delete/],
     ]
     for (const [name, pattern] of actionKinds) {
       assert(
@@ -788,6 +802,7 @@ async function main(argv) {
       allLabels.filter((label) => /归档|Archive Environment/.test(label)).length === 2,
       `environment card and management modal must each expose Archive, got ${JSON.stringify(allLabels)}`,
     )
+    assert(!allLabels.some((label) => /删除|Delete/.test(label)), 'active environment must not expose Delete')
 
     await shot(caseArt, 'settings-environments')
     expectNoFatal(pageErrors, consoleErrors)

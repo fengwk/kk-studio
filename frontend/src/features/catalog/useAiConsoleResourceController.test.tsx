@@ -34,6 +34,7 @@ vi.mock('@/shared/api/agent-service', () => ({
     createAgent: vi.fn(),
     updateAgent: vi.fn(),
     archiveAgent: vi.fn(),
+    deleteAgent: vi.fn(),
   },
 }))
 
@@ -58,6 +59,7 @@ describe('useAiConsoleResourceController', () => {
     vi.mocked(agentService.deleteModel).mockResolvedValue(undefined)
     vi.mocked(agentService.createAgent).mockResolvedValue(currentAgent)
     vi.mocked(agentService.archiveAgent).mockResolvedValue(undefined)
+    vi.mocked(agentService.deleteAgent).mockResolvedValue(undefined)
     vi.mocked(agentService.updateProvider).mockImplementation(async (_name, data) => {
       currentProvider = {
         ...currentProvider,
@@ -374,6 +376,13 @@ describe('useAiConsoleResourceController', () => {
       expect(agentService.archiveAgent).toHaveBeenCalledWith('default-assistant', '0')
       expect(screen.queryByTestId('delete-confirm-open')).not.toBeInTheDocument()
     })
+
+    await user.click(screen.getByRole('button', { name: 'delete-archived-agent' }))
+    await user.click(screen.getByRole('button', { name: 'confirm-delete' }))
+    await waitFor(() => {
+      expect(agentService.deleteAgent).toHaveBeenCalledWith('default-assistant', '0')
+      expect(screen.queryByTestId('delete-confirm-open')).not.toBeInTheDocument()
+    })
   })
 
   it('closes the delete confirm modal without invoking any mutation', async () => {
@@ -410,6 +419,15 @@ describe('useAiConsoleResourceController', () => {
     await user.click(screen.getByRole('button', { name: 'close-delete' }))
     expect(screen.queryByTestId('delete-confirm-open')).not.toBeInTheDocument()
     expect(screen.getByTestId('delete-confirm-error')).toHaveTextContent('')
+
+    vi.mocked(agentService.deleteAgent).mockRejectedValueOnce(
+      new ApiError('Conflict', 409, 'in_use', undefined, undefined, 'Agent is still referenced'),
+    )
+    await user.click(screen.getByRole('button', { name: 'delete-archived-agent' }))
+    await user.click(screen.getByRole('button', { name: 'confirm-delete' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('delete-confirm-error')).toHaveTextContent('Agent is still referenced')
+    })
   })
 })
 
@@ -570,6 +588,9 @@ function ResourceControllerHarness() {
       </button>
       <button type="button" onClick={() => controller.deleteResource.agent('default-assistant', '0')}>
         delete-agent
+      </button>
+      <button type="button" onClick={() => controller.deleteResource.agent('default-assistant', '0', true)}>
+        delete-archived-agent
       </button>
       <button type="button" onClick={() => controller.deleteConfirmModal.modal?.onConfirm()}>
         confirm-delete

@@ -80,6 +80,12 @@ export function useAiConsoleResourceMutations({
     invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all, ['chat-space-agent-summaries']],
     onSuccess: onDeleteCompleted,
   })
+  const deleteAgentMutation = useInvalidateMutation({
+    mutationFn: ({ name, expectedVersion }: { name: string; expectedVersion: string }) =>
+      agentService.deleteAgent(name, expectedVersion),
+    invalidateQueryKeys: [queryKeys.agents.list],
+    onSuccess: onDeleteCompleted,
+  })
 
   return {
     resourceMutationError:
@@ -88,12 +94,12 @@ export function useAiConsoleResourceMutations({
       createAgentMutation.error || updateAgentMutation.error,
     providerDeletePending: deleteProviderMutation.isPending,
     modelDeletePending: deleteModelMutation.isPending,
-    agentDeletePending: archiveAgentMutation.isPending,
+    agentDeletePending: archiveAgentMutation.isPending || deleteAgentMutation.isPending,
     resourceEditorPending:
       createProviderMutation.isPending || updateProviderMutation.isPending ||
       createModelMutation.isPending || updateModelMutation.isPending ||
       createAgentMutation.isPending || updateAgentMutation.isPending,
-    deleteConfirmPending: deleteProviderMutation.isPending || deleteModelMutation.isPending || archiveAgentMutation.isPending,
+    deleteConfirmPending: deleteProviderMutation.isPending || deleteModelMutation.isPending || archiveAgentMutation.isPending || deleteAgentMutation.isPending,
     createProvider: (data: ProviderCreateDTO) => createProviderMutation.mutate(data),
     updateProvider: (name: string, data: ProviderUpdateDTO) =>
       updateProviderMutation.mutate({ name, data }),
@@ -109,5 +115,7 @@ export function useAiConsoleResourceMutations({
       updateAgentMutation.mutate({ name, data }),
     archiveAgent: (name: string, expectedVersion: string) =>
       archiveAgentMutation.mutate({ name, expectedVersion }, { onError: onDeleteError }),
+    deleteAgent: (name: string, expectedVersion: string) =>
+      deleteAgentMutation.mutate({ name, expectedVersion }, { onError: onDeleteError }),
   }
 }

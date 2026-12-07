@@ -395,7 +395,7 @@ assistantMetadata 缺失或为 null 的人工 ASSISTANT 消息不计用量；显
 Catalog 与 Environment 管理页只读取当前用户的资产。工作区草稿没有可用 Agent 时，提供个人 Agent 设置入口。Provider 卡片只展示凭据是否配置；编辑不回填密钥，可显式替换或清除。删除受引用的资源时，确认框显示服务端的冲突说明。
 新建 Model 时可从已保存的 Provider 拉取上游模型 ID 作为 Model ID 候选，Name 默认跟随 Model ID，
 上游失败时就地展示状态与原因。
-Agent 表单根据 Driver 展开不同选项。Builtin 配置系统提示词、默认模型及变体、工具、技能名与自己的子 Agent；Local 配置宿主运行时及其支持的选项。Local 启动参数按行编辑为数组，不经过 shell；pi 不接受启动参数，只有 Claude 支持原生 Agent。Agent 卡片显示已共享的可见空间数。归档需要确认；已归档卡片可以恢复，恢复后可重新编辑和选择，但不会还原原来的共享关系。
+Agent 表单根据 Driver 展开不同选项。Builtin 配置系统提示词、默认模型及变体、工具、技能名与自己的子 Agent；Local 配置宿主运行时及其支持的选项。Local 启动参数按行编辑为数组，不经过 shell；pi 不接受启动参数，只有 Claude 支持原生 Agent。Agent 卡片显示已共享的可见空间数。活动 Agent 只提供归档；归档后可恢复或确认删除。恢复后可重新编辑和选择，但不会还原原来的共享关系。硬删除只作用于已归档且无引用的 Agent。
 Model 目录在同一列表中区分 `MODEL` 与 `GROUP`，名称在本人范围内唯一；Group 表单按顺序维护
 Fill First 成员，并编辑 `fallbackStatusCodes`（HTTP 400–599，可为空）与 `cooldownSeconds`
 （非负，0 表示仅本次降级）。每个成员单独选择变体；单模型表单可调整变体顺序，并编辑 `modelId`、limit、abilities 与结构化
@@ -413,12 +413,12 @@ Catalog 三个目录页共享 `CatalogRuntime` 上下文：页面控制器负责
 资源控制器持有编辑器草稿、打开计划、校验、保存与删除确认；查询和写入分别由数据 Hook 承担。
 全局弹窗贡献只从上下文读取控制器，不复制状态。
 Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本以及一条运行或待处理状态。从未连接的卡片标为“尚未连接”，可直接打开安装弹窗。
-卡片提供安装或覆盖、管理、编辑、归档与删除。“管理”直接展示宿主、能力、配置与最近事件，并提供更新和卸载。
+活动 Environment 卡片提供安装或覆盖、管理、编辑与归档；已归档 Environment 只提供确认删除，且不可恢复。“管理”直接展示宿主、能力、配置与最近事件，并提供更新和卸载。硬删除要求 Environment 已归档且无引用；冲突说明显示在确认框中。
 能力键是完整标识符，按整键换行。事件级别、类型和说明按当前语言显示，原始协议码留在 `title` 提示。
 事件区在读取中显示加载状态，失败时可就地重试，仅在读取成功且无记录时显示空态。列表首载失败在内容区重试，
 后台列表刷新失败时保留卡片，在工具栏提示并重试；单卡运行快照读取失败不会把缓存中的配置或进度当成当前结果。
 创建/编辑复用同一表单，可编辑备注、Bash、LSP、代理、宿主全局规则文件路径（AGENTS.md）、本地会话并发上限（1–128）和 MCP 服务器。Studio 连接 origin 由 `kk-cli daemon bind --studio <origin> --env <uuid>` 确定，不属于 `daemonConfig`；更换地址需停止 Daemon 并重新绑定。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除。设置面板显示各秘密键的已配置状态，不回显值，也不把状态写回配置。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
-安装弹窗选择目标 OS，并随环境列表的实时更新显示等待 Daemon 连接或已连接。签发后一次性绑定码只在弹窗显示，倒计时结束自动隐藏。复制的 `kk-cli daemon bind --studio <origin> --env <uuid>` 命令不含绑定码，按宿主提示输入。首次绑定需要 HTTPS 或 Studio 主机的回环地址。通过 HTTPS 或回环 HTTP 访问 Studio 时，安装、绑定和卸载命令使用当前页面的源；通过非回环 HTTP 访问时，三个命令均可复制，统一使用 `http://localhost:<port>`（默认端口省略），且仅供在 Studio 主机上执行。如需在其他主机上运行，请通过 HTTPS 打开 Studio 后复制命令。安装和卸载命令不传递注册凭据。删除遇到引用冲突时，确认框显示服务端说明。
+安装弹窗选择目标 OS，并随环境列表的实时更新显示等待 Daemon 连接或已连接。签发后一次性绑定码只在弹窗显示，倒计时结束自动隐藏。复制的 `kk-cli daemon bind --studio <origin> --env <uuid>` 命令不含绑定码，按宿主提示输入。首次绑定需要 HTTPS 或 Studio 主机的回环地址。通过 HTTPS 或回环 HTTP 访问 Studio 时，安装、绑定和卸载命令使用当前页面的源；通过非回环 HTTP 访问时，三个命令均可复制，统一使用 `http://localhost:<port>`（默认端口省略），且仅供在 Studio 主机上执行。如需在其他主机上运行，请通过 HTTPS 打开 Studio 后复制命令。安装和卸载命令不传递注册凭据。Environment 归档会关闭连接并作废旧注册凭据；归档后删除遇到引用冲突时，确认框显示服务端说明。
 配置状态由服务端卡片版本与当前 owner 运行快照派生，展示“已应用 / 待应用 / 待连接 / 应用失败 / 未知”，
 应用失败时附稳定的 `error.code` 与可空 `field`；配置状态与连接 READY 无关，READY 不代表最新配置已应用。
 管理面按 Environment 读取当前运行快照 `{daemonVersion, update, configuration}`：没有本代 owner 快照时服务端返回

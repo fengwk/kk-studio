@@ -438,6 +438,19 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
 
     mockMvc
         .perform(delete("/api/platform/agents/{name}", agentName).param("expectedVersion", "1"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("conflict"))
+        .andExpect(jsonPath("$.reason").value("AGENT_NOT_ARCHIVED"));
+    mockMvc
+        .perform(
+            post("/api/platform/agents/{name}/archive", agentName).param("expectedVersion", "1"))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(delete("/api/platform/agents/{name}", agentName).param("expectedVersion", "1"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("version_conflict"));
+    mockMvc
+        .perform(delete("/api/platform/agents/{name}", agentName).param("expectedVersion", "2"))
         .andExpect(status().isNoContent());
     // 测试意图：验证 DELETE /api/platform/models/{*modelName}?expectedVersion=... 解除引用后成功
     // CAS 硬删除，返回 204 NoContent。

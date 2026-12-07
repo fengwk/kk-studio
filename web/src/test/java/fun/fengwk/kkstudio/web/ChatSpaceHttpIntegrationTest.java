@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -37,6 +38,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -315,6 +317,40 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
+  void environmentMustBeArchivedBeforeHttpDelete() throws Exception {
+    UUID environmentId = environment(aliceId, "lifecycle-env");
+    String deletePath = "/api/platform/environments/" + environmentId;
+
+    mvc.perform(
+            delete(deletePath).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "0"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("conflict"))
+        .andExpect(jsonPath("$.reason").value("ENVIRONMENT_NOT_ARCHIVED"));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from environment where id=?", Integer.class, environmentId));
+
+    mvc.perform(
+            write(
+                post("/api/platform/environments/" + environmentId + "/archive"),
+                alice,
+                "{\"expectedVersion\":\"0\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            delete(deletePath).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "0"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("version_conflict"));
+    mvc.perform(
+            delete(deletePath).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "1"))
+        .andExpect(status().isNoContent());
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from environment where id=?", Integer.class, environmentId));
+  }
+
+  @Test
   void environmentArchivePausesScheduleDeletesWorkAndPreservesRunHistory() throws Exception {
     String spaceId = createSpace(alice, "Archive space");
     UUID environmentId = environment(aliceId, "archive-env");
@@ -382,6 +418,26 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
             Integer.class,
             UUID.fromString(spaceId),
             environmentId));
+
+    // The paused schedule still references both assets; deleting Work is not clearing the schedule.
+    String agentName =
+        jdbc.queryForObject("select name from agent where id=?", String.class, agentId);
+    mvc.perform(
+            write(
+                post("/api/platform/agents/" + agentName + "/archive")
+                    .param("expectedVersion", "0"),
+                alice,
+                ""))
+        .andExpect(status().isNoContent());
+    for (String asset : List.of("environments/" + environmentId, "agents/" + agentName)) {
+      mvc.perform(
+              delete("/api/platform/" + asset)
+                  .cookie(alice)
+                  .header("Origin", ORIGIN)
+                  .param("expectedVersion", "1"))
+          .andExpect(status().isConflict())
+          .andExpect(jsonPath("$.code").value("in_use"));
+    }
   }
 
   @Test

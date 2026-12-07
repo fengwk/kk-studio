@@ -1,5 +1,5 @@
 import { assert, assertExactFields, expectHttpError, listResults, cid } from '../lib/http.mjs'
-import { baseModelConfig, encodePathTail, providerCreateBody, providerUpdateBody } from '../lib/fixtures.mjs'
+import { baseModelConfig, encodePathTail, providerCreateBody, providerUpdateBody, deleteAgentFixture } from '../lib/fixtures.mjs'
 import { canonicalUuid } from '../lib/harness.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
@@ -440,7 +440,7 @@ registerCase({
   id: 'crud.agent.lifecycle',
   level: 'L1',
   title: 'Agent name identity 创建/更新/硬删除/同名重建',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds；返回 canonical UUID id，PUT 保持 id 稳定；记录存续期间 name 不可修改；PUT 可更新 default model/prompt/variant 与列表字段；DELETE 硬删除后同名可重建，新记录 id 不同、version 从 0 重新开始且读取到新数据',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds；返回 canonical UUID id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 活跃 Agent 返回 409 conflict + AGENT_NOT_ARCHIVED 且不删除；先归档后 DELETE 才硬删除，同名可重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
   async run(ctx) {
     const [model, updatedModel] = await firstTwoModels(ctx)
     const name = `e2e-agent-${cid().slice(0, 8)}`
@@ -481,9 +481,23 @@ registerCase({
     assert(canonicalUuid(updated.id, 'updated Agent.id') === agent.id, JSON.stringify(updated))
     assert(updated.systemPrompt === 'updated prompt', JSON.stringify(updated))
     assert(updated.tools.length === 0 && updated.skills.length === 0 && updated.subagentIds.length === 0, JSON.stringify(updated))
+    await expectHttpError(
+      () => ctx.call(
+        'DELETE',
+        `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(updated.version)}`,
+      ),
+      { status: 409, code: 'conflict', reason: 'AGENT_NOT_ARCHIVED' },
+    )
+    await ctx.call(
+      'POST',
+      `/api/platform/agents/${encodeURIComponent(name)}/archive?expectedVersion=${encodeURIComponent(updated.version)}`,
+    )
+    const archived = listResults((await ctx.call('GET', '/api/platform/agents')).json)
+      .find((candidate) => candidate.id === agent.id)
+    assert(archived?.archived === true, 'Agent must be archived before deletion')
     await ctx.call(
       'DELETE',
-      `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(updated.version)}`,
+      `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(archived.version)}`,
     )
     const agents = listResults(
       (await ctx.call('GET', '/api/platform/agents')).json,
@@ -515,8 +529,15 @@ registerCase({
     )
     assert(relisted.some((candidate) => candidate.name === name), 'recreated Agent not listed')
     await ctx.call(
+      'POST',
+      `/api/platform/agents/${encodeURIComponent(name)}/archive?expectedVersion=${encodeURIComponent(recreated.version)}`,
+    )
+    const archivedRecreated = listResults((await ctx.call('GET', '/api/platform/agents')).json)
+      .find((candidate) => candidate.id === recreated.id)
+    assert(archivedRecreated?.archived === true, 'recreated Agent must be archived before deletion')
+    await ctx.call(
       'DELETE',
-      `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(recreated.version)}`,
+      `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(archivedRecreated.version)}`,
     )
   },
 })
@@ -557,7 +578,7 @@ registerCase({
       assert(restored.sharedSpaceCount === 0, 'unshared Agent must have zero shared spaces')
     } finally {
       const current = listResults((await ctx.call('GET', base)).json).find((item) => item.id === agent.id)
-      if (current) await ctx.call('DELETE', `${path}?expectedVersion=${current.version}`)
+      if (current) await deleteAgentFixture(ctx, current.name)
     }
   },
 })
@@ -566,7 +587,7 @@ registerCase({
   id: 'crud.agent.subagent_reference_lifecycle',
   level: 'L1',
   title: 'Agent subagent UUID 引用与删除保护',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；创建 parent 引用 child 后 child DELETE => 409 conflict + RESOURCE_IN_USE；PUT parent 移除引用后 child 可硬删除',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；活动 parent 引用已归档 child 时 child DELETE => 409 in_use；移除引用后可硬删除 child，parent 也需归档后删除',
   async run(ctx) {
     const model = await firstModel(ctx)
     const suffix = cid().slice(0, 8)
@@ -619,13 +640,20 @@ registerCase({
       )
       const listedChild = agentsByName.find((candidate) => candidate.id === parent.subagentIds[0])
       assert(listedChild?.name === child.name, 'subagent UUID must resolve to the child Agent name')
+      await ctx.call(
+        'POST',
+        `/api/platform/agents/${encodeURIComponent(child.name)}/archive?expectedVersion=${encodeURIComponent(child.version)}`,
+      )
+      const archivedChild = listResults((await ctx.call('GET', '/api/platform/agents')).json)
+        .find((candidate) => candidate.id === childId)
+      assert(archivedChild?.archived === true, 'referenced child must be archived before testing the delete guard')
       await expectHttpError(
         () =>
           ctx.call(
             'DELETE',
-            `/api/platform/agents/${encodeURIComponent(child.name)}?expectedVersion=${encodeURIComponent(child.version)}`,
+            `/api/platform/agents/${encodeURIComponent(child.name)}?expectedVersion=${encodeURIComponent(archivedChild.version)}`,
           ),
-        { status: 409, code: 'conflict', reason: 'RESOURCE_IN_USE', messageIncludes: /referenced by another Agent as a subagent/i },
+        { status: 409, code: 'in_use', messageIncludes: /referenced by another Agent as a subagent/i },
       )
       parent = (
           await ctx.call(
@@ -646,24 +674,15 @@ registerCase({
           )
         ).json
       assert(parent.subagentIds.length === 0, JSON.stringify(parent))
-      await ctx.call(
-        'DELETE',
-        `/api/platform/agents/${encodeURIComponent(child.name)}?expectedVersion=${encodeURIComponent(child.version)}`,
-      )
+      await deleteAgentFixture(ctx, child.name)
       child = null
-      await ctx.call(
-        'DELETE',
-        `/api/platform/agents/${encodeURIComponent(parent.name)}?expectedVersion=${encodeURIComponent(parent.version)}`,
-      )
+      await deleteAgentFixture(ctx, parent.name)
       parent = null
     } finally {
       for (const agent of [parent, child]) {
         if (!agent?.name) continue
         try {
-          await ctx.call(
-            'DELETE',
-            `/api/platform/agents/${encodeURIComponent(agent.name)}?expectedVersion=${encodeURIComponent(agent.version)}`,
-          )
+          await deleteAgentFixture(ctx, agent.name)
         } catch {
           // 保留主断言失败；隔离 E2E schema 会在下一次 rebuild 清理。
         }

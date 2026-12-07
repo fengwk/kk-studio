@@ -120,6 +120,42 @@ export async function resolveCatalogTarget(apiCtx) {
 }
 
 export async function deleteCatalogResource(apiCtx, requestPath) {
+  if (requestPath.startsWith('/api/platform/agents/')) {
+    const name = decodeURIComponent(requestPath.slice('/api/platform/agents/'.length).split('?')[0])
+    const listed = await apiCtx.call('GET', '/api/platform/agents')
+    const agent = (Array.isArray(listed.json) ? listed.json : []).find((item) => item.name === name)
+    if (agent && agent.archived !== true) {
+      const archived = await apiCtx.call(
+        'POST',
+        `/api/platform/agents/${encodeURIComponent(name)}/archive?expectedVersion=${encodeURIComponent(agent.version)}`,
+      )
+      assert(archived.status >= 200 && archived.status < 300, `archive Agent failed: ${JSON.stringify(archived)}`)
+      const refreshed = await apiCtx.call('GET', '/api/platform/agents')
+      const current = (Array.isArray(refreshed.json) ? refreshed.json : []).find((item) => item.name === name)
+      assert(current, `Agent ${name} must remain listed after archive`)
+      requestPath = `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(current.version)}`
+    } else if (agent) {
+      requestPath = `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(agent.version)}`
+    }
+  } else if (requestPath.startsWith('/api/platform/environments/')) {
+    const id = decodeURIComponent(requestPath.slice('/api/platform/environments/'.length).split('?')[0])
+    const detail = await apiCtx.call('GET', `/api/platform/environments/${encodeURIComponent(id)}`)
+    if (detail.status === 404 && detail.json?.code === 'not_found') return
+    assert(detail.status === 200 && detail.json, `read Environment for cleanup failed: ${JSON.stringify(detail)}`)
+    if (!detail.json.archivedAt) {
+      const archived = await apiCtx.call(
+        'POST',
+        `/api/platform/environments/${encodeURIComponent(id)}/archive`,
+        { expectedVersion: detail.json.version },
+      )
+      assert(archived.status >= 200 && archived.status < 300, `archive Environment failed: ${JSON.stringify(archived)}`)
+      const current = await apiCtx.call('GET', `/api/platform/environments/${encodeURIComponent(id)}`)
+      assert(current.status === 200 && current.json?.archivedAt, `Environment ${id} must be archived before cleanup`)
+      requestPath = `/api/platform/environments/${encodeURIComponent(id)}?expectedVersion=${encodeURIComponent(current.json.version)}`
+    } else {
+      requestPath = `/api/platform/environments/${encodeURIComponent(id)}?expectedVersion=${encodeURIComponent(detail.json.version)}`
+    }
+  }
   const response = await apiCtx.call('DELETE', requestPath)
   if (response.status === 404) {
     assert(

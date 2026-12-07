@@ -13,12 +13,13 @@ function caseSource(id, nextId) {
 }
 
 const ENVIRONMENT_CASE = caseSource('ui.environments.page_loads', 'ui.canvas.function_fake_flow')
-const ACTION_NAMES = ['Install', 'Manage', 'Edit', 'Archive', 'Delete']
+const ACTION_NAMES = ['Install', 'Manage', 'Edit', 'Archive']
 
-test('environment card inventory pins the five currently rendered card actions', () => {
-  // 测试意图：卡片只声明当前五项，归档与管理必须保持在卡片 inventory 而非旧 Token 动作。
+test('active environment card inventory excludes destructive deletion', () => {
+  // 测试意图：活动卡片只提供安装、管理、编辑与归档，删除仅出现在归档资产上。
   assert.deepEqual(ENVIRONMENT_CARD_ACTIONS.map(([name]) => name), ACTION_NAMES)
-  assert.equal(new Set(ACTION_NAMES).size, 5)
+  assert.equal(new Set(ACTION_NAMES).size, 4)
+  assert.ok(!ACTION_NAMES.includes('Delete'))
 })
 
 test('environment card action patterns match the live bilingual labels', () => {
@@ -29,14 +30,15 @@ test('environment card action patterns match the live bilingual labels', () => {
   assert.match('管理', patterns.get('Manage'))
   assert.match('编辑配置', patterns.get('Edit'))
   assert.match('Archive Environment', patterns.get('Archive'))
-  assert.match('删除环境', patterns.get('Delete'))
+  assert.equal(patterns.has('Delete'), false)
 })
 
-test('ui-smoke asserts the current Environment card and management action shapes', () => {
-  // 测试意图：卡片渲染五项动作，管理模态呈现三项动作；总数不因 Archive 在两处出现而误去重。
+test('ui-smoke asserts active Environment card and management action shapes', () => {
+  // 测试意图：活动卡片渲染四项动作、管理模态呈现三项动作，并禁止活动卡片出现删除。
   assert.ok(ENVIRONMENT_CASE, 'ui-smoke must still register the environments page case')
   assert.match(ENVIRONMENT_CASE, /\/settings\/environments/)
-  assert.match(ENVIRONMENT_CASE, /collectedLabels\.length === 5 && modalActionLabels\.length === 3 && allLabels\.length === 8/)
+  assert.match(ENVIRONMENT_CASE, /collectedLabels\.length === 4 && modalActionLabels\.length === 3 && allLabels\.length === 7/)
   assert.match(ENVIRONMENT_CASE, /Archive Environment/)
   assert.match(ENVIRONMENT_CASE, /allLabels\.filter\(\(label\) => \/归档\|Archive Environment\//)
+  assert.match(ENVIRONMENT_CASE, /active environment must not expose Delete/)
 })

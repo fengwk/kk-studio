@@ -118,6 +118,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
   }
   let entries = [sessionEntry('ROOT', {})]
   let phase = 'idle'
+  let agentRecord = null
   let firstStopRequest = null
   let stoppedTurnEndEntryId = null
   let abortedEntryId = null
@@ -302,6 +303,15 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         deleted.push(url)
         return { status: 204, json: null }
       }
+      if (method === 'GET' && url === '/api/platform/agents') {
+        return { status: 200, json: agentRecord ? [agentRecord] : [] }
+      }
+      if (method === 'POST' && url.startsWith('/api/platform/agents/') && url.includes('/archive?')) {
+        assert.ok(agentRecord)
+        agentRecord.archived = true
+        agentRecord.version = String(BigInt(agentRecord.version) + 1n)
+        return { status: 204, json: null }
+      }
       if (method === 'GET' && url === '/api/platform/environments') {
         return {
           status: 200,
@@ -353,7 +363,8 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           skills: [],
           subagentIds: [],
         })
-        return { status: 201, json: { id: agentId, name: body.name, version: '0' } }
+        agentRecord = { id: agentId, name: body.name, version: '0', archived: false }
+        return { status: 201, json: agentRecord }
       }
       if (method === 'GET' && url === `/api/harness/threads/${threadId}`) {
         if (phase === 'stopped-unconfirmed') {

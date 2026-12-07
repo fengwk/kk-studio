@@ -487,7 +487,6 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
 
     EnvironmentConnection disconnectedEnv = registryNode1.find(DEV).orElseThrow();
     assertEquals(LiveEnvironmentStatus.CONNECTING, disconnectedEnv.status());
-    assertFalse(registryNode1.hasActiveLease(DEV));
     assertNotNull(disconnectedEnv.readyMetadata());
 
     // Another node may reconnect after close, but its newly active lease is not displaced.

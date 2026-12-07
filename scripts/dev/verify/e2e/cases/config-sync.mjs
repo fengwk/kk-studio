@@ -5,6 +5,7 @@ import {
   daemonConfigFixture,
   environmentCreateBody,
   providerCreateBody,
+  deleteEnvironmentFixture,
 } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
@@ -57,11 +58,7 @@ async function deleteEnvironment(user, id) {
   if (!id) {
     return
   }
-  const { json } = await user.call('GET', `/api/platform/environments/${encodeURIComponent(id)}`)
-  await user.call(
-    'DELETE',
-    `/api/platform/environments/${encodeURIComponent(id)}?expectedVersion=${encodeURIComponent(String(json.version))}`,
-  )
+  await deleteEnvironmentFixture(user, id)
 }
 
 registerCase({

@@ -803,6 +803,14 @@ export const resourcesCatalog = {
     'en-US': 'Agent {{name}} will be archived and removed from new selections. Existing sessions remain available.',
     'zh-CN': 'Agent {{name}} 将被归档并从新选择项中移除。已有会话仍可使用。',
   },
+  'ai.catalog.deleteAgentTitle': {
+    'en-US': 'Delete Agent: {{name}}',
+    'zh-CN': '删除 Agent：{{name}}',
+  },
+  'ai.catalog.deleteAgentDescription': {
+    'en-US': 'Archived Agent {{name}} will be permanently deleted.',
+    'zh-CN': '已归档的 Agent {{name}} 将被永久删除。',
+  },
   'ai.catalog.validation.saveForm': {
     'en-US': 'Save failed. Check the form and try again.',
     'zh-CN': '保存失败，请检查表单后重试',

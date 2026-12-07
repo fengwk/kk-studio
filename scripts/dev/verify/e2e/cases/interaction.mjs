@@ -8,6 +8,7 @@
 import { createServer } from 'node:http'
 
 import { assert, assertExactFields, cid, expectHttpError, sleep } from '../lib/http.mjs'
+import { deleteAgentFixture } from '../lib/fixtures.mjs'
 import {
   createChatSpaceSession,
   deleteChatSpaceSession,
@@ -625,10 +626,7 @@ registerCase({
       })
       await cleanup('agent', async () => {
         if (agent?.name) {
-          await ctx.call(
-            'DELETE',
-            `/api/platform/agents/${encodeURIComponent(agent.name)}?expectedVersion=${encodeURIComponent(agent.version)}`,
-          )
+          await deleteAgentFixture(ctx, agent.name)
         }
       })
       await cleanup('model', async () => {

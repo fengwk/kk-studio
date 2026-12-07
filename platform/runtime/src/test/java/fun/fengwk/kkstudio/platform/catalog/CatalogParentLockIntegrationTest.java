@@ -1,12 +1,15 @@
 package fun.fengwk.kkstudio.platform.catalog;
 
 import static fun.fengwk.kkstudio.platform.catalog.model.ModelTestData.executable;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -14,15 +17,22 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
@@ -36,6 +46,7 @@ import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -49,6 +60,7 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
   @Autowired private ProviderService providerService;
   @Autowired private ModelService modelService;
   @Autowired private AgentService agentService;
+  @Autowired private CatalogAgentSnapshotAdapter snapshots;
   @Autowired private ProviderRepository providerRepository;
   @Autowired private ModelRepository modelRepository;
   @Autowired private AgentRepository agentRepository;
@@ -167,8 +179,10 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
       releaseChildTransaction.countDown();
       executor.shutdownNow();
     }
-    agentService.deleteAgent(
+    agentService.archiveAgent(
         ownerId, createdAgent.get().getName(), createdAgent.get().getVersion());
+    agentService.deleteAgent(
+        ownerId, createdAgent.get().getName(), createdAgent.get().getVersion() + 1);
     modelService.deleteModel(ownerId, model.getName(), model.getVersion());
     providerService.deleteProvider(ownerId, provider.getName(), provider.getVersion());
   }
@@ -216,14 +230,116 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
       AgentDTO omega = omegaUpdate.get(5, TimeUnit.SECONDS);
       alpha = agentService.updateAgent(ownerId, alpha.getName(), update(alpha, List.of()));
       omega = agentService.updateAgent(ownerId, omega.getName(), update(omega, List.of()));
-      agentService.deleteAgent(ownerId, alpha.getName(), alpha.getVersion());
-      agentService.deleteAgent(ownerId, omega.getName(), omega.getVersion());
+      agentService.archiveAgent(ownerId, alpha.getName(), alpha.getVersion());
+      agentService.archiveAgent(ownerId, omega.getName(), omega.getVersion());
+      agentService.deleteAgent(ownerId, alpha.getName(), alpha.getVersion() + 1);
+      agentService.deleteAgent(ownerId, omega.getName(), omega.getVersion() + 1);
     } finally {
       start.countDown();
       executor.shutdownNow();
     }
     modelService.deleteModel(ownerId, model.getName(), model.getVersion());
     providerService.deleteProvider(ownerId, provider.getName(), provider.getVersion());
+  }
+
+  // The old resolver holds the unused default while it waits for M1; the writer then closes the
+  // cycle.
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void overrideSnapshotDoesNotHoldTheDefaultWhileGroupWriterHoldsMember(boolean defaultIsGroup)
+      throws Exception {
+    var provider = providerService.createProvider(ownerId, provider("override-provider"));
+    var m1 = modelService.createModel(ownerId, model(provider.getName(), "alpha"));
+    var m2 = modelService.createModel(ownerId, model(provider.getName(), "omega"));
+    var request = new ModelGroupCreateDTO();
+    request.setName("fallback");
+    request.setGroup(group(m1.getName(), m2.getName()));
+    var group = modelService.createModel(ownerId, request);
+    var agentRequest = agent(defaultIsGroup ? group.getName() : m2.getName(), "override-agent");
+    if (defaultIsGroup) {
+      agentRequest.setVariant(null);
+    }
+    var agent = agentService.createAgent(ownerId, agentRequest);
+    var update = new ModelGroupUpdateDTO();
+    update.setName(group.getName());
+    update.setExpectedVersion(group.getVersion());
+    update.setGroup(group(m2.getName(), m1.getName()));
+
+    var snapshotPid = new CompletableFuture<Integer>();
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var tx = new TransactionTemplate(transactionManager);
+      var result =
+          tx.execute(
+              status -> {
+                int writerPid = backendPid();
+                assertNotNull(modelRepository.getByNameForUpdate(ownerId, m1.getName()));
+                var snapshot =
+                    executor.submit(
+                        () ->
+                            tx.execute(
+                                read -> {
+                                  snapshotPid.complete(backendPid());
+                                  return snapshots.resolve(
+                                      agent.getId(),
+                                      ownerId,
+                                      agent.getVersion(),
+                                      BuiltinExecution.of(
+                                          new ModelSelection(m1.getName(), "default")));
+                                }));
+                awaitModelWait(snapshotPid.orTimeout(10, TimeUnit.SECONDS).join(), writerPid);
+                var committed = modelService.updateModel(ownerId, group.getName(), update);
+                assertEquals(group.getVersion() + 1, committed.getVersion());
+                return snapshot;
+              });
+      var frozen = result.get(15, TimeUnit.SECONDS);
+      assertEquals(
+          new ModelSelection(m1.getName(), "default"),
+          BuiltinExecution.model(frozen.settings().execution()));
+      assertTrue(frozen.effectiveParameters().contains(m1.getId().toString()));
+      var committed = (ModelGroupDTO) modelService.getModel(ownerId, group.getName());
+      assertEquals(group.getVersion() + 1, committed.getVersion());
+      assertEquals(
+          List.of(m2.getName(), m1.getName()),
+          committed.getGroup().getMembers().stream()
+              .map(ModelGroupMemberDTO::getModelName)
+              .toList());
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(15, TimeUnit.SECONDS));
+    }
+  }
+
+  private int backendPid() {
+    return jdbc.queryForObject("select pg_backend_pid()", Integer.class);
+  }
+
+  private void awaitModelWait(int snapshotPid, int writerPid) {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (System.nanoTime() < deadline) {
+      if (Boolean.TRUE.equals(
+          jdbc.queryForObject(
+              "select ? = any(pg_blocking_pids(?))", Boolean.class, writerPid, snapshotPid))) {
+        return;
+      }
+      Thread.onSpinWait();
+    }
+    throw new AssertionError("Snapshot never waited for the writer's model lock");
+  }
+
+  private static ModelGroupConfigDTO group(String first, String second) {
+    var group = new ModelGroupConfigDTO();
+    group.setFallbackStatusCodes(List.of(503));
+    group.setCooldownSeconds(15);
+    group.setMembers(List.of(member(first), member(second)));
+    return group;
+  }
+
+  private static ModelGroupMemberDTO member(String name) {
+    var member = new ModelGroupMemberDTO();
+    member.setModelName(name);
+    member.setVariant("default");
+    return member;
   }
 
   private ProviderCreateDTO provider(String name) {

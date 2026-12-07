@@ -41,8 +41,7 @@ public final class AgentReferenceResolver {
 
   void ensureNotReferencedAsSubagent(UUID owner, UUID id) {
     if (repository.existsReferencingSubagent(owner, id)) {
-      throw DomainException.conflict(
-          "RESOURCE_IN_USE", "Agent is referenced by another Agent as a subagent");
+      throw DomainException.inUse("agent", "Agent is referenced by another Agent as a subagent");
     }
   }
 }

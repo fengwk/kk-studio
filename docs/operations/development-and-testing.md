@@ -524,7 +524,7 @@ API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选�
 L1 `catalog.internal_tools_hidden` 核对 Agent 可选工具目录包含 `task`，不包含内部 `compact` 或独立插件工具。Catalog seed 与 CRUD 同时校验资源 UUID、扁平 Agent 字段及 UUID 引用。
 L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系统设置，核对无已知模型上限时使用系统档位和数量预算，并检查必需的 mux STUN 设置 section；它不调用真实 Provider。真实图片识别属于 L2。
 
-个人设置的 L1 契约用例 `crud.agent.archive_restore` 验证 Agent 恢复版本和共享计数，`environment.mcp_secret_status` 验证 MCP 已配置状态和秘密值不回显。两项均不依赖模型或 Daemon，可用 `--only` 单独运行。
+个人设置的 L1 契约用例 `crud.agent.archive_restore` 验证 Agent 恢复版本和共享计数，`crud.agent.lifecycle` 验证活动 Agent 删除以 `AGENT_NOT_ARCHIVED` 冲突且归档后才可硬删，`environment.card_config_cas_roundtrip` 验证活动 Environment 删除以 `ENVIRONMENT_NOT_ARCHIVED` 冲突。`environment.mcp_secret_status` 验证 MCP 已配置状态和秘密值不回显。Environment 与 Agent 的 E2E fixture 清理先读取权威版本、归档活动资产、再读取归档版本并硬删除；归档前置错误不被视为清理成功。以上契约以矩阵 `--list` / `--docs` 为准。
 
 阅读 case 结果时还需保留两个边界：
 

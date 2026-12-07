@@ -8,6 +8,7 @@
 import { createServer } from 'node:http'
 
 import { assert, cid, sleep } from '../lib/http.mjs'
+import { deleteAgentFixture } from '../lib/fixtures.mjs'
 import {
   assertExactKeys,
   takeFrame,
@@ -418,12 +419,7 @@ registerCase({
       })
       await cleanup('agent', cleanupErrors, async () => {
         if (agent?.name) {
-          await ctx.call(
-            'DELETE',
-            `/api/platform/agents/${encodeURIComponent(agent.name)}?expectedVersion=${encodeURIComponent(
-              agent.version,
-            )}`,
-          )
+          await deleteAgentFixture(ctx, agent.name)
         }
       })
       await cleanup('model', cleanupErrors, async () => {

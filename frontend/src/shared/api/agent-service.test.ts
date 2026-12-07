@@ -138,6 +138,7 @@ describe('agentService', () => {
     await agentService.createAgent(agentBody)
     await agentService.updateAgent('default-assistant', updateAgentBody)
     await agentService.archiveAgent('default-assistant', '11')
+    await agentService.deleteAgent('default-assistant', '12')
 
     expect(catalogRequest).toHaveBeenNthCalledWith(1, 'POST /api/platform/providers', { body: providerBody })
     expect(catalogRequest).toHaveBeenNthCalledWith(2, 'PUT /api/platform/providers/{name}', {
@@ -172,6 +173,10 @@ describe('agentService', () => {
     expect(catalogRequest).toHaveBeenNthCalledWith(9, 'POST /api/platform/agents/{name}/archive', {
       path: { name: 'default-assistant' },
       query: { expectedVersion: '11' },
+    })
+    expect(catalogRequest).toHaveBeenNthCalledWith(10, 'DELETE /api/platform/agents/{name}', {
+      path: { name: 'default-assistant' },
+      query: { expectedVersion: '12' },
     })
   })
 

@@ -12,6 +12,8 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
@@ -23,8 +25,13 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -54,7 +61,9 @@ public class ConfigSyncApplier {
         .param(IMPORT_LOCK_KEY)
         .query(Boolean.class)
         .single();
+    lockExistingAgents(ownerUserId, plan);
     applyProviders(ownerUserId, plan);
+    lockExistingModels(ownerUserId, plan);
     for (var spec : plan.models()) {
       modelService.createModel(ownerUserId, spec.properties());
     }
@@ -75,6 +84,64 @@ public class ConfigSyncApplier {
               ownerUserId, plugin.pluginId(), plugin.expectedVersion(), plugin.valuesJson()),
           Map.of(),
           false);
+    }
+  }
+
+  /** Lock pre-existing Agent dependencies of the whole plan before Provider or Model writes. */
+  private void lockExistingAgents(UUID ownerUserId, ConfigSyncPlan plan) {
+    Set<String> importedNames = new HashSet<>();
+    Set<String> referencedNames = new LinkedHashSet<>();
+    for (var spec : plan.agents()) {
+      importedNames.add(spec.name());
+      referencedNames.addAll(spec.subagentNames());
+    }
+    for (var plugin : plan.plugins()) {
+      referencedNames.addAll(
+          pluginAgentDependencies.declaredPortableAgentNames(
+              plugin.pluginId(), plugin.expectedVersion(), plugin.valuesJson()));
+    }
+    referencedNames.removeAll(importedNames);
+
+    Map<UUID, Agent> existingById = new HashMap<>();
+    for (String name : referencedNames) {
+      Agent candidate = agentRepository.getByName(ownerUserId, name);
+      if (candidate == null) {
+        throw DomainException.validation("agent", "portable Agent reference is not active");
+      }
+      existingById.put(candidate.id(), candidate);
+    }
+    List<Agent> existing = new ArrayList<>(existingById.values());
+    existing.sort((left, right) -> left.id().toString().compareTo(right.id().toString()));
+    for (Agent candidate : existing) {
+      Agent locked = agentRepository.getByIdForUpdate(ownerUserId, candidate.id());
+      if (locked == null || locked.archived()) {
+        throw DomainException.validation("agent", "portable Agent reference is not active");
+      }
+    }
+  }
+
+  /** Successive create calls must reuse the same ordered locks for existing Models and Groups. */
+  private void lockExistingModels(UUID ownerUserId, ConfigSyncPlan plan) {
+    Set<String> imported = new HashSet<>();
+    Set<String> references = new LinkedHashSet<>();
+    for (var model : plan.models()) {
+      imported.add(model.name());
+      if (model.properties() instanceof ModelGroupCreateDTO group && group.getGroup() != null) {
+        group.getGroup().getMembers().stream()
+            .map(ModelGroupMemberDTO::getModelName)
+            .forEach(references::add);
+      }
+    }
+    for (var agent : plan.agents()) {
+      if (agent.builtinModel() != null) {
+        references.add(agent.builtinModel().modelName());
+      }
+    }
+    references.removeAll(imported);
+    if (!references.isEmpty()
+        && modelRepository.lockReferences(ownerUserId, List.copyOf(references)).size()
+            != references.size()) {
+      throw DomainException.notFound("model");
     }
   }
 
