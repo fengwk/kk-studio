@@ -287,7 +287,8 @@ for (const width of [1440, 390, 320]) {
     await page.goto(HARNESS_URL)
     await expect(manageButton(page, 'host-one')).toBeVisible({ timeout: 15000 })
     const card = page.locator('.environment-card')
-    await expect(card.locator('.resource-card-actions button')).toHaveText(['安装 / 覆盖', '管理', '编辑配置', '归档环境', '删除环境'])
+    // 硬删除只对已归档环境开放；活动卡片只给出归档入口。
+    await expect(card.locator('.resource-card-actions button')).toHaveText(['安装 / 覆盖', '管理', '编辑配置', '归档环境'])
     await expect(card.getByText('Daemon 版本', { exact: true })).toBeVisible()
     await expect(card).not.toContainText('已应用')
     await page.screenshot({ path: testInfo.outputPath(`cards-${width}.png`), fullPage: true })
