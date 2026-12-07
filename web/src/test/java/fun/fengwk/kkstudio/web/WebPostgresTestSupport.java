@@ -6,7 +6,9 @@ import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -19,9 +21,11 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.harness.realtime.PostgresqlRealtimeEventSource;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeNotifier;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
 import fun.fengwk.kkstudio.work.BoundedWorkDispatcher;
 
@@ -36,6 +40,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 /**
  * web 模块 SpringBoot 测试的共享 PostgreSQL 支持。
@@ -51,13 +56,20 @@ import java.util.UUID;
  * seed/配置全部恢复后，只重启原先运行的那一组。这里按具体 bean 暂停而不是枚举全部 Spring 生命周期，也不永久 {@code close} 它们，因此 Web 服务器与本测试私有
  * Processor 执行器不受影响。
  *
+ * <p>通知总线异步重连；如果重置后立即进入测试，迟到的 resync 可能用数据库值覆盖测试写入的内存设置。基座在每个 Context 的生产订阅注册完毕后，给 control 和
+ * realtime listener 各追加一个探针。重启后须等两个探针都收到新连接的 resync，保证该连接上排在探针之前的生产 resync 回调均已执行完毕，才进入子类的 setup
+ * 和测试。
+ *
  * <p>{@link DirtiesContext} 按类关闭本类的 Context：其他测试类缓存的 Context 不会在本类完成 schema 重置后继续用各自的后台任务访问共享库。
  *
  * <p>需要独立配置的 Runner 测试用 {@link #createIsolatedDatabase()} 在同一个物理容器上取自己的数据库。
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, classes = WebTestApplication.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@Import(WebAccountMockMvcTestConfiguration.class)
+@Import({
+  WebAccountMockMvcTestConfiguration.class,
+  WebPostgresTestSupport.ResyncConfiguration.class
+})
 public abstract class WebPostgresTestSupport {
 
   private static final String FLYWAY_DISABLED = "false";
@@ -106,6 +118,8 @@ public abstract class WebPostgresTestSupport {
 
   @Autowired private PostgresNotificationBus notificationBus;
 
+  @Autowired private ResyncBarrier resyncBarrier;
+
   @Autowired private PluginCatalogRuntime pluginCatalogRuntime;
 
   @Autowired private PluginCredentialRefreshDispatcher pluginCredentialRefreshDispatcher;
@@ -134,6 +148,9 @@ public abstract class WebPostgresTestSupport {
     // 全部 stop 完成后才 reset；fixture seed 与配置恢复后只重启原先运行的那一组，不用 close（永久关闭）。
     List<SmartLifecycle> pausedLifecycles =
         databaseLifecycles().stream().filter(SmartLifecycle::isRunning).toList();
+    boolean restartBus = pausedLifecycles.contains(notificationBus);
+    long controlBefore = restartBus ? resyncBarrier.control.pause() : 0;
+    long realtimeBefore = restartBus ? resyncBarrier.realtime.pause() : 0;
     pausedLifecycles.forEach(SmartLifecycle::stop);
     pluginCatalogRuntime.clear();
     try (Connection conn = newConnection()) {
@@ -144,7 +161,80 @@ public abstract class WebPostgresTestSupport {
         accountService
             .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
             .token());
+    if (restartBus) {
+      resyncBarrier.control.resume(notificationBus);
+      resyncBarrier.realtime.resume(notificationBus);
+    }
     pausedLifecycles.forEach(SmartLifecycle::start);
+    if (restartBus) {
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+      resyncBarrier.control.awaitAdvance(controlBefore, deadline);
+      resyncBarrier.realtime.awaitAdvance(realtimeBefore, deadline);
+    }
+  }
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class ResyncConfiguration {
+    @Bean
+    ResyncBarrier resyncBarrier() {
+      return new ResyncBarrier();
+    }
+  }
+
+  private static final class ResyncBarrier {
+    private final ResyncProbe control =
+        new ResyncProbe("control", SystemSettingsChangeNotifier.TOPIC);
+    private final ResyncProbe realtime =
+        new ResyncProbe("realtime", PostgresqlRealtimeEventSource.CHANNEL);
+  }
+
+  private static final class ResyncProbe {
+    private final String listener;
+    private final String topic;
+    private boolean registered;
+    private boolean paused;
+    private long count;
+
+    private ResyncProbe(String listener, String topic) {
+      this.listener = listener;
+      this.topic = topic;
+    }
+
+    private synchronized long pause() {
+      // Ignore any last resync from the old listener between this checkpoint and stop().
+      paused = true;
+      return count;
+    }
+
+    private synchronized void resume(PostgresNotificationBus bus) {
+      // First reset in this context: append while stopped, after all production registrations.
+      if (!registered) {
+        bus.subscribe(topic, ignored -> {}, () -> onResync(bus));
+        registered = true;
+      }
+      paused = false;
+    }
+
+    private synchronized void onResync(PostgresNotificationBus bus) {
+      // A timed-out stop may leave the old listener alive; start rejects it until it exits.
+      if (!paused && bus.isRunning()) {
+        count++;
+        notifyAll();
+      }
+    }
+
+    private synchronized void awaitAdvance(long before, long deadline) throws InterruptedException {
+      while (count == before) {
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) {
+          throw new AssertionError(
+              "Timed out waiting for PostgreSQL notification "
+                  + listener
+                  + " listener to resync after schema reset");
+        }
+        TimeUnit.NANOSECONDS.timedWait(this, remaining);
+      }
+    }
   }
 
   /** Build a raw HTTP request authenticated as the admin session created for this test reset. */
