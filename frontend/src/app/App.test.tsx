@@ -201,6 +201,8 @@ describe('ChatSpace routes', () => {
     fireEvent.click(await members.findByRole('button', { name: 'Archive space' }))
     const archive = within(screen.getByRole('alertdialog', { name: 'Archive space' }))
     expect(archive.getByText(/The space moves to Archived/)).toBeVisible()
+    // Archiving is enabled once the current schedule list has loaded.
+    expect(await archive.findByText('No scheduled tasks are enabled.')).toBeVisible()
     fireEvent.click(archive.getByRole('button', { name: 'Archive space' }))
     const notice = await screen.findByRole('dialog', { name: 'This space was archived.' })
     fireEvent.click(within(notice).getByRole('button', { name: 'Close' }))
