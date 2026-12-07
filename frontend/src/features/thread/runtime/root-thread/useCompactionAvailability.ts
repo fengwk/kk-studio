@@ -1,14 +1,9 @@
-import { useEffect, useRef } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { harnessService } from '@/shared/api/harness-service'
 import { queryKeys } from '@/shared/lib/query-keys'
 import type { CommandCompactionState } from '@/features/thread/runtime/thread-panel/thread-commands'
 
-/**
- * 压缩命令行情的可用性投影：未绑定或非执行根 Thread 时不提供状态，查询关闭时不额外请求。
- *
- * <p>错误与「尚未返回」是两种不同的可用性：前者让命令面板呈现失败态，后者呈现检查中。
- */
+/** 压缩可用性只适用于查询时的快照，不沿用到其他 head 或执行状态。 */
 export function useCompactionAvailability({
   bound,
   isRoot,
@@ -26,30 +21,18 @@ export function useCompactionAvailability({
   /** 快照核心标识（version/head/status）变化时刷新可用性。 */
   snapshotRevision?: string
 }): CommandCompactionState | null {
-  const queryClient = useQueryClient()
-  const active = bound && isRoot && Boolean(boundThreadId)
-  const lastRevisionRef = useRef<string | undefined>(snapshotRevision)
-
-  useEffect(() => {
-    if (!active || snapshotRevision === lastRevisionRef.current) {
-      lastRevisionRef.current = snapshotRevision
-      return
-    }
-    lastRevisionRef.current = snapshotRevision
-    void queryClient.invalidateQueries({
-      queryKey: queryKeys.threads.compactionAvailability(boundThreadId),
-      exact: true,
-    })
-  }, [active, boundThreadId, queryClient, snapshotRevision])
-
+  const active = enabled && bound && isRoot && Boolean(boundThreadId) && snapshotRevision != null
   const query = useQuery({
-    queryKey: queryKeys.threads.compactionAvailability(boundThreadId),
+    queryKey: [...queryKeys.threads.compactionAvailability(boundThreadId), snapshotRevision],
     queryFn: ({ signal }) => harnessService.getCompactionAvailability(boundThreadId, { signal }),
-    enabled: enabled && active,
+    enabled: active,
   })
 
   if (!active) {
     return null
+  }
+  if (query.fetchStatus !== 'idle') {
+    return { status: 'checking' }
   }
   if (query.isError) {
     return { status: 'failed' }

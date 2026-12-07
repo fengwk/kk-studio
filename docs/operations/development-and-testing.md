@@ -361,7 +361,7 @@ install、plugin、composer-editor、compaction、subagent-tree、mutation-revie
 [`vite.browser.config.ts`](../../frontend/vite.browser.config.ts) 把真实组件与全部 harness 以多页模式预构建到
 `reports/browser-site/`，Playwright 通过 `preview:browser` 在 loopback 5174 端口提供静态页面；harness 只使用离线
 fixture，不访问 Backend、数据库或真实模型。用例中的应用事件 WebSocket fixture 通过明文 Mux `events` 流模拟服务端，验证真实浏览器 Mux 客户端与应用事件 JSON 定界。
-[`chat-space-thread-route.pw.ts`](../../frontend/browser-tests/chat-space-thread-route.pw.ts) 从生产 ChatSpace 入口验证已有 Thread 的发送：自有 Builtin 可覆盖 Model/Variant 或 ModelGroup，自有 Local 可单独覆盖 model 或 effort，共享 Agent 不发送覆盖。
+[`chat-space-thread-route.pw.ts`](../../frontend/browser-tests/chat-space-thread-route.pw.ts) 从生产 ChatSpace 入口验证已有 Thread 的发送：自有 Builtin 可覆盖 Model/Variant 或 ModelGroup，自有 Local 可单独覆盖 model 或 effort，共享 Agent 不发送覆盖。同一用例文件以离线 HTTP 响应验证共享 Local 执行根的 `/compact`：空闲且查询结果可用时发送 head CAS；能力缺失、服务端不可用、忙时和只读子窗格不发起压缩。Daemon 原生压缩不在这组浏览器回归内。
 
 ```bash
 npm --prefix frontend run test:browser

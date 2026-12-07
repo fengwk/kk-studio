@@ -455,6 +455,40 @@ describe('ThreadPaneRenderer', () => {
     expect(dialog).toHaveTextContent('TURN_HEAD_CHANGED')
   })
 
+  it('disables Builtin compact during a turn and waits for availability for the new idle head', async () => {
+    const user = userEvent.setup()
+    // Keep the new check pending so the old positive response cannot authorize the new head.
+    const availability = vi.spyOn(harnessService, 'getCompactionAvailability')
+      .mockResolvedValueOnce({ available: true, disabledReason: null })
+      .mockImplementation(() => new Promise(() => {}))
+    const compactSpy = vi.spyOn(harnessService, 'compactThread')
+    const base = idleThreadWithSentMessage()
+    renderThreadPane()
+    const editor = await screen.findByRole('textbox')
+    await user.type(editor, '/compact')
+    const option = screen.getByRole('option', { name: /^compact\b/i })
+    await waitFor(() => expect(option).toBeEnabled())
+
+    act(() => queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), {
+      ...base, version: '2', activeTurnId: 'turn-running',
+      thread: { ...base.thread, version: '2', status: 'RUNNING' },
+    } satisfies HarnessThreadSnapshotDTO))
+    await waitFor(() => expect(screen.getByRole('option', { name: /^compact\b/i }))
+      .toHaveTextContent('请等待当前回合结束'))
+    expect(availability).toHaveBeenCalledTimes(1)
+
+    act(() => queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), {
+      ...base, version: '3',
+      thread: { ...base.thread, version: '3', headEntryId: TURN_END_ENTRY },
+    } satisfies HarnessThreadSnapshotDTO))
+    await waitFor(() => expect(availability).toHaveBeenCalledTimes(2))
+    const checking = screen.getByRole('option', { name: /^compact\b/i })
+    expect(checking).toHaveTextContent('正在检查压缩可用性')
+    expect(checking).toBeDisabled()
+    await user.keyboard('{Enter}')
+    expect(compactSpy).not.toHaveBeenCalled()
+  })
+
   it('/agent selects a shared Local runtime without side effects and sends with its id, restoring text on 409', async () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
