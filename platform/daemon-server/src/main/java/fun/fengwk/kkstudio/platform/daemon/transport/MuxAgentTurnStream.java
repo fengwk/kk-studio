@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnAck;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -24,6 +25,7 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
   private static final int MAX_OPEN_BYTES = 1024;
 
   private final MuxStream stream;
+  private final DataInputStream input;
   private final String turnId;
   private final String streamEpoch;
   private final Object readLock = new Object();
@@ -41,6 +43,7 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
     if (stream.awaitAcknowledgment().length != 0) {
       throw new IOException("AgentTurn OPEN_ACK must be empty");
     }
+    input = new DataInputStream(new BufferedInputStream(stream.input()));
   }
 
   /** Opens a Studio-initiated agent-turn stream at priority 1. */
@@ -67,7 +70,6 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
   public AgentTurnEvent readEvent() throws IOException {
     synchronized (readLock) {
       ensureOpen();
-      DataInputStream input = new DataInputStream(stream.input());
       int length = input.readInt();
       if (length < 1 || length > MAX_MESSAGE_BYTES) {
         throw new IOException("Invalid AgentTurnEvent length");
