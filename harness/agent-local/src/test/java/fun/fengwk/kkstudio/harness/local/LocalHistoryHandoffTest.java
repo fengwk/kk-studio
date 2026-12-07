@@ -54,12 +54,11 @@ class LocalHistoryHandoffTest {
                     List.of()),
                 Instant.EPOCH));
 
-    String path = "/work/.kk-studio/temp/env/entry/history.md";
     String context =
-        LocalHistoryHandoff.context(LocalHistoryHandoff.summarize(new EntryPath(entries)), path);
+        LocalHistoryHandoff.context(LocalHistoryHandoff.summarize(new EntryPath(entries)));
     assertTrue(context.contains("continue this task"));
     assertFalse(context.contains("private injected context"));
     assertTrue(context.startsWith("<handoff_context>"));
-    assertTrue(context.contains(path));
+    assertFalse(context.contains("Full history:"));
   }
 }

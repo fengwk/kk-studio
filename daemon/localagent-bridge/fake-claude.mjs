@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Test-only stream-json executable. No accounts, vendor binary, or provider.
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
@@ -12,7 +12,45 @@ function writePrivateFile(file, contents) {
   renameSync(temporaryFile, file);
 }
 
+function assertNativeAttachment(label, message, input) {
+  assert.deepEqual(message.message.content.map(block => block.type), ['text']);
+  assert(!input.includes('[image omitted]'));
+  const references = [...input.matchAll(/- "([^"]+)": "([^"]+)"/gu)];
+  assert.equal(references.length, 2, input);
+  const expectedTemp = {
+    'start-note.txt': 'start attachment bytes\n',
+    'steer-note.txt': 'steer attachment bytes\n',
+  }[`${label}-note.txt`];
+  const temp = references.find(([, filename]) => filename === `${label}-note.txt`);
+  const resource = references.find(([, filename]) => filename.startsWith('resource-'));
+  assert(expectedTemp);
+  assert(temp, input);
+  assert(resource, input);
+  assertNativeFile(label, temp[1], temp[2], expectedTemp, false);
+  assertNativeFile(
+    `${label}-resource`, resource[1], resource[2], `${label} resource bytes\n`, true,
+  );
+}
+
+function assertNativeFile(label, filename, path, expected, managedResource) {
+  assert(existsSync(path), path);
+  assert.deepEqual(readFileSync(path), Buffer.from(expected));
+  const prefix = `${process.cwd()}/.kk-studio/temp/`;
+  assert(path.startsWith(prefix), path);
+  if (managedResource) {
+    const segments = path.slice(prefix.length).split('/');
+    assert.equal(segments.length, 3, path);
+    assert.match(segments[0], /^[0-9a-f-]{36}$/u);
+    assert.match(segments[1], /^[0-9a-f-]{36}$/u);
+    assert.equal(filename, segments[2]);
+    assert.match(filename, /^resource-[0-9a-f-]{36}$/u);
+  }
+  appendFileSync('fixture-native-attachments', `${label}:${filename}:${expected.trimEnd()}\n`);
+}
+
 if (process.argv[2] === '--version') {
+  const probes = process.env.KK_FIXTURE_CLAUDE_PROBES;
+  if (probes) appendFileSync(probes, 'probe\n');
   console.log('2.1.330 (Claude Code)');
 } else {
   const args = process.argv.slice(2);
@@ -52,19 +90,33 @@ if (process.argv[2] === '--version') {
       send({ type: 'control_response', response: {
         subtype: 'success', request_id: message.request_id, response: replies[message.request.subtype],
       } });
-    } else if (message.type === 'user' && process.env.KK_EXECUTION_HANDLE === 'compact-handle') {
+    } else if (
+      message.type === 'user' &&
+      (message.message.content[0].text === '/compact' || process.env.KK_EXECUTION_HANDLE === 'compact-handle')
+    ) {
+      assert(resume, 'native compaction must resume the existing session');
       assert.deepEqual(message.message.content, [{ type: 'text', text: '/compact' }]);
+      if (production) {
+        appendFileSync(
+          'fixture-native-compactions',
+          `${JSON.stringify({ sessionId, resume, input: message.message.content })}\n`,
+        );
+      }
       assert(message.uuid);
       send({ type: 'command_lifecycle', command_uuid: message.uuid, state: 'started' });
       send({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } });
       send({ type: 'result', subtype: 'success', is_error: false, user_message_uuid: message.uuid });
     } else if (message.type === 'user') {
-      if (message.message.content[0].text === 'fixture steer') {
+      if (message.message.content[0].text.startsWith('fixture steer')) {
+        assertNativeAttachment('steer', message, message.message.content[0].text);
         appendFileSync('fixture-steers', `${sessionId}\n`);
         continue;
       }
       if (production) {
         const input = message.message.content[0].text;
+        if (input.includes('\nAttachments:\n')) {
+          assertNativeAttachment('start', message, input);
+        }
         if (
           !resume &&
           existsSync('fixture-cli-operations.json') &&
@@ -91,14 +143,22 @@ if (process.argv[2] === '--version') {
         if (resume) {
           assert.equal(input, 'fixture input');
         } else {
-          assert.match(input, /^<system-reminder>[\s\S]*\n\nfixture input$/u);
-          const history = input.match(/^Full history: (.*\/history\.md)$/mu)?.[1];
+          assert.match(input, /^<system-reminder>[\s\S]*\n\nfixture input(?:\nAttached file: start-note\.txt\nAttached file: resource-[0-9a-f-]{36}\nAttachments:\n- "start-note\.txt": "[^"]+"\n- "resource-[0-9a-f-]{36}": "[^"]+")?$/u);
+          const historyPath = input.match(/^Handoff history file: (.+)$/mu)?.[1];
+          const history = historyPath && JSON.parse(historyPath);
           if (existsSync('fixture-missing-history') || existsSync('fixture-expect-handoff')) {
             assert(history);
             assert.match(history, /^(\/|[A-Za-z]:[\\/])/u);
             assert(readFileSync(history, 'utf8').includes('fixture text'));
             assert(input.includes('<handoff_context>'));
             assert(input.includes('ASSISTANT: fixture text'));
+            if (existsSync('fixture-expect-handoff')) {
+              for (const id of readFileSync('fixture-expect-handoff', 'utf8').trim().split('\n')) {
+                assert(input.includes(`[Unavailable attachment: resource ${id}]`));
+              }
+              assert(input.includes('[Unavailable attachment: attachment '));
+              assert(!input.includes('\nHandoff attachments:\n'));
+            }
           }
         }
         appendFileSync('fixture-inputs', `${sessionId}\n`);
@@ -116,6 +176,24 @@ if (process.argv[2] === '--version') {
       assert.equal(message.type, 'control_response');
       assert.equal(message.response.request_id, 'native-question');
       assert.equal(message.response.response.updatedInput.answers['Continue?'], 'Yes');
+      if (production && existsSync('fixture-project-output')) {
+        unlinkSync('fixture-project-output');
+        send({ type: 'assistant', message: {
+          id: 'projection', content: [
+            { type: 'thinking', thinking: 'R'.repeat(300 * 1024) },
+            { type: 'text', text: 'X'.repeat(300 * 1024) },
+            { type: 'tool_use', id: 'projection-call', name: 'ProjectionRead',
+              input: { path: `${'I'.repeat(1800)}PRIVATE_INPUT_TAIL` } },
+          ],
+        } });
+        send({ type: 'user', message: { content: [{
+          type: 'tool_result', tool_use_id: 'projection-call', content: [
+            { type: 'text', text: 'O'.repeat(6000) },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'BASE64_SECRET_MARKER' } },
+            { type: 'custom', value: 'OTHER_SECRET_MARKER' },
+          ],
+        }] } });
+      }
       send({ type: 'result', subtype: 'success', is_error: false });
     }
   }

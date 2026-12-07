@@ -51,11 +51,13 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	}
 	cleanupCtx, stopTempCleanup := context.WithCancel(ctx)
 	tempDone := make(chan struct{})
-	go func() {
-		defer close(tempDone)
-		temporaryResources.RunCleanup(cleanupCtx)
+	cleanupStarted := false
+	defer func() {
+		stopTempCleanup()
+		if cleanupStarted {
+			<-tempDone
+		}
 	}()
-	defer func() { stopTempCleanup(); <-tempDone }()
 	processes, cleanupProcesses, err := startSupervision(&runErr)
 	if err != nil {
 		return err
@@ -102,10 +104,15 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	if err != nil {
 		return err
 	}
-	localTurns, err = r.startLocalTurns(cleanupCtx, initial, processes, environmentConfig.Current)
+	localTurns, err = r.startLocalTurns(cleanupCtx, initial, processes, temporaryResources, environmentConfig.Current)
 	if err != nil {
 		return productionFailure("local turn journal is unavailable", err)
 	}
+	go func() {
+		defer close(tempDone)
+		temporaryResources.RunCleanup(cleanupCtx)
+	}()
+	cleanupStarted = true
 	core, resourceControl, err := r.assembleRuntime(initial, productionAssembly{
 		processes:          processes,
 		networks:           networks,

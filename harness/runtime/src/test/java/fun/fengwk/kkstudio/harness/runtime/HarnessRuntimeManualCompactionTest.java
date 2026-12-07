@@ -71,7 +71,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SessionFirstThreadLockStore;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
-import fun.fengwk.kkstudio.harness.spi.TurnInputs;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
@@ -308,7 +307,7 @@ class HarnessRuntimeManualCompactionTest {
     ThreadState thread = thread(fixture.store, threadId);
     UUID actorId = UUID.randomUUID();
     UUID agentId = TEST_AGENT_ID;
-    TurnInputs inputs = new TestTurnInputs(actorId);
+    TestTurnInputs inputs = new TestTurnInputs(actorId);
     return new TurnCommand.Start(
         threadId,
         actorId,
@@ -1376,14 +1375,12 @@ class HarnessRuntimeManualCompactionTest {
       ThreadProcessor processor) {}
 
   /** Synthetic platform facts for explicit turn admission in these kernel tests. */
-  private record TestTurnInputs(UUID actorId) implements TurnInputs {
-    @Override
+  private record TestTurnInputs(UUID actorId) {
     public TurnIdentity.AgentSnapshot agent(UUID agentId, ExecutionSelection modelOverride) {
       return new TurnIdentity.AgentSnapshot(
           agentId, actorId, "test", "fake", HarnessRuntimeTestSupport.settings(), "{}");
     }
 
-    @Override
     public TurnIdentity.Placement placement(UUID sessionId) {
       return new TurnIdentity.Placement(UUID.randomUUID(), "/");
     }

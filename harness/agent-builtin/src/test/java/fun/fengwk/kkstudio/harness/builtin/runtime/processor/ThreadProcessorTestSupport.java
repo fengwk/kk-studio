@@ -82,7 +82,6 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
-import fun.fengwk.kkstudio.harness.spi.TurnInputs;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -586,14 +585,12 @@ public final class ThreadProcessorTestSupport {
         });
   }
 
-  private record TestTurnInputs(UUID actorId) implements TurnInputs {
-    @Override
+  private record TestTurnInputs(UUID actorId) {
     public TurnIdentity.AgentSnapshot agent(UUID agentId, ExecutionSelection modelOverride) {
       return new TurnIdentity.AgentSnapshot(
           agentId, actorId, "test", "builtin", branchSettings(), "{}");
     }
 
-    @Override
     public TurnIdentity.Placement placement(UUID sessionId) {
       return new TurnIdentity.Placement(ENV_ID.value(), "/");
     }

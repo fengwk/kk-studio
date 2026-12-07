@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Test-only ACP executable. Advertises OpenCode v2 without the optional steering extension.
+// Test-only ACP executable. V2 lacks steer handshake; V1 lacks native compaction.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync } from 'node:fs';
@@ -7,7 +7,8 @@ import { createInterface } from 'node:readline';
 import { setTimeout } from 'node:timers/promises';
 
 if (process.argv[2] === '--version') {
-  console.log('2.2.7');
+  const v1 = process.env.KK_FIXTURE_OPENCODE_V1;
+  console.log(v1 && existsSync(v1) ? '1.18.30' : '2.2.7');
 } else if (process.argv[2] === '--help') {
   console.log('OpenCode command line interface');
 } else {

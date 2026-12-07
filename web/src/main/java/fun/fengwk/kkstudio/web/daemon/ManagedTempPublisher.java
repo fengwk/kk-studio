@@ -17,9 +17,12 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -27,6 +30,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -36,7 +40,7 @@ import java.util.concurrent.TimeUnit;
 final class ManagedTempPublisher implements ExecutionTempPublisher {
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final SecureRandom RANDOM = new SecureRandom();
-  private static final String MEDIA_TYPE = "application/octet-stream";
+  private static final long MAX_CONTENT_BYTES = 2L << 30;
   private static final int MAX_RECEIPT_BYTES = 4096;
   private final RelayGrants grants;
   private final RelayTarget local;
@@ -64,7 +68,27 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
   }
 
   @Override
-  public String publish(Execution execution, String name, byte[] content) {
+  public Publication publish(
+      Execution execution,
+      String filename,
+      InputStream content,
+      long size,
+      String sha256,
+      String mediaType) {
+    Objects.requireNonNull(execution, "execution");
+    Objects.requireNonNull(filename, "filename");
+    Objects.requireNonNull(content, "content");
+    if (size < 0 || size > MAX_CONTENT_BYTES) {
+      throw new IllegalArgumentException("Temp content size is outside the supported range");
+    }
+    if (sha256 == null || !sha256.matches("[0-9a-f]{64}")) {
+      throw new IllegalArgumentException("sha256 must be lowercase hexadecimal");
+    }
+    if (mediaType == null
+        || mediaType.length() > 128
+        || !mediaType.matches("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")) {
+      throw new IllegalArgumentException("mediaType must be a valid lowercase media type");
+    }
     if (execution.session() == null) {
       throw DomainException.forbidden(
           "TEMP_RELAY_DENIED", "Temp publication requires an active Session placement");
@@ -108,7 +132,9 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
                 Base64.getUrlDecoder().decode(target.publicKey()),
                 auth)) {
           session.awaitReady();
-          try (var file = session.open("file", 2, uploadRequest(operationId, name, content))) {
+          try (var file =
+              session.open(
+                  "file", 2, uploadRequest(operationId, filename, size, sha256, mediaType))) {
             var admission = JSON.readTree(file.awaitAcknowledgment());
             String status = admission.path("status").asString();
             if (!"SEND".equals(status) && !"RESULT".equals(status)) {
@@ -116,7 +142,7 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
                   "TEMP_PUBLISH_REJECTED", "The host rejected the Temp publication");
             }
             if ("SEND".equals(status)) {
-              file.output().write(content);
+              writeContent(content, file.output(), size, sha256);
             }
             file.output().close();
             byte[] receipt = file.input().readNBytes(MAX_RECEIPT_BYTES + 1);
@@ -134,14 +160,16 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
               String cwd = execution.cwd();
               String separator =
                   cwd.endsWith("/") || (!cwd.startsWith("/") && cwd.endsWith("\\")) ? "" : "/";
-              return cwd
-                  + separator
-                  + ".kk-studio/temp/"
-                  + execution.environment()
-                  + "/"
-                  + entryId
-                  + "/"
-                  + name;
+              String path =
+                  cwd
+                      + separator
+                      + ".kk-studio/temp/"
+                      + execution.environment()
+                      + "/"
+                      + entryId
+                      + "/"
+                      + filename;
+              return new Publication(entryId, filename, path);
             } catch (IllegalArgumentException invalidReceipt) {
               throw new IOException("Host returned an invalid Temp receipt", invalidReceipt);
             }
@@ -156,17 +184,49 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
     }
   }
 
-  private static byte[] uploadRequest(UUID operationId, String name, byte[] content) {
+  private static byte[] uploadRequest(
+      UUID operationId, String filename, long size, String sha256, String mediaType) {
     return JSON.writeValueAsBytes(
-        new UploadRequest(
-            "upload", operationId.toString(), name, content.length, sha256(content), MEDIA_TYPE));
+        new UploadRequest("upload", operationId.toString(), filename, size, sha256, mediaType));
   }
 
-  private static String sha256(byte[] content) {
+  private static void writeContent(
+      InputStream content, OutputStream output, long size, String expectedSha256)
+      throws IOException {
+    MessageDigest digest;
     try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+      digest = MessageDigest.getInstance("SHA-256");
     } catch (NoSuchAlgorithmException impossible) {
       throw new AssertionError(impossible);
+    }
+    byte[] buffer = new byte[64 * 1024];
+    long remaining = size;
+    while (remaining > 0) {
+      int length = (int) Math.min(buffer.length, remaining);
+      int count = content.read(buffer, 0, length);
+      if (count < 0) {
+        throw new IOException("Temp content ended before its declared size");
+      }
+      if (count == 0) {
+        int single = content.read();
+        if (single < 0) {
+          throw new IOException("Temp content ended before its declared size");
+        }
+        buffer[0] = (byte) single;
+        output.write(buffer, 0, 1);
+        digest.update(buffer, 0, 1);
+        remaining--;
+      } else {
+        output.write(buffer, 0, count);
+        digest.update(buffer, 0, count);
+        remaining -= count;
+      }
+    }
+    if (content.read() != -1) {
+      throw new IOException("Temp content exceeds its declared size");
+    }
+    if (!HexFormat.of().formatHex(digest.digest()).equals(expectedSha256)) {
+      throw new IOException("Temp content does not match its declared SHA-256");
     }
   }
 

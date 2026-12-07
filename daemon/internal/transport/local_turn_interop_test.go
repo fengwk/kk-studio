@@ -54,7 +54,7 @@ func TestLocalTurnMuxInteropPeer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := localagent.NewService(ctx, host, filepath.Join(cwd, "journal"), "127.0.0.1:1", new(executionipc.Registry), func() int { return 4 })
+	service, err := localagent.NewService(ctx, host, filepath.Join(cwd, "journal"), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 4 })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestLocalTurnMuxInteropPeer(t *testing.T) {
 				return
 			}
 			q := envelope.GetLocalTurnControl()
-			if err := c.DispatchLocalTurn(q, true); err != nil {
+			if err := c.DispatchLocalTurn(q, func(admit func(bool) *p.LocalTurnResult) *p.LocalTurnResult { return admit(true) }); err != nil {
 				readDone <- err
 				return
 			}

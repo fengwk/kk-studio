@@ -14,9 +14,10 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/localagent"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
 
-func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.DaemonConfig, processes native.Supervisor, current func() config.DaemonConfig) (*localagent.Service, error) {
+func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.DaemonConfig, processes native.Supervisor, temporaryResources *temp.Manager, current func() config.DaemonConfig) (*localagent.Service, error) {
 	if r.executionRegistry == nil || r.executionIPCAddress == "" || !filepath.IsAbs(r.cliExecutable) {
 		return nil, nil
 	}
@@ -45,7 +46,7 @@ func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.D
 			slog.Warn("LocalAgent bridge unavailable: distribution does not contain Node 24 or newer")
 		}
 	}
-	return localagent.NewService(ctx, host, filepath.Join(initial.DataDir, "local-turns"), r.executionIPCAddress, r.executionRegistry, func() int {
+	return localagent.NewService(ctx, host, filepath.Join(initial.DataDir, "local-turns"), r.executionIPCAddress, r.executionRegistry, temporaryResources, func() int {
 		if limit := current().LocalAgentMaxConcurrentSessions; limit > 0 {
 			return limit
 		}

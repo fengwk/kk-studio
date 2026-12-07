@@ -195,7 +195,6 @@ export function useAgentThreadController(
       void requestThreadSnapshotRefresh(queryClient, applicationEvents, targetThreadId)
       void queryClient.invalidateQueries({
         queryKey: queryKeys.threads.compactionAvailability(targetThreadId),
-        exact: true,
       })
       return
     }
@@ -425,11 +424,15 @@ export function useAgentThreadController(
     },
   })
 
+  const compactionIdle = thread?.status === 'IDLE' && !snapshotQuery.data?.activeTurnId
+    && projection.unconfirmedExecutions.length === 0 && !stopBlocksInput
+    && inFlightSubmissions === 0 && pendingMessage == null
+
   function compactThread(): Promise<void> {
     if (!thread || !requireBoundThread('ai.runtime.action.compactFailed')) {
       return Promise.resolve()
     }
-    if (thread.parentThreadId != null) {
+    if (thread.parentThreadId != null || !compactionIdle) {
       setActionError(t('ai.runtime.action.compactUnavailable'))
       return Promise.resolve()
     }
@@ -456,7 +459,6 @@ export function useAgentThreadController(
         await requestThreadSnapshotRefresh(queryClient, applicationEvents, operationThreadId)
         await queryClient.invalidateQueries({
           queryKey: queryKeys.threads.compactionAvailability(operationThreadId),
-          exact: true,
         })
       })
       .catch((error: unknown) => {
@@ -493,6 +495,7 @@ export function useAgentThreadController(
     stopThread,
     compactThread,
     compactPending: compactInFlightCount > 0,
+    compactionIdle,
     decideApproval,
     approvalPending,
     stopPending,

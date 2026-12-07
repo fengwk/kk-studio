@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -24,15 +25,19 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** Reconstructs the root Local turn's public result from replayable A1/OAR events. */
 public final class LocalTurnProjection {
   private static final ObjectMapper MAPPER = HarnessJson.STRICT_DECIMAL;
   private static final ModelUsage UNKNOWN_USAGE = new ModelUsage(0, 0, 0, 0, Map.of(), null, null);
-  private static final int MAX_TEXT_CHARS = 256 * 1024;
+  private static final int MAX_TOOL_CALLS = 512;
+  private static final int MAX_PREVIEW_BYTES = 256 * 1024;
+  private static final int MAX_INPUT_PREVIEW_BYTES = 1024;
 
   private LocalTurnProjection() {}
 
@@ -44,7 +49,7 @@ public final class LocalTurnProjection {
       return write(projection);
     }
     JsonNode event = envelope.get("event");
-    if (event == null || !event.isObject() || projection.path("overflow").asBoolean()) {
+    if (event == null || !event.isObject()) {
       return write(projection);
     }
     if (!rootEvent(event)) {
@@ -71,8 +76,7 @@ public final class LocalTurnProjection {
       }
       default -> {}
     }
-    String encoded = write(projection);
-    return encoded.length() <= MAX_TEXT_CHARS ? encoded : "{\"overflow\":true}";
+    return write(projection);
   }
 
   private static boolean rootEvent(JsonNode event) {
@@ -83,7 +87,7 @@ public final class LocalTurnProjection {
   /** Only root text and reasoning contribute to the live assistant output. */
   public static ProviderStreamEvent delta(JsonNode envelope, String checkpoint) {
     JsonNode event = envelope.path("event");
-    if (!rootEvent(event) || parseProjection(checkpoint).path("overflow").asBoolean()) {
+    if (!rootEvent(event)) {
       return null;
     }
     if ("text_delta".equals(text(event, "kind"))) {
@@ -118,29 +122,92 @@ public final class LocalTurnProjection {
     if (id.isBlank()) {
       return;
     }
+    if (id.getBytes(StandardCharsets.UTF_8).length > 256) {
+      id = UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)).toString();
+    }
     var calls = (ObjectNode) projection.get("calls");
     if (calls == null) {
       calls = projection.putObject("calls");
     }
     String kind = text(event, "kind");
-    if (kind.equals("tool_call_started") && !text(event, "tool").isBlank()) {
-      calls.putObject(id).put("tool", text(event, "tool")).put("input", text(event, "input"));
-    } else if (calls.get(id) instanceof ObjectNode call) {
-      if (kind.equals("tool_call_input")) {
-        call.put("input", text(event, "input"));
-      } else if (kind.equals("tool_call_ended")) {
-        call.put("status", event.path("result").asString("unknown"));
-        if (event.has("content")) {
-          call.set("output", event.get("content"));
+    ObjectNode call = calls.get(id) instanceof ObjectNode existing ? existing : null;
+    if (kind.equals("tool_call_started") && call == null) {
+      if (calls.size() >= MAX_TOOL_CALLS) {
+        projection.put("omittedToolCalls", projection.path("omittedToolCalls").asInt() + 1);
+        return;
+      }
+      call = calls.putObject(id);
+      String tool = bounded(text(event, "tool"), 256);
+      call.put("tool", tool.isBlank() ? "unknown" : tool);
+      call.put("status", "running");
+      call.put("input", bounded(text(event, "input"), MAX_INPUT_PREVIEW_BYTES));
+    } else if (call != null && kind.equals("tool_call_input")) {
+      call.put("input", bounded(text(event, "input"), MAX_INPUT_PREVIEW_BYTES));
+    } else if (call != null && kind.equals("tool_call_ended")) {
+      String status = bounded(text(event, "result"), 64);
+      call.put("status", status.isBlank() ? "unknown" : status);
+      if (event.has("content")) {
+        ObjectNode output = MAPPER.createObjectNode();
+        JsonNode content = event.get("content");
+        String text = content.path("text").asString("");
+        String preview = preview(projection, text, MAX_PREVIEW_BYTES);
+        output.put("text", preview);
+        output.put("images", Math.max(0, Math.min(10000, content.path("images").asInt(0))));
+        output.put("other", Math.max(0, Math.min(10000, content.path("other").asInt(0))));
+        output.put("truncated", content.path("truncated").asBoolean() || !preview.equals(text));
+        call.set("output", output);
+      }
+      if (event.path("exitCode").isIntegralNumber()) {
+        call.put("exitCode", event.get("exitCode").intValue());
+      }
+      if (event.path("fileChanges").isArray()) {
+        var changes = MAPPER.createArrayNode();
+        for (JsonNode change : event.path("fileChanges")) {
+          if (changes.size() >= 4) {
+            break;
+          }
+          String path = preview(projection, text(change, "path"), 256);
+          if (path.isEmpty()) {
+            continue;
+          }
+          ObjectNode safeChange = MAPPER.createObjectNode();
+          safeChange.put("path", path);
+          safeChange.put("status", bounded(text(change, "status"), 32));
+          changes.add(safeChange);
         }
-        if (event.path("exitCode").isIntegralNumber()) {
-          call.put("exitCode", event.get("exitCode").intValue());
-        }
-        if (event.path("fileChanges").isArray()) {
-          call.set("changes", event.get("fileChanges"));
+        if (!changes.isEmpty()) {
+          call.set("changes", changes);
         }
       }
     }
+  }
+
+  private static String preview(ObjectNode projection, String value, int perFieldLimit) {
+    int current = projection.path("previewBytes").asInt(0);
+    int remaining = Math.max(0, Math.min(perFieldLimit, MAX_PREVIEW_BYTES - current));
+    String result = bounded(value, remaining);
+    projection.put("previewBytes", current + result.getBytes(StandardCharsets.UTF_8).length);
+    return result;
+  }
+
+  private static String bounded(String value, int maxBytes) {
+    if (maxBytes <= 0) {
+      return "";
+    }
+    StringBuilder result = new StringBuilder();
+    int bytes = 0;
+    for (int offset = 0; offset < value.length(); ) {
+      int codePoint = value.codePointAt(offset);
+      int count = Character.charCount(codePoint);
+      int size = new String(Character.toChars(codePoint)).getBytes(StandardCharsets.UTF_8).length;
+      if (bytes + size > maxBytes) {
+        break;
+      }
+      result.appendCodePoint(codePoint);
+      bytes += size;
+      offset += count;
+    }
+    return result.toString();
   }
 
   private static List<NativeToolCall> nativeCalls(JsonNode projection) {
@@ -181,7 +248,8 @@ public final class LocalTurnProjection {
   }
 
   /** Maps a terminal A1 event and accumulated projection to Entries preceding TURN_END. */
-  public static Result terminal(String projectionJson, String terminalJson, boolean historyGap) {
+  public static Result terminal(
+      String projectionJson, String terminalJson, boolean historyGap, boolean compact) {
     ObjectNode projection = parseProjection(projectionJson);
     JsonNode terminal = parseObject(terminalJson, "terminalJson");
     String terminalType = text(terminal, "type");
@@ -189,10 +257,24 @@ public final class LocalTurnProjection {
     String kind = outcome == null ? "" : text(outcome, "kind");
     String text = projection.path("text").asString("");
 
-    if (historyGap || projection.path("overflow").asBoolean()) {
-      return failed("HISTORY_GAP", "Local turn event history is incomplete.", "");
+    if (historyGap) {
+      return failed("HISTORY_GAP", "Local turn event history is incomplete.", text);
     }
-    if ("turn_ended".equals(terminalType) && "completed".equals(kind)) {
+    if (compact && "compact_ended".equals(terminalType)) {
+      return switch (kind) {
+        case "completed" -> new Result(
+            "SUCCEEDED",
+            List.of(
+                new NativeCompactionPayload("manual", null, null, null, null, null, null, null)),
+            TurnEndOutcome.COMPLETED,
+            null);
+        case "aborted" -> new Result(
+            "CANCELLED", List.of(), TurnEndOutcome.CANCELLED, TurnEndReason.CANCELLED);
+        default -> failed(
+            "LOCAL_COMPACTION_FAILED", "Local compaction ended with outcome: " + kind, "");
+      };
+    }
+    if (!compact && "turn_ended".equals(terminalType) && "completed".equals(kind)) {
       List<AgentMessageContent> contents = new ArrayList<>();
       String thinking = text(projection, "thinking");
       if (!thinking.isEmpty()) {
@@ -209,7 +291,7 @@ public final class LocalTurnProjection {
               nativeCalls(projection));
       return new Result("SUCCEEDED", List.of(assistant), TurnEndOutcome.COMPLETED, null);
     }
-    if ("turn_ended".equals(terminalType) && "aborted".equals(kind)) {
+    if (!compact && "turn_ended".equals(terminalType) && "aborted".equals(kind)) {
       if (!text.isEmpty()) {
         return new Result(
             "CANCELLED",

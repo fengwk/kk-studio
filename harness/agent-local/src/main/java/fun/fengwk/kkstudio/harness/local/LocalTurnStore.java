@@ -65,5 +65,20 @@ public interface LocalTurnStore {
       String fingerprint,
       UUID head,
       String nativeSessionId,
-      String contextHash) {}
+      String contextHash) {
+    public Binding advanceHead(UUID end) {
+      return new Binding(
+          threadId,
+          sessionId,
+          actorId,
+          agentId,
+          environmentId,
+          cwd,
+          runtime,
+          fingerprint,
+          end,
+          nativeSessionId,
+          contextHash);
+    }
+  }
 }

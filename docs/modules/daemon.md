@@ -19,7 +19,7 @@ Studio 是代理、Bash、LSP 与 LocalAgent 并发配置的唯一来源；这�
 发行资源与 `kk-cli` 位于同一个运行时发行目录；code-server 位于 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`，LocalAgent bridge 和 Node 许可证位于 `runtime/localagent/`。Standalone service installer 以已绑定卡片 UUID 管理发行版与 OS 服务。LSP 安装 helper 与 `ide-recovery list|export|archive` 保持 `kk-cli` 顶层 helper 命名空间，IDE 草稿导出与离线归档仅支持 Linux/macOS，见[本地 IDE 草稿恢复](../operations/environment-daemon.md#本地-ide-草稿恢复)。
 
 执行期命令包括 `space inspect`、`session history|export`、`env list|cp|exec`、`mcp list|call` 和
-`plugin list|call`。常规执行期命令通过 `POST /v1/call` 向 `KK_IPC_ADDR` 指定的本机回环地址发送 `{operation, args}`，
+`plugin list|call`。Local Agent 与 Builtin `shell` 共用该命令面。常规执行期命令通过 `POST /v1/call` 向 `KK_IPC_ADDR` 指定的本机回环地址发送 `{operation, args}`，
 以 `KK_EXECUTION_HANDLE` 作为 bearer。Daemon 在本机校验句柄和允许的操作；`mcp` 在本机执行，`plugin` 等转发操作经当前 READY `control` 流发送执行 ID、回合 ID、冻结的会话 cwd、操作和参数，不转发 bearer。每次请求单独关联结果，断线不重放。`env list` 输出 `{"environments":[...]}`，条目包含 ID、名称、所有者 ID 和在线状态；未注册的操作返回暂不可用。失败时 CLI 输出简短诊断并以非零码退出。
 
 Builtin `shell` 的 `process.exec` 调用携带 Studio 提供的执行身份时，[`executionipc`](../../daemon/internal/executionipc/)
@@ -125,11 +125,15 @@ Temp 只在 Environment 卡片数据目录的 `temp-manifest-v2/` 保存清单�
 
 [`LocalRuntimeHost`](../../daemon/internal/localagent/) 为每个回合启动一个单独监管的 Node 24 [bridge](../../daemon/localagent-bridge/README.md)。bridge 通过 OAR 按原生会话 ID 恢复历史，不会在恢复失败时改开新会话。Daemon 为受管回合签发临时 IPC 句柄。逻辑终态使句柄失效；只有原生监管层能独立确认进程范围退出。中断被接受、Daemon 失联和重启都不构成退出证明。
 
-Studio 在当前 READY owner 节点使用 `EnvironmentLocalTurnClients`。`control` 上传冻结计划与原始启动授权，用同一执行身份对账，重连不更新原授权。Daemon 先持久接受再开进程；已接受的同一计划只返回状态。无记录只在原实例、原路由且授权仍在五分钟启动窗口时证明未启动。`ATTACH` 对账先于订阅；发生换代、记录超期或无法确认时，不重发原输入。
+Studio 在当前 READY owner 节点使用 `EnvironmentLocalTurnClients`。`control` 上传冻结计划与原始启动授权，用同一执行身份对账，重连不更新原授权。Daemon 先持久接受再启动进程；同一已接受计划只返回状态。Studio 在原路由记录 START offer 后不会重发：即使随后的 ATTACH 空查也不是未启动证据，Worker 通过 `ATTACH(seal_if_unstarted)` 请求 Daemon 持久封存迟到 START 后取得证明。结果以 `no_start_evidence` 明确区分 `DEFINITIVE_REJECTION`（原路由明确拒绝）、`SEALED`（持久禁止该授权之后启动）和 `PRE_PROCESS_FAILURE`（已接受但启动前失败且没有创建进程范围）。普通空查仅能在原实例/路由、授权启动窗口内用于首次 START；换路由空查、过期记录或不确定结果都不证明未启动。ATTACH 对账先于订阅；记录不确定或无法确认时不重发原输入。
 
 Studio 打开 `agent-turn` 流时传回合、执行、epoch 和已提交 cursor。连接断开不停止原进程；同源、连续的正文才可补发。客户端读到事件不产生 ACK；调用方提交 Entry 与 cursor 后显式确认。Daemon 收到 ACK 才推进确认游标。逻辑终态和带确认标志的退出回执是独立事件；正文缺口时状态回执仍可对账，缺口本身不能作为游标或退出证据。
 
-卡片数据目录的 `local-turns/<turnId>.json` 是 owner-only、逐回合原子写入的 journal。最多保留 128 条记录，单轮事件正文最多 1 MiB，已 ACK 正文先回收，超预算裁剪最旧正文并显式报告缺口；单记录硬上限 4 MiB。活跃回合不按时间删除，非活跃记录保留 24 小时；悬而未决的旧记录过期不代表退出。并发上限默认 4，可由控制配置快照 `localAgent.maxConcurrentSessions` 指定（1–128）。
+卡片数据目录的 `local-turns/<turnId>.json` 是 owner-only、逐回合原子写入的 journal。最多保留 128 条记录，未 ACK 事件正文预算 1 MiB，单记录硬上限 4 MiB；Daemon 会先等待读取方 ACK 释放空间，超过有限等待仍无进展时才裁剪旧正文并显式报告缺口。终态与退出事实独立于可回放正文保存。非活跃记录保留 24 小时；悬而未决的旧记录过期不代表退出。并发上限默认 4，可由控制配置快照 `localAgent.maxConcurrentSessions` 指定（1–128）。
+
+Local 计划中的 Temp entry ID/文件名由 Daemon 对照本机 Temp manifest 与冻结 cwd 验证，生成宿主绝对路径供原生输入使用；无效或不可用的普通附件列为 unavailable。bridge 在进入 journal 前将工具输出投影为至多 4 KiB 文本（图片以 `[image omitted]` 占位并计数，其他块只计数），不存图片 base64。Studio 的 Local 投影最多记录 512 次工具调用元数据，输入预览限 1 KiB，工具输出文本预览总预算 256 KiB；超限只缩减/省略工具细节，不裁剪助手文本或文本推理，也不因该投影限额制造 `HISTORY_GAP`。
+
+START 依赖和已送达或结果未明的 steer 附件由 `temp.HoldExecution` 持有到受管范围确认退出，而不是到逻辑终态或连接断开。Daemon journal 保存已持有的 Temp 引用；启动恢复时，对尚未确认退出的 START/steer 重新建立持有。确认退出或记录清理后释放；普通 Temp 到期和配额清理不会回收被执行持有的条目。
 
 macOS 的原生 helper 每 200 ms 通过 sysctl 对受管根采样，以 PID 与启动时间登记已观察的后代，包括改变 session 或进程组的进程。回收需确认原 session（含其进程组）和所有已登记后代均已退出。如果脱离原 session 的后代在首次被采样前已脱离受管进程树（例如在两次采样之间完成双重 fork），helper 可能无法观察到它，退出回执不覆盖这类进程。Linux 使用 subreaper 收养，Windows 使用 Job Object。
 

@@ -30,7 +30,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.tool.PluginRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.harness.HistoryTempMaterializer;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreviewService;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -39,6 +38,8 @@ import fun.fengwk.kkstudio.platform.harness.configuration.HarnessExecutionAdmiss
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessRuntimeProperties;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
+import fun.fengwk.kkstudio.platform.harness.local.DaemonLocalTurnGateway;
+import fun.fengwk.kkstudio.platform.harness.local.LocalLaunchPreparation;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
@@ -128,14 +129,16 @@ public class HarnessRuntimeConfiguration {
       HarnessStore store,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
       RealtimeEventSink realtime,
-      HistoryTempMaterializer historyTemp,
+      LocalLaunchPreparation preparation,
       ObjectProvider<EnvironmentDaemonServer> daemon) {
     return PostgresqlLocalTurnJournal.driver(
         store,
         nodeInstanceId,
         realtime,
-        environment -> daemon.stream().findFirst().flatMap(server -> server.localTurn(environment)),
-        historyTemp::publishHandoff);
+        new DaemonLocalTurnGateway(
+            environment ->
+                daemon.stream().findFirst().flatMap(server -> server.localTurn(environment))),
+        preparation);
   }
 
   /** Builtin debug 专属只读查询；公共快照不暴露 ModelRequestSpec。 */
