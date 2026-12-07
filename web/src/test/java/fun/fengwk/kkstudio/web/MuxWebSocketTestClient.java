@@ -26,6 +26,8 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Real Java WebSocket client for the authenticated plaintext Mux browser endpoint. */
 public final class MuxWebSocketTestClient implements AutoCloseable {
 
+  public record SocketClose(int code, String reason) {}
+
   private static final long TIMEOUT_SECONDS = 10;
   private static final int MAX_EVENT_BYTES = 64 * 1024 * 1024;
 
@@ -70,6 +72,10 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
   /** Open an arbitrary stream for endpoint rejection tests. */
   public MuxStream openStream(String name) throws IOException {
     return session.open(name, 1, new byte[0]);
+  }
+
+  public SocketClose awaitSocketClose(long timeout, TimeUnit unit) throws Exception {
+    return carrier.socketClose.get(timeout, unit);
   }
 
   public void sendRawEventBytes(byte[] bytes) throws IOException {
@@ -133,7 +139,9 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
   @Override
   public void close() throws Exception {
     try {
-      sendClose();
+      if (!socket.isOutputClosed()) {
+        sendClose();
+      }
     } finally {
       session.close();
       carrier.finish(new EOFException("WebSocket closed"));
@@ -170,6 +178,7 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
 
   private static final class Carrier implements WebSocket.Listener, MuxTransport {
     private final BlockingQueue<byte[]> inbound = new LinkedBlockingQueue<>();
+    private final CompletableFuture<SocketClose> socketClose = new CompletableFuture<>();
     private volatile WebSocket socket;
     private volatile IOException terminal;
     private byte[] current;
@@ -199,12 +208,14 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
     @Override
     public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
       finish(new EOFException("WebSocket closed: " + statusCode + " " + reason));
+      socketClose.complete(new SocketClose(statusCode, reason));
       return CompletableFuture.completedFuture(null);
     }
 
     @Override
     public void onError(WebSocket webSocket, Throwable error) {
       finish(error instanceof IOException io ? io : new IOException(error));
+      socketClose.completeExceptionally(error);
     }
 
     @Override
