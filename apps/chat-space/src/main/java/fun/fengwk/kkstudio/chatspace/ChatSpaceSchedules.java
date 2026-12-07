@@ -186,16 +186,6 @@ public class ChatSpaceSchedules {
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public ChatSpaceScheduleDTO patch(
       UUID actor, UUID spaceId, UUID id, ChatSpaceSchedulePatchDTO patch) {
-    UUID agentId = patch.agentId();
-    ChatSpaceScheduleTargetDTO target = patch.target();
-    ChatSpaceScheduleDTO old =
-        repository.find(spaceId, id, false).orElseThrow(ChatSpaceSchedules::notFound);
-    if (agentId == null) {
-      agentId = old.agentId();
-    }
-    if (target == null) {
-      target = old.target();
-    }
     if (Boolean.FALSE.equals(patch.enabled())
         && patch.title() == null
         && patch.message() == null
@@ -230,11 +220,26 @@ public class ChatSpaceSchedules {
       }
       return locked;
     }
+    spaces.requireMember(actor, spaceId);
+    ChatSpaceScheduleDTO snapshot =
+        repository.find(spaceId, id, false).orElseThrow(ChatSpaceSchedules::notFound);
+    requireOwner(actor, snapshot);
+    long expectedVersion = ChatSpaceInput.version(patch.expectedVersion());
+    requireVersion(snapshot, expectedVersion);
+    UUID agentId = patch.agentId() == null ? snapshot.agentId() : patch.agentId();
+    ChatSpaceScheduleTargetDTO target = patch.target() == null ? snapshot.target() : patch.target();
+
+    // Like dispatch, lock membership, assets/shares and any placement before the schedule row.
     UUID targetSessionId = requireTarget(actor, spaceId, agentId, target);
     ChatSpaceScheduleDTO locked =
         repository.find(spaceId, id, true).orElseThrow(ChatSpaceSchedules::notFound);
     requireOwner(actor, locked);
-    requireVersion(locked, ChatSpaceInput.version(patch.expectedVersion()));
+    requireVersion(locked, expectedVersion);
+    // A deleted schedule can be recreated with the same ID and initial version.
+    if ((patch.agentId() == null && !agentId.equals(locked.agentId()))
+        || (patch.target() == null && !target.equals(locked.target()))) {
+      throw DomainException.conflict("SCHEDULE_CHANGED", "Schedule target changed before editing");
+    }
     String newTitle = patch.title() == null ? locked.title() : title(patch.title());
     String message = patch.message() == null ? locked.message() : patch.message();
     ScheduleTriggerDTO trigger = patch.trigger() == null ? locked.trigger() : patch.trigger();
