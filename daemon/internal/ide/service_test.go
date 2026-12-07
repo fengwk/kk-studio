@@ -2403,7 +2403,7 @@ func TestRequestNativeCloseUnavailableBeforeSend(t *testing.T) {
 	service.mu.Lock()
 	view := service.views[opened.GetViewId()]
 	service.mu.Unlock()
-	_, err = service.requestNativeClose(context.Background(), view, opened.GetBindingEpoch())
+	_, err = service.requestNativeClose(context.Background(), view, opened.GetBindingEpoch(), false)
 	if FailureCode(err) != "CONTROL_UNAVAILABLE" || !view.forceAllowed {
 		t.Fatalf("unsent native close error=%v forceAllowed=%v", err, view.forceAllowed)
 	}

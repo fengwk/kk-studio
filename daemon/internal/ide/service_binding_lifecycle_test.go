@@ -148,7 +148,7 @@ func TestReleaseConnectionCancelsNativeCloseWithoutViewLock(t *testing.T) {
 		unlock()
 		t.Fatal("release did not cancel the registered native-close wait")
 	}
-	if _, err := f.service.requestNativeClose(context.Background(), view, opened.GetBindingEpoch()); err == nil {
+	if _, err := f.service.requestNativeClose(context.Background(), view, opened.GetBindingEpoch(), false); err == nil {
 		unlock()
 		t.Fatal("released binding registered a new native-close wait")
 	}
@@ -265,17 +265,21 @@ func TestRevokeDuringResumeFencesNewEpoch(t *testing.T) {
 	}
 	close(continueRegistration)
 	resumeResult := <-resumed
-	if !resumeResult.GetOk() || !resumeResult.GetViews()[0].GetBindingReleased() {
-		t.Fatalf("resume did not publish fenced candidate epoch: %v", resumeResult)
+	if resumeResult.GetOk() || resumeResult.GetCode() != "STALE_BINDING" || len(resumeResult.GetViews()) != 1 || !resumeResult.GetViews()[0].GetBindingReleased() {
+		t.Fatalf("resume exposed a candidate epoch as usable: %v", resumeResult)
+	}
+	candidateEpoch := resumeResult.GetViews()[0].GetBindingEpoch()
+	if candidateEpoch <= opened.GetBindingEpoch() {
+		t.Fatalf("native candidate epoch was not reconciled: %v", resumeResult)
 	}
 	select {
 	case <-revoked:
 	case <-time.After(time.Second):
 		t.Fatal("revoke did not follow the candidate epoch into cleanup")
 	}
-	view := f.service.views[opened.GetViewId()]
-	if view == nil || view.bindingEpoch != resumeResult.GetBindingEpoch() || !view.bindingReleased || view.state != viewClosing {
-		t.Fatalf("revoke lost the candidate epoch: %#v", view)
+	view := f.service.GetViewState(opened.GetViewId())
+	if view.GetBindingEpoch() != candidateEpoch || !view.GetBindingReleased() || view.GetState() != protocol.IdeViewState_CLOSING {
+		t.Fatalf("revoke lost the candidate epoch: %v", view)
 	}
 }
 
@@ -349,7 +353,7 @@ func TestRevokeViewAccessSafelyClosesAndIsolatesOnMissingProof(t *testing.T) {
 		t.Fatal("revoke without a complete snapshot was reported as successful cleanup")
 	}
 	state := f.service.GetViewState(blocked.GetViewId())
-	if state == nil || state.GetState() != protocol.IdeViewState_CLOSING || !f.service.views[blocked.GetViewId()].bindingReleased {
+	if state.GetState() != protocol.IdeViewState_CLOSING || !state.GetBindingReleased() {
 		t.Fatalf("failed revoke did not retain an isolated CLOSING view: %v", state)
 	}
 	if calls, _ := f.closeCalls(); calls != 1 {
@@ -363,58 +367,108 @@ func TestRevokeViewAccessSafelyClosesAndIsolatesOnMissingProof(t *testing.T) {
 	}
 }
 
-// Revocation fences native-close admission before waiting for the view operation lock.
-func TestRevokeFencesNativeCloseBeforeViewLock(t *testing.T) {
+// Hold cleanup at the view lock and check admission at the public control, data and lease boundaries.
+func TestRevokeFencesBindingBeforeViewLock(t *testing.T) {
 	f := newExpiryFixture(t)
-	opened, _ := f.openRoot()
-	viewID := opened.GetViewId()
-	unlock := f.service.viewLocks.Lock(viewID)
+	s := f.service
+	ctx := context.Background()
+	opened, root := f.openRoot()
+	f.host(opened, root, dirtySnapshot(root))
+	viewID, epoch := opened.GetViewId(), opened.GetBindingEpoch()
+	request := testViewRequest(viewID, epoch)
+	upstream, err := s.ResolveView(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upstream.Release()
+	lease := &protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
+		ViewId: stringPointer(viewID), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()), BindingEpoch: int64Pointer(epoch),
+	}}}
+	proofAt := f.clock.Now()
+	s.ApplyLease(lease, proofAt)
+	unlock := s.viewLocks.Lock(viewID)
+	defer func() { unlock() }()
+	nativeCtx, cancelNative := context.WithCancelCause(ctx)
+	s.mu.Lock()
+	view := s.views[viewID]
+	expiresAt := view.bindingExpiresAt
+	view.nativeCloseCancel = cancelNative
+	s.mu.Unlock()
 	command := &protocol.IdeCommand{
 		Action: protocol.IdeAction_REVOKE_VIEW_ACCESS, ViewId: stringPointer(viewID),
-		BrowserSessionId: stringPointer(opened.GetBrowserSessionId()), BindingEpoch: int64Pointer(opened.GetBindingEpoch()),
+		BrowserSessionId: stringPointer(opened.GetBrowserSessionId()), BindingEpoch: int64Pointer(epoch),
 		ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999"),
 	}
 	revoked := make(chan *protocol.IdeResult, 1)
-	go func() { revoked <- f.service.HandleCommand(context.Background(), command) }()
-	deadline := time.After(time.Second)
-	for {
-		f.service.mu.Lock()
-		view := f.service.views[viewID]
-		revoking := view.accessRevoking
-		f.service.mu.Unlock()
-		if revoking {
-			break
+	go func() { revoked <- s.HandleCommand(ctx, command) }()
+	select {
+	case <-nativeCtx.Done():
+		if cause := context.Cause(nativeCtx); cause != errIDEAccessRevoked {
+			t.Fatalf("native close canceled for the wrong reason: %v", cause)
 		}
-		select {
-		case <-deadline:
-			unlock()
-			t.Fatal("revocation did not fence access before waiting for the view lock")
-		default:
-			time.Sleep(time.Millisecond)
-		}
-	}
-	f.service.mu.Lock()
-	view := f.service.views[viewID]
-	f.service.mu.Unlock()
-	if _, err := f.service.requestNativeClose(context.Background(), view, opened.GetBindingEpoch()); err == nil {
-		unlock()
-		t.Fatal("revoking binding admitted a native-close wait")
-	}
-	f.service.mu.Lock()
-	registered := view.nativeCloseCancel != nil
-	f.service.mu.Unlock()
-	unlock()
-	if registered {
-		t.Fatal("rejected native close left a cancellation hook behind")
+	case <-time.After(time.Second):
+		t.Fatal("revocation did not cancel the native close before waiting for the view lock")
 	}
 	select {
 	case <-revoked:
-	case <-time.After(time.Second):
-		t.Fatal("revoke operation did not finish after releasing the view lock")
+		t.Fatal("revocation finished without the view lock")
+	default:
 	}
-	state := f.service.GetViewState(viewID)
-	if state == nil || state.GetState() != protocol.IdeViewState_CLOSING || !f.service.views[viewID].bindingReleased {
-		t.Fatalf("failed revoke did not retain isolated view: %v", state)
+	snapshot := s.HandleCommand(ctx, &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS})
+	if views := snapshot.GetViews(); !snapshot.GetOk() || snapshot.GetRevision() <= opened.GetRevision() ||
+		len(views) != 1 || views[0].GetState() != protocol.IdeViewState_OPEN || !views[0].GetBindingReleased() {
+		t.Errorf("internal snapshot must publish the access fence before cleanup: %v", snapshot)
+	}
+	if rejected, err := s.ResolveView(ctx, request); err == nil {
+		rejected.Release()
+		t.Error("revoking epoch still resolves")
+	}
+	select {
+	case <-upstream.Context.Done():
+	default:
+		t.Error("revocation did not cancel the already admitted epoch stream")
+	}
+	s.ApplyLease(lease, proofAt.Add(time.Second))   // a round already in flight at revocation
+	s.ApplyLease(lease, proofAt.Add(2*time.Second)) // a newly issued round
+	s.mu.Lock()
+	renewed := view.lastProofAt != proofAt || view.bindingExpiresAt != expiresAt || view.expiryTimer != nil
+	s.mu.Unlock()
+	if renewed {
+		t.Error("exact but revoked lease proof was accepted or left a live timer")
+	}
+	for _, bound := range []*protocol.IdeCommand{
+		openCommandForTest(root, viewID, expiryTestClaimID), // previously cached successful claim
+		viewCommandForTest(protocol.IdeAction_CLOSE_VIEW, opened, false),
+	} {
+		result := make(chan *protocol.IdeResult, 1)
+		go func() { result <- s.HandleCommand(ctx, bound) }()
+		select {
+		case got := <-result:
+			if got.GetOk() || got.GetCode() != "STALE_BINDING" {
+				t.Errorf("revoking epoch admitted %s: %v", bound.GetAction(), got)
+			}
+		case <-time.After(time.Second):
+			t.Errorf("revoking epoch waited for the view lock instead of rejecting %s", bound.GetAction())
+		}
+	}
+	// A late physical disconnect must not tear down the recovery bridge that revocation still needs.
+	release := &protocol.IdeCommand{
+		Action: protocol.IdeAction_RELEASE_CONNECTION, EventNodeId: stringPointer(opened.GetEventNodeId()),
+		ConnectionId: stringPointer(opened.GetConnectionId()), ExpectedDaemonInstanceId: command.ExpectedDaemonInstanceId,
+	}
+	if got := s.HandleCommand(ctx, release); !got.GetOk() {
+		t.Fatalf("late release failed: %v", got)
+	}
+	upstream.Release()
+	unlock()
+	unlock = func() {}
+	select {
+	case got := <-revoked:
+		if !got.GetOk() || s.GetViewState(viewID) != nil {
+			t.Fatalf("revocation could not finish safe cleanup: %v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("revocation did not finish after releasing the stream and view lock")
 	}
 }
 

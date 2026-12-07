@@ -237,7 +237,7 @@ func (s *Service) ResolveView(ctx context.Context, request transport.ViewRequest
 		return transport.ViewUpstream{}, NewError("IDE service is closed", "UNAVAILABLE")
 	}
 	view := s.views[request.ViewID]
-	if view == nil || view.state != viewOpen || view.bindingPending || view.bindingReleased || view.bindingEpoch != request.BindingEpoch {
+	if !view.acceptsBindingAccess(request.BindingEpoch) {
 		s.mu.Unlock()
 		return transport.ViewUpstream{}, NewError("view is not open for this binding epoch", "VIEW_GONE")
 	}

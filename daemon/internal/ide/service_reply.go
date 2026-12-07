@@ -17,7 +17,7 @@ func viewSummary(view *viewRecord) *protocol.IdeViewSummary {
 		state = protocol.IdeViewState_CLOSING
 	}
 	summary := &protocol.IdeViewSummary{ViewId: stringPtr(view.viewID), BrowserSessionId: stringPtr(view.browserSession), EventNodeId: stringPtr(view.eventNode), ConnectionId: stringPtr(view.connectionID), ClaimId: stringPtr(view.claimID), BindingEpoch: int64Ptr(view.bindingEpoch), Directory: optionalStringPtr(view.directory), WorkspacePath: stringPtr(view.workspacePath), State: state, ChatSpaceId: optionalStringPtr(view.chatSpaceID)}
-	if view.bindingReleased {
+	if view.bindingAccessFenced() {
 		summary.BindingReleased = boolPtr(true)
 	}
 	if view.releaseDeferred {

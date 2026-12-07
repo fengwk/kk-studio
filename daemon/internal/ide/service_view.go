@@ -273,8 +273,8 @@ func (s *Service) resumeView(ctx context.Context, command parsedOpen, view *view
 	s.abortViewStreams(view)
 	registered, registerErr := s.manager.RegisterView(ctx, view.viewID, binding.newEpoch, binding.workspacePath)
 	if registerErr == nil && registered != nil && registered.State == ManagedViewOpen && registered.BindingEpoch == strconv.FormatInt(binding.newEpoch, 10) && registered.WorkspacePath == binding.workspacePath && s.currentCrashEpoch() == binding.crashAtStart && currentGeneration(s.manager) == binding.session.Generation {
-		if reply := s.commitResumedBinding(binding, true); reply != nil {
-			return reply, nil
+		if reply, err := s.commitResumedBinding(binding, true); reply != nil || err != nil {
+			return reply, err
 		}
 	}
 	registerErr = s.resumeFailure(registerErr, binding)
@@ -387,8 +387,8 @@ func (s *Service) reconcileResume(binding resumeBinding, registerErr error) (*pr
 			continue
 		}
 		if nativeView.BindingEpoch == strconv.FormatInt(binding.newEpoch, 10) {
-			if reply := s.commitResumedBinding(binding, false); reply != nil {
-				return reply, nil
+			if reply, err := s.commitResumedBinding(binding, false); reply != nil || err != nil {
+				return reply, err
 			}
 		}
 		if nativeView.BindingEpoch == strconv.FormatInt(binding.oldEpoch, 10) {
@@ -417,7 +417,7 @@ func (s *Service) reconcileResume(binding resumeBinding, registerErr error) (*pr
 
 // commitResumedBinding installs the new epoch under the same liveness checks as the caller.
 // assignDirectory is false for the reconciliation path, which leaves the directory untouched.
-func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bool) *protocol.IdeResult {
+func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bool) (*protocol.IdeResult, error) {
 	command, view, session := binding.command, binding.view, binding.session
 	newEpoch, oldEpoch, crashAtStart := binding.newEpoch, binding.oldEpoch, binding.crashAtStart
 	workspacePath, directory := binding.workspacePath, binding.directory
@@ -425,7 +425,7 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 	current := s.views[view.viewID] == view && view.state == viewOpen && view.bindingPending && view.bindingEpoch == oldEpoch && s.crashEpoch == crashAtStart
 	s.mu.Unlock()
 	if !current {
-		return nil
+		return nil, nil
 	}
 
 	// Publish the new native binding before changing the snapshot-visible identity. While this
@@ -440,7 +440,7 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 		_, err = s.commitRevisionLocked()
 		if err == nil {
 			view.bindingEpoch = newEpoch
-			view.bindingReleased = view.accessRevoking || view.bindingReleasePending && view.pendingEventNode == command.eventNode && view.pendingConnection == command.connectionID
+			view.bindingReleased = view.bindingReleasePending && view.pendingEventNode == command.eventNode && view.pendingConnection == command.connectionID
 			view.bindingReleasePending = false
 			view.eventNode = command.eventNode
 			view.connectionID = command.connectionID
@@ -457,20 +457,28 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 			view.bindingPending = false
 			view.pendingEventNode, view.pendingConnection = "", ""
 			s.scheduleExpiryLocked(view, time.Time{})
-			s.rememberClaimLocked(command.claimID, claimRecord{shape: openShape(command), viewID: view.viewID, epoch: newEpoch})
+			if !view.accessRevoking {
+				s.rememberClaimLocked(command.claimID, claimRecord{shape: openShape(command), viewID: view.viewID, epoch: newEpoch})
+			}
 		}
 	}
 	var reply *protocol.IdeResult
-	if current && err == nil {
+	revoked := current && err == nil && view.accessRevoking
+	if current && err == nil && !revoked {
 		reply = openReply(view, s.snapshotLocked())
 	}
 	released := current && err == nil && view.bindingReleased
 	s.mu.Unlock()
-	if !current || err != nil || released {
+	if !current || err != nil || released || revoked {
 		s.resolver.UnbindView(view.viewID, newEpoch)
+	}
+	if revoked {
+		return nil, NewError("IDE binding access was revoked", "STALE_BINDING")
+	}
+	if !current || err != nil || released {
 		s.bridge.ReleaseBinding(view.viewID, newEpoch)
 	}
-	return reply
+	return reply, nil
 }
 
 // markResumeUnverified retains the view as a cleanup failure that needs an explicit close.
@@ -519,6 +527,7 @@ func (s *Service) changeDirectory(ctx context.Context, command *protocol.IdeComm
 	s.mu.Lock()
 	_, err = s.commitRevisionLocked()
 	var snapshot IdeSnapshot
+	admitted := view.acceptsBindingAccess(command.GetBindingEpoch())
 	if err == nil {
 		view.directory = directory
 		snapshot = s.snapshotLocked()
@@ -526,6 +535,9 @@ func (s *Service) changeDirectory(ctx context.Context, command *protocol.IdeComm
 	s.mu.Unlock()
 	if err != nil {
 		return nil, s.failDirectoryPersistence(view, "directory state could not be committed")
+	}
+	if !admitted {
+		return nil, NewError("view binding changed", "VIEW_GONE")
 	}
 	return successSnapshot(snapshot), nil
 }
@@ -673,6 +685,9 @@ func (s *Service) collapseMobile(ctx context.Context, command *protocol.IdeComma
 	if !result.OK {
 		return nil, NewError(result.MessageOr("mobile layout could not be applied"), result.Code)
 	}
+	if !s.isCurrentOpen(view) {
+		return nil, NewError("view binding changed", "VIEW_GONE")
+	}
 	return viewAck(viewID), nil
 }
 
@@ -723,7 +738,7 @@ func (s *Service) closeView(ctx context.Context, command *protocol.IdeCommand) (
 			s.deferUnknownOutcome(view)
 			return nil, NewError("IDE control channel is unavailable; confirm force close to continue", "CONTROL_UNAVAILABLE")
 		}
-		result, err := s.requestNativeClose(ctx, view, epoch)
+		result, err := s.requestNativeClose(ctx, view, epoch, false)
 		if err != nil || result == nil {
 			return nil, err
 		}
@@ -758,17 +773,17 @@ var errNativeCloseLeaseExpired = errors.New("IDE lease expired while waiting for
 var errIDEAccessRevoked = errors.New("IDE binding access was revoked")
 
 // requestNativeClose asks the connected window to close while holding its view key lock.
-func (s *Service) requestNativeClose(ctx context.Context, view *viewRecord, epoch int64) (*BridgeResult, error) {
+func (s *Service) requestNativeClose(ctx context.Context, view *viewRecord, epoch int64, discard bool) (*BridgeResult, error) {
 	closeCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	s.mu.Lock()
 	// A due expiry may already be queued on the view key lock. Do not start an
 	// unbounded wait that its callback could no longer interrupt.
-	if s.views[view.viewID] != view || view.state != viewOpen || view.bindingReleased || view.accessRevoking || view.bindingEpoch != epoch {
+	if s.views[view.viewID] != view || view.bindingEpoch != epoch || view.bindingAccessFenced() || !discard && !view.acceptsBindingAccess(epoch) {
 		s.mu.Unlock()
 		return nil, NewError("IDE binding is no longer active", "STALE_BINDING")
 	}
-	if !s.scheduler.Now().Before(view.expiresAt) {
+	if !discard && !s.scheduler.Now().Before(view.expiresAt) {
 		s.mu.Unlock()
 		return nil, NewError("IDE view lease expired", "BUSY")
 	}
@@ -776,21 +791,25 @@ func (s *Service) requestNativeClose(ctx context.Context, view *viewRecord, epoc
 	s.mu.Unlock()
 	stop := context.AfterFunc(s.lifetime, func() { cancel(nil) })
 	defer stop()
-	result, requestErr := s.bridge.Request(closeCtx, view.viewID, BridgeCommand{Op: "closeView"}, BridgeRequestOptions{ExpectedEpoch: epoch})
+	result, requestErr := s.bridge.Request(closeCtx, view.viewID, BridgeCommand{Op: "closeView", Discard: discard}, BridgeRequestOptions{ExpectedEpoch: epoch})
 	s.mu.Lock()
 	view.nativeCloseCancel = nil
+	fenced := view.bindingAccessFenced()
 	expired := context.Cause(closeCtx) == errNativeCloseLeaseExpired
 	if expired {
 		view.forceAllowed = true
 	}
 	s.mu.Unlock()
+	if fenced {
+		return nil, NewError("IDE binding is no longer active", "STALE_BINDING")
+	}
 	if expired {
 		// The host may still finish its dialog. Leave the due timer in charge of
 		// recovery, rather than treating the interrupted wait as a new lease.
 		return nil, NewError("IDE close outcome is unknown", "OUTCOME_UNKNOWN")
 	}
-	if errors.Is(context.Cause(closeCtx), errIDEAccessRevoked) {
-		return nil, NewError("IDE binding access was revoked", "STALE_BINDING")
+	if discard {
+		return &result, requestErr
 	}
 	if requestErr == nil && result.Code == "CANCELLED" {
 		return &result, nil
@@ -822,6 +841,10 @@ func (s *Service) deferUnknownOutcome(view *viewRecord) {
 // forceAllowed is only assigned when supplied, matching the two close modes' distinct intent.
 func (s *Service) enterClosing(view *viewRecord, forceAllowed *bool) error {
 	s.mu.Lock()
+	if view.bindingAccessFenced() {
+		s.mu.Unlock()
+		return NewError("IDE binding is no longer active", "STALE_BINDING")
+	}
 	if forceAllowed != nil {
 		view.forceAllowed = *forceAllowed
 	}
@@ -845,7 +868,10 @@ func (s *Service) performClose(ctx context.Context, view *viewRecord, mode Manag
 func (s *Service) finishClose(ctx context.Context, view *viewRecord, mode ManagedViewCloseMode) (*protocol.IdeResult, error) {
 	epoch := view.bindingEpoch
 	if mode == ManagedViewCloseDiscard && s.bridge.IsConnected(view.viewID, epoch) {
-		result, err := s.bridge.Request(ctx, view.viewID, BridgeCommand{Op: "closeView", Discard: true}, BridgeRequestOptions{ExpectedEpoch: epoch})
+		result, err := s.requestNativeClose(ctx, view, epoch, true)
+		if result == nil {
+			return nil, err
+		}
 		if err != nil || !result.OK {
 			message := "ide window did not confirm close"
 			if result.Message != "" {
@@ -856,6 +882,13 @@ func (s *Service) finishClose(ctx context.Context, view *viewRecord, mode Manage
 	}
 	if !s.isCurrent(view) {
 		return nil, NewError("view binding changed", "VIEW_GONE")
+	}
+	// Internal expiry/revocation can complete safe cleanup even when user access is fenced.
+	s.mu.Lock()
+	revoking := view.accessRevoking
+	s.mu.Unlock()
+	if mode != ManagedViewCloseExpired && revoking {
+		return nil, NewError("IDE binding access was revoked", "STALE_BINDING")
 	}
 	serverMode := mode
 	if mode == ManagedViewCloseNormal {
@@ -972,7 +1005,7 @@ func (s *Service) cleanupFailed(view *viewRecord, err error) error {
 }
 
 func (s *Service) expiryDueLocked(view *viewRecord, epoch int64, generation uint64) bool {
-	return !s.closed && s.views[view.viewID] == view && view.bindingEpoch == epoch && view.expiryGeneration == generation &&
+	return !s.closed && s.views[view.viewID] == view && !view.accessRevoking && view.bindingEpoch == epoch && view.expiryGeneration == generation &&
 		view.state == viewOpen && !view.bindingPending && !s.scheduler.Now().Before(view.expiresAt)
 }
 
@@ -1016,7 +1049,7 @@ func (s *Service) expireView(view *viewRecord, epoch int64, generation uint64) {
 	}
 	if err != nil {
 		s.mu.Lock()
-		if !s.closed && s.views[view.viewID] == view && !view.cleanupFailed {
+		if !s.closed && s.views[view.viewID] == view && !view.cleanupFailed && !view.accessRevoking {
 			if _, commitErr := s.commitRevisionLocked(); commitErr == nil {
 				view.state = viewOpen
 				view.releaseDeferred = recoveryFailed
@@ -1052,7 +1085,7 @@ func (s *Service) ApplyLease(lease *protocol.IdeLease, roundStartedAt time.Time)
 			continue
 		}
 		view := s.views[binding.GetViewId()]
-		if view == nil || view.state != viewOpen || view.bindingPending || view.bindingReleased || view.browserSession != binding.GetBrowserSessionId() || view.bindingEpoch != binding.GetBindingEpoch() || roundStartedAt.Before(view.createdAt) || view.hasProof && !roundStartedAt.After(view.lastProofAt) {
+		if !view.acceptsBindingAccess(binding.GetBindingEpoch()) || view.browserSession != binding.GetBrowserSessionId() || roundStartedAt.Before(view.createdAt) || view.hasProof && !roundStartedAt.After(view.lastProofAt) {
 			continue
 		}
 		if view.releaseDeferred {
@@ -1067,7 +1100,7 @@ func (s *Service) ApplyLease(lease *protocol.IdeLease, roundStartedAt time.Time)
 
 func (s *Service) scheduleExpiryLocked(view *viewRecord, notBefore time.Time) {
 	s.clearExpiryLocked(view)
-	if view.state != viewOpen || view.bindingPending || s.closed {
+	if view.state != viewOpen || view.bindingPending || view.accessRevoking || s.closed {
 		return
 	}
 	base := view.createdAt

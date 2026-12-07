@@ -37,6 +37,10 @@ func (s *Service) releaseConnection(command *protocol.IdeCommand) (*protocol.Ide
 	s.mu.Lock()
 	targets := make([]releaseTarget, 0)
 	for viewID, view := range s.views {
+		if view.accessRevoking {
+			// Revocation owns cleanup and still needs the bridge for recovery proof.
+			continue
+		}
 		matchesCurrent := view.eventNode == eventNode && view.connectionID == connection
 		matchesPending := view.bindingPending && view.pendingEventNode == eventNode && view.pendingConnection == connection
 		if !matchesCurrent && !matchesPending || view.bindingReleased && !matchesPending {
@@ -102,48 +106,49 @@ func (s *Service) revokeViewAccess(ctx context.Context, command *protocol.IdeCom
 
 	s.mu.Lock()
 	view := s.views[viewID]
-	var closeCancel context.CancelCauseFunc
-	if view != nil && view.browserSession == browserSession && view.bindingEpoch == command.GetBindingEpoch() && !(view.state == viewClosing && view.cleanupFailed) {
-		view.accessRevoking = true
-		closeCancel = view.nativeCloseCancel
-		view.nativeCloseCancel = nil
-	}
-	s.mu.Unlock()
-	if closeCancel != nil {
-		closeCancel(errIDEAccessRevoked)
-	}
-	defer s.viewLocks.Lock(viewID)()
-	s.mu.Lock()
-	view = s.views[viewID]
-	if view == nil || view.browserSession != browserSession || view.bindingEpoch != command.GetBindingEpoch() && !view.accessRevoking {
+	if view == nil || view.browserSession != browserSession || view.bindingEpoch != command.GetBindingEpoch() || view.accessRevoking {
+		snapshot := s.snapshotLocked()
 		s.mu.Unlock()
-		return successSnapshot(s.snapshot()), nil
-	}
-	if view.state == viewClosing && view.cleanupFailed {
-		s.mu.Unlock()
-		return successSnapshot(s.snapshot()), nil
+		return successSnapshot(snapshot), nil
 	}
 	if _, err := s.commitRevisionLocked(); err != nil {
 		s.mu.Unlock()
 		return nil, err
 	}
-	view.bindingReleased = true
-	view.state = viewClosing
-	view.cleanupFailed = true
-	view.releaseDeferred = false
+	// Fence user access and leases before waiting for any in-flight view operation.
+	// Keep the internal bridge available to prove that cleanup will not lose drafts.
+	view.accessRevoking = true
 	s.clearExpiryLocked(view)
-	epoch := view.bindingEpoch
-	streams := make([]*activeIdeStream, 0, len(view.streams))
+	if view.nativeCloseCancel != nil {
+		view.nativeCloseCancel(errIDEAccessRevoked)
+		view.nativeCloseCancel = nil
+	}
 	for stream := range view.streams {
-		if stream.epoch == epoch {
-			streams = append(streams, stream)
+		if stream.epoch == view.bindingEpoch {
+			stream.cancel()
 		}
 	}
 	s.mu.Unlock()
 
-	for _, stream := range streams {
-		stream.cancel()
+	defer s.viewLocks.Lock(viewID)()
+	s.mu.Lock()
+	// A RESUME already in native registration may settle a newer epoch, but it
+	// cannot restore access. Follow that epoch on this record, not a replacement view.
+	if s.views[viewID] != view {
+		snapshot := s.snapshotLocked()
+		s.mu.Unlock()
+		return successSnapshot(snapshot), nil
 	}
+	if _, err := s.commitRevisionLocked(); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	view.state = viewClosing
+	view.cleanupFailed = true
+	view.releaseDeferred = false
+	epoch := view.bindingEpoch
+	s.mu.Unlock()
+
 	s.resolver.UnbindView(viewID, epoch)
 	cleanup := func(cause error) (*protocol.IdeResult, error) {
 		s.bridge.Revoke(viewID, epoch)
