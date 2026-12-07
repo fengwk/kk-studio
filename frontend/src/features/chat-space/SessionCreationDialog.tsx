@@ -47,7 +47,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
     queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal),
   })
   const sharedAgents = useQuery({
-    queryKey: [...chatSpaceKeys.space(spaceId), 'agents'],
+    queryKey: chatSpaceKeys.agents(spaceId),
     queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal),
   })
   const ownAgents = useQuery({ queryKey: ['catalog-agents', userId], queryFn: () => agentService.listAgents() })

@@ -1,20 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { request } from '@/shared/api/client'
-import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO, HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { formatBackendDate } from '@/shared/lib/date-format'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Button } from '@/shared/ui/controls/Button'
 import { InteractionCardBody } from '@/features/thread/runtime/interactions/InteractionCardBody'
-import { InteractionOwnerSource } from '@/features/thread/runtime/interactions/InteractionOwnerSource'
 import { useInteractionsController } from '@/features/thread/runtime/interactions/useInteractionsController'
 import { interactionActionId, interactionIdentity } from '@/shared/lib/interactions'
 import './status-panel.css'
 
-/** ChatSpace Status view. Parent owns navigation and supplies the pane-opening callback. */
-export function StatusPanel({ onOpenThread }: { onOpenThread: (threadId: string, sessionId: string) => void }) {
+type OpenThread = (spaceId: string, threadId: string) => void
+
+/** Status is a cross-space HTTP read model; only the destination workspace opens its pane. */
+export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; onOpenThread: OpenThread }) {
   const { t } = useI18n()
   const threads = useQuery({
     queryKey: ['chatSpace', 'actor-threads'],
@@ -48,7 +49,8 @@ export function StatusPanel({ onOpenThread }: { onOpenThread: (threadId: string,
           ? <p className="chat-space-status-empty">{t('chatSpace.statusEmpty')}</p>
           : <>
             {waiting.map(thread => <ThreadRow key={thread.threadId} thread={thread} onOpen={onOpenThread} />)}
-            {actionable.map(item => <InteractionRow key={interactionIdentity(item)} item={item} onSuccess={() => interactions.removeItem(interactionActionId(item))} />)}
+            {actionable.map(item => <InteractionRow key={interactionIdentity(item)} item={item} spaces={spaces}
+              onOpen={onOpenThread} onSuccess={() => interactions.removeItem(interactionActionId(item))} />)}
             {interactions.hasMore && <button type="button" className="chat-space-status-more" disabled={interactions.isFetchingMore} onClick={() => void interactions.loadMore()}>{t('chatSpace.loadMoreWaiting')}</button>}
           </>}
       </section>
@@ -62,7 +64,7 @@ export function StatusPanel({ onOpenThread }: { onOpenThread: (threadId: string,
 function StatusGroup({ title, rows, onOpen }: {
   title: string
   rows: HarnessActorThreadDTO[]
-  onOpen: (threadId: string, sessionId: string) => void
+  onOpen: OpenThread
 }) {
   return <section className="chat-space-status-section"><h2>{title}</h2>
     {rows.map(thread => <ThreadRow key={thread.threadId} thread={thread} onOpen={onOpen} />)}
@@ -71,17 +73,22 @@ function StatusGroup({ title, rows, onOpen }: {
 
 function ThreadRow({ thread, onOpen }: {
   thread: HarnessActorThreadDTO
-  onOpen: (threadId: string, sessionId: string) => void
+  onOpen: OpenThread
 }) {
-  return <button className="chat-space-status-thread" type="button" onClick={() => onOpen(thread.threadId, thread.sessionId)}>
-    <span>{thread.name}</span>
+  return <button className="chat-space-status-thread" type="button" onClick={() => onOpen(thread.chatSpaceId, thread.threadId)}>
+    <span title={thread.name}>{thread.name}</span>
+    <span title={thread.chatSpaceName} className="chat-space-status-thread-space">{thread.chatSpaceName}</span>
     <time dateTime={new Date(thread.updatedAt).toISOString()}>{formatBackendDate(thread.updatedAt)}</time>
   </button>
 }
 
-function InteractionRow({ item, onSuccess }: { item: InteractionDTO; onSuccess: () => void }) {
+function InteractionRow({ item, spaces, onOpen, onSuccess }: {
+  item: InteractionDTO; spaces: ChatSpaceDTO[]; onOpen: OpenThread; onSuccess: () => void
+}) {
+  const { source, rootThreadId } = item
   return <article className="chat-space-status-interaction">
-    <InteractionOwnerSource item={item} />
+    {source.kind === 'CHAT_SPACE' && <Button variant="secondary" size="compact" className="chat-space-status-source"
+      onClick={() => onOpen(source.id, rootThreadId)}><span>{spaces.find(space => space.id === source.id)?.title ?? source.title}</span></Button>}
     <InteractionCardBody item={item} onSuccess={onSuccess} />
   </article>
 }

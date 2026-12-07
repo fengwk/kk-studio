@@ -13,6 +13,8 @@ public class HarnessActorThreadDTO {
   private String headEntryId;
   private String status;
   private String currentActorId;
+  private String chatSpaceId;
+  private String chatSpaceName;
   private long version;
   private Instant updatedAt;
 }

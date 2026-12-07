@@ -5,11 +5,16 @@ import { decodeServerMessage } from '@/shared/app-events/protocol'
 import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
 const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
+const OTHER_SPACE_ID = 'f1000000-0000-4000-8000-000000000002'
 const USER_ID = 'f2000000-0000-4000-8000-000000000001'
 const GROUP_ID = 'f3000000-0000-4000-8000-000000000001'
 const ITEM_ID = 'f3000000-0000-4000-8000-000000000002'
 const SESSION_ID = 'f3000000-0000-4000-8000-000000000003'
 const THREAD_ID = 'f4000000-0000-4000-8000-000000000001'
+const OTHER_THREAD_ID = 'f4000000-0000-4000-8000-000000000003'
+const OTHER_SESSION_ID = 'f3000000-0000-4000-8000-000000000004'
+const OTHER_ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000003'
+const TEMP_RECEIPT_ID = 'fc000000-0000-4000-8000-000000000001'
 const REVIEW_THREAD_ID = 'f4000000-0000-4000-8000-000000000002'
 const NEW_SESSION_ID = 'f5000000-0000-4000-8000-000000000001'
 const NEW_THREAD_ID = 'f5000000-0000-4000-8000-000000000002'
@@ -42,6 +47,11 @@ const tree = {
     canvasId: null, canvasTitle: null, sessionTitle: 'Project session', branches: [{ id: THREAD_ID, title: 'Main' }, { id: REVIEW_THREAD_ID, title: 'Review' }],
     environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
 }
+const otherTree = {
+  treeVersion: '1', groups: [], items: [{ id: 'fb000000-0000-4000-8000-000000000001', groupId: null, position: 0,
+    kind: 'SESSION', harnessSessionId: OTHER_SESSION_ID, canvasId: null, canvasTitle: null, sessionTitle: 'B session',
+    branches: [{ id: OTHER_THREAD_ID, title: 'B main' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
+}
 
 function mockThreadSnapshot(
   threadId: string,
@@ -50,11 +60,19 @@ function mockThreadSnapshot(
   localTurn = false,
   actorId = USER_ID,
   abandoned = false,
+  tempAttachment = false,
 ): HarnessThreadSnapshotDTO {
   const threadVersion = localTurn ? (abandoned ? '8' : '7') : sentMessage ? '2' : '1'
   const messageEntries: HarnessThreadSnapshotDTO['entries'] = sentMessage ? [
     { entryId: MESSAGE_ENTRY_ID, sessionId, parentEntryId: ROOT_ENTRY_ID, entryType: 'MESSAGE',
       payload: { message: { role: 'USER', contents: [{ type: 'text', text: sentMessage }] } }, createdAt: 1, usageCost: null },
+    { entryId: TURN_END_ENTRY_ID, sessionId, parentEntryId: MESSAGE_ENTRY_ID, entryType: 'TURN_END',
+      payload: { reason: 'COMPLETED' }, createdAt: 2, usageCost: null },
+  ] : []
+  const tempEntries: HarnessThreadSnapshotDTO['entries'] = tempAttachment ? [
+    { entryId: MESSAGE_ENTRY_ID, sessionId, parentEntryId: ROOT_ENTRY_ID, entryType: 'MESSAGE',
+      payload: { message: { role: 'USER', contents: [{ type: 'temp_file', receiptId: TEMP_RECEIPT_ID, name: 'Space B report.txt' }] } },
+      createdAt: 1, usageCost: null },
     { entryId: TURN_END_ENTRY_ID, sessionId, parentEntryId: MESSAGE_ENTRY_ID, entryType: 'TURN_END',
       payload: { reason: 'COMPLETED' }, createdAt: 2, usageCost: null },
   ] : []
@@ -76,7 +94,7 @@ function mockThreadSnapshot(
     currentActorId: null,
     thread: {
       threadId, name: 'assistant', sessionId,
-      headEntryId: localTurn ? LOCAL_TURN_END_ENTRY_ID : sentMessage ? TURN_END_ENTRY_ID : ROOT_ENTRY_ID,
+      headEntryId: localTurn ? LOCAL_TURN_END_ENTRY_ID : sentMessage || tempAttachment ? TURN_END_ENTRY_ID : ROOT_ENTRY_ID,
       parentThreadId: null, rootThreadId: threadId, yoloEnabled: false, nextCommandSequence: '1',
       version: threadVersion, status: localTurn && !abandoned ? 'EXIT_PENDING' : 'IDLE',
       executionControl: localTurn ? 'STOPPED' : 'RUNNABLE', branchSettings: localTurn
@@ -89,7 +107,7 @@ function mockThreadSnapshot(
       payload: { settings: { ...(localTurn
         ? { agentName: 'assistant', execution: { driver: 'local', settings: { runtime: 'claude' } } }
         : branchSettings), environmentName: null } }, createdAt: 0, usageCost: null },
-    ...(localTurn ? localEntries : messageEntries)],
+    ...(localTurn ? localEntries : tempAttachment ? tempEntries : messageEntries)],
     queuedCommands: [], activeAssistantOutput: null, generationFailures: [], toolInvocations: [], stopReceipts: [],
     unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, turnId: LOCAL_TURN_ID, actorId,
       expectedVersion: '7', kind: 'LOCAL_TURN', registeredAt: 1 }] : [],
@@ -110,11 +128,12 @@ async function mockChatSpace(
     sharedEnvironment?: boolean
     overrideAgents?: boolean
     sharedLocalSnapshot?: (snapshot: HarnessThreadSnapshotDTO) => HarnessThreadSnapshotDTO
+    crossSpace?: boolean
   } = {},
 ) {
-  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, overrideAgents = false, sharedLocalSnapshot } = options
+  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, overrideAgents = false, sharedLocalSnapshot, crossSpace = false } = options
   const snapshotFor = (threadId: string, sessionId: string, text?: string) => {
-    const snapshot = mockThreadSnapshot(threadId, sessionId, text, localTurn, actorId, abandoned)
+    const snapshot = mockThreadSnapshot(threadId, sessionId, text, localTurn, actorId, abandoned, threadId === OTHER_THREAD_ID)
     return sharedLocalSnapshot ? sharedLocalSnapshot(snapshot) : snapshot
   }
   // Serve the production entry on both URLs, as the deployed SPA fallback would.
@@ -124,6 +143,7 @@ async function mockChatSpace(
   })
   const snapshots = new Map<string, { sessionId: string; text?: string }>([
     [THREAD_ID, { sessionId: SESSION_ID }], [REVIEW_THREAD_ID, { sessionId: SESSION_ID }],
+    ...(crossSpace ? [[OTHER_THREAD_ID, { sessionId: OTHER_SESSION_ID }] as const] : []),
   ])
   const sentRequests: Array<{ threadId: string; body: Record<string, unknown> }> = []
   const abandonRequests: Array<{ threadId: string; executionId: string; body: Record<string, unknown> }> = []
@@ -137,16 +157,35 @@ async function mockChatSpace(
   let placementReady = true
   let updateEnvironment: ((ready: boolean) => void) | undefined
   let push: ((frame: unknown) => void) | undefined
+  let otherSpaceDenied = false
+  let otherAgentName = 'B shared Agent'
+  const spaceReads: string[] = []
+  const tempArchiveRequests: string[] = []
+  const uploadIntents: Array<Record<string, unknown>> = []
 
   await routeApplicationEvents(context, (frame, send) => {
     push = send
+    if (frame.type === 'relay-ticket' && frame.mode === 'upload') {
+      uploadIntents.push(frame)
+      send({ type: 'relay-ticket-result', requestId: frame.requestId, status: 'OFFLINE' })
+      return
+    }
     if (frame.type === 'subscribe' && frame.resource) {
       const resource = frame.resource as { kind?: string; id?: string }
       if (resource.kind === 'chat-space-tree') {
-        send({ type: 'subscribed', resource, cursor: directory.treeVersion })
-        send({ type: 'event', resource, name: 'snapshot', cursor: directory.treeVersion, data: directory })
+        const snapshot = resource.id === OTHER_SPACE_ID ? otherTree : directory
+        if (resource.id === OTHER_SPACE_ID && otherSpaceDenied) {
+          send({ type: 'error', resource, code: 'RESOURCE_NOT_FOUND', message: 'Space access revoked' })
+          return
+        }
+        send({ type: 'subscribed', resource, cursor: snapshot.treeVersion })
+        send({ type: 'event', resource, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
       } else if (resource.kind === 'thread') {
         threadSubscriptions.add(resource.id!)
+        if (resource.id === OTHER_THREAD_ID && otherSpaceDenied) {
+          send({ type: 'error', resource, code: 'RESOURCE_NOT_FOUND', message: 'Space access revoked' })
+          return
+        }
         send({ type: 'subscribed', resource, cursor: '0' })
         const id = resource.id!
         const current = snapshots.get(id)
@@ -181,13 +220,21 @@ async function mockChatSpace(
 
   await context.route('**/api/**', async route => {
     const request = route.request()
-    const path = new URL(request.url()).pathname
+    const url = new URL(request.url())
+    const path = url.pathname
     const method = request.method()
     const json = (value: unknown) => route.fulfill({ json: value })
     if (method === 'GET' && path.endsWith('/tree')) treeGets.push(path)
 
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
-    if (path === '/api/chat-spaces' && method === 'GET') return json([{ id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null }])
+    if (path === '/api/chat-spaces' && method === 'GET') return json([
+      { id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null },
+      ...(crossSpace && !otherSpaceDenied ? [{ id: OTHER_SPACE_ID, title: 'Space B directory title', version: '1', treeVersion: '1', archivedAt: null }] : []),
+    ])
+    if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/tree` && method === 'GET' && crossSpace) {
+      if (otherSpaceDenied) return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
+      return json(otherTree)
+    }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
       const placement = { id: ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: sharedEnvironment ? SHARING_OWNER_ID : USER_ID,
         sharedInSpace: sharedEnvironment, status: placementReady ? 'READY' : 'OFFLINE', ready: placementReady, statusExpiresAt: null }
@@ -196,14 +243,24 @@ async function mockChatSpace(
           status: 'READY', ready: true, statusExpiresAt: null }, placement]
         : [placement])
     }
+    if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/environments` && method === 'GET' && crossSpace) {
+      spaceReads.push(path)
+      return json([{ id: OTHER_ENVIRONMENT_ID, name: 'Space B environment', ownerId: USER_ID, sharedInSpace: true,
+        status: 'READY', ready: false, statusExpiresAt: 1 }])
+    }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn || sharedLocalSnapshot ? 'local' : 'builtin', description: null,
         runtime: localTurn || sharedLocalSnapshot ? 'claude' : null }, ...(overrideAgents ? [
         { id: SHARED_AGENT_ID, name: 'shared', driver: 'local', runtime: 'claude' },
       ] : [])])
     }
+    if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/agents` && method === 'GET' && crossSpace) {
+      spaceReads.push(path)
+      return json([{ id: SHARED_AGENT_ID, name: otherAgentName, driver: 'local', description: null, runtime: 'claude' }])
+    }
     if (path === '/api/platform/environment-summaries' && method === 'GET') {
-      return json([{ id: sharedEnvironment ? PERSONAL_ENVIRONMENT_ID : ENVIRONMENT_ID,
+      return json([...(crossSpace ? [{ id: OTHER_ENVIRONMENT_ID, name: 'Space B environment', status: 'READY', ready: false, statusExpiresAt: 1, capabilities: [] }] : []),
+        { id: sharedEnvironment ? PERSONAL_ENVIRONMENT_ID : ENVIRONMENT_ID,
         name: ENVIRONMENT_NAME, status: 'READY', ready: true, capabilities: [] }])
     }
     if (path === '/api/platform/agent-summaries' && method === 'GET') return json([
@@ -221,7 +278,28 @@ async function mockChatSpace(
         { id: LOCAL_AGENT_ID, name: 'local owner', driver: 'local', runtime: 'claude', archived: false },
       ] : [])])
     }
-    if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, total: 0, freshnessAt: null })
+    const tempArchiveMatch = path.match(/^\/api\/chat-spaces\/([^/]+)\/sessions\/([^/]+)\/temp-attachments\/([^/]+)\/archive$/)
+    if (tempArchiveMatch && method === 'POST') {
+      tempArchiveRequests.push(path)
+      return json({})
+    }
+    if (path === '/api/harness/actor-threads' && method === 'GET' && crossSpace) return json([
+      { threadId: THREAD_ID, sessionId: SESSION_ID, name: 'A root', headEntryId: ROOT_ENTRY_ID, status: 'RUNNING', currentActorId: USER_ID,
+        chatSpaceId: SPACE_ID, chatSpaceName: 'Research room', version: '1', updatedAt: 1767225600000 },
+      ...(!otherSpaceDenied ? [{ threadId: OTHER_THREAD_ID, sessionId: OTHER_SESSION_ID, name: 'B running root', headEntryId: ROOT_ENTRY_ID,
+        status: 'RUNNING', currentActorId: USER_ID, chatSpaceId: OTHER_SPACE_ID, chatSpaceName: 'Space B directory title',
+        version: '1', updatedAt: 1767225600000 }] : []),
+    ])
+    if (path === '/api/harness/interactions' && method === 'GET') {
+      const root = url.searchParams.get('rootThreadId')
+      const items = crossSpace && !otherSpaceDenied && (root == null || root === OTHER_THREAD_ID) ? [{
+        type: 'APPROVAL', toolInvocationId: 'fd000000-0000-4000-8000-000000000001', threadId: OTHER_THREAD_ID,
+        sessionId: OTHER_SESSION_ID, rootThreadId: OTHER_THREAD_ID,
+        source: { kind: 'CHAT_SPACE', id: OTHER_SPACE_ID, title: 'Chat space', link: `/spaces/${OTHER_SPACE_ID}` },
+        toolCallId: 'call-1', toolName: 'shell', argumentsJson: '{"command":"pwd"}', queuedSameFileCount: 0, createdAt: 1767225600000,
+      }] : []
+      return json({ items, nextCursor: null, total: items.length, freshnessAt: null })
+    }
 
     if (path === `/api/chat-spaces/${SPACE_ID}/sessions` && method === 'POST') {
       const body = request.postDataJSON() as Record<string, unknown>
@@ -249,7 +327,9 @@ async function mockChatSpace(
       const threadId = threadMatch[1]!
       const endpoint = threadMatch[2]
       const current = snapshots.get(threadId)
-      if (!current) return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
+      if (!current || (threadId === OTHER_THREAD_ID && otherSpaceDenied)) {
+        return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
+      }
       if (method === 'GET' && endpoint === undefined) return json(snapshotFor(threadId, current.sessionId, current.text))
       if (method === 'GET' && endpoint === 'compaction-availability') return json({ available: false, disabledReason: 'NOT_AVAILABLE' })
       if (method === 'POST' && endpoint === 'turns') {
@@ -269,7 +349,12 @@ async function mockChatSpace(
     unhandledApiRequests.push(`${method} ${path}`)
     return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404, detail: `Unhandled browser-test API request: ${method} ${path}` } })
   })
-  return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets,
+  return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets, spaceReads, tempArchiveRequests, uploadIntents,
+    denyOtherSpace: () => { otherSpaceDenied = true },
+    renameOtherAgent: () => {
+      otherAgentName = 'B shared Agent refreshed'
+      push?.({ type: 'event', resource: { kind: 'chat-space', id: OTHER_SPACE_ID }, name: 'changed', data: {} })
+    },
     getCreated: () => created,
     getEnvironmentUpdater: () => updateEnvironment,
     deleteReview: () => {
@@ -280,6 +365,83 @@ async function mockChatSpace(
     },
   }
 }
+
+test('Status opens a cross-space execution root with destination placement and live assets', async ({ page, context }, testInfo) => {
+  const mock = await mockChatSpace(context, { crossSpace: true })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await page.getByRole('tab', { name: 'Status' }).click()
+
+  const status = page.getByRole('tabpanel', { name: 'Status' })
+  const root = status.getByRole('button', { name: /B running root/ })
+  await expect(status.getByRole('button', { name: 'Space B directory title', exact: true })).toBeVisible()
+  await expect(root).toContainText('Space B directory title')
+  await capture(page, testInfo, 'r4-space-navigation-status.png')
+  await root.click()
+  const pane = page.locator('.chat-space-thread-view')
+  await expect(page.locator('[data-pane-header][aria-label="B main"]')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/spaces/${OTHER_SPACE_ID}$`))
+  await expect(pane).toBeVisible()
+  await expect(pane.locator('.thread-status-footer')).toContainText('Space B environment · unavailable')
+  expect(mock.spaceReads).toContain(`/api/chat-spaces/${OTHER_SPACE_ID}/agents`)
+  expect(mock.spaceReads).toContain(`/api/chat-spaces/${OTHER_SPACE_ID}/environments`)
+  await page.getByRole('tab', { name: 'Environments' }).click()
+  const spaceEnvironment = page.locator('.chat-space-space-row').filter({ hasText: 'Space B environment' })
+  await expect(spaceEnvironment).toContainText('Unavailable')
+  await page.screenshot({ path: testInfo.outputPath('r4-space-navigation-environments.png'), fullPage: true, animations: 'disabled' })
+  await page.getByRole('tab', { name: 'Directory' }).click()
+
+  await expect(pane.getByRole('button', { name: 'Save to session', exact: true })).toBeVisible()
+  await pane.getByRole('button', { name: 'Save to session', exact: true }).click()
+  await expect(pane.getByRole('status').filter({ hasText: 'Saved to session' })).toBeVisible()
+  expect(mock.tempArchiveRequests).toEqual([`/api/chat-spaces/${OTHER_SPACE_ID}/sessions/${OTHER_SESSION_ID}/temp-attachments/${TEMP_RECEIPT_ID}/archive`])
+
+  // The host is offline, but the real composer must still target the destination placement at relay admission.
+  await pane.locator('input[type="file"]').setInputFiles({ name: 'target.txt', mimeType: 'text/plain', buffer: Buffer.from('test') })
+  await expect.poll(() => mock.uploadIntents).toMatchObject([{
+    mode: 'upload', chatSpaceId: OTHER_SPACE_ID, sessionId: OTHER_SESSION_ID, environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b',
+  }])
+
+  const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
+  await editor.fill('/agent')
+  await editor.press('Enter')
+  await pane.getByRole('button', { name: 'Session Agent' }).click()
+  await expect(page.getByRole('option', { name: /^B shared Agent ·/ })).toBeVisible()
+  // Keep the picker open so only the space event can refresh the choices.
+  mock.renameOtherAgent()
+  await expect(page.getByRole('option', { name: /^B shared Agent refreshed ·/ })).toBeVisible()
+  await expect(page.getByRole('option', { name: /^B shared Agent ·/ })).toHaveCount(0)
+  expect(mock.unhandledApiRequests).toEqual([])
+})
+
+test('Status opens a local root in place and a pending source in a fresh destination pane', async ({ page, context }) => {
+  const mock = await mockChatSpace(context, { crossSpace: true })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await page.getByRole('tab', { name: 'Status' }).click()
+  await page.getByRole('button', { name: /A root/ }).click()
+  await expect(page).toHaveURL(new RegExp(`/spaces/${SPACE_ID}$`))
+  await expect(page.locator('[data-pane-header][aria-label="Main"]')).toBeVisible()
+  // B has not been visited; restoring a saved pane cannot mask a broken pending deep link.
+  await page.getByRole('button', { name: 'Space B directory title', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/spaces/${OTHER_SPACE_ID}$`))
+  await expect(page.locator('[data-pane-header][aria-label="B main"]')).toBeVisible()
+  expect(mock.unhandledApiRequests).toEqual([])
+})
+
+test('Status navigation cannot consume a stale cross-space target after access is revoked', async ({ page, context }) => {
+  const mock = await mockChatSpace(context, { crossSpace: true })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await page.getByRole('tab', { name: 'Status' }).click()
+  const staleRow = page.getByRole('button', { name: /B running root/ })
+  await expect(staleRow).toBeVisible()
+  mock.denyOtherSpace()
+  await staleRow.click()
+  await expect(page.getByRole('dialog', { name: 'You no longer have access to this space.' })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/spaces/${SPACE_ID}$`))
+  await expect(page.locator('.chat-space-thread-view')).toHaveCount(0)
+  expect(mock.threadSubscriptions).not.toContain(OTHER_THREAD_ID)
+  expect(mock.unhandledApiRequests).toEqual([])
+})
 
 // A session row expands the directory; a branch row opens the corresponding Thread.
 async function openMainBranch(page: Page) {

@@ -16,6 +16,7 @@ import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjec
 import {
   useAgentThreadController,
 } from '@/features/thread/runtime/controllers/useAgentThreadController'
+import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { request } from '@/shared/api/client'
 import { agentService } from '@/shared/api/agent-service'
 import { harnessService, type HarnessThreadTurnRequest } from '@/shared/api/harness-service'
@@ -75,7 +76,7 @@ export function useBoundBranchPanel({
   projection,
   spaceId,
 }: {
-  spaceId?: string
+  spaceId: string
   threadId?: string
   initialParts?: ComposerPart[]
   projection: ThreadProjection
@@ -95,9 +96,9 @@ export function useBoundBranchPanel({
   })
   const { t } = useI18n()
   const sharedAgents = useQuery({
-    queryKey: ['thread-shared-agents', user?.id, spaceId],
-    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId: spaceId! } }, { signal }),
-    enabled: user != null && spaceId != null,
+    queryKey: chatSpaceKeys.agents(spaceId),
+    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId } }, { signal }),
+    enabled: user != null,
   })
   const agents = useMemo(() => {
     const own = (agentIdentities.data ?? []).filter(({ archived }) => !archived)

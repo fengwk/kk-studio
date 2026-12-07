@@ -1,6 +1,7 @@
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PanelLeftOpen } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import { ApiError, apiErrorDetail, isNotFoundError } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -111,6 +112,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   closeView, wrapPanes, link, openCreateSpace, refreshSpaces, onAccessLost }: ChatSpaceShellProps & { tree: ChatSpaceTreeDTO; realtime: ReturnType<typeof useChatSpaceRealtime> }) {
   const { t } = useI18n()
   const query = useQueryClient()
+  const navigate = useNavigate()
   const events = useApplicationEvents()
   const roots = useMemo(() => adaptChatSpaceTree(tree, t('chatSpace.session')), [t, tree])
   const index = useMemo(() => indexRows(roots), [roots])
@@ -280,6 +282,16 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
       syncSelectionToResource(target.canvasId)
     }
   }
+  function openStatusThread(spaceId: string, threadId: string) {
+    if (spaceId !== space.id) {
+      const search = new URLSearchParams({ thread: threadId })
+      void navigate({ pathname: `/spaces/${encodeURIComponent(spaceId)}`, search: search.toString() })
+    } else if (index.get(threadId)?.kind === 'thread') {
+      open({ kind: 'thread', threadId })
+    } else {
+      report(t('chatSpace.unavailable'))
+    }
+  }
   function openRow(row: TreeRow, anchor: HTMLElement) {
     if (row.kind === 'canvas') open({ kind: 'canvas', canvasId: row.id }, anchor)
     if (row.kind === 'thread') open({ kind: 'thread', threadId: row.id }, anchor)
@@ -336,7 +348,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
             return result.id
           }}
           rename={async (row, name) => { await write<unknown>(() => renameTreeRow(space.id, row, name, tree.treeVersion)) }} remove={remove} move={move} />,
-        status: <StatusPanel onOpenThread={(threadId) => open({ kind: 'thread', threadId })} />,
+        status: <StatusPanel spaces={spaces} onOpenThread={openStatusThread} />,
         environments: <SpaceEnvironments spaceId={space.id} userId={userId} open={Environments ? open : undefined} />,
       }}
       schedules={<SchedulesPanel key={space.id} spaceId={space.id} userId={userId} tree={tree} />}

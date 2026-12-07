@@ -41,9 +41,7 @@
 }
 
 .chat-space-status-thread {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-3);
+  display: grid;
   min-width: 0;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
@@ -58,16 +56,22 @@
   background: var(--surface-hover);
 }
 
-.chat-space-status-thread span {
+.chat-space-status-thread span,
+.chat-space-status-source span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.chat-space-status-thread-space,
 .chat-space-status-thread time {
-  flex: none;
   color: var(--fg-muted);
   font-size: var(--font-size-xs);
+}
+
+.chat-space-status-source {
+  max-width: 100%;
+  margin-block-end: var(--space-2);
 }
 
 .chat-space-status-more {

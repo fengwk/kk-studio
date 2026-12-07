@@ -121,9 +121,9 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
         await route.fulfill({ status: 503, contentType: 'application/problem+json', json: { status: 503, detail: 'Status unavailable' } })
       } else {
         await route.fulfill({ json: [
-          { threadId: 'f5000000-0000-4000-8000-000000000001', sessionId: SESSION_ID, name: 'Running analysis', headEntryId: 'f6000000-0000-4000-8000-000000000001', status: 'RUNNING', currentActorId: null, version: '1', updatedAt: 1767225600000 },
-          { threadId: 'f5000000-0000-4000-8000-000000000002', sessionId: SESSION_ID, name: 'Failed run', headEntryId: 'f6000000-0000-4000-8000-000000000002', status: 'FAILED', currentActorId: null, version: '1', updatedAt: 1767222000000 },
-          { threadId: 'f5000000-0000-4000-8000-000000000003', sessionId: SESSION_ID, name: 'Completed run', headEntryId: 'f6000000-0000-4000-8000-000000000003', status: 'COMPLETED', currentActorId: null, version: '1', updatedAt: 1767218400000 },
+          { threadId: 'f5000000-0000-4000-8000-000000000001', sessionId: SESSION_ID, name: 'Running analysis', headEntryId: 'f6000000-0000-4000-8000-000000000001', status: 'RUNNING', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, version: '1', updatedAt: 1767225600000 },
+          { threadId: 'f5000000-0000-4000-8000-000000000002', sessionId: SESSION_ID, name: 'Failed run', headEntryId: 'f6000000-0000-4000-8000-000000000002', status: 'FAILED', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, version: '1', updatedAt: 1767222000000 },
+          { threadId: 'f5000000-0000-4000-8000-000000000003', sessionId: SESSION_ID, name: 'Completed run', headEntryId: 'f6000000-0000-4000-8000-000000000003', status: 'COMPLETED', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, version: '1', updatedAt: 1767218400000 },
         ] })
       }
       return
@@ -370,7 +370,7 @@ test('invites a member, shares an environment, and enforces member permissions a
     const sharedEnvironment = memberPage.getByText(OWNER_ENVIRONMENT, { exact: true })
     await expect(sharedEnvironment).toBeVisible()
     await expect(memberPage.getByText('Shared', { exact: true })).toBeVisible()
-    await expect(sharedEnvironment.locator('..').getByText('Online', { exact: true })).toBeVisible()
+    await expect(sharedEnvironment.locator('..').getByText('Ready', { exact: true })).toBeVisible()
     await expect(memberPage.getByRole('button', { name: `Actions for ${OWNER_ENVIRONMENT}` })).toHaveCount(0)
 
     const shareAgentPicker = memberPage.getByRole('dialog', { name: 'Share my Agent' })
