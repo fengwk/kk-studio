@@ -74,9 +74,9 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     IdeCommandTransport transport = mock(IdeCommandTransport.class);
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(DAEMON));
     IdeViewSnapshotStore snapshots = new IdeViewSnapshotStore(environmentId -> Optional.of(DAEMON));
-    snapshots.accept(DAEMON, 1L, List.of(view(VIEW_A), view(VIEW_B)));
     createEnvironment(ENV.value(), first.userId());
     UUID spaceId = spaces.create(first.userId(), "IDE sharing").id();
+    snapshots.accept(DAEMON, 1L, List.of(view(VIEW_A, null), view(VIEW_B, spaceId)));
     spaces.putMember(first.userId(), spaceId, second.userId(), Role.MEMBER);
     shares.share(first.userId(), spaceId, AssetKind.ENVIRONMENT, ENV.value());
     IdeBrowserSessionHandler handler =
@@ -150,7 +150,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     return accounts.authenticate(token).orElseThrow();
   }
 
-  private static IdeViewSnapshotStore.View view(UUID viewId) {
+  private static IdeViewSnapshotStore.View view(UUID viewId, UUID spaceId) {
     return new IdeViewSnapshotStore.View(
         viewId,
         UUID.randomUUID(),
@@ -163,7 +163,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
         IdeViewState.OPEN,
         false,
         false,
-        null);
+        spaceId);
   }
 
   private static String bootstrap(
