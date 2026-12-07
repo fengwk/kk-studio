@@ -20,6 +20,8 @@ export const chatSpaceCatalog = {
   'chatSpace.archiveSpace': { 'en-US': 'Archive space', 'zh-CN': '归档空间' },
   'chatSpace.restoreSpace': { 'en-US': 'Restore space', 'zh-CN': '恢复空间' },
   'chatSpace.archivePrompt': { 'en-US': 'The space moves to Archived.', 'zh-CN': '空间将移至归档列表。' },
+  'chatSpace.archiveActiveSchedules': { 'en-US': 'These scheduled tasks stay enabled:', 'zh-CN': '以下定时任务仍会保持启用：' },
+  'chatSpace.archiveNoActiveSchedules': { 'en-US': 'No scheduled tasks are enabled.', 'zh-CN': '没有已启用的定时任务。' },
   'chatSpace.spaceArchived': { 'en-US': 'This space was archived.', 'zh-CN': '此空间已归档。' },
   'chatSpace.accessLost': { 'en-US': 'You no longer have access to this space.', 'zh-CN': '你已无法访问此空间。' },
   'chatSpace.members': { 'en-US': 'Space members', 'zh-CN': '空间成员' },

@@ -16,12 +16,11 @@ import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { chatSpaceKeys } from './queries'
 import { isAbsoluteSessionCwd } from './session-creation'
-import { listChatSpaceAgents, listChatSpaceEnvironments, listChatSpaceMembers } from './chat-space-api'
+import { listChatSpaceAgents, listChatSpaceEnvironments, listChatSpaceMembers, listChatSpaceSchedules } from './chat-space-api'
 
 type Target = ChatSpaceScheduleTargetDTO
 type Schedule = ChatSpaceScheduleDTO
 type Draft = ChatSpaceScheduleDraftDTO
-const scheduleKey = (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'schedules']
 const weekdays = [
   ['MONDAY', 'chatSpace.scheduleWeekdayMonday'], ['TUESDAY', 'chatSpace.scheduleWeekdayTuesday'],
   ['WEDNESDAY', 'chatSpace.scheduleWeekdayWednesday'], ['THURSDAY', 'chatSpace.scheduleWeekdayThursday'],
@@ -47,8 +46,8 @@ export function SchedulesPanel({ spaceId, userId, tree }: { spaceId: string; use
   const [draft, setDraft] = useState<Draft>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const schedules = useQuery({ queryKey: scheduleKey(spaceId), enabled: open, queryFn: async ({ signal }) =>
-    request('GET /api/chat-spaces/{spaceId}/schedules', { path: { spaceId } }, { signal }) })
+  const schedules = useQuery({ queryKey: chatSpaceKeys.schedules(spaceId), enabled: open,
+    queryFn: ({ signal }) => listChatSpaceSchedules(spaceId, signal) })
   const members = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'members'], enabled: open, queryFn: ({ signal }) => listChatSpaceMembers(spaceId, signal) })
   const environments = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'environments'], enabled: Boolean(draft), queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal) })
   const sharedAgents = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'agents'], enabled: Boolean(draft), queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal) })
@@ -74,7 +73,7 @@ export function SchedulesPanel({ spaceId, userId, tree }: { spaceId: string; use
     setDraft({ title: '', message: '', enabled: true, trigger: repeatTrigger('DAILY'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', agentId: '', target: { type: 'NEW_SESSION', environmentId: '', cwd: '/' } })
   }
   const beginEdit = (item: Schedule) => { setEditing(item); setError(''); setDraft({ title: item.title, message: item.message, enabled: item.enabled, trigger: item.trigger, timeZone: item.timeZone, agentId: item.agentId, target: item.target }) }
-  async function refresh() { await client.invalidateQueries({ queryKey: scheduleKey(spaceId) }) }
+  async function refresh() { await client.invalidateQueries({ queryKey: chatSpaceKeys.schedules(spaceId) }) }
   async function showRequestError(failure: unknown, isEditing = false) {
     if (isConflictError(failure)) {
       const staleMessageKey = isEditing ? 'chatSpace.scheduleStaleEdit' : 'chatSpace.scheduleStaleVersion'
@@ -127,7 +126,7 @@ export function SchedulesPanel({ spaceId, userId, tree }: { spaceId: string; use
     setBusy(true); setError('')
     try {
       await request('POST /api/chat-spaces/{spaceId}/schedules/{id}/runs', { path: { spaceId, id: item.id } }, { idempotencyKey: createUuid() })
-      await client.invalidateQueries({ queryKey: [...scheduleKey(spaceId), item.id, 'runs'] })
+      await client.invalidateQueries({ queryKey: [...chatSpaceKeys.schedules(spaceId), item.id, 'runs'] })
     } catch (failure) { await showRequestError(failure) } finally { setBusy(false) }
   }
 
@@ -206,7 +205,7 @@ function ScheduleRow({ item, isCreator, isSpaceOwner, busy, onEdit, onToggle, on
   const { t } = useI18n()
   const [showHistory, setShowHistory] = useState(false)
   const runs = useInfiniteQuery({
-    queryKey: [...scheduleKey(spaceId), item.id, 'runs'], enabled: showHistory, initialPageParam: undefined as string | undefined,
+    queryKey: [...chatSpaceKeys.schedules(spaceId), item.id, 'runs'], enabled: showHistory, initialPageParam: undefined as string | undefined,
     queryFn: ({ signal, pageParam }) => request('GET /api/chat-spaces/{spaceId}/schedules/{id}/runs', {
       path: { spaceId, id: item.id }, query: pageParam ? { before: pageParam } : {},
     }, { signal }), getNextPageParam: page => page.olderCursor ?? undefined,
