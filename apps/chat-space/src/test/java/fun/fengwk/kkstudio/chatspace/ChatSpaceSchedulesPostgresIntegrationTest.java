@@ -94,6 +94,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
@@ -162,6 +163,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         ChatSpaceDirectoryInputs.class,
         ChatSpaceAccess.class,
         HarnessPlacementQuery.class,
+        HarnessRevocationQuery.class,
         HarnessTurnAuthorization.class,
         CanvasDocuments.class,
         CanvasDocumentJdbcStore.class,

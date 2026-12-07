@@ -33,6 +33,7 @@ import java.util.UUID;
 class H3PromptWorkflowTest {
 
   private static final UUID CANVAS = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID SPACE = UUID.fromString("00000000-0000-0000-0000-00000000000a");
   private static final UUID NODE = UUID.fromString("00000000-0000-0000-0000-000000000002");
   private static final UUID REQUEST = UUID.fromString("00000000-0000-0000-0000-00000000000b");
   private static final UUID TARGET = UUID.fromString("00000000-0000-0000-0000-000000000063");
@@ -67,6 +68,7 @@ class H3PromptWorkflowTest {
     CanvasFunctionFrozenRun run =
         new CanvasFunctionFrozenRun(
             CANVAS,
+            SPACE,
             NODE,
             "h3",
             REQUEST,

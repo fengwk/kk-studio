@@ -71,7 +71,8 @@ public final class CanvasPluginPromptTaskOriginAccess implements PluginPromptTas
                   actorUserId,
                   frozen.binding().pluginId(),
                   frozen.binding().pluginConfigRevision(),
-                  frozen.binding().pluginConfigFingerprint());
+                  frozen.binding().pluginConfigFingerprint(),
+                  frozen.spaceId());
             })
         .optional()
         .orElseThrow(CanvasPluginPromptTaskOriginAccess::unavailableOrigin);

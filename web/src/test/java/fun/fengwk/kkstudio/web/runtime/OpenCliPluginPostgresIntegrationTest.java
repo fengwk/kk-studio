@@ -365,6 +365,7 @@ class OpenCliPluginPostgresIntegrationTest {
                 var submitted =
                     new CanvasFunctionFrozenRun(
                         initial.canvasId(),
+                        initial.spaceId(),
                         initial.nodeId(),
                         initial.nodeName(),
                         initial.requestId(),
@@ -744,6 +745,7 @@ class OpenCliPluginPostgresIntegrationTest {
                   workStore.claimNext(leaseDuration, UUID.randomUUID()).orElseThrow();
               assertEquals(requestId, resumed.requestId());
               CanvasFunctionFrozenRun frozen = codec.decode(resumed.run().stateJson());
+              assertEquals(SeedanceRecoveryRuntimeConfiguration.SPACE_ID, frozen.spaceId());
               assertEquals(CanvasFunctionSubmitState.SUBMITTED, frozen.submitState());
               assertEquals("SUBMITTED", frozen.stage());
               assertEquals(executionId, frozen.adapterState().get("executionId"));
@@ -1016,6 +1018,7 @@ class OpenCliPluginPostgresIntegrationTest {
     return new CanvasFunctionFrozenRun(
         UUID.randomUUID(),
         UUID.randomUUID(),
+        UUID.randomUUID(),
         "output",
         UUID.randomUUID(),
         new CanvasFunctionBinding(definition),
@@ -1034,6 +1037,8 @@ class OpenCliPluginPostgresIntegrationTest {
   @EnableTransactionManagement
   @Import(CanvasInfraAutoConfiguration.class)
   static class SeedanceRecoveryRuntimeConfiguration {
+    private static final UUID SPACE_ID = UUID.randomUUID();
+
     @Bean
     ContextSnapshotFactory contextSnapshotFactory() {
       return ContextSnapshotFactory.builder()
@@ -1045,8 +1050,10 @@ class OpenCliPluginPostgresIntegrationTest {
     @Bean
     ChatSpaceAccess chatSpaceAccess() {
       ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+      Placement placement = new Placement(SPACE_ID, null, null);
       when(access.visiblePlacement(eq(OWNER_USER_ID), any(), any()))
-          .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
+          .thenReturn(Optional.of(placement));
+      when(access.lockVisiblePlacement(eq(OWNER_USER_ID), any(), any())).thenReturn(placement);
       return access;
     }
 

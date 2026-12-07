@@ -9,6 +9,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginAccess;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
@@ -21,7 +22,10 @@ class PluginPromptTaskOriginResolverTest {
     ObjectProvider<PluginPromptTaskOriginAccess> canvasOrigins = mock(ObjectProvider.class);
     PluginPromptTaskOriginResolver resolver =
         new PluginPromptTaskOriginResolver(
-            mock(JdbcClient.class), mock(StudioUserLock.class), canvasOrigins);
+            mock(JdbcClient.class),
+            mock(StudioUserLock.class),
+            mock(ChatSpaceRelations.class),
+            canvasOrigins);
     PluginPromptTaskOrigin origin =
         new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
 

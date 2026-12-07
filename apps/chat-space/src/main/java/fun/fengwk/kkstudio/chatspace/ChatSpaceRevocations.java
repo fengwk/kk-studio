@@ -5,32 +5,30 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions.RunTarget;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
+import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
-import java.util.ArrayList;
-import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
-import java.util.function.BiPredicate;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Coordinates access revocation under the §5.4 lock order. Changes to qualification, execution and
@@ -46,6 +44,7 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
   private final ChatSpaceDirectoryInputs assets;
   private final DurableWorkStore scheduleWork;
   private final HarnessRuntime harness;
+  private final HarnessRevocationQuery executions;
   private final CanvasFunctionRunTransactions canvasRuns;
   private final NotificationBus notifications;
 
@@ -56,12 +55,14 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
       PlatformTransactionManager transactions,
       NotificationBus notifications,
       HarnessRuntime harness,
+      HarnessRevocationQuery executions,
       CanvasFunctionRunTransactions canvasRuns) {
     this.jdbc = jdbc;
     this.users = users;
     this.assets = assets;
     this.notifications = notifications;
     this.harness = harness;
+    this.executions = executions;
     this.canvasRuns = canvasRuns;
     this.scheduleWork = new DurableWorkStore(SCHEDULE_WORK_TYPE, jdbc, transactions, notifications);
   }
@@ -70,9 +71,9 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
   @Transactional(propagation = Propagation.MANDATORY)
   public void archiveAsset(UUID ownerId, AssetKind kind, UUID assetId, Runnable archiveWrite) {
     users.acquire(ownerId);
-    List<UUID> spaces = discoverArchiveSpaces(ownerId, kind, assetId);
-    lockSpaces(spaces);
-    requireStableScope(spaces, discoverArchiveSpaces(ownerId, kind, assetId));
+    var dependencies = RevokedDependencies.asset(kind == AssetKind.ENVIRONMENT, assetId);
+    List<UUID> spaces =
+        lockScope(dependencies, () -> discoverArchiveSpaces(ownerId, kind, assetId));
 
     // The callback takes the asset row lock and performs the successful archive write only after
     // owner and all affected-space locks are held.
@@ -80,12 +81,7 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     deleteShare(kind, assetId);
 
     List<UUID> schedules = lockArchiveSchedules(kind, assetId);
-    stopTurns(
-        spaces,
-        List.of(),
-        identity -> usesAsset(identity, kind, assetId, ownerId),
-        (identity, fact) ->
-            kind == AssetKind.ENVIRONMENT && usesRemoteEnvironment(fact, List.of(assetId)));
+    stopExecutions(dependencies, spaces);
     suspend(schedules);
     notifications.publish(ACCESS_TOPIC, "archive:" + assetType(kind) + ":" + assetId);
     publishChanged(spaces);
@@ -99,16 +95,12 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
       throw new IllegalArgumentException("removedSubagentIds must not be empty");
     }
     users.acquire(ownerId);
-    List<UUID> spaces = discoverDelegationSpaces(ownerId, parentAgentId);
-    lockSpaces(spaces);
-    requireStableScope(spaces, discoverDelegationSpaces(ownerId, parentAgentId));
+    var dependencies = RevokedDependencies.delegation(ownerId, parentAgentId, removedSubagentIds);
+    List<UUID> spaces =
+        lockScope(dependencies, () -> discoverDelegationSpaces(ownerId, parentAgentId));
 
     T result = updateWrite.get();
-    stopTurns(
-        spaces,
-        identity ->
-            dependsOnDelegation(
-                identity.authorizationSource(), ownerId, parentAgentId, removedSubagentIds));
+    stopExecutions(dependencies, spaces);
     notifications.publish(ACCESS_TOPIC, "agent-delegation:" + parentAgentId);
     publishChanged(spaces);
     return result;
@@ -120,8 +112,9 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     users.acquire(userId);
     List<UUID> environments = assets.ownedEnvironments(userId);
     List<UUID> agents = assets.ownedAgents(userId);
-    List<UUID> spaces = discoverAccountSpaces(userId, environments, agents);
-    lockSpaces(spaces);
+    var dependencies = RevokedDependencies.account(userId, environments);
+    List<UUID> spaces =
+        lockScope(dependencies, () -> discoverAccountSpaces(userId, environments, agents));
     List<UUID> currentEnvironments = assets.ownedEnvironments(userId);
     List<UUID> currentAgents = assets.ownedAgents(userId);
     requireStableScope(spaces, discoverAccountSpaces(userId, currentEnvironments, currentAgents));
@@ -131,18 +124,7 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
 
     List<UUID> schedules = lockAccountSchedules(userId, environments, agents);
     disableWrite.run();
-    var stoppedCanvas = stopCanvasRuns(userId, spaces);
-    stopTurns(
-        spaces,
-        stoppedCanvas,
-        identity ->
-            identity.actorId().equals(userId)
-                || identity.agent().ownerId().equals(userId)
-                || (identity.placement() != null
-                    && currentEnvironments.contains(identity.placement().environmentId())),
-        (identity, fact) -> usesRemoteEnvironment(fact, currentEnvironments));
-    canvasRuns.deleteRevokedWork(
-        stoppedCanvas.stream().map(PluginPromptTaskOrigin::nodeId).toList());
+    stopExecutions(dependencies, spaces);
     suspend(schedules);
     notifications.publish(ACCESS_TOPIC, "disabled:" + userId);
     publishChanged(spaces);
@@ -176,21 +158,9 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
       query = query.param("agents", agents);
     }
     List<UUID> schedules = query.query(UUID.class).list();
-    List<UUID> scope = List.of(spaceId);
-    var stoppedCanvas = stopCanvasRuns(memberId, scope);
-    stopTurns(
-        scope,
-        stoppedCanvas,
-        identity ->
-            identity.actorId().equals(memberId)
-                || HarnessTurnAuthorization.dependsOnShare(
-                    identity, spaceId, AssetKind.AGENT, memberId, agents)
-                || HarnessTurnAuthorization.dependsOnShare(
-                    identity, spaceId, AssetKind.ENVIRONMENT, memberId, environments),
-        (identity, fact) ->
-            !identity.actorId().equals(memberId) && usesRemoteEnvironment(fact, environments));
-    canvasRuns.deleteRevokedWork(
-        stoppedCanvas.stream().map(PluginPromptTaskOrigin::nodeId).toList());
+    stopExecutions(
+        RevokedDependencies.space(spaceId, memberId, memberId, agents, environments),
+        List.of(spaceId));
     suspend(schedules);
     notifications.publish(ACCESS_TOPIC, spaceId + ":member:" + memberId);
   }
@@ -215,115 +185,51 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
             .param("asset", assetId)
             .query(UUID.class)
             .list();
-    AssetKind kind = environment ? AssetKind.ENVIRONMENT : AssetKind.AGENT;
-    stopTurns(
-        List.of(spaceId),
-        List.of(),
-        identity ->
-            HarnessTurnAuthorization.dependsOnShare(
-                identity, spaceId, kind, ownerId, List.of(assetId)),
-        (identity, fact) ->
-            environment
-                && !identity.actorId().equals(ownerId)
-                && usesRemoteEnvironment(fact, List.of(assetId)));
+    stopExecutions(
+        RevokedDependencies.space(
+            spaceId,
+            null,
+            ownerId,
+            environment ? List.of() : List.of(assetId),
+            environment ? List.of(assetId) : List.of()),
+        List.of(spaceId));
     suspend(schedules);
     notifications.publish(
         ACCESS_TOPIC, spaceId + (environment ? ":environment:" : ":agent:") + assetId);
   }
 
-  private List<PluginPromptTaskOrigin> stopCanvasRuns(UUID actor, List<UUID> spaces) {
-    if (spaces.isEmpty()) {
-      return List.of();
+  private List<UUID> lockScope(RevokedDependencies dependencies, Supplier<List<UUID>> affected) {
+    var spaces =
+        Stream.concat(affected.get().stream(), executions.select(dependencies).spaces().stream())
+            .distinct()
+            .sorted(Comparator.comparing(UUID::toString))
+            .toList();
+    lockSpaces(spaces);
+    requireStableScope(spaces, affected.get());
+    return spaces;
+  }
+
+  private void stopExecutions(RevokedDependencies dependencies, List<UUID> lockedSpaces) {
+    Selection selection = executions.select(dependencies);
+    requireStableScope(lockedSpaces, List.copyOf(selection.spaces()));
+    var direct =
+        dependencies.actor() == null
+            ? List.<RunTarget>of()
+            : canvasRuns.findRevokedRuns(dependencies.actor(), dependencies.space());
+    Map<RunTarget, UUID> derived = new HashMap<>();
+    for (var target : canvasRuns.findRevokedPromptRuns(selection.prompts().keySet())) {
+      derived.put(
+          target,
+          selection.prompts().get(new PluginPromptTaskOrigin(target.nodeId(), target.requestId())));
     }
-    var canvasIds =
-        jdbc.sql(
-                """
-        select canvas_id from chat_space_item
-        where chat_space_id in (:spaces) and canvas_id is not null
-        """)
-            .param("spaces", spaces)
-            .query(UUID.class)
-            .list();
-    return canvasRuns.stopRevokedActorRuns(actor, canvasIds);
-  }
-
-  private void stopTurns(List<UUID> spaces, Predicate<TurnIdentity> revoked) {
-    stopTurns(spaces, List.of(), revoked, (identity, fact) -> false);
-  }
-
-  private void stopTurns(
-      List<UUID> spaces,
-      List<PluginPromptTaskOrigin> promptOrigins,
-      Predicate<TurnIdentity> revoked,
-      BiPredicate<TurnIdentity, ExecutionExitFact> revokedExecution) {
-    if (spaces.isEmpty()) {
-      return;
+    var stopped =
+        canvasRuns.stopRevokedRuns(
+            direct, derived, () -> Set.copyOf(executions.select(dependencies).prompts().values()));
+    if (!selection.roots().isEmpty()) {
+      harness.stopRevokedTurns(
+          selection.roots(), dependencies::matches, dependencies::matchesExecution);
     }
-    List<UUID> sessions =
-        jdbc.sql(
-                """
-        select harness_session_id from chat_space_item
-        where chat_space_id in (:spaces) and harness_session_id is not null
-        """)
-            .param("spaces", spaces)
-            .query(UUID.class)
-            .list();
-    // Prompt roots have no ChatSpace placement. Include them before the kernel locks any tree.
-    var roots = new ArrayList<>(harness.findExecutionRoots(sessions));
-    promptOrigins.stream().map(PluginPromptTaskService::taskId).forEach(roots::add);
-    harness.stopRevokedTurns(roots, revoked, revokedExecution);
-  }
-
-  private static boolean usesRemoteEnvironment(ExecutionExitFact fact, Collection<UUID> ids) {
-    return fact.kind() == ExecutionExitKind.REMOTE && ids.contains(fact.environmentId().value());
-  }
-
-  private static boolean usesAsset(
-      TurnIdentity identity, AssetKind kind, UUID assetId, UUID ownerId) {
-    return switch (kind) {
-      case AGENT -> identity.agent().agentId().equals(assetId)
-          || delegatesThroughAgent(identity.authorizationSource(), ownerId, assetId);
-      case ENVIRONMENT -> identity.placement() != null
-          && identity.placement().environmentId().equals(assetId);
-    };
-  }
-
-  static boolean dependsOnDelegation(
-      String authorizationSource,
-      UUID ownerId,
-      UUID parentAgentId,
-      Collection<UUID> removedSubagentIds) {
-    for (JsonNode edge : delegations(authorizationSource)) {
-      if (ownerId.toString().equals(edge.path("ownerId").asText())
-          && parentAgentId.toString().equals(edge.path("parentAgentId").asText())
-          && removedSubagentIds.contains(UUID.fromString(edge.path("subagentId").asText()))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  static boolean delegatesThroughAgent(String authorizationSource, UUID ownerId, UUID agentId) {
-    for (JsonNode edge : delegations(authorizationSource)) {
-      if (ownerId.toString().equals(edge.path("ownerId").asText())
-          && (agentId.toString().equals(edge.path("parentAgentId").asText())
-              || agentId.toString().equals(edge.path("subagentId").asText()))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private static JsonNode delegations(String authorizationSource) {
-    JsonNode source = HarnessJson.STRICT.readTree(authorizationSource);
-    JsonNode edges = source.get("delegations");
-    if (edges == null) {
-      return HarnessJson.STRICT.createArrayNode();
-    }
-    if (!edges.isArray()) {
-      throw new IllegalStateException("frozen delegation authorization must contain an array");
-    }
-    return edges;
+    canvasRuns.deleteRevokedWork(stopped);
   }
 
   private List<UUID> discoverArchiveSpaces(UUID ownerId, AssetKind kind, UUID assetId) {

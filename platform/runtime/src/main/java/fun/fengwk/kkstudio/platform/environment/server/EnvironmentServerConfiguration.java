@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -18,6 +19,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentUpdateListener;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRevocation;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
@@ -25,6 +27,8 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -65,6 +69,7 @@ public class EnvironmentServerConfiguration {
   public EnvironmentDaemonServer environmentDaemonServer(
       EnvironmentRegistry environmentRegistry,
       NotificationBus bus,
+      JdbcClient jdbcClient,
       EnvironmentConfigSource environmentConfigSource,
       EnvironmentSessionListener environmentSessionListener,
       ObjectProvider<EnvironmentUpdateListener> updateListenerProvider,
@@ -95,7 +100,24 @@ public class EnvironmentServerConfiguration {
         EnvironmentChangeNotifier.ARCHIVED_TOPIC,
         payload -> server.environmentArchived(EnvironmentId.parse(payload)),
         server::resyncEnvironmentConfigs);
+    bus.subscribe(
+        EnvironmentOwnerRevocation.OWNER_DISABLED_TOPIC,
+        payload ->
+            server.revokeInvalidRoutes(
+                environmentIdsForOwner(jdbcClient, UUID.fromString(payload))),
+        server::resyncInvalidRoutes);
     return server;
+  }
+
+  private static List<EnvironmentId> environmentIdsForOwner(JdbcClient jdbcClient, UUID ownerId) {
+    return jdbcClient
+        .sql("select id from environment where owner_user_id = :ownerId")
+        .param("ownerId", ownerId)
+        .query(UUID.class)
+        .list()
+        .stream()
+        .map(EnvironmentId::of)
+        .toList();
   }
 
   private static EnvironmentServerSettings toSettings(SystemSettings settings) {

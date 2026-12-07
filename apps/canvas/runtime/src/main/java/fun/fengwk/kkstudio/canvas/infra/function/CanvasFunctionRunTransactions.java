@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.canvas.infra.function;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -24,7 +25,6 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 import fun.fengwk.kkstudio.canvas.infra.platform.PlatformCanvasFunctionBlobAccess;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunJdbcStore.RevokedRunTarget;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceLifecycle;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResourcePinRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
@@ -41,6 +41,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -49,6 +50,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Canvas Function 状态机的短事务边界。
@@ -140,7 +142,8 @@ public class CanvasFunctionRunTransactions {
     Objects.requireNonNull(expectedVersion, "expectedVersion");
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
     UUID actorUserId = Objects.requireNonNull(principal.userId(), "actorUserId");
-    chatSpaceAccess.lockVisiblePlacement(actorUserId, ItemKind.CANVAS, canvasId);
+    UUID spaceId =
+        chatSpaceAccess.lockVisiblePlacement(actorUserId, ItemKind.CANVAS, canvasId).spaceId();
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
     NodeRecord node =
         canvasStore
@@ -165,7 +168,7 @@ public class CanvasFunctionRunTransactions {
           "another requestId is already active or awaiting verification for this node");
     }
     CanvasFunctionFrozenRun frozen =
-        freeze(canvasId, node, validatedRequestId, expectedVersion, actorUserId);
+        freeze(canvasId, spaceId, node, validatedRequestId, expectedVersion, actorUserId);
     CanvasFunctionRun ready = readyRun(nodeId, validatedRequestId, actorUserId, frozen);
     if (existing != null) {
       resourceLifecycle.releaseRunPins(canvasId, nodeId, existing.requestId());
@@ -190,6 +193,7 @@ public class CanvasFunctionRunTransactions {
    */
   private CanvasFunctionFrozenRun freeze(
       UUID canvasId,
+      UUID spaceId,
       NodeRecord node,
       UUID validatedRequestId,
       CanvasFunctionVersion expectedVersion,
@@ -215,6 +219,7 @@ public class CanvasFunctionRunTransactions {
     CanvasFunctionFrozenRun frozen =
         new CanvasFunctionFrozenRun(
             canvasId,
+            spaceId,
             node.id(),
             node.name(),
             validatedRequestId,
@@ -579,26 +584,47 @@ public class CanvasFunctionRunTransactions {
     }
   }
 
+  /** Stable Canvas request identity shared by batch discovery, stop-intent and Work cleanup. */
+  public record RunTarget(UUID canvasId, UUID nodeId, UUID requestId) {}
+
+  /** Find actor runs, optionally restricted by the space frozen when each run was accepted. */
+  @Transactional(readOnly = true)
+  public List<RunTarget> findRevokedRuns(UUID actorId, @Nullable UUID spaceId) {
+    return runRepository.findRevokedRuns(actorId, spaceId).stream()
+        .map(target -> new RunTarget(target.canvasId(), target.nodeId(), target.requestId()))
+        .toList();
+  }
+
+  /** Find active Canvas requests matching exact persisted plugin prompt origins in one batch. */
+  @Transactional(readOnly = true)
+  public List<RunTarget> findRevokedPromptRuns(Collection<PluginPromptTaskOrigin> origins) {
+    return runRepository.findRevokedPromptRuns(origins).stream()
+        .map(target -> new RunTarget(target.canvasId(), target.nodeId(), target.requestId()))
+        .toList();
+  }
+
   /**
-   * Stop all actor runs in the supplied canvases before broader Harness revocation work. Lock order
-   * is every affected document (sorted), then every node, then every Run. The caller stops the
-   * returned prompt origins together with other revoked Harness trees in this transaction, then
-   * deletes Canvas Work.
+   * Lock both direct and prompt-derived Canvas targets in document → node → Run order, then
+   * revalidate exact request/status and prompt roots before writing the Run stop intents.
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public List<PluginPromptTaskOrigin> stopRevokedActorRuns(UUID actorId, List<UUID> canvasIds) {
-    if (canvasIds.isEmpty()) {
-      return List.of();
-    }
+  public List<RunTarget> stopRevokedRuns(
+      Collection<RunTarget> directTargets,
+      Map<RunTarget, UUID> derivedTargets,
+      Supplier<Set<UUID>> stillRevokedPromptRoots) {
+    Objects.requireNonNull(directTargets, "directTargets");
+    Objects.requireNonNull(derivedTargets, "derivedTargets");
+    Objects.requireNonNull(stillRevokedPromptRoots, "stillRevokedPromptRoots");
 
-    List<RevokedRunTarget> candidates = runRepository.findRevokedActorTargets(actorId, canvasIds);
+    Set<RunTarget> candidates = new HashSet<>(directTargets);
+    candidates.addAll(derivedTargets.keySet());
     if (candidates.isEmpty()) {
       return List.of();
     }
 
     Map<UUID, CanvasDocument> documents = new HashMap<>();
     candidates.stream()
-        .map(RevokedRunTarget::canvasId)
+        .map(RunTarget::canvasId)
         .distinct()
         .sorted(Comparator.comparing(UUID::toString))
         .forEach(
@@ -607,31 +633,46 @@ public class CanvasFunctionRunTransactions {
                     .lockDocument(canvasId)
                     .ifPresent(document -> documents.put(canvasId, document)));
 
-    List<RevokedRunTarget> lockedTargets = new ArrayList<>();
-    candidates.stream()
-        .filter(target -> documents.containsKey(target.canvasId()))
-        .sorted(Comparator.comparing(target -> target.nodeId().toString()))
-        .forEach(
-            target -> {
-              if (canvasStore.lockNode(target.canvasId(), target.nodeId()).isPresent()) {
-                lockedTargets.add(target);
-              }
-            });
+    List<RunTarget> lockedTargets =
+        candidates.stream()
+            .filter(target -> documents.containsKey(target.canvasId()))
+            .sorted(Comparator.comparing(RunTarget::canvasId).thenComparing(RunTarget::nodeId))
+            .filter(target -> canvasStore.lockNode(target.canvasId(), target.nodeId()).isPresent())
+            .toList();
 
-    List<PluginPromptTaskOrigin> stopped = new ArrayList<>();
-    Set<UUID> changedCanvases = new HashSet<>();
-    for (RevokedRunTarget target : lockedTargets) {
+    Map<RunTarget, CanvasFunctionRun> activeRuns = new HashMap<>();
+    for (RunTarget target : lockedTargets) {
       CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(target.nodeId()).orElse(null);
-      if (current == null
-          || !actorId.equals(current.actorUserId())
-          || (current.status() != CanvasFunctionRunStatus.READY
-              && current.status() != CanvasFunctionRunStatus.RUNNING
-              && current.status() != CanvasFunctionRunStatus.UNKNOWN)) {
+      if (current != null
+          && target.requestId().equals(current.requestId())
+          && (current.status() == CanvasFunctionRunStatus.READY
+              || current.status() == CanvasFunctionRunStatus.RUNNING
+              || current.status() == CanvasFunctionRunStatus.UNKNOWN)) {
+        activeRuns.put(target, current);
+      }
+    }
+
+    Set<UUID> survivingPromptRoots = Set.of();
+    boolean hasActiveDerivedTargets =
+        activeRuns.keySet().stream().anyMatch(derivedTargets::containsKey);
+    if (hasActiveDerivedTargets) {
+      survivingPromptRoots = Objects.requireNonNull(stillRevokedPromptRoots.get(), "prompt roots");
+    }
+
+    List<RunTarget> stopped = new ArrayList<>();
+    Set<UUID> changedCanvases = new HashSet<>();
+    for (RunTarget target : lockedTargets) {
+      CanvasFunctionRun current = activeRuns.get(target);
+      if (current == null) {
+        continue;
+      }
+      if (!directTargets.contains(target)
+          && !survivingPromptRoots.contains(derivedTargets.get(target))) {
         continue;
       }
       if (current.status() == CanvasFunctionRunStatus.UNKNOWN
           && ACTOR_REVOKED.equals(current.error())) {
-        stopped.add(new PluginPromptTaskOrigin(current.nodeId(), current.requestId()));
+        stopped.add(target);
         continue;
       }
 
@@ -649,21 +690,21 @@ public class CanvasFunctionRunTransactions {
         resourceLifecycle.releaseRunPins(target.canvasId(), current.nodeId(), current.requestId());
         resourceLifecycle.discardUnownedTargets(target.canvasId(), frozen.outputResourceIds());
       }
-      stopped.add(new PluginPromptTaskOrigin(current.nodeId(), current.requestId()));
+      stopped.add(target);
       changedCanvases.add(target.canvasId());
     }
 
     changedCanvases.stream()
-        .sorted()
+        .sorted(Comparator.comparing(UUID::toString))
         .forEach(canvasId -> persistence.bumpVersion(documents.get(canvasId)));
     return List.copyOf(stopped);
   }
 
   /** Delete revoked runs' queue rows only after the caller has completed Harness revocation. */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void deleteRevokedWork(List<UUID> nodeIds) {
-    for (UUID nodeId : nodeIds) {
-      runRepository.deleteWork(nodeId);
+  public void deleteRevokedWork(Collection<RunTarget> targets) {
+    for (RunTarget target : targets) {
+      runRepository.deleteWork(target.nodeId());
     }
   }
 

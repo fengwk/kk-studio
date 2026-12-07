@@ -14,7 +14,8 @@ public final class MuxException extends IOException {
       UNAUTHORIZED = 7,
       UNSUPPORTED_STREAM_TYPE = 8,
       TOO_MANY_STREAMS = 9,
-      TIMEOUT = 10;
+      TIMEOUT = 10,
+      UNAVAILABLE = 11;
 
   private final int code;
 

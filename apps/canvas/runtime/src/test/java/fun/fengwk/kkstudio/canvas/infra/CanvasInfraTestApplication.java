@@ -61,6 +61,9 @@ public class CanvasInfraTestApplication {
     ChatSpaceAccess access = mock(ChatSpaceAccess.class);
     when(access.visiblePlacement(any(), any(), any()))
         .thenReturn(Optional.of(new ChatSpaceRelations.Placement(UUID.randomUUID(), null, null)));
+    when(access.lockVisiblePlacement(any(), any(), any()))
+        .thenAnswer(
+            invocation -> new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null));
     return access;
   }
 

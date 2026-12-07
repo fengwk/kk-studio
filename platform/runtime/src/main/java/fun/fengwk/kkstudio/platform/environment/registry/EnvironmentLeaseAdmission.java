@@ -4,6 +4,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
@@ -29,10 +30,11 @@ final class EnvironmentLeaseAdmission {
   private static final String TRY_ACQUIRE_SQL =
       """
       with locked_env as materialized (
-          select id, archived_at is null as active,
-                 registration_token_hash = :tokenHash as token_valid
+          select id, owner_user_id, archived_at is null as active,
+                 coalesce(registration_token_hash = :tokenHash, false) as token_valid
           from environment
           where id = :environmentId
+            and owner_user_id = :ownerId
           for update
       ),
       current_route as materialized (
@@ -60,7 +62,8 @@ final class EnvironmentLeaseAdmission {
               jsonb_build_array(cast(:connectingEvent as jsonb)), clock_timestamp(),
               clock_timestamp() + (:leaseMillis * interval '1 millisecond')
           from locked_env
-          where active = true and token_valid = true and (select matches from route_match)
+          where active = true and token_valid = true and :ownerEnabled = true
+            and (select matches from route_match)
           on conflict (environment_id) do update
           set owner_node_id = excluded.owner_node_id,
               lease_token = excluded.lease_token,
@@ -87,6 +90,7 @@ final class EnvironmentLeaseAdmission {
                 when not exists (select 1 from locked_env) then 'NOT_FOUND'
                 when not (select active from locked_env) then 'ARCHIVED'
                 when not (select token_valid from locked_env) then 'INVALID_TOKEN'
+                when :ownerEnabled = false then 'OWNER_DISABLED'
                 when not (select matches from route_match) then 'STALE_GENERATION'
                 else 'ACTIVE_ROUTE'
              end as result_type
@@ -99,6 +103,7 @@ final class EnvironmentLeaseAdmission {
   private final Clock clock;
   private final TransactionTemplate transactionTemplate;
   private final EnvironmentChangeNotifier notifier;
+  private final StudioUserLock users;
   private final EnvironmentStateCodec stateCodec = new EnvironmentStateCodec();
 
   EnvironmentLeaseAdmission(
@@ -106,12 +111,14 @@ final class EnvironmentLeaseAdmission {
       UUID ownerNodeId,
       Clock clock,
       TransactionTemplate transactionTemplate,
-      EnvironmentChangeNotifier notifier) {
+      EnvironmentChangeNotifier notifier,
+      StudioUserLock users) {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
     this.ownerNodeId = Objects.requireNonNull(ownerNodeId, "ownerNodeId");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.transactionTemplate = Objects.requireNonNull(transactionTemplate, "transactionTemplate");
     this.notifier = Objects.requireNonNull(notifier, "notifier");
+    this.users = Objects.requireNonNull(users, "users");
   }
 
   /** Atomically validates the registration and route snapshot before replacing an expired route. */
@@ -172,11 +179,24 @@ final class EnvironmentLeaseAdmission {
       String connectingEvent) {
     return transactionTemplate.execute(
         status -> {
+          UUID ownerId =
+              jdbcClient
+                  .sql("select owner_user_id from environment where id = :environmentId")
+                  .param("environmentId", environmentId.value())
+                  .query(UUID.class)
+                  .optional()
+                  .orElse(null);
+          if (ownerId == null) {
+            return Optional.of(new AcquireRow(null, null, "NOT_FOUND"));
+          }
+          boolean ownerEnabled = users.shareEnabled(ownerId);
           List<AcquireRow> rows =
               jdbcClient
                   .sql(TRY_ACQUIRE_SQL)
                   .param("tokenHash", RegistrationTokens.hash(registrationToken))
                   .param("environmentId", environmentId.value())
+                  .param("ownerId", ownerId)
+                  .param("ownerEnabled", ownerEnabled)
                   .param("ownerNodeId", ownerNodeId)
                   .param("leaseToken", newLeaseToken)
                   .param("daemonInstanceId", daemonInstanceId)
@@ -217,6 +237,8 @@ final class EnvironmentLeaseAdmission {
           "environment route generation is stale: " + environmentId);
       case "ACTIVE_ROUTE" -> new LeaseBindResult.RetryLater(
           "environment " + environmentId + " is actively held by another connection");
+      case "OWNER_DISABLED" -> new LeaseBindResult.RetryLater(
+          "environment owner is temporarily disabled: " + environmentId);
       default -> new LeaseBindResult.RetryLater(
           "route acquisition failed for environment: " + environmentId);
     };

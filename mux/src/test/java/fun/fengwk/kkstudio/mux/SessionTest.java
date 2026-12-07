@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
@@ -19,6 +20,11 @@ import java.util.concurrent.atomic.AtomicLong;
 
 @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class SessionTest {
+  @Test
+  void unavailableErrorCodeUsesWireValueEleven() {
+    assertEquals(11, UNAVAILABLE);
+  }
+
   @Test
   void streamsUseBothParitiesAndCanSendBeforeAcceptanceAndAfterPeerFin() throws Exception {
     TestCarrier[] pipe = TestCarrier.pair();
@@ -155,6 +161,24 @@ class SessionTest {
       server.awaitAuthentication();
       server.rejectAuthentication();
       assertEquals(UNAUTHORIZED, assertThrows(MuxException.class, client::awaitReady).code());
+    }
+  }
+
+  @Test
+  void unavailableGoAwayCodeIsPreservedDuringNoiseRegistration() throws Exception {
+    PrivateKey serverKey = privateKey();
+    TestCarrier[] pipe = TestCarrier.pair();
+    try (MuxSession server = MuxSession.respondNoise(pipe[0], serverKey);
+        TestCarrier peer = pipe[1]) {
+      NoiseIk.Result keys =
+          NoiseIk.handshake(peer, true, privateKey(), MuxSession.noisePublicKey(serverKey));
+      send(peer, keys, Frame.control(AUTH, 0, EMPTY));
+      server.awaitAuthentication();
+      send(
+          peer,
+          keys,
+          Frame.control(GOAWAY, 0, ByteBuffer.allocate(8).putInt(0).putInt(UNAVAILABLE).array()));
+      assertEquals(UNAVAILABLE, assertThrows(MuxException.class, server::awaitReady).code());
     }
   }
 

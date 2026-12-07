@@ -9,6 +9,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonLeaseStore;
@@ -206,7 +207,8 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       @Qualifier("nodeInstanceId") UUID ownerNodeId,
       Clock clock,
       PlatformTransactionManager transactionManager,
-      EnvironmentChangeNotifier notifier) {
+      EnvironmentChangeNotifier notifier,
+      StudioUserLock users) {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
     this.ownerNodeId = Objects.requireNonNull(ownerNodeId, "ownerNodeId");
     this.clock = Objects.requireNonNull(clock, "clock");
@@ -216,7 +218,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
     this.connectionRows = new EnvironmentConnectionRows(readyMetadataCodec, stateCodec);
     this.leaseAdmission =
         new EnvironmentLeaseAdmission(
-            jdbcClient, ownerNodeId, clock, transactionTemplate, notifier);
+            jdbcClient, ownerNodeId, clock, transactionTemplate, notifier, users);
   }
 
   /**

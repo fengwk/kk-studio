@@ -47,6 +47,7 @@ const (
 	UnsupportedStreamType
 	TooManyStreams
 	Timeout
+	Unavailable
 )
 
 // Error is a protocol error returned by the frame codec.

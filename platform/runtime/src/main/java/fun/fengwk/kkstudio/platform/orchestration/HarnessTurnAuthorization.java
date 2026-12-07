@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -202,29 +201,6 @@ public class HarnessTurnAuthorization {
       source = HarnessJson.STRICT.readTree(source.path("rootAuthorization").asText());
     }
     return HarnessJson.STRICT.treeToValue(source, AuthorizationSource.class).spaceId();
-  }
-
-  /** Matches the exact direct share frozen at admission, not an asset the Actor owns. */
-  public static boolean dependsOnShare(
-      TurnIdentity identity,
-      UUID spaceId,
-      AssetKind kind,
-      UUID ownerId,
-      Collection<UUID> assetIds) {
-    if (assetIds.isEmpty()) {
-      return false;
-    }
-    var delegated = delegatedSource(identity);
-    var source =
-        HarnessJson.STRICT.readValue(
-            delegated == null ? identity.authorizationSource() : delegated.rootAuthorization(),
-            AuthorizationSource.class);
-    Qualification grant = kind == AssetKind.AGENT ? source.agent() : source.environment();
-    return spaceId.equals(source.spaceId())
-        && grant != null
-        && grant.source() == ChatSpaceAccess.Source.SHARED
-        && ownerId.equals(grant.ownerId())
-        && assetIds.contains(grant.asset().id());
   }
 
   private static Qualification qualification(List<Qualification> grants, Asset asset) {
