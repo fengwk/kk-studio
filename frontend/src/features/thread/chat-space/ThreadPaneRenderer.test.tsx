@@ -416,7 +416,7 @@ describe('ThreadPaneRenderer', () => {
     expect(option).toBeEnabled()
     await user.click(option)
 
-    await waitFor(() => expect(compactSpy).toHaveBeenCalledWith(THREAD, { expectedHeadEntryId: ROOT_ENTRY }))
+    await waitFor(() => expect(compactSpy).toHaveBeenCalledWith(THREAD, { expectedHeadEntryId: MESSAGE_ENTRY }))
     expect(sendSpy).not.toHaveBeenCalled()
     // 409 冲突不得静默丢失，必须打开 ConflictPresenter alertdialog。
     const dialog = await screen.findByRole('alertdialog')

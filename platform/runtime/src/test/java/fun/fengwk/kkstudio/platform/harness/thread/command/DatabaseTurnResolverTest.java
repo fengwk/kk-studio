@@ -998,7 +998,9 @@ class DatabaseTurnResolverTest {
 
     Entry reply = assistantEntry(id(999), user.id(), "first reply");
     Entry end = turnEnd(id(1000), reply.id(), turn.id());
-    Entry nextTurn = fixture.turnEntry(id(1001), end.id(), settings("default"));
+    EntryPath acceptedNextTurnPath =
+        fixture.admittedPath(new EntryPath(List.of(root, turn, user, reply, end)));
+    Entry nextTurn = acceptedNextTurnPath.head();
     EntryPath nextPath =
         new EntryPath(
             List.of(
@@ -2120,20 +2122,11 @@ class DatabaseTurnResolverTest {
     Entry open = historyPath.openTurnStart().orElse(null);
     if (open != null) {
       TurnStartPayload start = (TurnStartPayload) open.payload();
-      if (start.identity() != null) {
-        return historyPath;
+      if (start.identity() == null) {
+        throw new IllegalArgumentException(
+            "identity-less open history must be admitted before its message entries are appended");
       }
-      // Synthetic history may contain an identity-less open turn. Close that historical test
-      // turn before admitting a new executable turn; never synthesize its execution identity.
-      List<Entry> entries = new ArrayList<>(historyPath.entries());
-      entries.add(
-          new Entry(
-              id(9799),
-              historyPath.root().sessionId(),
-              historyPath.head().id(),
-              new TurnEndPayload(open.id(), TurnEndOutcome.COMPLETED, false, null, null),
-              NOW.plusSeconds(entries.size() + 1L)));
-      return admittedTurnPath(fixture, new EntryPath(entries));
+      return historyPath;
     }
 
     BranchSettings settings = historyPath.baseSettings();
@@ -2677,18 +2670,6 @@ class DatabaseTurnResolverTest {
           this,
           new EntryPath(
               List.of(new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW))));
-    }
-
-    /**
-     * Synthetic closed history turns carry no execution identity; live starts come from Runtime.
-     */
-    private Entry turnEntry(UUID entryId, UUID parentId, BranchSettings settings) {
-      return new Entry(
-          entryId,
-          SESSION_ID,
-          parentId,
-          new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID),
-          NOW);
     }
 
     private List<SubagentBinding> frozenSubagents() {

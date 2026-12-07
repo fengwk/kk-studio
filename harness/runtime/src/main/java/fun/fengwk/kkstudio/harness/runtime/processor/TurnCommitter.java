@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionChildSpawn;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverWorkRequest;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -41,7 +40,7 @@ import java.util.UUID;
  *
  * <p>本类只负责把已解析的计划落库并完成 claim；解析、锁序与状态分类由 {@link ThreadProcessor} 承担。
  */
-public final class TurnCommitter {
+final class TurnCommitter {
 
   private final DriverRegistry driverRegistry;
 
@@ -133,67 +132,13 @@ public final class TurnCommitter {
         start.identity() == null
             ? driverRegistry.of(plan.candidatePath().baseSettings())
             : driverRegistry.of(start.identity());
-    installAccepted(
+    DriverCommits.installAccepted(
         tx,
         driver,
         plan.threadId(),
         plan.turnStartEntryId(),
         plan.candidateHeadEntryId(),
         accepted);
-  }
-
-  /** Installs accepted private state and its declared Work in the caller's transaction. */
-  public static void installAccepted(
-      HarnessStore.Transaction tx,
-      AgentDriver driver,
-      UUID threadId,
-      UUID startId,
-      UUID headId,
-      TurnResolution.Accepted accepted) {
-    Objects.requireNonNull(tx, "tx");
-    Objects.requireNonNull(driver, "driver");
-    Objects.requireNonNull(threadId, "threadId");
-    Objects.requireNonNull(startId, "startId");
-    Objects.requireNonNull(headId, "headId");
-    Objects.requireNonNull(accepted, "accepted");
-    List<DriverWorkRequest> requests =
-        List.copyOf(
-            Objects.requireNonNull(
-                accepted.install(
-                    DriverCommits.of(tx, driver.id(), threadId), threadId, startId, headId),
-                "Accepted.install result"));
-    List<WorkTargetType> declaredWorkTypes =
-        List.copyOf(Objects.requireNonNull(driver.workTypes(), "driver.workTypes"));
-    for (DriverWorkRequest request : requests) {
-      WorkTargetType requestedType = request.target().type();
-      if (requestedType.equals(WorkTargetType.THREAD)
-          || requestedType.equals(WorkTargetType.TOOL)) {
-        throw new IllegalStateException(
-            "driver " + driver.id() + " requested kernel work type " + requestedType);
-      }
-      WorkTargetType declaredType = null;
-      for (WorkTargetType workType : declaredWorkTypes) {
-        if (workType.equals(request.target().type())) {
-          declaredType = workType;
-          break;
-        }
-      }
-      if (declaredType == null
-          || declaredType.rank() != request.target().type().rank()
-          || declaredType.environmentAffinity() != request.target().type().environmentAffinity()) {
-        throw new IllegalStateException(
-            "driver " + driver.id() + " requested undeclared work type " + request.target().type());
-      }
-      if (request.requiredEnvironmentId() != null && !declaredType.environmentAffinity()) {
-        throw new IllegalStateException(
-            "driver " + driver.id() + " requested environment affinity for " + declaredType);
-      }
-      if (request.requiredEnvironmentId() == null) {
-        tx.work().request(request.target());
-      } else {
-        tx.work().request(request.target(), request.requiredEnvironmentId());
-      }
-    }
   }
 
   /** 把每条已消费 Command 的物化坐标写回 command 行。 */

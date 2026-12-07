@@ -310,8 +310,7 @@ class HarnessRuntimeTreeLockTest {
   }
 
   @Test
-  void manualCompactionAvailabilityAcquiresTreeLockBeforeSessionAndThreadLocks() {
-    // 测试意图：验证 manualCompactionAvailability 严格先获取 tree lock，再获取 Session KEY SHARE 和 Thread 行锁。
+  void manualCompactionAvailabilityDoesNotAcquireWriteLocks() {
     Baseline baseline = seedBaseline(store);
     UUID childId =
         createChildThread(
@@ -328,12 +327,7 @@ class HarnessRuntimeTreeLockTest {
     ManualCompactionAvailability availability =
         recordingRuntime.manualCompactionAvailability(manualCommand(store, childId));
     assertFalse(availability.available());
-    assertEquals(
-        List.of(
-            "threads.lockTree:" + baseline.threadId(),
-            "sessions.lockForKeyShare:" + baseline.sessionId(),
-            "threads.lock:" + childId),
-        locks);
+    assertTrue(locks.isEmpty());
   }
 
   @Test

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.controller;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
@@ -24,9 +26,11 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
+import java.util.Optional;
 
 /** Thread 只读查询端点：执行树与手动压缩 availability。 */
 class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTestSupport {
@@ -114,6 +118,12 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
   /** 意图：可见但未授权的 Actor 获得禁用 advisory；不可见资源仍为 404。 */
   @Test
   void compactionAvailabilityIsActorAware() throws Exception {
+    var agent = mock(TurnIdentity.AgentSnapshot.class);
+    when(agent.agentId()).thenReturn(id(2));
+    when(activeTurn.agent()).thenReturn(agent);
+    when(activeTurn.actorId()).thenReturn(PRINCIPAL.userId());
+    when(turnAuthorization.readStartGrant(PRINCIPAL.userId(), id(1), id(2)))
+        .thenReturn(Optional.of(new Grant(id(3), null, "source")));
     when(runtime.manualCompactionAvailability(any(CompactThreadCommand.class)))
         .thenReturn(
             ManualCompactionAvailability.disabled(
@@ -143,9 +153,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
 
   @Test
   void compactionAvailabilityDisablesNonActorWithoutCallingRuntimePlan() throws Exception {
-    doThrow(DomainException.notFound("thread", "not found"))
-        .when(turnAuthorization)
-        .lockActive(PRINCIPAL.userId(), id(1), activeTurn);
+    when(activeTurn.actorId()).thenReturn(id(2));
 
     mockMvc
         .perform(get("/api/harness/threads/" + idText(1) + "/compaction-availability"))
@@ -154,6 +162,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
         .andExpect(jsonPath("$.disabledReason").value("EXECUTION_FORBIDDEN"));
 
     verify(runtime, never()).manualCompactionAvailability(any(CompactThreadCommand.class));
+    verifyNoInteractions(turnAuthorization);
   }
 
   private static ThreadTreeNode treeNode(ThreadState thread) {

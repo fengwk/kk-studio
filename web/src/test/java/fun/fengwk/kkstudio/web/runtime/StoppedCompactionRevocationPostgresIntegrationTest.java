@@ -2,7 +2,9 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
@@ -18,6 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.ObjectMapper;
@@ -56,9 +59,12 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -105,6 +111,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private SystemSettingsService settings;
 
   private MockMvc mvc;
   private Cookie actorCookie;
@@ -116,6 +123,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
 
   @BeforeEach
   void setUp() {
+    CompactionTestSettings.setKeepRecent(settings);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     actorId = WebAccountTestFixture.adminUserId(jdbc);
     actorCookie =
@@ -154,7 +162,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   void revocationUsesOpenStoppedCompactionIdentityFromProductionAdmission() throws Exception {
     var space = chatSpaces.create(actorId, "stopped compaction revocation " + UUID.randomUUID());
     chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
-    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
+    String username = "compact-" + UUID.randomUUID().toString().substring(0, 8);
+    var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
+    var memberCookie =
+        new Cookie(
+            "studio_session",
+            accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
+    chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
     var session =
         sessionCreation.create(
             actorId,
@@ -175,6 +189,27 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
     assertEquals(ThreadExecutionControl.STOPPED, threadStateControl(threadId));
 
+    UUID expectedHeadEntryId = threadHead(threadId);
+    var beforeRejection = persistedFacts(threadId);
+    mvc.perform(
+            get("/api/harness/threads/{threadId}/compaction-availability", threadId)
+                .cookie(memberCookie))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.available").value(false))
+        .andExpect(jsonPath("$.disabledReason").value("EXECUTION_FORBIDDEN"));
+    mvc.perform(compact(threadId, expectedHeadEntryId, memberCookie))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.reason").value("RESOURCE_NOT_FOUND"));
+    assertEquals(expectedHeadEntryId, threadHead(threadId));
+    assertEquals(beforeRejection, persistedFacts(threadId));
+
+    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
+    mvc.perform(
+            get("/api/harness/threads/{threadId}/compaction-availability", threadId)
+                .cookie(memberCookie))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.available").value(true));
+
     CountDownLatch compactionClaimed = new CountDownLatch(1);
     CountDownLatch allowThreadProcessor = new CountDownLatch(1);
     try {
@@ -191,16 +226,15 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             }
             threadProcessor.process(target);
           });
-      UUID expectedHeadEntryId = threadHead(threadId);
-      mvc.perform(
-              post("/api/harness/threads/{threadId}/compact", threadId)
-                  .cookie(actorCookie)
-                  .header("Origin", ORIGIN)
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      mapper.writeValueAsString(
-                          Map.of("expectedHeadEntryId", expectedHeadEntryId.toString()))))
-          .andExpect(status().isAccepted());
+      var receipt =
+          mvc.perform(compact(threadId, expectedHeadEntryId, memberCookie))
+              .andExpect(
+                  result ->
+                      assertEquals(
+                          202,
+                          result.getResponse().getStatus(),
+                          result.getResponse().getContentAsString()))
+              .andReturn();
 
       assertTrue(compactionClaimed.await(AWAIT_SECONDS, TimeUnit.SECONDS));
       TurnStartPayload compactionStart = openCompactionStart(threadId);
@@ -208,8 +242,15 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
           compactionStart.identity() != null, "HTTP-admitted maintenance turn freezes identity");
       assertEquals(TurnStartReason.COMPACTION, compactionStart.reason());
       assertEquals(expectedHeadEntryId, compactionStart.identity().acceptedHeadEntryId());
+      assertEquals(member.id(), compactionStart.identity().actorId());
+      var body = mapper.readTree(receipt.getResponse().getContentAsString());
+      assertEquals(compactionStart.identity().turnId().toString(), body.path("turnId").asText());
+      assertEquals(threadHead(threadId).toString(), body.path("turnStartEntryId").asText());
+      assertEquals(
+          compactionStart.compaction().childThreadId().toString(),
+          body.path("childThreadId").asText());
 
-      runtime.stopRevokedTurns(List.of(threadId), identity -> actorId.equals(identity.actorId()));
+      chatSpaces.removeMember(actorId, space.id(), member.id());
 
       TurnEndPayload revokedEnd = compactionEnd(threadId);
       assertEquals(TurnEndOutcome.STOPPED, revokedEnd.outcome());
@@ -218,6 +259,27 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     } finally {
       allowThreadProcessor.countDown();
     }
+  }
+
+  private MockHttpServletRequestBuilder compact(UUID threadId, UUID expectedHead, Cookie actor) {
+    return post("/api/harness/threads/{threadId}/compact", threadId)
+        .cookie(actor)
+        .header("Origin", ORIGIN)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(mapper.writeValueAsString(Map.of("expectedHeadEntryId", expectedHead.toString())));
+  }
+
+  private Map<String, Object> persistedFacts(UUID threadId) {
+    return jdbc.queryForMap(
+        """
+        select version,
+          (select count(*) from harness_entry) as entries,
+          (select count(*) from harness_thread) as threads,
+          (select count(*) from harness_thread_join) as joins,
+          (select count(*) from durable_work) as work
+        from harness_thread where id = ?
+        """,
+        threadId);
   }
 
   private void submitTurn(UUID threadId, String text) throws Exception {

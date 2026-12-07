@@ -5,7 +5,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.StopResult;
@@ -60,6 +59,7 @@ public class HarnessThreadService {
   private final SessionInitialSettings initialSettings;
   private final LocalRuntimeCapabilityProjection localCapabilities;
   private final TransactionTemplate reads;
+  private final TransactionTemplate compactionAdvisory;
   private final TransactionTemplate lockingTransactions;
 
   public HarnessThreadService(
@@ -83,6 +83,9 @@ public class HarnessThreadService {
     this.reads = new TransactionTemplate(transactionManager);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     reads.setReadOnly(true);
+    // Catalog snapshot resolution still takes reference share locks; the advisory writes no state.
+    this.compactionAdvisory = new TransactionTemplate(transactionManager);
+    compactionAdvisory.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     this.lockingTransactions = new TransactionTemplate(transactionManager);
     lockingTransactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
@@ -136,39 +139,44 @@ public class HarnessThreadService {
 
   public HarnessManualCompactionDTO getCompactionAvailability(
       StudioPrincipal actor, UUID threadId) {
-    visibility.requireThread(actor, threadId);
-    var active = runtime.findActiveTurn(threadId).orElse(null);
-    var agentId = active == null ? runtime.getManualCompactionAgentId(threadId).orElse(null) : null;
-    UUID head =
-        active == null && agentId != null
-            ? runtime.getThreadHistory(threadId).thread().headEntryId()
-            : null;
-    try {
-      return lockingTransactions.execute(
-          status -> {
-            CompactThreadCommand command;
-            if (active == null) {
-              if (agentId == null) {
-                return disabledCompaction("NO_RESOLVED_CONTEXT");
-              }
-              var grant = turnAuthorization.lockStart(actor.userId(), threadId, agentId);
-              command = idleCommand(actor, threadId, head, agentId, grant);
-            } else {
-              command = activeCommand(actor, threadId, active);
-            }
-            ManualThreadControlGuard.requireExecutionRoot(runtime, threadId);
-            return HarnessRuntimeResponseMapper.toManualCompactionDto(
-                runtime.manualCompactionAvailability(command));
-          });
-    } catch (DomainException error) {
-      if (error.code() == DomainErrorCode.NOT_FOUND) {
-        var unavailable = new HarnessManualCompactionDTO();
-        unavailable.setAvailable(false);
-        unavailable.setDisabledReason("EXECUTION_FORBIDDEN");
-        return unavailable;
-      }
-      throw error;
-    }
+    return compactionAdvisory.execute(
+        status -> {
+          visibility.requireThread(actor, threadId);
+          if (runtime
+              .findRootThreadId(threadId)
+              .filter(root -> !root.equals(threadId))
+              .isPresent()) {
+            return disabledCompaction("EXECUTION_UNSUPPORTED");
+          }
+          var active = runtime.findActiveTurn(threadId).orElse(null);
+          if (active != null && !actor.userId().equals(active.actorId())) {
+            return disabledCompaction("EXECUTION_FORBIDDEN");
+          }
+          var agentId =
+              active == null
+                  ? runtime.getManualCompactionAgentId(threadId).orElse(null)
+                  : active.agent().agentId();
+          if (agentId == null) {
+            return disabledCompaction("NO_RESOLVED_CONTEXT");
+          }
+          var grant =
+              turnAuthorization.readStartGrant(actor.userId(), threadId, agentId).orElse(null);
+          if (grant == null) {
+            return disabledCompaction("EXECUTION_FORBIDDEN");
+          }
+          CompactThreadCommand command =
+              active == null
+                  ? idleCommand(
+                      actor,
+                      threadId,
+                      runtime.getThreadHistory(threadId).thread().headEntryId(),
+                      agentId,
+                      grant)
+                  : new CompactThreadCommand.Active(
+                      threadId, actor.userId(), active.turnId(), active);
+          return HarnessRuntimeResponseMapper.toManualCompactionDto(
+              runtime.manualCompactionAvailability(command));
+        });
   }
 
   /**
@@ -233,6 +241,7 @@ public class HarnessThreadService {
   public HarnessThreadCompactResultDTO compact(
       StudioPrincipal actor, HarnessRuntimeRequestMapper.ManualCompactionTarget target) {
     visibility.requireThread(actor, target.threadId());
+    ManualThreadControlGuard.requireExecutionRoot(runtime, target.threadId());
     UUID agentId =
         target.turnId() == null
             ? runtime
@@ -263,7 +272,6 @@ public class HarnessThreadService {
                           agentId,
                           turnAuthorization.lockStart(actor.userId(), target.threadId(), agentId))
                       : activeCommand(actor, target.threadId(), active);
-              ManualThreadControlGuard.requireExecutionRoot(runtime, target.threadId());
               return runtime.compactThread(command);
             });
     return HarnessRuntimeResponseMapper.toCompactResultDto(

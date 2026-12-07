@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPlanner;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
-import fun.fengwk.kkstudio.harness.runtime.processor.TurnCommitter;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
@@ -33,7 +32,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Plans both advisory and accepted manual compactions under the target execution tree lock. */
+/** Plans from a consistent advisory snapshot or under the target execution tree lock. */
 final class ManualCompactionControl {
   private final HarnessStore store;
   private final DriverRegistry driverRegistry;
@@ -61,9 +60,9 @@ final class ManualCompactionControl {
   }
 
   ManualCompactionAvailability availability(CompactThreadCommand command) {
-    return store.transaction(
+    return store.readSnapshot(
         tx ->
-            switch (plan(tx, command)) {
+            switch (plan(tx, command, findThread(tx, command.threadId()))) {
               case Disabled rejected -> ManualCompactionAvailability.disabled(rejected.reason());
               case Planned ignored -> ManualCompactionAvailability.enabled();
             });
@@ -72,15 +71,15 @@ final class ManualCompactionControl {
   CompactThreadResult compactThread(CompactThreadCommand command) {
     return store.transaction(
         tx ->
-            switch (plan(tx, command)) {
+            switch (plan(tx, command, lockThread(tx, command.threadId()))) {
               case Disabled rejected -> throw conflict(
                   HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE, rejected.reason().name());
               case Planned accepted -> commit(tx, accepted);
             });
   }
 
-  private Decision plan(HarnessStore.Transaction tx, CompactThreadCommand command) {
-    ThreadState thread = lockThread(tx, command.threadId());
+  private Decision plan(
+      HarnessStore.Transaction tx, CompactThreadCommand command, ThreadState thread) {
     EntryPath path = tx.entries().loadPath(thread.headEntryId());
     if (command instanceof CompactThreadCommand.Active active) {
       TurnIdentity current =
@@ -229,7 +228,7 @@ final class ManualCompactionControl {
     ThreadState updated = thread.advanceHead(entry.id(), entry.createdAt());
     tx.threads().update(updated);
     if (accepted != null) {
-      TurnCommitter.installAccepted(
+      DriverCommits.installAccepted(
           tx, plan.driver(), thread.id(), entry.id(), entry.id(), accepted);
     }
     return new CompactThreadResult(
@@ -238,13 +237,16 @@ final class ManualCompactionControl {
 
   private static ThreadState lockThread(HarnessStore.Transaction tx, UUID threadId) {
     ThreadTreeLocks.lockForThread(tx, threadId);
-    ThreadState thread =
-        tx.threads()
-            .find(threadId)
-            .orElseThrow(
-                () -> DomainException.notFound("thread", "thread " + threadId + " does not exist"));
+    ThreadState thread = findThread(tx, threadId);
     tx.sessions().lockForKeyShare(thread.sessionId()).orElseThrow();
     return tx.threads().lock(threadId).orElseThrow();
+  }
+
+  private static ThreadState findThread(HarnessStore.Transaction tx, UUID threadId) {
+    return tx.threads()
+        .find(threadId)
+        .orElseThrow(
+            () -> DomainException.notFound("thread", "thread " + threadId + " does not exist"));
   }
 
   private static DomainException conflict(HarnessConflictReason reason, String message) {

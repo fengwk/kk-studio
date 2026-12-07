@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -55,13 +54,13 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
-import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -89,8 +88,7 @@ import java.util.function.BooleanSupplier;
  */
 @Import({
   AutomaticCompactionPostgresIntegrationTest.GatewayConfiguration.class,
-  AutomaticCompactionPostgresIntegrationTest.CapabilityConfiguration.class,
-  AutomaticCompactionPostgresIntegrationTest.CompactionConfiguration.class
+  AutomaticCompactionPostgresIntegrationTest.CapabilityConfiguration.class
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport {
@@ -111,6 +109,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   @Autowired private ProgrammableModelGateway gateway;
   @Autowired private ChatSpaceShares chatSpaceShares;
   @Autowired private ModelProcessor modelProcessor;
+  @Autowired private SystemSettingsService settings;
 
   private MockMvc mvc;
   private Cookie actorCookie;
@@ -122,6 +121,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
 
   @BeforeEach
   void setUp() {
+    CompactionTestSettings.setKeepRecent(settings);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     actorId = WebAccountTestFixture.adminUserId(jdbc);
     actorCookie =
@@ -477,15 +477,6 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
           throw new UnsupportedOperationException("test does not recover capability executions");
         }
       };
-    }
-  }
-
-  @Configuration(proxyBeanMethods = false)
-  static class CompactionConfiguration {
-    @Bean
-    @Primary
-    CompactionConfigProvider testCompactionConfigProvider() {
-      return () -> new CompactionConfig(5_000);
     }
   }
 
