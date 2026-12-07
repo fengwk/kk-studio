@@ -14,6 +14,7 @@
 - **受控配置 Schema**：`configurationSchema()` 声明强类型普通配置（`valuesSchema`）、初始默认值 JSON（`defaultsJson`）与受保护秘密定义（`secrets`）。管理 API 的 `valuesJson` 是 JSON 文本字符串；宿主校验、补默认值后保存并返回规范文本，数值逐值保真，不保证原始排版或数字 token。`valuesSchema` 和 `defaults` 作为 JSON 节点返回。秘密绝不以明文回读或导出，管理面仅投影每个秘密字段的 `{description, configured}`。
 - **认证规范**：`authenticationSpec()` 声明插件的认证模式，支持 `None`（无认证）、`StaticKey`（静态 API Key / Token，支持声明变更时失效认证代际的上下文关联字段）和 `DeepLink`（OAuth 风格的两阶段认证，支持区域候选）。
 - **实例装配**：`configure(config, context)` 根据数据库中经 CAS 校验的当前配置与只读凭据端口装配 `PluginInstance`。实例通过 `contributions(Class<T>)` 按类型提供 configure 期冻结的能力：独立插件工具通过 `contributions(PluginTool.class)` 返回；Canvas 读取 `contributions(CanvasFunctionAdapter.class)` 得到图形节点执行适配器。各类贡献互不依赖，均可为空列表；插件依赖 platform-plugin-api 与 Common，贡献产品域能力的插件另外依赖对应产品 SPI（Canvas 为 `kk-studio-canvas-spi`）。
+- **凭据 scope 生命周期**：实例租用时 scope 固定 owner、plugin、配置 revision 与 credential generation。每次凭据解析都会核验当前行；行已删除或身份不符即明确失败，不会以旧快照兜底。同代次 scope 始终读取当前 version 与 status，因此刷新与状态变化即时生效。保存配置即使保留凭据也会换 generation，使旧 scope 后续解析失效。
 
 当前发行物包含四个内置插件：
 

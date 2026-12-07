@@ -680,7 +680,10 @@ handler 返回同 region 的有效凭据后，最终事务重新锁配置行，�
 ### Plugin credential
 
 `plugin_credential` 每个 `(owner_user_id, plugin_id)` 最多一行，载荷以明文 JSON 保存，数据库访问控制与备份加密是其保护边界；载荷不进入管理 API、日志、配置同步或模型上下文。写入替换凭据，以及保存配置但保留凭据时，都会切换 `generation`；普通后台刷新不切换代次。
-插件通过作用域 `PluginCredentialAccess` 读取租用代次的凭据。实例装配时在同一条 SQL 中读取所属用户的配置与凭据、核对版本和 `contextFields`；同代次内读取会跟随刷新结果。凭据轮换、清除或配置换代后，新租用读取新状态；已租用的旧实例保留原配置与该代次最后观测到的凭据，不会读到新代次的密钥。刷新在途、需要重新认证、刷新结果未知或已过期的凭据不可用。
+插件实例携带绑定 `owner`、`plugin`、配置 `revision` 与凭据 `generation` 的凭据访问 scope。每次 `resolve()` 以一条查询读取该用户下对应插件的当前配置与凭据，核验配置 revision、generation 和认证 `contextFields`。没有匹配行时以 `NOT_CONNECTED` 拒绝，不回退到先前的快照。同一 generation 内，解析读取当前 version 与 status，因此后台刷新成功后能读取新凭据，刷新中、需重新认证、刷新结果未知或过期时则按对应原因拒绝。
+
+凭据轮换、清除、断连或保存配置（即使保留凭据）提交后，旧 scope 的后续解析即失效；新租用按当前修订读取新状态。在途租用仍持有原实例直至释放，但不延长旧凭据的使用资格。
+
 插件配置响应的 `credentialContextFields` 列出决定认证目标的普通字段。已有凭据时，更改这些字段须在保存请求中显式设置
 `confirmCredentialReset: true`；即使同时录入部分新秘密，未重录的旧字段也会被丢弃，避免发往新目标。
 静态密钥没有 region、过期或刷新时刻，不参与刷新扫描。

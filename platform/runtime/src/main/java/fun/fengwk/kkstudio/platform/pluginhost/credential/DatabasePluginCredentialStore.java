@@ -19,7 +19,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
 /** {@link PluginCredentialStore} 的数据库实现：读取当前凭据行，按状态、刷新租约与本地时限判定是否可用。 */
 public final class DatabasePluginCredentialStore implements PluginCredentialStore {
@@ -58,16 +57,14 @@ public final class DatabasePluginCredentialStore implements PluginCredentialStor
     Objects.requireNonNull(plugin, "plugin");
     Objects.requireNonNull(config, "config");
     String pluginId = plugin.descriptor().pluginId();
-    var configured =
+    long revision = config.revision();
+    UUID generation =
         repository
             .findConfigured(ownerUserId, pluginId)
-            .filter(row -> row.configVersion() == config.revision())
+            .filter(row -> row.configVersion() == revision)
+            .map(row -> row.credential().generation())
             .orElse(null);
-    PluginCredentialRow initial = configured == null ? null : configured.credential();
-    UUID generation = initial == null ? null : initial.generation();
-    AtomicReference<PluginCredentialRow> latest = new AtomicReference<>(initial);
     JsonNode expected = JsonValues.readTree(config.valuesJson());
-    JsonNode actual = configured == null ? null : JsonValues.readTree(configured.valuesJson());
     Set<String> fields = plugin.authenticationSpec().contextFields();
 
     return new ScopedPluginCredentialAccess(
@@ -76,30 +73,23 @@ public final class DatabasePluginCredentialStore implements PluginCredentialStor
         generation,
         this,
         () -> {
-          if (initial == null) {
-            throw notConnected();
-          }
-          for (String field : fields) {
-            if (!Objects.equals(expected.get(field), actual.get(field))) {
-              throw unavailable(
-                  PluginCredentialUnavailableReason.NOT_CONNECTED,
-                  "plugin credential is not available for this authentication context");
+          var current =
+              repository
+                  .findConfigured(ownerUserId, pluginId)
+                  .filter(row -> row.configVersion() == revision)
+                  .filter(row -> row.credential().generation().equals(generation))
+                  .orElseThrow(DatabasePluginCredentialStore::notConnected);
+          if (!fields.isEmpty()) {
+            JsonNode actual = JsonValues.readTree(current.valuesJson());
+            for (String field : fields) {
+              if (!Objects.equals(expected.get(field), actual.get(field))) {
+                throw unavailable(
+                    PluginCredentialUnavailableReason.NOT_CONNECTED,
+                    "plugin credential is not available for this authentication context");
+              }
             }
           }
-          repository
-              .findConfigured(ownerUserId, pluginId)
-              .filter(row -> row.configVersion() == config.revision())
-              .map(PluginCredentialRepository.ConfiguredCredential::credential)
-              .filter(row -> generation.equals(row.generation()))
-              .ifPresent(
-                  row ->
-                      latest.accumulateAndGet(
-                          row,
-                          (previous, current) ->
-                              previous == null || current.version() > previous.version()
-                                  ? current
-                                  : previous));
-          return snapshot(latest.get());
+          return snapshot(current.credential());
         });
   }
 
