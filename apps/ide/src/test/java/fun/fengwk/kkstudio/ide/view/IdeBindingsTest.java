@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandCaller;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.view.IdeBindings.OwnerEvidence;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
@@ -193,6 +194,20 @@ class IdeBindingsTest {
     assertEquals("IDE view binding has been replaced", stale.getMessage());
   }
 
+  /** Explicit cleanup must still reach the current binding of a CLOSING view. */
+  @Test
+  void requireBindingPreservesClosingBindingForCleanup() {
+    var closing =
+        IdeProtocol.toSnapshotView(
+            view(7L, BROWSER_SESSION).toBuilder().setState(IdeViewState.CLOSING).build());
+    store.accept(IDENTITY, 7L, List.of(closing));
+    assertEquals(
+        closing,
+        bindings
+            .requireBinding(ENV, VIEW, BROWSER_SESSION, 7L, IDENTITY.daemonInstanceId(), USER)
+            .view());
+  }
+
   @Test
   void requireBindingRejectsAnExpectedInstanceThatNoLongerMatches() {
     store.accept(IDENTITY, 1L, List.of(snapshotView(7L, BROWSER_SESSION)));
@@ -212,14 +227,19 @@ class IdeBindingsTest {
    */
   @Test
   void userBindingsEvictDisappearedViewsAndReplacedDaemonGenerations() {
-    bindings.bindUser(USER, IDENTITY, VIEW, 7L);
     UUID secondView = UUID.fromString("22222222-3333-4444-5555-666666666666");
-    bindings.bindUser(USER, IDENTITY, secondView, 1L);
+    var first = snapshotView(7L, BROWSER_SESSION);
+    var second =
+        IdeProtocol.toSnapshotView(
+            view(1L, BROWSER_SESSION).toBuilder().setViewId(secondView.toString()).build());
+    store.accept(IDENTITY, 1L, List.of(first, second));
+    bindings.confirmUser(IDENTITY, first, USER, OwnerEvidence.VERIFIED);
+    bindings.confirmUser(IDENTITY, second, USER, OwnerEvidence.VERIFIED);
     assertEquals(2, bindings.trackedUserBindingCount());
 
     // 快照刷新后 secondView 已不在权威快照中 -> 自动淘汰 secondView，仅保留仍在快照中的 VIEW。
     transport.replies.add(snapshot(2L, view(7L, BROWSER_SESSION)));
-    bindings.requireBinding(ENV, VIEW, BROWSER_SESSION, 7L, IDENTITY.daemonInstanceId(), USER);
+    snapshots.refresh(ENV, IDENTITY);
     assertEquals(1, bindings.trackedUserBindingCount());
     assertEquals(USER, bindings.boundUser(IDENTITY, VIEW));
     assertEquals(null, bindings.boundUser(IDENTITY, secondView));
@@ -231,6 +251,50 @@ class IdeBindingsTest {
     assertEquals(replacement, bindings.requireReady(ENV));
     assertEquals(0, bindings.trackedUserBindingCount());
     assertEquals(null, bindings.boundUser(IDENTITY, VIEW));
+  }
+
+  /** A replay advances an already-known owner; stale or foreign confirmations cannot undo it. */
+  @Test
+  void confirmationAdvancesOnlyTheCurrentUsersEpoch() {
+    var old = snapshotView(7L, BROWSER_SESSION);
+    var current = snapshotView(8L, BROWSER_SESSION);
+    store.accept(IDENTITY, 7L, List.of(old));
+    bindings.confirmUser(IDENTITY, old, USER, OwnerEvidence.VERIFIED);
+    store.accept(IDENTITY, 8L, List.of(current));
+    assertEquals(
+        "RESOURCE_NOT_FOUND",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    bindings.confirmUser(IDENTITY, current, new UUID(0, 2), OwnerEvidence.EXISTING))
+            .reason());
+    assertEquals(USER, bindings.boundUser(IDENTITY, VIEW, 7L));
+    bindings.confirmUser(IDENTITY, current, USER, OwnerEvidence.EXISTING);
+    bindings.confirmUser(IDENTITY, current, USER, OwnerEvidence.EXISTING);
+    assertEquals(
+        "STALE_BINDING",
+        assertThrows(
+                DomainException.class,
+                () -> bindings.confirmUser(IDENTITY, old, USER, OwnerEvidence.EXISTING))
+            .reason());
+    assertEquals(USER, bindings.boundUser(IDENTITY, VIEW, 8L));
+    assertEquals(null, bindings.boundUser(IDENTITY, VIEW, 7L));
+  }
+
+  /** A proof that returns after a rebind cannot install the stale ownership tuple. */
+  @Test
+  void confirmationRechecksSnapshotAfterOriginalConnectionProof() {
+    var old = snapshotView(7L, BROWSER_SESSION);
+    store.accept(IDENTITY, 7L, List.of(old));
+    browserUse.onProof =
+        () -> store.accept(IDENTITY, 8L, List.of(snapshotView(8L, BROWSER_SESSION)));
+    assertEquals(
+        "STALE_BINDING",
+        assertThrows(
+                DomainException.class,
+                () -> bindings.confirmUser(IDENTITY, old, USER, OwnerEvidence.EXISTING))
+            .reason());
+    assertEquals(0, bindings.trackedUserBindingCount());
   }
 
   private static IdeViewSnapshotStore.View snapshotView(long epoch, UUID browserSessionId) {
@@ -278,6 +342,14 @@ class IdeBindingsTest {
     private DomainException failure;
     private RuntimeException runtimeFailure;
     private int queries;
+    private Runnable onProof = () -> {};
+
+    @Override
+    public Optional<Proofs> authenticatedBoundProofs(
+        UUID eventNode, UUID connection, UUID browserSession) {
+      onProof.run();
+      return Optional.of(new Proofs(browserSession, USER, 1, List.of()));
+    }
 
     private StubBrowserUse() {
       super(mock(IdeBrowserUseClient.class));

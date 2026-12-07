@@ -1420,6 +1420,13 @@ class IdeViewServiceTest {
             DomainException.class,
             () -> openView(VIEW.toString(), resumeRequest(DAEMON_INSTANCE, "7"), otherPrincipal));
     assertEquals("RESOURCE_NOT_FOUND", foreignResume.reason());
+    assertEquals(0, service.trackedUserBindingCount());
+
+    // Only the matching authenticated user can confirm the binding after owner failover.
+    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
+    browserUse.admissionDecision = IdeOpenAdmission.Decision.REPLAY;
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    browserUse.admissionDecision = IdeOpenAdmission.Decision.FIRST;
     assertEquals(1, service.trackedUserBindingCount());
     assertEquals(USER_ID, service.boundUser(identity, VIEW, 7L));
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
@@ -1429,7 +1436,7 @@ class IdeViewServiceTest {
         List.of(VIEW.toString()),
         recoveredWindows.stream().map(EnvironmentIdeManagedWindowDTO::viewId).toList());
     assertNull(snapshot().find(VIEW).orElseThrow().chatSpaceId());
-    verify(chatSpaceAccess, times(3)).canUseEnv(USER_ID, ENV.value(), null);
+    verify(chatSpaceAccess, times(5)).canUseEnv(USER_ID, ENV.value(), null);
 
     UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
     UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");

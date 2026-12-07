@@ -42,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -1651,13 +1652,22 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     String firstSpace = createBrowserChatSpace("IDE benchmark", environmentId);
     String otherSpace = createBrowserChatSpace("IDE other scope", environmentId);
     assertFalse(daemon.hasCodeServer(), "cold open must begin before code-server starts");
+    Path nativeActionDirectory =
+        Files.createDirectory(daemon.workspaceDirectory().resolve("r4-ide-native-action-folder"));
 
     ServerConnector lan = openStudioUiLanConnector();
     try {
       String uiOrigin =
           lan == null ? baseUrl() : "http://" + lan.getHost() + ":" + lan.getLocalPort();
       observeStudioUi(
-          node, playwright, environmentId, firstSpace, otherSpace, uiOrigin, lan != null);
+          node,
+          playwright,
+          environmentId,
+          firstSpace,
+          otherSpace,
+          nativeActionDirectory,
+          uiOrigin,
+          lan != null);
     } finally {
       if (lan != null) {
         try {
@@ -1675,6 +1685,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       String environmentId,
       String firstSpace,
       String otherSpace,
+      Path nativeActionDirectory,
       String uiOrigin,
       boolean lanHttp)
       throws Exception {
@@ -1694,7 +1705,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             "workspaceId",
             firstSpace,
             "otherWorkspaceId",
-            otherSpace));
+            otherSpace,
+            "nativeActionDirectory",
+            nativeActionDirectory.toString()));
     List<Map<String, Object>> timings = new ArrayList<>();
     List<ProcessHandle> initialProcesses = null;
     for (String scenario :
@@ -1737,6 +1750,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
               timing));
       browserDriver.proceed();
     }
+    JsonNode nativeActions = browserDriver.await("native-actions");
+    assertStudioNativeActions(nativeActions, environmentId, nativeActionDirectory);
+    browserDriver.proceed();
     browserDriver.await("done");
     browserDriver.finish();
     Path evidence = Files.createTempFile(recordsDir(), "studio-ui-timing-", ".json");
@@ -1744,6 +1760,96 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         .build()
         .writerWithDefaultPrettyPrinter()
         .writeValue(evidence.toFile(), timings);
+  }
+
+  private void assertStudioNativeActions(
+      JsonNode frame, String environmentId, Path nativeActionDirectory) throws Exception {
+    JsonNode refreshed = frame.path("refreshed");
+    UUID originalViewId = UUID.fromString(refreshed.path("viewId").asText());
+    UUID browserSessionId = UUID.fromString(refreshed.path("browserSessionId").asText());
+    String bindingEpoch = refreshed.path("bindingEpoch").asText();
+    String daemonInstanceId = refreshed.path("daemonInstanceId").asText();
+    assertTrue(Long.parseLong(bindingEpoch) > 1, "native actions must use the post-reload binding");
+    assertEquals(3, frame.path("actions").size(), "all three workbench actions must execute");
+    assertTrue(frame.path("effects").path("originalViewRemoved").asBoolean());
+    assertTrue(frame.path("effects").path("newViewReady").asBoolean());
+    assertEquals(
+        nativeActionDirectory.toRealPath().toString(),
+        frame.path("effects").path("directory").asText());
+
+    JsonNode change = frame.path("actions").get(0);
+    JsonNode changeRequest = change.path("request");
+    assertEquals("open-folder", change.path("action").asText());
+    assertEquals("PUT", changeRequest.path("method").asText());
+    assertEquals(
+        "/api/ide/environments/" + environmentId + "/views/" + originalViewId + "/directory",
+        changeRequest.path("path").asText());
+    assertEquals(200, changeRequest.path("status").asInt());
+    JsonNode changeBody = changeRequest.path("body");
+    assertEquals(browserSessionId.toString(), changeBody.path("browserSessionId").asText());
+    assertEquals(bindingEpoch, changeBody.path("bindingEpoch").asText());
+    assertEquals(daemonInstanceId, changeBody.path("expectedDaemonInstanceId").asText());
+    assertEquals(
+        nativeActionDirectory.toRealPath().toString(), changeBody.path("directory").asText());
+    assertEquals(
+        nativeActionDirectory.toRealPath().toString(),
+        changeRequest.path("response").path("directory").asText());
+
+    JsonNode newWindow = frame.path("actions").get(1);
+    JsonNode createRequest = newWindow.path("request");
+    assertEquals("new-window", newWindow.path("action").asText());
+    assertEquals("PUT", createRequest.path("method").asText());
+    assertEquals(200, createRequest.path("status").asInt());
+    JsonNode createBody = createRequest.path("body");
+    JsonNode createResponse = createRequest.path("response");
+    UUID newViewId = UUID.fromString(createResponse.path("viewId").asText());
+    assertEquals(
+        "/api/ide/environments/" + environmentId + "/views/" + newViewId,
+        createRequest.path("path").asText());
+    UUID newClaimId = UUID.fromString(createBody.path("claimId").asText());
+    assertFalse(originalViewId.equals(newViewId), "New Window must create a distinct view");
+    assertFalse(
+        refreshed.path("claimId").asText().equals(newClaimId.toString()),
+        "New Window must use a new claim");
+    assertEquals("create", createBody.path("action").asText());
+    assertEquals(browserSessionId.toString(), createBody.path("browserSessionId").asText());
+    assertEquals(newViewId.toString(), createResponse.path("viewId").asText());
+    assertEquals(daemonInstanceId, createResponse.path("daemonInstanceId").asText());
+    assertEquals(browserSessionId.toString(), createResponse.path("browserSessionId").asText());
+
+    JsonNode close = frame.path("actions").get(2);
+    JsonNode closeRequest = close.path("request");
+    assertEquals("close-workspace", close.path("action").asText());
+    assertEquals("POST", closeRequest.path("method").asText());
+    assertEquals(
+        "/api/ide/environments/" + environmentId + "/views/" + originalViewId + "/close",
+        closeRequest.path("path").asText());
+    assertTrue(
+        closeRequest.path("status").asInt() == 200 || closeRequest.path("status").asInt() == 204,
+        "Close Workspace must succeed");
+    JsonNode closeBody = closeRequest.path("body");
+    assertEquals(browserSessionId.toString(), closeBody.path("browserSessionId").asText());
+    assertEquals(bindingEpoch, closeBody.path("bindingEpoch").asText());
+    assertEquals(daemonInstanceId, closeBody.path("expectedDaemonInstanceId").asText());
+    assertFalse(closeBody.path("discard").asBoolean(), "Close Workspace must use normal close");
+
+    List<EnvironmentIdeViewDTO> remainingViews =
+        localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews();
+    var original =
+        remainingViews.stream()
+            .filter(view -> originalViewId.toString().equals(view.getViewId()))
+            .findFirst()
+            .orElse(null);
+    var created =
+        remainingViews.stream()
+            .filter(view -> newViewId.toString().equals(view.getViewId()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("New Window must remain in the Daemon snapshot"));
+    assertTrue(
+        original == null || "CLOSING".equals(original.getState().name()),
+        "Close Workspace must remove or close the original managed view");
+    assertEquals("OPEN", created.getState().name(), "the new managed view must remain open");
+    assertEquals(daemonInstanceId, created.getDaemonInstanceId());
   }
 
   /** Open only for this scenario; the normal Spring connector and Daemon origin stay loopback. */

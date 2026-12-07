@@ -96,6 +96,15 @@ public class HarnessEnvironmentConfiguration {
               error.getClass().getSimpleName());
         }
         try {
+          ideLeaseCoordinatorProvider.ifAvailable(
+              coordinator -> coordinator.onEnvironmentReady(environmentId));
+        } catch (RuntimeException error) {
+          log.warn(
+              "environment session callback ideLease.onEnvironmentReady failed for {}: {}",
+              environmentId,
+              error.getClass().getSimpleName());
+        }
+        try {
           remoteExitReconcilerProvider.ifAvailable(
               reconciler -> reconciler.onEnvironmentReady(environmentId));
         } catch (RuntimeException error) {

@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeBindings.Binding;
+import fun.fengwk.kkstudio.ide.view.IdeBindings.OwnerEvidence;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
@@ -49,7 +50,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -185,8 +185,7 @@ public class IdeViewService {
                 () ->
                     IdeProtocol.protocolFailure(
                         "daemon opened view is missing from its IDE snapshot"));
-    requireOpenResult(admission, view);
-    return publishOpen(identity, view, userId, false, true, chatSpaceId);
+    return publishOpen(admission, identity, view, OwnerEvidence.VERIFIED, chatSpaceId);
   }
 
   private IdeCommand prepareOpenCommand(
@@ -234,7 +233,7 @@ public class IdeViewService {
       throw IdeProtocol.staleBinding("IDE view binding has been replaced");
     }
     IdeBindings.requireSameScope(existing, chatSpaceId);
-    bindings.verifyOrRecoverViewUser(admission.userId(), identity, existing);
+    bindings.confirmUser(identity, existing, admission.userId(), OwnerEvidence.EXISTING);
   }
 
   private static IdeCommand openCommand(
@@ -301,15 +300,12 @@ public class IdeViewService {
       throw IdeProtocol.outcomeUnknown(
           "IDE resume is not confirmed by the current snapshot", unknown);
     }
-    requireOpenResult(admission, view);
-    if (unknown == null) {
-      bindings.verifyOrRecoverViewUser(admission.userId(), identity, view);
-    }
-    boolean requiresResume =
-        !admission.identity().eventNodeId().equals(view.eventNodeId())
-            || !admission.identity().connectionId().equals(view.connectionId());
     return publishOpen(
-        identity, view, admission.userId(), requiresResume, unknown != null, chatSpaceId);
+        admission,
+        identity,
+        view,
+        unknown == null ? OwnerEvidence.EXISTING : OwnerEvidence.VERIFIED,
+        chatSpaceId);
   }
 
   private static void requireOpenResult(
@@ -340,21 +336,21 @@ public class IdeViewService {
     }
   }
 
-  /** 只有 FIRST 的精确命令结果可建立归属；纯读恢复不得用新连接的许可认领原绑定。 */
+  /** 所有开窗结果都确认权威绑定；RECOVER 的新连接许可不证明原绑定的用户。 */
   private EnvironmentIdeViewDTO publishOpen(
+      IdeOpenAdmission.Request admission,
       DaemonConnectionIdentity identity,
       IdeViewSnapshotStore.View view,
-      UUID userId,
-      boolean requiresResume,
-      boolean confirmedFirst,
+      OwnerEvidence evidence,
       UUID chatSpaceId) {
+    bindings.requireKnownUserIfPresent(admission.userId(), identity, view.viewId());
+    requireOpenResult(admission, view);
     IdeBindings.requireSameScope(view, chatSpaceId);
-    if (confirmedFirst) {
-      bindings.confirmOpenUser(userId, identity, view);
-    } else {
-      bindings.requireCurrentOpenView(identity, view);
-      bindings.requireUser(userId, identity, view.viewId());
-    }
+    UUID userId = admission.userId();
+    view = bindings.confirmUser(identity, view, userId, evidence);
+    boolean requiresResume =
+        !admission.identity().eventNodeId().equals(view.eventNodeId())
+            || !admission.identity().connectionId().equals(view.connectionId());
     if (!chatSpaceAccess.canUseEnv(userId, identity.environmentId().value(), view.chatSpaceId())) {
       revokeAccess(identity, view);
       throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
@@ -651,22 +647,6 @@ public class IdeViewService {
       long bindingEpoch,
       String expectedDaemonInstanceId,
       UUID userId) {
-    DaemonConnectionIdentity identity = bindings.requireReady(environmentId);
-    bindings.requireKnownUserIfPresent(userId, identity, viewId);
-    IdeInputs.requireCurrentInstance(
-        expectedDaemonInstanceId, "expectedDaemonInstanceId is required", identity);
-    if (bindings.boundUser(identity, viewId) == null) {
-      IdeViewSnapshotStore.View view =
-          snapshotBoundary
-              .cachedView(identity, viewId)
-              .orElseGet(
-                  () ->
-                      snapshotBoundary.refresh(environmentId, identity).find(viewId).orElse(null));
-      if (view == null) {
-        throw IdeProtocol.viewGone("IDE view is gone; open a new view before retrying");
-      }
-      bindings.verifyOrRecoverViewUser(userId, identity, view);
-    }
     Binding binding =
         bindings.requireBinding(
             environmentId,
@@ -675,7 +655,6 @@ public class IdeViewService {
             bindingEpoch,
             expectedDaemonInstanceId,
             userId);
-    bindings.requireUser(userId, binding.identity(), viewId);
     requireEnvironmentUse(userId, environmentId, binding.view().chatSpaceId());
     return binding;
   }
@@ -726,8 +705,19 @@ public class IdeViewService {
     snapshotBoundary.requireReplySnapshot(result);
   }
 
-  List<Map.Entry<DaemonConnectionIdentity, IdeViewSnapshotStore.View>> cachedBindings() {
-    return snapshotBoundary.cachedBindings();
+  boolean isCurrentOpenBinding(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
+    return transport
+            .connectionIdentity(identity.environmentId())
+            .filter(identity::equals)
+            .isPresent()
+        && snapshotBoundary
+            .cachedView(identity, view.viewId())
+            .filter(
+                current ->
+                    current.state() == IdeViewState.OPEN
+                        && current.bindingReleased() == view.bindingReleased()
+                        && IdeSnapshots.sameBinding(current, view))
+            .isPresent();
   }
 
   private Object bindingOfferLock(EnvironmentId environment, ConnectionIdentity connection) {
@@ -739,8 +729,9 @@ public class IdeViewService {
     return bindings.boundUser(identity, viewId, epoch);
   }
 
-  void recoverUserBinding(DaemonConnectionIdentity identity, UUID viewId, long epoch, UUID userId) {
-    bindings.recoverUserIfUnbound(userId, identity, viewId, epoch);
+  IdeViewSnapshotStore.View confirmProvenUser(
+      DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view, UUID userId) {
+    return bindings.confirmUser(identity, view, userId, OwnerEvidence.VERIFIED);
   }
 
   int trackedUserBindingCount() {

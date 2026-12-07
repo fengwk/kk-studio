@@ -83,6 +83,7 @@ final class IdeBindings {
       String expectedDaemonInstanceId,
       UUID userId) {
     DaemonConnectionIdentity identity = requireReady(environmentId);
+    requireKnownUserIfPresent(userId, identity, viewId);
     requireExpectedInstance(identity, expectedDaemonInstanceId);
     IdeViewSnapshotStore.View view = snapshots.cachedView(identity, viewId).orElse(null);
     if (view == null) {
@@ -97,6 +98,7 @@ final class IdeBindings {
     if (view.bindingEpoch() != bindingEpoch || view.bindingReleased()) {
       throw IdeProtocol.staleBinding("IDE view binding has been replaced");
     }
+    view = confirmUser(identity, view, userId, OwnerEvidence.EXISTING);
     requireIntent(
         view.eventNodeId(),
         view.connectionId(),
@@ -105,6 +107,10 @@ final class IdeBindings {
         viewId,
         view.claimId(),
         userId);
+    view = requireCurrentBinding(identity, view);
+    if (view.bindingReleased()) {
+      throw IdeProtocol.staleBinding("IDE view binding has been released");
+    }
     return new Binding(identity, view);
   }
 
@@ -114,13 +120,6 @@ final class IdeBindings {
         expectedDaemonInstanceId, "expectedDaemonInstanceId is required", identity);
   }
 
-  void requireUser(UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
-    UUID boundUser = boundUser(identity, viewId);
-    if (boundUser == null || !boundUser.equals(userId)) {
-      throw notFound();
-    }
-  }
-
   void requireKnownUserIfPresent(UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
     UUID boundUser = boundUser(identity, viewId);
     if (boundUser != null && !boundUser.equals(userId)) {
@@ -128,52 +127,62 @@ final class IdeBindings {
     }
   }
 
-  synchronized void bindUser(
-      UUID userId, DaemonConnectionIdentity identity, UUID viewId, long epoch) {
+  enum OwnerEvidence {
+    /** Existing ownership, or the authenticated user of the original physical connection. */
+    EXISTING,
+    /** Caller checked a FIRST admission and its result, or an exact authenticated bound proof. */
+    VERIFIED
+  }
 
+  /** Confirm ownership only against the current accepted binding; never infer it from an epoch. */
+  IdeViewSnapshotStore.View confirmUser(
+      DaemonConnectionIdentity identity,
+      IdeViewSnapshotStore.View view,
+      UUID userId,
+      OwnerEvidence evidence) {
     Objects.requireNonNull(userId, "userId");
-    UserBindingKey key = new UserBindingKey(identity, viewId);
-    UserBinding previous = userBindings.get(key);
-    if (previous != null && !previous.userId().equals(userId)) {
+    UUID known = boundUser(identity, view.viewId());
+    if (known != null && !known.equals(userId)) {
       throw notFound();
     }
-    if (previous == null || epoch > previous.epoch()) {
-      userBindings.put(key, new UserBinding(userId, epoch));
+    if (known == null && evidence == OwnerEvidence.EXISTING) {
+      UUID originalUser =
+          browserUse
+              .authenticatedBoundProofs(
+                  view.eventNodeId(), view.connectionId(), view.browserSessionId())
+              .map(IdeBrowserUseAccess.Proofs::userId)
+              .orElseThrow(IdeBindings::notFound);
+      if (!originalUser.equals(userId)) {
+        throw notFound();
+      }
+    }
+    synchronized (this) {
+      UserBindingKey key = new UserBindingKey(identity, view.viewId());
+      UserBinding previous = userBindings.get(key);
+      if (previous != null && !previous.userId().equals(userId)) {
+        throw notFound();
+      }
+      IdeViewSnapshotStore.View current = requireCurrentBinding(identity, view);
+      if (previous != null && current.bindingEpoch() < previous.epoch()) {
+        throw IdeProtocol.staleBinding("IDE user binding has advanced");
+      }
+      if (previous == null || current.bindingEpoch() > previous.epoch()) {
+        userBindings.put(key, new UserBinding(userId, current.bindingEpoch()));
+      }
+      return current;
     }
   }
 
-  synchronized void recoverUserIfUnbound(
-      UUID userId, DaemonConnectionIdentity identity, UUID viewId, long epoch) {
-    UUID known = boundUser(identity, viewId);
-    if ((known == null || known.equals(userId))
-        && transport
-            .connectionIdentity(identity.environmentId())
-            .filter(identity::equals)
-            .isPresent()
-        && snapshots
-            .cachedView(identity, viewId)
-            .filter(view -> view.bindingEpoch() == epoch)
-            .isPresent()) {
-      bindUser(userId, identity, viewId, epoch);
-    }
-  }
-
-  /** 只在权威快照已确认此次开窗的绑定后建立归属，不预先认领同名 view。 */
-  synchronized void confirmOpenUser(
-      UUID userId, DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
-    requireCurrentOpenView(identity, view);
-    bindUser(userId, identity, view.viewId(), view.bindingEpoch());
-  }
-
-  void requireCurrentOpenView(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
+  private IdeViewSnapshotStore.View requireCurrentBinding(
+      DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
     snapshots.requireCurrentGeneration(identity);
-    if (snapshots
+    return snapshots
         .cachedView(identity, view.viewId())
         .filter(
-            current -> IdeSnapshots.sameBinding(current, view) && current.state() == view.state())
-        .isEmpty()) {
-      throw IdeProtocol.staleBinding("IDE binding changed before publishing the open result");
-    }
+            candidate ->
+                candidate.state() == view.state() && IdeSnapshots.sameBinding(candidate, view))
+        .orElseThrow(
+            () -> IdeProtocol.staleBinding("IDE binding changed during user confirmation"));
   }
 
   synchronized void evictGoneView(
@@ -184,36 +193,6 @@ final class IdeBindings {
         .map(current -> IdeSnapshots.sameBinding(current, expected))
         .orElse(true)) {
       userBindings.remove(key);
-    }
-  }
-
-  /** 本地无归属时，只能从视图登记的原物理连接恢复认证用户。 */
-  void verifyOrRecoverViewUser(
-      UUID userId, DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
-    UUID boundUser = boundUser(identity, view.viewId());
-    if (boundUser != null) {
-      if (!boundUser.equals(userId)) {
-        throw notFound();
-      }
-      return;
-    }
-    UUID liveOwner =
-        browserUse
-            .authenticatedBoundProofs(
-                view.eventNodeId(), view.connectionId(), view.browserSessionId())
-            .map(IdeBrowserUseAccess.Proofs::userId)
-            .orElseThrow(IdeBindings::notFound);
-    synchronized (this) {
-      snapshots.requireCurrentGeneration(identity);
-      if (snapshots
-          .cachedView(identity, view.viewId())
-          .filter(current -> IdeSnapshots.sameBinding(current, view))
-          .isEmpty()) {
-        throw IdeProtocol.staleBinding("IDE view binding changed during user verification");
-      }
-      // 查询期间开窗或其他核验可能已确认归属；不得覆盖。
-      bindUser(liveOwner, identity, view.viewId(), view.bindingEpoch());
-      requireUser(userId, identity, view.viewId());
     }
   }
 

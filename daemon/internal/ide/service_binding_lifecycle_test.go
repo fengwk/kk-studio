@@ -3,6 +3,7 @@ package ide
 import (
 	"context"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -210,6 +211,78 @@ func TestReleaseDuringResumeMarksCommittedEpochReleased(t *testing.T) {
 	}
 	if _, err := f.service.ResolveView(context.Background(), testViewRequest(opened.GetViewId(), result.GetBindingEpoch())); err == nil {
 		t.Fatal("release racing resume left the new epoch accessible")
+	}
+}
+
+// A pending B release cannot release A when B's native registration conclusively leaves A in place.
+func TestReleaseDuringFailedResumePreservesExpiredOldBinding(t *testing.T) {
+	f := newExpiryFixture(t)
+	opened, root := f.openRoot()
+	viewID, oldEpoch := opened.GetViewId(), opened.GetBindingEpoch()
+	oldExpiry := f.service.views[viewID].bindingExpiresAt
+	f.clock.advanceTime(viewLeaseDuration)
+
+	resume := openCommandForTest(root, viewID, "ffffffff-ffff-4fff-8fff-ffffffffffff")
+	resume.EventNodeId = stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1")
+	resume.ConnectionId = stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2")
+	resume.Mode = protocol.IdeOpenMode_RESUME
+	resume.ExpectedBindingEpoch = int64Pointer(oldEpoch)
+	enteredRegistration, finishRegistration := make(chan struct{}), make(chan struct{})
+	f.manager.registerMode = "before-error"
+	f.manager.registerBeforeHook = func() {
+		close(enteredRegistration)
+		<-finishRegistration
+	}
+	resumed := make(chan *protocol.IdeResult, 1)
+	go func() { resumed <- f.service.HandleCommand(context.Background(), resume) }()
+	select {
+	case <-enteredRegistration:
+	case <-time.After(time.Second):
+		close(finishRegistration)
+		t.Fatal("resume did not stop before the native registry write")
+	}
+
+	release := &protocol.IdeCommand{
+		Action: protocol.IdeAction_RELEASE_CONNECTION, EventNodeId: resume.EventNodeId,
+		ConnectionId: resume.ConnectionId, ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999"),
+	}
+	released := f.service.HandleCommand(context.Background(), release)
+	if !released.GetOk() {
+		close(finishRegistration)
+		t.Fatalf("pending connection release = %v", released)
+	}
+	close(finishRegistration)
+	result := <-resumed
+	if result.GetOk() || result.GetCode() != "CLEANUP_FAILED" {
+		t.Fatalf("native registration failure = %v", result)
+	}
+
+	f.manager.mu.Lock()
+	native := f.manager.views[viewID]
+	f.manager.mu.Unlock()
+	if native.BindingEpoch != strconv.FormatInt(oldEpoch, 10) || native.State != ManagedViewOpen {
+		t.Fatalf("native registry changed after failed registration: %#v", native)
+	}
+	f.service.mu.Lock()
+	view := f.service.views[viewID]
+	stillOld := view.bindingEpoch == oldEpoch && !view.bindingReleased && !view.bindingPending && !view.bindingReleasePending &&
+		view.eventNode == opened.GetEventNodeId() && view.connectionID == opened.GetConnectionId() &&
+		view.bindingExpiresAt.Equal(oldExpiry) && !f.clock.Now().Before(view.bindingExpiresAt)
+	f.service.mu.Unlock()
+	if !stillOld {
+		t.Fatalf("failed B resume changed expired A binding or its lease: %#v", view)
+	}
+
+	f.bridge.mu.Lock()
+	bridgeView := f.bridge.views[viewID]
+	bridgePreserved := bridgeView != nil && bridgeView.epoch == oldEpoch && !bridgeView.released
+	f.bridge.mu.Unlock()
+	f.service.resolver.mu.Lock()
+	resolverBinding := f.service.resolver.bindings[viewID]
+	resolverPreserved := resolverBinding != nil && resolverBinding.epoch == oldEpoch
+	f.service.resolver.mu.Unlock()
+	if !bridgePreserved || !resolverPreserved {
+		t.Fatalf("failed B resume cleaned A's bridge/resolver: bridge=%v resolver=%v", bridgePreserved, resolverPreserved)
 	}
 }
 

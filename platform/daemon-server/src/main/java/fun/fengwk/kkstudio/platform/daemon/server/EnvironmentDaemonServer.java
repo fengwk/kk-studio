@@ -858,6 +858,18 @@ public final class EnvironmentDaemonServer
         : Optional.empty();
   }
 
+  /** Snapshot of identities for sessions that are READY at enumeration time. */
+  public List<DaemonConnectionIdentity> readyConnectionIdentities() {
+    List<DaemonConnectionSession> candidates;
+    synchronized (inventory) {
+      candidates = List.copyOf(sessions.values());
+    }
+    return candidates.stream()
+        .filter(DaemonConnectionSession::isReady)
+        .map(DaemonConnectionSession::identity)
+        .toList();
+  }
+
   public void beginUpdate(EnvironmentId environmentId, String operationId) {
     // 与 invoke 一致：会话缺失或未就绪都收敛为 capability 不可用，而不是把 null 会话泄漏成运行时异常。
     DaemonConnectionSession session = requireReadySession(environmentId, "update");

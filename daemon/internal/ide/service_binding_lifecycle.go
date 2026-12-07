@@ -43,18 +43,17 @@ func (s *Service) releaseConnection(command *protocol.IdeCommand) (*protocol.Ide
 		}
 		matchesCurrent := view.eventNode == eventNode && view.connectionID == connection
 		matchesPending := view.bindingPending && view.pendingEventNode == eventNode && view.pendingConnection == connection
-		if !matchesCurrent && !matchesPending || view.bindingReleased && !matchesPending {
+		if matchesPending {
+			view.bindingReleasePending = true
+		}
+		if !matchesCurrent || view.bindingReleased {
 			continue
 		}
-		if view.bindingPending && matchesPending {
-			view.bindingReleasePending = true
-		} else {
-			if _, err := s.commitRevisionLocked(); err != nil {
-				s.mu.Unlock()
-				return nil, err
-			}
-			view.bindingReleased = true
+		if _, err := s.commitRevisionLocked(); err != nil {
+			s.mu.Unlock()
+			return nil, err
 		}
+		view.bindingReleased = true
 		target := releaseTarget{viewID: viewID, epoch: view.bindingEpoch, cancel: view.nativeCloseCancel}
 		view.nativeCloseCancel = nil
 		for stream := range view.streams {

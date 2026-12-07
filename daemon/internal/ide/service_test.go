@@ -3181,29 +3181,30 @@ func TestConcurrentCreateReservationsHonorViewLimit(t *testing.T) {
 
 // fakeCodeServerManager supplies a bounded code-server contract without launching a real process.
 type fakeCodeServerManager struct {
-	mu              sync.Mutex
-	startCalls      int
-	registerCalls   int
-	closeCalls      int
-	closeFailures   int
-	closeModes      []ManagedViewCloseMode
-	stopCalls       int
-	stopFailures    int
-	stopGate        chan struct{}
-	stopStarted     chan struct{}
-	stopStartedOnce sync.Once
-	stopDone        chan struct{}
-	stopDoneOnce    sync.Once
-	ensureHook      func()
-	registerHook    func()
-	closeErr        error
-	generation      uint64
-	registerMode    string
-	startFailure    bool
-	listError       bool
-	views           map[string]ManagedViewInspection
-	listeners       []func(uint64)
-	session         *CodeServerSession
+	mu                 sync.Mutex
+	startCalls         int
+	registerCalls      int
+	closeCalls         int
+	closeFailures      int
+	closeModes         []ManagedViewCloseMode
+	stopCalls          int
+	stopFailures       int
+	stopGate           chan struct{}
+	stopStarted        chan struct{}
+	stopStartedOnce    sync.Once
+	stopDone           chan struct{}
+	stopDoneOnce       sync.Once
+	ensureHook         func()
+	registerBeforeHook func()
+	registerHook       func()
+	closeErr           error
+	generation         uint64
+	registerMode       string
+	startFailure       bool
+	listError          bool
+	views              map[string]ManagedViewInspection
+	listeners          []func(uint64)
+	session            *CodeServerSession
 }
 
 func (m *fakeCodeServerManager) EnsureStarted(context.Context) (*CodeServerSession, error) {
@@ -3264,6 +3265,9 @@ func (m *fakeCodeServerManager) Close(context.Context) error {
 	return m.closeErr
 }
 func (m *fakeCodeServerManager) RegisterView(_ context.Context, viewID string, epoch int64, workspace string) (*ManagedViewInspection, error) {
+	if m.registerBeforeHook != nil {
+		m.registerBeforeHook()
+	}
 	m.mu.Lock()
 	m.registerCalls++
 	mode := m.registerMode

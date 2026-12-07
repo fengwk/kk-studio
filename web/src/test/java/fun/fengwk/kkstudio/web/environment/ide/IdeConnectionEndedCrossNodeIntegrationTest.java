@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
@@ -17,6 +18,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -34,18 +37,26 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
+import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -86,6 +97,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -181,6 +193,288 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   private Path records;
   private ConfigurableApplicationContext eventNodeContext;
   private HttpClient eventNodeClient;
+
+  /**
+   * A committed RESUME result and its immediate read-back are lost at the real transport boundary;
+   * replay on the same cross-node browser connection must still establish the new local epoch.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void committedResumeWithLostReceiptAppearsInManagedInventory(boolean recoverFirst)
+      throws Exception {
+    startEventNode();
+    String environmentId = startEnvironmentAndDaemon();
+    EnvironmentId environment = EnvironmentId.parse(environmentId);
+    UUID eventNodeId = eventNodeInstanceId();
+    UUID adminId = WebAccountTestFixture.adminUserId(jdbc);
+    var spaceOwner =
+        accounts.create(
+            "ide-lost-receipt-owner-" + UUID.randomUUID().toString().substring(0, 8),
+            "ide-lost-receipt-test-password",
+            StudioRole.USER);
+    var space = chatSpaces.create(spaceOwner.id(), "IDE lost receipt " + UUID.randomUUID());
+    chatSpaces.putMember(spaceOwner.id(), space.id(), adminId, Role.MEMBER);
+    chatSpaceShares.share(adminId, space.id(), AssetKind.ENVIRONMENT, environment.value());
+    assertTrue(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
+    LeaseCapture leaseCapture = new LeaseCapture(environment);
+    doAnswer(
+            invocation -> {
+              EnvironmentId leaseEnvironment = invocation.getArgument(0);
+              DaemonIdeLease lease = invocation.getArgument(2);
+              invocation.callRealMethod();
+              leaseCapture.afterSend(leaseEnvironment, lease);
+              return null;
+            })
+        .when(leaseTransport)
+        .sendIdeLease(any(), any(), any());
+    UUID sessionId = UUID.randomUUID();
+    UUID viewId = UUID.randomUUID();
+    UUID originalClaim = UUID.randomUUID();
+    UUID resumedClaim = UUID.randomUUID();
+
+    try (MuxWebSocketTestClient events = connectEvents(eventNodeOrigin())) {
+      JsonNode connected = JSON.readTree(events.nextText());
+      EventIdentity originalIdentity = eventIdentity(connected);
+      assertEquals(eventNodeId, originalIdentity.eventNodeId());
+      JsonNode createIntent =
+          registerUse(
+              events,
+              sessionId,
+              1,
+              "{\"environmentId\":\""
+                  + environmentId
+                  + "\",\"viewId\":\""
+                  + viewId
+                  + "\",\"claimId\":\""
+                  + originalClaim
+                  + "\",\"action\":\"create\",\"directory\":\""
+                  + daemon.workspaceDirectory()
+                  + "\"}");
+      JsonNode created =
+          openView(
+              environmentId,
+              viewId,
+              sessionId,
+              originalIdentity,
+              originalClaim,
+              createIntent,
+              "create",
+              null,
+              null,
+              space.id());
+      long originalEpoch = Long.parseLong(created.path("bindingEpoch").asText());
+      String daemonInstanceId = created.path("daemonInstanceId").asText();
+
+      JsonNode resumeIntent =
+          registerUse(
+              events,
+              sessionId,
+              2,
+              "{\"environmentId\":\""
+                  + environmentId
+                  + "\",\"viewId\":\""
+                  + viewId
+                  + "\",\"claimId\":\""
+                  + resumedClaim
+                  + "\",\"action\":\"resume\",\"expectedDaemonInstanceId\":\""
+                  + daemonInstanceId
+                  + "\",\"expectedBindingEpoch\":\""
+                  + originalEpoch
+                  + "\"}");
+      LostResumeReceipt fault = new LostResumeReceipt();
+      doAnswer(
+              invocation -> {
+                EnvironmentId requestedEnvironment = invocation.getArgument(0);
+                IdeCommand command = invocation.getArgument(1);
+                if (environment.equals(requestedEnvironment)
+                    && command.getAction() == IdeAction.OPEN_VIEW
+                    && command.getMode() == IdeOpenMode.RESUME
+                    && viewId.toString().equals(command.getViewId())) {
+                  IdeRequest sent = (IdeRequest) invocation.callRealMethod();
+                  CompletableFuture<IdeResult> lostReply =
+                      sent.reply()
+                          .thenApply(
+                              result -> {
+                                fault.resumeCommitted.countDown();
+                                throw new CompletionException(
+                                    new IllegalStateException("test dropped committed IDE_RESULT"));
+                              });
+                  return new IdeRequest(sent.identity(), sent.invocationId(), lostReply);
+                }
+                if (environment.equals(requestedEnvironment)
+                    && command.getAction() == IdeAction.LIST_VIEWS
+                    && fault.resumeCommitted.getCount() == 0
+                    && isResumeReadback()
+                    && fault.failReadback.compareAndSet(true, false)) {
+                  throw new EnvironmentCapabilitySendUncertainException(
+                      "test one-shot failure sending immediate LIST_VIEWS");
+                }
+                return invocation.callRealMethod();
+              })
+          .when(leaseTransport)
+          .requestIde(any(), any());
+
+      HttpResponse<String> firstAttempt =
+          sendOpenView(
+              environmentId,
+              viewId,
+              sessionId,
+              originalIdentity,
+              resumedClaim,
+              resumeIntent,
+              "resume",
+              daemonInstanceId,
+              originalEpoch,
+              space.id());
+      assertTrue(
+          fault.resumeCommitted.await(DELIVERY_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS),
+          "the real Daemon must commit RESUME before its IDE_RESULT is suppressed");
+      assertEquals(409, firstAttempt.statusCode(), firstAttempt.body());
+      assertEquals(
+          "IDE_OUTCOME_UNKNOWN", JSON.readTree(firstAttempt.body()).path("reason").asText());
+      assertFalse(fault.failReadback.get(), "the one-shot immediate LIST_VIEWS fault must occur");
+
+      if (recoverFirst) {
+        UUID recoveryClaim = UUID.randomUUID();
+        try (MuxWebSocketTestClient recoveryEvents = connectEvents(eventNodeOrigin())) {
+          EventIdentity recoveryIdentity = eventIdentity(JSON.readTree(recoveryEvents.nextText()));
+          JsonNode recoveryIntent =
+              registerUse(
+                  recoveryEvents,
+                  sessionId,
+                  1,
+                  "{\"environmentId\":\""
+                      + environmentId
+                      + "\",\"viewId\":\""
+                      + viewId
+                      + "\",\"claimId\":\""
+                      + recoveryClaim
+                      + "\",\"action\":\"recover\",\"originalClaimId\":\""
+                      + resumedClaim
+                      + "\",\"originalEventNodeId\":\""
+                      + originalIdentity.eventNodeId()
+                      + "\",\"originalConnectionId\":\""
+                      + originalIdentity.connectionId()
+                      + "\",\"expectedDaemonInstanceId\":\""
+                      + daemonInstanceId
+                      + "\"}");
+          HttpResponse<String> recovered =
+              sendRecoverView(
+                  environmentId,
+                  viewId,
+                  sessionId,
+                  recoveryIdentity,
+                  recoveryClaim,
+                  recoveryIntent,
+                  resumedClaim,
+                  originalIdentity,
+                  daemonInstanceId,
+                  0,
+                  space.id(),
+                  adminCookieHeader());
+          assertEquals(200, recovered.statusCode(), recovered.body());
+          JsonNode recoveredBody = JSON.readTree(recovered.body());
+          assertTrue(recoveredBody.path("requiresResume").asBoolean());
+          assertFalse(recoveredBody.hasNonNull("entryUrl"));
+          long recoveredEpoch = Long.parseLong(recoveredBody.path("bindingEpoch").asText());
+          assertTrue(recoveredEpoch > originalEpoch);
+          assertInventoryBinding(environmentId, viewId);
+        }
+      }
+
+      HttpResponse<String> replay =
+          sendOpenView(
+              environmentId,
+              viewId,
+              sessionId,
+              originalIdentity,
+              resumedClaim,
+              resumeIntent,
+              "resume",
+              daemonInstanceId,
+              originalEpoch,
+              space.id());
+      assertEquals(200, replay.statusCode(), replay.body());
+      long resumedEpoch =
+          Long.parseLong(JSON.readTree(replay.body()).path("bindingEpoch").asText());
+      assertTrue(resumedEpoch > originalEpoch);
+      assertInventoryBinding(environmentId, viewId);
+
+      String wrongUsername =
+          "ide-lost-receipt-wrong-" + UUID.randomUUID().toString().substring(0, 8);
+      String wrongPassword = "ide-lost-receipt-wrong-password";
+      var wrongUser = accounts.create(wrongUsername, wrongPassword, StudioRole.USER);
+      chatSpaces.putMember(spaceOwner.id(), space.id(), wrongUser.id(), Role.MEMBER);
+      assertTrue(chatSpaceAccess.canUseEnv(wrongUser.id(), environment.value(), space.id()));
+      String wrongCookie =
+          StudioBrowserSession.COOKIE + "=" + accounts.login(wrongUsername, wrongPassword).token();
+      UUID wrongClaim = UUID.randomUUID();
+      try (MuxWebSocketTestClient wrongEvents = connectEvents(eventNodeOrigin(), wrongCookie)) {
+        EventIdentity wrongIdentity = eventIdentity(JSON.readTree(wrongEvents.nextText()));
+        JsonNode wrongIntent =
+            registerUse(
+                wrongEvents,
+                sessionId,
+                1,
+                "{\"environmentId\":\""
+                    + environmentId
+                    + "\",\"viewId\":\""
+                    + viewId
+                    + "\",\"claimId\":\""
+                    + wrongClaim
+                    + "\",\"action\":\"recover\",\"originalClaimId\":\""
+                    + resumedClaim
+                    + "\",\"originalEventNodeId\":\""
+                    + originalIdentity.eventNodeId()
+                    + "\",\"originalConnectionId\":\""
+                    + originalIdentity.connectionId()
+                    + "\",\"expectedDaemonInstanceId\":\""
+                    + daemonInstanceId
+                    + "\",\"expectedBindingEpoch\":\""
+                    + resumedEpoch
+                    + "\"}");
+        HttpResponse<String> wrongRecovery =
+            sendRecoverView(
+                environmentId,
+                viewId,
+                sessionId,
+                wrongIdentity,
+                wrongClaim,
+                wrongIntent,
+                resumedClaim,
+                originalIdentity,
+                daemonInstanceId,
+                resumedEpoch,
+                space.id(),
+                wrongCookie);
+        assertEquals(404, wrongRecovery.statusCode(), wrongRecovery.body());
+      }
+
+      registerBoundUse(events, environmentId, sessionId, viewId, resumedClaim, 3, resumedEpoch);
+      assertTrue(
+          browserUse
+              .activeBoundProofs(
+                  originalIdentity.eventNodeId(),
+                  originalIdentity.connectionId(),
+                  sessionId,
+                  adminId)
+              .isPresent());
+      DaemonIdeLease.Binding newBinding =
+          new DaemonIdeLease.Binding(viewId, sessionId, resumedEpoch);
+      leaseCapture.expectBinding(newBinding);
+      DaemonIdeLease nextLease =
+          leaseCapture.awaitLeaseContaining(newBinding, Duration.ofSeconds(35));
+      assertNotNull(nextLease, "the real IDE_LEASE must carry the replayed binding epoch");
+      assertFalse(
+          leaseCapture.contains(
+              nextLease, new DaemonIdeLease.Binding(viewId, sessionId, originalEpoch)),
+          "the old epoch must not be leased after RESUME");
+
+      chatSpaces.removeMember(spaceOwner.id(), space.id(), adminId);
+      assertFalse(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
+      awaitRevokedBinding(environmentId, viewId);
+    }
+  }
 
   /**
    * A physical connection on an independently registered Studio node releases and resumes a view.
@@ -738,9 +1032,13 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   }
 
   private MuxWebSocketTestClient connectEvents(URI origin) throws Exception {
+    return connectEvents(origin, adminCookieHeader());
+  }
+
+  private MuxWebSocketTestClient connectEvents(URI origin, String cookie) throws Exception {
     String endpoint = "wss://" + origin.getRawAuthority() + "/ws/client";
     return MuxWebSocketTestClient.connect(
-        eventNodeClient, URI.create(endpoint), adminCookieHeader(), origin.toString());
+        eventNodeClient, URI.create(endpoint), cookie, origin.toString());
   }
 
   private static EventIdentity eventIdentity(JsonNode connected) {
@@ -757,10 +1055,24 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       UUID claimId,
       long bindingEpoch)
       throws Exception {
+    registerBoundUse(events, environmentId, sessionId, viewId, claimId, 2, bindingEpoch);
+  }
+
+  private void registerBoundUse(
+      MuxWebSocketTestClient events,
+      String environmentId,
+      UUID sessionId,
+      UUID viewId,
+      UUID claimId,
+      long revision,
+      long bindingEpoch)
+      throws Exception {
     events.sendText(
         "{\"type\":\"ide-use\",\"browserSessionId\":\""
             + sessionId
-            + "\",\"revision\":\"2\",\"views\":[{\"environmentId\":\""
+            + "\",\"revision\":\""
+            + revision
+            + "\",\"views\":[{\"environmentId\":\""
             + environmentId
             + "\",\"viewId\":\""
             + viewId
@@ -773,7 +1085,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     while (!"ide-use-accepted".equals(accepted.path("type").asText())) {
       accepted = JSON.readTree(events.nextText());
     }
-    assertEquals("2", accepted.path("revision").asText());
+    assertEquals(Long.toString(revision), accepted.path("revision").asText());
     assertEquals(0, accepted.path("intents").size());
   }
 
@@ -895,6 +1207,122 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
                 .build());
     assertEquals(200, response.statusCode(), response.body());
     return JSON.readTree(response.body());
+  }
+
+  private static boolean isResumeReadback() {
+    for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
+      if (frame.getClassName().equals(IdeViewService.class.getName())
+          && frame.getMethodName().equals("readOpenResult")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private HttpResponse<String> sendOpenView(
+      String environmentId,
+      UUID viewId,
+      UUID sessionId,
+      EventIdentity identity,
+      UUID claimId,
+      JsonNode intent,
+      String action,
+      String daemonInstanceId,
+      long expectedEpoch,
+      UUID chatSpaceId)
+      throws Exception {
+    String body =
+        "{\"browserSessionId\":\""
+            + sessionId
+            + "\",\"eventNodeId\":\""
+            + identity.eventNodeId()
+            + "\",\"connectionId\":\""
+            + identity.connectionId()
+            + "\",\"claimId\":\""
+            + claimId
+            + "\",\"intentRevision\":\""
+            + intent.path("intentRevision").asText()
+            + "\",\"action\":\""
+            + action
+            + "\",\"expectedDaemonInstanceId\":\""
+            + daemonInstanceId
+            + "\",\"expectedBindingEpoch\":\""
+            + expectedEpoch
+            + "\",\"chatSpaceId\":\""
+            + chatSpaceId
+            + "\"}";
+    return send(
+        HttpRequest.newBuilder(
+                URI.create(
+                    baseUrl() + "/api/ide/environments/" + environmentId + "/views/" + viewId))
+            .header("Content-Type", "application/json")
+            .header("Origin", baseUrl())
+            .header("Cookie", adminCookieHeader())
+            .PUT(HttpRequest.BodyPublishers.ofString(body))
+            .build());
+  }
+
+  private void assertInventoryBinding(String environmentId, UUID viewId) throws Exception {
+    JsonNode inventory = getJson("/api/ide/environments/" + environmentId + "/views");
+    for (JsonNode window : inventory) {
+      if (window.path("viewId").asText().equals(viewId.toString())) {
+        // Inventory exposes no epoch; its owner-side lookup uses the exact accepted snapshot epoch.
+        return;
+      }
+    }
+    fail("read-only retry must immediately put the resumed epoch in inventory: " + inventory);
+  }
+
+  private HttpResponse<String> sendRecoverView(
+      String environmentId,
+      UUID viewId,
+      UUID sessionId,
+      EventIdentity identity,
+      UUID claimId,
+      JsonNode intent,
+      UUID originalClaim,
+      EventIdentity originalIdentity,
+      String daemonInstanceId,
+      long expectedEpoch,
+      UUID chatSpaceId,
+      String cookie)
+      throws Exception {
+    String fence =
+        ",\"expectedDaemonInstanceId\":\""
+            + daemonInstanceId
+            + "\""
+            + (expectedEpoch <= 0 ? "" : ",\"expectedBindingEpoch\":\"" + expectedEpoch + "\"");
+    String body =
+        "{\"browserSessionId\":\""
+            + sessionId
+            + "\",\"eventNodeId\":\""
+            + identity.eventNodeId()
+            + "\",\"connectionId\":\""
+            + identity.connectionId()
+            + "\",\"claimId\":\""
+            + claimId
+            + "\",\"intentRevision\":\""
+            + intent.path("intentRevision").asText()
+            + "\",\"action\":\"recover\",\"originalClaimId\":\""
+            + originalClaim
+            + "\",\"originalEventNodeId\":\""
+            + originalIdentity.eventNodeId()
+            + "\",\"originalConnectionId\":\""
+            + originalIdentity.connectionId()
+            + "\""
+            + fence
+            + ",\"chatSpaceId\":\""
+            + chatSpaceId
+            + "\"}";
+    return send(
+        HttpRequest.newBuilder(
+                URI.create(
+                    baseUrl() + "/api/ide/environments/" + environmentId + "/views/" + viewId))
+            .header("Content-Type", "application/json")
+            .header("Origin", baseUrl())
+            .header("Cookie", cookie)
+            .PUT(HttpRequest.BodyPublishers.ofString(body))
+            .build());
   }
 
   private String startEnvironmentAndDaemon() throws Exception {
@@ -1045,6 +1473,14 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   }
 
   private record EventIdentity(UUID eventNodeId, UUID connectionId) {}
+
+  private static final class LostResumeReceipt {
+
+    private final CountDownLatch resumeCommitted = new CountDownLatch(1);
+    private final AtomicBoolean failReadback = new AtomicBoolean(true);
+
+    private LostResumeReceipt() {}
+  }
 
   private static final class LeaseCapture {
 
