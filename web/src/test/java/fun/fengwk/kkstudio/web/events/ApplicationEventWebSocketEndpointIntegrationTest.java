@@ -182,10 +182,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                           if (review != null
                               && call.getMethod().getName().equals("visibleThreads")) {
                             StudioPrincipal principal = call.getArgument(0);
-                            // The first two reads resolve and confirm the execution root. The third
-                            // is the
-                            // ACK's final admission; its positive result must not survive the
-                            // notification.
+                            // Reads one and two resolve the execution root; read three is the
+                            // ACK's final admission, which the notification must override.
                             if (review.memberId().equals(principal.userId())
                                 && review.threadIds().equals(call.getArgument(1))
                                 && review.reads().incrementAndGet() == 3) {
