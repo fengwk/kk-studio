@@ -128,15 +128,6 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
   private static final String ROUTE_GENERATION_SQL =
       "select route_generation from environment_connection where environment_id = :environmentId";
 
-  private static final String HAS_ACTIVE_LEASE_SQL =
-      """
-      select exists (
-          select 1 from environment_connection
-          where environment_id = :environmentId
-            and lease_until > statement_timestamp()
-      )
-      """;
-
   private static final String HOLDS_READY_LEASE_SQL =
       """
       select exists (
@@ -470,20 +461,6 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
                 .param("ownerNodeId", ownerNodeId)
                 .param("leaseToken", leaseToken)
                 .update());
-  }
-
-  /** 数据库现在时判定指定环境是否有任意活跃租约（用于 delete 在锁行下的安全准入）。 */
-  public boolean hasActiveLease(EnvironmentId environmentId) {
-    if (environmentId == null) {
-      return false;
-    }
-    Boolean exists =
-        jdbcClient
-            .sql(HAS_ACTIVE_LEASE_SQL)
-            .param("environmentId", environmentId.value())
-            .query(Boolean.class)
-            .single();
-    return Boolean.TRUE.equals(exists);
   }
 
   /** 返回数据库时间下仍有效的 READY 租约截止点，用于读取模型的自然到期回读。 */

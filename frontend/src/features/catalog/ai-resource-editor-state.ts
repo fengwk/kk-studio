@@ -105,10 +105,12 @@ export function useResourceDeleteConfirm() {
       | 'ai.catalog.deleteProviderTitle'
       | 'ai.catalog.deleteModelTitle'
       | 'ai.catalog.archiveAgentTitle'
+      | 'ai.catalog.deleteAgentTitle'
     descriptionKey:
       | 'ai.catalog.deleteProviderDescription'
       | 'ai.catalog.deleteModelDescription'
       | 'ai.catalog.archiveAgentDescription'
+      | 'ai.catalog.deleteAgentDescription'
     confirmLabelKey: 'ai.catalog.action.confirmDelete' | 'ai.catalog.action.confirmArchive'
     name: string
     onConfirm: () => void

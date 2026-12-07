@@ -11,12 +11,13 @@ function newPage() {
     evaluate: async () => ({ first: true, card: true, visible: true, contained: true }),
   }
   const card = {
-    locator: () => ({ allInnerTexts: async () => ['Install', 'Uninstall', 'Edit', 'Manage', 'Archive Environment'] }),
+    count: async () => 1,
+    locator: () => ({ allInnerTexts: async () => ['Install', 'Manage', 'Edit', 'Archive Environment'] }),
     getByRole: () => button,
   }
   const manageDialog = {
     waitFor,
-    locator: () => ({ allInnerTexts: async () => ['Update Daemon', 'Delete', 'Archive Environment'] }),
+    locator: () => ({ allInnerTexts: async () => ['Update Daemon', 'Uninstall', 'Archive Environment'] }),
     getByRole: () => button,
   }
   return {
@@ -36,7 +37,7 @@ function newPage() {
     locator(selector) {
       if (selector === 'main.account-gate form.sign-in-form') return { count: async () => 0 }
       if (selector === '.resource-grid') return { waitFor }
-      if (selector === '.environment-card') return { count: async () => 1, first: () => card }
+      if (selector === '.environment-card') return { count: async () => 1, filter: () => ({ first: () => card, count: async () => 1 }), first: () => card }
       if (selector === 'body') return { innerText: async () => echo }
       throw new Error(`Unexpected fixture selector: ${selector}`)
     },

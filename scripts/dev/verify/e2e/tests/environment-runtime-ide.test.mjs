@@ -27,6 +27,7 @@ function canonicalErrorBody(status, code, detail, reason) {
 function environmentWithoutDaemon() {
   const calls = []
   let version = '0'
+  let archivedAt = null
   let deleted = false
   const ctx = {
     async call(method, path, body) {
@@ -35,7 +36,13 @@ function environmentWithoutDaemon() {
         return { json: { id: ENVIRONMENT_ID, name: body.name, note: body.note, daemonConfig: body.daemonConfig, version } }
       }
       if (method === 'GET' && path === `/api/platform/environments/${ENVIRONMENT_ID}`) {
-        return { json: { id: ENVIRONMENT_ID, version } }
+        return { json: { id: ENVIRONMENT_ID, version, archivedAt } }
+      }
+      if (method === 'POST' && path === `/api/platform/environments/${ENVIRONMENT_ID}/archive`) {
+        assert.equal(body.expectedVersion, version)
+        archivedAt = 1
+        version = String(BigInt(version) + 1n)
+        return { json: null }
       }
       if (method === 'DELETE' && path.startsWith(`/api/platform/environments/${ENVIRONMENT_ID}?`)) {
         deleted = true
@@ -97,6 +104,8 @@ test('runtime absence case rejects with the canonical code and never fabricates 
   const invalid = calls.find((call) => call.path.includes('not-a-uuid'))
   assert.ok(invalid, 'runtime case must also reject a non-canonical environmentId')
   assert.ok(isDeleted(), 'runtime case must delete the environment it created')
+  assert.ok(calls.some((call) => call.method === 'POST' && call.path.endsWith('/archive')),
+    'fixture cleanup must archive an active Environment before deleting it')
 })
 
 test('IDE view case checks no-READY-owner rejection for canonical view commands', async () => {
@@ -158,10 +167,15 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
     'IDE case must also reject a non-canonical environmentId',
   )
   assert.ok(isDeleted(), 'IDE case must delete the environment it created')
+  assert.equal(
+    calls.some((call) => call.method === 'POST' && call.path.endsWith('/archive')),
+    true,
+    'fixture cleanup must archive an active Environment before deleting it',
+  )
 })
 
-test('environment fixture cleanup uses the authoritative version and tolerates an already deleted card', async () => {
-  // 测试意图：清理必须先读回权威 version 再 CAS 删除；环境已经不存在（404）视为清理完成且不再发 DELETE；
+test('environment fixture cleanup archives before deleting and tolerates an already deleted card', async () => {
+  // 测试意图：清理先读权威版本，活动 Environment 先归档并读回新版本再删除；环境已不存在时不发写请求；
   // 其它 canonical 错误必须原样抛出，不能被静默吞掉。
   const created = await createEnvironmentFixture(
     {
@@ -176,21 +190,30 @@ test('environment fixture cleanup uses the authoritative version and tolerates a
   assert.equal(created.id, ENVIRONMENT_ID)
   assert.equal(created.version, '7')
 
-  const deletes = []
+  const writes = []
+  let version = '9'
+  let archivedAt = null
   await deleteEnvironmentFixture(
     {
-      async call(method, path) {
+      async call(method, path, body) {
         if (method === 'GET') {
-          return { json: { id: ENVIRONMENT_ID, version: '9' } }
+          return { json: { id: ENVIRONMENT_ID, version, archivedAt } }
         }
-        deletes.push(path)
+        writes.push({ method, path, body })
+        if (method === 'POST') {
+          assert.ok(path.endsWith('/archive'))
+          assert.deepEqual(body, { expectedVersion: version })
+          archivedAt = 1
+          version = String(BigInt(version) + 1n)
+        }
         return { json: null }
       },
     },
     ENVIRONMENT_ID,
   )
-  assert.equal(deletes.length, 1)
-  assert.ok(deletes[0].includes('expectedVersion=9'), `cleanup must use the read version: ${deletes[0]}`)
+  assert.deepEqual(writes.map(({ method }) => method), ['POST', 'DELETE'])
+  assert.deepEqual(writes[0].body, { expectedVersion: '9' })
+  assert.ok(writes[1].path.endsWith('expectedVersion=10'), `cleanup must use archived version: ${writes[1].path}`)
 
   let deleteCalls = 0
   await deleteEnvironmentFixture(

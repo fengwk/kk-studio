@@ -116,6 +116,9 @@ test('Model pricing fixture uses current rules and date plans, and distinguishes
 test('agent matrix consumes resource and list bodies for setup and cleanup', async () => {
   // A direct list must discover leftover agents, and each DELETE uses the returned version.
   const deletes = []
+  const archives = []
+  const deletedAgents = new Set()
+  const agents = new Map()
   const modelId = '00000000-0000-4000-8000-000000000001'
   const ctx = {
     vars: {},
@@ -133,13 +136,32 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
         assert.equal(defaultModelId, modelId)
         assert.deepEqual(body.launchArgs, [])
         assert.ok(!('config' in body) && !('execution' in body))
-        return { status: 201, json: { name, driver, defaultModelId, variant, tools, skills, subagentIds, version: '3' } }
+        const agent = { name, driver, defaultModelId, variant, tools, skills, subagentIds, version: '3', archived: false }
+        agents.set(name, agent)
+        return { status: 201, json: agent }
       }
       if (method === 'GET' && path === '/api/platform/agents') {
-        return { status: 200, json: [{ name: 'ag-leftover', version: '4' }] }
+        return {
+          status: 200,
+          json: [
+            ...(!deletedAgents.has('ag-leftover') ? [{ name: 'ag-leftover', version: '4', archived: true }] : []),
+            ...[...agents.values()].filter((agent) => !deletedAgents.has(agent.name)),
+          ],
+        }
+      }
+      if (method === 'POST' && path.includes('/archive?')) {
+        archives.push(path)
+        const name = decodeURIComponent(path.slice('/api/platform/agents/'.length).split('/archive?')[0])
+        const agent = agents.get(name)
+        assert.ok(agent)
+        agent.archived = true
+        agent.version = String(BigInt(agent.version) + 1n)
+        return { status: 204, json: null }
       }
       if (method === 'DELETE') {
         deletes.push(path)
+        const name = decodeURIComponent(path.slice('/api/platform/agents/'.length).split('?')[0])
+        deletedAgents.add(name)
         return { status: 204, json: null }
       }
       throw new Error(`unexpected call ${method} ${path}`)
@@ -148,7 +170,9 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   await run('matrix.agent.setup_model', ctx)
   await run('config.agent.valid.empty_lists', ctx)
   await run('matrix.agent.teardown_model', ctx)
-  assert.match(deletes[0], /^\/api\/platform\/agents\/ag-valid\.empty_lists-.*\?expectedVersion=3$/)
+  assert.equal(archives.length, 1)
+  assert.match(archives[0], /^\/api\/platform\/agents\/ag-valid\.empty_lists-.*\/archive\?expectedVersion=3$/)
+  assert.match(deletes[0], /^\/api\/platform\/agents\/ag-valid\.empty_lists-.*\?expectedVersion=4$/)
   assert.deepEqual(deletes.slice(1), [
     '/api/platform/agents/ag-leftover?expectedVersion=4',
     '/api/platform/models/model?expectedVersion=2',

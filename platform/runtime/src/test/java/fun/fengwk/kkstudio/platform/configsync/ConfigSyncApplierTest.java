@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationServic
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Verify planned create-only writes, provider locking, and imported Agent edge handling. */
@@ -106,8 +107,20 @@ class ConfigSyncApplierTest {
   @Test
   void appliesAllPlanCategoriesAndCopiesAgentProperties() {
     UUID importedModelId = UUID.randomUUID();
+    Model existingModel = Model.builder().id(importedModelId).build();
     when(models.getByName(ConfigSyncFixtures.OWNER_USER_ID, "builtin-model"))
-        .thenReturn(Model.builder().id(importedModelId).build());
+        .thenReturn(existingModel);
+    when(models.lockReferences(ConfigSyncFixtures.OWNER_USER_ID, List.of("builtin-model")))
+        .thenReturn(List.of(existingModel));
+    UUID pluginAgentId = UUID.randomUUID();
+    Agent pluginAgent = Agent.builder().id(pluginAgentId).build();
+    when(pluginAgentDependencies.declaredPortableAgentNames(
+            "portable.plugin", 3L, "{\"enabled\":true}"))
+        .thenReturn(Set.of("plugin-agent"));
+    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "plugin-agent"))
+        .thenReturn(pluginAgent);
+    when(agents.getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, pluginAgentId))
+        .thenReturn(pluginAgent);
     when(pluginAgentDependencies.importPortableValues(
             ConfigSyncFixtures.OWNER_USER_ID, "portable.plugin", 3L, "{\"enabled\":true}"))
         .thenReturn("{\"enabled\":true}");
@@ -147,7 +160,13 @@ class ConfigSyncApplierTest {
 
     applier.apply(ConfigSyncFixtures.OWNER_USER_ID, plan);
 
-    verify(modelService).createModel(ConfigSyncFixtures.OWNER_USER_ID, modelProperties);
+    var lockOrder = inOrder(agents, providers, models, modelService);
+    lockOrder.verify(agents).getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, pluginAgentId);
+    lockOrder.verify(providers).createProvider(eq(ConfigSyncFixtures.OWNER_USER_ID), any());
+    lockOrder
+        .verify(models)
+        .lockReferences(ConfigSyncFixtures.OWNER_USER_ID, List.of("builtin-model"));
+    lockOrder.verify(modelService).createModel(ConfigSyncFixtures.OWNER_USER_ID, modelProperties);
     ArgumentCaptor<EnvironmentCreateDTO> environmentCaptor =
         ArgumentCaptor.forClass(EnvironmentCreateDTO.class);
     verify(environments).create(eq(ConfigSyncFixtures.OWNER_USER_ID), environmentCaptor.capture());
@@ -248,9 +267,6 @@ class ConfigSyncApplierTest {
   void rejectsMissingOrArchivedPortableSubagent() {
     ConfigSyncParser.AgentSpec parent =
         new ConfigSyncParser.AgentSpec("parent", null, editableProperties(), List.of("child"));
-    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "parent"))
-        .thenReturn(Agent.builder().version(1L).build());
-
     when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "child")).thenReturn(null);
     assertThrows(
         DomainException.class,
@@ -259,8 +275,10 @@ class ConfigSyncApplierTest {
                 ConfigSyncFixtures.OWNER_USER_ID,
                 plan(List.of(), List.of(), List.of(), List.of(parent), List.of())));
 
-    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "child"))
-        .thenReturn(Agent.builder().archivedAt(Instant.EPOCH).build());
+    UUID childId = UUID.randomUUID();
+    Agent child = Agent.builder().id(childId).archivedAt(Instant.EPOCH).build();
+    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "child")).thenReturn(child);
+    when(agents.getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, childId)).thenReturn(child);
     assertThrows(
         DomainException.class,
         () ->

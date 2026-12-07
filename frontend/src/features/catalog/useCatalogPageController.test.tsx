@@ -30,6 +30,7 @@ vi.mock('@/shared/api/agent-service', () => ({
     createAgent: vi.fn(),
     updateAgent: vi.fn(),
     archiveAgent: vi.fn(),
+    deleteAgent: vi.fn(),
     restoreAgent: vi.fn(),
   },
 }))

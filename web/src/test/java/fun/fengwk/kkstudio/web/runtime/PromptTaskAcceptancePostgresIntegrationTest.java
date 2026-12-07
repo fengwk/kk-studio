@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSour
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
@@ -461,6 +462,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(1, canvasRunWorkCount(nodeId));
   }
 
+  // A live Canvas/Thread acceptance survives rejected DELETE, then is revoked by real archive.
   @Test
   void archivingConfiguredPromptAgentStopsItsQueuedTaskAndExactCanvasRunTransactionally() {
     UUID taskId =
@@ -499,6 +501,18 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     long agentVersion =
         jdbc.queryForObject(
             "select version from agent where id = ?", Long.class, configuredAgentId);
+    DomainException activeDelete =
+        assertThrows(
+            DomainException.class, () -> agents.deleteAgent(actorUserId, AGENT, agentVersion));
+    assertEquals("AGENT_NOT_ARCHIVED", activeDelete.reason());
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(1, threadWorkCount(taskId));
+    assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(nodeId));
+    assertEquals(1, canvasRunWorkCount(nodeId));
+    assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(unrelatedNodeId));
+
     var transaction = new TransactionTemplate(transactionManager);
     transaction.executeWithoutResult(
         status -> {

@@ -294,13 +294,16 @@ class AgentServicePostgresIntegrationTest {
         .param("child", target.getId())
         .update();
 
+    service.archiveAgent(owner, "parent", parent.getVersion());
+    service.archiveAgent(owner, "target", target.getVersion());
     DomainException conflict =
         assertThrows(
-            DomainException.class, () -> service.deleteAgent(owner, "target", target.getVersion()));
-    assertThat(conflict.reason()).isEqualTo("RESOURCE_IN_USE");
+            DomainException.class,
+            () -> service.deleteAgent(owner, "target", target.getVersion() + 1));
+    assertThat(conflict.code()).hasToString("IN_USE");
 
-    service.deleteAgent(owner, "parent", parent.getVersion());
-    service.deleteAgent(owner, "target", target.getVersion());
+    service.deleteAgent(owner, "parent", parent.getVersion() + 1);
+    service.deleteAgent(owner, "target", target.getVersion() + 1);
   }
 
   @Test

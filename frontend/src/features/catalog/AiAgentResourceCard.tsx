@@ -62,11 +62,11 @@ export function AgentResourceCard({
         </Button>
       )}
       onEdit={agent.archived ? undefined : onEdit}
-      onDelete={agent.archived ? undefined : onDelete}
+      onDelete={onDelete}
       deletePending={deletePending}
-      deleteLabel={t('ai.catalog.action.archive')}
-      deleteIcon={Archive}
-      deleteAriaLabel={`${t('ai.catalog.action.archive')} ${agent.name}`}
+      deleteLabel={t(agent.archived ? 'ai.catalog.action.delete' : 'ai.catalog.action.archive')}
+      deleteIcon={agent.archived ? undefined : Archive}
+      deleteAriaLabel={`${t(agent.archived ? 'ai.catalog.action.delete' : 'ai.catalog.action.archive')} ${agent.name}`}
     />
   )
 }

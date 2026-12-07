@@ -87,7 +87,7 @@ async function openManagement(user: TestUser, name: string): Promise<HTMLElement
 }
 
 function expectCardActions(card: HTMLElement, name: string) {
-  const labels = ['安装 / 覆盖', '管理', '编辑配置', '归档环境', '删除环境']
+  const labels = ['安装 / 覆盖', '管理', '编辑配置', '归档环境']
   const buttons = within(card).getAllByRole('button')
   expect(buttons).toHaveLength(labels.length)
   labels.forEach((label, index) => expect(buttons[index]).toHaveAccessibleName(`${label} ${name}`))
@@ -523,6 +523,23 @@ describe('EnvironmentsPage', () => {
     expect(screen.queryByText('应用失败')).toBeNull()
   })
 
+  it('shows Delete only for archived environments and keeps Archive for active environments', async () => {
+    vi.mocked(environmentService.listEnvironments).mockResolvedValue([
+      environment({ id: 'active', name: 'active-box' }),
+      environment({ id: 'archived', name: 'archived-box', archivedAt: 1_791_191_100_000 }),
+    ])
+    renderPage()
+
+    const activeCard = await cardFor('active-box')
+    expect(within(activeCard).getByRole('button', { name: '归档环境 active-box' })).toBeInTheDocument()
+    expect(within(activeCard).queryByRole('button', { name: '删除环境 active-box' })).toBeNull()
+
+    const archivedCard = await cardFor('archived-box')
+    expect(within(archivedCard).getAllByRole('button')).toHaveLength(1)
+    expect(within(archivedCard).getByRole('button', { name: '删除环境 archived-box' })).toBeInTheDocument()
+    expect(within(archivedCard).queryByRole('button', { name: '归档环境 archived-box' })).toBeNull()
+  })
+
   it('archives an environment with the current version', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
@@ -541,7 +558,7 @@ describe('EnvironmentsPage', () => {
   it('deletes an environment directly from the card after confirmation', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'to-delete', version: '1' }),
+      environment({ id: 'env-1', name: 'to-delete', version: '1', archivedAt: 1_791_191_100_000 }),
     ])
     vi.mocked(environmentService.deleteEnvironment).mockResolvedValue(undefined)
     renderPage()
@@ -1012,7 +1029,7 @@ describe('EnvironmentsPage', () => {
   it('shows visible error on delete failure and handles 409 conflict refresh', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'to-delete', version: '1' }),
+      environment({ id: 'env-1', name: 'to-delete', version: '1', archivedAt: 1_791_191_100_000 }),
     ])
     vi.mocked(environmentService.deleteEnvironment).mockRejectedValueOnce(
       new ApiError('conflict', 409, 'in_use', undefined, undefined, 'Archive the environment before deletion.'),

@@ -101,11 +101,15 @@ public class AgentRepository {
   }
 
   public Agent getById(UUID owner, UUID id) {
-    return findById(owner, id, false);
+    return findById(owner, id, "");
   }
 
   public Agent getByIdForUpdate(UUID owner, UUID id) {
-    return findById(owner, id, true);
+    return findById(owner, id, " for update of a");
+  }
+
+  Agent getByIdForShare(UUID owner, UUID id) {
+    return findById(owner, id, " for share of a");
   }
 
   public boolean create(Agent agent) {
@@ -193,80 +197,55 @@ public class AgentRepository {
 
   /** Lock owner-scoped Agent references in stable UUID order, then lock and validate the model. */
   public boolean lockReferences(UUID owner, UUID modelId, List<UUID> subagentIds) {
-    return lockReferenceRows(owner, null, modelId, subagentIds, true, true);
+    return lockReferenceRows(owner, null, modelId, subagentIds);
   }
 
   public boolean lockMutationReferences(
       UUID owner, UUID agentId, UUID modelId, List<UUID> subagentIds) {
-    return lockReferenceRows(owner, agentId, modelId, subagentIds, true, true);
-  }
-
-  /** Reuses the admission Agent share lock without upgrading it to a writer lock. */
-  boolean shareSnapshotReferences(UUID owner, UUID agentId, UUID modelId, List<UUID> subagentIds) {
-    return lockReferenceRows(owner, agentId, modelId, subagentIds, false, true);
-  }
-
-  /** Checks the same active snapshot references without taking row locks. */
-  boolean activeSnapshotReferences(UUID owner, UUID agentId, UUID modelId, List<UUID> subagentIds) {
-    return lockReferenceRows(owner, agentId, modelId, subagentIds, false, false);
+    return lockReferenceRows(owner, agentId, modelId, subagentIds);
   }
 
   private boolean lockReferenceRows(
-      UUID owner,
-      UUID targetId,
-      UUID modelId,
-      List<UUID> subagentIds,
-      boolean mutation,
-      boolean lockRows) {
+      UUID owner, UUID targetId, UUID modelId, List<UUID> subagentIds) {
     List<UUID> agentIds = new ArrayList<>(subagentIds);
     if (targetId != null) {
       agentIds.add(targetId);
     }
-    agentIds = agentIds.stream().distinct().sorted().toList();
-    // Snapshot callers already hold the root Agent share lock. Do not lock its subagents
-    // after that boundary: a concurrent catalog writer can hold them in UUID order.
-    List<UUID> lockIds = mutation ? agentIds : List.of(targetId);
-    if (lockRows && !lockIds.isEmpty()) {
-      jdbcClient
-          .sql(
-              "select id from agent where owner_user_id=:owner and id in (:ids) and archived_at is"
-                  + " null order by id"
-                  + (mutation ? " for update" : " for share"))
-          .param("owner", owner)
-          .param("ids", lockIds)
-          .query(UUID.class)
-          .list();
+    List<UUID> ids = agentIds.stream().distinct().toList();
+    if (!ids.isEmpty()
+        && jdbcClient
+                .sql(
+                    "select id from agent where owner_user_id=:owner and id in (:ids) and"
+                        + " archived_at is null order by id for update")
+                .param("owner", owner)
+                .param("ids", ids)
+                .query(UUID.class)
+                .list()
+                .size()
+            != ids.size()) {
+      return false;
     }
-    if (lockRows && modelId != null) {
-      jdbcClient
-          .sql(
-              "select id from model where owner_user_id=:owner and id=:id"
-                  + (mutation ? " for update" : " for share"))
-          .param("owner", owner)
-          .param("id", modelId)
-          .query(UUID.class)
-          .list();
-    }
-    long agentCount =
-        agentIds.isEmpty()
-            ? 0
-            : jdbcClient
+    return modelId == null
+        || jdbcClient
+            .sql("select id from model where owner_user_id=:owner and id=:id for update")
+            .param("owner", owner)
+            .param("id", modelId)
+            .query(UUID.class)
+            .optional()
+            .isPresent();
+  }
+
+  boolean activeSubagents(UUID owner, List<UUID> ids) {
+    return ids.isEmpty()
+        || jdbcClient
                 .sql(
                     "select count(*) from agent where owner_user_id=:owner and id in (:ids) and"
                         + " archived_at is null")
                 .param("owner", owner)
-                .param("ids", agentIds)
+                .param("ids", ids)
                 .query(Long.class)
-                .single();
-    boolean modelExists =
-        modelId == null
-            || jdbcClient
-                .sql("select exists(select 1 from model where owner_user_id=:owner and id=:id)")
-                .param("owner", owner)
-                .param("id", modelId)
-                .query(Boolean.class)
-                .single();
-    return agentCount == agentIds.size() && modelExists;
+                .single()
+            == ids.size();
   }
 
   public boolean existsReferencingSubagent(UUID owner, UUID target) {
@@ -363,13 +342,10 @@ public class AgentRepository {
     return agent == null ? null : withReferences(agent);
   }
 
-  private Agent findById(UUID owner, UUID id, boolean lock) {
+  private Agent findById(UUID owner, UUID id, String lockClause) {
     Agent agent =
         jdbcClient
-            .sql(
-                SELECT_COLUMNS
-                    + "where a.owner_user_id=:owner and a.id=:id"
-                    + (lock ? " for update of a" : ""))
+            .sql(SELECT_COLUMNS + "where a.owner_user_id=:owner and a.id=:id" + lockClause)
             .param("owner", owner)
             .param("id", id)
             .query(ROW_MAPPER)

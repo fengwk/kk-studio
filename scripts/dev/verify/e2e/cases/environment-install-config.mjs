@@ -1,5 +1,5 @@
 import { assert, assertExactFields, expectHttpError, HttpError, cid } from '../lib/http.mjs'
-import { assertDaemonConfig, daemonConfigFixture, environmentCreateBody } from '../lib/fixtures.mjs'
+import { assertDaemonConfig, daemonConfigFixture, environmentCreateBody, deleteEnvironmentFixture } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -9,7 +9,7 @@ registerCase({
   id: 'environment.card_config_cas_roundtrip',
   level: 'L1',
   title: 'Environment 卡片 daemonConfig（不含连接 origin）PUT CAS 持久化与往返',
-  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig（不含绑定的 Studio origin）；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+daemonConfig，stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；GET 返回同一卡片配置',
+  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig（不含绑定的 Studio origin）；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+daemonConfig，stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；活动 Environment DELETE 返回 409 conflict + ENVIRONMENT_NOT_ARCHIVED；清理按当前版本先归档后删除',
   async run(ctx) {
     const name = `e2e-card-cfg-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -71,12 +71,15 @@ registerCase({
       assert(String(after.version) === version, 'invalid PUT must not advance version')
       assertDaemonConfig(after.daemonConfig)
       await expectHttpError(
+        () => ctx.call('DELETE', `${path}?expectedVersion=${encodeURIComponent(String(after.version))}`),
+        { status: 409, code: 'conflict', reason: 'ENVIRONMENT_NOT_ARCHIVED' },
+      )
+      await expectHttpError(
         () => ctx.call('PUT', path, { expectedVersion: '0', note, daemonConfig: daemonConfigFixture() }),
         { status: 409, code: 'version_conflict' },
       )
     } finally {
-      const { json: current } = await ctx.call('GET', path)
-      await ctx.call('DELETE', `${path}?expectedVersion=${encodeURIComponent(String(current.version))}`)
+      await deleteEnvironmentFixture(ctx, environmentId)
     }
   },
 })
@@ -103,7 +106,7 @@ registerCase({
       assert(server?.secretConfigured?.['headers.Authorization'] === true, 'saved header must be configured')
       assert(server?.headers == null && !JSON.stringify(detail).includes(secret), 'MCP secret values must not be returned')
     } finally {
-      await ctx.call('DELETE', `${path}?expectedVersion=${encodeURIComponent(created.version)}`)
+      await deleteEnvironmentFixture(ctx, created.id)
     }
   },
 })
@@ -268,8 +271,7 @@ registerCase({
       }
       await expectProblem(() => ctx.call('GET', `${environmentPath}/uninstall-script?os=solaris`), { status: 400, code: 'validation' })
     } finally {
-      const { json: current } = await ctx.call('GET', environmentPath)
-      await ctx.call('DELETE', `${environmentPath}?expectedVersion=${encodeURIComponent(String(current.version))}`)
+      await deleteEnvironmentFixture(ctx, environmentId)
     }
   },
 })

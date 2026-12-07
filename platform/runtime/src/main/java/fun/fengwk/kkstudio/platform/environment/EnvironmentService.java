@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.platform.environment;
 
-import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -30,6 +28,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
+import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -54,30 +53,19 @@ public class EnvironmentService {
   private final StudioNoiseKeys noiseKeys;
   private final ProductAccessRevocation revocation;
 
-  @Autowired
   public EnvironmentService(
       EnvironmentRepository repository,
       EnvironmentRegistry registry,
       SystemSettingsSnapshot snapshot,
       Clock clock,
       StudioNoiseKeys noiseKeys,
-      @Nullable ProductAccessRevocation revocation) {
+      ProductAccessRevocation revocation) {
     this.repository = repository;
     this.registry = registry;
     this.snapshot = snapshot;
     this.clock = clock;
     this.noiseKeys = noiseKeys;
     this.revocation = revocation;
-  }
-
-  /** Constructor for isolated platform unit contexts which intentionally omit ChatSpace. */
-  public EnvironmentService(
-      EnvironmentRepository repository,
-      EnvironmentRegistry registry,
-      SystemSettingsSnapshot snapshot,
-      Clock clock,
-      StudioNoiseKeys noiseKeys) {
-    this(repository, registry, snapshot, clock, noiseKeys, null);
   }
 
   @Transactional
@@ -141,23 +129,6 @@ public class EnvironmentService {
       throw new IllegalStateException("waiting environment registry entry does not exist: " + id);
     }
     return env.getName();
-  }
-
-  // The ownerless configuration-sync format cannot safely import Environment cards.
-  public EnvironmentDTO importEnvironment(
-      String name, String note, String registrationTokenHash, DaemonConfigDTO daemonConfig) {
-    throw DomainException.validation(
-        RESOURCE, "environment import requires an owner-aware configuration format");
-  }
-
-  public EnvironmentDTO updateImportedEnvironment(
-      EnvironmentId id,
-      String note,
-      String registrationTokenHash,
-      DaemonConfigDTO daemonConfig,
-      long expectedVersion) {
-    throw DomainException.validation(
-        RESOURCE, "environment import requires an owner-aware configuration format");
   }
 
   @Transactional
@@ -228,27 +199,24 @@ public class EnvironmentService {
           requireActive(lockVersion(owner, id, expectedVersion));
           repository.archive(owner, id.value());
         };
-    if (revocation == null) {
-      // Isolated platform-only tests omit ChatSpace; production composition must provide the port.
-      archiveWrite.run();
-    } else {
-      revocation.archiveAsset(owner, AssetKind.ENVIRONMENT, id.value(), archiveWrite);
-    }
+    revocation.archiveAsset(owner, AssetKind.ENVIRONMENT, id.value(), archiveWrite);
     return get(owner, id);
   }
 
   @Transactional
   public void delete(UUID owner, EnvironmentId id, long expectedVersion) {
     Environment env = lockVersion(owner, id, expectedVersion);
-    if (env.getArchivedAt() == null && registry.hasActiveLease(id)) {
-      throw DomainException.inUse(
-          RESOURCE, "archive the environment before deleting its active connection");
+    if (env.getArchivedAt() == null) {
+      throw DomainException.conflict("ENVIRONMENT_NOT_ARCHIVED", "Environment is not archived");
     }
     try {
       repository.deleteById(owner, id.value(), expectedVersion);
     } catch (DataIntegrityViolationException error) {
-      throw DomainException.inUse(
-          RESOURCE, "cannot delete environment due to existing references", error);
+      if (PostgresqlIntegrityViolationClassifier.isForeignKeyViolation(error)) {
+        throw DomainException.inUse(
+            RESOURCE, "cannot delete environment due to existing references", error);
+      }
+      throw error;
     }
   }
 
@@ -333,14 +301,6 @@ public class EnvironmentService {
     } catch (IllegalArgumentException error) {
       throw DomainException.validation(RESOURCE, error.getMessage());
     }
-  }
-
-  public static String validateRegistrationTokenHash(String raw) {
-    if (!RegistrationTokens.isHash(raw)) {
-      throw DomainException.validation(
-          RESOURCE, "registrationTokenHash must be a lowercase hex SHA-256 digest");
-    }
-    return raw;
   }
 
   private EnvironmentDTO toDto(Environment env) {

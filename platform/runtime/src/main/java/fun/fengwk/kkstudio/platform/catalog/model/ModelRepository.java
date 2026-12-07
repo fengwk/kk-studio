@@ -71,8 +71,21 @@ public class ModelRepository {
   }
 
   public Model getById(UUID ownerUserId, UUID id) {
+    return findById(ownerUserId, id, "");
+  }
+
+  public Model getByIdForShare(UUID ownerUserId, UUID id) {
+    return findById(ownerUserId, id, " for share of m");
+  }
+
+  private Model findById(UUID ownerUserId, UUID id, String lockClause) {
     return jdbcClient
-        .sql("select " + COLUMNS + FROM + " where m.owner_user_id = :owner and m.id = :id")
+        .sql(
+            "select "
+                + COLUMNS
+                + FROM
+                + " where m.owner_user_id = :owner and m.id = :id"
+                + lockClause)
         .param("owner", ownerUserId)
         .param("id", id)
         .query(ROW_MAPPER)
@@ -86,6 +99,44 @@ public class ModelRepository {
 
   public Model getByNameForUpdate(UUID ownerUserId, String name) {
     return findOne(ownerUserId, name, true);
+  }
+
+  List<Model> lockMembers(UUID ownerUserId, UUID groupId, List<String> names) {
+    return jdbcClient
+        .sql(
+            "select "
+                + COLUMNS
+                + FROM
+                + """
+                 where m.owner_user_id = :owner and m.kind = 'MODEL'
+                   and (m.name in (:names) or m.id in (
+                     select member_model_id from model_group_member
+                     where owner_user_id = :owner and group_model_id = :group))
+                 order by m.id for update of m
+                """)
+        .param("owner", ownerUserId)
+        .param("group", groupId)
+        .param("names", names)
+        .query(ROW_MAPPER)
+        .list();
+  }
+
+  /** Locks a Config Sync batch's existing MODELs before any GROUPs. */
+  public List<Model> lockReferences(UUID ownerUserId, List<String> names) {
+    if (names.isEmpty()) {
+      return List.of();
+    }
+    return jdbcClient
+        .sql(
+            "select "
+                + COLUMNS
+                + FROM
+                + " where m.owner_user_id = :owner and m.name in (:names)"
+                + " order by (m.kind = 'GROUP'), m.id for update of m")
+        .param("owner", ownerUserId)
+        .param("names", names)
+        .query(ROW_MAPPER)
+        .list();
   }
 
   public boolean create(UUID ownerUserId, Model model) {

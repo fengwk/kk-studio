@@ -26,6 +26,7 @@ import {
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
 import { uploadPng } from '../lib/image-attachment.mjs'
+import { deleteAgentFixture } from '../lib/fixtures.mjs'
 import { createCaseAdder, findCase } from '../lib/registry.mjs'
 import {
   REAL_MODEL_DEFINITIONS,
@@ -540,10 +541,7 @@ async function createRealChatSpaceSession(ctx, title, agent, message, { environm
 async function cleanupAgent(ctx, agent) {
   if (!agent?.name) return
   try {
-    await ctx.call(
-      'DELETE',
-      `/api/platform/agents/${encodeURIComponent(agent.name)}?expectedVersion=${encodeURIComponent(agent.version ?? '0')}`,
-    )
+    await deleteAgentFixture(ctx, agent.name)
   } catch {
     // 尽力 cleanup，保留主断言失败
   }

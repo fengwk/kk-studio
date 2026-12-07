@@ -363,7 +363,19 @@ GROUP 的成员顺序就是 Fill First 顺序，成员只能是 MODEL 且其 Var
 冻结的组版本隔离成员列表与冷却状态，调用开始后的组更新不混入本次调用。GROUP 的公开
 `config` 只是成员能力的只读派生摘要：上下文/输出取最小值（输出再受上下文约束），工具与推理
 能力取与、输入模态取交集；它不包含组级 pricing、variants 或 defaultVariant。
-Agent 被其它 Agent 委派或被定时任务引用时不能硬删除，返回 `409 RESOURCE_IN_USE`。
+
+Agent 与 Environment 遵循同一硬删除前提：必须先归档，再删除；活动资产的 DELETE 返回
+`409 conflict`，Agent reason 为 `AGENT_NOT_ARCHIVED`，Environment reason 为
+`ENVIRONMENT_NOT_ARCHIVED`。归档是唯一的撤权入口；硬删除不会代替归档。已归档资产仍有引用时，
+删除返回 `409 in_use`，包括委派、排期、放置及其他由数据库外键保护的引用；清除引用后才可删除。
+Agent 可按 UUID 与当前版本恢复，恢复不重建归档时撤销的共享或执行资格；Environment 无恢复操作。
+Catalog 内互斥写入遵循 Agent → Provider → 单 MODEL（UUID 升序）→ GROUP → 成员/冷却从属行；
+Catalog 不反向获取调用方产品行锁。Config Sync 以整批计划发现并按此顺序锁定既有 Agent、Provider 和 Model 依赖，再逐项写入模型和 Agent。
+
+Agent 快照先确定本次实际生效的默认或覆盖选择及 Variant，再锁 Agent `FOR SHARE`，随后只锁
+选中的 Model 或 Model Group 行；不因覆盖选择额外锁未使用的默认 Model。GROUP 快照锁组行，
+通过一次有序读取读取成员配置，不逐成员加锁；GROUP 更新先按成员 Model UUID 稳定顺序锁成员，
+再锁 GROUP 行。锁后校验 Agent 选择及实际选中项仍然有效，不静默改选。
 
 Provider credential 通过创建请求的可空 `SecretUpdate`（只接受 `SET`）或 PUT 的必填
 `SecretUpdate`（`KEEP`/`SET`/`CLEAR`）写入；目录响应只给 `{configured}` 安全投影。`promptCacheRetentions` 由 `providerType` 派生且只读。运行时类型取自

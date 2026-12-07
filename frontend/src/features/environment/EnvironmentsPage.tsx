@@ -295,10 +295,12 @@ export function EnvironmentsPage() {
                         {t('ai.environment.archive')}
                       </Button>
                       </>}
-                      <Button variant="secondary" size="compact" danger aria-label={`${t('ai.environment.delete')} ${environment.name}`}
-                        onClick={() => { setDeleteError(null); setDeleteTarget(environment) }}>
-                        {t('ai.environment.delete')}
-                      </Button>
+                      {environment.archivedAt && (
+                        <Button variant="secondary" size="compact" danger aria-label={`${t('ai.environment.delete')} ${environment.name}`}
+                          onClick={() => { setDeleteError(null); setDeleteTarget(environment) }}>
+                          {t('ai.environment.delete')}
+                        </Button>
+                      )}
                     </>
                   }
                 />

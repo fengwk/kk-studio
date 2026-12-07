@@ -153,6 +153,9 @@ public class AgentService {
       throw DomainException.notFound(RESOURCE);
     }
     ensureVersion(agent, expectedVersion);
+    if (!agent.archived()) {
+      throw DomainException.conflict("AGENT_NOT_ARCHIVED", "Agent is not archived");
+    }
     references.ensureNotReferencedAsSubagent(owner, agent.id());
     try {
       if (!repository.deleteById(owner, agent.id(), expectedVersion)) {
@@ -164,8 +167,7 @@ public class AgentService {
       }
     } catch (DataIntegrityViolationException ex) {
       if (PostgresqlIntegrityViolationClassifier.isForeignKeyViolation(ex)) {
-        throw DomainException.conflict(
-            "RESOURCE_IN_USE", "Agent is still referenced by another resource", ex);
+        throw DomainException.inUse("agent", "Agent is still referenced by another resource", ex);
       }
       throw ex;
     }
@@ -234,11 +236,9 @@ public class AgentService {
         || !state.ownerEnabled()) {
       throw DomainException.notFound(RESOURCE);
     }
-    Agent agent = repository.getById(authorizedOwnerId, agentId);
-    if (agent == null || agent.archived()) {
-      throw DomainException.notFound(RESOURCE);
-    }
-    return resolveSnapshot(agentId, authorizedOwnerId, agent.version(), null, false);
+    Agent agent = requireActiveSnapshotAgent(repository.getById(authorizedOwnerId, agentId));
+    SnapshotSelection selection = selectSnapshot(agent, null);
+    return snapshot(agent, selection.model(), selection.variant(), selection.local());
   }
 
   /** Resolves the selected default or overridden model under the same trusted Agent owner. */
@@ -248,106 +248,98 @@ public class AgentService {
       UUID expectedOwnerUserId,
       long expectedVersion,
       ExecutionSelection modelOverride) {
-    return resolveSnapshot(agentId, expectedOwnerUserId, expectedVersion, modelOverride, true);
+    Agent candidate = requireActiveSnapshotAgent(repository.getById(expectedOwnerUserId, agentId));
+    ensureVersion(candidate, expectedVersion);
+    SnapshotSelection selection = selectSnapshot(candidate, modelOverride);
+
+    Agent agent =
+        requireActiveSnapshotAgent(repository.getByIdForShare(expectedOwnerUserId, agentId));
+    if (access.find(agentId).filter(state -> state.ownerEnabled()).isEmpty()) {
+      throw DomainException.notFound(RESOURCE);
+    }
+    ensureVersion(agent, expectedVersion);
+    Model selected = selection.model();
+    if (selected != null) {
+      Model locked = modelRepository.getByIdForShare(expectedOwnerUserId, selected.id());
+      if (locked == null
+          || locked.kind() != selected.kind()
+          || locked.version() != selected.version()) {
+        throw DomainException.conflict("TURN_SELECTION_CHANGED", "Selected model changed");
+      }
+      selected = locked;
+    }
+    return snapshot(agent, selected, selection.variant(), selection.local());
   }
 
-  private AgentSnapshot resolveSnapshot(
-      UUID agentId,
-      UUID expectedOwnerUserId,
-      long expectedVersion,
-      ExecutionSelection modelOverride,
-      boolean lockReferences) {
-    Agent agent = repository.getById(expectedOwnerUserId, agentId);
+  private static Agent requireActiveSnapshotAgent(Agent agent) {
     if (agent == null || agent.archived()) {
       throw DomainException.notFound(RESOURCE);
     }
-    ensureVersion(agent, expectedVersion);
+    return agent;
+  }
+
+  private SnapshotSelection selectSnapshot(Agent agent, ExecutionSelection modelOverride) {
     if (modelOverride != null && !agent.driver().equals(modelOverride.driver())) {
       throw DomainException.validation(RESOURCE, "model override does not match Agent driver");
     }
-    boolean referencesActive =
-        lockReferences
-            ? repository.shareSnapshotReferences(
-                expectedOwnerUserId, agentId, agent.defaultModelId(), agent.subagentIds())
-            : repository.activeSnapshotReferences(
-                expectedOwnerUserId, agentId, agent.defaultModelId(), agent.subagentIds());
-    if (!referencesActive) {
-      throw DomainException.conflict(
-          "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
+    if (!"builtin".equals(agent.driver())) {
+      return new SnapshotSelection(
+          null, null, modelOverride == null ? null : parseLocalOverride(modelOverride));
     }
-    agent = repository.getById(expectedOwnerUserId, agentId);
-    if (agent == null
-        || agent.archived()
-        || access
-            .find(agentId)
-            .filter(
-                state ->
-                    expectedOwnerUserId.equals(state.ownerUserId())
-                        && !state.archived()
-                        && state.ownerEnabled())
-            .isEmpty()) {
-      throw DomainException.notFound(RESOURCE);
-    }
-    ensureVersion(agent, expectedVersion);
-    Model model = null;
-    String effectiveVariant = null;
-    if ("builtin".equals(agent.driver())) {
-      model = modelRepository.getById(expectedOwnerUserId, agent.defaultModelId());
-      if (model.kind() == ModelKind.GROUP) {
-        model =
-            model.toBuilder()
-                .groupMembers(modelRepository.listGroupMembers(expectedOwnerUserId, model.id()))
-                .build();
+    Model model;
+    String variant;
+    if (modelOverride == null) {
+      model = modelRepository.getById(agent.ownerUserId(), agent.defaultModelId());
+      if (model == null) {
+        throw DomainException.conflict(
+            "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
       }
-      effectiveVariant =
-          effectiveVariant(expectedOwnerUserId, agent.defaultModelId(), agent.variant());
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setTools(agent.tools());
-      config.setSkills(agent.skills());
-      config.setSubagents(agent.subagentNames());
-      configValidator.validate(config);
-    }
-    if (modelOverride != null && "builtin".equals(agent.driver())) {
+      variant = agent.variant();
+    } else {
       ModelSelection selection;
       try {
         selection = BuiltinExecution.model(modelOverride);
       } catch (IllegalArgumentException ex) {
         throw DomainException.validation(RESOURCE, "model override is invalid", ex);
       }
-      Model selected = modelRepository.getByName(expectedOwnerUserId, selection.modelName());
-      if (selected == null
-          || !repository.shareSnapshotReferences(
-              expectedOwnerUserId, agentId, selected.id(), agent.subagentIds())) {
+      model = modelRepository.getByName(agent.ownerUserId(), selection.modelName());
+      if (model == null) {
         throw DomainException.validation(RESOURCE, "model override is unavailable");
       }
-      selected = modelRepository.getById(expectedOwnerUserId, selected.id());
-      if (selected == null) {
-        throw DomainException.validation(RESOURCE, "model override is unavailable");
-      }
-      if (selected.kind() == ModelKind.GROUP) {
-        if (selection.variant() != null) {
-          throw DomainException.validation(RESOURCE, "model group does not accept a variant");
-        }
-        selected =
-            selected.toBuilder()
-                .groupMembers(modelRepository.listGroupMembers(expectedOwnerUserId, selected.id()))
+      variant = selection.variant();
+    }
+    return new SnapshotSelection(model, effectiveVariant(model, variant), null);
+  }
+
+  private AgentSnapshot snapshot(Agent agent, Model model, String variant, LocalOverride local) {
+    // Subagents are projected here; actual delegation locks and authorizes the edge separately.
+    if (!repository.activeSubagents(agent.ownerUserId(), agent.subagentIds())) {
+      throw DomainException.conflict(
+          "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
+    }
+    if (model != null) {
+      AgentConfigDTO config = new AgentConfigDTO();
+      config.setTools(agent.tools());
+      config.setSkills(agent.skills());
+      config.setSubagents(agent.subagentNames());
+      configValidator.validate(config);
+      if (model.kind() == ModelKind.GROUP) {
+        model =
+            model.toBuilder()
+                .groupMembers(modelRepository.listGroupMembers(agent.ownerUserId(), model.id()))
                 .build();
-        effectiveVariant = null;
-      } else {
-        effectiveVariant =
-            effectiveVariant(expectedOwnerUserId, selected.id(), selection.variant());
       }
-      model = selected;
-    } else if (modelOverride != null) {
-      LocalOverride override = parseLocalOverride(modelOverride);
+    } else if (local != null) {
       agent =
           agent.toBuilder()
-              .model(override.model() == null ? agent.model() : override.model())
-              .effort(override.effort() == null ? agent.effort() : override.effort())
+              .model(local.model() == null ? agent.model() : local.model())
+              .effort(local.effort() == null ? agent.effort() : local.effort())
               .build();
     }
-    return new AgentSnapshot(agent, expectedOwnerUserId, expectedVersion, model, effectiveVariant);
+    return new AgentSnapshot(agent, agent.ownerUserId(), agent.version(), model, variant);
   }
+
+  private record SnapshotSelection(Model model, String variant, LocalOverride local) {}
 
   private LocalOverride parseLocalOverride(ExecutionSelection selection) {
     JsonNode settings;
@@ -551,6 +543,10 @@ public class AgentService {
     if (model == null || !owner.equals(model.ownerUserId())) {
       throw DomainException.validation(RESOURCE, "default model is unavailable");
     }
+    return effectiveVariant(model, requestedVariant);
+  }
+
+  private String effectiveVariant(Model model, String requestedVariant) {
     if (model.kind() != ModelKind.MODEL) {
       if (requestedVariant != null) {
         throw DomainException.validation(RESOURCE, "model group does not accept a variant");
