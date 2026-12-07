@@ -33,7 +33,10 @@ describe('turn-scoped harness mutations', () => {
 })
 
 describe('harnessService.sendThreadTurn', () => {
-  it('posts an untagged start request with the Idempotency-Key header', async () => {
+  it.each([
+    { type: 'BUILTIN', modelName: 'model', variant: 'v1' },
+    { type: 'LOCAL', effort: 'high' },
+  ] as const)('posts $type overrides unchanged with the Idempotency-Key header', async modelOverride => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       sessionId: 'session-1', threadId: THREAD_ID, commandSequence: '1', turnId: 'turn-1',
     }), { headers: { 'Content-Type': 'application/json' } }))
@@ -41,7 +44,7 @@ describe('harnessService.sendThreadTurn', () => {
     const body = {
       expectedHeadEntryId: 'entry-1',
       agentId: 'agent-1',
-      modelOverride: { modelName: 'model', variant: 'v1' },
+      modelOverride,
       contents: [{ type: 'TEXT' as const, text: 'hello' }],
     }
 
@@ -50,7 +53,7 @@ describe('harnessService.sendThreadTurn', () => {
     })
     expect(fetchMock).toHaveBeenCalledWith(`/api/harness/threads/${THREAD_ID}/turns`, expect.objectContaining({
       method: 'POST',
-      body: JSON.stringify({ ...body, modelOverride: { driver: 'builtin', settings: body.modelOverride } }),
+      body: JSON.stringify(body),
       headers: expect.objectContaining({ 'Idempotency-Key': IDEMPOTENCY_KEY }),
     }))
   })

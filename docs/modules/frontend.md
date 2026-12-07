@@ -221,6 +221,8 @@ Local 使用当前快照与实时增量显示文本和思考。历史消息只�
 [`ThreadPaneRenderer`](../../frontend/src/features/thread/chat-space/ThreadPaneRenderer.tsx) 通过 `useThreadProjection` 读取投影：根 Thread 渲染 [`RootThreadControlArea`](../../frontend/src/features/thread/runtime/panes/RootThreadControlArea.tsx) 与根交互区，子代理查看层由 [`ChildThreadView`](../../frontend/src/features/thread/runtime/panes/ChildThreadView.tsx)（`ConnectedThreadView`）读取自己的投影。
 `ThreadPane` 与控制 Hook 消费必填投影；已有 Thread 的输入通过 `POST /api/harness/threads/{threadId}/turns` 提交。Start 冻结 `expectedHeadEntryId`、`agentId`、可选 `modelOverride` 与内容；Append 冻结活动 `turnId` 与内容。每次接受使用 `Idempotency-Key`，200 回执包含 `sessionId`、`threadId`、`commandSequence` 与 `turnId`。
 
+空闲时，`/agent` 只切换当前输入区的 Agent 草稿，不保存配置、不分支，也不开启回合。自有 Builtin Agent 可为下一条消息选择 Model/Variant 或 ModelGroup；自有 Local Agent 可分别输入 model 和 effort，留空的字段沿用 Agent 默认。切换 Agent 会清除未发送的覆盖，共享 Agent 不提供覆盖控件。覆盖只随下一次 Start 提交并与待重试请求一同冻结，不修改 Agent 配置，也不会随忙时 Append 发送。
+
 新会话的可选首条消息随 `SessionCreationDialog` 的创建请求提交，不经过已有 Thread 的发送流程。结果未知时，对话框在当前页面内保留请求体和幂等键供手动重试；创建成功后，工作区打开返回的 Thread。
 
 已有 Thread 在发送前将冻结的请求体、Idempotency-Key、目标草稿和本地输入草稿写入 `localStorage`；`pending-request-store` 按 `(userId, threadId)` 隔离记录，校验记录结构并回读确认写入，存储不可用或写入失败时不发送。成功回执后按请求身份清除记录；明确未接受时清除记录并把本次输入恢复到该 Thread 的草稿。结果未知时保留同一请求供精确重试；刷新发生在请求途中时，恢复过程将其标记为未知结果。清理与重试均核对 request identity，避免覆盖或删除其他 Pane 的记录；先读后写并非跨标签页原子操作。显式清理未决记录只删除匹配的本地记录，不撤销服务端可能已经接受的请求。`pending-stop-sidecar` 与 `thread-draft-store` 分别管理停止对账与离线草稿，Composer 编辑状态也纳入 `userId` 作用域。Start 冲突时读取最新 Snapshot，由用户确认后再发起新请求。

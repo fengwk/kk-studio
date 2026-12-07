@@ -128,8 +128,9 @@ export async function runChatSpaceContractMatrix(ui) {
             startWire.expectedHeadEntryId != null
             && startWire.agentId === fixture.agent.id
             && JSON.stringify(startWire.modelOverride) === JSON.stringify({
-              driver: 'builtin',
-              settings: { modelName: fixture.model.name, variant: 'review' },
+              type: 'BUILTIN',
+              modelName: fixture.model.name,
+              variant: 'review',
             })
             && JSON.stringify(startWire.contents) === JSON.stringify([{ type: 'TEXT', text: marker }]),
             `Start wire did not carry selected Model→Variant: ${JSON.stringify(startWire)}`,

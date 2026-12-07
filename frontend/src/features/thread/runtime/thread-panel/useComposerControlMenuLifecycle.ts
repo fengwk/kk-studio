@@ -38,6 +38,7 @@ export function useMenuOpenEffect({
       setQuery('')
       return
     }
+    if (menu === 'local-model') return
     if (menu === 'permission') {
       setActiveId(settings.yoloEnabled ? 'yolo' : 'default')
     } else if (menu === 'model') {

@@ -1,5 +1,4 @@
 import { request } from '@/shared/api/client'
-import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import type {
   HarnessExecutionAbandonDTO,
   HarnessManualCompactionDTO,
@@ -20,7 +19,7 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 import type {
-  HarnessModelSelectionDTO,
+  HarnessModelOverrideDTO,
   HarnessUserMessageContentDTO,
 } from '@/shared/api/generated/contracts'
 
@@ -28,7 +27,7 @@ export type HarnessThreadTurnRequest =
   | {
       expectedHeadEntryId: string
       agentId: string
-      modelOverride?: HarnessModelSelectionDTO
+      modelOverride?: HarnessModelOverrideDTO
       contents: HarnessUserMessageContentDTO[]
     }
   | {
@@ -56,15 +55,8 @@ export const harnessService = {
     threadId: string,
     data: HarnessThreadTurnRequest,
     idempotencyKey: string,
-  ): Promise<HarnessTurnReceiptDTO> => {
-    const body = 'turnId' in data ? data : {
-      expectedHeadEntryId: data.expectedHeadEntryId,
-      agentId: data.agentId,
-      ...(data.modelOverride ? { modelOverride: createBuiltinExecution(data.modelOverride) } : {}),
-      contents: data.contents,
-    }
-    return request('POST /api/harness/threads/{threadId}/turns', { path: { threadId }, body }, { idempotencyKey })
-  },
+  ): Promise<HarnessTurnReceiptDTO> =>
+    request('POST /api/harness/threads/{threadId}/turns', { path: { threadId }, body: data }, { idempotencyKey }),
 
   getThreadSnapshot: (
     threadId: string,

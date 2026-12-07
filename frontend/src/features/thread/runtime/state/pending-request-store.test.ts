@@ -90,6 +90,28 @@ describe('pending-request-store', () => {
     expect(loadBoundPendingMessage(otherUserId, threadId, storage)).toEqual(conflictingBound)
   })
 
+  it('recovers a frozen Local override unchanged and rejects obsolete untagged overrides', () => {
+    const storage = memoryStorage()
+    const pending: BoundPendingMessage = {
+      ...boundPendingMessage,
+      turnRequest: {
+        expectedHeadEntryId: 'head-1', agentId: 'agent-1',
+        contents: [{ type: 'TEXT', text: 'bound message content' }],
+        modelOverride: { type: 'LOCAL', effort: 'high' },
+      },
+    }
+    saveBoundPendingMessage(userId, threadId, pending, storage)
+    expect(loadBoundPendingMessage(userId, threadId, storage)).toEqual(pending)
+
+    const key = boundPendingStorageKey(userId, threadId)
+    storage.setItem(key, JSON.stringify({
+      ...pending,
+      turnRequest: { ...pending.turnRequest, modelOverride: { modelName: 'MiniMax' } },
+    }))
+    expect(loadBoundPendingMessage(userId, threadId, storage)).toBeNull()
+    expect(storage.getItem(key)).toBeNull()
+  })
+
   it('同一 pending 请求禁止重复拥有 / 重复持久化验证', () => {
     const storage = memoryStorage()
 

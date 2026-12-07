@@ -58,7 +58,6 @@ function plan(
 ): CommandBatchPlan {
   return buildMessageBatchPlan({
     thread: thread(),
-    effectiveBase: draftOf(),
     draft: draftOf(),
     parts: partsOf(createTextPart('hello')),
     createCommandId: () => 'stable-command',
@@ -92,26 +91,25 @@ describe('turn submission identity', () => {
 
   it('keeps agent and model selection in the turn request rather than settings commands', () => {
     const result = plan({
-      effectiveBase: draftOf(),
-      draft: draftOf({
-        agentName: 'coder',
-        execution: createBuiltinExecution('GPT-5', 'v2'),
-      }),
+      modelOverride: { type: 'BUILTIN', modelName: 'GPT-5', variant: 'v2' },
+      draft: draftOf({ agentName: 'coder' }),
     })
     expect(result.turnRequest).toMatchObject({
       agentId: 'agent-1',
-      modelOverride: { modelName: 'GPT-5', variant: 'v2' },
+      modelOverride: { type: 'BUILTIN', modelName: 'GPT-5', variant: 'v2' },
       contents: [{ type: 'TEXT', text: 'hello' }],
     })
     expect(result.turnRequest).not.toHaveProperty('commands')
-    expect(result.targetDraft).toEqual(draftOf({
-      agentName: 'coder',
-      execution: createBuiltinExecution('GPT-5', 'v2'),
-    }))
+    expect(result.targetDraft).toEqual(draftOf({ agentName: 'coder' }))
   })
 
-  it('appends to the active turn without sending an agent id or cursor', () => {
-    const result = plan({ activeTurnId: 'turn-1' })
+  it('omits an entirely blank Local override', () => {
+    expect(plan({ modelOverride: { type: 'LOCAL', model: '  ', effort: '\t' } }).turnRequest)
+      .not.toHaveProperty('modelOverride')
+  })
+
+  it('appends to the active turn without sending an agent id, cursor or override', () => {
+    const result = plan({ activeTurnId: 'turn-1', modelOverride: { type: 'LOCAL', effort: 'high' } })
     expect(result.turnRequest).toEqual({ turnId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello' }] })
     expect(result.turnRequest).not.toHaveProperty('agentId')
     expect(result.turnRequest).not.toHaveProperty('expectedHeadEntryId')

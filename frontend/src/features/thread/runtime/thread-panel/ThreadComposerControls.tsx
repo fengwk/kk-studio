@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { formatModelLabel } from '@/features/catalog'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
+import { TextInput } from '@/shared/ui/controls/TextInput'
 import { ComposerControlMenuPanel } from '@/features/thread/runtime/thread-panel/ComposerControlMenuPanel'
 import { ComposerControlSettingsButtons } from '@/features/thread/runtime/thread-panel/ComposerControlSettingsButtons'
 import {
@@ -55,6 +56,7 @@ export function ThreadComposerControls({
   const [query, setQuery] = useState('')
   const [variantModel, setVariantModel] = useState<ThreadComposerModelOption | null>(null)
 
+  const local = settings.localModel
   const models = settings.models
   const modelSelection = settings.modelSelection
   const selectableModels = useMemo(() => usableModels(models), [models])
@@ -199,11 +201,29 @@ export function ThreadComposerControls({
         settings={settings}
         menu={menu}
         disabled={disabled}
-        modelEnabled={selectableModels.length > 0 && modelSelection != null}
-        modelLabel={modelLabelOf(settings, t)}
+        modelEnabled={selectableModels.length > 0}
+        modelLabel={local
+          ? [local.model.trim(), local.effort.trim()].filter(Boolean).join(' · ') || t('ai.runtime.composer.localOverride')
+          : modelLabelOf(settings, t)}
         onMenuChange={onMenuChange}
       />
-      {menu == null ? null : (
+      {menu === 'local-model' && local ? (
+        <div className="thread-composer-menu model thread-composer-local-override" role="dialog"
+          aria-label={t('ai.runtime.composer.localOverride')} onKeyDown={event => {
+            if (event.key === 'Escape') handleKeyDown(event)
+          }}>
+          <label>
+            {t('ai.runtime.composer.localModel')}
+            <TextInput autoFocus disabled={disabled} value={local.model} placeholder={t('ai.runtime.composer.agentDefault')}
+              onChange={event => local.onChange('model', event.target.value)} />
+          </label>
+          <label>
+            {t('ai.runtime.composer.localEffort')}
+            <TextInput disabled={disabled} value={local.effort} placeholder={t('ai.runtime.composer.agentDefault')}
+              onChange={event => local.onChange('effort', event.target.value)} />
+          </label>
+        </div>
+      ) : menu == null || menu === 'local-model' ? null : (
         <ComposerControlMenuPanel
           menu={menu}
           items={items}
@@ -248,7 +268,7 @@ function modelLabelOf(
 }
 
 function menuListLabel(
-  menu: Exclude<ThreadComposerControlMenu, null>,
+  menu: Exclude<ThreadComposerControlMenu, null | 'local-model'>,
   t: (key: TranslationKey) => string,
 ): string {
   switch (menu) {
