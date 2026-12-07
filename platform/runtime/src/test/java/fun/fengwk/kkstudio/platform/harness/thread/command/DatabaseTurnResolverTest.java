@@ -98,6 +98,7 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiRe
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionBranchPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -169,6 +170,7 @@ class DatabaseTurnResolverTest {
   private static final Instant NOW = Instant.parse("2026-08-02T00:00:00Z");
 
   private static final UUID THREAD_ID = new UUID(0L, 1L);
+  private static final UUID COMPACTION_THREAD_ID = new UUID(0L, 12L);
   private static final UUID SESSION_ID = new UUID(0L, 100L);
   private static final UUID OWNER_ID = new UUID(0L, 101L);
 
@@ -254,20 +256,7 @@ class DatabaseTurnResolverTest {
   @Test
   void modelCapabilitiesReachRequestDescriptor() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    ParsedAgentModelConfig parsed = Fixture.parsedModel();
-    when(fixture.modelConfigParser.parse("model-config"))
-        .thenReturn(
-            new ParsedAgentModelConfig(
-                parsed.contextWindow(),
-                parsed.maxOutputTokens(),
-                parsed.inputModalities(),
-                parsed.tools(),
-                parsed.reasoning(),
-                true,
-                true,
-                parsed.variants(),
-                parsed.defaultVariant(),
-                parsed.pricing()));
+    fixture.enableMessageLevelEffort();
 
     assertTrue(
         fixture
@@ -1859,6 +1848,207 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
+  void compactionFreezesSelectedModelAndUsesCompatibleSystemInChildRequest() {
+    Fixture fixture = new Fixture(List.of("read"), List.of(), List.of());
+    fixture.enableMessageLevelEffort();
+    BranchSettings settings = settings("custom");
+    CompactionPaths paths = compactionPaths(fixture, settings);
+    fixture.missingAgent();
+    fixture.missingModel();
+    fixture.missingProvider();
+
+    // The parent freezes the execution and budget, but only the child builds a model request.
+    TurnResolver.CompactionResolved parent = resolveCompaction(fixture, paths);
+    var execution = BuiltinExecution.of(ModelSelection.model(frozenModelName(), "custom"));
+    assertEquals(execution, parent.execution());
+    assertEquals(new BranchSettings(settings.agentName(), execution), parent.childSettings());
+    assertEquals(4096, parent.contextWindow());
+    assertEquals(1024, parent.maxOutputTokens());
+    assertEquals(819L, parent.outputBudget());
+
+    TurnResolver.Resolved child = resolveCompactionChild(fixture, paths, parent.outputBudget());
+    ModelRequestSpec spec = child.spec();
+    assertEquals(ModelSelection.model("model", "custom"), child.selection());
+    assertEquals(frozenModelName(), spec.model().modelName());
+    assertEquals("wire-model", spec.model().modelId());
+    assertEquals(
+        new ModelVariant("custom", "low", PromptCacheRetention.NONE, null), spec.variant());
+    assertEquals(Map.of("private", "System instructions at the cut"), spec.systemSections());
+    assertEquals(List.of("System instructions at the cut"), fixture.estimatedSystemMessages);
+    assertEquals(List.of(), spec.toolBindings());
+    assertEquals(1024, spec.outputTokens());
+    verifyNoInteractions(fixture.agents, fixture.models, fixture.providers);
+  }
+
+  @Test
+  void groupCompactionKeepsFrozenFallbackAndDoesNotReplayPrivateSystem() {
+    Fixture fixture = groupFixture(Set.of(ModelInputModality.TEXT));
+    ModelSelection group = ModelSelection.group("group");
+    BranchSettings settings = new BranchSettings("assistant", BuiltinExecution.of(group));
+    CompactionPaths paths = compactionPaths(fixture, settings);
+    fixture.missingModel();
+    when(fixture.models.getByName(OWNER_ID, "group")).thenReturn(null);
+    when(fixture.models.getByName(OWNER_ID, "second")).thenReturn(null);
+
+    // Freeze to the smallest member budget, preserving group identity rather than the first Model.
+    TurnResolver.CompactionResolved parent = resolveCompaction(fixture, paths);
+    var execution = BuiltinExecution.of(ModelSelection.group(OWNER_ID + ":" + id(9500)));
+    assertEquals(execution, parent.execution());
+    assertEquals(new BranchSettings(settings.agentName(), execution), parent.childSettings());
+    assertEquals(2048, parent.contextWindow());
+    assertEquals(256, parent.maxOutputTokens());
+    assertEquals(204L, parent.outputBudget());
+
+    TurnResolver.Resolved child = resolveCompactionChild(fixture, paths, parent.outputBudget());
+    ModelRequestSpec spec = child.spec();
+    assertEquals(group, child.selection());
+    assertEquals(2048, child.contextWindow());
+    assertEquals(256, spec.outputTokens());
+    assertEquals(Set.of(429, 503), spec.groupExecution().fallbackStatusCodes());
+    assertEquals("wire-model", spec.forMember(0).model().modelId());
+    assertEquals("custom", spec.forMember(0).variant().id());
+    ModelRequestSpec fallback = spec.forMember(1);
+    assertEquals("wire-second", fallback.model().modelId());
+    assertEquals("fast", fallback.variant().id());
+    assertEquals(
+        Map.of(
+            "summary",
+            "Summarize the conversation according to the supplied summary instructions."),
+        spec.systemSections());
+    assertEquals(List.of(spec.systemInstruction()), fixture.estimatedSystemMessages);
+    verifyNoInteractions(fixture.models);
+  }
+
+  @Test
+  void compactionRejectsModelThatCannotReserveOneSummaryToken() {
+    Fixture fixture = new Fixture(List.of(), List.of(), List.of());
+    fixture.modelGlobalOutputLimit(1);
+    CompactionPaths paths = compactionPaths(fixture, settings("default"));
+
+    TurnResolver.Rejected rejected =
+        assertInstanceOf(
+            TurnResolver.Rejected.class,
+            fixture.resolver.resolve(THREAD_ID, SESSION_ID, paths.parent(), paths.preparation()));
+    assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.error().code());
+    assertEquals(
+        "compaction output budget must be a positive int, got 0", rejected.error().message());
+  }
+
+  @Test
+  void compactionChildRejectsWhenSummaryInputExhaustsFrozenModelWindow() {
+    Fixture fixture = new Fixture(List.of(), List.of(), List.of());
+    fixture.modelLimits(128, 64);
+    CompactionPaths paths = compactionPaths(fixture, settings("default"));
+    TurnResolver.CompactionResolved parent = resolveCompaction(fixture, paths);
+
+    // Parent can reserve output tokens, but the child must fit the actual summary request too.
+    TurnResolver.Rejected rejected =
+        assertInstanceOf(
+            TurnResolver.Rejected.class,
+            fixture.resolver.resolveCompactionBranch(
+                COMPACTION_THREAD_ID, SESSION_ID, paths.child(parent.outputBudget())));
+    assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.error().code());
+    assertTrue(
+        rejected
+            .error()
+            .message()
+            .startsWith(
+                "remaining context leaves no positive output budget: contextWindow=128, estimatedInputTokens="),
+        rejected.error()::message);
+  }
+
+  private static TurnResolver.CompactionResolved resolveCompaction(
+      Fixture fixture, CompactionPaths paths) {
+    return assertInstanceOf(
+        TurnResolver.CompactionResolved.class,
+        fixture.resolver.resolve(THREAD_ID, SESSION_ID, paths.parent(), paths.preparation()));
+  }
+
+  private static TurnResolver.Resolved resolveCompactionChild(
+      Fixture fixture, CompactionPaths paths, long outputBudget) {
+    return assertInstanceOf(
+        TurnResolver.Resolved.class,
+        fixture.resolver.resolveCompactionBranch(
+            COMPACTION_THREAD_ID, SESSION_ID, paths.child(outputBudget)));
+  }
+
+  /** Resolver-port candidates use an identity issued by admission and a closed cut with SYSTEM. */
+  private static CompactionPaths compactionPaths(Fixture fixture, BranchSettings settings) {
+    EntryPath admitted = fixture.path(settings);
+    TurnIdentity identity = ((TurnStartPayload) admitted.head().payload()).identity();
+    List<Entry> cut =
+        List.of(
+            admitted.root(),
+            new Entry(
+                id(2),
+                SESSION_ID,
+                admitted.root().id(),
+                new SystemPayload(
+                    Map.of("private", "System instructions at the cut"),
+                    List.of(),
+                    List.of(),
+                    true),
+                NOW),
+            new Entry(id(3), SESSION_ID, id(2), admitted.head().payload(), NOW),
+            userEntry(id(4), id(3), "earlier input"),
+            assistantEntry(id(5), id(4), "earlier reply"),
+            turnEnd(id(6), id(5), id(3)));
+    CompactionPreparation preparation =
+        new CompactionPreparation(CompactionTrigger.THRESHOLD, id(6));
+    List<Entry> parent = new ArrayList<>(cut);
+    parent.add(turnEntry(id(7), id(6), settings));
+    parent.add(userEntry(id(8), id(7), "recent input"));
+    parent.add(assistantEntry(id(9), id(8), "recent reply"));
+    parent.add(turnEnd(id(10), id(9), id(7)));
+    parent.add(
+        new Entry(
+            id(11),
+            SESSION_ID,
+            id(10),
+            TurnStartPayload.execution(
+                TurnStartReason.COMPACTION,
+                settings,
+                THREAD_ID,
+                preparation.pendingStart(),
+                identity),
+            NOW));
+    return new CompactionPaths(new EntryPath(parent), preparation, cut, identity);
+  }
+
+  private record CompactionPaths(
+      EntryPath parent, CompactionPreparation preparation, List<Entry> cut, TurnIdentity identity) {
+
+    EntryPath child(long outputBudget) {
+      List<Entry> entries = new ArrayList<>(cut);
+      entries.add(
+          new Entry(
+              id(13),
+              SESSION_ID,
+              preparation.cutEntryId(),
+              TurnStartPayload.execution(
+                  TurnStartReason.COMPACTION_BRANCH_INPUT,
+                  identity.agent().settings(),
+                  COMPACTION_THREAD_ID,
+                  null,
+                  identity),
+              NOW));
+      entries.add(
+          new Entry(
+              id(14),
+              SESSION_ID,
+              id(13),
+              new CustomMessagePayload(
+                  CustomMessagePayload.CORE_CONTRIBUTOR_ID,
+                  CustomMessagePayload.CORE_CUSTOM_TYPE,
+                  CustomMessagePayload.CORE_RENDERER_KEY,
+                  AgentMessage.user(CompactionBranchPrompts.instruction(outputBudget)),
+                  CustomMessagePayload.CORE_DETAILS_JSON),
+              NOW));
+      return new EntryPath(entries);
+    }
+  }
+
+  @Test
   void compactionWithInvalidFrozenModelConfigurationReturnsDeterministicRejected() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
     fixture.failModelConfig(new IllegalArgumentException("broken model config"));
@@ -2642,6 +2832,23 @@ class DatabaseTurnResolverTest {
                   reasoning,
                   parsed.midConversationSystemMessages(),
                   false,
+                  parsed.variants(),
+                  parsed.defaultVariant(),
+                  parsed.pricing()));
+    }
+
+    private void enableMessageLevelEffort() {
+      ParsedAgentModelConfig parsed = parsedModel();
+      when(modelConfigParser.parse("model-config"))
+          .thenReturn(
+              new ParsedAgentModelConfig(
+                  parsed.contextWindow(),
+                  parsed.maxOutputTokens(),
+                  parsed.inputModalities(),
+                  parsed.tools(),
+                  parsed.reasoning(),
+                  true,
+                  true,
                   parsed.variants(),
                   parsed.defaultVariant(),
                   parsed.pricing()));
