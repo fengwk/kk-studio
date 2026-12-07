@@ -72,6 +72,7 @@ type Runtime struct {
 	ideCommandCount        atomic.Int32
 	ideMu                  sync.Mutex
 	ideCommands            map[string]*ideCommandCall
+	ideOpenIngress         map[ideConnectionKey]map[chan struct{}]struct{}
 	ideWG                  sync.WaitGroup
 	executionMu            sync.Mutex
 	executionCalls         map[string]*executionCall
@@ -121,7 +122,7 @@ func NewRuntime(options RuntimeOptions) (*Runtime, error) {
 		return nil, err
 	}
 	initialConfig := options.EnvironmentConfig.Current()
-	runtime := &Runtime{options: options, hostInfo: hostInfo, journal: journal, status: options.Status, config: initialConfig, calls: make(map[string]*runningCall), exitRequested: make(map[string]bool), exitCleanupUnconfirmed: make(map[string]bool), ideCommands: make(map[string]*ideCommandCall), executionCalls: make(map[string]*executionCall), updateOps: update.NewOperations(), authorityEpoch: 1, authorityChanged: make(chan struct{}), now: time.Now, shutdown: newShutdownFailureTracker(nil)}
+	runtime := &Runtime{options: options, hostInfo: hostInfo, journal: journal, status: options.Status, config: initialConfig, calls: make(map[string]*runningCall), exitRequested: make(map[string]bool), exitCleanupUnconfirmed: make(map[string]bool), ideCommands: make(map[string]*ideCommandCall), ideOpenIngress: make(map[ideConnectionKey]map[chan struct{}]struct{}), executionCalls: make(map[string]*executionCall), updateOps: update.NewOperations(), authorityEpoch: 1, authorityChanged: make(chan struct{}), now: time.Now, shutdown: newShutdownFailureTracker(nil)}
 	runtime.bindOptionCallbacks()
 	runtime.bindEnvironmentHooks(options.EnvironmentConfig)
 	return runtime, nil

@@ -59,7 +59,29 @@ final class ControlProtocolIdeChecks {
         && (command.hasAttachmentId() || command.hasAttachmentText())) {
       throw new ControlProtocolException("attachment fields are only valid for OPEN_ATTACHMENT");
     }
+    if (command.hasChatSpaceId()) {
+      if (command.getAction() != IdeAction.OPEN_VIEW) {
+        throw new ControlProtocolException("chatSpaceId is only valid for OPEN_VIEW");
+      }
+      requireUuid(true, command.getChatSpaceId(), "ideCommand.chatSpaceId");
+    }
     switch (command.getAction()) {
+      case RELEASE_CONNECTION -> {
+        requireUuid(command.hasEventNodeId(), command.getEventNodeId(), "ideCommand.eventNodeId");
+        requireUuid(
+            command.hasConnectionId(), command.getConnectionId(), "ideCommand.connectionId");
+        requireExpectedDaemonInstance(command);
+        if (command.hasViewId()
+            || command.hasBrowserSessionId()
+            || command.hasClaimId()
+            || command.hasBindingEpoch()
+            || command.hasExpectedBindingEpoch()
+            || command.getMode() != IdeOpenMode.IDE_OPEN_MODE_UNSPECIFIED
+            || command.hasDirectory()
+            || command.hasDiscard()) {
+          throw new ControlProtocolException("RELEASE_CONNECTION declares unrelated fields");
+        }
+      }
       case OPEN_VIEW -> {
         requireUuid(command.hasViewId(), command.getViewId(), "ideCommand.viewId");
         requireUuid(
@@ -130,7 +152,7 @@ final class ControlProtocolIdeChecks {
               "ideCommand.attachmentText must be text, not binary data");
         }
       }
-      case FOCUS_TERMINAL, COLLAPSE_MOBILE -> {
+      case FOCUS_TERMINAL, COLLAPSE_MOBILE, REVOKE_VIEW_ACCESS -> {
         requireBoundView(command, false);
         requireExpectedDaemonInstance(command);
         if (command.hasDirectory()) {
@@ -305,6 +327,9 @@ final class ControlProtocolIdeChecks {
     String previousViewId = null;
     for (int index = 0; index < result.getViewsCount(); index++) {
       IdeViewSummary view = result.getViews(index);
+      if (view.hasChatSpaceId()) {
+        requireUuid(true, view.getChatSpaceId(), "ideResult.views[" + index + "].chatSpaceId");
+      }
       validateView(view, "ideResult.views[" + index + "]");
       if (view.getBindingEpoch() > result.getRevision()) {
         throw new ControlProtocolException(

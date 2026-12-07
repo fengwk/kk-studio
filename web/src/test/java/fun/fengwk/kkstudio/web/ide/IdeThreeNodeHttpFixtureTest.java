@@ -110,7 +110,8 @@ class IdeThreeNodeHttpFixtureTest {
   private final ConnectionIdentity eventConnection = new ConnectionIdentity(NODE_A, CONNECTION);
   private final TestRegistry registryB = new TestRegistry();
   private final TestRegistry registryC = new TestRegistry();
-  private final IdeBrowserUseRegistry browserRegistryA = new IdeBrowserUseRegistry();
+  private final IdeBrowserUseRegistry browserRegistryA =
+      new IdeBrowserUseRegistry((environmentId, identity) -> {});
   private final RecordingIdeTransport daemonTransport = new RecordingIdeTransport();
 
   private HttpServer serverA;
@@ -148,7 +149,7 @@ class IdeThreeNodeHttpFixtureTest {
             mapper,
             authC,
             registryC,
-            new IdeBrowserUseRegistry(),
+            new IdeBrowserUseRegistry((environmentId, identity) -> {}),
             NODE_C,
             TIMEOUT,
             64 * 1024);

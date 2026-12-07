@@ -95,7 +95,9 @@ class IdeBrowserSessionRenewalTest {
                 null,
                 "/workspace",
                 IdeViewState.OPEN,
-                false)));
+                false,
+                false,
+                null)));
     token = sessions.open(IDENTITY, VIEW.toString(), 1L, "/workspace", USER);
     when(clock.instant()).thenReturn(BEFORE_EXPIRY);
   }

@@ -124,6 +124,8 @@ class IdeViewSnapshotStoreTest {
         directory,
         workspacePath,
         IdeViewState.OPEN,
-        false);
+        false,
+        false,
+        null);
   }
 }

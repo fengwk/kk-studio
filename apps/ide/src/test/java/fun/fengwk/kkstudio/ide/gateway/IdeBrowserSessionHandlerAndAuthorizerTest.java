@@ -94,7 +94,9 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/dir",
                 "/workspace",
                 IdeViewState.OPEN,
-                false)));
+                false,
+                false,
+                CHAT_SPACE_ID)));
     String token =
         sessions.open(IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
     ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
@@ -141,7 +143,9 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 null,
                 "/workspace",
                 IdeViewState.OPEN,
-                false)));
+                false,
+                false,
+                null)));
     ChatSpaceAccess chatSpaceAccess = allowedChatSpaceAccess();
     SessionIdeDataViewAuthorizer authorizer =
         new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, chatSpaceAccess);
@@ -180,7 +184,9 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/dir",
                 "/workspace",
                 IdeViewState.OPEN,
-                false)));
+                false,
+                false,
+                null)));
 
     assertFalse(
         fixture.authorizer.authorize(ENV, VIEW, "kk_ide_session=" + fixture.token).isPresent(),
@@ -333,7 +339,9 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/dir",
                 workspace,
                 IdeViewState.OPEN,
-                false)));
+                false,
+                false,
+                CHAT_SPACE_ID)));
     when(tickets.consume("ticket"))
         .thenReturn(
             Optional.of(
@@ -505,7 +513,9 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/dir",
                 "/workspace",
                 IdeViewState.CLOSING,
-                false)));
+                false,
+                false,
+                null)));
     HttpServletRequest staleSnapshot = mock(HttpServletRequest.class);
     when(staleSnapshot.getMethod()).thenReturn("GET");
     when(staleSnapshot.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE))
@@ -531,7 +541,9 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/dir",
                 "/workspace",
                 IdeViewState.OPEN,
-                false)));
+                false,
+                false,
+                null)));
     when(fixture.transport.connectionIdentity(ENV))
         .thenReturn(Optional.of(new DaemonConnectionIdentity(ENV, "daemon-2")));
     HttpServletRequest replaced = mock(HttpServletRequest.class);
@@ -566,7 +578,9 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/dir",
                 "/workspace",
                 IdeViewState.OPEN,
-                false)));
+                false,
+                false,
+                null)));
     String token = sessions.open(IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID);
     when(tickets.consume("valid-ticket"))
         .thenReturn(

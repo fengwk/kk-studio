@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Request;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Result;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -66,6 +67,7 @@ public final class IdeBrowserUseRegistry {
     private boolean active = true;
     private IdeBrowserUse usage;
     private Map<UUID, Pending> pending = Map.of();
+    private final LinkedHashSet<EnvironmentId> mutatingEnvironments = new LinkedHashSet<>();
 
     private Entry(long generation, UUID userId) {
       this.generation = generation;
@@ -76,6 +78,12 @@ public final class IdeBrowserUseRegistry {
   private final ConcurrentHashMap<ConnectionIdentity, Entry> connections =
       new ConcurrentHashMap<>();
   private final AtomicLong generations = new AtomicLong();
+  private final IdeConnectionEndedPublisher connectionEndedPublisher;
+
+  public IdeBrowserUseRegistry(IdeConnectionEndedPublisher connectionEndedPublisher) {
+    this.connectionEndedPublisher =
+        Objects.requireNonNull(connectionEndedPublisher, "connectionEndedPublisher");
+  }
 
   /**
    * 登记一条真实连接，返回只能删除本次登记的 generation。
@@ -94,20 +102,35 @@ public final class IdeBrowserUseRegistry {
   }
 
   /** 只删除与 {@code generation} 完全一致的登记；旧连接关闭不会影响新 generation。 */
-  public void unregister(ConnectionIdentity identity, long generation) {
+  public List<EnvironmentId> unregister(ConnectionIdentity identity, long generation) {
     Objects.requireNonNull(identity, "identity");
     Entry entry = connections.get(identity);
     if (entry == null) {
-      return;
+      return List.of();
     }
     synchronized (entry) {
       if (entry.generation != generation || !entry.active) {
-        return;
+        return List.of();
       }
       entry.active = false;
       entry.usage = null;
       entry.pending = Map.of();
       connections.remove(identity, entry);
+      List<EnvironmentId> environments = List.copyOf(entry.mutatingEnvironments);
+      entry.mutatingEnvironments.clear();
+      return environments;
+    }
+  }
+
+  /**
+   * Publishes the environments extracted by this generation's unregister, outside registry locks.
+   */
+  public void publishConnectionEnded(
+      ConnectionIdentity identity, List<EnvironmentId> environments) {
+    Objects.requireNonNull(identity, "identity");
+    Objects.requireNonNull(environments, "environments");
+    for (EnvironmentId environmentId : environments) {
+      connectionEndedPublisher.publish(environmentId, identity);
     }
   }
 
@@ -189,6 +212,9 @@ public final class IdeBrowserUseRegistry {
       }
       if (pending.daemonInstanceId == null) {
         pending.daemonInstanceId = candidate;
+        if (!(request.intent() instanceof IdeOpenIntent.Recover)) {
+          entry.mutatingEnvironments.add(request.environmentId());
+        }
         return new Result(Decision.FIRST, candidate);
       }
       if (!pending.daemonInstanceId.equals(candidate)) {

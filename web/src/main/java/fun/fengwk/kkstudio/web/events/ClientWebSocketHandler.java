@@ -16,6 +16,7 @@ import org.springframework.web.socket.handler.BinaryWebSocketHandler;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
@@ -1320,6 +1321,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     void close() {
+      List<ActiveSubscription> released;
+      List<EnvironmentId> endedEnvironments;
       synchronized (closeLock) {
         if (closed) {
           return;
@@ -1327,14 +1330,15 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         closed = true;
         // 已失败的发送链保留待投递的 error 帧；正常断线只释放排队帧。
         sender.discard();
-        var released = List.copyOf(subscriptions.values());
+        released = List.copyOf(subscriptions.values());
         subscriptions.clear();
         chatSpaceTreeStates.clear();
         threadTreeStates.clear();
         overflowedSnapshotVersions.clear();
-        browserUseRegistry.unregister(identity, generation);
-        releaseSubscriptions(released);
+        endedEnvironments = browserUseRegistry.unregister(identity, generation);
       }
+      browserUseRegistry.publishConnectionEnded(identity, endedEnvironments);
+      releaseSubscriptions(released);
     }
 
     /** 应用 shutdown：停止该流的事件投递，再由宿主关闭承载。 */

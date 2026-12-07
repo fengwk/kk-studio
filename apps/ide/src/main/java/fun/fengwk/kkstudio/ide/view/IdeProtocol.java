@@ -47,7 +47,9 @@ final class IdeProtocol {
           view.hasDirectory() ? view.getDirectory() : null,
           IdeInputs.requireProtocolPath(view.getWorkspacePath(), "workspacePath"),
           view.getState(),
-          view.getReleaseDeferred());
+          view.getReleaseDeferred(),
+          view.getBindingReleased(),
+          view.hasChatSpaceId() ? protocolUuid(view.getChatSpaceId(), "chatSpaceId") : null);
     } catch (DomainException error) {
       throw error;
     } catch (RuntimeException error) {

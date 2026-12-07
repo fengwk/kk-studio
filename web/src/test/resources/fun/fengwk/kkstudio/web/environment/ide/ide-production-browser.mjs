@@ -120,6 +120,7 @@ function parseConfig(raw) {
     scenario: config.scenario,
     expectedTheme: config.expectedTheme,
     attachmentText: config.attachmentText,
+    terminalMarker: config.terminalMarker,
   }
 }
 
@@ -553,6 +554,60 @@ async function run(config, lines) {
     }
 
     emit({ event: 'workbench-ready' })
+
+    if (config.scenario === 'top-level-refresh') {
+      if (!/^KK_REFRESH_TERMINAL_[0-9a-f-]{36}$/.test(config.terminalMarker ?? '')) {
+        throw namedError('ConfigurationError')
+      }
+      stage('terminal-start-original-process')
+      const xterm = await openTerminalThroughUi(page)
+      await xterm.click({ position: { x: 40, y: 20 } })
+      const terminalPidPath = join(config.workspaceDirectory, 'refresh-terminal.pid')
+      const command = `export KK_REFRESH_MARKER='${config.terminalMarker}' && printf '%s %s\\n' "$$" "$KK_REFRESH_MARKER" > '${terminalPidPath}'`
+      await page.keyboard.type(command, { delay: 2 })
+      await page.keyboard.press('Enter')
+      const initialProof = await awaitFile(terminalPidPath, (text) => text.endsWith('\n'), TERMINAL_TIMEOUT)
+      const [initialPid, initialMarker] = initialProof.trim().split(' ')
+      if (initialMarker !== config.terminalMarker) throw namedError('TerminalInitialStateMissing')
+      const terminalPid = Number.parseInt(initialPid, 10)
+      if (!Number.isSafeInteger(terminalPid)) throw namedError('TerminalIdentityMissing')
+      process.kill(terminalPid, 0)
+      emit({ event: 'terminal-ready', terminalPid })
+
+      stage('await-new-binding')
+      const next = await lines.next()
+      if (next.done) throw namedError('ProtocolError')
+      const binding = JSON.parse(next.value)
+      if (typeof binding.entryUrl !== 'string' || binding.viewId !== config.viewId
+          || !/^[1-9][0-9]*$/.test(binding.bindingEpoch ?? '')) throw namedError('ProtocolError')
+
+      stage('top-level-refresh-navigation')
+      const response = await page.goto(new URL(binding.entryUrl, config.baseUrl).href, {
+        waitUntil: 'domcontentloaded', timeout: WORKBENCH_TIMEOUT,
+      })
+      if (!response?.ok()) throw namedError('RefreshedWorkbenchEntryFailed')
+      await page.locator('.monaco-workbench').waitFor({ state: 'visible', timeout: WORKBENCH_TIMEOUT })
+      const restoredTerminal = page.locator('.terminal-wrapper .xterm').first()
+      await restoredTerminal.waitFor({ state: 'visible', timeout: TERMINAL_TIMEOUT })
+      stage('terminal-verify-original-shell')
+      await restoredTerminal.click({ position: { x: 40, y: 20 } })
+      const proofPath = join(config.workspaceDirectory, 'refresh-terminal.proof')
+      await page.keyboard.type(`printf '%s %s\\n' "$$" "$KK_REFRESH_MARKER" > '${proofPath}'`, { delay: 2 })
+      await page.keyboard.press('Enter')
+      const proof = await awaitFile(proofPath, (text) => text.includes('\n'), TERMINAL_TIMEOUT)
+      const [actualPid, actualMarker] = proof.trim().split(' ')
+      const restoredPid = Number.parseInt(actualPid, 10)
+      if (restoredPid !== terminalPid || actualMarker !== config.terminalMarker) {
+        process.stderr.write(`Terminal before refresh: pid=${terminalPid}; after: pid=${restoredPid}; original state=${actualMarker === config.terminalMarker}\n`)
+        throw namedError(restoredPid !== terminalPid ? 'TerminalProcessChanged' : 'TerminalProcessStateLost')
+      }
+      process.kill(restoredPid, 0)
+      emit({ event: 'terminal-restored', terminalPid: restoredPid })
+      await browser.close()
+      browser = null
+      emit({ event: 'done' })
+      return
+    }
 
     if (config.scenario === 'active-editor-reload') {
       page.on('dialog', (dialog) => { void dialog.accept() })

@@ -435,19 +435,23 @@ const (
 	IdeAction_LIST_VIEWS             IdeAction = 6
 	IdeAction_COLLAPSE_MOBILE        IdeAction = 8
 	IdeAction_OPEN_ATTACHMENT        IdeAction = 9
+	IdeAction_RELEASE_CONNECTION     IdeAction = 10
+	IdeAction_REVOKE_VIEW_ACCESS     IdeAction = 11
 )
 
 // Enum value maps for IdeAction.
 var (
 	IdeAction_name = map[int32]string{
-		0: "IDE_ACTION_UNSPECIFIED",
-		1: "OPEN_VIEW",
-		2: "CHANGE_DIRECTORY",
-		3: "FOCUS_TERMINAL",
-		4: "CLOSE_VIEW",
-		6: "LIST_VIEWS",
-		8: "COLLAPSE_MOBILE",
-		9: "OPEN_ATTACHMENT",
+		0:  "IDE_ACTION_UNSPECIFIED",
+		1:  "OPEN_VIEW",
+		2:  "CHANGE_DIRECTORY",
+		3:  "FOCUS_TERMINAL",
+		4:  "CLOSE_VIEW",
+		6:  "LIST_VIEWS",
+		8:  "COLLAPSE_MOBILE",
+		9:  "OPEN_ATTACHMENT",
+		10: "RELEASE_CONNECTION",
+		11: "REVOKE_VIEW_ACCESS",
 	}
 	IdeAction_value = map[string]int32{
 		"IDE_ACTION_UNSPECIFIED": 0,
@@ -458,6 +462,8 @@ var (
 		"LIST_VIEWS":             6,
 		"COLLAPSE_MOBILE":        8,
 		"OPEN_ATTACHMENT":        9,
+		"RELEASE_CONNECTION":     10,
+		"REVOKE_VIEW_ACCESS":     11,
 	}
 )
 
@@ -5691,8 +5697,10 @@ type IdeCommand struct {
 	ExpectedDaemonInstanceId *string `protobuf:"bytes,12,opt,name=expected_daemon_instance_id,json=expectedDaemonInstanceId,proto3,oneof" json:"expected_daemon_instance_id,omitempty"`
 	AttachmentId             *string `protobuf:"bytes,13,opt,name=attachment_id,json=attachmentId,proto3,oneof" json:"attachment_id,omitempty"`
 	AttachmentText           *string `protobuf:"bytes,14,opt,name=attachment_text,json=attachmentText,proto3,oneof" json:"attachment_text,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Studio-authorized scope of OPEN_VIEW; absent means personal use.
+	ChatSpaceId   *string `protobuf:"bytes,15,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IdeCommand) Reset() {
@@ -5819,6 +5827,13 @@ func (x *IdeCommand) GetAttachmentId() string {
 func (x *IdeCommand) GetAttachmentText() string {
 	if x != nil && x.AttachmentText != nil {
 		return *x.AttachmentText
+	}
+	return ""
+}
+
+func (x *IdeCommand) GetChatSpaceId() string {
+	if x != nil && x.ChatSpaceId != nil {
+		return *x.ChatSpaceId
 	}
 	return ""
 }
@@ -5976,7 +5991,9 @@ type IdeViewSummary struct {
 	WorkspacePath    *string                `protobuf:"bytes,8,opt,name=workspace_path,json=workspacePath,proto3,oneof" json:"workspace_path,omitempty"`
 	State            IdeViewState           `protobuf:"varint,9,opt,name=state,proto3,enum=kkstudio.environment.control.IdeViewState" json:"state,omitempty"`
 	// Lease expiry kept the view because draft recovery could not be guaranteed. Absent means false.
-	ReleaseDeferred *bool `protobuf:"varint,10,opt,name=release_deferred,json=releaseDeferred,proto3,oneof" json:"release_deferred,omitempty"`
+	ReleaseDeferred *bool   `protobuf:"varint,10,opt,name=release_deferred,json=releaseDeferred,proto3,oneof" json:"release_deferred,omitempty"`
+	BindingReleased *bool   `protobuf:"varint,11,opt,name=binding_released,json=bindingReleased,proto3,oneof" json:"binding_released,omitempty"`
+	ChatSpaceId     *string `protobuf:"bytes,12,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -6079,6 +6096,20 @@ func (x *IdeViewSummary) GetReleaseDeferred() bool {
 		return *x.ReleaseDeferred
 	}
 	return false
+}
+
+func (x *IdeViewSummary) GetBindingReleased() bool {
+	if x != nil && x.BindingReleased != nil {
+		return *x.BindingReleased
+	}
+	return false
+}
+
+func (x *IdeViewSummary) GetChatSpaceId() string {
+	if x != nil && x.ChatSpaceId != nil {
+		return *x.ChatSpaceId
+	}
+	return ""
 }
 
 type IdeLease struct {
@@ -7398,7 +7429,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\amessage\x18\x03 \x01(\tH\x01R\amessage\x88\x01\x01B\x0f\n" +
 	"\r_operation_idB\n" +
 	"\n" +
-	"\b_message\"\xf4\x06\n" +
+	"\b_message\"\xaf\a\n" +
 	"\n" +
 	"IdeCommand\x12?\n" +
 	"\x06action\x18\x01 \x01(\x0e2'.kkstudio.environment.control.IdeActionR\x06action\x12\x1c\n" +
@@ -7416,7 +7447,8 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x1bexpected_daemon_instance_id\x18\f \x01(\tH\tR\x18expectedDaemonInstanceId\x88\x01\x01\x12(\n" +
 	"\rattachment_id\x18\r \x01(\tH\n" +
 	"R\fattachmentId\x88\x01\x01\x12,\n" +
-	"\x0fattachment_text\x18\x0e \x01(\tH\vR\x0eattachmentText\x88\x01\x01B\n" +
+	"\x0fattachment_text\x18\x0e \x01(\tH\vR\x0eattachmentText\x88\x01\x01\x12'\n" +
+	"\rchat_space_id\x18\x0f \x01(\tH\fR\vchatSpaceId\x88\x01\x01B\n" +
 	"\n" +
 	"\b_view_idB\x15\n" +
 	"\x13_browser_session_idB\x10\n" +
@@ -7431,7 +7463,8 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x17_expected_binding_epochB\x1e\n" +
 	"\x1c_expected_daemon_instance_idB\x10\n" +
 	"\x0e_attachment_idB\x12\n" +
-	"\x10_attachment_text\"\xc3\x05\n" +
+	"\x10_attachment_textB\x10\n" +
+	"\x0e_chat_space_id\"\xc3\x05\n" +
 	"\tIdeResult\x12\x13\n" +
 	"\x02ok\x18\x01 \x01(\bH\x00R\x02ok\x88\x01\x01\x12\x17\n" +
 	"\x04code\x18\x02 \x01(\tH\x01R\x04code\x88\x01\x01\x12\x1d\n" +
@@ -7462,7 +7495,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\n" +
 	"_directoryB\x11\n" +
 	"\x0f_workspace_pathB\v\n" +
-	"\t_revisionJ\x04\b\r\x10\x0eR\x11directory_listing\"\xdb\x04\n" +
+	"\t_revisionJ\x04\b\r\x10\x0eR\x11directory_listing\"\xdb\x05\n" +
 	"\x0eIdeViewSummary\x12\x1c\n" +
 	"\aview_id\x18\x01 \x01(\tH\x00R\x06viewId\x88\x01\x01\x121\n" +
 	"\x12browser_session_id\x18\x02 \x01(\tH\x01R\x10browserSessionId\x88\x01\x01\x12'\n" +
@@ -7474,7 +7507,10 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x0eworkspace_path\x18\b \x01(\tH\aR\rworkspacePath\x88\x01\x01\x12@\n" +
 	"\x05state\x18\t \x01(\x0e2*.kkstudio.environment.control.IdeViewStateR\x05state\x12.\n" +
 	"\x10release_deferred\x18\n" +
-	" \x01(\bH\bR\x0freleaseDeferred\x88\x01\x01B\n" +
+	" \x01(\bH\bR\x0freleaseDeferred\x88\x01\x01\x12.\n" +
+	"\x10binding_released\x18\v \x01(\bH\tR\x0fbindingReleased\x88\x01\x01\x12'\n" +
+	"\rchat_space_id\x18\f \x01(\tH\n" +
+	"R\vchatSpaceId\x88\x01\x01B\n" +
 	"\n" +
 	"\b_view_idB\x15\n" +
 	"\x13_browser_session_idB\x10\n" +
@@ -7485,7 +7521,9 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\n" +
 	"_directoryB\x11\n" +
 	"\x0f_workspace_pathB\x13\n" +
-	"\x11_release_deferred\"z\n" +
+	"\x11_release_deferredB\x13\n" +
+	"\x11_binding_releasedB\x10\n" +
+	"\x0e_chat_space_id\"z\n" +
 	"\bIdeLease\x12\x19\n" +
 	"\x05round\x18\x01 \x01(\x03H\x00R\x05round\x88\x01\x01\x12I\n" +
 	"\bbindings\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeLeaseBindingR\bbindingsB\b\n" +
@@ -7619,7 +7657,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x18UPDATE_PHASE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fUPDATE_ACCEPTED\x10\x01\x12\x13\n" +
 	"\x0fUPDATE_PREPARED\x10\x02\x12\x11\n" +
-	"\rUPDATE_FAILED\x10\x03*\xd5\x01\n" +
+	"\rUPDATE_FAILED\x10\x03*\x85\x02\n" +
 	"\tIdeAction\x12\x1a\n" +
 	"\x16IDE_ACTION_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tOPEN_VIEW\x10\x01\x12\x14\n" +
@@ -7630,7 +7668,10 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\n" +
 	"LIST_VIEWS\x10\x06\x12\x13\n" +
 	"\x0fCOLLAPSE_MOBILE\x10\b\x12\x13\n" +
-	"\x0fOPEN_ATTACHMENT\x10\t\"\x04\b\x05\x10\x05\"\x04\b\a\x10\a*\vDETACH_VIEW*\x10LIST_DIRECTORIES*D\n" +
+	"\x0fOPEN_ATTACHMENT\x10\t\x12\x16\n" +
+	"\x12RELEASE_CONNECTION\x10\n" +
+	"\x12\x16\n" +
+	"\x12REVOKE_VIEW_ACCESS\x10\v\"\x04\b\x05\x10\x05\"\x04\b\a\x10\a*\vDETACH_VIEW*\x10LIST_DIRECTORIES*D\n" +
 	"\vIdeOpenMode\x12\x1d\n" +
 	"\x19IDE_OPEN_MODE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
