@@ -1702,17 +1702,22 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             "cold-open",
             "warm-second-window",
             "warm-original-window-resume",
-            "warm-second-resume")) {
+            "warm-second-resume",
+            "reload-original-window-resume",
+            "reload-second-window-resume")) {
       JsonNode timing = browserDriver.await("studio-ui-timing").path("metrics");
-      assertEquals(1, timing.path("intentCount").asInt(), "each scenario must send one intent");
-      assertEquals(1, timing.path("intentAckCount").asInt(), "each scenario must await one ACK");
-      assertEquals(1, timing.path("putCount").asInt(), "each scenario must execute one PUT");
-      assertEquals(
-          1, timing.path("eventsSocketCount").asInt(), "SPA flow must keep one /ws/client socket");
-      assertEquals(
-          1,
-          timing.path("documentLoadCount").asInt(),
-          "SPA workspace switching must keep the same Document");
+      boolean reloaded = scenario.startsWith("reload-");
+      int putCount = timing.path("putCount").asInt();
+      if (reloaded) {
+        assertTrue(putCount >= 1, "refresh must send a resume request");
+      } else {
+        assertEquals(1, putCount, "each same-Document scenario must execute one PUT");
+      }
+      assertEquals(putCount, timing.path("intentCount").asInt(), "one intent per PUT");
+      assertEquals(putCount, timing.path("intentAckCount").asInt(), "one ACK per PUT");
+      int expectedDocuments = reloaded ? 2 : 1;
+      assertEquals(expectedDocuments, timing.path("eventsSocketCount").asInt());
+      assertEquals(expectedDocuments, timing.path("documentLoadCount").asInt());
       assertEquals(
           0, timing.path("viewGetCount").asInt(), "open/resume must not issue view pre-read GET");
       List<ProcessHandle> processes = daemon.codeServerProcesses();

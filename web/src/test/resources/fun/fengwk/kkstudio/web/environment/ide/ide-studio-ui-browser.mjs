@@ -81,6 +81,7 @@ async function observe(context, config, lines) {
   const viewCloses = []
   let order = 0
   const sockets = []
+  const connections = new Map()
   let wsClosed = 0
   const wsErrors = []
   const ideUseRevisions = []
@@ -111,7 +112,9 @@ async function observe(context, config, lines) {
     socket.on('framereceived', ({ payload }) => {
       for (const text of decodeEvents(payload, 'received')) {
         const frame = JSON.parse(text)
-        if (frame.type === 'ide-use-accepted') {
+        if (frame.type === 'connected') {
+          connections.set(socket, frame.connectionId)
+        } else if (frame.type === 'ide-use-accepted') {
           for (const intent of frame.intents) {
             acks.push({ socket, revision: frame.revision, order: ++order, intent })
           }
@@ -148,7 +151,18 @@ async function observe(context, config, lines) {
     return message.args()[1].jsonValue()
   }
 
-  async function verifyBinding(view, action, result, putStart, previous) {
+  function verifyIntent(action, claimId, viewId, body, putOrder, socket) {
+    const sent = intents.filter(({ view }) => view.viewId === viewId && view.claimId === claimId)
+    const accepted = acks.filter(({ intent }) => intent.viewId === viewId && intent.claimId === claimId)
+    check(sent.length === 1 && accepted.length === 1, 'ExpectedOneIntentAndAckPerClaim')
+    check(sent[0].socket === socket && sent[0].socket === accepted[0].socket
+      && sent[0].view.environmentId === environmentId && sent[0].view.action === action
+      && !Object.hasOwn(sent[0].view, 'chatSpaceId') && sent[0].browserSessionId === body.browserSessionId
+      && sent[0].revision === accepted[0].revision && accepted[0].intent.intentRevision === body.intentRevision
+      && sent[0].order < accepted[0].order && accepted[0].order < putOrder, 'AckMustPrecedePut')
+  }
+
+  async function verifyBinding(view, action, result, putStart, previous, afterReload = false) {
     const { viewId, claimId, bindingEpoch } = result
     check(result.environmentId === environmentId && uuid(viewId) && uuid(claimId)
       && epoch(bindingEpoch) && result.action === action && result.stage === 'T4_WORKBENCH_READY', 'InvalidTimingIdentity')
@@ -168,42 +182,46 @@ async function observe(context, config, lines) {
     await iframe.waitFor({ state: 'visible' })
     await iframe.contentFrame().locator('.monaco-workbench').waitFor({ state: 'visible' })
 
-    const attempt = puts.slice(putStart).filter(put => put.viewId === viewId)
-    check(attempt.length === 1, 'ExpectedOneViewPut')
-    const [{ request, order: putOrder }] = attempt
-    check(new URL(request.url()).pathname === `/api/ide/environments/${environmentId}/views/${viewId}`, 'UnexpectedPutTarget')
-    const body = request.postDataJSON()
-    check(body.claimId === claimId && body.action === action && body.chatSpaceId === workspaceId, 'PutMismatch')
-    const response = await request.response()
-    check(response?.ok(), 'PutFailed')
-    const binding = await response.json()
-    check(binding.environmentId === environmentId && binding.viewId === viewId && binding.claimId === claimId
-      && binding.bindingEpoch === bindingEpoch && binding.browserSessionId === body.browserSessionId, 'BindingMismatch')
+    const attempts = puts.slice(putStart).filter(put => put.viewId === viewId)
+    check(afterReload ? attempts.length >= 1 : attempts.length === 1, 'UnexpectedNumberOfViewPuts')
+    check(sockets.length === (afterReload ? 2 : 1), 'UnexpectedNumberOfEventsSockets')
+    const socket = sockets.at(-1)
+    const seenClaims = new Set()
+    let binding
+    for (const [index, { request, order: putOrder }] of attempts.entries()) {
+      check(new URL(request.url()).pathname === `/api/ide/environments/${environmentId}/views/${viewId}`, 'UnexpectedPutTarget')
+      const body = request.postDataJSON()
+      check(uuid(body.claimId) && body.action === action && body.chatSpaceId === workspaceId
+        && body.connectionId === connections.get(socket) && !seenClaims.has(body.claimId), 'PutMismatch')
+      seenClaims.add(body.claimId)
+      if (action === 'resume') {
+        check(body.expectedBindingEpoch === previous.bindingEpoch
+          && body.expectedDaemonInstanceId === previous.daemonInstanceId
+          && body.browserSessionId === previous.browserSessionId, 'ResumeBindingMismatch')
+        check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
+      }
+      verifyIntent(action, body.claimId, viewId, body, putOrder, socket)
+      const response = await request.response()
+      if (index < attempts.length - 1) {
+        // A real refresh can reach the owner before the old connection-end notification does.
+        check(afterReload && response?.status() === 409 && (await response.json()).reason === 'VIEW_IN_USE',
+          'UnexpectedReloadConflict')
+      } else {
+        check(body.claimId === claimId && response?.ok(), 'PutFailed')
+        binding = await response.json()
+        check(binding.environmentId === environmentId && binding.viewId === viewId && binding.claimId === claimId
+          && binding.bindingEpoch === bindingEpoch && binding.browserSessionId === body.browserSessionId, 'BindingMismatch')
+      }
+    }
     if (previous) {
       check(binding.browserSessionId === previous.browserSessionId
         && binding.daemonInstanceId === previous.daemonInstanceId, 'ExpectedSameTabAndDaemon')
     }
 
-    // Ignore bound usage refreshes and join the blocking intent ACK to the exact PUT revision.
-    const sent = intents.filter(({ view }) => view.viewId === viewId && view.claimId === claimId)
-    const accepted = acks.filter(({ intent }) => intent.viewId === viewId && intent.claimId === claimId)
-    check(sent.length === 1 && accepted.length === 1, 'ExpectedOneIntentAndAck')
-    check(sockets.length === 1 && sent[0].socket === sockets[0], 'ExpectedSingleEventsSocket')
-    check(sent[0].view.environmentId === environmentId && sent[0].view.action === action
-      && !Object.hasOwn(sent[0].view, 'chatSpaceId') && sent[0].browserSessionId === body.browserSessionId
-      && sent[0].socket === accepted[0].socket && sent[0].revision === accepted[0].revision
-      && accepted[0].intent.intentRevision === body.intentRevision
-      && sent[0].order < accepted[0].order && accepted[0].order < putOrder, 'AckMustPrecedePut')
-    if (action === 'resume') {
-      check(body.expectedBindingEpoch === previous.bindingEpoch
-        && body.expectedDaemonInstanceId === previous.daemonInstanceId, 'ResumeBindingMismatch')
-      check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
-    }
-
     return {
       viewId, claimId, bindingEpoch, browserSessionId: binding.browserSessionId, daemonInstanceId: binding.daemonInstanceId,
       metrics: {
-        view, action, bindingEpoch, intentCount: sent.length, intentAckCount: accepted.length, putCount: attempt.length,
+        view, action, bindingEpoch, intentCount: attempts.length, intentAckCount: attempts.length, putCount: attempts.length,
         eventsSocketCount: sockets.length, documentLoadCount: documentLoads, viewGetCount: viewGets.length,
         ...lanContext,
         ...(view === 'A' && action === 'create' ? coldNavigationEvidence : undefined),
@@ -337,6 +355,26 @@ async function observe(context, config, lines) {
   check(ideUseRevisions.length >= 4 && ideUseRevisions.every((rev, index) => (
     index === 0 ? rev === 1n : rev > ideUseRevisions[index - 1]
   )), 'ExpectedMonotonicIdeUseRevisions')
+
+  // Refresh the actual top-level Studio page. Only the SPA can reconnect and rebind these panes.
+  at('refresh-studio-with-open-ide-panes')
+  const putStart = puts.length
+  const [firstReload, secondReload, reloadResponse] = await Promise.all([
+    nextTiming(first.viewId), nextTiming(second.viewId), page.reload(),
+  ])
+  check(reloadResponse?.ok() && documentLoads === 2 && await page.evaluate(() => (
+    performance.getEntriesByType('navigation')[0]?.type === 'reload' && window.__studioSameDocumentMarker == null
+  )), 'ExpectedActualStudioReload')
+  // Playwright drops its old WebSocket handles on navigation. Use Studio's connection IDs.
+  check(sockets.length === 2 && connections.size === 2 && sockets.every(socket => uuid(connections.get(socket)))
+    && connections.get(sockets[1]) !== connections.get(sockets[0]), 'ExpectedNewPhysicalEventsConnection')
+  check(viewCloses.length === 0 && puts.slice(putStart).every(({ viewId }) => (
+    viewId === first.viewId || viewId === second.viewId
+  )), 'ReloadMustOnlyResumeOriginalViews')
+  const refreshedFirst = await verifyBinding('A', 'resume', firstReload, putStart, restoredFirst, true)
+  const refreshedSecond = await verifyBinding('B', 'resume', secondReload, putStart, restoredSecond, true)
+  await report(refreshedFirst)
+  await report(refreshedSecond)
 }
 
 const reader = createInterface({ input: process.stdin })

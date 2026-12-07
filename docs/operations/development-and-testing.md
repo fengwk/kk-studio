@@ -136,7 +136,9 @@ Studio → Daemon → code-server 的真实链路入口是
 
 测量 Studio 界面的冷开、第二个新窗和原空间窗格恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。
 
-驱动通过真实界面打开两个 IDE 窗口，再用工作区菜单切到共享同一 Environment 的另一 ChatSpace：`IDE Windows` 中的原视图不提供 `Resume`。导航回原 ChatSpace 后，两块已保存窗格自动恢复原视图，浏览器会话不变，各自生成新 epoch；此时清单把原视图标为当前标签页，选择 `Resume` 并指向原窗格只聚焦已恢复的窗口。整个往返保留同一 Document 和同一 `/ws/client` Mux 连接，usage revision 单调递增，只有两次 CREATE 和两次 RESUME 的 PUT，不发视图预读 `GET` 或关闭请求。每次绑定验证一次意图及其阻塞 ACK、一次 PUT 与原生 T4。`studio-ui-timing-*.json` 记录四次绑定的阶段毫秒数、epoch、连接/文档/读取计数和用于确认进程复用的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
+驱动通过真实界面打开两个 IDE 窗口，再切到共享同一 Environment 的另一 ChatSpace；原视图在 `IDE Windows` 中不提供 `Resume`。返回原 ChatSpace 后，两块窗格恢复原视图并获得新 epoch；此时从清单恢复已有窗格只聚焦，不另发 PUT。空间往返保持同一 Document 和 `/ws/client` 连接，usage revision 单调递增。
+
+随后刷新 Studio 顶层页面。新 Document 与新的 `/ws/client` 恢复同一浏览器会话的两个原视图，各自获得更新的 epoch，并复用同一 code-server 进程。每次 PUT 都验证有对应的意图及阻塞 ACK；若刷新时先收到 `409 VIEW_IN_USE`，后续尝试必须换用新 claim 和 ACK。成功绑定须收到原生 T4；整个过程不发视图预读 `GET` 或关闭请求。`studio-ui-timing-*.json` 记录六次绑定的阶段毫秒数、epoch、连接／文档／读取计数与 PID，不记录浏览器凭据。T0 是界面开始开窗流程的时点；单次本机样本不作为性能门槛。
 
 同一用例默认使用 loopback。要在隔离测试中复验普通 LAN HTTP，额外传入 `-Dkk-studio.it.ide.studio-ui.lan-ipv4=<本机已分配的私网 IPv4>`。该选项只为此用例开启一个临时 Jetty HTTP connector，只接受本机该地址发起的连接；Chromium 只直连该测试地址和端口，Daemon 初次绑定仍走 `127.0.0.1`。不要指向 NAS、公网或已有 Studio 实例。用实际前端构建和本地受管 code-server staging；候选构建应记录其来源，不以目录里的版本号代替发布包身份。
 
