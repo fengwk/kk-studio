@@ -4,8 +4,10 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
+import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.Objects;
@@ -21,11 +23,9 @@ import java.util.UUID;
 public final class BuiltinRequestQuery {
 
   private final HarnessStore store;
-  private final BuiltinStore builtinStore;
 
-  public BuiltinRequestQuery(HarnessStore store, BuiltinStore builtinStore) {
+  public BuiltinRequestQuery(HarnessStore store) {
     this.store = Objects.requireNonNull(store, "store");
-    this.builtinStore = Objects.requireNonNull(builtinStore, "builtinStore");
   }
 
   public Optional<BuiltinRequestView> findCurrent(UUID threadId) {
@@ -44,7 +44,9 @@ public final class BuiltinRequestQuery {
             return Optional.empty();
           }
           Optional<ModelInvocation> found =
-              builtinStore.in(tx).findModelInvocationByTurn(thread.id(), turn.id());
+              DriverCommits.storageOf(tx, BuiltinExecution.DRIVER)
+                  .privateStorage(BuiltinStore.class)
+                  .findModelInvocationByTurn(thread.id(), turn.id());
           if (found.isEmpty()) {
             return Optional.empty();
           }

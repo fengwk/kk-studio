@@ -1,10 +1,11 @@
 package fun.fengwk.kkstudio.harness.builtin.processor;
 
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelCheckpointRequester;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
+import fun.fengwk.kkstudio.harness.runtime.DriverWorkCommits;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -57,15 +58,16 @@ public final class ModelProcessor implements ModelCheckpointRequester, AutoClose
       Executor executionExecutor,
       LocalExecutionLifecycle lifecycle) {
     HarnessStore requiredStore = Objects.requireNonNull(store, "store");
-    BuiltinStore builtinStore = requireBuiltinStore(requiredStore);
     ModelGateway requiredGateway = Objects.requireNonNull(gateway, "gateway");
     this.config = Objects.requireNonNull(config, "config");
     this.executions = new ClaimedExecutionSupport<>(requiredStore, BuiltinWorkType.MODEL);
-    this.preparer = new ModelClaimPreparer(requiredStore, builtinStore, this.config, executions);
+    DriverWorkCommits commits =
+        new DriverWorkCommits(requiredStore, BuiltinExecution.DRIVER, BuiltinWorkType.MODEL);
+    this.preparer = new ModelClaimPreparer(commits, this.config);
     this.launcher =
         new ModelExecutionLauncher(
             requiredStore,
-            builtinStore,
+            commits,
             Objects.requireNonNull(lifecycle, "lifecycle"),
             requiredGateway,
             Objects.requireNonNull(realtimeEventSink, "realtimeEventSink"),
@@ -75,13 +77,6 @@ public final class ModelProcessor implements ModelCheckpointRequester, AutoClose
             Objects.requireNonNull(heartbeatWorker, "heartbeatWorker"),
             Objects.requireNonNull(executionExecutor, "executionExecutor"),
             executions);
-  }
-
-  private static BuiltinStore requireBuiltinStore(HarnessStore store) {
-    if (store instanceof BuiltinStore builtin) {
-      return builtin;
-    }
-    throw new IllegalArgumentException("model processor requires a BuiltinStore runtime store");
   }
 
   /**

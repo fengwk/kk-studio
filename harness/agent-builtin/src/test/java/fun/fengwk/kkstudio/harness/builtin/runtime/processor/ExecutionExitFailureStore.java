@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreCallProbe.wrap;
 
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.lang.reflect.InvocationTargetException;
@@ -33,7 +32,7 @@ public final class ExecutionExitFailureStore {
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
               if (!"transaction".equals(method.getName())) {
                 return invoke(delegate, method, args);

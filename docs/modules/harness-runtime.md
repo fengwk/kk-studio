@@ -21,7 +21,7 @@ Join                         一次子执行委派的票据，只记凭据与冻
 
 ## 同步入口与事务边界
 
-[`HarnessRuntime`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java) 是外部与内核交互的同步命令与控制入口：`createSession` 以可选 `OpeningTurn` 创建 Session、ROOT、执行根并原子接受首轮；`submitTurn` 接受既有 Thread 的 Start/Append。内部有序批次经 `acceptCommands`，委派与系统任务经 `spawn`。门面还覆盖 Stop、审批与人工输入、YOLO 与重命名、手工压缩、从 `TURN_END` 创建空闲分支或分叉、已结算执行的深删除，以及快照、执行树与 Join 查询。`getExecutionRootFacts` 一次读取一组根的执行事实，由调用方投影状态。
+[`HarnessRuntime`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java) 是外部与内核交互的同步命令与控制入口：`createSession` 以可选 `OpeningTurn` 创建 Session、ROOT、执行根并原子接受首轮；`submitTurn` 接受既有 Thread 的 Start/Append。内部有序批次经 `acceptCommands`，委派与系统任务经 `spawn`。门面还覆盖 Stop、审批与人工输入、YOLO 与重命名、手工压缩、从 `TURN_END` 创建空闲分支或分叉、已结算执行的深删除，以及快照、执行树与 Join 查询。执行状态通过 Thread 快照与执行树节点读取。
 
 同一个门面还承担只读压缩事实，调用方无需接触实现类：`findCompactionTurnStart` 按结果 Entry 返回已关闭压缩 turn 冻结的元数据（缺失即 fail closed）。它是纯委托，不写 durable 状态，也不复制算法。请求输入 token 估算不经过门面：算法作为 [`runtime.compaction.TokenEstimator`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/compaction/TokenEstimator.java) 留在实现层，内核外部只经 [`spi.compaction.RequestTokenEstimator`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/compaction/RequestTokenEstimator.java) 端口消费，端口接收当前请求实际发送的 system message 列表（非增量协议为具名段落的当前值，增量协议为独立的 baseline / change messages），实现由组合根以方法引用绑定，因此既没有第二份口径，也不需要任何 Runtime bean 参与装配。
 
@@ -270,9 +270,9 @@ Driver 的 Work 处理器在事务外认领并执行，可复用 [`ClaimedExecut
 新增 Driver 不需要修改 Runtime：
 
 1. **模块**：新建 `harness/agent-<id>`，包根 `fun.fengwk.kkstudio.harness.<id>` 只属于该模块；只依赖 `harness-runtime` 的公开 API，需要 Environment 时再依赖 `harness-environment`。在根 POM 登记模块，在仓库检查 [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 中登记该模块允许的内部依赖与模块文档。
-2. **持久化与执行**：私有 Store 视图与表由 `platform-runtime` 的对应 Driver 适配包实现；Work 处理器复用 `ClaimedExecutionSupport`，通过 `AgentDriver#works()` 注册；本地取消与活跃检查实现 `cancelWork` / `hasActiveWork`。
+2. **持久化与执行**：私有 Store 视图与表由 `platform-runtime` 的对应 Driver 适配包实现；Work 处理器复用 `ClaimedExecutionSupport`，通过 `AgentDriver#works()` 注册；Stop 提交后的本地取消由 `cancelWork` 实现。
 3. **Thread 深删**：实现 `lockThreadStateForDeletion` / `deleteLockedThreadState`，由 `DriverRegistry` 在两阶段生命周期中调用；Runtime 的 Session 深删必须传入同一注册表，不存在省略 Driver 生命周期的删除入口；平台 `PostgresqlThreadStore` 只负责通用锁序、Work/Tool 删除与 Thread 行，不引用具体 Driver 表。
-4. **装配**：在 Web 组合根注册 `AgentDriver` bean（由 `DriverRegistry` 收集）；Dispatcher 从 `DriverRegistry` 取得 Work 处理器，`HarnessRuntime` 与 `HarnessRuntimeLifecycle` 使用同一注册表完成本地取消与活跃检查；在 `scripts/dev/verify/repository/check.mjs` 中按文件放行装配所需的导入。
+4. **装配**：在 Web 组合根注册 `AgentDriver` bean（由 `DriverRegistry` 收集）；Dispatcher 从 `DriverRegistry` 取得 Work 处理器，`HarnessRuntime` 使用同一注册表处理 Stop 提交后的本地取消；在 `scripts/dev/verify/repository/check.mjs` 中按文件放行装配所需的导入。
 5. **测试**：复用 `harness-runtime` 的 test-jar：内存 Store、Store 契约基类与 `FakeAgentDriver`。
 
 ## 压缩

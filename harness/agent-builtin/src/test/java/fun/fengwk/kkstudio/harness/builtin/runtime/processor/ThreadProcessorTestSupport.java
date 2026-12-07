@@ -48,7 +48,6 @@ import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.history.BuiltinHistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
@@ -1436,9 +1435,7 @@ public final class ThreadProcessorTestSupport {
         };
     return (HarnessStore)
         Proxy.newProxyInstance(
-            HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
-            storeHandler);
+            HarnessStore.class.getClassLoader(), new Class<?>[] {HarnessStore.class}, storeHandler);
   }
 
   static void awaitCondition(BooleanSupplier condition, Duration timeout) {

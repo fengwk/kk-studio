@@ -1,14 +1,12 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinRegistry;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.mappedAssistant;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.modelRequest;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T3;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T4;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -33,7 +31,6 @@ import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessorConfig;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelStreamConfig;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -51,6 +48,7 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 /**
  * 真实 PostgreSQL 上的 Model 租约失联恢复验收：跨实例沿用同一 durable attempt/retryAt 预算，下一个实例只能在到期时 claim，预算耗尽前
@@ -92,16 +90,6 @@ class PostgresqlModelLeaseRecoveryTest {
     UUID modelId = seedRunningModel(turn);
     WorkTarget modelTarget = new WorkTarget(BuiltinWorkType.MODEL, modelId);
     WorkTarget threadTarget = new WorkTarget(WorkTargetType.THREAD, turn.threadId());
-    HarnessRuntime runtime =
-        new HarnessRuntime(
-            store,
-            builtinRegistry(store, (threadId, sessionId, path, preparation) -> null),
-            () -> null);
-    List<UUID> roots = List.of(turn.threadId());
-    // RUNNING 本身就是活动事实，不依赖 MODEL Work 行或租约。
-    var runningFacts = runtime.getExecutionRootFacts(roots).getFirst();
-    assertTrue(runningFacts.hasWork());
-    assertFalse(runningFacts.blocked());
     requestWork(modelTarget, turn.threadId());
 
     InvocationRetryPolicy policy = retryOnce();
@@ -123,9 +111,8 @@ class PostgresqlModelLeaseRecoveryTest {
     Work rescheduled = findWork(modelTarget).orElseThrow();
     assertNull(rescheduled.leaseToken());
     assertTrue(claimModel(UUID.randomUUID()).isEmpty(), "not due before retryAt");
-    var retryFacts = runtime.getExecutionRootFacts(roots).getFirst();
-    assertFalse(retryFacts.hasWork());
-    assertTrue(retryFacts.blocked());
+    // Work uses the reschedule statement's clock, not the earlier failure audit timestamp.
+    assertTrue(!rescheduled.availableAt().isBefore(firstFailure.retryAt()));
     assertEquals(1, findModel(modelId).attempt(), "budget must not change between dispatches");
 
     // 到期后由另一实例 claim：与实例 A 无内存共享，只能读同一 durable 预算。
@@ -169,7 +156,8 @@ class PostgresqlModelLeaseRecoveryTest {
     EntryPath before = loadPath(headBefore);
     long entriesBefore = before.entries().size();
 
-    ModelProcessor instance = newModelProcessor(retryOnce());
+    // 用不暴露私有端口的 HarnessStore façade 验证真实处理路径。
+    ModelProcessor instance = newModelProcessor(retryOnce(), forwardingHarnessStore(store));
     assertEquals(
         ProcessResult.TERMINATED, instance.process(claimModel(UUID.randomUUID()).orElseThrow()));
 
@@ -192,8 +180,13 @@ class PostgresqlModelLeaseRecoveryTest {
   }
 
   private ModelProcessor newModelProcessor(InvocationRetryPolicy policy) {
+    return newModelProcessor(policy, store);
+  }
+
+  private ModelProcessor newModelProcessor(
+      InvocationRetryPolicy policy, HarnessStore processorStore) {
     return new ModelProcessor(
-        store,
+        processorStore,
         modelGateway,
         event -> {},
         new ModelProcessorConfig(
@@ -207,7 +200,22 @@ class PostgresqlModelLeaseRecoveryTest {
         scheduler,
         Runnable::run,
         Runnable::run,
-        ExecutionExitTestSupport.lifecycle(store, Clock.systemUTC()));
+        ExecutionExitTestSupport.lifecycle(processorStore, Clock.systemUTC()));
+  }
+
+  /** 只转发核心 HarnessStore 操作；Driver 私有视图仍从底层事务解析。 */
+  private static HarnessStore forwardingHarnessStore(HarnessStore delegate) {
+    return new HarnessStore() {
+      @Override
+      public <T> T transaction(Function<HarnessStore.Transaction, T> callback) {
+        return delegate.transaction(callback);
+      }
+
+      @Override
+      public void afterCommit(Runnable action) {
+        delegate.afterCommit(action);
+      }
+    };
   }
 
   /** 在开放 TURN_START 之后追加 USER Entry 并推进 Thread head。 */

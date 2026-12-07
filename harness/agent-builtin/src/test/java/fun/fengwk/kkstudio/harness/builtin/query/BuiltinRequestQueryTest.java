@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
@@ -45,7 +46,7 @@ class BuiltinRequestQueryTest {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     Seed owner = seed(store, true);
     Seed other = seed(store, false);
-    BuiltinRequestQuery query = new BuiltinRequestQuery(store, store);
+    BuiltinRequestQuery query = new BuiltinRequestQuery(store);
 
     BuiltinRequestView view = query.findCurrent(owner.threadId()).orElseThrow();
 
@@ -60,7 +61,7 @@ class BuiltinRequestQueryTest {
   void returnsEmptyWithoutThreadOpenTurnOrInvocation() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     Seed noModel = seed(store, false);
-    BuiltinRequestQuery query = new BuiltinRequestQuery(store, store);
+    BuiltinRequestQuery query = new BuiltinRequestQuery(store);
 
     assertTrue(query.findCurrent(new UUID(0L, 999L)).isEmpty());
     assertTrue(query.findCurrent(noModel.threadId()).isEmpty());
@@ -116,8 +117,7 @@ class BuiltinRequestQueryTest {
           UUID modelId = null;
           if (withModel) {
             modelId = tx.nextId();
-            store
-                .in(tx)
+            tx.driverStorage(BuiltinExecution.DRIVER, BuiltinStore.class)
                 .insertModelInvocation(
                     new ModelInvocation(
                         modelId,
