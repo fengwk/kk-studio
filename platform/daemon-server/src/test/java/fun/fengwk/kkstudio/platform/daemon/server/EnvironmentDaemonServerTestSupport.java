@@ -59,7 +59,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -733,7 +732,7 @@ final class EnvironmentDaemonServerTestSupport {
     boolean holdsReadyLease = true;
     EnvironmentId additionalEnvironmentId;
     boolean heartbeatResult = true;
-    final Set<EnvironmentId> activeRoutes = ConcurrentHashMap.newKeySet();
+    final Map<EnvironmentId, UUID> activeLeaseTokens = new ConcurrentHashMap<>();
     boolean acquired;
     boolean disconnected;
     boolean released;
@@ -783,12 +782,12 @@ final class EnvironmentDaemonServerTestSupport {
       if (!ROUTE_GENERATION.equals(expectedGeneration)) {
         return new LeaseBindResult.Rejected("stale route generation");
       }
-      if (activeRoutes.contains(environmentId)) {
+      UUID leaseToken = UUID.randomUUID();
+      if (activeLeaseTokens.putIfAbsent(environmentId, leaseToken) != null) {
         return new LeaseBindResult.RetryLater("route actively held");
       }
       acquired = true;
-      activeRoutes.add(environmentId);
-      return new LeaseBindResult.Acquired(UUID.randomUUID(), ROUTE_GENERATION);
+      return new LeaseBindResult.Acquired(leaseToken, ROUTE_GENERATION);
     }
 
     @Override
@@ -841,8 +840,7 @@ final class EnvironmentDaemonServerTestSupport {
         throwUnchecked(releaseFailure);
       }
       released = true;
-      activeRoutes.remove(environmentId);
-      return true;
+      return activeLeaseTokens.remove(environmentId, leaseToken);
     }
 
     @Override
@@ -858,11 +856,11 @@ final class EnvironmentDaemonServerTestSupport {
       if (databaseUnavailable) {
         throw new IllegalStateException("database unavailable");
       }
-      return activeRoutes.contains(environmentId);
+      return leaseToken.equals(activeLeaseTokens.get(environmentId));
     }
 
     void markLeaseInactive(EnvironmentId environmentId) {
-      activeRoutes.remove(environmentId);
+      activeLeaseTokens.remove(environmentId);
     }
   }
 
