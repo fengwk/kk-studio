@@ -42,7 +42,7 @@ func runToolList(ctx context.Context, group string, op executionipc.Operation, o
 	result, err := executionipc.Call(ctx, os.Getenv(executionipc.AddressEnv), os.Getenv(executionipc.HandleEnv),
 		executionipc.Request{Operation: op, Args: filtered})
 	if err != nil {
-		return ipcToolError(target, "list", err)
+		return ipcToolError(target, "list", false, err)
 	}
 	rendered, err := toolcli.RenderList(result, allParameters)
 	if err != nil {
@@ -74,7 +74,7 @@ func runToolCall(ctx context.Context, group string, op executionipc.Operation, o
 	result, callErr := executionipc.Call(ctx, os.Getenv(executionipc.AddressEnv), os.Getenv(executionipc.HandleEnv),
 		executionipc.Request{Operation: op, Args: requestArgs, Files: files})
 	if callErr != nil {
-		return ipcToolError(target, name, callErr)
+		return ipcToolError(target, name, true, callErr)
 	}
 	rendered, err := toolcli.RenderCall(result)
 	if errors.Is(err, toolcli.ErrToolResultUnknown) {
@@ -103,7 +103,7 @@ func toolError(target, name, issue string) error {
 	return &toolcli.CLIError{Target: target, Tool: name, Issue: issue}
 }
 
-func ipcToolError(target, name string, err error) error {
+func ipcToolError(target, name string, isCall bool, err error) error {
 	issue := "tool execution failed"
 	switch {
 	case errors.Is(err, executionipc.ErrExecutionRequired):
@@ -112,12 +112,17 @@ func ipcToolError(target, name string, err error) error {
 		issue = "tool operation is not permitted"
 	case errors.Is(err, executionipc.ErrInvalidArguments):
 		issue = "tool operation arguments were rejected"
+	case errors.Is(err, executionipc.ErrAuthorityUnavailable):
+		issue = executionipc.ErrAuthorityUnavailable.Error()
+		if isCall {
+			issue = "tool was not executed: " + issue
+		}
 	case errors.Is(err, executionipc.ErrUnavailable):
 		issue = "tool operation is unavailable"
 	case strings.Contains(err.Error(), "invalid local execution request"):
 		issue = "tool arguments exceed the local execution request limit"
 	default:
-		if name != "list" {
+		if isCall {
 			issue = toolcli.ToolResultUnknown
 		}
 	}

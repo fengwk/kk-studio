@@ -56,10 +56,34 @@ type ExecRequest struct {
 	Stdin   []byte   `json:"stdin,omitempty"`
 }
 
-// ExecResult reports the command operation and its real process exit code.
+type ExecStatus string
+
+const (
+	ExecNotStarted ExecStatus = "NOT_STARTED"
+	ExecExited     ExecStatus = "EXITED"
+	ExecTerminated ExecStatus = "TERMINATED"
+	ExecUnknown    ExecStatus = "UNKNOWN"
+)
+
+// ExecResult reports the known outcome separately from the optional process exit code.
 type ExecResult struct {
-	OperationID string  `json:"operationId"`
-	ExitCode    *uint32 `json:"exitCode"`
+	OperationID string     `json:"operationId"`
+	Status      ExecStatus `json:"status"`
+	ExitCode    *uint32    `json:"exitCode,omitempty"`
+}
+
+func (r ExecResult) valid() bool {
+	if r.OperationID == "" {
+		return false
+	}
+	switch r.Status {
+	case ExecExited, ExecTerminated:
+		return true
+	case ExecNotStarted, ExecUnknown:
+		return r.ExitCode == nil
+	default:
+		return false
+	}
 }
 
 // ExecHandler streams stdout and stderr while executing an authorized command.
@@ -164,19 +188,26 @@ func dispatchExec(registry *Registry, handler ExecHandler, w http.ResponseWriter
 		}}
 	}
 	result, err := handler(ctx, grant.identity, request, stream("stdout"), stream("stderr"))
-	frame := execFrame{Type: "done", OperationID: result.OperationID, ExitCode: result.ExitCode}
-	if err != nil || result.ExitCode == nil || ctx.Err() != nil || grant.ctx.Err() != nil {
-		frame.ExitCode = nil
+	frame := execFrame{Type: "done"}
+	if ctx.Err() != nil || grant.ctx.Err() != nil {
+		// Revocation stops result delivery even if the handler obtained exit evidence.
+		if result.OperationID != "" {
+			frame.Result = &ExecResult{OperationID: result.OperationID, Status: ExecUnknown}
+		}
 		frame.Diagnostic = "command outcome is unknown"
-		if result.OperationID == "" {
-			switch {
-			case errors.Is(err, ErrForbidden):
-				frame.Diagnostic = ErrForbidden.Error()
-			case errors.Is(err, ErrInvalidArguments):
-				frame.Diagnostic = ErrInvalidArguments.Error()
-			case errors.Is(err, ErrUnavailable):
-				frame.Diagnostic = ErrUnavailable.Error()
-			}
+	} else if result.valid() {
+		frame.Result = &result
+	}
+	if frame.Diagnostic == "" && (err != nil || frame.Result == nil) {
+		switch {
+		case errors.Is(err, ErrForbidden):
+			frame.Diagnostic = ErrForbidden.Error()
+		case errors.Is(err, ErrInvalidArguments):
+			frame.Diagnostic = ErrInvalidArguments.Error()
+		case errors.Is(err, ErrUnavailable):
+			frame.Diagnostic = ErrUnavailable.Error()
+		default:
+			frame.Diagnostic = "command outcome is unknown"
 		}
 	}
 	_ = writeFrame(frame)
@@ -382,10 +413,15 @@ func CallExec(ctx context.Context, addr, handle string, request ExecRequest, std
 			}
 			continue
 		}
-		if frame.Type != "done" || finished {
+		if frame.Type != "done" || (frame.Result == nil && frame.Diagnostic == "") {
 			return ExecResult{}, errors.New("invalid local execution response")
 		}
-		result = ExecResult{OperationID: frame.OperationID, ExitCode: frame.ExitCode}
+		if frame.Result != nil {
+			if !frame.Result.valid() {
+				return ExecResult{}, errors.New("invalid local execution response")
+			}
+			result = *frame.Result
+		}
 		finished = true
 		if frame.Diagnostic != "" {
 			return result, errors.New(frame.Diagnostic)
@@ -398,11 +434,10 @@ func CallExec(ctx context.Context, addr, handle string, request ExecRequest, std
 }
 
 type execFrame struct {
-	Type        string  `json:"type"`
-	Data        string  `json:"data,omitempty"`
-	OperationID string  `json:"operationId"`
-	ExitCode    *uint32 `json:"exitCode,omitempty"`
-	Diagnostic  string  `json:"diagnostic,omitempty"`
+	Type       string      `json:"type"`
+	Data       string      `json:"data,omitempty"`
+	Result     *ExecResult `json:"result,omitempty"`
+	Diagnostic string      `json:"diagnostic,omitempty"`
 }
 
 var ipcClient = &http.Client{

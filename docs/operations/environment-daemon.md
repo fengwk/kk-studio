@@ -85,7 +85,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 help
 
 `--env` / `-Env` 对 `install`、`update`、`status`、`uninstall` 均必填，值为已绑定卡片的 canonical UUID。`--version` / `-Version` 对 `install` 与 `update` 必填，值为不带 `v` 前缀的发行版本；安装器**不解析 `latest`**，也不会下载可变的 main 分支安装器。`install`、`update`、`status`、`uninstall` 与 `help` 管理发行版及服务，未知或重复选项直接失败。Standalone service installer 按已绑定卡片 UUID 定位实例。二进制安装先部署经过校验的 `kk-cli` 与发行资源，再由用户执行 `kk-cli daemon bind` 完成卡片绑定；安装器不接收卡片或注册凭据文件。
 
-`kk-cli daemon check <name|uuid>` 验证已绑定卡片及其配置缓存，不要求停止正在运行的服务。安装器也在替换前运行此预检；预检失败时现有程序与服务不变。安装器按已绑定 Environment UUID 选择目标；卡片元数据与 token 保留在私有卡片存储中，安装器不接收或写入配置与凭据文件。
+`kk-cli daemon check <name|uuid>` 验证已绑定卡片的元数据与凭据，不要求停止正在运行的服务。安装器也在替换前运行此预检；预检失败时现有程序与服务不变。安装器按已绑定 Environment UUID 选择目标；卡片元数据与 token 保留在私有卡片存储中，安装器不接收或写入配置与凭据文件。
 
 `DAEMON_VERIFY_TIMEOUT_SECONDS`
 （默认 30）与 `DAEMON_VERIFY_STABLE_SECONDS`（默认 3）可覆盖启动与稳定性验证窗口，均须十进制
@@ -142,7 +142,7 @@ Linux 启动前清除本卡片受管服务的旧失败计数，避免上一次�
 
 默认卡片存储根为 `~/.kk-studio/environments/`（Windows 为 `%USERPROFILE%\.kk-studio\environments\`），每张卡片使用 canonical Environment UUID 作为目录名。`kk-cli daemon bind`、`start` 与 `check` 的 `--card-root <absolute-dir>` 可选择替代根；显式根目录及其父目录都必须是当前用户私有目录。每卡片目录为 `0700`，元数据与 token 文件为 `0600`；Windows 使用仅当前用户可访问的 ACL。卡片元数据 `daemon.json` 保存 `studioOrigin`、`environmentId`、`environmentName` 与 `studioPublicKey`；注册 token 单独保存在 `daemon.token`。
 
-Studio 是 Bash、LSP、代理、MCP 与 LocalAgent 并发设置的唯一来源；它们不是 `daemon start` 的命令行或环境变量配置项。空的 `SETTINGS` 握手绑定连接的 Environment。Daemon 通过 `ENVIRONMENT_CONFIG` 接收完整配置，并在卡片目录中以 `configuration-<issuer hash>.json` 私有缓存已接受快照。缓存内容是规范化的协议 `DaemonConfiguration`，不含 `mcp_servers`，因此 MCP 设置与凭据不写入该缓存。issuer hash 由绑定的 Studio origin 与公钥确定；更换 issuer 不读取旧 issuer 的配置缓存。Daemon 重启时以缓存代理建立连接，再校验同版本快照并接收 MCP 设置。`kk-cli daemon check <name|uuid>` 校验已绑定卡片及配置缓存，可以在 Daemon 运行期间执行，不会要求先停止服务。Daemon Temp 策略固定为每张 Environment 2 GiB、发布后 72 小时保留、每 30 分钟清理；它不受 Studio 存储 TTL 设置影响。
+Studio 是 Bash、LSP、代理、MCP 与 LocalAgent 并发设置的唯一来源；它们不是 `daemon start` 的命令行或环境变量配置项。空的 `SETTINGS` 握手绑定连接的 Environment。Daemon 通过 `ENVIRONMENT_CONFIG` 接收完整配置，并在卡片目录中以 `configuration-<issuer hash>.json` 私有缓存已接受快照。缓存内容是规范化的协议 `DaemonConfiguration`，不含 `mcp_servers`，因此 MCP 设置与凭据不写入该缓存。issuer hash 由绑定的 Studio origin 与公钥确定；更换 issuer 不读取旧 issuer 的配置缓存。Daemon 重启时以缓存代理建立连接，再校验同版本快照并接收 MCP 设置。`kk-cli daemon check <name|uuid>` 校验已绑定卡片的元数据与凭据，可以在 Daemon 运行期间执行，不会要求先停止服务。Daemon Temp 策略固定为每张 Environment 2 GiB、发布后 72 小时保留、每 30 分钟清理；它不受 Studio 存储 TTL 设置影响。
 
 卡片实例锁 `daemon.lock` 在整个 Daemon 生命周期持有；OS 服务与 `kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 使用同一入口，选项都跟在 selector 后。状态与配置默认目录按卡片隔离。运行时发行目录包含唯一可执行文件 `kk-cli`、`ide-extension/` 与受管 code-server 运行时。Standalone service installer 以已绑定 UUID 管理服务、程序发行目录与更新。
 
@@ -359,6 +359,8 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
 失败，连接保持 CONNECTING，Daemon 仍可通过同一连接上报配置错误并等待修正；未 READY 时不接受能力
 调用或 IDE 命令。同一连接重复收到 SETTINGS 不改变 READY 状态；已应用配置的同版本内容仍不可漂移。
 
+若 Studio 在注册时返回 `UNAUTHORIZED`，Daemon 即使此前已达到 READY 也会退出。请核对卡片绑定和 Studio 中的环境，必要时重新绑定后再启动。注册暂不可用 (`UNAVAILABLE`) 时，Daemon 保留原凭据并按退避重连。
+
 运行状态快照中的每次内容变化都会推进 revision，Studio 对同 revision 的快照要求内容完全一致。确定在派发前拒绝的调用会先记录调用身份，再发送可重放的 FAILED 与真实未启动的 EXECUTION_EXITED 证明。Studio 仅在 listener 成功接受该退出事实后发送 `EXECUTION_EXIT_ACK`；ACK 确认的是退出事实已可靠接收，不表示工具结果已被消费。Daemon 只有终态、真实退出事实和 ACK 均已持久记录后才回收调用记录；未 ACK 的退出事实会在 READY 后重放。Studio 重启或本地跟踪淘汰后，仅当持久账本存在同环境、REMOTE 且状态为 REMOTE_ACKNOWLEDGED 的退出凭证时才补发 ACK；没有该凭证的未知调用不会被确认，已登记的不同 Daemon 代次也不能绕过实例围栏。调用记录上限为 1024 项，未确认记录不会被驱逐，容量耗尽时新调用暂不准入，待事实确认并回收后恢复。READY 前收到 RECOVER 时 Daemon 返回连接级错误并关闭连接，调用方可在重连 READY 后重新恢复；真正未知的调用仍以不确定结果处理，不会伪造未执行证明。
 
 连接状态与配置状态是两件事，页面分开显示：
@@ -532,6 +534,8 @@ kk-cli daemon start <name|uuid> --runtime-dir <path>
 ```
 
 `kk-cli --help` 显示顶层命令；`kk-cli daemon --help` 列出 `bind`、`start` 与 `check` 用法。`--card-root <absolute-dir>` 可用于这三个 daemon 子命令，`--runtime-dir <absolute-dir>` 仅用于 `start`，且须跟在 name/UUID selector 后。Studio 同步代理、Bash 与 LSP 配置，不提供 `daemon start` 的配置选项或环境变量覆盖。LSP 安装辅助命令与 `ide-recovery list|export|archive` 是顶层 helper（见[可选 LSP](#可选-lsp)与[本地 IDE 草稿恢复](#本地-ide-草稿恢复)）。心跳、重连与最大退避没有公开开关；工具执行超时由调用方提供。
+
+Agent 执行期间，`kk-cli mcp call` 可在 Daemon 与 Studio 失联后的 15 秒授权宽限内调用宿主工具；因授权过期在发送前被拒时，CLI 报告未执行。若调用已发出后断连而无法确认结果，CLI 报告未知且不自动重试。`kk-cli env exec` 若收到目标已终止的确认但没有退出码，会报告已终止并附操作 ID。命令与授权细节见 [Daemon 模块](../modules/daemon.md#kk-cli-卡片与执行期入口)。
 
 上级：[系统设计](../system-design.md)。协议与执行实现：[Environment Daemon](../modules/daemon.md)、
 [Harness Environment](../modules/harness-environment.md)。容器内运行见

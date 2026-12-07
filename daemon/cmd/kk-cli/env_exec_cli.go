@@ -32,17 +32,28 @@ func runEnvExec(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	}
 	result, err := executionipc.CallExec(ctx, os.Getenv(executionipc.AddressEnv), os.Getenv(executionipc.HandleEnv),
 		executionipc.ExecRequest{Target: *target, Workdir: *workdir, Argv: args[separator+1:]}, stdout, stderr)
-	if err != nil {
-		if result.OperationID != "" {
-			return fmt.Errorf("%w (operationId %s)", err, result.OperationID)
+	if err == nil {
+		switch result.Status {
+		case executionipc.ExecExited, executionipc.ExecTerminated:
+			if result.ExitCode != nil {
+				if *result.ExitCode != 0 {
+					return &remoteExitError{code: *result.ExitCode}
+				}
+				return nil
+			}
+			if result.Status == executionipc.ExecTerminated {
+				err = errors.New("remote command was terminated without an exit code")
+			} else {
+				err = errors.New("remote command exited without an exit code")
+			}
+		case executionipc.ExecNotStarted:
+			err = errors.New("remote command was not started")
+		case executionipc.ExecUnknown:
+			err = errors.New("remote command outcome is unknown")
 		}
-		return err
 	}
-	if result.ExitCode == nil {
-		return errors.New("remote command outcome is unknown")
+	if err != nil && result.OperationID != "" {
+		return fmt.Errorf("%w (operationId %s)", err, result.OperationID)
 	}
-	if *result.ExitCode != 0 {
-		return &remoteExitError{code: *result.ExitCode}
-	}
-	return nil
+	return err
 }

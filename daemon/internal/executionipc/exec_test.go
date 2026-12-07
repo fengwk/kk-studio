@@ -24,7 +24,7 @@ func TestCallExecStreamsOutputAndPreservesExitResult(t *testing.T) {
 		_, _ = stdout.Write([]byte("out\x00"))
 		_, _ = stderr.Write([]byte("err\n"))
 		code := uint32(23)
-		return ExecResult{OperationID: "operation-1", ExitCode: &code}, nil
+		return ExecResult{OperationID: "operation-1", Status: ExecExited, ExitCode: &code}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func TestCallExecStreamsOutputAndPreservesExitResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stdout.String() != "out\x00" || stderr.String() != "err\n" || result.OperationID != "operation-1" || result.ExitCode == nil || *result.ExitCode != 23 {
+	if stdout.String() != "out\x00" || stderr.String() != "err\n" || result.OperationID != "operation-1" || result.Status != ExecExited || result.ExitCode == nil || *result.ExitCode != 23 {
 		t.Fatalf("stdout=%q stderr=%q result=%+v", stdout.String(), stderr.String(), result)
 	}
 }
@@ -51,7 +51,7 @@ func TestCallExecReportsSafeUnknownOutcome(t *testing.T) {
 	}
 	server, err := Listen(registry, nil, func(_ context.Context, _ Identity, _ ExecRequest, stdout, _ io.Writer) (ExecResult, error) {
 		_, _ = io.WriteString(stdout, "partial")
-		return ExecResult{OperationID: "operation-unknown"}, errors.New("private command error")
+		return ExecResult{OperationID: "operation-unknown", Status: ExecUnknown}, errors.New("private command error")
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestCallExecReportsSafeUnknownOutcome(t *testing.T) {
 	var stdout bytes.Buffer
 	result, err := CallExec(context.Background(), server.Addr(), handle,
 		ExecRequest{Target: "target", Workdir: "/work", Argv: []string{"command"}}, &stdout, io.Discard)
-	if err == nil || err.Error() != "command outcome is unknown" || result.OperationID != "operation-unknown" || result.ExitCode != nil || stdout.String() != "partial" {
+	if err == nil || err.Error() != "command outcome is unknown" || result.OperationID != "operation-unknown" || result.Status != ExecUnknown || result.ExitCode != nil || stdout.String() != "partial" {
 		t.Fatalf("result=%+v stdout=%q error=%v", result, stdout.String(), err)
 	}
 	if strings.Contains(err.Error(), "private command error") {

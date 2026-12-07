@@ -61,25 +61,30 @@ func (d execDaemon) execute(ctx context.Context, identity executionipc.Identity,
 			noteEnvNotStarted(ctx, id, func(ctx context.Context, args ...string) (json.RawMessage, error) {
 				return d.forward(ctx, identity, executionipc.Request{Operation: executionipc.EnvExec, Args: args})
 			})
-			return executionipc.ExecResult{OperationID: id}, err
+			return executionipc.ExecResult{OperationID: id, Status: executionipc.ExecNotStarted}, nil
 		}
 	}
 	result, err := transport.StartExec(ctx, session, id, start, stdout, stderr)
 	_ = session.Close()
-	response := executionipc.ExecResult{OperationID: id}
-	if result != nil {
-		response.ExitCode = result.ExitCode
+	if err == nil {
+		// StartExec has validated that this is a final target outcome.
+		return executionipc.ExecResult{OperationID: id, Status: executionipc.ExecStatus(result.State.String()), ExitCode: result.ExitCode}, nil
 	}
-	if err != nil && ctx.Err() == nil {
-		outcome := awaitEnvOutcome(ctx, id, func(ctx context.Context, args ...string) (json.RawMessage, error) {
-			return d.forward(ctx, identity, executionipc.Request{Operation: executionipc.EnvExec, Args: args})
-		})
-		if outcome.Status == "EXITED" || outcome.Status == "TERMINATED" {
-			response.ExitCode = outcome.ExitCode
-			return response, nil
-		}
+	response := executionipc.ExecResult{OperationID: id, Status: executionipc.ExecUnknown}
+	if ctx.Err() != nil {
+		return response, err
 	}
-	return response, err
+	outcome := awaitEnvOutcome(ctx, id, func(ctx context.Context, args ...string) (json.RawMessage, error) {
+		return d.forward(ctx, identity, executionipc.Request{Operation: executionipc.EnvExec, Args: args})
+	})
+	switch status := executionipc.ExecStatus(outcome.Status); status {
+	case executionipc.ExecExited, executionipc.ExecTerminated:
+		response.Status = status
+		response.ExitCode = outcome.ExitCode
+	case executionipc.ExecNotStarted:
+		response.Status = status
+	}
+	return response, nil
 }
 
 func (d execDaemon) open(ctx context.Context, identity executionipc.Identity, args []string) (*mux.Session, bool, error) {
