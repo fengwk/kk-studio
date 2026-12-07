@@ -65,6 +65,7 @@ function createEventsDecoder() {
 async function observe(context, config, lines) {
   const { baseUrl, environmentId, workspaceId, otherWorkspaceId, lanHttp } = config
   let lanContext = {}
+  let coldNavigationEvidence
   const separator = config.accountCookie.indexOf('=')
   check(separator > 0, 'InvalidAccountCookie')
   await context.addCookies([{
@@ -205,6 +206,7 @@ async function observe(context, config, lines) {
         view, action, bindingEpoch, intentCount: sent.length, intentAckCount: accepted.length, putCount: attempt.length,
         eventsSocketCount: sockets.length, documentLoadCount: documentLoads, viewGetCount: viewGets.length,
         ...lanContext,
+        ...(view === 'A' && action === 'create' ? coldNavigationEvidence : undefined),
         ...Object.fromEntries(durations.map(key => [key, result[key]])),
       },
     }
@@ -229,10 +231,19 @@ async function observe(context, config, lines) {
       return url.origin === baseUrl && response.request().isNavigationRequest()
         && new RegExp(`^/ide/${environmentId}/[^/]+/$`).test(url.pathname)
     }, { timeout: 60_000 })
-    if (response.status() === 403) {
-      const headers = await response.request().allHeaders()
-      check(headers.origin != null || headers['sec-fetch-site'] != null,
-        'Workbench403WithoutOriginOrFetchMetadata')
+    const headers = await response.request().allHeaders()
+    const originPresent = headers.origin != null
+    const fetchSitePresent = headers['sec-fetch-site'] != null
+    const sameOriginReferer = headers.referer != null && URL.canParse(headers.referer)
+      && new URL(headers.referer).origin === baseUrl
+    coldNavigationEvidence = {
+      workbenchOriginPresent: originPresent,
+      workbenchFetchSitePresent: fetchSitePresent,
+      workbenchSameOriginReferer: sameOriginReferer,
+    }
+    if (response.status() === 403 && !originPresent && !fetchSitePresent) {
+      check(false, sameOriginReferer ? 'Workbench403WithOnlySameOriginReferer'
+        : 'Workbench403WithoutSameOriginEvidence')
     }
     check(response.ok(), `WorkbenchNavigationHttp${response.status()}`)
   }

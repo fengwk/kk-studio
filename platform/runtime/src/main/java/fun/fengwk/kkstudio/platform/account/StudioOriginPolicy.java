@@ -8,9 +8,8 @@ import java.util.Enumeration;
 import java.util.Locale;
 
 /**
- * IDE 同源网关的源保护策略：HTTP 数据面与浏览器 WS 握手都必须来自精确的 Studio 同源 Origin。
- *
- * <p>比较按 URL 规范进行：scheme、host、effective port 三者都必须一致，且 Origin 不得携带 userinfo/query/fragment。
+ * IDE 同源网关的源保护策略。浏览器 WS 握手必须提供精确同源的 Origin；HTTP 数据面也接受同源 Fetch Metadata。 对没有这两个头的普通 HTTP 只读请求，精确同源的
+ * Referer 可以证明来源。源比较要求 scheme、host、effective port 一致。
  */
 public final class StudioOriginPolicy {
 
@@ -58,10 +57,15 @@ public final class StudioOriginPolicy {
       return false;
     }
     String origin = request.getHeader("Origin");
-    if (origin == null) {
-      return site != null;
+    if (origin != null) {
+      return hasExactOrigin(request);
     }
-    return hasExactOrigin(request);
+    if (site != null) {
+      return true;
+    }
+    return "http".equalsIgnoreCase(request.getScheme())
+        && ("GET".equals(method) || "HEAD".equals(method))
+        && hasSameOriginHeader(request, "Referer", true);
   }
 
   /** 浏览器 WS 握手准入：Origin 必须存在且精确等于本请求的 Studio 同源 Origin。 */
@@ -74,31 +78,40 @@ public final class StudioOriginPolicy {
   }
 
   public static boolean hasExactOrigin(HttpServletRequest request) {
-    Enumeration<String> origins = request.getHeaders("Origin");
-    if (origins == null || !origins.hasMoreElements()) {
-      return false;
-    }
-    String origin = origins.nextElement();
-    return !origins.hasMoreElements() && sameOriginExact(origin, request);
+    return hasSameOriginHeader(request, "Origin", false);
   }
 
-  /** Origin 头是否与本请求的 scheme/host/effective port 精确一致。 */
-  private static boolean sameOriginExact(String origin, HttpServletRequest request) {
+  private static boolean hasSameOriginHeader(
+      HttpServletRequest request, String header, boolean allowPathAndQuery) {
+    Enumeration<String> values = request.getHeaders(header);
+    if (values == null || !values.hasMoreElements()) {
+      return false;
+    }
+    String value = values.nextElement();
+    if (values.hasMoreElements()) {
+      return false;
+    }
     URI uri;
     try {
-      uri = new URI(origin);
+      uri = new URI(value);
     } catch (URISyntaxException error) {
       return false;
     }
-    if (uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) {
+    if (uri.getUserInfo() != null || uri.getFragment() != null) {
       return false;
     }
+    if (!allowPathAndQuery
+        && (uri.getQuery() != null || (uri.getPath() != null && !uri.getPath().isEmpty()))) {
+      return false;
+    }
+    return sameOriginExact(uri, request);
+  }
+
+  /** Compare the scheme, host and effective port of an already parsed URL. */
+  private static boolean sameOriginExact(URI uri, HttpServletRequest request) {
     String scheme = uri.getScheme();
     String host = uri.getHost();
-    if (scheme == null
-        || host == null
-        || uri.getRawAuthority().endsWith(":")
-        || (uri.getPath() != null && !uri.getPath().isEmpty())) {
+    if (scheme == null || host == null || uri.getRawAuthority().endsWith(":")) {
       return false;
     }
     if (!scheme.equalsIgnoreCase(request.getScheme())) {

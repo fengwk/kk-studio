@@ -140,7 +140,7 @@ Studio → Daemon → code-server 的真实链路入口是
 
 同一用例默认使用 loopback。要在隔离测试中复验普通 LAN HTTP，额外传入 `-Dkk-studio.it.ide.studio-ui.lan-ipv4=<本机已分配的私网 IPv4>`。该选项只为此用例开启一个临时 Jetty HTTP connector，只接受本机该地址发起的连接；Chromium 只直连该测试地址和端口，Daemon 初次绑定仍走 `127.0.0.1`。不要指向 NAS、公网或已有 Studio 实例。用实际前端构建和本地受管 code-server staging；候选构建应记录其来源，不以目录里的版本号代替发布包身份。
 
-LAN 模式要求 Chromium 报告 `window.isSecureContext === false` 且无 Web Locks，并在两个窗格间来回切换，确认不产生额外绑定或关闭。Service Worker 和 Webview 不属于这项核心验收，不开启浏览器安全例外，也不伪造请求头。若 CREATE 和 bootstrap 已成功，但工作台导航 `GET` 因既无 `Origin` 又无 `Sec-Fetch-Site` 被同源网关拒绝，用例报 `Workbench403WithoutOriginOrFetchMetadata`；这与旧前端在发起绑定前报 `LegacyWebLocksGate` 不同，两者都不能记作 LAN 工作台验收通过。
+LAN 模式要求 Chromium 报告 `window.isSecureContext === false` 且无 Web Locks，并在两个窗格间来回切换，确认不产生额外绑定或关闭。首个工作台导航单独记录 `Origin`、`Sec-Fetch-Site` 是否存在及 `Referer` 是否精确同源，只记录布尔值，不记录头内容。两种主要来源头都缺失时，普通 HTTP 工作台读取使用[同源网关的 Referer 校验](../modules/ide.md)。Service Worker 和 Webview 不属于这项核心验收，不开启浏览器安全例外，也不伪造请求头。
 
 ### CI 验证与镜像发布
 
