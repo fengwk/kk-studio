@@ -155,7 +155,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) {
-        return json([{ id: environmentId, name: 'Local', ownerId: id(1), online: true, sharedInSpace: false }])
+        return json([{ id: environmentId, name: 'Local', ownerId: id(1), sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) {
         return json([{ id: agentId, name: 'Shared Agent', description: null, driver: 'local', runtime: null }])

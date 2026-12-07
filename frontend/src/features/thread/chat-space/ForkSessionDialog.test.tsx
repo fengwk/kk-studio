@@ -11,10 +11,10 @@ const userId = '00000000-0000-4000-8000-000000000001'
 const sourceSpace: ChatSpaceDTO = { id: 'source', title: 'Source', version: '1', treeVersion: '1' }
 const targetSpace: ChatSpaceDTO = { id: 'target', title: 'Target', version: '1', treeVersion: '1' }
 const offlineEnvironment = {
-  id: 'inherited', name: 'Inherited environment', ownerId: userId, online: false, sharedInSpace: false,
+  id: 'inherited', name: 'Inherited environment', ownerId: userId, sharedInSpace: false, status: 'OFFLINE', ready: false, statusExpiresAt: null,
 }
-const onlineEnvironment = {
-  id: 'available', name: 'Available environment', ownerId: userId, online: true, sharedInSpace: false,
+const readyEnvironment = {
+  id: 'available', name: 'Available environment', ownerId: userId, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null,
 }
 
 afterEach(() => {
@@ -30,7 +30,7 @@ function renderDialog(cwd = '/work/source') {
     }
     const environmentMatch = url.pathname.match(/^\/api\/chat-spaces\/([^/]+)\/environments$/)
     if (environmentMatch) {
-      return Response.json(environmentMatch[1] === sourceSpace.id ? [offlineEnvironment, onlineEnvironment] : [onlineEnvironment])
+      return Response.json(environmentMatch[1] === sourceSpace.id ? [offlineEnvironment, readyEnvironment] : [readyEnvironment])
     }
     if (url.pathname === `/api/chat-spaces/${sourceSpace.id}/forks` && init?.method === 'POST') {
       return Response.json({ threadId: 'created-thread' })

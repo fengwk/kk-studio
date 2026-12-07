@@ -52,7 +52,7 @@ export function SchedulesPanel({ spaceId, userId, tree }: { spaceId: string; use
   const environments = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'environments'], enabled: Boolean(draft), queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal) })
   const sharedAgents = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'agents'], enabled: Boolean(draft), queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal) })
   const ownAgents = useQuery({ queryKey: ['catalog-agents', userId], enabled: Boolean(draft), queryFn: () => agentService.listAgents() })
-  const onlineEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.online), [environments.data])
+  const readyEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.ready), [environments.data])
   const ownAgentIds = useMemo(() => new Set((ownAgents.data ?? []).filter(item => !item.archived).map(item => item.id)), [ownAgents.data])
   const agents = useMemo(() => {
     const result = new Map<string, string>()
@@ -144,7 +144,7 @@ export function SchedulesPanel({ spaceId, userId, tree }: { spaceId: string; use
         {error && !draft && <FieldError role="alert">{error}</FieldError>}
       </div>
       {draft && <ScheduleEditor draft={draft} edit={Boolean(editing)} loading={resourcesLoading} unavailable={resourcesError}
-        agents={agents} ownAgentIds={ownAgentIds} environments={onlineEnvironments.map(item => ({ id: item.id, name: item.name, own: item.ownerId === userId }))}
+        agents={agents} ownAgentIds={ownAgentIds} environments={readyEnvironments.map(item => ({ id: item.id, name: item.name, own: item.ownerId === userId }))}
         threads={threads} groups={groups} onChange={change} onSave={() => void save()} onCancel={() => { setDraft(undefined); setError('') }} busy={busy} error={error} />}
     </Dialog>}
   </section>

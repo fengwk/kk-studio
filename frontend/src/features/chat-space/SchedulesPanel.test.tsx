@@ -19,7 +19,7 @@ describe('SchedulesPanel', () => {
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') return json({})
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([{ id: environmentId, name: 'Local', ownerId: userId, online: true }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([{ id: environmentId, name: 'Local', ownerId: userId, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant', archived: false }])
       return json({}, 404)
@@ -60,7 +60,7 @@ describe('SchedulesPanel', () => {
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') return json({})
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([{ id: environmentId, name: 'Local', ownerId: userId, online: true }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([{ id: environmentId, name: 'Local', ownerId: userId, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant', archived: false }])
       return json({}, 404)
@@ -232,7 +232,7 @@ describe('SchedulesPanel', () => {
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) { scheduleReads += 1; return json([schedule]) }
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([{ id: environmentId, name: 'Local', ownerId: userId, online: true }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([{ id: environmentId, name: 'Local', ownerId: userId, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
       if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant', archived: false }])
       return json({}, 404)

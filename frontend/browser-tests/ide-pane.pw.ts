@@ -1,4 +1,7 @@
 import { expect, test, type Page } from './fixture'
+import { networkInterfaces } from 'node:os'
+import { spawn } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { createApplicationEventsMuxPeer } from './application-events-mux'
@@ -7,14 +10,18 @@ const URL = '/browser-tests/ide-pane-harness.html'
 const ENV = 'a1000000-0000-4000-8000-000000000001'
 const NODE = 'e1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
+const CHAT_SPACE_ID = '10000000-0000-4000-8000-000000000001'
 
 async function mockIde(page: Page, options: {
   environmentName?: string
+  environmentOwnerId?: string
+  sharedInSpace?: boolean
   waitForBootstrap?: () => Promise<void>
   deferWorkbenchReady?: boolean
   sessionProbeResult?: () => { status: number; json: Record<string, unknown> }
   sessionRenewResult?: () => { status: number; json: Record<string, unknown> }
   failNextPut?: { status: number; reason: string; createViewBeforeFail?: boolean }
+  previousWindowActive?: () => boolean
 } = {}) {
   const envName = options.environmentName ?? 'local-node'
   const views = new Map<string, Record<string, unknown>>()
@@ -27,11 +34,14 @@ async function mockIde(page: Page, options: {
     intentRevision: string
     connectionId: string
     directory?: string | null
+    chatSpaceId?: string
     originalClaimId?: string
   }> = []
   const preReads: string[] = []
+  const spaceEnvironmentReads: string[] = []
   const sessionProbes: string[] = []
   const sessionRenews: string[] = []
+  const wsSpaceFields: boolean[] = []
   const closes: boolean[] = []
   const closeResults: Array<'cancel' | 'discard' | 'unavailable'> = []
   let epoch = 10
@@ -59,6 +69,7 @@ async function mockIde(page: Page, options: {
         }
       } else if (message.type === 'ide-use') {
         const incomingUsage = message.views as Record<string, unknown>[]
+        wsSpaceFields.push('chatSpaceId' in message || incomingUsage.some(item => 'chatSpaceId' in item))
         usage = incomingUsage
         const nextPending = new Map<string, { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }>()
         const intents: Array<{ viewId: string; claimId: string; intentRevision: string }> = []
@@ -84,6 +95,22 @@ async function mockIde(page: Page, options: {
     if (url.pathname === '/api/platform/environments') {
       adminRequests.push(request.method())
       await route.fulfill({ status: 403, contentType: 'application/problem+json', json: { status: 403, reason: 'ADMIN_REQUIRED' } })
+      return
+    }
+    if (url.pathname === `/api/chat-spaces/${CHAT_SPACE_ID}/environments`) {
+      spaceEnvironmentReads.push(url.pathname)
+      await route.fulfill({ json: [
+        {
+          id: ENV,
+          name: envName,
+          ownerId: options.environmentOwnerId ?? 'u-harness',
+          sharedInSpace: options.sharedInSpace ?? false,
+          status: 'READY',
+          ready: true,
+        },
+        { id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ownerId: 'u-harness', sharedInSpace: false, status: 'CONNECTING', ready: false },
+        { id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ownerId: 'u-harness', sharedInSpace: false, status: 'OFFLINE', ready: false },
+      ] })
       return
     }
     if (url.pathname === '/api/platform/environment-summaries') {
@@ -116,6 +143,7 @@ async function mockIde(page: Page, options: {
         pendingIntentRevision: storedPending.intentRevision,
         connectionId: String(body.connectionId),
         directory: (body.directory as string | null | undefined) ?? null,
+        ...(body.chatSpaceId == null ? {} : { chatSpaceId: String(body.chatSpaceId) }),
         ...(body.originalClaimId == null ? {} : { originalClaimId: String(body.originalClaimId) }),
       })
       const admitted = usage.find((item) => (
@@ -127,6 +155,10 @@ async function mockIde(page: Page, options: {
       const recordedIntent = pendingIntents.get(id)
       if (!admitted || !recordedIntent || recordedIntent.claimId !== body.claimId || recordedIntent.intentRevision !== body.intentRevision) {
         await route.fulfill({ status: 409, contentType: 'application/problem+json', json: { status: 409, reason: 'STALE_BINDING' } })
+        return
+      }
+      if (body.action === 'resume' && options.previousWindowActive?.()) {
+        await route.fulfill({ status: 409, contentType: 'application/problem+json', json: { status: 409, reason: 'VIEW_IN_USE' } })
         return
       }
       if (nextPutFailure != null) {
@@ -287,8 +319,10 @@ async function mockIde(page: Page, options: {
   return {
     opens,
     preReads,
+    spaceEnvironmentReads,
     sessionProbes,
     sessionRenews,
+    wsSpaceFields,
     closes,
     closeResults,
     adminRequests,
@@ -301,6 +335,45 @@ async function mockIde(page: Page, options: {
       })
     },
   }
+}
+
+function nonLoopbackIpv4(): string {
+  for (const addresses of Object.values(networkInterfaces())) {
+    const address = addresses?.find(candidate => candidate.family === 'IPv4' && !candidate.internal)
+    if (address) return address.address
+  }
+  throw new Error('Browser IDE LAN regression requires a non-loopback IPv4 interface')
+}
+
+async function startLanPreview(address: string) {
+  const port = process.env.KK_BROWSER_PORT ?? '5174'
+  const child = spawn(process.execPath, [
+    `${process.cwd()}/node_modules/vite/bin/vite.js`,
+    'preview', '--config', 'vite.browser.config.ts', '--host', address, '--port', port, '--strictPort',
+  ], { cwd: process.cwd(), env: process.env, stdio: 'ignore' })
+  let exit: { code: number | null; signal: NodeJS.Signals | null } | undefined
+  child.once('exit', (code, signal) => { exit = { code, signal } })
+  const origin = `http://${address}:${port}`
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    if (exit) throw new Error(`LAN Vite preview exited before readiness (${exit.code ?? exit.signal})`)
+    try {
+      const response = await fetch(`${origin}${URL}`, { signal: AbortSignal.timeout(1000) })
+      if (response.ok) return { child, origin }
+    } catch {
+      // The preview server is still binding the requested interface.
+    }
+    await delay(100)
+  }
+  child.kill('SIGTERM')
+  throw new Error(`LAN Vite preview did not become ready at ${origin}`)
+}
+
+async function stopLanPreview(child: ReturnType<typeof spawn>) {
+  if (child.exitCode != null || child.signalCode != null) return
+  const exited = new Promise<void>(resolve => child.once('exit', () => resolve()))
+  child.kill('SIGTERM')
+  await Promise.race([exited, delay(5000)])
 }
 
 async function openIde(page: Page) {
@@ -330,6 +403,45 @@ test('a non-admin can see environments and open VS Code without querying the adm
   }
   await expect(sidebar.getByRole('button')).toHaveCount(1)
   expect(adminRequests).toEqual([])
+})
+
+test('opens, resumes the same view, and closes over a real non-loopback insecure HTTP origin', async ({ page }) => {
+  test.setTimeout(60_000)
+  const address = nonLoopbackIpv4()
+  const mock = await mockIde(page)
+  const { child, origin } = await startLanPreview(address)
+  try {
+    await page.goto(`${origin}${URL}`)
+    expect(await page.evaluate(() => ({
+      secureContext: window.isSecureContext,
+      hasWebLocks: typeof navigator.locks !== 'undefined',
+    }))).toEqual({ secureContext: false, hasWebLocks: false })
+    await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
+    let frame = page.getByTestId('ide-iframe')
+    await expect(frame.contentFrame().getByRole('textbox', { name: 'Editor' })).toBeVisible()
+    const viewId = mock.opens[0]!.viewId
+
+    await page.reload()
+    frame = page.getByTestId('ide-iframe')
+    await expect(frame.contentFrame().getByRole('textbox', { name: 'Editor' })).toBeVisible()
+    expect(mock.opens.map(({ viewId: id, action }) => [id, action])).toEqual([
+      [viewId, 'create'],
+      [viewId, 'resume'],
+    ])
+    expect(mock.opens.map(open => open.chatSpaceId)).toEqual([CHAT_SPACE_ID, CHAT_SPACE_ID])
+    expect(mock.wsSpaceFields.length).toBeGreaterThan(0)
+    expect(mock.wsSpaceFields.every(hasSpaceScope => !hasSpaceScope)).toBe(true)
+
+    const closed = page.waitForResponse(response => (
+      new globalThis.URL(response.url()).pathname.endsWith('/close') && response.status() === 204
+    ))
+    await page.getByTestId('close-ide').click()
+    await closed
+    await expect(page.getByTestId('ide-iframe')).toHaveCount(0)
+    expect(mock.closes).toEqual([false])
+  } finally {
+    await stopLanPreview(child)
+  }
 })
 
 test('hides unloaded iframe behind surface loading overlay without white flash and truncates long pane titles', async ({ page }) => {
@@ -408,12 +520,13 @@ test('keeps the iframe Document across split, swap, fullscreen, narrow hiding, a
 })
 
 test('blocks editor input during membership recheck without reloading the iframe', { tag: '@chat-space-pane' }, async ({ page, context }) => {
-  const space = { id: '10000000-0000-4000-8000-000000000001', title: 'IDE space', version: '1', treeVersion: '1' }
+  const space = { id: CHAT_SPACE_ID, title: 'IDE space', version: '1', treeVersion: '1' }
   await context.route('**/spaces/*', async route => {
     const entry = await route.fetch({ url: new globalThis.URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
     await route.fulfill({ response: entry })
   })
-  const mock = await mockIde(page)
+  const mock = await mockIde(page, { environmentOwnerId: 'u-shared-owner', sharedInSpace: true })
+  await page.route('**/api/platform/environment-summaries', route => route.fulfill({ json: [] }))
   await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
   await page.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   let holdMembership = false
@@ -458,6 +571,19 @@ test('blocks editor input during membership recheck without reloading the iframe
   await expect(editor).toHaveValue('unsaved across tabs still editable')
   await check()
   expect(mock.opens.map(open => open.action)).toEqual(['create'])
+  expect(mock.spaceEnvironmentReads.length).toBeGreaterThan(0)
+  expect(mock.opens[0]?.chatSpaceId).toBe(CHAT_SPACE_ID)
+
+  await page.reload()
+  const resumedFrame = page.getByTestId('ide-iframe')
+  await expect(resumedFrame.contentFrame().getByRole('textbox', { name: 'Editor' })).toBeVisible()
+  expect(mock.opens.map(({ viewId, action }) => [viewId, action])).toEqual([
+    [mock.opens[0]?.viewId, 'create'],
+    [mock.opens[0]?.viewId, 'resume'],
+  ])
+  expect(mock.opens[1]?.chatSpaceId).toBe(CHAT_SPACE_ID)
+  expect(mock.wsSpaceFields.length).toBeGreaterThan(0)
+  expect(mock.wsSpaceFields.every(hasSpaceScope => !hasSpaceScope)).toBe(true)
 })
 
 test('sidebar and native new-window use the same picker path, derive independent UUIDs, preserve A and guards, and clear stale titles', async ({ page }) => {
@@ -572,6 +698,36 @@ test('reconnect and refresh claim the same view ID against the new connection wi
   for (const open of mock.opens) {
     expect(open.pendingIntentRevision).toBe(open.intentRevision)
   }
+})
+
+test('waits and resumes after the previous window releases, using a new intent', async ({ page }) => {
+  let active = true
+  const mock = await mockIde(page, { previousWindowActive: () => active })
+  const frame = await openIde(page)
+  await page.reload()
+  await expect(page.getByTestId('ide-waiting-release')).toBeVisible()
+  active = false
+  await expect(frame.contentFrame().getByRole('textbox')).toBeVisible()
+  const [create, blocked, resumed] = mock.opens
+  expect([create?.action, blocked?.action, resumed?.action]).toEqual(['create', 'resume', 'resume'])
+  expect(resumed?.viewId).toBe(blocked?.viewId)
+  expect(resumed?.claimId).not.toBe(blocked?.claimId)
+  expect(resumed?.intentRevision).not.toBe(blocked?.intentRevision)
+})
+
+test('opens a new view with the same directory instead of closing or taking over the previous window', async ({ page }) => {
+  const mock = await mockIde(page, { previousWindowActive: () => true })
+  const frame = await openIde(page)
+  await frame.contentFrame().getByTestId('mock-open-posix').click()
+  await expect(page.locator('[data-pane-header] .ws-pane-title')).toHaveText('VS Code · local-node · repo-alpha')
+  await page.reload()
+  await expect(page.getByTestId('ide-waiting-release')).toBeVisible()
+  await page.getByTestId('ide-open-new-view-btn').click()
+  await expect(frame.contentFrame().getByRole('textbox')).toBeVisible()
+  const replacement = mock.opens.at(-1)
+  expect(replacement).toMatchObject({ action: 'create', directory: '/srv/projects/repo-alpha', chatSpaceId: CHAT_SPACE_ID })
+  expect(replacement?.viewId).not.toBe(mock.opens[0]?.viewId)
+  expect(mock.closes).toEqual([])
 })
 
 test('masks and retains the iframe during claim revalidation, then removes it on confirmed loss', async ({ page }) => {

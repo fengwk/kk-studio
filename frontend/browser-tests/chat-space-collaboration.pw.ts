@@ -157,10 +157,10 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
       const environments = state.emptyEnvironments ? [] : account.id === OWNER_ID
-        ? [{ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID, online: true }]
+        ? [{ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }]
         : [
-            { id: MEMBER_ENVIRONMENT_ID, name: MEMBER_ENVIRONMENT, ownerId: MEMBER_ID, online: true },
-            ...(state.shared ? [{ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID, online: true }] : []),
+            { id: MEMBER_ENVIRONMENT_ID, name: MEMBER_ENVIRONMENT, ownerId: MEMBER_ID, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null },
+            ...(state.shared ? [{ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID, sharedInSpace: true, status: 'READY', ready: true, statusExpiresAt: null }] : []),
           ]
       await route.fulfill({ json: environments })
       return

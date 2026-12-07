@@ -10,12 +10,14 @@ import {
 
 vi.mock('@/shared/api/client', () => ({ request: vi.fn() }))
 
+const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
 const requestMock = vi.mocked(request)
 
 function makeLocalView(overrides: Partial<IdeViewState> = {}): IdeViewState {
   return {
     environmentId: 'env-1',
     viewId: 'view-1',
+    chatSpaceId: CHAT_SPACE,
     mode: 'resume',
     status: 'ready',
     claimId: 'claim-1',
@@ -146,6 +148,18 @@ describe('ide-views-inventory', () => {
       canRetry: true,
       canResume: true,
       canNormalClose: true,
+    })
+
+    // An in-use view can only be explicitly resumed after its previous claim is released.
+    expect(
+      classifyInventoryView(serverOpen, 'env-1', {
+        'view-1': makeLocalView({ status: 'waiting-release' }),
+      }),
+    ).toMatchObject({
+      ownership: 'current-tab',
+      canRetry: false,
+      canResume: true,
+      canNormalClose: false,
     })
 
     // Current tab reconciling (e.g. sessionStorage restored) -> resume only until bound ready

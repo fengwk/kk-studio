@@ -31,6 +31,7 @@ const openIdeViewMock = vi.mocked(ideService.openIdeView)
 const probeSessionMock = vi.mocked(ideService.probeIdeViewSession)
 
 const USER = 'u-test'
+const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
 const ENV = 'a1000000-0000-4000-8000-000000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
@@ -139,6 +140,7 @@ function setupHook(
   const hook = renderHook(
     () => useIdeClaimReconciliation({
       userId: USER,
+      chatSpaceId: CHAT_SPACE,
       storage,
       initial,
       session,
@@ -158,6 +160,67 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('keeps an implicit layout view detached without issuing a create request', () => {
+    const { result, harness } = setupHook()
+    autoAckSocket(harness)
+
+    act(() => result.current.ensureView(ENV, VIEW))
+
+    expect(result.current.views[VIEW]).toMatchObject({ status: 'detached', environmentId: ENV, viewId: VIEW })
+    expect(openIdeViewMock).not.toHaveBeenCalled()
+  })
+
+  it('waits after VIEW_IN_USE and automatically retries with a fresh resume claim', async () => {
+    vi.useFakeTimers()
+    const storage = new MemoryStorage()
+    saveIdeSession(USER, BROWSER, {
+      [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: DAEMON, bindingEpoch: '4' },
+    }, storage)
+    const { result, harness } = setupHook(storage)
+    autoAckSocket(harness)
+    openIdeViewMock
+      .mockRejectedValueOnce(new ApiError('in use', 409, 'conflict', undefined, 'VIEW_IN_USE'))
+      .mockImplementationOnce(async (envId, viewId, body) => viewDto(envId, viewId, body, { bindingEpoch: '5' }))
+
+    await act(async () => result.current.ensureView(ENV, VIEW))
+    expect(result.current.views[VIEW]?.status).toBe('waiting-release')
+    const first = openIdeViewMock.mock.calls[0]?.[2]
+
+    await act(async () => vi.advanceTimersByTimeAsync(499))
+    expect(openIdeViewMock).toHaveBeenCalledTimes(1)
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    expect(result.current.views[VIEW]?.status).toBe('ready')
+    expect(openIdeViewMock).toHaveBeenCalledTimes(2)
+    const second = openIdeViewMock.mock.calls[1]?.[2]
+    expect(second).toMatchObject({ action: 'resume', chatSpaceId: CHAT_SPACE, expectedBindingEpoch: '4' })
+    expect(second?.claimId).not.toBe(first?.claimId)
+    expect(second?.intentRevision).not.toBe(first?.intentRevision)
+  })
+
+  it('caps the release retry delay and cancels it when the user abandons the waiting pane', async () => {
+    vi.useFakeTimers()
+    const storage = new MemoryStorage()
+    saveIdeSession(USER, BROWSER, {
+      [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: DAEMON, bindingEpoch: '4' },
+    }, storage)
+    const { result, harness } = setupHook(storage)
+    autoAckSocket(harness)
+    openIdeViewMock.mockRejectedValue(new ApiError('in use', 409, 'conflict', undefined, 'VIEW_IN_USE'))
+
+    await act(async () => result.current.ensureView(ENV, VIEW))
+    for (const [index, delay] of [500, 1000, 2000, 4000, 8000, 8000].entries()) {
+      await act(async () => vi.advanceTimersByTimeAsync(delay - 1))
+      expect(openIdeViewMock).toHaveBeenCalledTimes(index + 1)
+      await act(async () => vi.advanceTimersByTimeAsync(1))
+      expect(openIdeViewMock).toHaveBeenCalledTimes(index + 2)
+    }
+
+    await act(async () => { expect(await result.current.closeEnvironment(VIEW, false)).toMatchObject({ ok: true }) })
+    await act(async () => vi.advanceTimersByTimeAsync(16000))
+    expect(result.current.views[VIEW]).toBeUndefined()
+    expect(openIdeViewMock).toHaveBeenCalledTimes(7)
   })
 
   it('persists intentRevision from a single blocking ACK before sending one PUT', async () => {
@@ -188,7 +251,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     })
 
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
 
     await waitFor(() => {
@@ -196,7 +259,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     })
 
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
     expect(openIdeViewMock).toHaveBeenCalledTimes(1)
     expect(openIdeViewMock.mock.calls[0]?.[2]).toMatchObject({ action: 'create', intentRevision: '1' })
@@ -240,7 +303,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     }
 
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
 
     await waitFor(() => {
@@ -265,6 +328,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       initialRecovery: {
         environmentId: ENV,
         viewId: VIEW,
+        chatSpaceId: CHAT_SPACE,
         daemonInstanceId: DAEMON,
         bindingEpoch: '5',
       },
@@ -292,7 +356,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       )
 
       await act(async () => {
-        result.current.ensureView(ENV, VIEW)
+        result.current.ensureView(ENV, VIEW, {})
       })
       expect(firstFrames).toHaveLength(1)
       const firstIntent = (firstFrames[0]?.views as Array<Record<string, unknown>>)?.[0]
@@ -360,6 +424,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       [VIEW]: {
         environmentId: ENV,
         viewId: VIEW,
+        chatSpaceId: CHAT_SPACE,
         directory: '/srv/work',
         pending: {
           action: 'create',
@@ -379,7 +444,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     )
 
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
     await waitFor(() => {
       expect(result.current.views[VIEW]?.status).toBe('ready')
@@ -406,6 +471,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       [VIEW]: {
         environmentId: ENV,
         viewId: VIEW,
+        chatSpaceId: CHAT_SPACE,
         daemonInstanceId: DAEMON,
         bindingEpoch: '3',
         pending: {
@@ -427,7 +493,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
 
     storage.failWrites = true
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
     await waitFor(() => {
       expect(result.current.views[VIEW]?.status).toBe('error')
@@ -478,6 +544,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       [VIEW]: {
         environmentId: ENV,
         viewId: VIEW,
+        chatSpaceId: CHAT_SPACE,
         pending: {
           action: 'create',
           viewId: VIEW,
@@ -528,7 +595,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       }))
 
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
 
     await waitFor(() => {
@@ -555,7 +622,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     vi.useFakeTimers()
     const storage = new MemoryStorage()
     saveIdeSession(USER, BROWSER, {
-      [VIEW]: { environmentId: ENV, viewId: VIEW, daemonInstanceId: DAEMON, bindingEpoch: '5' },
+      [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: DAEMON, bindingEpoch: '5' },
     }, storage)
     const { result, harness } = setupHook(storage)
     const { socket } = autoAckSocket(harness, NODE_A, CONN_A)
@@ -593,7 +660,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         entryExpiresAt: 1767225640000,
       }))
 
-    await act(async () => { result.current.ensureView(ENV, VIEW) })
+    await act(async () => { result.current.ensureView(ENV, VIEW, {}) })
     expect(openIdeViewMock).toHaveBeenCalledTimes(1)
     const original = openIdeViewMock.mock.calls[0]![2]
     expect(original).toMatchObject({
@@ -655,7 +722,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       }))
 
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
     await waitFor(() => {
       expect(result.current.views[VIEW]?.status).toBe('ready')
@@ -674,7 +741,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       .mockRejectedValueOnce(new ApiError('still unknown', 503, 'unavailable', undefined, 'IDE_OUTCOME_UNKNOWN'))
 
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
     await waitFor(() => {
       expect(result.current.views[VIEW]?.status).toBe('error')
@@ -733,6 +800,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       [VIEW]: {
         environmentId: ENV,
         viewId: VIEW,
+        chatSpaceId: CHAT_SPACE,
         daemonInstanceId: DAEMON,
         bindingEpoch: '5',
       },
@@ -743,7 +811,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     openIdeViewMock.mockRejectedValueOnce(new ApiError('gone', 404, 'not_found', undefined, 'VIEW_GONE'))
 
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
     await waitFor(() => {
       expect(result.current.views[VIEW]?.status).toBe('gone')
@@ -785,7 +853,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     }))
 
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
     await waitFor(() => {
       expect(result.current.views[VIEW]?.status).toBe('ready')
@@ -862,7 +930,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         ),
       )
 
-    act(() => result.current.ensureView(ENV, VIEW))
+    act(() => result.current.ensureView(ENV, VIEW, {}))
     await waitFor(() => expect(result.current.views[VIEW]?.status).toBe('ready'))
     const entryUrl = result.current.views[VIEW]!.entryUrl!
     act(() => result.current.handleIframeLoaded(VIEW, entryUrl))
@@ -912,7 +980,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     }))
 
     act(() => {
-      result.current.ensureView(ENV, VIEW)
+      result.current.ensureView(ENV, VIEW, {})
     })
     await act(async () => {
       await Promise.resolve()

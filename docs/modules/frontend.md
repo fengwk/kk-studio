@@ -16,9 +16,9 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 [`AppRouter`](../../frontend/src/app/router.tsx) 将 `/` 和 `/spaces/:spaceId` 交给 `ChatSpaceRoute`，将 `/settings/:section` 交给 `SettingsRoute`；未匹配的路径显示不可用状态。登录不改变地址；空间列表由 ChatSpace API 提供，首次读取时确保当前账号的个人默认空间存在。浏览器在用户明确选择新建时发送创建请求。
 
-[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、个人 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。归档前列出仍启用的定时任务；归档不暂停这些任务。当前空间归档或访问资格失效时，工作台切出原空间并提示。
+[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、空间 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。归档前列出仍启用的定时任务；归档不暂停这些任务。当前空间归档或访问资格失效时，工作台切出原空间并提示。
 
-目录与环境视图读取 [ChatSpace API](chat-space.md)。目录同级先列分组，再列会话和 Canvas，两段独立排序。展开会话可打开其任一公开分支；根目录与分组内均可新建 Canvas。结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页区分自有、共享与在线状态，无可用环境时可打开环境设置。分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
+目录与环境视图读取 [ChatSpace API](chat-space.md)。目录同级先列分组，再列会话和 Canvas，两段独立排序。展开会话可打开其任一公开分支；根目录与分组内均可新建 Canvas。结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页和 IDE 侧栏共用空间环境列表，可打开自己或共享到本空间的就绪环境。没有可用环境时可打开环境设置；分享自己的 Environment 前先确认宿主账号权限。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
 
 空间成员可在环境页的「共享 Agent」区域选择「共享我的 Agent」，从自己未归档且尚未共享到该空间的 Agent 中选择；没有候选项时可打开 Agent 设置。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
 
@@ -424,20 +424,15 @@ Daemon 已接受或更新已开始，后续进度与版本仍以运行快照为�
 
 ### IDE 工作区
 
-工作区侧栏通过 `GET /api/platform/environment-summaries` 列出当前用户可访问的环境；就绪环境可以打开 VS Code。
-侧栏和管理设置页都根据服务端提供的最早租约截止点安排一次回读，显示状态仍以服务端响应为准。
+IDE 侧栏和空间环境页共用 `GET /api/chat-spaces/{spaceId}/environments`：显示本人的环境与共享到本空间的环境，均可在就绪时打开 VS Code。`status`、`ready`、`statusExpiresAt` 与个人环境摘要由同一服务端逻辑计算；工作区根据最早状态截止点安排一次回读，不用客户端时钟推算就绪状态。
 侧栏打开与原生 New Window 共用同一窗格打开流程：每次新建放置始终分配独立 `viewId`（不复用既有视图或继承其目录），当前窗格为干净「新会话」时直接打开，否则通过窗格选择器选择目标窗格（不自动拆分，也不移动既有窗格）。
 窗格未放置时不创建服务端视图。iframe 在收到同源、匹配当前 view 与 epoch 的工作台就绪消息前保持隐藏；iframe `load` 只用于计时和会话探测，不撤掉遮罩。拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
 标签页隐藏、工作区成员资格复核或 IDE 绑定对账期间，遮住已有工作台并移出 iframe 的焦点，保留原 iframe 和文档。确认工作区失权，或 IDE 返回 `VIEW_GONE` / `VIEW_OWNED_BY_OTHER_SESSION` 时卸载 iframe。没有明确 IDE 原因的 404 按结果未知对账，不卸载 iframe；服务端确认新绑定并返回新入口时才切换文档。
 关闭或替换工作台前使用原生保存 / 不保存 / 取消流程；仅在关闭结果未知或控制通道不可用时提示用户确认强制关闭。
 
-`sessionStorage` 按 `userId` 隔离保存当前浏览器标签页的 `browserSessionId` 和各 `viewId` 的恢复描述；发出 claim 前先保存其冻结参数。
-不保存入口 URL、引导票据或 cookie。Web Locks 保证同源会话身份互斥；复制标签页时使用独立身份，回到 BFCache 时重新确认锁和视图绑定。
-浏览器缺少锁能力时不尝试接管旧会话。
+`sessionStorage` 按账号保存当前标签页的 `browserSessionId` 及各视图的恢复记录，其中包括冻结的 `chatSpaceId`。切换空间不覆盖其他空间的记录；不保存入口 URL、引导票据或 cookie。共享窗格布局只引用视图，没有本标签页的恢复记录时不自动创建视图。
 
-前端恢复状态统一为 waiting-ready / reconciling / binding / ready / detached / gone / error；READY、连接身份变化
-与 BFCache 返回都进入同一对账入口。明确拒绝与结果未知分开，不添加轮询抢占、固定延时接管或任意重试。连接内
-只允许一个在途绑定操作；旧响应必须经 claim、连接、实例与 epoch 复核，不触发目录切换、终端新建等副作用。
+BroadcastChannel 只在新文档启动时提示复制标签页，不参与互斥；没有提示也能打开、恢复和关闭 IDE。非安全 HTTP 源只提示依赖安全上下文的 Webview 功能不可用。环境 READY、连接身份变化与 BFCache 返回都进入同一对账入口。收到明确的 RESUME 409 `VIEW_IN_USE` 时显示等待，按有上限的退避登记新意图并重试；用户也可在同一环境、目录和空间新开独立视图，不关闭旧窗口。结果未知仍走只读对账。连接内只允许一个在途绑定操作；旧响应必须核对 claim、连接、实例与 epoch。
 视图绑定跟随事件通道的连接身份。前端通过 `ide-use` 登记操作，等待 ACK 并持久化对应 `intentRevision` 后，
 用 `connected` 帧给出的连接身份发起一次 PUT。结果未知时沿用原操作对账；连接换代则用 `recover` 核对原 claim，
 取得已确认绑定后才可 `resume`，不把缺失快照当成未创建的证据。详见 [IDE 开窗与使用证明](ide.md#开窗与使用证明)。

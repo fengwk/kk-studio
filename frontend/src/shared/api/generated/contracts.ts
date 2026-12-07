@@ -553,15 +553,6 @@ export interface ChatSpaceArchiveDTO {
   expectedVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAssetDTO */
-export interface ChatSpaceAssetDTO {
-  id: string
-  name: string
-  ownerId: string
-  online: boolean
-  sharedInSpace: boolean
-}
-
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO */
 export interface ChatSpaceBranchCreateDTO {
   title: string
@@ -610,6 +601,17 @@ export interface ChatSpaceDTO {
 export interface ChatSpaceDirectoryInputsUser {
   id: string
   username: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceEnvironmentDTO */
+export interface ChatSpaceEnvironmentDTO {
+  id: string
+  name: string
+  ownerId: string
+  sharedInSpace: boolean
+  status: EnvironmentStatus
+  ready: boolean
+  statusExpiresAt?: number | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Created */
@@ -3115,7 +3117,7 @@ export interface ApiRoutes {
   }
   'GET /api/chat-spaces/{spaceId}/environments': {
     path: { spaceId: string }
-    response: ChatSpaceAssetDTO[]
+    response: ChatSpaceEnvironmentDTO[]
   }
   'GET /api/chat-spaces/{spaceId}/members': {
     path: { spaceId: string }

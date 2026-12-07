@@ -53,9 +53,9 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
     queryKey: [...chatSpaceKeys.space(targetSpaceId), 'environments'],
     queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId: targetSpaceId } }, { signal }),
   })
-  const onlineEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.online), [environments.data])
+  const readyEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.ready), [environments.data])
   const inheritedEnvironmentOffline = environmentId === placement.environmentId
-    && environments.data?.some(item => item.id === placement.environmentId && !item.online) === true
+    && environments.data?.some(item => item.id === placement.environmentId && !item.ready) === true
   const mutation = useMutation({
     mutationFn: ({ body, key, targetSpace: selectedSpace }: { body: ChatSpaceForksRequest; key: string; targetSpace: ChatSpaceDTO }) => request(
       'POST /api/chat-spaces/{spaceId}/forks', { path: { spaceId: selectedSpace.id }, body }, { idempotencyKey: key },
@@ -70,10 +70,10 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   })
   useEffect(() => { inputRef.current?.select() }, [])
   useEffect(() => {
-    if (targetSpaceId !== space.id && !environmentId && onlineEnvironments[0]) {
-      setEnvironmentId(onlineEnvironments[0].id)
+    if (targetSpaceId !== space.id && !environmentId && readyEnvironments[0]) {
+      setEnvironmentId(readyEnvironments[0].id)
     }
-  }, [environmentId, onlineEnvironments, space.id, targetSpaceId])
+  }, [environmentId, readyEnvironments, space.id, targetSpaceId])
 
   const error = frozen && !mutation.isPending ? t('chatSpace.createOutcomeUnknown')
     : mutation.error ? apiErrorDetail(mutation.error) ?? mutation.error.message
@@ -81,7 +81,7 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const needsDraftConfirmation = hasUnsent && targetSpaceId === space.id
   const absoluteCwd = /^(\/|[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(cwd.trim())
   const canCreate = targetSpace != null && normalizedTitle != null && (!needsDraftConfirmation || continueWithoutDraft)
-    && absoluteCwd && onlineEnvironments.some(item => item.id === environmentId)
+    && absoluteCwd && readyEnvironments.some(item => item.id === environmentId)
   const disabled = mutation.isPending || frozen != null
 
   function changeTargetSpace(id: string) {
@@ -110,7 +110,7 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   }
 
   const spaceOptions = targetSpaces.map(item => ({ value: item.id, label: item.title }))
-  const environmentOptions = onlineEnvironments.map(item => ({ value: item.id, label: item.name }))
+  const environmentOptions = readyEnvironments.map(item => ({ value: item.id, label: item.name }))
 
   return <Dialog title={t('ai.chat.branch.forkSession')}
     onClose={onClose} pending={mutation.isPending} initialFocusSelector="input">
@@ -134,7 +134,7 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
           aria-describedby={inheritedEnvironmentOffline ? `${inputId}-environment-error` : undefined}
           placeholder={t('chatSpace.scheduleChooseEnvironment')} onChange={setEnvironmentId} />
         {inheritedEnvironmentOffline && <FieldError id={`${inputId}-environment-error`} role="alert">
-          {t('chatSpace.forkInheritedEnvironmentOffline')}{onlineEnvironments.length === 0 ? ` ${t('chatSpace.sessionNoEnvironment')}` : ''}
+          {t('chatSpace.forkInheritedEnvironmentOffline')}{readyEnvironments.length === 0 ? ` ${t('chatSpace.sessionNoEnvironment')}` : ''}
         </FieldError>}
       </div>
       <div className="turn-cut-field">

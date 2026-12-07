@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.LiveEnvironmentCapabilityDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
@@ -108,6 +109,29 @@ public class EnvironmentService {
 
   public Optional<Instant> findReadyLeaseUntil(EnvironmentId id) {
     return registry.findReadyLeaseUntil(id);
+  }
+
+  /** Shared status projection for environment summaries and other narrow environment views. */
+  public EnvironmentSummaryStatus summaryStatus(EnvironmentId id) {
+    return registry.find(id).map(this::summaryStatus).orElseGet(EnvironmentSummaryStatus::offline);
+  }
+
+  private EnvironmentSummaryStatus summaryStatus(EnvironmentConnection conn) {
+    Instant now = clock.instant();
+    Duration heartbeatTimeout =
+        Duration.ofMillis(snapshot.get().environment().heartbeatTimeoutMillis());
+    Instant heartbeatDeadline = conn.lastSeenAt().plus(heartbeatTimeout);
+    Instant deadline =
+        conn.leaseUntil().isBefore(heartbeatDeadline) ? conn.leaseUntil() : heartbeatDeadline;
+    boolean statusValid = deadline.isAfter(now);
+    return new EnvironmentSummaryStatus(
+        statusValid
+            ? (conn.status() == LiveEnvironmentStatus.READY
+                ? EnvironmentStatus.READY
+                : EnvironmentStatus.CONNECTING)
+            : EnvironmentStatus.OFFLINE,
+        conn.isReady(now, heartbeatTimeout),
+        statusValid ? deadline : null);
   }
 
   /** Display name for an already frozen internal Environment identity. */
@@ -339,21 +363,10 @@ public class EnvironmentService {
       dto.setCapabilities(List.of());
       return dto;
     }
-    Instant now = clock.instant();
-    Duration heartbeatTimeout =
-        Duration.ofMillis(snapshot.get().environment().heartbeatTimeoutMillis());
-    Instant heartbeatDeadline = conn.lastSeenAt().plus(heartbeatTimeout);
-    Instant deadline =
-        conn.leaseUntil().isBefore(heartbeatDeadline) ? conn.leaseUntil() : heartbeatDeadline;
-    boolean statusValid = deadline.isAfter(now);
-    dto.setStatus(
-        statusValid
-            ? (conn.status() == LiveEnvironmentStatus.READY
-                ? EnvironmentStatus.READY
-                : EnvironmentStatus.CONNECTING)
-            : EnvironmentStatus.OFFLINE);
-    dto.setStatusExpiresAt(statusValid ? deadline : null);
-    dto.setReady(conn.isReady(now, heartbeatTimeout));
+    EnvironmentSummaryStatus status = summaryStatus(conn);
+    dto.setStatus(status.status());
+    dto.setStatusExpiresAt(status.statusExpiresAt());
+    dto.setReady(status.ready());
     dto.setLastSeenAt(conn.lastSeenAt());
     DaemonReadyMetadata ready = conn.readyMetadata();
     DaemonHostInfo host = ready == null ? null : ready.hostInfo();
@@ -363,7 +376,7 @@ public class EnvironmentService {
     dto.setHomeDirectory(host == null ? null : host.homeDirectory());
     dto.setDaemonVersion(ready == null ? null : ready.daemonVersion());
     dto.setCapabilities(
-        statusValid
+        status.statusExpiresAt() != null
             ? conn.capabilities().stream()
                 .map(
                     capability -> {
