@@ -75,7 +75,15 @@ final class ManualCompactionControl {
         tx ->
             switch (plan(tx, command, findThread(tx, command.threadId()))) {
               case Disabled rejected -> ManualCompactionAvailability.disabled(rejected.reason());
-              case Candidate ignored -> ManualCompactionAvailability.enabled();
+              case Candidate candidate -> candidate.mode() == ManualCompaction.IDLE_NATIVE
+                  ? candidate
+                      .driver()
+                      .nativeCompactionAvailability(
+                          candidate.intent(),
+                          candidate.thread(),
+                          candidate.path(),
+                          DriverCommits.storageOf(tx, candidate.driver().id()))
+                  : ManualCompactionAvailability.enabled();
             });
   }
 

@@ -72,6 +72,7 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -148,7 +149,8 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
     when(tempPublisher.publish(any(), anyString(), any(byte[].class)))
-        .thenReturn("/tmp/kkstudio-test-history.txt");
+        .thenReturn(
+            new Publication(UUID.randomUUID(), "history.txt", "/tmp/kkstudio-test-history.txt"));
 
     try (TestDispatcher dispatcher = new TestDispatcher(true)) {
       dispatcher.start();
@@ -206,7 +208,8 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
     when(tempPublisher.publish(any(), anyString(), any(byte[].class)))
-        .thenReturn("/tmp/kkstudio-test-history.txt");
+        .thenReturn(
+            new Publication(UUID.randomUUID(), "history.txt", "/tmp/kkstudio-test-history.txt"));
 
     try (TestDispatcher dispatcher = new TestDispatcher(true)) {
       dispatcher.start();

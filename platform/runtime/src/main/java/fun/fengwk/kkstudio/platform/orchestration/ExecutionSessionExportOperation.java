@@ -57,7 +57,8 @@ class ExecutionSessionExportOperation implements ExecutionOperations.Operation {
                         thread.thread().name() + " (`" + thread.thread().id() + "`)",
                         thread.entries()))
             .toList();
-    String path = materializer.publish(execution, "session-" + sessionId + "-history.md", sections);
-    return ExecutionOperations.success(json, Map.of("path", path));
+    var publication =
+        materializer.publish(execution, "session-" + sessionId + "-history.md", sections);
+    return ExecutionOperations.success(json, Map.of("path", publication.path()));
   }
 }

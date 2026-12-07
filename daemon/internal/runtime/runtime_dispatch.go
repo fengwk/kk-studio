@@ -49,15 +49,17 @@ func (r *Runtime) handleWithIDEContext(ctx, ideCtx context.Context, active *acti
 			return errors.New("local turn control requires a READY bound connection")
 		}
 		connection, ok := active.connection.(interface {
-			DispatchLocalTurn(*protocol.LocalTurnControl, bool) error
+			DispatchLocalTurn(*protocol.LocalTurnControl, func(func(bool) *protocol.LocalTurnResult) *protocol.LocalTurnResult) error
 		})
 		if !ok {
 			return errors.New("connection cannot dispatch local turns")
 		}
-		r.admissionMu.Lock()
-		allowLaunch := !r.admissionPaused && !r.updateIsHeld()
-		r.admissionMu.Unlock()
-		return connection.DispatchLocalTurn(e.GetLocalTurnControl(), allowLaunch)
+		gate := func(admit func(bool) *protocol.LocalTurnResult) *protocol.LocalTurnResult {
+			r.admissionMu.Lock()
+			defer r.admissionMu.Unlock()
+			return admit(!r.admissionPaused && !r.updateIsHeld())
+		}
+		return connection.DispatchLocalTurn(e.GetLocalTurnControl(), gate)
 	case protocol.MessageType_IDE_COMMAND:
 		if !ready {
 			return r.sendBoundError(e.InvocationId, "IDE command requires a READY bound connection")

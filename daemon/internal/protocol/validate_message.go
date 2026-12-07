@@ -108,10 +108,23 @@ func validateMessage(e *Envelope) error {
 		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || (v.TurnId == "" && v.GetProbe() == nil) {
 			return invalid("local turn control requires action and request identity")
 		}
+		if v.GetReceiptOnly() && v.GetAnswer() == nil && v.GetSteer() == nil {
+			return invalid("local turn receipt-only control requires answer or steer")
+		}
 	case *Envelope_LocalTurnResult:
 		v := x.LocalTurnResult
-		if v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || v.State < 0 || v.State > LocalTurnState_LOCAL_TURN_EXITED || v.History < 0 || v.History > LocalTurnHistory_LOCAL_HISTORY_EPOCH_MISMATCH || v.AckedCursor > v.LastCursor {
+		if v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || v.State < 0 || v.State > LocalTurnState_LOCAL_TURN_EXITED || v.History < 0 || v.History > LocalTurnHistory_LOCAL_HISTORY_EPOCH_MISMATCH || v.AckedCursor > v.LastCursor || v.NoStartEvidence < 0 || v.NoStartEvidence > LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE {
 			return invalid("invalid local turn result")
+		}
+		switch v.NoStartEvidence {
+		case LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION, LocalNoStartEvidence_LOCAL_NO_START_SEALED:
+			if v.State != LocalTurnState_LOCAL_TURN_NOT_STARTED || v.StreamEpoch != "" || v.AckedCursor != 0 || v.LastCursor != 0 || v.Terminal != nil || v.Exit != nil {
+				return invalid("invalid local turn no-start proof")
+			}
+		case LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE:
+			if v.State != LocalTurnState_LOCAL_TURN_NOT_STARTED || v.Exit != nil || v.Terminal == nil {
+				return invalid("invalid local turn pre-process proof")
+			}
 		}
 	case *Envelope_Error:
 		return requireString(x.Error.Message, "error.message", true, 4096)

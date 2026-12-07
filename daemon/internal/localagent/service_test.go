@@ -33,7 +33,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(cwd, "journal")
-	service, err := NewService(ctx, host, dir, "127.0.0.1:1", new(executionipc.Registry), func() int { return 1 })
+	service, err := NewService(ctx, host, dir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +109,11 @@ func TestJournalTurnLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	steer := &p.LocalTurnControl{TurnId: id, RequestId: "steer:2", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "one input"}}}
+	query := proto.CloneOf(steer)
+	query.ReceiptOnly = true
+	if got := call(query); got.ErrorCode != "DELIVERY_UNKNOWN" {
+		t.Fatalf("receipt-only miss must report uncertainty without dispatch: %v", got)
+	}
 	steerCtx, stopSteer := context.WithCancel(ctx)
 	defer stopSteer()
 	steerReply := make(chan *p.LocalTurnResult, 1)
@@ -122,7 +127,9 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	}
 	writeFrame(t, bridge.toHost, map[string]any{"type": "result", "id": cmd.ID, "outcome": ControlResult{Kind: "accepted"}})
 	gotSteer := <-steerReply
-	if got := call(steer); gotSteer.ErrorCode != "" || got.ControlReceiptJson != gotSteer.ControlReceiptJson || got.ControlReceiptJson == "" {
+	query = proto.CloneOf(steer)
+	query.ReceiptOnly = true
+	if got := call(query); gotSteer.ErrorCode != "" || got.ControlReceiptJson != gotSteer.ControlReceiptJson || got.ControlReceiptJson == "" {
 		t.Fatalf("steer receipt did not reconcile: %v (original %v)", got, gotSteer)
 	}
 	// Copy the private on-disk image as it would be seen after loss of the process. The copy
@@ -138,7 +145,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if err := native.WritePrivateFile(filepath.Join(restartDir, id+".json"), body); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := NewService(ctx, host, restartDir, "127.0.0.1:1", new(executionipc.Registry), func() int { return 1 })
+	restarted, err := NewService(ctx, host, restartDir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,6 +212,88 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	}
 }
 
+// A runtime frame waits for the subscriber's committed cursor before trimming;
+// releasing the ACK lets the producer continue without holding the journal lock.
+func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	s, err := NewService(ctx, nil, dir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { s.StopAdmission(); s.Wait() }()
+	id, execution, epoch := uuid.New(), uuid.New(), "stream-epoch"
+	r := &record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]receipt)}
+	s.mu.Lock()
+	s.records[id] = r
+	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
+	s.mu.Unlock()
+	sub, err := s.Subscribe(&p.AgentTurnOpen{TurnId: id, ExecutionId: execution, StreamEpoch: epoch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan struct{})
+	go func() {
+		s.observe(id, r, Event{Type: "message", StreamEpoch: epoch, Seq: 2, Message: strings.Repeat("y", 4096)})
+		close(finished)
+	}()
+	select {
+	case <-finished:
+		t.Fatal("runtime frame trimmed the unacknowledged body immediately")
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.mu.Lock()
+	floor, last := r.Floor, r.Last
+	s.mu.Unlock()
+	if floor != 0 || last != 1 {
+		t.Fatalf("producer changed journal before ACK: floor=%d last=%d", floor, last)
+	}
+	if _, err := sub.Next(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := sub.Ack(&p.AgentTurnAck{TurnId: id, StreamEpoch: epoch, CommittedCursor: 1}, 1); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("ACK did not release the waiting runtime frame")
+	}
+	s.mu.Lock()
+	floor, last = r.Floor, r.Last
+	s.mu.Unlock()
+	if floor != 1 || last != 2 {
+		t.Fatalf("ACK did not preserve the expected cursor sequence: floor=%d last=%d", floor, last)
+	}
+	if _, err := sub.Next(ctx, 1); err != nil {
+		t.Fatalf("next committed event unavailable: %v", err)
+	}
+
+	// Shutdown interrupts backpressure without waiting for the grace period.
+	id = uuid.New()
+	r = &record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]receipt)}
+	s.mu.Lock()
+	s.records[id] = r
+	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
+	s.mu.Unlock()
+	stopped := make(chan struct{})
+	go func() {
+		s.observe(id, r, Event{Type: "message", StreamEpoch: epoch, Seq: 2, Message: strings.Repeat("y", 4096)})
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+		t.Fatal("runtime frame did not enter backpressure wait")
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.StopAdmission()
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("shutdown did not interrupt backpressure wait")
+	}
+}
+
 // Cropping an oversized event leaves a visible hole, not an implicit ACK.
 func TestJournalTrimKeepsReconciliation(t *testing.T) {
 	ctx := t.Context()
@@ -213,7 +302,7 @@ func TestJournalTrimKeepsReconciliation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := NewService(ctx, host, dir, "127.0.0.1:1", new(executionipc.Registry), func() int { return 1 })
+	s, err := NewService(ctx, host, dir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
 	if err != nil {
 		t.Fatal(err)
 	}

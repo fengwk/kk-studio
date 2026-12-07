@@ -1,9 +1,11 @@
 package fun.fengwk.kkstudio.harness.spi.driver;
 
+import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -70,6 +72,13 @@ public interface AgentDriver {
    */
   default void deleteLockedThreadState(
       DriverStorage storage, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {}
+
+  /** Native compaction advisory: inspect only the supplied history and private read view. */
+  default ManualCompactionAvailability nativeCompactionAvailability(
+      CompactThreadCommand.Idle target, ThreadState thread, EntryPath path, DriverStorage storage) {
+    return ManualCompactionAvailability.disabled(
+        ManualCompactionAvailability.DisabledReason.EXECUTION_UNSUPPORTED);
+  }
 
   /** 解析 candidate Turn；成功时只返回语义计划，具体私有状态由 {@code install} 提交。 */
   TurnResolution resolveTurn(

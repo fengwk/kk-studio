@@ -48,6 +48,35 @@ test('a second bridge opens the saved native ID in a fresh stream, then both pro
   assert.equal(resumed.at(-1).type, 'turn_ended');
 });
 
+test('assistant text is split losslessly and tool output is a bounded secret-free preview', { timeout: 10000 }, async t => {
+  const frames = await run(t, 'projection');
+  const events = frames.filter(frame => frame.type === 'event').map(frame => frame.event);
+  assert.equal(events.filter(event => event.kind === 'text_delta').map(event => event.text).join(''), 'A🙂漢'.repeat(7000));
+  assert.equal(events.filter(event => event.kind === 'reasoning').map(event => event.content.text).join(''), 'R'.repeat(40 * 1024));
+  const started = events.find(event => event.kind === 'tool_call_started');
+  assert(started);
+  assert(Buffer.byteLength(started.input) <= 1024);
+  const ended = events.find(event => event.kind === 'tool_call_ended');
+  assert(ended);
+  assert.equal(ended.result, 'ok');
+  assert(Buffer.byteLength(ended.content.text) <= 4096);
+  assert(ended.content.text.includes('[image omitted]'));
+  assert.equal(ended.content.images, 1);
+  assert.equal(ended.content.other, 1);
+  assert.equal(ended.content.truncated, true);
+  assert(!JSON.stringify(frames).includes('BASE64_SECRET_MARKER'));
+  assert(!JSON.stringify(frames).includes('OTHER_SECRET_MARKER'));
+  assert.equal(frames.at(-1).type, 'turn_ended');
+  assert.equal(frames.at(-1).outcome.kind, 'completed');
+  assert(frames.every(frame => Buffer.byteLength(JSON.stringify(frame)) < 128 * 1024));
+  assert(events.findIndex(event => event.kind === 'text_delta')
+    < events.findIndex(event => event.kind === 'reasoning'));
+  assert(events.findIndex(event => event.kind === 'reasoning')
+    < events.findIndex(event => event.kind === 'tool_call_started'));
+  assert(events.findIndex(event => event.kind === 'tool_call_started')
+    < events.findIndex(event => event.kind === 'tool_call_ended'));
+});
+
 test('an abort gets a control acknowledgement and a separate native terminal event', { timeout: 10000 }, async t => {
   const frames = await run(t, 'wait-for-abort', undefined, (frame, send) => {
     if (frame.event?.kind === 'text_delta') send({ type: 'abort', id: 2 });

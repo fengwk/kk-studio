@@ -197,6 +197,7 @@ message Envelope {
 message LocalTurnControl {
   string turn_id = 1;
   string request_id = 2;
+  bool receipt_only = 3;
   oneof action {
     LocalRuntimeProbe probe = 70;
     LocalTurnStart start = 71;
@@ -234,6 +235,13 @@ message LocalTurnPlan {
   string input = 10;
   // When resume fails before prompt dispatch, open fresh and replace injected_context.
   string fresh_session_context = 11;
+  repeated LocalTempReference temp_entries = 12;
+  string handoff_file = 13;
+  repeated LocalTempReference handoff_temp_entries = 14;
+}
+message LocalTempReference {
+  string entry_id = 1;
+  string filename = 2;
 }
 message LocalLaunchAuthorization {
   string execution_id = 1;
@@ -249,6 +257,7 @@ message LocalTurnAttach {
   LocalLaunchAuthorization authorization = 1;
   string stream_epoch = 2;
   uint64 committed_cursor = 3;
+  bool seal_if_unstarted = 4;
 }
 message LocalTurnAbort { string execution_id = 1; }
 message LocalTurnAnswer {
@@ -259,6 +268,7 @@ message LocalTurnAnswer {
 message LocalTurnSteer {
   string execution_id = 1;
   string input = 2;
+  repeated LocalTempReference temp_entries = 3;
 }
 message LocalNativeCommand {
   string execution_id = 1;
@@ -266,6 +276,12 @@ message LocalNativeCommand {
   repeated string arguments = 3;
 }
 
+enum LocalNoStartEvidence {
+  LOCAL_NO_START_UNSPECIFIED = 0;
+  LOCAL_NO_START_DEFINITIVE_REJECTION = 1;
+  LOCAL_NO_START_SEALED = 2;
+  LOCAL_NO_START_PRE_PROCESS_FAILURE = 3;
+}
 enum LocalTurnState {
   LOCAL_TURN_UNKNOWN = 0;
   LOCAL_TURN_NOT_STARTED = 1;
@@ -296,6 +312,7 @@ message LocalTurnResult {
   string question_id = 12;
   LocalTurnTerminal terminal = 13;
   LocalTurnExit exit = 14;
+  LocalNoStartEvidence no_start_evidence = 15;
 }
 
 // agent-turn OPEN parameters and length-prefixed DATA. A cursor only advances

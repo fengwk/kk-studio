@@ -109,7 +109,7 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 		_ = supervisor.Close(context.Background())
 		t.Fatal(err)
 	}
-	localTurns, err := localagent.NewService(ctx, host, filepath.Join(t.TempDir(), "journal"), ipc.Addr(), registry, func() int { return 2 })
+	localTurns, err := localagent.NewService(ctx, host, filepath.Join(t.TempDir(), "journal"), ipc.Addr(), registry, storage, func() int { return 2 })
 	if err != nil {
 		_ = supervisor.Close(context.Background())
 		t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	p "github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 	"google.golang.org/protobuf/proto"
 )
@@ -35,35 +36,42 @@ const (
 type Route struct{ Instance, Generation string }
 
 type Service struct {
-	host     LocalRuntimeHost
-	registry *executionipc.Registry
-	ipc, dir string
-	limit    func() int
-	mu       sync.Mutex
-	records  map[string]*record
-	live     map[string]*liveTurn
-	changed  chan struct{}
-	failed   error
-	closing  bool
-	clock    time.Time
-	stopped  chan struct{}
-	swept    chan struct{}
-	work     sync.WaitGroup
+	host            LocalRuntimeHost
+	temp            *temp.Manager
+	registry        *executionipc.Registry
+	ipc, dir        string
+	limit           func() int
+	mu              sync.Mutex
+	records         map[string]*record
+	live            map[string]*liveTurn
+	starting        map[string]bool
+	tempHolds       map[string]map[string]map[string]func()
+	changed         chan struct{}
+	failed          error
+	closing         bool
+	now             func() time.Time
+	admissionMillis int64 // nondecreasing wall-clock projection, guarded by mu
+	stopped         chan struct{}
+	swept           chan struct{}
+	work            sync.WaitGroup
 }
+
+const bodyBackpressureGrace = 2 * time.Second
 
 type liveTurn struct {
 	ready  chan struct{}
 	revoke func()
 }
 
-func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, registry *executionipc.Registry, limit func() int) (*Service, error) {
+func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, registry *executionipc.Registry, temporaryResources *temp.Manager, limit func() int) (*Service, error) {
 	if registry == nil || ipc == "" || limit == nil {
 		return nil, errors.New("local turn service is not configured")
 	}
 	if err := native.EnsurePrivateDirectory(dir); err != nil {
 		return nil, err
 	}
-	s := &Service{host: host, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*record), live: make(map[string]*liveTurn), changed: make(chan struct{}), clock: time.Now(), stopped: make(chan struct{}), swept: make(chan struct{})}
+	clock := time.Now()
+	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*record), live: make(map[string]*liveTurn), starting: make(map[string]bool), tempHolds: make(map[string]map[string]map[string]func()), changed: make(chan struct{}), now: func() time.Time { return clock.Add(time.Since(clock)) }, stopped: make(chan struct{}), swept: make(chan struct{})}
 	if err := s.load(); err != nil {
 		return nil, err
 	}
@@ -80,7 +88,7 @@ func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, reg
 			case <-ticker.C:
 				s.mu.Lock()
 				if s.failed == nil && !s.closing {
-					s.prune(s.now())
+					s.prune(s.admissionNow())
 				}
 				s.mu.Unlock()
 			}
@@ -103,13 +111,26 @@ func (s *Service) StopAdmission() {
 // Wait must be called after shutting down the process supervisor.
 func (s *Service) Wait() { <-s.swept; s.work.Wait() }
 
-// Keep a wall-clock epoch anchored to monotonic time. A clock rollback cannot
-// make an already-expired authorization fresh again in the same instance.
-func (s *Service) now() time.Time { return s.clock.Add(time.Since(s.clock)) }
+// Pruning and authorization decisions share this nondecreasing clock under mu.
+// Once this instance proves an offer too old to admit, no START can become fresh.
+func (s *Service) admissionNow() time.Time {
+	s.admissionMillis = max(s.admissionMillis, s.now().UnixMilli())
+	return time.UnixMilli(s.admissionMillis)
+}
+
+func (s *Service) authorizationAge(auth *p.LocalLaunchAuthorization) time.Duration {
+	return s.admissionNow().Sub(time.UnixMilli(auth.GetIssuedAtMillis()))
+}
 
 func canonicalID(id string) bool { return uuid.Canonical(id) }
 
 func (s *Service) Control(ctx context.Context, route Route, q *p.LocalTurnControl, allowLaunch bool) *p.LocalTurnResult {
+	return s.ControlWithAdmission(ctx, route, q, allowLaunch, nil)
+}
+
+// ControlWithAdmission lets the runtime hold its admission gate across the
+// final journal acceptance point. The probe itself always runs outside both locks.
+func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.LocalTurnControl, allowLaunch bool, gate func(func(bool) *p.LocalTurnResult) *p.LocalTurnResult) *p.LocalTurnResult {
 	out := &p.LocalTurnResult{TurnId: q.GetTurnId(), RequestId: q.GetRequestId()}
 	s.mu.Lock()
 	if s.closing || ctx.Err() != nil {
@@ -123,24 +144,36 @@ func (s *Service) Control(ctx context.Context, route Route, q *p.LocalTurnContro
 	if probe := q.GetProbe(); probe != nil {
 		return s.probe(ctx, probe, out)
 	}
-	if !canonicalID(q.TurnId) || q.RequestId == "" || len(q.RequestId) > 256 {
+	if !canonicalID(q.TurnId) || q.RequestId == "" || len(q.RequestId) > 256 || (q.GetReceiptOnly() && q.GetAnswer() == nil && q.GetSteer() == nil) {
 		out.ErrorCode = "INVALID_REQUEST"
 		return out
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.prune(s.now())
+	s.prune(s.admissionNow())
 	if s.failed != nil {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return out
 	}
 	switch action := q.Action.(type) {
 	case *p.LocalTurnControl_Start:
-		return s.start(ctx, route, out, action.Start, false, allowLaunch)
+		s.mu.Unlock()
+		result := s.startControl(ctx, route, out, action.Start, false, allowLaunch, gate)
+		s.mu.Lock()
+		return result
 	case *p.LocalTurnControl_Compact:
-		return s.start(ctx, route, out, action.Compact, true, allowLaunch)
+		s.mu.Unlock()
+		result := s.startControl(ctx, route, out, action.Compact, true, allowLaunch, gate)
+		s.mu.Lock()
+		return result
 	case *p.LocalTurnControl_Attach:
 		a := action.Attach
+		if a.GetSealIfUnstarted() {
+			s.seal(route, out, a.GetAuthorization())
+			if out.ErrorCode != "" || out.NoStartEvidence == p.LocalNoStartEvidence_LOCAL_NO_START_SEALED {
+				return out
+			}
+		}
 		r := s.reconcile(route, out, a.GetAuthorization())
 		if r != nil {
 			switch {
@@ -162,6 +195,48 @@ func (s *Service) Control(ctx context.Context, route Route, q *p.LocalTurnContro
 	}
 }
 
+func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *record {
+	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
+		out.ErrorCode = "INVALID_AUTHORIZATION"
+		return nil
+	}
+	out.ExecutionId = auth.ExecutionId
+	if r := s.records[out.TurnId]; r != nil {
+		if !proto.Equal(auth, r.Authorization) {
+			out.ErrorCode = "IDENTITY_CONFLICT"
+			return nil
+		}
+		s.snapshot(out, r)
+		return r
+	}
+	age := s.authorizationAge(auth)
+	if auth.DaemonInstanceId != route.Instance || auth.RouteGeneration != route.Generation || age < 0 || age >= journalWindow {
+		if age >= journalWindow && auth.DaemonInstanceId == route.Instance && auth.RouteGeneration == route.Generation {
+			out.History = expired
+		}
+		return nil
+	}
+	if age >= launchWindow {
+		// No admission record exists, and even an in-flight START must recheck age
+		// at its final admission point under this same lock. No tombstone needed.
+		out.State = notStarted
+		out.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_SEALED
+		return nil
+	}
+	if len(s.records) >= journalRecords {
+		out.ErrorCode = "CAPACITY"
+		return nil
+	}
+	r := &record{Authorization: proto.CloneOf(auth), State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_SEALED, Requests: make(map[string]receipt), Expires: time.UnixMilli(auth.IssuedAtMillis).Add(journalWindow)}
+	if !s.save(out.TurnId, r) {
+		out.ErrorCode = "JOURNAL_UNAVAILABLE"
+		return nil
+	}
+	s.records[out.TurnId] = r
+	s.snapshot(out, r)
+	return r
+}
+
 func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *record {
 	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
 		out.ErrorCode = "INVALID_AUTHORIZATION"
@@ -176,7 +251,7 @@ func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLa
 		s.snapshot(out, r)
 		return r
 	}
-	age := s.now().Sub(time.UnixMilli(auth.IssuedAtMillis))
+	age := s.authorizationAge(auth)
 	switch {
 	case age >= journalWindow:
 		out.History = expired
@@ -202,6 +277,7 @@ func (s *Service) snapshot(out *p.LocalTurnResult, r *record) {
 	}
 	// These are immutable after assignment, including across ACK/pruning.
 	out.Terminal, out.Exit = r.Terminal, r.Exit
+	out.NoStartEvidence = r.NoStartEvidence
 }
 
 func digest(pmsg proto.Message) [32]byte {
@@ -209,89 +285,189 @@ func digest(pmsg proto.Message) [32]byte {
 	return sha256.Sum256(raw)
 }
 
-func (s *Service) start(ctx context.Context, route Route, out *p.LocalTurnResult, start *p.LocalTurnStart, compact, allowLaunch bool) *p.LocalTurnResult {
+func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTurnResult, start *p.LocalTurnStart, compact, allowLaunch bool, gate func(func(bool) *p.LocalTurnResult) *p.LocalTurnResult) *p.LocalTurnResult {
 	plan, auth := start.GetPlan(), start.GetAuthorization()
 	frozen := digest(start)
 	if compact {
 		frozen = sha256.Sum256(append(frozen[:], 1))
 	}
+	id := out.TurnId
+	matchesRoute := auth != nil && auth.DaemonInstanceId == route.Instance && auth.RouteGeneration == route.Generation
+	reject := func(code string) *p.LocalTurnResult {
+		out.ErrorCode = code
+		if matchesRoute && s.records[id] == nil {
+			out.State = notStarted
+			out.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION
+			if len(s.records) < journalRecords {
+				r := &record{Authorization: proto.CloneOf(auth), Digest: frozen, State: notStarted, NoStartEvidence: out.NoStartEvidence, Requests: make(map[string]receipt), Expires: s.admissionNow().Add(journalWindow)}
+				if s.save(id, r) {
+					s.records[id] = r
+				} else {
+					out.ErrorCode = "JOURNAL_UNAVAILABLE"
+					out.State = unknown
+					out.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED
+				}
+			}
+		}
+		return out
+	}
+
+	s.mu.Lock()
+	if s.failed != nil {
+		out.ErrorCode = "JOURNAL_UNAVAILABLE"
+		s.mu.Unlock()
+		return out
+	}
 	if r := s.reconcile(route, out, auth); r != nil {
-		if r.Digest != frozen {
+		if r.Digest != frozen && r.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_SEALED {
 			out.ErrorCode = "PLAN_CONFLICT"
 		}
+		s.mu.Unlock()
 		return out
 	}
-	if out.State != notStarted {
-		return out
-	}
-	if s.closing || ctx.Err() != nil || !allowLaunch {
-		out.ErrorCode = "ADMISSION_PAUSED"
-		return out
-	}
-	if s.host == nil {
-		out.ErrorCode = "UNAVAILABLE"
-		return out
-	}
-	if plan == nil || !runtimeName(plan.Runtime) || !filepath.IsAbs(plan.Cwd) || proto.Size(plan) > 256<<10 || (compact && (plan.NativeSessionId == "" || plan.Input != "" || plan.InjectedContext != "")) || (!compact && plan.Input == "") || (plan.FreshSessionContext != "" && (compact || plan.NativeSessionId == "")) || (plan.NativeAgent != "" && plan.Runtime != "claude") || (plan.Runtime == "pi" && len(plan.LaunchArgs) != 0) {
-		out.ErrorCode = "INVALID_PLAN"
-		return out
-	}
-	active := 0
-	for _, r := range s.records {
-		if r.Exit == nil || !r.Exit.Confirmed {
-			active++
+	if out.ErrorCode == "" && matchesRoute && auth.GetIssuedAtMillis() > 0 {
+		age := s.authorizationAge(auth)
+		if age >= launchWindow && age < journalWindow {
+			result := reject("AUTHORIZATION_EXPIRED")
+			s.mu.Unlock()
+			return result
 		}
 	}
-	if active >= s.limit() || len(s.records) >= journalRecords {
-		out.ErrorCode = "CAPACITY"
+	if out.State != notStarted {
+		s.mu.Unlock()
 		return out
 	}
-	ops := make([]executionipc.Operation, len(plan.AllowedOperations))
-	for i, op := range plan.AllowedOperations {
-		ops[i] = executionipc.Operation(op)
+	if s.starting[id] {
+		out.ErrorCode = "BUSY"
+		s.mu.Unlock()
+		return out
 	}
+	if !matchesRoute || auth.GetIssuedAtMillis() <= 0 {
+		out.ErrorCode = "UNKNOWN_EXECUTION"
+		s.mu.Unlock()
+		return out
+	}
+	age := s.authorizationAge(auth)
+	if age < 0 || age >= launchWindow {
+		result := reject("AUTHORIZATION_EXPIRED")
+		s.mu.Unlock()
+		return result
+	}
+	if s.closing || ctx.Err() != nil || !allowLaunch {
+		result := reject("ADMISSION_PAUSED")
+		s.mu.Unlock()
+		return result
+	}
+	if s.host == nil {
+		result := reject("UNAVAILABLE")
+		s.mu.Unlock()
+		return result
+	}
+	if plan == nil || !runtimeName(plan.Runtime) || !filepath.IsAbs(plan.Cwd) || proto.Size(plan) > 256<<10 || (compact && (plan.NativeSessionId == "" || plan.Input != "" || plan.InjectedContext != "")) || (!compact && plan.Input == "") || (plan.FreshSessionContext != "" && (compact || plan.NativeSessionId == "")) || (plan.NativeAgent != "" && plan.Runtime != "claude") || (plan.Runtime == "pi" && len(plan.LaunchArgs) != 0) {
+		result := reject("INVALID_PLAN")
+		s.mu.Unlock()
+		return result
+	}
+	s.starting[id] = true
+	s.mu.Unlock()
+
+	var probeErr error
 	if compact || plan.NativeAgent != "" {
 		capability, err := s.host.Probe(ctx, plan.Runtime)
 		if err != nil || !capability.Supported || (compact && !capability.Capabilities.Compact) || (plan.NativeAgent != "" && !capability.Capabilities.NativeAgent) {
-			out.ErrorCode = "UNSUPPORTED_CAPABILITY"
-			return out
+			probeErr = errors.New("unsupported runtime capability")
 		}
 	}
-	if ctx.Err() != nil || s.now().Sub(time.UnixMilli(auth.IssuedAtMillis)) >= launchWindow {
-		out.ErrorCode = "AUTHORIZATION_EXPIRED"
+
+	finalize := func(gateAllows bool) *p.LocalTurnResult {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.starting, id)
+		if s.failed != nil {
+			out.ErrorCode = "JOURNAL_UNAVAILABLE"
+			return out
+		}
+		if r := s.reconcile(route, out, auth); r != nil {
+			if r.Digest != frozen && r.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_SEALED {
+				out.ErrorCode = "PLAN_CONFLICT"
+			}
+			return out
+		}
+		if out.State != notStarted {
+			return out
+		}
+		age = s.authorizationAge(auth)
+		if age < 0 || age >= launchWindow {
+			return reject("AUTHORIZATION_EXPIRED")
+		}
+		if s.closing || ctx.Err() != nil || !allowLaunch || !gateAllows {
+			return reject("ADMISSION_PAUSED")
+		}
+		if probeErr != nil {
+			return reject("UNSUPPORTED_CAPABILITY")
+		}
+		active := 0
+		for _, r := range s.records {
+			if r.NoStartEvidence == p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED && (r.Exit == nil || !r.Exit.Confirmed) {
+				active++
+			}
+		}
+		if active >= s.limit() || len(s.records) >= journalRecords {
+			return reject("CAPACITY")
+		}
+		ops := make([]executionipc.Operation, len(plan.AllowedOperations))
+		for i, op := range plan.AllowedOperations {
+			ops[i] = executionipc.Operation(op)
+		}
+		handle, revoke, err := executionipc.IssueForCall(context.Background(), s.registry, executionipc.Identity{ExecutionID: auth.ExecutionId, TurnID: id, CWD: plan.GetCwd()}, ops...)
+		if err != nil {
+			return reject("INVALID_OPERATIONS")
+		}
+		r := &record{Authorization: proto.CloneOf(auth), Cwd: plan.Cwd, Digest: frozen, Plan: proto.CloneOf(plan), State: accepted, Requests: make(map[string]receipt), Expires: s.admissionNow().Add(journalWindow)}
+		if !s.save(id, r) {
+			revoke()
+			out.State = unknown
+			out.ErrorCode = "JOURNAL_UNAVAILABLE"
+			return out
+		}
+		live := &liveTurn{ready: make(chan struct{}), revoke: revoke}
+		s.records[id], s.live[id] = r, live
+		s.snapshot(out, r)
+		// The operation belongs to this daemon, not the requesting connection.
+		s.work.Go(func() { s.launch(id, r, compact, handle, live) })
 		return out
 	}
-	handle, revoke, err := executionipc.IssueForCall(context.Background(), s.registry, executionipc.Identity{ExecutionID: auth.ExecutionId, TurnID: out.TurnId, CWD: plan.GetCwd()}, ops...)
-	if err != nil {
-		out.ErrorCode = "INVALID_OPERATIONS"
-		return out
+	if gate != nil {
+		return gate(finalize)
 	}
-	r := &record{Authorization: proto.CloneOf(auth), Digest: frozen, Plan: proto.CloneOf(plan), State: accepted, Requests: make(map[string]receipt), Expires: s.now().Add(journalWindow)}
-	id := out.TurnId
-	if !s.save(id, r) {
-		revoke()
-		out.State = unknown
-		out.ErrorCode = "JOURNAL_UNAVAILABLE"
-		return out
-	}
-	live := &liveTurn{ready: make(chan struct{}), revoke: revoke}
-	s.records[id], s.live[id] = r, live
-	s.snapshot(out, r)
-	// The operation belongs to this daemon, not the requesting connection.
-	s.work.Go(func() { s.launch(id, r, compact, handle, live) })
-	return out
+	return finalize(allowLaunch)
 }
 
 func (s *Service) launch(id string, r *record, compact bool, handle string, live *liveTurn) {
 	revoke := live.revoke
-	p := r.Plan
-	input := p.Input
-	if p.InjectedContext != "" {
-		input = p.InjectedContext + "\n\n" + input
+	plan, holds, heldRefs := s.resolvePlanInputs(r.Plan)
+	s.mu.Lock()
+	if s.records[id] == r && s.live[id] == live {
+		r.HeldTempEntries = cloneTempReferences(heldRefs)
+		r.TempHoldsRecorded = true
+		s.mergeHoldsLocked(id, "start", holds)
+		if !s.save(id, r) {
+			s.releaseOwnerLocked(id, "start")
+			s.mu.Unlock()
+			revoke()
+			s.observe(id, r, Event{Type: "error", Code: "journal_unavailable"})
+			s.finish(id, r, nil)
+			return
+		}
+	} else {
+		for _, release := range holds {
+			release()
+		}
 	}
-	plan := Plan{TurnID: id, Runtime: p.Runtime, Cwd: p.Cwd, Input: input, NativeSessionID: p.NativeSessionId, Model: p.Model, Effort: p.Effort, NativeAgent: p.NativeAgent, LaunchArgs: p.LaunchArgs, IPCAddr: s.ipc, ExecutionHandle: handle}
-	if p.FreshSessionContext != "" {
-		plan.FreshSessionInput = p.FreshSessionContext + "\n\n" + p.Input
+	s.mu.Unlock()
+	plan.TurnID, plan.IPCAddr, plan.ExecutionHandle = id, s.ipc, handle
+	if plan.FreshSessionInput != "" {
+		plan.FreshSessionInput = plan.FreshSessionInput + "\n\n" + plan.Input
 	}
 	observe := func(e Event) {
 		if terminalEvent(e.Type) {
@@ -310,8 +486,17 @@ func (s *Service) launch(id string, r *record, compact bool, handle string, live
 	if err != nil {
 		revoke()
 		s.observe(id, r, Event{Type: "error", Code: "admission_failed"})
-		// StartTurn errors occur before admission to the host. There is no process
-		// exit receipt to fabricate, and the accepted prompt is not replayed.
+		// StartTurn errors occur before a process scope exists; persist that evidence
+		// and release the concurrency slot without fabricating a process exit.
+		s.mu.Lock()
+		r.State = notStarted
+		r.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE
+		r.Plan = nil
+		r.HeldTempEntries = nil
+		r.TempHoldsRecorded = true
+		s.releaseHoldsLocked(id)
+		s.save(id, r)
+		s.mu.Unlock()
 		s.finish(id, r, nil)
 		return
 	}
@@ -337,49 +522,98 @@ func terminalEvent(kind string) bool {
 }
 
 func (s *Service) observe(id string, r *record, e Event) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if r.Terminal != nil || s.failed != nil {
-		return
-	}
-	if r.Epoch == "" {
-		r.Epoch = e.StreamEpoch
-	}
 	body, err := json.Marshal(e)
 	if err != nil {
+		s.mu.Lock()
 		s.failed = err
 		s.notify()
+		s.mu.Unlock()
 		return
 	}
-	event := &p.AgentTurnEvent{}
-	if terminalEvent(e.Type) {
-		r.State, r.Question, r.Plan = logicalEnd, "", nil
-		// Keep the terminal outcome independently of replayable stream bodies.
-		fact := Event{Type: e.Type, Code: e.Code, StreamEpoch: e.StreamEpoch, Seq: e.Seq}
-		if len(e.Outcome) <= 4096 {
-			fact.Outcome = e.Outcome
-		}
-		summary, _ := json.Marshal(fact)
-		r.Terminal = &p.LocalTurnTerminal{EventJson: string(summary)}
-		event.Body = &p.AgentTurnEvent_Terminal{Terminal: &p.LocalTurnTerminal{EventJson: string(body)}}
-	} else {
-		if e.Type == "session" {
-			r.State = running
-		}
-		if e.Type == "question" {
-			r.Question = e.RequestID
-		}
-		event.Body = &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: string(body)}
+	isTerminal := terminalEvent(e.Type)
+	var deadline time.Time
+	if !isTerminal {
+		deadline = time.Now().Add(bodyBackpressureGrace)
 	}
-	s.append(id, r, event)
+	for {
+		s.mu.Lock()
+		if r.Terminal != nil || s.failed != nil {
+			s.mu.Unlock()
+			return
+		}
+		if r.Epoch == "" {
+			r.Epoch = e.StreamEpoch
+		}
+		event := &p.AgentTurnEvent{}
+		if isTerminal {
+			r.State, r.Question = logicalEnd, ""
+			// Keep the terminal outcome independently of replayable stream bodies.
+			fact := Event{Type: e.Type, Code: e.Code, StreamEpoch: e.StreamEpoch, Seq: e.Seq}
+			if len(e.Outcome) <= 4096 {
+				fact.Outcome = e.Outcome
+			}
+			summary, _ := json.Marshal(fact)
+			r.Terminal = &p.LocalTurnTerminal{EventJson: string(summary)}
+			event.Body = &p.AgentTurnEvent_Terminal{Terminal: &p.LocalTurnTerminal{EventJson: string(body)}}
+		} else {
+			event.Body = &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: string(body)}
+		}
+		preview := proto.CloneOf(event)
+		preview.TurnId, preview.StreamEpoch, preview.Cursor = id, r.Epoch, r.Last+1
+		data, marshalErr := proto.Marshal(preview)
+		if marshalErr != nil {
+			s.failed = marshalErr
+			s.notify()
+			s.mu.Unlock()
+			return
+		}
+		if !isTerminal {
+			floor := r.Floor
+			bytes := r.BodyBytes + len(data)
+			for bytes > bodyBudget && floor < r.Last {
+				bytes -= len(r.Events[floor-r.Floor])
+				floor++
+			}
+			if bytes > bodyBudget {
+				floor = r.Last + 1
+			}
+			if floor > r.Ack && time.Now().Before(deadline) && !s.closing {
+				changed := s.changed
+				remaining := time.Until(deadline)
+				s.mu.Unlock()
+				timer := time.NewTimer(remaining)
+				select {
+				case <-changed:
+				case <-s.stopped:
+				case <-timer.C:
+				}
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				continue
+			}
+			if e.Type == "session" {
+				r.State = running
+			}
+			if e.Type == "question" {
+				r.Question = e.RequestID
+			}
+		}
+		s.append(id, r, event)
+		s.mu.Unlock()
+		return
+	}
 }
 
 func (s *Service) finish(id string, r *record, scope *ScopeExit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.live, id)
-	r.Question, r.Plan = "", nil
-	r.Expires = s.now().Add(journalWindow)
+	r.Question = ""
+	r.Expires = s.admissionNow().Add(journalWindow)
 	if scope != nil {
 		r.Exit = &p.LocalTurnExit{Confirmed: scope.Confirmed, Signal: scope.Status.Signal}
 		if scope.Status.Code != nil {
@@ -387,9 +621,20 @@ func (s *Service) finish(id string, r *record, scope *ScopeExit) {
 		}
 		if scope.Confirmed {
 			r.State = exited
+			r.Plan = nil
+			r.HeldTempEntries = nil
 		}
 		s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_Exit{Exit: r.Exit}})
+		if scope.Confirmed {
+			s.releaseHoldsLocked(id)
+		}
 	} else {
+		if r.NoStartEvidence == p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE {
+			r.Plan = nil
+			r.HeldTempEntries = nil
+			r.TempHoldsRecorded = true
+			s.releaseHoldsLocked(id)
+		}
 		s.save(id, r)
 	}
 }
@@ -455,6 +700,8 @@ func (s *Service) probe(ctx context.Context, probe *p.LocalRuntimeProbe, out *p.
 
 func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnControl, out *p.LocalTurnResult) *p.LocalTurnResult {
 	var execution, pending, question string
+	var steerInput string
+	var steerRefs []*p.LocalTempReference
 	var invoke func(context.Context) (ControlResult, error)
 	r := s.records[q.TurnId]
 	switch action := q.Action.(type) {
@@ -474,12 +721,13 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		}
 	case *p.LocalTurnControl_Steer:
 		a := action.Steer
-		execution, pending = a.GetExecutionId(), a.GetInput()
+		execution, pending, steerInput = a.GetExecutionId(), a.GetInput(), a.GetInput()
+		steerRefs = cloneTempReferences(a.GetTempEntries())
 		if strings.TrimSpace(pending) == "" || len(pending) > 16<<10 {
 			out.ErrorCode = "INVALID_INPUT"
 			return out
 		}
-		invoke = func(ctx context.Context) (ControlResult, error) { return s.host.Steer(ctx, q.TurnId, a.Input) }
+		invoke = func(ctx context.Context) (ControlResult, error) { return s.host.Steer(ctx, q.TurnId, steerInput) }
 	case *p.LocalTurnControl_NativeCommand:
 		execution = action.NativeCommand.GetExecutionId()
 	default:
@@ -495,7 +743,9 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		out.ErrorCode = "UNSUPPORTED_CAPABILITY"
 		return out
 	}
-	hash := digest(q)
+	requestForDigest := proto.CloneOf(q)
+	requestForDigest.ReceiptOnly = false
+	hash := digest(requestForDigest)
 	if old, ok := r.Requests[q.RequestId]; ok {
 		if old.Digest != hash {
 			out.ErrorCode = "REQUEST_CONFLICT"
@@ -508,6 +758,14 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		return out
 	}
 	live := s.live[q.TurnId]
+	if q.GetReceiptOnly() {
+		if live == nil || r.Terminal != nil {
+			out.ErrorCode = "NOT_ACTIVE"
+		} else {
+			out.ErrorCode = "DELIVERY_UNKNOWN"
+		}
+		return out
+	}
 	if live == nil || r.Terminal != nil {
 		out.ErrorCode = "NOT_ACTIVE"
 		return out
@@ -538,7 +796,7 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		return out
 	}
 	// A pending record is never retried, including after a crash or timeout.
-	r.Requests[q.RequestId] = receipt{Digest: hash, Pending: pending, Question: question, Error: "DELIVERY_UNKNOWN", inFlight: q.GetSteer() != nil}
+	r.Requests[q.RequestId] = receipt{Digest: hash, Pending: pending, Question: question, Error: "DELIVERY_UNKNOWN", TempEntries: steerRefs, inFlight: q.GetSteer() != nil}
 	if !s.save(q.TurnId, r) {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return out
@@ -547,6 +805,43 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		live.revoke()
 	}
 	s.mu.Unlock()
+	if q.GetSteer() != nil && len(steerRefs) != 0 {
+		resolved := s.resolveReferences(r.Cwd, steerRefs)
+		steerInput = appendReferenceBlock(pending, "Attachments", steerRefs, resolved)
+		s.mu.Lock()
+		if s.records[q.TurnId] != r || s.live[q.TurnId] != live || r.Terminal != nil {
+			for _, release := range resolved.holds {
+				release()
+			}
+			update := receipt{Digest: hash, Error: "NOT_ACTIVE", TempEntries: steerRefs}
+			r.Requests[q.RequestId] = update
+			s.snapshot(out, r)
+			s.save(q.TurnId, r)
+			out.ErrorCode = update.Error
+			return out
+		}
+		if len(steerInput) > 16<<10 {
+			for _, release := range resolved.holds {
+				release()
+			}
+			update := receipt{Digest: hash, Error: "INVALID_INPUT", TempEntries: steerRefs}
+			r.Requests[q.RequestId] = update
+			s.snapshot(out, r)
+			s.save(q.TurnId, r)
+			out.ErrorCode = update.Error
+			return out
+		}
+		s.mergeHoldsLocked(q.TurnId, "steer:"+q.RequestId, resolved.holds)
+		request := r.Requests[q.RequestId]
+		request.Pending = steerInput
+		r.Requests[q.RequestId] = request
+		if !s.save(q.TurnId, r) {
+			out.ErrorCode = "JOURNAL_UNAVAILABLE"
+			s.snapshot(out, r)
+			return out
+		}
+		s.mu.Unlock()
+	}
 	if q.GetSteer() != nil {
 		// Once admitted, disconnecting the RPC must not prevent recording its native result.
 		var cancel context.CancelFunc
@@ -562,12 +857,15 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		result, err = invoke(ctx)
 	}
 	s.mu.Lock()
-	update := receipt{Digest: hash, Question: question, Error: "DELIVERY_UNKNOWN"}
+	update := receipt{Digest: hash, Question: question, Error: "DELIVERY_UNKNOWN", TempEntries: steerRefs}
 	if errors.Is(err, ErrUnsupported) {
 		update.Error = "UNSUPPORTED_CAPABILITY"
 		update.Question = ""
 	} else if q.GetSteer() != nil && errors.Is(err, ErrNotActive) {
 		update.Error = "NOT_ACTIVE"
+	}
+	if q.GetSteer() != nil && (errors.Is(err, ErrNotActive) || errors.Is(err, ErrUnsupported) || err == nil && (result.Kind == "rejected" || result.Kind == "unsupported")) {
+		s.releaseOwnerLocked(q.TurnId, "steer:"+q.RequestId)
 	}
 	if err == nil {
 		b, _ := json.Marshal(result)

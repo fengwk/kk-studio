@@ -1,0 +1,335 @@
+package fun.fengwk.kkstudio.web.daemon;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.session.Session;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
+import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
+import fun.fengwk.kkstudio.web.WebAccountTestFixture;
+import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Exercises a definite Local START rejection through the production HTTP, worker, PG and Mux path.
+ */
+@EnabledOnOs(OS.LINUX)
+@EnabledIfEnvironmentVariable(named = "KK_LOCALAGENT_PRODUCTION_TEST", matches = "1")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
+@Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupport {
+  private static final String INSTANCE_ID = "22222222-2222-4222-8222-222222222222";
+
+  @LocalServerPort private int port;
+  @Autowired private JdbcTemplate jdbc;
+  @Autowired private HarnessStore store;
+  @Autowired private HarnessWorkDispatcher workers;
+  @Autowired private StudioNoiseKeys noise;
+  @Autowired private ObjectMapper json;
+  private final HttpClient http = HttpClient.newHttpClient();
+
+  @Test
+  void definiteStartRejectionIsDurableAndNeverStartsTwice(@TempDir Path files) throws Exception {
+    verifyNoStart(files, "local-turn-reject", "ADMISSION_PAUSED", List.of("START"));
+  }
+
+  @Test
+  void missingStartReplySealsBeforeSettlingAndNeverStartsTwice(@TempDir Path files)
+      throws Exception {
+    verifyNoStart(files, "local-turn-drop", "LOCAL_START_SEALED", List.of("START", "SEAL"));
+  }
+
+  private void verifyNoStart(Path files, String mode, String error, List<String> expectedControls)
+      throws Exception {
+    Path rootPath = repositoryRoot();
+    Path peerBinary = files.resolve("transport.test");
+    Path peerLog = files.resolve("peer.log");
+    compileInteropPeer(rootPath, peerBinary, peerLog);
+
+    UUID environment = UUID.randomUUID();
+    UUID actor =
+        jdbc.queryForObject(
+            "select id from studio_user where username = ?",
+            UUID.class,
+            WebAccountTestFixture.ADMIN_USERNAME);
+    String token = RegistrationTokens.generate();
+    jdbc.update(
+        "insert into environment(id,owner_user_id,name,daemon_config,registration_token_hash) values (?,?,'START rejection fixture','{}'::jsonb,?)",
+        environment,
+        actor,
+        RegistrationTokens.hash(token));
+    String agent =
+        request(
+                "/api/platform/agents",
+                """
+                {"name":"start-rejection-local","driver":"local","runtime":"claude","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
+                """,
+                201)
+            .required("id")
+            .asString();
+    Path cwd = Files.createDirectory(files.resolve("work"));
+    Root placement = place(actor, environment, cwd);
+
+    Path readyFile = files.resolve("peer.ready");
+    Path releaseFile = files.resolve("peer.release");
+    Path journalDirectory = Files.createDirectory(files.resolve("peer-journal"));
+    Path eventsFile = files.resolve("control-events.log");
+    ProcessBuilder peerBuilder =
+        new ProcessBuilder(peerBinary.toString(), "-test.run=^TestDaemonRegistrationInteropPeer$");
+    peerBuilder.redirectErrorStream(true).redirectOutput(peerLog.toFile());
+    peerBuilder
+        .environment()
+        .putAll(
+            Map.of(
+                "DAEMON_REGISTRATION_TEST_MODE", mode,
+                "DAEMON_REGISTRATION_ENVIRONMENT_ID", environment.toString(),
+                "DAEMON_REGISTRATION_STUDIO_URL", origin(),
+                "DAEMON_REGISTRATION_INSTANCE_ID", INSTANCE_ID,
+                "DAEMON_REGISTRATION_TOKEN", token,
+                "DAEMON_REGISTRATION_STUDIO_KEY",
+                    Base64.getEncoder().encodeToString(noise.publicKey()),
+                "DAEMON_REGISTRATION_READY_FILE", readyFile.toString(),
+                "DAEMON_REGISTRATION_RELEASE_FILE", releaseFile.toString(),
+                "DAEMON_REGISTRATION_JOURNAL_DIR", journalDirectory.toString(),
+                "DAEMON_REGISTRATION_EVENTS_FILE", eventsFile.toString()));
+
+    Process peer = peerBuilder.start();
+    try {
+      await(
+          () -> {
+            assertTrue(peer.isAlive(), () -> "Go Mux peer exited: " + read(peerLog));
+            return Files.exists(readyFile) && isReady(environment) ? Boolean.TRUE : null;
+          },
+          "registered READY Go Mux peer");
+
+      workers.start();
+      String thread = "/api/harness/threads/" + placement.thread();
+      String turn =
+          request(
+                  thread + "/turns",
+                  """
+                  {"agentId":"%s","expectedHeadEntryId":"%s","contents":[{"type":"TEXT","text":"fixture input"}]}
+                  """
+                      .formatted(agent, placement.head()),
+                  200)
+              .required("turnId")
+              .asString();
+
+      assertEquals(
+          "FAILED",
+          await(
+              () -> "NOT_STARTED".equals(exitState(turn)) ? localTurnStatus(turn) : null,
+              "PostgreSQL terminal no-start outcome"));
+      assertEquals(
+          "The Local turn was rejected: " + error,
+          jdbc.queryForObject(
+              """
+              select failure.payload #>> '{error,message}' from local_turn_execution turn
+              join harness_entry turn_end on turn_end.id = turn.turn_end_entry_id
+              join harness_entry failure on failure.id = turn_end.parent_entry_id
+              where turn.id = ?
+              """,
+              String.class,
+              UUID.fromString(turn)));
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "select count(*) from local_turn_execution where id = ? and turn_end_entry_id is not null and terminal_status is not null",
+              Integer.class,
+              UUID.fromString(turn)));
+
+      List<String> events = Files.exists(eventsFile) ? Files.readAllLines(eventsFile) : List.of();
+      assertEquals(expectedControls, events);
+      assertTrue(peer.isAlive(), "the registered daemon peer disconnected after rejection");
+    } finally {
+      workers.stop();
+      Files.writeString(releaseFile, "release");
+      if (!peer.waitFor(10, TimeUnit.SECONDS)) {
+        peer.destroyForcibly();
+        peer.waitFor(5, TimeUnit.SECONDS);
+      }
+      assertEquals(0, peer.exitValue(), () -> "Go Mux peer failed: " + read(peerLog));
+    }
+  }
+
+  private void compileInteropPeer(Path root, Path binary, Path log) throws Exception {
+    ProcessBuilder builder =
+        new ProcessBuilder("go", "test", "-c", "-o", binary.toString(), "./internal/transport")
+            .directory(root.resolve("daemon").toFile())
+            .redirectErrorStream(true)
+            .redirectOutput(log.toFile());
+    Process process = builder.start();
+    assertTrue(process.waitFor(90, TimeUnit.SECONDS), "Go interop peer compilation timed out");
+    assertEquals(0, process.exitValue(), () -> "Go interop peer compilation failed: " + read(log));
+  }
+
+  private boolean isReady(UUID environment) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')",
+            Boolean.class,
+            environment));
+  }
+
+  private String localTurnStatus(String turn) {
+    return jdbc.queryForObject(
+        "select terminal_status from local_turn_execution where id = ?",
+        String.class,
+        UUID.fromString(turn));
+  }
+
+  private String exitState(String turn) {
+    return jdbc
+        .query(
+            "select state from harness_execution_exit where execution_id = ?",
+            (rs, row) -> rs.getString(1),
+            UUID.fromString(turn))
+        .stream()
+        .findFirst()
+        .orElse("");
+  }
+
+  private Root place(UUID actor, UUID environment, Path cwd) {
+    UUID space = UUID.randomUUID();
+    UUID session = UUID.randomUUID();
+    UUID thread = UUID.randomUUID();
+    UUID head = UUID.randomUUID();
+    var settings =
+        new BranchSettings(
+            "start-rejection-local", new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
+    store.transaction(
+        tx -> {
+          var now = tx.now();
+          tx.sessions().insert(new Session(session, "START rejection", now));
+          tx.entries().insert(new Entry(head, session, null, new RootPayload(settings), now));
+          tx.threads()
+              .insert(
+                  new ThreadState(
+                      thread,
+                      session,
+                      null,
+                      head,
+                      Sha256.hex(thread.toString()),
+                      "main",
+                      thread,
+                      false,
+                      ThreadKind.USER,
+                      ThreadConstraints.NONE,
+                      ThreadExecutionControl.RUNNABLE,
+                      0,
+                      1,
+                      0,
+                      now,
+                      now));
+          return null;
+        });
+    UUID spaceId = space;
+    jdbc.update("insert into chat_space(id,title) values (?, 'START rejection')", spaceId);
+    jdbc.update(
+        "insert into chat_space_member(chat_space_id,user_id,role) values (?,?,'OWNER')",
+        spaceId,
+        actor);
+    jdbc.update(
+        "insert into chat_space_item(chat_space_id,position,harness_session_id,created_by_user_id,environment_id,cwd) values (?,0,?,?,?,?)",
+        spaceId,
+        session,
+        actor,
+        environment,
+        cwd.toString());
+    return new Root(thread, head);
+  }
+
+  private JsonNode request(String route, String body, int status) throws Exception {
+    HttpRequest request =
+        HttpRequest.newBuilder(URI.create(origin() + route))
+            .header("Origin", origin())
+            .header("Cookie", adminCookieHeader())
+            .header("Content-Type", "application/json")
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .timeout(Duration.ofSeconds(15))
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .build();
+    HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+    assertEquals(status, response.statusCode(), () -> route + ": " + response.body());
+    return json.readTree(response.body());
+  }
+
+  private String origin() {
+    return "http://127.0.0.1:" + port;
+  }
+
+  private Path repositoryRoot() {
+    Path current = Path.of("").toAbsolutePath();
+    while (current != null && !Files.isDirectory(current.resolve("daemon"))) {
+      current = current.getParent();
+    }
+    if (current == null) {
+      throw new IllegalStateException("cannot locate repository root from working directory");
+    }
+    return current;
+  }
+
+  private static String read(Path file) {
+    try {
+      return Files.readString(file);
+    } catch (IOException error) {
+      return error.toString();
+    }
+  }
+
+  private static <T> T await(Check<T> check, String what) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(25).toNanos();
+    do {
+      T value = check.get();
+      if (value != null) {
+        return value;
+      }
+      Thread.sleep(25);
+    } while (System.nanoTime() < deadline);
+    throw new AssertionError("timed out waiting for " + what);
+  }
+
+  @FunctionalInterface
+  private interface Check<T> {
+    T get() throws Exception;
+  }
+
+  private record Root(UUID thread, UUID head) {}
+}

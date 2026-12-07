@@ -15,7 +15,7 @@ import (
 
 // DispatchLocalTurn keeps bridge calls and journal I/O off the control reader.
 // The result is sent only on the connection which carried the request.
-func (c *ControlConnection) DispatchLocalTurn(q *p.LocalTurnControl, allowLaunch bool) error {
+func (c *ControlConnection) DispatchLocalTurn(q *p.LocalTurnControl, gate func(func(bool) *p.LocalTurnResult) *p.LocalTurnResult) error {
 	respond := func(result *p.LocalTurnResult) error {
 		ctx, cancel := context.WithTimeout(c.ctx, controlStreamTimeout)
 		defer cancel()
@@ -32,7 +32,7 @@ func (c *ControlConnection) DispatchLocalTurn(q *p.LocalTurnControl, allowLaunch
 			defer func() { <-c.localTurnCalls }()
 			ctx, cancel := context.WithTimeout(c.ctx, 65*time.Second)
 			defer cancel()
-			result := c.localTurns.Control(ctx, localagent.Route{Instance: c.instanceID, Generation: c.generation}, q, allowLaunch)
+			result := c.localTurns.ControlWithAdmission(ctx, localagent.Route{Instance: c.instanceID, Generation: c.generation}, q, true, gate)
 			_ = respond(result)
 		}()
 		return nil

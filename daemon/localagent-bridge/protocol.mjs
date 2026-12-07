@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { awaitTurnEnd, userQuestionOf } from '@botiverse/oar/observe';
 import { frameWriter } from './output.mjs';
@@ -26,7 +26,127 @@ export function serve(open) {
   });
   const write = frame => output.write(`${JSON.stringify(frame, (_, value) =>
     handle && typeof value === 'string' ? value.replaceAll(handle, '[redacted]') : value)}\n`);
-  const emit = (type, fields) => write({ type, streamEpoch, seq: ++seq, ...fields });
+  const emit = (type, fields) => {
+    if (type !== 'event' || !fields.event) {
+      write({ type, streamEpoch, seq: ++seq, ...fields });
+      return;
+    }
+    const event = fields.event;
+    if (!['text_delta', 'reasoning'].includes(event.kind)) {
+      write({ type, streamEpoch, seq: ++seq, event: sanitizeEvent(event) });
+      return;
+    }
+    const target = event.kind === 'text_delta' ? event : event.content;
+    const key = event.kind === 'text_delta' ? 'text' : 'text';
+    if (target?.kind === 'text' || event.kind === 'text_delta') {
+      const value = target?.[key];
+      if (typeof value === 'string' && Buffer.byteLength(value) > 16 * 1024) {
+        let part = '';
+        let size = 0;
+        for (const character of value) {
+          const bytes = Buffer.byteLength(character);
+          if (size && size + bytes > 16 * 1024) {
+            write({ type, streamEpoch, seq: ++seq, event: sanitizeEvent(splitEvent(event, part)) });
+            part = '';
+            size = 0;
+          }
+          part += character;
+          size += bytes;
+        }
+        if (part) write({ type, streamEpoch, seq: ++seq, event: sanitizeEvent(splitEvent(event, part)) });
+        return;
+      }
+    }
+    write({ type, streamEpoch, seq: ++seq, event: sanitizeEvent(event) });
+  };
+
+  function splitEvent(event, value) {
+    if (event.kind === 'text_delta') return { ...event, text: value };
+    return { ...event, content: { ...event.content, text: value } };
+  }
+
+  function boundedText(value, maxBytes) {
+    if (typeof value !== 'string') return { text: '', truncated: false };
+    let result = '';
+    let size = 0;
+    for (const character of value) {
+      const bytes = Buffer.byteLength(character);
+      if (size + bytes > maxBytes) return { text: result, truncated: true };
+      result += character;
+      size += bytes;
+    }
+    return { text: result, truncated: false };
+  }
+
+  function safeCallId(value) {
+    if (typeof value !== 'string') return '';
+    if (Buffer.byteLength(value) <= 256) return value;
+    return `sha256:${createHash('sha256').update(value).digest('hex')}`;
+  }
+
+  function sanitizeContent(content) {
+    const blocks = Array.isArray(content) ? content : typeof content === 'string' ? [{ type: 'text', text: content }] : [];
+    let text = '';
+    let images = 0;
+    let other = 0;
+    let truncated = false;
+    let placeholderAdded = false;
+    const placeholder = '[image omitted]';
+    const hasImage = blocks.some(block => block?.type === 'image');
+    const textLimit = hasImage ? 4096 - Buffer.byteLength(placeholder) : 4096;
+    for (const block of blocks) {
+      if (block?.type === 'text' && typeof block.text === 'string') {
+        const preview = boundedText(block.text, textLimit - Buffer.byteLength(text));
+        text += preview.text;
+        truncated ||= preview.truncated;
+      } else if (block?.type === 'image') {
+        images++;
+        if (!placeholderAdded) {
+          text += placeholder;
+          placeholderAdded = true;
+        }
+      } else {
+        other++;
+      }
+    }
+    return { text, images, other, truncated };
+  }
+
+  function sanitizeEvent(event) {
+    const safe = {
+      kind: event.kind,
+      agentPath: Array.isArray(event.agentPath) ? event.agentPath.slice(0, 16).map(part => boundedText(String(part), 256).text) : [],
+    };
+    if (event.kind === 'text_delta') {
+      safe.text = typeof event.text === 'string' ? event.text : '';
+      if (typeof event.messageId === 'string') safe.messageId = boundedText(event.messageId, 256).text;
+      if (typeof event.phase === 'string') safe.phase = boundedText(event.phase, 64).text;
+      return safe;
+    }
+    if (event.kind === 'reasoning') {
+      const content = event.content;
+      safe.content = content?.kind === 'text'
+        ? { kind: 'text', text: typeof content.text === 'string' ? content.text : '' }
+        : { kind: boundedText(typeof content?.kind === 'string' ? content.kind : 'unknown', 64).text };
+      if (typeof event.messageId === 'string') safe.messageId = boundedText(event.messageId, 256).text;
+      return safe;
+    }
+    if (!['tool_call_started', 'tool_call_input', 'tool_call_ended'].includes(event.kind)) return event;
+    const callId = safeCallId(event.callId);
+    if (callId) safe.callId = callId;
+    if (typeof event.tool === 'string') safe.tool = boundedText(event.tool, 256).text;
+    if (typeof event.input === 'string') safe.input = boundedText(event.input, 1024).text;
+    if (event.kind === 'tool_call_ended') {
+      safe.result = ['ok', 'failed', 'success', 'error'].includes(event.result) ? event.result : 'unknown';
+      safe.content = sanitizeContent(event.content);
+      if (Number.isSafeInteger(event.exitCode)) safe.exitCode = event.exitCode;
+      if (Array.isArray(event.fileChanges)) safe.fileChanges = event.fileChanges.slice(0, 4).map(change => ({
+        path: boundedText(typeof change?.path === 'string' ? change.path : '', 256).text,
+        status: boundedText(typeof change?.status === 'string' ? change.status : '', 32).text,
+      }));
+    }
+    return safe;
+  }
   const result = (id, outcome) => write({ type: 'result', id, outcome });
   const fail = error => finish('error', { code: 'operation_failed', message: error.message });
 

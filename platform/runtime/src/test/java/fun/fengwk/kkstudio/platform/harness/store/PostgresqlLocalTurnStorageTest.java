@@ -32,9 +32,16 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Event;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.EventKind;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Input;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.PreparedPlan;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Route;
+import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -49,29 +56,58 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.daemon.localturn.LocalTurnRouteIdentity;
-import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnExit;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnTerminal;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 import fun.fengwk.kkstudio.platform.harness.local.LocalQuestionService;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
+import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal.Prepared;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
 import javax.sql.DataSource;
 
+import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 class PostgresqlLocalTurnStorageTest {
+  private static final PostgresqlLocalTurnJournal.Preparation PREPARATION =
+      new PostgresqlLocalTurnJournal.Preparation() {
+        @Override
+        public Prepared<PreparedPlan> prepare(
+            Execution execution,
+            LocalTurnPlan plan,
+            UUID cut,
+            String summary,
+            List<LocalTurnPlan.Input> history) {
+          return new Prepared<>(
+              new PreparedPlan(plan, input(execution, plan.inputs()).value(), null, List.of()),
+              List.of());
+        }
+
+        @Override
+        public Prepared<Input> input(Execution execution, List<LocalTurnPlan.Input> inputs) {
+          String text =
+              String.join(
+                  "\n\n",
+                  inputs.stream()
+                      .filter(input -> input.type() == LocalTurnPlan.InputType.TEXT)
+                      .map(LocalTurnPlan.Input::value)
+                      .toList());
+          return new Prepared<>(new Input(text, List.of()), List.of());
+        }
+      };
+
   @Test
   void openTurnQueriesOnlyReturnTurnsWithoutAnEndEntry() {
     var store = resetStore();
@@ -191,7 +227,7 @@ class PostgresqlLocalTurnStorageTest {
     String epoch = "OPAQUEHOSTEPOCH";
     var env = EnvironmentId.of(UUID.randomUUID());
     seedRoute(jdbc, env, node1, daemon, generation);
-    var route1 = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
+    var route1 = new Route(env.value(), daemon, generation);
     var baseline = seedLocalTurn(store, env, turnId);
     var target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
     UUID input = baseline.input();
@@ -203,25 +239,21 @@ class PostgresqlLocalTurnStorageTest {
                         .claimNext(target.type(), UUID.randomUUID(), Duration.ofMinutes(2), node2))
             .isEmpty());
     ClaimedWork stale = claim(store, target, node1);
-    var first =
-        new PostgresqlLocalTurnJournal(
-            store,
-            node1,
-            realtime::add,
-            (execution, cut) -> {
-              throw new AssertionError("Unexpected handoff");
-            });
+    var first = new PostgresqlLocalTurnJournal(store, node1, realtime::add, PREPARATION);
     var authorization = first.prepare(stale, route1).authorization();
     first.beforeStart(stale, route1);
     first.commitEvent(
         stale,
         route1,
-        event(turnId, epoch, 1)
-            .setRuntimeEventJson(
-                """
-        {"type":"event","event":{"kind":"text_delta","agentPath":[],"text":"fixture result"}}
-        """)
-            .build());
+        event(
+            turnId,
+            epoch,
+            1,
+            EventKind.RECORD,
+            """
+            {"type":"event","event":{"kind":"text_delta","agentPath":[],"text":"fixture result"}}
+            """,
+            false));
     assertEquals(2, realtime.size());
     var delta = (RealtimeEvent.ModelDelta) realtime.getFirst();
     assertEquals(turnId, delta.subject().id());
@@ -236,28 +268,22 @@ class PostgresqlLocalTurnStorageTest {
         route2Generation,
         env.value());
     var terminal =
-        event(turnId, epoch, 2)
-            .setTerminal(
-                LocalTurnTerminal.newBuilder()
-                    .setEventJson(
-                        """
-        {"type":"turn_ended","outcome":{"kind":"completed"}}
-        """))
-            .build();
+        event(
+            turnId,
+            epoch,
+            2,
+            EventKind.TERMINAL,
+            """
+            {"type":"turn_ended","outcome":{"kind":"completed"}}
+            """,
+            false);
     assertThrows(ClaimLostSignal.class, () -> first.commitEvent(stale, route1, terminal));
     jdbc.update(
         "update durable_work set lease_until = statement_timestamp() - interval '1 second' where target_id = ?",
         turnId);
-    var route2 = new LocalTurnRouteIdentity(env.value(), daemon.toString(), route2Generation);
+    var route2 = new Route(env.value(), daemon, route2Generation);
     ClaimedWork replacement = claim(store, target, node2);
-    var second =
-        new PostgresqlLocalTurnJournal(
-            store,
-            node2,
-            realtime::add,
-            (execution, cut) -> {
-              throw new AssertionError("Unexpected handoff");
-            });
+    var second = new PostgresqlLocalTurnJournal(store, node2, realtime::add, PREPARATION);
     var resumed = second.prepare(replacement, route2);
     assertEquals(authorization, resumed.authorization());
     assertEquals(epoch, resumed.epoch());
@@ -267,12 +293,15 @@ class PostgresqlLocalTurnStorageTest {
     // fence.
     assertThrows(ClaimLostSignal.class, () -> second.commitEvent(stale, route2, terminal));
     var staleDelta =
-        event(turnId, epoch, 2)
-            .setRuntimeEventJson(
-                """
-        {"type":"event","event":{"kind":"text_delta","agentPath":[],"text":"stale"}}
-        """)
-            .build();
+        event(
+            turnId,
+            epoch,
+            2,
+            EventKind.RECORD,
+            """
+            {"type":"event","event":{"kind":"text_delta","agentPath":[],"text":"stale"}}
+            """,
+            false);
     assertThrows(ClaimLostSignal.class, () -> second.commitEvent(stale, route2, staleDelta));
     assertEquals(2, realtime.size());
     var rolledBack = store.transaction(tx -> privateStore(tx).find(turnId).orElseThrow());
@@ -299,22 +328,112 @@ class PostgresqlLocalTurnStorageTest {
               ExecutionExitState.UNCONFIRMED, tx.exits().find(turnId).orElseThrow().state());
           return null;
         });
-    second.commitEvent(
-        replacement,
-        route2,
-        event(turnId, epoch, 3).setExit(LocalTurnExit.getDefaultInstance()).build());
+    second.commitEvent(replacement, route2, event(turnId, epoch, 3, EventKind.EXIT, null, false));
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
         store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
-    second.commitEvent(
-        replacement,
-        route2,
-        event(turnId, epoch, 4).setExit(LocalTurnExit.newBuilder().setConfirmed(true)).build());
-    second.yield(replacement);
+    second.commitEvent(replacement, route2, event(turnId, epoch, 4, EventKind.EXIT, null, true));
+    second.yield(replacement, true);
     assertEquals(
         ExecutionExitState.REMOTE_ACKNOWLEDGED,
         store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
+  }
+
+  @Test
+  void compactTerminalDoesNotConfirmExitOrAdvanceTheNativeBinding() {
+    var store = resetStore();
+    UUID node = UUID.randomUUID();
+    var env = EnvironmentId.of(UUID.randomUUID());
+    var route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
+    seedRoute(
+        new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource()),
+        env,
+        node,
+        route.instance(),
+        route.generation());
+    var journal = new PostgresqlLocalTurnJournal(store, node, event -> {}, PREPARATION);
+    UUID ordinary = UUID.randomUUID();
+    var baseline =
+        seedLocalTurn(
+            store,
+            env,
+            ordinary,
+            """
+        {"localRuntimeVersion":"fixture","localRuntimeCapabilities":{"compact":true}}
+        """);
+    String session = "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{}}";
+    String firstEpoch = "ordinary-epoch";
+    var first = claim(store, new WorkTarget(LocalTurnWorker.TYPE, ordinary), node);
+    journal.prepare(first, route);
+    journal.beforeStart(first, route);
+    journal.commitEvent(
+        first, route, event(ordinary, firstEpoch, 1, EventKind.RECORD, session, false));
+    journal.commitEvent(
+        first,
+        route,
+        event(
+            ordinary,
+            firstEpoch,
+            2,
+            EventKind.TERMINAL,
+            "{\"type\":\"turn_ended\",\"outcome\":{\"kind\":\"completed\"}}",
+            false));
+    journal.commitEvent(first, route, event(ordinary, firstEpoch, 3, EventKind.EXIT, null, true));
+    journal.yield(first, true);
+
+    var identity =
+        store.readSnapshot(
+            tx ->
+                ((TurnStartPayload) tx.entries().find(baseline.start()).orElseThrow().payload())
+                    .identity());
+    var oldBinding =
+        store.readSnapshot(tx -> privateStore(tx).binding(baseline.threadId()).orElseThrow());
+    var target =
+        new CompactThreadCommand.Idle(
+            baseline.threadId(),
+            identity.actorId(),
+            oldBinding.head(),
+            identity.agent(),
+            identity.placement(),
+            identity.authorizationSource());
+    var runtime = runtime(store, node);
+    UUID compact = runtime.compactThread(target).turnId();
+    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, compact), node);
+    assertTrue(journal.prepare(claim, route).plan().plan().compact());
+    journal.beforeStart(claim, route);
+    String epoch = "compact-epoch";
+    journal.commitEvent(claim, route, event(compact, epoch, 1, EventKind.RECORD, session, false));
+    journal.commitEvent(
+        claim,
+        route,
+        event(
+            compact,
+            epoch,
+            2,
+            EventKind.TERMINAL,
+            "{\"type\":\"compact_ended\",\"outcome\":{\"kind\":\"completed\"}}",
+            false));
+    var ended = privateTurn(store, compact);
+    assertEquals("SUCCEEDED", ended.terminalStatus());
+    store.readSnapshot(
+        tx -> {
+          assertEquals(
+              ExecutionExitState.UNCONFIRMED, tx.exits().find(compact).orElseThrow().state());
+          assertEquals(oldBinding, privateStore(tx).binding(baseline.threadId()).orElseThrow());
+          return null;
+        });
+    journal.commitEvent(claim, route, event(compact, epoch, 3, EventKind.EXIT, null, true));
+    store.readSnapshot(
+        tx -> {
+          assertEquals(
+              ExecutionExitState.REMOTE_ACKNOWLEDGED,
+              tx.exits().find(compact).orElseThrow().state());
+          assertEquals(
+              oldBinding.advanceHead(ended.endEntryId()),
+              privateStore(tx).binding(baseline.threadId()).orElseThrow());
+          return null;
+        });
   }
 
   @Test
@@ -329,29 +448,23 @@ class PostgresqlLocalTurnStorageTest {
     seedRoute(jdbc, env, node, daemon, generation);
     var fixture = seedLocalTurn(store, env, turnId);
     var runtime = runtime(store, node);
-    var journal =
-        new PostgresqlLocalTurnJournal(
-            store,
-            node,
-            ignored -> {},
-            (execution, cut) -> {
-              throw new AssertionError("Unexpected handoff");
-            });
-    var route = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
+    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION);
+    var route = new Route(env.value(), daemon, generation);
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
     journal.beforeStart(claim, route);
     journal.commitEvent(
         claim,
         route,
-        event(turnId, UUID.randomUUID().toString(), 1)
-            .setTerminal(
-                LocalTurnTerminal.newBuilder()
-                    .setEventJson(
-                        """
-        {"type":"turn_ended","outcome":{"kind":"completed"}}
-        """))
-            .build());
+        event(
+            turnId,
+            UUID.randomUUID().toString(),
+            1,
+            EventKind.TERMINAL,
+            """
+            {"type":"turn_ended","outcome":{"kind":"completed"}}
+            """,
+            false));
     var before = runtime.getThreadSnapshot(fixture.threadId());
     UUID endEntryId = privateTurn(store, turnId).endEntryId();
 
@@ -388,15 +501,8 @@ class PostgresqlLocalTurnStorageTest {
     var fixture = seedLocalTurn(store, env, turnId);
     UUID threadId = fixture.threadId();
     var runtime = runtime(store, node);
-    var journal =
-        new PostgresqlLocalTurnJournal(
-            store,
-            node,
-            ignored -> {},
-            (execution, cut) -> {
-              throw new AssertionError("Unexpected handoff");
-            });
-    var route = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
+    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION);
+    var route = new Route(env.value(), daemon, generation);
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
     journal.beforeStart(claim, route);
@@ -404,9 +510,13 @@ class PostgresqlLocalTurnStorageTest {
     journal.commitEvent(
         claim,
         route,
-        event(turnId, epoch, 1)
-            .setRuntimeEventJson("{\"type\":\"session\",\"nativeSessionId\":\"old\"}")
-            .build());
+        event(
+            turnId,
+            epoch,
+            1,
+            EventKind.RECORD,
+            "{\"type\":\"session\",\"nativeSessionId\":\"old\"}",
+            false));
     var target = runtime.findExecutionAbandonmentTarget(threadId, turnId).orElseThrow();
     assertEquals(fixture.start(), target.turnStartEntryId());
     store.transaction(
@@ -434,10 +544,7 @@ class PostgresqlLocalTurnStorageTest {
     assertNull(abandoned.confirmedAt());
     assertTrue(journal.prepare(claim, route).abort());
     assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
-    journal.commitEvent(
-        claim,
-        route,
-        event(turnId, epoch, 2).setExit(LocalTurnExit.newBuilder().setConfirmed(true)).build());
+    journal.commitEvent(claim, route, event(turnId, epoch, 2, EventKind.EXIT, null, true));
     assertTrue(store.readSnapshot(tx -> privateStore(tx).binding(threadId)).isEmpty());
     var confirmed = store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow());
     assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, confirmed.state());
@@ -445,7 +552,50 @@ class PostgresqlLocalTurnStorageTest {
   }
 
   @Test
-  void pendingNativeQuestionBelongsToTheOriginalActorAndLeavesTheFeedWhenAnswerIsQueued() {
+  void incompatibleFrozenPlanFailsWithoutRetryingOrClaimingExit() {
+    var store = resetStore();
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    var env = EnvironmentId.of(UUID.randomUUID());
+    UUID turnId = UUID.randomUUID();
+    UUID node = UUID.randomUUID();
+    UUID daemon = UUID.randomUUID();
+    UUID generation = UUID.randomUUID();
+    seedRoute(jdbc, env, node, daemon, generation);
+    seedLocalTurn(store, env, turnId);
+    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION);
+    var route = new Route(env.value(), daemon, generation);
+    var target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
+    var claim = claim(store, target, node);
+    assertNotNull(journal.prepare(claim, route));
+    journal.beforeStart(claim, route);
+    jdbc.update(
+        "update local_turn_execution set frozen_plan = jsonb_build_object('protocolPlan', 'CgZjbGF1ZGU=') where id = ?",
+        turnId);
+
+    assertNull(journal.prepare(claim, route));
+    journal.yield(claim, true);
+
+    assertEquals("FAILED", privateTurn(store, turnId).terminalStatus());
+    assertEquals(
+        "The Local turn was rejected: LOCAL_PLAN_INCOMPATIBLE",
+        jdbc.queryForObject(
+            """
+            select failure.payload #>> '{error,message}' from local_turn_execution turn
+            join harness_entry turn_end on turn_end.id = turn.turn_end_entry_id
+            join harness_entry failure on failure.id = turn_end.parent_entry_id
+            where turn.id = ?
+            """,
+            String.class,
+            turnId));
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+    assertTrue(store.readSnapshot(tx -> tx.work().find(target)).isEmpty());
+  }
+
+  @Test
+  void pendingNativeQuestionBelongsToTheOriginalActorAndLeavesTheFeedWhenAnswerIsQueued()
+      throws Exception {
     var store = resetStore();
     var source = PostgresqlHarnessStoreFixture.dataSource();
     var jdbc = new JdbcTemplate(source);
@@ -457,26 +607,22 @@ class PostgresqlLocalTurnStorageTest {
     seedRoute(jdbc, env, node, daemon, generation);
     var fixture = seedLocalTurn(store, env, turnId);
     var pending = new LocalPendingQuestionQuery(jdbc);
-    var journal =
-        new PostgresqlLocalTurnJournal(
-            store,
-            node,
-            ignored -> {},
-            (execution, cut) -> {
-              throw new AssertionError("Unexpected handoff");
-            });
-    var route = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
+    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION);
+    var route = new Route(env.value(), daemon, generation);
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
     journal.commitEvent(
         claim,
         route,
-        event(turnId, UUID.randomUUID().toString(), 1)
-            .setRuntimeEventJson(
-                """
-        {"type":"question","requestId":"q-1","question":{"questions":[{"id":"name","question":"Name?","allowOther":true}]}}
-        """)
-            .build());
+        event(
+            turnId,
+            UUID.randomUUID().toString(),
+            1,
+            EventKind.RECORD,
+            """
+            {"type":"question","requestId":"q-1","question":{"questions":[{"id":"name","question":"Name?","allowOther":true}]}}
+            """,
+            false));
     UUID zero = new UUID(0, 0);
     var question =
         pending.page(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();
@@ -498,8 +644,59 @@ class PostgresqlLocalTurnStorageTest {
         HarnessJson.STRICT_DECIMAL.readTree(
             "{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"fixture\"}}}");
     var actor = new StudioPrincipal(fixture.actor(), "fixture", StudioRole.USER);
-    answerService.answer(
-        actor, fixture.threadId(), turnId, requestId, question.questionId(), response);
+
+    // Hold the actual execution-tree advisory lock while the production answer transaction enters.
+    // PostgreSQL must show that service connection blocked by this holder before row locks are
+    // tried.
+    try (Connection treeLockHolder = source.getConnection();
+        ExecutorService executor = Executors.newSingleThreadExecutor()) {
+      treeLockHolder.setAutoCommit(false);
+      int holderPid;
+      try (var statement = treeLockHolder.prepareStatement("select pg_backend_pid()")) {
+        try (var result = statement.executeQuery()) {
+          assertTrue(result.next());
+          holderPid = result.getInt(1);
+        }
+      }
+      try (var statement =
+          treeLockHolder.prepareStatement(
+              "select pg_advisory_xact_lock(hashtextextended('harness-tree:' || ?::text, 0))")) {
+        statement.setObject(1, fixture.threadId());
+        statement.execute();
+      }
+
+      Future<?> answer =
+          executor.submit(
+              () ->
+                  answerService.answer(
+                      actor,
+                      fixture.threadId(),
+                      turnId,
+                      requestId,
+                      question.questionId(),
+                      response));
+      try {
+        awaitTreeLockWait(jdbc, holderPid);
+
+        // These independent NOWAIT probes fail if the service took either business row lock first.
+        assertEquals(
+            fixture.threadId(),
+            jdbc.queryForObject(
+                "select id from harness_thread where id = ? for update nowait",
+                UUID.class,
+                fixture.threadId()));
+        assertEquals(
+            turnId,
+            jdbc.queryForObject(
+                "select id from local_turn_execution where id = ? for update nowait",
+                UUID.class,
+                turnId));
+      } finally {
+        treeLockHolder.rollback();
+      }
+      answer.get(10, TimeUnit.SECONDS);
+    }
+
     answerService.answer(
         actor, fixture.threadId(), turnId, requestId, question.questionId(), response);
     assertTrue(pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).isEmpty());
@@ -529,26 +726,52 @@ class PostgresqlLocalTurnStorageTest {
     assertTrue(explain.contains(index), explain);
   }
 
+  private static void awaitTreeLockWait(JdbcTemplate jdbc, int holderPid)
+      throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (System.nanoTime() < deadline) {
+      Integer waiters =
+          jdbc.queryForObject(
+              """
+              select count(*) from pg_stat_activity
+              where ? = any(pg_blocking_pids(pid)) and wait_event_type = 'Lock'
+                and query like 'select true from pg_advisory_xact_lock%'
+              """,
+              Integer.class, holderPid);
+      if (waiters != null && waiters > 0) {
+        return;
+      }
+      Thread.sleep(10);
+    }
+    assertTrue(false, "LocalQuestionService did not block on the held execution-tree lock");
+  }
+
   private static HarnessRuntime runtime(HarnessStore store, UUID node) {
     var driver =
         PostgresqlLocalTurnJournal.driver(
-            store,
-            node,
-            ignored -> {},
-            env -> Optional.empty(),
-            (execution, cut) -> {
-              throw new AssertionError("Unexpected handoff");
-            });
+            store, node, ignored -> {}, env -> Optional.empty(), PREPARATION);
     return new HarnessRuntime(store, new DriverRegistry(driver), () -> new CompactionConfig(1024));
   }
 
   private static Seed seedLocalTurn(HarnessStore store, EnvironmentId env, UUID turnId) {
+    return seedLocalTurn(store, env, turnId, "{}");
+  }
+
+  private static Seed seedLocalTurn(
+      HarnessStore store, EnvironmentId env, UUID turnId, String effectiveParameters) {
     var plan =
-        LocalTurnPlan.newBuilder()
-            .setRuntime("claude")
-            .setCwd("/fixture")
-            .setInput("fixture")
-            .build();
+        new LocalTurnPlan(
+            "claude",
+            "",
+            "",
+            "",
+            List.of(),
+            "/fixture",
+            "",
+            "",
+            "",
+            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")),
+            false);
     var settings =
         new BranchSettings("fixture", new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     UUID actor = UUID.randomUUID();
@@ -564,9 +787,9 @@ class PostgresqlLocalTurnStorageTest {
                   turnId,
                   actor,
                   new TurnIdentity.AgentSnapshot(
-                      UUID.randomUUID(), actor, "1", "local", settings, "{}"),
+                      UUID.randomUUID(), actor, "1", "local", settings, effectiveParameters),
                   new TurnIdentity.Placement(env.value(), "/fixture"),
-                  "fixture",
+                  "{\"spaceId\":\"" + UUID.randomUUID() + "\"}",
                   root);
           tx.sessions().insert(session(sessionId));
           tx.entries()
@@ -601,7 +824,7 @@ class PostgresqlLocalTurnStorageTest {
                       env.value(),
                       HarnessJson.STRICT_DECIMAL
                           .createObjectNode()
-                          .put("protocolPlan", plan.toByteArray())
+                          .set("plan", HarnessJson.STRICT_DECIMAL.valueToTree(plan))
                           .toString(),
                       null,
                       null,
@@ -618,11 +841,9 @@ class PostgresqlLocalTurnStorageTest {
 
   private record Seed(UUID threadId, UUID start, UUID input, UUID actor) {}
 
-  private static AgentTurnEvent.Builder event(UUID turn, String epoch, long cursor) {
-    return AgentTurnEvent.newBuilder()
-        .setTurnId(turn.toString())
-        .setStreamEpoch(epoch)
-        .setCursor(cursor);
+  private static Event event(
+      UUID turn, String epoch, long cursor, EventKind kind, String json, boolean exited) {
+    return new Event(turn, epoch, cursor, kind, json, exited);
   }
 
   private static LocalTurnStore.Turn privateTurn(HarnessStore store, UUID turnId) {
