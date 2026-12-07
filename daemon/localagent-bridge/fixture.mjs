@@ -1,5 +1,6 @@
-// Test-only bundle using OAR's production Session surface without any native CLI.
+// Test-only bundle using OAR sessions with a scripted runtime or fake executable.
 import { scriptedRuntime } from '@botiverse/oar/testing';
+import { open } from './runtime.mjs';
 import { serve } from './protocol.mjs';
 
 const runtime = scriptedRuntime({
@@ -20,11 +21,44 @@ const runtime = scriptedRuntime({
       return;
     }
     say(`fixture:${input}:${options.resume ?? 'new'}`);
-    if (input === 'wait-for-abort') await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    if (input === 'wait-for-abort' || input === 'lost-steer-receipt') {
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    }
     if (input === 'exit-without-end') exit(42);
   },
 });
-serve(plan => runtime.session({ kind: 'available', via: 'bundled' }, {
-  cwd: plan.cwd,
-  resume: plan.nativeSessionId === 'wrong-session-id' ? 'unexpected-id' : plan.nativeSessionId,
-}));
+serve(async plan => {
+  if (!plan.runtime) {
+    const session = await runtime.session({ kind: 'available', via: 'bundled' }, {
+      cwd: plan.cwd,
+      resume: plan.nativeSessionId === 'wrong-session-id' ? 'unexpected-id' : plan.nativeSessionId,
+    });
+    if (plan.input !== 'lost-steer-receipt') return session;
+    return {
+      ...session,
+      async steer(input) {
+        const outcome = await session.steer(input);
+        if (outcome.kind === 'accepted') throw new Error('fixture lost the steer receipt after acceptance');
+        return outcome;
+      },
+    };
+  }
+  const session = await open(plan);
+  if (plan.input !== 'fixture pressure') return session;
+  return {
+    ...session,
+    async dispose() {
+      await session.dispose();
+      // Inspect OAR's public log after the live notification and retention pass.
+      const frames = session.records().filter(record => record.kind === 'frame');
+      const clipped = frames.filter(record => record.body.elided && record.body.native === null);
+      console.error(JSON.stringify({
+        clippedText: clipped.some(record => record.body.events.some(event => event.kind === 'text_delta' && event.text)),
+        clippedTool: clipped.some(record => record.body.events.some(event =>
+          event.kind === 'tool_call_started' && !Object.hasOwn(event, 'input'))),
+        retainedNativeBytes: frames.reduce((bytes, { body }) =>
+          bytes + (body.native == null ? 0 : Buffer.byteLength(JSON.stringify(body.native))), 0),
+      }));
+    },
+  };
+});

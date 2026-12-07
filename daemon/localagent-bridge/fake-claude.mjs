@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
 function writePrivateFile(file, contents) {
@@ -51,7 +52,7 @@ function assertNativeFile(label, filename, path, expected, managedResource) {
 if (process.argv[2] === '--version') {
   const probes = process.env.KK_FIXTURE_CLAUDE_PROBES;
   if (probes) appendFileSync(probes, 'probe\n');
-  console.log('2.1.330 (Claude Code)');
+  console.log(process.env.KK_FIXTURE_VERSION ?? '2.1.330 (Claude Code)');
 } else {
   const args = process.argv.slice(2);
   const production = process.env.KK_IPC_ADDR !== '127.0.0.1:1';
@@ -107,6 +108,20 @@ if (process.argv[2] === '--version') {
       send({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } });
       send({ type: 'result', subtype: 'success', is_error: false, user_message_uuid: message.uuid });
     } else if (message.type === 'user') {
+      if (!production && message.message.content[0].text === 'fixture pressure') {
+        writeFileSync('fixture-pressure-pid', String(process.pid));
+        for (let index = 0; index < 72; index++) {
+          const content = [
+            { type: 'text', text: `${index}:` + 'Z'.repeat(256 * 1024) },
+            { type: 'thinking', thinking: `${index}:` + 'R'.repeat(1024) },
+          ];
+          if (index === 0) content.push({ type: 'tool_use', id: 'pressure-tool', name: 'PressureRead', input: { path: 'I'.repeat(8192) } });
+          const frame = { type: 'assistant', message: { id: `pressure-${index}`, content } };
+          if (!process.stdout.write(`${JSON.stringify(frame)}\n`)) await once(process.stdout, 'drain');
+        }
+        send({ type: 'result', subtype: 'success', is_error: false });
+        continue;
+      }
       if (message.message.content[0].text.startsWith('fixture steer')) {
         assertNativeAttachment('steer', message, message.message.content[0].text);
         appendFileSync('fixture-steers', `${sessionId}\n`);
