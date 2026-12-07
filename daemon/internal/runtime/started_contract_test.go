@@ -26,7 +26,7 @@ func TestRuntimeStartedFramesFollowReplayContract(t *testing.T) {
 	defer runtime.dropConnection(active)
 	settings := &protocol.Envelope{
 		MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr(environmentID),
-		Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}},
+		Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}},
 	}
 	if err := runtime.handleSettings(settings); err != nil {
 		t.Fatal(err)

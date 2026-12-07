@@ -752,12 +752,7 @@ class ControlProtocolCodecTest {
         Envelope.newBuilder()
             .setMessageType(MessageType.SETTINGS)
             .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
-            .setSettings(
-                Settings.newBuilder()
-                    .setResourceBudgets(
-                        ResourceBudgets.newBuilder()
-                            .setTemporaryResourceTtlSeconds(3600)
-                            .setTemporaryResourceCleanupIntervalSeconds(60)))
+            .setSettings(Settings.getDefaultInstance())
             .build();
     assertArrayEquals(
         ControlProtocolFixtures.golden("settings.bin"),

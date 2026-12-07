@@ -1,54 +1,20 @@
 package config
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 )
 
-// Allow startup config without LSP and preserve an unresolved Bash setting.
-func TestLoadOptionalLSPAndUnavailableBash(t *testing.T) {
+// A cached snapshot may omit optional LSP while retaining an unresolved Bash setting for later online checks.
+func TestLoadConfigurationCacheOptionalLSPAndUnavailableBash(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	configured := filepath.Join(t.TempDir(), "missing-bash")
-	configuredJSON, err := json.Marshal(configured)
+	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"bashExecutable":"` + configured + `"}}`
+	got, err := loadTestCard(t, document)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"bashExecutable":`+string(configuredJSON)+`}}`)
-	got, err := LoadDaemonCache(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.BashExecutable != nil || got.BashExecutableSetting == nil || *got.BashExecutableSetting != configured {
-		t.Fatalf("startup Bash configuration = executable %v setting %v", got.BashExecutable, got.BashExecutableSetting)
-	}
-	if len(got.LSP) != 0 {
-		t.Fatalf("omitted LSP configuration produced entries: %+v", got.LSP)
-	}
-}
-
-// Normalizes extension case and surrounding whitespace in file configuration.
-func TestLoadNormalizesLSPLists(t *testing.T) {
-	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"lsp":{"servers":{"go":{"command":["gopls"],"extensions":[" .GO "],"rootMarkers":[" go.mod "],"firstMatchMarkers":[" go.work "]}}}}}`)
-	got, err := LoadDaemonCache(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := got.LSP[0]
-	if server.Extensions[0] != ".go" || server.RootMarkers[0] != "go.mod" || server.FirstMatchMarkers[0] != "go.work" {
-		t.Fatalf("LSP lists were not normalized: %+v", server)
-	}
-}
-
-// Cache loading preserves an unresolved Bash setting without requiring it at startup.
-func TestLoadDaemonCacheAllowsUnresolvedBash(t *testing.T) {
-	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"bashExecutable":"/no/such/bash"}}`)
-	t.Setenv("PATH", t.TempDir())
-	if _, err := LoadDaemonCache(path); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "daemon.lock")); !os.IsNotExist(err) {
-		t.Fatal("cache loading created daemon.lock")
+	if len(got.LSP) != 0 || got.BashExecutable != nil || got.BashExecutableSetting == nil || *got.BashExecutableSetting != configured {
+		t.Fatalf("cached optional configuration = %+v", got)
 	}
 }

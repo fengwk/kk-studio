@@ -15,7 +15,7 @@ import (
 // Closes a SETTINGS handshake with no environment scope and retries on a new connection.
 func TestRuntimeRetriesSettingsWithoutEnvironment(t *testing.T) {
 	first, second := newTestConnection(), newTestConnection()
-	first.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
+	first.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
 	queueHandshake(second)
 	factory := &sequenceConnectionFactory{connections: []Connection{first, second}}
 	r, err := NewRuntime(RuntimeOptions{

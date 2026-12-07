@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -16,25 +15,15 @@ func (r *Runtime) handleSettings(e *protocol.Envelope) error {
 	if e.EnvironmentId == nil || *e.EnvironmentId == "" || *e.EnvironmentId != r.options.EnvironmentID {
 		return errors.New("settings environmentId is missing or does not match")
 	}
-	if e.Payload == nil {
-		return errors.New("settings.resourceBudgets is required")
-	}
 	settings, ok := e.Payload.(*protocol.Envelope_Settings)
-	if !ok || settings.Settings == nil || settings.Settings.ResourceBudgets == nil {
-		return errors.New("settings.resourceBudgets is required")
+	if !ok || settings.Settings == nil {
+		return errors.New("settings payload is required")
 	}
-	budgets := settings.Settings.ResourceBudgets
-	if (budgets.TemporaryResourceTtlSeconds != nil && budgets.GetTemporaryResourceTtlSeconds() < 0) || (budgets.TemporaryResourceCleanupIntervalSeconds != nil && budgets.GetTemporaryResourceCleanupIntervalSeconds() < 0) {
-		return errors.New("settings.resourceBudgets is invalid")
-	}
-	ttl, interval := time.Duration(budgets.GetTemporaryResourceTtlSeconds())*time.Second, time.Duration(budgets.GetTemporaryResourceCleanupIntervalSeconds())*time.Second
 	r.mu.RLock()
-	bound, ready := r.bound, r.ready
+	bound := r.bound
 	r.mu.RUnlock()
 	if bound {
-		// SETTINGS may refresh resource budgets while this connection is already READY.
-		// It does not repeat the environment binding handshake.
-		r.setTemporaryResourcePolicy(ttl, interval, ready)
+		// SETTINGS does not repeat the environment binding handshake.
 		return nil
 	}
 	if err := r.gate.Bind(r.options.EnvironmentID); err != nil {
@@ -44,20 +33,6 @@ func (r *Runtime) handleSettings(e *protocol.Envelope) error {
 	r.bound = true
 	r.ready = false
 	r.mu.Unlock()
-	r.setTemporaryResourcePolicy(ttl, interval, false)
-	return nil
-}
-
-func (r *Runtime) handleTemporaryResourcePolicy(e *protocol.Envelope) error {
-	payload, ok := e.Payload.(*protocol.Envelope_TemporaryResourcePolicy)
-	if !ok || payload.TemporaryResourcePolicy == nil {
-		return r.sendBoundError(e.InvocationId, "temporary resource policy is invalid")
-	}
-	policy := payload.TemporaryResourcePolicy
-	if policy.TemporaryResourceTtlSeconds == nil || policy.TemporaryResourceCleanupIntervalSeconds == nil || policy.GetTemporaryResourceTtlSeconds() <= 0 || policy.GetTemporaryResourceCleanupIntervalSeconds() <= 0 {
-		return r.sendBoundError(e.InvocationId, "temporary resource policy is invalid")
-	}
-	r.setTemporaryResourcePolicy(time.Duration(policy.GetTemporaryResourceTtlSeconds())*time.Second, time.Duration(policy.GetTemporaryResourceCleanupIntervalSeconds())*time.Second, true)
 	return nil
 }
 
@@ -78,7 +53,7 @@ func (r *Runtime) handleEnvironmentConfig(ctx context.Context, e *protocol.Envel
 	if ready && version < previous.ConfigVersion {
 		return nil
 	}
-	if ready && version == previous.ConfigVersion {
+	if r.options.EnvironmentConfig == nil && ready && version == previous.ConfigVersion {
 		if proto.Equal(previousProto, config.CanonicalConfiguration(payload.EnvironmentConfig.Config)) {
 			return nil
 		}
@@ -99,11 +74,12 @@ func (r *Runtime) handleEnvironmentConfig(ctx context.Context, e *protocol.Envel
 		return err
 	}
 	r.config = candidate
-	r.configProto = config.CanonicalConfiguration(payload.EnvironmentConfig.Config)
+	if r.options.EnvironmentConfig == nil {
+		r.configProto = config.CanonicalConfiguration(payload.EnvironmentConfig.Config)
+	}
 	first := !r.ready
 	r.ready = true
 	r.mu.Unlock()
-	r.setTemporaryResourcePolicyActive(true)
 	r.gate.MarkReady()
 	if first {
 		return r.sendReady()
@@ -128,6 +104,8 @@ func (r *Runtime) applyEnvironmentConfig(ctx context.Context, ready bool, versio
 			return config.DaemonConfig{}, true, nil
 		case ConfigFatal:
 			return config.DaemonConfig{}, false, fmt.Errorf("%w: environment configuration is inconsistent", ErrRuntimeFatal)
+		case ConfigStale, ConfigConfirmed:
+			return result.Config, ready, nil
 		default:
 			return result.Config, false, nil
 		}

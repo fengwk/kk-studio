@@ -10,7 +10,7 @@ import (
 )
 
 func settingsEnvelope() *protocol.Envelope {
-	return &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{TemporaryResourceTtlSeconds: int64Ptr(120), TemporaryResourceCleanupIntervalSeconds: int64Ptr(30)}}}}
+	return &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
 }
 
 func configEnvelope(version int64) *protocol.Envelope {

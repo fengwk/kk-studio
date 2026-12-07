@@ -65,27 +65,31 @@ func BuildEnvironmentConfig(base DaemonConfig, version int64, input *protocol.Da
 	if bashSetting != nil && (strings.TrimSpace(*bashSetting) == "" || hasControl(*bashSetting)) {
 		return DaemonConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "bashExecutable"}
 	}
-	bash, err := ResolveBash(bashSetting)
-	if err != nil {
-		return DaemonConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "bashExecutable"}
-	}
 	lsp, err := buildSnapshotLSP(input.Lsp)
 	if err != nil {
 		return DaemonConfig{}, err
 	}
 	localLimit := 4
-	if local := input.GetLocalAgent(); local != nil && local.MaxConcurrentSessions != nil {
-		if local.GetMaxConcurrentSessions() < 1 || local.GetMaxConcurrentSessions() > 128 {
+	if local := input.GetLocalAgent(); local != nil {
+		if len(local.ProtoReflect().GetUnknown()) != 0 || (local.MaxConcurrentSessions != nil && (local.GetMaxConcurrentSessions() < 1 || local.GetMaxConcurrentSessions() > 128)) {
 			return DaemonConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "localAgent.maxConcurrentSessions"}
 		}
-		localLimit = int(local.GetMaxConcurrentSessions())
+		if local.MaxConcurrentSessions != nil {
+			localLimit = int(local.GetMaxConcurrentSessions())
+		}
 	}
 	base.LocalAgentMaxConcurrentSessions = localLimit
 	base.ConfigVersion = version
-	base.BashExecutable = &bash
+	// A missing local executable must not prevent bootstrap from using the cached proxy.
+	// Online application requires a resolved executable before preparing any resources.
+	base.BashExecutable = nil
+	if bash, err := ResolveBash(bashSetting); err == nil {
+		base.BashExecutable = &bash
+	}
 	base.BashExecutableSetting = cloneString(bashSetting)
 	base.LSP = lsp
 	base.ProxyURL = proxy
+	base.configuration = CanonicalConfiguration(ConfigurationWithoutMCP(input))
 	return base, nil
 }
 

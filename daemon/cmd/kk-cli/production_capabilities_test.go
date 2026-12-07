@@ -331,7 +331,7 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	})
 	connection.send(&protocol.Envelope{
 		MessageType: protocol.MessageType_SETTINGS, EnvironmentId: proto.String(e2eEnvironmentID),
-		Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}},
+		Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}},
 	})
 	connection.send(&protocol.Envelope{
 		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.String(e2eEnvironmentID),

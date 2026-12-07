@@ -176,11 +176,11 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 					t.Fatal(err)
 				}
 				conn := newTestConnection()
-				conn.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
+				conn.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
 				environmentFrame := func(version int64, cfg *protocol.DaemonConfiguration) *protocol.Envelope {
 					return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: cfg}}}
 				}
-				conn.in <- environmentFrame(initial.ConfigVersion, configurationOf(initial))
+				conn.in <- environmentFrame(initial.ConfigVersion, initial.ConfigurationSnapshot())
 				var observer ControlObserver
 				var attempts int
 				dials := make(chan time.Time)
@@ -223,7 +223,7 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 				case "GOAWAY then dial failure":
 					observer.NotifyGoaway(0)
 				default:
-					next := configurationOf(initial)
+					next := initial.ConfigurationSnapshot()
 					next.ProxyUrl = stringPtr("http://new-proxy.example:8080")
 					conn.in <- environmentFrame(initial.ConfigVersion+1, next)
 				}

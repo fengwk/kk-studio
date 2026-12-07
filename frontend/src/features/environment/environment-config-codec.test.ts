@@ -24,6 +24,15 @@ const config = (): DaemonConfigDTO => ({
 })
 
 describe('validateDaemonConfig', () => {
+  it.each([1, 128])('accepts local session concurrency boundary %i', (maxConcurrentSessions) => {
+    expect(validateDaemonConfig({ localAgent: { maxConcurrentSessions } }).localAgent)
+      .toEqual({ maxConcurrentSessions })
+  })
+
+  it.each([0, 129, 1.5])('rejects local session concurrency %s', (maxConcurrentSessions) => {
+    expect(() => validateDaemonConfig({ localAgent: { maxConcurrentSessions } }))
+      .toThrow(/daemonConfig\.localAgent/)
+  })
   it('normalizes proxy, extension case and marker whitespace like the Java codec', () => {
     expect(
       validateDaemonConfig({

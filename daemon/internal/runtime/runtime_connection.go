@@ -84,19 +84,16 @@ func (r *Runtime) Run(ctx context.Context) (runErr error) {
 	r.sendCtx = runCtx
 	r.mu.Unlock()
 	heartbeatDone := make(chan struct{})
-	sweepDone := make(chan struct{})
 	go r.heartbeatLoop(runCtx, heartbeatDone)
-	go r.temporaryResourceSweepLoop(runCtx, sweepDone)
-	defer r.shutDown(runCtx, cancel, heartbeatDone, sweepDone, &runErr)
+	defer r.shutDown(runCtx, cancel, heartbeatDone, &runErr)
 	return r.serveGenerations(runCtx)
 }
 
 // shutDown stops the background loops, releases every runtime resource in order and joins the
 // recorded failures into the run result.
-func (r *Runtime) shutDown(runCtx context.Context, cancel context.CancelFunc, heartbeatDone, sweepDone <-chan struct{}, runErr *error) {
+func (r *Runtime) shutDown(runCtx context.Context, cancel context.CancelFunc, heartbeatDone <-chan struct{}, runErr *error) {
 	cancel()
 	<-heartbeatDone
-	<-sweepDone
 	r.shutdown.release("connection close", r.closeActiveConnection)
 	r.shutdown.release("IDE command stop", func() error {
 		r.cancelIDECommands(nil)
@@ -235,7 +232,6 @@ func doubledDelay(delay, maximum time.Duration) time.Duration {
 }
 
 func (r *Runtime) attachConnection(connection Connection) *activeConnection {
-	r.setTemporaryResourcePolicyActive(false)
 	r.clearIDELeaseRound()
 	r.mu.Lock()
 	r.generation++

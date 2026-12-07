@@ -99,7 +99,6 @@ func TestCodec_InvocationEvents(t *testing.T) {
 func TestCodec_UpdatePolicy(t *testing.T) {
 	for _, e := range []*Envelope{
 		testEnvelope(MessageType_UPDATE, "", &Envelope_Update{Update: &Update{OperationId: proto.String(testEnvironmentID), TargetVersion: proto.String("1.0.0")}}),
-		testEnvelope(MessageType_TEMPORARY_RESOURCE_POLICY, "", &Envelope_TemporaryResourcePolicy{TemporaryResourcePolicy: &TemporaryResourcePolicy{TemporaryResourceTtlSeconds: proto.Int64(1), TemporaryResourceCleanupIntervalSeconds: proto.Int64(1)}}),
 	} {
 		if _, err := MarshalEnvelope(e); err != nil {
 			t.Fatalf("valid message rejected: %v", err)

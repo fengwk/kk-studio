@@ -29,7 +29,7 @@ func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 	if err := runtime.sendStarted("call", false); err == nil {
 		t.Fatal("STARTED was sent before the environment was bound")
 	}
-	settings := &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
+	settings := &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
 	if err := runtime.handleSettings(settings); err != nil {
 		t.Fatal(err)
 	}

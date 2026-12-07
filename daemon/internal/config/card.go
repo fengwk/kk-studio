@@ -29,22 +29,14 @@ func LoadCardConfig(dataDir, distribution, id, origin, publicKey string) (Daemon
 	}
 	// Rebinding to a different origin or key must not activate that old Studio's LSP settings.
 	issuer := sha256.Sum256([]byte(origin + "\x00" + publicKey))
-	cache := filepath.Join(dataDir, fmt.Sprintf("settings-%x.json", issuer))
-	if err := native.VerifyPrivateFile(cache); err == nil {
-		applied, err := LoadDaemonCache(cache)
-		if err != nil {
-			return DaemonConfig{}, err
-		}
-		if applied.EnvironmentID != id {
-			return DaemonConfig{}, errors.New("settings cache belongs to a different environment")
-		}
-		applied.DistributionDir = distribution
-		return applied, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return DaemonConfig{}, errors.New("cannot inspect settings cache")
-	}
+	cache := filepath.Join(dataDir, fmt.Sprintf("configuration-%x.json", issuer))
 	// No Studio snapshot has been applied; the first valid Studio version may be zero.
 	initial := DaemonConfig{EnvironmentID: id, ConfigVersion: -1, DataDir: dataDir, ConfigPath: cache, DistributionDir: distribution}
+	if err := native.VerifyPrivateFile(cache); err == nil {
+		return loadConfigurationCache(initial)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return DaemonConfig{}, errors.New("cannot inspect configuration cache")
+	}
 	if bash, err := ResolveBash(nil); err == nil {
 		initial.BashExecutable = &bash
 	}
