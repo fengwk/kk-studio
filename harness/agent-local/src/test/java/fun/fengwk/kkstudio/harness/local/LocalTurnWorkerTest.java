@@ -47,7 +47,17 @@ class LocalTurnWorkerTest {
   private static final PreparedPlan PLAN =
       new PreparedPlan(
           new LocalTurnPlan(
-              "claude", "fake-model", "", "", List.of(), "/test-fixture", "", "", "", List.of()),
+              "claude",
+              "fake-model",
+              "",
+              "",
+              List.of(),
+              "/test-fixture",
+              "",
+              "",
+              "",
+              List.of(),
+              false),
           new Input("test input", List.of()),
           null,
           List.of());

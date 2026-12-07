@@ -20,7 +20,8 @@ public record LocalTurnPlan(
     String nativeSessionId,
     String injectedContext,
     String freshSessionContext,
-    List<Input> inputs) {
+    List<Input> inputs,
+    boolean compact) {
 
   public LocalTurnPlan {
     runtime = normalize(runtime);
@@ -33,6 +34,13 @@ public record LocalTurnPlan(
     injectedContext = normalize(injectedContext);
     freshSessionContext = normalize(freshSessionContext);
     inputs = inputs == null ? List.of() : List.copyOf(inputs);
+    if (compact
+        && (nativeSessionId.isBlank()
+            || !injectedContext.isEmpty()
+            || !freshSessionContext.isEmpty()
+            || !inputs.isEmpty())) {
+      throw new IllegalArgumentException("Local compaction requires only a resumed session");
+    }
   }
 
   /** Converts supported durable input content to a stable, polymorphism-free snapshot. */

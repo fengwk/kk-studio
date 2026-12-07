@@ -185,10 +185,15 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
       if (plan.getSerializedSize() > MAX_PLAN_BYTES) {
         return null;
       }
-      builder.setStart(
+      var launch =
           LocalTurnStart.newBuilder()
               .setAuthorization(authorization(start.authorization()))
-              .setPlan(plan));
+              .setPlan(plan);
+      if (start.plan().plan().compact()) {
+        builder.setCompact(launch);
+      } else {
+        builder.setStart(launch);
+      }
     } else if (action instanceof LocalTurnGateway.Abort) {
       builder.setAbort(LocalTurnAbort.newBuilder().setExecutionId(executionId.toString()));
     } else if (action instanceof Answer answer) {

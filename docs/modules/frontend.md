@@ -208,7 +208,7 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 `canvas`（画布视图，携带 `canvasId` 与 `viewSlot`）与 `vscode`（受管环境 IDE 视图，携带 `environmentId` 与 `viewId`）。
 空闲时，`/agent` 从已加载的个人与空间共享目录选择 Builtin 或 Local Agent（目录提供 runtime 时一并显示），只修改当前窗格的草稿，不发送请求；没有可用 Agent 时可打开个人 Agent 设置。忙时禁用 `/agent` 和已打开的选择器，输入区显示活动回合使用的 Agent。开轮发送 `expectedHeadEntryId`、`agentId` 和可选的模型覆盖；个人 Builtin Agent 可在发送前选择模型与变体。409 保留草稿并显示冲突原因，不把开轮自动改成忙时追加。活动回合追加只提交 `turnId` 和内容，不切换 Agent；Local 快照明确确认 `steer` 时，忙时输入提示“插入当前回合”；否则提示“将在下一回合发送”，由服务端持久排队。YOLO 仅用于 Builtin 活动回合。Environment 与 cwd 来自会话放置，不属于 `BranchSettings`。
 
-Local 使用当前快照与实时增量显示文本和思考。历史消息只展示 `localHistory` 可见摘要：注入上下文标记、工具名称、输入和输出的记录状态、执行状态、退出码与变更文件数；超出可见列表的条目仅显示数量。当前回合的 `answer` 能力确认后，待处理原生提问可回答或拒答；Local 不显示按次工具审批或原生图片档位覆盖。手动 `/compact` 仅用于服务端确认可用的 Builtin 执行根，Studio 暂无 Local 手动压缩入口。子 Thread 的查看头部显示实际 Agent、
+Local 使用当前快照与实时增量显示文本和思考。历史消息只展示 `localHistory` 可见摘要：注入上下文标记、工具名称、输入和输出的记录状态、执行状态、退出码与变更文件数；超出可见列表的条目仅显示数量。当前回合的 `answer` 能力确认后，待处理原生提问可回答或拒答；Local 不显示按次工具审批或原生图片档位覆盖。手动 `/compact` 以服务端的可用性查询为准：Builtin 可启动摘要子 Thread，Local 可在空闲执行根请求压缩可继续的原生会话。子 Thread 的查看头部显示实际 Agent、
 `modelName (variant)`、可复制的 Thread ID 与只读状态；返回时恢复前一层。
 模型与变体组合统一使用括号格式，包括输入区底栏及其提示、设置变更记录、执行树和 Agent 卡片；
 变体来自实际选择，不换算为 reasoningEffort。模型引用和单独选择模型的选项都使用全局逻辑

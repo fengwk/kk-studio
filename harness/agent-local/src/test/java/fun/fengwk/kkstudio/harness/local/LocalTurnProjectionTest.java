@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 
 import java.util.List;
@@ -23,7 +24,7 @@ class LocalTurnProjectionTest {
     assertFalse(checkpoint.contains("overflow"));
     List<?> contents = LocalTurnProjection.outputContents(checkpoint);
     assertEquals(text, ((TextMessageContent) contents.get(0)).text());
-    var result = LocalTurnProjection.terminal(checkpoint, completed(), false);
+    var result = LocalTurnProjection.terminal(checkpoint, completed(), false, false);
     assertEquals("SUCCEEDED", result.status());
     var assistant = (MessagePayload) result.beforeEnd().get(0);
     assertEquals(text, ((TextMessageContent) assistant.message().contents().get(0)).text());
@@ -32,11 +33,32 @@ class LocalTurnProjectionTest {
   @Test
   void reportsAnActualGapWithTheCommittedTextPrefix() {
     String checkpoint = LocalTurnProjection.runtimeEvent(null, textEvent("committed prefix"));
-    var result = LocalTurnProjection.terminal(checkpoint, completed(), true);
+    var result = LocalTurnProjection.terminal(checkpoint, completed(), true, false);
     var failure = (AssistantErrorPayload) result.beforeEnd().getFirst();
     assertEquals("FAILED", result.status());
     assertEquals("HISTORY_GAP", failure.error().code());
     assertTrue(failure.error().message().endsWith("committed prefix"));
+  }
+
+  @Test
+  void compactSuccessRequiresItsOwnCompletedTerminal() {
+    assertEquals("FAILED", LocalTurnProjection.terminal(null, completed(), false, true).status());
+    String compacted = "{\"type\":\"compact_ended\",\"outcome\":{\"kind\":\"completed\"}}";
+    var result = LocalTurnProjection.terminal(null, compacted, false, true);
+    assertEquals("SUCCEEDED", result.status());
+    assertEquals(
+        List.of(new NativeCompactionPayload("manual", null, null, null, null, null, null, null)),
+        result.beforeEnd());
+    assertEquals("FAILED", LocalTurnProjection.terminal(null, compacted, false, false).status());
+    assertEquals(
+        "FAILED",
+        LocalTurnProjection.terminal(
+                null, compacted.replace("completed", "unconfirmed"), false, true)
+            .status());
+    assertEquals(
+        "CANCELLED",
+        LocalTurnProjection.terminal(null, compacted.replace("completed", "aborted"), false, true)
+            .status());
   }
 
   @Test
@@ -49,7 +71,7 @@ class LocalTurnProjectionTest {
       checkpoint = LocalTurnProjection.runtimeEvent(checkpoint, endedEvent(i, "z".repeat(1024)));
     }
 
-    var result = LocalTurnProjection.terminal(checkpoint, completed(), false);
+    var result = LocalTurnProjection.terminal(checkpoint, completed(), false, false);
     assertEquals("SUCCEEDED", result.status());
     var assistant = (MessagePayload) result.beforeEnd().get(0);
     assertEquals(512, assistant.nativeToolCalls().size());

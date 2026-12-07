@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
@@ -337,6 +338,102 @@ class PostgresqlLocalTurnStorageTest {
         ExecutionExitState.REMOTE_ACKNOWLEDGED,
         store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
+  }
+
+  @Test
+  void compactTerminalDoesNotConfirmExitOrAdvanceTheNativeBinding() {
+    var store = resetStore();
+    UUID node = UUID.randomUUID();
+    var env = EnvironmentId.of(UUID.randomUUID());
+    var route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
+    seedRoute(
+        new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource()),
+        env,
+        node,
+        route.instance(),
+        route.generation());
+    var journal = new PostgresqlLocalTurnJournal(store, node, event -> {}, PREPARATION);
+    UUID ordinary = UUID.randomUUID();
+    var baseline =
+        seedLocalTurn(
+            store,
+            env,
+            ordinary,
+            """
+        {"localRuntimeVersion":"fixture","localRuntimeCapabilities":{"compact":true}}
+        """);
+    String session = "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{}}";
+    String firstEpoch = "ordinary-epoch";
+    var first = claim(store, new WorkTarget(LocalTurnWorker.TYPE, ordinary), node);
+    journal.prepare(first, route);
+    journal.beforeStart(first, route);
+    journal.commitEvent(
+        first, route, event(ordinary, firstEpoch, 1, EventKind.RECORD, session, false));
+    journal.commitEvent(
+        first,
+        route,
+        event(
+            ordinary,
+            firstEpoch,
+            2,
+            EventKind.TERMINAL,
+            "{\"type\":\"turn_ended\",\"outcome\":{\"kind\":\"completed\"}}",
+            false));
+    journal.commitEvent(first, route, event(ordinary, firstEpoch, 3, EventKind.EXIT, null, true));
+    journal.yield(first, true);
+
+    var identity =
+        store.readSnapshot(
+            tx ->
+                ((TurnStartPayload) tx.entries().find(baseline.start()).orElseThrow().payload())
+                    .identity());
+    var oldBinding =
+        store.readSnapshot(tx -> privateStore(tx).binding(baseline.threadId()).orElseThrow());
+    var target =
+        new CompactThreadCommand.Idle(
+            baseline.threadId(),
+            identity.actorId(),
+            oldBinding.head(),
+            identity.agent(),
+            identity.placement(),
+            identity.authorizationSource());
+    var runtime = runtime(store, node);
+    UUID compact = runtime.compactThread(target).turnId();
+    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, compact), node);
+    assertTrue(journal.prepare(claim, route).plan().plan().compact());
+    journal.beforeStart(claim, route);
+    String epoch = "compact-epoch";
+    journal.commitEvent(claim, route, event(compact, epoch, 1, EventKind.RECORD, session, false));
+    journal.commitEvent(
+        claim,
+        route,
+        event(
+            compact,
+            epoch,
+            2,
+            EventKind.TERMINAL,
+            "{\"type\":\"compact_ended\",\"outcome\":{\"kind\":\"completed\"}}",
+            false));
+    var ended = privateTurn(store, compact);
+    assertEquals("SUCCEEDED", ended.terminalStatus());
+    store.readSnapshot(
+        tx -> {
+          assertEquals(
+              ExecutionExitState.UNCONFIRMED, tx.exits().find(compact).orElseThrow().state());
+          assertEquals(oldBinding, privateStore(tx).binding(baseline.threadId()).orElseThrow());
+          return null;
+        });
+    journal.commitEvent(claim, route, event(compact, epoch, 3, EventKind.EXIT, null, true));
+    store.readSnapshot(
+        tx -> {
+          assertEquals(
+              ExecutionExitState.REMOTE_ACKNOWLEDGED,
+              tx.exits().find(compact).orElseThrow().state());
+          assertEquals(
+              oldBinding.advanceHead(ended.endEntryId()),
+              privateStore(tx).binding(baseline.threadId()).orElseThrow());
+          return null;
+        });
   }
 
   @Test
@@ -657,6 +754,11 @@ class PostgresqlLocalTurnStorageTest {
   }
 
   private static Seed seedLocalTurn(HarnessStore store, EnvironmentId env, UUID turnId) {
+    return seedLocalTurn(store, env, turnId, "{}");
+  }
+
+  private static Seed seedLocalTurn(
+      HarnessStore store, EnvironmentId env, UUID turnId, String effectiveParameters) {
     var plan =
         new LocalTurnPlan(
             "claude",
@@ -668,7 +770,8 @@ class PostgresqlLocalTurnStorageTest {
             "",
             "",
             "",
-            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")));
+            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")),
+            false);
     var settings =
         new BranchSettings("fixture", new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     UUID actor = UUID.randomUUID();
@@ -684,7 +787,7 @@ class PostgresqlLocalTurnStorageTest {
                   turnId,
                   actor,
                   new TurnIdentity.AgentSnapshot(
-                      UUID.randomUUID(), actor, "1", "local", settings, "{}"),
+                      UUID.randomUUID(), actor, "1", "local", settings, effectiveParameters),
                   new TurnIdentity.Placement(env.value(), "/fixture"),
                   "{\"spaceId\":\"" + UUID.randomUUID() + "\"}",
                   root);

@@ -7,6 +7,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -733,6 +734,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     }
 
     StartPreparation startPreparation(LocalTurnPlan plan) {
+      if (plan.compact()) {
+        return new StartPreparation(execution(), plan, null, "", List.of());
+      }
       var cut = identity().acceptedHeadEntryId();
       if (tx.entries().find(cut).orElseThrow().payload() instanceof RootPayload) {
         return new StartPreparation(execution(), plan, null, "", List.of());
@@ -781,9 +785,12 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       }
     }
 
+    TurnStartPayload start() {
+      return (TurnStartPayload) tx.entries().find(turn.startEntryId()).orElseThrow().payload();
+    }
+
     TurnIdentity identity() {
-      return ((TurnStartPayload) tx.entries().find(turn.startEntryId()).orElseThrow().payload())
-          .identity();
+      return start().identity();
     }
 
     ThreadCommand steerCommand() {
@@ -839,7 +846,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           || !current.openTurnStartEntry().id().equals(turn.startEntryId())) {
         throw new IllegalStateException("Local turn no longer owns the open history boundary");
       }
-      var result = LocalTurnProjection.terminal(data.path("projection").asString(null), json, gap);
+      var start = (TurnStartPayload) current.openTurnStartEntry().payload();
+      var result =
+          LocalTurnProjection.terminal(
+              data.path("projection").asString(null),
+              json,
+              gap,
+              start.reason() == TurnStartReason.COMPACTION);
       var commit = DriverCommits.of(tx, LocalAgentDriver.ID, thread.id());
       UUID head = thread.headEntryId();
       for (var payload : result.beforeEnd()) {
@@ -877,12 +890,20 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           && "SUCCEEDED".equals(ended.terminalStatus())
           && fact.abandonedAt() == null
           && evidence == ExecutionExitState.REMOTE_ACKNOWLEDGED) {
-        TurnIdentity identity =
-            ((TurnStartPayload) tx.entries().find(turn.startEntryId()).orElseThrow().payload())
-                .identity();
-        local.bind(
-            LocalAgentDriver.binding(
-                thread, identity, ended.endEntryId(), ended.nativeSessionId()));
+        var start = start();
+        var identity = start.identity();
+        if (start.reason() == TurnStartReason.COMPACTION) {
+          // Compact never sends a reminder; retain the previous injection hash.
+          local
+              .binding(thread.id())
+              .filter(binding -> binding.head().equals(identity.acceptedHeadEntryId()))
+              .filter(binding -> binding.nativeSessionId().equals(ended.nativeSessionId()))
+              .ifPresent(binding -> local.bind(binding.advanceHead(ended.endEntryId())));
+        } else {
+          local.bind(
+              LocalAgentDriver.binding(
+                  thread, identity, ended.endEntryId(), ended.nativeSessionId()));
+        }
       }
       ExecutionExitLedger.advanceAfterConfirmation(tx, thread.id(), confirmation);
       if (!stopped()) {

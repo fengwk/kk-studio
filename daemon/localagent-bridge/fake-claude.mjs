@@ -49,6 +49,8 @@ function assertNativeFile(label, filename, path, expected, managedResource) {
 }
 
 if (process.argv[2] === '--version') {
+  const probes = process.env.KK_FIXTURE_CLAUDE_PROBES;
+  if (probes) appendFileSync(probes, 'probe\n');
   console.log('2.1.330 (Claude Code)');
 } else {
   const args = process.argv.slice(2);
@@ -88,8 +90,18 @@ if (process.argv[2] === '--version') {
       send({ type: 'control_response', response: {
         subtype: 'success', request_id: message.request_id, response: replies[message.request.subtype],
       } });
-    } else if (message.type === 'user' && process.env.KK_EXECUTION_HANDLE === 'compact-handle') {
+    } else if (
+      message.type === 'user' &&
+      (message.message.content[0].text === '/compact' || process.env.KK_EXECUTION_HANDLE === 'compact-handle')
+    ) {
+      assert(resume, 'native compaction must resume the existing session');
       assert.deepEqual(message.message.content, [{ type: 'text', text: '/compact' }]);
+      if (production) {
+        appendFileSync(
+          'fixture-native-compactions',
+          `${JSON.stringify({ sessionId, resume, input: message.message.content })}\n`,
+        );
+      }
       assert(message.uuid);
       send({ type: 'command_lifecycle', command_uuid: message.uuid, state: 'started' });
       send({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } });

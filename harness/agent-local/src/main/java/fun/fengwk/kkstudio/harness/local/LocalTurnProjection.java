@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -247,7 +248,8 @@ public final class LocalTurnProjection {
   }
 
   /** Maps a terminal A1 event and accumulated projection to Entries preceding TURN_END. */
-  public static Result terminal(String projectionJson, String terminalJson, boolean historyGap) {
+  public static Result terminal(
+      String projectionJson, String terminalJson, boolean historyGap, boolean compact) {
     ObjectNode projection = parseProjection(projectionJson);
     JsonNode terminal = parseObject(terminalJson, "terminalJson");
     String terminalType = text(terminal, "type");
@@ -258,7 +260,21 @@ public final class LocalTurnProjection {
     if (historyGap) {
       return failed("HISTORY_GAP", "Local turn event history is incomplete.", text);
     }
-    if ("turn_ended".equals(terminalType) && "completed".equals(kind)) {
+    if (compact && "compact_ended".equals(terminalType)) {
+      return switch (kind) {
+        case "completed" -> new Result(
+            "SUCCEEDED",
+            List.of(
+                new NativeCompactionPayload("manual", null, null, null, null, null, null, null)),
+            TurnEndOutcome.COMPLETED,
+            null);
+        case "aborted" -> new Result(
+            "CANCELLED", List.of(), TurnEndOutcome.CANCELLED, TurnEndReason.CANCELLED);
+        default -> failed(
+            "LOCAL_COMPACTION_FAILED", "Local compaction ended with outcome: " + kind, "");
+      };
+    }
+    if (!compact && "turn_ended".equals(terminalType) && "completed".equals(kind)) {
       List<AgentMessageContent> contents = new ArrayList<>();
       String thinking = text(projection, "thinking");
       if (!thinking.isEmpty()) {
@@ -275,7 +291,7 @@ public final class LocalTurnProjection {
               nativeCalls(projection));
       return new Result("SUCCEEDED", List.of(assistant), TurnEndOutcome.COMPLETED, null);
     }
-    if ("turn_ended".equals(terminalType) && "aborted".equals(kind)) {
+    if (!compact && "turn_ended".equals(terminalType) && "aborted".equals(kind)) {
       if (!text.isEmpty()) {
         return new Result(
             "CANCELLED",

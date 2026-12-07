@@ -18,7 +18,7 @@ class LocalNativeBindingTest {
     assertTrue(LocalAgentDriver.matches(previous, binding(-1, "context-a")));
     // Context changes require reinjection, not a new native session.
     assertTrue(LocalAgentDriver.matches(previous, binding(-1, "context-b")));
-    for (int dimension = 0; dimension < 8; dimension++) {
+    for (int dimension = 0; dimension < 9; dimension++) {
       assertFalse(LocalAgentDriver.matches(previous, binding(dimension, "context-a")));
     }
   }
@@ -26,7 +26,7 @@ class LocalNativeBindingTest {
   private static Binding binding(int changedDimension, String contextHash) {
     return new Binding(
         id(changedDimension == 0 ? 2 : 1),
-        id(10),
+        id(changedDimension == 8 ? 11 : 10),
         id(changedDimension == 1 ? 2 : 1),
         id(changedDimension == 2 ? 2 : 1),
         id(changedDimension == 3 ? 2 : 1),

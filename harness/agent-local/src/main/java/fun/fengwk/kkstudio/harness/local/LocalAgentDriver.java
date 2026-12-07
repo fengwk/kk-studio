@@ -5,9 +5,12 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
+import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
@@ -22,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -71,7 +75,7 @@ public final class LocalAgentDriver implements AgentDriver {
 
   @Override
   public DriverCapabilities capabilities() {
-    return new DriverCapabilities(true, ManualCompaction.UNSUPPORTED);
+    return new DriverCapabilities(true, ManualCompaction.IDLE_NATIVE);
   }
 
   @Override
@@ -82,6 +86,47 @@ public final class LocalAgentDriver implements AgentDriver {
   @Override
   public void validateSettings(String settingsJson) {
     settings(settingsJson);
+  }
+
+  @Override
+  public ManualCompactionAvailability nativeCompactionAvailability(
+      CompactThreadCommand.Idle target, ThreadState thread, EntryPath path, DriverStorage storage) {
+    for (Entry entry : path.entries().reversed()) {
+      if (!(entry.payload() instanceof TurnStartPayload start)) {
+        continue;
+      }
+      if (!thread.id().equals(start.ownerThreadId())) {
+        return ManualCompactionAvailability.disabled(DisabledReason.OWNERSHIP_BARRIER);
+      }
+      if (start.reason() != TurnStartReason.INPUT
+          && start.reason() != TurnStartReason.CONTINUATION) {
+        continue;
+      }
+      var prior = start.identity();
+      if (prior == null || !ID.equals(prior.agent().driverId())) {
+        break;
+      }
+      if (!hasRuntimeVersion(prior)) {
+        continue;
+      }
+      if (!LocalRuntimeEvidence.from(prior.agent()).compact(null)) {
+        return ManualCompactionAvailability.disabled(DisabledReason.EXECUTION_UNSUPPORTED);
+      }
+      if (prior.placement() != null
+          && prior.placement().equals(target.placement())
+          && prior.actorId().equals(target.actorId())
+          && prior.agent().agentId().equals(target.agent().agentId())
+          && prior.agent().ownerId().equals(target.agent().ownerId())
+          && prior.agent().version().equals(target.agent().version())
+          && prior.agent().settings().execution().equals(target.agent().settings().execution())
+          && canResume(
+              storage.privateStorage(LocalTurnStore.class).binding(thread.id()).orElse(null),
+              binding(thread, prior, thread.headEntryId(), null))) {
+        return ManualCompactionAvailability.enabled();
+      }
+      break;
+    }
+    return ManualCompactionAvailability.disabled(DisabledReason.NO_RESOLVED_CONTEXT);
   }
 
   @Override
@@ -105,7 +150,8 @@ public final class LocalAgentDriver implements AgentDriver {
 
   private static TurnResolution plan(ThreadState thread, EntryPath path, Binding previous) {
     var anchor = path.openTurnStart().orElseThrow();
-    var identity = ((TurnStartPayload) anchor.payload()).identity();
+    var start = (TurnStartPayload) anchor.payload();
+    var identity = start.identity();
     if (identity == null
         || !ID.equals(identity.agent().driverId())
         || identity.placement() == null
@@ -113,6 +159,29 @@ public final class LocalAgentDriver implements AgentDriver {
       return rejected("A Local turn requires a frozen Agent and Environment placement.");
     }
     var settings = settings(identity.agent().settings().execution().settingsJson());
+    if (start.reason() == TurnStartReason.COMPACTION) {
+      if (!hasRuntimeVersion(identity)
+          || !LocalRuntimeEvidence.from(identity.agent()).compact(null)
+          || !canResume(
+              previous, binding(thread, identity, identity.acceptedHeadEntryId(), null))) {
+        return rejected("Local compaction requires a supported, reusable native session.");
+      }
+      var placement = identity.placement();
+      var plan =
+          new LocalTurnPlan(
+              settings.runtime(),
+              settings.model(),
+              settings.effort(),
+              settings.nativeAgent(),
+              settings.launchArgs(),
+              placement.cwd(),
+              previous.nativeSessionId(),
+              "",
+              "",
+              List.of(),
+              true);
+      return new Accepted(thread.sessionId(), identity.turnId(), placement.environmentId(), plan);
+    }
     List<LocalTurnPlan.Input> inputs = new ArrayList<>();
     boolean hasUsableInput = false;
     boolean inTurn = false;
@@ -144,7 +213,7 @@ public final class LocalAgentDriver implements AgentDriver {
       return rejected("The Local turn has no frozen system reminder.");
     }
     var next = binding(thread, identity, identity.acceptedHeadEntryId(), null);
-    boolean reuse = previous != null && hasRuntimeVersion(identity) && matches(previous, next);
+    boolean reuse = hasRuntimeVersion(identity) && canResume(previous, next);
     String nativeSessionId = reuse ? previous.nativeSessionId() : null;
     String freshSessionContext = reuse ? reminder : null;
     String injectedContext =
@@ -160,15 +229,24 @@ public final class LocalAgentDriver implements AgentDriver {
             nativeSessionId,
             injectedContext,
             freshSessionContext,
-            inputs);
+            inputs,
+            false);
     if (inputAndContextSize(plan) > 256 * 1024) {
       return rejected("The frozen Local turn exceeds the Daemon request limit.");
     }
     return new Accepted(thread.sessionId(), identity.turnId(), placement.environmentId(), plan);
   }
 
+  private static boolean canResume(Binding previous, Binding next) {
+    return previous != null
+        && previous.nativeSessionId() != null
+        && !previous.nativeSessionId().isBlank()
+        && matches(previous, next);
+  }
+
   static boolean matches(Binding previous, Binding next) {
     return previous.threadId().equals(next.threadId())
+        && previous.sessionId().equals(next.sessionId())
         && previous.actorId().equals(next.actorId())
         && previous.agentId().equals(next.agentId())
         && previous.environmentId().equals(next.environmentId())

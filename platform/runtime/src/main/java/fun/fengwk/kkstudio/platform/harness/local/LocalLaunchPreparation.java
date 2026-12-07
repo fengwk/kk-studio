@@ -40,6 +40,10 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
       UUID cut,
       String summary,
       List<LocalTurnPlan.Input> history) {
+    if (plan.compact()) {
+      return new Prepared<>(
+          new PreparedPlan(plan, new Input("", List.of()), null, List.of()), List.of());
+    }
     var user = input(execution, plan.inputs());
     if (cut == null) {
       return new Prepared<>(new PreparedPlan(plan, user.value(), null, List.of()), user.sources());
@@ -102,7 +106,8 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
         plan.nativeSessionId(),
         injected,
         fresh,
-        plan.inputs());
+        plan.inputs(),
+        plan.compact());
   }
 
   private static String append(String base, String handoff) {
