@@ -189,11 +189,16 @@ public final class MuxSession implements AutoCloseable {
   }
 
   public synchronized void rejectAuthentication() throws IOException {
+    rejectAuthentication(UNAUTHORIZED);
+  }
+
+  /** Reject protected authentication with the supplied wire error code. */
+  public synchronized void rejectAuthentication(int code) throws IOException {
     checkRunning();
     if (authRequest == null || authAck != null || phase != Phase.AUTHENTICATING) {
       throw new IllegalStateException("No pending AUTH request");
     }
-    fail(new MuxException(UNAUTHORIZED, "Authentication rejected"));
+    fail(new MuxException(code, "Authentication rejected"));
   }
 
   /** Wait for the profile to permit opening streams, returning a copy of any AUTH_ACK payload. */

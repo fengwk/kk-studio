@@ -227,6 +227,16 @@ func TestFrameGoldenInvalidRecords(t *testing.T) {
 	}
 }
 
+func TestUnavailableErrorCodeDecodesFromGoAway(t *testing.T) {
+	if Unavailable != 11 {
+		t.Fatalf("Unavailable = %d, want wire code 11", Unavailable)
+	}
+	decoded := decodeError([]byte{0, 0, 0, 11, 'r', 'e', 't', 'r', 'y'})
+	if decoded.Code != Unavailable || decoded.Reason != "retry" {
+		t.Fatalf("decodeError() = %#v, want UNAVAILABLE with retry reason", decoded)
+	}
+}
+
 func TestRecordReadAndPack(t *testing.T) {
 	body := []byte{1, 2, 3}
 	packed, err := packRecord(body)

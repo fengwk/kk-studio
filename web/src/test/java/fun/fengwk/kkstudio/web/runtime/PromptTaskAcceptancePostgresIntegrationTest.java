@@ -30,7 +30,6 @@ import fun.fengwk.kkstudio.canvas.infra.function.fake.FakeCanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceRevocations;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
@@ -56,8 +55,10 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
@@ -118,7 +119,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   @Autowired private PluginPromptTaskService promptTasks;
   @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceRevocations revocations;
+  @Autowired private StudioAccountService accounts;
+  @Autowired private AgentService agents;
   @Autowired private ChatSpaceCanvases chatSpaceCanvases;
   @Autowired private PostgresqlCanvasStore canvasStore;
   @Autowired private PluginCanvasFunctionCatalogSource canvasCatalog;
@@ -134,6 +136,10 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   private UUID actorUserId;
   private UUID configuredAgentId;
   private UUID undeclaredAgentId;
+  private UUID canvasId;
+  private UUID nodeId;
+  private UUID requestId;
+  private CanvasFunctionVersion canvasFunctionVersion;
   private PluginPromptTaskOrigin origin;
 
   @BeforeEach
@@ -157,7 +163,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         configuredAgentId);
 
     UUID spaceId = chatSpaces.create(actorUserId, "Prompt task origin").id();
-    UUID canvasId =
+    canvasId =
         chatSpaceCanvases
             .create(
                 actorUserId,
@@ -165,8 +171,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                 UUID.randomUUID(),
                 new ChatSpaceCanvases.CreateRequest(null, "Prompt task origin", 0))
             .canvasId();
-    UUID nodeId = UUID.randomUUID();
-    UUID requestId = UUID.randomUUID();
+    nodeId = UUID.randomUUID();
+    requestId = UUID.randomUUID();
     canvasStore.addNode(
         new NodeRecord(
             nodeId,
@@ -176,14 +182,16 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             null,
             new CanvasFunction(CANVAS_FUNCTION, CanvasJson.parseObject("{\"prompt\":\"test\"}"))));
 
-    CanvasFunctionVersion version;
     try (PluginCanvasFunctionCatalogSource.Lease lease = canvasCatalog.acquire(actorUserId)) {
       var definition = lease.catalog().find(CANVAS_FUNCTION).orElseThrow().function();
-      version = new CanvasFunctionVersion(CanvasFunctionCatalog.definitionFingerprint(definition));
+      canvasFunctionVersion =
+          new CanvasFunctionVersion(CanvasFunctionCatalog.definitionFingerprint(definition));
     }
     StudioPrincipal actor = new StudioPrincipal(actorUserId, "kkstudio", StudioRole.ADMIN);
     CanvasFunctionRun accepted =
-        canvasRuns.start(canvasId, nodeId, requestId.toString(), version, actor).run();
+        canvasRuns
+            .start(canvasId, nodeId, requestId.toString(), canvasFunctionVersion, actor)
+            .run();
     assertEquals(CanvasFunctionRunStatus.READY, accepted.status());
     assertEquals(actorUserId, accepted.actorUserId());
     assertEquals(1, count("canvas_function_run", "node_id", nodeId));
@@ -319,32 +327,151 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             configuredAgentId,
             SYSTEM_TEXT,
             List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
+    accounts.create("prompt-revocation-backup-admin", "test-password-123", StudioRole.ADMIN);
     var transaction = new TransactionTemplate(transactionManager);
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
         runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(1, threadWorkCount(taskId));
 
     transaction.executeWithoutResult(
         status -> {
-          revocations.disableAccount(actorUserId, () -> {});
+          accounts.update(actorUserId, null, null, null, false);
           assertEquals(
               ThreadExecutionControl.STOPPED,
               runtime.getThreadSnapshot(taskId).thread().executionControl());
+          assertEquals(0, threadWorkCount(taskId));
           status.setRollbackOnly();
         });
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
         runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from studio_user where id = ? and disabled_at is null",
+            Integer.class,
+            actorUserId));
+    assertEquals(1, threadWorkCount(taskId));
 
-    transaction.executeWithoutResult(status -> revocations.disableAccount(actorUserId, () -> {}));
+    accounts.update(actorUserId, null, null, null, false);
     assertEquals(
         ThreadExecutionControl.STOPPED,
         runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(0, threadWorkCount(taskId));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from studio_user where id = ? and disabled_at is not null",
+            Integer.class,
+            actorUserId));
     promptTasks.stop(origin, taskId);
     assertEquals(
         1,
         count(
             "harness_thread_join", "invocation_id", PluginPromptTaskService.invocationId(taskId)));
+  }
+
+  @Test
+  void archivingConfiguredPromptAgentStopsItsQueuedTaskAndExactCanvasRunTransactionally() {
+    UUID taskId =
+        promptTasks.submit(
+            origin,
+            configuredAgentId,
+            SYSTEM_TEXT,
+            List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
+
+    UUID unrelatedNodeId = UUID.randomUUID();
+    UUID unrelatedRequestId = UUID.randomUUID();
+    canvasStore.addNode(
+        new NodeRecord(
+            unrelatedNodeId,
+            canvasId,
+            "Unrelated image",
+            new CanvasTransform(200, 0, 100, 100),
+            null,
+            new CanvasFunction(CANVAS_FUNCTION, CanvasJson.parseObject("{\"prompt\":\"other\"}"))));
+    CanvasFunctionRun unrelatedRun =
+        canvasRuns
+            .start(
+                canvasId,
+                unrelatedNodeId,
+                unrelatedRequestId.toString(),
+                canvasFunctionVersion,
+                new StudioPrincipal(actorUserId, "kkstudio", StudioRole.ADMIN))
+            .run();
+    assertEquals(CanvasFunctionRunStatus.READY, unrelatedRun.status());
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(nodeId));
+    assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(unrelatedNodeId));
+
+    long agentVersion =
+        jdbc.queryForObject(
+            "select version from agent where id = ?", Long.class, configuredAgentId);
+    var transaction = new TransactionTemplate(transactionManager);
+    transaction.executeWithoutResult(
+        status -> {
+          agents.archiveAgent(actorUserId, AGENT, agentVersion);
+          assertEquals(
+              ThreadExecutionControl.STOPPED,
+              runtime.getThreadSnapshot(taskId).thread().executionControl());
+          assertEquals(0, threadWorkCount(taskId));
+          assertEquals(
+              1,
+              jdbc.queryForObject(
+                  "select count(*) from harness_thread_command"
+                      + " where thread_id = ? and cancelled_at is not null",
+                  Integer.class,
+                  taskId));
+          assertEquals(CanvasFunctionRunStatus.FAILED, canvasRunStatus(nodeId));
+          assertEquals(0, canvasRunWorkCount(nodeId));
+          assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(unrelatedNodeId));
+          assertEquals(1, canvasRunWorkCount(unrelatedNodeId));
+          status.setRollbackOnly();
+        });
+
+    // Stop intent, cancelled command and archive all share the archive transaction and roll back
+    // together.
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(1, threadWorkCount(taskId));
+    assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(nodeId));
+    assertEquals(1, canvasRunWorkCount(nodeId));
+    assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(unrelatedNodeId));
+    assertEquals(1, canvasRunWorkCount(unrelatedNodeId));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from agent where id = ? and archived_at is not null",
+            Integer.class,
+            configuredAgentId));
+
+    agents.archiveAgent(actorUserId, AGENT, agentVersion);
+
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(0, threadWorkCount(taskId));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from harness_thread_command"
+                + " where thread_id = ? and cancelled_at is not null",
+            Integer.class,
+            taskId));
+    assertEquals(CanvasFunctionRunStatus.FAILED, canvasRunStatus(nodeId));
+    assertEquals(0, canvasRunWorkCount(nodeId));
+    assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(unrelatedNodeId));
+    assertEquals(1, canvasRunWorkCount(unrelatedNodeId));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from agent where id = ? and archived_at is not null",
+            Integer.class,
+            configuredAgentId));
   }
 
   @Test
@@ -547,6 +674,26 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
   private int countAll(String table) {
     return jdbc.queryForObject("select count(*) from " + table, Integer.class);
+  }
+
+  private CanvasFunctionRunStatus canvasRunStatus(UUID nodeId) {
+    return CanvasFunctionRunStatus.valueOf(
+        jdbc.queryForObject(
+            "select status from canvas_function_run where node_id = ?", String.class, nodeId));
+  }
+
+  private int threadWorkCount(UUID threadId) {
+    return jdbc.queryForObject(
+        "select count(*) from durable_work where target_type = 'THREAD' and target_id = ?",
+        Integer.class,
+        threadId);
+  }
+
+  private int canvasRunWorkCount(UUID nodeId) {
+    return jdbc.queryForObject(
+        "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+        Integer.class,
+        nodeId);
   }
 
   @TestConfiguration(proxyBeanMethods = false)

@@ -16,9 +16,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -44,6 +46,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRevocation;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.server.DatabaseEnvironmentConfigSource;
@@ -62,6 +65,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** 验证基于 PostgreSQL 的多节点 Environment 路由租约、原子认领、状态围栏。 */
 class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
@@ -108,6 +112,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
       };
 
   private JdbcTemplate jdbcTemplate;
+  private TransactionTemplate transactionTemplate;
+  private JdbcClient jdbcClient;
   private UUID node1;
   private UUID node2;
   private EnvironmentRegistry registryNode1;
@@ -127,8 +133,9 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         new SingleConnectionDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
     this.jdbcTemplate = new JdbcTemplate(ds);
-    JdbcClient jdbcClient = JdbcClient.create(ds);
+    this.jdbcClient = JdbcClient.create(ds);
     DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(ds);
+    this.transactionTemplate = new TransactionTemplate(transactionManager);
     EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(mock(NotificationBus.class));
 
     jdbcTemplate.update(
@@ -150,9 +157,21 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     this.node2 = UUID.randomUUID();
 
     this.registryNode1 =
-        new EnvironmentRegistry(jdbcClient, node1, Clock.systemUTC(), transactionManager, notifier);
+        new EnvironmentRegistry(
+            jdbcClient,
+            node1,
+            Clock.systemUTC(),
+            transactionManager,
+            notifier,
+            new StudioUserLock(jdbcClient));
     this.registryNode2 =
-        new EnvironmentRegistry(jdbcClient, node2, Clock.systemUTC(), transactionManager, notifier);
+        new EnvironmentRegistry(
+            jdbcClient,
+            node2,
+            Clock.systemUTC(),
+            transactionManager,
+            notifier,
+            new StudioUserLock(jdbcClient));
 
     SystemSettingsSnapshot snapshot = new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT);
     EnvironmentSessionListener sessionListener = env -> {};
@@ -273,9 +292,86 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   }
 
   @Test
+  void disabledOwnerFencesExistingRouteAndAllowsSameTokenAfterReenable() {
+    AtomicBoolean oldTransportClosed = new AtomicBoolean();
+    DaemonAdmission.Admitted admitted =
+        assertInstanceOf(
+            DaemonAdmission.Admitted.class,
+            serverNode1.admit(
+                registration(registryNode1, REGISTRATION_TOKEN),
+                () -> oldTransportClosed.set(true)));
+    EnvironmentConnection beforeDisable = registryNode1.find(DEV).orElseThrow();
+    UUID oldLeaseToken = beforeDisable.leaseToken();
+    UUID routeGeneration = registryNode1.routeGeneration(DEV).orElseThrow();
+
+    EnvironmentOwnerRevocation ownerRevocation =
+        new EnvironmentOwnerRevocation(jdbcClient, mock(NotificationBus.class));
+    transactionTemplate.execute(
+        status -> {
+          jdbcClient
+              .sql("update studio_user set disabled_at = current_timestamp where id = :ownerId")
+              .param("ownerId", OWNER_ID)
+              .update();
+          ownerRevocation.disable(OWNER_ID);
+          return null;
+        });
+
+    EnvironmentConnection fenced = registryNode1.find(DEV).orElseThrow();
+    assertNotEquals(oldLeaseToken, fenced.leaseToken());
+    assertEquals(routeGeneration, registryNode1.routeGeneration(DEV).orElseThrow());
+    assertFalse(registryNode1.heartbeat(DEV, oldLeaseToken, LEASE_DURATION));
+    assertInstanceOf(
+        LeaseBindResult.RetryLater.class,
+        tryAcquire(registryNode1, DEV, REGISTRATION_TOKEN, LEASE_DURATION));
+    assertInstanceOf(
+        LeaseBindResult.Rejected.class,
+        tryAcquire(registryNode1, DEV, "wrong-token", LEASE_DURATION));
+    serverNode1.revokeInvalidRoutes(List.of(DEV));
+    assertTrue(oldTransportClosed.get());
+
+    jdbcTemplate.update("update studio_user set disabled_at = null where id = ?", OWNER_ID);
+    AtomicBoolean newTransportClosed = new AtomicBoolean();
+    DaemonAdmission.Admitted reenabledAdmission =
+        assertInstanceOf(
+            DaemonAdmission.Admitted.class,
+            serverNode1.admit(
+                registration(registryNode1, REGISTRATION_TOKEN),
+                () -> newTransportClosed.set(true)));
+    serverNode1.revokeInvalidRoutes(List.of(DEV));
+    assertFalse(newTransportClosed.get());
+
+    FakeControlChannel control = new FakeControlChannel("reenabled");
+    DaemonSession session = serverNode1.open(reenabledAdmission, control, null);
+    session.receive(readyEnvelope(DEV));
+    transactionTemplate.execute(
+        status -> {
+          jdbcClient
+              .sql("update studio_user set disabled_at = current_timestamp where id = :ownerId")
+              .param("ownerId", OWNER_ID)
+              .update();
+          ownerRevocation.disable(OWNER_ID);
+          return null;
+        });
+    serverNode1.revokeInvalidRoutes(List.of(DEV));
+    assertTrue(control.closed);
+    assertNotNull(admitted.routeGeneration());
+  }
+
+  @Test
   void invalidRegistrationTokenFailsTerminal() {
+    jdbcTemplate.update(
+        "update environment set registration_token_hash = null where id = ?", DEV.value());
+    assertInstanceOf(
+        DaemonAdmission.Rejected.class, admit(serverNode1, registryNode1, REGISTRATION_TOKEN));
+    assertTrue(registryNode1.find(DEV).isEmpty());
+
+    jdbcTemplate.update(
+        "update environment set registration_token_hash = encode(sha256(convert_to(?, 'UTF8')), 'hex') where id = ?",
+        REGISTRATION_TOKEN,
+        DEV.value());
     DaemonAdmission admission = admit(serverNode1, registryNode1, "wrong-token");
     assertInstanceOf(DaemonAdmission.Rejected.class, admission);
+    assertTrue(registryNode1.find(DEV).isEmpty());
   }
 
   @Test

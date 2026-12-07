@@ -48,6 +48,7 @@ public final class CanvasFunctionRunStateCodec {
   private static final Set<String> PLAN_FIELDS =
       Set.of(
           "canvasId",
+          "spaceId",
           "nodeId",
           "nodeName",
           "requestId",
@@ -100,6 +101,7 @@ public final class CanvasFunctionRunStateCodec {
     ObjectNode root = MAPPER.createObjectNode();
     ObjectNode plan = root.putObject("plan");
     plan.put("canvasId", run.canvasId().toString());
+    plan.put("spaceId", run.spaceId().toString());
     plan.put("nodeId", run.nodeId().toString());
     plan.put("nodeName", run.nodeName());
     plan.put("requestId", run.requestId().toString());
@@ -182,6 +184,7 @@ public final class CanvasFunctionRunStateCodec {
               adapterStateNode, new TypeReference<LinkedHashMap<String, Object>>() {});
       return new CanvasFunctionFrozenRun(
           uuid(plan, "canvasId"),
+          uuid(plan, "spaceId"),
           uuid(plan, "nodeId"),
           text(plan, "nodeName"),
           uuid(plan, "requestId"),
@@ -219,6 +222,7 @@ public final class CanvasFunctionRunStateCodec {
     validateStage(stage);
     return new CanvasFunctionFrozenRun(
         run.canvasId(),
+        run.spaceId(),
         run.nodeId(),
         run.nodeName(),
         run.requestId(),

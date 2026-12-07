@@ -151,7 +151,7 @@ Adapter 两阶段执行：`submit` 提交外部异步任务并返回初始状态
 
 管理面不需要解释 Canvas 类型：平台把「快照 + 已配置插件」交给注册为 `PluginFunctionNamesProjection` 的投影，Canvas 从已冻结视图按 adapter 归属返回函数名，因此插件详情里的 `canvasFunctionNames` 来自该用户已租用的目录视图。
 
-`GET /api/canvas/functions` 与 Function Run 启动使用已认证用户的插件目录。接受事务先锁定账号、成员资格与 Canvas 放置，再把发起用户写入 `canvas_function_run.actor_user_id`，并在冻结计划中记录插件 ID、配置修订及普通配置指纹，不保存凭据。后台执行和恢复按持久化的 `(actor_user_id, plugin_id)` 租用插件；取消钩子使用同一绑定。内置函数也需要 Actor，仅不需要插件实例。
+`GET /api/canvas/functions` 与 Function Run 启动使用已认证用户的插件目录。接受事务先锁定账号、成员资格与 Canvas 放置，再把发起用户写入 `canvas_function_run.actor_user_id`，并在冻结计划中记录该放置的 `spaceId`、插件 ID、配置修订及普通配置指纹，不保存凭据。后台执行和恢复按持久化的 `(actor_user_id, plugin_id)` 租用插件；取消钩子使用同一绑定。内置函数也需要 Actor，仅不需要插件实例。
 
 ## Function Run
 
@@ -177,6 +177,12 @@ Canvas 负责 Run 的状态、调度、资源保护与人工决议；能力契�
 ```
 
 客户端必须回传它从目录读到的定义指纹；函数被移除或同名函数换了定义只会得到 conflict，既不自动重试，也不退回当前同名定义。目录租用保持到事务 `afterCompletion`。冻结计划保存完整函数定义与本次 Run 的输入；源节点后续的资源变更不会影响已冻结的输入。
+
+### 授权撤销
+
+Run 的直接撤销依赖是接受时冻结的 Actor 与 `spaceId` 对应的成员资格，而不是当前目录放置或画布中配置的可选 Agent、Environment。平台对仍活跃的已接受插件提示任务另做精确关联：提示任务冻结 `(nodeId, requestId)`；只有该任务的授权依赖命中撤销事件时，才将其对应的同一请求 Run 纳入撤销。换过 request 的 Run、已完成提示的历史和没有已接受提示任务的 Run 不会因该关联命中。
+
+Revocation 事务批量锁定候选 document、node 与 Run，复核当前仍为 READY/RUNNING/UNKNOWN 且 `requestId` 精确相等，并在写入提示任务派生的 Stop 意图前重新读取活跃提示依赖；随后与 Harness 根停止一起提交。尚未开始外部提交的 Run 可按既有撤销路径失败并释放资源；提交已开始或状态结果不明的 Run 保持既有 `UNKNOWN` 核查语义及所需 pin，不代表外部任务已确认退出，也不改变 UNKNOWN 的收敛规则。
 
 ### 领取、执行与终态
 

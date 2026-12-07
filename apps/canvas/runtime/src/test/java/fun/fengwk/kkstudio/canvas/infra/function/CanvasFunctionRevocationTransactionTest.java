@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -170,24 +171,44 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
         new PluginPromptTaskOrigin(pendingNodeId, pending.requestId());
     PluginPromptTaskOrigin submittedOrigin =
         new PluginPromptTaskOrigin(submittedNodeId, submitting.requestId());
+    assertEquals(
+        Set.of(
+            new CanvasFunctionRunTransactions.RunTarget(
+                canvasId, pendingNodeId, pending.requestId()),
+            new CanvasFunctionRunTransactions.RunTarget(
+                canvasId, submittedNodeId, submitting.requestId())),
+        Set.copyOf(
+            runtimeTransactions.findRevokedPromptRuns(List.of(pendingOrigin, submittedOrigin))));
 
     eligible.set(false);
     transactions.executeWithoutResult(
         status -> {
-          List<PluginPromptTaskOrigin> stopped =
-              runtimeTransactions.stopRevokedActorRuns(PRINCIPAL.userId(), List.of(canvasId));
-          assertEquals(Set.of(pendingOrigin, submittedOrigin), Set.copyOf(stopped));
+          List<CanvasFunctionRunTransactions.RunTarget> targets =
+              runtimeTransactions.findRevokedRuns(PRINCIPAL.userId(), canvasId);
+          List<CanvasFunctionRunTransactions.RunTarget> stopped =
+              runtimeTransactions.stopRevokedRuns(targets, Map.of(), Set::of);
+          assertEquals(
+              Set.of(
+                  new CanvasFunctionRunTransactions.RunTarget(
+                      canvasId, pendingNodeId, pending.requestId()),
+                  new CanvasFunctionRunTransactions.RunTarget(
+                      canvasId, submittedNodeId, submitting.requestId())),
+              Set.copyOf(stopped));
           assertEquals(2, stopped.size());
           assertEquals(beforeRevocation + 1, version(canvasId));
           assertTrue(hasCanvasWork(pendingNodeId));
           assertTrue(hasCanvasWork(submittedNodeId));
-          // UNKNOWN 仍提供原任务以便上层停止执行树，但不再写 Run 或版本。
+          // UNKNOWN remains a matching stop target without another Run or version write.
           assertEquals(
-              List.of(submittedOrigin),
-              runtimeTransactions.stopRevokedActorRuns(PRINCIPAL.userId(), List.of(canvasId)));
+              List.of(
+                  new CanvasFunctionRunTransactions.RunTarget(
+                      canvasId, submittedNodeId, submitting.requestId())),
+              runtimeTransactions.stopRevokedRuns(
+                  runtimeTransactions.findRevokedRuns(PRINCIPAL.userId(), canvasId),
+                  Map.of(),
+                  Set::of));
           assertEquals(beforeRevocation + 1, version(canvasId));
-          runtimeTransactions.deleteRevokedWork(
-              stopped.stream().map(PluginPromptTaskOrigin::nodeId).toList());
+          runtimeTransactions.deleteRevokedWork(stopped);
         });
 
     verifyNoInteractions(promptTasks);
@@ -256,7 +277,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
               if (!eligible.get()) {
                 throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
               }
-              return new ChatSpaceRelations.Placement(UUID.randomUUID(), null, null);
+              return new ChatSpaceRelations.Placement(invocation.getArgument(2), null, null);
             });
     return access;
   }

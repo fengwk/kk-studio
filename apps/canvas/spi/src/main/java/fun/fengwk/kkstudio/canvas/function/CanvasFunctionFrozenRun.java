@@ -14,15 +14,16 @@ import java.util.UUID;
 /**
  * Adapter 每次执行或恢复时读取的完整冻结计划与 checkpoint。
  *
- * <p>{@code binding} 是启动时冻结的完整函数定义；尚未提交的 Run 只在当前目录中同名函数定义未变时执行。{@code args} 是启动时按函数 schema
- * 校验并补齐默认值后的 canonical 输入，{@code manifest} 是启动时冻结的输入资源事实，两者在执行期间都不再随 节点配置变化。{@code outputs}
- * 是启动时冻结的有界输出计划：每个槽位已预分配 Resource ID、节点内位置、类型与资源名，adapter 只能物化计划内槽位。 {@code submitState} 是 Runtime
- * 持久化的外部提交事实：只有 {@link CanvasFunctionSubmitState#PENDING} 才允许发起外部提交， {@link
- * CanvasFunctionSubmitState#SUBMITTING} 表示提交意图已持久化但结果不明，{@link CanvasFunctionSubmitState#SUBMITTED}
- * 表示外部任务身份 已可查询，恢复时只能查询而不能重新提交。
+ * <p>{@code spaceId} 是启动时锁定的 Canvas 授权空间；{@code binding} 是启动时冻结的完整函数定义；尚未提交的 Run
+ * 只在当前目录中同名函数定义未变时执行。{@code args} 是启动时按函数 schema 校验并补齐默认值后的 canonical 输入，{@code manifest}
+ * 是启动时冻结的输入资源事实，两者在执行期间都不再随 节点配置变化。{@code outputs} 是启动时冻结的有界输出计划：每个槽位已预分配 Resource
+ * ID、节点内位置、类型与资源名，adapter 只能物化计划内槽位。 {@code submitState} 是 Runtime 持久化的外部提交事实：只有 {@link
+ * CanvasFunctionSubmitState#PENDING} 才允许发起外部提交， {@link CanvasFunctionSubmitState#SUBMITTING}
+ * 表示提交意图已持久化但结果不明，{@link CanvasFunctionSubmitState#SUBMITTED} 表示外部任务身份 已可查询，恢复时只能查询而不能重新提交。
  */
 public record CanvasFunctionFrozenRun(
     UUID canvasId,
+    UUID spaceId,
     UUID nodeId,
     String nodeName,
     UUID requestId,
@@ -36,6 +37,7 @@ public record CanvasFunctionFrozenRun(
 
   public CanvasFunctionFrozenRun {
     Objects.requireNonNull(canvasId, "canvasId");
+    Objects.requireNonNull(spaceId, "spaceId");
     Objects.requireNonNull(nodeId, "nodeId");
     CanvasFunctionFrozenSupport.requireText(nodeName, "nodeName");
     Objects.requireNonNull(requestId, "requestId");
@@ -67,6 +69,37 @@ public record CanvasFunctionFrozenRun(
     adapterState =
         Collections.unmodifiableMap(
             new LinkedHashMap<>(Objects.requireNonNull(adapterState, "adapterState")));
+  }
+
+  /**
+   * Source-compatible constructor for existing callers; production starts always provide the locked
+   * space.
+   */
+  public CanvasFunctionFrozenRun(
+      UUID canvasId,
+      UUID nodeId,
+      String nodeName,
+      UUID requestId,
+      CanvasFunctionBinding binding,
+      JsonObject args,
+      List<CanvasFunctionFrozenReference> manifest,
+      List<CanvasFunctionFrozenOutput> outputs,
+      CanvasFunctionSubmitState submitState,
+      String stage,
+      Map<String, Object> adapterState) {
+    this(
+        canvasId,
+        canvasId,
+        nodeId,
+        nodeName,
+        requestId,
+        binding,
+        args,
+        manifest,
+        outputs,
+        submitState,
+        stage,
+        adapterState);
   }
 
   /** 冻结绑定的完整函数定义便捷访问器；adapter 据此声明校验，不能改读当前目录。 */

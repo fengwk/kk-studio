@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginAccess;
 import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
@@ -21,20 +22,25 @@ public final class PluginPromptTaskOriginResolver {
   private final JdbcClient jdbc;
 
   private final StudioUserLock users;
+  private final ChatSpaceRelations spaces;
 
   private final ObjectProvider<PluginPromptTaskOriginAccess> canvasOrigins;
 
   public PluginPromptTaskOriginResolver(
       JdbcClient jdbc,
       StudioUserLock users,
+      ChatSpaceRelations spaces,
       ObjectProvider<PluginPromptTaskOriginAccess> canvasOrigins) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     this.users = users;
+    this.spaces = spaces;
     this.canvasOrigins = Objects.requireNonNull(canvasOrigins, "canvasOrigins");
   }
 
-  public void lockActor(UUID actor) {
-    if (!users.shareEnabled(actor)) {
+  public void lockMembership(PluginPromptTaskOriginBinding binding) {
+    UUID actor = binding.actorUserId();
+    if (!users.shareEnabled(actor)
+        || spaces.lockMembership(binding.spaceId(), actor, false).isEmpty()) {
       throw unavailableOrigin();
     }
   }

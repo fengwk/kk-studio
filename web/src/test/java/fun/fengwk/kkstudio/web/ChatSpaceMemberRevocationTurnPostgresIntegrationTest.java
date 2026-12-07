@@ -232,6 +232,30 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     }
   }
 
+  /**
+   * Keep the existing-session contract covered at the production boundary: an actual accepted turn
+   * opened by a different actor is stopped when its owner unshares the environment.
+   */
+  @Test
+  void unsharingEnvironmentStopsOpenSessionTurn() throws Exception {
+    Scenario scenario = createScenario();
+    ThreadState before = threadState(scenario.threadId());
+    UUID administratorId = WebAccountTestFixture.adminUserId(jdbc);
+
+    chatSpaceShares.unshare(
+        administratorId, scenario.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_environment where chat_space_id = ? and environment_id = ?",
+            Integer.class,
+            scenario.spaceId(),
+            ENVIRONMENT_ID));
+    ThreadState after = threadState(scenario.threadId());
+    assertRevocationStoppedTurn(before, after);
+  }
+
   private Scenario createScenario() throws Exception {
     String username = "thread-revoke-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, PASSWORD, StudioRole.USER);

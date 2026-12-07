@@ -191,6 +191,10 @@ class CanvasFunctionRunStateCodecTest {
     String unknownField = root.toString();
     assertThrows(IllegalArgumentException.class, () -> codec.decode(unknownField));
 
+    ObjectNode missingSpace = encodedRoot();
+    firstPlan(missingSpace).remove("spaceId");
+    assertThrows(IllegalArgumentException.class, () -> codec.decode(missingSpace.toString()));
+
     root = encodedRoot();
     ObjectNode definitionNode = (ObjectNode) firstPlan(root).get("definition");
     definitionNode.put("name", "");

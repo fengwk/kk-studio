@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -114,6 +115,51 @@ type rejectingConnectionFactory struct{ calls atomic.Int32 }
 func (f *rejectingConnectionFactory) Connect(context.Context, ControlObserver) (Connection, error) {
 	f.calls.Add(1)
 	return nil, ErrRegistrationRejected
+}
+
+// A registration-level UNAVAILABLE is temporary and reconnects after the configured backoff.
+func TestRuntimeRetriesUnavailableRegistration(t *testing.T) {
+	connection := newTestConnection()
+	queueHandshake(connection)
+	var attempts atomic.Int32
+	factory := reconnectFactoryFunc(func(context.Context, ControlObserver) (Connection, error) {
+		if attempts.Add(1) == 1 {
+			return nil, &mux.Error{Code: mux.Unavailable, Reason: "registration temporarily unavailable"}
+		}
+		return connection, nil
+	})
+	r, err := NewRuntime(RuntimeOptions{
+		EnvironmentID:         "env",
+		Connections:           factory,
+		InitialReconnectDelay: time.Millisecond,
+		MaxReconnectDelay:     10 * time.Millisecond,
+		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
+			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
+		for _, frame := range frames {
+			if frame.MessageType == protocol.MessageType_READY {
+				return true
+			}
+		}
+		return false
+	})
+	if got := attempts.Load(); got != 2 {
+		cancel()
+		t.Fatalf("connection attempts = %d, want unavailable rejection plus successful retry", got)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Retries a transient connection attempt and establishes the injected channel on the next attempt.

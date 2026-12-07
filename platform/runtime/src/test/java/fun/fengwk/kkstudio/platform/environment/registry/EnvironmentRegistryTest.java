@@ -19,6 +19,7 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -85,9 +86,21 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(ds);
     EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(mock(NotificationBus.class));
     this.registry1 =
-        new EnvironmentRegistry(jdbcClient, node1, Clock.systemUTC(), transactionManager, notifier);
+        new EnvironmentRegistry(
+            jdbcClient,
+            node1,
+            Clock.systemUTC(),
+            transactionManager,
+            notifier,
+            new StudioUserLock(jdbcClient));
     this.registry2 =
-        new EnvironmentRegistry(jdbcClient, node2, Clock.systemUTC(), transactionManager, notifier);
+        new EnvironmentRegistry(
+            jdbcClient,
+            node2,
+            Clock.systemUTC(),
+            transactionManager,
+            notifier,
+            new StudioUserLock(jdbcClient));
 
     jdbcTemplate.update(
         "insert into studio_user(id, username, password_hash, role) values (?, 'registry-owner', 'test', 'USER')",

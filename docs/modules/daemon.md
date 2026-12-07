@@ -44,6 +44,10 @@ Daemon 用官方 MCP Go SDK 按配置代次复用连接，不经过 Studio 调�
 
 控制流的单次接收超时只结束本次等待；正在读取的帧由下一次接收继续取得，不重置控制流或并行的 IDE 流。Daemon 定期发送心跳；连接中断后按退避策略重连。能力调用通过 invocation journal 去重，并在重连后响应 RECOVER，使已受理任务可以恢复对账而不重复执行副作用。取消、超时和关停都由运行时协调执行器收敛；子进程只有在受管范围结束得到确认后才报告退出。运行状态通过 READY、HEARTBEAT 和 RUNTIME_STATUS 上报。
 
+注册准入的永久凭据拒绝以 `GOAWAY(UNAUTHORIZED)` 表示，Daemon 将其作为 `ErrRegistrationRejected` 处理，不继续重试；尚未绑定、注册摘要为空或 token 不匹配的卡片属于此类。临时无法取得路由（包括路由仍被占用或 Environment 所有者已停用）以 `GOAWAY(UNAVAILABLE)`（Mux code 11）表示，注册连接没有获得新绑定，Daemon 保留卡片凭据并按现有有界退避重连；不把 `UNAUTHORIZED` 普遍改成可重试。
+
+Studio 停用 Environment 所有者时，事务内围栏该 owner 现有路由：旧 lease token 轮换、旧租约立即失效，注册 token 与 route generation 保留。提交后各 Studio 节点关闭属于旧 lease 的 pending 握手或打开连接；迟到通知不能关闭重新启用后建立的新代次。重新启用后 Daemon 可用原绑定与 token 重连，成功握手后恢复 READY。连接关闭和撤权只表示授权/路由失效，不是对远端执行或受管进程退出的确认；执行退出仍只按独立退出证据对账。
+
 ### 点对点中转
 
 READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实例、路由代次和公钥，再在流内响应端到端 Noise IK。首个加密 `AUTH` 必须提交 32 字节秘密，并与 Studio 给出的引用及握手对端公钥匹配；过期或已消费的许可会被拒绝。内层 `file` 流以优先级 2 打开。可信的上传 cwd、操作键与读取条目 ID 只从 Studio 外层连接接收；内层不能指定宿主路径或自行扩大操作范围。`ControlConnection.OpenRelay` 使用已签发的票据发起同样的内层连接。

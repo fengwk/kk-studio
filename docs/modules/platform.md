@@ -409,7 +409,9 @@ ChatSpace 在同一物理事务内通过 `createSession` 记录放置、创建 S
 
 ChatSpace 提供成员、共享和资源放置事实；平台的 ChatSpace 准入与 Harness 可见性查询据此校验访问。Harness 提供批量执行根与 Session 定位，不直接查询 ChatSpace 成员表。Thread 快照、执行树、压缩可用性、追帧、待办查询和请求预览检查根 Session 的 ChatSpace 放置及当前用户成员资格；回合接受在 ChatSpace 放置与成员授权锁内复核，不具备成员资格与目标不存在返回相同的 404。Environment 与 cwd 从放置关系解析并作为 turn placement 传入，不写入 `BranchSettings`。现有 Thread 的 Builtin 开轮先在短事务校验选择和授权，再在事务外调用 `agent.context`。成功后短事务重新校验授权、放置和配置快照，Harness 在执行根锁内复核 head 并接受冻结上下文；宿主不可用或超时则不接受。忙时追加和模型续作沿用已经冻结的身份。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 承接 Thread turns、快照、执行控制和 Session 附件访问，不提供 Session CRUD。
 
+撤权选取由 `HarnessRevocationQuery` 从排队命令、开放 `TURN_START` 的冻结身份和待核实的执行退出账本中批量发现根；候选 SQL 不是最终授权判断，锁内仍按同一组类型化冻结依赖复核。授权来源中的空间、OWNED/SHARED 资产所有者与共享边、委派链和 placement 均来自执行身份快照，不从当前目录放置或插件当前配置推断。取消共享只命中准确共享边，成员撤销还包含该空间级联删除的共享边，资产归档、所有者停用与准确委派边按各自失效键匹配。REMOTE 的目标 Environment 是独立依赖：目标资格失效只 fencing 对应 REMOTE 操作，不因此停止仍有资格的源回合。
 
+插件提示任务是 `PLUGIN_TASK` 执行根，其接受身份绑定真实 Canvas 操作的 Actor、空间、实际选定的自有 Agent 及精确 `(nodeId, requestId)`。提示准入持有成员资格锁并复核绑定；撤权发现该任务后只把仍活跃且请求键精确匹配的依赖提升到对应 Canvas Run。所有命中的 Harness 根通过一次批量 `stopRevokedTurns` 在撤权事务中停止，Canvas 的批量 Run Stop 意图也在该事务内复核后写入；这不是外部任务退出证明，Canvas `UNKNOWN` 收敛语义由 Canvas Runtime 既有流程处理。
 
 Runtime 在 Gateway 本地准入通过后，于自己的 lease 所有权短事务内持久 `READY -> RUNNING`，提交之后才执行 Provider / Tool 调用，不反查 owner 或产品事实，也不存在产品侧派发门禁。需要终止在途 Run 时由业务显式调用 Stop；工具权限、preflight / 审批 / YOLO 与 Gateway 容量准入仍在各自边界生效。
 
@@ -583,10 +585,14 @@ Environment 所有者通过 `POST /api/platform/environments/{id}/bind-codes` �
 `kk-cli daemon bind --studio <origin> --env <uuid>`，不接收或包含绑定码、配置与注册凭据。通过非回环 HTTP 地址请求指引时，指引提供可用的 localhost origin 提示；从另一台主机连接需通过 HTTPS 打开 Studio。
 
 `POST /api/daemon/bind` 在单一事务中校验并消费绑定码、写入新的注册令牌摘要；不使用 Cookie 认证，所有失败
-均返回 `401 {"code":"BIND_CODE_INVALID"}`。`POST /api/platform/environments/{id}/archive` 在事务中作废令牌与绑定码并
+均返回 `401 {"code":"BIND_CODE_INVALID"}`。新建但尚未绑定的 Environment 没有注册令牌摘要，其 Daemon 注册令牌（包括 NULL/空摘要情形）按永久无效凭据拒绝，不创建或占用路由。`POST /api/platform/environments/{id}/archive` 在事务中作废令牌与绑定码并
 删除共享关联。提交后，连接管理方按失效提示回读归档状态并断开连接；IDE、Harness 可订阅 NotificationBus 的
 `environment_archived`（payload 为裸 Environment UUID）回读授权。
 普通环境变化仍使用 `environment_changed` 和裸 UUID payload。
+
+账号由启用转为停用时，写账号、围栏其所有 Environment 的旧路由及产品撤权在同一事务内执行。Environment registry 把旧连接设为非 READY/立即过期并轮换 lease token，保留注册令牌摘要和 `route_generation`；事务内登记的 owner-disabled 通知提交后由各节点批量查出该 owner 的 Environment，并在 admission 锁下关闭仍属于旧 lease fence 的 pending/open 连接。通知迟到或重复时不得关闭新代次；未收到通知时租约围栏仍阻止旧连接恢复。
+
+握手准入先检查绑定摘要：NULL 或不匹配的永久无效凭据是 `Rejected`，由服务端以 `GOAWAY(UNAUTHORIZED)` 拒绝；合法凭据遇到停用所有者或仍占用的路由则是 `RetryLater`，不写入新路由、不发准入 ACK，由 `GOAWAY(UNAVAILABLE)`（Mux code 11）表示暂时不可受理。Daemon 对该注册拒绝按有界退避重连，保留本地卡片及 token；所有者重新启用后同一绑定可在成功重连时恢复 READY。
 
 `platform-runtime` 适配注册、租约、官方发布版本短期内存缓存（`OfficialDaemonReleaseProvider` 按目标平台归档缓存完整 tag Release 与 SHA-256 校验探测结果）和资源票据；会话代际、在途调用和重连裁决由
 `platform-daemon-server` 拥有，细节见 [Harness Environment](harness-environment.md)。

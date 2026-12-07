@@ -2,9 +2,13 @@ package fun.fengwk.kkstudio.canvas.infra.postgresql;
 
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
+
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -121,28 +125,62 @@ public class CanvasFunctionRunJdbcStore {
         .single();
   }
 
-  /** Candidate runs in the canvases selected by the product's placement owner. */
-  public List<RevokedRunTarget> findRevokedActorTargets(UUID actorId, List<UUID> canvasIds) {
+  /** Active runs selected by their frozen actor and, when supplied, frozen authorization space. */
+  public List<RevokedRunTarget> findRevokedRuns(UUID actorId, UUID spaceId) {
     return jdbc.sql(
             """
-            select n.canvas_id, r.node_id
+            select n.canvas_id, r.node_id, r.request_id
             from canvas_function_run r
             join canvas_node n on n.id = r.node_id
             where r.actor_user_id = :actorId
-              and n.canvas_id in (:canvasIds)
+              and (cast(:spaceId as uuid) is null or r.state_json #>> '{plan,spaceId}' = cast(:spaceId as text))
               and r.status in ('READY', 'RUNNING', 'UNKNOWN')
-            order by n.canvas_id, r.node_id
+            order by n.canvas_id, n.id
             """)
         .param("actorId", actorId)
-        .param("canvasIds", canvasIds)
+        .param("spaceId", spaceId)
         .query(
             (row, index) ->
                 new RevokedRunTarget(
-                    row.getObject("canvas_id", UUID.class), row.getObject("node_id", UUID.class)))
+                    row.getObject("canvas_id", UUID.class),
+                    row.getObject("node_id", UUID.class),
+                    row.getObject("request_id", UUID.class)))
         .list();
   }
 
-  public record RevokedRunTarget(UUID canvasId, UUID nodeId) {}
+  /** Resolve exact current Canvas requests for already selected prompt origins in one query. */
+  public List<RevokedRunTarget> findRevokedPromptRuns(Collection<PluginPromptTaskOrigin> origins) {
+    if (origins.isEmpty()) {
+      return List.of();
+    }
+    List<PluginPromptTaskOrigin> keys = List.copyOf(origins);
+    return jdbc.sql(
+            """
+            select n.canvas_id, r.node_id, r.request_id
+            from unnest(:nodes, :requests) as k(node_id, request_id)
+            join canvas_function_run r on r.node_id = k.node_id and r.request_id = k.request_id
+            join canvas_node n on n.id = r.node_id
+            where r.status in ('READY', 'RUNNING', 'UNKNOWN')
+            order by n.canvas_id, r.node_id
+            """)
+        .param(
+            "nodes",
+            new SqlArrayValue(
+                "uuid", keys.stream().map(PluginPromptTaskOrigin::nodeId).toArray(UUID[]::new)))
+        .param(
+            "requests",
+            new SqlArrayValue(
+                "uuid", keys.stream().map(PluginPromptTaskOrigin::requestId).toArray(UUID[]::new)))
+        .query(
+            (row, rowIndex) ->
+                new RevokedRunTarget(
+                    row.getObject("canvas_id", UUID.class),
+                    row.getObject("node_id", UUID.class),
+                    row.getObject("request_id", UUID.class)))
+        .list();
+  }
+
+  public record RevokedRunTarget(UUID canvasId, UUID nodeId, UUID requestId) {}
 
   public List<CanvasFunctionRunDO> listByCanvas(UUID canvasId) {
     return jdbc.sql(

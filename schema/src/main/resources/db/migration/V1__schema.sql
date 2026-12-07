@@ -458,6 +458,19 @@ create index idx_harness_entry_turn_actor
     on harness_entry ((payload #>> '{identity,actorId}'), (payload #>> '{ownerThreadId}'), entry_seq desc)
     where entry_type = 'TURN_START';
 
+-- Narrow dependency keys from frozen turn identities; avoid indexing model configuration or input.
+create index idx_harness_entry_revocation_keys on harness_entry using gin
+    ((array['actor:' || (payload #>> '{identity,actorId}'),
+            'owner:' || (payload #>> '{identity,agent,ownerId}'),
+            'agent:' || (payload #>> '{identity,agent,agentId}'),
+            'env:' || (payload #>> '{identity,placement,environmentId}')]))
+    where entry_type = 'TURN_START' and payload -> 'identity' is not null;
+
+create index idx_harness_entry_revocation_edges on harness_entry using gin
+    ((case when (payload #>> '{identity,authorizationSource}') is json object
+           then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
+    where entry_type = 'TURN_START' and payload -> 'identity' is not null;
+
 create index idx_harness_entry_turn_end_start
     on harness_entry ((payload #>> '{turnStartEntryId}'), session_id)
     where entry_type = 'TURN_END';
@@ -637,6 +650,19 @@ create index idx_harness_thread_command_stop_request
     where stop_request_id is not null;
 
 comment on index idx_harness_thread_command_stop_request is 'Stop 幂等键：(thread_id, stop_request_id) 按 sequence 升序汇总被该 stopRequestId 取消的 Command';
+
+-- The same shortlist while an identity is accepted but not yet consumed by its Thread.
+create index idx_harness_command_revocation_keys on harness_thread_command using gin
+    ((array['actor:' || (payload #>> '{identity,actorId}'),
+            'owner:' || (payload #>> '{identity,agent,ownerId}'),
+            'agent:' || (payload #>> '{identity,agent,agentId}'),
+            'env:' || (payload #>> '{identity,placement,environmentId}')]))
+    where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
+
+create index idx_harness_command_revocation_edges on harness_thread_command using gin
+    ((case when (payload #>> '{identity,authorizationSource}') is json object
+           then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
+    where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
 
 create index idx_harness_thread_command_actor
     on harness_thread_command ((payload #>> '{identity,actorId}'))
@@ -951,6 +977,10 @@ create index idx_harness_execution_exit_invocation
 create index idx_harness_execution_exit_unconfirmed_remote
     on harness_execution_exit (environment_id)
     where kind in ('LOCAL_TURN', 'REMOTE') and state = 'UNCONFIRMED';
+
+-- An abandoned remote generation may still be running and must lose its operation grant.
+create index idx_harness_exit_revocation_environment on harness_execution_exit (environment_id)
+    where kind = 'REMOTE' and state in ('UNCONFIRMED','ABANDONED') and access_revoked_at is null;
 
 comment on index idx_harness_execution_exit_thread is 'Thread 深删按 thread_id 删除执行代次，并服务删除 Thread 时的外键检查';
 comment on index idx_harness_execution_exit_parent is '按父执行代次索引子操作并服务外键检查';
@@ -1547,6 +1577,11 @@ comment on column canvas_function_run.state_json is 'typed/versioned 冻结计�
 comment on column canvas_function_run.error is '公开错误信息；失败原因形状由应用维护';
 comment on column canvas_function_run.created_at is '当前 request 创建时间（毫秒精度）';
 comment on column canvas_function_run.updated_at is '最后更新时间（毫秒精度）';
+
+-- Find active Canvas Run grants from their frozen space, not Canvas placement.
+create index idx_canvas_run_revocation_actor_space on canvas_function_run
+    (actor_user_id, (state_json #>> '{plan,spaceId}'), node_id)
+    where status in ('READY', 'RUNNING', 'UNKNOWN');
 
 create table canvas_function_resource_pin (
     canvas_id uuid not null,
