@@ -10,11 +10,15 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActorThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 /** Read-only, actor-scoped recent execution roots for the workspace Status view. */
 @Service
@@ -24,12 +28,17 @@ public class HarnessActorThreadService {
   private final HarnessRuntime runtime;
   private final HarnessPlacementQuery placements;
   private final HarnessVisibility visibility;
+  private final ChatSpaceRelations spaces;
 
   public HarnessActorThreadService(
-      HarnessRuntime runtime, HarnessPlacementQuery placements, HarnessVisibility visibility) {
+      HarnessRuntime runtime,
+      HarnessPlacementQuery placements,
+      HarnessVisibility visibility,
+      ChatSpaceRelations spaces) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.placements = Objects.requireNonNull(placements, "placements");
     this.visibility = Objects.requireNonNull(visibility, "visibility");
+    this.spaces = Objects.requireNonNull(spaces, "spaces");
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -44,6 +53,7 @@ public class HarnessActorThreadService {
                 .filter(status -> status.runtimeStatus() == ThreadRuntimeStatus.IDLE)
                 .map(status -> status.thread().id())
                 .toList());
+    Map<UUID, String> titles = new HashMap<>();
     List<HarnessActorThreadDTO> result = new ArrayList<>(statuses.size());
     for (var status : statuses) {
       var thread = status.thread();
@@ -56,6 +66,9 @@ public class HarnessActorThreadService {
       dto.setVersion(thread.version());
       dto.setUpdatedAt(thread.updatedAt());
       dto.setCurrentActorId(active == null ? null : active.actorId().toString());
+      UUID spaceId = visible.get(thread.id()).placement().spaceId();
+      dto.setChatSpaceId(spaceId.toString());
+      dto.setChatSpaceName(titles.computeIfAbsent(spaceId, id -> spaces.title(id).orElseThrow()));
       dto.setStatus(
           status.runtimeStatus() != ThreadRuntimeStatus.IDLE
               ? "RUNNING"

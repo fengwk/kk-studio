@@ -42,7 +42,6 @@ export const chatSpaceCatalog = {
   'chatSpace.openEnvironmentSettings': { 'en-US': 'Open environment settings', 'zh-CN': '打开环境设置' },
   'chatSpace.owned': { 'en-US': 'Yours', 'zh-CN': '自有' },
   'chatSpace.shared': { 'en-US': 'Shared', 'zh-CN': '共享' },
-  'chatSpace.online': { 'en-US': 'Online', 'zh-CN': '在线' },
   'chatSpace.offline': { 'en-US': 'Offline', 'zh-CN': '离线' },
   'chatSpace.share': { 'en-US': 'Share', 'zh-CN': '共享' },
   'chatSpace.unshare': { 'en-US': 'Stop sharing', 'zh-CN': '取消共享' },

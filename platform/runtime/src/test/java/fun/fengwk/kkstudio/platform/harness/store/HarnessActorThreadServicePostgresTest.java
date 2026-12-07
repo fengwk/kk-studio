@@ -8,6 +8,8 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -19,6 +21,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -49,47 +53,48 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActorThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessActorThreadService;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.time.Instant;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 class HarnessActorThreadServicePostgresTest {
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
+  private static final String SPACE_TITLE = "Authorized Chat Space";
   private static final String HASH = "a".repeat(64);
   private final UUID actor = UUID.randomUUID();
   private final UUID other = UUID.randomUUID();
+  private final UUID spaceId = UUID.randomUUID();
+  private final UUID environmentId = UUID.randomUUID();
   private HarnessStore store;
+  private JdbcClient jdbc;
   private HarnessRuntime runtime;
   private HarnessActorThreadService service;
   private TransactionTemplate reads;
-  private final Set<UUID> hiddenSessions = new HashSet<>();
+  private int nextSpacePosition;
 
   @BeforeEach
   void setUp() {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     var dataSource = PostgresqlHarnessStoreFixture.dataSource();
-    var placement = new HarnessPlacementQuery(JdbcClient.create(dataSource));
+    jdbc = JdbcClient.create(dataSource);
+    var placement = new HarnessPlacementQuery(jdbc);
     runtime =
         new HarnessRuntime(
             store, builtinRegistry(store, (thread, session, path, prep) -> null), () -> null);
-    var access = mock(ChatSpaceAccess.class);
-    var visiblePlacement = new Placement(UUID.randomUUID(), UUID.randomUUID(), "/");
-    when(access.visiblePlacements(eq(actor), eq(ItemKind.SESSION), anyCollection()))
-        .thenAnswer(
-            invocation ->
-                invocation.<Collection<UUID>>getArgument(2).stream()
-                    .filter(id -> !hiddenSessions.contains(id))
-                    .collect(Collectors.toMap(id -> id, id -> visiblePlacement)));
+    insertUserAndSpace();
+    var spaces = databaseRelations();
+    var access = new ChatSpaceAccess(spaces, null, jdbc, null, null);
     service =
-        new HarnessActorThreadService(runtime, placement, new HarnessVisibility(access, placement));
+        new HarnessActorThreadService(
+            runtime, placement, new HarnessVisibility(access, placement), spaces);
     reads = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
     reads.setReadOnly(true);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -143,6 +148,27 @@ class HarnessActorThreadServicePostgresTest {
     assertStatus(rows, stopped.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", null);
   }
 
+  /** Persisted membership authorizes the real title and revoking it hides the Status row. */
+  @Test
+  void includesAuthorizedChatSpaceOnTheWireAndHidesItAfterMembershipRevocation() {
+    var root = newRoot(1);
+    queue(root.id(), actor, 1);
+
+    var row = list().getFirst();
+    JsonNode json = JsonMapper.builder().build().valueToTree(row);
+    assertTrue(json.has("chatSpaceId"));
+    assertEquals(spaceId.toString(), json.get("chatSpaceId").stringValue());
+    assertTrue(json.has("chatSpaceName"));
+    assertEquals(SPACE_TITLE, json.get("chatSpaceName").stringValue());
+
+    jdbc.sql("delete from chat_space_member where chat_space_id = :space and user_id = :actor")
+        .param("space", spaceId)
+        .param("actor", actor)
+        .update();
+
+    assertTrue(list().isEmpty());
+  }
+
   /** Only an ended turn by the requesting Actor and owned by the named Thread can fail its row. */
   @Test
   void isolatesPersonalOutcomesFromLaterActorsAndInheritedHistory() {
@@ -169,11 +195,17 @@ class HarnessActorThreadServicePostgresTest {
    */
   @Test
   void filtersVisibilityAfterStableTruncation() {
+    UUID hiddenSpace = UUID.randomUUID();
+    insertSpace(hiddenSpace, "Non-member Space");
     for (int id = 52; id > 0; id--) {
       var root = newRoot(id);
       queue(root.id(), actor, id == 52 ? 2 : 1);
       if (id == 52) {
-        hiddenSessions.add(root.sessionId());
+        jdbc.sql(
+                "update chat_space_item set chat_space_id = :space where harness_session_id = :session")
+            .param("space", hiddenSpace)
+            .param("session", root.sessionId())
+            .update();
       }
     }
     var rows = list();
@@ -215,17 +247,99 @@ class HarnessActorThreadServicePostgresTest {
   }
 
   private ThreadState newRoot(int id) {
-    return store.transaction(
-        tx -> {
-          UUID thread = new UUID(0, id);
-          UUID sessionId = tx.nextId();
-          UUID head = tx.nextId();
-          tx.sessions().insert(session(sessionId));
-          tx.entries().insert(rootEntry(head, sessionId));
-          var root = thread(thread, sessionId, head, null);
-          tx.threads().insert(root);
-          return root;
-        });
+    var root =
+        store.transaction(
+            tx -> {
+              UUID thread = new UUID(0, id);
+              UUID sessionId = tx.nextId();
+              UUID head = tx.nextId();
+              tx.sessions().insert(session(sessionId));
+              tx.entries().insert(rootEntry(head, sessionId));
+              var created = thread(thread, sessionId, head, null);
+              tx.threads().insert(created);
+              return created;
+            });
+    jdbc.sql(
+            """
+        insert into chat_space_item
+          (chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+        values (:space, :position, :session, :environment, '/', :actor)
+        """)
+        .param("space", spaceId)
+        .param("position", nextSpacePosition++)
+        .param("session", root.sessionId())
+        .param("environment", environmentId)
+        .param("actor", actor)
+        .update();
+    return root;
+  }
+
+  private void insertUserAndSpace() {
+    jdbc.sql(
+            "insert into studio_user (id, username, password_hash, role)"
+                + " values (:id, :username, 'test', 'USER')")
+        .param("id", actor)
+        .param("username", actor.toString().replace("-", ""))
+        .update();
+    jdbc.sql(
+            "insert into environment (id, owner_user_id, name, daemon_config)"
+                + " values (:id, :owner, 'status-test', '{}'::jsonb)")
+        .param("id", environmentId)
+        .param("owner", actor)
+        .update();
+    insertSpace(spaceId, SPACE_TITLE);
+    jdbc.sql(
+            "insert into chat_space_member (chat_space_id, user_id, role)"
+                + " values (:space, :actor, 'OWNER')")
+        .param("space", spaceId)
+        .param("actor", actor)
+        .update();
+  }
+
+  private void insertSpace(UUID id, String title) {
+    jdbc.sql("insert into chat_space (id, title) values (:id, :title)")
+        .param("id", id)
+        .param("title", title)
+        .update();
+  }
+
+  /** Use real persisted placement and membership rows behind the production ChatSpaceAccess. */
+  private ChatSpaceRelations databaseRelations() {
+    var relations = mock(ChatSpaceRelations.class);
+    when(relations.title(any(UUID.class)))
+        .thenAnswer(
+            invocation ->
+                jdbc.sql("select title from chat_space where id = :id")
+                    .param("id", invocation.<UUID>getArgument(0))
+                    .query(String.class)
+                    .optional());
+    when(relations.visiblePlacements(eq(actor), eq(ItemKind.SESSION), anyCollection()))
+        .thenAnswer(
+            invocation -> {
+              Collection<UUID> sessionIds = invocation.getArgument(2);
+              return jdbc
+                  .sql(
+                      """
+                  select i.harness_session_id as item_id, i.chat_space_id, i.environment_id, i.cwd
+                  from chat_space_item i
+                  join chat_space_member m on m.chat_space_id = i.chat_space_id and m.user_id = :actor
+                  where i.harness_session_id in (:items)
+                  """)
+                  .param("actor", actor)
+                  .param("items", sessionIds)
+                  .query(
+                      (rs, row) ->
+                          Map.entry(
+                              rs.getObject("item_id", UUID.class),
+                              new Placement(
+                                  rs.getObject("chat_space_id", UUID.class),
+                                  rs.getObject("environment_id", UUID.class),
+                                  rs.getString("cwd"))))
+                  .list()
+                  .stream()
+                  .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+            });
+    return relations;
   }
 
   private UUID openTurn(UUID threadId, UUID user, int second) {

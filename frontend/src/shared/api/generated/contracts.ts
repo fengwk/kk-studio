@@ -1378,6 +1378,8 @@ export interface HarnessActorThreadDTO {
   headEntryId: string
   status: string
   currentActorId: string
+  chatSpaceId: string
+  chatSpaceName: string
   version: string
   updatedAt: number
 }

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
@@ -19,7 +19,7 @@ function useTestBoundBranchPanel({
 }) {
   const ownProjection = useThreadProjection(threadId ?? '')
   const projection = explicitProjection ?? ownProjection
-  return useBoundBranchPanel({ threadId, projection, initialParts })
+  return useBoundBranchPanel({ threadId, projection, initialParts, spaceId: 'space-1' })
 }
 import { createTextPart } from '@/features/thread/composer/composer-parts'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -259,6 +259,10 @@ async function send(result: { current: ReturnType<typeof useBoundBranchPanel> })
 describe('useBoundBranchPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url !== '/api/chat-spaces/space-1/agents') throw new Error(`Unexpected request: ${url}`)
+      return Response.json([])
+    }))
     vi.mocked(agentService.listAgents).mockResolvedValue(agents)
     vi.mocked(agentService.listModels).mockResolvedValue([modelEntry, claudeModelEntry])
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
@@ -272,6 +276,8 @@ describe('useBoundBranchPanel', () => {
       Promise.resolve(threadFixture(threadId, { yoloEnabled: data.yoloEnabled })),
     )
   })
+
+  afterEach(() => vi.unstubAllGlobals())
 
   it('initializes the draft from the snapshot with queued SET_* projected, then appends only message content', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(

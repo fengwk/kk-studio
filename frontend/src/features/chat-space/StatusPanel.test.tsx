@@ -15,13 +15,13 @@ vi.mock('@/features/thread/runtime/interactions/useInteractionsController', () =
 vi.mock('@/features/thread/runtime/interactions/InteractionCardBody', () => ({
   InteractionCardBody: ({ item }: { item: InteractionDTO }) => <div>Card: {item.type}</div>,
 }))
-vi.mock('@/features/thread/runtime/interactions/InteractionOwnerSource', () => ({
-  InteractionOwnerSource: () => null,
-}))
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
+const space = { id: 'other-space', title: 'Other space', version: '1', treeVersion: '1' }
+const source = { kind: 'CHAT_SPACE', id: space.id, title: 'Chat space', link: `/spaces/${space.id}` }
 const thread = (threadId: string, status: string) => ({
   threadId, sessionId: 'session', name: threadId, headEntryId: 'head', status,
+  chatSpaceId: space.id, chatSpaceName: space.title,
   currentActorId: 'actor', version: '1', updatedAt: 1767225600000,
 })
 
@@ -45,16 +45,20 @@ describe('StatusPanel', () => {
     ]))
     vi.stubGlobal('fetch', fetchMock)
     interactionState.items = [
-      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'wait-thread', rootThreadId: 'waiting-thread' } as InteractionDTO,
+      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'wait-thread', source, rootThreadId: 'waiting-thread' } as InteractionDTO,
       { type: 'ENVIRONMENT_WAIT', rootThreadId: 'running-thread' } as InteractionDTO,
     ]
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const onOpenThread = vi.fn()
-    render(<QueryClientProvider client={query}><StatusPanel onOpenThread={onOpenThread} /></QueryClientProvider>)
+    render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={onOpenThread} /></QueryClientProvider>)
 
     const runningRow = await screen.findByRole('button', { name: /running-thread/ })
     fireEvent.click(runningRow)
-    expect(onOpenThread).toHaveBeenCalledWith('running-thread', 'session')
+    // Status rows identify the destination space; a child interaction opens its execution root.
+    expect(runningRow).toHaveTextContent('Other space')
+    expect(onOpenThread).toHaveBeenCalledWith(space.id, 'running-thread')
+    fireEvent.click(screen.getByRole('button', { name: 'Other space' }))
+    expect(onOpenThread).toHaveBeenLastCalledWith(space.id, 'waiting-thread')
     const time = runningRow.querySelector('time')!
     expect(time).toHaveAttribute('datetime', '2026-01-01T00:00:00.000Z')
     expect(time.textContent).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
@@ -74,7 +78,7 @@ describe('StatusPanel', () => {
       .mockImplementationOnce(() => new Promise(resolve => { resolveRetry = resolve }))
     vi.stubGlobal('fetch', fetchMock)
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={query}><StatusPanel onOpenThread={vi.fn()} /></QueryClientProvider>)
+    render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={vi.fn()} /></QueryClientProvider>)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Status is unavailable')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
@@ -93,7 +97,7 @@ describe('StatusPanel', () => {
       .mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve }))
     vi.stubGlobal('fetch', fetchMock)
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={query}><StatusPanel onOpenThread={vi.fn()} /></QueryClientProvider>)
+    render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={vi.fn()} /></QueryClientProvider>)
 
     const refresh = screen.getByRole('button', { name: 'Refresh status' })
     await waitFor(() => expect(refresh).toBeEnabled())
@@ -110,7 +114,7 @@ describe('StatusPanel', () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json([]))
     vi.stubGlobal('fetch', fetchMock)
     const query = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })
-    const panel = () => <QueryClientProvider client={query}><StatusPanel onOpenThread={vi.fn()} /></QueryClientProvider>
+    const panel = () => <QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={vi.fn()} /></QueryClientProvider>
     const view = render(panel())
     await screen.findByText('Nothing needs your attention right now.')
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
@@ -129,12 +133,12 @@ describe('StatusPanel', () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json([]))
     vi.stubGlobal('fetch', fetchMock)
     interactionState.items = [
-      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'wait-thread', rootThreadId: 'root' } as InteractionDTO,
+      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'wait-thread', source, rootThreadId: 'root' } as InteractionDTO,
     ]
     interactionState.hasMore = true
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const onOpenThread = vi.fn()
-    const panel = () => <QueryClientProvider client={query}><StatusPanel onOpenThread={onOpenThread} /></QueryClientProvider>
+    const panel = () => <QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={onOpenThread} /></QueryClientProvider>
     const view = render(panel())
 
     const loadMore = await screen.findByRole('button', { name: 'Load more' })

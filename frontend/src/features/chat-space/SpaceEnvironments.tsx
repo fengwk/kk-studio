@@ -17,6 +17,7 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { Menu } from '@/shared/ui/overlays/Menu'
 import { IdeOpenButton } from '@/features/environment/ide/IdeOpenButton'
+import { ENVIRONMENT_STATUS_LABEL_KEY, environmentDisplayStatus } from '@/features/environment/environment-utils'
 import type { PaneOpenTarget } from './pane-target'
 import { chatSpaceKeys } from './queries'
 import { useSpaceWrite } from './useSpaceWrite'
@@ -34,10 +35,9 @@ export function SpaceEnvironments({ spaceId, userId, open }: {
   const { t } = useI18n()
   const client = useQueryClient()
   const environmentsKey = [...chatSpaceKeys.space(spaceId), 'environments']
-  const agentsKey = [...chatSpaceKeys.space(spaceId), 'agents']
   const environments = useQuery({ queryKey: environmentsKey,
     queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal) })
-  const agents = useQuery({ queryKey: agentsKey, queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal) })
+  const agents = useQuery({ queryKey: chatSpaceKeys.agents(spaceId), queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal) })
   const sharePromptId = useId()
   const [shareStep, setShareStep] = useState<ShareStep>()
   const choosingAgent = shareStep?.kind === 'chooseAgent'
@@ -80,14 +80,14 @@ export function SpaceEnvironments({ spaceId, userId, open }: {
       <ul className="chat-space-space-list">
         {environments.data.map(environment => {
           const owned = environment.ownerId === userId
+          const status = environmentDisplayStatus(environment)
           return <li key={environment.id} className="chat-space-space-row">
             <div className="chat-space-space-asset">
               <span className="chat-space-space-name">{environment.name}</span>
               <div className="chat-space-space-actions">
                 <Badge>{t(owned ? 'chatSpace.owned' : 'chatSpace.shared')}</Badge>
                 {owned && <Badge>{t(environment.sharedInSpace ? 'chatSpace.shared' : 'chatSpace.none')}</Badge>}
-                <Badge tone={environment.ready ? 'success' : 'neutral'}>{t(environment.ready ? 'chatSpace.online'
-                  : environment.status === 'CONNECTING' ? 'ai.environment.status.connecting' : 'chatSpace.offline')}</Badge>
+                <Badge tone={status === 'READY' ? 'success' : 'neutral'}>{t(ENVIRONMENT_STATUS_LABEL_KEY[status])}</Badge>
                 {open && <IdeOpenButton environment={environment} open={open} />}
               </div>
             </div>
