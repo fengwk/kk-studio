@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
+import fun.fengwk.kkstudio.platform.orchestration.TempArchiveStager;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.StagedUpload;
@@ -33,7 +34,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Studio is the Noise peer for an archive read; bytes never pass through the browser. */
 @Component
-final class TempArchiveTransfer {
+final class TempArchiveTransfer implements TempArchiveStager {
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final SecureRandom RANDOM = new SecureRandom();
   private final RelayGrants grants;
@@ -64,7 +65,8 @@ final class TempArchiveTransfer {
     this.uploads = uploads;
   }
 
-  StagedUpload stage(UUID actor, UUID space, UUID receiptId, Reference source) {
+  @Override
+  public StagedUpload stage(UUID actor, UUID space, UUID receiptId, Reference source) {
     var identity = grants.requireReadyDaemon(source.environmentId());
     var route =
         nodes

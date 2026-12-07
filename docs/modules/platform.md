@@ -488,6 +488,12 @@ cwd 相对路径 `.kk-studio/temp/{environmentId}/{managedEntryId}/{filename}` �
 维护循环按 `expires_at` 分批删除到期 `TEMP` 行，无论是否消费；删除不改写已提交消息。`BLOB` 查询与清理只处理正式上传行，
 仍使用原有的上传 TTL 和对象清理流程。
 
+### 会话附件归档
+
+[`TempAttachmentArchiveService`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/TempAttachmentArchiveService.java)
+在 Platform 编排层负责归档查询、保存和下载授权。首次归档先校验会话放置与已消费回执的 Environment、cwd 一致，再通过 `TempArchiveStager` 在事务外读取、验证并暂存宿主原件；Web 用 Daemon relay 实现该端口。
+归档事务按 Environment 使用权、会话放置、回执的顺序加锁，锁定回执后重查 `(sessionId, receiptId)` 的归档索引。仅首次归档建立会话的 Blob 持有并写入索引，并发请求复用已有 Blob；两条路径都在事务内登记暂存上传清理，事务失败后另行清理暂存。已归档附件的重放与下载不依赖原回执或 Daemon 在线。
+
 ### 正式 Blob 上传与持有
 
 `storage_blob.ref_count` 是 Blob 生命周期的唯一事实：正数表示可用，零表示待删除；不另存状态字段。

@@ -1,20 +1,18 @@
-package fun.fengwk.kkstudio.web.daemon;
+package fun.fengwk.kkstudio.platform.orchestration;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
-import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
-import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.SessionTempArchiveRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
@@ -27,10 +25,10 @@ import java.util.UUID;
 /** Transfers a verified host original into durable Session ownership. */
 @Service
 @Slf4j
-final class TempAttachmentArchiveService {
+public final class TempAttachmentArchiveService {
   private final TempUploadReceiptService receipts;
   private final SessionTempArchiveRepository archives;
-  private final TempArchiveTransfer transfer;
+  private final TempArchiveStager transfer;
   private final StorageUploadService uploads;
   private final SessionBlobRefManager refs;
   private final ChatSpaceAccess access;
@@ -38,10 +36,11 @@ final class TempAttachmentArchiveService {
   private final SessionBlobAccess downloads;
   private final TransactionTemplate writes;
 
+  // The composition root supplies the relay adapter; only first-time saves need it.
   TempAttachmentArchiveService(
       TempUploadReceiptService receipts,
       SessionTempArchiveRepository archives,
-      TempArchiveTransfer transfer,
+      @Lazy TempArchiveStager transfer,
       StorageUploadService uploads,
       SessionBlobRefManager refs,
       ChatSpaceAccess access,
@@ -60,12 +59,12 @@ final class TempAttachmentArchiveService {
     this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
-  @Nullable UUID find(UUID actor, UUID spaceId, UUID sessionId, UUID receiptId) {
+  public @Nullable UUID find(UUID actor, UUID spaceId, UUID sessionId, UUID receiptId) {
     requirePlacement(actor, spaceId, sessionId);
     return archives.find(sessionId, receiptId).orElse(null);
   }
 
-  UUID archive(UUID actor, UUID spaceId, UUID sessionId, UUID receiptId) {
+  public UUID archive(UUID actor, UUID spaceId, UUID sessionId, UUID receiptId) {
     var placement = requirePlacement(actor, spaceId, sessionId);
     var existing = archives.find(sessionId, receiptId);
     if (existing.isPresent()) {
@@ -125,7 +124,7 @@ final class TempAttachmentArchiveService {
     return blobId;
   }
 
-  void requireDownload(UUID actor, UUID spaceId, UUID sessionId, UUID blobId) {
+  public void requireDownload(UUID actor, UUID spaceId, UUID sessionId, UUID blobId) {
     requirePlacement(actor, spaceId, sessionId);
     downloads.requireChatSpaceActiveBlob(actor, sessionId, blobId);
   }
