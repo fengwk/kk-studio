@@ -115,7 +115,7 @@ Thread Snapshot 只有一份 query 缓存，通过
 
 执行树的服务端 wire 契约以完整 actor-visible DTO 列表的 canonical JSON SHA-256（小写 64 位 hex）作为 `cursor`；节点包括 Thread status、`currentActorId`、`headEntryId` 与 Thread `version`。完整 `snapshot` 帧携带顶层 cursor，增量 `delta` 携带新 cursor 与 `{fromCursor,nodes,removedThreadIds}`。客户端可用 `afterTreeCursor` 请求基线补差；服务端仅在该 actor/root 的有界缓存仍有精确基线时补差，否则发 `resync`。完整树或 delta 超过单帧预算时发不含版本的 `snapshot-ref`，由客户端回读权威 HTTP 树；队列 backpressure 不等同快照回退。
 
-Thread 窗格使用绑定的 `threadId` 订阅 `thread-tree`，由服务端解析执行根并发送初始树。共享 events 客户端在本地基线上合并增量，向窗格交付完整投影；断线续订传递最新合并的 `afterTreeCursor`。缺口用 `refresh` 控制帧取得新基线；收到 `snapshot-ref` 才通过 `GET /api/harness/threads/{threadId}/tree` 回读。合法的 WS 投影会取消并取代迟到的 HTTP 结果，不做定时轮询。窗格所用的会话环境与工作目录来自工作台的目录缓存，不单独加载目录。
+Thread 窗格使用绑定的 `threadId` 订阅 `thread-tree`，由服务端解析执行根并发送初始树。共享 events 客户端在本地基线上合并增量，向窗格交付完整投影；断线续订传递最新合并的 `afterTreeCursor`。缺口用 `refresh` 控制帧取得新基线；收到 `snapshot-ref` 才通过 `GET /api/harness/threads/{threadId}/tree` 回读。合法的 WS 投影会取消并取代迟到的 HTTP 结果，不做定时轮询。窗格所用的会话环境 ID 与工作目录来自工作台的目录缓存，不单独加载目录。底栏按该 ID 读取空间环境列表（本人和共享到本空间的环境），以 `online` 显示就绪状态；离线或不再可访问的环境显示不可用。环境事件只触发空间列表回读。
 
 ChatSpace 目录由 `{kind:'chat-space-tree',id:spaceId}` 提供，而非 `chat-space` 元数据失效提示。冷载通过 WS 完整树 snapshot 填充 Query cache，不自动 HTTP bootstrap；订阅/重连使用本地 `treeVersion` 作为 `afterTreeVersion`。后端若保有 actor/space 精确基线，返回聚合 delta `{fromCursor,groups,items,removedGroupIds,removedItemIds}`，前端只在 `fromCursor` 与本地 cursor 一致时应用；cursor 缺失或不连续时发起重新订阅，服务器无法补差时回 `resync`。`snapshot-ref` 触发一次权威 `/tree` HTTP 回读；完整 snapshot 能替换晚到的较旧结果。首棵树到达前，实时连接中断时提示连接状态；`snapshot-ref` 回读失败时可就地重试。正常目录操作与空闲时不做整树 HTTP 重取。`chat-space` 元数据事件仍单独失效读取空间元数据。
 
@@ -239,9 +239,7 @@ Snapshot 与用量，展示实际身份，并在顶部提供返回动作；
 来自子线程的待办提供 `subagent` 按钮，通过 `ThreadInspectionButton` 在原窗格查看，不把 UUID 当作按钮文案。进入子代理后，标题区显示
 Thread ID 前 8 位，悬停查看完整值，复制按钮复制完整 ID。
 执行结果与任务回执始终交给直接派发的父 Agent，不走根订阅。
-子线程只读视图在顶部显示“环境：<名称> · 跟随主对话”：环境名取该 Thread Snapshot 冻结的值，
-即规划该回合时执行根已生效的环境；执行根此后切换环境不会改写既有快照，子线程下一回合才使用新环境。
-执行根没有环境时显示“环境：未选择 · 跟随主对话”，执行根自身不显示该行。
+子线程只读视图的环境跟随会话放置：顶部显示“环境：<名称> · 跟随主对话”，没有放置环境时显示“环境：未选择 · 跟随主对话”。执行根自身不显示该行。
 子代理观察面板从已有 Snapshot 展示 QUEUED CUSTOM_MESSAGE 的“待处理补充要求”，
 保留命令 sequence、稳定身份和真实正文；独立于人工输入队列，不提供编辑、删除或重排。
 应用后随 Snapshot 更新移出待处理区，历史只展示持久 Entry，不复制待处理记录。
