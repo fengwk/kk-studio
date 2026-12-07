@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.model.provider.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,12 +16,16 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata.TransportStage;
+import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
 
 import java.nio.charset.StandardCharsets;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
@@ -30,16 +35,6 @@ class ProviderErrorHelperTest {
   private static final ProviderErrorHelper.FallbackMessages MESSAGES =
       new ProviderErrorHelper.FallbackMessages(
           "auth", "billing", "context", "body_limit", "invalid_req", "transient", "invalid_resp");
-
-  @Test
-  @DisplayName("isSilentTransportKind 正确识别静默传输类型")
-  void testIsSilentTransportKind() {
-    assertTrue(ProviderErrorHelper.isSilentTransportKind(TransportErrorKind.CANCELLED));
-    assertFalse(ProviderErrorHelper.isSilentTransportKind(TransportErrorKind.TIMEOUT));
-    assertFalse(ProviderErrorHelper.isSilentTransportKind(TransportErrorKind.IO));
-    assertFalse(ProviderErrorHelper.isSilentTransportKind(TransportErrorKind.HTTP_STATUS));
-    assertFalse(ProviderErrorHelper.isSilentTransportKind(TransportErrorKind.INVALID_RESPONSE));
-  }
 
   @ParameterizedTest
   @NullAndEmptySource
@@ -98,6 +93,10 @@ class ProviderErrorHelperTest {
     assertEquals("body_limit", MESSAGES.fallbackForKind(ProviderErrorKind.MEDIA_LIMIT));
     assertEquals("invalid_req", MESSAGES.fallbackForKind(ProviderErrorKind.INVALID_REQUEST));
     assertEquals("transient", MESSAGES.fallbackForKind(ProviderErrorKind.TRANSIENT));
+    // 代理冲突使用专用诊断，不使用厂商的瞬态错误文案。
+    assertEquals(
+        OutboundProxyConflictException.DIAGNOSTIC,
+        MESSAGES.fallbackForKind(ProviderErrorKind.OUTBOUND_PROXY_CONFLICT));
     assertEquals("invalid_resp", MESSAGES.fallbackForKind(ProviderErrorKind.INVALID_RESPONSE));
     assertEquals("invalid_resp", MESSAGES.fallbackForKind(ProviderErrorKind.CANCELLED));
     assertEquals("invalid_resp", MESSAGES.fallbackForKind(ProviderErrorKind.NO_AVAILABLE_MODEL));
@@ -133,6 +132,29 @@ class ProviderErrorHelperTest {
     assertEquals(ProviderErrorKind.AUTHENTICATION, exHttp.kind());
     assertEquals("HTTP 401: auth", exHttp.getMessage());
     assertEquals(401, exHttp.httpStatus());
+  }
+
+  @Test
+  @DisplayName("代理冲突保留专用诊断和传输阶段")
+  void outboundProxyConflictRetainsDiagnosticAndMetadata() {
+    // 请求尚未发送，错误不携带 HTTP 状态或重试提示。
+    ProviderException error =
+        mapTransport(
+            new TransportException(
+                TransportErrorKind.OUTBOUND_PROXY_CONFLICT,
+                "transport message",
+                0,
+                null,
+                false,
+                null,
+                null,
+                TransportStage.BEFORE_HEADERS));
+    assertEquals(ProviderErrorKind.OUTBOUND_PROXY_CONFLICT, error.kind());
+    assertEquals(OutboundProxyConflictException.DIAGNOSTIC, error.getMessage());
+    assertNull(error.httpStatus());
+    assertEquals(
+        new ModelFailureMetadata(null, null, null, null, null, null, TransportStage.BEFORE_HEADERS),
+        error.metadata());
   }
 
   @ParameterizedTest
@@ -190,6 +212,37 @@ class ProviderErrorHelperTest {
   }
 
   @Test
+  @DisplayName("未来的 Retry-After HTTP 日期转换为剩余毫秒")
+  void futureRetryAfterDateProducesDelay() {
+    // 为 HTTP 日期的秒级精度及测试执行耗时留出余量。
+    Long delay = retryAfterMillis(httpDate(ZonedDateTime.now(ZoneOffset.UTC).plusMinutes(10)));
+    assertNotNull(delay);
+    assertTrue(delay >= 480_000L && delay <= 600_000L, () -> "Unexpected retry delay: " + delay);
+  }
+
+  @Test
+  @DisplayName("过去的 Retry-After HTTP 日期钳制为零")
+  void pastRetryAfterDateClampsToZero() {
+    // 已过期的重试提示表示无需等待，而不是缺少提示。
+    assertEquals(0L, retryAfterMillis(httpDate(ZonedDateTime.now(ZoneOffset.UTC).minusHours(2))));
+  }
+
+  @Test
+  @DisplayName("超过一小时的 Retry-After HTTP 日期钳制为一小时")
+  void distantRetryAfterDateClampsToOneHour() {
+    // 使用远离上限的时间，验证结果不随执行耗时变化。
+    assertEquals(
+        3_600_000L, retryAfterMillis(httpDate(ZonedDateTime.now(ZoneOffset.UTC).plusHours(2))));
+  }
+
+  @Test
+  @DisplayName("无效 Retry-After 不产生重试提示")
+  void malformedRetryAfterProducesNoHint() {
+    // 无法解析的响应头不会被当作立即重试的提示。
+    assertNull(retryAfterMillis("not an HTTP date"));
+  }
+
+  @Test
   @DisplayName("SSE 保留 retry 别名和 terminal 重试否决，不输出 envelope 文本字段")
   void sseTerminalOverridesRetryWithoutEchoingEnvelope() {
     JsonNode envelope =
@@ -238,6 +291,27 @@ class ProviderErrorHelperTest {
             .withIdentity("provider\r\nname", "m".repeat(300));
     assertEquals("providername", metadata.provider());
     assertEquals(256, metadata.model().length());
+  }
+
+  private static String httpDate(ZonedDateTime date) {
+    return DateTimeFormatter.RFC_1123_DATE_TIME.format(date);
+  }
+
+  private static Long retryAfterMillis(String header) {
+    ProviderException error =
+        mapTransport(
+            new TransportException(
+                TransportErrorKind.HTTP_STATUS,
+                "safe",
+                503,
+                null,
+                Map.of("Retry-After", List.of(header)),
+                null));
+    assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
+    assertEquals(503, error.httpStatus());
+    assertEquals("HTTP 503: transient", error.getMessage());
+    assertEquals(TransportStage.BEFORE_HEADERS, error.metadata().transportStage());
+    return error.metadata().retryAfterMillis();
   }
 
   private static ProviderException mapTransport(TransportException transport) {
