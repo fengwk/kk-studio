@@ -93,6 +93,23 @@ final class PostgresqlCommandStore implements CommandStore {
   }
 
   @Override
+  public List<ThreadCommand> loadAppliedNotificationsAfter(UUID threadId, long afterSequence) {
+    tx.checkOpen();
+    Objects.requireNonNull(threadId, "threadId");
+    return tx.queryList(
+        """
+        select *
+        from harness_thread_command
+        where thread_id = ? and sequence > ?
+          and command_type = 'NOTIFICATION' and applied_entry_id is not null
+        order by sequence
+        """,
+        PostgresqlHarnessRows.COMMAND,
+        threadId,
+        afterSequence);
+  }
+
+  @Override
   public boolean hasAppliedNotificationAfter(UUID threadId, long afterSequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");

@@ -132,11 +132,11 @@ export function useAgentThreadController(
   const compactMutation = useMutation({
     mutationFn: ({
       operationThreadId,
-      expectedVersion,
+      expectedHeadEntryId,
     }: {
       operationThreadId: string
-      expectedVersion: string
-    }) => harnessService.compactThread(operationThreadId, { expectedVersion }),
+      expectedHeadEntryId: string
+    }) => harnessService.compactThread(operationThreadId, { expectedHeadEntryId }),
   })
 
   function localizeConflictPresentation(
@@ -445,7 +445,7 @@ export function useAgentThreadController(
     return compactMutation
       .mutateAsync({
         operationThreadId,
-        expectedVersion: thread.version,
+        expectedHeadEntryId: thread.headEntryId,
       })
       .then(async () => {
         if (isStillBound(operationThreadId, operationEpoch)) {

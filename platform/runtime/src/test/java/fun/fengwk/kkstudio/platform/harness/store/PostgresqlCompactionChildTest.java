@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -345,6 +346,21 @@ class PostgresqlCompactionChildTest {
   }
 
   /** 处理 THREAD Work 直到目标 owner 被处理；Stop 提前投递的父通知 Work 一并 drain，避免污染目标断言。 */
+  private CompactThreadCommand.Idle manualCommand(UUID threadId) {
+    ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
+    BranchSettings settings =
+        store.transaction(tx -> tx.entries().loadPath(thread.headEntryId()).baseSettings());
+    UUID actorId = UUID.randomUUID();
+    return new CompactThreadCommand.Idle(
+        threadId,
+        actorId,
+        thread.headEntryId(),
+        new TurnIdentity.AgentSnapshot(
+            UUID.randomUUID(), actorId, "test", "builtin", settings, "{}"),
+        new TurnIdentity.Placement(UUID.randomUUID(), "/"),
+        "test-trusted-storage-command");
+  }
+
   private boolean processThreadWorkUntil(UUID expectedThreadId) {
     for (int i = 0; i < 8; i++) {
       Optional<ClaimedWork> claim = claimNextThreadWork();
@@ -846,14 +862,12 @@ class PostgresqlCompactionChildTest {
         });
   }
 
-  /** 手动维护压缩在 PostgreSQL 上原子提交 USER_REQUEST COMPACTION turn 与同 Session 分支。 */
+  /** 存储生命周期检查：可信内部命令夹具在 PostgreSQL 上原子提交 USER_REQUEST turn 与同 Session 分支，不覆盖生产 admission。 */
   @Test
   void manualCompactionCreatesSameSessionBranch() {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
     UUID parentId = baseline.threadId();
-    long version = snapshot(parentId).thread().version();
-
-    CompactThreadResult result = runtime.compactThread(new CompactThreadCommand(parentId, version));
+    CompactThreadResult result = runtime.compactThread(manualCommand(parentId));
 
     EntryPath path = path(parentId);
     TurnStartPayload start = assertInstanceOf(TurnStartPayload.class, path.head().payload());
@@ -866,7 +880,7 @@ class PostgresqlCompactionChildTest {
             tx -> tx.threads().find(result.childThreadId()).orElseThrow().sessionId()));
   }
 
-  /** 用户显式压缩只做摘要维护：父不解析也不调用模型，摘要成功后不续作，下一次真实输入才把新摘要发往 Provider；IDLE 与 STOPPED 同一条路径。 */
+  /** 存储/生命周期夹具检查：脚本化 resolver 与 gateway 覆盖提交和后续消费，不作为生产手动压缩链验收。 */
   @ParameterizedTest
   @CsvSource({"false, false", "true, false", "true, true"})
   void userRequestCompactionMaintainsSummary(boolean stopped, boolean updateSettings) {
@@ -880,12 +894,12 @@ class PostgresqlCompactionChildTest {
       assertFalse(stop.replayed());
       assertEquals(expectedControl, stop.thread().executionControl());
       assertTrue(
-          runtime.manualCompactionAvailability(parentId).available(), "已确认退出的 STOPPED 只放行这类显式摘要维护");
+          runtime.manualCompactionAvailability(manualCommand(parentId)).available(),
+          "已确认退出的 STOPPED 只放行这类显式摘要维护");
       compactVersion = stop.thread().version();
     }
 
-    CompactThreadResult result =
-        runtime.compactThread(new CompactThreadCommand(parentId, compactVersion));
+    CompactThreadResult result = runtime.compactThread(manualCommand(parentId));
 
     Entry plannedHead = path(parentId).head();
     TurnStartPayload start = assertInstanceOf(TurnStartPayload.class, plannedHead.payload());

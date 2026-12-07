@@ -754,15 +754,6 @@ export const settingsCatalog = {
     'en-US': 'Upper limit in milliseconds for exponential backoff delay. Calculated delays exceeding this value will be clamped.',
     'zh-CN': '指数退避策略下的最大重试等待毫秒数。计算出的重试延迟超过此值时会被截断。',
   },
-  'settings.field.aiRuntime.compactionModel': {
-    'en-US': 'Compaction model',
-    'zh-CN': '压缩模型',
-  },
-  'settings.field.aiRuntime.compactionModel.hint': {
-    'en-US':
-      "Model used to write the summary. Leave empty to use the conversation's current model; the current model is also used if the selected model is deleted or disabled.",
-    'zh-CN': '用于生成摘要的模型。留空时使用对话当前的模型；所选模型被删除或停用时同样改用当前模型。',
-  },
   'settings.field.aiRuntime.compactionKeepRecentTokens': {
     'en-US': 'Recent tokens to keep',
     'zh-CN': '保留最近 token',

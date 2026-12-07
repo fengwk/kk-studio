@@ -11,10 +11,13 @@ public class HarnessThreadCompactResultDTO {
   /** 提交后的权威 Thread projection。 */
   private HarnessThreadDTO thread;
 
+  /** Newly accepted compaction turn. */
+  private String turnId;
+
   /** 本次压缩 Turn 的 start Entry。 */
   private String turnStartEntryId;
 
-  /** 创建的独立压缩子 Thread ID；Resolver 业务拒绝时为 null。 */
+  /** Created summary child Thread; native compaction has no child. */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String childThreadId;
 }

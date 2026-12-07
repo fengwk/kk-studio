@@ -5,6 +5,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.StopResult;
@@ -32,6 +33,7 @@ import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjecti
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -55,6 +57,7 @@ public class HarnessThreadService {
   private final HarnessThreadTreeActorQuery treeActorQuery;
   private final HarnessVisibility visibility;
   private final HarnessTurnAuthorization turnAuthorization;
+  private final SessionInitialSettings initialSettings;
   private final LocalRuntimeCapabilityProjection localCapabilities;
   private final TransactionTemplate reads;
   private final TransactionTemplate lockingTransactions;
@@ -66,6 +69,7 @@ public class HarnessThreadService {
       HarnessThreadTreeActorQuery treeActorQuery,
       HarnessVisibility visibility,
       HarnessTurnAuthorization turnAuthorization,
+      SessionInitialSettings initialSettings,
       LocalRuntimeCapabilityProjection localCapabilities,
       PlatformTransactionManager transactionManager) {
     this.runtime = runtime;
@@ -74,6 +78,7 @@ public class HarnessThreadService {
     this.treeActorQuery = treeActorQuery;
     this.visibility = visibility;
     this.turnAuthorization = turnAuthorization;
+    this.initialSettings = initialSettings;
     this.localCapabilities = localCapabilities;
     this.reads = new TransactionTemplate(transactionManager);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -131,8 +136,39 @@ public class HarnessThreadService {
 
   public HarnessManualCompactionDTO getCompactionAvailability(
       StudioPrincipal actor, UUID threadId) {
-    return HarnessRuntimeResponseMapper.toManualCompactionDto(
-        withVisibleThread(actor, threadId, () -> runtime.manualCompactionAvailability(threadId)));
+    visibility.requireThread(actor, threadId);
+    var active = runtime.findActiveTurn(threadId).orElse(null);
+    var agentId = active == null ? runtime.getManualCompactionAgentId(threadId).orElse(null) : null;
+    UUID head =
+        active == null && agentId != null
+            ? runtime.getThreadHistory(threadId).thread().headEntryId()
+            : null;
+    try {
+      return lockingTransactions.execute(
+          status -> {
+            CompactThreadCommand command;
+            if (active == null) {
+              if (agentId == null) {
+                return disabledCompaction("NO_RESOLVED_CONTEXT");
+              }
+              var grant = turnAuthorization.lockStart(actor.userId(), threadId, agentId);
+              command = idleCommand(actor, threadId, head, agentId, grant);
+            } else {
+              command = activeCommand(actor, threadId, active);
+            }
+            ManualThreadControlGuard.requireExecutionRoot(runtime, threadId);
+            return HarnessRuntimeResponseMapper.toManualCompactionDto(
+                runtime.manualCompactionAvailability(command));
+          });
+    } catch (DomainException error) {
+      if (error.code() == DomainErrorCode.NOT_FOUND) {
+        var unavailable = new HarnessManualCompactionDTO();
+        unavailable.setAvailable(false);
+        unavailable.setDisabledReason("EXECUTION_FORBIDDEN");
+        return unavailable;
+      }
+      throw error;
+    }
   }
 
   /**
@@ -195,11 +231,72 @@ public class HarnessThreadService {
 
   /** 提交手动压缩并回读提交后的当前 Thread。 */
   public HarnessThreadCompactResultDTO compact(
-      StudioPrincipal actor, CompactThreadCommand command) {
+      StudioPrincipal actor, HarnessRuntimeRequestMapper.ManualCompactionTarget target) {
+    visibility.requireThread(actor, target.threadId());
+    UUID agentId =
+        target.turnId() == null
+            ? runtime
+                .getManualCompactionAgentId(target.threadId())
+                .orElseThrow(
+                    () ->
+                        DomainException.conflict(
+                            "MANUAL_COMPACTION_UNAVAILABLE",
+                            "no prior executable Agent is available"))
+            : null;
+    TurnIdentity active =
+        target.turnId() == null
+            ? null
+            : runtime
+                .findActiveTurn(target.threadId())
+                .filter(turn -> turn.turnId().equals(target.turnId()))
+                .orElseThrow(
+                    () -> DomainException.conflict("TURN_TARGET_INACTIVE", "turn is not active"));
     CompactThreadResult result =
-        writeOnRoot(actor, command.threadId(), () -> runtime.compactThread(command));
+        lockingTransactions.execute(
+            status -> {
+              var command =
+                  active == null
+                      ? idleCommand(
+                          actor,
+                          target.threadId(),
+                          target.expectedHeadEntryId(),
+                          agentId,
+                          turnAuthorization.lockStart(actor.userId(), target.threadId(), agentId))
+                      : activeCommand(actor, target.threadId(), active);
+              ManualThreadControlGuard.requireExecutionRoot(runtime, target.threadId());
+              return runtime.compactThread(command);
+            });
     return HarnessRuntimeResponseMapper.toCompactResultDto(
         result, readSnapshot(actor, result.thread().id(), null));
+  }
+
+  private CompactThreadCommand.Idle idleCommand(
+      StudioPrincipal actor,
+      UUID threadId,
+      UUID expectedHeadEntryId,
+      UUID agentId,
+      HarnessTurnAuthorization.Grant grant) {
+    var agent = initialSettings.resolve(agentId, grant.agentOwnerId(), null);
+    return new CompactThreadCommand.Idle(
+        threadId,
+        actor.userId(),
+        expectedHeadEntryId,
+        agent,
+        grant.placement(),
+        grant.authorizationSource());
+  }
+
+  private static HarnessManualCompactionDTO disabledCompaction(String reason) {
+    var unavailable = new HarnessManualCompactionDTO();
+    unavailable.setAvailable(false);
+    unavailable.setDisabledReason(reason);
+    return unavailable;
+  }
+
+  private CompactThreadCommand.Active activeCommand(
+      StudioPrincipal actor, UUID threadId, TurnIdentity target) {
+    turnAuthorization.lockActive(actor.userId(), threadId, target);
+    return new CompactThreadCommand.Active(threadId, actor.userId(), target.turnId(), target);
   }
 
   /** 更新 YOLO policy 并回读权威当前 Thread。 */
@@ -257,18 +354,7 @@ public class HarnessThreadService {
         });
   }
 
-  // Commit the admitted write before calling the Runtime's independent snapshot transaction.
-  private <T> T writeOnRoot(StudioPrincipal actor, UUID threadId, Supplier<T> write) {
-    return withVisibleThread(
-        actor,
-        threadId,
-        () -> {
-          ManualThreadControlGuard.requireExecutionRoot(runtime, threadId);
-          return write.get();
-        });
-  }
-
-  // Runtime's live snapshot and compaction advisory still take row locks under READ COMMITTED.
+  // Runtime's live snapshot takes row locks under READ COMMITTED.
   private <T> T withVisibleThread(StudioPrincipal actor, UUID threadId, Supplier<T> action) {
     return lockingTransactions.execute(
         status -> {

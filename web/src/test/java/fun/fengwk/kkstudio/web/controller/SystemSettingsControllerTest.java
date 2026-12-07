@@ -48,8 +48,6 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.tool.permission['shell'][0].action").value("ask"))
         .andExpect(jsonPath("$.aiRuntime.retryBackoffStrategy").value("EXPONENTIAL"))
         .andExpect(jsonPath("$.aiRuntime.retryMaxRetries").value(3))
-        // 压缩模型默认未配置（可空引用在 wire 上省略）；回复预留默认 16,384。
-        .andExpect(jsonPath("$.aiRuntime.compactionModel").doesNotExist())
         .andExpect(jsonPath("$.aiRuntime.compactionKeepRecentTokens").value(20000))
         .andExpect(jsonPath("$.tool.maxOutputMib").value(16))
         .andExpect(jsonPath("$.storageMedia.imageTier").value("1080P"))
@@ -146,15 +144,10 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.sections[0].groups[1].fields[0].min").value(400))
         .andExpect(jsonPath("$.sections[0].groups[1].fields[0].max").value(599))
         .andExpect(
-            jsonPath("$.sections[0].groups[2].fields[0].path").value("aiRuntime.compactionModel"))
-        // field 最小结构：path/labelKey/type/nullable；min/max/options 由 server 表达。
-        .andExpect(jsonPath("$.sections[0].groups[2].fields[0].type").value("MODEL_SELECTION"))
-        .andExpect(jsonPath("$.sections[0].groups[2].fields[0].nullable").value(true))
-        .andExpect(
-            jsonPath("$.sections[0].groups[2].fields[1].path")
+            jsonPath("$.sections[0].groups[2].fields[0].path")
                 .value("aiRuntime.compactionKeepRecentTokens"))
-        .andExpect(jsonPath("$.sections[0].groups[2].fields[1].type").value("INTEGER"))
-        .andExpect(jsonPath("$.sections[0].groups[2].fields[1].min").value(1))
+        .andExpect(jsonPath("$.sections[0].groups[2].fields[0].type").value("INTEGER"))
+        .andExpect(jsonPath("$.sections[0].groups[2].fields[0].min").value(1))
         // ENUM options 由 server 表达。
         .andExpect(jsonPath("$.sections[0].groups[0].fields[1].type").value("ENUM"))
         .andExpect(jsonPath("$.sections[0].groups[0].fields[1].options[0].value").value("FIXED"))
@@ -168,7 +161,7 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.sections[1].groups[1].fields[0].path").value("tool.maxOutputMib"))
         .andExpect(jsonPath("$.sections[1].groups[1].fields[0].min").value(1))
         .andExpect(jsonPath("$.sections[1].groups[1].fields[0].max").value(100))
-        .andExpect(jsonPath("$.sections[0].groups[2].fields.length()").value(2))
+        .andExpect(jsonPath("$.sections[0].groups[2].fields.length()").value(1))
         .andExpect(jsonPath("$.sections[2].groups[0].fields[0].min").value(30000))
         .andExpect(jsonPath("$.sections[5].groups[0].key").value("stun"))
         .andExpect(jsonPath("$.sections[5].groups[0].fields[0].path").value("mux.stunUrls"))
@@ -419,74 +412,6 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .perform(get("/api/platform/settings"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.version").value("0"));
-  }
-
-  /** 压缩模型引用与预算的完整 wire 往返：设置模型（含组）、清空回 null、非法引用 400。 */
-  @Test
-  public void compactionModelRoundTrips() throws Exception {
-    String withModel =
-        bodyFromGet(
-            update -> {
-              update.put("expectedVersion", "0");
-              update
-                  .withObject("aiRuntime")
-                  .withObject("compactionModel")
-                  .put("modelName", "fallback-group");
-            });
-    mockMvc
-        .perform(
-            put("/api/platform/settings")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(withModel))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.version").value("1"))
-        .andExpect(jsonPath("$.aiRuntime.compactionModel.modelName").value("fallback-group"))
-        .andExpect(jsonPath("$.aiRuntime.compactionModel.variant").doesNotExist())
-        .andExpect(jsonPath("$.aiRuntime.compactionKeepRecentTokens").value(20000));
-    mockMvc
-        .perform(get("/api/platform/settings"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.aiRuntime.compactionModel.modelName").value("fallback-group"));
-
-    String cleared =
-        bodyFromGet(
-            update -> {
-              update.put("expectedVersion", "1");
-              update.withObject("aiRuntime").putNull("compactionModel");
-            });
-    mockMvc
-        .perform(
-            put("/api/platform/settings").contentType(MediaType.APPLICATION_JSON).content(cleared))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.version").value("2"))
-        .andExpect(jsonPath("$.aiRuntime.compactionModel").doesNotExist())
-        .andExpect(jsonPath("$.aiRuntime.compactionKeepRecentTokens").value(20000));
-
-    Consumer<ObjectNode> stringModel =
-        update -> update.withObject("aiRuntime").put("compactionModel", "not-an-object");
-    Consumer<ObjectNode> variantWithoutModel =
-        update -> update.withObject("aiRuntime").withObject("compactionModel").put("variant", "v");
-    Consumer<ObjectNode> blankModelName =
-        update ->
-            update.withObject("aiRuntime").withObject("compactionModel").put("modelName", " ");
-    for (Consumer<ObjectNode> invalid : List.of(stringModel, variantWithoutModel, blankModelName)) {
-      String body =
-          bodyFromGet(
-              update -> {
-                update.put("expectedVersion", "2");
-                invalid.accept(update);
-              });
-      mockMvc
-          .perform(
-              put("/api/platform/settings").contentType(MediaType.APPLICATION_JSON).content(body))
-          .andExpect(status().isBadRequest());
-    }
-    mockMvc
-        .perform(get("/api/platform/settings"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.version").value("2"))
-        .andExpect(jsonPath("$.aiRuntime.compactionModel").doesNotExist())
-        .andExpect(jsonPath("$.aiRuntime.compactionKeepRecentTokens").value(20000));
   }
 
   private String bodyFromGet(Consumer<ObjectNode> mutator) throws Exception {

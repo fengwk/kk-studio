@@ -15,8 +15,7 @@ import java.util.Set;
 /** Schema 与 SystemSettings record 的可编辑 leaf 契约测试。 */
 class SystemSettingsSchemaProviderTest {
 
-  private static final Set<String> CUSTOM_ATOMIC_LEAVES =
-      Set.of("tool.permission", "aiRuntime.compactionModel");
+  private static final Set<String> CUSTOM_ATOMIC_LEAVES = Set.of("tool.permission");
 
   @Test
   void schemaPathsExactlyCoverEditableRecordLeavesAndMetadataKeysAreUnique() {
@@ -112,9 +111,9 @@ class SystemSettingsSchemaProviderTest {
     assertEquals(16, field.getMax());
   }
 
-  /** 上下文压缩组只暴露模型引用与保留最近 token 预算。 */
+  /** 上下文压缩组只暴露保留最近 token 预算。 */
   @Test
-  void compactionGroupDescribesModelSelectionAndTwoTokenBudgets() {
+  void compactionGroupDescribesKeepRecentTokenBudget() {
     SystemSettingsSchemaDTO.SectionDTO section =
         new SystemSettingsSchemaProvider().get().getSections().get(0);
     assertEquals("aiRuntime", section.getKey());
@@ -122,22 +121,13 @@ class SystemSettingsSchemaProviderTest {
     assertEquals("aiRuntime.compaction", group.getKey());
     assertEquals("settings.section.aiRuntime.compaction.title", group.getLabelKey());
     assertEquals("settings.section.aiRuntime.compaction.description", group.getDescriptionKey());
-    assertEquals(2, group.getFields().size());
+    assertEquals(1, group.getFields().size());
     for (SystemSettingsSchemaDTO.FieldDTO field : group.getFields()) {
       assertEquals("settings.field." + field.getPath(), field.getLabelKey());
       assertEquals(field.getLabelKey() + ".hint", field.getHintKey());
     }
 
-    SystemSettingsSchemaDTO.FieldDTO model = group.getFields().get(0);
-    assertEquals("aiRuntime.compactionModel", model.getPath());
-    assertEquals("settings.field.aiRuntime.compactionModel", model.getLabelKey());
-    assertEquals(SystemSettingsSchemaDTO.FieldType.MODEL_SELECTION, model.getType());
-    assertEquals(true, model.isNullable());
-    assertEquals(null, model.getMin());
-    assertEquals(null, model.getMax());
-    assertEquals(null, model.getOptions());
-
-    SystemSettingsSchemaDTO.FieldDTO keepRecent = group.getFields().get(1);
+    SystemSettingsSchemaDTO.FieldDTO keepRecent = group.getFields().get(0);
     assertEquals("aiRuntime.compactionKeepRecentTokens", keepRecent.getPath());
     assertEquals(SystemSettingsSchemaDTO.FieldType.INTEGER, keepRecent.getType());
     assertEquals(false, keepRecent.isNullable());

@@ -78,7 +78,6 @@ public class SystemSettingsSchemaDTO {
     TEXT,
     TEXT_LIST,
     ENUM,
-    MODEL_SELECTION,
     PERMISSION
   }
 }

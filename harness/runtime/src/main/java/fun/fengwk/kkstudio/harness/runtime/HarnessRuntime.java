@@ -636,15 +636,17 @@ public final class HarnessRuntime {
         });
   }
 
-  /** 返回 Thread 当前的手动压缩可用性；结果是瞬时 projection，提交仍由 expectedVersion 做最终 CAS。 */
-  public ManualCompactionAvailability manualCompactionAvailability(UUID threadId) {
-    return manualCompactionControl.manualCompactionAvailability(threadId);
+  /** Discovers the prior Agent to authorize; the caller must still validate the target head. */
+  public Optional<UUID> getManualCompactionAgentId(UUID threadId) {
+    return ManualCompactionControl.priorAgent(getThreadHistory(threadId).path(), threadId);
   }
 
-  /**
-   * 手动压缩控制：在单个短事务内以 expected version 校验、构造 candidate、同库同步 resolve 并原子提交 COMPACTION Turn 与 MODEL
-   * Work。candidate 不先落库；提交成功后不依赖进程内 intent。
-   */
+  /** Advisory for this authorized intent; submission plans again under the same locks. */
+  public ManualCompactionAvailability manualCompactionAvailability(CompactThreadCommand command) {
+    return manualCompactionControl.availability(command);
+  }
+
+  /** Accepts a manual compaction and installs its work in one transaction. */
   public CompactThreadResult compactThread(CompactThreadCommand command) {
     return manualCompactionControl.compactThread(command);
   }

@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -84,6 +85,7 @@ abstract class HarnessThreadControllerTestSupport {
                 mock(HarnessThreadTreeActorQuery.class),
                 visibility,
                 turnAuthorization,
+                mock(SessionInitialSettings.class),
                 mock(LocalRuntimeCapabilityProjection.class),
                 transactionManager),
             interactionService);

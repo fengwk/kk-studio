@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
@@ -48,13 +47,23 @@ public final class HarnessRuntimeRequestMapper {
 
   private HarnessRuntimeRequestMapper() {}
 
-  public static CompactThreadCommand toCompactThreadCommand(
+  public static ManualCompactionTarget toManualCompactionTarget(
       String threadId, HarnessThreadCompactDTO dto) {
     requireNonNull(dto, "compactDTO");
-    return new CompactThreadCommand(
+    boolean idle = dto.expectedHeadEntryId() != null;
+    boolean active = dto.turnId() != null;
+    if (idle == active) {
+      throw DomainException.validation(
+          "request", "exactly one of expectedHeadEntryId or turnId is required");
+    }
+    return new ManualCompactionTarget(
         parseUuid(threadId, "threadId"),
-        requireNonNegative(dto.getExpectedVersion(), "expectedVersion"));
+        idle ? parseUuid(dto.expectedHeadEntryId(), "expectedHeadEntryId") : null,
+        active ? parseUuid(dto.turnId(), "turnId") : null);
   }
+
+  public record ManualCompactionTarget(
+      UUID threadId, @Nullable UUID expectedHeadEntryId, @Nullable UUID turnId) {}
 
   public static TurnStopCommand toTurnStopCommand(
       String threadId, HarnessThreadStopDTO dto, UUID actorId) {

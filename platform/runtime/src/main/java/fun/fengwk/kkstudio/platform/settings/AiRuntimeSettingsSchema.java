@@ -78,20 +78,12 @@ final class AiRuntimeSettingsSchema {
             599));
   }
 
-  /** 上下文压缩：压缩使用的模型引用与保留的最近 token 数。 */
+  /** 上下文压缩：保留的最近 token 数。 */
   private static SystemSettingsSchemaDTO.GroupDTO compactionGroup() {
     return SystemSettingsSchemaDsl.group(
         "aiRuntime.compaction",
         "settings.section.aiRuntime.compaction.title",
         "settings.section.aiRuntime.compaction.description",
-        SystemSettingsSchemaDsl.field(
-            "aiRuntime.compactionModel",
-            "settings.field.aiRuntime.compactionModel",
-            "settings.field.aiRuntime.compactionModel.hint",
-            FieldType.MODEL_SELECTION,
-            true,
-            null,
-            null),
         SystemSettingsSchemaDsl.field(
             "aiRuntime.compactionKeepRecentTokens",
             "settings.field.aiRuntime.compactionKeepRecentTokens",

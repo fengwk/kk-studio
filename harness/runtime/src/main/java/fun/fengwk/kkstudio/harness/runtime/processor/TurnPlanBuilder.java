@@ -53,9 +53,36 @@ final class TurnPlanBuilder {
       Instant now,
       CompactionPreparation preparation,
       boolean pendingNotificationInput) {
+    return build(
+        threadId,
+        sourcePath,
+        reason,
+        plannedCommands,
+        cutoffSequence,
+        idAllocator,
+        now,
+        preparation,
+        pendingNotificationInput,
+        List.of(),
+        null);
+  }
+
+  TurnPlan build(
+      UUID threadId,
+      EntryPath sourcePath,
+      TurnStartReason reason,
+      List<ThreadCommand> plannedCommands,
+      long cutoffSequence,
+      Supplier<UUID> idAllocator,
+      Instant now,
+      CompactionPreparation preparation,
+      boolean pendingNotificationInput,
+      List<ThreadCommand> pendingAppliedNotifications,
+      TurnIdentity inheritedIdentity) {
     Objects.requireNonNull(sourcePath, "sourcePath");
     Objects.requireNonNull(reason, "reason");
     Objects.requireNonNull(plannedCommands, "plannedCommands");
+    Objects.requireNonNull(pendingAppliedNotifications, "pendingAppliedNotifications");
     Objects.requireNonNull(idAllocator, "idAllocator");
     Objects.requireNonNull(now, "now");
     Objects.requireNonNull(threadId, "threadId");
@@ -73,7 +100,10 @@ final class TurnPlanBuilder {
 
     List<ThreadCommand> consumedCommands =
         consumedCommands(reason, plannedCommands, pendingNotificationInput);
-    TurnIdentity identity = identityForTurn(sourcePath, reason, consumedCommands);
+    TurnIdentity identity =
+        inheritedIdentity != null
+            ? inheritedIdentity
+            : identityForTurn(sourcePath, reason, consumedCommands, pendingAppliedNotifications);
     if (reason == TurnStartReason.INPUT && consumedCommands.size() < plannedCommands.size()) {
       cutoffSequence = plannedCommands.get(consumedCommands.size()).sequence() - 1;
     }
@@ -147,32 +177,51 @@ final class TurnPlanBuilder {
   }
 
   private static TurnIdentity identityForTurn(
-      EntryPath sourcePath, TurnStartReason reason, List<ThreadCommand> consumedCommands) {
+      EntryPath sourcePath,
+      TurnStartReason reason,
+      List<ThreadCommand> consumedCommands,
+      List<ThreadCommand> pendingAppliedNotifications) {
     if (reason == TurnStartReason.INPUT) {
-      for (ThreadCommand command : consumedCommands) {
+      List<ThreadCommand> inputs = new ArrayList<>(consumedCommands);
+      inputs.addAll(pendingAppliedNotifications);
+      inputs.sort((left, right) -> Long.compare(left.sequence(), right.sequence()));
+      for (ThreadCommand command : inputs) {
         if (command.payload() instanceof UserMessageCommandPayload message
             && message.identity() != null) {
           return message.identity();
         }
         if (command.payload() instanceof NotificationCommandPayload notification
             && notification.dispatchIdentity() != null) {
-          var dispatch = notification.dispatchIdentity();
-          return new TurnIdentity(
-              notification.notificationId(),
-              dispatch.actorId(),
-              dispatch.agent(),
-              dispatch.placement(),
-              dispatch.authorizationSource(),
-              sourcePath.head().id());
+          return notificationIdentity(sourcePath, notification);
         }
       }
-    } else if (reason == TurnStartReason.CONTINUATION) {
+    } else if (reason == TurnStartReason.CONTINUATION
+        || reason == TurnStartReason.COMPACTION_BRANCH_CONTINUATION) {
       Entry previous = EntryCurrentState.from(sourcePath).referencedTurnStartEntry();
       if (previous != null && previous.payload() instanceof TurnStartPayload start) {
         return start.identity();
       }
     }
+    if (reason == TurnStartReason.COMPACTION_BRANCH_INPUT) {
+      for (ThreadCommand command : consumedCommands) {
+        if (command.payload() instanceof CustomMessageCommandPayload message) {
+          return message.identity();
+        }
+      }
+    }
     return null;
+  }
+
+  private static TurnIdentity notificationIdentity(
+      EntryPath sourcePath, NotificationCommandPayload notification) {
+    var dispatch = notification.dispatchIdentity();
+    return new TurnIdentity(
+        notification.notificationId(),
+        dispatch.actorId(),
+        dispatch.agent(),
+        dispatch.placement(),
+        dispatch.authorizationSource(),
+        sourcePath.head().id());
   }
 
   /** INPUT 先追加历史规范化 suffix，再追加挂在 suffix 末尾的 TURN_START。 */
@@ -187,6 +236,15 @@ final class TurnPlanBuilder {
     if (reason == TurnStartReason.INPUT) {
       candidates.appendNormalization(sourcePath);
     }
+    if (identity != null) {
+      return candidates.append(
+          TurnStartPayload.execution(
+              reason,
+              settings,
+              threadId,
+              preparation == null ? null : preparation.pendingStart(),
+              identity));
+    }
     return candidates.append(
         new TurnStartPayload(
             reason,
@@ -197,7 +255,7 @@ final class TurnPlanBuilder {
             preparation == null ? null : preparation.pendingStart(),
             null,
             null,
-            identity));
+            null));
   }
 
   /** 消息与通知按 consumed 顺序追加并记录 applied Entry；设置类命令的 applied 坐标回落到 TURN_START。 */

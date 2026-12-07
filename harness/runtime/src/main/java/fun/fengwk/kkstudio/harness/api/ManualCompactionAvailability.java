@@ -35,6 +35,9 @@ public record ManualCompactionAvailability(DisabledReason disabledReason) {
     /** Driver 不支持手工压缩。 */
     EXECUTION_UNSUPPORTED,
 
+    /** The selected Driver rejected the compaction plan before acceptance. */
+    EXECUTION_REJECTED,
+
     /** 当前历史无可压缩内容。 */
     NOTHING_TO_COMPACT
   }

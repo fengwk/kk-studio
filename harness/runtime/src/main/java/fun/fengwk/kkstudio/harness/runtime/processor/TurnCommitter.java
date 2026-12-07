@@ -41,7 +41,7 @@ import java.util.UUID;
  *
  * <p>本类只负责把已解析的计划落库并完成 claim；解析、锁序与状态分类由 {@link ThreadProcessor} 承担。
  */
-final class TurnCommitter {
+public final class TurnCommitter {
 
   private final DriverRegistry driverRegistry;
 
@@ -76,7 +76,14 @@ final class TurnCommitter {
       contextWindow = compaction.contextWindow();
       maxOutputTokens = compaction.maxOutputTokens();
       compactionStart =
-          CompactionChildSpawn.start(tx, thread, compaction, plan.preparation(), driverRegistry);
+          CompactionChildSpawn.start(
+              tx,
+              thread,
+              compaction,
+              plan.preparation(),
+              driverRegistry,
+              ((TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload())
+                  .identity());
     }
     List<Entry> candidateEntries = plan.candidateEntries();
     if (accepted != null && accepted.systemChange() != null) {
@@ -120,15 +127,40 @@ final class TurnCommitter {
   /** Install Driver-private state, then request only Work types registered by that Driver. */
   private void installAccepted(
       HarnessStore.Transaction tx, TurnPlan plan, TurnResolution.Accepted accepted) {
-    AgentDriver driver = driverRegistry.of(plan.candidatePath().baseSettings());
+    TurnStartPayload start =
+        (TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload();
+    AgentDriver driver =
+        start.identity() == null
+            ? driverRegistry.of(plan.candidatePath().baseSettings())
+            : driverRegistry.of(start.identity());
+    installAccepted(
+        tx,
+        driver,
+        plan.threadId(),
+        plan.turnStartEntryId(),
+        plan.candidateHeadEntryId(),
+        accepted);
+  }
+
+  /** Installs accepted private state and its declared Work in the caller's transaction. */
+  public static void installAccepted(
+      HarnessStore.Transaction tx,
+      AgentDriver driver,
+      UUID threadId,
+      UUID startId,
+      UUID headId,
+      TurnResolution.Accepted accepted) {
+    Objects.requireNonNull(tx, "tx");
+    Objects.requireNonNull(driver, "driver");
+    Objects.requireNonNull(threadId, "threadId");
+    Objects.requireNonNull(startId, "startId");
+    Objects.requireNonNull(headId, "headId");
+    Objects.requireNonNull(accepted, "accepted");
     List<DriverWorkRequest> requests =
         List.copyOf(
             Objects.requireNonNull(
                 accepted.install(
-                    DriverCommits.of(tx, driver.id(), plan.threadId()),
-                    plan.threadId(),
-                    plan.turnStartEntryId(),
-                    plan.candidateHeadEntryId()),
+                    DriverCommits.of(tx, driver.id(), threadId), threadId, startId, headId),
                 "Accepted.install result"));
     List<WorkTargetType> declaredWorkTypes =
         List.copyOf(Objects.requireNonNull(driver.workTypes(), "driver.workTypes"));

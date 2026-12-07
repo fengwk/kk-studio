@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
@@ -43,7 +44,8 @@ public final class FakeAgentDriver implements AgentDriver {
 
   private final Supplier<TurnResolution> turnResolution;
   private String id = "fake";
-  private DriverCapabilities capabilities = new DriverCapabilities(true, true);
+  private DriverCapabilities capabilities =
+      new DriverCapabilities(true, ManualCompaction.IDLE_SUMMARY);
   private LockedDriverState state = NONE_STATE;
   private DriverApplied applied;
   private DriverStopResult stopResult = new DriverStopResult(null, List.of());

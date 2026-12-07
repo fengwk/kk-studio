@@ -96,7 +96,6 @@ class HarnessCompactionConfigurationTest {
             SystemSettingsTestFixture.AI_RUNTIME.retryBackoffStrategy(),
             SystemSettingsTestFixture.AI_RUNTIME.retryBaseDelayMillis(),
             SystemSettingsTestFixture.AI_RUNTIME.retryMaxDelayMillis(),
-            SystemSettingsTestFixture.AI_RUNTIME.compactionModel(),
             keepRecentTokens,
             SystemSettingsTestFixture.AI_RUNTIME.subagentMaxDepth(),
             SystemSettingsTestFixture.AI_RUNTIME.subagentMaxConcurrency(),

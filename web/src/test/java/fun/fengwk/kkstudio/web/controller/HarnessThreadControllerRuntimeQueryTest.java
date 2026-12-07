@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.controller;
 
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -18,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
+import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -109,10 +111,10 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
         .andExpect(jsonPath("$.detail").value("thread " + idText(999) + " does not exist"));
   }
 
-  /** 意图：独立 advisory 端点按需返回既有压缩判断，非法 id 为 400、缺失 Thread 为 404。 */
+  /** 意图：可见但未授权的 Actor 获得禁用 advisory；不可见资源仍为 404。 */
   @Test
-  void compactionAvailabilityIsASeparateEndpoint() throws Exception {
-    when(runtime.manualCompactionAvailability(id(1)))
+  void compactionAvailabilityIsActorAware() throws Exception {
+    when(runtime.manualCompactionAvailability(any(CompactThreadCommand.class)))
         .thenReturn(
             ManualCompactionAvailability.disabled(
                 ManualCompactionAvailability.DisabledReason.NOTHING_TO_COMPACT));
@@ -122,20 +124,36 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.available").value(false))
         .andExpect(jsonPath("$.disabledReason").value("NOTHING_TO_COMPACT"));
-    verify(visibility).lockThread(PRINCIPAL, id(1));
-    verify(runtime).manualCompactionAvailability(id(1));
+    verify(visibility).requireThread(PRINCIPAL, id(1));
+    verify(runtime).manualCompactionAvailability(any(CompactThreadCommand.class));
     verify(runtime, never()).getThreadSnapshot(any());
 
     mockMvc
         .perform(get("/api/harness/threads/not-a-uuid/compaction-availability"))
         .andExpect(status().isBadRequest());
 
-    when(runtime.manualCompactionAvailability(id(999)))
-        .thenThrow(DomainException.notFound("thread", "thread " + idText(999) + " does not exist"));
+    doThrow(DomainException.notFound("thread", "thread " + idText(999) + " does not exist"))
+        .when(visibility)
+        .requireThread(PRINCIPAL, id(999));
     mockMvc
         .perform(get("/api/harness/threads/" + idText(999) + "/compaction-availability"))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.detail").value("thread " + idText(999) + " does not exist"));
+  }
+
+  @Test
+  void compactionAvailabilityDisablesNonActorWithoutCallingRuntimePlan() throws Exception {
+    doThrow(DomainException.notFound("thread", "not found"))
+        .when(turnAuthorization)
+        .lockActive(PRINCIPAL.userId(), id(1), activeTurn);
+
+    mockMvc
+        .perform(get("/api/harness/threads/" + idText(1) + "/compaction-availability"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.available").value(false))
+        .andExpect(jsonPath("$.disabledReason").value("EXECUTION_FORBIDDEN"));
+
+    verify(runtime, never()).manualCompactionAvailability(any(CompactThreadCommand.class));
   }
 
   private static ThreadTreeNode treeNode(ThreadState thread) {

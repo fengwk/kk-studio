@@ -80,6 +80,25 @@ public record TurnStartPayload(
         null);
   }
 
+  /** Constructs a newly executable turn; unlike history constructors, identity is mandatory. */
+  public static TurnStartPayload execution(
+      TurnStartReason reason,
+      BranchSettings settings,
+      UUID ownerThreadId,
+      CompactionStart compaction,
+      TurnIdentity identity) {
+    return new TurnStartPayload(
+        reason,
+        settings,
+        ownerThreadId,
+        null,
+        null,
+        compaction,
+        null,
+        null,
+        Objects.requireNonNull(identity, "identity"));
+  }
+
   public TurnStartPayload {
     reason = Objects.requireNonNull(reason, "reason");
     settings = Objects.requireNonNull(settings, "settings");

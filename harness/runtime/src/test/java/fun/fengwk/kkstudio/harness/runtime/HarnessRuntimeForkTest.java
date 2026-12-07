@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
@@ -330,6 +331,103 @@ class HarnessRuntimeForkTest {
         copied.stream()
             .allMatch(
                 entry -> !path.entries().stream().anyMatch(old -> old.id().equals(entry.id()))));
+  }
+
+  @Test
+  void forkSkipsNativeCompactionRoundAsAGroup() {
+    var sourceSession = TestIds.id(1100);
+    var sourceThread = TestIds.id(1101);
+    var settings = HarnessRuntimeTestSupport.settings();
+    var root = new Entry(TestIds.id(1102), sourceSession, null, new RootPayload(settings), T0);
+    var inputStart =
+        new Entry(
+            TestIds.id(1103),
+            sourceSession,
+            root.id(),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, sourceThread),
+            T0);
+    var user =
+        new Entry(
+            TestIds.id(1104),
+            sourceSession,
+            inputStart.id(),
+            new MessagePayload(AgentMessage.user("keep this history"), null, null),
+            T0);
+    var assistant =
+        new Entry(
+            TestIds.id(1105),
+            sourceSession,
+            user.id(),
+            HarnessRuntimeTestSupport.assistantEntry(TestIds.id(1106), sourceSession, user.id(), T0)
+                .payload(),
+            T0);
+    var inputEnd =
+        new Entry(
+            TestIds.id(1107),
+            sourceSession,
+            assistant.id(),
+            HarnessRuntimeTestSupport.turnEndEntry(
+                    TestIds.id(1108), sourceSession, assistant.id(), T0, inputStart.id(), false)
+                .payload(),
+            T0);
+    var nativeStart =
+        new Entry(
+            TestIds.id(1109),
+            sourceSession,
+            inputEnd.id(),
+            new TurnStartPayload(
+                TurnStartReason.COMPACTION,
+                settings,
+                sourceThread,
+                null,
+                null,
+                CompactionStart.nativeRequest(),
+                null),
+            T0);
+    var nativeAudit =
+        new Entry(
+            TestIds.id(1110),
+            sourceSession,
+            nativeStart.id(),
+            new NativeCompactionPayload("manual", 100L, 50L, 50L, 10L, "head", "anchor", "tail"),
+            T0);
+    var nativeEnd =
+        new Entry(
+            TestIds.id(1111),
+            sourceSession,
+            nativeAudit.id(),
+            HarnessRuntimeTestSupport.turnEndEntry(
+                    TestIds.id(1112), sourceSession, nativeAudit.id(), T0, nativeStart.id(), false)
+                .payload(),
+            T0);
+    var path =
+        new EntryPath(
+            List.of(
+                root, inputStart, user, assistant, inputEnd, nativeStart, nativeAudit, nativeEnd));
+
+    var copied =
+        store.transaction(
+            tx -> {
+              var targetSession = TestIds.id(1113);
+              tx.sessions().insert(HarnessRuntimeTestSupport.session(targetSession));
+              var targetRoot = HarnessRuntimeTestSupport.rootEntry(tx.nextId(), targetSession);
+              tx.entries().insert(targetRoot);
+              return SessionForkCopy.copyEffectiveContext(
+                  tx, targetSession, targetRoot.id(), path, T0);
+            });
+
+    assertEquals(4, copied.size());
+    assertTrue(
+        copied.stream().noneMatch(entry -> entry.payload() instanceof NativeCompactionPayload));
+    assertTrue(
+        copied.stream()
+            .filter(entry -> entry.payload() instanceof TurnStartPayload)
+            .map(entry -> (TurnStartPayload) entry.payload())
+            .noneMatch(start -> start.reason() == TurnStartReason.COMPACTION));
+    assertFalse(
+        copied.stream()
+            .anyMatch(
+                entry -> entry.payload() instanceof TurnEndPayload end && end.continueModel()));
   }
 
   @Test

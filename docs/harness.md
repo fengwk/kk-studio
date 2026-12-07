@@ -506,7 +506,7 @@ Join 准入（需要时）→ 执行树（按根排序）→ Session → Thread
 
 ### 压缩
 
-父 Thread 打开 `TURN_START(COMPACTION)`，在同 Session 的切点创建内部 `COMPACTION` Thread、摘要输入与 `SETTLE_OWNER_TURN` Join。子 Thread 发起专用摘要请求，平台工具集为空。父 Thread 结算时追加 `COMPACTION` 摘要与 `TURN_END`。后续模型请求用摘要代替切点前的历史，并回放保留段；Entry 树保留原历史。
+Builtin 父 Thread 打开携带冻结身份的 `TURN_START(COMPACTION)`，在同 Session 的切点创建内部 `COMPACTION` Thread、摘要输入与 `SETTLE_OWNER_TURN` Join。子 Thread 发起专用摘要请求，平台工具集为空。父 Thread 结算时追加 `COMPACTION` 摘要与 `TURN_END`。后续模型请求用摘要代替切点前的历史，并回放保留段；Entry 树保留原历史。
 
 触发包括预算预判、Provider 上下文溢出、工具在安全边界请求，以及显式 `compactThread`。自动压缩保留继续义务；前次完成压缩后，下一次自动压缩要求期间已有成功的普通模型回合。显式维护压缩保存摘要后结束本轮工作。详见 [压缩规则](modules/harness-runtime.md#压缩) 与 [历史复制](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/SessionForkCopy.java)。
 
@@ -590,7 +590,7 @@ HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstu
 | `PUT /threads/{threadId}/yolo` | `{turnId, yoloEnabled}` → 当前 Thread；仅接受该 Chat Space 授权的活动回合，控制只作用于指定回合。 |
 | `POST /threads/{threadId}/stop` | `{turnId, stopRequestId, expectedVersion}` → `202`，Thread 和此次停止的集合/回执；重放仍绑定原回合。 |
 | `GET /threads/{threadId}/compaction-availability` | 返回查询时的 `{available, disabledReason}`，提交时重新校验。 |
-| `POST /threads/{threadId}/compact` | `{expectedVersion}` → `202`，Thread、压缩回合及子 Thread 坐标。 |
+| `POST /threads/{threadId}/compact` | 空闲 `{expectedHeadEntryId}` 或活跃 `{turnId}`，二选一。已接受返回 `202 {thread, turnId, turnStartEntryId, childThreadId}`；只有摘要压缩包含子 Thread。当前不支持活跃手动压缩。 |
 | `POST /threads/{threadId}/executions/{executionId}/abandon` | `{expectedVersion}` → 当前快照；仅仍具使用资格的原回合 Actor 可放弃，首次需停止状态与版本匹配。 |
 | `PUT …/tool-invocations/{toolInvocationId}/approval` | 路径前缀 `/threads/{threadId}`；`{turnId, decisionId, decision, reason?}` → 工具调用投影。 |
 | `POST …/tool-invocations/{toolInvocationId}/input` | 同上路径前缀；`{type, turnId, submissionId, answers?}`；`ANSWER` 还须携带与路径调用 ID 相同的 `questionId`；`DECLINE` 不携带答案 → 接受回执。 |
