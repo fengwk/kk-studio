@@ -753,7 +753,7 @@ mux 的 `stunUrls` 是必需数组，最多 16 个 `stun:` / `stuns:` URI，每�
 完全相同的字符串只保留首次出现项并维持原顺序。空数组 `[]` 禁用公网 STUN；V1 默认使用 `stun:stun.cloudflare.com:3478`。
 `mux_static_key` 是服务端秘密，不属于 HTTP 设置或 Config Sync 数据，不能通过这些边界读取或写入。
 
-`backendNetwork` 统一提供 Backend 出站目的地策略与代理设置。`allowedPrivateDestinations` 是管理员维护的逗号分隔精确主机名或 CIDR allowlist：未列出的私网、loopback、link-local 与特殊地址默认拒绝；域名主机名项只授权该精确主机名解析出的私网地址，CIDR 按真实 DNS/IP 地址匹配。Provider/model、ComfyUI、OpenCLI、Mavis 及 Media staging 的目标使用同一策略；每次连接校验 DNS 返回的全部地址，并固定使用同一次解析中已通过检查的地址，避免重解析造成 DNS rebinding。Provider、ComfyUI、OpenCLI 与 Mavis API 仅接受可固定目标地址的直连路由。系统代理命中时请求会被拒绝；管理员可把目标主机加入 `backendNetwork.noProxyHosts` 后重试，目的地校验仍然生效。Media staging 的 GET 与预签名 Storage PUT 可直连；配置 HTTP 代理且未命中绕过规则时，使用固定到已校验 IP 的 CONNECT 隧道。Storage 的私网目标也需要管理员放行。
+`backendNetwork` 统一提供 Backend 出站目的地策略与代理设置。`allowedPrivateDestinations` 是管理员维护的逗号分隔精确主机名或 CIDR allowlist：未列出的私网、loopback、link-local 与特殊地址默认拒绝；域名主机名项只授权该精确主机名解析出的私网地址，CIDR 按真实 DNS/IP 地址匹配。Provider/model、ComfyUI、OpenCLI、Mavis 及 Media staging 的目标使用同一策略；每次连接校验 DNS 返回的全部地址，并固定使用同一次解析中已通过检查的地址，避免重解析造成 DNS rebinding。Provider、ComfyUI、OpenCLI 与 Mavis API 仅接受可固定目标地址的直连路由。系统代理命中时请求会在发送前被拒绝；Provider 模型查询与回合失败会提示管理员把目标主机加入 `backendNetwork.noProxyHosts` 后重试，目的地校验仍然生效。这个配置冲突不自动重试，其公开诊断使用固定文案，不包含底层异常文本。Media staging 的 GET 与预签名 Storage PUT 可直连；配置 HTTP 代理且未命中绕过规则时，使用固定到已校验 IP 的 CONNECT 隧道。Storage 的私网目标也需要管理员放行。
 
 `proxyUrl` 为无认证的 `http://host:port`，null 表示强制直连；`noProxyHosts` 为逗号分隔绕过规则，默认 `localhost,127.*,::1`，支持主机、域名后缀、IP、可选端口、`*` 与 IPv4/IPv6 CIDR（CIDR 只按目标 URL 中的数值 IP 逐位匹配，不为域名解析 DNS）。代理设置作用于允许使用该路由的 Backend HTTP 请求，不放宽目的地策略，也不回退宿主代理环境。Provider 和插件请求均不自动跟随重定向；插件检查响应中的重定向目标，但不建立连接或转发凭据。保存设置后新请求读取新策略，已开始的请求继续使用其当前策略与连接。Daemon 的代理只来自各自卡片的 `daemonConfig.proxyUrl`，Backend 设置不会下发给 Daemon；浏览器的网络策略独立。
 

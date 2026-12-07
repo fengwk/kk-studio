@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
@@ -145,15 +146,20 @@ class PolicyHttpRequestSenderTest {
                 var plugin = context.getBean(PluginHttpClient.class);
                 var providerFailure =
                     assertThrowsExactly(
-                        DestinationException.class, () -> provider.send(request, timeout));
+                        OutboundProxyConflictException.class,
+                        () -> provider.send(request, timeout));
                 var pluginFailure =
                     assertThrowsExactly(
                         DestinationException.class, () -> plugin.send(request, timeout));
+                var pluginValidationFailure =
+                    assertThrowsExactly(
+                        DestinationException.class, () -> plugin.validate(request.uri()));
                 String expected =
                     "The system HTTP proxy is selected, but this request requires a direct connection to a pinned destination. Add the destination host to backendNetwork.noProxyHosts and retry.";
                 assertAll(
                     () -> assertEquals(expected, providerFailure.getMessage()),
                     () -> assertEquals(expected, pluginFailure.getMessage()),
+                    () -> assertEquals(expected, pluginValidationFailure.getMessage()),
                     () -> assertEquals(0, requestCount.get()));
                 snapshot.replace(settings(proxy, host, host));
                 try (var response = provider.send(request, timeout)) {

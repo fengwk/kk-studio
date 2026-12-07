@@ -46,6 +46,8 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -59,6 +61,18 @@ class VisibleHistoryTest {
           "agent", new ExecutionSelection("builtin", "{\"modelName\":\"model\",\"variant\":null}"));
   private static final BranchSettings LOCAL =
       new BranchSettings("local", new ExecutionSelection("local", "{}"));
+
+  @Test
+  void proxyConflictProjectionUsesLocalCopyInsteadOfStoredText() {
+    // An actionable code selects fixed copy even if the stored text contains private details.
+    var payload =
+        new AssistantErrorPayload(
+            new AssistantError(ProviderErrorKind.OUTBOUND_PROXY_CONFLICT.name(), "private details"),
+            null);
+    assertEquals(
+        OutboundProxyConflictException.DIAGNOSTIC,
+        VisibleHistory.publicPayload(payload).path("error").path("message").asString());
+  }
 
   @Test
   void branchesWithDifferentActorOwnerOrProviderRebuildOnlySharedContext() {

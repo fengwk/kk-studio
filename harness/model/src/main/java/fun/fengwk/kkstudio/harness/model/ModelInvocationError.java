@@ -61,8 +61,8 @@ public record ModelInvocationError(
   /**
    * 该错误是否可能被重试的统一候选判定：明确 {@code retryable:false}、认证终态、HTTP 402、非 HTTP BILLING、{@link
    * ProviderErrorKind#CONTEXT_LIMIT}、{@link ProviderErrorKind#REQUEST_BODY_LIMIT}、{@link
-   * ProviderErrorKind#MEDIA_LIMIT} 与 {@link ProviderErrorKind#CANCELLED} 永不普通重试；其它带 HTTP 状态、或
-   * TRANSIENT / INVALID_RESPONSE 的失败是候选。
+   * ProviderErrorKind#MEDIA_LIMIT}、{@link ProviderErrorKind#OUTBOUND_PROXY_CONFLICT} 与 {@link
+   * ProviderErrorKind#CANCELLED} 永不普通重试；其它带 HTTP 状态、或 TRANSIENT / INVALID_RESPONSE 的失败是候选。
    *
    * <p>候选只表示「允许进入重试判定」，实际是否重试由模型 HTTP 状态策略（带 HTTP 状态时）或调用方共享的 {@code InvocationRetryPolicy}
    * 预算唯一决策。上游 {@code retryable:true} 不能覆盖本地终态或预算。
@@ -74,6 +74,7 @@ public record ModelInvocationError(
         || kind == ProviderErrorKind.CONTEXT_LIMIT
         || kind == ProviderErrorKind.REQUEST_BODY_LIMIT
         || kind == ProviderErrorKind.MEDIA_LIMIT
+        || kind == ProviderErrorKind.OUTBOUND_PROXY_CONFLICT
         || kind == ProviderErrorKind.CANCELLED) {
       return false;
     }
