@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
@@ -39,6 +40,7 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -66,6 +68,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @Autowired private ObjectMapper mapper;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private EnvironmentService environments;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
   @MockitoBean private BuiltinHostPreparation hostPreparation;
@@ -254,6 +257,33 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             ENVIRONMENT_ID));
     ThreadState after = threadState(scenario.threadId());
     assertRevocationStoppedTurn(before, after);
+  }
+
+  // The accepted turn uses another user's environment, archived through the real product API.
+  @Test
+  void archivingEnvironmentStopsAcceptedSessionTurn() throws Exception {
+    Scenario scenario = createScenario();
+    ThreadState before = threadState(scenario.threadId());
+    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+    EnvironmentId id = EnvironmentId.of(ENVIRONMENT_ID);
+
+    environments.archive(owner, id, environments.get(owner, id).getVersion());
+
+    assertRevocationStoppedTurn(before, threadState(scenario.threadId()));
+  }
+
+  // The actor remains enabled; the frozen authorization used the disabled owner's assets.
+  @Test
+  void disablingAssetOwnerStopsAnotherActorsAcceptedSessionTurn() throws Exception {
+    Scenario scenario = createScenario();
+    ThreadState before = threadState(scenario.threadId());
+    accounts.create("revocation-backup-admin", PASSWORD, StudioRole.ADMIN);
+    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+
+    accounts.update(owner, null, null, null, false);
+
+    assertRevocationStoppedTurn(before, threadState(scenario.threadId()));
+    assertTrue(accounts.summaries(List.of(scenario.memberId())).getFirst().enabled());
   }
 
   private Scenario createScenario() throws Exception {

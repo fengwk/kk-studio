@@ -384,7 +384,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     DaemonSession session1 = serverNode1.open(admitted1, conn1, null);
     session1.receive(readyEnvelope(DEV));
 
-    // 2. 另一个节点（Node 2）尝试绑定 DEV -> RetryLater（映射 503 暂不可准入）
+    // 2. 另一个节点（Node 2）尝试绑定 DEV -> RetryLater（Mux 注册返回 UNAVAILABLE）
     DaemonAdmission admission2 = admit(serverNode2, registryNode2, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.RetryLater.class, admission2);
 

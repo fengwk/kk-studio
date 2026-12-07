@@ -53,14 +53,23 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -79,6 +88,7 @@ import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -121,6 +131,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private StudioAccountService accounts;
   @Autowired private AgentService agents;
+  @Autowired private EnvironmentService environments;
   @Autowired private ChatSpaceCanvases chatSpaceCanvases;
   @Autowired private PostgresqlCanvasStore canvasStore;
   @Autowired private PluginCanvasFunctionCatalogSource canvasCatalog;
@@ -128,12 +139,16 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private PluginPromptResources promptResources;
   @Autowired private PluginConfigurationRepository pluginConfigurations;
   @Autowired private HarnessRuntime runtime;
+  @Autowired private HarnessStore harnessStore;
+  @Autowired private ThreadProcessor threadProcessor;
   @Autowired private AgentBranchSettingsMaterializer settingsMaterializer;
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
 
   private UUID actorUserId;
+  private UUID spaceOwnerId;
+  private UUID spaceId;
   private UUID configuredAgentId;
   private UUID undeclaredAgentId;
   private UUID canvasId;
@@ -162,14 +177,19 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         undeclaredAgentId,
         configuredAgentId);
 
-    UUID spaceId = chatSpaces.create(actorUserId, "Prompt task origin").id();
+    spaceOwnerId = accounts.create("prompt-space-owner", "test-password-123", StudioRole.USER).id();
+    spaceId = chatSpaces.create(spaceOwnerId, "Prompt task origin").id();
+    chatSpaces.putMember(spaceOwnerId, spaceId, actorUserId, Role.MEMBER);
     canvasId =
         chatSpaceCanvases
             .create(
                 actorUserId,
                 spaceId,
                 UUID.randomUUID(),
-                new ChatSpaceCanvases.CreateRequest(null, "Prompt task origin", 0))
+                new ChatSpaceCanvases.CreateRequest(
+                    null,
+                    "Prompt task origin",
+                    chatSpaces.requireMember(actorUserId, spaceId).treeVersion()))
             .canvasId();
     nodeId = UUID.randomUUID();
     requestId = UUID.randomUUID();
@@ -359,6 +379,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         ThreadExecutionControl.STOPPED,
         runtime.getThreadSnapshot(taskId).thread().executionControl());
     assertEquals(0, threadWorkCount(taskId));
+    assertEquals(CanvasFunctionRunStatus.FAILED, canvasRunStatus(nodeId));
+    assertEquals(0, canvasRunWorkCount(nodeId));
     assertEquals(
         1,
         jdbc.queryForObject(
@@ -370,6 +392,54 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         1,
         count(
             "harness_thread_join", "invocation_id", PluginPromptTaskService.invocationId(taskId)));
+  }
+
+  // Both accepted work items depend on the actor's membership in the frozen Canvas space.
+  @Test
+  void removingCanvasMemberStopsItsAcceptedPromptAndRun() {
+    UUID taskId =
+        promptTasks.submit(
+            origin,
+            configuredAgentId,
+            SYSTEM_TEXT,
+            List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
+
+    chatSpaces.removeMember(spaceOwnerId, spaceId, actorUserId);
+
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(0, threadWorkCount(taskId));
+    assertEquals(CanvasFunctionRunStatus.FAILED, canvasRunStatus(nodeId));
+    assertEquals(0, canvasRunWorkCount(nodeId));
+  }
+
+  // Prompts use an owned Agent, not an Environment; common ownership alone is not an asset
+  // dependency.
+  @Test
+  void archivingEnvironmentLeavesPromptAndCanvasRunActive() {
+    var request = new EnvironmentCreateDTO();
+    request.setName("Unrelated to plugin prompts");
+    request.setDaemonConfig(new DaemonConfigDTO());
+    var environment = environments.create(actorUserId, request);
+    UUID taskId =
+        promptTasks.submit(
+            origin,
+            configuredAgentId,
+            SYSTEM_TEXT,
+            List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
+
+    environments.archive(
+        actorUserId,
+        EnvironmentId.of(UUID.fromString(environment.getId())),
+        environment.getVersion());
+
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+    assertEquals(1, threadWorkCount(taskId));
+    assertEquals(CanvasFunctionRunStatus.READY, canvasRunStatus(nodeId));
+    assertEquals(1, canvasRunWorkCount(nodeId));
   }
 
   @Test
@@ -472,6 +542,39 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             "select count(*) from agent where id = ? and archived_at is not null",
             Integer.class,
             configuredAgentId));
+  }
+
+  // Keep the model worker disabled while the production Thread processor opens the queued prompt.
+  @Test
+  void archivingConfiguredPromptAgentStopsAnAlreadyOpenPrompt() {
+    UUID taskId =
+        promptTasks.submit(
+            origin,
+            configuredAgentId,
+            SYSTEM_TEXT,
+            List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
+    var claim =
+        harnessStore.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1))
+                    .orElseThrow());
+    assertEquals(taskId, claim.target().id());
+    assertEquals(ThreadProcessResult.COMPLETED, threadProcessor.process(claim));
+    var opened = runtime.getThreadSnapshot(taskId);
+    assertTrue(opened.queuedCommands().isEmpty());
+    assertTrue(opened.entryState().openTurnStart().isPresent());
+
+    long version =
+        jdbc.queryForObject(
+            "select version from agent where id = ?", Long.class, configuredAgentId);
+    agents.archiveAgent(actorUserId, AGENT, version);
+
+    var stopped = runtime.getThreadSnapshot(taskId);
+    assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
+    assertTrue(stopped.entryState().openTurnStart().isEmpty());
+    assertEquals(CanvasFunctionRunStatus.FAILED, canvasRunStatus(nodeId));
+    assertEquals(0, canvasRunWorkCount(nodeId));
   }
 
   @Test

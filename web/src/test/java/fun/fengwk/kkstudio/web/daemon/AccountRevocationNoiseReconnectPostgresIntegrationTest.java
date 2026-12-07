@@ -72,17 +72,14 @@ class AccountRevocationNoiseReconnectPostgresIntegrationTest extends WebPostgres
       awaitPeerReady(active);
       awaitReadyState(environmentId, true);
 
+      assertTemporarilyRejected(dir, environment, registrationToken, "occupied", peers);
+      assertTrue(active.process().isAlive(), "registration contention must not close the owner");
+
       accounts.update(owner.id(), null, null, null, false);
       awaitPeerExit(active, 0);
       awaitReadyState(environmentId, false);
 
-      Peer disabledAttempt = startPeer(dir, environment, registrationToken, "disabled", "hold");
-      peers.add(disabledAttempt);
-      String output = awaitPeerExit(disabledAttempt, 1);
-      assertTrue(
-          output.contains("mux error 11"),
-          "legal token while disabled must receive GOAWAY UNAVAILABLE: " + output);
-      assertFalse(output.contains("mux error 7"));
+      assertTemporarilyRejected(dir, environment, registrationToken, "disabled", peers);
       awaitReadyState(environmentId, false);
 
       accounts.update(owner.id(), null, null, null, true);
@@ -98,6 +95,16 @@ class AccountRevocationNoiseReconnectPostgresIntegrationTest extends WebPostgres
         peer.stop();
       }
     }
+  }
+
+  private void assertTemporarilyRejected(
+      Path dir, String environmentId, String token, String name, List<Peer> peers)
+      throws Exception {
+    Peer attempt = startPeer(dir, environmentId, token, name, "hold");
+    peers.add(attempt);
+    String output = awaitPeerExit(attempt, 1);
+    assertTrue(output.contains("mux error 11"), "Expected GOAWAY UNAVAILABLE: " + output);
+    assertFalse(output.contains("mux error 7"));
   }
 
   private Peer startPeer(Path dir, String environmentId, String token, String name, String mode)
