@@ -79,7 +79,15 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
           environmentService.redeemBindCode(created[0].getId(), bindCode.getCode()).orElseThrow();
       listener.assertNotification(created[0].getId());
 
-      environmentService.delete(OWNER_ID, environmentId, created[0].getVersion() + 1);
+      EnvironmentDTO archived =
+          environmentService.archive(OWNER_ID, environmentId, created[0].getVersion() + 1);
+      listener.assertNotification(created[0].getId());
+
+      transaction.executeWithoutResult(
+          status -> {
+            environmentService.delete(OWNER_ID, environmentId, archived.getVersion());
+            listener.assertSilent();
+          });
       listener.assertNotification(created[0].getId());
       assertNull(environmentRepository.getById(UUID.fromString(bound.getEnvironmentId())));
     }
@@ -193,8 +201,15 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
       insertExpiredConnection(environmentId.value());
       listener.assertSilent();
 
-      environmentService.delete(OWNER_ID, environmentId, created.getVersion());
+      EnvironmentDTO archived =
+          environmentService.archive(OWNER_ID, environmentId, created.getVersion());
       listener.assertNotification(created.getId());
+
+      // The expired lease must still exist immediately before hard delete to exercise the cascade.
+      assertTrue(connectionRowExists(environmentId.value()));
+      environmentService.delete(OWNER_ID, environmentId, archived.getVersion());
+      listener.assertNotification(created.getId());
+      assertFalse(connectionRowExists(environmentId.value()));
       assertTrue(environmentRegistry.find(environmentId).isEmpty());
       assertEquals(0, countEnvironments("notify-cascade"));
     }
@@ -252,6 +267,14 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID());
+  }
+
+  private boolean connectionRowExists(UUID environmentId) {
+    return Boolean.TRUE.equals(
+        jdbcTemplate.queryForObject(
+            "select exists (select 1 from environment_connection where environment_id = ?)",
+            Boolean.class,
+            environmentId));
   }
 
   private int countEnvironments(String name) {

@@ -208,7 +208,9 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
               "cleanup_token",
               "cleanup_until",
               "created_at",
-              "create_request_hash"),
+              "harness_session_id",
+              "create_request_hash",
+              "consumed_at"),
           documentedColumnNames(conn, "storage_upload"),
           "documented storage_upload columns must match the current contract");
       assertEquals(
