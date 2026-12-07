@@ -193,21 +193,31 @@ public class AgentRepository {
 
   /** Lock owner-scoped Agent references in stable UUID order, then lock and validate the model. */
   public boolean lockReferences(UUID owner, UUID modelId, List<UUID> subagentIds) {
-    return lockReferenceRows(owner, null, modelId, subagentIds, true);
+    return lockReferenceRows(owner, null, modelId, subagentIds, true, true);
   }
 
   public boolean lockMutationReferences(
       UUID owner, UUID agentId, UUID modelId, List<UUID> subagentIds) {
-    return lockReferenceRows(owner, agentId, modelId, subagentIds, true);
+    return lockReferenceRows(owner, agentId, modelId, subagentIds, true, true);
   }
 
   /** Reuses the admission Agent share lock without upgrading it to a writer lock. */
   boolean shareSnapshotReferences(UUID owner, UUID agentId, UUID modelId, List<UUID> subagentIds) {
-    return lockReferenceRows(owner, agentId, modelId, subagentIds, false);
+    return lockReferenceRows(owner, agentId, modelId, subagentIds, false, true);
+  }
+
+  /** Checks the same active snapshot references without taking row locks. */
+  boolean activeSnapshotReferences(UUID owner, UUID agentId, UUID modelId, List<UUID> subagentIds) {
+    return lockReferenceRows(owner, agentId, modelId, subagentIds, false, false);
   }
 
   private boolean lockReferenceRows(
-      UUID owner, UUID targetId, UUID modelId, List<UUID> subagentIds, boolean mutation) {
+      UUID owner,
+      UUID targetId,
+      UUID modelId,
+      List<UUID> subagentIds,
+      boolean mutation,
+      boolean lockRows) {
     List<UUID> agentIds = new ArrayList<>(subagentIds);
     if (targetId != null) {
       agentIds.add(targetId);
@@ -216,7 +226,7 @@ public class AgentRepository {
     // Snapshot callers already hold the root Agent share lock. Do not lock its subagents
     // after that boundary: a concurrent catalog writer can hold them in UUID order.
     List<UUID> lockIds = mutation ? agentIds : List.of(targetId);
-    if (!lockIds.isEmpty()) {
+    if (lockRows && !lockIds.isEmpty()) {
       jdbcClient
           .sql(
               "select id from agent where owner_user_id=:owner and id in (:ids) and archived_at is"
@@ -227,7 +237,7 @@ public class AgentRepository {
           .query(UUID.class)
           .list();
     }
-    if (modelId != null) {
+    if (lockRows && modelId != null) {
       jdbcClient
           .sql(
               "select id from model where owner_user_id=:owner and id=:id"

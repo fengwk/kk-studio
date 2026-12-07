@@ -1,17 +1,24 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.CopyScope;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
-import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvExecLedger;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger.Registration;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 
 import java.time.Clock;
@@ -20,29 +27,33 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Authorizes daemon-to-daemon Environment copy operations and tracks their remote receipt. */
+/** Admission for cross-environment copies, including locally published copies. */
 @Component
 final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
-  private final PostgresqlEnvExecLedger ledger;
+  private final PostgresqlEnvOperationLedger ledger;
   private final RelayGrants grants;
   private final ObjectMapper json;
   private final ChatSpaceAccess access;
   private final Clock clock;
   private final EnvironmentRegistry registry;
+  private final TransactionTemplate transactions;
 
   ExecutionEnvironmentCopy(
-      PostgresqlEnvExecLedger ledger,
+      PostgresqlEnvOperationLedger ledger,
       RelayGrants grants,
       ObjectMapper json,
       ChatSpaceAccess access,
       Clock clock,
-      EnvironmentRegistry registry) {
+      EnvironmentRegistry registry,
+      PlatformTransactionManager transactionManager) {
     this.ledger = ledger;
     this.grants = grants;
     this.json = json;
     this.access = access;
     this.clock = clock;
     this.registry = registry;
+    this.transactions = new TransactionTemplate(transactionManager);
+    this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
   @Override
@@ -52,160 +63,168 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
 
   @Override
   public ExecutionResult execute(Execution execution, List<String> args) {
-    return invalid();
+    return ExecutionOperations.invalid();
   }
 
   @Override
   public ExecutionResult execute(
-      Execution execution, UUID executionId, List<String> args, String invocationId) {
+      Execution execution, UUID source, List<String> args, String invocationId) {
     if (args.isEmpty()) {
-      return invalid();
+      return ExecutionOperations.invalid();
     }
     return switch (args.getFirst()) {
-      case "start" -> start(execution, executionId, args);
-      case "status" -> status(execution, executionId, args);
-      default -> invalid();
+      case "start" -> start(execution, source, args);
+      case "status" -> status(execution, source, args);
+      case "publish-local" -> permitLocalPublish(execution, source, args);
+      case "relocate" -> args.size() == 2
+          ? ExecutionOperations.ticket(json, grants.relocate(source, args.get(1), Operation.FILE))
+          : ExecutionOperations.invalid();
+      default -> ExecutionOperations.invalid();
     };
   }
 
   @Override
-  public ExecutionResult receipt(EnvironmentId source, UUID sourceExecutionId, List<String> args) {
-    if (args.size() != 2
-        || !(args.getFirst().equals("exit") || args.getFirst().equals("not-started"))) {
-      return invalid();
-    }
-    UUID operationId = parseId(args.get(1));
-    if (operationId == null) {
-      return invalid();
-    }
-    boolean confirmed =
-        args.getFirst().equals("exit")
-            ? ledger.confirmExit(source.value(), sourceExecutionId, operationId)
-            : ledger.confirmNotStarted(source.value(), sourceExecutionId, operationId);
-    return confirmed
+  public ExecutionResult receipt(
+      EnvironmentId environment, UUID source, UUID turn, List<String> args) {
+    UUID id = ExecutionOperations.operationId(args);
+    return id != null && ledger.notStarted(id, Kind.COPY, source, environment.value(), turn)
         ? ExecutionOperations.success(json, Map.of("confirmed", true))
-        : ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+        : ExecutionOperations.forbidden();
   }
 
-  private ExecutionResult start(Execution execution, UUID executionId, List<String> args) {
+  private ExecutionResult start(Execution execution, UUID source, List<String> args) {
     if (args.size() != 6) {
-      return invalid();
+      return ExecutionOperations.invalid();
     }
-    UUID operationId = parseId(args.get(1));
-    UUID from = parseId(args.get(2));
-    UUID to = parseId(args.get(3));
+    UUID id = ExecutionOperations.parseId(args.get(1));
+    UUID from = ExecutionOperations.parseId(args.get(2));
+    UUID to = ExecutionOperations.parseId(args.get(3));
+    if (id == null || from == null || to == null || from.equals(to)) {
+      return ExecutionOperations.invalid();
+    }
+    if (!canCopy(execution, from, to)) {
+      return ExecutionOperations.forbidden();
+    }
+    var reader = registry.find(EnvironmentId.of(from)).orElse(null);
+    var writer = registry.find(EnvironmentId.of(to)).orElse(null);
+    var host = grants.readyDaemon(to);
+    if (host == null
+        || reader == null
+        || writer == null
+        || !reader.isReady(clock.instant(), null)
+        || !writer.isReady(clock.instant(), null)) {
+      return ExecutionOperations.unavailable();
+    }
     String src = args.get(4);
     String dst = args.get(5);
-    if (operationId == null || from == null || to == null || from.equals(to)) {
-      return invalid();
+    if (!DaemonWorkdirSyntax.isAbsolutePath(
+            src, reader.readyMetadata().hostInfo().operatingSystem())
+        || !DaemonWorkdirSyntax.isAbsolutePath(
+            dst, writer.readyMetadata().hostInfo().operatingSystem())) {
+      return ExecutionOperations.invalid();
     }
     UUID local = execution.environment();
-    if (!access.canUseEnv(execution.actor(), from, execution.space())
-        || !access.canUseEnv(execution.actor(), to, execution.space())) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    var source = registry.find(EnvironmentId.of(from)).orElse(null);
-    var target = registry.find(EnvironmentId.of(to)).orElse(null);
-    if (source == null
-        || target == null
-        || !source.isReady(clock.instant(), null)
-        || !target.isReady(clock.instant(), null)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
-    }
+    UUID turn = execution.turnId();
     try {
-      if (!DaemonWorkdirSyntax.isAbsolutePath(
-              src, source.readyMetadata().hostInfo().operatingSystem())
-          || !DaemonWorkdirSyntax.isAbsolutePath(
-              dst, target.readyMetadata().hostInfo().operatingSystem())) {
-        return invalid();
+      if (!Boolean.TRUE.equals(
+          transactions.execute(
+              tx -> {
+                lockEndpoints(execution, from, to);
+                return ledger.register(new Registration(id, source, local, turn, host, from));
+              }))) {
+        return ExecutionOperations.forbidden();
       }
-    } catch (IllegalArgumentException malformed) {
-      return invalid();
-    }
-    UUID ledgerTarget = to.equals(local) ? from : to;
-    if (!ledger.registerOperation(executionId, local, operationId, ledgerTarget)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    } catch (DomainException denied) {
+      return ExecutionOperations.forbidden();
     }
     Map<String, Object> result = new LinkedHashMap<>();
     if (!from.equals(local)) {
-      Issued read = issue(execution, executionId, operationId, "read", src, from, to);
+      var read =
+          grants.issueCopyDaemon(
+              source, from, new CopyScope(source, turn, id, "read", src, from, to));
       if (read == null) {
-        ledger.confirmNotStarted(local, executionId, operationId);
-        return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
+        ledger.notStarted(id, Kind.COPY, source, local, turn);
+        return ExecutionOperations.unavailable();
       }
-      result.put("readTicket", ticketResult(read));
+      result.put("readTicket", ExecutionOperations.ticketResult(read));
     }
     if (!to.equals(local)) {
-      Issued write = issue(execution, executionId, operationId, "upload", dst, to, from);
-      if (write == null) {
-        ledger.confirmNotStarted(local, executionId, operationId);
-        return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
+      var upload =
+          grants.issueCopyDaemon(
+              source, to, new CopyScope(source, turn, id, "upload", dst, to, from));
+      if (upload == null) {
+        ledger.notStarted(id, Kind.COPY, source, local, turn);
+        return ExecutionOperations.unavailable();
       }
-      result.put("writeTicket", ticketResult(write));
-    }
-    if (result.isEmpty()) {
-      ledger.confirmNotStarted(local, executionId, operationId);
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+      result.put("writeTicket", ExecutionOperations.ticketResult(upload));
     }
     return ExecutionOperations.success(json, result);
   }
 
-  private Issued issue(
-      Execution execution,
-      UUID executionId,
-      UUID operationId,
-      String mode,
-      String path,
-      UUID endpoint,
-      UUID otherEndpoint) {
-    CopyScope scope =
-        new CopyScope(
-            executionId, execution.turnId(), operationId, mode, path, endpoint, otherEndpoint);
-    return grants.issueCopyDaemon(executionId, endpoint, scope);
+  private ExecutionResult status(Execution execution, UUID source, List<String> args) {
+    UUID id = ExecutionOperations.operationId(args);
+    if (id == null) {
+      return ExecutionOperations.invalid();
+    }
+    var op =
+        ledger
+            .visible(id)
+            .filter(
+                candidate ->
+                    candidate.matches(
+                            Kind.COPY, source, execution.environment(), execution.turnId())
+                        && canCopy(execution, candidate.copyFrom(), candidate.host()))
+            .orElse(null);
+    if (op == null) {
+      return ExecutionOperations.forbidden();
+    }
+    return ExecutionOperations.outcome(json, op);
   }
 
-  private ExecutionResult status(Execution execution, UUID executionId, List<String> args) {
-    if (args.size() != 4) {
-      return invalid();
+  private ExecutionResult permitLocalPublish(Execution execution, UUID source, List<String> args) {
+    UUID id = ExecutionOperations.operationId(args);
+    if (id == null) {
+      return ExecutionOperations.invalid();
     }
-    UUID operationId = parseId(args.get(1));
-    UUID from = parseId(args.get(2));
-    UUID to = parseId(args.get(3));
-    if (operationId == null || from == null || to == null || from.equals(to)) {
-      return invalid();
+    // The initial read only locates the frozen endpoints for product locks. It grants nothing.
+    var registered =
+        ledger
+            .find(id)
+            .filter(
+                op ->
+                    op.matches(Kind.COPY, source, execution.environment(), execution.turnId())
+                        && op.host().equals(execution.environment()))
+            .orElse(null);
+    if (registered == null) {
+      return ExecutionOperations.forbidden();
     }
-    UUID local = execution.environment();
-    UUID remote = to.equals(local) ? from : to;
-    if (!ledger.isRegistered(operationId, executionId, local, remote)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    UUID otherEndpoint = remote.equals(from) ? to : from;
-    Issued issued = issue(execution, executionId, operationId, "status", "", remote, otherEndpoint);
-    return issued == null
-        ? ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE)
-        : ExecutionOperations.success(json, ticketResult(issued));
-  }
-
-  private static Map<String, String> ticketResult(Issued issued) {
-    return Map.of(
-        "ticketRef", issued.ticketRef(),
-        "ticket", issued.ticket(),
-        "targetEnvironmentId", issued.target().environmentId().toString(),
-        "targetInstanceId", issued.target().instanceId().toString(),
-        "targetGeneration", issued.target().generation().toString(),
-        "targetPublicKey", issued.target().publicKey());
-  }
-
-  private static UUID parseId(String text) {
     try {
-      UUID id = UUID.fromString(text);
-      return id.toString().equals(text) ? id : null;
-    } catch (IllegalArgumentException | NullPointerException invalid) {
-      return null;
+      boolean permitted =
+          Boolean.TRUE.equals(
+              transactions.execute(
+                  tx -> {
+                    lockEndpoints(execution, registered.copyFrom(), registered.host());
+                    return ledger.canPublishLocal(id, registered);
+                  }));
+      // The authenticated publisher receives the decision after commit; the link is not a DB write.
+      return permitted
+          ? ExecutionOperations.success(json, Map.of("authorized", true))
+          : ExecutionOperations.forbidden();
+    } catch (DomainException denied) {
+      return ExecutionOperations.forbidden();
     }
   }
 
-  private static ExecutionResult invalid() {
-    return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+  private void lockEndpoints(Execution execution, UUID from, UUID to) {
+    access.lockUse(
+        execution.actor(),
+        execution.space(),
+        List.of(new Asset(AssetKind.ENVIRONMENT, from), new Asset(AssetKind.ENVIRONMENT, to)),
+        false);
+  }
+
+  private boolean canCopy(Execution execution, UUID from, UUID to) {
+    return access.canUseEnv(execution.actor(), from, execution.space())
+        && access.canUseEnv(execution.actor(), to, execution.space());
   }
 }

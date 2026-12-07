@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * 独立压缩 advisory 端点的手动压缩可用性投影。
  *
- * <p>它不是快照字段，也不构成 compact 提交许可；实际提交仍由 compact 请求的 expectedVersion 与服务端权威校验守护。
+ * <p>它不是快照字段，也不构成 compact 提交许可；实际提交仍由空闲 head CAS 或活跃 turnId 与服务端权威校验守护。
  */
 @Data
 public class HarnessManualCompactionDTO {

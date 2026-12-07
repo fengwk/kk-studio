@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -47,11 +48,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * 回归测试：验证后代线程手动压缩时： (a) 在同一事务中原子推进后代线程 head 与 version 并生成 ModelInvocation 与 MODEL work； (b)
- * 不递归修改任何祖先线程的执行控制或 version——新模型下 Thread 只有本地 RUNNABLE / STOPPED，runtime status 由本地上下文投影，
- * 祖先绝不因后代活动被改写。
- */
+/** 存储生命周期回归：用现有 fake resolver fixture 验证手动压缩提交的树结构、版本与祖先隔离；不证明生产模型压缩链。 */
 class ManualCompactionLifecycleRegressionTest {
 
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
@@ -69,10 +66,7 @@ class ManualCompactionLifecycleRegressionTest {
           BigDecimal.ZERO,
           BigDecimal.ZERO);
 
-  /**
-   * 测试意图：两级执行树（Root -> Child），Child 触发手动压缩： (a) Child 就地推进 head 与 version（0 -> 1），并同事务生成
-   * ModelInvocation 与 MODEL work； (b) 父级 Root 的执行控制与 version 均不被修改（新模型没有递归祖先状态传播）。
-   */
+  /** 存储夹具测试：两级执行树（Root -> Child）中 Child 的手动压缩写入不改写 Root；fake resolver 不证明真实模型压缩。 */
   @Test
   void twoLevelDescendantManualCompactionAdvancesChildWithoutMutatingRoot() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
@@ -92,7 +86,7 @@ class ManualCompactionLifecycleRegressionTest {
         ThreadExecutionControl.RUNNABLE, thread(store, baseline.childThreadId).executionControl());
 
     CompactThreadResult result =
-        runtime.compactThread(new CompactThreadCommand(baseline.childThreadId, 0));
+        runtime.compactThread(manualCommand(store, baseline.childThreadId));
 
     // (a) 后代 Child 就地推进 version 0 -> 1，执行控制保持 RUNNABLE
     assertEquals(ThreadExecutionControl.RUNNABLE, result.thread().executionControl());
@@ -112,10 +106,7 @@ class ManualCompactionLifecycleRegressionTest {
     assertNull(work(store, new WorkTarget(WorkTargetType.THREAD, baseline.childThreadId)));
   }
 
-  /**
-   * 测试意图：三级执行树（Root -> Middle -> Leaf），Leaf 触发手动压缩： (a) Leaf 就地推进 version 0 -> 1； (b) 祖先链上的 Middle
-   * 与 Root 均不被修改，保持 RUNNABLE 且 version 不变。
-   */
+  /** 存储夹具测试：三级执行树中 Leaf 的手动压缩写入不改写祖先；fake resolver 不证明真实模型压缩。 */
   @Test
   void threeLevelDescendantManualCompactionDoesNotMutateAncestors() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
@@ -135,8 +126,7 @@ class ManualCompactionLifecycleRegressionTest {
     assertEquals(
         ThreadExecutionControl.RUNNABLE, thread(store, baseline.leafThreadId).executionControl());
 
-    CompactThreadResult result =
-        runtime.compactThread(new CompactThreadCommand(baseline.leafThreadId, 0));
+    CompactThreadResult result = runtime.compactThread(manualCommand(store, baseline.leafThreadId));
 
     // (a) 叶子线程就地推进 version 0 -> 1，执行控制保持 RUNNABLE
     assertEquals(ThreadExecutionControl.RUNNABLE, result.thread().executionControl());
@@ -158,10 +148,7 @@ class ManualCompactionLifecycleRegressionTest {
     assertNotNull(work(store, new WorkTarget(WorkTargetType.THREAD, result.childThreadId())));
   }
 
-  /**
-   * 测试意图：已停止的后代 Thread 仍接受用户手动压缩做摘要维护——被压缩的后代保持 STOPPED、不获得自己的 THREAD Work，祖先 Root
-   * 也不因这次后代维护被唤醒或改写。压缩自身的 turn 事实与票据语义由 HarnessRuntime / PG 用例覆盖。
-   */
+  /** 存储夹具测试：已停止的后代仍可通过可信 runtime 命令提交维护事务且不唤醒祖先；不声称验证摘要生成链。 */
   @Test
   void stoppedChildCompactionKeepsStopAndLeavesAncestorUntouched() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
@@ -174,9 +161,8 @@ class ManualCompactionLifecycleRegressionTest {
 
     TwoLevelBaseline baseline = seedTwoLevelTree(store);
     runtime.stop(new StopCommand(baseline.childThreadId(), UUID.randomUUID(), 0));
-    long stoppedVersion = thread(store, baseline.childThreadId()).version();
 
-    runtime.compactThread(new CompactThreadCommand(baseline.childThreadId(), stoppedVersion));
+    runtime.compactThread(manualCommand(store, baseline.childThreadId()));
 
     ThreadState child = thread(store, baseline.childThreadId());
     assertEquals(ThreadExecutionControl.STOPPED, child.executionControl());
@@ -194,6 +180,22 @@ class ManualCompactionLifecycleRegressionTest {
 
   private record ThreeLevelBaseline(
       UUID rootThreadId, UUID middleThreadId, UUID leafThreadId, UUID leafHeadEntryId) {}
+
+  private static CompactThreadCommand.Idle manualCommand(
+      InMemoryBuiltinHarnessStore store, UUID threadId) {
+    ThreadState thread = thread(store, threadId);
+    var settings =
+        store.transaction(tx -> tx.entries().loadPath(thread.headEntryId()).baseSettings());
+    UUID actorId = UUID.randomUUID();
+    return new CompactThreadCommand.Idle(
+        threadId,
+        actorId,
+        thread.headEntryId(),
+        new TurnIdentity.AgentSnapshot(
+            UUID.randomUUID(), actorId, "test", "builtin", settings, "{}"),
+        new TurnIdentity.Placement(UUID.randomUUID(), "/"),
+        "test-trusted-runtime-command");
+  }
 
   private static TwoLevelBaseline seedTwoLevelTree(InMemoryBuiltinHarnessStore store) {
     return store.transaction(

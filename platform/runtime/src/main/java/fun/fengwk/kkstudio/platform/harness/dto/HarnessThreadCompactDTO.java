@@ -1,11 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.dto;
 
-import lombok.Data;
+import org.jspecify.annotations.Nullable;
 
-/** 手动压缩请求；实际提交由 ThreadProcessor 的 version fence 决定。 */
-@Data
-public class HarnessThreadCompactDTO {
-
-  /** exact non-negative version cursor。 */
-  private Long expectedVersion;
-}
+/** Manual compaction targets exactly one idle head or active turn. */
+public record HarnessThreadCompactDTO(
+    @Nullable String expectedHeadEntryId, @Nullable String turnId) {}

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.driver;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
@@ -47,6 +48,12 @@ public final class DriverRegistry implements DriverThreadDeletion {
   public AgentDriver of(BranchSettings settings) {
     Objects.requireNonNull(settings, "settings");
     return of(settings.execution().driver());
+  }
+
+  /** Selects the driver frozen for an executable turn identity. */
+  public AgentDriver of(TurnIdentity identity) {
+    Objects.requireNonNull(identity, "identity");
+    return of(identity.agent().driverId());
   }
 
   public AgentDriver of(String driverId) {

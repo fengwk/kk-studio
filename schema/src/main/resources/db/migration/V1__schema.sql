@@ -461,6 +461,19 @@ create index idx_harness_entry_turn_actor
     on harness_entry ((payload #>> '{identity,actorId}'), (payload #>> '{ownerThreadId}'), entry_seq desc)
     where entry_type = 'TURN_START';
 
+-- Narrow dependency keys from frozen turn identities; avoid indexing model configuration or input.
+create index idx_harness_entry_revocation_keys on harness_entry using gin
+    ((array['actor:' || (payload #>> '{identity,actorId}'),
+            'owner:' || (payload #>> '{identity,agent,ownerId}'),
+            'agent:' || (payload #>> '{identity,agent,agentId}'),
+            'env:' || (payload #>> '{identity,placement,environmentId}')]))
+    where entry_type = 'TURN_START' and payload -> 'identity' is not null;
+
+create index idx_harness_entry_revocation_edges on harness_entry using gin
+    ((case when (payload #>> '{identity,authorizationSource}') is json object
+           then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
+    where entry_type = 'TURN_START' and payload -> 'identity' is not null;
+
 create index idx_harness_entry_turn_end_start
     on harness_entry ((payload #>> '{turnStartEntryId}'), session_id)
     where entry_type = 'TURN_END';
@@ -640,6 +653,19 @@ create index idx_harness_thread_command_stop_request
     where stop_request_id is not null;
 
 comment on index idx_harness_thread_command_stop_request is 'Stop 幂等键：(thread_id, stop_request_id) 按 sequence 升序汇总被该 stopRequestId 取消的 Command';
+
+-- The same shortlist while an identity is accepted but not yet consumed by its Thread.
+create index idx_harness_command_revocation_keys on harness_thread_command using gin
+    ((array['actor:' || (payload #>> '{identity,actorId}'),
+            'owner:' || (payload #>> '{identity,agent,ownerId}'),
+            'agent:' || (payload #>> '{identity,agent,agentId}'),
+            'env:' || (payload #>> '{identity,placement,environmentId}')]))
+    where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
+
+create index idx_harness_command_revocation_edges on harness_thread_command using gin
+    ((case when (payload #>> '{identity,authorizationSource}') is json object
+           then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
+    where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
 
 create index idx_harness_thread_command_actor
     on harness_thread_command ((payload #>> '{identity,actorId}'))
@@ -955,9 +981,70 @@ create index idx_harness_execution_exit_unconfirmed_remote
     on harness_execution_exit (environment_id)
     where kind in ('LOCAL_TURN', 'REMOTE') and state = 'UNCONFIRMED';
 
+-- An abandoned remote generation may still be running and must lose its operation grant.
+create index idx_harness_exit_revocation_environment on harness_execution_exit (environment_id)
+    where kind = 'REMOTE' and state in ('UNCONFIRMED','ABANDONED') and access_revoked_at is null;
+
 comment on index idx_harness_execution_exit_thread is 'Thread 深删按 thread_id 删除执行代次，并服务删除 Thread 时的外键检查';
 comment on index idx_harness_execution_exit_parent is '按父执行代次索引子操作并服务外键检查';
 comment on index idx_harness_execution_exit_unconfirmed_remote is '按 Environment 读取尚未确认退出的 Daemon 受管执行代次';
+
+create table harness_env_operation_exit (
+    operation_id uuid not null,
+    kind varchar(8) not null,
+    source_execution_id uuid not null,
+    source_environment_id uuid not null,
+    turn_id uuid not null,
+    copy_from_environment_id uuid,
+    receipt_environment_id uuid not null,
+    receipt_instance_id uuid not null,
+    probe_until timestamptz(3) not null,
+    next_probe_at timestamptz(3) not null,
+    probe_attempt smallint not null default 0,
+    outcome varchar(32),
+    exit_code bigint,
+    constraint pk_harness_env_operation_exit primary key (operation_id),
+    constraint fk_harness_env_operation_exit_fact foreign key (operation_id)
+        references harness_execution_exit (execution_id) on delete cascade,
+    constraint ck_harness_env_operation_exit_kind check (
+        (kind = 'EXEC' and copy_from_environment_id is null
+            and source_environment_id <> receipt_environment_id)
+        or (kind = 'COPY' and copy_from_environment_id is not null
+            and copy_from_environment_id <> receipt_environment_id)
+    ),
+    constraint ck_harness_env_operation_exit_outcome check (
+        outcome is null or outcome = 'NOT_STARTED'
+        or (kind = 'EXEC' and outcome in ('EXITED', 'TERMINATED'))
+        or (kind = 'COPY' and outcome in ('COMPLETE', 'DESTINATION_EXISTS',
+            'SIZE_MISMATCH', 'DIGEST_MISMATCH', 'FAILED'))
+    ),
+    constraint ck_harness_env_operation_exit_code check (
+        exit_code is null or (kind = 'EXEC' and outcome is not null
+            and outcome in ('EXITED', 'TERMINATED') and exit_code between 0 and 4294967295)
+    ),
+    constraint ck_harness_env_operation_exit_probe check (probe_attempt between 0 and 4)
+);
+
+comment on table harness_env_operation_exit is '跨环境操作的冻结身份、目标回执及对账进度，退出结论与通用退出事实同事务提交';
+comment on column harness_env_operation_exit.operation_id is '稳定操作 UUID，与通用 REMOTE 退出事实共用主键';
+comment on column harness_env_operation_exit.kind is '受管命令 EXEC 或文件发布 COPY';
+comment on column harness_env_operation_exit.source_execution_id is '发起操作的原受管执行 UUID，不从父退出事实推断';
+comment on column harness_env_operation_exit.source_environment_id is '原发起 Daemon 的 Environment';
+comment on column harness_env_operation_exit.turn_id is '发起时冻结的回合 UUID';
+comment on column harness_env_operation_exit.copy_from_environment_id is 'COPY 的文件来源 Environment；EXEC 为空';
+comment on column harness_env_operation_exit.receipt_environment_id is '实际执行命令或发布文件的证据宿主 Environment';
+comment on column harness_env_operation_exit.receipt_instance_id is '受理时所绑定的 Daemon 进程实例 UUID，连接代次变化不改写';
+comment on column harness_env_operation_exit.probe_until is '目标证据的有界查询期限，不代表操作退出';
+comment on column harness_env_operation_exit.next_probe_at is '下次查询的最早时间';
+comment on column harness_env_operation_exit.probe_attempt is '有上限的查询退避级别';
+comment on column harness_env_operation_exit.outcome is '能证实的终态；证据未取得时为空';
+comment on column harness_env_operation_exit.exit_code is '存在时仅为原生进程真实退出码，无符号 32 位';
+
+create index idx_harness_env_operation_exit_due
+    on harness_env_operation_exit (receipt_environment_id, receipt_instance_id, next_probe_at, operation_id)
+    where outcome is null;
+
+comment on index idx_harness_env_operation_exit_due is '按目标实例扫描到期的未确认回执查询';
 
 create table session_blob_ref (
     session_id  uuid          not null,
@@ -1556,6 +1643,11 @@ comment on column canvas_function_run.state_json is 'typed/versioned 冻结计�
 comment on column canvas_function_run.error is '公开错误信息；失败原因形状由应用维护';
 comment on column canvas_function_run.created_at is '当前 request 创建时间（毫秒精度）';
 comment on column canvas_function_run.updated_at is '最后更新时间（毫秒精度）';
+
+-- Find active Canvas Run grants from their frozen space, not Canvas placement.
+create index idx_canvas_run_revocation_actor_space on canvas_function_run
+    (actor_user_id, (state_json #>> '{plan,spaceId}'), node_id)
+    where status in ('READY', 'RUNNING', 'UNKNOWN');
 
 create table canvas_function_resource_pin (
     canvas_id uuid not null,

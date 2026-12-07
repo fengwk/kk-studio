@@ -86,7 +86,7 @@ func TestProtocol_RawRegisterGoldenDecodeReencodeByteIdentical(t *testing.T) {
 				EnvironmentId:    "11111111-1111-4111-8111-111111111111",
 				DaemonInstanceId: "22222222-2222-4222-8222-222222222222",
 				Token:            "synthetic-register-token",
-				ProtocolVersion:  5,
+				ProtocolVersion:  ControlProtocolVersion,
 			},
 		},
 		{

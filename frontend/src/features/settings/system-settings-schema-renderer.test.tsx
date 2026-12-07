@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,12 +15,11 @@ import {
   type SystemSettingsSectionsDraft,
 } from '@/features/settings/system-settings-draft'
 import { agentService } from '@/shared/api/agent-service'
-import type { ModelDTO, SystemSettingsSchemaDTO } from '@/shared/api/generated/contracts'
+import type { SystemSettingsSchemaDTO } from '@/shared/api/generated/contracts'
 
 vi.mock('@/shared/api/agent-service', () => ({
   agentService: {
     listTools: vi.fn(),
-    listModels: vi.fn(),
   },
 }))
 
@@ -35,31 +34,6 @@ function renderRenderer(ui: ReactNode) {
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
 }
 
-function catalogModel(): ModelDTO {
-  return {
-    providerName: 'minimax',
-    type: 'MODEL',
-    id: '00000000-0000-4000-8000-000000000001',
-    name: 'MiniMax',
-    modelId: 'minimax-model-id',
-    description: null,
-    config: {
-      limit: { context: 128000, output: 8192 },
-      abilities: { tools: true, reasoning: false, midConversationSystemMessages: false, messageLevelEffort: false, inputModalities: ['TEXT'] },
-      pricing: {
-      base: { input: '0', output: '0', cacheRead: '0', cacheWrite: '0', cacheWriteByTtl: {}, reasoning: null },
-      rules: [],
-      changes: []
-    },
-      defaultVariant: 'default',
-      variants: [{ id: 'default', promptCacheRetention: 'NONE' }, { id: 'fast', promptCacheRetention: 'NONE' }],
-    },
-    version: '1',
-    createdAt: 1790503200,
-    updatedAt: 1790503200,
-  }
-}
-
 /**
  * schema renderer 契约测试：
  * - 每个 schema path 恰好渲染一个控件（data-settings-field-path 计数唯一）；
@@ -69,7 +43,6 @@ function catalogModel(): ModelDTO {
 describe('system settings schema renderer', () => {
   beforeEach(() => {
     vi.mocked(agentService.listTools).mockResolvedValue([])
-    vi.mocked(agentService.listModels).mockResolvedValue([catalogModel()])
   })
 
   it('renders every schema field exactly once for every section', () => {
@@ -166,7 +139,6 @@ describe('system settings schema renderer', () => {
       'aiRuntime.retryBaseDelayMillis',
       'aiRuntime.retryMaxDelayMillis',
       'aiRuntime.modelHttpRetryStatusCodes',
-      'aiRuntime.compactionModel',
       'aiRuntime.compactionKeepRecentTokens',
       'aiRuntime.subagentMaxDepth',
       'aiRuntime.subagentMaxConcurrency',
@@ -388,67 +360,4 @@ describe('system settings schema renderer', () => {
     expect(update.aiRuntime.modelHttpRetryStatusCodes).toEqual([408, 429, 500, 503, 504, 520])
   })
 
-  /** 渲染 aiRuntime 分区的有状态 harness，返回每次变更后的草稿。 */
-  function renderAiRuntime(draft: SystemSettingsSectionsDraft) {
-    const section = renderSection(makeSettingsSchema(), 'aiRuntime')
-    const savedDrafts: SystemSettingsSectionsDraft[] = []
-    function StatefulHarness() {
-      const [current, setCurrent] = useState(draft)
-      return (
-        <SystemSettingsSchemaRenderer
-          schema={{ sections: [section] }}
-          draft={current}
-          onChange={(next) => {
-            savedDrafts.push(next)
-            setCurrent(next)
-          }}
-        />
-      )
-    }
-    renderRenderer(<StatefulHarness />)
-    return savedDrafts
-  }
-
-  it('selects a compaction model and variant, then clears it back to null', async () => {
-    // 意图：MODEL_SELECTION 的选项来自模型目录；改选模型重置变体；选“未设置”后提交为 null。
-    const savedDrafts = renderAiRuntime(settingsSectionsToDraft(makeSettingsDto()))
-    const user = userEvent.setup()
-    const modelSelect = screen.getByLabelText('压缩模型')
-    expect(modelSelect).toHaveAttribute('data-value', '')
-    expect(screen.queryByLabelText('变体')).toBeNull()
-
-    await user.click(modelSelect)
-    await user.click(await screen.findByRole('option', { name: 'MiniMax' }))
-    await user.click(screen.getByLabelText('变体'))
-    await user.click(screen.getByRole('option', { name: 'fast' }))
-    expect(savedDrafts.at(-1)!.aiRuntime.compactionModel).toEqual({ modelName: 'MiniMax', variant: 'fast' })
-    expect(assembleSettingsUpdate(savedDrafts.at(-1)!, '0').aiRuntime.compactionModel).toEqual({
-      modelName: 'MiniMax',
-      variant: 'fast',
-    })
-
-    await user.click(screen.getByLabelText('压缩模型'))
-    await user.click(screen.getByRole('option', { name: '未设置' }))
-    expect(savedDrafts.at(-1)!.aiRuntime.compactionModel).toEqual({ modelName: '', variant: '' })
-    expect(assembleSettingsUpdate(savedDrafts.at(-1)!, '0').aiRuntime.compactionModel).toBeNull()
-  })
-
-  it('shows a compaction model missing from the catalog as unavailable and lets it be cleared', async () => {
-    // 意图：引用的模型已删除时保留原值并标为不可用，用户仍可改回“未设置”。
-    const dto = makeSettingsDto()
-    const savedDrafts = renderAiRuntime(
-      settingsSectionsToDraft({
-        ...dto,
-        aiRuntime: { ...dto.aiRuntime, compactionModel: { modelName: 'Removed', variant: 'v1' } },
-      }),
-    )
-    const user = userEvent.setup()
-    const modelSelect = screen.getByLabelText('压缩模型')
-    expect(modelSelect).toHaveAttribute('data-value', 'Removed')
-    await waitFor(() => expect(agentService.listModels).toHaveBeenCalled())
-    await user.click(modelSelect)
-    expect(await screen.findByRole('option', { name: 'Removed · 不可用' })).toBeInTheDocument()
-    await user.click(screen.getByRole('option', { name: '未设置' }))
-    expect(savedDrafts.at(-1)!.aiRuntime.compactionModel).toEqual({ modelName: '', variant: '' })
-  })
 })

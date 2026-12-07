@@ -8,7 +8,7 @@
 //    browserTempDirectory, entryUrl, viewId, bindingEpoch, scenario?, expectedTheme?}
 // later lines are {"continue":true} for synchronization; the lease-expiry-dirty scenario
 // waits for the authoritative release before attempting to reload the expired view.
-// The native-ready scenario accepts the next {entryUrl, viewId, bindingEpoch} for each warm view.
+// The top-level-refresh and native-ready scenarios accept the next {entryUrl, viewId, bindingEpoch}.
 // Default configuration waits for a continuation after Java writes the new Explorer file.
 //
 // Protocol (stdout): newline delimited JSON only:
@@ -16,6 +16,7 @@
 //   {"event":"workbench-ready"}
 //   {"event":"editor-ready"}
 //   {"event":"active-editor-restored","iteration":<n>}
+//   {"event":"rebound-editor-restored","editor":"alternate.txt"}
 //   {"event":"dirty-ready","cookie":"<session-cookie>"}
 //   {"event":"terminal-success"}
 //   {"event":"websocket-duplex","sent":<n>,"received":<n>,"viewFrames":true}
@@ -120,6 +121,7 @@ function parseConfig(raw) {
     scenario: config.scenario,
     expectedTheme: config.expectedTheme,
     attachmentText: config.attachmentText,
+    terminalMarker: config.terminalMarker,
   }
 }
 
@@ -553,6 +555,86 @@ async function run(config, lines) {
     }
 
     emit({ event: 'workbench-ready' })
+
+    if (config.scenario === 'top-level-refresh') {
+      if (!/^KK_REFRESH_TERMINAL_[0-9a-f-]{36}$/.test(config.terminalMarker ?? '')) {
+        throw namedError('ConfigurationError')
+      }
+      const explorerFile = (name) => page.locator('.explorer-folders-view').getByText(name, { exact: true })
+      const activeTab = (name) => page.locator('.tab.active[aria-selected="true"]').getByText(name, { exact: true })
+      const alternateTab = page.locator('.tab').getByText('alternate.txt', { exact: true })
+      stage('establish-previous-active-editor')
+      await explorerFile('alternate.txt').dblclick({ timeout: WORKBENCH_TIMEOUT })
+      await activeTab('alternate.txt').waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
+      await explorerFile('editable.txt').dblclick({ timeout: WORKBENCH_TIMEOUT })
+      await activeTab('editable.txt').waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
+      // Verify a different layout was already saved in this tab at the original epoch.
+      const baseline = await page.reload({ waitUntil: 'domcontentloaded', timeout: WORKBENCH_TIMEOUT })
+      if (!baseline?.ok()) throw namedError('GatewayReloadFailed')
+      await activeTab('editable.txt').waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
+
+      stage('terminal-start-original-process')
+      const xterm = await openTerminalThroughUi(page)
+      await xterm.click({ position: { x: 40, y: 20 } })
+      const terminalPidPath = join(config.workspaceDirectory, 'refresh-terminal.pid')
+      const command = `export KK_REFRESH_MARKER='${config.terminalMarker}' && printf '%s %s\\n' "$$" "$KK_REFRESH_MARKER" > '${terminalPidPath}'`
+      await page.keyboard.type(command, { delay: 2 })
+      await page.keyboard.press('Enter')
+      const initialProof = await awaitFile(terminalPidPath, (text) => text.endsWith('\n'), TERMINAL_TIMEOUT)
+      const [initialPid, initialMarker] = initialProof.trim().split(' ')
+      if (initialMarker !== config.terminalMarker) throw namedError('TerminalInitialStateMissing')
+      const terminalPid = Number.parseInt(initialPid, 10)
+      if (!Number.isSafeInteger(terminalPid)) throw namedError('TerminalIdentityMissing')
+      process.kill(terminalPid, 0)
+      emit({ event: 'terminal-ready', terminalPid })
+
+      stage('await-new-binding')
+      const next = await lines.next()
+      if (next.done) throw namedError('ProtocolError')
+      const binding = JSON.parse(next.value)
+      if (typeof binding.entryUrl !== 'string' || binding.viewId !== config.viewId
+          || !/^[1-9][0-9]*$/.test(binding.bindingEpoch ?? '')) throw namedError('ProtocolError')
+
+      // The old epoch is fenced now. Switch between already open tabs without opening a
+      // remote file or giving the old binding time to persist the change on the server.
+      stage('change-active-editor-before-pagehide')
+      await activeTab('editable.txt').waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
+      await alternateTab.click({ timeout: EDITOR_TIMEOUT })
+      await activeTab('alternate.txt').waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
+      // Navigate normally in the same tab, so the old workbench saves state on pagehide.
+      stage('top-level-refresh-navigation')
+      const response = await page.goto(new URL(binding.entryUrl, config.baseUrl).href, {
+        waitUntil: 'domcontentloaded', timeout: WORKBENCH_TIMEOUT,
+      })
+      if (!response?.ok()) throw namedError('RefreshedWorkbenchEntryFailed')
+      await page.locator('.monaco-workbench').waitFor({ state: 'visible', timeout: WORKBENCH_TIMEOUT })
+      // Observe the restored layout before touching either the editor or Terminal on the new epoch.
+      stage('verify-rebound-active-editor')
+      await activeTab('alternate.txt').waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
+      emit({ event: 'rebound-editor-restored', editor: 'alternate.txt' })
+      stage('terminal-restore')
+      process.kill(terminalPid, 0)
+      const restoredTerminal = page.locator('.terminal-wrapper .xterm').first()
+      await restoredTerminal.waitFor({ state: 'visible', timeout: TERMINAL_TIMEOUT })
+      stage('terminal-verify-original-shell')
+      await restoredTerminal.click({ position: { x: 40, y: 20 } })
+      const proofPath = join(config.workspaceDirectory, 'refresh-terminal.proof')
+      await page.keyboard.type(`printf '%s %s\\n' "$$" "$KK_REFRESH_MARKER" > '${proofPath}'`, { delay: 2 })
+      await page.keyboard.press('Enter')
+      const proof = await awaitFile(proofPath, (text) => text.includes('\n'), TERMINAL_TIMEOUT)
+      const [actualPid, actualMarker] = proof.trim().split(' ')
+      const restoredPid = Number.parseInt(actualPid, 10)
+      if (restoredPid !== terminalPid || actualMarker !== config.terminalMarker) {
+        process.stderr.write(`Terminal before refresh: pid=${terminalPid}; after: pid=${restoredPid}; original state=${actualMarker === config.terminalMarker}\n`)
+        throw namedError(restoredPid !== terminalPid ? 'TerminalProcessChanged' : 'TerminalProcessStateLost')
+      }
+      process.kill(restoredPid, 0)
+      emit({ event: 'terminal-restored', terminalPid: restoredPid })
+      await browser.close()
+      browser = null
+      emit({ event: 'done' })
+      return
+    }
 
     if (config.scenario === 'active-editor-reload') {
       page.on('dialog', (dialog) => { void dialog.accept() })

@@ -95,12 +95,13 @@ class PluginPromptTaskServiceTest {
   private static final UUID UPLOAD_ID = UUID.randomUUID();
   private static final UUID BLOB_ID = UUID.randomUUID();
   private static final UUID ROOT_HEAD_ID = UUID.randomUUID();
+  private static final UUID SPACE_ID = UUID.randomUUID();
   private static final UUID ACTOR_ID = UUID.randomUUID();
   private static final UUID AGENT_ID = UUID.randomUUID();
   private static final String PLUGIN_ID = "test.prompt";
   private static final String CONFIG_FINGERPRINT = "a".repeat(64);
   private static final PluginPromptTaskOriginBinding ORIGIN_BINDING =
-      new PluginPromptTaskOriginBinding(ACTOR_ID, PLUGIN_ID, 1L, CONFIG_FINGERPRINT);
+      new PluginPromptTaskOriginBinding(ACTOR_ID, PLUGIN_ID, 1L, CONFIG_FINGERPRINT, SPACE_ID);
   private static final PluginPromptTaskOrigin ORIGIN =
       new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
 
@@ -258,7 +259,7 @@ class PluginPromptTaskServiceTest {
     // config.
     InOrder authorization = inOrder(origins, agents, pluginAgentDependencies, runtime);
     authorization.verify(origins).activeBinding(ORIGIN);
-    authorization.verify(origins).lockActor(ACTOR_ID);
+    authorization.verify(origins).lockMembership(ORIGIN_BINDING);
     authorization.verify(agents).getByIdForUpdate(ACTOR_ID, AGENT_ID);
     authorization
         .verify(pluginAgentDependencies)
@@ -324,6 +325,8 @@ class PluginPromptTaskServiceTest {
             + ORIGIN.nodeId()
             + "\",\"canvasRequestId\":\""
             + ORIGIN.requestId()
+            + "\",\"spaceId\":\""
+            + SPACE_ID
             + "\"}",
         preparedPayload.identity().authorizationSource());
     assertEquals(1, durable.contents().size());

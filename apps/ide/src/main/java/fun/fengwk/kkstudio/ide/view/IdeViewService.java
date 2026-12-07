@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.ide.daemon.IdeCall;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandCaller;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
@@ -48,8 +49,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /**
  * IDE 视图控制服务：owner 必须获得事件节点的首次开窗许可，并复核 READY 实例，才能发送一条 {@code OPEN_VIEW}。
@@ -71,6 +74,9 @@ public class IdeViewService {
   private final IdeBootstrapTicketService bootstrapTickets;
   private final IdeCommandCaller caller;
   private final IdeSnapshots snapshotBoundary;
+  // Bound lock count without retaining every ended browser connection.
+  private final List<Object> bindingOffers =
+      IntStream.range(0, 64).mapToObj(i -> new Object()).toList();
   private final IdeBindings bindings;
   private final ChatSpaceAccess chatSpaceAccess;
   private final SessionBlobAccess sessionBlobAccess;
@@ -140,40 +146,27 @@ public class IdeViewService {
             intentRevision,
             intent,
             candidate);
-    IdeOpenAdmission.Result permit = browserUse.admit(admission);
-    if (!permit.daemonInstanceId().equals(candidate)) {
-      throw IdeProtocol.staleBinding("IDE admission belongs to a different daemon instance");
-    }
-    snapshotBoundary.requireCurrentGeneration(identity);
-    requireEnvironmentUse(userId, environmentId, chatSpaceId);
-    if (intent instanceof IdeOpenIntent.Recover
-        || permit.decision() == IdeOpenAdmission.Decision.REPLAY) {
-      return readOpenResult(admission, identity, null, chatSpaceId);
-    }
-
-    IdeOpenMode mode;
-    long expectedEpoch;
-    String directory = null;
-    if (intent instanceof IdeOpenIntent.Resume resume) {
-      mode = IdeOpenMode.RESUME;
-      expectedEpoch = resume.expectedBindingEpoch();
-      requireResumableView(admission, identity, expectedEpoch, chatSpaceId);
-    } else {
-      mode = IdeOpenMode.CREATE;
-      expectedEpoch = 0;
-      directory = ((IdeOpenIntent.Create) intent).directory();
-      // 缓存只能拒绝同名创建，不能以缓存未命中为由预读或接管原视图。
-      bindings.requireKnownUserIfPresent(userId, identity, parsedViewId);
-      if (snapshotBoundary.cachedView(identity, parsedViewId).isPresent()) {
-        throw IdeProtocol.staleBinding("IDE view already exists");
-      }
-    }
-
-    snapshotBoundary.requireCurrentGeneration(identity);
-    requireEnvironmentUse(userId, environmentId, chatSpaceId);
     IdeCall result;
     try {
-      result = caller.call(environmentId, openCommand(admission, mode, expectedEpoch, directory));
+      IdeCommand command = null;
+      IdeRequest offered = null;
+      synchronized (bindingOfferLock(environmentId, connection)) {
+        IdeOpenAdmission.Result permit = browserUse.admit(admission);
+        if (!permit.daemonInstanceId().equals(candidate)) {
+          throw IdeProtocol.staleBinding("IDE admission belongs to a different daemon instance");
+        }
+        if (!(intent instanceof IdeOpenIntent.Recover)
+            && permit.decision() == IdeOpenAdmission.Decision.FIRST) {
+          command = prepareOpenCommand(admission, identity, chatSpaceId);
+          snapshotBoundary.requireCurrentGeneration(identity);
+          requireEnvironmentUse(userId, environmentId, chatSpaceId);
+          offered = caller.offer(environmentId, command);
+        }
+      }
+      if (offered == null) {
+        return readOpenResult(admission, identity, null, chatSpaceId);
+      }
+      result = caller.await(offered, command);
     } catch (IdeCommandCaller.IdeOutcomeUnknownException error) {
       return readOpenResult(admission, identity, error, chatSpaceId);
     }
@@ -194,6 +187,26 @@ public class IdeViewService {
                         "daemon opened view is missing from its IDE snapshot"));
     requireOpenResult(admission, view);
     return publishOpen(identity, view, userId, false, true, chatSpaceId);
+  }
+
+  private IdeCommand prepareOpenCommand(
+      IdeOpenAdmission.Request admission, DaemonConnectionIdentity identity, UUID chatSpaceId) {
+    if (admission.intent() instanceof IdeOpenIntent.Resume resume) {
+      requireResumableView(admission, identity, resume.expectedBindingEpoch(), chatSpaceId);
+      return openCommand(
+          admission, IdeOpenMode.RESUME, resume.expectedBindingEpoch(), null, chatSpaceId);
+    }
+    // 缓存只能拒绝同名创建，不能以缓存未命中为由预读或接管原视图。
+    bindings.requireKnownUserIfPresent(admission.userId(), identity, admission.viewId());
+    if (snapshotBoundary.cachedView(identity, admission.viewId()).isPresent()) {
+      throw IdeProtocol.staleBinding("IDE view already exists");
+    }
+    return openCommand(
+        admission,
+        IdeOpenMode.CREATE,
+        0,
+        ((IdeOpenIntent.Create) admission.intent()).directory(),
+        chatSpaceId);
   }
 
   private void requireResumableView(
@@ -220,8 +233,7 @@ public class IdeViewService {
     if (existing.bindingEpoch() != expectedEpoch) {
       throw IdeProtocol.staleBinding("IDE view binding has been replaced");
     }
-    bindings.requireSameScope(
-        admission.userId(), identity, admission.viewId(), existing.bindingEpoch(), chatSpaceId);
+    IdeBindings.requireSameScope(existing, chatSpaceId);
     bindings.verifyOrRecoverViewUser(admission.userId(), identity, existing);
   }
 
@@ -229,7 +241,8 @@ public class IdeViewService {
       IdeOpenAdmission.Request admission,
       IdeOpenMode mode,
       long expectedBindingEpoch,
-      String directory) {
+      String directory,
+      UUID chatSpaceId) {
     IdeCommand.Builder commandBuilder =
         IdeCommand.newBuilder()
             .setAction(IdeAction.OPEN_VIEW)
@@ -243,6 +256,9 @@ public class IdeViewService {
             .setExpectedDaemonInstanceId(admission.candidateDaemonInstanceId().toString());
     if (directory != null) {
       commandBuilder.setDirectory(directory);
+    }
+    if (chatSpaceId != null) {
+      commandBuilder.setChatSpaceId(chatSpaceId.toString());
     }
     return commandBuilder.build();
   }
@@ -332,17 +348,24 @@ public class IdeViewService {
       boolean requiresResume,
       boolean confirmedFirst,
       UUID chatSpaceId) {
+    IdeBindings.requireSameScope(view, chatSpaceId);
     if (confirmedFirst) {
-      bindings.confirmOpenUser(userId, identity, view, chatSpaceId);
+      bindings.confirmOpenUser(userId, identity, view);
     } else {
       bindings.requireCurrentOpenView(identity, view);
       bindings.requireUser(userId, identity, view.viewId());
-      bindings.requireSameScope(userId, identity, view.viewId(), view.bindingEpoch(), chatSpaceId);
+    }
+    if (!chatSpaceAccess.canUseEnv(userId, identity.environmentId().value(), view.chatSpaceId())) {
+      revokeAccess(identity, view);
+      throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
     }
     EnvironmentIdeViewDTO dto = IdeProtocol.toDto(identity, view);
     dto.setRequiresResume(requiresResume);
     if (requiresResume) {
       return dto;
+    }
+    if (view.bindingReleased()) {
+      throw IdeProtocol.staleBinding("IDE view binding has been released");
     }
     // 对外期限从签发前计算，不会晚于存储中的实际期限。
     Instant expiresAt = Instant.now().plus(OneTimeTicketStore.DEFAULT_TTL);
@@ -582,7 +605,12 @@ public class IdeViewService {
     revokeExactBinding(binding.identity(), parsedViewId, bindingEpoch);
   }
 
-  /** owner 的当前视图快照；不创建视图，也不续租。只供本节点 lease 续租读取，不经跨节点转发。 */
+  IdeViewSnapshotStore.Snapshot leaseSnapshot(DaemonConnectionIdentity identity) {
+    snapshotBoundary.requireCurrentGeneration(identity);
+    return snapshotBoundary.refresh(identity.environmentId(), identity);
+  }
+
+  /** owner 的当前视图快照；不创建视图，也不续租。 */
   public EnvironmentIdeViewsDTO listViews(EnvironmentId environmentId) {
     Objects.requireNonNull(environmentId, "environmentId");
     DaemonConnectionIdentity identity = bindings.requireReady(environmentId);
@@ -602,13 +630,8 @@ public class IdeViewService {
                 view ->
                     userId.equals(bindings.boundUser(identity, view.viewId(), view.bindingEpoch())))
             .filter(
-                view -> {
-                  IdeBindings.AuthorizationScope scope =
-                      bindings.authorizationScope(identity, view.viewId(), view.bindingEpoch());
-                  return scope != null
-                      && chatSpaceAccess.canUseEnv(
-                          userId, environmentId.value(), scope.chatSpaceId());
-                })
+                view ->
+                    chatSpaceAccess.canUseEnv(userId, environmentId.value(), view.chatSpaceId()))
             .map(IdeProtocol::toManagedWindow)
             .toList();
     snapshotBoundary.requireCurrentGeneration(identity);
@@ -653,13 +676,63 @@ public class IdeViewService {
             expectedDaemonInstanceId,
             userId);
     bindings.requireUser(userId, binding.identity(), viewId);
-    IdeBindings.AuthorizationScope scope =
-        bindings.authorizationScope(binding.identity(), viewId, bindingEpoch);
-    if (scope == null) {
-      throw IdeProtocol.staleBinding("IDE authorization scope is unavailable; resume the view");
-    }
-    requireEnvironmentUse(userId, environmentId, scope.chatSpaceId());
+    requireEnvironmentUse(userId, environmentId, binding.view().chatSpaceId());
     return binding;
+  }
+
+  void releaseConnection(EnvironmentId environmentId, ConnectionIdentity connection) {
+    IdeRequest offered;
+    IdeCommand command;
+    DaemonConnectionIdentity identity;
+    synchronized (bindingOfferLock(environmentId, connection)) {
+      identity = transport.connectionIdentity(environmentId).orElse(null);
+      if (identity == null) {
+        return;
+      }
+      command =
+          IdeCommand.newBuilder()
+              .setAction(IdeAction.RELEASE_CONNECTION)
+              .setEventNodeId(connection.eventNodeId().toString())
+              .setConnectionId(connection.connectionId().toString())
+              .setExpectedDaemonInstanceId(identity.daemonInstanceId())
+              .build();
+      offered = caller.offer(environmentId, command);
+    }
+    acceptLifecycleResult(identity, caller.await(offered, command));
+  }
+
+  void revokeAccess(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
+    snapshotBoundary.requireCurrentGeneration(identity);
+    revokeExactBinding(identity, view.viewId(), view.bindingEpoch());
+    var command =
+        IdeCommand.newBuilder()
+            .setAction(IdeAction.REVOKE_VIEW_ACCESS)
+            .setViewId(view.viewId().toString())
+            .setBrowserSessionId(view.browserSessionId().toString())
+            .setBindingEpoch(view.bindingEpoch())
+            .setExpectedDaemonInstanceId(identity.daemonInstanceId())
+            .build();
+    acceptLifecycleResult(identity, caller.callConfirmed(identity.environmentId(), command));
+  }
+
+  private void acceptLifecycleResult(DaemonConnectionIdentity identity, IdeCall result) {
+    if (!identity.equals(result.identity())) {
+      throw IdeProtocol.staleBinding("IDE result belongs to a replaced daemon instance");
+    }
+    if (!result.reply().getOk()) {
+      snapshotBoundary.acceptFailureSnapshot(result);
+      throw IdeProtocol.rejection(result.reply());
+    }
+    snapshotBoundary.requireReplySnapshot(result);
+  }
+
+  List<Map.Entry<DaemonConnectionIdentity, IdeViewSnapshotStore.View>> cachedBindings() {
+    return snapshotBoundary.cachedBindings();
+  }
+
+  private Object bindingOfferLock(EnvironmentId environment, ConnectionIdentity connection) {
+    return bindingOffers.get(
+        Math.floorMod(Objects.hash(environment, connection), bindingOffers.size()));
   }
 
   UUID boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {

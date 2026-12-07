@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.ide.view;
 
+import org.jspecify.annotations.Nullable;
+
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
@@ -42,7 +44,9 @@ public final class IdeViewSnapshotStore {
       String directory,
       String workspacePath,
       IdeViewState state,
-      boolean releaseDeferred) {
+      boolean releaseDeferred,
+      boolean bindingReleased,
+      @Nullable UUID chatSpaceId) {
 
     public View {
       viewId = Objects.requireNonNull(viewId, "viewId");
@@ -145,6 +149,12 @@ public final class IdeViewSnapshotStore {
     Objects.requireNonNull(identity, "identity");
     synchronized (lock) {
       return Optional.ofNullable(snapshots.get(identity));
+    }
+  }
+
+  List<Snapshot> cachedSnapshots() {
+    synchronized (lock) {
+      return List.copyOf(snapshots.values());
     }
   }
 

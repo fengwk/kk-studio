@@ -10,6 +10,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.requestThreadWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommand;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCompactionReadyClosedTurn;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.turnIdentity;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -200,6 +201,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
 
   /** 追加一个以 compact 成功回执结束、仍要求续作的普通 INPUT 回合。 */
   private static void seedCompactToolTurn(Fixture fixture, ClosedTurnBaseline baseline) {
+    var identity = turnIdentity(fixture.store, baseline.turnStartEntryId());
     fixture.store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
@@ -217,7 +219,9 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                           CONTEXT_WINDOW,
                           MAX_OUTPUT_TOKENS,
                           null,
-                          null),
+                          null,
+                          null,
+                          identity),
                       NOW));
           UUID user = tx.nextId();
           tx.entries()
@@ -297,6 +301,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
 
   /** 追加 complete COMPACTION turn 与其唯一的 CONTINUATION 恢复回合，head 停在恢复回合的 TURN_END。 */
   private static void seedPostCompactionContinuation(Fixture fixture, ClosedTurnBaseline baseline) {
+    var identity = turnIdentity(fixture.store, baseline.turnStartEntryId());
     fixture.store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
@@ -315,7 +320,9 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                           MAX_OUTPUT_TOKENS,
                           CompactionStart.pending(
                               CompactionTrigger.THRESHOLD, baseline.assistantEntryId()),
-                          null),
+                          null,
+                          null,
+                          identity),
                       NOW));
           UUID result = tx.nextId();
           tx.entries()
@@ -350,7 +357,9 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                           CONTEXT_WINDOW,
                           MAX_OUTPUT_TOKENS,
                           null,
-                          null),
+                          null,
+                          null,
+                          identity),
                       NOW));
           UUID assistant = tx.nextId();
           tx.entries()

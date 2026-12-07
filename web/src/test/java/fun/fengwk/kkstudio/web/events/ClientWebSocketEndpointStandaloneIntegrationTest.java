@@ -337,7 +337,7 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
 
     @Bean
     IdeBrowserUseRegistry browserUseRegistry() {
-      return new IdeBrowserUseRegistry();
+      return new IdeBrowserUseRegistry((environmentId, identity) -> {});
     }
 
     @Bean(name = "applicationEventHeartbeatScheduler", destroyMethod = "shutdownNow")

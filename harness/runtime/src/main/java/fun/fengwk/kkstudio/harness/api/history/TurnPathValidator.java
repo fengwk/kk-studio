@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.history;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionBranchContract;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -37,13 +38,16 @@ final class TurnPathValidator {
   private int expectedCallIndex;
   private int expectedModelAttemptFailure;
   private boolean compactionBranchInstructionSeen;
+  private boolean nativeCompactionSeen;
 
   /** 按 root-to-head 顺序访问一个非 ROOT Entry。 */
   void visit(Entry entry) {
     EntryPayload payload = entry.payload();
     if (payload instanceof NativeCompactionPayload) {
-      // NATIVE_COMPACTION 是透明审计：允许 ROOT 后任意位置（含 open/closed turn），不参与 input/assistant/callIndex
-      // 判定，也不打开/关闭 turn。
+      if (isNativeCompactionTurn()) {
+        visitNativeCompactionResult(entry);
+      }
+      // Else this remains a transparent audit fact with no turn-sequence effect.
       return;
     }
     if (payload instanceof NotificationPayload) {
@@ -127,6 +131,7 @@ final class TurnPathValidator {
     toolCalls = null;
     expectedCallIndex = 0;
     expectedModelAttemptFailure = 0;
+    nativeCompactionSeen = false;
   }
 
   /** COMPACTION branch：内部指令必须恰在首轮 INPUT 出现一次，续轮必须已见过它。 */
@@ -179,17 +184,23 @@ final class TurnPathValidator {
 
   private void requireCompletedOutcome(TurnEndPayload end) {
     if (openReason == TurnStartReason.COMPACTION) {
-      // COMPACTION turn 的成功结果必须是 COMPACTION payload（见 visit 的跨用途校验）。
-      if (!(assistantResultEntry != null
-          && assistantResultEntry.payload() instanceof CompactionPayload)) {
-        throw new IllegalArgumentException(
-            "completed compaction turns require a COMPACTION result");
-      }
-      CompactionTrigger trigger =
-          ((TurnStartPayload) openTurnStart.payload()).compaction().trigger();
-      if (end.continueModel() != (trigger != CompactionTrigger.USER_REQUEST)) {
-        throw new IllegalArgumentException(
-            "completed compaction turn has incompatible continueModel for trigger " + trigger);
+      TurnStartPayload start = (TurnStartPayload) openTurnStart.payload();
+      if (start.compaction().mode() == CompactionMode.NATIVE) {
+        if (!nativeCompactionSeen || end.continueModel()) {
+          throw new IllegalArgumentException(
+              "completed native compaction turns require a NATIVE_COMPACTION result and no continuation");
+        }
+      } else {
+        if (!(assistantResultEntry != null
+            && assistantResultEntry.payload() instanceof CompactionPayload)) {
+          throw new IllegalArgumentException(
+              "completed summary compaction turns require a COMPACTION result");
+        }
+        CompactionTrigger trigger = start.compaction().trigger();
+        if (end.continueModel() != (trigger != CompactionTrigger.USER_REQUEST)) {
+          throw new IllegalArgumentException(
+              "completed compaction turn has incompatible continueModel for trigger " + trigger);
+        }
       }
     } else {
       requireAssistantMessage("completed");
@@ -337,6 +348,12 @@ final class TurnPathValidator {
 
   /** COMPACTION payload：只能是 COMPACTION turn 的唯一 assistant result；普通 turn 绝不包含它。 */
   private void visitCompactionResult(Entry entry) {
+    if (openReason == TurnStartReason.COMPACTION
+        && ((TurnStartPayload) openTurnStart.payload()).compaction().mode()
+            == CompactionMode.NATIVE) {
+      throw new IllegalArgumentException(
+          "native compaction turns must not contain a COMPACTION summary");
+    }
     if (assistantSeen) {
       throw new IllegalArgumentException("assistant result must not repeat");
     }
@@ -346,6 +363,22 @@ final class TurnPathValidator {
     }
     assistantSeen = true;
     assistantResultEntry = entry;
+  }
+
+  private boolean isNativeCompactionTurn() {
+    return openTurnStart != null
+        && openReason == TurnStartReason.COMPACTION
+        && ((TurnStartPayload) openTurnStart.payload()).compaction().mode()
+            == CompactionMode.NATIVE;
+  }
+
+  private void visitNativeCompactionResult(Entry entry) {
+    if (assistantSeen) {
+      throw new IllegalArgumentException("native compaction audit result must not repeat");
+    }
+    assistantSeen = true;
+    assistantResultEntry = entry;
+    nativeCompactionSeen = true;
   }
 
   /** ASSISTANT_ERROR / ASSISTANT_ABORTED：本 turn 唯一的 assistant result。 */

@@ -13,6 +13,8 @@ const REVIEW_THREAD_ID = 'f4000000-0000-4000-8000-000000000002'
 const NEW_SESSION_ID = 'f5000000-0000-4000-8000-000000000001'
 const NEW_THREAD_ID = 'f5000000-0000-4000-8000-000000000002'
 const ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000001'
+const LOCAL_AGENT_ID = 'f7000000-0000-4000-8000-000000000002'
+const SHARED_AGENT_ID = 'f7000000-0000-4000-8000-000000000003'
 const PERSONAL_ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000002'
 const SHARING_OWNER_ID = 'f2000000-0000-4000-8000-000000000002'
 const ENVIRONMENT_NAME = 'Test environment'
@@ -101,9 +103,9 @@ function mockThreadTreeNode(threadId: string) {
 
 async function mockChatSpace(
   context: BrowserContext,
-  options: { localTurn?: boolean; actorId?: string; sharedEnvironment?: boolean } = {},
+  options: { localTurn?: boolean; actorId?: string; sharedEnvironment?: boolean; overrideAgents?: boolean } = {},
 ) {
-  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false } = options
+  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, overrideAgents = false } = options
   // Serve the production entry on both URLs, as the deployed SPA fallback would.
   await context.route(/\/(?:spaces|workspaces)\/[^/?]+(?:\?|$)/, async route => {
     const entry = await route.fetch({ url: new URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
@@ -185,7 +187,9 @@ async function mockChatSpace(
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin', description: null,
-        runtime: localTurn ? 'claude' : null }])
+        runtime: localTurn ? 'claude' : null }, ...(overrideAgents ? [
+        { id: SHARED_AGENT_ID, name: 'shared', driver: 'local', runtime: 'claude' },
+      ] : [])])
     }
     if (path === '/api/platform/environment-summaries' && method === 'GET') {
       return json([{ id: sharedEnvironment ? PERSONAL_ENVIRONMENT_ID : ENVIRONMENT_ID,
@@ -195,12 +199,15 @@ async function mockChatSpace(
       { name: 'assistant', driver: localTurn ? 'local' : 'builtin' },
     ])
     if (path === '/api/platform/model-summaries' && method === 'GET') {
-      return json([{ name: 'Test model', type: 'MODEL', defaultVariant: 'default', variantIds: ['default'] }])
+      return json([{ name: 'Test model', type: 'MODEL', defaultVariant: 'default', variantIds: ['default', 'fast'] },
+        { name: 'Test group', type: 'GROUP', variantIds: [] }])
     }
     if (path === '/api/platform/agents' && method === 'GET') {
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin',
         runtime: localTurn ? 'claude' : null, tools: [], skills: [], subagentIds: [], launchArgs: [],
-        archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }])
+        archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }, ...(overrideAgents ? [
+        { id: LOCAL_AGENT_ID, name: 'local owner', driver: 'local', runtime: 'claude', archived: false },
+      ] : [])])
     }
     if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, total: 0, freshnessAt: null })
 
@@ -309,6 +316,84 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
     await capture(page, testInfo, 'chat-space-thread-route-narrow.png')
     expect(mock.treeSubscriptions).toEqual([THREAD_ID, NEW_THREAD_ID])
     expect(mock.treeGets).toEqual([])
+})
+
+test('production Thread sends only explicit owned-Agent overrides for the next turn', async ({ page, context }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 960 })
+  const mock = await mockChatSpace(context, { overrideAgents: true })
+  const writes: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/') && request.method() !== 'GET') writes.push(path)
+  })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+  const pane = page.locator('.chat-space-thread-view')
+  const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
+  const builtin = pane.getByRole('button', { name: 'Model and Variant' })
+  const local = pane.getByRole('button', { name: 'Local model and effort' })
+  async function selectAgent(name: RegExp) {
+    await editor.fill('/agent')
+    await editor.press('Enter')
+    await pane.getByRole('button', { name: 'Session Agent' }).click()
+    await page.getByRole('option', { name }).click()
+  }
+  async function send(text: string, agentId: string, modelOverride?: Record<string, string>) {
+    const index = mock.sentRequests.length
+    await editor.fill(text)
+    await pane.getByRole('button', { name: 'Send message' }).click()
+    await expect.poll(() => mock.sentRequests[index]).toEqual({ threadId: THREAD_ID, body: {
+      expectedHeadEntryId: index === 0 ? ROOT_ENTRY_ID : TURN_END_ENTRY_ID,
+      agentId, contents: [{ type: 'TEXT', text }], ...(modelOverride ? { modelOverride } : {}),
+    } })
+    await expect(pane.getByText(text, { exact: true })).toBeVisible()
+  }
+
+  await builtin.click()
+  await pane.getByRole('option', { name: 'Test model' }).click()
+  await pane.getByRole('option', { name: 'fast' }).click()
+  expect(writes).toEqual([])
+  await send('Builtin variant', AGENT_ID, { type: 'BUILTIN', modelName: 'Test model', variant: 'fast' })
+  await builtin.click()
+  await pane.getByRole('option', { name: 'Test group' }).click()
+  await send('Builtin group', AGENT_ID, { type: 'BUILTIN', modelName: 'Test group' })
+  await send('Builtin defaults again', AGENT_ID)
+
+  await selectAgent(/^local owner/)
+  await local.click()
+  const model = pane.getByRole('textbox', { name: 'Local model', exact: true })
+  const effort = pane.getByRole('textbox', { name: 'Local effort', exact: true })
+  await model.fill('  sonnet  ')
+  await effort.fill('temporary')
+  await effort.clear()
+  await effort.press('Escape')
+  expect(writes).toEqual(Array(3).fill(`/api/harness/threads/${THREAD_ID}/turns`))
+  await send('Local model only', LOCAL_AGENT_ID, { type: 'LOCAL', model: 'sonnet' })
+
+  await local.click()
+  await expect(model).toHaveValue('')
+  await model.fill('temporary')
+  await effort.fill(' high ')
+  await capture(page, testInfo, 'thread-local-override-desktop.png')
+  await model.clear()
+  await model.press('Escape')
+  await send('Local effort only', LOCAL_AGENT_ID, { type: 'LOCAL', effort: 'high' })
+
+  await local.click()
+  await model.fill('stale model')
+  await model.press('Escape')
+  await selectAgent(/^shared/)
+  await expect(local).toHaveCount(0)
+  await expect(builtin).toHaveCount(0)
+  expect(writes).toEqual(Array(5).fill(`/api/harness/threads/${THREAD_ID}/turns`))
+  await send('Shared defaults only', SHARED_AGENT_ID)
+  await selectAgent(/^local owner/)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await local.click()
+  await expect(model).toHaveValue('')
+  await expect(effort).toHaveValue('')
+  await expect(pane.getByRole('dialog', { name: 'Local model and effort' })).toBeInViewport({ ratio: 1 })
+  await capture(page, testInfo, 'thread-local-override-narrow.png')
 })
 
 // The placed shared environment can go offline while the same-name personal environment stays online.

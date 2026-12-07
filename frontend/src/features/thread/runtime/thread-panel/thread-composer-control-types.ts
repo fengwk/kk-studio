@@ -34,10 +34,15 @@ export interface ThreadComposerSettingsInput {
   yoloEnabled: boolean
   showPermission?: boolean
   showModel?: boolean
+  localModel?: {
+    model: string
+    effort: string
+    onChange: (field: 'model' | 'effort', value: string) => void
+  }
   showImageTiers?: boolean
   status?: ThreadComposerSettingsStatus
   onModelChange: (model: ThreadComposerModelSelection) => void
   onYoloChange: (enabled: boolean) => void
 }
 
-export type ThreadComposerControlMenu = 'permission' | 'model' | 'variant' | null
+export type ThreadComposerControlMenu = 'permission' | 'model' | 'variant' | 'local-model' | null

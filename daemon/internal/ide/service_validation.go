@@ -18,55 +18,60 @@ func (s *Service) requireDaemonInstance(command *protocol.IdeCommand) error {
 	return nil
 }
 
+// bindingAccessFenced distinguishes loss of access from ordinary CLOSING, in
+// which a user may still retry a failed close. Callers hold s.mu.
+func (view *viewRecord) bindingAccessFenced() bool {
+	return view.bindingReleased || view.accessRevoking
+}
+
+func (view *viewRecord) acceptsBindingAccess(epoch int64) bool {
+	return view != nil && view.bindingEpoch == epoch && view.state == viewOpen &&
+		!view.bindingPending && !view.bindingAccessFenced()
+}
+
 func (s *Service) requiredViewCommand(command *protocol.IdeCommand, requireOpen bool) (string, error) {
-	if err := s.requireDaemonInstance(command); err != nil {
-		return "", err
-	}
-	if command.ViewId == nil {
-		return "", NewError("viewId is required", "UNAVAILABLE")
-	}
-	viewID, err := ValidateViewID(command.GetViewId())
+	view, err := s.requireBound(command, requireOpen)
 	if err != nil {
 		return "", err
 	}
-	if command.BrowserSessionId == nil {
-		return "", NewError("browserSessionId is required", "UNAVAILABLE")
-	}
-	browser, err := validateUUIDField(command.GetBrowserSessionId(), "browserSessionId")
-	if err != nil {
-		return "", err
-	}
-	if command.BindingEpoch == nil || command.GetBindingEpoch() <= 0 {
-		return "", NewError("bindingEpoch must be a positive decimal string", "UNAVAILABLE")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	view := s.views[viewID]
-	if view == nil {
-		return "", NewError("view is not open", "VIEW_GONE")
-	}
-	if view.browserSession != browser {
-		return "", NewError("view is owned by another browser session", "VIEW_OWNED_BY_OTHER_SESSION")
-	}
-	if view.bindingEpoch != command.GetBindingEpoch() {
-		return "", NewError("view binding changed", "STALE_BINDING")
-	}
-	if requireOpen && view.state != viewOpen {
-		return "", NewError("view is closing", "BUSY")
-	}
-	return viewID, nil
+	return view.viewID, nil
 }
 
 func (s *Service) requireBound(command *protocol.IdeCommand, requireOpen bool) (*viewRecord, error) {
-	viewID, err := s.requiredViewCommand(command, requireOpen)
+	if err := s.requireDaemonInstance(command); err != nil {
+		return nil, err
+	}
+	if command.ViewId == nil {
+		return nil, NewError("viewId is required", "UNAVAILABLE")
+	}
+	viewID, err := ValidateViewID(command.GetViewId())
 	if err != nil {
 		return nil, err
+	}
+	if command.BrowserSessionId == nil {
+		return nil, NewError("browserSessionId is required", "UNAVAILABLE")
+	}
+	browser, err := validateUUIDField(command.GetBrowserSessionId(), "browserSessionId")
+	if err != nil {
+		return nil, err
+	}
+	if command.BindingEpoch == nil || command.GetBindingEpoch() <= 0 {
+		return nil, NewError("bindingEpoch must be a positive decimal string", "UNAVAILABLE")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	view := s.views[viewID]
 	if view == nil {
 		return nil, NewError("view is not open", "VIEW_GONE")
+	}
+	if view.browserSession != browser {
+		return nil, NewError("view is owned by another browser session", "VIEW_OWNED_BY_OTHER_SESSION")
+	}
+	if view.bindingEpoch != command.GetBindingEpoch() || view.bindingAccessFenced() {
+		return nil, NewError("view binding is no longer active", "STALE_BINDING")
+	}
+	if requireOpen && !view.acceptsBindingAccess(command.GetBindingEpoch()) {
+		return nil, NewError("view is busy", "BUSY")
 	}
 	return view, nil
 }
@@ -80,7 +85,7 @@ func (s *Service) isCurrent(view *viewRecord) bool {
 func (s *Service) isCurrentOpen(view *viewRecord) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.views[view.viewID] == view && view.state == viewOpen && !view.bindingPending
+	return s.views[view.viewID] == view && view.acceptsBindingAccess(view.bindingEpoch)
 }
 
 func (s *Service) replayClaim(claimID, shape string) (*protocol.IdeResult, error) {
@@ -94,7 +99,7 @@ func (s *Service) replayClaim(claimID, shape string) (*protocol.IdeResult, error
 		return nil, NewError("claimId was reused with different request fields", "CLAIM_CONFLICT")
 	}
 	view := s.views[cached.viewID]
-	if view != nil && view.state == viewOpen && view.bindingEpoch == cached.epoch && view.claimID == claimID {
+	if view.acceptsBindingAccess(cached.epoch) && view.claimID == claimID {
 		return openReply(view, s.snapshotLocked()), nil
 	}
 	return nil, NewError("claim was superseded by a newer binding", "STALE_BINDING")
@@ -152,11 +157,12 @@ func openShape(command parsedOpen) string {
 		BrowserSessionID     string `json:"browserSessionId"`
 		EventNodeID          string `json:"eventNodeId"`
 		ConnectionID         string `json:"connectionId"`
+		ChatSpaceID          string `json:"chatSpaceId,omitempty"`
 		ClaimID              string `json:"claimId"`
 		Mode                 string `json:"mode"`
 		Directory            any    `json:"directory"`
 		ExpectedBindingEpoch string `json:"expectedBindingEpoch"`
-	}{"OPEN_VIEW", command.viewID, command.browserSession, command.eventNode, command.connectionID, command.claimID, mode, directory, strconv.FormatInt(command.expectedEpoch, 10)}
+	}{"OPEN_VIEW", command.viewID, command.browserSession, command.eventNode, command.connectionID, command.chatSpaceID, command.claimID, mode, directory, strconv.FormatInt(command.expectedEpoch, 10)}
 	encoded, _ := json.Marshal(shape)
 	return string(encoded)
 }
@@ -218,7 +224,14 @@ func (s *Service) parseOpen(command *protocol.IdeCommand) (parsedOpen, error) {
 	if err != nil {
 		return parsedOpen{}, err
 	}
-	parsed := parsedOpen{viewID: viewID, browserSession: browserSession, eventNode: eventNode, connectionID: connectionID, claimID: claimID, mode: command.GetMode(), expectedEpoch: expected}
+	chatSpaceID := ""
+	if command.ChatSpaceId != nil {
+		chatSpaceID, err = validateUUIDField(command.GetChatSpaceId(), "chatSpaceId")
+		if err != nil {
+			return parsedOpen{}, err
+		}
+	}
+	parsed := parsedOpen{viewID: viewID, browserSession: browserSession, eventNode: eventNode, connectionID: connectionID, claimID: claimID, chatSpaceID: chatSpaceID, mode: command.GetMode(), expectedEpoch: expected}
 	if command.Directory != nil {
 		directory := command.GetDirectory()
 		if strings.TrimSpace(directory) == "" || len([]rune(directory)) > maxCommandTextCharacters || hasControl(directory) {

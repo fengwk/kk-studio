@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
-import fun.fengwk.kkstudio.harness.spi.compaction.CompactionModelProvider;
 import fun.fengwk.kkstudio.harness.spi.compaction.RequestTokenEstimator;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
@@ -65,7 +64,6 @@ public final class DatabaseTurnResolver implements TurnResolver {
       ModelGroupConfigCodec groupConfigCodec,
       Map<ProviderType, ProviderFactory> providerFactories,
       CompactionConfigProvider compactionConfigProvider,
-      CompactionModelProvider compactionModelProvider,
       DatabaseAgentTurnContextResolver contextResolver,
       RequestTokenEstimator requestTokenEstimator,
       SystemSettingsSnapshot systemSettings) {
@@ -318,10 +316,18 @@ public final class DatabaseTurnResolver implements TurnResolver {
       requireReasoningSupport(member);
     }
     EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() != null);
+    // A different Actor/Agent snapshot (or a model group) cannot replay private SYSTEM history.
     SystemContext inherited =
         requestPath
             .systemContext()
-            .orElseGet(() -> new SystemContext(Map.of(), List.of(), List.of()));
+            .orElseGet(
+                () ->
+                    new SystemContext(
+                        Map.of(
+                            "summary",
+                            "Summarize the conversation according to the supplied summary instructions."),
+                        List.of(),
+                        List.of()));
     String systemInstruction = inherited.systemInstruction();
     long estimatedInputTokens =
         requestTokenEstimator.estimateRequestTokens(requestPath, List.of(systemInstruction));
@@ -359,7 +365,10 @@ public final class DatabaseTurnResolver implements TurnResolver {
             inherited.sections(),
             systemSettings.get().storageMedia().imageTier()),
         resolved.contextWindow(),
-        outputTokens);
+        outputTokens,
+        resolved.group() == null
+            ? ModelSelection.model(first.modelName(), first.variant().id())
+            : BuiltinExecution.model(identity.agent().settings().execution()));
   }
 
   private static TurnIdentity requiredIdentity(EntryPath path) {

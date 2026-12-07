@@ -26,7 +26,7 @@ import java.util.UUID;
  *
  * <p>{@code compactionPreparation} 非空当且仅当本次是 owner COMPACTION turn：实现冻结压缩执行、摘要预算与子设置，且不把摘要输入写入
  * spec。 {@code threadKind=COMPACTION} 表示压缩分支自身的请求：它继承切点处的 SYSTEM 基线与工具定义，不重新解析
- * Agent。普通请求在冻结前估算输入；预计 加保留量超过对话与压缩模型中较小的上下文窗口时返回 {@link CompactionRequired}，由调用方先压缩再重试同一请求。YOLO
+ * Agent。普通请求在冻结前估算输入；预计 加保留量超过冻结执行模型的上下文窗口时返回 {@link CompactionRequired}，由调用方先压缩再重试同一请求。YOLO
  * 不进入本端口。
  */
 public interface TurnResolver {

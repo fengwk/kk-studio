@@ -1635,12 +1635,14 @@ export interface HarnessThreadCommandDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO */
 export interface HarnessThreadCompactDTO {
-  expectedVersion: string
+  expectedHeadEntryId?: string | null
+  turnId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactResultDTO */
 export interface HarnessThreadCompactResultDTO {
   thread: HarnessThreadDTO
+  turnId: string
   turnStartEntryId: string
   childThreadId: string | null
 }
@@ -2738,7 +2740,6 @@ export interface SystemSettingsAiRuntimeDTO {
   retryBackoffStrategy: InvocationRetryBackoffStrategy
   retryBaseDelayMillis: string
   retryMaxDelayMillis: string
-  compactionModel?: HarnessModelSelectionDTO | null
   compactionKeepRecentTokens: number
   subagentMaxDepth: number
   subagentMaxConcurrency: number
@@ -2804,7 +2805,6 @@ export type SystemSettingsSchemaFieldType =
   | 'TEXT'
   | 'TEXT_LIST'
   | 'ENUM'
-  | 'MODEL_SELECTION'
   | 'PERMISSION'
 
 export const SYSTEM_SETTINGS_SCHEMA_FIELD_TYPE_VALUES: readonly SystemSettingsSchemaFieldType[] = [
@@ -2815,7 +2815,6 @@ export const SYSTEM_SETTINGS_SCHEMA_FIELD_TYPE_VALUES: readonly SystemSettingsSc
   'TEXT',
   'TEXT_LIST',
   'ENUM',
-  'MODEL_SELECTION',
   'PERMISSION',
 ]
 

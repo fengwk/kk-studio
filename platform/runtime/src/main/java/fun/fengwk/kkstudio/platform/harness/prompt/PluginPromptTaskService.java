@@ -128,7 +128,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       List<PluginPromptContent> contents) {
     PluginPromptTaskOriginBinding candidateBinding = origins.activeBinding(origin);
     UUID actorUserId = candidateBinding.actorUserId();
-    origins.lockActor(actorUserId);
+    origins.lockMembership(candidateBinding);
     Agent selectedAgent = requireBuiltinAgentForUpdate(actorUserId, agentId);
     if (!pluginAgentDependencies.matchesPromptAgent(
         actorUserId,
@@ -160,6 +160,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
                 actorUserId,
                 agentId,
                 selectedAgent.version(),
+                candidateBinding.spaceId(),
                 systemText,
                 contents),
             ThreadKind.PLUGIN_TASK,
@@ -282,6 +283,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       UUID actorUserId,
       UUID agentId,
       long expectedAgentVersion,
+      UUID spaceId,
       String systemText,
       List<PluginPromptContent> contents) {
     return (session, commands, copiedEntries, branchSettings) -> {
@@ -314,6 +316,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
                   .createObjectNode()
                   .put("canvasNodeId", origin.nodeId().toString())
                   .put("canvasRequestId", origin.requestId().toString())
+                  .put("spaceId", spaceId.toString())
                   .toString(),
               headEntryId);
       AgentMessage message = durableMessage(session.id(), systemText, contents);
@@ -362,7 +365,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     return agent;
   }
 
-  /** Candidate execution root for the accepted origin; the task need not have been submitted. */
+  /** Stable root handle for the same accepted operation and its replay. */
   public static UUID taskId(PluginPromptTaskOrigin origin) {
     return derivedId(
         derivedId(origin.nodeId(), origin.requestId().toString()), "plugin-prompt-task");

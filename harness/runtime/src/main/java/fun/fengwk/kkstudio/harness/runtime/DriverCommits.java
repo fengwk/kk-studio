@@ -6,12 +6,17 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverWorkRequest;
+import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -22,6 +27,49 @@ import java.util.UUID;
 public final class DriverCommits {
 
   private DriverCommits() {}
+
+  /** Installs accepted private state and requests only Work types registered by that Driver. */
+  public static void installAccepted(
+      HarnessStore.Transaction tx,
+      AgentDriver driver,
+      UUID threadId,
+      UUID startId,
+      UUID headId,
+      TurnResolution.Accepted accepted) {
+    List<DriverWorkRequest> requests =
+        List.copyOf(
+            Objects.requireNonNull(
+                accepted.install(of(tx, driver.id(), threadId), threadId, startId, headId),
+                "Accepted.install result"));
+    List<WorkTargetType> declaredWorkTypes = List.copyOf(driver.workTypes());
+    for (DriverWorkRequest request : requests) {
+      WorkTargetType type = request.target().type();
+      if (type.equals(WorkTargetType.THREAD) || type.equals(WorkTargetType.TOOL)) {
+        throw new IllegalStateException(
+            "driver " + driver.id() + " requested kernel work type " + type);
+      }
+      boolean declared =
+          declaredWorkTypes.stream()
+              .anyMatch(
+                  declaration ->
+                      declaration.equals(type)
+                          && declaration.rank() == type.rank()
+                          && declaration.environmentAffinity() == type.environmentAffinity());
+      if (!declared) {
+        throw new IllegalStateException(
+            "driver " + driver.id() + " requested undeclared work type " + type);
+      }
+      if (request.requiredEnvironmentId() != null && !type.environmentAffinity()) {
+        throw new IllegalStateException(
+            "driver " + driver.id() + " requested environment affinity for " + type);
+      }
+      if (request.requiredEnvironmentId() == null) {
+        tx.work().request(request.target());
+      } else {
+        tx.work().request(request.target(), request.requiredEnvironmentId());
+      }
+    }
+  }
 
   public static DriverStorage storageOf(HarnessStore.Transaction tx, String driverId) {
     return new DriverStorage() {

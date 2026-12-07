@@ -27,7 +27,6 @@ import { agentService } from '@/shared/api/agent-service'
 import { harnessService } from '@/shared/api/harness-service'
 import {
   createBuiltinExecution,
-  getBuiltinModelSelection,
 } from '@/shared/api/contracts/ai-runtime'
 import type {
   AgentDTO,
@@ -313,14 +312,15 @@ describe('useBoundBranchPanel', () => {
 
     act(() => {
       result.current.selectAgent('agent-coder')
-      result.current.selectModel({ modelName: 'GPT-5', variant: 'v2' })
     })
+    act(() => result.current.selectModel({ modelName: 'GPT-5', variant: 'v2' }))
 
     expect(result.current.draft).toEqual({
       agentName: 'coder',
-      execution: createBuiltinExecution('GPT-5', 'v2'),
+      execution: createBuiltinExecution('MiniMax', 'default'),
       yoloEnabled: false,
     })
+    expect(result.current.modelOverride).toEqual({ type: 'BUILTIN', modelName: 'GPT-5', variant: 'v2' })
     expect(result.current.effectiveBase?.agentName).toBe('assistant')
     expect(result.current.dirty).toBe(true)
     expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
@@ -339,7 +339,7 @@ describe('useBoundBranchPanel', () => {
     })
     // 乐观：draft 立即变脏（yolo 目标值 + 未发送的模型设置），base 保持快照。
     expect(result.current.draft?.yoloEnabled).toBe(true)
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
+    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
     expect(result.current.branchState?.base.yoloEnabled).toBe(false)
 
     await act(async () => {
@@ -348,7 +348,7 @@ describe('useBoundBranchPanel', () => {
     // 成功：base + draft 的 yolo 对齐服务器权威值；未发送的模型编辑原样保留。
     expect(result.current.branchState?.base.yoloEnabled).toBe(true)
     expect(result.current.draft?.yoloEnabled).toBe(true)
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
+    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
     expect(result.current.yoloError).toBeNull()
     expect(harnessService.setThreadYolo).toHaveBeenCalledWith(THREAD_ID, {
       yoloEnabled: true,
@@ -723,7 +723,7 @@ describe('useBoundBranchPanel', () => {
       result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
       result.current.setYoloEnabled(true)
     })
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
+    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
     expect(result.current.dirty).toBe(true)
 
     rerender({ threadId: THREAD_ID_2 })
@@ -822,7 +822,7 @@ describe('useBoundBranchPanel', () => {
     act(() => {
       result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
     })
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
+    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
 
     // 更新的权威 snapshot（settings 变化 + version 前进）：base 跟随，draft 保留本地编辑。
     await act(async () => {
@@ -837,7 +837,7 @@ describe('useBoundBranchPanel', () => {
       )
     })
     await waitFor(() => expect(result.current.branchState?.base.agentName).toBe('updated'))
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
+    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
     expect(result.current.dirty).toBe(true)
   })
 
@@ -871,7 +871,7 @@ describe('useBoundBranchPanel', () => {
 
     expect(result.current.branchState?.base.yoloEnabled).toBe(false)
     expect(result.current.draft?.yoloEnabled).toBe(false)
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
+    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
     expect(result.current.yoloError).toBeNull()
   })
 
@@ -890,7 +890,7 @@ describe('useBoundBranchPanel', () => {
     })
     await waitFor(() => expect(result.current.branchState?.base.yoloEnabled).toBe(true))
     expect(result.current.draft?.yoloEnabled).toBe(true)
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
+    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
     expect(harnessService.setThreadYolo).not.toHaveBeenCalled()
   })
 
@@ -913,7 +913,7 @@ describe('useBoundBranchPanel', () => {
         }),
       )
     })
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
+    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
 
     // 当前 Thread 的权威 DTO：base === draft === snapshot（干净），并采纳其 yolo/version。
     act(() => {
@@ -944,8 +944,8 @@ describe('useBoundBranchPanel', () => {
 
     act(() => {
       result.current.selectAgent('agent-coder')
-      result.current.selectModel({ modelName: 'GPT-5', variant: 'v2' })
     })
+    act(() => result.current.selectModel({ modelName: 'GPT-5', variant: 'v2' }))
     expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
 
     await send(result)
@@ -954,7 +954,7 @@ describe('useBoundBranchPanel', () => {
       {
         expectedHeadEntryId: 'e-assistant',
         agentId: 'agent-coder',
-        modelOverride: { modelName: 'GPT-5', variant: 'v2' },
+        modelOverride: { type: 'BUILTIN', modelName: 'GPT-5', variant: 'v2' },
         contents: [{ type: 'TEXT', text: 'hello world' }],
       },
       expect.any(String),

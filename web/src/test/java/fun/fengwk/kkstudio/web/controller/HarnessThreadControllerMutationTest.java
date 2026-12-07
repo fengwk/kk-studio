@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.web.controller;
 
-import static org.hamcrest.Matchers.nullValue;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -16,18 +14,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.CancelledThreadInput;
-import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment.Target;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
@@ -122,72 +117,29 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     verifyNoInteractions(runtime, modelRequestDebugService, interactionService);
   }
 
-  /**
-   * 意图：验证 POST /api/harness/threads/{threadId}/compact 调用受 version 保护的手动压缩并返回 HTTP 202 Accepted。
-   */
+  /** 意图：压缩请求只接受一个 target；缺失、重复与旧 expectedVersion 均在 Runtime 前以 400 拒绝。 */
   @Test
-  void compactCallsInjectedHarnessRuntimeWithVersionFenceAndMapsCommitResult() throws Exception {
-    when(runtime.compactThread(any(CompactThreadCommand.class)))
-        .thenReturn(new CompactThreadResult(HarnessRuntimeTestFixtures.thread(id(1)), id(2), null));
-    when(runtime.getThreadSnapshot(id(1))).thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
+  void compactRequiresExactlyOneTargetAndRejectsOldVersionField() throws Exception {
+    for (String body :
+        List.of(
+            "{}",
+            "{\"expectedHeadEntryId\":\"" + idText(2) + "\",\"turnId\":\"" + idText(3) + "\"}",
+            "{\"expectedVersion\":\"3\"}",
+            "{\"expectedHeadEntryId\":\"not-a-uuid\"}")) {
+      mockMvc
+          .perform(
+              post("/api/harness/threads/" + idText(1) + "/compact")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(body))
+          .andExpect(status().isBadRequest());
+    }
 
-    mockMvc
-        .perform(
-            post("/api/harness/threads/" + idText(1) + "/compact")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":\"3\"}"))
-        .andExpect(status().isAccepted())
-        .andExpect(jsonPath("$.thread.threadId").value(idText(1)))
-        .andExpect(jsonPath("$.turnStartEntryId").value(idText(2)))
-        .andExpect(jsonPath("$.childThreadId").value(nullValue()));
-
-    ArgumentCaptor<CompactThreadCommand> captor =
-        ArgumentCaptor.forClass(CompactThreadCommand.class);
-    verify(runtime).compactThread(captor.capture());
-    assertEquals(id(1), captor.getValue().threadId());
-    assertEquals(3L, captor.getValue().expectedVersion());
-  }
-
-  /** 意图：验证手动压缩冲突时正确映射 MANUAL_COMPACTION_UNAVAILABLE 错误。 */
-  @Test
-  void compactConflictPreservesManualUnavailableReason() throws Exception {
-    when(runtime.compactThread(any(CompactThreadCommand.class)))
-        .thenThrow(
-            DomainException.conflict(
-                "MANUAL_COMPACTION_UNAVAILABLE", "manual compaction is disabled"));
-
-    mockMvc
-        .perform(
-            post("/api/harness/threads/" + idText(1) + "/compact")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":\"3\"}"))
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("conflict"))
-        .andExpect(jsonPath("$.reason").value("MANUAL_COMPACTION_UNAVAILABLE"));
-  }
-
-  /** 意图：验证手动压缩拒绝非字符串 version。 */
-  @Test
-  void compactRejectsNonStringVersionAtTheHttpBoundary() throws Exception {
-    mockMvc
-        .perform(
-            post("/api/harness/threads/" + idText(1) + "/compact")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":3}"))
-        .andExpect(status().isBadRequest());
-    verify(runtime, never()).compactThread(any(CompactThreadCommand.class));
-  }
-
-  /** 意图：非 canonical threadId 在 runtime 变更之前以 400 拒绝。 */
-  @Test
-  void compactRejectsNonCanonicalThreadIdBeforeRuntimeMutation() throws Exception {
     mockMvc
         .perform(
             post("/api/harness/threads/not-a-uuid/compact")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":\"3\"}"))
+                .content("{\"expectedHeadEntryId\":\"" + idText(2) + "\"}"))
         .andExpect(status().isBadRequest());
-
     verifyNoInteractions(runtime);
   }
 

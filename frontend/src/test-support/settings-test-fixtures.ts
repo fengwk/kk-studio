@@ -28,7 +28,6 @@ export function makeSettingsDto(overrides: { version?: string } = {}): SystemSet
       retryBackoffStrategy: 'EXPONENTIAL',
       retryBaseDelayMillis: '2000',
       retryMaxDelayMillis: '60000',
-      compactionModel: null,
       compactionKeepRecentTokens: 20000,
       subagentMaxDepth: 2,
       subagentMaxConcurrency: 10,
@@ -164,16 +163,6 @@ export function makeSettingsSchema(): SystemSettingsSchemaDTO {
             labelKey: 'settings.section.aiRuntime.compaction.title',
             descriptionKey: 'settings.section.aiRuntime.compaction.description',
             fields: [
-              {
-                path: 'aiRuntime.compactionModel',
-                labelKey: 'settings.field.aiRuntime.compactionModel',
-                hintKey: 'settings.field.aiRuntime.compactionModel.hint',
-                type: 'MODEL_SELECTION',
-                nullable: true,
-                min: null,
-                max: null,
-                options: null,
-              },
               {
                 path: 'aiRuntime.compactionKeepRecentTokens',
                 labelKey: 'settings.field.aiRuntime.compactionKeepRecentTokens',

@@ -68,8 +68,23 @@ function isThreadTurnRequest(value: unknown): value is HarnessThreadTurnRequest 
     return hasExactKeys(value, ['turnId', 'contents']) && nonBlank(value.turnId)
   }
   return (hasExactKeys(value, ['expectedHeadEntryId', 'agentId', 'contents'])
-    || hasExactKeys(value, ['expectedHeadEntryId', 'agentId', 'modelOverride', 'contents']))
+    || (hasExactKeys(value, ['expectedHeadEntryId', 'agentId', 'modelOverride', 'contents'])
+      && isModelOverride(value.modelOverride)))
     && nonBlank(value.expectedHeadEntryId) && nonBlank(value.agentId)
+}
+
+function isModelOverride(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  if (value.type === 'BUILTIN') {
+    return nonBlank(value.modelName) && (hasExactKeys(value, ['type', 'modelName'])
+      || (hasExactKeys(value, ['type', 'modelName', 'variant']) && nonBlank(value.variant)))
+  }
+  if (value.type === 'LOCAL') {
+    return (hasExactKeys(value, ['type', 'model']) && nonBlank(value.model))
+      || (hasExactKeys(value, ['type', 'effort']) && nonBlank(value.effort))
+      || (hasExactKeys(value, ['type', 'model', 'effort']) && nonBlank(value.model) && nonBlank(value.effort))
+  }
+  return false
 }
 
 export function samePendingRequestIdentity(left: string, right: string): boolean {

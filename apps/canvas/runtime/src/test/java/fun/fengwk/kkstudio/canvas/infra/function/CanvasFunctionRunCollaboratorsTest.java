@@ -42,6 +42,7 @@ import java.util.UUID;
 class CanvasFunctionRunCollaboratorsTest {
 
   private static final UUID CANVAS = UUID.fromString("00000000-0000-0000-0000-0000000000a1");
+  private static final UUID SPACE = UUID.fromString("00000000-0000-0000-0000-0000000000a8");
   private static final UUID NODE = UUID.fromString("00000000-0000-0000-0000-0000000000a2");
   private static final UUID SOURCE = UUID.fromString("00000000-0000-0000-0000-0000000000a3");
   private static final UUID BLOB = UUID.fromString("00000000-0000-0000-0000-0000000000a4");
@@ -412,6 +413,7 @@ class CanvasFunctionRunCollaboratorsTest {
             new CanvasFunctionReferencePolicy(Set.of(CanvasResourceKind.IMAGE), 0, Map.of()));
     return new CanvasFunctionFrozenRun(
         CANVAS,
+        SPACE,
         NODE,
         "output",
         UUID.fromString("00000000-0000-0000-0000-0000000000a7"),

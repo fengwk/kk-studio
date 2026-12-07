@@ -8,10 +8,12 @@ public record PluginPromptTaskOriginBinding(
     UUID actorUserId,
     String pluginId,
     long configurationRevision,
-    String configurationFingerprint) {
+    String configurationFingerprint,
+    UUID spaceId) {
 
   public PluginPromptTaskOriginBinding {
     Objects.requireNonNull(actorUserId, "actorUserId");
+    Objects.requireNonNull(spaceId, "spaceId");
     Objects.requireNonNull(pluginId, "pluginId");
     Objects.requireNonNull(configurationFingerprint, "configurationFingerprint");
     if (pluginId.isBlank()

@@ -34,10 +34,115 @@ class ControlProtocolCodecTest {
         () -> ControlProtocolCodec.readFrame(new ByteArrayInputStream(new byte[] {0, 0, 0, 2, 1})));
   }
 
+  /** 新 IDE 动作和 chatSpaceId 的作用域必须在 binary codec 边界保持一致。 */
+  @Test
+  void validatesReleaseRevokeAndChatSpaceWireShapes() {
+    Envelope command =
+        ControlProtocolCodec.decodeBinary(
+            ControlProtocolFixtures.goldenUnchecked("ide-command.bin"));
+    IdeCommand open = command.getIdeCommand();
+
+    Envelope release =
+        command.toBuilder()
+            .setIdeCommand(
+                IdeCommand.newBuilder()
+                    .setAction(IdeAction.RELEASE_CONNECTION)
+                    .setEventNodeId(open.getEventNodeId())
+                    .setConnectionId(open.getConnectionId())
+                    .setExpectedDaemonInstanceId(open.getExpectedDaemonInstanceId()))
+            .build();
+    assertEquals(
+        release, ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(release)));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                release.toBuilder()
+                    .setIdeCommand(release.getIdeCommand().toBuilder().setViewId(open.getViewId()))
+                    .build()));
+
+    Envelope revoke =
+        command.toBuilder()
+            .setIdeCommand(
+                IdeCommand.newBuilder()
+                    .setAction(IdeAction.REVOKE_VIEW_ACCESS)
+                    .setViewId(open.getViewId())
+                    .setBrowserSessionId(open.getBrowserSessionId())
+                    .setBindingEpoch(1)
+                    .setExpectedDaemonInstanceId(open.getExpectedDaemonInstanceId()))
+            .build();
+    assertEquals(
+        revoke, ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(revoke)));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                revoke.toBuilder()
+                    .setIdeCommand(revoke.getIdeCommand().toBuilder().clearBindingEpoch())
+                    .build()));
+
+    Envelope openWithScope =
+        command.toBuilder()
+            .setIdeCommand(open.toBuilder().setChatSpaceId("11111111-2222-3333-4444-555555555555"))
+            .build();
+    assertEquals(
+        openWithScope,
+        ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(openWithScope)));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                openWithScope.toBuilder()
+                    .setIdeCommand(openWithScope.getIdeCommand().toBuilder().setChatSpaceId("bad"))
+                    .build()));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                revoke.toBuilder()
+                    .setIdeCommand(
+                        revoke.getIdeCommand().toBuilder()
+                            .setChatSpaceId("11111111-2222-3333-4444-555555555555"))
+                    .build()));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                command.toBuilder()
+                    .setIdeCommand(
+                        IdeCommand.newBuilder()
+                            .setAction(IdeAction.LIST_VIEWS)
+                            .setChatSpaceId("11111111-2222-3333-4444-555555555555"))
+                    .build()));
+
+    Envelope result =
+        ControlProtocolCodec.decodeBinary(
+            ControlProtocolFixtures.goldenUnchecked("ide-result.bin"));
+    IdeViewSummary view = result.getIdeResult().getViews(0);
+    Envelope scopedSnapshot =
+        result.toBuilder()
+            .setIdeResult(
+                result.getIdeResult().toBuilder()
+                    .setViews(
+                        0, view.toBuilder().setChatSpaceId("11111111-2222-3333-4444-555555555555")))
+            .build();
+    assertEquals(
+        scopedSnapshot,
+        ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(scopedSnapshot)));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                scopedSnapshot.toBuilder()
+                    .setIdeResult(
+                        scopedSnapshot.getIdeResult().toBuilder()
+                            .setViews(0, view.toBuilder().setChatSpaceId("bad")))
+                    .build()));
+  }
+
   /** v4 冻结 OPEN 的 expected 条件与 IDE 快照修订/排序，失败回执只能在状态已改变时携带快照。 */
   @Test
   void validatesIdeV4BindingAndSnapshotContract() {
-    assertEquals(5, ControlProtocolCodec.PROTOCOL_VERSION);
     Envelope command =
         ControlProtocolCodec.decodeBinary(
             ControlProtocolFixtures.goldenUnchecked("ide-command.bin"));

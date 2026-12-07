@@ -49,6 +49,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.security.KeyPairGenerator;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -131,7 +132,8 @@ class DaemonMuxSessionTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"version", "scope", "uuid", "protobuf", "admission"})
+  @ValueSource(
+      strings = {"version", "previous-version", "scope", "uuid", "protobuf", "admission", "retry"})
   void rejectsRegistrationWithoutOpeningAControlSession(String reason) throws Exception {
     // Malformed/mismatched registration must not reach admission; explicit denial also has no ACK.
     var sessions = new Sessions();
@@ -139,6 +141,8 @@ class DaemonMuxSessionTest {
     byte[] auth =
         switch (reason) {
           case "version" -> register.setProtocolVersion(0).build().toByteArray();
+            // A v2.0.0 Daemon must fail before acquiring a lease, not later at SETTINGS.
+          case "previous-version" -> register.setProtocolVersion(5).build().toByteArray();
           case "scope" -> register
               .setEnvironmentId(UUID.randomUUID().toString())
               .build()
@@ -151,12 +155,13 @@ class DaemonMuxSessionTest {
           default -> register.build().toByteArray();
         };
     sessions.reject = reason.equals("admission");
+    sessions.retry = reason.equals("retry");
     try (var connection = new Connection(auth, sessions)) {
       assertEquals(
-          MuxException.UNAUTHORIZED,
+          sessions.retry ? MuxException.UNAVAILABLE : MuxException.UNAUTHORIZED,
           assertThrows(MuxException.class, connection.peer::awaitReady).code());
       await(connection.finished);
-      assertEquals(sessions.reject ? 1 : 0, sessions.admissionAttempts);
+      assertEquals(sessions.reject || sessions.retry ? 1 : 0, sessions.admissionAttempts);
       assertNull(sessions.abandoned);
       assertFalse(sessions.ide.isDone());
     }
@@ -308,6 +313,7 @@ class DaemonMuxSessionTest {
     private final CompletableFuture<EnvironmentIdeStream> ide = new CompletableFuture<>();
     private final CompletableFuture<Envelope> received = new CompletableFuture<>();
     private boolean reject;
+    private boolean retry;
     private RuntimeException openFailure;
     private DaemonRegistration registration;
     private DaemonAdmission.Admitted abandoned;
@@ -327,6 +333,9 @@ class DaemonMuxSessionTest {
       registration = request;
       revoke = closeTransport;
       admissionAttempts++;
+      if (retry) {
+        return new DaemonAdmission.RetryLater(Duration.ofSeconds(5));
+      }
       return reject ? new DaemonAdmission.Rejected() : admitted;
     }
 

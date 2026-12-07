@@ -4,7 +4,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.HistoricalBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.NOW;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.assistantPayload;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.claimThreadWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.insertAssistantPayload;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.model;
@@ -12,10 +11,10 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.plainRequest;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.realToolResultPayload;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.requestThreadWork;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.resolvedInputTurnStart;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedClosedTurn;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommand;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommandWithIdentity;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedHistoricalOpenTurn;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedModelInvocation;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedOpenInputTurn;
@@ -25,7 +24,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.threadState;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.toolsByAssistant;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.transitionModel;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.turnIdentity;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,7 +38,6 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -47,7 +45,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
-import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -131,8 +128,11 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
   void normalizationAtAssistantWithToolCallsAppendsOrderedSyntheticResults() {
     Fixture fixture = fixture();
     var baseline = seedHistoricalOpenTurnOwnedByOtherThread(fixture.store, 3);
-    seedCommand(
-        fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
+    seedCommandWithIdentity(
+        fixture.store,
+        baseline.threadId(),
+        new UserMessageCommandPayload(userMessage("hi")),
+        turnIdentity(fixture.store, baseline.turnStartEntryId()));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
     ClaimedWork claim = claimThreadWork(fixture.store, baseline.threadId());
@@ -197,17 +197,24 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
         seedSecondThreadAtHistoricalAssistant(
             fixture.store, shared.sessionId(), shared.assistantEntryId());
 
-    // Thread B 先处理：normalization + 新 descendant branch。
-    seedCommand(
-        fixture.store, second.threadId(), new UserMessageCommandPayload(userMessage("from-b")));
+    // Both descendants share the frozen identity admitted on the historical owner turn.
+    var sharedIdentity = turnIdentity(fixture.store, shared.turnStartEntryId());
+    seedCommandWithIdentity(
+        fixture.store,
+        second.threadId(),
+        new UserMessageCommandPayload(userMessage("from-b")),
+        sharedIdentity);
     requestThreadWork(fixture.store, second.threadId());
     fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
     ClaimedWork bClaim = claimThreadWork(fixture.store, second.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(bClaim));
 
     // Thread A 后处理：自己的 normalization，不读取 B 的 descendant 结果。
-    seedCommand(
-        fixture.store, shared.threadId(), new UserMessageCommandPayload(userMessage("from-a")));
+    seedCommandWithIdentity(
+        fixture.store,
+        shared.threadId(),
+        new UserMessageCommandPayload(userMessage("from-a")),
+        sharedIdentity);
     requestThreadWork(fixture.store, shared.threadId());
     fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
     ClaimedWork aClaim = claimThreadWork(fixture.store, shared.threadId());
@@ -395,31 +402,12 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
    */
   private static HistoricalBaseline seedHistoricalOpenTurnOwnedByOtherThread(
       InMemoryBuiltinHarnessStore store, int toolCalls) {
+    var admitted = seedOpenInputTurn(store);
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID userEntryId = tx.nextId();
+          tx.sessions().lockForKeyShare(admitted.sessionId()).orElseThrow();
           UUID assistantEntryId = tx.nextId();
-          UUID ownerThreadId = tx.nextId(); // 拥有 open Turn 的第三方 Thread
-          UUID threadId = tx.nextId(); // 被处理的 Thread（共享同一历史 head）
-          tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
-          tx.entries()
-              .insert(
-                  new Entry(rootEntryId, sessionId, null, new RootPayload(branchSettings()), NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      turnStartEntryId,
-                      sessionId,
-                      rootEntryId,
-                      resolvedInputTurnStart(ownerThreadId),
-                      NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      userEntryId, sessionId, turnStartEntryId, userMessagePayload("hello"), NOW));
+          UUID threadId = tx.nextId(); // 被处理的 Thread（共享 owner 的历史 assistant head）
           List<String> callIds = new ArrayList<>();
           for (int i = 0; i < toolCalls; i++) {
             callIds.add("call-" + i);
@@ -427,16 +415,21 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
           tx.entries()
               .insert(
                   new Entry(
-                      assistantEntryId, sessionId, userEntryId, assistantPayload(callIds), NOW));
-          // Owner 停在 USER，避免自身的 assistant head 缺少 siblings；旁支读取历史 assistant。
+                      assistantEntryId,
+                      admitted.sessionId(),
+                      admitted.userEntryId(),
+                      assistantPayload(callIds),
+                      NOW));
+          // Owner 停在 USER；旁支读取由实际 admission 冻结身份的历史 assistant。
           tx.threads()
-              .insert(threadState(ownerThreadId, sessionId, userEntryId, "owner-thread", NOW));
-          tx.threads().insert(threadState(threadId, sessionId, assistantEntryId, NOW));
+              .insert(
+                  threadState(
+                      threadId, admitted.sessionId(), assistantEntryId, "owner-thread", NOW));
           return new HistoricalBaseline(
-              sessionId,
-              rootEntryId,
-              turnStartEntryId,
-              userEntryId,
+              admitted.sessionId(),
+              admitted.rootEntryId(),
+              admitted.turnStartEntryId(),
+              admitted.userEntryId(),
               assistantEntryId,
               assistantEntryId,
               threadId);

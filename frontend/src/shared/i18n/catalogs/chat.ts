@@ -86,6 +86,22 @@ export const chatCatalog = {
     'en-US': 'Model and Variant',
     'zh-CN': '模型与预设',
   },
+  'ai.runtime.composer.localOverride': {
+    'en-US': 'Local model and effort',
+    'zh-CN': 'Local 模型与推理强度',
+  },
+  'ai.runtime.composer.localModel': {
+    'en-US': 'Local model',
+    'zh-CN': 'Local 模型',
+  },
+  'ai.runtime.composer.localEffort': {
+    'en-US': 'Local effort',
+    'zh-CN': 'Local 推理强度',
+  },
+  'ai.runtime.composer.agentDefault': {
+    'en-US': 'Agent default',
+    'zh-CN': 'Agent 默认值',
+  },
   'ai.runtime.composer.modelOptions': {
     'en-US': 'Model options',
     'zh-CN': '模型选项',

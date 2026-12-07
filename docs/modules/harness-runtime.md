@@ -94,6 +94,8 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 
 - `THREAD`：供内部调用方续写既有 Thread。精确的有序重放先于 preflight 准入；单条纯 `USER_MESSAGE` 不带游标并按锁内邮箱尾部入队，其它批次必须携带 `expectedHeadEntryId` 与 `expectedNextCommandSequence` 并精确匹配（不匹配为 `STALE_COMMAND_CURSOR`）。
 
+处理器只用候选 `TURN_START` 的冻结身份选择 Driver，不从历史设置推断执行身份。无身份的候选以 `TURN_IDENTITY_REQUIRED` 持久失败，不调用 Driver 或安装执行 Work；用于公开投影及 Fork 的无身份历史仍可读取。
+
 内核提供 `createIdleBranch` 从已结算的回合切点派生同 Session 的分支，以及 `createIdleFork` 将切点的可见有效上下文复制到独立 Session。两个入口都不提交命令，也不移动源 Thread 的 head；新 Session 的 Fork 总是以关闭 YOLO 开始。复制通过 `VisibleHistory.sharedPayload` 排除私有 SYSTEM、原始注入和执行身份，并为目标重建历史坐标。平台在建立正式附件的目标引用边之前检查源 Session 持有边；Temp 不建立引用边。
 
 内部命令类型包括人工输入 `USER_MESSAGE`、可信调用方输入 `CUSTOM_MESSAGE`（task、自动业务、运行时注入的 `SystemReminder`）、系统通知 `NOTIFICATION` 与设置命令 `SET_EXECUTION`；Environment 不再是命令或 `BranchSettings` 字段，而由回合放置携带。`TurnPlanBuilder` 只把生效 Agent/Execution 设置冻结进 `TURN_START.settings`，不向模型注入配置提醒。Builtin 按分支的模型选择名称与 variant 校验解析结果；Provider 请求继续使用冻结的 owner-scoped 模型与 Provider 标识路由，不以显示名称查找。约束如下：
@@ -203,7 +205,9 @@ Model / Tool Processor 以组合方式共用公开的已认领执行骨架 [`Cla
 
 `ABANDONED` 是用户显式放弃继续等待确认的独立事实，不是物理退出，也不能伪造 ACK。只有 `UNCONFIRMED` 阻止收敛；退出事实保存不可变的 `turnStartEntryId`，远端子执行继承父执行的关联。平台按该 `TURN_START` 的冻结身份复核授权；内核在 Thread 锁内重验所关联的回合和原 Actor。首次放弃要求 Thread 已 `STOPPED`、执行属于该 Thread 且 `expectedVersion` 精确匹配；重放仍要授权，但容忍旧 version。真实证据到达后可以把 `ABANDONED` 升级为已确认状态并保留原 `abandonedAt`；两种时刻都不得早于 `registeredAt`，但 `confirmedAt` 可以早于 `abandonedAt`，绝不改写观测时间。放弃解除等待，但深删仍要求该执行收到真实退出证据。退出事实行保留到 Thread 深删除，没有 TTL，也不以 lease 到期、`cluster_node` 路由记录或 journal 存在推断宿主已死亡。
 
-跨实例远端退出对账由 [`RemoteExitReconciler`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/execution/RemoteExitReconciler.java) 承载：当目标 Environment 达到 READY 状态时，它在专用虚拟线程 Executor 上异步加载该环境全部未确认的远端退出事实（`loadUnconfirmedRemote(environmentId)`），不阻塞事件回调线程。对账仅处理 TOOL 父执行事实（跳过父执行为 DRIVER 的事实，由对应 Driver 的对账链路处理）：检查其对应的 ToolInvocation 状态，若工具当前为 `RUNNING` 则跳过，留给后续认领该工具的 ToolProcessor 恢复挂接；若工具非 `RUNNING`（包括工具记录已被物理清理），则通过 `EnvironmentCapabilityTransport.attach` 挂接仅确认退出的监听器。监听器在 `onExitConfirmed()` 到达时调用 `ExecutionExitConfirmer.confirm(fact, ExecutionExitState.REMOTE_ACKNOWLEDGED)`，沿用库中既有事实身份入账，不额外发起新的执行代次；终态结果与常规异常（含 `RECOVER_NOT_FOUND`）均被忽略且保持 `UNCONFIRMED`。单条挂接遇 `IllegalArgumentException`（当前节点已存在活跃执行）仅跳过该条继续处理后续事实，遇 `EnvironmentCapabilityUnavailableException`（路由不可用）则中止本轮对账。
+跨实例远端退出对账由 [`RemoteExitReconciler`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/execution/RemoteExitReconciler.java) 承载：当目标 Environment 达到 READY 状态时，它在专用虚拟线程 Executor 上异步加载该环境全部未确认的远端退出事实（`loadUnconfirmedRemote(environmentId)`），不阻塞事件回调线程。普通能力调用分支仅处理 TOOL 父执行事实（跳过独立对账的 env 操作和由 Driver 对账的事实）：检查其对应的 ToolInvocation 状态，若工具当前为 `RUNNING` 则跳过，留给后续认领该工具的 ToolProcessor 恢复挂接；若工具非 `RUNNING`（包括工具记录已被物理清理），则通过 `EnvironmentCapabilityTransport.attach` 挂接仅确认退出的监听器。监听器在 `onExitConfirmed()` 到达时调用 `ExecutionExitConfirmer.confirm(fact, ExecutionExitState.REMOTE_ACKNOWLEDGED)`，沿用库中既有事实身份入账，不额外发起新的执行代次；终态结果与常规异常（含 `RECOVER_NOT_FOUND`）均被忽略且保持 `UNCONFIRMED`。单条挂接遇 `IllegalArgumentException`（当前节点已存在活跃执行）仅跳过该条继续处理后续事实，遇 `EnvironmentCapabilityUnavailableException`（路由不可用）则中止本轮对账。
+
+`env exec` / `env cp` 不走能力挂接。证据 Daemon 的路由拥有节点在 READY 时和持续 READY 期间，按有界退避查询原实例的操作回执；复制以发布端为证据宿主。源端停止、撤权或断开不阻止对账。可信终态与 REMOTE 退出确认同事务提交并推进等待；缺失、过期或不匹配的回执不是退出证据，仍可显式放弃等待。
 
 Thread 由轻量 `ThreadAdmissionGuard` 独立防重，旧 action 未结束时同 token 或异 token 均返回 LOST，不抢占。
 
@@ -284,7 +288,7 @@ Driver 的 Work 处理器在事务外认领并执行，可复用 [`ClaimedExecut
 子 TURN_START(COMPACTION_BRANCH_INPUT) -> Driver generation -> ASSISTANT MESSAGE(summaryText) -> TURN_END
 ```
 
-平台按当前请求实际发送的 system 与历史估算输入 token，`输入 + reserve` 超过 `min(会话模型上下文窗口, 压缩模型上下文窗口)` 时可先压缩同一历史；provider 报告上下文溢出时也可触发压缩。最近一次完整压缩之后，若当前请求前还没有成功完成的 `INPUT` 或 `CONTINUATION` 回合，不论上次压缩由什么触发，再次超过预算或溢出时都保留真实失败，不启动新的自动压缩。显式 `compactThread` 请求和内置 `compact` 工具不受这个重试窗口限制；它们与自动压缩共用同一预算和切点规则。
+平台按当前请求实际发送的 system 与历史估算输入 token，`输入 + reserve` 超过冻结执行身份所选模型的上下文窗口时可先压缩同一历史；provider 报告上下文溢出时也可触发压缩。最近一次完整压缩之后，若当前请求前还没有成功完成的 `INPUT` 或 `CONTINUATION` 回合，不论上次压缩由什么触发，再次超过预算或溢出时都保留真实失败，不启动新的自动压缩。显式 `compactThread` 请求和内置 `compact` 工具不受这个重试窗口限制；它们与自动压缩共用同一预算和切点规则。
 
 压缩在同一 Session 的 `COMPACTION` branch Thread 中执行。该分支继承 owner 的系统基线与约束，使用专用摘要指令；完成后将摘要结果结算到 owner Thread。[`CompactionStart`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/compaction/CompactionStart.java) 冻结触发原因、执行模型、输出预算、切点与子身份，后来排队的输入不会污染它。
 
@@ -296,7 +300,7 @@ effectiveReserve = min(16384, maxOutputTokens)
 summaryBudget    = floor(0.8 * effectiveReserve)
 ```
 
-压缩执行模型来自 `aiRuntime.compactionModel`：可配置带 variant 的具体 MODEL，或不带 variant 的 MODEL_GROUP；未配置、无法解析、模型已删除或不可用时回退到会话当前模型与 variant。有效配置的执行失败只按普通模型调用重试并最终失败，不切换模型。压缩模型支持消息级 effort 时，分支请求在摘要指令之后声明 `low`；Anthropic 压缩分支的首个请求可以[尝试复用主 Thread 的前缀缓存](harness-agent-builtin.md)，但不保证命中，也不能阻止 Provider 写入。OpenAI 没有只读缓存模式：GPT-5.6+ 的 explicit breakpoint 模式在未命中时同样写入，而开启 explicit 模式却不放断点会关闭缓存；因此分支与其它请求使用同一请求级缓存档位，原生 TTL 用量优先于可靠的已生效档位 TTL。
+压缩执行模型来自压缩回合的冻结执行身份，不单独配置或回退到其他模型；模型配置失效时按普通模型调用规则拒绝。压缩模型支持消息级 effort 时，分支请求在摘要指令之后声明 `low`；Anthropic 压缩分支的首个请求可以[尝试复用主 Thread 的前缀缓存](harness-agent-builtin.md)，但不保证命中，也不能阻止 Provider 写入。OpenAI 没有只读缓存模式：GPT-5.6+ 的 explicit breakpoint 模式在未命中时同样写入，而开启 explicit 模式却不放断点会关闭缓存；因此分支与其它请求使用同一请求级缓存档位，原生 TTL 用量优先于可靠的已生效档位 TTL。
 
 [`CompactionPlanner`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/compaction/CompactionPlanner.java) 只在完整 turn 边界选切点：从最近一次完成压缩的切点起累计历史，取第一个越过 `effectiveKeep` 的完整 turn 之前，且切点不早于最近一次完成压缩回合的结束边界（保证派生压缩子分支完整包含前次压缩摘要），始终保留最新模型调用 turn 及其工具结果，不切入 turn、工具回合或压缩回合内部。摘要文本逐字保存为单一 `COMPACTION` 结果；截断、过滤、工具调用、空结果或超出输出预算均视为失败，按普通模型调用重试策略处理。
 

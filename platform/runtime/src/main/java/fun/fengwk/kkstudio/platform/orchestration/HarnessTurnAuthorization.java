@@ -17,9 +17,9 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Locks the product facts of a user execution before Harness takes any of its locks. */
@@ -38,6 +38,43 @@ public class HarnessTurnAuthorization {
     this.harness = harness;
     this.relations = relations;
     this.access = access;
+  }
+
+  /** Advisory qualification from a consistent read snapshot; does not grant execution. */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Optional<Grant> readStartGrant(UUID actorId, UUID threadId, UUID agentId) {
+    var root =
+        harness.threadRoots(List.of(threadId)).stream()
+            .filter(thread -> thread.threadId().equals(thread.rootId()))
+            .findFirst()
+            .orElseThrow(HarnessVisibility::notFound);
+    var placement =
+        relations
+            .placement(ItemKind.SESSION, root.sessionId())
+            .orElseThrow(HarnessVisibility::notFound);
+    UUID space = placement.spaceId();
+    UUID environmentId = placement.environmentId();
+    Asset agent = new Asset(AssetKind.AGENT, agentId);
+    var qualification = access.readQualification(actorId, agent, space);
+    if (qualification.isEmpty()) {
+      return Optional.empty();
+    }
+    if (environmentId == null) {
+      return Optional.of(
+          grant(space, null, placement.cwd(), List.of(qualification.get()), agent, null));
+    }
+    Asset environment = new Asset(AssetKind.ENVIRONMENT, environmentId);
+    return access
+        .readQualification(actorId, environment, space)
+        .map(
+            env ->
+                grant(
+                    space,
+                    environmentId,
+                    placement.cwd(),
+                    List.of(qualification.get(), env),
+                    agent,
+                    environment));
   }
 
   /** Resolves membership and locks both assets and their shares before locking the placement. */
@@ -202,29 +239,6 @@ public class HarnessTurnAuthorization {
       source = HarnessJson.STRICT.readTree(source.path("rootAuthorization").asText());
     }
     return HarnessJson.STRICT.treeToValue(source, AuthorizationSource.class).spaceId();
-  }
-
-  /** Matches the exact direct share frozen at admission, not an asset the Actor owns. */
-  public static boolean dependsOnShare(
-      TurnIdentity identity,
-      UUID spaceId,
-      AssetKind kind,
-      UUID ownerId,
-      Collection<UUID> assetIds) {
-    if (assetIds.isEmpty()) {
-      return false;
-    }
-    var delegated = delegatedSource(identity);
-    var source =
-        HarnessJson.STRICT.readValue(
-            delegated == null ? identity.authorizationSource() : delegated.rootAuthorization(),
-            AuthorizationSource.class);
-    Qualification grant = kind == AssetKind.AGENT ? source.agent() : source.environment();
-    return spaceId.equals(source.spaceId())
-        && grant != null
-        && grant.source() == ChatSpaceAccess.Source.SHARED
-        && ownerId.equals(grant.ownerId())
-        && assetIds.contains(grant.asset().id());
   }
 
   private static Qualification qualification(List<Qualification> grants, Asset asset) {

@@ -20,8 +20,9 @@ public class IdeBrowserUseConfiguration {
 
   @Bean
   @ConditionalOnMissingBean
-  public IdeBrowserUseRegistry ideBrowserUseRegistry() {
-    return new IdeBrowserUseRegistry();
+  public IdeBrowserUseRegistry ideBrowserUseRegistry(
+      IdeConnectionEndedPublisher connectionEndedPublisher) {
+    return new IdeBrowserUseRegistry(connectionEndedPublisher);
   }
 
   @Bean

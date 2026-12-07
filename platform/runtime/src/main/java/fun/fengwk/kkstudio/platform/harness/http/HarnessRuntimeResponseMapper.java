@@ -366,6 +366,7 @@ public final class HarnessRuntimeResponseMapper {
         "compact result and current snapshot thread do not match");
     HarnessThreadCompactResultDTO dto = new HarnessThreadCompactResultDTO();
     dto.setThread(toThreadDto(currentSnapshot));
+    dto.setTurnId(result.turnId().toString());
     dto.setTurnStartEntryId(result.turnStartEntryId().toString());
     dto.setChildThreadId(result.childThreadId() == null ? null : result.childThreadId().toString());
     return dto;

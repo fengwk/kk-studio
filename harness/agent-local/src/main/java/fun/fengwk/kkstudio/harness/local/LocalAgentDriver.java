@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
@@ -70,7 +71,7 @@ public final class LocalAgentDriver implements AgentDriver {
 
   @Override
   public DriverCapabilities capabilities() {
-    return new DriverCapabilities(true, false);
+    return new DriverCapabilities(true, ManualCompaction.UNSUPPORTED);
   }
 
   @Override

@@ -19,6 +19,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
 
 import java.time.Clock;
@@ -40,7 +41,8 @@ class EnvironmentRegistryFailureTest {
             UUID.randomUUID(),
             Clock.systemUTC(),
             transactionManager,
-            mock(EnvironmentChangeNotifier.class));
+            mock(EnvironmentChangeNotifier.class),
+            new StudioUserLock(mock(JdbcClient.class)));
     EnvironmentId environmentId = EnvironmentId.of(UUID.randomUUID());
     UUID leaseToken = UUID.randomUUID();
 

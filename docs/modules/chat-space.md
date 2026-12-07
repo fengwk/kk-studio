@@ -30,9 +30,11 @@ ChatSpace 的成员可共同维护目录。OWNER 管理空间和成员，至少�
 
 ## 撤权与失效通知
 
-撤权与执行准入在账号、空间、资产及共享关系的锁上串行。撤权事务直接停止依赖失效资格的 Harness 回合和 Canvas Function Run，暂停依赖失效资格的启用排期并删除排期 Work。重新加入、重新共享或重新启用账号不会恢复已停止的执行。
+撤权与执行准入在账号、空间、资产及共享关系的锁上串行。一次撤权按冻结执行身份中的授权依赖批量选取 Harness 执行根、插件提示任务和 Canvas Function Run；放置与排期不用于发现执行根，只用于目录/排期自身的配置处理及锁范围。Stop 意图与业务撤权在同一事务内提交；失去资格的启用排期会暂停并删除排期 Work。重新加入、重新共享或重新启用账号不会恢复已停止的执行。
 
-成员退出同时失去本人在该空间的执行资格和他人经其共享获得的资格。取消共享仅停止依赖该共享的执行，不影响资产所有者自用；归档停止使用该资产的执行。删除 Agent 委派边按冻结的委派链找到受影响的子执行，不停止仍有资格的父回合。归档父或子 Agent 使涉及该资产的委派链失效；归档保留委派边配置，恢复资产不恢复旧执行。停用账号影响所有空间中该账号作为 Actor 的执行，以及使用其 Agent 或 Environment 的 Harness 回合。Canvas Run 依赖 Actor 的账号与 Canvas 所在空间的成员资格，不依赖 Agent 或 Environment 共享。
+成员退出或移除撤销该空间的 `Membership(space, actor)` 以及级联删除的各条 `Share`；只命中该成员在该空间的资格，不影响其在其他空间的执行或别人的自有资产。取消共享仅撤销那一条 `Share(space, kind, asset, owner)`，不影响所有者自用；委派后的执行按冻结根授权判断。归档 Agent 或 Environment 全局撤销对应 `Asset(kind, id)`，包括冻结委派链的父/子 Agent 端点；Environment 也覆盖作为 REMOTE 操作目标的环境。删除委派边只撤销准确的 `(owner, parentAgent, childAgent)` 边及依赖它的子树，不因父回合或兄弟仅声明过该边而停止。
+
+账号停用撤销该账号作为 Actor、资产所有者和委派所有者的资格；其 Agent/Environment 资产以及这些 Environment 作为 REMOTE 目标的资格一并失效，共享行仍可保留。Harness 回合身份从冻结的 Actor、Agent/所有者、Environment、授权来源空间、OWNED/SHARED 来源与委派链判断，不以当前放置补造授权。REMOTE 目标失权只围栏匹配的 REMOTE 操作；若源回合仍有资格，不因此停止源回合。Canvas Run 的直接依赖是 Actor 与其冻结的空间成员资格；只有仍活跃的已接受插件提示任务，其实际失效才沿精确 `(nodeId, requestId)` 上提到对应 Run，不把可选 Agent 配置、已完成提示历史或同空间其他资源算作依赖。
 
 - `chat_space_changed`：载荷是空间 UUID。Web 事件流在 `chat-space`（指定空间 ID）和 `chat-spaces`（当前账号的列表，不携带空间 ID）资源上发送 `changed`，数据为空对象；消费端重新读取授权视图。
 - `chat_space_access`：成员退出或移除为 `<space UUID>:member:<user UUID>`；取消共享为 `<space UUID>:environment:<environment UUID>` 或 `<space UUID>:agent:<agent UUID>`；资产归档为 `archive:<environment|agent>:<asset UUID>`，账号停用为 `disabled:<user UUID>`。订阅方需要复核所依赖的资格，而不是只按通知中的用户过滤。

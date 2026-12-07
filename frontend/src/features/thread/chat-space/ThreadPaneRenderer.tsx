@@ -30,7 +30,6 @@ import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
-import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useApplicationEvents } from '@/shared/app-events'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
@@ -170,7 +169,7 @@ function RootPane({
       chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: placement.cwd,
     })
   }, [applicationEvents, placement, sessionId, space.id])
-  const { controller, draft, settingsStatus, selectModel, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id })
+  const { controller, draft, settingsStatus, selectModel, modelOverride, editLocalOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
   const composerRef = useRef<ThreadComposerHandle>(null)
@@ -201,7 +200,9 @@ function RootPane({
   const agentLabel = activeAgentName ?? settings.agentOptions.find(({ value }) => value === settings.selectedAgent?.id)?.label
   const agentDisabledReasonKey = !canStart ? 'ai.runtime.draft.agentWhenIdle'
     : noAgentsAvailable ? 'chatSpace.sessionNoAgent' : undefined
-  const canPickModel = canStart && settings.selectedAgent?.owned === true && settings.selectedAgent.driver === 'builtin'
+  const canOverride = canStart && settings.selectedAgent?.owned === true
+  const canPickModel = canOverride && settings.selectedAgent?.driver === 'builtin'
+  const canEditLocalModel = canOverride && settings.selectedAgent?.driver === 'local'
   const canToggleYolo = canAppend && driver === 'builtin'
   const canChooseImageTier = (canAppend ? driver : settings.selectedAgent?.driver ?? driver) === 'builtin'
   const snapshotRevision = projection.thread
@@ -385,7 +386,12 @@ function RootPane({
                   onCommand: handleCommand,
                   settings: draft && {
                     models: canPickModel ? models.data ?? [] : [],
-                    modelSelection: canPickModel ? getBuiltinModelSelection(draft.execution) : null,
+                    modelSelection: modelOverride?.type === 'BUILTIN' ? modelOverride : null,
+                    localModel: canEditLocalModel ? {
+                      model: modelOverride?.type === 'LOCAL' ? modelOverride.model ?? '' : '',
+                      effort: modelOverride?.type === 'LOCAL' ? modelOverride.effort ?? '' : '',
+                      onChange: editLocalOverride,
+                    } : undefined,
                     showModel: canPickModel,
                     showPermission: canToggleYolo,
                     showImageTiers: canChooseImageTier,

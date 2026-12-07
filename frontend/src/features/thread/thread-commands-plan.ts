@@ -9,10 +9,9 @@ import {
   trimMessageParts,
   type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
-import type { HarnessThreadDTO } from '@/shared/api/generated/contracts'
+import type { HarnessModelOverrideDTO, HarnessThreadDTO } from '@/shared/api/generated/contracts'
 import type { HarnessThreadTurnRequest } from '@/shared/api/harness-service'
 import { createUuid } from '@/shared/lib/uuid'
-import { getBuiltinModelSelection, isSameExecution } from '@/shared/api/contracts/ai-runtime'
 
 /** Existing Thread message submission plus the local retry identity and recovery state. */
 export interface CommandBatchPlan {
@@ -34,15 +33,27 @@ export function createDecisionId(): string {
   return createUuid()
 }
 
+function normalizeModelOverride(override?: HarnessModelOverrideDTO): HarnessModelOverrideDTO | undefined {
+  if (override?.type === 'BUILTIN') {
+    const modelName = override.modelName.trim()
+    const variant = override.variant?.trim()
+    return modelName ? { type: 'BUILTIN', modelName, ...(variant ? { variant } : {}) } : undefined
+  }
+  if (override?.type === 'LOCAL') {
+    const model = override.model?.trim()
+    const effort = override.effort?.trim()
+    return model || effort ? { type: 'LOCAL', ...(model ? { model } : {}), ...(effort ? { effort } : {}) } : undefined
+  }
+}
+
 export function buildMessageBatchPlan(options: {
   thread: HarnessThreadDTO
-  effectiveBase: BranchDraft
   draft: BranchDraft
   parts: ComposerPart[]
   createCommandId?: () => string
   agentId?: string
   activeTurnId?: string | null
-  explicitAgent?: boolean
+  modelOverride?: HarnessModelOverrideDTO
 }): CommandBatchPlan {
   const createId = options.createCommandId ?? createCommandId
   const payloadParts = trimMessageParts(options.parts)
@@ -55,8 +66,7 @@ export function buildMessageBatchPlan(options: {
   }
   const idempotencyKey = createId()
   const activeTurnId = options.activeTurnId
-  const modelOverride = !options.explicitAgent && isSameExecution(options.draft.execution, options.effectiveBase.execution)
-    ? null : getBuiltinModelSelection(options.draft.execution)
+  const modelOverride = activeTurnId ? undefined : normalizeModelOverride(options.modelOverride)
   if (!activeTurnId && !options.agentId) {
     throw new Error('A turn start requires an Agent ID')
   }

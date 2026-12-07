@@ -48,8 +48,6 @@ func (g *copyGrant) valid() bool {
 	switch g.Mode {
 	case "read", "upload":
 		return g.Path != ""
-	case "status":
-		return g.Path == ""
 	default:
 		return false
 	}
@@ -92,8 +90,7 @@ func OpenCopyRead(ctx context.Context, session *mux.Session, id string) (io.Read
 	return reader, *message.Size, message.SHA256, nil
 }
 
-// UploadCopy sends one source stream. If its receipt is lost, query the same id
-// with QueryCopy; this method never retries an upload or hides that ambiguity.
+// UploadCopy sends one source stream and never retries publication.
 func UploadCopy(ctx context.Context, session *mux.Session, id string, source io.Reader, size int64, digest string) (string, error) {
 	if session == nil || source == nil || !uuid.Canonical(id) || size < 0 || size == math.MaxInt64 || !validCopyDigest(digest) {
 		return "", errors.New("invalid copy upload request")
@@ -143,44 +140,6 @@ func UploadCopy(ctx context.Context, session *mux.Session, id string, source io.
 	return result, nil
 }
 
-// QueryCopy fetches the target's terminal upload outcome without starting data transfer.
-func QueryCopy(ctx context.Context, session *mux.Session, id string) (string, error) {
-	if session == nil || !uuid.Canonical(id) {
-		return "", errors.New("invalid copy status request")
-	}
-	ctx, cancel := context.WithTimeout(ctx, copyOperationTimeout)
-	defer cancel()
-	params, _ := json.Marshal(copyFileOpen{Mode: "status", OperationID: id})
-	stream, err := session.OpenStream(ctx, "file", params, 2)
-	if err != nil {
-		return "", err
-	}
-	complete := false
-	defer func() {
-		if !complete {
-			_ = stream.Reset(mux.Cancel)
-		}
-	}()
-	stop := context.AfterFunc(ctx, func() { _ = stream.Reset(mux.Cancel) })
-	defer stop()
-	ack, err := stream.WaitOpen(ctx)
-	if err != nil {
-		return "", err
-	}
-	message, err := decodeCopyMessage(ack)
-	if err != nil || message.Status != "RESULT" {
-		return "", errors.New("invalid copy status acknowledgment")
-	}
-	if err := stream.CloseWrite(); err != nil {
-		return "", err
-	}
-	status, err := readCopyResult(stream)
-	if err == nil {
-		complete = true
-	}
-	return status, err
-}
-
 // OpenLocalCopyRead opens a regular local file and returns its verified metadata.
 func OpenLocalCopyRead(ctx context.Context, path string) (io.ReadCloser, int64, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, copyOperationTimeout)
@@ -188,7 +147,7 @@ func OpenLocalCopyRead(ctx context.Context, path string) (io.ReadCloser, int64, 
 		cancel()
 		return nil, 0, "", err
 	}
-	file, size, digest, err := temp.OpenCopyRead(path)
+	file, size, digest, err := temp.OpenCopyRead(ctx, path)
 	if err != nil {
 		cancel()
 		return nil, 0, "", err
@@ -201,14 +160,21 @@ func OpenLocalCopyRead(ctx context.Context, path string) (io.ReadCloser, int64, 
 	return &localCopyReadCloser{File: file, stop: stop, cancel: cancel}, size, digest, nil
 }
 
-// PublishLocalCopy atomically publishes verified bytes at the sibling path.
-func PublishLocalCopy(ctx context.Context, path string, source io.Reader, size int64, digest string) string {
+// PublishLocalCopy uses the same target operation receipt as a relay upload.
+func (c *ControlConnection) PublishLocalCopy(ctx context.Context, execution, turn, id, path string, source io.Reader, size int64, digest string, authorize func(context.Context) error) string {
+	if c.temporary == nil || source == nil {
+		return temp.CopyUnknown
+	}
+	if status, started := c.temporary.BeginCopy(execution, turn, id); !started {
+		return status
+	}
 	ctx, cancel := context.WithTimeout(ctx, copyOperationTimeout)
 	defer cancel()
-	if source == nil || ctx.Err() != nil {
-		return temp.CopyFailed
-	}
-	return temp.PublishCopy(path, &copyContextReader{ctx: ctx, reader: source}, size, digest)
+	status := temp.PublishCopy(path, &copyContextReader{ctx: ctx, reader: source}, size, digest, func() bool {
+		return ctx.Err() == nil && authorize(ctx) == nil && ctx.Err() == nil
+	})
+	c.temporary.FinishCopy(execution, turn, id, status)
+	return status
 }
 
 func serveCopyFile(ctx context.Context, stream *mux.Stream, grant *copyGrant, outcomes *temp.Manager) {
@@ -228,7 +194,10 @@ func serveCopyFile(ctx context.Context, stream *mux.Stream, grant *copyGrant, ou
 			_ = stream.Reset(mux.Unauthorized)
 			return
 		}
-		file, size, digest, err := temp.OpenCopyRead(grant.Path)
+		read, cancelRead := context.WithCancel(ctx)
+		defer cancelRead()
+		defer context.AfterFunc(stream.Context(), cancelRead)()
+		file, size, digest, err := temp.OpenCopyRead(read, grant.Path)
 		if err != nil {
 			rejectCopyFile(stream, temp.CopyFailed)
 			return
@@ -244,11 +213,6 @@ func serveCopyFile(ctx context.Context, stream *mux.Stream, grant *copyGrant, ou
 		if stream.CloseWrite() == nil {
 			awaitTempFileFIN(stream)
 		}
-	case "status":
-		if open.Size != nil || open.SHA256 != "" || !ackCopyFile(stream, copyFileMessage{Status: "RESULT"}) || !awaitTempFileFIN(stream) {
-			return
-		}
-		writeCopyResult(stream, outcomes.CopyStatus(grant.ExecutionID, grant.TurnID, grant.OperationID))
 	case "upload":
 		if open.Size == nil || *open.Size < 0 || *open.Size == math.MaxInt64 || !validCopyDigest(open.SHA256) {
 			_ = stream.Reset(mux.Unauthorized)
@@ -270,12 +234,11 @@ func serveCopyFile(ctx context.Context, stream *mux.Stream, grant *copyGrant, ou
 		if !ackCopyFile(stream, copyFileMessage{Status: "SEND"}) {
 			return
 		}
-		status = temp.PublishCopy(grant.Path, stream, *open.Size, open.SHA256)
+		status = temp.PublishCopy(grant.Path, stream, *open.Size, open.SHA256, func() bool {
+			return ctx.Err() == nil && stream.Context().Err() == nil
+		})
 		outcomes.FinishCopy(grant.ExecutionID, grant.TurnID, grant.OperationID, status)
 		finished = true
-		if status != temp.CopySizeMismatch && status != temp.CopyDigestMismatch && status != temp.CopyFailed && status != temp.CopyDestinationExists && status != temp.CopyComplete {
-			status = temp.CopyFailed
-		}
 		writeCopyResult(stream, status)
 	}
 }
@@ -287,7 +250,7 @@ func decodeCopyOpen(params []byte, open *copyFileOpen) bool {
 		return false
 	}
 	switch open.Mode {
-	case "read", "status":
+	case "read":
 		return open.Size == nil && open.SHA256 == ""
 	case "upload":
 		return open.Size != nil && *open.Size >= 0 && *open.Size < math.MaxInt64 && validCopyDigest(open.SHA256)

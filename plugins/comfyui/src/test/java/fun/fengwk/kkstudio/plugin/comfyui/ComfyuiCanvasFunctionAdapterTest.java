@@ -58,6 +58,7 @@ import java.util.concurrent.atomic.AtomicReference;
 class ComfyuiCanvasFunctionAdapterTest {
 
   private static final UUID CANVAS = new UUID(0L, 7L);
+  private static final UUID SPACE = new UUID(0L, 6L);
   private static final UUID NODE = new UUID(0L, 8L);
   private static final UUID REQUEST = new UUID(0L, 9L);
   private static final UUID TARGET = new UUID(0L, 99L);
@@ -145,6 +146,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     CanvasFunctionFrozenRun submittedRun =
         new CanvasFunctionFrozenRun(
             CANVAS,
+            SPACE,
             NODE,
             "h3",
             REQUEST,
@@ -574,6 +576,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     argsMap.put("duration", new JsonNumber(BigDecimal.valueOf(5)));
     return new CanvasFunctionFrozenRun(
         CANVAS,
+        SPACE,
         NODE,
         "h3",
         REQUEST,

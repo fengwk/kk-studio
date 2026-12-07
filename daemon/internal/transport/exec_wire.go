@@ -55,19 +55,3 @@ func writeExecPacket(w io.Writer, p *protocol.ExecPacket) error {
 	}
 	return err
 }
-
-func validExecOutcome(result *protocol.ExecOutcome) bool {
-	if result == nil || len(result.ProtoReflect().GetUnknown()) != 0 {
-		return false
-	}
-	switch result.State {
-	case protocol.ExecOutcome_RUNNING:
-		return result.ExitCode == nil && !result.ExitConfirmed
-	case protocol.ExecOutcome_EXITED:
-		return result.ExitCode != nil && result.ExitConfirmed
-	case protocol.ExecOutcome_UNKNOWN:
-		return result.ExitCode == nil
-	default:
-		return false
-	}
-}

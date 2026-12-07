@@ -7,7 +7,6 @@ test('renders the shared model and grouped capability pickers across their host 
   await page.goto('/browser-tests/pickers-harness.html')
 
   await expect(page.getByRole('region', { name: 'Agent configuration fixture' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Compression model setting fixture' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Model group edit fixture' })).toBeVisible()
   // Only builtin tools are selectable; app-provided tools are excluded from the Agent tool directory.
   await expect(page.getByRole('button', { name: /^Manage / })).toHaveCount(0)

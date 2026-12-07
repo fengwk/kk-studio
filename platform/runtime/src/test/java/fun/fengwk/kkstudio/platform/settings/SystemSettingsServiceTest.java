@@ -35,7 +35,6 @@ class SystemSettingsServiceTest {
               SystemSettingsTestFixture.AI_RUNTIME.retryBackoffStrategy(),
               SystemSettingsTestFixture.AI_RUNTIME.retryBaseDelayMillis(),
               SystemSettingsTestFixture.AI_RUNTIME.retryMaxDelayMillis(),
-              SystemSettingsTestFixture.AI_RUNTIME.compactionModel(),
               SystemSettingsTestFixture.AI_RUNTIME.compactionKeepRecentTokens(),
               SystemSettingsTestFixture.AI_RUNTIME.subagentMaxDepth(),
               SystemSettingsTestFixture.AI_RUNTIME.subagentMaxConcurrency(),

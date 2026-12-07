@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Decision;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Request;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Result;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -39,7 +40,8 @@ class IdeBrowserUseRegistryTest {
   private static final UUID CLAIM = UUID.fromString("66666666-6666-6666-6666-666666666666");
   private static final UUID OTHER_CLAIM = UUID.fromString("77777777-7777-7777-7777-777777777777");
 
-  private final IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry();
+  private final IdeBrowserUseRegistry registry =
+      new IdeBrowserUseRegistry((environmentId, identity) -> {});
 
   @Test
   void unregisterOnlyDeletesItsOwnGeneration() {
@@ -231,7 +233,57 @@ class IdeBrowserUseRegistryTest {
     rejects(last);
   }
 
-  /** 错误用户、动作、恢复坐标或候选实例都不能提前消费 FIRST。 */
+  /** Recover-only environments are omitted and close publishes each admitted target once. */
+  @Test
+  void connectionEndPublishesDistinctEnvironmentsFromFirstMutatingAdmissionsOnly() {
+    List<String> published = new ArrayList<>();
+    IdeBrowserUseRegistry trackedRegistry =
+        new IdeBrowserUseRegistry(
+            (environmentId, identity) ->
+                published.add(
+                    environmentId + ":" + identity.eventNodeId() + ":" + identity.connectionId()));
+    EnvironmentId otherEnvironment = EnvironmentId.parse("99999999-9999-9999-9999-999999999999");
+    long generation = trackedRegistry.register(IDENTITY, USER);
+    IdeOpenIntent create = new IdeOpenIntent.Create(null);
+    IdeOpenIntent recover = new IdeOpenIntent.Recover(CLAIM, IDENTITY, null, null);
+    trackedRegistry.accept(
+        IDENTITY,
+        generation,
+        usage(
+            1,
+            pending(VIEW, CLAIM, create),
+            pending(OTHER_VIEW, OTHER_CLAIM, create),
+            new IdeBrowserUseView(
+                otherEnvironment,
+                UUID.fromString("99999999-9999-9999-9999-999999999998"),
+                UUID.fromString("99999999-9999-9999-9999-999999999997"),
+                null,
+                recover)));
+    trackedRegistry.claimOpenIntent(admission(1, create, EVENT_NODE));
+    trackedRegistry.claimOpenIntent(
+        new Request(
+            IDENTITY, USER, DOCUMENT, ENVIRONMENT, OTHER_VIEW, OTHER_CLAIM, 1, create, EVENT_NODE));
+    trackedRegistry.claimOpenIntent(
+        new Request(
+            IDENTITY,
+            USER,
+            DOCUMENT,
+            otherEnvironment,
+            UUID.fromString("99999999-9999-9999-9999-999999999998"),
+            UUID.fromString("99999999-9999-9999-9999-999999999997"),
+            1,
+            recover,
+            EVENT_NODE));
+    trackedRegistry.accept(IDENTITY, generation, usage(2));
+
+    List<EnvironmentId> ended = trackedRegistry.unregister(IDENTITY, generation);
+    assertEquals(List.of(ENVIRONMENT), ended);
+    assertEquals(List.of(), trackedRegistry.unregister(IDENTITY, generation));
+    trackedRegistry.publishConnectionEnded(IDENTITY, ended);
+    assertEquals(List.of(ENVIRONMENT + ":" + EVENT_NODE + ":" + CONNECTION), published);
+  }
+
+  /** 错误用户、动作、恢复坐标或候选实例都不能提前消费 FIRST. */
   @Test
   void openAdmissionChecksAuthenticatedIdentityAndEveryFrozenResumeInput() {
     long generation = registry.register(IDENTITY, USER);

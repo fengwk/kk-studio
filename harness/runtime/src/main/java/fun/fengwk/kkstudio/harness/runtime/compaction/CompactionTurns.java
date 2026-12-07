@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -55,7 +56,7 @@ public final class CompactionTurns {
     }
 
     public boolean complete() {
-      return result != null && completed();
+      return start.compaction().mode() == CompactionMode.SUMMARY && result != null && completed();
     }
 
     /** 是否已有 outcome 为 COMPLETED 的 TURN_END（不要求 compression result）。 */

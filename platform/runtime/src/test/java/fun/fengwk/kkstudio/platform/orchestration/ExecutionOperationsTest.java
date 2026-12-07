@@ -167,8 +167,18 @@ class ExecutionOperationsTest {
 
                   @Override
                   public ExecutionResult receipt(
-                      EnvironmentId source, UUID sourceExecutionId, List<String> args) {
-                    observed.set(source.value() + ":" + sourceExecutionId + ":" + args.getFirst());
+                      EnvironmentId source,
+                      UUID sourceExecutionId,
+                      UUID turnId,
+                      List<String> args) {
+                    observed.set(
+                        source.value()
+                            + ":"
+                            + sourceExecutionId
+                            + ":"
+                            + turnId
+                            + ":"
+                            + args.getFirst());
                     return ExecutionOperations.success(json, Map.of("confirmed", true));
                   }
                 }));
@@ -176,10 +186,15 @@ class ExecutionOperationsTest {
     var result =
         receiptOperations.handle(
             EnvironmentId.parse(ENVIRONMENT.toString()),
-            call(TURN, ENVIRONMENT.toString(), "env.exec", "exit", UUID.randomUUID().toString()));
+            call(
+                TURN,
+                ENVIRONMENT.toString(),
+                "env.exec",
+                "not-started",
+                UUID.randomUUID().toString()));
 
     assertTrue(result.hasResultJson());
-    assertEquals(ENVIRONMENT + ":" + EXECUTION + ":exit", observed.get());
+    assertEquals(ENVIRONMENT + ":" + EXECUTION + ":" + TURN + ":not-started", observed.get());
   }
 
   @Test

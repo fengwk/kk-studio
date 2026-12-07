@@ -91,8 +91,10 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
         .snapshot(value.identity())
         .flatMap(snapshot -> snapshot.find(viewId))
         .filter(view -> view.state() == IdeViewState.OPEN)
+        .filter(view -> !view.bindingReleased())
         .filter(view -> view.bindingEpoch() == value.bindingEpoch())
         .filter(view -> view.workspacePath().equals(value.workspacePath()))
+        .filter(view -> Objects.equals(view.chatSpaceId(), value.chatSpaceId()))
         .map(
             view ->
                 new IdeDataViewAccess(

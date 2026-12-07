@@ -25,6 +25,8 @@ export function ComposerControlSettingsButtons({
     ? t('ai.runtime.composer.permissionYolo')
     : t('ai.runtime.composer.permissionDefault')
   const settingsStatus = settings.status ?? null
+  const local = settings.localModel
+  const modelExpanded = menu === 'model' || menu === 'variant' || menu === 'local-model'
   return (
     <>
       <div className="thread-composer-controls-left">
@@ -52,16 +54,16 @@ export function ComposerControlSettingsButtons({
         ) : null}
       </div>
       <div className="thread-composer-controls-right">
-        {settings.showModel !== false && <button
+        {(local || settings.showModel !== false) && <button
           type="button"
           className="thread-composer-control thread-composer-model-control"
           data-ui-focus="control"
           title={modelLabel}
-          aria-label={t('ai.runtime.composer.modelVariant')}
-          aria-haspopup="listbox"
-          aria-expanded={menu === 'model' || menu === 'variant'}
-          disabled={disabled || !modelEnabled}
-          onClick={() => onMenuChange(menu === 'model' || menu === 'variant' ? null : 'model')}
+          aria-label={t(local ? 'ai.runtime.composer.localOverride' : 'ai.runtime.composer.modelVariant')}
+          aria-haspopup={local ? 'dialog' : 'listbox'}
+          aria-expanded={modelExpanded}
+          disabled={disabled || (!local && !modelEnabled)}
+          onClick={() => onMenuChange(modelExpanded ? null : local ? 'local-model' : 'model')}
         >
           <span>{modelLabel}</span>
           <ChevronDown aria-hidden="true" />

@@ -4,19 +4,15 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -24,331 +20,281 @@ import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionChildSpawn;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPlanner;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
-import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
-import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextProbe;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
-import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.time.Instant;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
-/**
- * Target Thread 手动压缩控制面：处理 availability 查询与 compactThread 提交。
- *
- * <p>执行顺序：单 store transaction 内按 Session KEY SHARE -&gt; Thread 顺序加锁，校验 expected version /
- * availability / boundary，构造 candidate COMPACTION TURN_START，随后在同一事务内同步调用 {@link
- * AgentDriver}，最后原子提交 COMPACTION Turn 与子执行 Work（或失败终态）。expectedVersion 仍是对外 CAS：version 不匹配直接返回
- * typed conflict； 不存在第二阶段 head / Command snapshot CAS，也不存在事务外 resolve。失败与取消保持与自动压缩一致的单一事实源。
- */
+/** Plans from a consistent advisory snapshot or under the target execution tree lock. */
 final class ManualCompactionControl {
-
   private final HarnessStore store;
   private final DriverRegistry driverRegistry;
-  private final CompactionConfigProvider compactionConfigProvider;
-  private final ThreadContextProbe threadContextProbe;
+  private final CompactionConfigProvider configuration;
 
   ManualCompactionControl(
-      HarnessStore store,
-      DriverRegistry driverRegistry,
-      CompactionConfigProvider compactionConfigProvider) {
+      HarnessStore store, DriverRegistry driverRegistry, CompactionConfigProvider configuration) {
     this.store = Objects.requireNonNull(store, "store");
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
-    this.compactionConfigProvider =
-        Objects.requireNonNull(compactionConfigProvider, "compactionConfigProvider");
-    this.threadContextProbe = new ThreadContextProbe(driverRegistry);
+    this.configuration = Objects.requireNonNull(configuration, "configuration");
   }
 
-  ManualCompactionAvailability manualCompactionAvailability(UUID threadId) {
-    Objects.requireNonNull(threadId, "threadId");
-    return store.transaction(
+  static Optional<UUID> priorAgent(EntryPath path, UUID threadId) {
+    return path.entries().reversed().stream()
+        .map(Entry::payload)
+        .filter(TurnStartPayload.class::isInstance)
+        .map(TurnStartPayload.class::cast)
+        .filter(start -> threadId.equals(start.ownerThreadId()) && start.identity() != null)
+        .filter(
+            start ->
+                start.reason() == TurnStartReason.INPUT
+                    || start.reason() == TurnStartReason.CONTINUATION)
+        .map(start -> start.identity().agent().agentId())
+        .findFirst();
+  }
+
+  /** Checks the request before any preparation; the write still replans under the tree lock. */
+  void checkStart(UUID threadId, UUID expectedHead, TurnIdentity.AgentSnapshot agent) {
+    store.transaction(
         tx -> {
-          ThreadState thread = lockThreadWithSession(tx, threadId);
-          EntryPath path = tx.entries().loadPath(thread.headEntryId());
-          return manualDecision(tx, thread, path).availability();
+          ThreadState thread = findThread(tx, threadId);
+          requireHead(thread, expectedHead);
+          requireAgent(thread, tx.entries().loadPath(thread.headEntryId()), agent.agentId());
+          return null;
         });
+  }
+
+  ManualCompactionAvailability availability(CompactThreadCommand command) {
+    return store.readSnapshot(
+        tx ->
+            switch (plan(tx, command, findThread(tx, command.threadId()))) {
+              case Disabled rejected -> ManualCompactionAvailability.disabled(rejected.reason());
+              case Candidate ignored -> ManualCompactionAvailability.enabled();
+            });
   }
 
   CompactThreadResult compactThread(CompactThreadCommand command) {
-    Objects.requireNonNull(command, "command");
-    // 版本校验、candidate 构造、同库只读 resolve 与 COMPACTION 写入必须在同一个短事务内完成：要么整体提交，要么整体回滚。
     return store.transaction(
-        tx -> {
-          ManualPlan manualPlan = planManual(tx, command);
-          AgentDriver driver = driverRegistry.of(manualPlan.candidatePath().baseSettings());
-          TurnResolution result =
-              driver.resolveTurn(
-                  ExecutionRootSession.resolve(tx, manualPlan.thread()),
-                  manualPlan.thread(),
-                  manualPlan.candidatePath(),
-                  manualPlan.preparation());
-          if (result == null) {
-            throw new IllegalStateException("turn resolver returned null for manual compaction");
-          }
-          return commitManual(tx, manualPlan, result);
-        });
+        tx ->
+            switch (plan(tx, command, lockThread(tx, command.threadId()))) {
+              case Disabled rejected -> throw conflict(
+                  HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE, rejected.reason().name());
+              case Candidate candidate -> resolveAndCommit(tx, candidate);
+            });
   }
 
-  /** 在当前事务中按 Session KEY SHARE -> Thread 锁序校验版本与可用性，并构造仅存在于内存的手动压缩 candidate。 */
-  private ManualPlan planManual(HarnessStore.Transaction tx, CompactThreadCommand command) {
-    ThreadState thread = lockThreadWithSession(tx, command.threadId());
-    if (thread.version() != command.expectedVersion()) {
-      throw staleManualVersion(command, thread);
-    }
+  private Decision plan(
+      HarnessStore.Transaction tx, CompactThreadCommand command, ThreadState thread) {
     EntryPath path = tx.entries().loadPath(thread.headEntryId());
-    ManualDecision decision = manualDecision(tx, thread, path);
-    if (!decision.availability().available()) {
-      throw manualUnavailable(thread, decision.availability().disabledReason());
+    if (command instanceof CompactThreadCommand.Active active) {
+      TurnIdentity current =
+          TurnAdmission.requireActor(tx, thread, active.turnId(), active.actorId());
+      if (!current.equals(active.authorizedTarget())) {
+        throw conflict(HarnessConflictReason.TURN_TARGET_INACTIVE, "turn target changed");
+      }
+      return new Disabled(DisabledReason.EXECUTION_UNSUPPORTED);
     }
-    List<ThreadCommand> queued = tx.commands().loadQueued(thread.id());
-    Instant now = tx.now();
-    UUID turnStartEntryId = tx.nextId();
-    Entry candidateEntry =
-        new Entry(
-            turnStartEntryId,
-            path.root().sessionId(),
-            path.head().id(),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                path.baseSettings(),
-                thread.id(),
-                null,
-                null,
-                decision.preparation().pendingStart(),
-                null),
-            now);
-    List<Entry> candidateEntries = new ArrayList<>(path.entries());
-    candidateEntries.add(candidateEntry);
-    EntryPath candidatePath = new EntryPath(candidateEntries);
-    return new ManualPlan(
-        thread,
-        path.root().sessionId(),
-        candidatePath,
-        turnStartEntryId,
-        candidateEntry,
-        path.head().id(),
-        decision.preparation(),
-        hasUserDemand(queued));
-  }
-
-  /** 沿当前分支回溯带上下文预算的已关闭 Turn，并检查所有权并使用同一 cut 规则。 */
-  private ManualDecision manualDecision(
-      HarnessStore.Transaction tx, ThreadState thread, EntryPath path) {
-    if (thread.executionControl().isStopped()
-        && !AcceptCommandsValidation.resumeConverged(tx, thread)) {
-      return ManualDecision.disabled(ManualCompactionAvailability.DisabledReason.THREAD_STOPPED);
+    var idle = (CompactThreadCommand.Idle) command;
+    requireHead(thread, idle.expectedHeadEntryId());
+    boolean stopped = thread.executionControl().isStopped();
+    if (tx.threads().listByRoot(thread.rootThreadId()).stream()
+            .anyMatch(node -> ExecutionExitLedger.hasUnconfirmed(tx, node.id()))
+        || !AcceptCommandsValidation.resumeConverged(tx, thread)) {
+      return new Disabled(stopped ? DisabledReason.THREAD_STOPPED : DisabledReason.THREAD_BUSY);
     }
-    AgentDriver driver = driverRegistry.of(path.baseSettings());
-    if (!driver.capabilities().manualCompaction()) {
-      return ManualDecision.disabled(
-          ManualCompactionAvailability.DisabledReason.EXECUTION_UNSUPPORTED);
-    }
-    CompactionConfig compactionConfig = compactionConfigProvider.compactionConfig();
-    ThreadContext context = threadContextProbe.probe(tx, thread, EntryCurrentState.from(path));
-    if (!(context instanceof ThreadContext.IdleOrHistorical)
-        || path.openTurnStart().isPresent()
-        || !tx.joins().loadIncomplete(thread.id()).isEmpty()
-        // 手动入口使用与自动压缩相同的约束 guard：创建约束不允许压缩的 Thread（压缩子自身及其后代）一律不可手动压缩，
-        // 不依赖上层调用方（Web root guard）拦截，runtime primitive 自身绝不递归创建压缩子。
+    if (TurnAdmission.busyAtHead(thread, EntryCurrentState.from(path))
+        || !tx.commands().listQueued(thread.id()).isEmpty()
+        || (!stopped && ThreadInputDemand.hasUnconsumedNotification(tx, thread))
         || !thread.constraints().allowAutoCompaction()) {
-      return ManualDecision.disabled(ManualCompactionAvailability.DisabledReason.THREAD_BUSY);
+      return new Disabled(DisabledReason.THREAD_BUSY);
     }
-    CompactionHistory.ClosedTurn candidate = CompactionHistory.latestClosedTurn(path);
-    while (candidate != null) {
-      TurnStartPayload start = (TurnStartPayload) candidate.start().payload();
-      if (!thread.id().equals(start.ownerThreadId())) {
-        return ManualDecision.disabled(
-            ManualCompactionAvailability.DisabledReason.OWNERSHIP_BARRIER);
+    requireAgent(thread, path, idle.agent().agentId());
+    AgentDriver driver = driverRegistry.of(idle.agent().driverId());
+    ManualCompaction mode = driver.capabilities().manualCompaction();
+    if (unavailableMode(thread, mode)) {
+      return new Disabled(DisabledReason.EXECUTION_UNSUPPORTED);
+    }
+    CompactionPreparation preparation = null;
+    CompactionStart compaction;
+    if (mode == ManualCompaction.IDLE_SUMMARY) {
+      CompactionHistory.ClosedTurn closed = CompactionHistory.latestClosedTurn(path);
+      while (closed != null) {
+        var start = (TurnStartPayload) closed.start().payload();
+        if (!thread.id().equals(start.ownerThreadId())) {
+          return new Disabled(DisabledReason.OWNERSHIP_BARRIER);
+        }
+        if (start.contextWindow() != null) {
+          preparation =
+              new CompactionPlanner(configuration.compactionConfig())
+                  .prepare(path, CompactionTrigger.USER_REQUEST, start.contextWindow())
+                  .orElse(null);
+          if (preparation == null) {
+            return new Disabled(DisabledReason.NOTHING_TO_COMPACT);
+          }
+          break;
+        }
+        closed = CompactionHistory.previousClosedTurn(path, closed);
       }
-      if (start.contextWindow() != null) {
-        CompactionPreparation preparation =
-            new CompactionPlanner(compactionConfig)
-                .prepare(path, CompactionTrigger.USER_REQUEST, start.contextWindow())
-                .orElse(null);
-        return preparation == null
-            ? ManualDecision.disabled(
-                ManualCompactionAvailability.DisabledReason.NOTHING_TO_COMPACT)
-            : ManualDecision.enabled(preparation);
+      if (preparation == null) {
+        return new Disabled(DisabledReason.NO_RESOLVED_CONTEXT);
       }
-      candidate = CompactionHistory.previousClosedTurn(path, candidate);
+      compaction = preparation.pendingStart();
+    } else {
+      compaction = CompactionStart.nativeRequest();
     }
-    return ManualDecision.disabled(ManualCompactionAvailability.DisabledReason.NO_RESOLVED_CONTEXT);
+    return new Candidate(thread, path, idle, driver, mode, preparation, compaction);
   }
 
-  /** 在当前已锁定事务中原子提交压缩 Turn 及其 Model Work 或失败终态。 */
-  private CompactThreadResult commitManual(
-      HarnessStore.Transaction tx, ManualPlan plan, TurnResolution result) {
-    if (result instanceof TurnResolution.Compaction compactionTurn) {
-      return commitAccepted(tx, plan, compactionTurn.resolution());
-    }
-    return commitRejected(tx, plan, (TurnResolution.Rejected) result);
-  }
-
-  /** resolved：写入带冻结压缩元数据的 TURN_START，推进 head，并交回新压缩子执行身份。 */
-  private CompactThreadResult commitAccepted(
-      HarnessStore.Transaction tx, ManualPlan plan, CompactionResolution compactionResolved) {
-    Instant now = tx.now();
+  private CompactThreadResult resolveAndCommit(HarnessStore.Transaction tx, Candidate plan) {
     ThreadState thread = plan.thread();
-    CompactionStart frozenStart =
-        CompactionChildSpawn.start(
-            tx, thread, compactionResolved, plan.preparation(), driverRegistry);
-    TurnStartPayload startPayload = (TurnStartPayload) plan.candidateTurnStartEntry().payload();
-    TurnStartPayload resolvedPayload =
-        new TurnStartPayload(
-            startPayload.reason(),
-            startPayload.settings(),
-            startPayload.ownerThreadId(),
-            compactionResolved.contextWindow(),
-            compactionResolved.maxOutputTokens(),
-            frozenStart,
-            null);
-    tx.entries()
-        .insert(
-            new Entry(
-                plan.turnStartEntryId(),
-                plan.sessionId(),
-                plan.sourceHeadEntryId(),
-                resolvedPayload,
-                now));
-    ThreadState advanced = thread.advanceHead(plan.turnStartEntryId(), now);
-    tx.threads().update(advanced);
-    return new CompactThreadResult(advanced, plan.turnStartEntryId(), frozenStart.childThreadId());
-  }
-
-  /**
-   * rejected：写入 candidate TURN_START + AssistantError + FAILED TURN_END，必要时唤醒仍有 deferred 输入的
-   * Thread。
-   */
-  private static CompactThreadResult commitRejected(
-      HarnessStore.Transaction tx, ManualPlan plan, TurnResolution.Rejected rejected) {
-    Instant now = tx.now();
-    ThreadState thread = plan.thread();
-    tx.entries()
-        .insert(
-            new Entry(
-                plan.turnStartEntryId(),
-                plan.sessionId(),
-                plan.sourceHeadEntryId(),
-                plan.candidateTurnStartEntry().payload(),
-                now));
-    UUID errorEntryId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                errorEntryId,
-                plan.sessionId(),
-                plan.turnStartEntryId(),
-                new AssistantErrorPayload(rejected.error(), null),
-                now));
-    UUID turnEndId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                turnEndId,
-                plan.sessionId(),
-                errorEntryId,
-                new TurnEndPayload(
-                    plan.turnStartEntryId(),
-                    TurnEndOutcome.FAILED,
-                    false,
-                    TurnEndReason.TURN_FAILED,
-                    null),
-                now));
-    ThreadState advanced = thread.advanceHead(turnEndId, now);
-    tx.threads().update(advanced);
-    if (!thread.executionControl().isStopped() && plan.hasDeferredUserMessages()) {
-      tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
+    var idle = plan.intent();
+    var identity =
+        new TurnIdentity(
+            tx.nextId(),
+            idle.actorId(),
+            idle.agent(),
+            idle.placement(),
+            idle.authorizationSource(),
+            thread.headEntryId());
+    Entry candidate =
+        new Entry(
+            tx.nextId(),
+            thread.sessionId(),
+            thread.headEntryId(),
+            TurnStartPayload.execution(
+                TurnStartReason.COMPACTION,
+                identity.agent().settings(),
+                thread.id(),
+                plan.compaction(),
+                identity),
+            tx.now());
+    var entries = new ArrayList<>(plan.path().entries());
+    entries.add(candidate);
+    TurnResolution resolution =
+        plan.driver()
+            .resolveTurn(
+                ExecutionRootSession.resolve(tx, thread),
+                thread,
+                new EntryPath(entries),
+                plan.preparation(),
+                DriverCommits.storageOf(tx, plan.driver().id()));
+    if (resolution instanceof TurnResolution.Rejected) {
+      throw conflict(
+          HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE,
+          DisabledReason.EXECUTION_REJECTED.name());
     }
-    return new CompactThreadResult(advanced, plan.turnStartEntryId(), null);
+    if ((plan.mode() == ManualCompaction.IDLE_SUMMARY
+            && !(resolution instanceof TurnResolution.Compaction))
+        || (plan.mode() == ManualCompaction.IDLE_NATIVE
+            && !(resolution instanceof TurnResolution.Accepted))) {
+      throw new IllegalStateException("Driver returned an invalid resolution for " + plan.mode());
+    }
+    return commit(tx, plan, candidate, resolution);
   }
 
-  /** 按 Session KEY SHARE -&gt; Thread FOR UPDATE 获取一致 Thread，避免后续 Entry 外键锁与 Session 深删除形成逆序。 */
-  private static ThreadState lockThreadWithSession(HarnessStore.Transaction tx, UUID threadId) {
+  private CompactThreadResult commit(
+      HarnessStore.Transaction tx, Candidate plan, Entry entry, TurnResolution resolution) {
+    ThreadState thread = plan.thread();
+    TurnStartPayload start = (TurnStartPayload) entry.payload();
+    CompactionStart compaction = start.compaction();
+    TurnResolution.Accepted accepted = null;
+    Integer contextWindow;
+    Integer maxOutputTokens;
+    if (resolution instanceof TurnResolution.Compaction summary) {
+      var resolved = summary.resolution();
+      compaction =
+          CompactionChildSpawn.start(
+              tx, thread, resolved, plan.preparation(), driverRegistry, start.identity());
+      contextWindow = resolved.contextWindow();
+      maxOutputTokens = resolved.maxOutputTokens();
+    } else {
+      accepted = (TurnResolution.Accepted) resolution;
+      if (accepted.systemChange() != null || accepted.injectedContext() != null) {
+        throw new IllegalStateException(
+            "Native compaction cannot replace the conversation context");
+      }
+      contextWindow = accepted.contextWindow();
+      maxOutputTokens = accepted.maxOutputTokens();
+    }
+    tx.entries()
+        .insert(
+            new Entry(
+                entry.id(),
+                entry.sessionId(),
+                entry.parentEntryId(),
+                new TurnStartPayload(
+                    start.reason(),
+                    start.settings(),
+                    start.ownerThreadId(),
+                    contextWindow,
+                    maxOutputTokens,
+                    compaction,
+                    null,
+                    accepted == null ? null : accepted.capabilities(),
+                    start.identity()),
+                entry.createdAt()));
+    ThreadState updated = thread.advanceHead(entry.id(), entry.createdAt());
+    tx.threads().update(updated);
+    if (accepted != null) {
+      DriverCommits.installAccepted(
+          tx, plan.driver(), thread.id(), entry.id(), entry.id(), accepted);
+    }
+    return new CompactThreadResult(
+        updated, start.identity().turnId(), entry.id(), compaction.childThreadId());
+  }
+
+  private static boolean unavailableMode(ThreadState thread, ManualCompaction mode) {
+    return mode == ManualCompaction.UNSUPPORTED
+        || (thread.executionControl().isStopped() && mode == ManualCompaction.IDLE_NATIVE);
+  }
+
+  private static void requireHead(ThreadState thread, UUID expectedHead) {
+    if (!expectedHead.equals(thread.headEntryId())) {
+      throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread head no longer matches");
+    }
+  }
+
+  private static void requireAgent(ThreadState thread, EntryPath path, UUID agentId) {
+    if (priorAgent(path, thread.id()).filter(agentId::equals).isEmpty()) {
+      throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread Agent changed");
+    }
+  }
+
+  private static ThreadState lockThread(HarnessStore.Transaction tx, UUID threadId) {
     ThreadTreeLocks.lockForThread(tx, threadId);
-    ThreadState thread =
-        tx.threads()
-            .find(threadId)
-            .orElseThrow(
-                () -> DomainException.notFound("thread", "thread " + threadId + " does not exist"));
-    // 树锁内 Thread 不会被删除，其 Session 由外键保证存在。
+    ThreadState thread = findThread(tx, threadId);
     tx.sessions().lockForKeyShare(thread.sessionId()).orElseThrow();
     return tx.threads().lock(threadId).orElseThrow();
   }
 
-  /** queued 快照中是否存在消息或系统通知（两者都能触发下一轮 INPUT）；SET_* 不构成用户需求。 */
-  private static boolean hasUserDemand(List<ThreadCommand> queued) {
-    for (ThreadCommand command : queued) {
-      if (command.type().isMessage() || command.type().isNotification()) {
-        return true;
-      }
-    }
-    return false;
+  private static ThreadState findThread(HarnessStore.Transaction tx, UUID threadId) {
+    return tx.threads()
+        .find(threadId)
+        .orElseThrow(
+            () -> DomainException.notFound("thread", "thread " + threadId + " does not exist"));
   }
 
-  private static DomainException staleManualVersion(
-      CompactThreadCommand command, ThreadState thread) {
-    return DomainException.conflict(
-        HarnessConflictReason.STALE_VERSION.name(),
-        "thread "
-            + thread.id()
-            + " version "
-            + thread.version()
-            + " does not match expected "
-            + command.expectedVersion());
+  private static DomainException conflict(HarnessConflictReason reason, String message) {
+    return DomainException.conflict(reason.name(), message);
   }
 
-  private static DomainException manualUnavailable(
-      ThreadState thread, ManualCompactionAvailability.DisabledReason reason) {
-    return DomainException.conflict(
-        HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(),
-        "thread " + thread.id() + " cannot be compacted manually: " + reason);
-  }
+  private sealed interface Decision permits Disabled, Candidate {}
 
-  private record ManualPlan(
+  private record Disabled(DisabledReason reason) implements Decision {}
+
+  private record Candidate(
       ThreadState thread,
-      UUID sessionId,
-      EntryPath candidatePath,
-      UUID turnStartEntryId,
-      Entry candidateTurnStartEntry,
-      UUID sourceHeadEntryId,
+      EntryPath path,
+      CompactThreadCommand.Idle intent,
+      AgentDriver driver,
+      ManualCompaction mode,
       CompactionPreparation preparation,
-      boolean hasDeferredUserMessages) {
-    private ManualPlan {
-      Objects.requireNonNull(thread, "thread");
-      Objects.requireNonNull(sessionId, "sessionId");
-      Objects.requireNonNull(candidatePath, "candidatePath");
-      Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
-      Objects.requireNonNull(candidateTurnStartEntry, "candidateTurnStartEntry");
-      Objects.requireNonNull(sourceHeadEntryId, "sourceHeadEntryId");
-      Objects.requireNonNull(preparation, "preparation");
-    }
-  }
-
-  private record ManualDecision(
-      ManualCompactionAvailability availability, CompactionPreparation preparation) {
-    private ManualDecision {
-      Objects.requireNonNull(availability, "availability");
-      if (availability.available() != (preparation != null)) {
-        throw new IllegalArgumentException(
-            "manual compaction preparation must be present iff availability is enabled");
-      }
-    }
-
-    private static ManualDecision enabled(CompactionPreparation preparation) {
-      return new ManualDecision(
-          ManualCompactionAvailability.enabled(),
-          Objects.requireNonNull(preparation, "preparation"));
-    }
-
-    private static ManualDecision disabled(ManualCompactionAvailability.DisabledReason reason) {
-      return new ManualDecision(ManualCompactionAvailability.disabled(reason), null);
-    }
-  }
+      CompactionStart compaction)
+      implements Decision {}
 }

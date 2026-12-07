@@ -45,6 +45,61 @@ func TestRuntimeIDECommandInFlightLimit(t *testing.T) {
 	r.ideWG.Wait()
 }
 
+// RELEASE_CONNECTION ingress waits for every earlier OPEN on the same physical event connection.
+func TestRuntimeReleaseConnectionWaitsForAdmittedOpen(t *testing.T) {
+	ide := &blockingIDEAdmission{
+		entered: make(chan struct{}, 2), release: make(chan struct{}),
+		commandReceived: make(chan *protocol.IdeCommand, 2), canUpdate: true,
+	}
+	options := runtimeOptionsForTest()
+	options.IDE = ide
+	options.IDECommandTimeout = 5 * time.Second
+	r, _ := newReadyRuntimeForTest(t, options)
+	open := &protocol.IdeCommand{
+		Action: protocol.IdeAction_OPEN_VIEW, EventNodeId: stringPtr("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+		ConnectionId: stringPtr("cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+	}
+	if err := r.handle(context.Background(), &protocol.Envelope{
+		MessageType: protocol.MessageType_IDE_COMMAND, InvocationId: stringPtr(testIDEInvocationID(1)),
+		Payload: &protocol.Envelope_IdeCommand{IdeCommand: open},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-ide.commandReceived:
+		if got.GetAction() != protocol.IdeAction_OPEN_VIEW {
+			t.Fatalf("first command action = %s", got.GetAction())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("OPEN_VIEW did not start")
+	}
+	release := &protocol.IdeCommand{
+		Action: protocol.IdeAction_RELEASE_CONNECTION, EventNodeId: open.EventNodeId,
+		ConnectionId: open.ConnectionId,
+	}
+	if err := r.handle(context.Background(), &protocol.Envelope{
+		MessageType: protocol.MessageType_IDE_COMMAND, InvocationId: stringPtr(testIDEInvocationID(2)),
+		Payload: &protocol.Envelope_IdeCommand{IdeCommand: release},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-ide.commandReceived:
+		t.Fatalf("%s ran before the earlier OPEN completed", got.GetAction())
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(ide.release)
+	select {
+	case got := <-ide.commandReceived:
+		if got.GetAction() != protocol.IdeAction_RELEASE_CONNECTION {
+			t.Fatalf("second command action = %s", got.GetAction())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("RELEASE_CONNECTION did not start after OPEN completed")
+	}
+	r.ideWG.Wait()
+}
+
 // Heartbeats advertise a lease round only while the IDE service has active views.
 func TestRuntimeHeartbeatPublishesLeaseRoundOnlyForActiveViews(t *testing.T) {
 	ide := &blockingIDEAdmission{}

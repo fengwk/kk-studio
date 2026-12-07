@@ -209,6 +209,10 @@ func (s *Service) HandleCommand(ctx context.Context, command *protocol.IdeComman
 		result, err = s.openAttachment(ctx, command)
 	case protocol.IdeAction_CLOSE_VIEW:
 		result, err = s.closeView(ctx, command)
+	case protocol.IdeAction_RELEASE_CONNECTION:
+		result, err = s.releaseConnection(command)
+	case protocol.IdeAction_REVOKE_VIEW_ACCESS:
+		result, err = s.revokeViewAccess(ctx, command)
 	case protocol.IdeAction_LIST_VIEWS:
 		return successSnapshot(s.snapshot())
 	case protocol.IdeAction_COLLAPSE_MOBILE:
@@ -233,7 +237,7 @@ func (s *Service) ResolveView(ctx context.Context, request transport.ViewRequest
 		return transport.ViewUpstream{}, NewError("IDE service is closed", "UNAVAILABLE")
 	}
 	view := s.views[request.ViewID]
-	if view == nil || view.state != viewOpen || view.bindingPending || view.bindingEpoch != request.BindingEpoch {
+	if !view.acceptsBindingAccess(request.BindingEpoch) {
 		s.mu.Unlock()
 		return transport.ViewUpstream{}, NewError("view is not open for this binding epoch", "VIEW_GONE")
 	}

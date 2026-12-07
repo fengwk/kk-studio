@@ -52,17 +52,18 @@ class HarnessRuntimeResponseMapperResultTest {
 
   @Test
   void projectsCompactResultNullableChildThreadAndRejectsThreadMismatch() {
-    // Resolver 拒绝时 childThreadId 显式 null；接受时保持子 Thread id。
-    CompactThreadResult rejected =
-        new CompactThreadResult(HarnessRuntimeTestFixtures.thread(id(1)), id(2), null);
-    HarnessThreadCompactResultDTO rejectedDto =
+    // Native acceptance has no child; the execution ID and the start Entry are distinct.
+    CompactThreadResult nativeResult =
+        new CompactThreadResult(HarnessRuntimeTestFixtures.thread(id(1)), id(3), id(2), null);
+    HarnessThreadCompactResultDTO nativeDto =
         HarnessRuntimeResponseMapper.toCompactResultDto(
-            rejected, HarnessRuntimeTestFixtures.idleSnapshot());
-    assertEquals(idText(2), rejectedDto.getTurnStartEntryId());
-    assertNull(rejectedDto.getChildThreadId());
+            nativeResult, HarnessRuntimeTestFixtures.idleSnapshot());
+    assertEquals(idText(3), nativeDto.getTurnId());
+    assertEquals(idText(2), nativeDto.getTurnStartEntryId());
+    assertNull(nativeDto.getChildThreadId());
 
     CompactThreadResult accepted =
-        new CompactThreadResult(HarnessRuntimeTestFixtures.thread(id(1)), id(2), id(10));
+        new CompactThreadResult(HarnessRuntimeTestFixtures.thread(id(1)), id(3), id(2), id(10));
     assertEquals(
         idText(10),
         HarnessRuntimeResponseMapper.toCompactResultDto(

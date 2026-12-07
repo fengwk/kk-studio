@@ -229,7 +229,9 @@ class IdeGatewayJettyIntegrationTest {
             "/managed/dir",
             "/managed/workspace",
             IdeViewState.OPEN,
-            false);
+            false,
+            false,
+            null);
     snapshots.accept(IDENTITY, 1L, List.of(viewSnapshot));
     sessionCookie = registry.open(IDENTITY, VIEW.toString(), 1L, "/managed/workspace", USER_ID);
 

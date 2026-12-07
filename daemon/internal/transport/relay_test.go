@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -176,6 +178,135 @@ func TestRelayTicketReplayIsRejected(t *testing.T) {
 	if consumeRelayTicket(ref, expires) {
 		t.Fatal("accepted repeated trusted relay OPEN")
 	}
+}
+
+// The peer supplies Studio's RST reason on a real outer Mux, then checks
+// the replacement pin and secret with a real inner Noise handshake.
+func TestOpenRelayRelocation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		operation string
+		code      mux.Code
+		reason    string
+		opens     int
+		success   bool
+		ackFirst  bool
+	}{
+		{"exec relocates", "EXEC", mux.RefusedStream, "TARGET_RELOCATED", 2, true, false},
+		{"copy refuses twice", "FILE", mux.RefusedStream, "TARGET_RELOCATED", 2, false, false},
+		{"different refusal", "EXEC", mux.RefusedStream, "relay target unavailable", 1, false, false},
+		{"different code", "FILE", mux.Unauthorized, "TARGET_RELOCATED", 1, false, false},
+		{"same refusal after ACK", "EXEC", mux.RefusedStream, "TARGET_RELOCATED", 1, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			left, right := net.Pipe()
+			client, err := mux.Dial(ctx, left, mux.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			studio, err := mux.Accept(ctx, reasonCarrier{right, tc.reason}, mux.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer studio.Close()
+			sourceKey, err := processNoiseKey()
+			if err != nil {
+				t.Fatal(err)
+			}
+			oldKey, newKey := relayTestKey(t), relayTestKey(t)
+			oldSecret, newSecret := relayTestSecret(t), relayTestSecret(t)
+			oldRequest := relayTestRequest(sourceKey.Public, oldKey.Public, oldSecret)
+			newRequest := relayTestRequest(sourceKey.Public, newKey.Public, newSecret)
+			newRequest.Target.Generation = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+			toTicket := func(request relayRequest, secret []byte) RelayTicket {
+				return RelayTicket{Ticket: base64.RawURLEncoding.EncodeToString(secret), TicketRef: request.TicketRef,
+					TargetEnvironmentID: request.Target.EnvironmentID, TargetInstanceID: request.Target.InstanceID,
+					TargetGeneration: request.Target.Generation, TargetPublicKey: request.Target.PublicKey}
+			}
+			seen := make(chan string, tc.opens+1)
+			go func() {
+				for i := 0; i <= tc.opens; i++ {
+					stream, err := studio.AcceptStream(ctx)
+					if err != nil {
+						return
+					}
+					var open relayOpen
+					if json.Unmarshal(stream.Params(), &open) != nil {
+						_ = stream.Reset(mux.ProtocolError)
+						return
+					}
+					seen <- open.TicketRef
+					if i == 1 && tc.success {
+						if err := stream.Accept(nil); err != nil {
+							return
+						}
+						inner, err := mux.Accept(ctx, stream, mux.Config{Noise: &mux.NoiseConfig{StaticKey: newKey},
+							Authenticate: func(_ context.Context, peer, secret []byte) ([]byte, error) {
+								if !digestMatches(newRequest.TicketRef, secret) || base64.RawURLEncoding.EncodeToString(peer) != newRequest.SourceKey {
+									return nil, errors.New("unexpected relay authentication")
+								}
+								return nil, nil
+							}})
+						if err == nil {
+							<-inner.Done()
+						}
+						return
+					}
+					if tc.ackFirst {
+						if err := stream.Accept(nil); err != nil {
+							return
+						}
+						// Wait for the inner Noise handshake, proving the source observed ACK.
+						if _, err := io.ReadFull(stream, make([]byte, 1)); err != nil {
+							return
+						}
+					}
+					_ = stream.Reset(tc.code)
+				}
+			}()
+			resigns := 0
+			connection := &ControlConnection{session: client}
+			inner, err := connection.OpenRelay(ctx, toTicket(oldRequest, oldSecret), tc.operation, func(_ context.Context, ref string) (RelayTicket, error) {
+				resigns++
+				if ref != oldRequest.TicketRef {
+					t.Fatalf("unexpected relocation reference %q", ref)
+				}
+				return toTicket(newRequest, newSecret), nil
+			})
+			if inner != nil {
+				defer inner.Close()
+			}
+			if (err == nil) != tc.success || ctx.Err() != nil || resigns != tc.opens-1 || len(seen) != tc.opens {
+				t.Fatalf("relay open = %v; OPEN count %d, re-sign count %d", err, len(seen), resigns)
+			}
+			if <-seen != oldRequest.TicketRef || tc.opens == 2 && <-seen != newRequest.TicketRef {
+				t.Fatal("relay reused the old ticket on the replacement carrier")
+			}
+		})
+	}
+}
+
+// Adds a reason to real plaintext RST frames without changing stream state.
+type reasonCarrier struct {
+	net.Conn
+	reason string
+}
+
+func (c reasonCarrier) Write(record []byte) (int, error) {
+	frame, err := mux.DecodeFrame(record[2:])
+	if err != nil || frame.Type != mux.Rst {
+		return c.Conn.Write(record)
+	}
+	frame.Payload = append(frame.Payload, c.reason...)
+	encoded, err := mux.EncodeFrame(frame)
+	if err != nil {
+		return 0, err
+	}
+	_, err = c.Conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(encoded))), encoded...))
+	return len(record), err
 }
 
 func echoRelayFile(_ context.Context, stream *mux.Stream, _ relayRequest) {

@@ -72,7 +72,7 @@ class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
         fixture.store, siblingId, childSession, parentId, childHead, rootId, ThreadKind.SUBAGENT);
 
     UUID sourceId =
-        ThreadProcessorTestSupport.seedCommand(
+        ThreadProcessorTestSupport.seedChildCommand(
             fixture.store, childId, new UserMessageCommandPayload(userMessage("delegated-task")));
     UUID joinId = TestIds.id(500);
     insertJoin(fixture.store, joinId, parentId, childId, 1L);

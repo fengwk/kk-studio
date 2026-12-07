@@ -169,6 +169,11 @@ class IdeViewServiceTest {
     EnvironmentIdeViewDTO opened = openView(VIEW.toString(), request, PRINCIPAL);
     String ticketValue = opened.getEntryUrl().substring(opened.getEntryUrl().indexOf("token=") + 6);
     assertEquals(CHAT_SPACE_ID, tickets.consume(ticketValue).orElseThrow().chatSpaceId());
+    IdeCommand openCommand = transport.commands.getFirst();
+    assertEquals(IdeAction.OPEN_VIEW, openCommand.getAction());
+    assertTrue(openCommand.hasChatSpaceId());
+    assertEquals(CHAT_SPACE_ID.toString(), openCommand.getChatSpaceId());
+    assertEquals(CHAT_SPACE_ID, snapshot().find(VIEW).orElseThrow().chatSpaceId());
 
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
     change.setBrowserSessionId(BROWSER_SESSION.toString());
@@ -1418,9 +1423,13 @@ class IdeViewServiceTest {
     assertEquals(1, service.trackedUserBindingCount());
     assertEquals(USER_ID, service.boundUser(identity, VIEW, 7L));
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
-    assertTrue(
-        service.listManagedWindows(ENV, USER_ID).isEmpty(),
-        "a recovered binding with no recorded ChatSpace scope is not reconciled as a window");
+    List<EnvironmentIdeManagedWindowDTO> recoveredWindows =
+        service.listManagedWindows(ENV, USER_ID);
+    assertEquals(
+        List.of(VIEW.toString()),
+        recoveredWindows.stream().map(EnvironmentIdeManagedWindowDTO::viewId).toList());
+    assertNull(snapshot().find(VIEW).orElseThrow().chatSpaceId());
+    verify(chatSpaceAccess, times(3)).canUseEnv(USER_ID, ENV.value(), null);
 
     UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
     UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");
@@ -1687,12 +1696,40 @@ class IdeViewServiceTest {
           }
         } else {
           synchronized (replies) {
-            future.complete(replies.removeFirst());
+            future.complete(replyWithCommandScope(replies.removeFirst(), command));
           }
         }
       }
       DaemonConnectionIdentity bound = invocationIdentity == null ? identity : invocationIdentity;
       return new IdeRequest(bound, UUID.randomUUID(), future);
+    }
+
+    private IdeResult replyWithCommandScope(IdeResult reply, IdeCommand command) {
+      if (!reply.getOk() || reply.getViewsCount() == 0) {
+        return reply;
+      }
+      IdeViewSnapshotStore.Snapshot previous = snapshots.snapshot(identity).orElse(null);
+      IdeResult.Builder scoped = reply.toBuilder().clearViews();
+      for (IdeViewSummary summary : reply.getViewsList()) {
+        IdeViewSummary.Builder view = summary.toBuilder();
+        if (command.getAction() == IdeAction.OPEN_VIEW) {
+          if (command.hasChatSpaceId()) {
+            view.setChatSpaceId(command.getChatSpaceId());
+          } else {
+            view.clearChatSpaceId();
+          }
+        } else if (previous != null) {
+          UUID viewId = UUID.fromString(summary.getViewId());
+          IdeViewSnapshotStore.View old = previous.find(viewId).orElse(null);
+          if (old != null && old.chatSpaceId() != null) {
+            view.setChatSpaceId(old.chatSpaceId().toString());
+          } else if (old != null) {
+            view.clearChatSpaceId();
+          }
+        }
+        scoped.addViews(view);
+      }
+      return scoped.build();
     }
 
     private void replaceCurrent(DaemonConnectionIdentity replacement) {

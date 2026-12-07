@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-const ControlProtocolVersion = 5
+const ControlProtocolVersion = 6
 
 var canonicalUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
@@ -82,7 +82,7 @@ func toSnake(s string) string { return strings.ToLower(s) }
 
 func validateScope(e *Envelope) error {
 	switch e.MessageType {
-	case MessageType_SETTINGS, MessageType_READY, MessageType_HEARTBEAT, MessageType_RUNTIME_STATUS, MessageType_UPDATE, MessageType_UPDATE_RESULT, MessageType_IDE_LEASE, MessageType_ENVIRONMENT_CONFIG, MessageType_TEMP_PUBLICATION, MessageType_TEMP_PUBLICATION_RESULT, MessageType_LOCAL_TURN_CONTROL, MessageType_LOCAL_TURN_RESULT, MessageType_RELAY_RTC_SIGNAL:
+	case MessageType_SETTINGS, MessageType_READY, MessageType_HEARTBEAT, MessageType_RUNTIME_STATUS, MessageType_UPDATE, MessageType_UPDATE_RESULT, MessageType_IDE_LEASE, MessageType_ENVIRONMENT_CONFIG, MessageType_TEMP_PUBLICATION, MessageType_TEMP_PUBLICATION_RESULT, MessageType_LOCAL_TURN_CONTROL, MessageType_LOCAL_TURN_RESULT, MessageType_RELAY_RTC_SIGNAL, MessageType_ENV_OPERATION_RECEIPT_QUERY, MessageType_ENV_OPERATION_RECEIPT_RESULT:
 		if e.InvocationId != nil {
 			return fmt.Errorf("%s must not declare invocationId", e.MessageType)
 		}

@@ -24,7 +24,7 @@ import {
   type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
 import { isConflictError, isConflictReason } from '@/shared/api/client'
-import { harnessService } from '@/shared/api/harness-service'
+import { harnessService, type HarnessThreadTurnRequest } from '@/shared/api/harness-service'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { translate, useI18n, type TranslationKey } from '@/shared/i18n'
@@ -47,6 +47,7 @@ export function useAgentThreadController(
   projection: ThreadProjection,
   initialParts: ComposerPart[] = [],
   buildBatch: ((parts: ComposerPart[]) => CommandBatchPlan | null) | null = null,
+  onMessageStaged?: (request: HarnessThreadTurnRequest) => void,
 ) {
   const { t } = useI18n()
   const { user } = useAccount()
@@ -132,11 +133,11 @@ export function useAgentThreadController(
   const compactMutation = useMutation({
     mutationFn: ({
       operationThreadId,
-      expectedVersion,
+      expectedHeadEntryId,
     }: {
       operationThreadId: string
-      expectedVersion: string
-    }) => harnessService.compactThread(operationThreadId, { expectedVersion }),
+      expectedHeadEntryId: string
+    }) => harnessService.compactThread(operationThreadId, { expectedHeadEntryId }),
   })
 
   function localizeConflictPresentation(
@@ -333,6 +334,7 @@ export function useAgentThreadController(
     }
     pendingMessageRef.current = boundPending
     setPendingMessage(boundPending)
+    onMessageStaged?.(boundPending.turnRequest)
     clearSubmittedParts()
 
     return executePendingMessage(boundPending)
@@ -445,7 +447,7 @@ export function useAgentThreadController(
     return compactMutation
       .mutateAsync({
         operationThreadId,
-        expectedVersion: thread.version,
+        expectedHeadEntryId: thread.headEntryId,
       })
       .then(async () => {
         if (isStillBound(operationThreadId, operationEpoch)) {
