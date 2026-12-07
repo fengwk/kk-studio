@@ -22,8 +22,8 @@ export function isManualRunRejected(error: unknown): boolean {
     || (error.status === 400 && error.reason === 'INVALID_ARGUMENT'))
 }
 
-export function freezeTreeCreation<Folder extends string | undefined>(name: string, folderId: Folder, expectedTreeVersion: string) {
+export function freezeTreeCreation<Folder extends string | null | undefined>(name: string, folderId: Folder, expectedTreeVersion: string) {
   return { name, folderId, expectedTreeVersion, key: createUuid() } as const
 }
 
-export type TreeCreation<Folder extends string | undefined> = ReturnType<typeof freezeTreeCreation<Folder>>
+export type TreeCreation<Folder extends string | null | undefined> = ReturnType<typeof freezeTreeCreation<Folder>>

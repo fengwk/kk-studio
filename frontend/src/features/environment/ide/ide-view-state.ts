@@ -13,6 +13,7 @@ import type {
 export type IdeViewStatus =
   | 'reconciling'
   | 'waiting-ready'
+  | 'waiting-release'
   | 'binding'
   | 'ready'
   | 'detached'
@@ -30,6 +31,7 @@ export type IdeWorkbenchError = 'workbench-timeout' | 'iframe-error'
 
 export type IdeWorkbenchStage =
   | 'opening'
+  | 'waiting-release'
   | 'document-loading'
   | 'workbench-loading'
   | 'ready'
@@ -54,6 +56,7 @@ export interface IdeViewTiming {
 export interface IdeViewState {
   environmentId: string
   viewId: string
+  chatSpaceId: string
   mode: EnvironmentIdeOpenAction
   status: IdeViewStatus
   claimId: string
@@ -83,6 +86,9 @@ export interface IdeViewState {
 }
 
 export function computeIdeWorkbenchStage(view: IdeViewState | undefined): IdeWorkbenchStage {
+  if (view?.status === 'waiting-release') {
+    return 'waiting-release'
+  }
   if (view == null || view.entryUrl == null) {
     return view?.status === 'error' || view?.status === 'gone' || view?.status === 'detached'
       ? 'failed'
@@ -115,6 +121,7 @@ export function initialViews(
     views[viewId] = {
       environmentId,
       viewId: recovery.viewId,
+      chatSpaceId: recovery.chatSpaceId,
       mode: recovery.pending?.action ?? 'resume',
       status: 'reconciling',
       claimId: recovery.pending?.claimId ?? '',
@@ -149,6 +156,7 @@ export function recoveryFromViews(
     recovery[view.viewId] = {
       environmentId: view.environmentId,
       viewId: view.viewId,
+      chatSpaceId: view.chatSpaceId,
       ...(hasDaemon ? { daemonInstanceId: view.daemonInstanceId } : {}),
       ...(hasDaemon && view.bindingEpoch != null ? { bindingEpoch: view.bindingEpoch } : {}),
       ...(view.directory == null ? {} : { directory: view.directory }),

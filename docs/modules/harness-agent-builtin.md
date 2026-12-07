@@ -16,10 +16,10 @@
 | `applyResponse` | 经 [`ModelOutcomeAppender`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelOutcomeAppender.java) 把终态物化为 Assistant / Error / Compaction / ToolBatch 历史 |
 | `completeToolBatch` | 校验 generation 已附着到当前 Assistant head，并删除临时 ModelInvocation |
 | `stop` | 把在途生成收敛为 `ASSISTANT_ERROR(CANCELLED)` 或携带已冻结流式内容的 `ASSISTANT_ABORTED` barrier，并取消 generation；返回的 `executionIds` 是该 generation 的 ModelInvocation id，Stop 事务提交后用于取消本地执行 |
-| `works` / `cancelWork` / `hasActiveWork` | 注册以 `ModelInvocation` id 为键的 MODEL Work 处理器；Stop 提交后取消对应本地执行；节点退出时报告仍活跃的模型执行 |
+| `works` / `cancelWork` | 注册以 `ModelInvocation` id 为键的 MODEL Work 处理器；Stop 提交后取消对应本地执行 |
 | `lockThreadStateForDeletion` / `deleteLockedThreadState` | Thread 深删时先按 id 升序锁定 ModelInvocation 并返回 MODEL Work，待 Work 与 ToolInvocation 删除后再经 BuiltinStore 删除这些私有行 |
 
-Builtin 的私有持久化端口是 [`BuiltinStore`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/store/BuiltinStore.java)。它只把调用方已有的 Runtime 事务投影为窄 typed 视图，模型状态 CRUD 与按 Thread 读取深删行只存在于该接口；生产实现与 Runtime transaction 共享同一连接、数据库时间与锁序跟踪，视图本身绝不开启事务。
+Builtin 的私有持久化端口是 [`BuiltinStore`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/store/BuiltinStore.java)，只含模型私表操作，不继承 Harness 公共事务视图。同步 Driver 回调经 Driver storage 取得该视图；异步 MODEL Work 经 Runtime 的 `DriverWorkCommits` 在 claim-scoped 短事务内取得受限提交能力。Entry/head、Work、Join、Stop 与执行退出仍由 Runtime 独占提交。所有视图都绑定当前物理事务，不自行开启事务。
 
 ## 模型生成状态
 
@@ -59,7 +59,7 @@ Invocation 冻结所选 Model 与 Variant；模型组按顺序冻结每个成员
 
 ## MODEL Work 与流式执行
 
-[`ModelProcessor`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelProcessor.java) 消费 Dispatcher 已 claim 的 MODEL Work；该类型由 `BuiltinAgentDriver.works()` 注册，Web 组合根只把 `DriverRegistry` 汇总的处理器交给 Dispatcher。进程内执行治理组合复用 Work SPI 的 [`ClaimedExecutionSupport`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/work/ClaimedExecutionSupport.java)：所有权校验、按 invocation 的准入与 execution 登记、派发前的租约 margin、本地取消 / 关闭与活跃执行查询都由骨架提供，本类只做编排：claim 准入后把 prepare 短事务交给 [`ModelClaimPreparer`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelClaimPreparer.java)，把启动与阻塞执行交给 [`ModelExecutionLauncher`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelExecutionLauncher.java)；事务内最终所有权围栏失败抛唯一的 [`ClaimLostSignal`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/work/ClaimLostSignal.java)。短事务只锁 own Thread -> ModelInvocation -> Work，不取执行树锁、Session 锁或祖先锁。`ModelExecutionLauncher` 先物化请求并调用 [`ModelGateway`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/ModelGateway.java) 的 `admit`：
+[`ModelProcessor`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelProcessor.java) 消费 Dispatcher 已 claim 的 MODEL Work；该类型由 `BuiltinAgentDriver.works()` 注册，Web 组合根只把 `DriverRegistry` 汇总的处理器交给 Dispatcher。进程内执行治理组合复用 Work SPI 的 [`ClaimedExecutionSupport`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/work/ClaimedExecutionSupport.java)：所有权校验、按 invocation 的准入与 execution 登记、派发前的租约 margin、本地取消 / 关闭与活跃执行查询都由骨架提供。异步 worker 的 prepare、启动、checkpoint 与终态提交通过 Runtime 的 `DriverWorkCommits` 在各自 claim-scoped 短事务内完成；围栏失败抛唯一的 [`ClaimLostSignal`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/work/ClaimLostSignal.java)。这些事务仅提供 worker 所需的 Thread、当前 claim 与私有存储操作，不暴露任意公共写入或执行树锁。`ModelExecutionLauncher` 先物化请求并调用 [`ModelGateway`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/ModelGateway.java) 的 `admit`：
 
 - `Busy` 按 `retryAfter` 重排；
 - `Rejected` 与请求物化失败的确定性问题转 `FAILED`，都不曾发出请求；
@@ -81,7 +81,7 @@ Gateway 返回 `Unknown` 表示请求可能已发出，但结果无法确认。�
 
 模型组在逻辑调用开始时把组名、组版本、有序成员执行快照、降级状态码与冷却秒数冻结进 [`ModelGroupExecution`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/store/ModelGroupExecution.java)。成员切换只使用冻结快照，绝不重新读取 Catalog 混入新配置。当前成员与成员内普通尝试次数由 [`ModelGroupProgress`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/store/ModelGroupProgress.java) 推进；全局 `ModelInvocation.attempt` 仍是所有真实上游 attempt 的审计序号。
 
-[`ModelGroupFailureDecider`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelGroupFailureDecider.java) 是唯一失败决策点：`CANCELLED` 与 `CONTEXT_LIMIT` 保留专用终止/压缩语义；命中组配置的 `fallbackStatusCodes`、普通重试预算耗尽，或本次失败本身不可重试（未命中 Provider 的 HTTP 重试白名单）时推进到下一成员；只有可重试且预算仍允许时才重试当前成员。明确不可重试语义不会被相同成员的 HTTP 白名单覆盖；显式配置的模型组换成员仍遵循该组既有 fallback 契约。Retry-After 仅对已获准的重试生效，与策略退避取较大值，秒数上限为一小时，不改变 attempt 预算。失败 attempt 与终态 AssistantError 历史写入有限 `ModelFailureMetadata`；HTTP/SSE 上游正文只用于有界分类与重试判定，原始正文及上游 code/request-id/cf-ray 不写入错误历史。成员冷却属于平台模型目录，经 `ModelGateway` 在调用方已有的事务内读写，不进入请求 Spec。候选读取与游标更新共同提交；冷却写入与 invocation、work 更新共同提交或回滚。平台用事务数据库时间判断冷却，写入时锁定组版本，拒绝旧版本结果且仅延长截止时间。
+[`ModelGroupFailureDecider`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelGroupFailureDecider.java) 是唯一失败决策点：`CANCELLED` 与 `CONTEXT_LIMIT` 保留专用终止/压缩语义；命中组配置的 `fallbackStatusCodes`、普通重试预算耗尽，或本次失败本身不可重试（未命中 Provider 的 HTTP 重试白名单）时推进到下一成员；只有可重试且预算仍允许时才重试当前成员。明确不可重试语义不会被相同成员的 HTTP 白名单覆盖；显式配置的模型组换成员仍遵循该组既有 fallback 契约。Retry-After 仅对已获准的重试生效，与策略退避取较大值，秒数上限为一小时，不改变 attempt 预算。失败 attempt 与终态 AssistantError 历史写入有限 `ModelFailureMetadata`；HTTP/SSE 上游正文只用于有界分类与重试判定，原始正文及上游 code/request-id/cf-ray 不写入错误历史。成员冷却属于平台模型目录，通过独立事务绑定端口 [`ModelGroupCooldowns`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/store/ModelGroupCooldowns.java) 提供，不进入 Builtin 私表或请求 Spec。冷却读取不获取目录锁；启用冷却的组失败在任何 Harness 锁之前取得组资产及成员边的写入资格，再由同一物理事务提交冷却、invocation 与 Work 更新。平台以数据库时间判断冷却，校验冻结组版本并仅延长截止时间。
 
 ## 自动压缩
 
@@ -100,11 +100,11 @@ Gateway 返回 `Unknown` 表示请求可能已发出，但结果无法确认。�
 | `fun.fengwk.kkstudio.harness.builtin.driver` | `BuiltinAgentDriver`：Turn 解析、generation 锁定、响应物化、ToolBatch 收尾与 Stop |
 | `fun.fengwk.kkstudio.harness.builtin.history` | Builtin 响应到公共历史的投影 |
 | `fun.fengwk.kkstudio.harness.builtin.model` | 从冻结请求与 EntryPath 重建 Provider 请求 |
-| `fun.fengwk.kkstudio.harness.builtin.port` | `TurnResolver` 在调用方事务内同步解析，`ModelGateway` 在调用方事务内访问模型冷却并在事务外执行 Provider I/O，`BuiltinWorkType` 声明 MODEL Work 类型与加锁 rank |
+| `fun.fengwk.kkstudio.harness.builtin.port` | `TurnResolver` 在调用方事务内同步解析，`ModelGateway` 负责模型请求准入与事务外 Provider I/O，独立的 `ModelGroupCooldowns` 提供目录冷却能力，`BuiltinWorkType` 声明 MODEL Work 类型与加锁 rank |
 | `fun.fengwk.kkstudio.harness.builtin.processor` | MODEL Work 的 Processor / Execution、流式节奏、响应校验与规划、结果物化与模型组决策 |
 | `fun.fengwk.kkstudio.harness.builtin.query` | 当前 open Turn 冻结请求的只读 debug 投影 |
 | `fun.fengwk.kkstudio.harness.builtin.request` | Provider 消息投影与解析结果契约校验，都是纯函数 |
-| `fun.fengwk.kkstudio.harness.builtin.port.store` | Builtin 模型状态存储端口及跨层契约：Invocation、状态、请求规格与 codec、失败审计、checkpoint、模型组快照与物化校验；存储视图只投影调用方事务，不开启新事务 |
+| `fun.fengwk.kkstudio.harness.builtin.port.store` | Builtin 模型私表端口及跨层契约：Invocation、状态、请求规格与 codec、失败审计、checkpoint、模型组快照与物化校验；目录冷却由独立的 `ModelGroupCooldowns` 提供，事务视图加入调用方事务，不开启新事务 |
 
 本模块只依赖 Runtime 的公开 API：`ClaimLostSignal`、准入票据与执行骨架提供 Driver 所需的公共能力，其内部登记结构保持私有。包名分离使越界使用无法通过编译。Runtime 的 Contributor 与内置工具位于 `fun.fengwk.kkstudio.harness.contributor.builtin`，不在本模块。
 

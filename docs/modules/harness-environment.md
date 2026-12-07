@@ -54,14 +54,14 @@ capability 身份是 [`EnvironmentCapabilityId`](../../harness/environment/src/m
 `agent.context` 通过通用能力通道调用。调用方从当前 Environment 配置快照取 `builtinAgentsMdPath`（可选的宿主绝对路径），
 连同必填的绝对 `cwd` 和 `skillNames`（最多 128 个非空白名称）发送。空选择只读规则。成功时 `detailsJson` 包含三个数组：
 `skills`（按请求顺序返回 `{name, description, path}`）、`rules`（按全局、项目顺序返回 `{path, content}`）、
-`missingSkillNames`（按请求顺序列出找不到的名称，不视为失败）。路径均为规范化的宿主绝对路径。
+`missingSkillNames`（按请求顺序列出找不到的名称，不视为失败）。无效或无法读取的技能条目被省略，原因记入 Daemon 诊断日志。路径均为规范化的宿主绝对路径。
 [输出 Schema](../../harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json)
 描述 `detailsJson`；Daemon 的查找规则和限制见 [Agent 上下文](daemon.md#agent-上下文)。
 
 ## 执行与传输契约
 
 [`EnvironmentCapabilityCatalog`](../../harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityCatalog.java) 是原子能力描述符与输入 schema 的唯一事实源，[`daemon/internal/capability/schemas`](../../daemon/internal/capability/schemas) 是同一批 schema 的生成副本。能力在 Daemon 本机执行（[`daemon/internal/coding`](../../daemon/internal/coding/) 与 [`daemon/internal/lsp`](../../daemon/internal/lsp/)），Java 侧只保留调用方契约：
-[`EnvironmentCapabilityExecutionRequest`](../../harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityExecutionRequest.java) 组合 descriptor、call（标识与 arguments）、timeout、可选 `ExpectedFile`（仅 `fs.edit` / `fs.write`）与可选 `imageInputTier`（`720P`、`1080P` 或 `ORIGINAL`）。Harness 工具调用携带关联 `TURN_START` 冻结的图片档位；其它直接调用未提供档位时使用发送时的当前系统档位，但 `fs.read` 必须显式提供档位。非法档位在请求构造时拒绝，不会默认或静默回退。`workdir` 只属于具体工具的 arguments（仅 `process.exec`）；timeout 是上游解析后的有效值，执行层原样采用，0 表示无限 execution deadline。
+[`EnvironmentCapabilityExecutionRequest`](../../harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityExecutionRequest.java) 组合 descriptor、call（标识与 arguments）、timeout、可选 `ExpectedFile`（仅 `fs.edit` / `fs.write`）与可选 `imageInputTier`（`720P`、`1080P` 或 `ORIGINAL`）。Harness 工具调用携带关联 `TURN_START` 冻结的图片档位；其它直接调用未提供档位时使用发送时的当前系统档位，但 `fs.read` 必须显式提供档位。非法档位在请求构造时拒绝，不会默认或静默回退。`workdir` 只属于具体工具的 arguments（仅 `process.exec`）。带执行授权的 `process.exec` 同时在 `ExecutionIdentity.cwd` 携带回合冻结的会话目录，供 `kk-cli` 结果物化；显式覆盖 `workdir` 只改变进程启动目录。timeout 是上游解析后的有效值，执行层原样采用，0 表示无限 execution deadline。
 
 [`EnvironmentCapabilityTransport`](../../harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityTransport.java) 是调用方的传输窄端口：
 
@@ -118,7 +118,7 @@ Daemon Runtime 的唯一 invoke timer 通过 `context.signal` 区分 `TIMED_OUT`
 Daemon 在 `/ws/daemon?environmentId=<UUID>` 上建立 Mux WebSocket；查询参数只提供只读路由提示，不承载认证信息。Noise IK 使用卡片固定的 Studio 公钥。握手后的首个受保护 Mux `AUTH` 携带 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`，Studio 接受注册后以 `AUTH_ACK` 返回新生成的 `routeGeneration` UUID；认证完成后仅有一个 `control` 流。控制流消息基于单一 Protobuf 定义 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，传输层由 [`ControlProtocolCodec`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodec.java) 进行四字节大端长度前缀成帧与 protobuf 解析/领域映射，[`ControlProtocolValidator`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolValidator.java) 施加单阶段应用层语义校验。消息集合包括：
 
 ```text
-SETTINGS / ENVIRONMENT_CONFIG / READY / HEARTBEAT / RUNTIME_STATUS / TEMPORARY_RESOURCE_POLICY
+SETTINGS / ENVIRONMENT_CONFIG / READY / HEARTBEAT / RUNTIME_STATUS
 INVOKE / STARTED / PROGRESS / COMPLETED / FAILED
 CANCEL / RECOVER / RECOVER_NOT_FOUND / CANCELLED / EXECUTION_EXITED / ERROR
 RESOURCE_UPLOAD_REQUEST / RESOURCE_UPLOAD_TICKET / RESOURCE_UPLOAD_COMMIT
@@ -133,19 +133,18 @@ Protobuf `Envelope` 的固定字段为：
 message_type / environment_id / invocation_id? / payload (oneof body)
 ```
 
-`environment_id` 是规范小写 UUID 字符串作用域。调用、资源上传与资源下载消息通过非空 `invocation_id`（UUID 字符串）关联具体执行；IDE 命令与回执同样携带请求 UUID；而 `SETTINGS`、`READY`、`HEARTBEAT`、`RUNTIME_STATUS`、`TEMPORARY_RESOURCE_POLICY`、`UPDATE`、`UPDATE_RESULT`、`IDE_LEASE` 与 `ENVIRONMENT_CONFIG` 作用于整个连接作用域，不携带 `invocation_id`。
+`environment_id` 是规范小写 UUID 字符串作用域。调用、资源上传与资源下载消息通过非空 `invocation_id`（UUID 字符串）关联具体执行；IDE 命令与回执同样携带请求 UUID；而 `SETTINGS`、`READY`、`HEARTBEAT`、`RUNTIME_STATUS`、`UPDATE`、`UPDATE_RESULT`、`IDE_LEASE` 与 `ENVIRONMENT_CONFIG` 作用于整个连接作用域，不携带 `invocation_id`。
 
 重连恢复按 `invocationId` 以不终止执行的 `RECOVER` 取回在途调用（Daemon 回放 STARTED，或重放冻结的终态与退出确认），只有调用方已表达取消意图的调用才重放 `CANCEL`；各调用沿自己的 STARTED/PROGRESS/终态推进。
 
 握手与调用时序：
 
 ```text
-Studio -> SETTINGS(resource_budgets)
+Studio -> SETTINGS
 Studio -> ENVIRONMENT_CONFIG(version, daemon_configuration)
 Daemon -> READY(daemon_version, host_info, runtime_status)
 Daemon -> HEARTBEAT(runtime_status, ide_lease_round)*
 Daemon -> RUNTIME_STATUS(runtime_status)
-Studio -> TEMPORARY_RESOURCE_POLICY
 
 Studio -> INVOKE(max_output_bytes, image_input_tier)
 Daemon -> STARTED
@@ -170,9 +169,11 @@ Daemon -> IDE_RESULT
 Studio -> IDE_LEASE(round, bindings)
 ```
 
-`SETTINGS` 只通告临时资源策略（`temporary_resource_ttl_seconds` / `temporary_resource_cleanup_interval_seconds`），不携带代理或显示名。每个 `INVOKE` 携带 `max_output_bytes` 与必填 `image_input_tier`：输出上限按发送时的当前系统工具输出设置（MiB）换算为字节；Harness 工具调用对所有 capability 使用其 `TURN_START` 冻结档位（Builtin 在冻结模型调用时读取系统设置 `storageMedia.imageTier`），确保一次回合内不受后续设置变化影响。非 Harness 直接调用使用当前系统档位；其中 `fs.read` 调用方必须显式提供该档位，缺失时在发送前拒绝。档位只能是 `P720`、`P1080` 或 `ORIGINAL`，任何无效字符串均拒绝。Daemon 使用该次调用携带的值：`fs.read` 读图片时按该档位缩放，非图片输出不受影响。平台在每个 `RESOURCE_UPLOAD_REQUEST` 到达时按当前设置复核上传声明大小；超限会返回该调用的 `FAILED` 上传票据与统一工具输出超限错误，不会断开连接。
-同一连接上随后下发 `ENVIRONMENT_CONFIG` 完整卡片配置快照（`version`、
-`bash_executable`、LSP servers、`proxy_url`）；Studio origin 使用绑定卡片中的唯一连接 origin，不随配置快照下发。Daemon 应用成功后才回执 `READY`。后续配置变更仍使用
+空的 `SETTINGS` 握手绑定连接的 Environment。Daemon Temp 使用固定策略：每张 Environment 2 GiB、发布后保留 72 小时、每 30 分钟清理。
+
+每个 `INVOKE` 携带 `max_output_bytes` 与必填 `image_input_tier`：输出上限按发送时的当前系统工具输出设置（MiB）换算为字节；Harness 工具调用对所有 capability 使用其 `TURN_START` 冻结档位（Builtin 在冻结模型调用时读取系统设置 `storageMedia.imageTier`），确保一次回合内不受后续设置变化影响。非 Harness 直接调用使用当前系统档位；其中 `fs.read` 调用方必须显式提供该档位，缺失时在发送前拒绝。档位只能是 `P720`、`P1080` 或 `ORIGINAL`，任何无效字符串均拒绝。Daemon 使用该次调用携带的值：`fs.read` 读图片时按该档位缩放，`max_output_bytes` 限制缩放后字节；`ORIGINAL` 按原件字节检查。图片另有 32 MiB 输入字节和 4000 万像素的上限；非图片不受图片档位影响。平台在每个 `RESOURCE_UPLOAD_REQUEST` 到达时按当前设置复核上传声明大小；超限会返回该调用的 `FAILED` 上传票据与统一工具输出超限错误，不会断开连接。
+
+握手后同一连接下发 `ENVIRONMENT_CONFIG` 完整卡片配置快照（`version` 与协议 `DaemonConfiguration`）；Studio origin 使用绑定卡片中的唯一连接 origin，不随配置快照下发。Daemon 应用成功后才回执 `READY`。后续配置变更仍使用
 `ENVIRONMENT_CONFIG` 下发完整快照，不重复发送 READY；配置校验失败时已有可用快照继续运行并上报
 `RUNTIME_STATUS` 错误，尚无可用快照的会话保持 CONNECTING。
 
@@ -257,7 +258,7 @@ WebSocket /ws/daemon?environmentId=<UUID>
   核心 -> leaseStore.tryAcquire                          # 校验 token、当前代次和租约并原子登记
 Studio -> AUTH_ACK(routeGeneration)
 Daemon -> OPEN(control) -> DaemonSession
-  核心 -> SETTINGS(resourceBudgets)
+  核心 -> SETTINGS                                  # 空载荷，绑定连接的 Environment
   核心 -> ENVIRONMENT_CONFIG(当前完整卡片配置)
 Daemon -> READY(daemonVersion, hostInfo, runtimeStatus)    # 应用成功后才发送
   -> leaseStore.markReady                                # 围栏失效即协议错误
@@ -389,8 +390,8 @@ Daemon 跳过已到期的签名，并在调用预算内有限次重取票据；�
 宿主提供租约存储、权威配置、会话及更新通知、资源上传、退出回执与配置对账执行器。
 
 [`EnvironmentServerSettings`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentServerSettings.java)
-携带心跳超时（同时用作租约期限）、资源字节上限与临时资源 TTL/扫描间隔，以 supplier 注入并在每个判定点现读，因此宿主修改配置立即
-生效，核心不缓存配置；临时资源策略在同一连接的心跳通道按需推送 `TEMPORARY_RESOURCE_POLICY`，只对尚未回收的 workspace 生效。[`EnvironmentSessionListener`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentSessionListener.java)
+携带心跳超时（同时用作租约期限）与资源字节上限，以 supplier 注入并在每个判定点现读，因此宿主修改配置立即
+生效，核心不缓存配置。[`EnvironmentSessionListener`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentSessionListener.java)
 在每次 READY 后于锁外唤醒宿主；生产组合 listener 依次唤醒 Harness Work dispatcher、异步
 远端退出对账，失败彼此隔离，也不回滚已经成立的 READY 会话。另一个 Daemon 实例在本节点接管某个 Environment 时，
 连接服务关闭该 Environment 的旧会话，使旧连接上的全部活动 IDE Mux 流失败；绑定旧代际的 IDE ticket 与 cookie 在下一次使用时由

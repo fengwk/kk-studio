@@ -53,7 +53,6 @@ import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.history.BuiltinHistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
@@ -100,6 +99,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -169,10 +169,8 @@ public final class HarnessRuntimeTestSupport {
   }
 
   public static BuiltinAgentDriver driver(HarnessStore store, TurnResolver resolver) {
-    if (store instanceof BuiltinStore builtin) {
-      return new BuiltinAgentDriver(resolver);
-    }
-    throw new IllegalArgumentException("test runtime requires a BuiltinStore");
+    Objects.requireNonNull(store, "store");
+    return new BuiltinAgentDriver(resolver);
   }
 
   /** 测试时钟驱动内存 store 的事务时间（生产实现取数据库时钟）。 */

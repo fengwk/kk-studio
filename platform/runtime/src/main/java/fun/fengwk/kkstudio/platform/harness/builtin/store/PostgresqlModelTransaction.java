@@ -1,37 +1,21 @@
 package fun.fengwk.kkstudio.platform.harness.builtin.store;
 
-import org.springframework.jdbc.support.SqlArrayValue;
-
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelAttemptMaterialization;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverActiveWork;
-import fun.fengwk.kkstudio.harness.spi.store.CommandStore;
-import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
-import fun.fengwk.kkstudio.harness.spi.store.ExecutionExitStore;
-import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
-import fun.fengwk.kkstudio.harness.spi.store.SessionStore;
-import fun.fengwk.kkstudio.harness.spi.store.StopReceiptStore;
-import fun.fengwk.kkstudio.harness.spi.store.ThreadStore;
-import fun.fengwk.kkstudio.harness.spi.store.ToolStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
-import fun.fengwk.kkstudio.harness.spi.store.WorkStore;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
-import fun.fengwk.kkstudio.platform.catalog.model.GroupCooldownRepository;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverWorkStorage;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -40,18 +24,19 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Builtin 私有模型事务视图；与 Runtime transaction 共享同一连接、时钟、锁序与 poisoning 状态。 */
-final class PostgresqlModelTransaction
-    implements BuiltinStore.Transaction, PostgresqlDriverWorkStorage {
+final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, BuiltinStore {
 
   private final PostgresqlHarnessTransaction tx;
-  private final GroupCooldownRepository cooldowns = new GroupCooldownRepository();
+  private final ModelGroupCooldowns cooldowns;
 
   PostgresqlModelTransaction(PostgresqlHarnessTransaction tx) {
     this.tx = tx;
+    cooldowns = new PostgresqlModelGroupCooldowns(tx);
   }
 
   @Override
   public List<ModelInvocation> findModelInvocationsByThread(UUID threadId) {
+    tx.checkOpen();
     List<ModelInvocation> models =
         new ArrayList<>(
             tx.queryList(
@@ -63,129 +48,29 @@ final class PostgresqlModelTransaction
   }
 
   @Override
-  public List<DriverActiveWork> readActiveModelWork(List<UUID> threadIds) {
-    return tx.queryList(
-        """
-        select thread_id, id, status = 'RUNNING' as running
-        from builtin_model_invocation
-        where thread_id = any(?::uuid[]) and status in ('READY', 'RUNNING')
-        """,
-        (rs, ignored) ->
-            new DriverActiveWork(
-                rs.getObject("thread_id", UUID.class),
-                new WorkTarget(BuiltinWorkType.MODEL, rs.getObject("id", UUID.class)),
-                rs.getBoolean("running")),
-        new SqlArrayValue("uuid", threadIds.toArray(UUID[]::new)));
-  }
-
-  @Override
   public <T> T privateView(Class<T> view) {
-    return view.cast(privateModels());
+    tx.checkOpen();
+    if (view == BuiltinStore.class) {
+      return view.cast(this);
+    }
+    if (view == ModelGroupCooldowns.class) {
+      return view.cast(cooldowns);
+    }
+    throw new IllegalArgumentException("Unsupported Builtin private view: " + view.getName());
   }
 
-  @Override
   public Optional<UUID> workOwner(UUID targetId) {
+    tx.checkOpen();
     return findModelInvocation(targetId).map(ModelInvocation::threadId);
   }
 
-  @Override
   public boolean workTargetExists(UUID targetId) {
+    tx.checkOpen();
     return Boolean.TRUE.equals(
         tx.queryForObject(
             "select exists (select 1 from builtin_model_invocation where id = ?)",
             Boolean.class,
             targetId));
-  }
-
-  @Override
-  public Instant now() {
-    return tx.now();
-  }
-
-  @Override
-  public UUID nextId() {
-    return tx.nextId();
-  }
-
-  @Override
-  public SessionStore sessions() {
-    return tx.sessions();
-  }
-
-  @Override
-  public EntryStore entries() {
-    return tx.entries();
-  }
-
-  @Override
-  public ThreadStore threads() {
-    return tx.threads();
-  }
-
-  @Override
-  public CommandStore commands() {
-    return tx.commands();
-  }
-
-  @Override
-  public ToolStore tools() {
-    return tx.tools();
-  }
-
-  @Override
-  public WorkStore work() {
-    return tx.work();
-  }
-
-  @Override
-  public JoinStore joins() {
-    return tx.joins();
-  }
-
-  @Override
-  public StopReceiptStore stops() {
-    return tx.stops();
-  }
-
-  @Override
-  public ExecutionExitStore exits() {
-    return tx.exits();
-  }
-
-  @Override
-  public boolean isModelGroupMemberCooling(
-      String groupName, long groupVersion, String memberModelName, String memberVariant) {
-    FrozenModelIdentity group = FrozenModelIdentity.decode(groupName);
-    FrozenModelIdentity member = FrozenModelIdentity.decode(memberModelName);
-    requireSameOwner(group, member);
-    return cooldowns.isCooling(
-        group.ownerUserId(), tx, group.assetId(), groupVersion, member.assetId(), memberVariant);
-  }
-
-  @Override
-  public void freezeModelGroupMember(
-      String groupName,
-      long groupVersion,
-      String memberModelName,
-      String memberVariant,
-      Instant cooldownUntil) {
-    FrozenModelIdentity group = FrozenModelIdentity.decode(groupName);
-    FrozenModelIdentity member = FrozenModelIdentity.decode(memberModelName);
-    requireSameOwner(group, member);
-    cooldowns.freeze(
-        group.ownerUserId(),
-        tx,
-        group.assetId(),
-        groupVersion,
-        member.assetId(),
-        memberVariant,
-        cooldownUntil);
-  }
-
-  private static void requireSameOwner(FrozenModelIdentity group, FrozenModelIdentity member) {
-    if (!group.ownerUserId().equals(member.ownerUserId())) {
-      throw new IllegalArgumentException("model group and member owners do not match");
-    }
   }
 
   @Override

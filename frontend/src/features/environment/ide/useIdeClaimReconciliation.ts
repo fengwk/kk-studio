@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -8,8 +9,6 @@ import { useApplicationEvents } from '@/shared/app-events'
 import type { ApplicationEventIdeUseAck } from '@/shared/app-events/manager'
 import type { ApplicationEventConnectionIdentity } from '@/shared/app-events/protocol'
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
-import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
-import { environmentDisplayStatus } from '@/features/environment/environment-utils'
 import {
   type IdePendingClaim,
   type IdeSessionLoadResult,
@@ -58,10 +57,11 @@ export const DEFAULT_WORKBENCH_READY_TIMEOUT_MS = 30_000
 
 export interface UseIdeClaimReconciliationOptions {
   userId: string
+  chatSpaceId: string
   storage?: IdeSessionStorage
   initial: IdeSessionLoadResult
   session: IdeBrowserSessionState
-  getEnvironmentMap: () => Map<string, EnvironmentSummaryDTO>
+  getEnvironmentMap: () => Map<string, { ready: boolean }>
   onStorageStatusChange: (unavailable: boolean) => void
   workbenchReadyTimeoutMs?: number
   onTimingMetric?: (metric: IdeViewTiming & { environmentId: string; viewId: string }) => void
@@ -143,6 +143,7 @@ function toRecoverPending(
  */
 export function useIdeClaimReconciliation({
   userId,
+  chatSpaceId,
   storage,
   initial,
   session,
@@ -169,12 +170,34 @@ export function useIdeClaimReconciliation({
     restoreUsage: () => void
   } | null>(null)
 
-  const { views, viewsRef, commitViews, updateView, startAttempt, clearViews } =
+  const { views, viewsRef, commitViews, updateView, startAttempt } =
     useIdeViewStore(mountedRef, initial)
 
   const mountedViews = useRef(new Set<string>())
   const timingRef = useRef(new Map<string, IdeViewTiming>())
   const workbenchTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  const releaseRetries = useRef(new Map<string, { timer?: ReturnType<typeof setTimeout>; delay: number }>())
+
+  const clearReleaseRetries = useCallback(() => {
+    for (const { timer } of releaseRetries.current.values()) clearTimeout(timer)
+    releaseRetries.current.clear()
+  }, [])
+
+  function stopReleaseRetry(viewId: string) {
+    clearTimeout(releaseRetries.current.get(viewId)?.timer)
+    releaseRetries.current.delete(viewId)
+  }
+
+  function scheduleReleaseRetry(viewId: string, attempt: number) {
+    const previous = releaseRetries.current.get(viewId)
+    if (previous?.timer != null || !canRun(viewId)) return
+    const delay = previous == null ? 500 : Math.min(previous.delay * 2, 8000)
+    const timer = setTimeout(() => {
+      releaseRetries.current.set(viewId, { delay })
+      reconcile(viewId, 'retry', { allowRebind: true }, attempt)
+    }, delay)
+    releaseRetries.current.set(viewId, { timer, delay })
+  }
   const onTimingMetricRef = useRef(onTimingMetric)
   // eslint-disable-next-line react-hooks/refs -- 渲染期同步回调镜像
   onTimingMetricRef.current = onTimingMetric
@@ -231,6 +254,7 @@ export function useIdeClaimReconciliation({
   } = useIdePendingShellIntent()
   const { writeSession } = useIdeSessionWriter({
     userId,
+    chatSpaceId,
     storage,
     sessionRef,
     viewsRef,
@@ -312,6 +336,7 @@ export function useIdeClaimReconciliation({
   const closeEnvironment: typeof closeEnvironmentRaw = async (viewId, discard) => {
     const result = await closeEnvironmentRaw(viewId, discard)
     if (result.ok) {
+      stopReleaseRetry(viewId)
       clearWorkbenchTimeout(viewId)
       clearViewSessionTimer(viewId)
       timingRef.current.delete(viewId)
@@ -346,8 +371,9 @@ export function useIdeClaimReconciliation({
     return () => {
       mountedRef.current = false
       clearAllWorkbenchTimeouts()
+      clearReleaseRetries()
     }
-  }, [])
+  }, [clearReleaseRetries])
 
   useEffect(() => events.subscribeIdentity(setIdentity), [events])
 
@@ -357,7 +383,7 @@ export function useIdeClaimReconciliation({
 
   function environmentReady(environmentId: string): boolean {
     const environment = getEnvironmentMap().get(environmentId)
-    return environment != null && environmentDisplayStatus(environment) === 'READY'
+    return environment?.ready === true
   }
 
   function canRun(viewId: string): boolean {
@@ -505,12 +531,15 @@ export function useIdeClaimReconciliation({
       writeSession()
       return
     }
+    const reason = ideFailureReason(error)
+    const waitingRelease = kind === 'open' && pending.action === 'resume'
+      && error instanceof ApiError && error.status === 409 && reason === 'VIEW_IN_USE'
     const appliedIdentity = events.getIdentity()
-    if (
+    if (!waitingRelease && (
       appliedIdentity == null
       || appliedIdentity.eventNodeId !== requestIdentity.eventNodeId
       || appliedIdentity.connectionId !== requestIdentity.connectionId
-    ) {
+    )) {
       const nextPending = appliedIdentity == null
         ? pending
         : convertPendingForConnection(pending, current, appliedIdentity)
@@ -532,7 +561,29 @@ export function useIdeClaimReconciliation({
       }
       return
     }
-    const reason = ideFailureReason(error)
+    if (!waitingRelease) stopReleaseRetry(viewId)
+    if (waitingRelease) {
+      clearWorkbenchTimeout(viewId)
+      clearViewSessionTimer(viewId)
+      updateView(viewId, attempt, {
+        status: 'waiting-release',
+        mode: 'resume',
+        pending: undefined,
+        errorMessage: undefined,
+        entryUrl: undefined,
+        entryExpiresAt: undefined,
+        iframeLoaded: false,
+        workbenchReady: false,
+        workbenchError: undefined,
+        cookieStatus: 'idle',
+        sessionExpiresAt: undefined,
+        closeInFlight: false,
+      })
+      writeSession()
+      registerUsageQuiet()
+      scheduleReleaseRetry(viewId, attempt)
+      return
+    }
     if (reason === 'DAEMON_NOT_READY') {
       setWaitingReady(viewId, attempt, 'daemon')
       writeSession()
@@ -590,7 +641,7 @@ export function useIdeClaimReconciliation({
       : (reason === 'STALE_BINDING' || reason === 'IDE_OUTCOME_UNKNOWN')
           ? toRecoverPending(pending, current, requestIdentity)
           : pending
-    const mapped = failureStatus(error)
+    const mapped = reason === 'VIEW_IN_USE' ? { status: 'error' as const, message: reason } : failureStatus(error)
     const status = unknown || reason === 'STALE_BINDING' ? 'error' : mapped.status
     updateView(viewId, attempt, {
       status,
@@ -721,7 +772,7 @@ export function useIdeClaimReconciliation({
 
     let request: ReturnType<typeof buildOpenRequest>
     try {
-      request = buildOpenRequest(pendingWithRevision, browserSessionId)
+      request = buildOpenRequest(pendingWithRevision, browserSessionId, view.chatSpaceId)
     } catch (error) {
       if (mountedRef.current) {
         await settleFailure(viewId, attempt, error, 'open', pendingWithRevision, currentIdentity, options)
@@ -795,6 +846,7 @@ export function useIdeClaimReconciliation({
         }, options)
         return
       }
+      stopReleaseRetry(viewId)
       const entryChanged = current.entryUrl !== validated.entryUrl
       if (entryChanged) {
         clearViewSessionTimer(viewId)
@@ -840,7 +892,11 @@ export function useIdeClaimReconciliation({
     }
   }
 
-  function ensureView(environmentId: string, viewId: string): void {
+  function ensureView(
+    environmentId: string,
+    viewId: string,
+    newView?: { directory?: string },
+  ): void {
     if (initial.recoveryError || !isCanonicalUuid(environmentId) || !isCanonicalUuid(viewId)) return
     const current = getView(viewId)
     if (current != null && current.environmentId !== environmentId) return
@@ -858,22 +914,26 @@ export function useIdeClaimReconciliation({
       startAttempt(viewId, {
         environmentId,
         viewId,
+        chatSpaceId,
         mode: 'create',
-        status: 'waiting-ready',
+        status: newView == null ? 'detached' : 'waiting-ready',
         claimId: createUuid(),
+        ...(newView?.directory == null ? {} : { directory: newView.directory }),
         iframeLoaded: false,
         workbenchReady: false,
         cookieStatus: 'idle',
         pendingShell: takePendingShellIntent(viewId),
       })
     }
-    if ((!alreadyMounted || current == null) && canRun(viewId)
-      && current?.status !== 'gone' && current?.status !== 'detached') {
-      reconcile(viewId, 'focus')
+    const view = getView(viewId)
+    if (!alreadyMounted && view != null && view.status !== 'gone' && view.status !== 'detached') {
+      if (canRun(viewId)) reconcile(viewId, 'focus')
+      else if (view.status === 'reconciling') setWaitingReady(viewId, view.attempt)
     }
   }
 
   function releaseFrame(viewId: string): void {
+    stopReleaseRetry(viewId)
     mountedViews.current.delete(viewId)
     clearWorkbenchTimeout(viewId)
     clearViewSessionTimer(viewId)
@@ -992,8 +1052,13 @@ export function useIdeClaimReconciliation({
     viewId: string,
     reason: 'focus' | 'connection' | 'restore' | 'queued' | 'read-stale' | 'outcome-unknown' | 'directory' | 'retry',
     options: ReconcileOptions = { allowRebind: true },
+    releaseAttempt?: number,
   ): void {
     runExclusive(async () => {
+      if (releaseAttempt != null) {
+        const view = getView(viewId)
+        if (view?.attempt !== releaseAttempt || view.status !== 'waiting-release' || !canRun(viewId)) return
+      }
       try {
         await reconcileNow(viewId, reason, options)
       } catch (error) {
@@ -1010,7 +1075,7 @@ export function useIdeClaimReconciliation({
 
   function retryClaim(viewId: string): void {
     const view = getView(viewId)
-    if (view == null) {
+    if (view == null || view.status === 'waiting-release') {
       return
     }
     clearWorkbenchTimeout(viewId)
@@ -1182,8 +1247,12 @@ export function useIdeClaimReconciliation({
   function reconcileEnvironments(available: Set<string>): void {
     const retained = retainAvailableViews(viewsRef.current, available)
     if (retained != null) {
+      for (const viewId of Object.keys(viewsRef.current)) {
+        if (!retained[viewId]) stopReleaseRetry(viewId)
+      }
       commitViews(retained)
       writeSession()
+      registerUsageQuiet()
     }
     const previousReady = lastEnvironmentReadyRef.current
     for (const environmentId of available) {
@@ -1195,6 +1264,7 @@ export function useIdeClaimReconciliation({
           .map((view) => view.viewId)
         for (const viewId of viewIds) {
           const view = viewsRef.current[viewId]
+          if (view?.status === 'waiting-release') scheduleReleaseRetry(viewId, view.attempt)
           if (view?.status === 'waiting-ready' && mountedViews.current.has(viewId)) {
             const wasReady = previousReady.get(environmentId)
             if (view.waitingReason !== 'daemon' || wasReady === false) {
@@ -1238,17 +1308,10 @@ export function useIdeClaimReconciliation({
     }
   }
 
-  function resetForClone(): void {
+  function withdrawUsage(): void {
+    clearReleaseRetries()
     clearAllWorkbenchTimeouts()
     clearAllSessionTimers()
-    timingRef.current.clear()
-    clearViews()
-    lastIdentityRef.current = null
-    invalidateOperations()
-    pageSuspendedRef.current = false
-  }
-
-  function withdrawUsage(): void {
     withdrawUsageProof(() => identityRef.current != null && sessionReady())
   }
 
@@ -1268,11 +1331,11 @@ export function useIdeClaimReconciliation({
   }
 
   useEffect(() => {
-    if (identity == null) {
-      return
-    }
     invalidateOperations()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅在物理连接换代时打断旧队列
+    clearReleaseRetries()
+    clearAllWorkbenchTimeouts()
+    clearAllSessionTimers()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅在物理连接换代时打断旧队列并清理失效定时器
   }, [identity?.connectionId])
 
   useEffect(() => {
@@ -1294,7 +1357,7 @@ export function useIdeClaimReconciliation({
   useEffect(() => {
     const previous = lastSessionStatusRef.current
     lastSessionStatusRef.current = session.status
-    if (session.status === 'ready' && previous === 'suspended') {
+    if (isIdeBrowserSessionReady(session.status) && previous === 'suspended') {
       actionsRef.current?.reconcileAll()
     }
   }, [session.status])
@@ -1319,7 +1382,6 @@ export function useIdeClaimReconciliation({
     reprobeSession,
     reconcileEnvironments,
     writeSession,
-    resetForClone,
     withdrawUsage,
     restoreUsage,
     reconcileAll,

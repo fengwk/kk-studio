@@ -24,8 +24,6 @@ const (
 	maxResultContents      = 64
 )
 
-type ConfigApplier func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error)
-
 type RuntimeOptions struct {
 	EnvironmentID            string
 	DaemonVersion            string
@@ -36,10 +34,8 @@ type RuntimeOptions struct {
 	Processes                native.Supervisor
 	FileChanged              func(string)
 	Resources                ResourceUploader
-	TemporaryResources       TemporaryResourceSweeper
 	IDECommandCount          func() int
 	IDECanStartUpdate        func() bool
-	ApplyConfig              ConfigApplier
 	EnvironmentConfig        *EnvironmentConfigRuntime
 	Status                   *StatusTracker
 	InvocationJournalPath    string
@@ -66,7 +62,6 @@ type Runtime struct {
 	connection             *activeConnection
 	generation             uint64
 	config                 config.DaemonConfig
-	configProto            *protocol.DaemonConfiguration
 	bound                  bool
 	ready                  bool
 	sendMu                 sync.Mutex
@@ -97,18 +92,18 @@ type Runtime struct {
 	admissionMu            sync.Mutex
 	admissionPaused        bool
 	candidateSuspension    *bool
-	resourcePolicyMu       sync.Mutex
-	resourceTTL            time.Duration
-	resourceSweepInterval  time.Duration
-	resourcePolicyActive   bool
-	resourcePolicyChanged  chan struct{}
+	authorityReady         bool
+	authorityEpoch         uint64
+	authorityChanged       chan struct{}
+	authorityDisconnected  time.Time
+	now                    func() time.Time
 	shutdown               *shutdownFailureTracker
 }
 
 // NewRuntime validates required boundaries and creates a runtime with an optional durable invocation journal.
 func NewRuntime(options RuntimeOptions) (*Runtime, error) {
-	if options.EnvironmentID == "" || options.Connections == nil || options.ApplyConfig == nil && options.EnvironmentConfig == nil {
-		return nil, errors.New("runtime requires environmentId, connection factory, and configuration applier")
+	if options.EnvironmentID == "" || options.Connections == nil || options.EnvironmentConfig == nil {
+		return nil, errors.New("runtime requires environmentId, connection factory, and environment configuration runtime")
 	}
 	if err := applyOptionDefaults(&options); err != nil {
 		return nil, err
@@ -126,35 +121,24 @@ func NewRuntime(options RuntimeOptions) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	initialConfig := config.DaemonConfig{EnvironmentID: options.EnvironmentID}
-	if options.EnvironmentConfig != nil {
-		initialConfig = options.EnvironmentConfig.Current()
-	}
-	runtime := &Runtime{options: options, hostInfo: hostInfo, journal: journal, status: options.Status, config: initialConfig, calls: make(map[string]*runningCall), exitRequested: make(map[string]bool), exitCleanupUnconfirmed: make(map[string]bool), ideCommands: make(map[string]*ideCommandCall), ideOpenIngress: make(map[ideConnectionKey]map[chan struct{}]struct{}), executionCalls: make(map[string]*executionCall), updateOps: update.NewOperations(), resourcePolicyChanged: make(chan struct{}, 1), shutdown: newShutdownFailureTracker(nil)}
+	initialConfig := options.EnvironmentConfig.Current()
+	runtime := &Runtime{options: options, hostInfo: hostInfo, journal: journal, status: options.Status, config: initialConfig, calls: make(map[string]*runningCall), exitRequested: make(map[string]bool), exitCleanupUnconfirmed: make(map[string]bool), ideCommands: make(map[string]*ideCommandCall), ideOpenIngress: make(map[ideConnectionKey]map[chan struct{}]struct{}), executionCalls: make(map[string]*executionCall), updateOps: update.NewOperations(), authorityEpoch: 1, authorityChanged: make(chan struct{}), now: time.Now, shutdown: newShutdownFailureTracker(nil)}
 	runtime.bindOptionCallbacks()
-	if options.EnvironmentConfig != nil {
-		runtime.bindEnvironmentHooks(options.EnvironmentConfig)
-	}
+	runtime.bindEnvironmentHooks(options.EnvironmentConfig)
 	return runtime, nil
 }
 
 // applyOptionDefaults validates the option set and fills every unset bound with its documented
-// default; the status tracker is shared with the environment config runtime when one is injected.
+// default; the status tracker is shared with the environment config runtime.
 func applyOptionDefaults(options *RuntimeOptions) error {
 	if options.Status == nil {
-		if options.EnvironmentConfig != nil {
-			options.Status = options.EnvironmentConfig.StatusTracker()
-		} else {
-			options.Status = NewStatusTracker()
-		}
+		options.Status = options.EnvironmentConfig.StatusTracker()
 	}
-	if options.EnvironmentConfig != nil {
-		if options.EnvironmentConfig.StatusTracker() != options.Status {
-			return errors.New("runtime and environment config runtime must share a status tracker")
-		}
-		if options.EnvironmentConfig.Current().EnvironmentID != options.EnvironmentID {
-			return errors.New("runtime and environment config runtime must share an environmentId")
-		}
+	if options.EnvironmentConfig.StatusTracker() != options.Status {
+		return errors.New("runtime and environment config runtime must share a status tracker")
+	}
+	if options.EnvironmentConfig.Current().EnvironmentID != options.EnvironmentID {
+		return errors.New("runtime and environment config runtime must share an environmentId")
 	}
 	if options.InitialReconnectDelay == 0 {
 		options.InitialReconnectDelay = time.Second

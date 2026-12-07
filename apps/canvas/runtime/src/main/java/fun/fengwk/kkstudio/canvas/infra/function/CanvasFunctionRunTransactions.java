@@ -337,9 +337,9 @@ public class CanvasFunctionRunTransactions {
   }
 
   /**
-   * 人工核查 UNKNOWN Run 后解除：继续查询原任务，或确认失败/取消。
+   * 人工核查 UNKNOWN Run 后解除：继续查询原任务，或确认失败/放弃。
    *
-   * <p>核查事实必须非空并会被持久化；RESUME 只会把提交事实推进为 {@code SUBMITTED} 并重新进入 READY，因此不会重新提交外部任务。
+   * <p>原 Actor 失权时，仍可编辑画布的成员只能记录终态。RESUME 只推进到 {@code SUBMITTED} 并重新进入 READY，不会重新提交外部任务。
    */
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public CanvasFunctionRun resolve(
@@ -371,12 +371,17 @@ public class CanvasFunctionRunTransactions {
     if (current.status() != CanvasFunctionRunStatus.UNKNOWN) {
       throw CanvasFunctionRunErrors.conflict("only an UNKNOWN FunctionRun can be resolved");
     }
-    requireRunActor(current, principal);
-    CanvasFunctionFrozenRun frozen = persistence.decode(current);
+    // 成员变更与当前放置锁互斥；在 Run 锁内回读原 Actor 当前资格，不依赖撤权原因。
+    if (resolution == CanvasFunctionUnknownResolution.RESUME
+        || (!current.actorUserId().equals(principal.userId())
+            && actorEligible(canvasId, current.actorUserId()))) {
+      requireRunActor(current, principal);
+    }
     if (resolution == CanvasFunctionUnknownResolution.RESUME
         && ACTOR_REVOKED.equals(current.error())) {
       throw CanvasFunctionRunErrors.conflict("revoked FunctionRun cannot be resumed");
     }
+    CanvasFunctionFrozenRun frozen = persistence.decode(current);
     return switch (resolution) {
       case RESUME -> resumeUnknown(document, current, frozen);
       case FAILED -> resolveUnknownTerminal(

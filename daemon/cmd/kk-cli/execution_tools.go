@@ -14,7 +14,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/toolcli"
 )
 
-func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, storage *temp.Manager, dir string) executionipc.Handler {
+func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, storage *temp.Manager) executionipc.Handler {
 	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		var result json.RawMessage
 		var err error
@@ -25,7 +25,7 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
 				return nil, executionipc.ErrInvalidArguments
 			}
-			result, err = pluginCallWithTransfers(ctx, identity, request, forward, transfer, networks, storage, dir)
+			result, err = pluginCallWithTransfers(ctx, identity, request, forward, transfer, networks)
 		case executionipc.PluginList:
 			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
 				return nil, executionipc.ErrInvalidArguments
@@ -38,7 +38,7 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 			return result, err
 		}
 		if request.Operation == executionipc.PluginCall {
-			result, err = downloadPluginResult(ctx, networks, storage, dir, result)
+			result, err = downloadPluginResult(ctx, networks, storage, identity.CWD, result)
 			if err != nil {
 				return json.RawMessage(`{"error":true}`), nil
 			}
@@ -47,7 +47,7 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			return writeToolTemp(storage, dir, data, suffix)
+			return writeToolTemp(storage, identity.CWD, data, suffix)
 		})
 	}
 }

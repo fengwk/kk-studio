@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -101,6 +102,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
         executions
             .find(executionId)
             .filter(active -> active.turnId().equals(turnId))
+            .filter(active -> Objects.equals(active.cwd(), identity.getCwd()))
             .filter(active -> source.value().equals(active.environment()))
             .orElse(null);
     if (execution == null) {

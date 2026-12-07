@@ -60,6 +60,29 @@ it('shows the last-owner restriction and does not offer archiving the default sp
   expect(screen.getByRole('button', { name: 'Remove Sam' })).toBeEnabled()
 })
 
+// Archiving does not pause tasks, including tasks created by other members.
+it.each([
+  { schedules: [{ id: 'nightly', title: 'Nightly build', enabled: true, createdByUserId: 'sam' },
+    { id: 'disabled', title: 'Paused checks', enabled: false, createdByUserId: 'alex' }], warning: 'Nightly build' },
+  { schedules: [], warning: 'No scheduled tasks are enabled.' },
+])('shows the enabled schedules before archive: $warning', async ({ schedules, warning }) => {
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const path = String(input)
+    if (path === `${base}/schedules`) return json(schedules)
+    if (path === `${base}/members`) return json([owner, member])
+    if (path === `${base}/archive` && init?.method === 'PUT') return empty()
+    return json([])
+  })
+  mount(memberView('alex'), fetcher)
+  fireEvent.click(await screen.findByRole('button', { name: 'Archive space' }))
+  const confirm = screen.getByRole('alertdialog', { name: 'Archive space' })
+  expect(await within(confirm).findByText(warning)).toBeVisible()
+  expect(within(confirm).queryByText('Paused checks')).not.toBeInTheDocument()
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Archive space' }))
+  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`${base}/archive`, expect.objectContaining({ method: 'PUT' })))
+})
+
 // Another owner can leave between rendering and the submitted role update.
 it('refreshes and explains a concurrent last-owner rejection', async () => {
   let members = [owner, { ...member, role: 'OWNER' }]
@@ -85,8 +108,8 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
     if (path === `${base}/environments`) return json([
-      { id: 'local', name: 'Dev', ownerId: 'alex', online: true, sharedInSpace: environmentShared },
-      { id: 'remote', name: 'Build', ownerId: 'sam', online: false, sharedInSpace: true },
+      { id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: environmentShared, status: 'READY', ready: true, statusExpiresAt: null },
+      { id: 'remote', name: 'Build', ownerId: 'sam', sharedInSpace: true, status: 'OFFLINE', ready: false, statusExpiresAt: null },
     ])
     if (path === `${base}/agents`) return json([])
     if (path === '/api/platform/agents') return json([])
@@ -115,7 +138,7 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
   expect(screen.queryByRole('button', { name: 'Actions for Build' })).not.toBeInTheDocument()
   expect(screen.getByText('Shared')).toBeVisible()
   expect(screen.getByText('None')).toBeVisible()
-  expect(screen.getByText('Offline')).toBeVisible()
+  expect(within(screen.getByText('Build').closest('li')!).getByText('Offline')).toBeVisible()
 })
 
 it('links to Environment settings when empty and always shows the Shared Agents empty state', async () => {
@@ -131,7 +154,7 @@ it('links to Environment settings when empty and always shows the Shared Agents 
 it('shows the specific unavailable-asset conflict in the environment share confirmation', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
-    if (path === `${base}/environments`) return json([{ id: 'local', name: 'Dev', ownerId: 'alex', online: true, sharedInSpace: false }])
+    if (path === `${base}/environments`) return json([{ id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
     if (path === `${base}/agents`) return json([])
     if (path === '/api/platform/agents') return json([])
     expect(path).toBe(`${base}/environments/local`)
@@ -150,7 +173,7 @@ it('shows the specific unavailable-asset conflict in the environment share confi
 it('categorizes server failures from stopping Environment sharing in the inline error', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
-    if (path === `${base}/environments`) return json([{ id: 'local', name: 'Dev', ownerId: 'alex', online: true, sharedInSpace: true }])
+    if (path === `${base}/environments`) return json([{ id: 'local', name: 'Dev', ownerId: 'alex', sharedInSpace: true, status: 'READY', ready: true, statusExpiresAt: null }])
     if (path === `${base}/agents`) return json([])
     if (path === '/api/platform/agents') return json([])
     expect(path).toBe(`${base}/environments/local`)

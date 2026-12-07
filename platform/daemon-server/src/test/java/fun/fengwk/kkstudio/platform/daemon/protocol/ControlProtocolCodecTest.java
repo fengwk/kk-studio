@@ -837,10 +837,20 @@ class ControlProtocolCodecTest {
             .setExecution(
                 ExecutionIdentity.newBuilder()
                     .setExecutionId(ControlProtocolFixtures.EXECUTION_ID)
-                    .setTurnId(ControlProtocolFixtures.TURN_ID))
+                    .setTurnId(ControlProtocolFixtures.TURN_ID)
+                    .setCwd(ControlProtocolFixtures.CWD))
             .build();
     assertDoesNotThrow(
         () -> ControlProtocolValidator.validate(invoke.toBuilder().setInvoke(scoped).build()));
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(
+                invoke.toBuilder()
+                    .setInvoke(
+                        scoped.toBuilder()
+                            .setExecution(
+                                scoped.getExecution().toBuilder().setCwd("C:\\workspace\\project")))
+                    .build()));
     assertThrows(
         ControlProtocolException.class,
         () ->
@@ -858,12 +868,7 @@ class ControlProtocolCodecTest {
         Envelope.newBuilder()
             .setMessageType(MessageType.SETTINGS)
             .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
-            .setSettings(
-                Settings.newBuilder()
-                    .setResourceBudgets(
-                        ResourceBudgets.newBuilder()
-                            .setTemporaryResourceTtlSeconds(3600)
-                            .setTemporaryResourceCleanupIntervalSeconds(60)))
+            .setSettings(Settings.getDefaultInstance())
             .build();
     assertArrayEquals(
         ControlProtocolFixtures.golden("settings.bin"),

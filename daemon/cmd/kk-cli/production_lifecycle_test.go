@@ -198,7 +198,7 @@ func waitForDaemonLock(t *testing.T, dataDir string, done <-chan error, stderr *
 	defer deadline.Stop()
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
-	manifest := filepath.Join(dataDir, "temp-manifest")
+	manifest := filepath.Join(dataDir, "temp-manifest-v2")
 	for {
 		_, err := os.Stat(manifest)
 		if err == nil {

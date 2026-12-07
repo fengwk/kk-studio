@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelAttemptMaterialization;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
@@ -32,12 +33,47 @@ import java.util.UUID;
  * descendant 且全局唯一； update 走 ModelInvocation transition validation，delete 拒绝仍有 tool invocation
  * children 的模型行。核心 Store 不实现这些约束， 只提供 driver row 快照与 owner 关联。
  */
-final class InMemoryBuiltinModelStore {
+final class InMemoryBuiltinModelStore implements BuiltinStore {
 
   private final InMemoryHarnessTransaction tx;
 
   InMemoryBuiltinModelStore(InMemoryHarnessTransaction tx) {
     this.tx = Objects.requireNonNull(tx, "tx");
+  }
+
+  @Override
+  public Optional<ModelInvocation> findModelInvocation(UUID id) {
+    return find(id);
+  }
+
+  @Override
+  public Optional<ModelInvocation> lockModelInvocation(UUID id) {
+    return lock(id);
+  }
+
+  @Override
+  public Optional<ModelInvocation> findModelInvocationByTurn(UUID threadId, UUID turnStartEntryId) {
+    return findByTurn(threadId, turnStartEntryId);
+  }
+
+  @Override
+  public List<ModelInvocation> findModelInvocationsByThread(UUID threadId) {
+    return findByThread(threadId);
+  }
+
+  @Override
+  public void insertModelInvocation(ModelInvocation invocation) {
+    insert(invocation);
+  }
+
+  @Override
+  public void updateModelInvocation(ModelInvocation invocation) {
+    update(invocation);
+  }
+
+  @Override
+  public boolean deleteModelInvocation(UUID modelInvocationId) {
+    return delete(modelInvocationId);
   }
 
   Optional<ModelInvocation> find(UUID id) {

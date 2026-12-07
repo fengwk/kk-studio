@@ -7,11 +7,15 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Immutable host publication facts, send binding, and the managed reference used by callers. */
-public record TempUploadReceipt(Registration registration, boolean consumed) {
+/** Immutable publication facts and the Session that accepted the receipt, if consumed. */
+public record TempUploadReceipt(Registration registration, UUID consumedBySessionId) {
   private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
-  /** For consumption, the caller constructs this independently from the Actor and send target. */
+  public boolean consumed() {
+    return consumedBySessionId != null;
+  }
+
+  /** Original upload scope, independently derived again from the Actor and send target. */
   public record Binding(
       UUID userId,
       UUID chatSpaceId,

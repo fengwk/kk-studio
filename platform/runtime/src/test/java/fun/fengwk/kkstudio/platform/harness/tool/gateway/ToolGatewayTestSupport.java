@@ -262,7 +262,8 @@ final class ToolGatewayTestSupport {
         () -> RESOURCE_MAX_BYTES,
         OVERLOAD_RETRY_DELAY,
         TEST_CLOCK,
-        admission);
+        admission,
+        scope -> Optional.of(new TurnIdentity.Placement(ENV_A.value(), "/workspace/project")));
   }
 
   static ToolExecutionGateway gateway(
@@ -299,7 +300,8 @@ final class ToolGatewayTestSupport {
         () -> outputLimitBytes,
         OVERLOAD_RETRY_DELAY,
         TEST_CLOCK,
-        admission);
+        admission,
+        scope -> Optional.of(new TurnIdentity.Placement(ENV_A.value(), "/workspace/project")));
   }
 
   /** admit 并断言 Admitted，返回可执行的 run。 */

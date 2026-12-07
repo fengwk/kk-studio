@@ -44,7 +44,6 @@ import fun.fengwk.kkstudio.harness.builtin.history.BuiltinHistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupProgress;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
@@ -183,7 +182,7 @@ abstract class ModelProcessorTestSupport {
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
               if ("transaction".equals(method.getName()) && args != null && args.length == 1) {
                 @SuppressWarnings("unchecked")
@@ -222,7 +221,7 @@ abstract class ModelProcessorTestSupport {
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
               if ("transaction".equals(method.getName()) && args != null && args.length == 1) {
                 @SuppressWarnings("unchecked")

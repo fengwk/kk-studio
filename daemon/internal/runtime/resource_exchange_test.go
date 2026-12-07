@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -16,9 +15,7 @@ func TestRuntimeCorrelatesResourceTickets(t *testing.T) {
 	connection := newTestConnection()
 	r, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -218,9 +215,7 @@ func newResourceTestRuntime(t *testing.T, connection Connection) *Runtime {
 	t.Helper()
 	r, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)

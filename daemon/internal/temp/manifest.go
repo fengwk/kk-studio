@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 )
@@ -55,7 +56,7 @@ func (m *Manager) load() error {
 			}
 			m.uploads[e.Upload.Key] = e
 		}
-		if e.Removed {
+		if !e.RemovedAt.IsZero() {
 			if !e.Published || e.Upload == nil {
 				return fmt.Errorf("temp: invalid removed manifest record %s", id)
 			}
@@ -85,7 +86,7 @@ func (m *Manager) validReceipt(e *entry) bool {
 	}
 	sum, err := hex.DecodeString(r.SHA256)
 	return err == nil && len(sum) == 32 && r.EntryID == e.ID && r.RelativePath == m.relative(e.ID, e.Name) &&
-		r.Size >= 0 && r.Size <= Quota && !r.PublishedAt.IsZero() && r.PublishedAt.Add(TTL).Equal(r.ExpiresAt)
+		r.Size >= 0 && r.Size <= Quota && !r.PublishedAt.IsZero() && r.PublishedAt.Add(ttl).Equal(r.ExpiresAt)
 }
 
 func (m *Manager) stagedCharge(e *entry) int64 {
@@ -181,9 +182,9 @@ func (m *Manager) remove(e *entry) error {
 		return err
 	}
 	if e.Published && e.Upload != nil {
-		e.Removed = true
+		e.RemovedAt = m.now()
 		if err := m.save(e); err != nil {
-			e.Removed = false
+			e.RemovedAt = time.Time{}
 			return err
 		}
 		delete(m.byPath, m.path(e))

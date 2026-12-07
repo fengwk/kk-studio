@@ -51,7 +51,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
     queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal),
   })
   const ownAgents = useQuery({ queryKey: ['catalog-agents', userId], queryFn: () => agentService.listAgents() })
-  const onlineEnvironments = useMemo(() => (environments.data ?? []).filter(environment => environment.online), [environments.data])
+  const readyEnvironments = useMemo(() => (environments.data ?? []).filter(environment => environment.ready), [environments.data])
   const ownAgentIds = useMemo(() => new Set((ownAgents.data ?? []).filter(agent => !agent.archived).map(agent => agent.id)), [ownAgents.data])
   const agents = useMemo(() => {
     const result = new Map<string, string>()
@@ -73,8 +73,8 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   const [frozen, setFrozen] = useState<{ body: ChatSpaceSessionCreateDTO; key: string }>()
 
   useEffect(() => {
-    if (!environmentId && onlineEnvironments[0]) setEnvironmentId(onlineEnvironments[0].id)
-  }, [environmentId, onlineEnvironments])
+    if (!environmentId && readyEnvironments[0]) setEnvironmentId(readyEnvironments[0].id)
+  }, [environmentId, readyEnvironments])
   useEffect(() => {
     if (!agentId && agents.size > 0) setAgentId(agents.keys().next().value ?? '')
   }, [agentId, agents])
@@ -136,7 +136,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   async function submit() {
     if (pending || (!frozen && (loading || unavailable || !attachmentsReady))) return
     if (!frozen && !title.trim()) { setError(t('controls.nameRequired')); return }
-    if (!frozen && (!environmentId || !onlineEnvironments.some(environment => environment.id === environmentId))) {
+    if (!frozen && (!environmentId || !readyEnvironments.some(environment => environment.id === environmentId))) {
       setError(t('chatSpace.scheduleChooseEnvironment'))
       return
     }
@@ -179,7 +179,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
     }
   }
 
-  const environmentOptions = onlineEnvironments.map(environment => ({
+  const environmentOptions = readyEnvironments.map(environment => ({
     value: environment.id,
     label: `${environment.name} (${t(environment.ownerId === userId ? 'chatSpace.owned' : 'chatSpace.shared')})`,
   }))
@@ -225,7 +225,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
       </div>)}
       {loading && <p className="chat-space-space-hint">{t('chatSpace.loading')}</p>}
       {unavailable && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
-      {onlineEnvironments.length === 0 && environments.isSuccess && <FieldError role="alert">{t('chatSpace.sessionNoEnvironment')}</FieldError>}
+      {readyEnvironments.length === 0 && environments.isSuccess && <FieldError role="alert">{t('chatSpace.sessionNoEnvironment')}</FieldError>}
       {agents.size === 0 && ownAgents.isSuccess && sharedAgents.isSuccess && <>
         <FieldError role="alert">{t('chatSpace.sessionNoAgent')}</FieldError>
         <p className="chat-space-space-hint"><Link to="/settings/agents"

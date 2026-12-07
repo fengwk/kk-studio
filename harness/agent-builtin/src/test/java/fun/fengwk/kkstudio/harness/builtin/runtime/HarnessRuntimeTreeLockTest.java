@@ -46,7 +46,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.TestClock;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
@@ -485,7 +484,7 @@ class HarnessRuntimeTreeLockTest {
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
               if (method.getName().equals("transaction")) {
                 @SuppressWarnings("unchecked")
@@ -522,7 +521,7 @@ class HarnessRuntimeTreeLockTest {
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
               if (!method.getName().equals("transaction")) {
                 return method.invoke(store, args);
@@ -560,7 +559,7 @@ class HarnessRuntimeTreeLockTest {
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
               if (method.getName().equals("transaction")) {
                 @SuppressWarnings("unchecked")

@@ -7,6 +7,13 @@ import type {
 import { ModelCatalogPicker } from '@/features/catalog/AiModelCatalogPicker'
 import { agentService } from '@/shared/api/agent-service'
 import { setLocale } from '@/shared/i18n'
+import { AccountContext } from '@/features/account/account-context'
+
+function renderPickerAs(role: 'ADMIN' | 'USER') {
+  return render(<AccountContext.Provider value={{
+    user: { id: 'account', username: 'tester', role }, refresh: vi.fn(), signOut: vi.fn(),
+  }}><ModelCatalogPicker onApply={vi.fn()} /></AccountContext.Provider>)
+}
 
 vi.mock('@/shared/api/agent-service', () => ({
   agentService: {
@@ -46,6 +53,17 @@ describe('ModelCatalogPicker request fencing', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.clearAllMocks()
+  })
+
+  // The catalog remains readable to an ordinary user without offering the admin-only write.
+  it.each(['USER', 'ADMIN'] as const)('only offers catalog refresh to admins (%s)', async (role) => {
+    setLocale('zh-CN')
+    vi.mocked(agentService.listModelCatalog).mockResolvedValueOnce(page('gen-1', [candidate('available')]))
+    renderPickerAs(role)
+    expect(await screen.findByText('catalog-provider / available')).toBeVisible()
+    const refresh = screen.queryByRole('button', { name: '刷新' })
+    if (role === 'ADMIN') expect(refresh).toBeVisible()
+    else expect(refresh).not.toBeInTheDocument()
   })
 
   it('drops a late older-generation response after a newer query wins', async () => {
@@ -209,7 +227,7 @@ describe('ModelCatalogPicker request fencing', () => {
       nextCursor: 'cursor-unfiltered',
     })
 
-    render(<ModelCatalogPicker onApply={vi.fn()} />)
+    renderPickerAs('ADMIN')
     expect(await screen.findByText('catalog-provider / m1')).toBeInTheDocument()
 
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'alpha' } })
@@ -258,7 +276,7 @@ describe('ModelCatalogPicker request fencing', () => {
       .mockReturnValueOnce(searchPage.promise)
     vi.mocked(agentService.refreshModelCatalog).mockReturnValue(refreshResponse.promise)
 
-    render(<ModelCatalogPicker onApply={vi.fn()} />)
+    renderPickerAs('ADMIN')
     expect(await screen.findByText('catalog-provider / base')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))

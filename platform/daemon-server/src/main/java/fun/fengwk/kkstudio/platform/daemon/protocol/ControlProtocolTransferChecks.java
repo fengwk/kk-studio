@@ -52,11 +52,6 @@ final class ControlProtocolTransferChecks {
             envelope, Envelope.PayloadCase.RESOURCE_UPLOAD_COMMIT, "RESOURCE_UPLOAD_COMMIT");
         validateUploadCommit(envelope.getResourceUploadCommit());
       }
-      case TEMPORARY_RESOURCE_POLICY -> {
-        requirePayload(
-            envelope, Envelope.PayloadCase.TEMPORARY_RESOURCE_POLICY, "TEMPORARY_RESOURCE_POLICY");
-        validatePolicy(envelope.getTemporaryResourcePolicy());
-      }
     }
   }
 
@@ -231,16 +226,5 @@ final class ControlProtocolTransferChecks {
   static void validateUploadCommit(ResourceUploadCommit commit) {
     requireUuid(commit.hasTransferId(), commit.getTransferId(), "uploadCommit.transferId");
     requireUuid(commit.hasUploadId(), commit.getUploadId(), "uploadCommit.uploadId");
-  }
-
-  static void validatePolicy(TemporaryResourcePolicy policy) {
-    requirePositive(
-        policy.hasTemporaryResourceTtlSeconds(),
-        policy.getTemporaryResourceTtlSeconds(),
-        "temporaryResourcePolicy.temporaryResourceTtlSeconds");
-    requirePositive(
-        policy.hasTemporaryResourceCleanupIntervalSeconds(),
-        policy.getTemporaryResourceCleanupIntervalSeconds(),
-        "temporaryResourcePolicy.temporaryResourceCleanupIntervalSeconds");
   }
 }

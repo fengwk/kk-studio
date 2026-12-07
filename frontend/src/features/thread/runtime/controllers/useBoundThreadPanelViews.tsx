@@ -7,14 +7,9 @@ import {
 } from '@/features/thread/runtime/thread-panel'
 import { useModelRequestDebug, useHistoricalRequestPreview } from '@/features/thread/runtime/queries/useModelRequestDebug'
 import type { DebugInspectorSelection } from '@/features/thread/runtime/thread-panel/ThreadDebugInspector'
-import type { ThreadPaneLabels } from '@/features/thread/runtime/panes/ThreadPane'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
-import type { TurnUsage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
-import type {
-  EnvironmentSummaryDTO,
-  HarnessModelRequestDebugRequestDTO,
-} from '@/shared/api/generated/contracts'
+import type { HarnessModelRequestDebugRequestDTO } from '@/shared/api/generated/contracts'
 
 /**
  * Bound Thread 只读视图需要的投影字段；生产 root/readOnly 都传入完整 {@link ThreadProjection}
@@ -25,7 +20,7 @@ export type BoundThreadPanelController = Pick<
   'bodyRef' | 'events' | 'sessionId' | 'thread' | 'activeAssistantOutput' | 'models'
 >
 
-/** Bound Thread 共用的 Conversation/Debug 视图和 Footer 投影（只读视图状态）。 */
+/** Bound Thread 共用的 Conversation/Debug 只读视图状态。 */
 export function useBoundThreadPanelViews(threadId: string, controller: BoundThreadPanelController) {
   const { t } = useI18n()
   const viewKey = threadId
@@ -178,40 +173,5 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
     selectDebugInspector,
     selectedRecord,
     mainView,
-  }
-}
-
-/** Footer 只展示已经生效的 snapshot facts，不能把 pane-local draft 混进来。 */
-export function useBoundThreadPanelLabels(
-  environments: ReadonlyArray<Pick<EnvironmentSummaryDTO, 'id' | 'name' | 'ready'>>,
-  controller: {
-    runtimeLabels: {
-      environmentName: string | null
-      contextWindow: number | undefined
-    }
-    branchUsage: TurnUsage | null
-  },
-): ThreadPaneLabels {
-  const environmentName = controller.runtimeLabels.environmentName
-  const boundEnvironment = environmentName
-    ? environments.find((e) => e.name === environmentName)
-    : undefined
-  const environmentReady =
-    environmentName == null
-      ? undefined
-      : boundEnvironment != null
-        ? boundEnvironment.ready
-        : false
-  const environment = environmentName
-    ? {
-        environmentId: boundEnvironment?.id ?? environmentName,
-        environmentName,
-      }
-    : null
-  return {
-    environment,
-    environmentReady,
-    branchUsage: controller.branchUsage,
-    contextWindow: controller.runtimeLabels.contextWindow,
   }
 }

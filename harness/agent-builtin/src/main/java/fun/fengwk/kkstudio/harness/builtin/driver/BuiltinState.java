@@ -33,16 +33,14 @@ final class BuiltinState implements LockedDriverState {
   }
 
   /** 只读投影本 Thread 当前 open turn 的 generation；没有 open turn 或没有 generation 时为无状态。 */
-  static LockedDriverState read(
-      BuiltinStore.PrivateModels models, ThreadState thread, EntryCurrentState state) {
+  static LockedDriverState read(BuiltinStore models, ThreadState thread, EntryCurrentState state) {
     return find(models, thread, state)
         .<LockedDriverState>map(model -> project(model, state))
         .orElse(NoDriverState.INSTANCE);
   }
 
   /** 锁定本 Thread 当前 open turn 的 generation；行消失即为所有权竞争失败，显式抛错。 */
-  static LockedDriverState lock(
-      BuiltinStore.PrivateModels models, ThreadState thread, EntryCurrentState state) {
+  static LockedDriverState lock(BuiltinStore models, ThreadState thread, EntryCurrentState state) {
     Optional<ModelInvocation> found = find(models, thread, state);
     if (found.isEmpty()) {
       return NoDriverState.INSTANCE;
@@ -61,7 +59,7 @@ final class BuiltinState implements LockedDriverState {
   }
 
   private static Optional<ModelInvocation> find(
-      BuiltinStore.PrivateModels models, ThreadState thread, EntryCurrentState state) {
+      BuiltinStore models, ThreadState thread, EntryCurrentState state) {
     Optional<Entry> openTurn = state.openTurnStart();
     if (openTurn.isEmpty()) {
       return Optional.empty();

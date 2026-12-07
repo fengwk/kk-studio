@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
@@ -429,19 +428,11 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       CountDownLatch matched,
       CountDownLatch release,
       boolean failInsteadOfBlock) {
-    ThreadLocal<BuiltinStore.Transaction> active = new ThreadLocal<>();
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
-              if (method.getDeclaringClass() == BuiltinStore.class
-                  && method.getName().equals("in")) {
-                if (active.get() == null || active.get() != args[0]) {
-                  throw new IllegalArgumentException("transaction is not owned by this test store");
-                }
-                return active.get();
-              }
               if (!method.getName().equals("transaction")) {
                 return invokeUnwrapped(method, delegate, args);
               }
@@ -451,34 +442,22 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
               return delegate.transaction(
                   tx -> {
                     AtomicBoolean paused = new AtomicBoolean(false);
-                    BuiltinStore.Transaction wrapped =
-                        (BuiltinStore.Transaction)
-                            wrap(
-                                ((BuiltinStore) delegate).in(tx),
-                                (call, next) -> {
-                                  // Runtime owns driver-storage lookup, not the Builtin view.
-                                  if ("driverStorage".equals(call.operation())) {
-                                    return tx.driverStorage(
-                                        (String) call.argument(0), (Class<?>) call.argument(1));
-                                  }
-                                  Object result = next.invoke();
-                                  if ("joins.update".equals(call.operation())
-                                      && paused.compareAndSet(false, true)) {
-                                    matched.countDown();
-                                    if (failInsteadOfBlock) {
-                                      throw new RuntimeException(
-                                          "simulated crash after join match, before parent enqueue");
-                                    }
-                                    awaitRelease(release);
-                                  }
-                                  return result;
-                                });
-                    active.set(wrapped);
-                    try {
-                      return callback.apply(wrapped);
-                    } finally {
-                      active.remove();
-                    }
+                    return callback.apply(
+                        wrap(
+                            tx,
+                            (call, next) -> {
+                              Object result = next.invoke();
+                              if ("joins.update".equals(call.operation())
+                                  && paused.compareAndSet(false, true)) {
+                                matched.countDown();
+                                if (failInsteadOfBlock) {
+                                  throw new RuntimeException(
+                                      "simulated crash after join match, before parent enqueue");
+                                }
+                                awaitRelease(release);
+                              }
+                              return result;
+                            }));
                   });
             });
   }

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -25,10 +24,8 @@ func TestRuntimeReplaysUnacknowledgedExitAfterReconnect(t *testing.T) {
 
 	options := RuntimeOptions{
 		EnvironmentID: "env", InvocationJournalPath: path,
-		Connections: fixedConnectionFactory{connection: newTestConnection()},
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
+		Connections:       fixedConnectionFactory{connection: newTestConnection()},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	}
 	runtime, err := NewRuntime(options)
 	if err != nil {

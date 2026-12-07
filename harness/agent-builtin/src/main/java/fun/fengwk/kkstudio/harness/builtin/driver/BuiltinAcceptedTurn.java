@@ -80,7 +80,7 @@ final class BuiltinAcceptedTurn implements TurnResolution.Accepted {
     UUID invocationId = commit.nextId();
     Instant now = commit.now();
     commit
-        .privateStorage(BuiltinStore.PrivateModels.class)
+        .privateStorage(BuiltinStore.class)
         .insertModelInvocation(
             new ModelInvocation(
                 invocationId,

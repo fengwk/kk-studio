@@ -1,70 +1,103 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApplicationEventConnectionState } from '@/shared/app-events'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
-import { queryKeys } from '@/shared/lib/query-keys'
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
-import { environmentService } from '@/features/environment/environment-service'
-import { environmentDisplayStatus } from '@/features/environment/environment-utils'
+import { chatSpaceKeys } from '@/features/chat-space/queries'
+import { listChatSpaceEnvironments } from '@/features/chat-space/chat-space-api'
 import { useEnvironmentStatusRecheck } from '@/features/environment/useEnvironmentStatusRecheck'
-import { IdeWorkspaceContext, type VsCodeTarget } from './ide-workspace-context'
-import { initializeIdeSession, type IdeSessionStorage } from './ide-session-state'
-import { useIdeBrowserSession } from './ide-browser-session'
+import { IdeBrowserContext, IdeWorkspaceContext, type VsCodeTarget } from './ide-workspace-context'
+import { loadIdeSession } from './ide-session-state'
 import { useIdeClaimReconciliation } from './useIdeClaimReconciliation'
 import { isBoundToConnection } from './ide-view-state'
 import { openIdeAttachment } from './environment-ide-service'
 
-export function IdeWorkspaceProvider({ children, userId, storage }: PropsWithChildren<{ userId: string; storage?: IdeSessionStorage }>) {
+type WorkspaceProps = PropsWithChildren<{ userId: string; chatSpaceId: string; verifyingAccess?: boolean }>
+
+export function IdeWorkspaceProvider(props: WorkspaceProps) {
+  const browser = useContext(IdeBrowserContext)
+  if (browser == null) throw new Error('IdeBrowserSessionProvider is required')
+  if (browser.session.status === 'initializing') return null
+  return <SpaceIdeWorkspace {...props} browser={browser} />
+}
+
+function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = false, browser }: WorkspaceProps & {
+  browser: NonNullable<React.ContextType<typeof IdeBrowserContext>>
+}) {
+  const { session, storage, observeLifecycle } = browser
+  const [initial] = useState(() => {
+    const saved = loadIdeSession(userId, storage)
+    return {
+      ...saved,
+      recoveryError: browser.initial.recoveryError || saved.recoveryError,
+      recoveryByView: saved.browserSessionId === session.browserSessionId
+        ? Object.fromEntries(Object.entries(saved.recoveryByView).filter(([, view]) => view.chatSpaceId === chatSpaceId))
+        : {},
+    }
+  })
   const queryClient = useQueryClient()
   const connectionState = useApplicationEventConnectionState()
-  const [initial] = useState(() => initializeIdeSession(userId, storage))
-  const [storageUnavailable, setStorageUnavailable] = useState(!initial.sessionSaved && !initial.recoveryError)
-  const lifecycle = useRef<{
-    clone: () => void; restore: () => void; suspend: () => void; reconcileEnvironments: (available: Set<string>) => void
+  const [storageUnavailable, setStorageUnavailable] = useState(false)
+  const [newTargets] = useState(() => new WeakMap<VsCodeTarget, { directory?: string }>())
+  const callbacks = useRef<{
+    reconcileEnvironments: (available: Set<string>) => void
+    suspend: () => void
+    restore: () => void
   } | null>(null)
-  const query = useQuery({
-    queryKey: queryKeys.environments.summaries,
-    queryFn: environmentService.listEnvironmentSummaries,
-  })
+  const queryKey = useMemo(() => [...chatSpaceKeys.space(chatSpaceId), 'environments'], [chatSpaceId])
+  const query = useQuery({ queryKey, queryFn: ({ signal }) => listChatSpaceEnvironments(chatSpaceId, signal) })
   const invalidate = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.environments.summaries })
-  }, [queryClient])
+    void queryClient.invalidateQueries({ queryKey })
+  }, [queryClient, queryKey])
   useResourceSync({ kind: 'environments' }, { sync: invalidate, syncOn: (name) => name === 'changed' })
+  useResourceSync({ kind: 'chat-space', id: chatSpaceId }, { sync: invalidate, syncOn: (name) => name === 'changed' })
   const environments = useMemo(() => [...(query.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [query.data])
   useEnvironmentStatusRecheck(environments, invalidate)
   const environmentMap = useMemo(() => new Map(environments.map((environment) => [environment.id, environment])), [environments])
   const currentEnvironments = useRef(environmentMap)
-  useEffect(() => { currentEnvironments.current = environmentMap }, [environmentMap])
+  useLayoutEffect(() => { currentEnvironments.current = verifyingAccess ? new Map() : environmentMap }, [environmentMap, verifyingAccess])
   const getEnvironmentMap = useCallback(() => currentEnvironments.current, [])
-  const session = useIdeBrowserSession({
-    userId, initial, storage,
-    onClone: () => lifecycle.current?.clone(),
-    onRestore: () => lifecycle.current?.restore(),
-    onSuspend: () => lifecycle.current?.suspend(),
-  })
   const claim = useIdeClaimReconciliation({
-    userId, storage, initial, session, getEnvironmentMap, onStorageStatusChange: setStorageUnavailable,
+    userId, chatSpaceId, storage, initial, session, getEnvironmentMap, onStorageStatusChange: setStorageUnavailable,
   })
-  useEffect(() => {
-    lifecycle.current = {
-      clone: claim.resetForClone, restore: claim.restoreUsage, suspend: claim.withdrawUsage,
-      reconcileEnvironments: claim.reconcileEnvironments,
+  useLayoutEffect(() => {
+    callbacks.current = {
+      restore: claim.restoreUsage, suspend: claim.withdrawUsage, reconcileEnvironments: claim.reconcileEnvironments,
     }
   })
+  useLayoutEffect(() => {
+    callbacks.current?.restore()
+    const stop = observeLifecycle({
+      restore: () => callbacks.current?.restore(),
+      suspend: () => callbacks.current?.suspend(),
+    })
+    return () => {
+      stop()
+      callbacks.current?.suspend()
+    }
+  }, [observeLifecycle])
   useEffect(() => {
-    if (query.isSuccess) lifecycle.current?.reconcileEnvironments(new Set(environmentMap.keys()))
-  }, [query.isSuccess, query.dataUpdatedAt, environmentMap])
+    if (!verifyingAccess && query.isSuccess) callbacks.current?.reconcileEnvironments(new Set(environmentMap.keys()))
+  }, [query.isSuccess, query.dataUpdatedAt, environmentMap, verifyingAccess])
 
-  function resolveTarget(environmentId: string): VsCodeTarget | null {
+  function resolveTarget(environmentId: string, directory?: string): VsCodeTarget | null {
     const environment = currentEnvironments.current.get(environmentId)
-    if (initial.recoveryError || environment == null || environmentDisplayStatus(environment) !== 'READY') return null
-    return { kind: 'vscode', environmentId, viewId: createUuid() }
+    if (initial.recoveryError || !environment?.ready) return null
+    const target: VsCodeTarget = { kind: 'vscode', environmentId, viewId: createUuid() }
+    newTargets.set(target, { directory })
+    return target
+  }
+
+  function ensureTarget(target: VsCodeTarget): void {
+    const newView = newTargets.get(target)
+    newTargets.delete(target)
+    claim.ensureView(target.environmentId, target.viewId, newView)
   }
 
   function attachmentView(environmentId: string) {
     const environment = currentEnvironments.current.get(environmentId)
     const identity = claim.identity
-    if (initial.recoveryError || identity == null || environment == null || environmentDisplayStatus(environment) !== 'READY') return undefined
+    if (initial.recoveryError || identity == null || !environment?.ready) return undefined
     return Object.values(claim.viewsRef.current).find((view) => (
       view.environmentId === environmentId && !view.closeInFlight && view.bindingEpoch != null
       && view.daemonInstanceId != null && isBoundToConnection(view, identity.eventNodeId, identity.connectionId)
@@ -85,7 +118,7 @@ export function IdeWorkspaceProvider({ children, userId, storage }: PropsWithChi
 
   return (
     <IdeWorkspaceContext.Provider value={{
-      ...claim, environments, resolveTarget, openAttachment, canOpenAttachment: (id) => attachmentView(id) != null,
+      ...claim, environments, resolveTarget, ensureTarget, openAttachment, canOpenAttachment: (id) => attachmentView(id) != null,
       connectionState, sessionStatus: session.status, recoveryError: initial.recoveryError,
       storageUnavailable: storageUnavailable || (!session.sessionSaved && !initial.recoveryError),
     }}>

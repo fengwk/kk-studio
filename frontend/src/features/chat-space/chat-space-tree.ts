@@ -25,15 +25,22 @@ export function adaptChatSpaceTree(tree: ChatSpaceTreeDTO, sessionLabel: string)
       if (item.canvasId != null) return [{
         id: item.canvasId, itemId: item.id, kind: 'canvas', name: item.canvasTitle ?? '', parentId, level, children: [],
       }]
-      if (item.harnessSessionId != null) return [{
-        id: item.harnessSessionId, itemId: item.id, kind: 'session', name: item.sessionTitle || item.cwd || sessionLabel, parentId, level, children: [],
-      }]
+      if (item.harnessSessionId != null) {
+        const sessionId = item.harnessSessionId
+        const name = item.sessionTitle || item.cwd || sessionLabel
+        return [{
+          id: sessionId, itemId: item.id, kind: 'session', name, parentId, level,
+          children: (item.branches ?? []).map(branch => ({
+            id: branch.id, kind: 'thread', name: branch.title || name, parentId: sessionId, level: level + 1, children: [],
+          })),
+        }]
+      }
       return []
     })
     const folders = (groups.get(parentId) ?? []).map((group): TreeRow => ({
       id: group.id, kind: 'folder', name: group.name, parentId, level, children: rows(group.id, level + 1),
     }))
-    return [...content, ...folders]
+    return [...folders, ...content]
   }
 
   return rows(null, 1)

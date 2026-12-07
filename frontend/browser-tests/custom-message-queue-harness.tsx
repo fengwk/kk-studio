@@ -141,7 +141,7 @@ export function CustomMessageQueueHarness() {
     title: 'worker-subagent',
     timeline,
     events: [],
-    runtimeLabels: { environmentName: null, contextWindow: undefined },
+    contextWindow: undefined,
     branchUsage: null,
     working: true,
     entries,
@@ -198,7 +198,7 @@ export function CustomMessageQueueHarness() {
         <ThreadView
           threadId={HARNESS_CHILD_THREAD_ID}
           projection={projection}
-          environments={[]}
+          environment={null}
           onParent={() => {}}
         />
       </div>

@@ -316,11 +316,11 @@ class HarnessRuntimeSnapshotTest {
     assertEquals(full.entrySlice().entries().size(), fallback.entrySlice().entries().size());
   }
 
-  private static BuiltinStore.PrivateModels withoutModelLock(BuiltinStore.PrivateModels models) {
-    return (BuiltinStore.PrivateModels)
+  private static BuiltinStore withoutModelLock(BuiltinStore models) {
+    return (BuiltinStore)
         Proxy.newProxyInstance(
-            BuiltinStore.PrivateModels.class.getClassLoader(),
-            new Class<?>[] {BuiltinStore.PrivateModels.class},
+            BuiltinStore.class.getClassLoader(),
+            new Class<?>[] {BuiltinStore.class},
             (proxy, method, args) -> {
               if (method.getName().equals("lockModelInvocation")) {
                 return Optional.empty();
@@ -338,7 +338,7 @@ class HarnessRuntimeSnapshotTest {
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
               if (method.getName().equals("transaction")) {
                 @SuppressWarnings("unchecked")
@@ -351,7 +351,7 @@ class HarnessRuntimeSnapshotTest {
                               tx,
                               (call, next) -> {
                                 if (call.operation().equals("driverStorage")) {
-                                  var models = (BuiltinStore.PrivateModels) next.invoke();
+                                  var models = (BuiltinStore) next.invoke();
                                   return withoutModelLock(models);
                                 }
                                 return next.invoke();

@@ -116,7 +116,7 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
       Integer isolation = TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
       if (!Objects.equals(isolation, TransactionDefinition.ISOLATION_REPEATABLE_READ)
           && !Objects.equals(isolation, TransactionDefinition.ISOLATION_SERIALIZABLE)) {
-        throw new IllegalStateException("execution facts require a repeatable read transaction");
+        throw new IllegalStateException("read snapshot requires a repeatable read transaction");
       }
     }
     return execute(snapshots, callback);

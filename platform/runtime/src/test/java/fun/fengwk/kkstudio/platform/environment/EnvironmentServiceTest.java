@@ -31,12 +31,14 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -729,6 +731,29 @@ class EnvironmentServiceTest {
     verify(repo, never()).updateById(any(), anyLong());
   }
 
+  /** 意图：保存阶段拒绝协议不可下发的并发上限，且不持久化无效配置。 */
+  @Test
+  void createRejectsLocalAgentConcurrencyAboveProtocolLimitBeforePersistence() {
+    EnvironmentRepository repository = mock(EnvironmentRepository.class);
+    EnvironmentService service =
+        new EnvironmentService(
+            repository,
+            mock(EnvironmentRegistry.class),
+            mock(SystemSettingsSnapshot.class),
+            CLOCK,
+            mock(StudioNoiseKeys.class));
+    DaemonConfigDTO config = daemonConfig();
+    DaemonLocalAgentConfiguration localAgent = new DaemonLocalAgentConfiguration();
+    localAgent.setMaxConcurrentSessions(129);
+    config.setLocalAgent(localAgent);
+    EnvironmentCreateDTO request = new EnvironmentCreateDTO();
+    request.setName("new-environment");
+    request.setDaemonConfig(config);
+
+    assertThrows(DomainException.class, () -> service.create(OWNER_ID, request));
+    verify(repository, never()).create(any());
+  }
+
   /** 意图：CRUD 与配置同步共用的静态校验覆盖全部拒绝分支。 */
   @Test
   void staticValidatorsRejectEveryInvalidShape() {
@@ -840,6 +865,8 @@ class EnvironmentServiceTest {
     assertFalse(card.isReady());
     assertNull(card.getStatusExpiresAt(), "失效连接没有未来的状态截止时间");
     assertTrue(card.getCapabilities().isEmpty(), "过期连接的能力不得再当作可用");
+    assertEquals(
+        EnvironmentSummaryStatus.offline(), service.summaryStatus(EnvironmentId.of(ENV_ID)));
   }
 
   /** 测试意图：statusExpiresAt 是租约与心跳窗口两个上界中更早者；未过期的 CONNECTING 同样给出截止时间。 */
@@ -861,6 +888,9 @@ class EnvironmentServiceTest {
     EnvironmentDTO heartbeatBound = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(EnvironmentStatus.READY, heartbeatBound.getStatus());
     assertEquals(NOW.plusSeconds(60), heartbeatBound.getStatusExpiresAt());
+    assertEquals(
+        new EnvironmentSummaryStatus(EnvironmentStatus.READY, true, NOW.plusSeconds(60)),
+        service.summaryStatus(EnvironmentId.of(ENV_ID)));
 
     // 租约先到：截止时间取 leaseUntil。
     when(registry.find(EnvironmentId.of(ENV_ID)))
@@ -876,6 +906,9 @@ class EnvironmentServiceTest {
     EnvironmentDTO connecting = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(EnvironmentStatus.CONNECTING, connecting.getStatus());
     assertEquals(NOW.plusSeconds(30), connecting.getStatusExpiresAt());
+    assertEquals(
+        new EnvironmentSummaryStatus(EnvironmentStatus.CONNECTING, false, NOW.plusSeconds(30)),
+        service.summaryStatus(EnvironmentId.of(ENV_ID)));
   }
 
   private static String h(String token) {

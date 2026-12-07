@@ -141,7 +141,7 @@ public class HarnessRuntimeConfiguration {
   /** Builtin debug 专属只读查询；公共快照不暴露 ModelRequestSpec。 */
   @Bean
   public BuiltinRequestQuery builtinRequestQuery(PostgresqlBuiltinHarnessStore store) {
-    return new BuiltinRequestQuery(store, store);
+    return new BuiltinRequestQuery(store);
   }
 
   /** Plugin 资源端口需要 Session Blob 引用与存储装配，由组合根创建；媒体传输构造前先安装统一代理。 */

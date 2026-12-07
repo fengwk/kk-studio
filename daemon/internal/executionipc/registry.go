@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -36,6 +38,7 @@ func (op Operation) valid() bool {
 type Identity struct {
 	ExecutionID string
 	TurnID      string
+	CWD         string
 }
 
 type grant struct {
@@ -59,6 +62,9 @@ func (r *Registry) Issue(identity Identity, operations ...Operation) (string, er
 func (r *Registry) issue(parent context.Context, identity Identity, operations ...Operation) (string, error) {
 	if identity.ExecutionID == "" || identity.TurnID == "" {
 		return "", errors.New("executionId and turnId are required")
+	}
+	if identity.CWD == "" || !filepath.IsAbs(identity.CWD) || strings.IndexByte(identity.CWD, 0) >= 0 {
+		return "", errors.New("cwd must be an absolute path without NUL")
 	}
 	allowed := make(map[Operation]struct{}, len(operations))
 	for _, op := range operations {

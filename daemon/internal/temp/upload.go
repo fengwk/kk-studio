@@ -64,8 +64,8 @@ func verifyStaged(file io.ReaderAt, size int64, digest string) error {
 }
 
 // ReserveUpload returns either a staged writer or its existing publication.
-// Closing a failed write releases the operation; a published operation is never
-// reusable, even after clean-up or restart.
+// Closing a failed write releases the operation. A published operation is not
+// reusable until its deletion tombstone is retired.
 func (m *Manager) ReserveUpload(cwd, name string, upload Upload) (*Writer, *Receipt, error) {
 	if !upload.valid() || !validName(name) || len(name) > 240 || strings.TrimSpace(name) == "" {
 		return nil, nil, ErrUploadInput

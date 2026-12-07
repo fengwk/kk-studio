@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -101,7 +102,11 @@ func decodeAgentContextArguments(wire json.RawMessage) (cwd, globalRule string, 
 }
 
 func (r *agentContextReader) read(ctx context.Context, cwd, globalRule string, names []string) (agentContextResult, error) {
-	result := agentContextResult{[]agentSkill{}, []agentRule{}, []string{}}
+	result := agentContextResult{
+		Skills:            []agentSkill{},
+		Rules:             []agentRule{},
+		MissingSkillNames: []string{},
+	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -196,7 +201,8 @@ func (r *agentContextReader) scanSkills(ctx context.Context, owner *os.Root) (ma
 		if entry.Type()&os.ModeSymlink != 0 {
 			info, err := root.Stat(entry.Name())
 			if err != nil {
-				return nil, fmt.Errorf("resolve skill entry %q: %w", filepath.Join(rootPath, entry.Name()), err)
+				logSkillDiagnostic(ctx, "resolve", filepath.Join(rootPath, entry.Name()), err)
+				continue
 			}
 			isDir = info.IsDir()
 		}
@@ -207,25 +213,32 @@ func (r *agentContextReader) scanSkills(ctx context.Context, owner *os.Root) (ma
 		path := filepath.Join(rootPath, relativeFile)
 		data, present, err := readAgentFile(root, relativeFile, maxAgentSkillBytes, true)
 		if err != nil {
-			return nil, fmt.Errorf("read skill file %q: %w", path, err)
+			logSkillDiagnostic(ctx, "read", path, err)
+			continue
 		}
 		if !present {
+			continue
+		}
+		skill, err := r.skillMetadata(data)
+		if err != nil {
+			logSkillDiagnostic(ctx, "parse", path, err)
+			continue
+		}
+		if _, duplicate := skills[skill.Name]; duplicate {
+			logSkillDiagnostic(ctx, "duplicate", path, fmt.Errorf("duplicate skill name %q in skill root %q", skill.Name, rootPath))
 			continue
 		}
 		if len(skills) == maxAgentSkills {
 			return nil, fmt.Errorf("skill root %q exceeds %d skills", rootPath, maxAgentSkills)
 		}
-		skill, err := r.skillMetadata(data)
-		if err != nil {
-			return nil, fmt.Errorf("parse skill file %q: %w", path, err)
-		}
-		if _, duplicate := skills[skill.Name]; duplicate {
-			return nil, fmt.Errorf("duplicate skill name %q in skill root %q", skill.Name, rootPath)
-		}
 		skill.Path = path
 		skills[skill.Name] = skill
 	}
 	return skills, nil
+}
+
+func logSkillDiagnostic(ctx context.Context, operation, path string, err error) {
+	slog.WarnContext(ctx, "agent skill entry ignored", "operation", operation, "path", path, "error", err)
 }
 
 // An absent directory contributes no skills; a dangling or escaping link is an error.

@@ -232,6 +232,7 @@ class ClientWebSocketHandlerTest {
             mock(RelayRouter.class),
             null,
             threadTreePublisher,
+            Runnable::run,
             Runnable::run);
     recorder = new SentRecorder(capacity, maxBytes);
     sender = recorder.sender;
@@ -253,7 +254,8 @@ class ClientWebSocketHandlerTest {
             sentRecorder.maxBytes,
             TEST_SEND_TIMEOUT_MILLIS,
             TEST_HEARTBEAT_INTERVAL_MILLIS),
-        sentRecorder.sender);
+        sentRecorder.sender,
+        () -> sentRecorder.loginRequired = true);
   }
 
   private void handleMessage(Object ignoredSession, String payload) {
@@ -264,15 +266,15 @@ class ClientWebSocketHandlerTest {
     return payload;
   }
 
+  // An expired LoginSession closes the carrier without waiting for an events terminal frame.
   @Test
-  void periodicAuthenticationEndsRevokedEventsStreamWithoutClientTraffic() throws Exception {
+  void periodicAuthenticationClosesCarrierWithoutClientTraffic() throws Exception {
     connection = openEvents();
     when(accounts.authenticate("test-session")).thenReturn(Optional.empty());
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
     handler.heartbeatTick();
-    assertTrue(recorder.sent.getFirst().contains("NOT_AUTHENTICATED"));
-    assertEquals(4001, recorder.closeCode);
-    assertEquals("NOT_AUTHENTICATED", recorder.closeReason);
+    assertTrue(recorder.loginRequired);
+    assertTrue(recorder.sent.isEmpty());
   }
 
   /**
@@ -751,7 +753,7 @@ class ClientWebSocketHandlerTest {
   }
 
   @Test
-  void refreshWithRevokedSessionFailsStreamWithoutRequestingSnapshot() throws Exception {
+  void refreshWithRevokedSessionClosesCarrierWithoutRequestingSnapshot() throws Exception {
     AutoCloseable release = mock(AutoCloseable.class);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, release));
     hub = spy(hub);
@@ -767,11 +769,8 @@ class ClientWebSocketHandlerTest {
 
     verify(hub, never()).requestThreadSnapshot(any());
     verify(release).close();
-    assertEquals(
-        "{\"type\":\"error\",\"code\":\"NOT_AUTHENTICATED\",\"message\":\"Login required\"}",
-        recorder.sent.getLast());
-    assertEquals(4001, recorder.closeCode);
-    assertEquals("NOT_AUTHENTICATED", recorder.closeReason);
+    assertTrue(recorder.loginRequired);
+    assertTrue(recorder.sent.getLast().contains("subscribed"));
   }
 
   @Test
@@ -1395,8 +1394,7 @@ class ClientWebSocketHandlerTest {
     private String connectedFrame;
     private String failureFrame;
     private String terminalFrame;
-    private int closeCode;
-    private String closeReason;
+    private boolean loginRequired;
     private boolean deferAdmissions;
     private boolean accepting = true;
 
@@ -1412,8 +1410,6 @@ class ClientWebSocketHandlerTest {
       doAnswer(
               invocation -> {
                 terminalFrame = invocation.getArgument(0);
-                closeCode = invocation.getArgument(1);
-                closeReason = invocation.getArgument(2);
                 failureFrame = terminalFrame;
                 accepting = false;
                 discardQueued();

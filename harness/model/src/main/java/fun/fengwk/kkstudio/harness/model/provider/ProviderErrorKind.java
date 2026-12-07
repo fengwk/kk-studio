@@ -5,6 +5,9 @@ public enum ProviderErrorKind {
   /** 可重试的瞬态网络错误或服务过载。 */
   TRANSIENT,
 
+  /** 系统代理与固定目标直连策略冲突；需要修改配置，不能自动重试。 */
+  OUTBOUND_PROXY_CONFLICT,
+
   /** 请求 token 总量超出模型上下文窗口；回合以 ASSISTANT_ERROR(CONTEXT_LIMIT) 关闭并触发 OVERFLOW 压缩。 */
   CONTEXT_LIMIT,
 

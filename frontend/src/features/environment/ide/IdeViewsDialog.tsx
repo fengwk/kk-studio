@@ -333,6 +333,9 @@ export function IdeViewsDialog({
                         </div>
                       )}
 
+                      {localView?.status === 'waiting-release' && (
+                        <p className="ide-views-item__notice" role="status">{t('ai.ide.waitingRelease')}</p>
+                      )}
                       {ownership === 'current-tab'
                         && localView?.status === 'error'
                         && localView.errorMessage && (
@@ -340,9 +343,7 @@ export function IdeViewsDialog({
                           <span>
                             {localView.errorMessage === 'IDE_CLOSING'
                               ? t('ai.ide.cleanupPending')
-                              : localView.errorMessage === 'VIEW_IN_USE'
-                                ? t('ai.ide.viewInUse')
-                                : localView.errorMessage === 'CHAT_SPACE_ACCESS_REVOKED'
+                              : localView.errorMessage === 'CHAT_SPACE_ACCESS_REVOKED'
                                   ? t('ai.ide.chatSpaceAccessRevoked')
                                   : localView.errorMessage}
                           </span>

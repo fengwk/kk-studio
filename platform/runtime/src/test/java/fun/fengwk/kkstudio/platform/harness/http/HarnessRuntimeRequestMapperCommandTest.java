@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.executionSelection;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.id;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.idText;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -11,7 +10,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 
@@ -25,7 +26,7 @@ class HarnessRuntimeRequestMapperCommandTest {
         new HarnessTurnSubmissionDTO(
             idText(3),
             idText(4),
-            executionSelection(),
+            new HarnessModelOverrideDTO.BuiltinDTO("gpt-5", "default"),
             null,
             List.of(new HarnessUserMessageContentDTO.TextDTO("start")));
 
@@ -36,6 +37,9 @@ class HarnessRuntimeRequestMapperCommandTest {
     assertEquals(id(3), mapped.expectedHeadEntryId());
     assertEquals(id(4), mapped.agentId());
     assertNull(mapped.turnId());
+    assertEquals(
+        new ExecutionSelection("builtin", "{\"modelName\":\"gpt-5\",\"variant\":\"default\"}"),
+        mapped.modelOverride());
     assertEquals(
         "start",
         assertInstanceOf(TextMessageContent.class, mapped.message().contents().getFirst()).text());
@@ -58,6 +62,53 @@ class HarnessRuntimeRequestMapperCommandTest {
     assertNull(mapped.agentId());
     assertNull(mapped.modelOverride());
     assertEquals(id(2), mapped.key());
+  }
+
+  /** Old open settings parsing had no Local request contract; the union keeps this partial. */
+  @Test
+  void mapsLocalOverrideFieldsWithoutAddingDefaults() {
+    HarnessTurnSubmissionDTO request =
+        new HarnessTurnSubmissionDTO(
+            idText(3),
+            idText(4),
+            new HarnessModelOverrideDTO.LocalDTO(null, "high"),
+            null,
+            List.of(new HarnessUserMessageContentDTO.TextDTO("start")));
+
+    var mapped = HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), request);
+
+    assertEquals(new ExecutionSelection("local", "{\"effort\":\"high\"}"), mapped.modelOverride());
+  }
+
+  @Test
+  void rejectsBlankOrEmptyOverrideAndRejectsOverridesOnAppend() {
+    for (HarnessModelOverrideDTO.LocalDTO override :
+        List.of(
+            new HarnessModelOverrideDTO.LocalDTO(null, null),
+            new HarnessModelOverrideDTO.LocalDTO(" ", null),
+            new HarnessModelOverrideDTO.LocalDTO(null, "\t"))) {
+      HarnessTurnSubmissionDTO invalid =
+          new HarnessTurnSubmissionDTO(
+              idText(3),
+              idText(4),
+              override,
+              null,
+              List.of(new HarnessUserMessageContentDTO.TextDTO("start")));
+      assertThrows(
+          DomainException.class,
+          () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), invalid));
+    }
+
+    HarnessTurnSubmissionDTO append =
+        new HarnessTurnSubmissionDTO(
+            null,
+            null,
+            new HarnessModelOverrideDTO.LocalDTO("model", null),
+            idText(5),
+            List.of(new HarnessUserMessageContentDTO.TextDTO("append")));
+    assertThrows(
+        DomainException.class,
+        () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), append));
   }
 
   @Test

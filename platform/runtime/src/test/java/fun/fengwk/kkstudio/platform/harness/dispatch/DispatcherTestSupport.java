@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.history.BuiltinHistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
@@ -377,7 +376,7 @@ final class DispatcherTestSupport {
   /**
    * 可编程阻塞 store：armed 后阻塞所有事务（except arming 线程）直到 release，用于确定性地把 drain 线程钉在 claim / return 事务边界上。
    */
-  static final class BlockingStore implements HarnessStore, BuiltinStore {
+  static final class BlockingStore implements HarnessStore {
 
     private final HarnessStore delegate;
     private final AtomicBoolean armed = new AtomicBoolean();
@@ -387,11 +386,6 @@ final class DispatcherTestSupport {
 
     BlockingStore(HarnessStore delegate) {
       this.delegate = delegate;
-    }
-
-    @Override
-    public BuiltinStore.Transaction in(HarnessStore.Transaction tx) {
-      return ((BuiltinStore) delegate).in(tx);
     }
 
     @Override
