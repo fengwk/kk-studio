@@ -129,7 +129,7 @@ flowchart TD
 | [common](../common/pom.xml) | 领域错误、严格 JSON、URI、`ResourceRef`、`ResultContent`、`InputSchema`、`WorkState`；`NotificationBus` 接口 | 新增 `NotificationBus` 接口 |
 | mux/（新） | `MuxChannel`、`MuxStream`、`MuxTransport` 接口与帧编解码、流控、`NoiseTransport`、跨语言 golden 夹具 | 新增；Go 与 TypeScript 各有一份同协议实现 |
 | [work](../work/pom.xml) | 独占 `durable_work` 队列读写、租约和有界调度；claim 仅保留必需的只读环境路由关联 | 唤醒改为通过 `NotificationBus` 发布 |
-| [schema](../schema/pom.xml) | 唯一 V1 基线（设计目标 48 张表）、seed、契约探针 | 重写 |
+| [schema](../schema/pom.xml) | 唯一 V1 基线（设计目标 49 张表）、seed、契约探针 | 重写 |
 | [harness/environment](../harness/environment/pom.xml) | `EnvironmentId`、宿主能力目录、`EnvironmentCapabilityTransport` | 新增 `agent.context` 能力（§6.2） |
 | [harness/model](../harness/model/pom.xml) | 四种模型协议、SSE、用量与定价 | 不变 |
 | [harness/runtime](../harness/runtime/pom.xml) | 内核状态机、命令与查询、Driver 注册、Work 处理器 | 见 §6.1 |
@@ -573,12 +573,12 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 
 ## 9. Schema
 
-### 9.1 目标表清单（48 张）
+### 9.1 目标表清单（49 张）
 
 | 区域 | 表 | 归属模块 |
 | --- | --- | --- |
 | 1 存储（4） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup` | platform/storage |
-| 2 平台内核（16） | `studio_user`、`login_session`、`environment`、`environment_connection`、`cluster_node`、`system_setting`、`harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`session_blob_ref` | platform（account、environment、cluster、settings、harness、storage） |
+| 2 平台内核（17） | `studio_user`、`login_session`、`environment`、`environment_connection`、`cluster_node`、`system_setting`、`harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`session_blob_ref`、`session_temp_archive` | platform（account、environment、cluster、settings、harness、storage） |
 | 调度（1） | `durable_work` | work |
 | 3 个人目录与插件（9） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | platform（catalog、pluginhost） |
 | 4 Driver 私有（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | platform/harness（builtin、local） |
@@ -590,10 +590,10 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 | --- | --- |
 | 删除（4） | 平台 Skill 及其 Git 来源、平台 MCP 服务及其工具表 |
 | 重写替换（6 → 6） | `workspace` → `chat_space`；`workspace_member` → `chat_space_member`；`workspace_folder` → `chat_space_group`；`workspace_resource` → `chat_space_item`；`workspace_schedule` → `chat_space_schedule`；`workspace_schedule_run` → `chat_space_schedule_run` |
-| 新增（6） | `chat_space_environment`、`chat_space_agent`、`model_group_member`、`agent_subagent`、`local_thread_binding`、`local_turn_execution` |
+| 新增（7） | `chat_space_environment`、`chat_space_agent`、`model_group_member`、`agent_subagent`、`local_thread_binding`、`local_turn_execution`、`session_temp_archive` |
 | 沿用表名 | 其余表按 §9.3 与相应运行契约调整；`harness_entry` 使用新载荷编码 |
 
-`46 − 4 + 6 = 48` 是设计目标，六张替换不改变数量。以空 PostgreSQL 上的 DDL、seed 和约束探针为准，不以表数当作 V1 验收。
+`46 − 4 + 7 = 49` 是设计目标，六张替换不改变数量。以空 PostgreSQL 上的 DDL、seed 和约束探针为准，不以表数当作 V1 验收。
 
 ### 9.3 关键约束
 

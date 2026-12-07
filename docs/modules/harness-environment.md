@@ -255,7 +255,7 @@ WebSocket /ws/daemon?environmentId=<UUID>
   核心 -> leaseStore.tryAcquire                          # 校验 token、当前代次和租约并原子登记
 Studio -> AUTH_ACK(routeGeneration)
 Daemon -> OPEN(control) -> DaemonSession
-  核心 -> SETTINGS(resourceBudgets)
+  核心 -> SETTINGS                                  # 空载荷，绑定连接的 Environment
   核心 -> ENVIRONMENT_CONFIG(当前完整卡片配置)
 Daemon -> READY(daemonVersion, hostInfo, runtimeStatus)    # 应用成功后才发送
   -> leaseStore.markReady                                # 围栏失效即协议错误
