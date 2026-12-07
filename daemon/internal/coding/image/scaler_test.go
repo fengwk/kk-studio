@@ -98,7 +98,7 @@ func TestTierBoxesAndNoUpscale(t *testing.T) {
 	}
 }
 
-func TestScaleContextAppliesOutputLimitOnlyToResizedImage(t *testing.T) {
+func TestScaleContextAppliesOutputLimitToScaledAndOriginalOutput(t *testing.T) {
 	var source bytes.Buffer
 	if err := png.Encode(&source, patternImage(2000, 1000, false)); err != nil {
 		t.Fatal(err)
@@ -108,13 +108,17 @@ func TestScaleContextAppliesOutputLimitOnlyToResizedImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = ScaleContext(context.Background(), "image/png", source.Bytes(), P720, 1)
-	wantError := fmt.Sprintf("resized image exceeds 1 bytes (%d bytes)", len(wantResized.Bytes))
+	wantError := fmt.Sprintf("image output exceeds output size limit of 1 bytes (%d bytes)", len(wantResized.Bytes))
 	if err == nil || err.Error() != wantError {
 		t.Fatalf("oversized resized image error=%v want=%q", err, wantError)
 	}
 	original, err := ScaleContext(context.Background(), "image/png", source.Bytes(), Original, 1)
+	if err == nil || !strings.Contains(err.Error(), "output size limit") {
+		t.Fatalf("ORIGINAL exceeding its output budget was not rejected: result=%#v err=%v", original, err)
+	}
+	original, err = ScaleContext(context.Background(), "image/png", source.Bytes(), Original, int64(source.Len()))
 	if err != nil || original.Resized || !bytes.Equal(original.Bytes, source.Bytes()) {
-		t.Fatalf("ORIGINAL must pass through without resize or byte limit: result=%#v err=%v", original, err)
+		t.Fatalf("ORIGINAL within its output budget must pass through byte-for-byte: result=%#v err=%v", original, err)
 	}
 }
 

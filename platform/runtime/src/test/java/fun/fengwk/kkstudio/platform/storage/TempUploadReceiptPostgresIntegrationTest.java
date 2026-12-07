@@ -131,18 +131,26 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
 
   @Test
   void newSessionUsesTheCreationHashAndConsumptionRollsBackWithSend() {
+    // Consumption records the actual Session without changing the original publication facts.
     Binding target = new Binding(owner, space, null, CREATE_HASH, env, CWD);
-    UUID id = service.register(publication(target));
+    Registration input = publication(target);
+    UUID id = service.register(input);
     assertReason(
         "TEMP_RECEIPT_BINDING_MISMATCH", id, new Binding(owner, space, null, SHA256, env, CWD));
-    assertThrows(IllegalTransactionStateException.class, () -> service.consume(id, target));
+    assertThrows(
+        IllegalTransactionStateException.class, () -> service.consume(id, target, session));
     tx.executeWithoutResult(
         status -> {
-          assertEquals(id, service.consume(id, target).managedEntryId());
+          assertEquals(id, service.consume(id, target, session).managedEntryId());
           status.setRollbackOnly();
         });
-    assertFalse(receipts.find(id).orElseThrow().consumed());
+    assertNull(receipts.find(id).orElseThrow().consumedBySessionId());
+    assertNull(
+        jdbc.queryForObject(
+            "select harness_session_id from storage_upload where id = ?", UUID.class, id));
     assertEquals(id, consume(id, target).managedEntryId());
+    assertEquals(session, receipts.find(id).orElseThrow().consumedBySessionId());
+    assertEquals(id, service.register(input));
     assertReason("TEMP_RECEIPT_CONSUMED", id, target);
   }
 
@@ -152,7 +160,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
     UUID id = service.register(publication(target));
     String rivalReason =
         whileWinnerUncommitted(
-            () -> assertEquals(id, service.consume(id, target).managedEntryId()),
+            () -> assertEquals(id, service.consume(id, target, session).managedEntryId()),
             () -> assertThrows(DomainException.class, () -> consume(id, target)).reason());
     assertEquals("TEMP_RECEIPT_CONSUMED", rivalReason);
     assertTrue(receipts.find(id).orElseThrow().consumed());
@@ -246,7 +254,8 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   }
 
   private Reference consume(UUID id, Binding target) {
-    return tx.execute(status -> service.consume(id, target));
+    UUID destination = target.harnessSessionId() == null ? session : target.harnessSessionId();
+    return tx.execute(status -> service.consume(id, target, destination));
   }
 
   private void expire(UUID id) {

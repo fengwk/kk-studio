@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Ready;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Recover;
-import fun.fengwk.kkstudio.platform.daemon.protocol.TemporaryResourcePolicy;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
@@ -78,8 +77,6 @@ final class DaemonConnectionSession implements DaemonSession {
   private String daemonVersion;
   private DaemonOperatingSystem daemonOperatingSystem;
   private final DaemonRuntimeStatusMerger runtimeStatus = new DaemonRuntimeStatusMerger();
-  private long temporaryResourceTtlSeconds;
-  private long temporaryResourceCleanupIntervalSeconds;
   private long lastSentVersion = -1L;
 
   DaemonConnectionSession(
@@ -213,31 +210,6 @@ final class DaemonConnectionSession implements DaemonSession {
       return offerResult(envelope) == DaemonOfferResult.ACCEPTED;
     } catch (RuntimeException error) {
       return false;
-    }
-  }
-
-  void initializeSettings(EnvironmentServerSettings initial) {
-    this.temporaryResourceTtlSeconds = initial.temporaryResourceTtlSeconds();
-    this.temporaryResourceCleanupIntervalSeconds =
-        initial.temporaryResourceCleanupIntervalSeconds();
-  }
-
-  /** 已连接 Daemon 收到系统设置变更后重发当前 SETTINGS。 */
-  boolean refreshSettings() {
-    EnvironmentServerSettings current = settings();
-    Envelope envelope =
-        Envelope.newBuilder()
-            .setMessageType(MessageType.SETTINGS)
-            .setEnvironmentId(environmentId.value().toString())
-            .setSettings(EnvironmentDaemonServer.settingsMessage(current))
-            .build();
-    synchronized (stateLock) {
-      if (!offer(envelope)) {
-        return false;
-      }
-      temporaryResourceTtlSeconds = current.temporaryResourceTtlSeconds();
-      temporaryResourceCleanupIntervalSeconds = current.temporaryResourceCleanupIntervalSeconds();
-      return true;
     }
   }
 
@@ -606,7 +578,6 @@ final class DaemonConnectionSession implements DaemonSession {
     boolean statusChanged = applyRuntimeStatus(snapshot);
     boolean currentlyReady = isReady();
     if (currentlyReady) {
-      reconcileTemporaryResourcePolicy();
       DaemonConnectionIdentity identity = identity();
       Long ideLeaseRound =
           envelope.getHeartbeat().hasIdeLeaseRound()
@@ -858,30 +829,6 @@ final class DaemonConnectionSession implements DaemonSession {
     // 快照先可读，再发布；围栏失效或发布失败均交给会话的 fail-closed 路径处理。
     if (!leaseStore.runtimeStatusChanged(environmentId, leaseToken)) {
       throw new ControlProtocolException("route fence lost for environment " + environmentId);
-    }
-  }
-
-  private void reconcileTemporaryResourcePolicy() {
-    EnvironmentServerSettings current = settings();
-    long ttlSeconds = current.temporaryResourceTtlSeconds();
-    long cleanupIntervalSeconds = current.temporaryResourceCleanupIntervalSeconds();
-    if (temporaryResourceTtlSeconds == ttlSeconds
-        && temporaryResourceCleanupIntervalSeconds == cleanupIntervalSeconds) {
-      return;
-    }
-    Envelope policyEnvelope =
-        Envelope.newBuilder()
-            .setMessageType(MessageType.TEMPORARY_RESOURCE_POLICY)
-            .setEnvironmentId(environmentId.value().toString())
-            .setTemporaryResourcePolicy(
-                TemporaryResourcePolicy.newBuilder()
-                    .setTemporaryResourceTtlSeconds(ttlSeconds)
-                    .setTemporaryResourceCleanupIntervalSeconds(cleanupIntervalSeconds)
-                    .build())
-            .build();
-    if (offer(policyEnvelope)) {
-      temporaryResourceTtlSeconds = ttlSeconds;
-      temporaryResourceCleanupIntervalSeconds = cleanupIntervalSeconds;
     }
   }
 

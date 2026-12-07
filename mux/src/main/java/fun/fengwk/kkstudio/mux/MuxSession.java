@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.IntPredicate;
 import java.util.function.LongSupplier;
 
 /**
@@ -51,6 +52,7 @@ public final class MuxSession implements AutoCloseable {
   private record Outbound(Frame frame, MuxStream opening) {}
 
   private final ArrayDeque<Outbound> control = new ArrayDeque<>();
+  private final Map<Integer, Frame> pendingCredits = new HashMap<>();
   private final LinkedHashSet<MuxStream> pendingData = new LinkedHashSet<>();
   private final ArrayDeque<MuxStream> incoming = new ArrayDeque<>();
   private final Map<Integer, MuxStream> streams = new HashMap<>();
@@ -71,6 +73,7 @@ public final class MuxSession implements AutoCloseable {
   private byte[] authAck;
   private boolean sentGoAway;
   private MuxException peerGoAway;
+  private long peerCutoff;
   private boolean authSent;
   private boolean authAckWriting;
   private IOException terminal;
@@ -368,10 +371,10 @@ public final class MuxSession implements AutoCloseable {
       if (stream.localFin) {
         throw new MuxException(STREAM_CLOSED, "Local send direction closed");
       }
-      int count =
-          Math.min(Math.min(stream.sendWindow, sendWindow), Math.min(length, Frame.MAX_DATA));
-      if (stream.pending == null && count > 0) {
-        stream.pending = Arrays.copyOfRange(bytes, offset, offset + count);
+      if (stream.pending == null) {
+        // Keep one bounded chunk per stream; only the writer spends window credit.
+        int count = Math.min(length, Frame.MAX_DATA);
+        stream.pending = ByteBuffer.wrap(Arrays.copyOfRange(bytes, offset, offset + count));
         pendingData.add(stream);
         notifyAll();
         return count;
@@ -531,25 +534,8 @@ public final class MuxSession implements AutoCloseable {
       return null;
     } else if (phase == Phase.READY && pingDue(now)) {
       frame = Frame.control(PING, 0, ByteBuffer.allocate(8).putLong(now).array());
-    } else if (phase == Phase.READY) {
-      MuxStream selected = null;
-      for (MuxStream stream : pendingData) {
-        if (stream.pending.length <= sendWindow
-            && (selected == null || stream.priority < selected.priority)) {
-          selected = stream;
-        }
-      }
-      if (selected != null) {
-        pendingData.remove(selected);
-        frame = new Frame(DATA, 0, selected.priority, selected.id, selected.pending);
-        int size = selected.pending.length;
-        selected.pending = null;
-        sendWindow -= size;
-        selected.sendWindow -= size;
-        if (selected.localFin) {
-          enqueue(Frame.control(FIN, selected.id, EMPTY));
-        }
-      }
+    } else if (phase == Phase.READY && sendWindow > 0) {
+      frame = nextData();
     }
     if (frame != null) {
       notifyAll();
@@ -557,7 +543,40 @@ public final class MuxSession implements AutoCloseable {
     return frame;
   }
 
+  private Frame nextData() throws IOException {
+    MuxStream selected = null;
+    for (MuxStream stream : pendingData) {
+      if (stream.sendWindow > 0 && (selected == null || stream.priority < selected.priority)) {
+        selected = stream;
+      }
+    }
+    if (selected == null) {
+      return null;
+    }
+    pendingData.remove(selected);
+    ByteBuffer pending = selected.pending;
+    int size = Math.min(pending.remaining(), Math.min(sendWindow, selected.sendWindow));
+    int offset = pending.position();
+    byte[] payload =
+        size == pending.capacity()
+            ? pending.array()
+            : Arrays.copyOfRange(pending.array(), offset, offset + size);
+    pending.position(offset + size);
+    sendWindow -= size;
+    selected.sendWindow -= size;
+    if (pending.hasRemaining()) {
+      pendingData.add(selected); // Rotate behind other ready streams at this priority.
+    } else {
+      selected.pending = null;
+      if (selected.localFin) {
+        enqueue(Frame.control(FIN, selected.id, EMPTY));
+      }
+    }
+    return new Frame(DATA, 0, selected.priority, selected.id, payload);
+  }
+
   private void returnReceiveCredit(Frame update) {
+    pendingCredits.remove(update.streamId());
     int count = update.intAt(0);
     if (update.streamId() == 0) {
       receiveWindow += count;
@@ -570,10 +589,12 @@ public final class MuxSession implements AutoCloseable {
   }
 
   private void receive(Frame frame, byte[] peerKey) throws IOException {
+    if (frame.type() == GOAWAY) {
+      receiveGoAway(frame);
+      return;
+    }
     if (phase != Phase.READY) {
-      if (frame.type() == GOAWAY) {
-        shutdown(new MuxException(frame.intAt(4), frame.reason(8)));
-      } else if (frame.type() == AUTH && !initiator && authRequest == null) {
+      if (frame.type() == AUTH && !initiator && authRequest == null) {
         authRequest = new AuthRequest(peerKey, frame.body());
         notifyAll();
       } else if (frame.type() == AUTH_ACK && initiator && authSent) {
@@ -592,21 +613,28 @@ public final class MuxSession implements AutoCloseable {
           enqueue(new Frame(PING, 1, 0, 0, frame.body()));
         }
       }
-      case GOAWAY -> receiveGoAway(frame);
       case OPEN -> receiveOpen(frame);
       default -> receiveStreamFrame(frame);
     }
   }
 
-  private void receiveGoAway(Frame frame) {
-    peerGoAway = new MuxException(frame.intAt(4), frame.reason(8));
-    long cutoff = Integer.toUnsignedLong(frame.intAt(0));
+  private void receiveGoAway(Frame frame) throws MuxException {
+    int id = frame.intAt(0);
+    long cutoff = Integer.toUnsignedLong(id);
+    if ((id != 0 && (!localId(id) || cutoff >= nextLocal))
+        || (peerGoAway != null && cutoff > peerCutoff)) {
+      throw Frame.protocol("Invalid GOAWAY cutoff");
+    }
+    MuxException error = new MuxException(frame.intAt(4), frame.reason(8));
+    if (phase != Phase.READY) {
+      shutdown(error);
+      return;
+    }
+    peerGoAway = error;
+    peerCutoff = cutoff;
     discardUnsentOpens(new MuxException(REFUSED_STREAM, "Connection draining"));
-    control.removeIf(
-        queued -> {
-          int id = queued.frame().streamId();
-          return id != 0 && localId(id) && Integer.toUnsignedLong(id) > cutoff;
-        });
+    removeQueuedControls(
+        streamId -> localId(streamId) && Integer.toUnsignedLong(streamId) > cutoff);
     for (MuxStream stream : streams.values().toArray(MuxStream[]::new)) {
       if (stream.local && stream.id() > cutoff) {
         retire(stream, new MuxException(REFUSED_STREAM, "Above peer GOAWAY cutoff"));
@@ -707,7 +735,22 @@ public final class MuxSession implements AutoCloseable {
 
   private void removeQueuedStreamControls(int id) {
     // A retired stream cannot send a queued ACK or FIN, or need further stream credit.
-    control.removeIf(queued -> queued.opening() == null && queued.frame().streamId() == id);
+    removeQueuedControls(streamId -> streamId == id);
+  }
+
+  private void removeQueuedControls(IntPredicate matchesStream) {
+    control.removeIf(
+        queued -> {
+          Frame frame = queued.frame();
+          int id = frame.streamId();
+          if (queued.opening() != null || id == 0 || !matchesStream.test(id)) {
+            return false;
+          }
+          if (frame.type() == WINDOW_UPDATE) {
+            pendingCredits.remove(id);
+          }
+          return true;
+        });
   }
 
   private void discardUnsentOpens(IOException failure) {
@@ -723,6 +766,7 @@ public final class MuxSession implements AutoCloseable {
 
   private void finishIfDone(MuxStream stream) {
     if (stream.finSent && stream.remoteFin) {
+      removeQueuedStreamControls(stream.id);
       retire(stream, null);
     }
   }
@@ -756,7 +800,15 @@ public final class MuxSession implements AutoCloseable {
   }
 
   private void credit(int id, int amount) throws IOException {
-    enqueue(Frame.control(WINDOW_UPDATE, id, ByteBuffer.allocate(4).putInt(amount).array()));
+    Frame update = pendingCredits.get(id);
+    if (update == null) {
+      update = Frame.control(WINDOW_UPDATE, id, ByteBuffer.allocate(4).putInt(amount).array());
+      enqueue(update);
+      pendingCredits.put(id, update);
+    } else {
+      // Queued frames are owned by the monitor until the writer dequeues them.
+      ByteBuffer.wrap(update.body()).putInt(update.intAt(0) + amount);
+    }
   }
 
   private void enqueue(Frame frame) throws IOException {
@@ -893,6 +945,7 @@ public final class MuxSession implements AutoCloseable {
       drainStart = clock.getAsLong();
       discardUnsentOpens(failure);
       control.clear();
+      pendingCredits.clear();
       control.add(new Outbound(goAwayFrame(failure.code(), failure.getMessage()), null));
       notifyAll();
     }
@@ -913,6 +966,7 @@ public final class MuxSession implements AutoCloseable {
     pendingData.clear();
     discardUnsentOpens(closed);
     control.clear();
+    pendingCredits.clear();
     authRequest = null;
     if (timer != null) {
       timer.interrupt();

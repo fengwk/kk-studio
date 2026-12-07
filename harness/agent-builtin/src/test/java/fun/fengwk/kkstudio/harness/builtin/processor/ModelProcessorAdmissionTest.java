@@ -40,7 +40,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.StreamCheckpoint;
@@ -766,7 +765,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
         (HarnessStore)
             Proxy.newProxyInstance(
                 HarnessStore.class.getClassLoader(),
-                new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+                new Class<?>[] {HarnessStore.class},
                 (proxy, method, args) -> {
                   Object result = invokeUnchecked(fixture.store, method, args);
                   if ("transaction".equals(method.getName())

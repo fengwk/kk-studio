@@ -3,39 +3,31 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelAttemptFailure;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupMemberExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupProgress;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
+import fun.fengwk.kkstudio.harness.runtime.DriverWorkCommits;
 import fun.fengwk.kkstudio.harness.runtime.retry.InvocationRetryDecision;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorExceptions;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * 模型组失败的唯一推进事务：成员内普通重试、立即降级、普通重试耗尽后的冻结与成员推进、全部成员耗尽的最终失败都在同一事务中确认。
- *
- * <p>事务与单模型终态提交使用相同的锁序（本 Thread 行 -&gt; ModelInvocation -&gt; claimed Work）；仅在终态分支先 request THREAD
- * Work 再锁定 MODEL Work，维持全局 THREAD -&gt; MODEL 锁序。任何围栏失败都不写任何部分状态。
- */
+/** 模型组失败的推进事务：目录守卫先于 Thread、私有 invocation 与 Work 锁，冷却与失败审计一起提交。 */
 @Slf4j
 final class ModelGroupFailureCommitter {
-
-  private final HarnessStore store;
-  private final BuiltinStore builtinStore;
+  private final DriverWorkCommits commits;
   private final ModelProcessorConfig config;
   private final ClaimedWork claim;
   private final UUID threadId;
@@ -46,8 +38,7 @@ final class ModelGroupFailureCommitter {
   private final ModelStreamPublisher stream;
 
   ModelGroupFailureCommitter(
-      HarnessStore store,
-      BuiltinStore builtinStore,
+      DriverWorkCommits commits,
       ModelProcessorConfig config,
       ClaimedWork claim,
       UUID threadId,
@@ -56,30 +47,24 @@ final class ModelGroupFailureCommitter {
       String providerName,
       boolean groupInvocation,
       ModelStreamPublisher stream) {
-    this.store = Objects.requireNonNull(store, "store");
-    this.builtinStore = Objects.requireNonNull(builtinStore, "builtinStore");
-    this.config = Objects.requireNonNull(config, "config");
-    this.claim = Objects.requireNonNull(claim, "claim");
-    this.threadId = Objects.requireNonNull(threadId, "threadId");
-    this.invocationId = Objects.requireNonNull(invocationId, "invocationId");
+    this.commits = Objects.requireNonNull(commits);
+    this.config = Objects.requireNonNull(config);
+    this.claim = Objects.requireNonNull(claim);
+    this.threadId = Objects.requireNonNull(threadId);
+    this.invocationId = Objects.requireNonNull(invocationId);
     this.attempt = attempt;
-    this.providerName = Objects.requireNonNull(providerName, "providerName");
+    this.providerName = Objects.requireNonNull(providerName);
     this.groupInvocation = groupInvocation;
-    this.stream = Objects.requireNonNull(stream, "stream");
+    this.stream = Objects.requireNonNull(stream);
   }
 
-  /**
-   * 提交一次模型组失败推进。
-   *
-   * <p>返回 {@code null} 表示当前 invocation 不是模型组（冻结请求没有 groupExecution），或失败属于取消、上下文溢出等专用终止，
-   * 调用方继续单模型路径；返回 LOST 表示所有权/状态围栏失败或事务无法提交。非组调用不开启事务、不加锁。
-   */
+  /** 非组调用或专用终止交给通用终态路径；围栏或持久化失败返回 LOST。 */
   ModelTerminalCommitter.Applied commit(ModelInvocationError error) {
     if (!groupInvocation) {
       return null;
     }
     try {
-      return store.transaction(core -> commitLocked(builtinStore.in(core), error));
+      return commits.transaction(claim, tx -> commitFailure(tx, error));
     } catch (ClaimLostSignal ignored) {
       return ModelTerminalCommitter.Applied.LOST;
     } catch (RuntimeException failure) {
@@ -91,47 +76,57 @@ final class ModelGroupFailureCommitter {
     }
   }
 
-  private ModelTerminalCommitter.Applied commitLocked(
-      BuiltinStore.Transaction tx, ModelInvocationError error) {
-    Instant now = tx.now();
-    ThreadState thread = tx.threads().lock(threadId).orElse(null);
-    if (thread == null) {
+  private ModelTerminalCommitter.Applied commitFailure(
+      DriverWorkCommits.Commit tx, ModelInvocationError error) {
+    BuiltinStore models = tx.privateStorage(BuiltinStore.class);
+    // Unlocked discovery only; the current attempt and coordinates are fenced under Harness locks.
+    ModelInvocation peek = models.findModelInvocation(invocationId).orElse(null);
+    if (peek == null || !isCurrentRunningAttempt(peek)) {
       return ModelTerminalCommitter.Applied.LOST;
     }
-    ModelInvocation model = tx.lockModelInvocation(invocationId).orElse(null);
-    if (model == null || !isCurrentRunningAttempt(model)) {
-      return ModelTerminalCommitter.Applied.LOST;
-    }
-    ModelGroupExecution group = model.requestSpec().groupExecution();
+    ModelGroupExecution group = peek.requestSpec().groupExecution();
     if (group == null) {
       return null;
     }
-    ModelGroupProgress progress = requireValidProgress(model, group);
+    ModelGroupProgress progress = requireValidProgress(peek, group);
+    ModelGroupCooldowns.Guard cooldown = lockCooldown(tx, group, progress, error);
+    if (tx.lockThread(threadId).isEmpty()) {
+      return ModelTerminalCommitter.Applied.LOST;
+    }
+    ModelInvocation model = models.lockModelInvocation(invocationId).orElse(null);
+    if (model == null
+        || !isCurrentRunningAttempt(model)
+        || !group.equals(model.requestSpec().groupExecution())
+        || !progress.equals(model.groupProgress())) {
+      return ModelTerminalCommitter.Applied.LOST;
+    }
+    Instant now = tx.now();
     boolean retryable = ModelFailureRetry.isRetryable(error, config, providerName);
-    InvocationRetryPolicy retryPolicy = config.retryPolicyProvider().get();
-    InvocationRetryDecision retryDecision =
+    InvocationRetryPolicy policy = config.retryPolicyProvider().get();
+    InvocationRetryDecision decision =
         InvocationRetryDecision.decide(
-            retryPolicy, retryable, Math.addExact(progress.memberAttempts(), 1));
-    return switch (ModelGroupFailureDecider.decide(
-        error, group, retryable, retryDecision.retry())) {
+            policy, retryable, Math.addExact(progress.memberAttempts(), 1));
+    return switch (ModelGroupFailureDecider.decide(error, group, retryable, decision.retry())) {
       case DEDICATED_TERMINAL -> null;
       case RETRY_CURRENT -> retryCurrent(
           tx,
-          thread,
+          models,
           model,
           progress,
-          ModelFailureRetry.delay(error, retryDecision.delay(), retryPolicy.maxDelay()),
+          ModelFailureRetry.delay(error, decision.delay(), policy.maxDelay()),
           error,
           now);
-      case ADVANCE -> advance(tx, thread, model, group, progress, error, now);
+      case ADVANCE -> advance(tx, models, model, group, progress, error, now, cooldown);
     };
   }
 
   private boolean isCurrentRunningAttempt(ModelInvocation model) {
-    return model.status() == ModelInvocationStatus.RUNNING && model.attempt() == attempt;
+    return threadId.equals(model.threadId())
+        && model.status() == ModelInvocationStatus.RUNNING
+        && model.attempt() == attempt;
   }
 
-  private ModelGroupProgress requireValidProgress(
+  private static ModelGroupProgress requireValidProgress(
       ModelInvocation model, ModelGroupExecution group) {
     ModelGroupProgress progress = model.groupProgress();
     if (progress == null
@@ -142,78 +137,72 @@ final class ModelGroupFailureCommitter {
     return progress;
   }
 
-  /** 成员内普通重试：记录审计并推进成员尝试预算，Work 按同一 delay 重排。 */
+  private static ModelGroupCooldowns.Guard lockCooldown(
+      DriverWorkCommits.Commit tx,
+      ModelGroupExecution group,
+      ModelGroupProgress progress,
+      ModelInvocationError error) {
+    if (group.cooldownSeconds() <= 0
+        || error.kind() == ProviderErrorKind.CANCELLED
+        || error.kind() == ProviderErrorKind.CONTEXT_LIMIT) {
+      return null;
+    }
+    ModelGroupMemberExecution member = group.members().get(progress.memberIndex());
+    return tx.privateStorage(ModelGroupCooldowns.class)
+        .lock(
+            group.groupName(),
+            group.groupVersion(),
+            member.model().modelName(),
+            member.variant().id())
+        .orElse(null);
+  }
+
   private ModelTerminalCommitter.Applied retryCurrent(
-      BuiltinStore.Transaction tx,
-      ThreadState thread,
+      DriverWorkCommits.Commit tx,
+      BuiltinStore models,
       ModelInvocation model,
       ModelGroupProgress progress,
       Duration delay,
       ModelInvocationError error,
       Instant now) {
-    if (tx.work().lockClaimed(claim).isEmpty()) {
+    if (!tx.lockClaim()) {
       return ModelTerminalCommitter.Applied.LOST;
     }
     ModelAttemptFailure failure =
         ModelAttemptFailures.fromStream(
             attempt, stream.snapshot(), model, error, now, now.plus(delay));
-    tx.updateModelInvocation(
+    models.updateModelInvocation(
         model.retryReady(failure, now).withGroupProgress(progress.retryCurrent(), now));
-    tx.threads().update(thread.touchVersion(now));
-    tx.work().reschedule(claim, delay);
+    tx.touchThread();
+    tx.reschedule(delay);
     return ModelTerminalCommitter.Applied.RETRY;
   }
 
-  /**
-   * 冻结当前成员并降级到下一成员；全部成员耗尽时以失败终态收敛。
-   *
-   * <p>终态先请求 THREAD Work 再锁 MODEL Work；降级立即重新调度同一逻辑 invocation。
-   */
   private ModelTerminalCommitter.Applied advance(
-      BuiltinStore.Transaction tx,
-      ThreadState thread,
+      DriverWorkCommits.Commit tx,
+      BuiltinStore models,
       ModelInvocation model,
       ModelGroupExecution group,
       ModelGroupProgress progress,
       ModelInvocationError error,
-      Instant now) {
+      Instant now,
+      ModelGroupCooldowns.Guard cooldown) {
     boolean exhausted = progress.memberIndex() + 1 >= group.members().size();
-    if (exhausted) {
-      tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));
+    tx.lockClaimForCompletion(exhausted);
+    if (cooldown != null) {
+      cooldown.freeze(now.plusSeconds(group.cooldownSeconds()));
     }
-    if (tx.work().lockClaimed(claim).isEmpty()) {
-      // 已写 THREAD wake 后丢失 MODEL claim：抛错回滚，避免提交无主唤醒。
-      throw new ClaimLostSignal();
-    }
-    freezeCurrentMember(tx, group, progress, now);
     ModelAttemptFailure failure =
         ModelAttemptFailures.fromStream(attempt, stream.snapshot(), model, error, now, now);
     if (exhausted) {
-      tx.updateModelInvocation(model.failAfterAttempt(error, failure, now));
-      tx.threads().update(thread.touchVersion(now));
-      tx.work().complete(claim);
+      models.updateModelInvocation(model.failAfterAttempt(error, failure, now));
+      tx.touchThread();
+      tx.complete();
       return ModelTerminalCommitter.Applied.TERMINAL;
     }
-    tx.updateModelInvocation(model.advanceGroupReady(failure, progress.nextMember(), now));
-    tx.threads().update(thread.touchVersion(now));
-    tx.work().reschedule(claim, Duration.ZERO);
+    models.updateModelInvocation(model.advanceGroupReady(failure, progress.nextMember(), now));
+    tx.touchThread();
+    tx.reschedule(Duration.ZERO);
     return ModelTerminalCommitter.Applied.RETRY;
-  }
-
-  private void freezeCurrentMember(
-      BuiltinStore.Transaction tx,
-      ModelGroupExecution group,
-      ModelGroupProgress progress,
-      Instant now) {
-    if (group.cooldownSeconds() <= 0) {
-      return;
-    }
-    ModelGroupMemberExecution member = group.members().get(progress.memberIndex());
-    tx.freezeModelGroupMember(
-        group.groupName(),
-        group.groupVersion(),
-        member.model().modelName(),
-        member.variant().id(),
-        now.plusSeconds(group.cooldownSeconds()));
   }
 }

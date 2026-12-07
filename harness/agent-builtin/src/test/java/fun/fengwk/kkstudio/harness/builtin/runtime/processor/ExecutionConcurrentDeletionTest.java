@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelExecution;
@@ -439,7 +438,7 @@ class ExecutionConcurrentDeletionTest {
    * 在本 Thread 行锁获取点提交并发深删除：第一次 {@code lockThread} 即视为删除事务已先提交，返回空；其后的线程读取一律返回空。 这验证单 Thread 状态提交仅凭
    * own Thread 行锁即可与 delete 线性化。夹具保留其它记录，额外验证迟到本地确认不会因 Thread 缺失而伪造退出事实。
    */
-  private static final class DeletionBeforeThreadLockStore implements HarnessStore, BuiltinStore {
+  private static final class DeletionBeforeThreadLockStore implements HarnessStore {
 
     private final InMemoryBuiltinHarnessStore delegate;
     private final UUID deletedThreadId;
@@ -450,11 +449,6 @@ class ExecutionConcurrentDeletionTest {
     DeletionBeforeThreadLockStore(InMemoryBuiltinHarnessStore delegate, UUID deletedThreadId) {
       this.delegate = delegate;
       this.deletedThreadId = deletedThreadId;
-    }
-
-    @Override
-    public BuiltinStore.Transaction in(HarnessStore.Transaction tx) {
-      return delegate.in(tx);
     }
 
     /** 下一次锁定本 Thread 前提交删除；模拟删除先于单实体回写线性化。 */

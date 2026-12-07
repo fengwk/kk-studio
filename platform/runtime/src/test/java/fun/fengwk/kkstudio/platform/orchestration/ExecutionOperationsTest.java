@@ -23,6 +23,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Qualification;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
@@ -55,6 +58,7 @@ class ExecutionOperationsTest {
   private final AgentAccessQuery agents = mock(AgentAccessQuery.class);
   private final ChatSpaceDirectoryInputs directory = mock(ChatSpaceDirectoryInputs.class);
   private final ChatSpaceRelations spaces = mock(ChatSpaceRelations.class);
+  private final EnvironmentService environmentService = mock(EnvironmentService.class);
   private final ObjectMapper json = new ObjectMapper();
   private HarnessExecutionLookup lookup;
   private ExecutionOperations operations;
@@ -65,7 +69,8 @@ class ExecutionOperationsTest {
     lookup = new HarnessExecutionLookup(runtimes, access, agents);
     operations =
         new ExecutionOperations(
-            lookup, List.of(new ExecutionEnvironmentList(directory, spaces, json)));
+            lookup,
+            List.of(new ExecutionEnvironmentList(directory, spaces, environmentService, json)));
     when(runtime.findActiveExecution(EXECUTION)).thenReturn(Optional.of(activeExecution()));
     when(access.visiblePlacement(ACTOR, ItemKind.SESSION, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)));
@@ -94,6 +99,14 @@ class ExecutionOperationsTest {
             EnvironmentId.parse(ENVIRONMENT.toString()),
             call(UUID.randomUUID(), ENVIRONMENT.toString(), "env.list"));
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongTurn.getErrorCode());
+
+    ExecutionCall wrongCwd =
+        request.toBuilder()
+            .setExecution(request.getExecution().toBuilder().setCwd("/another/project"))
+            .build();
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), wrongCwd).getErrorCode());
   }
 
   @Test
@@ -197,7 +210,8 @@ class ExecutionOperationsTest {
   }
 
   @Test
-  void environmentListIncludesOnlyOwnedOrSharedCandidatesAndRetainsOnlineState() throws Exception {
+  void environmentListIncludesOnlyOwnedOrSharedCandidatesAndUsesServiceReadiness()
+      throws Exception {
     UUID owned = UUID.randomUUID();
     UUID shared = UUID.randomUUID();
     UUID privateToOther = UUID.randomUUID();
@@ -206,11 +220,15 @@ class ExecutionOperationsTest {
     when(directory.environmentCandidates())
         .thenReturn(
             List.of(
-                new ChatSpaceDirectoryInputs.Environment(owned, "owned", ACTOR, false),
-                new ChatSpaceDirectoryInputs.Environment(shared, "shared", sharedOwner, true),
+                new ChatSpaceDirectoryInputs.Environment(owned, "owned", ACTOR),
+                new ChatSpaceDirectoryInputs.Environment(shared, "shared", sharedOwner),
                 new ChatSpaceDirectoryInputs.Environment(
-                    privateToOther, "private", UUID.randomUUID(), true)));
+                    privateToOther, "private", UUID.randomUUID())));
     when(spaces.shared(SPACE, AssetKind.ENVIRONMENT, shared, sharedOwner)).thenReturn(true);
+    when(environmentService.summaryStatus(EnvironmentId.of(owned)))
+        .thenReturn(EnvironmentSummaryStatus.offline());
+    when(environmentService.summaryStatus(EnvironmentId.of(shared)))
+        .thenReturn(new EnvironmentSummaryStatus(EnvironmentStatus.READY, true, null));
 
     var result =
         operations.handle(
@@ -224,6 +242,8 @@ class ExecutionOperationsTest {
     assertEquals("shared", values.get(1).get("name").asString());
     assertTrue(values.get(1).get("online").asBoolean());
     assertFalse(result.hasErrorCode());
+    verify(environmentService).summaryStatus(EnvironmentId.of(owned));
+    verify(environmentService).summaryStatus(EnvironmentId.of(shared));
   }
 
   private static ActiveExecution activeExecution() {
@@ -252,7 +272,8 @@ class ExecutionOperationsTest {
         .setExecution(
             ExecutionIdentity.newBuilder()
                 .setExecutionId(EXECUTION.toString())
-                .setTurnId(turn.toString()))
+                .setTurnId(turn.toString())
+                .setCwd(CWD))
         .setOperation(operation)
         .addAllArgs(List.of(args))
         .build();

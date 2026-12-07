@@ -92,6 +92,63 @@ func TestUploadOperationReplayAndReadLease(t *testing.T) {
 	}
 }
 
+// A removed upload is protected from retries for one bounded window, then forgotten across restart.
+func TestRemovedUploadTombstoneExpiresAtBoundedWindow(t *testing.T) {
+	m, dataDir, cwd := newTestManager(t)
+	currentTime := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	m.now = func() time.Time { return currentTime }
+	content := []byte("attachment bytes")
+	u := Upload{Key: digestHex([]byte("bounded tombstone operation")), SHA256: digestHex(content), MediaType: "text/plain", Size: int64(len(content))}
+	w, _, err := m.ReserveUpload(cwd, "file.txt", u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	r, err := w.Publish(u.Size, sha256.Sum256(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	currentTime = r.ExpiresAt
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	currentTime = currentTime.Add(tombstoneTTL - time.Nanosecond)
+	m, err = Open(dataDir, testEnvironment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return currentTime }
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if w, _, err := m.ReserveUpload(cwd, "file.txt", u); w != nil || !errors.Is(err, ErrExpired) {
+		t.Fatalf("replay before forgetting window = %v, %v; want ErrExpired", w, err)
+	}
+
+	currentTime = currentTime.Add(time.Nanosecond)
+	if err := m.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	m, err = Open(dataDir, testEnvironment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return currentTime }
+	if _, _, _, err := m.LookupUpload(u.Key); !errors.Is(err, ErrNotPublished) {
+		t.Fatalf("upload status after forgetting window = %v, want ErrNotPublished", err)
+	}
+	w, _, err = m.ReserveUpload(cwd, "file.txt", u)
+	if err != nil || w == nil {
+		t.Fatalf("replay after forgetting window = %v, %v; want a new staged writer", w, err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Digest and media are checked on disk before exposing the final filename.
 func TestUploadValidationAbortsStaging(t *testing.T) {
 	for _, tc := range []struct {

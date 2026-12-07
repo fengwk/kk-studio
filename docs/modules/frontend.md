@@ -16,9 +16,9 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 [`AppRouter`](../../frontend/src/app/router.tsx) 将 `/` 和 `/spaces/:spaceId` 交给 `ChatSpaceRoute`，将 `/settings/:section` 交给 `SettingsRoute`；未匹配的路径显示不可用状态。登录不改变地址；空间列表由 ChatSpace API 提供，首次读取时确保当前账号的个人默认空间存在。浏览器在用户明确选择新建时发送创建请求。
 
-[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、个人 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。当前空间归档或访问资格失效时，工作台切出原空间并提示。
+[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、空间 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。归档前列出仍启用的定时任务；归档不暂停这些任务。当前空间归档或访问资格失效时，工作台切出原空间并提示。
 
-目录与环境视图读取 [ChatSpace API](chat-space.md)。空目录提供新建会话入口；目录对分组和内容分别排序，结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页区分自有、共享与在线状态，无可用环境时可打开环境设置。分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
+目录与环境视图读取 [ChatSpace API](chat-space.md)。目录同级先列分组，再列会话和 Canvas，两段独立排序。展开会话可打开其任一公开分支；根目录与分组内均可新建 Canvas。结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页和 IDE 侧栏共用空间环境列表，可打开自己或共享到本空间的就绪环境。没有可用环境时可打开环境设置；分享自己的 Environment 前先确认宿主账号权限。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
 
 空间成员可在环境页的「共享 Agent」区域选择「共享我的 Agent」，从自己未归档且尚未共享到该空间的 Agent 中选择；没有候选项时可打开 Agent 设置。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
 
@@ -115,7 +115,7 @@ Thread Snapshot 只有一份 query 缓存，通过
 
 执行树的服务端 wire 契约以完整 actor-visible DTO 列表的 canonical JSON SHA-256（小写 64 位 hex）作为 `cursor`；节点包括 Thread status、`currentActorId`、`headEntryId` 与 Thread `version`。完整 `snapshot` 帧携带顶层 cursor，增量 `delta` 携带新 cursor 与 `{fromCursor,nodes,removedThreadIds}`。客户端可用 `afterTreeCursor` 请求基线补差；服务端仅在该 actor/root 的有界缓存仍有精确基线时补差，否则发 `resync`。完整树或 delta 超过单帧预算时发不含版本的 `snapshot-ref`，由客户端回读权威 HTTP 树；队列 backpressure 不等同快照回退。
 
-Thread 窗格使用绑定的 `threadId` 订阅 `thread-tree`，由服务端解析执行根并发送初始树。共享 events 客户端在本地基线上合并增量，向窗格交付完整投影；断线续订传递最新合并的 `afterTreeCursor`。缺口用 `refresh` 控制帧取得新基线；收到 `snapshot-ref` 才通过 `GET /api/harness/threads/{threadId}/tree` 回读。合法的 WS 投影会取消并取代迟到的 HTTP 结果，不做定时轮询。窗格所用的会话环境与工作目录来自工作台的目录缓存，不单独加载目录。
+Thread 窗格使用绑定的 `threadId` 订阅 `thread-tree`，由服务端解析执行根并发送初始树。共享 events 客户端在本地基线上合并增量，向窗格交付完整投影；断线续订传递最新合并的 `afterTreeCursor`。缺口用 `refresh` 控制帧取得新基线；收到 `snapshot-ref` 才通过 `GET /api/harness/threads/{threadId}/tree` 回读。合法的 WS 投影会取消并取代迟到的 HTTP 结果，不做定时轮询。窗格所用的会话环境 ID 与工作目录来自工作台的目录缓存，不单独加载目录。底栏按该 ID 读取空间环境列表（本人和共享到本空间的环境），以 `online` 显示就绪状态；离线或不再可访问的环境显示不可用。环境事件只触发空间列表回读。
 
 ChatSpace 目录由 `{kind:'chat-space-tree',id:spaceId}` 提供，而非 `chat-space` 元数据失效提示。冷载通过 WS 完整树 snapshot 填充 Query cache，不自动 HTTP bootstrap；订阅/重连使用本地 `treeVersion` 作为 `afterTreeVersion`。后端若保有 actor/space 精确基线，返回聚合 delta `{fromCursor,groups,items,removedGroupIds,removedItemIds}`，前端只在 `fromCursor` 与本地 cursor 一致时应用；cursor 缺失或不连续时发起重新订阅，服务器无法补差时回 `resync`。`snapshot-ref` 触发一次权威 `/tree` HTTP 回读；完整 snapshot 能替换晚到的较旧结果。首棵树到达前，实时连接中断时提示连接状态；`snapshot-ref` 回读失败时可就地重试。正常目录操作与空闲时不做整树 HTTP 重取。`chat-space` 元数据事件仍单独失效读取空间元数据。
 
@@ -201,7 +201,8 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 已计划但尚未执行的 Composer 聚焦也在 pane 失去工作台焦点时取消。
 本地快照按 `(userId, spaceId)` 保存布局、各窗格的 `PaneTarget` 绑定、目录展开与侧栏宽度；
 无效的布局快照回到默认布局。有效布局中的缺失或无效绑定呈现为空窗格；同一画布槽位重复绑定时，
-仅保留布局顺序中的第一个绑定。服务端已保存的对话与画布仍可从当前空间打开。
+仅保留布局顺序中的第一个绑定。刷新页面或在同一浏览器中复制标签页会恢复已绑定的 Thread 窗格。
+`?thread=<threadId>` 打开当前空间目录中的公开分支；标题取分支标题，未命名时用会话标题。已失去访问权或删除的 Thread 显示不可用状态。
 
 `PaneTarget` 有四种状态：`empty`（窗格没有打开资源）、`thread`（既有 Thread，携带 `threadId`）、
 `canvas`（画布视图，携带 `canvasId` 与 `viewSlot`）与 `vscode`（受管环境 IDE 视图，携带 `environmentId` 与 `viewId`）。
@@ -239,9 +240,7 @@ Snapshot 与用量，展示实际身份，并在顶部提供返回动作；
 来自子线程的待办提供 `subagent` 按钮，通过 `ThreadInspectionButton` 在原窗格查看，不把 UUID 当作按钮文案。进入子代理后，标题区显示
 Thread ID 前 8 位，悬停查看完整值，复制按钮复制完整 ID。
 执行结果与任务回执始终交给直接派发的父 Agent，不走根订阅。
-子线程只读视图在顶部显示“环境：<名称> · 跟随主对话”：环境名取该 Thread Snapshot 冻结的值，
-即规划该回合时执行根已生效的环境；执行根此后切换环境不会改写既有快照，子线程下一回合才使用新环境。
-执行根没有环境时显示“环境：未选择 · 跟随主对话”，执行根自身不显示该行。
+子线程只读视图的环境跟随会话放置：顶部显示“环境：<名称> · 跟随主对话”，没有放置环境时显示“环境：未选择 · 跟随主对话”。执行根自身不显示该行。
 子代理观察面板从已有 Snapshot 展示 QUEUED CUSTOM_MESSAGE 的“待处理补充要求”，
 保留命令 sequence、稳定身份和真实正文；独立于人工输入队列，不提供编辑、删除或重排。
 应用后随 Snapshot 更新移出待处理区，历史只展示持久 Entry，不复制待处理记录。
@@ -403,7 +402,7 @@ Builtin Agent 的工具和子代理在对应区块展开多选；搜索和「已
 选中后只更新表单，保存时才提交。会话内切换 Agent 先校验模型和预设，失败保留已编辑内容。
 已配置价格以基础费率、固定三类互斥规则和 ISO 日期调价计划组成；同组规则互斥、组间倍率相乘。
 价格编辑器一次编辑一套方案，默认显示当前生效方案。规则收起时显示条件和覆盖摘要；服务端按整份草稿试算费率，不保存草稿。
-新建 Model 的 models.dev 候选目录按当前搜索词分页读取：刷新后重取筛选后的第一页，
+新建 Model 的 models.dev 候选目录按当前搜索词分页读取。只有管理员可刷新目录；刷新后重取筛选后的第一页，
 不把不带 query 的刷新首页混入列表，翻页游标只与产生它的搜索词配对，迟到响应按请求代际丢弃。
 Catalog 三个目录页共享 `CatalogRuntime` 上下文：页面控制器负责搜索、过滤与查询聚合；
 资源控制器持有编辑器草稿、打开计划、校验、保存与删除确认；查询和写入分别由数据 Hook 承担。
@@ -413,7 +412,7 @@ Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本
 能力键是完整标识符，按整键换行。事件级别、类型和说明按当前语言显示，原始协议码留在 `title` 提示。
 事件区在读取中显示加载状态，失败时可就地重试，仅在读取成功且无记录时显示空态。列表首载失败在内容区重试，
 后台列表刷新失败时保留卡片，在工具栏提示并重试；单卡运行快照读取失败不会把缓存中的配置或进度当成当前结果。
-创建/编辑复用同一表单，可编辑备注、Bash、LSP、代理、宿主全局规则文件路径（AGENTS.md）、本地会话并发上限和 MCP 服务器。Studio 连接 origin 由 `kk-cli daemon bind --studio <origin> --env <uuid>` 确定，不属于 `daemonConfig`；更换地址需停止 Daemon 并重新绑定。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除。设置面板显示各秘密键的已配置状态，不回显值，也不把状态写回配置。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
+创建/编辑复用同一表单，可编辑备注、Bash、LSP、代理、宿主全局规则文件路径（AGENTS.md）、本地会话并发上限（1–128）和 MCP 服务器。Studio 连接 origin 由 `kk-cli daemon bind --studio <origin> --env <uuid>` 确定，不属于 `daemonConfig`；更换地址需停止 Daemon 并重新绑定。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除。设置面板显示各秘密键的已配置状态，不回显值，也不把状态写回配置。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
 安装弹窗选择目标 OS，并随环境列表的实时更新显示等待 Daemon 连接或已连接。签发后一次性绑定码只在弹窗显示，倒计时结束自动隐藏。复制的 `kk-cli daemon bind --studio <origin> --env <uuid>` 命令不含绑定码，按宿主提示输入。首次绑定需要 HTTPS 或 Studio 主机的回环地址。通过 HTTPS 或回环 HTTP 访问 Studio 时，安装、绑定和卸载命令使用当前页面的源；通过非回环 HTTP 访问时，三个命令均可复制，统一使用 `http://localhost:<port>`（默认端口省略），且仅供在 Studio 主机上执行。如需在其他主机上运行，请通过 HTTPS 打开 Studio 后复制命令。安装和卸载命令不传递注册凭据。删除遇到引用冲突时，确认框显示服务端说明。
 配置状态由服务端卡片版本与当前 owner 运行快照派生，展示“已应用 / 待应用 / 待连接 / 应用失败 / 未知”，
 应用失败时附稳定的 `error.code` 与可空 `field`；配置状态与连接 READY 无关，READY 不代表最新配置已应用。
@@ -425,20 +424,15 @@ Daemon 已接受或更新已开始，后续进度与版本仍以运行快照为�
 
 ### IDE 工作区
 
-工作区侧栏通过 `GET /api/platform/environment-summaries` 列出当前用户可访问的环境；就绪环境可以打开 VS Code。
-侧栏和管理设置页都根据服务端提供的最早租约截止点安排一次回读，显示状态仍以服务端响应为准。
+IDE 侧栏和空间环境页共用 `GET /api/chat-spaces/{spaceId}/environments`：显示本人的环境与共享到本空间的环境，均可在就绪时打开 VS Code。`status`、`ready`、`statusExpiresAt` 与个人环境摘要由同一服务端逻辑计算；工作区根据最早状态截止点安排一次回读，不用客户端时钟推算就绪状态。
 侧栏打开与原生 New Window 共用同一窗格打开流程：每次新建放置始终分配独立 `viewId`（不复用既有视图或继承其目录），当前窗格为干净「新会话」时直接打开，否则通过窗格选择器选择目标窗格（不自动拆分，也不移动既有窗格）。
 窗格未放置时不创建服务端视图。iframe 在收到同源、匹配当前 view 与 epoch 的工作台就绪消息前保持隐藏；iframe `load` 只用于计时和会话探测，不撤掉遮罩。拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
 标签页隐藏、工作区成员资格复核或 IDE 绑定对账期间，遮住已有工作台并移出 iframe 的焦点，保留原 iframe 和文档。确认工作区失权，或 IDE 返回 `VIEW_GONE` / `VIEW_OWNED_BY_OTHER_SESSION` 时卸载 iframe。没有明确 IDE 原因的 404 按结果未知对账，不卸载 iframe；服务端确认新绑定并返回新入口时才切换文档。
 关闭或替换工作台前使用原生保存 / 不保存 / 取消流程；仅在关闭结果未知或控制通道不可用时提示用户确认强制关闭。
 
-`sessionStorage` 按 `userId` 隔离保存当前浏览器标签页的 `browserSessionId` 和各 `viewId` 的恢复描述；发出 claim 前先保存其冻结参数。
-不保存入口 URL、引导票据或 cookie。Web Locks 保证同源会话身份互斥；复制标签页时使用独立身份，回到 BFCache 时重新确认锁和视图绑定。
-浏览器缺少锁能力时不尝试接管旧会话。
+`sessionStorage` 按账号保存当前标签页的 `browserSessionId` 及各视图的恢复记录，其中包括冻结的 `chatSpaceId`。切换空间不覆盖其他空间的记录；不保存入口 URL、引导票据或 cookie。共享窗格布局只引用视图，没有本标签页的恢复记录时不自动创建视图。
 
-前端恢复状态统一为 waiting-ready / reconciling / binding / ready / detached / gone / error；READY、连接身份变化
-与 BFCache 返回都进入同一对账入口。明确拒绝与结果未知分开，不添加轮询抢占、固定延时接管或任意重试。连接内
-只允许一个在途绑定操作；旧响应必须经 claim、连接、实例与 epoch 复核，不触发目录切换、终端新建等副作用。
+BroadcastChannel 只在新文档启动时提示复制标签页，不参与互斥；没有提示也能打开、恢复和关闭 IDE。非安全 HTTP 源只提示依赖安全上下文的 Webview 功能不可用。环境 READY、连接身份变化与 BFCache 返回都进入同一对账入口。收到明确的 RESUME 409 `VIEW_IN_USE` 时显示等待，按有上限的退避登记新意图并重试；用户也可在同一环境、目录和空间新开独立视图，不关闭旧窗口。结果未知仍走只读对账。连接内只允许一个在途绑定操作；旧响应必须核对 claim、连接、实例与 epoch。
 视图绑定跟随事件通道的连接身份。前端通过 `ide-use` 登记操作，等待 ACK 并持久化对应 `intentRevision` 后，
 用 `connected` 帧给出的连接身份发起一次 PUT。结果未知时沿用原操作对账；连接换代则用 `recover` 核对原 claim，
 取得已确认绑定后才可 `resume`，不把缺失快照当成未创建的证据。详见 [IDE 开窗与使用证明](ide.md#开窗与使用证明)。

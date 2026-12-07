@@ -50,11 +50,5 @@ export function useIdeViewStore(mountedRef: RefObject<boolean>, initial: IdeSess
     return attempt
   }
 
-  /** 丢弃全部视图记录，不经过渲染状态（仅用于已确认全量重置的场景）。 */
-  function clearViews(): void {
-    viewsRef.current = {}
-    setViews({})
-  }
-
-  return { views, viewsRef, commitViews, updateView, startAttempt, clearViews }
+  return { views, viewsRef, commitViews, updateView, startAttempt }
 }

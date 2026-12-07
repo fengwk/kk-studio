@@ -5,11 +5,14 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
@@ -29,6 +32,7 @@ import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClas
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -232,6 +236,9 @@ public class AgentService {
       throw DomainException.notFound(RESOURCE);
     }
     ensureVersion(agent, expectedVersion);
+    if (modelOverride != null && !agent.driver().equals(modelOverride.driver())) {
+      throw DomainException.validation(RESOURCE, "model override does not match Agent driver");
+    }
     if (!repository.shareSnapshotReferences(
         expectedOwnerUserId, agentId, agent.defaultModelId(), agent.subagentIds())) {
       throw DomainException.conflict(
@@ -262,10 +269,7 @@ public class AgentService {
       config.setSubagents(agent.subagentNames());
       configValidator.validate(config);
     }
-    if (modelOverride != null) {
-      if (!"builtin".equals(agent.driver())) {
-        throw DomainException.validation(RESOURCE, "local Agent cannot select a model override");
-      }
+    if (modelOverride != null && "builtin".equals(agent.driver())) {
       ModelSelection selection;
       try {
         selection = BuiltinExecution.model(modelOverride);
@@ -296,9 +300,55 @@ public class AgentService {
             effectiveVariant(expectedOwnerUserId, selected.id(), selection.variant());
       }
       model = selected;
+    } else if (modelOverride != null) {
+      LocalOverride override = parseLocalOverride(modelOverride);
+      agent =
+          agent.toBuilder()
+              .model(override.model() == null ? agent.model() : override.model())
+              .effort(override.effort() == null ? agent.effort() : override.effort())
+              .build();
     }
     return new AgentSnapshot(agent, expectedOwnerUserId, expectedVersion, model, effectiveVariant);
   }
+
+  private LocalOverride parseLocalOverride(ExecutionSelection selection) {
+    JsonNode settings;
+    try {
+      settings = HarnessJson.STRICT_DECIMAL.readTree(selection.settingsJson());
+    } catch (JacksonException error) {
+      throw DomainException.validation(RESOURCE, "local model override is invalid", error);
+    }
+    if (settings == null || !settings.isObject()) {
+      throw DomainException.validation(RESOURCE, "local model override must be an object");
+    }
+    Iterator<String> fields = settings.propertyNames().iterator();
+    while (fields.hasNext()) {
+      String field = fields.next();
+      if (!"model".equals(field) && !"effort".equals(field)) {
+        throw DomainException.validation(
+            RESOURCE, "local model override contains an unknown field");
+      }
+    }
+    String model = localOverrideValue(settings, "model");
+    String effort = localOverrideValue(settings, "effort");
+    if (model == null && effort == null) {
+      throw DomainException.validation(RESOURCE, "local override must include model or effort");
+    }
+    return new LocalOverride(model, effort);
+  }
+
+  private String localOverrideValue(JsonNode settings, String field) {
+    JsonNode value = settings.get(field);
+    if (value == null) {
+      return null;
+    }
+    if (!value.isTextual() || value.asText().isBlank()) {
+      throw DomainException.validation(RESOURCE, "local override " + field + " must not be blank");
+    }
+    return value.asText();
+  }
+
+  private record LocalOverride(String model, String effort) {}
 
   /** Projects matching, unarchived Agents in input order; callers authorize the keys. */
   public List<AgentSharedProjection> sharedProjections(List<AgentSharedProjection.Key> keys) {

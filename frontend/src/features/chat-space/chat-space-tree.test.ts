@@ -4,7 +4,8 @@ import { adaptChatSpaceTree } from './chat-space-tree'
 
 const id = (value: number) => `10000000-0000-4000-8000-${String(value).padStart(12, '0')}`
 
-it('adapts flat ChatSpace groups, session and Canvas placements in sibling position order', () => {
+// The group's position is independent of the positions of sessions and Canvases.
+it('lists groups before content and sorts both segments independently', () => {
   const tree: ChatSpaceTreeDTO = {
     treeVersion: '12',
     groups: [
@@ -22,8 +23,8 @@ it('adapts flat ChatSpace groups, session and Canvas placements in sibling posit
   }
 
   const rows = adaptChatSpaceTree(tree, 'Session')
-  expect(rows.map(row => row.name)).toEqual(['Root canvas', 'Root'])
-  expect(rows[1]?.children.map(row => row.name)).toEqual(['First canvas', 'Second canvas', 'Planning', '/fallback', 'First child', 'Second child'])
-  expect(rows[1]?.children.slice(0, 2).map(row => row.itemId)).toEqual([id(11), id(12)])
-  expect(rows[1]?.children[2]).toMatchObject({ id: id(31), kind: 'session', itemId: id(13) })
+  expect(rows.map(row => row.name)).toEqual(['Root', 'Root canvas'])
+  expect(rows[0]?.children.map(row => row.name)).toEqual(['First child', 'Second child', 'First canvas', 'Second canvas', 'Planning', '/fallback'])
+  expect(rows[0]?.children.slice(2, 4).map(row => row.itemId)).toEqual([id(11), id(12)])
+  expect(rows[0]?.children[4]).toMatchObject({ id: id(31), kind: 'session', itemId: id(13) })
 })

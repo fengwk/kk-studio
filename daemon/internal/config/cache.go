@@ -1,91 +1,85 @@
 package config
 
 import (
-	"bytes"
+	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"errors"
+	"io"
+	"os"
+	"regexp"
 	"strconv"
+
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
-// SerializeDaemonCache returns the private bootstrap cache, omitting unset optional fields and listing LSP servers in declaration order.
-func SerializeDaemonCache(value DaemonConfig) ([]byte, error) {
-	var output bytes.Buffer
-	output.WriteString(`{"environmentId":`)
-	if err := appendJSON(&output, value.EnvironmentID); err != nil {
-		return nil, err
-	}
-	output.WriteString(`,"version":`)
-	if err := appendJSON(&output, strconv.FormatInt(value.ConfigVersion, 10)); err != nil {
-		return nil, err
-	}
-	output.WriteString(`,"daemonConfig":{"bashExecutable":`)
-	if err := appendJSON(&output, value.BashExecutableSetting); err != nil {
-		return nil, err
-	}
-	output.WriteString(`,"lsp":`)
-	if err := appendLSPCache(&output, value.LSP); err != nil {
-		return nil, err
-	}
-	output.WriteString(`,"proxyUrl":`)
-	if err := appendJSON(&output, value.ProxyURL); err != nil {
-		return nil, err
-	}
-	output.WriteString(`}}`)
-	return output.Bytes(), nil
+// JSON field names and escaping can expand a snapshot beyond its protobuf frame size.
+const maxConfigBytes = 8 * protocol.MaxFrameSize
+
+var (
+	canonicalUUID  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	decimalVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
+)
+
+type configurationCache struct {
+	EnvironmentID string          `json:"environmentId"`
+	Version       string          `json:"version"`
+	Configuration json.RawMessage `json:"configuration"`
 }
 
-// appendLSPCache writes the lsp object, whose empty state is an explicit null.
-func appendLSPCache(output *bytes.Buffer, servers []LSPServerConfig) error {
-	if len(servers) == 0 {
-		output.WriteString(`null`)
-		return nil
+// ConfigurationWithoutMCP projects canonical identity onto the fields retained across restarts.
+// The returned snapshot, like the input, is read-only.
+func ConfigurationWithoutMCP(snapshot *protocol.DaemonConfiguration) *protocol.DaemonConfiguration {
+	if len(snapshot.GetMcpServers()) == 0 {
+		return snapshot
 	}
-	output.WriteString(`{"servers":{`)
-	for index, server := range servers {
-		if index > 0 {
-			output.WriteByte(',')
-		}
-		if err := appendLSPServerCache(output, server); err != nil {
-			return err
-		}
-	}
-	output.WriteString(`}}`)
-	return nil
+	public := proto.CloneOf(snapshot)
+	public.McpServers = nil
+	return public
 }
 
-// appendLSPServerCache writes the required command/extensions and omits empty marker lists.
-func appendLSPServerCache(output *bytes.Buffer, server LSPServerConfig) error {
-	if err := appendJSON(output, server.ID); err != nil {
-		return err
-	}
-	output.WriteString(`:{"command":`)
-	if err := appendJSON(output, server.Command); err != nil {
-		return err
-	}
-	output.WriteString(`,"extensions":`)
-	if err := appendJSON(output, server.Extensions); err != nil {
-		return err
-	}
-	for _, field := range []struct {
-		name   string
-		values []string
-	}{{"rootMarkers", server.RootMarkers}, {"firstMatchMarkers", server.FirstMatchMarkers}} {
-		if len(field.values) == 0 {
-			continue
-		}
-		output.WriteString(`,"` + field.name + `":`)
-		if err := appendJSON(output, field.values); err != nil {
-			return err
-		}
-	}
-	output.WriteByte('}')
-	return nil
-}
-
-func appendJSON(output *bytes.Buffer, value any) error {
-	data, err := jsonv2.Marshal(value)
+// EncodeConfigurationCache stores the accepted protocol snapshot, not the derived runtime settings.
+func EncodeConfigurationCache(environmentID string, version int64, accepted *protocol.DaemonConfiguration) ([]byte, error) {
+	data, err := protojson.Marshal(ConfigurationWithoutMCP(accepted))
 	if err != nil {
-		return err
+		return nil, errors.New("cannot encode configuration snapshot")
 	}
-	output.Write(data)
-	return nil
+	cache, err := json.Marshal(configurationCache{EnvironmentID: environmentID, Version: strconv.FormatInt(version, 10), Configuration: data})
+	if err != nil || len(cache) > maxConfigBytes {
+		return nil, errors.New("configuration cache is invalid")
+	}
+	return cache, nil
+}
+
+// loadConfigurationCache reads the already verified issuer file without creating local resources.
+func loadConfigurationCache(base DaemonConfig) (DaemonConfig, error) {
+	f, err := os.Open(base.ConfigPath)
+	if err != nil {
+		return DaemonConfig{}, errors.New("cannot read configuration cache")
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || info.Size() > maxConfigBytes {
+		return DaemonConfig{}, errors.New("configuration cache is invalid")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
+	if err != nil || len(data) > maxConfigBytes {
+		return DaemonConfig{}, errors.New("configuration cache is invalid")
+	}
+	var cache configurationCache
+	if err := jsonv2.Unmarshal(data, &cache, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return DaemonConfig{}, errors.New("configuration cache is invalid")
+	}
+	if !canonicalUUID.MatchString(cache.EnvironmentID) || cache.EnvironmentID != base.EnvironmentID {
+		return DaemonConfig{}, errors.New("configuration cache belongs to a different environment")
+	}
+	version, err := strconv.ParseInt(cache.Version, 10, 64)
+	if err != nil || !decimalVersion.MatchString(cache.Version) {
+		return DaemonConfig{}, errors.New("configuration cache version is invalid")
+	}
+	snapshot := &protocol.DaemonConfiguration{}
+	if err := (protojson.UnmarshalOptions{RecursionLimit: 20}).Unmarshal(cache.Configuration, snapshot); err != nil || len(snapshot.GetMcpServers()) != 0 {
+		return DaemonConfig{}, errors.New("cached configuration snapshot is invalid")
+	}
+	return BuildEnvironmentConfig(base, version, snapshot)
 }

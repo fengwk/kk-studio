@@ -6,7 +6,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.StreamCheckpoint;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.DriverWorkCommits;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorExceptions;
 
@@ -24,20 +24,14 @@ import java.util.UUID;
 @Slf4j
 final class ModelCheckpointCommitter {
 
-  private final HarnessStore store;
-  private final BuiltinStore builtinStore;
+  private final DriverWorkCommits commits;
   private final ClaimedWork claim;
   private final UUID invocationId;
   private final int attempt;
 
   ModelCheckpointCommitter(
-      HarnessStore store,
-      BuiltinStore builtinStore,
-      ClaimedWork claim,
-      UUID invocationId,
-      int attempt) {
-    this.store = Objects.requireNonNull(store, "store");
-    this.builtinStore = Objects.requireNonNull(builtinStore, "builtinStore");
+      DriverWorkCommits commits, ClaimedWork claim, UUID invocationId, int attempt) {
+    this.commits = Objects.requireNonNull(commits, "commits");
     this.claim = Objects.requireNonNull(claim, "claim");
     this.invocationId = Objects.requireNonNull(invocationId, "invocationId");
     this.attempt = attempt;
@@ -47,12 +41,13 @@ final class ModelCheckpointCommitter {
   boolean persist(StreamCheckpoint checkpoint) {
     try {
       return Boolean.TRUE.equals(
-          store.transaction(
+          commits.transaction(
+              claim,
               tx -> {
                 Instant now = tx.now();
-                BuiltinStore.Transaction builtin = builtinStore.in(tx);
+                BuiltinStore builtin = tx.privateStorage(BuiltinStore.class);
                 ModelInvocation model = builtin.lockModelInvocation(invocationId).orElse(null);
-                if (model == null || tx.work().lockClaimed(claim).isEmpty()) {
+                if (model == null || !tx.lockClaim()) {
                   return false;
                 }
                 if (model.status() != ModelInvocationStatus.RUNNING || model.attempt() != attempt) {

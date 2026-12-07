@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.harness.builtin.request.ResolvedRequestValidator;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverActiveWork;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
@@ -47,8 +46,8 @@ import java.util.UUID;
 /**
  * Builtin Agent Driver：拥有 Builtin 模型状态、Turn 解析与响应物化，Runtime 只经 {@link AgentDriver} 语义方法调用。
  *
- * <p>事务内模型状态通过 {@link BuiltinStore.PrivateModels} 与公共历史写入共享同一 Runtime transaction。Provider I/O
- * 不在此类中执行，由 Builtin 注册的 MODEL Work 处理器负责。system change 计算、turn 安装、状态投影与 Stop 收敛分别是同包协作者。
+ * <p>事务内模型状态通过 {@link BuiltinStore} 私有视图与公共历史写入共享同一 Runtime transaction。Provider I/O 不在此类中执行，由
+ * Builtin 注册的 MODEL Work 处理器负责。system change 计算、turn 安装、状态投影与 Stop 收敛分别是同包协作者。
  */
 public final class BuiltinAgentDriver implements AgentDriver {
 
@@ -61,7 +60,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
     this(resolver, null);
   }
 
-  /** 生产装配：连同 Builtin 的 MODEL Work 处理器、本地取消与活跃检查一起注册。 */
+  /** 生产装配：连同 Builtin 的 MODEL Work 处理器与本地取消一起注册。 */
   public BuiltinAgentDriver(TurnResolver resolver, ModelProcessor processor) {
     this.resolver = Objects.requireNonNull(resolver, "resolver");
     this.processor = processor;
@@ -87,20 +86,8 @@ public final class BuiltinAgentDriver implements AgentDriver {
   }
 
   @Override
-  public boolean hasActiveWork() {
-    return processor != null && processor.hasActiveExecution();
-  }
-
-  @Override
-  public List<DriverActiveWork> readActiveWork(DriverStorage storage, List<UUID> threadIds) {
-    return threadIds.isEmpty()
-        ? List.of()
-        : storage.privateStorage(BuiltinStore.PrivateModels.class).readActiveModelWork(threadIds);
-  }
-
-  @Override
   public List<WorkTarget> lockThreadStateForDeletion(DriverStorage storage, List<UUID> threadIds) {
-    BuiltinStore.PrivateModels builtin = storage.privateStorage(BuiltinStore.PrivateModels.class);
+    BuiltinStore builtin = storage.privateStorage(BuiltinStore.class);
     List<ModelInvocation> models = new ArrayList<>();
     for (UUID threadId : threadIds) {
       models.addAll(builtin.findModelInvocationsByThread(threadId));
@@ -118,7 +105,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
   @Override
   public void deleteLockedThreadState(
       DriverStorage storage, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {
-    BuiltinStore.PrivateModels builtin = storage.privateStorage(BuiltinStore.PrivateModels.class);
+    BuiltinStore builtin = storage.privateStorage(BuiltinStore.class);
     for (WorkTarget target : lockedWorkTargets) {
       if (BuiltinWorkType.MODEL.equals(target.type())) {
         builtin.deleteModelInvocation(target.id());
@@ -236,15 +223,13 @@ public final class BuiltinAgentDriver implements AgentDriver {
   @Override
   public LockedDriverState readState(
       DriverStorage storage, ThreadState thread, EntryCurrentState state) {
-    return BuiltinState.read(
-        storage.privateStorage(BuiltinStore.PrivateModels.class), thread, state);
+    return BuiltinState.read(storage.privateStorage(BuiltinStore.class), thread, state);
   }
 
   @Override
   public LockedDriverState lockState(
       DriverStorage storage, ThreadState thread, EntryCurrentState state) {
-    return BuiltinState.lock(
-        storage.privateStorage(BuiltinStore.PrivateModels.class), thread, state);
+    return BuiltinState.lock(storage.privateStorage(BuiltinStore.class), thread, state);
   }
 
   @Override
@@ -263,7 +248,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
     }
     ModelOutcomeAppender.Applied applied =
         appender.appendModel(
-            commit.privateStorage(BuiltinStore.PrivateModels.class),
+            commit.privateStorage(BuiltinStore.class),
             commit,
             path,
             model,
@@ -295,7 +280,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
       throw new IllegalStateException("builtin generation does not own the locked tool batch");
     }
     ModelAttemptMaterialization.validateAttached(model, path);
-    commit.privateStorage(BuiltinStore.PrivateModels.class).deleteModelInvocation(model.id());
+    commit.privateStorage(BuiltinStore.class).deleteModelInvocation(model.id());
   }
 
   @Override
@@ -310,7 +295,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
     if (builtin == null) {
       return new DriverStopResult(null, List.of());
     }
-    return new BuiltinStop(commit.privateStorage(BuiltinStore.PrivateModels.class))
+    return new BuiltinStop(commit.privateStorage(BuiltinStore.class))
         .stop(path, builtin, commit, reason);
   }
 

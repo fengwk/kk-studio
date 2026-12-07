@@ -423,8 +423,13 @@ public final class DaemonConfigCodec {
     if (config == null) {
       return new DaemonLocalAgentConfiguration();
     }
-    if (config.getMaxConcurrentSessions() == null || config.getMaxConcurrentSessions() < 1) {
-      throw invalid("daemonConfig.localAgent.maxConcurrentSessions", "must be a positive integer");
+    if (config.getMaxConcurrentSessions() == null
+        || config.getMaxConcurrentSessions() < 1
+        || config.getMaxConcurrentSessions()
+            > ControlProtocolValidator.MAX_LOCAL_AGENT_CONCURRENT_SESSIONS) {
+      throw invalid(
+          "daemonConfig.localAgent.maxConcurrentSessions",
+          "must be in 1.." + ControlProtocolValidator.MAX_LOCAL_AGENT_CONCURRENT_SESSIONS);
     }
     DaemonLocalAgentConfiguration result = new DaemonLocalAgentConfiguration();
     result.setMaxConcurrentSessions(config.getMaxConcurrentSessions());

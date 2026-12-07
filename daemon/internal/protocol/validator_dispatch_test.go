@@ -17,7 +17,7 @@ func TestValidateMessageDispatch(t *testing.T) {
 		envelope := new(Envelope)
 		message := envelope.ProtoReflect()
 		message.Set(field, message.NewField(field))
-		if err := validateMessage(envelope); err == nil && field.Name() != "cancel" && field.Name() != "started" && field.Name() != "recover" && field.Name() != "recover_not_found" && field.Name() != "execution_exited" && field.Name() != "execution_exit_ack" {
+		if err := validateMessage(envelope); err == nil && field.Name() != "settings" && field.Name() != "cancel" && field.Name() != "started" && field.Name() != "recover" && field.Name() != "recover_not_found" && field.Name() != "execution_exited" && field.Name() != "execution_exit_ack" {
 			t.Errorf("empty %s payload passed validation", field.Name())
 		}
 	}
@@ -29,7 +29,7 @@ func TestValidateMessageDispatch(t *testing.T) {
 // Verifies invocation scope classification for every protocol message type.
 func TestValidateScopeMessageClassification(t *testing.T) {
 	for _, messageType := range []MessageType{
-		MessageType_SETTINGS, MessageType_READY, MessageType_HEARTBEAT, MessageType_RUNTIME_STATUS, MessageType_TEMPORARY_RESOURCE_POLICY, MessageType_UPDATE, MessageType_UPDATE_RESULT, MessageType_IDE_LEASE, MessageType_ENVIRONMENT_CONFIG,
+		MessageType_SETTINGS, MessageType_READY, MessageType_HEARTBEAT, MessageType_RUNTIME_STATUS, MessageType_UPDATE, MessageType_UPDATE_RESULT, MessageType_IDE_LEASE, MessageType_ENVIRONMENT_CONFIG,
 	} {
 		if err := validateScope(&Envelope{MessageType: messageType}); err != nil {
 			t.Errorf("%s rejected without invocation id: %v", messageType, err)

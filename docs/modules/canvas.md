@@ -201,7 +201,8 @@ heartbeat 按固定间隔复核 Actor 资格并续租；失权或续租失败即
 
 - **成功**要求输出计划的每个槽位都已物化且与槽位一一对应：媒体槽位是同画布、无 owner、有 blob 且 MIME 与 kind 匹配的资源，`TEXT` 槽位只有文本；随后整组替换节点当前资源，Run 置为 `SUCCEEDED` 并释放 pin。绝不发布半成品数组。
 - **失败与取消**先写终态，再释放 pin，最后丢弃无 owner 的计划输出；用户取消要求当前 Actor 仍可访问 Canvas，不需要租约。提交意图已落库但还未确认时，取消转为 `UNKNOWN`，不释放核查所需的 pin。
-- **人工决议**由仍有 Canvas 访问资格的原 Actor 发起，交给 [`CanvasFunctionService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/function/CanvasFunctionService.java) 接收：必须给出核对说明，[`CanvasFunctionUnknownResolution`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasFunctionUnknownResolution.java) 的 `RESUME` 把 Run 还回 `READY`（保留 adapter checkpoint，进入 `SUBMITTED`，只查询原任务而不重新提交；明确未创建或外部任务明确失败则置为 `FAILED`，无法确认或暂时无法取回结果时可回到 `UNKNOWN`），`FAILED` / `CANCELLED` 释放 pin 与未挂接输出。取消与 `resolve(CANCELLED)` 在事务完成后 best-effort 调用 adapter 的 `cancel`。UNKNOWN 的取消与删除要求先完成核实；租约围栏防止旧 Worker 发布结果，外部是否执行由查询或人工核查确认，取消请求的接受与外部取消成功分别判断。
+- **人工核查**要求填写核查说明。原 Actor 仍有 Canvas 访问资格时，仅原 Actor 可提交核查。原 Actor 被移出空间或账号停用时，所在空间仍有编辑资格的成员可标记 `FAILED` 或放弃本次运行（`CANCELLED`）。两种终态均释放该 Run 的 pin、清理未挂接的计划输出、保留节点已有资源，并解除该 Run 对节点修改、节点删除与画布删除的阻塞。核查入口不依赖核查者的函数目录。
+- **查询原任务**（`RESUME`）仅供仍有资格且 Run 未被撤权停止的原 Actor 使用：保留 adapter checkpoint，以 `SUBMITTED` 返回 `READY`，只查询原任务、不重新提交。暂时无法确认时可再次进入 `UNKNOWN`。原 Actor 取消或核查为 `CANCELLED` 时可在事务提交后 best-effort 调用 adapter 的 `cancel`；其他成员放弃等待不调用原 Actor 的插件，也不代表外部任务已取消。[`CanvasFunctionService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/function/CanvasFunctionService.java) 在核查事务提交后记录 Run 标识、原 Actor、核查人和核查决定，不在审计日志写入核查说明。
 
 同一槽位重复物化返回既有 Resource 行，不新增行、不重复 pin，因此部分物化后崩溃的 Run 恢复后只补齐缺失槽位。
 

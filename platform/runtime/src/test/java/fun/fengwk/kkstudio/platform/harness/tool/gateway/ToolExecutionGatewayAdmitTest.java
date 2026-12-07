@@ -157,7 +157,7 @@ class ToolExecutionGatewayAdmitTest {
             ToolGatewayTestSupport.environmentRequest(
                 "call-a", ToolGatewayTestSupport.ENV_A, base + "}"),
             ToolGatewayTestSupport.environmentRequest(
-                "call-b", ToolGatewayTestSupport.ENV_B, base + ",\"timeout_seconds\":7}"),
+                "call-b", ToolGatewayTestSupport.ENV_A, base + ",\"timeout_seconds\":7}"),
             ToolGatewayTestSupport.environmentRequest(
                 "call-c", ToolGatewayTestSupport.ENV_A, base + ",\"timeout_seconds\":7200}"));
     for (ToolInvocationRequest request : requests) {
@@ -167,7 +167,7 @@ class ToolExecutionGatewayAdmitTest {
     }
 
     assertEquals(ToolGatewayTestSupport.ENV_A, transport.invocations.get(0).environmentId());
-    assertEquals(ToolGatewayTestSupport.ENV_B, transport.invocations.get(1).environmentId());
+    assertEquals(ToolGatewayTestSupport.ENV_A, transport.invocations.get(1).environmentId());
     // 每次实际远端调用使用独立 UUID，不复用 ToolInvocation id。
     assertFalse(
         ToolGatewayTestSupport.INVOCATION_ID

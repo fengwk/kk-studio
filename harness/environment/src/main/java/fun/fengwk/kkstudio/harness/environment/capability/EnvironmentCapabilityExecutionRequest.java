@@ -10,8 +10,7 @@ import java.util.UUID;
  * <p>{@code timeout} 是已经解析完成的唯一有效执行超时：{@link Duration#ZERO} 表示本次调用没有执行 deadline。执行层不得再做
  * fallback、min clamp 或二次默认值解析。
  *
- * <p>请求不携带 workdir：目录只来自具体工具 arguments，Daemon 的 coding 实现可以在一次调用内形成已校验的本地 {@code Path}，
- * 但不把它提升为通用执行状态。
+ * <p>工具的 {@code workdir} 仍只来自具体工具 arguments；单独携带的 execution cwd 是该执行的冻结授权目录，不改变工具请求的 workdir。
  */
 public record EnvironmentCapabilityExecutionRequest(
     EnvironmentCapabilityDescriptor descriptor,
@@ -85,12 +84,13 @@ public record EnvironmentCapabilityExecutionRequest(
     }
   }
 
-  /** Execution identity vouched for by Studio and carried over the authenticated control stream. */
-  public record Execution(UUID executionId, UUID turnId) {
+  /** Frozen execution identity vouched for by Studio on the authenticated control stream. */
+  public record Execution(UUID executionId, UUID turnId, String cwd) {
 
     public Execution {
       Objects.requireNonNull(executionId, "executionId");
       Objects.requireNonNull(turnId, "turnId");
+      Objects.requireNonNull(cwd, "cwd");
     }
   }
 }

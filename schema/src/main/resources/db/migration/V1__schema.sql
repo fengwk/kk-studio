@@ -65,7 +65,8 @@ create table storage_upload (
             and chat_space_id is not null and environment_id is not null
             and cwd is not null and btrim(cwd) <> '' and managed_entry_id is not null
             and expires_at is not null and expires_at > created_at
-            and num_nonnulls(harness_session_id, create_request_hash) = 1
+            and ((consumed_at is null and num_nonnulls(harness_session_id, create_request_hash) = 1)
+                or (consumed_at is not null and harness_session_id is not null))
             and (create_request_hash is null or create_request_hash ~ '^[0-9a-f]{64}$')
             and (consumed_at is null or (consumed_at >= created_at and consumed_at < expires_at))
             and num_nonnulls(candidate_blob_id, blob_id, original_width, original_height,
@@ -153,7 +154,9 @@ comment on column storage_upload.cleanup_requested_at is 'Durable explicit clean
 comment on column storage_upload.cleanup_token is 'Cleanup ownership token UUID; NULL when unclaimed and fenced on finalize/release.';
 comment on column storage_upload.cleanup_until is 'Cleanup lease deadline paired with cleanup_token; an expired lease is reclaimable.';
 comment on column storage_upload.created_at is 'BLOB creation time (implicit upload TTL); TEMP receipt publication time (explicit expires_at).';
-comment on column storage_upload.create_request_hash is 'New-session creation binding digest: SHA-256(Actor UUID 16-byte network order || space UUID 16-byte network order || UTF-8 canonical Idempotency-Key); distinct from the full creation request digest.';
+comment on column storage_upload.harness_session_id is 'TEMP target Session: set at publication for an existing Session, or atomically with consumed_at for a new Session.';
+comment on column storage_upload.create_request_hash is 'TEMP new-session upload origin, retained after consumption: SHA-256(Actor UUID 16-byte network order || space UUID 16-byte network order || UTF-8 canonical Idempotency-Key); distinct from the full creation request digest.';
+comment on column storage_upload.consumed_at is 'TEMP send acceptance time; a consumed receipt always has a target Session.';
 
 comment on index uk_storage_upload_candidate is 'Every upload pre-assigns a distinct candidate blob id so PENDING rows can never collide on the future blob identity.';
 comment on index idx_storage_upload_cleanup_claim is 'Storage Maintenance claim scan: requested, claimed or expired uploads with absent/expired leases; expiry compares created_at against now minus current TTL.';
@@ -1007,15 +1010,21 @@ comment on column session_blob_ref.created_at is '引用创建时间（timestamp
 
 comment on index idx_session_blob_ref_blob is '按 blob 反向枚举持有它的 Session（深删除与对账）';
 
--- A saved Temp attachment survives expiration of its upload receipt, but not its Blob hold.
 create table session_temp_archive (
     session_id  uuid not null,
     receipt_id  uuid not null,
     blob_id     uuid not null,
-    primary key (session_id, receipt_id),
-    foreign key (session_id, blob_id) references session_blob_ref (session_id, blob_id) on delete cascade
+    constraint pk_session_temp_archive primary key (session_id, receipt_id),
+    constraint fk_session_temp_archive_ref foreign key (session_id, blob_id)
+        references session_blob_ref (session_id, blob_id) on delete cascade
 );
 create index idx_session_temp_archive_ref on session_temp_archive (session_id, blob_id);
+
+comment on table session_temp_archive is 'Session 中已保存的 Temp 附件：独立于宿主回执期限，由 Session 的 Blob 引用持有';
+comment on column session_temp_archive.session_id is '消费并保存此 Temp 附件的 Harness Session';
+comment on column session_temp_archive.receipt_id is '原 Temp 回执 ID；不设外键，回执到期回收不影响存档';
+comment on column session_temp_archive.blob_id is '保存后的 Blob，由同一 Session 的 session_blob_ref 持有';
+comment on index idx_session_temp_archive_ref is '移除 Session Blob 引用时定位随之删除的 Temp 存档';
 
 -- 3. Personal catalog and plugin storage
 

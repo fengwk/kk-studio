@@ -12,11 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.thread.ExecutionRootFacts;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -63,18 +61,6 @@ class PostgresqlIdleExecutionIntegrationTest {
             (session, entries) -> assertEquals(3, entries.size()));
     assertEquals("main", fork.name());
     assertNotEquals(cut, fork.headEntryId());
-    List<ExecutionRootFacts> facts =
-        runtime.getExecutionRootFacts(List.of(source.threadId(), branch.id(), fork.id()));
-    assertEquals(3, facts.size());
-    assertTrue(
-        facts.stream()
-            .allMatch(
-                f ->
-                    !f.hasWork()
-                        && !f.blocked()
-                        && !f.waitingForHuman()
-                        && f.headOutcome() == TurnEndOutcome.STOPPED));
-    assertEquals(1, facts.stream().filter(ExecutionRootFacts::stopped).count());
     runtime.deleteThread(
         source.threadId(),
         (session, removed, retained) -> {
@@ -249,9 +235,6 @@ class PostgresqlIdleExecutionIntegrationTest {
                           null,
                           null));
             });
-    var facts = runtime.getExecutionRootFacts(List.of(root.threadId())).getFirst();
-    assertTrue(facts.blocked());
-    assertFalse(facts.hasWork());
     assertThrows(
         DomainException.class,
         () -> runtime.deleteThread(root.threadId(), (id, removed, retained) -> {}));
@@ -260,7 +243,8 @@ class PostgresqlIdleExecutionIntegrationTest {
           tx.threads().lock(root.threadId()).orElseThrow();
           return tx.exits().confirm(exit, ExecutionExitState.STUDIO_EXITED, tx.now());
         });
-    assertFalse(runtime.getExecutionRootFacts(List.of(root.threadId())).getFirst().blocked());
+    runtime.deleteThread(root.threadId(), (id, removed, retained) -> {});
+    assertTrue(runtime.findThreadSessionId(root.threadId()).isEmpty());
   }
 
   @Test
@@ -315,20 +299,22 @@ class PostgresqlIdleExecutionIntegrationTest {
   }
 
   @Test
-  void factsDistinguishDueClaimedAndDelayedWorkAcrossRoots() {
+  void workDueAndLeaseTransitionsArePersistedAcrossTargets() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    HarnessRuntime runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
     var busy = seedThreadBaseline(store);
     var idle = seedThreadBaseline(store);
-    List<UUID> roots = List.of(busy.threadId(), idle.threadId());
-    assertEquals(List.of(), runtime.getExecutionRootFacts(List.of()));
+    WorkTarget busyTarget = new WorkTarget(WorkTargetType.THREAD, busy.threadId());
+    WorkTarget idleTarget = new WorkTarget(WorkTargetType.THREAD, idle.threadId());
     store.transaction(
         tx -> {
           tx.threads().lock(busy.threadId()).orElseThrow();
-          tx.work().request(new WorkTarget(WorkTargetType.THREAD, busy.threadId()));
+          tx.work().request(busyTarget);
           return null;
         });
-    assertTrue(runtime.getExecutionRootFacts(roots).getFirst().hasWork());
+    var due = store.transaction(tx -> tx.work().find(busyTarget).orElseThrow());
+    assertTrue(store.<Boolean>transaction(tx -> !due.availableAt().isAfter(tx.now())));
+    assertTrue(store.<Boolean>transaction(tx -> tx.work().find(idleTarget).isEmpty()));
+
     var claim =
         store.transaction(
             tx ->
@@ -336,17 +322,19 @@ class PostgresqlIdleExecutionIntegrationTest {
                     .claimNext(WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(1))
                     .orElseThrow());
     assertEquals(true, store.transaction(tx -> tx.work().renew(claim, Duration.ofMinutes(2))));
-    assertTrue(runtime.getExecutionRootFacts(roots).getFirst().hasWork());
+    var leased = store.transaction(tx -> tx.work().find(busyTarget).orElseThrow());
+    assertEquals(claim.leaseToken(), leased.leaseToken());
+    assertTrue(store.<Boolean>transaction(tx -> leased.leaseUntil().isAfter(tx.now())));
+
     store.transaction(
         tx -> {
           tx.threads().lock(busy.threadId()).orElseThrow();
           tx.work().reschedule(claim, Duration.ofHours(1));
           return null;
         });
-    var facts = runtime.getExecutionRootFacts(roots);
-    assertFalse(facts.getFirst().hasWork());
-    assertTrue(facts.getFirst().blocked());
-    assertFalse(facts.getLast().hasWork());
-    assertFalse(facts.getLast().blocked());
+    var delayed = store.transaction(tx -> tx.work().find(busyTarget).orElseThrow());
+    assertNull(delayed.leaseToken());
+    assertTrue(store.<Boolean>transaction(tx -> delayed.availableAt().isAfter(tx.now())));
+    assertTrue(store.<Boolean>transaction(tx -> tx.work().find(idleTarget).isEmpty()));
   }
 }

@@ -5,6 +5,7 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
+import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
@@ -129,6 +130,7 @@ public final class ProviderErrorHelper {
         case MEDIA_LIMIT -> requestBodyLimitMessage;
         case INVALID_REQUEST -> invalidRequestMessage;
         case TRANSIENT -> transientMessage;
+        case OUTBOUND_PROXY_CONFLICT -> OutboundProxyConflictException.DIAGNOSTIC;
         case INVALID_RESPONSE, CANCELLED, NO_AVAILABLE_MODEL -> invalidResponseMessage;
       };
     }
@@ -161,6 +163,10 @@ public final class ProviderErrorHelper {
           null,
           null,
           transportMetadata(exception));
+    }
+    if (exception.kind() == TransportErrorKind.OUTBOUND_PROXY_CONFLICT) {
+      return classifiedFailure(
+          ProviderErrorKind.OUTBOUND_PROXY_CONFLICT, null, fallbacks, transportMetadata(exception));
     }
     if (exception.kind() == TransportErrorKind.IO) {
       return new ProviderException(

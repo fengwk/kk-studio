@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Invoke;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Recover;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ResourceBudgets;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Settings;
 
 import java.lang.System.Logger;
@@ -295,22 +294,20 @@ public final class EnvironmentDaemonServer
     Objects.requireNonNull(control, "control");
     EnvironmentId environmentId = admitted.environmentId();
     DaemonConnectionSession session;
-    EnvironmentServerSettings currentSettings;
     synchronized (admissionLock(environmentId)) {
-      currentSettings = settings();
       AdmissionState state = admissions.get(environmentId);
       PendingAdmission pending = state == null ? null : state.consume(admitted);
       if (pending == null) {
         throw new IllegalStateException("no active admission found for " + environmentId);
       }
-      session = registerSession(admitted, control, ide, pending.leaseToken(), currentSettings);
+      session = registerSession(admitted, control, ide, pending.leaseToken());
     }
 
     Envelope settingsEnvelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.SETTINGS)
             .setEnvironmentId(environmentId.value().toString())
-            .setSettings(settingsMessage(currentSettings))
+            .setSettings(Settings.getDefaultInstance())
             .build();
     if (!session.offer(settingsEnvelope)) {
       session.close();
@@ -324,8 +321,7 @@ public final class EnvironmentDaemonServer
       DaemonAdmission.Admitted admitted,
       DaemonControlChannel control,
       EnvironmentIdeStream ide,
-      UUID leaseToken,
-      EnvironmentServerSettings currentSettings) {
+      UUID leaseToken) {
     long gen = connectionGenerations.incrementAndGet();
     DaemonConnectionSession session =
         new DaemonConnectionSession(
@@ -352,7 +348,6 @@ public final class EnvironmentDaemonServer
             localTurnCoordinator,
             updateCoordinator,
             this::removeSession);
-    session.initializeSettings(currentSettings);
     synchronized (inventory) {
       sessions.put(admitted.environmentId(), session);
     }
@@ -361,16 +356,6 @@ public final class EnvironmentDaemonServer
 
   private boolean isCurrentSession(DaemonConnectionSession session) {
     return sessionOf(session.environmentId()) == session;
-  }
-
-  static Settings settingsMessage(EnvironmentServerSettings settings) {
-    return Settings.newBuilder()
-        .setResourceBudgets(
-            ResourceBudgets.newBuilder()
-                .setTemporaryResourceTtlSeconds(settings.temporaryResourceTtlSeconds())
-                .setTemporaryResourceCleanupIntervalSeconds(
-                    settings.temporaryResourceCleanupIntervalSeconds()))
-        .build();
   }
 
   /** Close local pending/open routes whose database lease token has been fenced. */
@@ -427,19 +412,6 @@ public final class EnvironmentDaemonServer
       return;
     }
     scheduleConfigSync(environmentId);
-  }
-
-  /** 系统设置变化时对在线 Daemon 重新下发 SETTINGS。 */
-  public void resyncSettings() {
-    List<DaemonConnectionSession> current;
-    synchronized (inventory) {
-      current = List.copyOf(sessions.values());
-    }
-    for (DaemonConnectionSession session : current) {
-      if (!session.refreshSettings()) {
-        LOG.log(Level.WARNING, "cannot refresh SETTINGS for " + session.identity());
-      }
-    }
   }
 
   /** LISTEN 重连或 resync：对本节点当前持有的全部会话重新读取权威配置。 */
@@ -662,6 +634,7 @@ public final class EnvironmentDaemonServer
           ExecutionIdentity.newBuilder()
               .setExecutionId(execution.executionId().toString())
               .setTurnId(execution.turnId().toString())
+              .setCwd(execution.cwd())
               .build());
     }
     if (request.expectedFile() != null) {

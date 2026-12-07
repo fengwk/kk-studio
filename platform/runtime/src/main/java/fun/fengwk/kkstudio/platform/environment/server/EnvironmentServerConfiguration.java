@@ -126,8 +126,6 @@ public class EnvironmentServerConfiguration {
     return new EnvironmentServerSettings(
         Duration.ofMillis(environment.heartbeatTimeoutMillis()),
         (long) settings.tool().maxOutputMib() * 1_048_576L,
-        ImageInputTier.valueOf(storageMedia.imageTier().name()),
-        storageMedia.temporaryResourceTtlSeconds(),
-        storageMedia.temporaryResourceCleanupIntervalSeconds());
+        ImageInputTier.valueOf(storageMedia.imageTier().name()));
   }
 }

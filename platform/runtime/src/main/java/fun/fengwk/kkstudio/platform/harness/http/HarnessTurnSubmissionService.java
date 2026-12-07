@@ -10,8 +10,7 @@ import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
@@ -30,11 +29,11 @@ public class HarnessTurnSubmissionService {
   private final HarnessCommandAcceptanceOrchestrator acceptance;
   private final ModelImageCountLimitResolver imageLimits;
   private final TransactionTemplate writes;
-  private final BuiltinHostPreparation host;
-  private final LocalTurnPreparation localTurns;
+  private final TurnPreparation turnPreparation;
   private final TurnStartProbe startProbe;
 
-  private record Selection(Grant grant, AgentSnapshot snapshot) {}
+  private record Selection(
+      Grant grant, TurnPreparation.Selection preparation, AgentSnapshot snapshot) {}
 
   private record Probe(Selection selection, TurnReceipt replay) {}
 
@@ -45,16 +44,14 @@ public class HarnessTurnSubmissionService {
       HarnessCommandAcceptanceOrchestrator acceptance,
       ModelImageCountLimitResolver imageLimits,
       PlatformTransactionManager transactions,
-      BuiltinHostPreparation host,
-      LocalTurnPreparation localTurns,
+      TurnPreparation turnPreparation,
       TurnStartProbe startProbe) {
     this.runtime = runtime;
     this.authorization = authorization;
     this.settings = settings;
     this.acceptance = acceptance;
     this.imageLimits = imageLimits;
-    this.host = host;
-    this.localTurns = localTurns;
+    this.turnPreparation = turnPreparation;
     this.startProbe = startProbe;
     this.writes = new TransactionTemplate(transactions);
     this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -99,24 +96,14 @@ public class HarnessTurnSubmissionService {
       return probe.replay();
     }
     var selection = probe.selection();
-    var prepared =
-        localTurns.prepare(
-            host.prepare(selection.snapshot(), selection.grant().placement()),
-            selection.grant().placement());
+    var prepared = turnPreparation.prepare(selection.preparation());
     return Objects.requireNonNull(
         writes.execute(
             status -> {
               Selection current = select(actorId, input);
-              if (!selection.grant().equals(current.grant())) {
-                throw DomainException.conflict(
-                    "TURN_AUTHORIZATION_CHANGED", "Turn authorization or placement changed");
-              }
-              if (!selection.snapshot().equals(current.snapshot())) {
-                throw DomainException.conflict(
-                    "TURN_SELECTION_CHANGED", "Agent or model selection changed");
-              }
+              AgentSnapshot frozen = turnPreparation.freeze(prepared, current.preparation());
               // Harness repeats the head and busy checks while holding the execution-root lock.
-              return accept(actorId, input, current, prepared);
+              return accept(actorId, input, current, frozen);
             }));
   }
 
@@ -125,8 +112,21 @@ public class HarnessTurnSubmissionService {
     if (input.modelOverride() != null && !grant.agentOwnerId().equals(actorId)) {
       throw DomainException.validation("modelOverride", "A shared Agent cannot be overridden");
     }
-    return new Selection(
-        grant, settings.resolve(input.agentId(), grant.agentOwnerId(), input.modelOverride()));
+    AgentSnapshot agent =
+        settings.resolve(input.agentId(), grant.agentOwnerId(), input.modelOverride());
+    UUID sessionId =
+        runtime
+            .findThreadSessionId(input.threadId())
+            .orElseThrow(() -> DomainException.notFound("thread"));
+    var preparation =
+        turnPreparation.select(
+            TurnPreparation.Purpose.MESSAGE,
+            actorId,
+            new TurnPreparation.Target(sessionId, input.threadId()),
+            grant.authorizationSource(),
+            grant.placement(),
+            agent);
+    return new Selection(grant, preparation, agent);
   }
 
   private TurnReceipt accept(

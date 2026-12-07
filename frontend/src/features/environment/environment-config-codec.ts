@@ -306,7 +306,7 @@ export function validateDaemonConfig(config: DaemonConfigDTO): DaemonConfigDTO {
     fail('daemonConfig.builtinAgentsMdPath')
   }
   const limit = config.localAgent?.maxConcurrentSessions
-  if (config.localAgent != null && (limit === undefined || !Number.isInteger(limit) || limit < 1 || limit > 2147483647)) {
+  if (config.localAgent != null && (limit === undefined || !Number.isInteger(limit) || limit < 1 || limit > 128)) {
     fail('daemonConfig.localAgent')
   }
   return {

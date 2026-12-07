@@ -183,11 +183,6 @@ export class ApplicationEventConnection {
   }
 
   private handleServerMessage(message: ApplicationEventServerMessage): void {
-    if (message.type === 'error' && message.code === 'NOT_AUTHENTICATED') {
-      this.disconnect()
-      notifySessionExpired()
-      return
-    }
     if (message.type === 'connected' && this.state.status === 'connecting') {
       this.completeHandshake(Number(message.heartbeatIntervalMillis))
     } else if (this.state.status === 'ready') {

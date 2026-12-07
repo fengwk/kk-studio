@@ -48,6 +48,7 @@ func TestMCPStdioServer(t *testing.T) {
 
 func TestManagerStdioDiscoveryCoercionAndSessionReuse(t *testing.T) {
 	manager := New(context.Background())
+	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
 	manager.Publish([]*protocol.McpServer{{
 		Id: "local",
@@ -116,6 +117,7 @@ func TestManagerStreamableHTTPDiscoveryAndCall(t *testing.T) {
 		return textResult("http:" + input["name"].(string)), nil
 	})
 	manager := New(context.Background())
+	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
 	manager.Publish([]*protocol.McpServer{{Id: "remote", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -149,6 +151,7 @@ func TestPublishKeepsInFlightCallOnItsConfiguration(t *testing.T) {
 		return textResult("new configuration"), nil
 	})
 	manager := New(context.Background())
+	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
 	settings := func(url string) []*protocol.McpServer {
 		return []*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: url}}}}
@@ -224,6 +227,7 @@ func TestManagerDoesNotReplayProtocolErrorFromToolCall(t *testing.T) {
 		return nil, errors.New("indeterminate tool failure")
 	})
 	manager := New(context.Background())
+	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
 	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

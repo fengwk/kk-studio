@@ -50,7 +50,7 @@ func readGolden(t *testing.T) ([]string, map[string][]byte) {
 
 func TestCodec_GoldenEncode(t *testing.T) {
 	files, data := readGolden(t)
-	if len(files) != 27 {
+	if len(files) != 26 {
 		t.Fatalf("golden count=%d", len(files))
 	}
 	for _, name := range files {

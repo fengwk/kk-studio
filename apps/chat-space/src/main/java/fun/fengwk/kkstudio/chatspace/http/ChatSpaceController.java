@@ -24,13 +24,13 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAgentDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAssetDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasPatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceEnvironmentDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPatchDTO;
@@ -44,8 +44,11 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
@@ -66,6 +69,7 @@ public class ChatSpaceController {
   private final ChatSpaceShares shares;
   private final ChatSpaceCanvases canvases;
   private final ChatSpaceDirectoryInputs directoryInputs;
+  private final EnvironmentService environmentService;
   private final AgentService agentService;
   private final ChatSpaceSessions sessions;
   private final ChatSpaceSessionCreation sessionCreation;
@@ -77,6 +81,7 @@ public class ChatSpaceController {
       ChatSpaceShares shares,
       ChatSpaceCanvases canvases,
       ChatSpaceDirectoryInputs directoryInputs,
+      EnvironmentService environmentService,
       AgentService agentService,
       ChatSpaceSessions sessions,
       ChatSpaceSessionCreation sessionCreation,
@@ -86,6 +91,7 @@ public class ChatSpaceController {
     this.shares = shares;
     this.canvases = canvases;
     this.directoryInputs = directoryInputs;
+    this.environmentService = environmentService;
     this.agentService = agentService;
     this.sessions = sessions;
     this.sessionCreation = sessionCreation;
@@ -173,18 +179,24 @@ public class ChatSpaceController {
 
   @GetMapping("/{spaceId}/environments")
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<ChatSpaceAssetDTO> environments(StudioPrincipal actor, @PathVariable UUID spaceId) {
+  public List<ChatSpaceEnvironmentDTO> environments(
+      StudioPrincipal actor, @PathVariable UUID spaceId) {
     List<UUID> shared = shares.sharedEnvironments(actor.userId(), spaceId);
     var sharedIds = Set.copyOf(shared);
     return directoryInputs.environments(actor.userId(), shared).stream()
         .map(
-            environment ->
-                new ChatSpaceAssetDTO(
-                    environment.id(),
-                    environment.name(),
-                    environment.ownerId(),
-                    environment.online(),
-                    sharedIds.contains(environment.id())))
+            environment -> {
+              EnvironmentSummaryStatus status =
+                  environmentService.summaryStatus(EnvironmentId.of(environment.id()));
+              return new ChatSpaceEnvironmentDTO(
+                  environment.id(),
+                  environment.name(),
+                  environment.ownerId(),
+                  sharedIds.contains(environment.id()),
+                  status.status(),
+                  status.ready(),
+                  status.statusExpiresAt());
+            })
         .toList();
   }
 

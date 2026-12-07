@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
@@ -15,13 +14,11 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.runtime.DriverWorkCommits;
 import fun.fengwk.kkstudio.harness.runtime.retry.InvocationRetryDecision;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorExceptions;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -47,8 +44,7 @@ final class ModelTerminalCommitter {
 
   private static final String INVALID_RESPONSE_FALLBACK = "invalid provider response";
 
-  private final HarnessStore store;
-  private final BuiltinStore builtinStore;
+  private final DriverWorkCommits commits;
   private final ModelProcessorConfig config;
   private final ClaimedWork claim;
   private final UUID threadId;
@@ -61,8 +57,7 @@ final class ModelTerminalCommitter {
   private final ModelGroupFailureCommitter groupFailures;
 
   ModelTerminalCommitter(
-      HarnessStore store,
-      BuiltinStore builtinStore,
+      DriverWorkCommits commits,
       ModelProcessorConfig config,
       ClaimedWork claim,
       UUID threadId,
@@ -73,8 +68,7 @@ final class ModelTerminalCommitter {
       String providerName,
       boolean groupInvocation,
       ModelStreamPublisher stream) {
-    this.store = Objects.requireNonNull(store, "store");
-    this.builtinStore = Objects.requireNonNull(builtinStore, "builtinStore");
+    this.commits = Objects.requireNonNull(commits, "commits");
     this.config = Objects.requireNonNull(config, "config");
     this.claim = Objects.requireNonNull(claim, "claim");
     this.threadId = Objects.requireNonNull(threadId, "threadId");
@@ -86,8 +80,7 @@ final class ModelTerminalCommitter {
     this.stream = Objects.requireNonNull(stream, "stream");
     this.groupFailures =
         new ModelGroupFailureCommitter(
-            this.store,
-            builtinStore,
+            commits,
             config,
             this.claim,
             threadId,
@@ -297,24 +290,24 @@ final class ModelTerminalCommitter {
         inTransaction(
             tx -> {
               Instant now = tx.now();
-              ThreadState thread = tx.threads().lock(threadId).orElse(null);
-              if (thread == null) {
+              if (tx.lockThread(threadId).isEmpty()) {
                 return false;
               }
-              ModelInvocation model = tx.lockModelInvocation(invocationId).orElse(null);
-              if (model == null || tx.work().lockClaimed(claim).isEmpty()) {
+              BuiltinStore models = tx.privateStorage(BuiltinStore.class);
+              ModelInvocation model = models.lockModelInvocation(invocationId).orElse(null);
+              if (model == null || !tx.lockClaim()) {
                 return false;
               }
               if (model.status() != ModelInvocationStatus.RUNNING || model.attempt() != attempt) {
                 return false;
               }
-              tx.updateModelInvocation(
+              models.updateModelInvocation(
                   model.retryReady(
                       ModelAttemptFailures.fromStream(
                           attempt, stream.snapshot(), model, error, now, now.plus(delay)),
                       now));
-              tx.threads().update(thread.touchVersion(now));
-              tx.work().reschedule(claim, delay);
+              tx.touchThread();
+              tx.reschedule(delay);
               return true;
             }));
   }
@@ -325,24 +318,21 @@ final class ModelTerminalCommitter {
           inTransaction(
               tx -> {
                 Instant now = tx.now();
-                ThreadState thread = tx.threads().lock(threadId).orElse(null);
-                if (thread == null) {
+                if (tx.lockThread(threadId).isEmpty()) {
                   return false;
                 }
-                ModelInvocation model = tx.lockModelInvocation(invocationId).orElse(null);
+                BuiltinStore models = tx.privateStorage(BuiltinStore.class);
+                ModelInvocation model = models.lockModelInvocation(invocationId).orElse(null);
                 if (model == null) {
                   return false;
                 }
                 if (model.status() != ModelInvocationStatus.RUNNING || model.attempt() != attempt) {
                   return false;
                 }
-                tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));
-                if (tx.work().lockClaimed(claim).isEmpty()) {
-                  throw new ClaimLostSignal();
-                }
-                tx.updateModelInvocation(model.succeed(response, finalCheckpoint, now));
-                tx.threads().update(thread.touchVersion(now));
-                tx.work().complete(claim);
+                tx.lockClaimForCompletion(true);
+                models.updateModelInvocation(model.succeed(response, finalCheckpoint, now));
+                tx.touchThread();
+                tx.complete();
                 return true;
               }));
     } catch (ClaimLostSignal ignored) {
@@ -356,21 +346,18 @@ final class ModelTerminalCommitter {
           inTransaction(
               tx -> {
                 Instant now = tx.now();
-                ThreadState thread = tx.threads().lock(threadId).orElse(null);
-                if (thread == null) {
+                if (tx.lockThread(threadId).isEmpty()) {
                   return false;
                 }
-                ModelInvocation model = tx.lockModelInvocation(invocationId).orElse(null);
+                BuiltinStore models = tx.privateStorage(BuiltinStore.class);
+                ModelInvocation model = models.lockModelInvocation(invocationId).orElse(null);
                 if (model == null) {
                   return false;
                 }
                 if (model.status() != ModelInvocationStatus.RUNNING || model.attempt() != attempt) {
                   return false;
                 }
-                tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));
-                if (tx.work().lockClaimed(claim).isEmpty()) {
-                  throw new ClaimLostSignal();
-                }
+                tx.lockClaimForCompletion(true);
                 StreamCheckpoint finalCheckpoint = finalCheckpoint(stream.snapshot());
                 ModelInvocation next =
                     switch (kind) {
@@ -378,9 +365,9 @@ final class ModelTerminalCommitter {
                       case CANCELLED -> model.cancel(error, finalCheckpoint, now);
                       case UNKNOWN -> model.unknown(error, finalCheckpoint, now);
                     };
-                tx.updateModelInvocation(next);
-                tx.threads().update(thread.touchVersion(now));
-                tx.work().complete(claim);
+                models.updateModelInvocation(next);
+                tx.touchThread();
+                tx.complete();
                 return true;
               }));
     } catch (ClaimLostSignal ignored) {
@@ -397,8 +384,8 @@ final class ModelTerminalCommitter {
         attempt, snapshot.lastSafeSequence(), snapshot.text(), snapshot.thinking());
   }
 
-  private <T> T inTransaction(Function<BuiltinStore.Transaction, T> work) {
-    return store.transaction(tx -> work.apply(builtinStore.in(tx)));
+  private <T> T inTransaction(Function<DriverWorkCommits.Commit, T> work) {
+    return commits.transaction(claim, work);
   }
 
   private boolean safeTerminal(BooleanSupplier action) {

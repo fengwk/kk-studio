@@ -16,11 +16,13 @@ const DAEMON_ID = 'd1000000-0000-4000-8000-000000000001'
 const DAEMON_ID_B = 'd2000000-0000-4000-8000-000000000002'
 const CLAIM_ID = 'e1000000-0000-4000-8000-000000000001'
 const CLAIM_ID_B = 'e2000000-0000-4000-8000-000000000002'
+const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
 
 function readyView(viewId = VIEW_ID, daemonInstanceId = DAEMON_ID, claimId = CLAIM_ID): IdeViewState {
   return {
     environmentId: ENVIRONMENT_ID,
     viewId,
+    chatSpaceId: CHAT_SPACE,
     mode: 'resume',
     status: 'ready',
     claimId,
@@ -81,6 +83,45 @@ describe('useIdeCloseCommands', () => {
     expect(resultValue.ok).toBe(true)
     expect(closeIdeView).toHaveBeenCalledWith(ENVIRONMENT_ID, VIEW_ID, expect.anything())
     expect(commitViews).toHaveBeenCalledWith({ [VIEW_ID_B]: viewB })
+  })
+
+  it('does not send a close after the view attempt changes while usage acknowledgement is pending', async () => {
+    let viewsRef!: { current: Record<string, IdeViewState> }
+    let resolveUsage!: (value: unknown) => void
+    const usagePending = new Promise<unknown>((resolve) => { resolveUsage = resolve })
+    const { result } = renderHook(() => {
+      viewsRef = useRef<Record<string, IdeViewState>>({ [VIEW_ID]: readyView() })
+      return useIdeCloseCommands({
+        viewsRef,
+        sessionRef: useSessionRef(),
+        updateView: (viewId, attempt, patch) => {
+          const view = viewsRef.current[viewId]
+          if (view == null || view.attempt !== attempt) {
+            return null
+          }
+          const updated = { ...view, ...patch }
+          viewsRef.current = { ...viewsRef.current, [viewId]: updated }
+          return updated
+        },
+        commitViews: vi.fn(),
+        forgetView: vi.fn(),
+        writeSession: () => true,
+        registerUsageNow: () => usagePending,
+        registerUsageQuiet: vi.fn(),
+      })
+    })
+
+    let closeResult!: Awaited<ReturnType<typeof result.current.closeView>>
+    await act(async () => {
+      const closing = result.current.closeView(VIEW_ID, false)
+      await Promise.resolve()
+      viewsRef.current = { [VIEW_ID]: { ...viewsRef.current[VIEW_ID]!, attempt: 2 } }
+      resolveUsage(undefined)
+      closeResult = await closing
+    })
+
+    expect(closeResult).toMatchObject({ ok: false, message: 'binding-changed' })
+    expect(closeIdeView).not.toHaveBeenCalled()
   })
 
   it('asks for explicit force confirmation only for outcome-unknown or missing control channel', async () => {

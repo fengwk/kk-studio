@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ThreadPane } from '@/features/thread/runtime/panes/ThreadPane'
+import { ThreadPane, type ThreadPaneEnvironment } from '@/features/thread/runtime/panes/ThreadPane'
 import {
   useThreadProjection,
   type ThreadProjection,
@@ -8,13 +8,12 @@ import { useThreadPresentation } from './thread-presentation'
 import { ThreadPresentationActions } from './ThreadPresentationActions'
 import { useI18n } from '@/shared/i18n'
 import '@/features/thread/runtime/panes/child-thread-view.css'
-import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 
 interface ThreadViewProps {
   threadId?: string
   /** 纯展示组件消费必填的投影，自身不再拥有或自建订阅 */
   projection: ThreadProjection
-  environments: EnvironmentSummaryDTO[]
+  environment: ThreadPaneEnvironment
   /** 查看层返回入口（顶部标题区）。 */
   navigation?: ReactNode
   active?: boolean
@@ -28,15 +27,15 @@ interface ThreadViewProps {
 export function ThreadView({
   threadId: explicitThreadId,
   projection,
-  environments,
+  environment,
   navigation,
   active = true,
   onParent,
 }: ThreadViewProps) {
   const { t } = useI18n()
   const threadId = explicitThreadId ?? projection.threadId
-  // 子线程没有自己的环境选择：只读展示当前冻结的环境并标明跟随主对话；执行根自身不显示该行。
-  const childEnvironmentName = projection.runtimeLabels.environmentName
+  // 子线程跟随会话的同一放置，不独立选择环境。
+  const childEnvironmentName = environment?.environmentName
   const showChildEnvironment = projection.thread?.parentThreadId != null
   const presentation = useThreadPresentation({
     projection,
@@ -57,12 +56,12 @@ export function ThreadView({
         <div className="thread-readonly-environment">
           {childEnvironmentName
             ? t('ai.runtime.childThread.environment', { environment: childEnvironmentName })
-            : t('ai.runtime.childThread.environmentNone')}
+            : t(environment ? 'ai.runtime.childThread.environmentUnavailable' : 'ai.runtime.childThread.environmentNone')}
         </div>
       ) : null}
       <ThreadPane
         projection={projection}
-        environments={environments}
+        environment={environment}
         activity={{}}
         views={{ initialConversationScrollTop: null }}
       />
@@ -72,7 +71,7 @@ export function ThreadView({
 
 interface ConnectedThreadViewProps {
   threadId: string
-  environments: EnvironmentSummaryDTO[]
+  environment: ThreadPaneEnvironment
   navigation?: ReactNode
   active?: boolean
   onParent: (parentThreadId: string) => void
@@ -83,7 +82,7 @@ interface ConnectedThreadViewProps {
  */
 export function ConnectedThreadView({
   threadId,
-  environments,
+  environment,
   navigation,
   active = true,
   onParent,
@@ -93,7 +92,7 @@ export function ConnectedThreadView({
     <ThreadView
       threadId={threadId}
       projection={projection}
-      environments={environments}
+      environment={environment}
       navigation={navigation}
       active={active}
       onParent={onParent}

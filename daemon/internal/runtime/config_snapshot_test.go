@@ -14,26 +14,29 @@ import (
 // Freeze config snapshots and preserve each INVOKE's independent output budget.
 func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 	c := newTestConnection()
-	queueHandshake(c)
+	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
 	firstID, secondID := "123e4567-e89b-42d3-a456-426614174000", "223e4567-e89b-42d3-a456-426614174000"
 	firstBudget, secondBudget := int64(17_000_000), int64(16_777_217)
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: stringPtr("env"), InvocationId: &firstID, Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(firstBudget), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}}
 	firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
 	defer release()
+	status := NewStatusTracker()
+	manager := runtimeEnvironmentConfigForTest("env", status)
 	secondConfigApplied := make(chan struct{})
+	manager.AddSessionHooks(nil, nil, func(_, next config.DaemonConfig) {
+		if next.ConfigVersion == 2 {
+			close(secondConfigApplied)
+		}
+	})
+	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: manager.Current().ConfigurationSnapshot()}}}
+	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: stringPtr("env"), InvocationId: &firstID, Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(firstBudget), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}}
 	observed := make(chan string, 2)
 	budgets := make(chan struct {
 		id    string
 		bytes int64
 	}, 2)
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: fixedConnectionFactory{connection: c}, ApplyConfig: func(_ context.Context, v int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		if v == 2 {
-			close(secondConfigApplied)
-		}
-		return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: v}, nil
-	}, Capabilities: map[string]CapabilityExecutor{"echo": func(callCtx context.Context, call CapabilityCall, cc CapabilityContext) (CapabilityResult, error) {
+	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: fixedConnectionFactory{connection: c}, EnvironmentConfig: manager, Status: status, Capabilities: map[string]CapabilityExecutor{"echo": func(callCtx context.Context, call CapabilityCall, cc CapabilityContext) (CapabilityResult, error) {
 		observed <- fmt.Sprint(cc.Config.ConfigVersion)
 		budgets <- struct {
 			id    string
@@ -62,7 +65,8 @@ func TestRuntimeFreezesConfigurationPerInvocation(t *testing.T) {
 		cancel()
 		t.Fatal("first invocation did not start")
 	}
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}}
+	updated := manager.Current().ConfigurationSnapshot()
+	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: updated}}}
 	select {
 	case <-secondConfigApplied:
 	case <-time.After(time.Second):
