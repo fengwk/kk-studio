@@ -24,6 +24,8 @@ ChatSpace 的成员可共同维护目录。OWNER 管理空间和成员，至少�
 
 `/{spaceId}/schedules` 管理排期。触发支持一次性日期时间，以及 DAILY、WEEKDAYS、WEEKLY、HOURLY 或五字段 CRON 重复计划；时间按有效 IANA 时区计算，不存在的夏令时本地时刻跳过，重复时刻取较早 instant。`catchUpMinutes` 可设为 0–1440，缺省 10；调度器恢复时只补最近一次、且仅在其仍落于该窗口内，较早遗漏触发不会逐个补跑。`NEW_SESSION` 指定 Environment、cwd 和可选分组，`CONTINUE` 与 `BRANCH` 指定已有公开执行根；每种目标都指定 Agent 和消息，由创建者身份触发，空间 OWNER 也可以暂停或删除。运行在准备前记录来源 head，准入时按 head 校验：忙时记录 `SKIPPED (BUSY)`，永久失权时暂停并删除排期 Work，保留已有运行历史。`/schedules/preview` 预览最多三个触发时间，`GET /schedules/{id}/runs` 按 `before` 游标分页读取计划时间、开始时间、Actor、结果、原因和可选输出 Thread；`POST` 同一路径以幂等键手动运行。Run 记录的是提交、跳过或未提交结果，不是模型完成状态。
 
+编辑排期时先无锁确认当前成员是创建者并检查版本，再解析目标；其他成员统一收到 `SCHEDULE_OWNER_REQUIRED`，不取决于所提交的目标。编辑与触发使用同一锁序：账号 → 空间及成员 → 资产及共享关系 → 会话放置（如有）→ 排期行，之后才更新 Work 或进入 Harness 准入。目标资格在对应锁下复核；锁定排期后再次检查创建者与版本，仅当预读和锁定行都匹配请求版本、且请求未提供的 Agent 与目标字段值在两次读取中一致时，才沿用这些值。仅暂停的请求不解析目标，按账号 → 空间及成员 → 排期行的顺序加锁，仍允许创建者或空间 OWNER 操作。
+
 ## 执行目录
 
 执行中的 `kk-cli space inspect` 查看本次执行的空间、`environmentId`、`cwd` 及顶层目录。传入 `--cursor <childrenCursor>` 展开分组或会话；展开会话只显示公开执行分支。每页最多 100 行，`parentId` 表示当前展开的对象；传入 `--cursor <nextCursor>` 继续同级目录，`nextCursor` 为 `null` 表示已读完。展开和翻页都须有当前空间的有效执行与访问资格。

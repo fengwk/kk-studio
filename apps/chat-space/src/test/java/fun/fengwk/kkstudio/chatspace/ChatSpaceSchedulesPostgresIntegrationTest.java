@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -16,6 +18,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
@@ -25,6 +29,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -119,6 +124,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 @Testcontainers
@@ -648,6 +657,124 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(resumed.nextDueAt(), workDue(created.id()));
   }
 
+  /** A patch cannot carry an omitted Agent across a version change, even with the new version. */
+  @ParameterizedTest
+  @ValueSource(strings = {"1", "2"})
+  void concurrentPatchesCannotCarryAnOldAgentIntoTheNewVersion(String expectedVersion) {
+    var created = create(once("2099-01-01"));
+    UUID replacement = agent(actor);
+    var transaction = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
+    try (var pool = Executors.newSingleThreadExecutor()) {
+      record Contention(ChatSpaceScheduleDTO winner, Future<ChatSpaceScheduleDTO> contender) {}
+      var contention =
+          transaction.execute(
+              status -> {
+                int blocker = jdbc.sql("select pg_backend_pid()").query(Integer.class).single();
+                var winner =
+                    schedules.patch(
+                        actor,
+                        space,
+                        created.id(),
+                        new ChatSpaceSchedulePatchDTO(
+                            "1", null, null, null, null, null, replacement, null));
+                var contender =
+                    pool.submit(
+                        () -> schedules.patch(actor, space, created.id(), rename(expectedVersion)));
+                awaitPatch(contender, blocker);
+                if ("1".equals(expectedVersion)) {
+                  assertFalse(contender.isDone(), "Current version must wait for the row lock");
+                }
+                return new Contention(winner, contender);
+              });
+      var failure =
+          assertThrows(
+              ExecutionException.class, () -> contention.contender().get(10, TimeUnit.SECONDS));
+      assertEquals(
+          DomainErrorCode.VERSION_CONFLICT,
+          assertInstanceOf(DomainException.class, failure.getCause()).code());
+      assertEquals(List.of(contention.winner()), schedules.list(actor, space));
+    }
+  }
+
+  /** Reusing a creation key after deletion can recreate a schedule with the same ID and version. */
+  @Test
+  void patchCannotRestoreAnOmittedAgentFromBeforeRecreation() {
+    UUID key = UUID.randomUUID();
+    var trigger = once("2099-01-01");
+    var created = schedules.create(actor, space, key, draft("input", trigger, continueTarget()));
+    UUID replacement = agent(actor);
+    var transaction = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
+    try (var pool = Executors.newSingleThreadExecutor()) {
+      var contender =
+          transaction.execute(
+              status -> {
+                int blocker = jdbc.sql("select pg_backend_pid()").query(Integer.class).single();
+                schedules.delete(actor, space, created.id(), created.version());
+                var recreated =
+                    schedules.create(
+                        actor,
+                        space,
+                        key,
+                        new ChatSpaceScheduleDraftDTO(
+                            created.title(),
+                            created.message(),
+                            true,
+                            trigger,
+                            "UTC",
+                            replacement,
+                            created.target()));
+                assertEquals(created.id(), recreated.id());
+                assertEquals(created.version(), recreated.version());
+                var pending =
+                    pool.submit(() -> schedules.patch(actor, space, created.id(), rename("1")));
+                awaitPatch(pending, blocker);
+                assertFalse(pending.isDone(), "Patch must wait for the space lock");
+                return pending;
+              });
+      var failure =
+          assertThrows(ExecutionException.class, () -> contender.get(10, TimeUnit.SECONDS));
+      assertEquals(
+          "SCHEDULE_CHANGED", assertInstanceOf(DomainException.class, failure.getCause()).reason());
+      assertEquals(replacement, schedules.list(actor, space).getFirst().agentId());
+    }
+  }
+
+  /** Membership, including space OWNER, does not allow target discovery through schedule edits. */
+  @Test
+  void onlyCreatorMayEditRegardlessOfTargetAvailability() {
+    var created = create(once("2099-01-01"));
+    UUID editor = addMember("OWNER");
+    UUID editorAgent = agent(editor);
+    var available =
+        new ChatSpaceScheduleTargetDTO(
+            Type.NEW_SESSION, null, null, environment(editor), "/schedule-work");
+    var missing =
+        new ChatSpaceScheduleTargetDTO(
+            Type.NEW_SESSION, null, null, UUID.randomUUID(), "/schedule-work");
+    var privateTarget =
+        new ChatSpaceScheduleTargetDTO(Type.NEW_SESSION, null, null, environment, "/schedule-work");
+    var malformed = new ChatSpaceScheduleTargetDTO(Type.CONTINUE, null, null, null, null);
+
+    assertAll(
+        () -> assertEditRequiresCreator(created.id(), editor, editorAgent, available),
+        () -> assertEditRequiresCreator(created.id(), editor, editorAgent, missing),
+        () -> assertEditRequiresCreator(created.id(), editor, editorAgent, privateTarget),
+        () -> assertEditRequiresCreator(created.id(), editor, editorAgent, malformed));
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(
+                DomainException.class,
+                () -> schedules.patch(actor, space, created.id(), retarget(agent, available)))
+            .code());
+    assertEquals(
+        "INVALID_SCHEDULE",
+        assertThrows(
+                DomainException.class,
+                () -> schedules.patch(actor, space, created.id(), retarget(agent, malformed)))
+            .reason());
+    assertEquals(List.of(created), schedules.list(actor, space));
+  }
+
   /** A space OWNER can pause another user's schedule without using the private target assets. */
   @Test
   void onlyCreatorOrSpaceOwnerCanPauseButOutsidersCannotSeeSchedules() {
@@ -932,6 +1059,41 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         null,
         "* * * * *",
         null);
+  }
+
+  private void awaitPatch(Future<?> patch, int blocker) {
+    long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+    while (System.nanoTime() < deadline) {
+      if (patch.isDone()
+          || jdbc.sql(
+                  "select exists(select 1 from pg_locks where not granted"
+                      + " and :blocker = any(pg_blocking_pids(pid)))")
+              .param("blocker", blocker)
+              .query(Boolean.class)
+              .single()) {
+        return;
+      }
+      Thread.onSpinWait();
+    }
+    throw new AssertionError("Patch neither completed nor waited on the concurrent edit");
+  }
+
+  private void assertEditRequiresCreator(
+      UUID schedule, UUID editor, UUID editorAgent, ChatSpaceScheduleTargetDTO target) {
+    var failure =
+        assertThrows(
+            DomainException.class,
+            () -> schedules.patch(editor, space, schedule, retarget(editorAgent, target)));
+    assertEquals("SCHEDULE_OWNER_REQUIRED", failure.reason(), target::toString);
+    assertEquals(DomainErrorCode.FORBIDDEN, failure.code());
+  }
+
+  private static ChatSpaceSchedulePatchDTO rename(String version) {
+    return new ChatSpaceSchedulePatchDTO(version, "Renamed", null, null, null, null, null, null);
+  }
+
+  private static ChatSpaceSchedulePatchDTO retarget(UUID agent, ChatSpaceScheduleTargetDTO target) {
+    return new ChatSpaceSchedulePatchDTO("1", null, null, null, null, null, agent, target);
   }
 
   private static ChatSpaceSchedulePatchDTO pause(String version) {
