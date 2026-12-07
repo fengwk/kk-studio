@@ -26,7 +26,7 @@ import java.util.UUID;
 class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   @Autowired private JdbcTemplate jdbc;
 
-  /** 创建、读取、列表、陈旧 CAS、签发绑定码与删除都以同一张完整卡片为准。 */
+  /** 在同一张卡片上验证陈旧 CAS、绑定码签发与先归档再删除的生命周期。 */
   @Test
   void createReadListStaleCasIssueBindCodeAndDelete() throws Exception {
     JsonNode created = create("card-env", "  host note  ");
@@ -84,7 +84,21 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertFalse(bindCode.has("daemonToken"));
     assertEquals(1, storedVersion(id));
 
-    perform(delete(path).param("expectedVersion", "1"), 204);
+    mockMvc
+        .perform(delete(path).param("expectedVersion", "1"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.reason").value("ENVIRONMENT_NOT_ARCHIVED"));
+
+    JsonNode archived =
+        data(
+            perform(
+                post(path + "/archive")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("expectedVersion", "1"))),
+                200));
+    assertTrue(archived.hasNonNull("archivedAt"));
+    assertEquals("2", archived.path("version").asText());
+    perform(delete(path).param("expectedVersion", archived.path("version").asText()), 204);
     assertEquals(0, countEnvironments());
   }
 
