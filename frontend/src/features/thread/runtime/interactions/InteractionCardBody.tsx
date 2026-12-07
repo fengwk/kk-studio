@@ -40,7 +40,12 @@ export function InteractionCardBody({
         interactionId={item.interactionId}
         threadId={item.threadId}
         argumentsJson={item.argumentsJson}
-        localQuestion={{ turnId: item.turnId, questionId: item.questionId }}
+        localQuestion={{
+          turnId: item.turnId,
+          questionId: item.questionId,
+          answerStatus: item.answerStatus,
+          answerRequestId: item.answerRequestId ?? null,
+        }}
         onSuccess={onSuccess}
       />
     )

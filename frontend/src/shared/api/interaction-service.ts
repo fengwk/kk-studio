@@ -3,6 +3,7 @@ import type {
   HarnessToolInputDTO,
   HarnessToolInputResultDTO,
   InteractionPageDTO,
+  LocalAnswerReceiptDTO,
   LocalQuestionControllerAnswerRequest,
 } from '@/shared/api/generated/contracts'
 
@@ -40,7 +41,7 @@ function submitLocalQuestion(
   threadId: string,
   turnId: string,
   body: LocalQuestionControllerAnswerRequest,
-): Promise<void> {
+): Promise<LocalAnswerReceiptDTO> {
   return request('POST /api/harness/threads/{threadId}/local-turns/{turnId}/question', {
     path: { threadId, turnId },
     body,

@@ -36,14 +36,20 @@ import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Event;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.EventKind;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.History;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Input;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.NoStart;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.PreparedPlan;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Route;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Snapshot;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.State;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
+import fun.fengwk.kkstudio.harness.local.LocalTurnWorker.Answer;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
@@ -57,6 +63,9 @@ import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion.AnswerStatus;
+import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO;
+import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO.Status;
 import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 import fun.fengwk.kkstudio.platform.harness.local.LocalQuestionService;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
@@ -67,6 +76,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
 import javax.sql.DataSource;
 
+import java.io.IOException;
 import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
@@ -78,6 +88,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 class PostgresqlLocalTurnStorageTest {
@@ -333,7 +344,7 @@ class PostgresqlLocalTurnStorageTest {
         ExecutionExitState.UNCONFIRMED,
         store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
     second.commitEvent(replacement, route2, event(turnId, epoch, 4, EventKind.EXIT, null, true));
-    second.yield(replacement, true);
+    second.yield(replacement, true, true);
     assertEquals(
         ExecutionExitState.REMOTE_ACKNOWLEDGED,
         store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
@@ -380,7 +391,7 @@ class PostgresqlLocalTurnStorageTest {
             "{\"type\":\"turn_ended\",\"outcome\":{\"kind\":\"completed\"}}",
             false));
     journal.commitEvent(first, route, event(ordinary, firstEpoch, 3, EventKind.EXIT, null, true));
-    journal.yield(first, true);
+    journal.yield(first, true, true);
 
     var identity =
         store.readSnapshot(
@@ -573,7 +584,7 @@ class PostgresqlLocalTurnStorageTest {
         turnId);
 
     assertNull(journal.prepare(claim, route));
-    journal.yield(claim, true);
+    journal.yield(claim, true, true);
 
     assertEquals("FAILED", privateTurn(store, turnId).terminalStatus());
     assertEquals(
@@ -594,7 +605,180 @@ class PostgresqlLocalTurnStorageTest {
   }
 
   @Test
-  void pendingNativeQuestionBelongsToTheOriginalActorAndLeavesTheFeedWhenAnswerIsQueued()
+  void localRecheckBackoffUsesDatabaseScheduleAndResetsOnCommittedJournalEvidence()
+      throws Exception {
+    var store = resetStore();
+    var source = PostgresqlHarnessStoreFixture.dataSource();
+    var jdbc = new JdbcTemplate(source);
+    var env = EnvironmentId.of(UUID.randomUUID());
+    UUID turnId = UUID.randomUUID();
+    UUID node = UUID.randomUUID();
+    UUID daemon = UUID.randomUUID();
+    UUID generation = UUID.randomUUID();
+    seedRoute(jdbc, env, node, daemon, generation);
+    var fixture = seedLocalTurn(store, env, turnId);
+    var target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
+    var route = new AtomicReference<>(new Route(env.value(), daemon, generation));
+    var response =
+        new AtomicReference<>(
+            new Snapshot(
+                State.NOT_STARTED,
+                History.UNAVAILABLE,
+                "",
+                0,
+                0,
+                "",
+                "",
+                "",
+                null,
+                false,
+                NoStart.UNSPECIFIED));
+    var starts = new AtomicInteger();
+    var exchanges = new AtomicInteger();
+    LocalTurnGateway gateway =
+        environmentId -> {
+          assertEquals(env.value(), environmentId);
+          return Optional.of(
+              new LocalTurnGateway.Connection() {
+                @Override
+                public Route route() {
+                  return route.get();
+                }
+
+                @Override
+                public Snapshot exchange(
+                    UUID requestedTurn,
+                    String requestId,
+                    UUID executionId,
+                    LocalTurnGateway.Control control) {
+                  assertEquals(turnId, requestedTurn);
+                  assertEquals(turnId, executionId);
+                  if (control instanceof LocalTurnGateway.Start) {
+                    assertEquals(1, starts.incrementAndGet());
+                    return new Snapshot(
+                        State.ACCEPTED,
+                        History.UNAVAILABLE,
+                        "",
+                        0,
+                        0,
+                        "",
+                        "",
+                        "",
+                        null,
+                        false,
+                        NoStart.UNSPECIFIED);
+                  }
+                  assertTrue(control instanceof LocalTurnGateway.Attach);
+                  exchanges.incrementAndGet();
+                  return response.get();
+                }
+
+                @Override
+                public LocalTurnGateway.Stream subscribe(
+                    UUID requestedTurn, UUID executionId, String epoch, long cursor)
+                    throws IOException {
+                  assertEquals(0, cursor);
+                  return new LocalTurnGateway.Stream() {
+                    @Override
+                    public Event read() {
+                      return event(
+                          turnId,
+                          epoch,
+                          1,
+                          EventKind.RECORD,
+                          """
+                          {"type":"session","nativeSessionId":"fixture","capabilities":{}}
+                          """,
+                          false);
+                    }
+
+                    @Override
+                    public void acknowledge(long committed) {
+                      assertEquals(1, committed);
+                    }
+
+                    @Override
+                    public void finish() {}
+
+                    @Override
+                    public void close() {}
+                  };
+                }
+              });
+        };
+    var worker =
+        new LocalTurnWorker(
+            gateway, new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION));
+    worker.accept(claim(store, target, node));
+    assertEquals(1, starts.get());
+    assertTrue(privateTurn(store, turnId).accepted());
+
+    // A new route reaches the old record, but has no new event or live generation to report.
+    UUID replacement = UUID.randomUUID();
+    jdbc.update(
+        "update environment_connection set route_generation = ? where environment_id = ?",
+        replacement,
+        env.value());
+    route.set(new Route(env.value(), daemon, replacement));
+    response.set(
+        new Snapshot(
+            State.UNKNOWN,
+            History.COMPLETE,
+            "native-epoch",
+            0,
+            0,
+            "",
+            "",
+            "",
+            null,
+            false,
+            NoStart.UNSPECIFIED));
+    long[] expectedMillis = {1000, 2000, 4000, 8000, 16000, 30000, 30000};
+
+    for (long delay : expectedMillis) {
+      // A normal Work wake makes the next attempt due without changing journal evidence.
+      wakeLocalTurn(store, fixture.threadId(), target, env);
+      worker.accept(claim(store, target, node));
+      assertDatabaseSchedule(jdbc, turnId, delay);
+      assertEquals(
+          ExecutionExitState.UNCONFIRMED,
+          store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+    }
+
+    response.set(
+        new Snapshot(
+            State.UNKNOWN,
+            History.COMPLETE,
+            "native-epoch",
+            0,
+            1,
+            "",
+            "",
+            "",
+            null,
+            false,
+            NoStart.UNSPECIFIED));
+    wakeLocalTurn(store, fixture.threadId(), target, env);
+    worker.accept(claim(store, target, node));
+    assertDatabaseSchedule(jdbc, turnId, 500);
+    assertTrue(privateTurn(store, turnId).accepted());
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select (frozen_plan #>> '{journal,rechecksWithoutEvidence}')::integer "
+                + "from local_turn_execution where id = ?",
+            Integer.class,
+            turnId));
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+    assertEquals(1, privateTurn(store, turnId).cursor());
+    assertEquals(1, starts.get());
+    assertEquals(expectedMillis.length + 2, exchanges.get());
+  }
+
+  @Test
+  void nativeQuestionProjectionAndReceiptsFollowAnswerDeliveryUnderTheExecutionTreeLock()
       throws Exception {
     var store = resetStore();
     var source = PostgresqlHarnessStoreFixture.dataSource();
@@ -628,6 +812,10 @@ class PostgresqlLocalTurnStorageTest {
         pending.page(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();
     assertEquals(turnId, question.turnId());
     assertEquals("q-1", question.questionId());
+    // The old shared enum allowed an UNANSWERED receipt; only the pre-request projection is
+    // unanswered.
+    assertEquals(AnswerStatus.UNANSWERED, question.answerStatus());
+    assertNull(question.answerRequestId());
     assertTrue(pending.page(UUID.randomUUID(), null, Instant.EPOCH, zero, 1).isEmpty());
     assertTrue(
         pending
@@ -665,7 +853,7 @@ class PostgresqlLocalTurnStorageTest {
         statement.execute();
       }
 
-      Future<?> answer =
+      Future<LocalAnswerReceiptDTO> answer =
           executor.submit(
               () ->
                   answerService.answer(
@@ -694,16 +882,156 @@ class PostgresqlLocalTurnStorageTest {
       } finally {
         treeLockHolder.rollback();
       }
-      answer.get(10, TimeUnit.SECONDS);
+      var admission = answer.get(10, TimeUnit.SECONDS);
+      assertEquals(Status.PENDING, admission.status());
+      assertEquals(requestId.toString(), admission.requestId());
     }
 
-    answerService.answer(
-        actor, fixture.threadId(), turnId, requestId, question.questionId(), response);
+    var pendingQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    assertEquals(question.interactionId(), pendingQuestion.interactionId());
+    assertEquals(AnswerStatus.PENDING, pendingQuestion.answerStatus());
+    assertEquals(requestId.toString(), pendingQuestion.answerRequestId());
+    assertEquals(
+        Status.PENDING,
+        answerService
+            .answer(actor, fixture.threadId(), turnId, requestId, question.questionId(), response)
+            .status());
+    var requestConflict =
+        assertThrows(
+            DomainException.class,
+            () ->
+                answerService.answer(
+                    actor,
+                    fixture.threadId(),
+                    turnId,
+                    requestId,
+                    question.questionId(),
+                    HarnessJson.STRICT_DECIMAL.readTree(
+                        "{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"other\"}}}")));
+    assertEquals("LOCAL_QUESTION_ALREADY_ANSWERED", requestConflict.reason());
+    var pendingConflict =
+        assertThrows(
+            DomainException.class,
+            () ->
+                answerService.answer(
+                    actor,
+                    fixture.threadId(),
+                    turnId,
+                    UUID.randomUUID(),
+                    question.questionId(),
+                    response));
+    assertEquals(DomainErrorCode.CONFLICT, pendingConflict.code());
+    assertEquals("LOCAL_QUESTION_ALREADY_ANSWERED", pendingConflict.reason());
+
+    Answer firstAnswer = journal.prepare(claim, route).answer();
+    assertEquals(requestId, firstAnswer.requestId());
+    assertEquals(question.questionId(), firstAnswer.questionId());
+    assertEquals(response, HarnessJson.STRICT_DECIMAL.readTree(firstAnswer.answerJson()));
+    journal.beforeControl(claim, route, firstAnswer);
+    var unknownQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    assertEquals(question.interactionId(), unknownQuestion.interactionId());
+    assertEquals(AnswerStatus.UNKNOWN, unknownQuestion.answerStatus());
+    assertEquals(
+        Status.UNKNOWN,
+        answerService
+            .answer(actor, fixture.threadId(), turnId, requestId, question.questionId(), response)
+            .status());
+    var unknownConflict =
+        assertThrows(
+            DomainException.class,
+            () ->
+                answerService.answer(
+                    actor,
+                    fixture.threadId(),
+                    turnId,
+                    UUID.randomUUID(),
+                    question.questionId(),
+                    response));
+    assertEquals(DomainErrorCode.CONFLICT, unknownConflict.code());
+    assertEquals("LOCAL_QUESTION_ALREADY_ANSWERED", unknownConflict.reason());
+
+    Snapshot rejected =
+        new Snapshot(
+            State.RUNNING,
+            History.COMPLETE,
+            "native-epoch",
+            0,
+            0,
+            "",
+            "{\"kind\":\"rejected\"}",
+            question.questionId(),
+            null,
+            false,
+            NoStart.UNSPECIFIED);
+    assertTrue(journal.recordAnswer(claim, route, firstAnswer, rejected));
+    var rejectedQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    assertEquals(question.interactionId(), rejectedQuestion.interactionId());
+    assertEquals(AnswerStatus.REJECTED, rejectedQuestion.answerStatus());
+    assertEquals(
+        Status.REJECTED,
+        answerService
+            .answer(actor, fixture.threadId(), turnId, requestId, question.questionId(), response)
+            .status());
+
+    UUID retryRequestId = UUID.randomUUID();
+    var retryReceipt =
+        answerService.answer(
+            actor, fixture.threadId(), turnId, retryRequestId, question.questionId(), response);
+    assertEquals(Status.PENDING, retryReceipt.status());
+    Answer retryAnswer = journal.prepare(claim, route).answer();
+    assertEquals(retryRequestId, retryAnswer.requestId());
+    journal.beforeControl(claim, route, retryAnswer);
+    var retryQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    assertEquals(question.interactionId(), retryQuestion.interactionId());
+    assertEquals(AnswerStatus.UNKNOWN, retryQuestion.answerStatus());
+    Snapshot accepted =
+        new Snapshot(
+            State.RUNNING,
+            History.COMPLETE,
+            "native-epoch",
+            0,
+            0,
+            "",
+            "{\"kind\":\"answered\"}",
+            question.questionId(),
+            null,
+            false,
+            NoStart.UNSPECIFIED);
+    assertTrue(journal.recordAnswer(claim, route, retryAnswer, accepted));
+    assertEquals(
+        Status.ACCEPTED,
+        answerService
+            .answer(
+                actor, fixture.threadId(), turnId, retryRequestId, question.questionId(), response)
+            .status());
     assertTrue(pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).isEmpty());
-    var answer = journal.prepare(claim, route).answer();
-    assertEquals(requestId, answer.requestId());
-    assertEquals(question.questionId(), answer.questionId());
-    assertEquals(response, HarnessJson.STRICT_DECIMAL.readTree(answer.answerJson()));
+  }
+
+  private static void assertDatabaseSchedule(JdbcTemplate jdbc, UUID turnId, long delayMillis) {
+    Boolean matchesExpectedDelay =
+        jdbc.queryForObject(
+            """
+            select available_at >= statement_timestamp() + (?::double precision * interval '1 millisecond')
+                - interval '500 milliseconds'
+              and available_at <= statement_timestamp() + (?::double precision * interval '1 millisecond')
+                  + interval '500 milliseconds'
+            from durable_work where target_id = ?
+            """,
+            Boolean.class,
+            delayMillis,
+            delayMillis,
+            turnId);
+    assertEquals(Boolean.TRUE, matchesExpectedDelay, "unexpected database Work schedule");
+  }
+
+  private static void wakeLocalTurn(
+      HarnessStore store, UUID threadId, WorkTarget target, EnvironmentId env) {
+    store.transaction(
+        tx -> {
+          tx.threads().lock(threadId).orElseThrow();
+          tx.work().request(target, env);
+          return null;
+        });
   }
 
   private static HarnessStore resetStore() {

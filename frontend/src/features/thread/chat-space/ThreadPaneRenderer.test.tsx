@@ -627,7 +627,8 @@ describe('ThreadPaneRenderer', () => {
     const compactAvailability = vi.spyOn(harnessService, 'getCompactionAvailability')
     const question = {
       type: 'LOCAL_QUESTION' as const, threadId: THREAD, rootThreadId: THREAD, sessionId: SESSION,
-      interactionId: 'native-interaction', turnId: 'turn-running', questionId: 'native-question', createdAt: 1,
+      interactionId: 'native-interaction', turnId: 'turn-running', questionId: 'native-question',
+      answerStatus: 'UNANSWERED' as const, answerRequestId: null, createdAt: 1,
       source: { kind: 'SESSION', id: SESSION },
       argumentsJson: JSON.stringify({ questions: [{ id: 'choice', question: 'Pick one', options: [{ label: 'Yes' }] }] }),
     }

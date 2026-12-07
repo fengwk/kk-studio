@@ -2,7 +2,7 @@
 
 `harness-runtime` 是 Agent 执行内核的公共层。它定义与具体执行后端无关的会话协议：Session 的只追加 Entry Tree 保存历史，Thread 的命令邮箱保存已接受的输入，ToolInvocation 保存工具在途调用，Work 保存调度义务；用户输入、工具副作用与控制操作都沿这些持久事实推进，崩溃恢复复用同一组状态转换。同一模块还承载三类面向扩展的契约：Tool 值契约、Contributor SPI 与第一方内置工具，以及 prompt 模板。
 
-Runtime 经 [`spi.driver`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/driver/) 窄契约调用组合根注册的 Driver，按 `ExecutionSelection.driver` 路由；不动态加载、不读取 Driver 私有状态。Builtin 是当前唯一的生产 Driver，详见 [Harness Agent Builtin](harness-agent-builtin.md)。
+Runtime 经 [`spi.driver`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/driver/) 窄契约调用组合根注册的 Driver，按 `ExecutionSelection.driver` 路由；不动态加载、不读取 Driver 私有状态。生产组合根注册 Builtin 与 Local 两种 Driver；Builtin 的模型调用见 [Harness Agent Builtin](harness-agent-builtin.md)，Local 原生执行见 [Local Agent](local-agent.md)。
 
 模块是纯 Java：生产依赖只有 [Common](common.md)、[Harness Environment](harness-environment.md)、[Harness Model](harness-model.md)、JMustache、Jackson 3 与 SLF4J，不感知 Spring、JDBC、HTTP、模型 SDK 或 Git。持久化、调度分发、网关、目录、工具权限策略与产品用例在 [Platform](platform.md)，模型契约与协议编码在 [Harness Model](harness-model.md)，组合根在 [Web](web.md)。
 
@@ -161,11 +161,13 @@ WAITING_CHILD    -> SUCCEEDED（Join receipt）/ FAILED（Join superseded）/ CA
 
 `Work`、`WorkTarget`、`WorkTargetType` 与已认领快照 `ClaimedWork` 是持久化与分发共用的值契约，位于 [`spi.work`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/work/)，与 [`spi.store`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/store/)、[`spi.driver`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/driver/) 同处 SPI，见[端口与策略](#端口与策略)。
 
-时间只有一个权威域：生产是数据库时钟，内存实现是测试时钟；持久化时间戳都取自事务的 `tx.now()`。时间只记录事实发生的时刻，不承担排序——Entry 的树内顺序由父链表达，推进由 version 与状态机表达；Session 级列表读取按存储追加顺序（`harness_entry.entry_seq`，创建顺序）分页，写入先校验父链因此父节点必先于子节点。`requiredEnvironmentId` 只在 WorkTargetType 自己声明环境亲和性时允许非空（当前生产为 TOOL），THREAD 与 Builtin MODEL Work 必须为空；它在首次创建时冻结、之后不可改变；按当前节点是否持有该 Environment 的 READY 连接租约分发由平台实施。
+时间只有一个权威域：生产是数据库时钟，内存实现是测试时钟；持久化时间戳都取自事务的 `tx.now()`。时间只记录事实发生的时刻，不承担排序——Entry 的树内顺序由父链表达，推进由 version 与状态机表达；Session 级列表读取按存储追加顺序（`harness_entry.entry_seq`，创建顺序）分页，写入先校验父链因此父节点必先于子节点。`requiredEnvironmentId` 只在 WorkTargetType 自己声明环境亲和性时允许非空（当前生产为 TOOL 与 Local `LOCAL_TURN`），THREAD 与 Builtin MODEL Work 必须为空；它在首次创建时冻结、之后不可改变；按当前节点是否持有该 Environment 的 READY 连接租约分发由平台实施。
+
+Work 是调度义务，不是面向用户的交互事件。平台只为实际可定位的环境 TOOL 调用发送定点 Thread 快照和执行根交互失效；找不到来源时不发空 payload，也不触发全局 resync。Local 回合 Work 的 claim、yield、complete 等调度变化不产生工具交互通知。Local 问题由其可见投影自己的状态变化发布到真实执行根，供当前 Thread 和全局待办失效后重读；通知载荷不承担答案状态本身，REST 投影仍是权威事实。
 
 ## Processor
 
-Thread / Tool claim 由内核 Processor 处理；Driver 注册的 Work 处理器驱动一次模型调用或进程外 Agent 执行，期间续租、提交 checkpoint 与终态。调度器按 `WorkTargetType.rank()` 顺序轮转已注册处理器的子集，跳过未注册类型的 Work；内核只固定 THREAD 与 TOOL，Builtin 的 MODEL 由 Driver 注册。后续调度由同事务的 `requestWork` 驱动。
+Thread / Tool claim 由内核 Processor 处理；Driver 注册的 Work 处理器驱动一次模型调用或进程外 Agent 执行，期间续租、提交 checkpoint 与终态。调度器按 `WorkTargetType.rank()` 顺序轮转已注册处理器的子集，跳过未注册类型的 Work；内核只固定 THREAD 与 TOOL，Builtin 的 MODEL 与 Local 的 `LOCAL_TURN` 均由对应 Driver 注册。后续调度由同事务的 `requestWork` 驱动。
 
 [`ThreadProcessor`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/processor/ThreadProcessor.java) 校验 claim 与准入后取执行树锁，按分类结果行动：
 
@@ -236,7 +238,7 @@ preflight 创建的 execution 在返回 `STARTED` 前由 Processor 负责清理�
 ### 选择与路由
 
 - **执行选择**：[`BranchSettings`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/BranchSettings.java) 携带 [`ExecutionSelection`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/ExecutionSelection.java)`(driver, settingsJson)`；接受根设置与 `SET_EXECUTION` 命令时，未注册的 driver 直接拒绝，已注册的由其 `validateSettings` 校验 settings。
-- **注册与路由**：[`DriverRegistry`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/driver/DriverRegistry.java) 收集组合根注册的全部 Driver。Studio Web 当前只装配 Builtin；其他执行后端必须由组合根显式注册。校验执行选择和运行时按 `driver` id 查找共用同一注册表，找不到 Driver 时立即返回 `execution` 校验错误，不把缺失的 Driver 当作空闲状态。
+- **注册与路由**：[`DriverRegistry`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/driver/DriverRegistry.java) 收集组合根注册的全部 Driver。Studio Web 显式装配 Builtin 与 Local；其他执行后端必须由组合根显式注册。校验执行选择和运行时按 `driver` id 查找共用同一注册表，找不到 Driver 时立即返回 `execution` 校验错误，不把缺失的 Driver 当作空闲状态。
 - **能力**：[`DriverCapabilities`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/driver/DriverCapabilities.java)`(fork, manualCompaction)`。`fork=false` 时拒绝以该 Driver 的 Thread 为源创建分支或复制会话；`manualCompaction=false` 时手工压缩不可用。Thread 的 Driver 创建后不可变：fork 不能更换 Driver，更换 Driver 需要新建根会话。
 
 ### 方法契约
@@ -310,7 +312,11 @@ summaryBudget    = floor(0.8 * effectiveReserve)
 
 用户通过 `compactThread` 显式维护空闲或已停止的 Thread：单事务复验 expected version 与[可用性](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/ManualCompactionAvailability.java)，原子提交冻结 `USER_REQUEST` 的压缩回合、子 Thread 与票据。成功以摘要和匹配的 `TURN_END(COMPLETED)` 为准；这类压缩写 `continueModel=false`，不启动父模型，后续新输入使用已保存的摘要。维护期间另行提交的设置在回合关闭后应用，不触发模型调用。已停止的 Thread 须通过与接收新输入相同的执行退出和子 Join 围栏，否则返回 `THREAD_STOPPED`；维护压缩不会解除停止状态。压缩中的新 Stop 会取消在途维护，重放旧 Stop 不会取消新工作。
 
+Local 的空闲原生 `/compact` 是平台对同一手工压缩准入的 Driver 专属执行：从当前 head 路径最近的普通 Local 回合取冻结 Agent 快照和执行设置，而不是用 Catalog 默认值拼出目标。可用性查询只读并只报告建议状态；提交期间重新探测宿主，并重新核验当前授权、owner-scoped Agent revision/driver、原历史前驱、runtime 兼容性与 head，内核最终仍以 expected-head CAS 和执行围栏裁决。接纳时用冻结设置复用同一 NativeSession；不可复用或能力变化就明确拒绝，不静默创建新会话。
+
 模型侧的 `compact` 工具（INTERNAL，默认声明、无参数）只返回“已排队”，Runtime 在该工具批次结束后的第一个安全边界启动 `MANUAL` 压缩，成功后续作原请求。预算与溢出触发的压缩同样保持续作语义。COMPACTION Thread 内平台工具一律禁用，因此不会递归压缩。
+
+Local 回合的未知执行对账由 Driver 私有 Worker 调度；其 Work 间隔依据已提交的新证据而非路由连通性。健康的同代活动且无待对账操作时以 500 ms 正常采集；未知或尚未结算时，无新证据按 1、2、4、8、16、30 秒退避，有新证据后恢复 500 ms。仅连接成功不重置退避，START offer 至多一次；超时不构成未启动或退出证明。详见 [Local Agent 对账](local-agent.md#对账与结算)。
 
 ## 停止
 

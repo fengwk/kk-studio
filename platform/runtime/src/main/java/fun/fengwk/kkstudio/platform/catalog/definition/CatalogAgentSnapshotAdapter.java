@@ -76,6 +76,14 @@ public class CatalogAgentSnapshotAdapter implements AgentSnapshotResolver {
     return toTurnIdentity(snapshot);
   }
 
+  /** Reads active owner-scoped Agent revision and driver without resolving default settings. */
+  @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+  public AgentAccessQuery.OwnerRevisionDriver readOwnerRevisionDriver(UUID agentId, UUID ownerId) {
+    return access
+        .findOwnerRevisionDriver(ownerId, agentId)
+        .orElseThrow(() -> DomainException.notFound("agent"));
+  }
+
   /** Reads the default Agent snapshot without locking rows or performing external I/O. */
   @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
   public TurnIdentity.AgentSnapshot readDefault(UUID agentId, UUID authorizedOwnerId) {

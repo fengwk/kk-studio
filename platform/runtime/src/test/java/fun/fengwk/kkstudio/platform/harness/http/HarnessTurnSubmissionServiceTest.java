@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
@@ -132,6 +133,7 @@ class HarnessTurnSubmissionServiceTest {
         new HarnessTurnSubmissionService(
             runtime,
             authorization,
+            mock(CatalogAgentSnapshotAdapter.class),
             settings,
             acceptance,
             mock(ModelImageCountLimitResolver.class),

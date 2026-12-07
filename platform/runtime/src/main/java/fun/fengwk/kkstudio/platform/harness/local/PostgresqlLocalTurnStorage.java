@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.RowMapper;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
@@ -229,32 +231,57 @@ public final class PostgresqlLocalTurnStorage
             terminalStatus,
             id);
     PostgresqlHarnessTransaction.requireSingleUpdate(updated, "local turn", id);
+    if (questionProjection(journalOf(turn)) != null) {
+      notifyQuestion(turn.threadId());
+    }
   }
 
   @Override
   public void journal(UUID id, String json) {
     Turn turn = requireLockedTurn(id);
-    var before = HarnessJson.STRICT_DECIMAL.readTree(turn.frozenPlan()).path("journal");
-    var after = HarnessJson.STRICT_DECIMAL.readTree(json);
+    var before = journalOf(turn);
+    var after = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(json);
+    if (!after.has("question") && after.has("answerRequestId")) {
+      new LocalAnswerJournal(after).closeQuestion();
+    }
     PostgresqlHarnessTransaction.requireSingleUpdate(
         tx.updateJdbc(
             """
         update local_turn_execution set frozen_plan = jsonb_set(frozen_plan, '{journal}', cast(? as jsonb)),
             updated_at = current_timestamp where id = ?
         """,
-            json,
+            after.toString(),
             id),
         "local turn",
         id);
-    if (!Objects.equals(pendingQuestion(before), pendingQuestion(after))) {
-      tx.notifyToolInteraction(tx.threads().find(turn.threadId()).orElseThrow().rootThreadId());
+    if (turn.terminalStatus() == null
+        && !Objects.equals(questionProjection(before), questionProjection(after))) {
+      notifyQuestion(turn.threadId());
     }
   }
 
-  private static String pendingQuestion(JsonNode journal) {
-    return journal.has("question") && !journal.has("answer")
-        ? journal.path("questionInteractionId").asString(null)
-        : null;
+  private static JsonNode journalOf(Turn turn) {
+    return HarnessJson.STRICT_DECIMAL.readTree(turn.frozenPlan()).path("journal");
+  }
+
+  private record QuestionProjection(String id, String attemptId, @Nullable String status) {}
+
+  private static QuestionProjection questionProjection(JsonNode journal) {
+    var frame = journal.path("question");
+    if (!frame.path("question").path("questions").isArray()
+        || frame.path("requestId").asString().isEmpty()) {
+      return null;
+    }
+    String attemptId = journal.path("answerRequestId").asString();
+    String status = journal.path("answerAttempts").path(attemptId).path("status").asString(null);
+    return "ACCEPTED".equals(status)
+        ? null
+        : new QuestionProjection(
+            journal.required("questionInteractionId").asString(), attemptId, status);
+  }
+
+  private void notifyQuestion(UUID threadId) {
+    tx.notifyToolInteraction(tx.threads().find(threadId).orElseThrow().rootThreadId());
   }
 
   @Override
@@ -318,8 +345,13 @@ public final class PostgresqlLocalTurnStorage
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     tx.requireLocked(LockKey.thread(threadId));
+    boolean hasQuestion = false;
     for (Turn turn : forThread(threadId)) {
       tx.requireLocked(LockKey.driver(turn.id()));
+      hasQuestion |= turn.terminalStatus() == null && questionProjection(journalOf(turn)) != null;
+    }
+    if (hasQuestion) {
+      notifyQuestion(threadId);
     }
     unbind(threadId);
     tx.updateJdbc("delete from local_turn_execution where thread_id = ?", threadId);

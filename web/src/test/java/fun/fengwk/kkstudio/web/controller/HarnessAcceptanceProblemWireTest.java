@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
@@ -59,6 +60,7 @@ class HarnessAcceptanceProblemWireTest {
         new HarnessTurnSubmissionService(
             runtime,
             mock(HarnessTurnAuthorization.class),
+            mock(CatalogAgentSnapshotAdapter.class),
             mock(SessionInitialSettings.class),
             acceptance,
             mock(ModelImageCountLimitResolver.class),

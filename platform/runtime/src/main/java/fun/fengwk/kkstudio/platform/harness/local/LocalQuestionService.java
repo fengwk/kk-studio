@@ -78,7 +78,7 @@ public class LocalQuestionService {
                     })));
   }
 
-  public void answer(
+  public LocalAnswerReceiptDTO answer(
       StudioPrincipal actor,
       UUID threadId,
       UUID turnId,
@@ -94,7 +94,7 @@ public class LocalQuestionService {
         runtime.findRootThreadId(threadId).orElseThrow(() -> DomainException.notFound("thread"));
     String canonicalInput = canonicalAnswerJson(answer);
     String digest = answerDigest(questionId, canonicalInput);
-    transactions.execute(
+    return transactions.execute(
         status ->
             store.transaction(
                 tx -> {
@@ -114,17 +114,20 @@ public class LocalQuestionService {
                       tx.entries().find(turn.startEntryId()).orElse(null), identity);
 
                   ObjectNode journal = journal(turn.frozenPlan());
-                  ObjectNode accepted = acceptedAnswers(journal);
-                  JsonNode priorAdmission = accepted.get(requestId.toString());
-                  if (priorAdmission != null) {
+                  var answers = new LocalAnswerJournal(journal);
+                  JsonNode priorAdmission = answers.find(requestId);
+                  if (!priorAdmission.isMissingNode()) {
                     if (questionId.equals(priorAdmission.path("questionId").asString())
                         && digest.equals(priorAdmission.path("digest").asString())) {
-                      return null;
+                      return answers.receipt(requestId);
                     }
                     throw answerConflict();
                   }
 
-                  if (turn.endEntryId() != null || turn.environmentId() == null) {
+                  if (turn.endEntryId() != null
+                      || turn.environmentId() == null
+                      || thread.executionControl().isStopped()
+                      || journal.path("stop").asBoolean()) {
                     throw inactive();
                   }
                   TurnIdentity active =
@@ -146,33 +149,24 @@ public class LocalQuestionService {
                   if (!canonicalInput.equals(canonicalAnswer)) {
                     throw new IllegalStateException("Local answer canonicalization changed");
                   }
-                  for (JsonNode admission : accepted) {
-                    if (questionId.equals(admission.path("questionId").asString())) {
-                      throw answerConflict();
-                    }
+                  var currentStatus = LocalAnswerJournal.status(answers.current());
+                  if (currentStatus != null
+                      && currentStatus != LocalAnswerReceiptDTO.Status.REJECTED) {
+                    throw answerConflict();
                   }
-                  if (accepted.size() >= MAX_ANSWER_REQUESTS) {
+                  if (answers.size() >= MAX_ANSWER_REQUESTS) {
                     throw DomainException.conflict(
                         "LOCAL_ANSWER_REQUEST_LIMIT",
-                        "The Local turn has too many accepted answers");
+                        "The Local turn has too many answer requests");
                   }
 
-                  clearPriorAnswerForNewQuestion(journal, accepted, questionId);
-                  ObjectNode admission = HarnessJson.STRICT_DECIMAL.createObjectNode();
-                  admission.put("questionId", questionId);
-                  admission.put("digest", digest);
-                  accepted.set(requestId.toString(), admission);
-                  ObjectNode pendingAnswer = HarnessJson.STRICT_DECIMAL.createObjectNode();
-                  pendingAnswer.put("requestId", requestId.toString());
-                  pendingAnswer.put("questionId", questionId);
-                  pendingAnswer.put("answerJson", canonicalAnswer);
-                  journal.set("answer", pendingAnswer);
+                  var receipt = answers.admit(requestId, questionId, digest, canonicalAnswer);
                   turns.journal(turnId, write(journal));
                   tx.work()
                       .request(
                           new WorkTarget(LocalTurnWorker.TYPE, turnId),
                           EnvironmentId.of(turn.environmentId()));
-                  return null;
+                  return receipt;
                 }));
   }
 
@@ -210,53 +204,6 @@ public class LocalQuestionService {
         || !(entry.payload() instanceof TurnStartPayload start)
         || !expected.equals(start.identity())) {
       throw inactive();
-    }
-  }
-
-  private static ObjectNode acceptedAnswers(ObjectNode journal) {
-    JsonNode value = journal.get("answersByRequestId");
-    if (value == null) {
-      ObjectNode accepted = HarnessJson.STRICT_DECIMAL.createObjectNode();
-      journal.set("answersByRequestId", accepted);
-      return accepted;
-    }
-    if (!(value instanceof ObjectNode accepted)) {
-      throw new IllegalStateException("Invalid Local answer admission journal");
-    }
-    return accepted;
-  }
-
-  private static void clearPriorAnswerForNewQuestion(
-      ObjectNode journal, ObjectNode accepted, String questionId) {
-    JsonNode pending = journal.get("answer");
-    if (pending != null && !pending.isNull()) {
-      if (!pending.isObject()) {
-        throw new IllegalStateException("Invalid pending Local answer");
-      }
-      String priorQuestionId = pending.path("questionId").asString("");
-      if (priorQuestionId.isBlank()) {
-        throw new IllegalStateException("Pending Local answer has no question identity");
-      }
-      if (questionId.equals(priorQuestionId)) {
-        throw answerConflict();
-      }
-      // The current question is authoritative and differs from the question for this pending
-      // answer.
-      journal.remove("answer");
-      journal.remove("answerReceipt");
-      return;
-    }
-    if (journal.has("answerReceipt")) {
-      boolean hasEarlierQuestion = false;
-      for (JsonNode admission : accepted) {
-        if (!questionId.equals(admission.path("questionId").asString())) {
-          hasEarlierQuestion = true;
-          break;
-        }
-      }
-      if (hasEarlierQuestion) {
-        journal.remove("answerReceipt");
-      }
     }
   }
 
@@ -305,7 +252,8 @@ public class LocalQuestionService {
 
   private static DomainException answerConflict() {
     return DomainException.conflict(
-        "LOCAL_QUESTION_ALREADY_ANSWERED", "The Local question already has an accepted answer");
+        "LOCAL_QUESTION_ALREADY_ANSWERED",
+        "The Local question already has a conflicting answer request");
   }
 
   private static void requireOpen(LocalTurnStore.Turn turn, UUID threadId) {

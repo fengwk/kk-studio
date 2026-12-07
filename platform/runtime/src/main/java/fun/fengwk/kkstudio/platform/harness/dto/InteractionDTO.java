@@ -70,9 +70,19 @@ public sealed interface InteractionDTO
       InteractionSourceDTO source,
       String turnId,
       String questionId,
+      AnswerStatus answerStatus,
+      @Nullable String answerRequestId,
       String argumentsJson,
       Instant createdAt)
-      implements InteractionDTO {}
+      implements InteractionDTO {
+    /** Accepted questions are no longer pending. */
+    public enum AnswerStatus {
+      UNANSWERED,
+      PENDING,
+      UNKNOWN,
+      REJECTED
+    }
+  }
 
   /** 等待审批的 ToolInvocation；{@code approval} 是冻结的审批载荷。 */
   record Approval(

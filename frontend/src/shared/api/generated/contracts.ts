@@ -1912,6 +1912,8 @@ export interface InteractionLocalQuestion {
   source: InteractionSourceDTO
   turnId: string
   questionId: string
+  answerStatus: InteractionLocalQuestionAnswerStatus
+  answerRequestId?: string | null
   argumentsJson: string
   createdAt: number
 }
@@ -1950,6 +1952,20 @@ export type InteractionDTO =
   | InteractionApproval
   | InteractionEnvironmentWait
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion.AnswerStatus */
+export type InteractionLocalQuestionAnswerStatus =
+  | 'UNANSWERED'
+  | 'PENDING'
+  | 'UNKNOWN'
+  | 'REJECTED'
+
+export const INTERACTION_LOCAL_QUESTION_ANSWER_STATUS_VALUES: readonly InteractionLocalQuestionAnswerStatus[] = [
+  'UNANSWERED',
+  'PENDING',
+  'UNKNOWN',
+  'REJECTED',
+]
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO */
 export interface InteractionPageDTO {
   items: InteractionDTO[]
@@ -1980,6 +1996,28 @@ export const INVOCATION_RETRY_BACKOFF_STRATEGY_VALUES: readonly InvocationRetryB
 export interface LiveEnvironmentCapabilityDTO {
   id: string
 }
+
+/** Java：fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO */
+export interface LocalAnswerReceiptDTO {
+  requestId: string
+  questionId: string
+  status: LocalAnswerReceiptStatus
+  resultCode?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO.Status */
+export type LocalAnswerReceiptStatus =
+  | 'PENDING'
+  | 'UNKNOWN'
+  | 'ACCEPTED'
+  | 'REJECTED'
+
+export const LOCAL_ANSWER_RECEIPT_STATUS_VALUES: readonly LocalAnswerReceiptStatus[] = [
+  'PENDING',
+  'UNKNOWN',
+  'ACCEPTED',
+  'REJECTED',
+]
 
 /** Java：fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary */
 export interface LocalHistorySummary {
@@ -3442,7 +3480,7 @@ export interface ApiRoutes {
   'POST /api/harness/threads/{threadId}/local-turns/{turnId}/question': {
     path: { threadId: string; turnId: string }
     body: LocalQuestionControllerAnswerRequest
-    response: void
+    response: LocalAnswerReceiptDTO
   }
   'POST /api/harness/threads/{threadId}/stop': {
     path: { threadId: string }

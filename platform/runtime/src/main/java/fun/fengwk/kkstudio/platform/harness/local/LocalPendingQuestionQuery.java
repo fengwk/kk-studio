@@ -4,6 +4,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion.AnswerStatus;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -22,19 +24,22 @@ public class LocalPendingQuestionQuery {
     return jdbc.query(
         """
         select turn_id, thread_id, session_id, interaction_id, created_at,
-               frame ->> 'requestId' as question_id, frame ->> 'question' as arguments_json
+               frame ->> 'requestId' as question_id, frame ->> 'question' as arguments_json,
+               attempt_id, answer_status
         from (
           select l.id as turn_id, l.thread_id, l.session_id,
                  cast(l.frozen_plan #>> '{journal,questionInteractionId}' as uuid) as interaction_id,
                  cast(l.frozen_plan #>> '{journal,questionCreatedAt}' as bigint) as created_at,
-                 l.frozen_plan #> '{journal,question}' as frame
+                 l.frozen_plan #> '{journal,question}' as frame,
+                 l.frozen_plan #>> '{journal,answerRequestId}' as attempt_id,
+                 l.frozen_plan #> '{journal,answerAttempts}'
+                   -> (l.frozen_plan #>> '{journal,answerRequestId}') ->> 'status' as answer_status
           from local_turn_execution l
           join harness_entry e on e.id = l.turn_start_entry_id
           join harness_thread t on t.id = l.thread_id
           where l.terminal_status is null and t.execution_control = 'RUNNABLE'
             and e.payload #>> '{identity,actorId}' = ?
             and (cast(? as uuid) is null or t.root_thread_id = ?)
-            and l.frozen_plan #> '{journal,answer}' is null
         ) pending
         where jsonb_typeof(frame #> '{question,questions}') = 'array'
           and frame ->> 'requestId' <> ''
@@ -50,6 +55,8 @@ public class LocalPendingQuestionQuery {
                 rs.getObject("interaction_id", UUID.class),
                 Instant.ofEpochMilli(rs.getLong("created_at")),
                 rs.getString("question_id"),
+                projectionStatus(rs.getString("attempt_id"), rs.getString("answer_status")),
+                rs.getString("attempt_id"),
                 rs.getString("arguments_json")),
         actorId.toString(),
         root,
@@ -59,6 +66,22 @@ public class LocalPendingQuestionQuery {
         limit);
   }
 
+  private static AnswerStatus projectionStatus(
+      @Nullable String attemptId, @Nullable String status) {
+    if (status == null) {
+      if (attemptId != null) {
+        throw new IllegalStateException("Pending Local answer request has no status");
+      }
+      return AnswerStatus.UNANSWERED;
+    }
+    return switch (status) {
+      case "PENDING" -> AnswerStatus.PENDING;
+      case "UNKNOWN" -> AnswerStatus.UNKNOWN;
+      case "REJECTED" -> AnswerStatus.REJECTED;
+      default -> throw new IllegalStateException("Invalid pending Local answer status: " + status);
+    };
+  }
+
   public record Row(
       UUID turnId,
       UUID threadId,
@@ -66,5 +89,7 @@ public class LocalPendingQuestionQuery {
       UUID interactionId,
       Instant createdAt,
       String questionId,
+      AnswerStatus answerStatus,
+      @Nullable String answerRequestId,
       String argumentsJson) {}
 }

@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopResultDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
+import fun.fengwk.kkstudio.platform.harness.local.LocalCompactionTarget;
 import fun.fengwk.kkstudio.platform.harness.local.LocalRuntimeCapabilityProjection;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
@@ -151,6 +152,7 @@ public class HarnessThreadService {
           if (active != null && !actor.userId().equals(active.actorId())) {
             return disabledCompaction("EXECUTION_FORBIDDEN");
           }
+          var history = active == null ? runtime.getThreadHistory(threadId) : null;
           var agentId =
               active == null
                   ? runtime.getManualCompactionAgentId(threadId).orElse(null)
@@ -163,17 +165,42 @@ public class HarnessThreadService {
           if (grant == null) {
             return disabledCompaction("EXECUTION_FORBIDDEN");
           }
-          CompactThreadCommand command =
-              active == null
-                  ? new CompactThreadCommand.Idle(
+          CompactThreadCommand command;
+          if (active != null) {
+            command =
+                new CompactThreadCommand.Active(threadId, actor.userId(), active.turnId(), active);
+          } else {
+            var current = catalogAgents.readOwnerRevisionDriver(agentId, grant.agentOwnerId());
+            var localTarget = LocalCompactionTarget.find(history.path(), threadId).orElse(null);
+            if (localTarget != null) {
+              if (!"local".equals(current.driver())
+                  || !localTarget.agent().agentId().equals(agentId)
+                  || !localTarget.agent().ownerId().equals(grant.agentOwnerId())
+                  || !Long.toString(current.revision()).equals(localTarget.agent().version())) {
+                return disabledCompaction("EXECUTION_UNSUPPORTED");
+              }
+              command =
+                  new CompactThreadCommand.Idle(
                       threadId,
                       actor.userId(),
-                      runtime.getThreadHistory(threadId).thread().headEntryId(),
+                      history.thread().headEntryId(),
+                      localTarget.agent(),
+                      grant.placement(),
+                      grant.authorizationSource());
+            } else {
+              if ("local".equals(current.driver())) {
+                return disabledCompaction("EXECUTION_UNSUPPORTED");
+              }
+              command =
+                  new CompactThreadCommand.Idle(
+                      threadId,
+                      actor.userId(),
+                      history.thread().headEntryId(),
                       catalogAgents.readDefault(agentId, grant.agentOwnerId()),
                       grant.placement(),
-                      grant.authorizationSource())
-                  : new CompactThreadCommand.Active(
-                      threadId, actor.userId(), active.turnId(), active);
+                      grant.authorizationSource());
+            }
+          }
           return HarnessRuntimeResponseMapper.toManualCompactionDto(
               runtime.manualCompactionAvailability(command));
         });

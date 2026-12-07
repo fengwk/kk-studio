@@ -17,6 +17,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.postgresql.PGConnection;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
@@ -151,6 +152,12 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
   @Test
   void resumesHandsOffAndCompactsThroughProductionRoutes(@TempDir Path files) throws Exception {
+    try (var link = new DaemonReceiptFaultLink(port)) {
+      runProductionChain(files, link);
+    }
+  }
+
+  private void runProductionChain(Path files, DaemonReceiptFaultLink link) throws Exception {
     Path repo = repositoryRoot();
     Path cwd = Files.createDirectory(files.resolve("work"));
     UUID environment = UUID.randomUUID();
@@ -181,19 +188,20 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     var root = place(actor, environment, cwd);
     String thread = "/api/harness/threads/" + root.thread();
     Path log = files.resolve("daemon.log");
-    Process daemon = launchDaemon(repo, files, environment, token, log);
+    Process daemon = launchDaemon(repo, files, environment, token, log, link.origin());
     Process secondaryDaemon = null;
     Process publicationDaemon = null;
     var liveOutput = new CompletableFuture<ModelDelta>();
-    try (var subscription =
-        realtime.subscribe(
-            root.thread(),
-            event -> {
-              if (event instanceof ModelDelta delta && delta.delta() instanceof TextDelta) {
-                liveOutput.complete(delta);
-              }
-            },
-            () -> {})) {
+    try (var noticeConnection = jdbc.getDataSource().getConnection();
+        var subscription =
+            realtime.subscribe(
+                root.thread(),
+                event -> {
+                  if (event instanceof ModelDelta delta && delta.delta() instanceof TextDelta) {
+                    liveOutput.complete(delta);
+                  }
+                },
+                () -> {})) {
       UUID remoteOwner =
           accounts
               .create(
@@ -230,7 +238,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               secondaryEnvironment,
               secondaryToken,
               files.resolve("secondary-daemon.log"),
-              "secondary-home");
+              "secondary-home",
+              origin());
       secondaryDaemon = launchedSecondaryDaemon;
       Process launchedPublicationDaemon =
           launchDaemonInDistribution(
@@ -239,7 +248,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               publicationEnvironment,
               publicationToken,
               files.resolve("publication-daemon.log"),
-              "publication-home");
+              "publication-home",
+              origin());
       publicationDaemon = launchedPublicationDaemon;
       Files.writeString(cwd.resolve("fixture-copy-source.txt"), "copied from local turn\n");
       Files.writeString(
@@ -383,17 +393,151 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       answerAndWait(thread, resumed, question(root.thread(), resumed));
       assertEquals(original, localFact(resumed, "native_session_id"));
 
-      Path nativeCompactions = cwd.resolve("fixture-native-compactions");
-      Map<String, Object> beforeCompaction = settledFacts(root.thread());
+      // Keep the override-backed compaction fixture isolated from the existing reuse chain.
+      Path overrideCwd = Files.createDirectory(files.resolve("override-work"));
+      Root compactRoot = place(actor, environment, overrideCwd);
+      String compactThread = "/api/harness/threads/" + compactRoot.thread();
+      try (var listen = noticeConnection.createStatement()) {
+        listen.execute("listen harness_tool_interaction");
+      }
+      var notices = noticeConnection.unwrap(PGConnection.class);
+      String overrideTurn =
+          startAtHeadWithLocalOverride(compactThread, agent, "fixture-override-model", "high");
+      assertRootInteractionNotice(notices, compactRoot.thread());
+      JsonNode overrideQuestion = question(compactRoot.thread(), overrideTurn);
+      assertEquals("UNANSWERED", overrideQuestion.required("answerStatus").asString());
+      assertNull(overrideQuestion.path("answerRequestId").asString(null));
+      Files.createFile(overrideCwd.resolve("fixture-reject-next-native-answer"));
+      AnswerSubmission rejectedAnswer = answerSubmission(overrideQuestion);
+      String answerRoute = compactThread + "/local-turns/" + overrideTurn + "/question";
+      JsonNode rejectedAdmission = request(answerRoute, answerRequest(rejectedAnswer), null, 200);
+      assertEquals("PENDING", rejectedAdmission.required("status").asString());
+      JsonNode rejectionReceipt =
+          await(
+              () -> {
+                JsonNode receipt = request(answerRoute, answerRequest(rejectedAnswer), null, 200);
+                return "REJECTED".equals(receipt.path("status").asString()) ? receipt : null;
+              },
+              "native Local answer rejection");
+      assertEquals(rejectedAnswer.requestId(), rejectionReceipt.required("requestId").asString());
+      assertEquals("NATIVE_REJECTED", rejectionReceipt.required("resultCode").asString());
+      assertRootInteractionNotice(notices, compactRoot.thread());
+      assertQuestionStatus(
+          compactRoot.thread(),
+          overrideTurn,
+          "REJECTED",
+          rejectedAnswer.requestId(),
+          adminCookieHeader());
+
+      Files.createFile(overrideCwd.resolve("fixture-hold-next-native-answer"));
+      AnswerSubmission acceptedAnswer = answerSubmission(overrideQuestion);
+      assertNotEquals(rejectedAnswer.requestId(), acceptedAnswer.requestId());
+      String secondCookie =
+          StudioBrowserSession.COOKIE
+              + "="
+              + accounts
+                  .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
+                  .token();
+      JsonNode acceptedAdmission =
+          request(answerRoute, answerRequest(acceptedAnswer), null, 200, secondCookie);
+      assertEquals("PENDING", acceptedAdmission.required("status").asString());
+      JsonNode unknownReceipt =
+          await(
+              () -> {
+                JsonNode receipt =
+                    request(answerRoute, answerRequest(acceptedAnswer), null, 200, secondCookie);
+                return "UNKNOWN".equals(receipt.path("status").asString()) ? receipt : null;
+              },
+              "answer outcome unknown while runtime response is held");
+      assertEquals("UNKNOWN", unknownReceipt.required("status").asString());
+      assertNull(unknownReceipt.path("resultCode").asString(null));
+      assertQuestionStatus(
+          compactRoot.thread(), overrideTurn, "UNKNOWN", acceptedAnswer.requestId(), secondCookie);
+      JsonNode unknownRetry =
+          request(
+              answerRoute,
+              answerRequest(
+                  new AnswerSubmission(
+                      UUID.randomUUID().toString(),
+                      acceptedAnswer.questionId(),
+                      acceptedAnswer.answer())),
+              null,
+              409,
+              secondCookie);
+      assertEquals("LOCAL_QUESTION_ALREADY_ANSWERED", unknownRetry.required("reason").asString());
+      Path controls = overrideCwd.resolve("fixture-native-answer-control-calls");
+      await(
+          () -> Files.readAllLines(controls).contains("held:native-question") ? Boolean.TRUE : null,
+          "native answer gated before delivery");
+      assertEquals(
+          List.of("rejected:native-question", "held:native-question"),
+          Files.readAllLines(controls));
+
+      // Lose the real Mux reply, but only after the Daemon durably recorded the native result.
+      link.holdDaemonReplies();
+      Files.createFile(overrideCwd.resolve("fixture-release-native-answer"));
+      Path daemonJournal =
+          files
+              .resolve("home/.kk-studio/environments")
+              .resolve(environment.toString())
+              .resolve("local-turns")
+              .resolve(overrideTurn + ".json");
+      await(
+          () -> {
+            String result =
+                json.readTree(Files.readString(daemonJournal))
+                    .path("Requests")
+                    .path(acceptedAnswer.requestId())
+                    .path("Result")
+                    .asString();
+            return !result.isEmpty()
+                    && "answered".equals(json.readTree(result).path("kind").asString())
+                ? Boolean.TRUE
+                : null;
+          },
+          "accepted native receipt recorded while Studio cannot receive it");
+      assertQuestionStatus(
+          compactRoot.thread(), overrideTurn, "UNKNOWN", acceptedAnswer.requestId(), secondCookie);
+      link.disconnect();
+      await(
+          () -> "REMOTE_ACKNOWLEDGED".equals(exitState(overrideTurn)) ? Boolean.TRUE : null,
+          "receipt-only answer and exit reconciliation after the daemon reconnects");
+      assertEquals("SUCCEEDED", localFact(overrideTurn, "terminal_status"));
+      assertRootInteractionNotice(notices, compactRoot.thread());
+      try (var unlisten = noticeConnection.createStatement()) {
+        unlisten.execute("unlisten harness_tool_interaction");
+      }
+      JsonNode acceptedReceipt =
+          request(answerRoute, answerRequest(acceptedAnswer), null, 200, secondCookie);
+      assertEquals("ACCEPTED", acceptedReceipt.required("status").asString());
+      assertEquals("ANSWERED", acceptedReceipt.required("resultCode").asString());
+      assertSuccessfulAnswerReplay(compactThread, overrideTurn, acceptedAnswer);
+      assertEquals(
+          List.of("rejected:native-question", "held:native-question", "forwarded:native-question"),
+          Files.readAllLines(overrideCwd.resolve("fixture-native-answer-control-calls")));
+      String compressionSession = localFact(overrideTurn, "native_session_id");
+      assertNotEquals(original, compressionSession);
+      JsonNode frozenOverride = localExecutionSettings(overrideTurn);
+      assertEquals("fixture-override-model", frozenOverride.required("model").asString());
+      assertEquals("high", frozenOverride.required("effort").asString());
+      JsonNode deliveredOverride = localPlan(overrideTurn);
+      assertEquals("fixture-override-model", deliveredOverride.required("model").asString());
+      assertEquals("high", deliveredOverride.required("effort").asString());
+
+      Path nativeCompactions = overrideCwd.resolve("fixture-native-compactions");
+      Map<String, Object> beforeCompaction = settledFacts(compactRoot.thread());
       Path probes = files.resolve("fixture-claude-probes");
       int probeCount = Files.readAllLines(probes).size();
-      JsonNode availability = request(thread + "/compaction-availability", null, null, 200);
+      JsonNode availability = request(compactThread + "/compaction-availability", null, null, 200);
       assertTrue(availability.required("available").asBoolean());
       assertEquals(probeCount, Files.readAllLines(probes).size());
-      assertEquals(beforeCompaction, persistedFacts(root.thread()));
+      assertEquals(beforeCompaction, persistedFacts(compactRoot.thread()));
       String compactionHead =
-          request(thread, null, null, 200).required("thread").required("headEntryId").asString();
-      JsonNode compactionReceipt = compact(thread, compactionHead, adminCookieHeader(), 202);
+          request(compactThread, null, null, 200)
+              .required("thread")
+              .required("headEntryId")
+              .asString();
+      JsonNode compactionReceipt = compact(compactThread, compactionHead, adminCookieHeader(), 202);
       assertTrue(compactionReceipt.required("childThreadId").isNull());
       assertTrue(Files.readAllLines(probes).size() > probeCount, "POST must freshly probe");
       String compactTurn = compactionReceipt.required("turnId").asString();
@@ -401,20 +545,33 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           () -> "REMOTE_ACKNOWLEDGED".equals(exitState(compactTurn)) ? Boolean.TRUE : null,
           "confirmed native compaction exit");
       assertEquals("SUCCEEDED", localFact(compactTurn, "terminal_status"));
-      assertEquals(original, localFact(compactTurn, "native_session_id"));
+      assertEquals(compressionSession, localFact(compactTurn, "native_session_id"));
+      JsonNode frozenCompaction = localExecutionSettings(compactTurn);
+      assertEquals("fixture-override-model", frozenCompaction.required("model").asString());
+      assertEquals("high", frozenCompaction.required("effort").asString());
+      JsonNode deliveredCompaction = localPlan(compactTurn);
+      assertEquals("fixture-override-model", deliveredCompaction.required("model").asString());
+      assertEquals("high", deliveredCompaction.required("effort").asString());
+      assertEquals(compressionSession, deliveredCompaction.required("nativeSessionId").asString());
+      assertTrue(deliveredCompaction.required("compact").asBoolean());
       assertEquals(
           beforeCompaction.get("threads"),
-          persistedFacts(root.thread()).get("threads"),
+          persistedFacts(compactRoot.thread()).get("threads"),
           "native compaction must not create a summary child thread");
       assertEquals(List.of("NATIVE_COMPACTION"), nativeTurnEntries(compactTurn));
       var dispatches = compactions(nativeCompactions);
       assertEquals(1, dispatches.size());
       JsonNode nativeCompact = json.readTree(dispatches.getFirst());
-      assertEquals(original, nativeCompact.required("sessionId").asString());
-      assertEquals(original, nativeCompact.required("resume").asString());
+      assertEquals(compressionSession, nativeCompact.required("sessionId").asString());
+      assertEquals(compressionSession, nativeCompact.required("resume").asString());
       assertEquals(
           json.readTree("[{\"type\":\"text\",\"text\":\"/compact\"}]"),
           nativeCompact.required("input"));
+      Map<String, Object> afterCompaction = settledFacts(compactRoot.thread());
+      JsonNode staleHead = compact(compactThread, compactionHead, adminCookieHeader(), 409);
+      assertEquals("TURN_HEAD_CHANGED", staleHead.required("reason").asString());
+      assertEquals(afterCompaction, persistedFacts(compactRoot.thread()));
+      assertEquals(dispatches, compactions(nativeCompactions));
 
       String continuation = startAtHead(thread, agent);
       answerAndWait(thread, continuation, question(root.thread(), continuation));
@@ -433,7 +590,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       String fresh = localFact(next, "native_session_id");
       assertNotEquals(original, fresh);
       assertEquals(
-          List.of(original, original, original, original),
+          List.of(original, original, original),
           Files.readAllLines(cwd.resolve("fixture-resume-attempts")));
       assertEquals(
           List.of(original, original, original, fresh),
@@ -456,7 +613,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           1,
           jdbc.update(
               "update local_thread_binding set last_head_entry_id = ? where thread_id = ?",
-              UUID.fromString(compactionHead),
+              root.head(),
               root.thread()));
       assertRejectedCompactionWithoutWrites(
           thread, root.thread(), "NO_RESOLVED_CONTEXT", adminCookieHeader(), nativeCompactions);
@@ -482,7 +639,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       String newActorSession = localFact(newActorTurn, "native_session_id");
       assertNotEquals(fresh, newActorSession);
       assertEquals(
-          List.of(original, original, original, original),
+          List.of(original, original, original),
           Files.readAllLines(cwd.resolve("fixture-resume-attempts")));
       assertEquals(
           List.of(original, original, original, fresh, newActorSession),
@@ -551,6 +708,46 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               String.class,
               UUID.fromString(revokedChild)));
       assertOpenCodeCapabilities(actor, environment, cwd, files.resolve("fixture-opencode-v1"));
+
+      // A reusable override-backed session must not be compacted with another Agent revision.
+      assertTrue(
+          request(compactThread + "/compaction-availability", null, null, 200)
+              .required("available")
+              .asBoolean());
+      var currentLocal =
+          agents.listAgents(actor).stream()
+              .filter(candidate -> "local-fixture".equals(candidate.getName()))
+              .findFirst()
+              .orElseThrow();
+      var versionChange = new AgentUpdateDTO();
+      versionChange.setExpectedVersion(currentLocal.getVersion());
+      versionChange.setDriver("local");
+      versionChange.setRuntime("claude");
+      versionChange.setNativeAgent("fixture-profile");
+      versionChange.setDescription("new revision");
+      var changedLocal = agents.updateAgent(actor, currentLocal.getName(), versionChange);
+      assertRejectedCompactionWithoutWrites(
+          compactThread,
+          compactRoot.thread(),
+          "EXECUTION_UNSUPPORTED",
+          adminCookieHeader(),
+          nativeCompactions);
+
+      agents.archiveAgent(actor, changedLocal.getName(), changedLocal.getVersion());
+      assertEquals(
+          "EXECUTION_FORBIDDEN",
+          request(compactThread + "/compaction-availability", null, null, 200)
+              .required("disabledReason")
+              .asString());
+      String currentHead =
+          request(compactThread, null, null, 200)
+              .required("thread")
+              .required("headEntryId")
+              .asString();
+      var beforeRevokedCompact = settledFacts(compactRoot.thread());
+      compact(compactThread, currentHead, adminCookieHeader(), 404);
+      assertEquals(beforeRevokedCompact, persistedFacts(compactRoot.thread()));
+      assertEquals(dispatches, compactions(nativeCompactions));
     } finally {
       workers.stop();
       daemon.destroy();
@@ -1284,6 +1481,20 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         request(thread, null, null, 200).required("thread").required("headEntryId").asString());
   }
 
+  private String startAtHeadWithLocalOverride(
+      String thread, String agent, String model, String effort) throws Exception {
+    String head =
+        request(thread, null, null, 200).required("thread").required("headEntryId").asString();
+    String body =
+        """
+        {"agentId":"%s","expectedHeadEntryId":"%s","modelOverride":{"type":"LOCAL","model":"%s","effort":"%s"},"contents":[{"type":"TEXT","text":"fixture input"}]}
+        """
+            .formatted(agent, head, model, effort);
+    return request(thread + "/turns", body, UUID.randomUUID().toString(), 200)
+        .required("turnId")
+        .asString();
+  }
+
   private AnswerSubmission answerAndWait(String thread, String turn, JsonNode question)
       throws Exception {
     return answerAndWait(thread, turn, question, adminCookieHeader());
@@ -1291,18 +1502,18 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
   private AnswerSubmission answerAndWait(
       String thread, String turn, JsonNode question, String cookie) throws Exception {
-    var submission =
-        new AnswerSubmission(
-            UUID.randomUUID().toString(),
-            question.required("questionId").asString(),
-            json.readTree(
-                "{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"));
-    request(
-        thread + "/local-turns/" + turn + "/question",
-        answerRequest(submission),
-        null,
-        200,
-        cookie);
+    var submission = answerSubmission(question);
+    JsonNode admitted =
+        request(
+            thread + "/local-turns/" + turn + "/question",
+            answerRequest(submission),
+            null,
+            200,
+            cookie);
+    assertEquals(submission.requestId(), admitted.required("requestId").asString());
+    assertEquals(submission.questionId(), admitted.required("questionId").asString());
+    assertEquals("PENDING", admitted.required("status").asString());
+    assertNull(admitted.path("resultCode").asString(null));
     await(
         () -> "REMOTE_ACKNOWLEDGED".equals(exitState(turn)) ? Boolean.TRUE : null,
         "confirmed exit after answer");
@@ -1310,11 +1521,23 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     return submission;
   }
 
+  private AnswerSubmission answerSubmission(JsonNode question) throws Exception {
+    return new AnswerSubmission(
+        UUID.randomUUID().toString(),
+        question.required("questionId").asString(),
+        json.readTree("{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"));
+  }
+
   private void assertSuccessfulAnswerReplay(String thread, String turn, AnswerSubmission accepted)
       throws Exception {
     String route = thread + "/local-turns/" + turn + "/question";
-    // Replay after the production worker has consumed the bridge answer and closed the turn.
-    request(route, answerRequest(accepted), null, 200);
+    // Replay reads the terminal outcome instead of redelivering through the worker.
+    JsonNode receipt = request(route, answerRequest(accepted), null, 200);
+    assertEquals(accepted.requestId(), receipt.required("requestId").asString());
+    assertEquals(accepted.questionId(), receipt.required("questionId").asString());
+    assertEquals("ACCEPTED", receipt.required("status").asString());
+    assertEquals("ANSWERED", receipt.required("resultCode").asString());
+    assertNoPendingQuestion(UUID.fromString(thread.substring(thread.lastIndexOf('/') + 1)), turn);
 
     var conflictingAnswer =
         json.readTree("{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"No\"}}}");
@@ -1327,6 +1550,57 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             null,
             409);
     assertEquals("LOCAL_QUESTION_ALREADY_ANSWERED", conflict.required("reason").asString());
+  }
+
+  private static void assertRootInteractionNotice(PGConnection notices, UUID root)
+      throws Exception {
+    boolean found = false;
+    for (var notice : notices.getNotifications(5_000)) {
+      assertFalse(notice.getParameter().isBlank(), "Local Work must not resync all interactions");
+      found |= root.toString().equals(notice.getParameter());
+    }
+    assertTrue(found, "Expected interaction change at its execution root");
+  }
+
+  private void assertQuestionStatus(
+      UUID threadId, String turn, String status, String requestId, String cookie) throws Exception {
+    JsonNode interaction =
+        await(
+            () -> {
+              for (JsonNode item :
+                  request(
+                          "/api/harness/interactions?rootThreadId=" + threadId,
+                          null,
+                          null,
+                          200,
+                          cookie)
+                      .required("items")) {
+                if ("LOCAL_QUESTION".equals(item.path("type").asString())
+                    && turn.equals(item.path("turnId").asString())
+                    && status.equals(item.path("answerStatus").asString())
+                    && requestId.equals(item.path("answerRequestId").asString())) {
+                  return item;
+                }
+              }
+              return null;
+            },
+            "Local question projection status " + status);
+    assertEquals(requestId, interaction.required("answerRequestId").asString());
+  }
+
+  private void assertNoPendingQuestion(UUID threadId, String turn) throws Exception {
+    JsonNode items =
+        request("/api/harness/interactions?rootThreadId=" + threadId, null, null, 200)
+            .required("items");
+    boolean found = false;
+    for (JsonNode item : items) {
+      if ("LOCAL_QUESTION".equals(item.path("type").asString())
+          && turn.equals(item.path("turnId").asString())) {
+        found = true;
+        break;
+      }
+    }
+    assertFalse(found, "accepted Local answer must leave the pending interaction projection");
   }
 
   private String answerRequest(AnswerSubmission submission) {
@@ -1384,6 +1658,24 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     assertTrue(output.required("truncated").asBoolean());
     assertFalse(payloadJson.contains("BASE64_SECRET_MARKER"));
     assertFalse(payloadJson.contains("OTHER_SECRET_MARKER"));
+  }
+
+  private JsonNode localPlan(String turn) throws Exception {
+    String plan =
+        jdbc.queryForObject(
+            "select (frozen_plan -> 'plan')::text from local_turn_execution where id = ?",
+            String.class,
+            UUID.fromString(turn));
+    return json.readTree(plan);
+  }
+
+  private JsonNode localExecutionSettings(String turn) throws Exception {
+    String settings =
+        jdbc.queryForObject(
+            "select e.payload #>> '{identity,agent,settings,execution,settingsJson}' from harness_entry e join local_turn_execution l on e.id = l.turn_start_entry_id where l.id = ?",
+            String.class,
+            UUID.fromString(turn));
+    return json.readTree(settings);
   }
 
   private String runtimeVersion(String turn) {
@@ -1567,14 +1859,26 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     return new Root(thread, head, space, session);
   }
 
-  private Process launchDaemon(Path repo, Path files, UUID environment, String token, Path log)
+  private Process launchDaemon(
+      Path repo, Path files, UUID environment, String token, Path log, String daemonOrigin)
       throws Exception {
     Path distribution = Files.createDirectory(files.resolve("distribution"));
     Path bridge = Files.createDirectories(distribution.resolve("runtime/localagent"));
+    // The fake native CLI echoes actual effort flags for OAR's startup readback.
+    String fakeClaude = Files.readString(repo.resolve("daemon/localagent-bridge/fake-claude.mjs"));
+    String replies = "const replies = {";
+    assertTrue(fakeClaude.contains(replies));
     Path cli =
-        Files.copy(
-            repo.resolve("daemon/localagent-bridge/fake-claude.mjs"),
-            distribution.resolve("claude"));
+        Files.writeString(
+            distribution.resolve("claude"),
+            fakeClaude.replace(
+                replies,
+                """
+        const effort = args.find(arg => arg.startsWith('--effort='))?.slice('--effort='.length)
+          ?? (args.includes('--effort') ? args[args.indexOf('--effort') + 1] : undefined);
+        const replies = {
+          get_settings: { applied: { effort } },
+        """));
     Files.setPosixFilePermissions(cli, PosixFilePermissions.fromString("rwx------"));
     Files.setPosixFilePermissions(
         Files.copy(
@@ -1584,13 +1888,29 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     Path node = Path.of(System.getenv("KK_LOCALAGENT_TEST_NODE")).toRealPath();
     Files.createSymbolicLink(bridge.resolve("node"), node);
     Files.copy(
-        repo.resolve("daemon/localagent-bridge/dist/bridge.mjs"), bridge.resolve("bridge.mjs"));
+        repo.resolve("daemon/localagent-bridge/dist/bridge.mjs"),
+        bridge.resolve("bridge-production.mjs"));
+    try (var wrapper =
+        LocalTurnProductionChainTest.class.getResourceAsStream(
+            "/fun/fengwk/kkstudio/web/harness/local-turn-answer-rejection-bridge.mjs")) {
+      if (wrapper == null) {
+        throw new IllegalStateException("test Local bridge wrapper resource is missing");
+      }
+      Files.copy(wrapper, bridge.resolve("bridge.mjs"));
+    }
     DaemonBinary.build(repo, distribution.resolve("kk-cli"));
-    return launchDaemonInDistribution(files, distribution, environment, token, log, "home");
+    return launchDaemonInDistribution(
+        files, distribution, environment, token, log, "home", daemonOrigin);
   }
 
   private Process launchDaemonInDistribution(
-      Path files, Path distribution, UUID environment, String token, Path log, String homeName)
+      Path files,
+      Path distribution,
+      UUID environment,
+      String token,
+      Path log,
+      String homeName,
+      String daemonOrigin)
       throws Exception {
     Path node = Path.of(System.getenv("KK_LOCALAGENT_TEST_NODE")).toRealPath();
     Path home = Files.createDirectory(files.resolve(homeName));
@@ -1601,7 +1921,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     DaemonBinary.provisionCard(
         cards,
         new DaemonBinary.BoundCard(
-            origin(),
+            daemonOrigin,
             environment.toString(),
             "Local fixture",
             Base64.getEncoder().encodeToString(noise.publicKey()),
