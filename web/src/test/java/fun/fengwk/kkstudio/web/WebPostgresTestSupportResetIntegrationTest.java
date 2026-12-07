@@ -3,17 +3,25 @@ package fun.fengwk.kkstudio.web;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.withSettings;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -27,14 +35,16 @@ import java.util.List;
 /**
  * 共享 Schema 重建与后台数据库生命周期协调的契约测试。
  *
- * <p>真实 Spring 上下文中的三个数据库后台生命周期由 {@link MockitoSpyBean} 包装为 spy（仍调用真实实现）。测试确认自动 {@code @BeforeEach}
- * 后全部处于运行状态，再手动执行基座的 package 可见 reset：全部 stop 先于 Schema 重建，start 只在 fixture seed/配置恢复之后出现；原本已停止的
- * bean 不会被 reset 启动，其余 bean 恢复运行。PostgreSQL notification bus 只 stop/start 一次。另固定「类结束关闭
- * Context」的基座约定。
+ * <p>通知总线的调用由委托包装器记录，监听线程仍由原始总线实例管理，确保真实 resync barrier 可以完成。凭据刷新和存储维护使用 {@link MockitoSpyBean}。
+ * 测试确认自动 {@code @BeforeEach} 后全部处于运行状态，再手动执行基座的 reset：验证所有 stop 排在 start 前、只有原先运行的 bean 恢复运行，以及重建后的
+ * Schema 包含 fixture seed。另固定「类结束关闭 Context」的基座约定。
  */
+@Import(WebPostgresTestSupportResetIntegrationTest.BusRecordingConfiguration.class)
 class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport {
 
-  @MockitoSpyBean private PostgresNotificationBus notificationBus;
+  @Autowired private PostgresNotificationBus notificationBus;
+
+  @Autowired private BusCallRecorder busCallRecorder;
 
   @MockitoSpyBean private PluginCredentialRefreshDispatcher pluginCredentialRefreshDispatcher;
 
@@ -44,6 +54,7 @@ class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport 
 
   @BeforeEach
   void allDatabaseLifecyclesRunAfterAutomaticReset() {
+    assertSame(busCallRecorder.wrapper, notificationBus, "must observe the wrapped bus bean");
     for (SmartLifecycle lifecycle : databaseLifecycles()) {
       assertTrue(
           lifecycle.isRunning(),
@@ -139,5 +150,28 @@ class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport 
 
   private List<SmartLifecycle> runningExcept(SmartLifecycle stopped) {
     return databaseLifecycles().stream().filter(lifecycle -> lifecycle != stopped).toList();
+  }
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class BusRecordingConfiguration {
+    @Bean
+    static BusCallRecorder busCallRecorder() {
+      return new BusCallRecorder();
+    }
+  }
+
+  static final class BusCallRecorder implements BeanPostProcessor {
+    private PostgresNotificationBus wrapper;
+
+    @Override
+    public Object postProcessAfterInitialization(Object bean, String beanName) {
+      if (bean instanceof PostgresNotificationBus real) {
+        // A spy copies the bus fields, but the listeners still belong to the original instance.
+        wrapper =
+            mock(PostgresNotificationBus.class, withSettings().defaultAnswer(delegatesTo(real)));
+        return wrapper;
+      }
+      return bean;
+    }
   }
 }
