@@ -10,6 +10,12 @@ canonical UUID 限定，同一用户的多个卡片互不共享、互不影响�
 Studio 保存的可编辑配置由运行中的 Daemon 通过控制连接接收，无需重新安装。目标主机无需 Go、Node 或 JDK，
 也无需克隆仓库、Git 或编译工具；发行归档另含 code-server 及其 Node 运行时，供 IDE 使用。
 
+## 跨协议版本升级
+
+`3.0.0` 使用控制协议 6，与 `2.0.0` 的协议 5 不可混用。旧 Daemon 在注册时被拒绝，不能依赖 Studio 在线更新。先在旧部署结束 Local 回合并确认退出，保存必要的 Temp 附件和 IDE 草稿，再按[空库重建与恢复](deployment.md#空库重建与恢复)准备新 Studio。在目标宿主使用与新 Studio 同版本的发行包和本机安装器；新库中的 Environment 卡片按新实例的绑定指引重新绑定。确认 `kk-cli --version`、卡片 `READY` 与实际工具调用后再切换用户入口。
+
+旧 Temp 清单和文件保留原样。新版只管理 `temp-manifest-v2` 登记的条目，旧条目不自动导入、下载或清理。需要留存的文件在升级前另行保存；确认不再使用旧数据后，由实际文件所有者决定何时清理。
+
 ## 同一台机器接入多套 Studio
 
 同一环境供多个 Workspace 使用时，不需要为每个空间安装 Daemon。需要同时连接两套**独立部署**的 Studio 时，在两边分别新建环境卡片，确认 UUID 不同，在目标设备分别安装运行时并为各卡片执行绑定命令。每张卡片只连接绑定时指定的 Studio origin，并有自己的凭据与 OS 服务；该 origin 不属于可编辑的 `daemonConfig`。更换连接目标需停止 Daemon，再为目标环境签发绑定码并运行 `kk-cli daemon bind --studio <new-origin> --env <uuid>`；这会切换该卡片的唯一连接目标，不会增加并行连接。

@@ -369,7 +369,7 @@ sequenceDiagram
     W->>H: 该代退出结算
 ```
 
-- `LOCAL_TURN` 是 `environmentAffinity = true` 的 Driver Work。Worker 租约只允许当前合格节点提交结果（旧 Worker 围栏拒写），不是 START 许可或退出证据。启动资格绑定 `turnId`、冻结计划及原宿主实例/路由代次；Daemon 在启动和投递前持久接受。同身份同计划的重复 START 只返回既有状态，不同计划拒绝；没有可验证的未启动证明，不重发 prompt。回执丢失、新 Worker 领取和宿主换代都先对账，不创建第二个同 ID 执行。
+- `LOCAL_TURN` 是 `environmentAffinity = true` 的 Driver Work。Worker 租约只允许当前合格节点提交结果（旧 Worker 围栏拒写），不是 START 许可或退出证据。启动资格绑定 `turnId`、冻结计划及原宿主实例/路由代次；Daemon 在启动和投递前持久接受。Studio 每份冻结启动许可最多发送一次 START。Daemon 用原授权和计划对账；同身份的不同计划被拒绝。已发送但未确认受理时，Studio 向原路由查询并封存尚未接纳的许可，只有足以挡住迟到 START 的证明才确认未启动。回执丢失、新 Worker 领取和宿主换代只对账，不重发 prompt，也不创建第二个同 ID 执行。
 - 启动默认**一回合一个受管进程范围和临时句柄**，不是每回合重置原生历史。`turn_ended` 结束逻辑回合、失效句柄并触发正常回收。仍由该次执行负责的后台任务与远程命令按操作身份登记；只有监管层关于该代受管范围或该操作的退出证据才能结算。Abort 被接受、`Dispose` 返回、Daemon 重启或断线都不能代替退出。若实测某运行时需要保活，只有可界定并独立结算回合任务且可安全注入每回合凭据才启用；空闲容器不计忙，未结算的回合子任务仍须等待或按 §5.6 处理。每张 Environment 的受管本地执行共享并发上限（`daemon_config.localAgent.maxConcurrentSessions`，默认 4，含子委派）。
 - 等待提问、节点排空或领取节点崩溃不改变宿主执行身份。优雅排空到期时节点交出 Work 与环境租约，不向宿主发送取消，由接管节点重挂同一执行；后续合格 Worker 用 `turnId`、原执行/流标识和已提交的 journal cursor 对账。Worker 更换不重置 journal cursor。原生 `seq` 仅在该事件源的 stream epoch 内有意义，重启或重新打开产生的新 epoch 不能接成旧流。只有同源且正文完整时补发，Entry、状态和消费 cursor 同事务提交后才 ACK；增量仅实时显示。
 - 复用 Daemon journal 持久化接受、状态、待投递输入/回答及未 ACK 的必要事件和退出回执；保留按时间和大小有界，协议显式区分已确认未启动、已接受、正文已裁剪、已超保留窗、未知。正文缺失不推进消费 cursor；保留已提交历史，标明缺口并结算或报告未确认，不将已删除日志当作未启动。等待提问持久记录原 `questionId`、`turnId` 和答案幂等回执，进程退出后失效。

@@ -186,6 +186,8 @@ Dispatcher 与 admission 上限属于启动配置，subagent 预算由运行时 
 目标 Schema 与现有数据库不匹配时，先停在部署前检查，由数据所有者决定是否按下文备份并从独立空库初始化。
 配置同步只恢复配置，不恢复会话、空间、画布或运行历史。
 
+从 `2.0.0` 切换到 `3.0.0` 时，V1 基线和持久执行格式已变更，须用独立空库初始化，不对原库修复 Flyway 校验值。切换前让在途 Local 回合、远端操作和 Canvas Run 结算，并保存 IDE 草稿和仍需保留的 Temp 附件。Studio 和 Daemon 也必须成套切换，详见 [Daemon 升级](environment-daemon.md#跨协议版本升级)。
+
 模型调用要求上游返回对应协议的完整 usage；缺少整份 usage 或必需计数会以
 `INVALID_RESPONSE` 失败，不会按零用量继续。发布前必须逐个核对将在生产中使用的 Provider，
 脱敏 fixture 与历史探针只证明已覆盖样本，不构成对其余上游、代理或模型组合的兼容承诺。协议字段清单见 [Harness Model](../modules/harness-model.md#原生事件与流式聚合)
