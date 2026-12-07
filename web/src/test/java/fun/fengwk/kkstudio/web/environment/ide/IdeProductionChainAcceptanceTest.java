@@ -1196,7 +1196,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
   }
 
-  /** A top-level refresh replaces the event connection but resumes the same native view. */
+  /** A top-level refresh replaces the event connection but restores the native editor and shell. */
   @Test
   @Order(17)
   void resumesTheOriginalViewAndTerminalAfterTopLevelRefresh() throws Exception {
@@ -1208,6 +1208,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     String environmentId = startEnvironmentAndDaemon();
     Path workspace = daemon.workspaceDirectory();
     Files.writeString(workspace.resolve("editable.txt"), "original refresh workspace\n");
+    Files.writeString(workspace.resolve("alternate.txt"), "editor active at pagehide\n");
     UUID browserSessionId = UUID.randomUUID();
     UUID viewId = UUID.randomUUID();
     UUID firstClaim = UUID.randomUUID();
@@ -1342,6 +1343,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
                 "entryUrl", newEntryUrl,
                 "viewId", viewId.toString(),
                 "bindingEpoch", Long.toString(newEpoch)));
+        assertEquals(
+            "alternate.txt",
+            browserDriver.await("rebound-editor-restored").path("editor").asText());
         JsonNode restoredTerminal = browserDriver.await("terminal-restored");
         assertEquals(
             startedTerminal.path("terminalPid").asLong(),
