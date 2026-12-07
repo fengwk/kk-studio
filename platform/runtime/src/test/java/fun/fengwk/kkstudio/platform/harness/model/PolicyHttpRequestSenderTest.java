@@ -1,14 +1,25 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
+import fun.fengwk.kkstudio.platform.settings.OutboundHttpConfiguration;
+import fun.fengwk.kkstudio.platform.settings.SystemNetworkConfiguration;
+import fun.fengwk.kkstudio.platform.settings.SystemSettings;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -101,7 +112,8 @@ class PolicyHttpRequestSenderTest {
   }
 
   @Test
-  void refusesUnverifiableProxyRoutes() throws Exception {
+  @ResourceLock("jvm-proxy-selector")
+  void explainsProxyRejectionToProviderAndPluginAndAcceptsBypass() throws Exception {
     AtomicInteger requestCount = new AtomicInteger();
     HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
@@ -112,18 +124,46 @@ class PolicyHttpRequestSenderTest {
           exchange.close();
         });
     server.start();
-    ProxySelector proxySelector =
-        proxySelector(new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", 9)));
-    try (PolicyHttpRequestSender sender = sender("127.0.0.1", proxySelector)) {
-      HttpRequest request =
-          HttpRequest.newBuilder(
-                  URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/"))
-              .GET()
-              .build();
-      IOException failure =
-          assertThrows(IOException.class, () -> sender.send(request, Duration.ofSeconds(3)));
-      assertEquals("Outbound HTTP proxy destinations cannot be verified", failure.getMessage());
-      assertEquals(0, requestCount.get());
+    String proxy = "http://127.0.0.1:9";
+    String host = "127.0.0.1";
+    Duration timeout = Duration.ofSeconds(3);
+    HttpRequest request =
+        HttpRequest.newBuilder(
+                URI.create("http://" + host + ":" + server.getAddress().getPort() + "/"))
+            .timeout(timeout)
+            .GET()
+            .build();
+    var snapshot = new SystemSettingsSnapshot(settings(proxy, "", host));
+    // Both production beans must reject proxy routing and pick up a live bypass without rebuilding.
+    try {
+      new ApplicationContextRunner()
+          .withUserConfiguration(SystemNetworkConfiguration.class, OutboundHttpConfiguration.class)
+          .withBean(SystemSettingsSnapshot.class, () -> snapshot)
+          .run(
+              context -> {
+                var provider = context.getBean(HttpRequestSender.class);
+                var plugin = context.getBean(PluginHttpClient.class);
+                var providerFailure =
+                    assertThrowsExactly(
+                        DestinationException.class, () -> provider.send(request, timeout));
+                var pluginFailure =
+                    assertThrowsExactly(
+                        DestinationException.class, () -> plugin.send(request, timeout));
+                String expected =
+                    "The system HTTP proxy is selected, but this request requires a direct connection to a pinned destination. Add the destination host to backendNetwork.noProxyHosts and retry.";
+                assertAll(
+                    () -> assertEquals(expected, providerFailure.getMessage()),
+                    () -> assertEquals(expected, pluginFailure.getMessage()),
+                    () -> assertEquals(0, requestCount.get()));
+                snapshot.replace(settings(proxy, host, host));
+                try (var response = provider.send(request, timeout)) {
+                  assertEquals(200, response.statusCode());
+                }
+                try (var body = plugin.send(request, timeout).body()) {
+                  assertEquals(-1, body.read());
+                }
+                assertEquals(2, requestCount.get());
+              });
     } finally {
       server.stop(0);
     }
@@ -214,6 +254,18 @@ class PolicyHttpRequestSenderTest {
     } finally {
       server.stop(0);
     }
+  }
+
+  private static SystemSettings settings(String proxy, String bypass, String allowlist) {
+    var defaults = SystemSettingsTestFixture.DEFAULT;
+    return new SystemSettings(
+        defaults.tool(),
+        defaults.aiRuntime(),
+        defaults.environment(),
+        new SystemSettings.BackendNetwork(proxy, bypass, allowlist),
+        defaults.storageMedia(),
+        defaults.mux(),
+        defaults.advanced());
   }
 
   private static PolicyHttpRequestSender sender(String allowedDestinations) {

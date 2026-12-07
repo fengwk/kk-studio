@@ -51,7 +51,7 @@ import java.util.concurrent.TimeoutException;
  */
 final class HttpRemoteMediaTransport implements RemoteMediaTransport {
 
-  private final CloseableHttpClient downloadClient;
+  private final CloseableHttpClient transferClient;
   private final OutboundDestinationResolver destinationResolver;
 
   HttpRemoteMediaTransport(
@@ -81,7 +81,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
     if (tlsStrategy != null) {
       connections.setTlsSocketStrategy(tlsStrategy);
     }
-    this.downloadClient =
+    this.transferClient =
         HttpClients.custom()
             .setConnectionManager(connections.build())
             .setRoutePlanner(new PinnedMediaRoutePlanner(destinationResolver, proxySelector))
@@ -109,7 +109,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
             .build());
     CloseableHttpResponse response;
     try {
-      response = downloadClient.execute(request);
+      response = transferClient.execute(request);
     } catch (PluginResourceUnavailableException error) {
       // 地址准入拒绝必须保持原语义向上传递。
       throw error;
@@ -191,7 +191,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
   private int executePut(URI uri, HttpPut request, Path file) {
     try (InputStream body = Files.newInputStream(file)) {
       request.setEntity(new InputStreamEntity(body, Files.size(file), null));
-      CloseableHttpResponse response = downloadClient.execute(request);
+      CloseableHttpResponse response = transferClient.execute(request);
       try {
         validateRedirectLocation(uri, response);
         return response.getCode();
@@ -209,7 +209,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
   /** 关闭下载与上传共用的客户端与连接池。 */
   @Override
   public void close() throws IOException {
-    downloadClient.close();
+    transferClient.close();
   }
 
   private static void closeResponse(CloseableHttpResponse response, Throwable failure) {

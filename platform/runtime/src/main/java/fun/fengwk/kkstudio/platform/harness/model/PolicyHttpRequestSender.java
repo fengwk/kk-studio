@@ -197,11 +197,13 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
     } catch (RuntimeException failure) {
       throw new DestinationException("Outbound HTTP route is unavailable");
     }
-    if (routes == null
-        || routes.size() != 1
-        || routes.getFirst() == null
-        || routes.getFirst().type() != Proxy.Type.DIRECT) {
-      throw new DestinationException("Outbound HTTP proxy destinations cannot be verified");
+    if (routes == null || routes.size() != 1 || routes.getFirst() == null) {
+      throw new DestinationException("Outbound HTTP route is unavailable");
+    }
+    if (routes.getFirst().type() != Proxy.Type.DIRECT) {
+      throw new DestinationException(
+          "The system HTTP proxy is selected, but this request requires a direct connection to a"
+              + " pinned destination. Add the destination host to backendNetwork.noProxyHosts and retry.");
     }
   }
 

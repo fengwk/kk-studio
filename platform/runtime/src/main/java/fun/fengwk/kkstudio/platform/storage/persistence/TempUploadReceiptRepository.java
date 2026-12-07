@@ -75,14 +75,16 @@ public class TempUploadReceiptRepository {
   }
 
   /** Call with the receipt row locked; sample the deadline after any wait for that lock. */
-  public boolean markConsumed(UUID id) {
+  public boolean markConsumed(UUID id, UUID sessionId) {
     return jdbc.sql(
                 """
-        update storage_upload set consumed_at = date_trunc('milliseconds', statement_timestamp())
+        update storage_upload set harness_session_id = :session,
+            consumed_at = date_trunc('milliseconds', statement_timestamp())
         where upload_kind = 'TEMP' and id = :id and consumed_at is null
         """
                     + ACTIVE)
             .param("id", id)
+            .param("session", sessionId)
             .update()
         == 1;
   }
@@ -106,12 +108,14 @@ public class TempUploadReceiptRepository {
   }
 
   private static TempUploadReceipt mapRow(ResultSet rs, int rowNum) throws SQLException {
+    UUID sessionId = rs.getObject("harness_session_id", UUID.class);
+    String createHash = rs.getString("create_request_hash");
     Binding binding =
         new Binding(
             rs.getObject("owner_user_id", UUID.class),
             rs.getObject("chat_space_id", UUID.class),
-            rs.getObject("harness_session_id", UUID.class),
-            rs.getString("create_request_hash"),
+            createHash == null ? sessionId : null,
+            createHash,
             rs.getObject("environment_id", UUID.class),
             rs.getString("cwd"));
     return new TempUploadReceipt(
@@ -123,6 +127,6 @@ public class TempUploadReceiptRepository {
             rs.getLong("declared_size"),
             rs.getString("declared_sha256"),
             rs.getObject("expires_at", OffsetDateTime.class).toInstant()),
-        rs.getBoolean("consumed"));
+        rs.getBoolean("consumed") ? sessionId : null);
   }
 }
