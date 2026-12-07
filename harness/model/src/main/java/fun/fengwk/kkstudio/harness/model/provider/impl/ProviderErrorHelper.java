@@ -27,15 +27,6 @@ public final class ProviderErrorHelper {
   private ProviderErrorHelper() {}
 
   /**
-   * 判断是否属于无需向上抛出异常的静默传输错误类型。
-   *
-   * <p>只有调用方主动取消保持静默。执行器拒绝与回调失败都是必须交付的终态，不能在这里全局吞掉。
-   */
-  public static boolean isSilentTransportKind(TransportErrorKind kind) {
-    return kind == TransportErrorKind.CANCELLED;
-  }
-
-  /**
    * 仅把 100–599 的 HTTP 状态暴露为结构化元数据；越界返回 null，绝不从消息文本推断状态。3xx 等非预期状态同样保留实际值，供上层明确失败而不是当成无 HTTP 的破损响应。
    *
    * @param statusCode 传输层观察到的 HTTP 状态码
@@ -137,9 +128,9 @@ public final class ProviderErrorHelper {
   }
 
   /**
-   * 将传输层异常转换为 {@link ProviderException} 的通用分类骨架。
+   * 将传输层异常转换为 {@link ProviderException}。只有调用方主动取消保持静默；执行器拒绝与回调失败仍需交付。
    *
-   * @param exception 传输层异常
+   * @param exception 传输层异常；为 null 时使用瞬态错误的回退文案
    * @param providerPrefix 厂商名称前缀（如 "Anthropic", "OpenAI"）
    * @param httpClassifier HTTP_STATUS 异常的厂商特有分类逻辑
    * @param fallbacks 回退文案载体
@@ -153,41 +144,30 @@ public final class ProviderErrorHelper {
     if (exception == null) {
       return new ProviderException(ProviderErrorKind.TRANSIENT, fallbacks.transientMessage());
     }
-    if (isSilentTransportKind(exception.kind())) {
-      return null;
-    }
-    if (exception.kind() == TransportErrorKind.TIMEOUT) {
-      return new ProviderException(
+    return switch (exception.kind()) {
+      case CANCELLED -> null;
+      case TIMEOUT -> new ProviderException(
           ProviderErrorKind.TRANSIENT,
           providerPrefix + " request timed out",
           null,
           null,
           transportMetadata(exception));
-    }
-    if (exception.kind() == TransportErrorKind.OUTBOUND_PROXY_CONFLICT) {
-      return classifiedFailure(
+      case OUTBOUND_PROXY_CONFLICT -> classifiedFailure(
           ProviderErrorKind.OUTBOUND_PROXY_CONFLICT, null, fallbacks, transportMetadata(exception));
-    }
-    if (exception.kind() == TransportErrorKind.IO) {
-      return new ProviderException(
+      case IO -> new ProviderException(
           ProviderErrorKind.TRANSIENT,
           providerPrefix + " I/O error",
           null,
           null,
           transportMetadata(exception));
-    }
-    if (exception.kind() == TransportErrorKind.INVALID_RESPONSE) {
-      return classifiedFailure(
+      case INVALID_RESPONSE -> classifiedFailure(
           ProviderErrorKind.INVALID_RESPONSE, null, fallbacks, transportMetadata(exception));
-    }
-    if (exception.kind() == TransportErrorKind.HTTP_STATUS) {
-      return classifiedFailure(
+      case HTTP_STATUS -> classifiedFailure(
           httpClassifier.apply(exception),
           httpErrorStatus(exception.statusCode()),
           fallbacks,
           transportMetadata(exception));
-    }
-    return new ProviderException(ProviderErrorKind.TRANSIENT, fallbacks.transientMessage());
+    };
   }
 
   /**
