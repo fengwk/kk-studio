@@ -46,11 +46,9 @@ public final class LocalHistoryHandoff {
     return String.join("\n", excerpts.reversed());
   }
 
-  public static String context(String summary, String absolutePath) {
+  public static String context(String summary) {
     return "<handoff_context>\nRecent shared history:\n"
         + escape(summary.isEmpty() ? "No recent shared text messages." : summary)
-        + "\nFull history: "
-        + escape(absolutePath)
         + "\n</handoff_context>";
   }
 

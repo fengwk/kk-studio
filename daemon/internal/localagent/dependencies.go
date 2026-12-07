@@ -156,30 +156,22 @@ func appendHandoffFile(text, path string) string {
 }
 
 func (s *Service) resolvePlanInputs(plan *p.LocalTurnPlan) (Plan, map[string]func(), []*p.LocalTempReference) {
-	input := plan.Input
-	if plan.InjectedContext != "" {
-		input = plan.InjectedContext + "\n\n" + input
-	}
-	launch := Plan{Runtime: plan.Runtime, Cwd: plan.Cwd, Input: input, NativeSessionID: plan.NativeSessionId, Model: plan.Model, Effort: plan.Effort, NativeAgent: plan.NativeAgent, LaunchArgs: plan.LaunchArgs}
+	launch := Plan{Runtime: plan.Runtime, Cwd: plan.Cwd, Input: plan.Input, NativeSessionID: plan.NativeSessionId, Model: plan.Model, Effort: plan.Effort, NativeAgent: plan.NativeAgent, LaunchArgs: plan.LaunchArgs}
 	resolved := s.resolveReferences(plan.Cwd, plan.GetTempEntries())
 	launch.Input = appendReferenceBlock(launch.Input, "Attachments", plan.GetTempEntries(), resolved)
 	handoffResolved := dependencyResolution{paths: resolved.paths, holds: make(map[string]func()), unavailable: make(map[string]bool)}
 	fresh := plan.FreshSessionContext
 	direct := plan.NativeSessionId == "" && plan.HandoffFile != ""
 	if direct {
-		fresh = launch.Input
+		fresh = plan.InjectedContext
 	}
-	if fresh != "" {
+	if direct || fresh != "" {
 		filePath := ""
-		var historyRef *p.LocalTempReference
-		if plan.HandoffFile != "" {
-			var valid bool
-			historyRef, valid = s.handoffReference(plan.HandoffFile, plan.Cwd)
-			if !valid {
-				fresh = ""
-			}
+		historyRef, valid := s.handoffReference(plan.HandoffFile, plan.Cwd)
+		if plan.HandoffFile != "" && !valid {
+			fresh = ""
 		}
-		if fresh != "" && historyRef != nil {
+		if valid {
 			path, release, ok := s.resolveTempReference(plan.Cwd, historyRef, true)
 			if !ok || path != filepath.Clean(plan.HandoffFile) {
 				if release != nil {
@@ -195,7 +187,7 @@ func (s *Service) resolvePlanInputs(plan *p.LocalTurnPlan) (Plan, map[string]fun
 				}
 			}
 		}
-		if fresh != "" {
+		if filePath != "" || fresh != "" {
 			handoffRefs := s.resolveReferences(plan.Cwd, plan.GetHandoffTempEntries())
 			for id, path := range handoffRefs.paths {
 				if _, duplicate := resolved.holds[id]; duplicate {
@@ -215,8 +207,15 @@ func (s *Service) resolvePlanInputs(plan *p.LocalTurnPlan) (Plan, map[string]fun
 	if direct {
 		// A fresh session must not receive a prompt with a missing required handoff.
 		// The host fails before creating a process scope in this case.
-		launch.Input = fresh
+		if fresh != "" {
+			launch.Input = fresh + "\n\n" + launch.Input
+		} else {
+			launch.Input = ""
+		}
 	} else {
+		if plan.InjectedContext != "" {
+			launch.Input = plan.InjectedContext + "\n\n" + launch.Input
+		}
 		launch.FreshSessionInput = fresh
 	}
 	for id, release := range handoffResolved.holds {

@@ -15,6 +15,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/localagent"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	runtimeapi "github.com/fengwk/kk-studio/daemon/internal/runtime"
@@ -38,6 +40,21 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var manager *temp.Manager
+	var localTurns *localagent.Service
+	var err error
+	if mode == "local-turn-reject" || mode == "local-turn-drop" {
+		localTurns, err = localagent.NewService(
+			ctx, noLocalLaunch{}, os.Getenv("DAEMON_REGISTRATION_JOURNAL_DIR"), "127.0.0.1:1",
+			new(executionipc.Registry), nil, func() int { return 4 },
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			localTurns.StopAdmission()
+			localTurns.Wait()
+		}()
+	}
 	if mode == "temp" {
 		var err error
 		manager, err = temp.Open(t.TempDir(), os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"))
@@ -52,6 +69,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		Token:           os.Getenv("DAEMON_REGISTRATION_TOKEN"),
 		StudioPublicKey: os.Getenv("DAEMON_REGISTRATION_STUDIO_KEY"),
 		Temp:            manager,
+		LocalTurns:      localTurns,
 	})
 	if mode == "reject" {
 		if err == nil {
@@ -99,6 +117,11 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 	}
 	writePeerFile(t, os.Getenv("DAEMON_REGISTRATION_READY_FILE"), []byte("accepted"))
 
+	if localTurns != nil {
+		serveRejectedLocalTurns(t, ctx, connection, mode == "local-turn-drop")
+		return
+	}
+
 	modeChannel := make(chan error, 1)
 	go func() {
 		for {
@@ -129,6 +152,90 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("timed out waiting for Java endpoint lifecycle")
 		}
+	}
+}
+
+// Any attempt to call a native host in these scenarios fails the test.
+type noLocalLaunch struct{ localagent.LocalRuntimeHost }
+
+func (noLocalLaunch) Probe(_ context.Context, runtime string) (localagent.ProbeResult, error) {
+	return localagent.ProbeResult{Runtime: runtime, Installed: true, Supported: true, Version: "2.2.7"}, nil
+}
+
+func serveRejectedLocalTurns(t *testing.T, ctx context.Context, connection *ControlConnection, dropStart bool) {
+	t.Helper()
+	defer connection.Close()
+	type received struct {
+		envelope *protocol.Envelope
+		err      error
+	}
+	incoming := make(chan received, 1)
+	go func() {
+		for {
+			envelope, err := connection.Receive(ctx)
+			select {
+			case incoming <- received{envelope: envelope, err: err}:
+			case <-ctx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case item := <-incoming:
+			if item.err != nil {
+				return
+			}
+			if item.envelope.GetMessageType() != protocol.MessageType_LOCAL_TURN_CONTROL {
+				t.Fatalf("unexpected control message %v", item.envelope.GetMessageType())
+			}
+			control := item.envelope.GetLocalTurnControl()
+			if control.GetStart() != nil {
+				appendInteropEvent(t, "START")
+				if dropStart {
+					// Drop before admission, leaving only the Studio's durable offer.
+					continue
+				}
+			}
+			if control.GetAttach().GetSealIfUnstarted() {
+				appendInteropEvent(t, "SEAL")
+			}
+			if err := connection.DispatchLocalTurn(
+				control,
+				func(admit func(bool) *protocol.LocalTurnResult) *protocol.LocalTurnResult {
+					return admit(false)
+				},
+			); err != nil {
+				t.Fatalf("dispatch local-turn control: %v", err)
+			}
+		case <-ticker.C:
+			if _, err := os.Stat(os.Getenv("DAEMON_REGISTRATION_RELEASE_FILE")); err == nil {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for local-turn rejection fixture release")
+		}
+	}
+}
+
+func appendInteropEvent(t *testing.T, event string) {
+	t.Helper()
+	file, err := os.OpenFile(os.Getenv("DAEMON_REGISTRATION_EVENTS_FILE"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString(event + "\n"); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

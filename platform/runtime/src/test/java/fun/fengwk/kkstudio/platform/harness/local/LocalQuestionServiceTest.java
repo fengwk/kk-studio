@@ -20,7 +20,7 @@ class LocalQuestionServiceTest {
   @Test
   void canonicalizesKnownAnswerAndAllowsDecline() {
     assertEquals(
-        "{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"hello\"}}}",
+        "{\"answers\":{\"name\":{\"text\":\"hello\"}},\"kind\":\"answered\"}",
         LocalQuestionService.validateAndCanonicalize(
             QUESTION, json("{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"hello\"}}}")));
     assertEquals(

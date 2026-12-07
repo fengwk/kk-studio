@@ -201,6 +201,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                 : null;
           },
           "secondary daemon READY");
+      Files.createFile(cwd.resolve("fixture-project-output"));
       workers.start();
       String turn = startAndObserveRuntimeCapabilities(root, thread, agent);
       JsonNode question = question(root.thread(), turn);
@@ -220,6 +221,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       assertSupportedSteer(thread, turn, cwd);
       AnswerSubmission answer = answerAndWait(thread, turn, question);
       assertSuccessfulAnswerReplay(thread, turn, answer);
+      assertProjectedAssistantOutput(turn);
       assertTrue(request(thread, null, null, 200).toString().contains("fixture text"));
       assertOldHandleDenied(
           files.resolve("distribution/kk-cli"),
@@ -723,6 +725,55 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         .put("questionId", submission.questionId())
         .set("answer", submission.answer())
         .toString();
+  }
+
+  private void assertProjectedAssistantOutput(String turn) throws Exception {
+    String payloadJson =
+        jdbc.queryForObject(
+            """
+            select e.payload::text from local_turn_execution l
+            join harness_entry start_entry on start_entry.id = l.turn_start_entry_id
+            join harness_entry end_entry on end_entry.id = l.turn_end_entry_id
+            join harness_entry e on e.session_id = l.session_id
+              and e.entry_seq > start_entry.entry_seq and e.entry_seq < end_entry.entry_seq
+            where l.id = ? and e.entry_type = 'MESSAGE'
+            order by e.entry_seq desc limit 1
+            """,
+            String.class,
+            UUID.fromString(turn));
+    JsonNode payload = json.readTree(payloadJson);
+    JsonNode contents = payload.required("message").required("contents");
+    String expectedThinking = "R".repeat(300 * 1024);
+    String expectedText = "fixture text" + "X".repeat(300 * 1024);
+    assertEquals("thinking", contents.get(0).required("type").asString());
+    assertEquals(expectedThinking, contents.get(0).required("text").asString());
+    assertEquals("text", contents.get(1).required("type").asString());
+    assertEquals(expectedText, contents.get(1).required("text").asString());
+
+    JsonNode toolCalls = payload.required("nativeToolCalls");
+    JsonNode projectedCall = null;
+    for (JsonNode toolCall : toolCalls) {
+      if ("ProjectionRead".equals(toolCall.path("toolName").asString())) {
+        projectedCall = toolCall;
+        break;
+      }
+    }
+    assertTrue(projectedCall != null, toolCalls::toString);
+    assertTrue(
+        projectedCall.required("input").asString().getBytes(StandardCharsets.UTF_8).length <= 1024);
+    assertFalse(projectedCall.required("input").asString().contains("PRIVATE_INPUT_TAIL"));
+    assertEquals("ok", projectedCall.required("status").asString());
+    JsonNode output = json.readTree(projectedCall.required("output").asString());
+    String imagePlaceholder = "[image omitted]";
+    assertEquals(
+        "O".repeat(4096 - imagePlaceholder.getBytes(StandardCharsets.UTF_8).length)
+            + imagePlaceholder,
+        output.required("text").asString());
+    assertEquals(1, output.required("images").asInt());
+    assertEquals(1, output.required("other").asInt());
+    assertTrue(output.required("truncated").asBoolean());
+    assertFalse(payloadJson.contains("BASE64_SECRET_MARKER"));
+    assertFalse(payloadJson.contains("OTHER_SECRET_MARKER"));
   }
 
   private String runtimeVersion(String turn) {

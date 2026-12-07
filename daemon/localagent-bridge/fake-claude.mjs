@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Test-only stream-json executable. No accounts, vendor binary, or provider.
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
@@ -92,7 +92,8 @@ if (process.argv[2] === '--version') {
           assert.equal(input, 'fixture input');
         } else {
           assert.match(input, /^<system-reminder>[\s\S]*\n\nfixture input$/u);
-          const history = input.match(/^Full history: (.*\/history\.md)$/mu)?.[1];
+          const historyPath = input.match(/^Handoff history file: (.+)$/mu)?.[1];
+          const history = historyPath && JSON.parse(historyPath);
           if (existsSync('fixture-missing-history') || existsSync('fixture-expect-handoff')) {
             assert(history);
             assert.match(history, /^(\/|[A-Za-z]:[\\/])/u);
@@ -116,6 +117,24 @@ if (process.argv[2] === '--version') {
       assert.equal(message.type, 'control_response');
       assert.equal(message.response.request_id, 'native-question');
       assert.equal(message.response.response.updatedInput.answers['Continue?'], 'Yes');
+      if (production && existsSync('fixture-project-output')) {
+        unlinkSync('fixture-project-output');
+        send({ type: 'assistant', message: {
+          id: 'projection', content: [
+            { type: 'thinking', thinking: 'R'.repeat(300 * 1024) },
+            { type: 'text', text: 'X'.repeat(300 * 1024) },
+            { type: 'tool_use', id: 'projection-call', name: 'ProjectionRead',
+              input: { path: `${'I'.repeat(1800)}PRIVATE_INPUT_TAIL` } },
+          ],
+        } });
+        send({ type: 'user', message: { content: [{
+          type: 'tool_result', tool_use_id: 'projection-call', content: [
+            { type: 'text', text: 'O'.repeat(6000) },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'BASE64_SECRET_MARKER' } },
+            { type: 'custom', value: 'OTHER_SECRET_MARKER' },
+          ],
+        }] } });
+      }
       send({ type: 'result', subtype: 'success', is_error: false });
     }
   }

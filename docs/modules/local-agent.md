@@ -4,9 +4,15 @@ Local Agent 的宿主是 Environment 上的 Daemon。Studio 接纳的是 Catalog
 
 ## 对账与结算
 
-`LOCAL_TURN` Work 以稳定 `turnId` 为键，绑定 Environment，只有该环境当前 READY 路由的 owner 节点可领取。一次 Work 租约是写入围栏，不是重新启动的授权。Worker 以原执行授权和已提交的 journal cursor 发出 ATTACH；只有无接受记录、无已知历史并且原宿主和路由仍完全匹配的 `NOT_STARTED` 响应才允许发送 START。对账发现 epoch 不匹配时不能接续旧流。对提问的回答使用原 `turnId`、问题 ID 与稳定请求 ID。
+`LOCAL_TURN` Work 以稳定 `turnId` 为键，绑定 Environment，只有该环境当前 READY 路由的 owner 节点可领取。一次 Work 租约是写入围栏，不是重新启动的授权。Worker 先以原执行授权和已提交 cursor 发 ATTACH；仅原授权、原实例和原路由匹配，且从未记录 START offer、没有接受/历史/终态/退出事实时，空的 `NOT_STARTED` 才允许第一次 START。启动授权最多发送一次：offer 已记录后不重发 prompt；对账可通过原路由 `ATTACH(seal_if_unstarted)` 取得不可启动证明，证明迟到 START 已被封存。没有同代明确证明的空查、错误或换路由结果都不证明未启动。结果区分 `DEFINITIVE_REJECTION`、`SEALED` 和 `PRE_PROCESS_FAILURE` 三种 `no_start_evidence`；不确定时保持待对账，不伪造退出。对账发现 epoch 不匹配时不能接续旧流。对提问的回答使用原 `turnId`、问题 ID 与稳定请求 ID。
 
 Agent-turn 流的 ACK 表示 Studio 已提交这一事件对应的 Entry、状态和 cursor；ATTACH 和 OPEN 都不代表 ACK。`turn_ended` 是逻辑终态，不能据此确认进程退出。`LOCAL_TURN` 退出账本以 Daemon 受管执行代次为身份，只有独立的正向退出回执才可确认已启动代次退出。Studio Worker 停止或移交不会提供退出证据。
+
+## 输入附件与执行持有
+
+Local 原生输入仅包含文本和文件路径引用，不构造或自动追加原生图片输入。已接纳用户消息中的 Temp 引用必须与宿主发布回执、空间、Environment/cwd 和有效期相符；路径和文件名取自该权威回执，不接受浏览器自报路径。正式附件先验证当前 Session 的 `session_blob_ref` 持有关系与 Blob 可用性，再将字节流式发布到目标 Environment 的受管 Temp，计划只携带 Temp entry ID 和文件名。附件不可用时在输入中列为 unavailable；忙时 steer 附件同样先授权/物化，再作为路径引用。
+
+Daemon 按冻结 cwd 校验 Temp manifest 和工作区，将可用条目解析为绝对路径并放进原生输入；普通附件不可用不会伪造路径。`history.md` 与相关 handoff Temp 条目也按计划传递。Daemon 对 START 及已送达或结果未明的 steer 建立执行持有；持有贯穿逻辑终态、Abort、断线，直到确认受管进程范围退出。明确未创建执行范围或 steer 确定未投递时释放相应持有。Daemon 重启时从 journal 中未确认退出的计划/steer 引用恢复持有；确认退出或记录裁剪后可释放。Temp 的普通到期时间不会抢删执行持有的文件。
 
 ## 运行时能力与忙时输入
 
@@ -16,15 +22,15 @@ HTTP 和 WebSocket 使用相同的 Thread 快照字段 `localRuntimeCapabilities
 
 ## 回合内宿主命令
 
-Local 回合与 Builtin `shell` 使用同一组 `kk-cli` 执行期操作：查询空间、读取或导出会话历史、使用环境操作，以及列出或调用 MCP 和插件工具。Daemon 按冻结计划签发只绑定本次执行的句柄；Studio 按当前空间放置及 Actor 的 Environment、Agent 和委派资格授权。回合结束、停止或撤权后，旧执行不能再发起操作或续租。
+Local 回合与 Builtin `shell` 使用同一组 `kk-cli` 执行期操作：查询空间、读取或导出会话历史、使用环境操作，以及列出或调用 MCP 和插件工具。Daemon 按冻结计划签发只绑定本次执行的句柄；Studio 按当前空间放置及 Actor 的 Environment、Agent 和委派资格授权。回合结束、停止或撤权后，旧执行不能再发起操作或续租。命令入口、句柄边界及文件参数方式见 [Daemon 的 kk-cli 入口](daemon.md#kk-cli-卡片与执行期入口)。
 
 跨环境 `env exec` 和 `env cp` 各以独立 `REMOTE` 子代次记账，父为发起它们的 `LOCAL_TURN`。父回合结束不替子操作确认退出；真实退出或确定未启动的回执可在父回合结束后结算。仍有待确认代次时不收割排队输入；显式放弃等待不构成退出证据。
 
 ## 实现位置
 
-[`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动，由 Web 组合根注册。`PostgresqlLocalTurnJournal` 在同一事务验证 READY 路由、锁定 Thread 和私有行，并在提交前复核 Work 租约。增量在提交游标后通过助手输出实时通道发送，并聚合到有界私有 checkpoint，供断线回读和接管后生成完整的历史消息；不逐条生成 Entry。流正文缺失时保留游标不动，逻辑终态可记录为历史缺口；独立退出回执仍按原代次结算。
+[`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动，由 Web 组合根注册。`PostgresqlLocalTurnJournal` 在同一事务验证 READY 路由、锁定 Thread 和私有行，并在提交前复核 Work 租约。增量在提交游标后通过助手输出实时通道发送，并聚合到私有 checkpoint，供断线回读和接管后生成完整历史消息；助手文本与文本推理不因回合体量裁剪，不逐条生成 Entry。工具投影则保留每次调用的有限元数据（最多 512 次），输入预览最多 1 KiB；工具输出预览合计最多 256 KiB，并记录图片数量/占位、其它块数量及截断状态，不保存图片 base64。该投影限额不会把正常完成回合改判为 `HISTORY_GAP`。真实流正文缺失时保留游标不动并报告历史缺口；逻辑终态和独立退出回执仍按原代次分别结算。
 
-挂起的原生问题对原 Actor 显示在会话待办和全局待办，按 `LOCAL_QUESTION` 区别于工具问卷。支持普通回答和拒答；要求保密的问卷只提供拒答，不把秘密写入执行 journal。也可通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。读写都复核冻结 Actor 和当前授权。Stop 后不再接受回答；已派出的操作仍须对账。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
+挂起的原生问题对原 Actor 显示在会话待办和全局待办，按 `LOCAL_QUESTION` 区别于工具问卷。支持普通回答和拒答；要求保密的问卷只提供拒答，不把秘密写入执行 journal。也可通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。受理记录与 digest 持久化在回合私有 journal：相同 requestId、问题和规范化答案重放返回原成功（无论问题帧是否仍在），同 requestId 的不同内容冲突；另一个 requestId 不能再次回答已受理的问题。最多保存 32 个受理请求。事务先复核当前 Actor 授权，再取 Thread 执行树锁，随后锁 Thread、Local turn；取树锁后重读回合与问题状态。读写都复核冻结 Actor 和当前授权。Stop 后不再接受回答；已派出的操作仍须对账。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
 
 原生历史绑定只从成功且已确认退出的回合建立；Stop 清除绑定。接纳时从本节点的 READY Daemon 读取可用的运行时版本，作为有效配置指纹的一部分。线程、Actor、Agent、Environment、cwd、runtime、有效配置指纹和接纳前的历史 head 全部相符时，Daemon 在新的受管进程中尝试恢复旧会话 ID。只在输入投递前恢复失败时才回落到新会话；一旦开始投递，不会因此重发输入。新会话收到 reminder；存在既有历史时，`<handoff_context>` 附上可共享前缀的确定性摘要与受管 Temp `history.md` 绝对路径。Studio 在启动前准备这份文件，原生恢复成功时不注入交接正文。切回 Builtin 时，只回放共享历史，原生工具记录投影为文本摘要，不作为新的工具调用。
 

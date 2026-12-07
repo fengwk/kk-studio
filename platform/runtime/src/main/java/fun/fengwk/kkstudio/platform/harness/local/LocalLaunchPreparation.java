@@ -53,7 +53,7 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
       return new PreparedPlan(context(plan, plan.injectedContext(), ""), input, null, List.of());
     }
     Input attachments = input(execution, history);
-    String handoff = LocalHistoryHandoff.context(summary, path) + "\n" + attachments.text();
+    String handoff = LocalHistoryHandoff.context(summary) + "\n" + attachments.text();
     return new PreparedPlan(
         context(
             plan,
