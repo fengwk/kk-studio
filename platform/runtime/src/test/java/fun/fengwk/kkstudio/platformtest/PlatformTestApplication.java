@@ -24,6 +24,7 @@ import tools.jackson.databind.ser.std.ToStringSerializer;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
@@ -77,6 +78,12 @@ public class PlatformTestApplication {
   @Bean
   ChatSpaceRelations chatSpaceRelations() {
     return mock(ChatSpaceRelations.class);
+  }
+
+  /** 宿主准备查询由 Web 组合根按 Environment owner 路由；Platform 测试宿主不连接 Daemon。 */
+  @Bean
+  EnvironmentHostQueries environmentHostQueries() {
+    return mock(EnvironmentHostQueries.class);
   }
 
   /** 插件执行目录由 Web 组合根装配；Platform 测试宿主不执行插件调用。 */
