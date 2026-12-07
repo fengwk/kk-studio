@@ -3,7 +3,17 @@ import { scriptedRuntime } from '@botiverse/oar/testing';
 import { serve } from './protocol.mjs';
 
 const runtime = scriptedRuntime({
-  turn: async ({ input, options, say, signal, exit }) => {
+  turn: async ({ input, options, say, think, tool, signal, exit }) => {
+    if (input === 'projection') {
+      say('A🙂漢'.repeat(7000));
+      think('R'.repeat(40 * 1024));
+      await tool('Read', 'I'.repeat(1800), () => [
+        { type: 'text', text: 'T'.repeat(6000) },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'BASE64_SECRET_MARKER' } },
+        { type: 'custom', value: 'OTHER_SECRET_MARKER' },
+      ]);
+      return;
+    }
     if (input === 'burst') {
       const text = 'x'.repeat(64 * 1024);
       for (let i = 0; i < 160; i++) say(text);

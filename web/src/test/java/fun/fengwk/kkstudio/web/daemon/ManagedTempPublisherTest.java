@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -23,13 +24,17 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 
 import java.io.ByteArrayInputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.time.Clock;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
@@ -40,7 +45,7 @@ class ManagedTempPublisherTest {
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   @Test
-  void publishesBytesToManagedTempUsingExecutionPlacementAndHostReceipt() throws Exception {
+  void streamsContentToManagedTempUsingExecutionPlacementAndHostReceipt() throws Exception {
     UUID environment = UUID.randomUUID();
     UUID actor = UUID.randomUUID();
     UUID space = UUID.randomUUID();
@@ -97,10 +102,25 @@ class ManagedTempPublisherTest {
       ManagedTempPublisher publisher =
           new ManagedTempPublisher(
               grants, local, mock(RelayNodeClient.class), nodes, keys, timers, Clock.systemUTC());
-      String path = publisher.publish(execution, "result.bin", content);
+      String sha256 =
+          HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+      Publication publication =
+          publisher.publish(
+              execution,
+              "result.bin",
+              new ByteArrayInputStream(content),
+              content.length,
+              sha256,
+              "application/octet-stream");
 
-      assertEquals("/work/.kk-studio/temp/" + environment + "/" + entryId + "/result.bin", path);
-      verify(body).write(content);
+      assertEquals(entryId, publication.entryId());
+      assertEquals("result.bin", publication.filename());
+      assertEquals(
+          "/work/.kk-studio/temp/" + environment + "/" + entryId + "/result.bin",
+          publication.path());
+      ArgumentCaptor<byte[]> streamed = ArgumentCaptor.forClass(byte[].class);
+      verify(body).write(streamed.capture(), eq(0), eq(content.length));
+      assertArrayEquals(content, Arrays.copyOf(streamed.getValue(), content.length));
       verify(body).close();
       ArgumentCaptor<byte[]> fileParams = ArgumentCaptor.forClass(byte[].class);
       verify(session).open(eq("file"), eq(2), fileParams.capture());
@@ -108,6 +128,8 @@ class ManagedTempPublisherTest {
       assertEquals("upload", upload.path("mode").asString());
       assertEquals("result.bin", upload.path("name").asString());
       assertEquals(content.length, upload.path("size").asLong());
+      assertEquals(sha256, upload.path("sha256").asString());
+      assertEquals("application/octet-stream", upload.path("mediaType").asString());
       ArgumentCaptor<byte[]> openParams = ArgumentCaptor.forClass(byte[].class);
       verify(local).open(eq(daemon), openParams.capture());
       RelayTarget.Open open = JSON.readValue(openParams.getValue(), RelayTarget.Open.class);

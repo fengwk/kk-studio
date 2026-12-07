@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,31 @@ class LocalQuestionServiceTest {
     assertEquals(
         "{\"kind\":\"declined\"}",
         LocalQuestionService.validateAndCanonicalize(QUESTION, json("{\"kind\":\"declined\"}")));
+  }
+
+  @Test
+  void canonicalizesObjectsRecursivelyAndIncludesQuestionIdentityInDigest() {
+    String first =
+        LocalQuestionService.validateAndCanonicalize(
+            QUESTION,
+            json(
+                "{\"kind\":\"answered\",\"answers\":{\"choice\":{\"selected\":[\"a\",\"b\"]},\"name\":{\"text\":\"hello\"}}}"));
+    String reordered =
+        LocalQuestionService.validateAndCanonicalize(
+            QUESTION,
+            json(
+                "{\"answers\":{\"name\":{\"text\":\"hello\"},\"choice\":{\"selected\":[\"a\",\"b\"]}},\"kind\":\"answered\"}"));
+
+    assertEquals(
+        "{\"answers\":{\"choice\":{\"selected\":[\"a\",\"b\"]},\"name\":{\"text\":\"hello\"}},\"kind\":\"answered\"}",
+        first);
+    assertEquals(first, reordered);
+    assertEquals(
+        LocalQuestionService.answerDigest("q-1", first),
+        LocalQuestionService.answerDigest("q-1", reordered));
+    assertNotEquals(
+        LocalQuestionService.answerDigest("q-1", first),
+        LocalQuestionService.answerDigest("q-2", first));
   }
 
   @Test

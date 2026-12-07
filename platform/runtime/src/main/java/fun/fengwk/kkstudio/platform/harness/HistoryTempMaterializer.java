@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -33,13 +34,13 @@ public class HistoryTempMaterializer {
   }
 
   /** For a trusted execution, writes its own Session's immutable prefix at the specified cut. */
-  public String publishHandoff(Execution execution, UUID cutEntryId) {
+  public Publication publishHandoff(Execution execution, UUID cutEntryId) {
     var path = runtimes.getObject().getSessionEntryPath(execution.session(), cutEntryId);
     return publish(execution, "history.md", List.of(new Section("Conversation", path.entries())));
   }
 
   /** Call only with fixed cuts whose source read access has already been checked. */
-  public String publish(Execution execution, String name, List<Section> sections) {
+  public Publication publish(Execution execution, String name, List<Section> sections) {
     return temp.publish(execution, name, render(sections).getBytes(StandardCharsets.UTF_8));
   }
 

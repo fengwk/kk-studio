@@ -25,28 +25,33 @@ const (
 )
 
 type receipt struct {
-	Digest   [32]byte
-	Pending  string `json:",omitempty"`
-	Question string `json:",omitempty"`
-	Result   string `json:",omitempty"`
-	Error    string `json:",omitempty"`
-	inFlight bool   // only in this process; after restart persisted pending means unknown
+	Digest      [32]byte
+	Pending     string                  `json:",omitempty"`
+	Question    string                  `json:",omitempty"`
+	Result      string                  `json:",omitempty"`
+	Error       string                  `json:",omitempty"`
+	TempEntries []*p.LocalTempReference `json:",omitempty"`
+	inFlight    bool                    // only in this process; after restart persisted pending means unknown
 }
 
 type record struct {
-	Authorization    *p.LocalLaunchAuthorization
-	Digest           [32]byte
-	Plan             *p.LocalTurnPlan `json:",omitempty"`
-	State            p.LocalTurnState
-	Epoch            string
-	Ack, Last, Floor uint64
-	Events           [][]byte // protobuf AgentTurnEvent; JSON encodes each as base64
-	BodyBytes        int
-	Requests         map[string]receipt
-	Question         string
-	Terminal         *p.LocalTurnTerminal
-	Exit             *p.LocalTurnExit
-	Expires          time.Time
+	Authorization     *p.LocalLaunchAuthorization
+	Cwd               string
+	HeldTempEntries   []*p.LocalTempReference `json:",omitempty"`
+	TempHoldsRecorded bool                    `json:",omitempty"`
+	Digest            [32]byte
+	Plan              *p.LocalTurnPlan `json:",omitempty"`
+	State             p.LocalTurnState
+	NoStartEvidence   p.LocalNoStartEvidence `json:",omitempty"`
+	Epoch             string
+	Ack, Last, Floor  uint64
+	Events            [][]byte // protobuf AgentTurnEvent; JSON encodes each as base64
+	BodyBytes         int
+	Requests          map[string]receipt
+	Question          string
+	Terminal          *p.LocalTurnTerminal
+	Exit              *p.LocalTurnExit
+	Expires           time.Time
 }
 
 func (s *Service) file(id string) string { return filepath.Join(s.dir, id+".json") }
@@ -81,10 +86,16 @@ func (s *Service) load() error {
 		if len(body) > recordBudget || json.Unmarshal(body, r) != nil || r.Authorization == nil || r.Expires.IsZero() || r.Requests == nil || r.Ack > r.Floor || r.Floor > r.Last || uint64(len(r.Events)) != r.Last-r.Floor {
 			return errors.New("invalid local turn journal record")
 		}
+		if r.Cwd == "" && r.Plan != nil {
+			r.Cwd = r.Plan.Cwd
+		}
 		s.records[id] = r
 	}
 	s.prune(time.Now())
-	return s.failed
+	if s.failed != nil {
+		return s.failed
+	}
+	return s.recoverHolds()
 }
 
 // Called under the service lock. Once persistence is uncertain, further
@@ -124,6 +135,7 @@ func (s *Service) prune(now time.Time) {
 			s.notify()
 			return
 		}
+		s.releaseHoldsLocked(id)
 		delete(s.records, id)
 		s.notify()
 	}

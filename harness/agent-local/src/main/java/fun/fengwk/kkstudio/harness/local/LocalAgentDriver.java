@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.local;
 
-import com.google.protobuf.InvalidProtocolBufferException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -21,8 +20,8 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
-import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -42,9 +41,8 @@ import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -114,7 +112,8 @@ public final class LocalAgentDriver implements AgentDriver {
       return rejected("A Local turn requires a frozen Agent and Environment placement.");
     }
     var settings = settings(identity.agent().settings().execution().settingsJson());
-    List<String> inputs = new ArrayList<>();
+    List<LocalTurnPlan.Input> inputs = new ArrayList<>();
+    boolean hasUsableInput = false;
     boolean inTurn = false;
     for (Entry entry : path.entries()) {
       if (entry.id().equals(anchor.id())) {
@@ -122,43 +121,46 @@ public final class LocalAgentDriver implements AgentDriver {
       } else if (inTurn
           && entry.payload() instanceof MessagePayload message
           && message.message().role() == AgentMessageRole.USER) {
-        for (var content : message.message().contents()) {
-          if (!(content instanceof TextMessageContent text)) {
-            return rejected("Local input requires text or a materialized Environment path.");
+        for (AgentMessageContent content : message.message().contents()) {
+          LocalTurnPlan.Input input = LocalTurnPlan.input(content);
+          if (input == null) {
+            return rejected(
+                "Local input requires text, a Temp reference, or a Resource reference.");
           }
-          inputs.add(text.text());
+          inputs.add(input);
+          if (input.type() != LocalTurnPlan.InputType.TEXT || !input.value().isBlank()) {
+            hasUsableInput = true;
+          }
         }
       }
     }
-    String input = String.join("\n\n", inputs);
-    if (input.isBlank()) {
+    if (!hasUsableInput) {
       return rejected("A Local turn requires an input message.");
     }
     var placement = identity.placement();
     String reminder = reminder(thread, identity);
     var next = binding(thread, identity, identity.acceptedHeadEntryId(), null);
     boolean reuse = previous != null && hasRuntimeVersion(identity) && matches(previous, next);
+    String nativeSessionId = reuse ? previous.nativeSessionId() : null;
+    String freshSessionContext = reuse ? reminder : null;
+    String injectedContext =
+        !reuse || !next.contextHash().equals(previous.contextHash()) ? reminder : null;
     var plan =
-        LocalTurnPlan.newBuilder()
-            .setRuntime(settings.runtime())
-            .setModel(settings.model())
-            .setEffort(settings.effort())
-            .setNativeAgent(settings.nativeAgent())
-            .addAllLaunchArgs(settings.launchArgs())
-            .setCwd(placement.cwd())
-            .setInput(input)
-            .addAllAllowedOperations(ControlProtocolValidator.EXECUTION_OPERATIONS);
-    if (reuse) {
-      plan.setNativeSessionId(previous.nativeSessionId()).setFreshSessionContext(reminder);
-    }
-    if (!reuse || !next.contextHash().equals(previous.contextHash())) {
-      plan.setInjectedContext(reminder);
-    }
-    if (plan.build().getSerializedSize() > 256 * 1024) {
+        new LocalTurnPlan(
+            settings.runtime(),
+            settings.model(),
+            settings.effort(),
+            settings.nativeAgent(),
+            settings.launchArgs(),
+            placement.cwd(),
+            nativeSessionId,
+            injectedContext,
+            freshSessionContext,
+            inputs);
+    if (inputAndContextSize(plan) > 256 * 1024) {
       return rejected("The frozen Local turn exceeds the Daemon request limit.");
     }
-    return new Accepted(
-        thread.sessionId(), identity.turnId(), placement.environmentId(), plan.build());
+    return new Accepted(thread.sessionId(), identity.turnId(), placement.environmentId(), plan);
   }
 
   static boolean matches(Binding previous, Binding next) {
@@ -283,9 +285,12 @@ public final class LocalAgentDriver implements AgentDriver {
 
   public static LocalTurnPlan decodePlan(String storedPlan) {
     try {
-      return LocalTurnPlan.parseFrom(
-          JSON.readTree(storedPlan).required("protocolPlan").binaryValue());
-    } catch (InvalidProtocolBufferException malformed) {
+      var node = JSON.readTree(storedPlan).required("plan");
+      if (!node.isObject()) {
+        throw new IllegalArgumentException("Invalid frozen Local turn plan");
+      }
+      return JSON.treeToValue(node, LocalTurnPlan.class);
+    } catch (RuntimeException malformed) {
       throw new IllegalStateException("Invalid frozen Local turn plan", malformed);
     }
   }
@@ -421,6 +426,18 @@ public final class LocalAgentDriver implements AgentDriver {
     threadIds.forEach(storage.privateStorage(LocalTurnStore.class)::deleteThread);
   }
 
+  private static long inputAndContextSize(LocalTurnPlan plan) {
+    long size = utf8Size(plan.injectedContext()) + utf8Size(plan.freshSessionContext());
+    for (LocalTurnPlan.Input input : plan.inputs()) {
+      size += utf8Size(input.value());
+    }
+    return size;
+  }
+
+  private static int utf8Size(String value) {
+    return value.getBytes(StandardCharsets.UTF_8).length;
+  }
+
   private record Settings(
       String runtime, String model, String effort, String nativeAgent, List<String> launchArgs) {}
 
@@ -471,7 +488,7 @@ public final class LocalAgentDriver implements AgentDriver {
 
     @Override
     public String injectedContext() {
-      return plan.getInjectedContext().isEmpty() ? null : plan.getInjectedContext();
+      return plan.injectedContext().isEmpty() ? null : plan.injectedContext();
     }
 
     @Override
@@ -482,7 +499,7 @@ public final class LocalAgentDriver implements AgentDriver {
     @Override
     public List<DriverWorkRequest> install(
         DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
-      String frozen = JSON.createObjectNode().put("protocolPlan", plan.toByteArray()).toString();
+      String frozen = JSON.createObjectNode().set("plan", JSON.valueToTree(plan)).toString();
       commit
           .privateStorage(LocalTurnStore.class)
           .insert(

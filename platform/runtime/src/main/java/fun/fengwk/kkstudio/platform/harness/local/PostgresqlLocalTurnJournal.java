@@ -16,11 +16,23 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
-import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalHistoryHandoff;
 import fun.fengwk.kkstudio.harness.local.LocalRuntimeEvidence;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Authorization;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Event;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.EventKind;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.History;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Input;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.NoStart;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.PreparedPlan;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Route;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Snapshot;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.State;
+import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
 import fun.fengwk.kkstudio.harness.local.LocalTurnProjection;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Turn;
@@ -35,15 +47,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
-import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClients;
-import fun.fengwk.kkstudio.platform.daemon.localturn.LocalTurnRouteIdentity;
-import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalLaunchAuthorization;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnHistory;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnResult;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnState;
-import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
@@ -52,7 +55,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /** Owns the short, fenced database transactions between LocalTurnWorker and the host journal. */
@@ -65,60 +67,94 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   private final UUID nodeId;
   private final RealtimeEventSink realtime;
 
-  private final BiFunction<Execution, UUID, String> publishHandoff;
+  private final Preparation preparation;
+
+  public interface Preparation {
+    PreparedPlan prepare(
+        Execution execution,
+        LocalTurnPlan plan,
+        UUID cut,
+        String summary,
+        List<LocalTurnPlan.Input> history);
+
+    Input input(Execution execution, List<LocalTurnPlan.Input> inputs);
+
+    default void lockAuthorization(TurnIdentity identity, UUID rootThreadId) {}
+
+    default boolean authorizedReferences(Execution execution, List<LocalTurnPlan.Input> inputs) {
+      return true;
+    }
+  }
 
   public PostgresqlLocalTurnJournal(
-      HarnessStore store,
-      UUID nodeId,
-      RealtimeEventSink realtime,
-      BiFunction<Execution, UUID, String> publishHandoff) {
+      HarnessStore store, UUID nodeId, RealtimeEventSink realtime, Preparation preparation) {
     this.store = Objects.requireNonNull(store);
     this.nodeId = Objects.requireNonNull(nodeId);
     this.realtime = Objects.requireNonNull(realtime);
-    this.publishHandoff = Objects.requireNonNull(publishHandoff);
+    this.preparation = Objects.requireNonNull(preparation);
   }
 
   public static AgentDriver driver(
       HarnessStore store,
       UUID nodeId,
       RealtimeEventSink realtime,
-      EnvironmentLocalTurnClients clients,
-      BiFunction<Execution, UUID, String> publishHandoff) {
+      LocalTurnGateway gateway,
+      Preparation preparation) {
     return new LocalAgentDriver(
         new LocalTurnWorker(
-            clients, new PostgresqlLocalTurnJournal(store, nodeId, realtime, publishHandoff)));
+            gateway, new PostgresqlLocalTurnJournal(store, nodeId, realtime, preparation)));
   }
 
   @Override
-  public LocalTurnWorker.Launch prepare(ClaimedWork claim, LocalTurnRouteIdentity route) {
-    // Resolve the immutable cut while fenced, but never hold a DB transaction across relay I/O.
-    Handoff handoff = commit(claim, route, Work::handoff);
-    String context =
-        handoff == null
+  public LocalTurnWorker.Launch prepare(ClaimedWork claim, Route route) {
+    var pending =
+        commit(
+            claim,
+            route,
+            work -> {
+              if (work.fact != null || work.stopped() || work.turn.endEntryId() != null) {
+                return null;
+              }
+              LocalTurnPlan plan = work.decodePlan();
+              return plan == null ? null : work.startPreparation(plan);
+            },
+            true,
+            false,
+            true);
+    PreparedPlan prepared =
+        pending == null
             ? null
-            : LocalHistoryHandoff.context(
-                handoff.summary(), publishHandoff.apply(handoff.execution(), handoff.cut()));
+            : preparation.prepare(
+                pending.execution(),
+                pending.plan(),
+                pending.cut(),
+                pending.summary(),
+                pending.history());
     return commit(
         claim,
         route,
         work -> {
           var fact = work.fact;
           var turn = work.turn;
-          if (fact != null && fact.state().confirmed() || fact == null && work.stopped()) {
+          if (fact != null && fact.state().confirmed()
+              || fact == null && (work.stopped() || turn.endEntryId() != null)
+              || work.decodePlan() == null) {
             return null;
           }
           UUID daemon = turn.daemonInstanceId();
           UUID generation = turn.routeGeneration();
+          PreparedPlan launchPlan = prepared;
           if (fact == null) {
-            if (work.stopped()) {
+            if (prepared == null
+                || !preparation.authorizedReferences(pending.execution(), pending.plan().inputs())
+                || !preparation.authorizedReferences(pending.execution(), pending.history())) {
+              work.failRejected("LOCAL_INPUT_AUTHORIZATION_CHANGED");
               return null;
             }
-            if (context != null) {
-              work.data.put("handoffContext", context);
-              work.save();
-            }
-            daemon = UUID.fromString(route.daemonInstanceId());
-            generation = route.routeGeneration();
+            work.data.set("preparedPlan", HarnessJson.STRICT_DECIMAL.valueToTree(prepared));
+            work.save();
+            daemon = route.instance();
+            generation = route.generation();
             work.local.authorize(turn.id(), daemon, generation);
             fact =
                 ExecutionExitLedger.register(
@@ -132,35 +168,44 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                     null,
                     claim.requiredEnvironmentId(),
                     turn.startEntryId());
+          } else {
+            if (work.stopped() && !work.data.path("offered").asBoolean() && !turn.accepted()) {
+              work.exit(ExecutionExitState.NOT_STARTED);
+              return null;
+            }
+            launchPlan =
+                HarnessJson.STRICT_DECIMAL.treeToValue(
+                    work.data.required("preparedPlan"), PreparedPlan.class);
           }
-          var authorization =
-              LocalLaunchAuthorization.newBuilder()
-                  .setExecutionId(fact.executionId().toString())
-                  .setDaemonInstanceId(daemon.toString())
-                  .setRouteGeneration(generation.toString())
-                  .setIssuedAtMillis(fact.registeredAt().toEpochMilli())
-                  .build();
+          Authorization authorization =
+              new Authorization(
+                  fact.executionId(), daemon, generation, fact.registeredAt().toEpochMilli());
           var answer = work.data.path("answer");
-          return new LocalTurnWorker.Launch(
-              authorization,
-              withHandoff(
-                  LocalAgentDriver.decodePlan(turn.frozenPlan()),
-                  work.data.path("handoffContext").asString(null)),
-              turn.accepted(),
-              turn.epoch() == null ? "" : turn.epoch(),
-              turn.cursor(),
-              work.stopped() || fact.abandonedAt() != null,
+          LocalTurnWorker.Answer pendingAnswer =
               work.data.has("answerReceipt") || answer.isMissingNode()
                   ? null
                   : new LocalTurnWorker.Answer(
                       UUID.fromString(answer.path("requestId").asString()),
                       answer.path("questionId").asString(),
-                      answer.path("answerJson").asString()));
-        });
+                      answer.path("answerJson").asString(),
+                      work.data.path("answerOffered").asBoolean());
+          return new LocalTurnWorker.Launch(
+              authorization,
+              launchPlan,
+              turn.accepted(),
+              work.data.path("offered").asBoolean(),
+              turn.epoch() == null ? "" : turn.epoch(),
+              turn.cursor(),
+              work.stopped() || fact.abandonedAt() != null,
+              pendingAnswer);
+        },
+        true,
+        false,
+        pending != null);
   }
 
   @Override
-  public void beforeStart(ClaimedWork claim, LocalTurnRouteIdentity route) {
+  public void beforeStart(ClaimedWork claim, Route route) {
     commit(
         claim,
         route,
@@ -170,7 +215,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               || work.turn.endEntryId() != null
               || work.fact == null
               || work.fact.state() != ExecutionExitState.UNCONFIRMED
-              || !work.turn.routeGeneration().equals(route.routeGeneration())) {
+              || !work.turn.routeGeneration().equals(route.generation())
+              || work.data.path("offered").asBoolean()) {
             throw new ClaimLostSignal();
           }
           work.data.put("offered", true);
@@ -180,8 +226,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   }
 
   @Override
-  public void beforeControl(
-      ClaimedWork claim, LocalTurnRouteIdentity route, LocalTurnWorker.Answer answer) {
+  public void beforeControl(ClaimedWork claim, Route route, LocalTurnWorker.Answer answer) {
     commit(
         claim,
         route,
@@ -200,51 +245,97 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                           .equals(work.data.path("answer").path("requestId").asString()))) {
             throw new ClaimLostSignal();
           }
+          if (answer != null) {
+            work.data.put("answerOffered", true);
+            work.save();
+          }
           return null;
         });
   }
 
   @Override
-  public void observe(ClaimedWork claim, LocalTurnRouteIdentity route, LocalTurnResult snapshot) {
+  public void observe(ClaimedWork claim, Route route, Snapshot snapshot) {
     commit(
         claim,
         route,
         work -> {
-          var state = snapshot.getState();
-          if (state == LocalTurnState.LOCAL_TURN_NOT_STARTED) {
-            if (work.stopped() && !work.turn.accepted() && !work.data.path("offered").asBoolean()) {
+          String error = snapshot.error();
+          if (snapshot.noStart() != NoStart.UNSPECIFIED) {
+            var proof = snapshot.noStart();
+            if (work.fact != null
+                && !work.fact.state().confirmed()
+                && (proof == NoStart.PRE_PROCESS_FAILURE
+                    || !work.turn.accepted() && work.turn.epoch() == null)) {
+              work.failRejected(
+                  !empty(error)
+                      ? error
+                      : switch (proof) {
+                        case SEALED -> "LOCAL_START_SEALED";
+                        case PRE_PROCESS_FAILURE -> "LOCAL_PRE_PROCESS_FAILURE";
+                        default -> "LOCAL_TURN_REJECTED";
+                      });
+              work.save();
               work.exit(ExecutionExitState.NOT_STARTED);
             }
             return null;
           }
-          // A known epoch, terminal or positive exit necessarily refers to an accepted generation.
-          if (state == LocalTurnState.LOCAL_TURN_ACCEPTED
-              || state == LocalTurnState.LOCAL_TURN_RUNNING
-              || !snapshot.getStreamEpoch().isEmpty()
-              || snapshot.hasTerminal()
-              || snapshot.hasExit()) {
+          if (!empty(error)) {
+            switch (error) {
+              case "PLAN_CONFLICT",
+                  "IDENTITY_CONFLICT",
+                  "INVALID_REQUEST",
+                  "INVALID_AUTHORIZATION",
+                  "INVALID_PLAN",
+                  "INVALID_OPERATIONS",
+                  "UNSUPPORTED_CAPABILITY",
+                  "CAPACITY",
+                  "AUTHORIZATION_EXPIRED",
+                  "ADMISSION_PAUSED" -> {
+                work.failRejected(error);
+                work.save();
+              }
+              default -> {}
+            }
+            if (!"INVALID_CURSOR".equals(error) && !"PLAN_CONFLICT".equals(error)) {
+              return null;
+            }
+          }
+          State state = snapshot.state();
+          if (state == State.NOT_STARTED
+              && !work.data.path("offered").asBoolean()
+              && !work.turn.accepted()
+              && !work.stopped()) {
+            return null;
+          }
+          if (state == State.ACCEPTED
+              || state == State.RUNNING
+              || !empty(snapshot.epoch())
+              || snapshot.terminal() != null
+              || snapshot.exited()) {
             work.local.accept(work.turn.id());
           }
           boolean replayable =
-              snapshot.getHistory() == LocalTurnHistory.LOCAL_HISTORY_COMPLETE
-                  && !snapshot.getStreamEpoch().isEmpty()
-                  && (work.turn.epoch() == null
-                      || work.turn.epoch().equals(snapshot.getStreamEpoch()))
-                  && snapshot.getLastCursor() > work.turn.cursor();
-          if (!replayable
-              && (snapshot.hasTerminal()
-                  || snapshot.hasExit() && snapshot.getExit().getConfirmed())) {
-            if (work.turn.endEntryId() == null) {
+              empty(error)
+                  && snapshot.history() == History.COMPLETE
+                  && !empty(snapshot.epoch())
+                  && (work.turn.epoch() == null || work.turn.epoch().equals(snapshot.epoch()))
+                  && snapshot.lastCursor() > work.turn.cursor();
+          if (!replayable && (snapshot.terminal() != null || snapshot.exited())) {
+            if (work.turn.endEntryId() == null && !"PLAN_CONFLICT".equals(error)) {
               work.terminal(
-                  snapshot.hasTerminal() ? snapshot.getTerminal().getEventJson() : GAP, true);
+                  snapshot.terminal() == null ? GAP : snapshot.terminal(),
+                  snapshot.terminal() == null
+                      || snapshot.history() != History.COMPLETE
+                      || work.turn.epoch() != null && !work.turn.epoch().equals(snapshot.epoch())
+                      || snapshot.lastCursor() > work.turn.cursor());
             }
-            if (snapshot.hasExit() && snapshot.getExit().getConfirmed()) {
+            if (snapshot.exited()) {
               work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
             }
           }
           JsonNode question = work.data.path("question");
           if (!question.isMissingNode()
-              && !question.path("requestId").asString().equals(snapshot.getQuestionId())) {
+              && !question.path("requestId").asString().equals(snapshot.question())) {
             work.data.remove("question");
           }
           work.save();
@@ -254,10 +345,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
   @Override
   public void recordAnswer(
-      ClaimedWork claim,
-      LocalTurnRouteIdentity route,
-      LocalTurnWorker.Answer answer,
-      LocalTurnResult reply) {
+      ClaimedWork claim, Route route, LocalTurnWorker.Answer answer, Snapshot reply) {
     commit(
         claim,
         route,
@@ -268,9 +356,14 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               .equals(work.data.path("answer").path("requestId").asString())) {
             work.data
                 .putObject("answerReceipt")
-                .put("error", reply.getErrorCode())
-                .put("receipt", reply.getControlReceiptJson());
-            if (reply.getQuestionId().isEmpty()) {
+                .put("error", reply.error())
+                .put("receipt", reply.receipt());
+            work.data.remove("answer");
+            work.data.remove("answerOffered");
+            if (empty(reply.question())
+                && answer
+                    .questionId()
+                    .equals(work.data.path("question").path("requestId").asString())) {
               work.data.remove("question");
             }
             work.save();
@@ -280,51 +373,68 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   }
 
   @Override
-  public LocalTurnWorker.Steer reserveSteer(
-      ClaimedWork claim, LocalTurnRouteIdentity route, LocalTurnResult snapshot) {
+  public LocalTurnWorker.Steer reserveSteer(ClaimedWork claim, Route route, Snapshot snapshot) {
+    var candidate =
+        commit(
+            claim,
+            route,
+            work -> {
+              var command = work.steerCommand();
+              if (command == null
+                  || work.pendingSteer(command)
+                  || !work.canSteer(route, snapshot)) {
+                return null;
+              }
+              var message = (UserMessageCommandPayload) command.payload();
+              var inputs = message.message().contents().stream().map(LocalTurnPlan::input).toList();
+              return inputs.contains(null)
+                  ? null
+                  : new SteerPreparation(command.sequence(), work.execution(), inputs);
+            },
+            true,
+            true,
+            snapshot.state() == State.RUNNING);
+    Input input =
+        candidate == null ? null : preparation.input(candidate.execution(), candidate.parts());
     return commit(
         claim,
         route,
         work -> {
-          if (work.queued.isEmpty() || work.stopped() || work.turn.endEntryId() != null) {
-            return null;
-          }
-          var command = work.queued.getFirst();
-          if (!(command.payload() instanceof UserMessageCommandPayload message)
-              || !work.turn.id().equals(message.appendToTurnId())) {
+          var command = work.steerCommand();
+          if (command == null) {
             return null;
           }
           var key = "steer:" + command.sequence();
-          if (work.data.path("steerReceipts").has(key)) {
-            return null; // Definitive rejection remains queued for the next turn, in order.
+          if (work.pendingSteer(command)) {
+            Input frozen =
+                HarnessJson.STRICT_DECIMAL.treeToValue(
+                    work.data.required("steerInput"), Input.class);
+            return new LocalTurnWorker.Steer(command.sequence(), key, frozen, true);
           }
-          String input = steerInput(message);
-          if (input == null) {
+          if (candidate == null
+              || command.sequence() != candidate.sequence()
+              || !work.canSteer(route, snapshot)) {
             return null;
           }
-          if (work.data.path("pendingSteer").asString().equals(key)) {
-            return new LocalTurnWorker.Steer(command.sequence(), key, input);
-          }
-          if (snapshot.getState() != LocalTurnState.LOCAL_TURN_RUNNING
-              || !work.turn.daemonInstanceId().toString().equals(route.daemonInstanceId())
-              || !LocalRuntimeEvidence.from(work.identity().agent())
-                  .steer(work.data.path("sessionCapabilities"))) {
+          if (!preparation.authorizedReferences(candidate.execution(), candidate.parts())
+              || input.text().getBytes(StandardCharsets.UTF_8).length > 16 * 1024) {
+            work.data.withObjectProperty("steerReceipts").put(key, "QUEUED");
+            work.save();
             return null;
           }
           work.data.put("pendingSteer", key);
+          work.data.set("steerInput", HarnessJson.STRICT_DECIMAL.valueToTree(input));
           work.save();
-          return new LocalTurnWorker.Steer(command.sequence(), key, input);
+          return new LocalTurnWorker.Steer(command.sequence(), key, input, false);
         },
         true,
-        true);
+        true,
+        candidate != null);
   }
 
   @Override
   public void recordSteer(
-      ClaimedWork claim,
-      LocalTurnRouteIdentity route,
-      LocalTurnWorker.Steer steer,
-      LocalTurnResult reply) {
+      ClaimedWork claim, Route route, LocalTurnWorker.Steer steer, Snapshot reply) {
     commit(
         claim,
         route,
@@ -337,23 +447,24 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           }
           var command = work.queued.getFirst();
           var receipt =
-              reply.getControlReceiptJson().isEmpty()
+              reply.receipt().isEmpty()
                   ? null
-                  : HarnessJson.STRICT_DECIMAL.readTree(reply.getControlReceiptJson());
+                  : HarnessJson.STRICT_DECIMAL.readTree(reply.receipt());
           String kind = receipt == null ? "" : receipt.path("kind").asString();
           String code = receipt == null ? "" : receipt.path("code").asString();
           boolean delivered = "accepted".equals(kind);
           boolean unsupported =
-              "UNSUPPORTED_CAPABILITY".equals(reply.getErrorCode())
+              "UNSUPPORTED_CAPABILITY".equals(reply.error())
                   || "unsupported".equals(kind)
                   || "rejected".equals(kind) && "unsupported".equals(code);
           boolean queued =
               unsupported
-                  || "NOT_ACTIVE".equals(reply.getErrorCode())
-                  || "CAPACITY".equals(reply.getErrorCode())
+                  || "NOT_ACTIVE".equals(reply.error())
+                  || "CAPACITY".equals(reply.error())
                   || "rejected".equals(kind)
                       && ("not_active".equals(code) || "no_active_turn".equals(code));
           work.data.remove("pendingSteer");
+          work.data.remove("steerInput");
           work.data
               .withObjectProperty("steerReceipts")
               .put(
@@ -389,62 +500,47 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         true);
   }
 
-  private static String steerInput(UserMessageCommandPayload message) {
-    var parts = message.message().contents();
-    if (parts.stream().anyMatch(part -> !(part instanceof TextMessageContent))) {
-      return null;
-    }
-    String text =
-        String.join(
-            "\n\n", parts.stream().map(part -> ((TextMessageContent) part).text()).toList());
-    return text.isBlank() || text.getBytes(StandardCharsets.UTF_8).length > 16 * 1024 ? null : text;
-  }
-
   @Override
-  public void commitEvent(ClaimedWork claim, LocalTurnRouteIdentity route, AgentTurnEvent event) {
+  public void commitEvent(ClaimedWork claim, Route route, Event event) {
     commit(
         claim,
         route,
         work -> {
-          if (!work.turn.id().toString().equals(event.getTurnId())) {
+          if (!work.turn.id().equals(event.turnId())) {
             throw new IllegalArgumentException("Local turn event belongs to another execution");
           }
           String nativeId = null;
-          switch (event.getBodyCase()) {
-            case RUNTIME_EVENT_JSON -> {
-              if (!work.stopped() && work.turn.endEntryId() == null) {
-                var frame = HarnessJson.STRICT_DECIMAL.readTree(event.getRuntimeEventJson());
-                switch (frame.path("type").asString()) {
-                  case "session" -> {
-                    nativeId = frame.required("nativeSessionId").asString();
-                    work.data.set("sessionCapabilities", frame.path("capabilities"));
-                    work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
-                  }
-                  case "question" -> {
-                    work.data.set("question", frame);
-                    work.data.put("questionInteractionId", work.tx.nextId().toString());
-                    work.data.put("questionCreatedAt", work.tx.now().toEpochMilli());
-                    work.data.remove("answer");
-                    work.data.remove("answerReceipt");
-                    work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
-                  }
-                  case "event" -> projectEvent(work, frame, event.getRuntimeEventJson());
-                  default -> {}
+          if (event.kind() == EventKind.RECORD) {
+            if (!work.stopped() && work.turn.endEntryId() == null) {
+              var frame = HarnessJson.STRICT_DECIMAL.readTree(event.json());
+              switch (frame.path("type").asString()) {
+                case "session" -> {
+                  nativeId = frame.required("nativeSessionId").asString();
+                  work.data.set("sessionCapabilities", frame.path("capabilities"));
+                  work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
                 }
+                case "question" -> {
+                  work.data.set("question", frame);
+                  work.data.put("questionInteractionId", work.tx.nextId().toString());
+                  work.data.put("questionCreatedAt", work.tx.now().toEpochMilli());
+                  work.data.remove("answer");
+                  work.data.remove("answerReceipt");
+                  work.data.remove("answerOffered");
+                  work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
+                }
+                case "event" -> projectEvent(work, frame, event.json());
+                default -> {}
               }
             }
-            case TERMINAL -> work.terminal(event.getTerminal().getEventJson(), false);
-            case EXIT -> {
-              if (event.getExit().getConfirmed()) {
-                if (work.turn.endEntryId() == null) {
-                  work.terminal(GAP, true);
-                }
-                work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
-              }
+          } else if (event.kind() == EventKind.TERMINAL) {
+            work.terminal(event.json(), false);
+          } else if (event.kind() == EventKind.EXIT && event.exited()) {
+            if (work.turn.endEntryId() == null) {
+              work.terminal(GAP, true);
             }
-            case BODY_NOT_SET -> throw new IllegalArgumentException("Local turn event has no body");
+            work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
           }
-          work.local.advance(work.turn.id(), event.getStreamEpoch(), event.getCursor(), nativeId);
+          work.local.advance(work.turn.id(), event.epoch(), event.cursor(), nativeId);
           work.save();
           return null;
         });
@@ -477,20 +573,30 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   }
 
   @Override
-  public void yield(ClaimedWork claim) {
+  public void yield(ClaimedWork claim, boolean reachable) {
     try {
       commit(
           claim,
           null,
           work -> {
             if (work.fact != null && work.fact.state().confirmed()
-                || work.fact == null && work.stopped()) {
+                || work.fact == null && (work.stopped() || work.turn.endEntryId() != null)
+                || work.data.path("incompatiblePlan").asBoolean()) {
               fence(work.tx, claim);
               work.tx.work().complete(claim);
               return null;
             }
+            int failures =
+                reachable ? 0 : Math.min(7, work.data.path("recheckFailures").asInt(0) + 1);
+            if (failures != work.data.path("recheckFailures").asInt(0)) {
+              work.data.put("recheckFailures", failures);
+              work.save();
+            }
             fence(work.tx, claim);
-            work.tx.work().reschedule(claim, RECHECK);
+            work.tx
+                .work()
+                .reschedule(
+                    claim, Duration.ofMillis(Math.min(30_000L, RECHECK.toMillis() << failures)));
             return null;
           },
           false);
@@ -499,34 +605,49 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     }
   }
 
-  private <T> T commit(
-      ClaimedWork claim, LocalTurnRouteIdentity route, Function<Work, T> mutation) {
+  private <T> T commit(ClaimedWork claim, Route route, Function<Work, T> mutation) {
     return commit(claim, route, mutation, true);
   }
 
   private <T> T commit(
-      ClaimedWork claim,
-      LocalTurnRouteIdentity route,
-      Function<Work, T> mutation,
-      boolean finalFence) {
+      ClaimedWork claim, Route route, Function<Work, T> mutation, boolean finalFence) {
     return commit(claim, route, mutation, finalFence, false);
   }
 
   private <T> T commit(
       ClaimedWork claim,
-      LocalTurnRouteIdentity route,
+      Route route,
       Function<Work, T> mutation,
       boolean finalFence,
       boolean lockQueue) {
+    return commit(claim, route, mutation, finalFence, lockQueue, false);
+  }
+
+  private <T> T commit(
+      ClaimedWork claim,
+      Route route,
+      Function<Work, T> mutation,
+      boolean finalFence,
+      boolean lockQueue,
+      boolean lockAuthorization) {
     return store.transaction(
         tx -> {
           if (route != null) {
-            requireRoute((PostgresqlHarnessTransaction) tx, route);
+            requireRoute(tx, route);
           }
           var local = tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class);
           var initial = local.find(claim.target().id()).orElseThrow(ClaimLostSignal::new);
           if (!initial.environmentId().equals(claim.requiredEnvironmentId().value())) {
             throw new ClaimLostSignal();
+          }
+          if (lockAuthorization
+              && initial.endEntryId() == null
+              && (lockQueue || tx.exits().find(initial.id()).isEmpty())) {
+            var owner = tx.threads().find(initial.threadId()).orElseThrow(ClaimLostSignal::new);
+            var start =
+                (TurnStartPayload)
+                    tx.entries().find(initial.startEntryId()).orElseThrow().payload();
+            preparation.lockAuthorization(start.identity(), owner.rootThreadId());
           }
           ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
           var thread = tx.threads().find(initial.threadId()).orElseThrow(ClaimLostSignal::new);
@@ -540,21 +661,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         });
   }
 
-  private void requireRoute(PostgresqlHarnessTransaction tx, LocalTurnRouteIdentity route) {
-    // Route replacement and this short write transaction serialize. Work token fencing alone
-    // cannot detect a route move while the old claim has not expired yet.
-    if (tx.queryOne(
-            """
-        select 1 from environment_connection where environment_id = ? and owner_node_id = ?
-          and daemon_instance_id = ? and route_generation = ? and status = 'READY'
-          and lease_until > statement_timestamp() for share
-        """,
-            (rs, row) -> rs.getInt(1),
-            route.environmentId(),
-            nodeId,
-            UUID.fromString(route.daemonInstanceId()),
-            route.routeGeneration())
-        .isEmpty()) {
+  private void requireRoute(HarnessStore.Transaction tx, Route route) {
+    var local = tx.driverStorage(LocalAgentDriver.ID, PostgresqlLocalTurnStorage.class);
+    if (!local.requireCurrentRoute(
+        route.environmentId(), nodeId, route.instance(), route.generation())) {
       throw new ClaimLostSignal();
     }
   }
@@ -565,20 +675,19 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     }
   }
 
-  private static LocalTurnPlan withHandoff(LocalTurnPlan plan, String context) {
-    if (context == null) {
-      return plan;
-    }
-    var builder = plan.toBuilder();
-    if (plan.getNativeSessionId().isEmpty()) {
-      builder.setInjectedContext(plan.getInjectedContext() + "\n\n" + context);
-    } else {
-      builder.setFreshSessionContext(plan.getFreshSessionContext() + "\n\n" + context);
-    }
-    return builder.build();
+  private static boolean empty(String value) {
+    return value == null || value.isEmpty();
   }
 
-  private record Handoff(Execution execution, UUID cut, String summary) {}
+  private record StartPreparation(
+      Execution execution,
+      LocalTurnPlan plan,
+      UUID cut,
+      String summary,
+      List<LocalTurnPlan.Input> history) {}
+
+  private record SteerPreparation(
+      long sequence, Execution execution, List<LocalTurnPlan.Input> parts) {}
 
   private static final class Work {
     final HarnessStore.Transaction tx;
@@ -601,36 +710,92 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       this.thread = thread;
       this.queued = queued;
       this.fact = tx.exits().find(turn.id()).orElse(null);
-      var journal = HarnessJson.STRICT_DECIMAL.readTree(turn.frozenPlan()).get("journal");
+      JsonNode journal;
+      try {
+        journal = HarnessJson.STRICT_DECIMAL.readTree(turn.frozenPlan()).path("journal");
+      } catch (RuntimeException invalidFrozenPlan) {
+        journal = null;
+      }
       this.data =
-          journal == null ? HarnessJson.STRICT_DECIMAL.createObjectNode() : (ObjectNode) journal;
+          journal == null || !journal.isObject()
+              ? HarnessJson.STRICT_DECIMAL.createObjectNode()
+              : (ObjectNode) journal;
     }
 
-    Handoff handoff() {
-      if (fact != null || stopped() || turn.endEntryId() != null) {
-        return null;
-      }
-      var identity = identity();
-      var cut = identity.acceptedHeadEntryId();
+    StartPreparation startPreparation(LocalTurnPlan plan) {
+      var cut = identity().acceptedHeadEntryId();
       if (tx.entries().find(cut).orElseThrow().payload() instanceof RootPayload) {
+        return new StartPreparation(execution(), plan, null, "", List.of());
+      }
+      var path = tx.entries().loadPath(cut);
+      var history =
+          path.entries().stream()
+              .map(Entry::payload)
+              .filter(MessagePayload.class::isInstance)
+              .map(MessagePayload.class::cast)
+              .filter(message -> message.message().role() == AgentMessageRole.USER)
+              .flatMap(message -> message.message().contents().stream())
+              .map(LocalTurnPlan::input)
+              .filter(Objects::nonNull)
+              .filter(input -> input.type() != LocalTurnPlan.InputType.TEXT)
+              .distinct()
+              .toList();
+      return new StartPreparation(
+          execution(), plan, cut, LocalHistoryHandoff.summarize(path), history);
+    }
+
+    Execution execution() {
+      var identity = identity();
+      var placement = identity.placement();
+      return new Execution(
+          turn.id(),
+          identity.actorId(),
+          turn.sessionId(),
+          thread.rootThreadId(),
+          HarnessTurnAuthorization.authorizedSpace(identity.authorizationSource()),
+          placement.environmentId(),
+          placement.cwd());
+    }
+
+    LocalTurnPlan decodePlan() {
+      try {
+        return LocalAgentDriver.decodePlan(turn.frozenPlan());
+      } catch (IllegalStateException oldOrMalformedPlan) {
+        if (turn.endEntryId() == null && !stopped()) {
+          failRejected("LOCAL_PLAN_INCOMPATIBLE");
+          data.put("incompatiblePlan", true);
+          save();
+          tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
+        }
         return null;
       }
-      var placement = identity.placement();
-      var execution =
-          new Execution(
-              turn.id(),
-              identity.actorId(),
-              turn.sessionId(),
-              thread.rootThreadId(),
-              HarnessTurnAuthorization.authorizedSpace(identity.authorizationSource()),
-              placement.environmentId(),
-              placement.cwd());
-      return new Handoff(execution, cut, LocalHistoryHandoff.summarize(tx.entries().loadPath(cut)));
     }
 
     TurnIdentity identity() {
       return ((TurnStartPayload) tx.entries().find(turn.startEntryId()).orElseThrow().payload())
           .identity();
+    }
+
+    ThreadCommand steerCommand() {
+      if (queued.isEmpty() || stopped() || turn.endEntryId() != null) {
+        return null;
+      }
+      var first = queued.getFirst();
+      return first.payload() instanceof UserMessageCommandPayload message
+              && turn.id().equals(message.appendToTurnId())
+              && !data.path("steerReceipts").has("steer:" + first.sequence())
+          ? first
+          : null;
+    }
+
+    boolean pendingSteer(ThreadCommand command) {
+      return data.path("pendingSteer").asString().equals("steer:" + command.sequence());
+    }
+
+    boolean canSteer(Route route, Snapshot snapshot) {
+      return snapshot.state() == State.RUNNING
+          && route.instance().equals(turn.daemonInstanceId())
+          && LocalRuntimeEvidence.from(identity().agent()).steer(data.path("sessionCapabilities"));
     }
 
     boolean stopped() {
@@ -641,6 +806,18 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
     void save() {
       local.journal(turn.id(), data.toString());
+    }
+
+    void failRejected(String code) {
+      String safeCode = code == null || code.isBlank() ? "LOCAL_TURN_REJECTED" : code;
+      String json =
+          HarnessJson.STRICT_DECIMAL
+              .createObjectNode()
+              .put("type", "error")
+              .put("code", safeCode)
+              .put("message", "The Local turn was rejected: " + safeCode)
+              .toString();
+      terminal(json, false);
     }
 
     void terminal(String json, boolean gap) {

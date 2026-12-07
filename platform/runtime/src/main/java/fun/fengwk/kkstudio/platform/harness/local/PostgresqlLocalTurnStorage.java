@@ -37,6 +37,24 @@ public final class PostgresqlLocalTurnStorage
         LocalAgentDriver.ID, Set.of(LocalTurnWorker.TYPE), PostgresqlLocalTurnStorage::new);
   }
 
+  /** Serializes a Local write with route replacement using the transaction's current connection. */
+  public boolean requireCurrentRoute(
+      UUID environmentId, UUID nodeId, UUID instance, UUID generation) {
+    tx.checkOpen();
+    return tx.queryOne(
+            """
+        select 1 from environment_connection where environment_id = ? and owner_node_id = ?
+          and daemon_instance_id = ? and route_generation = ? and status = 'READY'
+          and lease_until > statement_timestamp() for share
+        """,
+            (rs, row) -> rs.getInt(1),
+            environmentId,
+            nodeId,
+            instance,
+            generation)
+        .isPresent();
+  }
+
   @Override
   public Optional<Turn> find(UUID id) {
     tx.checkOpen();

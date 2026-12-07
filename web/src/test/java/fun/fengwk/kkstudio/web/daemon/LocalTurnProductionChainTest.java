@@ -218,7 +218,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               .asString());
       assertEquals("2.1.330 (Claude Code)", runtimeVersion(turn));
       assertSupportedSteer(thread, turn, cwd);
-      answerAndWait(thread, turn, question);
+      AnswerSubmission answer = answerAndWait(thread, turn, question);
+      assertSuccessfulAnswerReplay(thread, turn, answer);
       assertTrue(request(thread, null, null, 200).toString().contains("fixture text"));
       assertOldHandleDenied(
           files.resolve("distribution/kk-cli"),
@@ -671,22 +672,22 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         request(thread, null, null, 200).required("thread").required("headEntryId").asString());
   }
 
-  private void answerAndWait(String thread, String turn, JsonNode question) throws Exception {
-    answerAndWait(thread, turn, question, adminCookieHeader());
+  private AnswerSubmission answerAndWait(String thread, String turn, JsonNode question)
+      throws Exception {
+    return answerAndWait(thread, turn, question, adminCookieHeader());
   }
 
-  private void answerAndWait(String thread, String turn, JsonNode question, String cookie)
-      throws Exception {
+  private AnswerSubmission answerAndWait(
+      String thread, String turn, JsonNode question, String cookie) throws Exception {
+    var submission =
+        new AnswerSubmission(
+            UUID.randomUUID().toString(),
+            question.required("questionId").asString(),
+            json.readTree(
+                "{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"));
     request(
         thread + "/local-turns/" + turn + "/question",
-        json.createObjectNode()
-            .put("requestId", UUID.randomUUID().toString())
-            .put("questionId", question.required("questionId").asString())
-            .set(
-                "answer",
-                json.readTree(
-                    "{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"))
-            .toString(),
+        answerRequest(submission),
         null,
         200,
         cookie);
@@ -694,6 +695,34 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         () -> "REMOTE_ACKNOWLEDGED".equals(exitState(turn)) ? Boolean.TRUE : null,
         "confirmed exit after answer");
     assertEquals("SUCCEEDED", localFact(turn, "terminal_status"));
+    return submission;
+  }
+
+  private void assertSuccessfulAnswerReplay(String thread, String turn, AnswerSubmission accepted)
+      throws Exception {
+    String route = thread + "/local-turns/" + turn + "/question";
+    // Replay after the production worker has consumed the bridge answer and closed the turn.
+    request(route, answerRequest(accepted), null, 200);
+
+    var conflictingAnswer =
+        json.readTree("{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"No\"}}}");
+    var conflict =
+        request(
+            route,
+            answerRequest(
+                new AnswerSubmission(
+                    accepted.requestId(), accepted.questionId(), conflictingAnswer)),
+            null,
+            409);
+    assertEquals("LOCAL_QUESTION_ALREADY_ANSWERED", conflict.required("reason").asString());
+  }
+
+  private String answerRequest(AnswerSubmission submission) {
+    return json.createObjectNode()
+        .put("requestId", submission.requestId())
+        .put("questionId", submission.questionId())
+        .set("answer", submission.answer())
+        .toString();
   }
 
   private String runtimeVersion(String turn) {
@@ -965,6 +994,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   }
 
   private record Member(UUID id, String cookie) {}
+
+  private record AnswerSubmission(String requestId, String questionId, JsonNode answer) {}
 
   private record Root(UUID thread, UUID head, UUID space) {}
 

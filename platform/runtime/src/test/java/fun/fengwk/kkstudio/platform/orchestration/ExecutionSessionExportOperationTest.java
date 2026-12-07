@@ -26,7 +26,11 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.platform.harness.HistoryTempMaterializer;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory.FixedThreadHistory;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
@@ -109,22 +113,33 @@ class ExecutionSessionExportOperationTest {
     var materializer =
         new HistoryTempMaterializer(
             null,
-            (placement, name, content) -> {
+            (placement, name, content, size, sha256, mediaType) -> {
               assertThat(placement).isEqualTo(execution);
               assertThat(name).isEqualTo("session-" + session + "-history.md");
-              assertThat(new String(content, StandardCharsets.UTF_8))
+              assertThat(new String(readAll(content), StandardCharsets.UTF_8))
                   .contains(
                       "visible text",
                       "reply",
                       "SHELL: COMPLETED; input RECORDED; output EMPTY; file changes: 1; exit code: 0")
                   .doesNotContain("private injected context", "private input", "private path");
-              return path;
+              assertThat(size).isGreaterThan(0);
+              assertThat(sha256).hasSize(64);
+              assertThat(mediaType).isEqualTo("application/octet-stream");
+              return new Publication(UUID.randomUUID(), name, path);
             });
     var json = JsonMapper.builder().build();
     var result =
         new ExecutionSessionExportOperation(histories, materializer, json)
             .execute(execution, List.of());
     assertThat(json.readTree(result.getResultJson()).path("path").asString()).isEqualTo(path);
+  }
+
+  private static byte[] readAll(InputStream input) {
+    try {
+      return input.readAllBytes();
+    } catch (IOException error) {
+      throw new UncheckedIOException(error);
+    }
   }
 
   private static BranchSettings settings() {
