@@ -31,24 +31,31 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
+import fun.fengwk.kkstudio.platform.plugin.PluginAuthRejectedException;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec.DeepLink;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec.StaticKey;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialRefresher;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
+import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshService;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
+import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -60,6 +67,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -175,7 +183,7 @@ class PluginPersistencePostgresIntegrationTest {
     assertTrue(credentials.find(OWNER_1, PLUGIN).isEmpty());
   }
 
-  /** 旧调用保留原代次；新配置不会复用旧凭据，认证字段缺失与显式 null 不等价。 */
+  /** 配置换代使旧 scope 失效；认证字段缺失与显式 null 不等价。 */
   @Test
   void credentialScopePinsGenerationAndChecksAuthenticationFields() {
     var plugin = mock(Plugin.class);
@@ -186,21 +194,214 @@ class PluginPersistencePostgresIntegrationTest {
     var first = new PluginConfig(1L, "{\"enabled\":true}");
     var missing = factory.create(OWNER_1, plugin, first).credentialAccess();
     credentials.upsertConnected(OWNER_1, PLUGIN, "{\"key\":\"before\"}", null, null, null);
+    assertUnavailable(missing, PluginCredentialUnavailableReason.NOT_CONNECTED);
     var old = factory.create(OWNER_1, plugin, first).credentialAccess();
+    var beforeUpdate = old.resolve();
     new TransactionTemplate(new DataSourceTransactionManager(dataSource))
         .executeWithoutResult(
             status -> {
               assertTrue(configurations.update(OWNER_1, PLUGIN, 1L, "{\"endpoint\":null}"));
               credentials.upsertConnected(OWNER_1, PLUGIN, "{\"key\":\"after\"}", null, null, null);
             });
-    assertThrows(PluginCredentialUnavailableException.class, missing::resolve);
-    assertEquals("{\"key\":\"before\"}", old.resolve().payloadJson());
-    assertFalse(old.rejectUsed(old.resolve(), "late rejection"));
+    assertUnavailable(old, PluginCredentialUnavailableReason.NOT_CONNECTED);
+    assertFalse(old.rejectUsed(beforeUpdate, "late rejection"));
     var mismatched = factory.create(OWNER_1, plugin, new PluginConfig(2L, "{}"));
-    assertThrows(
-        PluginCredentialUnavailableException.class, mismatched.credentialAccess()::resolve);
+    assertUnavailable(
+        mismatched.credentialAccess(), PluginCredentialUnavailableReason.NOT_CONNECTED);
     var current = factory.create(OWNER_1, plugin, new PluginConfig(2L, "{\"endpoint\":null}"));
     assertEquals("{\"key\":\"after\"}", current.credentialAccess().resolve().payloadJson());
+  }
+
+  /** 每种生产写入路径都撤销旧 scope；只有新 scope 能看到保留或替换后的密钥。 */
+  @ParameterizedTest
+  @EnumSource(CredentialChange.class)
+  void configurationWritesRevokeTheOldScope(CredentialChange change) {
+    Plugin plugin = mock(Plugin.class);
+    when(plugin.descriptor()).thenReturn(new PluginDescriptor(OTHER, "Static key", "1.0"));
+    when(plugin.authenticationSpec()).thenReturn(new StaticKey("key", Set.of()));
+    when(plugin.configurationSchema())
+        .thenReturn(TestPluginFixtures.emptySchemaWithSecrets(Map.of("key", "Test key")));
+    when(plugin.configure(any(), any())).thenAnswer(call -> TestPluginFixtures.emptyInstance());
+    Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    var contexts =
+        new PluginContextFactory(
+            new DatabasePluginCredentialStore(credentials, clock),
+            () -> null,
+            () -> null,
+            () -> null);
+    var service =
+        new PluginConfigurationService(
+            new PluginRegistry(List.of(plugin)),
+            configurations,
+            credentials,
+            attempts,
+            clock,
+            contexts,
+            mock(PluginAgentDependencies.class),
+            new DataSourceTransactionManager(dataSource),
+            mock(NotificationBus.class));
+
+    long revision =
+        service.configure(
+            OWNER_1, OTHER, 1L, "{}", Map.of("key", SecretUpdate.set("before")), false);
+    var old = currentAccess(contexts, plugin);
+    var used = old.resolve();
+    assertEquals("{\"key\":\"before\"}", used.payloadJson());
+
+    switch (change) {
+      case DISCONNECT -> service.disconnect(OWNER_1, OTHER);
+      case CLEAR -> service.configure(
+          OWNER_1, OTHER, revision, "{}", Map.of("key", SecretUpdate.clear()), false);
+      case ROTATE -> service.configure(
+          OWNER_1, OTHER, revision, "{}", Map.of("key", SecretUpdate.set("after")), false);
+      case KEEP -> service.configure(OWNER_1, OTHER, revision, "{}", Map.of(), false);
+    }
+
+    assertUnavailable(old, PluginCredentialUnavailableReason.NOT_CONNECTED);
+    var current = currentAccess(contexts, plugin);
+    if (change == CredentialChange.DISCONNECT || change == CredentialChange.CLEAR) {
+      assertUnavailable(current, PluginCredentialUnavailableReason.NOT_CONNECTED);
+      service.configure(
+          OWNER_1, OTHER, revision + 1, "{}", Map.of("key", SecretUpdate.set("after")), false);
+      assertUnavailable(current, PluginCredentialUnavailableReason.NOT_CONNECTED);
+      current = currentAccess(contexts, plugin);
+      assertEquals(used.version(), current.resolve().version());
+    }
+    // A late provider rejection of the original snapshot must not invalidate its successor.
+    assertFalse(old.rejectUsed(used, "late provider rejection"));
+    var successor = current.resolve();
+    assertNotEquals(used.generation(), successor.generation());
+    assertEquals(
+        change == CredentialChange.KEEP ? "{\"key\":\"before\"}" : "{\"key\":\"after\"}",
+        successor.payloadJson());
+  }
+
+  private enum CredentialChange {
+    DISCONNECT,
+    CLEAR,
+    ROTATE,
+    KEEP
+  }
+
+  private PluginCredentialAccess currentAccess(PluginContextFactory contexts, Plugin plugin) {
+    var row = configurations.find(OWNER_1, plugin.descriptor().pluginId()).orElseThrow();
+    return contexts
+        .create(OWNER_1, plugin, new PluginConfig(row.version(), row.valuesJson()))
+        .credentialAccess();
+  }
+
+  private static void assertUnavailable(
+      PluginCredentialAccess access, PluginCredentialUnavailableReason reason) {
+    assertEquals(
+        reason, assertThrows(PluginCredentialUnavailableException.class, access::resolve).reason());
+  }
+
+  /** 已创建的生产 scope 在刷新租约期间拒绝解析，完成后跟随同代新版本与 payload。 */
+  @Test
+  void productionCredentialScopeTracksSuccessfulRefreshAndRejectsInFlightResolution() {
+    Instant now = Instant.now();
+    credentials.upsertConnected(
+        OWNER_1, PLUGIN, "{\"token\":\"old\"}", "CN", now.plusSeconds(3600), now.minusSeconds(5));
+    Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+    var access = credentialAccess(clock);
+    var before = access.resolve();
+    PluginCredentialRefreshService refresh =
+        refreshService(
+            snapshot -> {
+              assertEquals(before.generation(), snapshot.generation());
+              assertUnavailable(access, PluginCredentialUnavailableReason.AUTH_REFRESHING);
+              return new PluginCredentialMaterial(
+                  "CN", now.plusSeconds(7200), now.plusSeconds(3600), "{\"token\":\"new\"}");
+            },
+            clock);
+
+    assertEquals(1, refresh.refreshOnce());
+
+    var after = access.resolve();
+    assertEquals(before.generation(), after.generation());
+    assertTrue(after.version() > before.version());
+    assertEquals("{\"token\":\"new\"}", after.payloadJson());
+  }
+
+  /** 生产刷新服务把确定拒绝与未知结果分别收敛为不可解析状态。 */
+  @ParameterizedTest
+  @EnumSource(RefreshFailure.class)
+  void productionCredentialScopeRejectsRefreshFailureStates(RefreshFailure failure) {
+    Instant now = Instant.now();
+    credentials.upsertConnected(
+        OWNER_1, PLUGIN, "{\"token\":\"old\"}", "CN", now.plusSeconds(3600), now.minusSeconds(5));
+    Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+    var access = credentialAccess(clock);
+    PluginCredentialRefreshService refresh =
+        refreshService(
+            snapshot -> {
+              if (failure == RefreshFailure.REJECTED) {
+                throw new PluginAuthRejectedException("provider rejected credential");
+              }
+              throw new IllegalStateException("refresh outcome unknown");
+            },
+            clock);
+
+    assertEquals(1, refresh.refreshOnce());
+    assertUnavailable(access, failure.reason);
+  }
+
+  /** 解析每次使用受控 Clock 核验过期，不依赖后台状态写入。 */
+  @Test
+  void productionCredentialScopeRejectsCredentialAfterClockPassesExpiry() {
+    Instant now = Instant.now();
+    credentials.upsertConnected(
+        OWNER_1,
+        PLUGIN,
+        "{\"token\":\"expires\"}",
+        "CN",
+        now.plusSeconds(30),
+        now.plusSeconds(3600));
+    Clock clock = mock(Clock.class);
+    when(clock.instant()).thenReturn(now, now.plusSeconds(31));
+    var access = credentialAccess(clock);
+
+    assertEquals("{\"token\":\"expires\"}", access.resolve().payloadJson());
+    assertUnavailable(access, PluginCredentialUnavailableReason.EXPIRED);
+  }
+
+  private PluginCredentialAccess credentialAccess(Clock clock) {
+    Plugin plugin = refreshPlugin(Optional.empty());
+    PluginContextFactory contexts =
+        new PluginContextFactory(
+            new DatabasePluginCredentialStore(credentials, clock),
+            () -> null,
+            () -> null,
+            () -> null);
+    return currentAccess(contexts, plugin);
+  }
+
+  private PluginCredentialRefreshService refreshService(
+      PluginCredentialRefresher refresher, Clock clock) {
+    return new PluginCredentialRefreshService(
+        new PluginRegistry(List.of(refreshPlugin(Optional.of(refresher)))),
+        credentials,
+        new PluginProperties(),
+        clock);
+  }
+
+  private Plugin refreshPlugin(Optional<PluginCredentialRefresher> refresher) {
+    Plugin plugin = mock(Plugin.class);
+    when(plugin.descriptor()).thenReturn(new PluginDescriptor(PLUGIN, "Fixture", "1.0"));
+    when(plugin.authenticationSpec()).thenReturn(new DeepLink(List.of("CN")));
+    when(plugin.refresher()).thenReturn(refresher);
+    return plugin;
+  }
+
+  private enum RefreshFailure {
+    REJECTED(PluginCredentialUnavailableReason.REAUTH_REQUIRED),
+    UNKNOWN(PluginCredentialUnavailableReason.REFRESH_UNCERTAIN);
+
+    private final PluginCredentialUnavailableReason reason;
+
+    RefreshFailure(PluginCredentialUnavailableReason reason) {
+      this.reason = reason;
+    }
   }
 
   /** 在 V1 基线上联合读取配置与最新的凭据。 */
