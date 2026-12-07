@@ -40,6 +40,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -57,7 +58,8 @@ import java.util.function.BooleanSupplier;
       "kk-studio.storage.s3.region=us-east-1",
       "kk-studio.storage.s3.bucket=test-bucket",
       "kk-studio.storage.s3.access-key=local-test-access-key",
-      "kk-studio.storage.s3.secret-key=local-test-secret-key"
+      "kk-studio.storage.s3.secret-key=local-test-secret-key",
+      "spring.datasource.hikari.maximum-pool-size=6"
     })
 class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
   private static final UUID CREATE_KEY = UUID.fromString("88888888-8888-4888-8888-888888888888");
@@ -197,6 +199,15 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         createSessionWithTemp(actor, space, environment, cwd, createdSession, draftReceipt);
         // With identical space, Environment and cwd, only the consuming Session may save it.
         assertArchiveScopeDenied(http, origin, cookie, wrongArchivePath);
+        assertEquals(
+            404,
+            request(
+                    http,
+                    origin,
+                    cookie,
+                    "POST",
+                    archivePath.replace(space.toString(), otherSpace.toString()))
+                .statusCode());
         var pending = request(http, origin, cookie, "GET", archivePath);
         assertEquals(200, pending.statusCode());
         assertFalse(json.readTree(pending.body()).hasNonNull("blobId"));
@@ -216,10 +227,14 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                 Integer.class,
                 createdSession));
         Files.write(attachment, original);
-        var saved = request(http, origin, cookie, "POST", archivePath);
+        blob = archiveConcurrently(http, origin, cookie, archivePath, draftReceipt);
         assertEquals(
-            200, saved.statusCode(), () -> new String(saved.body(), StandardCharsets.UTF_8));
-        blob = UUID.fromString(json.readTree(saved.body()).get("blobId").asString());
+            blob,
+            jdbc.queryForObject(
+                "select blob_id from session_temp_archive where session_id = ? and receipt_id = ?",
+                UUID.class,
+                createdSession,
+                draftReceipt));
         assertEquals(
             TempCreationBindingHash.sha256(actor, space, CREATE_KEY),
             jdbc.queryForObject(
@@ -234,6 +249,16 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                 Integer.class,
                 createdSession,
                 blob));
+        assertEquals(
+            1L,
+            jdbc.queryForObject(
+                "select ref_count from storage_blob where id = ?", Long.class, blob));
+        assertEquals(
+            0,
+            jdbc.queryForObject(
+                "select count(*) from storage_upload where upload_kind = 'BLOB' and cleanup_requested_at is null",
+                Integer.class),
+            "Both staging uploads must be removed or durably queued for cleanup");
       }
       Files.delete(attachment);
       runBrowser(root, files, browser, "removed", draftReceipt.toString());
@@ -273,6 +298,48 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         assertEquals(200, replay.statusCode());
         assertEquals(blob.toString(), json.readTree(replay.body()).get("blobId").asString());
       }
+    }
+  }
+
+  private UUID archiveConcurrently(
+      HttpClient http, String origin, String cookie, String path, UUID receipt) throws Exception {
+    var input = httpRequest(origin, cookie, "POST", path);
+    var handler = HttpResponse.BodyHandlers.ofByteArray();
+    try (var gate =
+            DriverManager.getConnection(
+                sharedJdbcUrl(), sharedJdbcUsername(), sharedJdbcPassword());
+        var lock = gate.prepareStatement("select id from storage_upload where id = ? for update")) {
+      gate.setAutoCommit(false);
+      lock.setObject(1, receipt);
+      lock.executeQuery().close();
+      var first = http.sendAsync(input, handler);
+      var second = http.sendAsync(input, handler);
+      // Both requests must finish staging and queue on the receipt before either can archive.
+      await(
+          () ->
+              Integer.valueOf(2)
+                  .equals(
+                      jdbc.queryForObject(
+                          """
+              select count(*) from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'
+                and query like '%storage_upload%upload_kind = ''TEMP''%for update%'
+              """,
+                          Integer.class)),
+          "both archive requests should wait for the Temp receipt lock");
+      gate.rollback();
+      var a = first.get(10, TimeUnit.SECONDS);
+      var b = second.get(10, TimeUnit.SECONDS);
+      assertEquals(
+          List.of(200, 200),
+          List.of(a.statusCode(), b.statusCode()),
+          () ->
+              new String(a.body(), StandardCharsets.UTF_8)
+                  + " / "
+                  + new String(b.body(), StandardCharsets.UTF_8));
+      UUID blobId = UUID.fromString(json.readTree(a.body()).get("blobId").asString());
+      assertEquals(blobId.toString(), json.readTree(b.body()).get("blobId").asString());
+      return blobId;
     }
   }
 
@@ -329,14 +396,17 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
 
   private static HttpResponse<byte[]> request(
       HttpClient http, String origin, String cookie, String method, String path) throws Exception {
-    var input =
-        HttpRequest.newBuilder(URI.create(origin + path))
-            .timeout(Duration.ofSeconds(20))
-            .header("Cookie", cookie)
-            .header("Origin", origin)
-            .method(method, HttpRequest.BodyPublishers.noBody())
-            .build();
-    return http.send(input, HttpResponse.BodyHandlers.ofByteArray());
+    return http.send(
+        httpRequest(origin, cookie, method, path), HttpResponse.BodyHandlers.ofByteArray());
+  }
+
+  private static HttpRequest httpRequest(String origin, String cookie, String method, String path) {
+    return HttpRequest.newBuilder(URI.create(origin + path))
+        .timeout(Duration.ofSeconds(20))
+        .header("Cookie", cookie)
+        .header("Origin", origin)
+        .method(method, HttpRequest.BodyPublishers.noBody())
+        .build();
   }
 
   private void verifyRtc(Path root, Path files, Map<String, String> browser) throws Exception {

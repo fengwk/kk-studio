@@ -376,7 +376,7 @@ Daemon 跳过已到期的签名，并在调用预算内有限次重取票据；�
 | monitor | 保护对象 |
 | --- | --- |
 | 每个连接代际的 `gate` | 该连接的入站协议处理序列与该连接待执行回调批次的排队 |
-| 同一会话的 `stateLock` | 该连接的协议字段（绑定、`leaseToken`、`ready`、清理标记、目标 OS）与该连接最近送达的临时资源 TTL/扫描间隔基线 |
+| 同一会话的 `stateLock` | 该连接的协议字段（绑定、`leaseToken`、`ready`、清理标记、目标 OS） |
 | 核心 `inventory` | 环境目录、连接目录、`invocationId` 目录与 tombstone |
 | 每个 `ActiveInvocation` | 其 transfer 集合与取消意图（终态标记是无锁 `AtomicBoolean`） |
 | 每个 `TransferBinding` | 该 transfer 的请求事实、已签发 uploadId、票据缓存与释放标记 |

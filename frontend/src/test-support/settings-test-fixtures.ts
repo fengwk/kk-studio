@@ -55,8 +55,6 @@ export function makeSettingsDto(overrides: { version?: string } = {}): SystemSet
       thumbnailQuality: 80,
       imageTier: '720P',
       maxImagesPerRequest: 20,
-      temporaryResourceTtlSeconds: '259200',
-      temporaryResourceCleanupIntervalSeconds: '1800',
     },
     advanced: {
       processorLeaseDurationMillis: '30000',
@@ -470,34 +468,6 @@ export function makeSettingsSchema(): SystemSettingsSchemaDTO {
                 nullable: false,
                 min: 1,
                 max: 100,
-                options: null,
-              },
-            ],
-          },
-          {
-            key: 'storageMedia.temporaryResource',
-            labelKey: 'settings.section.storageMedia.temporaryResource.title',
-            descriptionKey: 'settings.section.storageMedia.temporaryResource.description',
-            fields: [
-              {
-                path: 'storageMedia.temporaryResourceTtlSeconds',
-                labelKey: 'settings.field.storageMedia.temporaryResourceTtlSeconds',
-                hintKey: 'settings.field.storageMedia.temporaryResourceTtlSeconds.hint',
-                type: 'LONG',
-                nullable: false,
-                min: 1,
-                max: null,
-                options: null,
-              },
-              {
-                path: 'storageMedia.temporaryResourceCleanupIntervalSeconds',
-                labelKey: 'settings.field.storageMedia.temporaryResourceCleanupIntervalSeconds',
-                hintKey:
-                  'settings.field.storageMedia.temporaryResourceCleanupIntervalSeconds.hint',
-                type: 'LONG',
-                nullable: false,
-                min: 1,
-                max: null,
                 options: null,
               },
             ],

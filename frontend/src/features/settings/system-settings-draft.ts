@@ -63,8 +63,6 @@ interface SystemSettingsStorageMediaDraft {
   thumbnailQuality: DraftNumericField
   imageTier: string
   maxImagesPerRequest: DraftNumericField
-  temporaryResourceTtlSeconds: DraftNumericField
-  temporaryResourceCleanupIntervalSeconds: DraftNumericField
 }
 
 interface SystemSettingsAdvancedDraft {
@@ -147,9 +145,6 @@ export function settingsSectionsToDraft(dto: SystemSettingsSectionsDTO): SystemS
       thumbnailQuality: String(dto.storageMedia.thumbnailQuality),
       imageTier: dto.storageMedia.imageTier,
       maxImagesPerRequest: String(dto.storageMedia.maxImagesPerRequest),
-      temporaryResourceTtlSeconds: dto.storageMedia.temporaryResourceTtlSeconds,
-      temporaryResourceCleanupIntervalSeconds:
-        dto.storageMedia.temporaryResourceCleanupIntervalSeconds,
     },
     advanced: {
       processorLeaseDurationMillis: dto.advanced.processorLeaseDurationMillis,
@@ -280,10 +275,6 @@ export function assembleSettingsUpdate(
       thumbnailQuality: requiredInt(draft.storageMedia.thumbnailQuality),
       imageTier: draft.storageMedia.imageTier,
       maxImagesPerRequest: requiredInt(draft.storageMedia.maxImagesPerRequest),
-      temporaryResourceTtlSeconds: requiredLong(draft.storageMedia.temporaryResourceTtlSeconds),
-      temporaryResourceCleanupIntervalSeconds: requiredLong(
-        draft.storageMedia.temporaryResourceCleanupIntervalSeconds,
-      ),
     },
     advanced: {
       processorLeaseDurationMillis: requiredLong(

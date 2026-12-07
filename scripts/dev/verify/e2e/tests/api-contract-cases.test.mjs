@@ -84,8 +84,6 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
       thumbnailMaxDimension: 1024,
       thumbnailQuality: 80,
       imageTier: '720P',
-      temporaryResourceTtlSeconds: '259200',
-      temporaryResourceCleanupIntervalSeconds: '1800',
       maxImagesPerRequest: 20,
     },
     mux: { stunUrls: [] },

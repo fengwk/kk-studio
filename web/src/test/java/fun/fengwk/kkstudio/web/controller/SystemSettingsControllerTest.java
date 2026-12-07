@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -163,6 +165,13 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.sections[1].groups[1].fields[0].max").value(100))
         .andExpect(jsonPath("$.sections[0].groups[2].fields.length()").value(1))
         .andExpect(jsonPath("$.sections[2].groups[0].fields[0].min").value(30000))
+        .andExpect(
+            jsonPath("$.sections[4].groups[*].key")
+                .value(
+                    contains(
+                        "storageMedia.upload",
+                        "storageMedia.imageInput",
+                        "storageMedia.canvasMedia")))
         .andExpect(jsonPath("$.sections[5].groups[0].key").value("stun"))
         .andExpect(jsonPath("$.sections[5].groups[0].fields[0].path").value("mux.stunUrls"))
         .andExpect(jsonPath("$.sections[5].groups[0].fields[0].type").value("TEXT_LIST"))
@@ -260,6 +269,23 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .perform(
             put("/api/platform/settings").contentType(MediaType.APPLICATION_JSON).content(body))
         .andExpect(status().isBadRequest());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"temporaryResourceTtlSeconds", "temporaryResourceCleanupIntervalSeconds"})
+  public void putWithRemovedTemporaryResourceFieldReturns400(String removedField) throws Exception {
+    String body =
+        bodyFromGet(
+            update -> {
+              update.put("expectedVersion", "0");
+              String value = removedField.equals("temporaryResourceTtlSeconds") ? "259200" : "1800";
+              update.withObject("storageMedia").put(removedField, value);
+            });
+    mockMvc
+        .perform(
+            put("/api/platform/settings").contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("validation"));
   }
 
   @Test

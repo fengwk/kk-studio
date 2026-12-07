@@ -33,14 +33,6 @@ function updateBody(settings, expectedVersion = settings.version) {
   }
 }
 
-/** Long 字段 wire 形态为十进制字符串：TTL/扫描间隔必须是正整数字符串（非 0，也绝不是 number）。 */
-function assertPositiveDecimal(value, label) {
-  assert(
-    typeof value === 'string' && /^[1-9][0-9]*$/.test(value),
-    `${label} must be a positive decimal string: ${JSON.stringify(value)}`,
-  )
-}
-
 /** 空名单允许禁用 HTTP 重试，非空项必须是互不重复的 400–599 整数。 */
 function assertRetryStatusCodes(list, label) {
   assert(
@@ -98,8 +90,7 @@ registerCase({
     assertExactFields(before.storageMedia, [
       'uploadExpiresSeconds', 's3PresignDefaultExpiresSeconds', 's3PresignMaxExpiresSeconds',
       'canvasMediaProcessTimeoutMillis', 'thumbnailMaxDimension', 'thumbnailQuality',
-      'imageTier', 'temporaryResourceTtlSeconds', 'temporaryResourceCleanupIntervalSeconds',
-      'maxImagesPerRequest',
+      'imageTier', 'maxImagesPerRequest',
     ], 'SystemSettings.storageMedia')
     assert(
       ['720P', '1080P', 'ORIGINAL'].includes(before.storageMedia.imageTier),
@@ -116,20 +107,11 @@ registerCase({
       imageInput.maxImagesPerRequest === before.storageMedia.maxImagesPerRequest,
       'Composer must use the system image limit when no model limit is known',
     )
-    // 系统默认值必须存在且形状合法：HTTP 重试白名单是 400–599 整数数组，tmp TTL/扫描间隔是正整数字符串。
+    // 系统默认值必须存在且形状合法：HTTP 重试白名单是 400–599 整数数组。
     assertRetryStatusCodes(
       before.aiRuntime.modelHttpRetryStatusCodes,
       'aiRuntime.modelHttpRetryStatusCodes',
     )
-    assertPositiveDecimal(
-      before.storageMedia.temporaryResourceTtlSeconds,
-      'storageMedia.temporaryResourceTtlSeconds',
-    )
-    assertPositiveDecimal(
-      before.storageMedia.temporaryResourceCleanupIntervalSeconds,
-      'storageMedia.temporaryResourceCleanupIntervalSeconds',
-    )
-
     const original = before.aiRuntime.retryBaseDelayMillis
     const changed = original === '2501' ? '2502' : '2501'
     const originalNetwork = structuredClone(before.backendNetwork)

@@ -201,7 +201,7 @@ public record SystemSettings(
     }
   }
 
-  /** storageMedia section：上传/S3 预签名、Canvas 媒体处理、请求时图片档位/数量与受控临时资源预算。 */
+  /** storageMedia section：上传/S3 预签名、Canvas 媒体处理与请求时图片档位/数量。 */
   public record StorageMedia(
       long uploadExpiresSeconds,
       long s3PresignDefaultExpiresSeconds,
@@ -210,8 +210,6 @@ public record SystemSettings(
       int thumbnailMaxDimension,
       int thumbnailQuality,
       ImageInputTier imageTier,
-      long temporaryResourceTtlSeconds,
-      long temporaryResourceCleanupIntervalSeconds,
       int maxImagesPerRequest) {
 
     public StorageMedia {
@@ -233,11 +231,6 @@ public record SystemSettings(
       SystemSettingsValidation.requireBounded(
           thumbnailQuality, 1, 100, "storageMedia.thumbnailQuality");
       imageTier = Objects.requireNonNull(imageTier, "storageMedia.imageTier");
-      SystemSettingsValidation.requirePositive(
-          temporaryResourceTtlSeconds, "storageMedia.temporaryResourceTtlSeconds");
-      SystemSettingsValidation.requirePositive(
-          temporaryResourceCleanupIntervalSeconds,
-          "storageMedia.temporaryResourceCleanupIntervalSeconds");
       SystemSettingsValidation.requirePositive(
           maxImagesPerRequest, "storageMedia.maxImagesPerRequest");
     }

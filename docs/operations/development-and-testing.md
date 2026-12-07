@@ -252,7 +252,7 @@ KK_RELAY_CROSS_LANGUAGE=1 mvn -q -pl platform/daemon-server -am \
   -Dtest=RelayBridgeCrossLanguageTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-受管 Temp 的三端场景由 `TempFileRelayPostgresIntegrationTest` 通过生产 `/ws/client`、`/ws/daemon` 与真实 PostgreSQL 验证。TypeScript 请求票据并传输超出初始流窗口的文件，Daemon 通过 `control` 报告，Studio 只登记一次回执。测试也覆盖失败不发布、重放与查询、原字节读取、错放置、过期、移除和离线。归档使用同一真实 Daemon 读取，拒绝被改动的原件，验证 Session 持有及宿主下线、回执清理后仍能下载原字节；对象存储使用内存 S3 测试替身。`TempUploadReceiptHarnessAdmissionPostgresIntegrationTest` 覆盖 Harness 发送准入、回滚、重放与并发消费。需要 Docker；依赖安装和 JDK 设置同上。
+受管 Temp 的三端场景由 `TempFileRelayPostgresIntegrationTest` 通过生产 `/ws/client`、`/ws/daemon` 与真实 PostgreSQL 验证。TypeScript 请求票据并传输超出初始流窗口的文件，Daemon 通过 `control` 报告，Studio 只登记一次回执。测试也覆盖失败不发布、重放与查询、原字节读取、错放置、过期、移除和离线。归档经 Web HTTP 入口调用 Platform 归档服务，再经 Web relay 适配器从同一真实 Daemon 读取，拒绝被改动的原件；同一会话和回执的两个并发请求返回同一 Blob ID，只保留一个 Session 持有，两次暂存上传均交付清理。宿主下线、回执清理后，仍可重放归档和下载原字节。对象存储使用内存 S3 测试替身。`TempUploadReceiptHarnessAdmissionPostgresIntegrationTest` 覆盖 Harness 发送准入、回滚、重放与并发消费。需要 Docker；依赖安装和 JDK 设置同上。
 
 ```bash
 KK_TEMP_INTEROP=1 mvn -q -pl web -am \

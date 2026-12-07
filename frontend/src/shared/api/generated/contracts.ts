@@ -2849,8 +2849,6 @@ export interface SystemSettingsStorageMediaDTO {
   thumbnailMaxDimension: number
   thumbnailQuality: number
   imageTier: string
-  temporaryResourceTtlSeconds: string
-  temporaryResourceCleanupIntervalSeconds: string
   maxImagesPerRequest: number
 }
 

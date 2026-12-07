@@ -281,11 +281,6 @@ public class SystemSettingsCodec {
         requiredInt(dto.getThumbnailMaxDimension(), "storageMedia.thumbnailMaxDimension"),
         requiredInt(dto.getThumbnailQuality(), "storageMedia.thumbnailQuality"),
         requiredImageTier(dto.getImageTier(), "storageMedia.imageTier"),
-        requiredLong(
-            dto.getTemporaryResourceTtlSeconds(), "storageMedia.temporaryResourceTtlSeconds"),
-        requiredLong(
-            dto.getTemporaryResourceCleanupIntervalSeconds(),
-            "storageMedia.temporaryResourceCleanupIntervalSeconds"),
         requiredInt(dto.getMaxImagesPerRequest(), "storageMedia.maxImagesPerRequest"));
   }
 
@@ -417,9 +412,6 @@ public class SystemSettingsCodec {
     dto.setThumbnailMaxDimension(storageMedia.thumbnailMaxDimension());
     dto.setThumbnailQuality(storageMedia.thumbnailQuality());
     dto.setImageTier(storageMedia.imageTier().wireName());
-    dto.setTemporaryResourceTtlSeconds(storageMedia.temporaryResourceTtlSeconds());
-    dto.setTemporaryResourceCleanupIntervalSeconds(
-        storageMedia.temporaryResourceCleanupIntervalSeconds());
     dto.setMaxImagesPerRequest(storageMedia.maxImagesPerRequest());
     return dto;
   }

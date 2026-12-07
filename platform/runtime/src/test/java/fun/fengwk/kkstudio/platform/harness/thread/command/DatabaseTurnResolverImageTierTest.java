@@ -178,8 +178,6 @@ class DatabaseTurnResolverImageTierTest {
             defaults.thumbnailMaxDimension(),
             defaults.thumbnailQuality(),
             imageTier,
-            defaults.temporaryResourceTtlSeconds(),
-            defaults.temporaryResourceCleanupIntervalSeconds(),
             defaults.maxImagesPerRequest());
     return new SystemSettings(
         SystemSettingsTestFixture.DEFAULT.tool(),

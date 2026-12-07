@@ -502,6 +502,12 @@ cwd 相对路径 `.kk-studio/temp/{environmentId}/{managedEntryId}/{filename}` �
 维护循环按 `expires_at` 分批删除到期 `TEMP` 行，无论是否消费；删除不改写已提交消息。`BLOB` 查询与清理只处理正式上传行，
 仍使用原有的上传 TTL 和对象清理流程。
 
+### 会话附件归档
+
+[`TempAttachmentArchiveService`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/TempAttachmentArchiveService.java)
+在 Platform 编排层负责归档查询、保存和下载授权。首次归档先校验会话放置与已消费回执的 Environment、cwd 一致，再通过 `TempArchiveStager` 在事务外读取、验证并暂存宿主原件；Web 用 Daemon relay 实现该端口。
+归档事务按 Environment 使用权、会话放置、回执的顺序加锁，锁定回执后重查 `(sessionId, receiptId)` 的归档索引。仅首次归档建立会话的 Blob 持有并写入索引，并发请求复用已有 Blob；两条路径都在事务内登记暂存上传清理，事务失败后另行清理暂存。已归档附件的重放与下载不依赖原回执或 Daemon 在线。
+
 ### 正式 Blob 上传与持有
 
 `storage_blob.ref_count` 是 Blob 生命周期的唯一事实：正数表示可用，零表示待删除；不另存状态字段。
@@ -770,7 +776,7 @@ storageMedia、mux、advanced 七个必需 section。strict codec 与 record 校
 每个使用点从内存快照读取当前值，已经开始的调用继续使用启动时取得的值。`SystemSettingsSchemaProvider` 提供 UI 编辑 metadata。
 `tool.maxOutputMib`（默认 16，范围 1–100）是所有工具单次调用输出大小上限，单位 MiB，按 1,048,576 字节换算。
 aiRuntime 包含 `modelHttpRetryStatusCodes`（唯一可重试 HTTP 状态名单，默认 `[408,429,500,502,503,504]`，仅接受 400–599）、调用重试次数与退避、压缩保留量与 subagent 限额；Provider 可用同名字段覆盖该名单（null 继承、数组完全替代、空数组禁用 HTTP 重试）。
-`storageMedia.temporaryResourceTtlSeconds` 与清理扫描间隔只控制 Studio 存储中的临时资源保留和回收，不下发给 Daemon。Daemon 自身 Temp 固定按每张 Environment 2 GiB 配额、发布后 72 小时保留，并每 30 分钟清理；`storageMedia` 还持有上传有效期与下载签名默认值。
+`storageMedia` 管理 Studio 上传有效期 `uploadExpiresSeconds`、S3 预签名有效期、请求图片档位与数量上限，以及 Canvas 媒体处理预算。Daemon Temp 独立采用固定策略：每张 Environment 2 GiB 配额、发布后保留 72 小时、每 30 分钟清理。Studio 按宿主发布的到期时间回收 Temp 回执。
 
 mux 的 `stunUrls` 是必需数组，最多 16 个 `stun:` / `stuns:` URI，每个 URI 必须含主机名，端口可选；
 完全相同的字符串只保留首次出现项并维持原顺序。空数组 `[]` 禁用公网 STUN；V1 默认使用 `stun:stun.cloudflare.com:3478`。

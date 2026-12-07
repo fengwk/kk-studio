@@ -64,8 +64,6 @@ class SystemSettingsTest {
     assertEquals(512, storageMedia.thumbnailMaxDimension());
     assertEquals(80, storageMedia.thumbnailQuality());
     assertEquals(ImageInputTier.P1080, storageMedia.imageTier());
-    assertEquals(259_200L, storageMedia.temporaryResourceTtlSeconds());
-    assertEquals(1_800L, storageMedia.temporaryResourceCleanupIntervalSeconds());
 
     assertEquals(List.of("stun:stun.cloudflare.com:3478"), defaults.mux().stunUrls());
 
@@ -272,8 +270,6 @@ class SystemSettingsTest {
                 base.thumbnailMaxDimension(),
                 base.thumbnailQuality(),
                 base.imageTier(),
-                base.temporaryResourceTtlSeconds(),
-                base.temporaryResourceCleanupIntervalSeconds(),
                 base.maxImagesPerRequest()));
     assertThrows(
         IllegalArgumentException.class,
@@ -286,8 +282,6 @@ class SystemSettingsTest {
                 base.thumbnailMaxDimension(),
                 base.thumbnailQuality(),
                 base.imageTier(),
-                base.temporaryResourceTtlSeconds(),
-                base.temporaryResourceCleanupIntervalSeconds(),
                 base.maxImagesPerRequest()));
     assertThrows(
         IllegalArgumentException.class,
@@ -300,8 +294,6 @@ class SystemSettingsTest {
                 base.thumbnailMaxDimension(),
                 101,
                 base.imageTier(),
-                base.temporaryResourceTtlSeconds(),
-                base.temporaryResourceCleanupIntervalSeconds(),
                 base.maxImagesPerRequest()));
   }
 
@@ -320,42 +312,7 @@ class SystemSettingsTest {
                 base.thumbnailMaxDimension(),
                 base.thumbnailQuality(),
                 base.imageTier(),
-                base.temporaryResourceTtlSeconds(),
-                base.temporaryResourceCleanupIntervalSeconds(),
                 0));
-  }
-
-  @Test
-  void rejectsNonPositiveTemporaryResourcePolicy() {
-    SystemSettings.StorageMedia base = SystemSettingsTestFixture.DEFAULT.storageMedia();
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new SystemSettings.StorageMedia(
-                base.uploadExpiresSeconds(),
-                base.s3PresignDefaultExpiresSeconds(),
-                base.s3PresignMaxExpiresSeconds(),
-                base.canvasMediaProcessTimeoutMillis(),
-                base.thumbnailMaxDimension(),
-                base.thumbnailQuality(),
-                base.imageTier(),
-                0L,
-                base.temporaryResourceCleanupIntervalSeconds(),
-                base.maxImagesPerRequest()));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new SystemSettings.StorageMedia(
-                base.uploadExpiresSeconds(),
-                base.s3PresignDefaultExpiresSeconds(),
-                base.s3PresignMaxExpiresSeconds(),
-                base.canvasMediaProcessTimeoutMillis(),
-                base.thumbnailMaxDimension(),
-                base.thumbnailQuality(),
-                base.imageTier(),
-                base.temporaryResourceTtlSeconds(),
-                0L,
-                base.maxImagesPerRequest()));
   }
 
   /** 图片档位是 required 引用：null 直接失败，未知 wire 名称在 codec 边界拒绝。 */
@@ -373,8 +330,6 @@ class SystemSettingsTest {
                 base.thumbnailMaxDimension(),
                 base.thumbnailQuality(),
                 null,
-                base.temporaryResourceTtlSeconds(),
-                base.temporaryResourceCleanupIntervalSeconds(),
                 base.maxImagesPerRequest()));
   }
 
