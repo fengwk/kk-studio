@@ -16,9 +16,9 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 [`AppRouter`](../../frontend/src/app/router.tsx) 将 `/` 和 `/spaces/:spaceId` 交给 `ChatSpaceRoute`，将 `/settings/:section` 交给 `SettingsRoute`；未匹配的路径显示不可用状态。登录不改变地址；空间列表由 ChatSpace API 提供，首次读取时确保当前账号的个人默认空间存在。浏览器在用户明确选择新建时发送创建请求。
 
-[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、个人 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。当前空间归档或访问资格失效时，工作台切出原空间并提示。
+[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、空间 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。当前空间归档或访问资格失效时，工作台切出原空间并提示。
 
-目录与环境视图读取 [ChatSpace API](chat-space.md)。空目录提供新建会话入口；目录对分组和内容分别排序，结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页区分自有、共享与在线状态，无可用环境时可打开环境设置。分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
+目录与环境视图读取 [ChatSpace API](chat-space.md)。空目录提供新建会话入口；目录对分组和内容分别排序，结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页和 IDE 侧栏共用空间环境列表，可打开自己或共享到本空间的就绪环境。没有可用环境时可打开环境设置；分享自己的 Environment 前先确认宿主账号权限。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
 
 空间成员可在环境页的「共享 Agent」区域选择「共享我的 Agent」，从自己未归档且尚未共享到该空间的 Agent 中选择；没有候选项时可打开 Agent 设置。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
 

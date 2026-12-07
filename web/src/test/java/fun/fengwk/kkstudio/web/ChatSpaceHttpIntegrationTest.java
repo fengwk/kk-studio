@@ -26,7 +26,13 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 /**
@@ -41,6 +47,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ObjectMapper mapper;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StudioAccountService accounts;
+  @Autowired private Clock clock;
+  @Autowired private SystemSettingsSnapshot settings;
 
   private MockMvc mvc;
   private Cookie administrator;
@@ -198,6 +206,67 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertTrue(foundUnsharedEnvironment);
     mvc.perform(write(put(BASE + "/" + aliceSpace + "/environments/" + aliceEnvironment), bob, ""))
         .andExpect(status().isNotFound());
+  }
+
+  /** Ensure both owner and shared-space views apply the same heartbeat and lease freshness rules. */
+  @Test
+  void environmentSummaryAndSharedSpaceUseTheSameFreshnessProjection() throws Exception {
+    String aliceSpace = createSpace(alice, "Environment status space");
+    UUID readyEnvironment = environment(aliceId, "fresh-env");
+    UUID expiredEnvironment = environment(aliceId, "expired-env");
+    Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+    Duration heartbeatTimeout = Duration.ofMillis(settings.get().environment().heartbeatTimeoutMillis());
+    Instant freshHeartbeat = now.minusSeconds(1);
+    Instant validLease = now.plus(heartbeatTimeout).plusSeconds(30);
+    Instant expiredHeartbeat = now.minus(heartbeatTimeout).minusSeconds(30);
+    environmentConnection(readyEnvironment, freshHeartbeat, validLease);
+    environmentConnection(expiredEnvironment, expiredHeartbeat, validLease);
+
+    mvc.perform(
+            write(
+                put(BASE + "/" + aliceSpace + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(write(put(BASE + "/" + aliceSpace + "/environments/" + readyEnvironment), alice, ""))
+        .andExpect(status().isOk());
+
+    JsonNode owned =
+        json(
+            mvc.perform(get("/api/platform/environment-summaries").cookie(alice))
+                .andExpect(status().isOk())
+                .andReturn());
+    JsonNode space =
+        json(
+            mvc.perform(get(BASE + "/" + aliceSpace + "/environments").cookie(alice))
+                .andExpect(status().isOk())
+                .andReturn());
+    JsonNode ownedReady = environmentById(space, readyEnvironment);
+    JsonNode ownedExpired = environmentById(space, expiredEnvironment);
+    assertEquals("READY", ownedReady.get("status").asText());
+    assertTrue(ownedReady.get("ready").asBoolean());
+    assertEquals(
+        freshHeartbeat.plus(heartbeatTimeout).toEpochMilli(),
+        ownedReady.get("statusExpiresAt").asLong());
+    assertEquals("OFFLINE", ownedExpired.get("status").asText());
+    assertFalse(ownedExpired.get("ready").asBoolean());
+    assertTrue(ownedExpired.get("statusExpiresAt").isNull());
+    assertSameStatus(environmentById(owned, readyEnvironment), ownedReady);
+    assertSameStatus(environmentById(owned, expiredEnvironment), ownedExpired);
+
+    JsonNode shared =
+        json(
+            mvc.perform(get(BASE + "/" + aliceSpace + "/environments").cookie(bob))
+                .andExpect(status().isOk())
+                .andReturn());
+    JsonNode sharedReady = environmentById(shared, readyEnvironment);
+    assertEquals(aliceId.toString(), sharedReady.get("ownerId").asText());
+    assertTrue(sharedReady.get("sharedInSpace").asBoolean());
+    assertSameStatus(ownedReady, sharedReady);
+  }
+
+  private static void assertSameStatus(JsonNode expected, JsonNode actual) {
+    assertEquals(expected.get("status"), actual.get("status"));
+    assertEquals(expected.get("ready"), actual.get("ready"));
+    assertEquals(expected.get("statusExpiresAt"), actual.get("statusExpiresAt"));
   }
 
   @Test
@@ -384,6 +453,32 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         owner,
         name + "-" + id.toString().substring(0, 8));
     return id;
+  }
+
+  private void environmentConnection(UUID environmentId, Instant lastSeenAt, Instant leaseUntil) {
+    jdbc.update(
+        """
+        insert into environment_connection (
+            environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+            daemon_public_key, status, ready_metadata, last_seen_at, lease_until
+        ) values (?, ?, ?, ?, ?, decode(repeat('00', 32), 'hex'), 'READY', '{}'::jsonb, ?, ?)
+        """,
+        environmentId,
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        Timestamp.from(lastSeenAt),
+        Timestamp.from(leaseUntil));
+  }
+
+  private static JsonNode environmentById(JsonNode environments, UUID environmentId) {
+    for (JsonNode environment : environments) {
+      if (environmentId.toString().equals(environment.path("id").asText())) {
+        return environment;
+      }
+    }
+    throw new AssertionError("environment not found: " + environmentId);
   }
 
   private static void assertDirectoryAgent(
