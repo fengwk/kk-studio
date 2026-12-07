@@ -6,15 +6,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
@@ -73,17 +78,13 @@ import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
@@ -116,16 +117,15 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** Exercises scoped env commands through the real CLI, native process.exec, Studio, and Daemons. */
+@Import(EnvironmentExecProcessIntegrationTest.HookConfiguration.class)
 class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   private static final UUID ADMIN_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final String PASSWORD = "kkstudio";
 
   @LocalServerPort private int port;
-  @MockitoSpyBean private EnvironmentDaemonServer daemonServer;
-  @MockitoSpyBean private RelayConnections relayConnections;
-  @MockitoSpyBean private RelayGrants relayGrants;
-  @MockitoSpyBean private ExecutionLookup executionLookup;
+  @Autowired private EnvironmentDaemonServer daemonServer;
+  @Autowired private EnvironmentExecTestHooks hooks;
   @MockitoSpyBean private ExecutionOperations executionOperations;
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
@@ -143,6 +143,19 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ChatSpaceShares chatSpaceShares;
   @Autowired private StudioAccountService accounts;
   @Autowired private JsonMapper mapper;
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class HookConfiguration {
+    @Bean
+    static EnvironmentExecTestHooks environmentExecTestHooks() {
+      return new EnvironmentExecTestHooks();
+    }
+  }
+
+  @AfterEach
+  void disarmHooks() {
+    hooks.disarm();
+  }
 
   @Test
   void deletingArchivedRemoteExitEnvironmentPreservesUnconfirmedEvidenceForSourceAbandonment(
@@ -395,16 +408,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         cardRoot, bind(http, studio, outsiderLogin.token(), crossSpaceTarget));
 
     var targetDisconnect = new AtomicReference<Runnable>();
-    doAnswer(
-            call -> {
-              DaemonRegistration registration = call.getArgument(0);
-              if (fixtureTarget.id().equals(registration.environmentId())) {
-                targetDisconnect.set(call.getArgument(1));
-              }
-              return call.callRealMethod();
-            })
-        .when(daemonServer)
-        .admit(any(DaemonRegistration.class), any(Runnable.class));
+    assertSame(hooks.daemonServer(), daemonServer);
+    hooks.onAdmission.set(
+        (registration, closeTransport) -> {
+          if (fixtureTarget.id().equals(registration.environmentId())) {
+            targetDisconnect.set(closeTransport);
+          }
+        });
 
     try (DaemonProcess source = startDaemon(binary, fixtureSource, cardRoot, sourceWorkdir);
         DaemonProcess target = startDaemon(binary, fixtureTarget, cardRoot, targetWorkdir);
@@ -422,25 +432,22 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       // Shift the route after the original grant is frozen but before the source receives it.
       // The real router must reject the stale outer OPEN and the source must re-sign once.
       var initialGrant = new AtomicReference<Issued>();
-      doAnswer(
-              call -> {
-                Issued grant = (Issued) call.callRealMethod();
-                if (grant != null && initialGrant.compareAndSet(null, grant)) {
-                  targetDisconnect.get().run();
-                  assertEventually(
-                      () ->
-                          daemonServer.isReady(fixtureTarget.id())
-                              && daemonServer
-                                  .routeGeneration(fixtureTarget.id())
-                                  .filter(
-                                      generation -> !grant.target().generation().equals(generation))
-                                  .isPresent(),
-                      "target did not move before the original relay OPEN");
-                }
-                return grant;
-              })
-          .when(relayGrants)
-          .issueDaemon(any(UUID.class), any(UUID.class), any(ExecScope.class));
+      hooks.issueExecGrant.set(
+          call -> {
+            Issued grant = (Issued) call.callRealMethod();
+            if (grant != null && initialGrant.compareAndSet(null, grant)) {
+              targetDisconnect.get().run();
+              assertEventually(
+                  () ->
+                      daemonServer.isReady(fixtureTarget.id())
+                          && daemonServer
+                              .routeGeneration(fixtureTarget.id())
+                              .filter(generation -> !grant.target().generation().equals(generation))
+                              .isPresent(),
+                  "target did not move before the original relay OPEN");
+            }
+            return grant;
+          });
       Path relocationMarker = targetWorkdir.resolve("exec-relocated.marker");
       CapabilityOutcome execution =
           invokeProcessExec(
@@ -459,7 +466,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertTrue(output.contains("target-stdout"), output);
       assertTrue(output.contains("target-stderr"), output);
       assertTrue(output.contains("7"), output);
-      assertNotNull(initialGrant.get());
+      Issued grant = initialGrant.get();
+      assertNotNull(grant);
+      assertEquals(
+          grant.target().instanceId().toString(),
+          daemonServer.connectionIdentity(fixtureTarget.id()).orElseThrow().daemonInstanceId());
       assertEquals(List.of("ran"), Files.readAllLines(relocationMarker));
       assertRemoteExit(seed, fixtureTarget.id(), ExecutionExitState.REMOTE_ACKNOWLEDGED);
       assertEquals(
@@ -485,21 +496,19 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           "Studio did not settle both exec receipts");
 
       var relayOpens = new ConcurrentLinkedQueue<RelayOpen>();
-      doAnswer(
-              call -> {
-                Daemon daemon = call.getArgument(0);
-                byte[] parameters = call.getArgument(1);
-                MuxStream stream = (MuxStream) call.callRealMethod();
-                JsonNode metadata = mapper.readTree(parameters);
-                if (fixtureTarget.id().value().equals(daemon.environmentId())
-                    && "EXEC".equals(metadata.path("operation").asText())) {
-                  JsonNode scope = metadata.path("execGrant");
-                  relayOpens.add(new RelayOpen(scope.path("operationId").asText()));
-                }
-                return stream;
-              })
-          .when(relayConnections)
-          .open(any(Daemon.class), any(byte[].class));
+      hooks.openRelay.set(
+          call -> {
+            Daemon daemon = call.getArgument(0);
+            byte[] parameters = call.getArgument(1);
+            MuxStream stream = (MuxStream) call.callRealMethod();
+            JsonNode metadata = mapper.readTree(parameters);
+            if (fixtureTarget.id().value().equals(daemon.environmentId())
+                && "EXEC".equals(metadata.path("operation").asText())) {
+              JsonNode scope = metadata.path("execGrant");
+              relayOpens.add(new RelayOpen(scope.path("operationId").asText()));
+            }
+            return stream;
+          });
       UUID stopSpace = chatSpaces.create(ADMIN_ID, "env-exec-stop-" + UUID.randomUUID()).id();
       Seed stopSeed = seedRunningShell(fixtureSource.id().value(), stopSpace);
       claimToolWork(stopSeed, fixtureSource.id().value());
@@ -746,6 +755,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       var preliminaryAuthorization = new AtomicReference<Optional<ExecutionLookup.Execution>>();
       var preliminaryLookupEntered = new CountDownLatch(1);
       var resumePreliminaryLookup = new CountDownLatch(1);
+      // The next CLI call has not been sent; background receipt probes do not dispatch here.
       doAnswer(
               call -> {
                 ExecutionCall executionCall = call.getArgument(2);
@@ -769,23 +779,17 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               })
           .when(executionOperations)
           .handle(any(EnvironmentId.class), any(), any(ExecutionCall.class));
-      doAnswer(
-              call -> {
-                Optional<ExecutionLookup.Execution> authorization =
-                    (Optional<ExecutionLookup.Execution>) call.callRealMethod();
-                if (!Boolean.TRUE.equals(publishLocalCall.get())) {
-                  return authorization;
-                }
-                preliminaryAuthorization.set(authorization);
-                preliminaryLookupEntered.countDown();
-                if (!resumePreliminaryLookup.await(30, TimeUnit.SECONDS)) {
-                  throw new AssertionError(
-                      "timed out waiting to resume preliminary publish-local authorization");
-                }
-                return authorization;
-              })
-          .when(executionLookup)
-          .find(any(UUID.class));
+      hooks.afterLookup.set(
+          authorization -> {
+            if (!Boolean.TRUE.equals(publishLocalCall.get())) {
+              return;
+            }
+            preliminaryAuthorization.set(authorization);
+            preliminaryLookupEntered.countDown();
+            assertTrue(
+                resumePreliminaryLookup.await(30, TimeUnit.SECONDS),
+                "timed out waiting to resume preliminary publish-local authorization");
+          });
 
       Path racedCopy = sourceWorkdir.resolve("publish-raced-with-stop.txt");
       CompletableFuture<CapabilityOutcome> racedPublish =
@@ -1002,19 +1006,17 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), target));
 
     var opens = new ConcurrentLinkedQueue<CopyOpen>();
-    doAnswer(
-            call -> {
-              Daemon daemon = call.getArgument(0);
-              byte[] parameters = call.getArgument(1);
-              JsonNode scope = mapper.readTree(parameters).path("copyGrant");
-              if (target.id().value().equals(daemon.environmentId()) && scope.isObject()) {
-                opens.add(
-                    new CopyOpen(scope.path("operationId").asText(), scope.path("mode").asText()));
-              }
-              return call.callRealMethod();
-            })
-        .when(relayConnections)
-        .open(any(Daemon.class), any(byte[].class));
+    hooks.openRelay.set(
+        call -> {
+          Daemon daemon = call.getArgument(0);
+          byte[] parameters = call.getArgument(1);
+          JsonNode scope = mapper.readTree(parameters).path("copyGrant");
+          if (target.id().value().equals(daemon.environmentId()) && scope.isObject()) {
+            opens.add(
+                new CopyOpen(scope.path("operationId").asText(), scope.path("mode").asText()));
+          }
+          return call.callRealMethod();
+        });
     var receiptReplies = new ConcurrentLinkedQueue<ReceiptReply>();
     captureReceiptReplies(target.id(), receiptReplies);
 
@@ -1657,30 +1659,24 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       EnvironmentId target,
       ConcurrentLinkedQueue<ReceiptReply> replies,
       BooleanSupplier probeAllowed) {
-    doAnswer(
-            call -> {
-              EnvironmentId environment = call.getArgument(0);
-              EnvOperationReceiptQuery query = call.getArgument(3);
-              if (target.equals(environment) && !probeAllowed.getAsBoolean()) {
-                return Optional.empty();
-              }
-              @SuppressWarnings("unchecked")
-              Optional<CompletableFuture<EnvOperationReceiptResult>> response =
-                  (Optional<CompletableFuture<EnvOperationReceiptResult>>) call.callRealMethod();
-              if (target.equals(environment)) {
-                response.ifPresent(
-                    future ->
-                        future.thenAccept(
-                            result -> replies.add(new ReceiptReply(query, result, null))));
-              }
-              return response;
-            })
-        .when(daemonServer)
-        .queryEnvOperationReceipts(
-            any(EnvironmentId.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(EnvOperationReceiptQuery.class));
+    hooks.queryReceipts.set(
+        call -> {
+          EnvironmentId environment = call.getArgument(0);
+          EnvOperationReceiptQuery query = call.getArgument(3);
+          if (target.equals(environment) && !probeAllowed.getAsBoolean()) {
+            return Optional.empty();
+          }
+          @SuppressWarnings("unchecked")
+          Optional<CompletableFuture<EnvOperationReceiptResult>> response =
+              (Optional<CompletableFuture<EnvOperationReceiptResult>>) call.callRealMethod();
+          if (target.equals(environment)) {
+            response.ifPresent(
+                future ->
+                    future.thenAccept(
+                        result -> replies.add(new ReceiptReply(query, result, null))));
+          }
+          return response;
+        });
   }
 
   private ReceiptReply awaitReceiptReply(
