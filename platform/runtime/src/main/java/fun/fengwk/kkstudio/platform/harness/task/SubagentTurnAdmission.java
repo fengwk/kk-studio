@@ -9,52 +9,54 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
-import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Supplier;
+import java.util.function.Function;
 
 /** Revalidates delegated authority before the kernel's parent head and Join CAS. */
 @Component
 public class SubagentTurnAdmission {
   private final HarnessTurnAuthorization authorization;
   private final SessionInitialSettings agents;
-  private final BuiltinHostPreparation host;
-  private final LocalTurnPreparation localTurns;
+  private final TurnPreparation turnPreparation;
   private final JdbcClient jdbc;
   private final TransactionTemplate transactions;
 
   public SubagentTurnAdmission(
       HarnessTurnAuthorization authorization,
       @Lazy SessionInitialSettings agents,
-      @Lazy BuiltinHostPreparation host,
-      LocalTurnPreparation localTurns,
+      @Lazy TurnPreparation turnPreparation,
       JdbcClient jdbc,
       PlatformTransactionManager transactions) {
     this.authorization = authorization;
     this.agents = agents;
-    this.host = host;
-    this.localTurns = localTurns;
+    this.turnPreparation = turnPreparation;
     this.jdbc = jdbc;
     this.transactions = new TransactionTemplate(transactions);
     this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
-  public record Selection(AgentSnapshot snapshot, String authorizationSource) {}
+  public record Selection(
+      TurnPreparation.Selection candidate,
+      AgentSnapshot snapshot,
+      String authorizationSource,
+      TurnPreparation.Target target) {}
 
-  public record Prepared(Selection selection, AgentSnapshot snapshot) {}
+  public record Prepared(Selection selection, TurnPreparation.Prepared preparation) {}
 
-  public Prepared prepare(UUID root, TurnIdentity parent, UUID agent, String name) {
+  public Prepared prepare(
+      UUID root, TurnIdentity parent, UUID agent, String name, TurnPreparation.Target target) {
     var selection =
-        Objects.requireNonNull(transactions.execute(status -> select(root, parent, agent, name)));
-    var snapshot = host.prepare(selection.snapshot(), parent.placement());
-    return new Prepared(selection, localTurns.prepare(snapshot, parent.placement()));
+        Objects.requireNonNull(
+            transactions.execute(status -> select(root, parent, agent, name, target)));
+    return new Prepared(selection, turnPreparation.prepare(selection.candidate()));
   }
 
-  public <T> T commit(UUID root, TurnIdentity parent, Prepared prepared, Supplier<T> accept) {
+  public <T> T commit(
+      UUID root, TurnIdentity parent, Prepared prepared, Function<AgentSnapshot, T> accept) {
     var expected = prepared.selection();
     return Objects.requireNonNull(
         transactions.execute(
@@ -64,23 +66,35 @@ public class SubagentTurnAdmission {
                       root,
                       parent,
                       expected.snapshot().agentId(),
-                      expected.snapshot().settings().agentName());
+                      expected.snapshot().settings().agentName(),
+                      expected.target());
               if (!expected.equals(actual)) {
                 throw new SubagentTaskRejectedException(
                     "Subagent selection or authorization changed while preparing the task");
               }
-              return accept.get();
+              AgentSnapshot frozen =
+                  turnPreparation.freeze(prepared.preparation(), actual.candidate());
+              return accept.apply(frozen);
             }));
   }
 
-  private Selection select(UUID root, TurnIdentity parent, UUID id, String name) {
+  private Selection select(
+      UUID root, TurnIdentity parent, UUID id, String name, TurnPreparation.Target target) {
     String source = authorization.lockDelegation(root, parent, id);
     AgentSnapshot agent = agents.resolve(id, parent.agent().ownerId(), null);
     if (!Objects.equals(agent.settings().agentName(), name)) {
       throw new SubagentTaskRejectedException(
           "The frozen Subagent selection is no longer available");
     }
-    return new Selection(agent, source);
+    var candidate =
+        turnPreparation.select(
+            TurnPreparation.Purpose.MESSAGE,
+            parent.actorId(),
+            target,
+            source,
+            parent.placement(),
+            agent);
+    return new Selection(candidate, agent, source, target);
   }
 
   UUID newThreadHead(UUID thread) {

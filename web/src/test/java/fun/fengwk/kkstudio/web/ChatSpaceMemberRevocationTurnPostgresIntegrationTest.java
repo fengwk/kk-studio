@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,10 +28,14 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.SessionCwdProbe;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 
@@ -39,6 +44,7 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -68,7 +74,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @Autowired private ChatSpaceShares chatSpaceShares;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
-  @MockitoBean private BuiltinHostPreparation hostPreparation;
+  @MockitoBean private EnvironmentCapabilityTransport capabilityTransport;
 
   private MockMvc mvc;
   private Cookie adminCookie;
@@ -275,7 +281,19 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     UUID headEntryId =
         jdbc.queryForObject(
             "select head_entry_id from harness_thread where id = ?", UUID.class, threadId);
-    when(hostPreparation.prepare(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    when(capabilityTransport.invoke(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(1);
+              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(2);
+              listener.onComplete(
+                  new EnvironmentCapabilityResult(
+                      request.call().id(),
+                      List.of(),
+                      false,
+                      "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}"));
+              return mock(EnvironmentCapabilityExecutionHandle.class);
+            });
     MvcResult turnResponse =
         mvc.perform(
                 post(turnPath(threadId))

@@ -34,7 +34,9 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
@@ -66,7 +68,9 @@ public class ChatSpaceSchedules {
       @Nullable UUID headEntryId,
       Grant grant,
       TurnIdentity.AgentSnapshot agent,
-      UUID commandKey) {}
+      UUID commandKey,
+      Target target,
+      TurnPreparation.Selection selection) {}
 
   private final ChatSpaceScheduleRepository repository;
   private final ChatSpaceService spaces;
@@ -75,7 +79,7 @@ public class ChatSpaceSchedules {
   private final HarnessTurnAuthorization authorization;
   private final ChatSpaceSessionCreation sessions;
   private final ObjectProvider<SessionInitialSettings> settings;
-  private final ObjectProvider<BuiltinHostPreparation> host;
+  private final ObjectProvider<TurnPreparation> turnPreparation;
   private final ObjectProvider<HarnessRuntime> harness;
   private final ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance;
   private final ObjectProvider<ModelImageCountLimitResolver> imageLimits;
@@ -92,7 +96,7 @@ public class ChatSpaceSchedules {
       HarnessTurnAuthorization authorization,
       ChatSpaceSessionCreation sessions,
       ObjectProvider<SessionInitialSettings> settings,
-      ObjectProvider<BuiltinHostPreparation> host,
+      ObjectProvider<TurnPreparation> turnPreparation,
       ObjectProvider<HarnessRuntime> harness,
       ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance,
       ObjectProvider<ModelImageCountLimitResolver> imageLimits,
@@ -106,7 +110,7 @@ public class ChatSpaceSchedules {
     this.authorization = authorization;
     this.sessions = sessions;
     this.settings = settings;
-    this.host = host;
+    this.turnPreparation = turnPreparation;
     this.harness = harness;
     this.acceptance = acceptance;
     this.imageLimits = imageLimits;
@@ -411,12 +415,12 @@ public class ChatSpaceSchedules {
       }
       return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
     }
-    TurnIdentity.AgentSnapshot prepared;
+    TurnPreparation.Prepared prepared;
     try {
       if (schedule.target().type() == Type.NEW_SESSION) {
         sessions.requireCwd(schedule.target().environmentId(), schedule.target().cwd());
       }
-      prepared = host.getObject().prepare(initial.agent(), initial.grant().placement());
+      prepared = turnPreparation.getObject().prepare(initial.selection());
     } catch (DomainException rejected) {
       return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
     }
@@ -461,7 +465,18 @@ public class ChatSpaceSchedules {
                   throw DomainException.conflict(
                       "TURN_SELECTION_CHANGED", "Agent configuration changed");
                 }
-                UUID output = submit(actor, current, initial, prepared, currentGrant);
+                var currentSelection =
+                    turnPreparation
+                        .getObject()
+                        .select(
+                            Purpose.MESSAGE,
+                            actor,
+                            initial.target(),
+                            currentGrant.authorizationSource(),
+                            currentGrant.placement(),
+                            currentAgent);
+                var acceptedAgent = turnPreparation.getObject().freeze(prepared, currentSelection);
+                UUID output = submit(actor, current, initial, acceptedAgent, currentGrant);
                 Instant after = repository.now();
                 Instant next = claim == null ? null : following(current, after);
                 var record =
@@ -523,7 +538,27 @@ public class ChatSpaceSchedules {
               UUID key =
                   UUID.nameUUIDFromBytes(
                       (schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
-              return new Preparation(sessionId, head, grant, agent, key);
+              UUID sessionTarget =
+                  schedule.target().type() == Type.NEW_SESSION
+                      ? ChatSpaceSessionCreation.id("schedule-session", key.toString())
+                      : sessionId;
+              UUID threadTarget =
+                  schedule.target().type() == Type.BRANCH
+                          || schedule.target().type() == Type.NEW_SESSION
+                      ? ChatSpaceSessionCreation.id("schedule-thread", key.toString())
+                      : schedule.target().threadId();
+              var target = new Target(sessionTarget, threadTarget);
+              var selection =
+                  turnPreparation
+                      .getObject()
+                      .select(
+                          Purpose.MESSAGE,
+                          actor,
+                          target,
+                          grant.authorizationSource(),
+                          grant.placement(),
+                          agent);
+              return new Preparation(sessionId, head, grant, agent, key, target, selection);
             }));
   }
 
@@ -709,7 +744,7 @@ public class ChatSpaceSchedules {
             grant.authorizationSource());
     var target = schedule.target();
     Integer limit = imageLimits.getObject().resolve(agent);
-    UUID newThread = ChatSpaceSessionCreation.id("schedule-thread", key.toString());
+    UUID newThread = initial.target().threadId();
     return switch (target.type()) {
       case CONTINUE -> acceptance
           .getObject()
@@ -742,7 +777,7 @@ public class ChatSpaceSchedules {
               actor,
               schedule.chatSpaceId(),
               target.groupId(),
-              ChatSpaceSessionCreation.id("schedule-session", key.toString()),
+              initial.target().sessionId(),
               newThread,
               schedule.title(),
               ChatSpaceSessionCreation.sha256(key.toString()),

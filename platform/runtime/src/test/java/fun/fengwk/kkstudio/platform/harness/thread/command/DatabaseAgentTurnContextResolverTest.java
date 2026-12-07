@@ -32,9 +32,10 @@ import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.CollaborationContext;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
 import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 
 import java.time.Duration;
@@ -78,7 +79,10 @@ class DatabaseAgentTurnContextResolverTest {
         List.copyOf(context.systemSections().keySet()));
     String prompt = context.systemInstruction();
     assertTrue(prompt.contains("<cwd>" + CWD + "</cwd>"), prompt);
-    assertTrue(prompt.contains("<environment>Work environment</environment>"), prompt);
+    assertTrue(
+        prompt.contains(
+            "<environment>Work environment (" + ENVIRONMENT_UUID + ", linux/x86_64)</environment>"),
+        prompt);
     assertTrue(prompt.contains("<location>/work/skills/review/SKILL.md</location>"), prompt);
     assertTrue(prompt.contains("Use concise diffs"), prompt);
     assertTrue(prompt.contains("/work/project/AGENTS.md"), prompt);
@@ -132,6 +136,24 @@ class DatabaseAgentTurnContextResolverTest {
 
   private static Arguments invalid(String message, Consumer<ObjectNode> mutate) {
     return Arguments.of(message, mutate);
+  }
+
+  @Test
+  void rendersFrozenMcpAndPluginNamesOnlyWhenShellIsEnabled() {
+    DatabaseAgentTurnContextResolver resolver =
+        new DatabaseAgentTurnContextResolver(builtinCatalog(), new AgentPromptComposer());
+    TurnIdentity identity = identity(effectiveParameters(List.of("shell")));
+    AgentTurnContext context =
+        resolver.resolve(
+            THREAD_ID,
+            ROOT_SESSION_ID,
+            mock(EntryPath.class),
+            identity,
+            HarnessJson.STRICT.readTree(identity.agent().effectiveParameters()));
+
+    assertTrue(context.systemSections().get("3-kk-cli").contains("shared-mcp"));
+    assertTrue(context.systemSections().get("3-kk-cli").contains("actor-plugin"));
+    assertTrue(context.systemInstruction().contains("<thread_id>" + THREAD_ID + "</thread_id>"));
   }
 
   @Test
@@ -216,8 +238,19 @@ class DatabaseAgentTurnContextResolverTest {
                     "review", "Review code carefully", "/work/skills/review/SKILL.md")),
             List.of(new HostAgentContext.Rule("/work/project/AGENTS.md", "Use concise diffs")),
             List.of());
-    BuiltinHostPreparation.Frozen frozen =
-        new BuiltinHostPreparation.Frozen(environment, "x86_64", List.of(), hostContext);
+    CollaborationContext collaboration =
+        new CollaborationContext(
+            UUID.fromString("00000000-0000-0000-0000-000000000105"),
+            "Project space",
+            ROOT_SESSION_ID,
+            UUID.fromString("00000000-0000-0000-0000-000000000106"),
+            environment,
+            "x86_64",
+            CWD,
+            List.of("shared-mcp"),
+            List.of("actor-plugin"));
+    TurnPreparation.FrozenBuiltin frozen =
+        new TurnPreparation.FrozenBuiltin(collaboration, hostContext);
     parameters.set("builtinPromptHost", HarnessJson.STRICT.valueToTree(frozen));
     return parameters;
   }

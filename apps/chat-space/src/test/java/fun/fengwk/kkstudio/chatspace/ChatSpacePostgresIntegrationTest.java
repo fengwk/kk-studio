@@ -100,7 +100,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
@@ -201,7 +201,7 @@ class ChatSpacePostgresIntegrationTest {
         EnvironmentCapabilityTransport.class, () -> mock(EnvironmentCapabilityTransport.class));
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     context.registerBean(SessionInitialSettings.class, () -> mock(SessionInitialSettings.class));
-    context.registerBean(BuiltinHostPreparation.class, () -> mock(BuiltinHostPreparation.class));
+    context.registerBean(TurnPreparation.class, () -> mock(TurnPreparation.class));
     acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
     context.registerBean(HarnessCommandAcceptanceOrchestrator.class, () -> acceptance);
     context.registerBean(

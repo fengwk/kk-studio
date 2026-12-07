@@ -4,13 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
@@ -38,7 +43,11 @@ import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
+import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
+import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
+import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -46,12 +55,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Exercises the real builtin host preparation boundary with an in-memory capability transport. */
+/** Exercises host evidence through the production TurnPreparation boundary. */
 class BuiltinHostPreparationTest {
 
   private static final UUID ENVIRONMENT_UUID =
       UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(ENVIRONMENT_UUID);
+  private static final UUID SPACE_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+  private static final String AUTHORIZATION = "{\"spaceId\":\"" + SPACE_ID + "\"}";
   private static final String CWD = "/work/project";
   private static final String BUILTIN_AGENTS_MD_PATH = "/work/shared/AGENTS.md";
   private static final String RESPONSE =
@@ -59,6 +70,11 @@ class BuiltinHostPreparationTest {
           + "\"path\":\"/work/skills/review/SKILL.md\"}],\"rules\":[{"
           + "\"path\":\"/work/project/AGENTS.md\",\"content\":\"Use concise diffs\"}],"
           + "\"missingSkillNames\":[\"not-installed\"]}";
+
+  @AfterEach
+  void clearTransactionFlag() {
+    TransactionSynchronizationManager.setActualTransactionActive(false);
+  }
 
   @Test
   void preparesAndFreezesHostContextAndSendsExactArguments() throws Exception {
@@ -73,7 +89,10 @@ class BuiltinHostPreparationTest {
             });
     Fixture fixture = fixture(transport, true, true);
 
-    AgentSnapshot prepared = fixture.preparation().prepare(agent(), placement());
+    TurnPreparation.Selection selection =
+        fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
+    TurnPreparation.Prepared prepared = fixture.preparation().prepare(selection);
+    AgentSnapshot frozen = fixture.freeze(prepared, selection);
 
     assertEquals(1, transport.invocations);
     JsonNode arguments = HarnessJson.STRICT.readTree(transport.request.call().argumentsJson());
@@ -81,20 +100,20 @@ class BuiltinHostPreparationTest {
     assertEquals("[\"review\",\"not-installed\"]", arguments.path("skillNames").toString());
     assertEquals(BUILTIN_AGENTS_MD_PATH, arguments.path("builtinAgentsMdPath").asText());
 
-    BuiltinHostPreparation.Frozen frozen =
-        BuiltinHostPreparation.from(HarnessJson.STRICT.readTree(prepared.effectiveParameters()));
-    assertNotNull(frozen);
+    TurnPreparation.FrozenBuiltin result =
+        TurnPreparation.builtinContext(HarnessJson.STRICT.readTree(frozen.effectiveParameters()));
+    assertNotNull(result);
     assertEquals(
         List.of("review"),
-        frozen.hostContext().skills().stream().map(HostAgentContext.Skill::name).toList());
-    assertEquals("/work/skills/review/SKILL.md", frozen.hostContext().skills().getFirst().path());
-    assertEquals("Use concise diffs", frozen.hostContext().rules().getFirst().content());
-    assertEquals(List.of("not-installed"), frozen.hostContext().missingSkillNames());
+        result.hostContext().skills().stream().map(HostAgentContext.Skill::name).toList());
+    assertEquals("/work/skills/review/SKILL.md", result.hostContext().skills().getFirst().path());
+    assertEquals("Use concise diffs", result.hostContext().rules().getFirst().content());
+    assertEquals(List.of("not-installed"), result.hostContext().missingSkillNames());
     assertTrue(
-        frozen.hostContext().skills().stream()
+        result.hostContext().skills().stream()
             .noneMatch(skill -> skill.name().equals("not-installed")));
-    assertEquals("x86_64", frozen.architecture());
-    assertEquals("Work environment", frozen.environment().environmentName());
+    assertEquals("x86_64", result.collaboration().architecture());
+    assertEquals("Work environment", result.collaboration().environment().environmentName());
   }
 
   @Test
@@ -105,10 +124,10 @@ class BuiltinHostPreparationTest {
               throw new EnvironmentCapabilityUnavailableException("offline");
             });
     Fixture fixture = fixture(transport, false, false);
+    var selection = fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
 
     DomainException failure =
-        assertThrows(
-            DomainException.class, () -> fixture.preparation().prepare(agent(), placement()));
+        assertThrows(DomainException.class, () -> fixture.preparation().prepare(selection));
 
     assertEquals(DomainErrorCode.UNAVAILABLE, failure.code());
     assertEquals("AGENT_CONTEXT_UNAVAILABLE", failure.reason());
@@ -121,10 +140,10 @@ class BuiltinHostPreparationTest {
   void timesOutAndTerminatesTheOutstandingInvocation() {
     var handle = mock(EnvironmentCapabilityExecutionHandle.class);
     var transport = new CapturingTransport((id, request, listener) -> handle);
-    var preparation = fixture(transport, false, true).preparation();
+    var fixture = fixture(transport, false, true);
+    var selection = fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
 
-    var error =
-        assertThrows(DomainException.class, () -> preparation.prepare(agent(), placement()));
+    var error = assertThrows(DomainException.class, () -> fixture.preparation().prepare(selection));
 
     assertEquals("AGENT_CONTEXT_UNAVAILABLE", error.reason());
     assertEquals("Timed out reading Agent context", error.getMessage());
@@ -141,15 +160,33 @@ class BuiltinHostPreparationTest {
                   "host capability must not be invoked without an Environment");
             });
     Fixture fixture = fixture(transport, false, true);
+    AgentSnapshot original = agent("[]");
+    var selection = fixture.select(original, null, TurnPreparation.Purpose.MESSAGE);
 
-    AgentSnapshot prepared = fixture.preparation().prepare(agent(), null);
+    var prepared = fixture.preparation().prepare(selection);
+    AgentSnapshot frozen = fixture.freeze(prepared, selection);
 
     assertEquals(0, transport.invocations);
-    BuiltinHostPreparation.Frozen frozen =
-        BuiltinHostPreparation.from(HarnessJson.STRICT.readTree(prepared.effectiveParameters()));
-    assertEquals(CurrentEnvironmentContext.none(), frozen.environment());
-    assertEquals(HostAgentContext.EMPTY, frozen.hostContext());
+    assertEquals(original, frozen);
     verifyNoInteractions(fixture.environmentRepository(), fixture.environmentRegistry());
+  }
+
+  @Test
+  void compactionSkipsBuiltinHostPreparationEvenWithPlacement() {
+    CapturingTransport transport =
+        new CapturingTransport(
+            (id, request, listener) -> {
+              throw new AssertionError("Builtin compaction must not read host context");
+            });
+    Fixture fixture = fixture(transport, true, true);
+    AgentSnapshot original = agent("[\"shell\"]");
+    var selection = fixture.select(original, placement(), TurnPreparation.Purpose.COMPACTION);
+
+    TurnPreparation.Prepared prepared = fixture.preparation().prepare(selection);
+    AgentSnapshot frozen = fixture.freeze(prepared, selection);
+
+    assertEquals(0, transport.invocations);
+    assertEquals(original, frozen);
   }
 
   private static Fixture fixture(
@@ -160,6 +197,7 @@ class BuiltinHostPreparationTest {
     environment.setId(ENVIRONMENT_UUID);
     environment.setName("Work environment");
     environment.setNote("A test environment");
+    environment.setVersion(3L);
     if (withAgentsPath) {
       DaemonConfigDTO daemonConfig = new DaemonConfigDTO();
       daemonConfig.setBuiltinAgentsMdPath(BUILTIN_AGENTS_MD_PATH);
@@ -181,21 +219,43 @@ class BuiltinHostPreparationTest {
             Instant.now().plusSeconds(60));
     when(connections.find(ENVIRONMENT_ID))
         .thenReturn(online ? Optional.of(connection) : Optional.empty());
+    JdbcClient jdbc = jdbc();
+    BuiltinHostPreparation builtin = new BuiltinHostPreparation(transport);
     return new Fixture(
-        new BuiltinHostPreparation(
-            transport, environments, connections, new PluginRegistry(List.of())),
+        new TurnPreparation(
+            jdbc,
+            environments,
+            connections,
+            builtin,
+            mock(LocalTurnPreparation.class),
+            mock(PluginCatalogRuntime.class),
+            new PluginRegistry(List.of()),
+            mock(PluginConfigurationRepository.class),
+            mock(PluginCredentialStore.class)),
         environments,
         connections);
   }
 
-  private static AgentSnapshot agent() {
+  private static JdbcClient jdbc() {
+    JdbcClient jdbc = mock(JdbcClient.class);
+    JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class);
+    @SuppressWarnings("unchecked")
+    JdbcClient.MappedQuerySpec<String> query = mock(JdbcClient.MappedQuerySpec.class);
+    when(jdbc.sql(anyString())).thenReturn(statement);
+    when(statement.param(anyString(), any())).thenReturn(statement);
+    when(statement.query(String.class)).thenReturn(query);
+    when(query.single()).thenReturn("Shared space");
+    return jdbc;
+  }
+
+  private static AgentSnapshot agent(String tools) {
     return new AgentSnapshot(
         UUID.randomUUID(),
         UUID.randomUUID(),
         "v1",
         "builtin",
         new BranchSettings("assistant", new ExecutionSelection("builtin", "{}")),
-        "{\"agent\":{\"skills\":[\"review\",\"not-installed\"],\"tools\":[]}}");
+        "{\"agent\":{\"skills\":[\"review\",\"not-installed\"],\"tools\":" + tools + "}}");
   }
 
   private static Placement placement() {
@@ -203,9 +263,36 @@ class BuiltinHostPreparationTest {
   }
 
   private record Fixture(
-      BuiltinHostPreparation preparation,
+      TurnPreparation preparation,
       EnvironmentRepository environmentRepository,
-      EnvironmentRegistry environmentRegistry) {}
+      EnvironmentRegistry environmentRegistry) {
+
+    private TurnPreparation.Selection select(
+        AgentSnapshot agent, Placement placement, TurnPreparation.Purpose purpose) {
+      TransactionSynchronizationManager.setActualTransactionActive(true);
+      try {
+        return preparation.select(
+            purpose,
+            UUID.randomUUID(),
+            new TurnPreparation.Target(UUID.randomUUID(), UUID.randomUUID()),
+            AUTHORIZATION,
+            placement,
+            agent);
+      } finally {
+        TransactionSynchronizationManager.setActualTransactionActive(false);
+      }
+    }
+
+    private AgentSnapshot freeze(
+        TurnPreparation.Prepared prepared, TurnPreparation.Selection selection) {
+      TransactionSynchronizationManager.setActualTransactionActive(true);
+      try {
+        return preparation.freeze(prepared, selection);
+      } finally {
+        TransactionSynchronizationManager.setActualTransactionActive(false);
+      }
+    }
+  }
 
   @FunctionalInterface
   private interface Invoker {
