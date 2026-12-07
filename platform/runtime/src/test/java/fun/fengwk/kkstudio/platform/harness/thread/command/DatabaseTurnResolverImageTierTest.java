@@ -90,7 +90,6 @@ class DatabaseTurnResolverImageTierTest {
             mock(ModelGroupConfigCodec.class),
             Map.of(ProviderType.OPENAI, providerFactory),
             () -> new CompactionConfig(20_000),
-            () -> null,
             contextResolver,
             (path, messages) -> TokenEstimator.estimateRequestTokens(path, messages),
             settings);

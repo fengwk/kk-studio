@@ -16,6 +16,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.thread;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.threadState;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.transitionModel;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.turnIdentity;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.work;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.SessionFirstThreadLockStore.wrap;
@@ -28,7 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -107,9 +107,9 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim));
   }
 
-  /** 测试意图：INPUT 收获快照内全部 queued Command，按 sequence 有序物化，且顺序稳定。 */
+  /** The admitted initial input starts a turn; an append is retained for a later safe boundary. */
   @Test
-  void inputConsumesWholeQueuedSnapshotInOrder() {
+  void admittedInitialInputDefersLaterAppend() {
     Fixture fixture = fixture();
     var baseline = seedBaseline(fixture.store);
     UUID first =
@@ -128,13 +128,18 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
     EntryPath path = path(fixture.store, baseline.threadId());
-    assertEquals(5, path.entries().size());
+    assertEquals(4, path.entries().size());
+    assertEquals(
+        1,
+        path.entries().stream()
+            .filter(entry -> entry.payload() instanceof TurnStartPayload)
+            .count());
     MessagePayload user = (MessagePayload) path.head().payload();
-    assertEquals("second", ((TextMessageContent) user.message().contents().getFirst()).text());
+    assertEquals("first", ((TextMessageContent) user.message().contents().getFirst()).text());
     assertEquals(
         ThreadCommandState.APPLIED, command(fixture.store, baseline.threadId(), first).state());
     assertEquals(
-        ThreadCommandState.APPLIED, command(fixture.store, baseline.threadId(), second).state());
+        ThreadCommandState.QUEUED, command(fixture.store, baseline.threadId(), second).state());
   }
 
   /**
@@ -229,7 +234,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(EntryType.SETTINGS, path.entries().get(5).payload().type());
     TurnStartPayload input = (TurnStartPayload) path.entries().get(7).payload();
     assertEquals(TurnStartReason.INPUT, input.reason());
-    assertEquals("model-b", builtinExecution(input.settings()).modelName());
+    assertEquals("model", builtinExecution(input.settings()).modelName());
     assertEquals(
         ThreadCommandState.APPLIED,
         command(fixture.store, baseline.threadId(), modelCommand).state());
@@ -239,11 +244,12 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
 
     Fixture customFixture = fixture();
     var customBaseline = seedClosedTurn(customFixture.store, true);
+    // Draft CUSTOM_MESSAGE is frozen as an admitted USER_MESSAGE by the platform preflight.
     UUID customCommand =
         seedCommand(
             customFixture.store,
             customBaseline.threadId(),
-            new CustomMessageCommandPayload(userMessage("custom steer")));
+            new UserMessageCommandPayload(userMessage("custom steer")));
     requestThreadWork(customFixture.store, customBaseline.threadId());
     customFixture.resolver.autoConsistent = true;
     assertEquals(ThreadProcessResult.COMPLETED, customFixture.nextClaim(customBaseline.threadId()));
@@ -291,7 +297,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
 
-    // claim1：安全边界一次性应用全部 settings（USER 保持 queued、水位不前进、不调度模型）。
+    // Settings are reduced at the safe boundary, but cannot rewrite the already-admitted input
+    // identity.
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
     EntryPath settled = path(fixture.store, baseline.threadId());
@@ -307,12 +314,12 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         ThreadCommandState.APPLIED,
         command(fixture.store, baseline.threadId(), laterExecutionCommand).state());
 
-    // claim2：INPUT 才消费 USER，并继承已应用的 settings。
+    // claim2: INPUT consumes the admitted message with its original frozen execution selection.
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
     TurnStartPayload input =
         (TurnStartPayload) path(fixture.store, baseline.threadId()).entries().get(3).payload();
     assertEquals(TurnStartReason.INPUT, input.reason());
-    assertEquals("model-b", builtinExecution(input.settings()).modelName());
+    assertEquals("model", builtinExecution(input.settings()).modelName());
     assertEquals(
         ThreadCommandState.APPLIED,
         command(fixture.store, baseline.threadId(), userCommand).state());
@@ -333,7 +340,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         seedCommand(
             fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(fixture.store, baseline.threadId());
-    // final branch 事实 = 消费 SET_MODEL 后的 candidate settings；auto 模式按同源事实构造一致请求。
+    // Later settings update the branch, while this admitted append keeps the active turn's frozen
+    // selection.
     fixture.resolver.autoConsistent = true;
 
     // claim1：安全边界先应用 SET_MODEL（append SETTINGS 快照，不调度模型）；claim2：INPUT 消费 USER。
@@ -343,8 +351,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     EntryPath path = path(fixture.store, baseline.threadId());
     TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(7).payload();
     assertEquals(TurnStartReason.INPUT, turnStart.reason());
-    assertEquals("model-b", builtinExecution(turnStart.settings()).modelName());
-    assertEquals("v2", builtinExecution(turnStart.settings()).variant());
+    assertEquals("model", builtinExecution(turnStart.settings()).modelName());
+    assertEquals("v1", builtinExecution(turnStart.settings()).variant());
     assertEquals(
         ThreadCommandState.APPLIED,
         command(fixture.store, baseline.threadId(), modelCommand).state());
@@ -383,7 +391,9 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         command(fixture.store, baseline.threadId(), configCommand).state());
   }
 
-  /** 测试意图：SET_* 先在安全边界 append SETTINGS 快照，CONTINUATION 续写只读该快照、不生成模型可见消息。 */
+  /**
+   * Later SETTINGS entries do not replace the continuation identity's frozen execution selection.
+   */
   @Test
   void continuationAppliesSettingsWithoutInjectingMessages() {
     Fixture fixture = fixture();
@@ -406,8 +416,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(EntryType.SETTINGS, path.entries().get(5).payload().type());
     TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(7).payload();
     assertEquals(TurnStartReason.CONTINUATION, turnStart.reason());
-    assertEquals("model-b", builtinExecution(turnStart.settings()).modelName());
-    assertEquals("v2", builtinExecution(turnStart.settings()).variant());
+    assertEquals("model", builtinExecution(turnStart.settings()).modelName());
+    assertEquals("v1", builtinExecution(turnStart.settings()).variant());
     assertEquals(turnStart, path.head().payload());
     // SET_MODEL 已被安全边界消费并记录在 SETTINGS 快照上；无 deferred user demand。
     assertEquals(
@@ -419,22 +429,22 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
   }
 
   @Test
-  void inputTurnAppliesSettingsAndMessagesInOneAtomicTurn() {
+  void inputCommitsWithFrozenSelectionAfterSettingsApply() {
     Fixture fixture = fixture();
     var baseline = seedBaseline(fixture.store);
+    UUID userCommand =
+        seedCommand(
+            fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
     UUID modelCommand =
         seedCommand(
             fixture.store,
             baseline.threadId(),
             new SetExecutionCommandPayload(
                 BuiltinExecution.of(ModelSelection.model("model-b", "v2"))));
-    UUID userCommand =
-        seedCommand(
-            fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
 
-    // claim1：安全边界应用 SET_MODEL 为 SETTINGS 快照；claim2：INPUT turn 一次构建并提交（Model Work 驱动）。
+    // The admitted user turn freezes model; a later SETTINGS command applies to following turns.
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
@@ -447,7 +457,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(Map.of("system", "Test system instruction."), system.sections());
     TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(3).payload();
     assertEquals(TurnStartReason.INPUT, turnStart.reason());
-    assertEquals("model-b", builtinExecution(turnStart.settings()).modelName());
+    assertEquals("model", builtinExecution(turnStart.settings()).modelName());
     MessagePayload userPayload = (MessagePayload) path.entries().get(4).payload();
     assertEquals(AgentMessageRole.USER, userPayload.message().role());
     assertEquals("hi", ((TextMessageContent) userPayload.message().contents().get(0)).text());
@@ -643,6 +653,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
   void notificationOnlyInputRunsFromReadyToTerminalAndAdvancesWatermarkOnInputOnly() {
     Fixture fixture = fixture();
     var baseline = seedClosedTurn(fixture.store, false);
+    long priorWatermark = thread(fixture.store, baseline.threadId()).inputThroughSequence();
+    var dispatchIdentity = turnIdentity(fixture.store, baseline.turnStartEntryId());
     UUID notification =
         seedCommand(
             fixture.store,
@@ -651,7 +663,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                 UUID.randomUUID(),
                 NotificationKind.SUBAGENT_RESULT,
                 UUID.randomUUID(),
-                userMessage("child done")));
+                userMessage("child done"),
+                dispatchIdentity));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
 
@@ -666,7 +679,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(
         ThreadCommandState.APPLIED,
         command(fixture.store, baseline.threadId(), notification).state());
-    assertEquals(1L, thread(fixture.store, baseline.threadId()).inputThroughSequence());
+    assertEquals(
+        priorWatermark + 1, thread(fixture.store, baseline.threadId()).inputThroughSequence());
     ModelInvocation planned =
         fixture.store.transaction(
             tx ->
@@ -687,7 +701,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     EntryPath finalPath = path(fixture.store, baseline.threadId());
     assertEquals(TurnEndOutcome.COMPLETED, ((TurnEndPayload) finalPath.head().payload()).outcome());
     // terminal apply 不改变输入水位：仍停在 INPUT 的 cutoff。
-    assertEquals(1L, thread(fixture.store, baseline.threadId()).inputThroughSequence());
+    assertEquals(
+        priorWatermark + 1, thread(fixture.store, baseline.threadId()).inputThroughSequence());
   }
 
   /** N1：fork 继承含通知的历史但自有邮箱为空时，不产生输入需求、不调用 resolver、不误唤醒。 */

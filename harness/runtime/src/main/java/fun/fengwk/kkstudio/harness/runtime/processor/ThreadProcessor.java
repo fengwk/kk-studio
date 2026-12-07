@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import lombok.extern.slf4j.Slf4j;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
@@ -110,6 +111,9 @@ public final class ThreadProcessor {
       new AssistantError(
           "TURN_RESOLVE_FAILED",
           "Turn planning failed before the model was invoked. Send a new message to retry.");
+
+  private static final AssistantError MISSING_IDENTITY =
+      new AssistantError("TURN_IDENTITY_REQUIRED", "The turn has no frozen execution identity.");
 
   /** 请求无法放入模型上下文且已无可压缩前缀（或压缩后的唯一重试仍放不下）。 */
   private static final AssistantError CONTEXT_BUDGET_EXCEEDED =
@@ -290,7 +294,15 @@ public final class ThreadProcessor {
         // compact 工具只排队：批次结束后的第一个安全边界按手动压缩规则整理同一历史，再消费后续输入。
         CompactionPreparation compactRequest = compactionGate.compactTool(thread, path);
         if (compactRequest != null) {
-          planStep(tx, claim, thread, path, TurnStartReason.COMPACTION, compactRequest, now);
+          planStep(
+              tx,
+              claim,
+              thread,
+              path,
+              TurnStartReason.COMPACTION,
+              compactRequest,
+              executionIdentity(path),
+              now);
           return;
         }
         // 已关闭 turn 是安全边界：有序消费完整输入快照，让预算提醒、用户 steering 与 child completion
@@ -521,7 +533,7 @@ public final class ThreadProcessor {
       EntryPath path,
       TurnStartReason reason,
       Instant now) {
-    planStep(tx, claim, thread, path, reason, null, now);
+    planStep(tx, claim, thread, path, reason, null, null, now);
   }
 
   /** COMPACTION turn 的 plan：切分事实由调用方传入（reason COMPACTION 时非空）。 */
@@ -532,6 +544,18 @@ public final class ThreadProcessor {
       EntryPath path,
       TurnStartReason reason,
       CompactionPreparation preparation,
+      Instant now) {
+    planStep(tx, claim, thread, path, reason, preparation, null, now);
+  }
+
+  private void planStep(
+      HarnessStore.Transaction tx,
+      ClaimedWork claim,
+      ThreadState thread,
+      EntryPath path,
+      TurnStartReason reason,
+      CompactionPreparation preparation,
+      TurnIdentity inheritedIdentity,
       Instant now) {
     // 分类与构造同事务：classifier 已确认的 precondition 在此不可达，泄露即为不变量失败，fail closed 绝不循环重试。
     // 回合之间可追加已物化系统通知；续写义务锚点必须看到通知之前的 TURN_END。
@@ -561,6 +585,11 @@ public final class ThreadProcessor {
     boolean continuation =
         reason == TurnStartReason.CONTINUATION
             || reason == TurnStartReason.COMPACTION_BRANCH_CONTINUATION;
+    List<ThreadCommand> pendingAppliedNotifications =
+        reason == TurnStartReason.INPUT
+            ? tx.commands()
+                .loadAppliedNotificationsAfter(thread.id(), thread.inputThroughSequence())
+            : List.of();
     TurnPlan plan =
         planBuilder.build(
             thread.id(),
@@ -571,7 +600,9 @@ public final class ThreadProcessor {
             tx::nextId,
             now,
             preparation,
-            pendingNotificationInput);
+            pendingNotificationInput,
+            pendingAppliedNotifications,
+            inheritedIdentity);
     resolveAndCommitTx(tx, claim, thread, path, plan, now);
   }
 
@@ -594,8 +625,14 @@ public final class ThreadProcessor {
       EntryPath path,
       TurnPlan plan,
       Instant now) {
+    var start = (TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload();
+    TurnIdentity identity = start.identity();
+    if (identity == null || !thread.id().equals(start.ownerThreadId())) {
+      turnCommitter.commit(tx, claim, thread, plan, new TurnResolution.Rejected(MISSING_IDENTITY));
+      return;
+    }
+    AgentDriver driver = driverRegistry.of(identity);
     TurnResolution resolution;
-    AgentDriver driver = driverRegistry.of(plan.candidatePath().baseSettings());
     try {
       resolution =
           driver.resolveTurn(
@@ -636,7 +673,8 @@ public final class ThreadProcessor {
               compactionGate.preparation(
                   path, CompactionTrigger.THRESHOLD, required.conversationContextWindow());
           if (preparation != null) {
-            planStep(tx, claim, thread, path, TurnStartReason.COMPACTION, preparation, now);
+            planStep(
+                tx, claim, thread, path, TurnStartReason.COMPACTION, preparation, identity, now);
             return;
           }
         }
@@ -661,8 +699,34 @@ public final class ThreadProcessor {
     if (preparation == null) {
       return false;
     }
-    planStep(tx, claim, thread, path, TurnStartReason.COMPACTION, preparation, now);
+    planStep(
+        tx,
+        claim,
+        thread,
+        path,
+        TurnStartReason.COMPACTION,
+        preparation,
+        executionIdentity(path),
+        now);
     return true;
+  }
+
+  private static TurnIdentity candidateIdentity(EntryPath path) {
+    return path.openTurnStart()
+        .filter(entry -> entry.payload() instanceof TurnStartPayload)
+        .map(entry -> ((TurnStartPayload) entry.payload()).identity())
+        .orElse(null);
+  }
+
+  private static TurnIdentity executionIdentity(EntryPath path) {
+    TurnIdentity identity = candidateIdentity(path);
+    if (identity != null) {
+      return identity;
+    }
+    Entry referenced = EntryCurrentState.from(path).referencedTurnStartEntry();
+    return referenced != null && referenced.payload() instanceof TurnStartPayload start
+        ? start.identity()
+        : null;
   }
 
   /** Work-only 前置校验：仅锁 Work 行验证 claim 当前真实 owned。 */

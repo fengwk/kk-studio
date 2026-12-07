@@ -7,8 +7,11 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
@@ -77,7 +80,9 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
+import fun.fengwk.kkstudio.harness.spi.TurnInputs;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -218,6 +223,10 @@ public final class ThreadProcessorTestSupport {
 
   /** Session + ROOT + Thread（head 指向 ROOT）。 */
   static Baseline seedBaseline(InMemoryBuiltinHarnessStore store) {
+    return seedBaseline(store, ThreadConstraints.NONE);
+  }
+
+  static Baseline seedBaseline(InMemoryBuiltinHarnessStore store, ThreadConstraints constraints) {
     return store.transaction(
         tx -> {
           UUID sessionId = tx.nextId();
@@ -227,12 +236,12 @@ public final class ThreadProcessorTestSupport {
           tx.entries()
               .insert(
                   new Entry(rootEntryId, sessionId, null, new RootPayload(branchSettings()), NOW));
-          tx.threads().insert(threadState(threadId, sessionId, rootEntryId, NOW));
+          tx.threads().insert(threadState(threadId, sessionId, rootEntryId, NOW, constraints));
           return new Baseline(sessionId, rootEntryId, threadId);
         });
   }
 
-  /** Session + ROOT + TURN_START(INPUT) + USER；Thread head 指向 USER。 */
+  /** Seed a structural open-turn history using the identity minted by actual Harness admission. */
   public static OpenTurnBaseline seedOpenInputTurn(InMemoryBuiltinHarnessStore store) {
     return seedOpenInputTurn(store, List.of());
   }
@@ -243,126 +252,170 @@ public final class ThreadProcessorTestSupport {
   }
 
   static OpenTurnBaseline seedOpenInputTurn(
-      InMemoryBuiltinHarnessStore store, Function<UUID, TurnStartPayload> turnStart) {
+      InMemoryBuiltinHarnessStore store, Function<UUID, TurnStartPayload> turnStartFactory) {
+    Baseline baseline = seedBaseline(store);
+    AcceptedTestInput accepted = submitTestInput(store, baseline.threadId(), "hello");
+    return materializeAcceptedInput(store, baseline, accepted, "hello", turnStartFactory);
+  }
+
+  private static OpenTurnBaseline materializeAcceptedInput(
+      InMemoryBuiltinHarnessStore store,
+      Baseline baseline,
+      AcceptedTestInput accepted,
+      String text,
+      Function<UUID, TurnStartPayload> turnStartFactory) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
+          tx.sessions().lockForKeyShare(baseline.sessionId()).orElseThrow();
+          ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          TurnStartPayload template = turnStartFactory.apply(thread.id());
+          TurnStartPayload start =
+              new TurnStartPayload(
+                  template.reason(),
+                  template.settings(),
+                  template.ownerThreadId(),
+                  template.contextWindow(),
+                  template.maxOutputTokens(),
+                  template.compaction(),
+                  template.executedSelection(),
+                  template.capabilities(),
+                  accepted.identity());
           UUID turnStartEntryId = tx.nextId();
           UUID userEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
-          tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
-          tx.entries()
-              .insert(
-                  new Entry(rootEntryId, sessionId, null, new RootPayload(branchSettings()), NOW));
           tx.entries()
               .insert(
                   new Entry(
-                      turnStartEntryId, sessionId, rootEntryId, turnStart.apply(threadId), NOW));
+                      turnStartEntryId, baseline.sessionId(), thread.headEntryId(), start, NOW));
           tx.entries()
               .insert(
                   new Entry(
-                      userEntryId, sessionId, turnStartEntryId, userMessagePayload("hello"), NOW));
-          tx.threads().insert(threadState(threadId, sessionId, userEntryId, NOW));
+                      userEntryId,
+                      baseline.sessionId(),
+                      turnStartEntryId,
+                      userMessagePayload(text),
+                      NOW));
+          ThreadCommand admitted =
+              tx.commands().loadQueued(thread.id()).stream()
+                  .filter(command -> command.idempotencyKey().equals(accepted.idempotencyKey()))
+                  .findFirst()
+                  .orElseThrow();
+          tx.commands().update(List.of(admitted.markApplied(turnStartEntryId)));
+          tx.threads()
+              .update(
+                  thread.advanceHeadAndInputThroughSequence(userEntryId, admitted.sequence(), NOW));
+          tx.work().delete(new WorkTarget(WorkTargetType.THREAD, thread.id()));
           return new OpenTurnBaseline(
-              sessionId, rootEntryId, turnStartEntryId, userEntryId, threadId);
+              baseline.sessionId(),
+              baseline.rootEntryId(),
+              turnStartEntryId,
+              userEntryId,
+              thread.id());
         });
   }
 
-  /** Session + ROOT + 完整关闭 Turn（ASSISTANT 无 tool call + TURN_END COMPLETED）。 */
+  private record AcceptedTestInput(TurnIdentity identity, UUID idempotencyKey) {}
+
+  private static AcceptedTestInput submitTestInput(
+      InMemoryBuiltinHarnessStore store, UUID threadId, String text) {
+    UUID actorId = new UUID(0L, 42L);
+    UUID agentId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    UUID idempotencyKey = UUID.randomUUID();
+    TestTurnInputs inputs = new TestTurnInputs(actorId);
+    HarnessRuntime runtime =
+        new HarnessRuntime(
+            store,
+            new DriverRegistry(
+                List.of(
+                    HarnessRuntimeTestSupport.driver(
+                        store, (id, sessionId, path, preparation) -> null))),
+            () -> COMPACTION_CONFIG);
+    ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
+    runtime.submitTurn(
+        new TurnCommand.Start(
+            threadId,
+            actorId,
+            idempotencyKey,
+            thread.headEntryId(),
+            agentId,
+            null,
+            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))),
+            inputs.agent(agentId, null),
+            inputs.placement(thread.sessionId()),
+            "agent-builtin-test"),
+        AcceptancePreflight.IDENTITY);
+    return new AcceptedTestInput(runtime.findActiveTurn(threadId).orElseThrow(), idempotencyKey);
+  }
+
+  /** Closed historical turn seeded on top of an admitted input identity. */
   static ClosedTurnBaseline seedClosedTurn(
       InMemoryBuiltinHarnessStore store, boolean continueModel) {
+    OpenTurnBaseline open = seedOpenInputTurn(store);
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID userEntryId = tx.nextId();
+          tx.sessions().lockForKeyShare(open.sessionId()).orElseThrow();
+          ThreadState thread = tx.threads().lock(open.threadId()).orElseThrow();
           UUID assistantEntryId = tx.nextId();
           UUID turnEndEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
-          tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
-          tx.entries()
-              .insert(
-                  new Entry(rootEntryId, sessionId, null, new RootPayload(branchSettings()), NOW));
           tx.entries()
               .insert(
                   new Entry(
-                      turnStartEntryId,
-                      sessionId,
-                      rootEntryId,
-                      resolvedInputTurnStart(threadId),
+                      assistantEntryId,
+                      open.sessionId(),
+                      open.userEntryId(),
+                      assistantPayload(List.of()),
                       NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      userEntryId, sessionId, turnStartEntryId, userMessagePayload("hello"), NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      assistantEntryId, sessionId, userEntryId, assistantPayload(List.of()), NOW));
           tx.entries()
               .insert(
                   new Entry(
                       turnEndEntryId,
-                      sessionId,
+                      open.sessionId(),
                       assistantEntryId,
                       new TurnEndPayload(
-                          turnStartEntryId, TurnEndOutcome.COMPLETED, continueModel, null, null),
+                          open.turnStartEntryId(),
+                          TurnEndOutcome.COMPLETED,
+                          continueModel,
+                          null,
+                          null),
                       NOW));
-          tx.threads().insert(threadState(threadId, sessionId, turnEndEntryId, NOW));
+          tx.threads()
+              .update(
+                  thread.advanceHeadAndInputThroughSequence(
+                      turnEndEntryId, thread.inputThroughSequence(), NOW));
           return new ClosedTurnBaseline(
-              sessionId,
-              rootEntryId,
-              turnStartEntryId,
-              userEntryId,
+              open.sessionId(),
+              open.rootEntryId(),
+              open.turnStartEntryId(),
+              open.userEntryId(),
               assistantEntryId,
               turnEndEntryId,
-              threadId);
+              open.threadId());
         });
   }
 
-  /**
-   * 历史 open Turn：TURN_START(INPUT) + USER + ASSISTANT（{@code toolCalls} 个 bash tool call）；head 指向
-   * {@code presentResults} 个已有 ToolResult 之后的位置（0 = assistant，&gt;0 = 最后一个真实结果）。
-   */
+  /** Historical tool transcript on top of an input identity admitted by HarnessRuntime. */
   static HistoricalBaseline seedHistoricalOpenTurn(
       InMemoryBuiltinHarnessStore store, int toolCalls, int presentResults) {
     if (presentResults < 0 || presentResults > toolCalls) {
       throw new IllegalArgumentException("presentResults must be within toolCalls");
     }
+    OpenTurnBaseline open = seedOpenInputTurn(store);
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID userEntryId = tx.nextId();
-          UUID assistantEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
-          tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
-          tx.entries()
-              .insert(
-                  new Entry(rootEntryId, sessionId, null, new RootPayload(branchSettings()), NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      turnStartEntryId,
-                      sessionId,
-                      rootEntryId,
-                      resolvedInputTurnStart(threadId),
-                      NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      userEntryId, sessionId, turnStartEntryId, userMessagePayload("hello"), NOW));
+          tx.sessions().lockForKeyShare(open.sessionId()).orElseThrow();
+          ThreadState thread = tx.threads().lock(open.threadId()).orElseThrow();
           List<String> callIds = new ArrayList<>();
           for (int i = 0; i < toolCalls; i++) {
             callIds.add("call-" + i);
           }
+          UUID assistantEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
-                      assistantEntryId, sessionId, userEntryId, assistantPayload(callIds), NOW));
+                      assistantEntryId,
+                      open.sessionId(),
+                      open.userEntryId(),
+                      assistantPayload(callIds),
+                      NOW));
           UUID headEntryId = assistantEntryId;
           for (int callIndex = 0; callIndex < presentResults; callIndex++) {
             UUID resultId = tx.nextId();
@@ -370,22 +423,25 @@ public final class ThreadProcessorTestSupport {
                 .insert(
                     new Entry(
                         resultId,
-                        sessionId,
+                        open.sessionId(),
                         headEntryId,
                         realToolResultPayload(
                             tx.nextId(), assistantEntryId, callIndex, "call-" + callIndex),
                         NOW));
             headEntryId = resultId;
           }
-          tx.threads().insert(threadState(threadId, sessionId, headEntryId, NOW));
+          tx.threads()
+              .update(
+                  thread.advanceHeadAndInputThroughSequence(
+                      headEntryId, thread.inputThroughSequence(), NOW));
           return new HistoricalBaseline(
-              sessionId,
-              rootEntryId,
-              turnStartEntryId,
-              userEntryId,
+              open.sessionId(),
+              open.rootEntryId(),
+              open.turnStartEntryId(),
+              open.userEntryId(),
               assistantEntryId,
               headEntryId,
-              threadId);
+              open.threadId());
         });
   }
 
@@ -407,8 +463,105 @@ public final class ThreadProcessorTestSupport {
         });
   }
 
-  /** 插入一条 QUEUED Command（sequence 取自 Thread.nextCommandSequence）并推进 Thread 序列。 */
+  /**
+   * Real standalone user input goes through admission; structural queued-command tests keep raw
+   * seeds.
+   */
   static UUID seedCommand(
+      InMemoryBuiltinHarnessStore store, UUID threadId, ThreadCommandPayload payload) {
+    if (payload instanceof UserMessageCommandPayload message && message.identity() == null) {
+      ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
+      if (thread.id().equals(thread.rootThreadId())) {
+        UUID actorId = new UUID(0L, 42L);
+        UUID agentId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        UUID idempotencyKey = UUID.randomUUID();
+        TestTurnInputs inputs = new TestTurnInputs(actorId);
+        HarnessRuntime runtime =
+            new HarnessRuntime(
+                store,
+                new DriverRegistry(
+                    List.of(
+                        HarnessRuntimeTestSupport.driver(
+                            store, (id, sessionId, path, preparation) -> null))),
+                () -> COMPACTION_CONFIG);
+        TurnIdentity active = runtime.findActiveTurn(threadId).orElse(null);
+        if (active != null && actorId.equals(active.actorId())) {
+          runtime.submitTurn(
+              new TurnCommand.Append(
+                  threadId, actorId, idempotencyKey, active.turnId(), message.message()),
+              AcceptancePreflight.IDENTITY);
+          return idempotencyKey;
+        }
+        EntryPayload headPayload = path(store, threadId).head().payload();
+        boolean closedBoundary =
+            headPayload instanceof RootPayload
+                || (headPayload instanceof TurnEndPayload end && !end.continueModel());
+        boolean noQueuedCommands =
+            store.transaction(tx -> tx.commands().listQueued(threadId).isEmpty());
+        if (closedBoundary && noQueuedCommands && active == null) {
+          runtime.submitTurn(
+              new TurnCommand.Start(
+                  threadId,
+                  actorId,
+                  idempotencyKey,
+                  thread.headEntryId(),
+                  agentId,
+                  null,
+                  message.message(),
+                  inputs.agent(agentId, null),
+                  inputs.placement(thread.sessionId()),
+                  "agent-builtin-test"),
+              AcceptancePreflight.IDENTITY);
+          return idempotencyKey;
+        }
+      }
+      throw new IllegalArgumentException(
+          "user input requires production admission or an explicitly admitted structural identity");
+    }
+    return seedCommandWithoutIdentity(store, threadId, payload);
+  }
+
+  /**
+   * Admit input on a real test root and reuse its frozen execution facts for the structural child
+   * command.
+   */
+  static UUID seedChildCommand(
+      InMemoryBuiltinHarnessStore store, UUID threadId, UserMessageCommandPayload payload) {
+    OpenTurnBaseline admitted = seedOpenInputTurn(store);
+    return seedCommandWithIdentity(store, threadId, payload, admittedIdentity(store, admitted));
+  }
+
+  /**
+   * Insert structural user input with execution facts from a real admission, never an injected
+   * identity.
+   */
+  static UUID seedCommandWithIdentity(
+      InMemoryBuiltinHarnessStore store,
+      UUID threadId,
+      UserMessageCommandPayload payload,
+      TurnIdentity identity) {
+    if (payload.identity() != null || identity == null) {
+      throw new IllegalArgumentException(
+          "structural fixture input requires an identity obtained from admission");
+    }
+    return seedCommandWithoutIdentity(
+        store, threadId, new UserMessageCommandPayload(payload.message(), identity, null));
+  }
+
+  static TurnIdentity admittedIdentity(
+      InMemoryBuiltinHarnessStore store, OpenTurnBaseline baseline) {
+    return turnIdentity(store, baseline.turnStartEntryId());
+  }
+
+  static TurnIdentity turnIdentity(InMemoryBuiltinHarnessStore store, UUID turnStartEntryId) {
+    return store.transaction(
+        tx ->
+            ((TurnStartPayload) tx.entries().find(turnStartEntryId).orElseThrow().payload())
+                .identity());
+  }
+
+  /** Explicit raw seed for historical/structural commands and identity-rejection regressions. */
+  static UUID seedCommandWithoutIdentity(
       InMemoryBuiltinHarnessStore store, UUID threadId, ThreadCommandPayload payload) {
     return store.transaction(
         tx -> {
@@ -431,6 +584,19 @@ public final class ThreadProcessorTestSupport {
           tx.threads().update(thread.reserveCommandSequences(1, NOW));
           return idempotencyKey;
         });
+  }
+
+  private record TestTurnInputs(UUID actorId) implements TurnInputs {
+    @Override
+    public TurnIdentity.AgentSnapshot agent(UUID agentId, ExecutionSelection modelOverride) {
+      return new TurnIdentity.AgentSnapshot(
+          agentId, actorId, "test", "builtin", branchSettings(), "{}");
+    }
+
+    @Override
+    public TurnIdentity.Placement placement(UUID sessionId) {
+      return new TurnIdentity.Placement(ENV_ID.value(), "/");
+    }
   }
 
   /** 在一条已存在 Thread 上请求 THREAD Work（模拟 enqueue 侧）。 */
@@ -1041,117 +1207,110 @@ public final class ThreadProcessorTestSupport {
       ModelUsage usage,
       boolean continueModel,
       ThreadConstraints constraints) {
-    // 形状：turn1（有足够可移除历史，确保成功摘要有真实 gain）+ turn2（长 USER + 短 ASSISTANT）。
-    // planner 从尾部累计：turn2 的 ASSISTANT 远小于 keepRecentTokens，长 USER 处越过 -> cut 落在 turn2 USER（非切分
-    // FULL）。
+    // Two admitted INPUT identities carry the frozen facts; only historical assistant outcomes are
+    // structural seeds.
+    Baseline baseline = seedBaseline(store, constraints);
+    String firstText = "historical user " + "h".repeat(50_000);
+    AcceptedTestInput firstAccepted = submitTestInput(store, baseline.threadId(), firstText);
+    OpenTurnBaseline first =
+        materializeAcceptedInput(
+            store,
+            baseline,
+            firstAccepted,
+            firstText,
+            threadId -> resolvedInputTurnStart(threadId));
+    UUID firstTurnEnd =
+        store.transaction(
+            tx -> {
+              tx.sessions().lockForKeyShare(baseline.sessionId()).orElseThrow();
+              ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+              UUID assistantId = tx.nextId();
+              UUID endId = tx.nextId();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          assistantId,
+                          baseline.sessionId(),
+                          first.userEntryId(),
+                          new MessagePayload(
+                              new AgentMessage(
+                                  AgentMessageRole.ASSISTANT,
+                                  List.of(
+                                      new TextMessageContent(
+                                          "historical assistant " + "a".repeat(50_000)))),
+                              new AssistantMessageMetadata(GenerationStopReason.COMPLETE, usage()),
+                              null),
+                          NOW));
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          endId,
+                          baseline.sessionId(),
+                          assistantId,
+                          new TurnEndPayload(
+                              first.turnStartEntryId(),
+                              TurnEndOutcome.COMPLETED,
+                              false,
+                              null,
+                              null),
+                          NOW));
+              tx.threads()
+                  .update(
+                      thread.advanceHeadAndInputThroughSequence(
+                          endId, thread.inputThroughSequence(), NOW));
+              return endId;
+            });
+
+    String secondText = compactionUserText();
+    AcceptedTestInput secondAccepted = submitTestInput(store, baseline.threadId(), secondText);
+    OpenTurnBaseline second =
+        materializeAcceptedInput(
+            store,
+            baseline,
+            secondAccepted,
+            secondText,
+            threadId -> resolvedInputTurnStart(threadId));
     ProviderResponse response = successResponse(usage, cost(), "assistant reply");
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId(); // turn1 TURN_START
-          UUID userEntryId = tx.nextId(); // turn1 USER
-          UUID assistantEntryId = tx.nextId(); // turn1 ASSISTANT
-          UUID turnEndEntryId = tx.nextId(); // turn1 TURN_END
-          UUID secondTurnStartId = tx.nextId(); // turn2 TURN_START
-          UUID secondUserEntryId = tx.nextId(); // turn2 USER（长消息）
-          UUID secondAssistantEntryId = tx.nextId(); // turn2 ASSISTANT（携带 usage）
-          UUID secondTurnEndId = tx.nextId(); // turn2 TURN_END
-          UUID threadId = tx.nextId();
-          tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
-          tx.entries()
-              .insert(
-                  new Entry(rootEntryId, sessionId, null, new RootPayload(branchSettings()), NOW));
-          // turn1：可摘要历史显著大于测试摘要 wrapper，避免成功路径被 no-gain 保护拦截。
+          tx.sessions().lockForKeyShare(baseline.sessionId()).orElseThrow();
+          ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          UUID assistantId = tx.nextId();
+          UUID endId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
-                      turnStartEntryId,
-                      sessionId,
-                      rootEntryId,
-                      resolvedInputTurnStart(threadId),
-                      NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      userEntryId,
-                      sessionId,
-                      turnStartEntryId,
-                      userMessagePayload("historical user " + "h".repeat(50_000)),
-                      NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      assistantEntryId,
-                      sessionId,
-                      userEntryId,
-                      new MessagePayload(
-                          new AgentMessage(
-                              AgentMessageRole.ASSISTANT,
-                              List.of(
-                                  new TextMessageContent(
-                                      "historical assistant " + "a".repeat(50_000)))),
-                          new AssistantMessageMetadata(GenerationStopReason.COMPLETE, usage()),
-                          null),
-                      NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      turnEndEntryId,
-                      sessionId,
-                      assistantEntryId,
-                      new TurnEndPayload(
-                          turnStartEntryId, TurnEndOutcome.COMPLETED, false, null, null),
-                      NOW));
-          // turn2：长 USER + 短 ASSISTANT（usage 挂这里，作为阈值触发事实）。
-          tx.entries()
-              .insert(
-                  new Entry(
-                      secondTurnStartId,
-                      sessionId,
-                      turnEndEntryId,
-                      resolvedInputTurnStart(threadId),
-                      NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      secondUserEntryId,
-                      sessionId,
-                      secondTurnStartId,
-                      new MessagePayload(
-                          new AgentMessage(
-                              AgentMessageRole.USER,
-                              List.of(new TextMessageContent(compactionUserText()))),
-                          null,
-                          null),
-                      NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      secondAssistantEntryId,
-                      sessionId,
-                      secondUserEntryId,
+                      assistantId,
+                      baseline.sessionId(),
+                      second.userEntryId(),
                       new BuiltinHistoryPayloadMapper()
                           .assistantPayload(response, List.of(), null, null, null),
                       NOW));
           tx.entries()
               .insert(
                   new Entry(
-                      secondTurnEndId,
-                      sessionId,
-                      secondAssistantEntryId,
+                      endId,
+                      baseline.sessionId(),
+                      assistantId,
                       new TurnEndPayload(
-                          secondTurnStartId, TurnEndOutcome.COMPLETED, continueModel, null, null),
+                          second.turnStartEntryId(),
+                          TurnEndOutcome.COMPLETED,
+                          continueModel,
+                          null,
+                          null),
                       NOW));
-          tx.threads().insert(threadState(threadId, sessionId, secondTurnEndId, NOW, constraints));
+          tx.threads()
+              .update(
+                  thread.advanceHeadAndInputThroughSequence(
+                      endId, thread.inputThroughSequence(), NOW));
           return new ClosedTurnBaseline(
-              sessionId,
-              rootEntryId,
-              secondTurnStartId,
-              secondUserEntryId,
-              secondAssistantEntryId,
-              secondTurnEndId,
-              threadId);
+              baseline.sessionId(),
+              baseline.rootEntryId(),
+              second.turnStartEntryId(),
+              second.userEntryId(),
+              assistantId,
+              endId,
+              baseline.threadId());
         });
   }
 

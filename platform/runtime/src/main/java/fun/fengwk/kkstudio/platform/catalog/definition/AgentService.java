@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -224,6 +225,22 @@ public class AgentService {
     return resolveSnapshot(agentId, expectedOwnerUserId, expectedVersion, null);
   }
 
+  /** Resolves an active Agent's default snapshot for a caller-authorized owner, without locks. */
+  @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+  public AgentSnapshot resolveDefaultSnapshot(UUID agentId, UUID authorizedOwnerId) {
+    var state = access.find(agentId).orElseThrow(() -> DomainException.notFound(RESOURCE));
+    if (!authorizedOwnerId.equals(state.ownerUserId())
+        || state.archived()
+        || !state.ownerEnabled()) {
+      throw DomainException.notFound(RESOURCE);
+    }
+    Agent agent = repository.getById(authorizedOwnerId, agentId);
+    if (agent == null || agent.archived()) {
+      throw DomainException.notFound(RESOURCE);
+    }
+    return resolveSnapshot(agentId, authorizedOwnerId, agent.version(), null, false);
+  }
+
   /** Resolves the selected default or overridden model under the same trusted Agent owner. */
   @Transactional
   public AgentSnapshot resolveSnapshot(
@@ -231,6 +248,15 @@ public class AgentService {
       UUID expectedOwnerUserId,
       long expectedVersion,
       ExecutionSelection modelOverride) {
+    return resolveSnapshot(agentId, expectedOwnerUserId, expectedVersion, modelOverride, true);
+  }
+
+  private AgentSnapshot resolveSnapshot(
+      UUID agentId,
+      UUID expectedOwnerUserId,
+      long expectedVersion,
+      ExecutionSelection modelOverride,
+      boolean lockReferences) {
     Agent agent = repository.getById(expectedOwnerUserId, agentId);
     if (agent == null || agent.archived()) {
       throw DomainException.notFound(RESOURCE);
@@ -239,15 +265,27 @@ public class AgentService {
     if (modelOverride != null && !agent.driver().equals(modelOverride.driver())) {
       throw DomainException.validation(RESOURCE, "model override does not match Agent driver");
     }
-    if (!repository.shareSnapshotReferences(
-        expectedOwnerUserId, agentId, agent.defaultModelId(), agent.subagentIds())) {
+    boolean referencesActive =
+        lockReferences
+            ? repository.shareSnapshotReferences(
+                expectedOwnerUserId, agentId, agent.defaultModelId(), agent.subagentIds())
+            : repository.activeSnapshotReferences(
+                expectedOwnerUserId, agentId, agent.defaultModelId(), agent.subagentIds());
+    if (!referencesActive) {
       throw DomainException.conflict(
           "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
     }
     agent = repository.getById(expectedOwnerUserId, agentId);
     if (agent == null
         || agent.archived()
-        || access.find(agentId).filter(state -> state.ownerEnabled()).isEmpty()) {
+        || access
+            .find(agentId)
+            .filter(
+                state ->
+                    expectedOwnerUserId.equals(state.ownerUserId())
+                        && !state.archived()
+                        && state.ownerEnabled())
+            .isEmpty()) {
       throw DomainException.notFound(RESOURCE);
     }
     ensureVersion(agent, expectedVersion);

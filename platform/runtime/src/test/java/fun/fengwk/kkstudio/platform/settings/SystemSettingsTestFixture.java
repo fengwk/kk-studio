@@ -28,7 +28,6 @@ public final class SystemSettingsTestFixture {
           InvocationRetryBackoffStrategy.EXPONENTIAL,
           2_000L,
           60_000L,
-          null,
           20_000,
           2,
           10,

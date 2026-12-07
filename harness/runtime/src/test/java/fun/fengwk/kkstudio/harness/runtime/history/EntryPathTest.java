@@ -1617,6 +1617,52 @@ class EntryPathTest {
     assertFalse(path.openTurnStart().isPresent());
   }
 
+  @Test
+  void nativeCompactionTurnRequiresAuditAndCannotContinueOrUseSummary() {
+    Entry root = root(settings("root"));
+    Entry start = nativeCompactionStart(id(2L), id(1L));
+    Entry audit = nativeCompaction(id(3L), id(2L));
+    Entry end = turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, false, null, null);
+
+    assertEquals(end, new EntryPath(List.of(root, start, audit, end)).head());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new EntryPath(
+                List.of(
+                    root,
+                    start,
+                    turnEnd(id(4L), id(2L), id(2L), TurnEndOutcome.COMPLETED, false, null, null))));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new EntryPath(
+                List.of(
+                    root,
+                    start,
+                    audit,
+                    turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, true, null, null))));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new EntryPath(List.of(root, start, compactionResult(id(3L), id(2L)))));
+  }
+
+  private static Entry nativeCompactionStart(UUID id, UUID parentId) {
+    return new Entry(
+        id,
+        SESSION_ID,
+        parentId,
+        new TurnStartPayload(
+            TurnStartReason.COMPACTION,
+            settings("native"),
+            OWNER_THREAD_ID,
+            null,
+            null,
+            CompactionStart.nativeRequest(),
+            null),
+        time(id));
+  }
+
   private static Entry nativeCompaction(UUID id, UUID parentId) {
     return new Entry(
         id,

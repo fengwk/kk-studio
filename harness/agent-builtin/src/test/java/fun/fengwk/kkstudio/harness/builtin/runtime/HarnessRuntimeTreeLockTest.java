@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -75,8 +76,8 @@ import java.util.function.Function;
 
 /**
  * 验证控制面入口的锁边界：单实体 renameThread / setThreadYolo / decideToolApproval / getThreadSnapshot 只锁本
- * Thread（及本 Thread 的 Model/Tool），不取执行树锁；manualCompactionAvailability / compactThread 与
- * getThreadTree 等结构/跨 Thread 路径仍先取执行树根锁。另验证行锁失败时的事务回滚。
+ * Thread（及本 Thread 的 Model/Tool），不取执行树锁；手动压缩可用性/结构提交与 getThreadTree 等跨 Thread 路径先取树根锁。
+ * 压缩用例使用既有存储夹具和 fake resolver，只验证锁序与事务回滚，不证明生产摘要链。
  */
 class HarnessRuntimeTreeLockTest {
 
@@ -308,8 +309,7 @@ class HarnessRuntimeTreeLockTest {
   }
 
   @Test
-  void manualCompactionAvailabilityAcquiresTreeLockBeforeSessionAndThreadLocks() {
-    // 测试意图：验证 manualCompactionAvailability 严格先获取 tree lock，再获取 Session KEY SHARE 和 Thread 行锁。
+  void manualCompactionAvailabilityDoesNotAcquireWriteLocks() {
     Baseline baseline = seedBaseline(store);
     UUID childId =
         createChildThread(
@@ -324,14 +324,9 @@ class HarnessRuntimeTreeLockTest {
         HarnessRuntimeTestSupport.runtime(recordingStore(store, locks), clock);
 
     ManualCompactionAvailability availability =
-        recordingRuntime.manualCompactionAvailability(childId);
+        recordingRuntime.manualCompactionAvailability(manualCommand(store, childId));
     assertFalse(availability.available());
-    assertEquals(
-        List.of(
-            "threads.lockTree:" + baseline.threadId(),
-            "sessions.lockForKeyShare:" + baseline.sessionId(),
-            "threads.lock:" + childId),
-        locks);
+    assertTrue(locks.isEmpty());
   }
 
   @Test
@@ -350,7 +345,7 @@ class HarnessRuntimeTreeLockTest {
             fixture.compactionConfigProvider);
 
     CompactThreadResult result =
-        recordingRuntime.compactThread(new CompactThreadCommand(baseline.threadId(), 0L));
+        recordingRuntime.compactThread(manualCommand(fixture.store, baseline.threadId()));
     assertNotNull(result);
     assertNotNull(result.childThreadId());
     assertTrue(
@@ -405,7 +400,7 @@ class HarnessRuntimeTreeLockTest {
 
     assertThrows(
         IllegalStateException.class,
-        () -> sabotagedRuntime.compactThread(new CompactThreadCommand(baseline.threadId(), 0L)));
+        () -> sabotagedRuntime.compactThread(manualCommand(fixture.store, baseline.threadId())));
 
     ThreadState stored =
         fixture.store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
@@ -477,6 +472,22 @@ class HarnessRuntimeTreeLockTest {
           return null;
         });
     return childId;
+  }
+
+  private static CompactThreadCommand.Idle manualCommand(
+      InMemoryBuiltinHarnessStore store, UUID threadId) {
+    ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
+    var settings =
+        store.transaction(tx -> tx.entries().loadPath(thread.headEntryId()).baseSettings());
+    UUID actorId = UUID.randomUUID();
+    return new CompactThreadCommand.Idle(
+        threadId,
+        actorId,
+        thread.headEntryId(),
+        new TurnIdentity.AgentSnapshot(
+            UUID.randomUUID(), actorId, "test", "builtin", settings, "{}"),
+        new TurnIdentity.Placement(UUID.randomUUID(), "/"),
+        "test-trusted-runtime-command");
   }
 
   private static HarnessStore recordingStore(

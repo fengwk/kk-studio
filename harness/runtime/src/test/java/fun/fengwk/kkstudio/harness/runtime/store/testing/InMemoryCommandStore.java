@@ -99,6 +99,21 @@ final class InMemoryCommandStore implements CommandStore {
   }
 
   @Override
+  public List<ThreadCommand> loadAppliedNotificationsAfter(UUID threadId, long afterSequence) {
+    tx.checkOpen();
+    Objects.requireNonNull(threadId, "threadId");
+    return state.commands.values().stream()
+        .filter(
+            command ->
+                command.threadId().equals(threadId)
+                    && command.sequence() > afterSequence
+                    && command.state() == ThreadCommandState.APPLIED
+                    && command.type().isNotification())
+        .sorted(Comparator.comparingLong(ThreadCommand::sequence))
+        .toList();
+  }
+
+  @Override
   public boolean hasAppliedNotificationAfter(UUID threadId, long afterSequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");

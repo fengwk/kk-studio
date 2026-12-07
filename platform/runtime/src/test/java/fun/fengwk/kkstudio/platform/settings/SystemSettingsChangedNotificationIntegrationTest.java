@@ -140,7 +140,6 @@ class SystemSettingsChangedNotificationIntegrationTest extends PostgresSpringTes
             ai.retryBackoffStrategy(),
             ai.retryBaseDelayMillis(),
             ai.retryMaxDelayMillis(),
-            ai.compactionModel(),
             ai.compactionKeepRecentTokens(),
             ai.subagentMaxDepth(),
             ai.subagentMaxConcurrency(),

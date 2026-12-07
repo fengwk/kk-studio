@@ -55,7 +55,11 @@ class PostgresqlAssistantErrorSettlementTest {
   @Test
   void largeUpstreamErrorBodySettlesFailureAtomically() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    StoreTestSupport.TurnBaseline baseline = StoreTestSupport.seedTurnBaseline(store);
+    PostgresqlThreadProcessorTestSupport.AdmittedRoot baseline =
+        PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(
+            store,
+            builtinRegistry(store, (threadId, rootSessionId, path, preparation) -> null),
+            "assistant error fixture");
     Instant now = Instant.now().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS);
     WorkTarget target = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
     String message =

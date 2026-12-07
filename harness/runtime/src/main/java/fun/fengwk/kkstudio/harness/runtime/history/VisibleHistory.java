@@ -4,6 +4,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -88,6 +89,9 @@ public final class VisibleHistory {
     TurnStartPayload start = (TurnStartPayload) path.openTurnStart().orElseThrow().payload();
     if (start.reason() != TurnStartReason.COMPACTION) {
       return Optional.of(path);
+    }
+    if (start.compaction().mode() != CompactionMode.SUMMARY) {
+      return Optional.empty();
     }
     List<Entry> entries = path.entries();
     for (int i = 1; i < entries.size(); i++) {
@@ -213,8 +217,10 @@ public final class VisibleHistory {
           start.maxOutputTokens(),
           start.compaction() == null
               ? null
-              : CompactionStart.pending(
-                  start.compaction().trigger(), start.compaction().cutEntryId()),
+              : start.compaction().mode() == CompactionMode.NATIVE
+                  ? CompactionStart.nativeRequest()
+                  : CompactionStart.pending(
+                      start.compaction().trigger(), start.compaction().cutEntryId()),
           publicExecutedSelection(start),
           null);
       case MessagePayload message -> sharedMessage(message);

@@ -6,7 +6,6 @@ import type {
   HarnessModelRequestDebugRequestDTO,
   HarnessProviderRequestPreviewDTO,
   HarnessTurnReceiptDTO,
-  HarnessThreadCompactDTO,
   HarnessThreadCompactResultDTO,
   HarnessThreadDTO,
   HarnessThreadSnapshotDTO,
@@ -22,6 +21,10 @@ import type {
   HarnessModelOverrideDTO,
   HarnessUserMessageContentDTO,
 } from '@/shared/api/generated/contracts'
+
+export type HarnessThreadCompactRequest =
+  | { expectedHeadEntryId: string; turnId?: never }
+  | { turnId: string; expectedHeadEntryId?: never }
 
 export type HarnessThreadTurnRequest =
   | {
@@ -93,7 +96,7 @@ export const harnessService = {
 
   compactThread: (
     threadId: string,
-    data: HarnessThreadCompactDTO,
+    data: HarnessThreadCompactRequest,
   ): Promise<HarnessThreadCompactResultDTO> =>
     request('POST /api/harness/threads/{threadId}/compact', {
       path: { threadId },

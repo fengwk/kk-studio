@@ -12,7 +12,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
-import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -109,9 +108,9 @@ public class HarnessThreadController {
   }
 
   /**
-   * 直接调用 HarnessRuntime 执行受 expectedVersion 守护的手动压缩；返回 202 Accepted。
+   * 独立准入手动压缩：空闲请求按 head CAS，活跃请求绑定明确 turnId；返回 202 Accepted。
    *
-   * <p>压缩会产生 Turn / model invocation / 后续 work；通用入口校验认证与请求格式。
+   * <p>压缩会产生 Turn / model invocation / 后续 work；身份与执行授权只从认证和当前服务端状态解析。
    */
   @PostMapping("/{threadId}/compact")
   @ResponseStatus(HttpStatus.ACCEPTED)
@@ -119,9 +118,8 @@ public class HarnessThreadController {
       @PathVariable UUID threadId,
       @RequestBody HarnessThreadCompactDTO request,
       StudioPrincipal principal) {
-    CompactThreadCommand command =
-        HarnessRuntimeRequestMapper.toCompactThreadCommand(threadId.toString(), request);
-    return threadService.compact(principal, command);
+    var target = HarnessRuntimeRequestMapper.toManualCompactionTarget(threadId.toString(), request);
+    return threadService.compact(principal, target);
   }
 
   /**

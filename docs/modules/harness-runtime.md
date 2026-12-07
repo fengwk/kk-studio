@@ -94,6 +94,8 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 
 - `THREAD`：供内部调用方续写既有 Thread。精确的有序重放先于 preflight 准入；单条纯 `USER_MESSAGE` 不带游标并按锁内邮箱尾部入队，其它批次必须携带 `expectedHeadEntryId` 与 `expectedNextCommandSequence` 并精确匹配（不匹配为 `STALE_COMMAND_CURSOR`）。
 
+处理器只用候选 `TURN_START` 的冻结身份选择 Driver，不从历史设置推断执行身份。无身份的候选以 `TURN_IDENTITY_REQUIRED` 持久失败，不调用 Driver 或安装执行 Work；用于公开投影及 Fork 的无身份历史仍可读取。
+
 内核提供 `createIdleBranch` 从已结算的回合切点派生同 Session 的分支，以及 `createIdleFork` 将切点的可见有效上下文复制到独立 Session。两个入口都不提交命令，也不移动源 Thread 的 head；新 Session 的 Fork 总是以关闭 YOLO 开始。复制通过 `VisibleHistory.sharedPayload` 排除私有 SYSTEM、原始注入和执行身份，并为目标重建历史坐标。平台在建立正式附件的目标引用边之前检查源 Session 持有边；Temp 不建立引用边。
 
 内部命令类型包括人工输入 `USER_MESSAGE`、可信调用方输入 `CUSTOM_MESSAGE`（task、自动业务、运行时注入的 `SystemReminder`）、系统通知 `NOTIFICATION` 与设置命令 `SET_EXECUTION`；Environment 不再是命令或 `BranchSettings` 字段，而由回合放置携带。`TurnPlanBuilder` 只把生效 Agent/Execution 设置冻结进 `TURN_START.settings`，不向模型注入配置提醒。Builtin 按分支的模型选择名称与 variant 校验解析结果；Provider 请求继续使用冻结的 owner-scoped 模型与 Provider 标识路由，不以显示名称查找。约束如下：
@@ -286,7 +288,7 @@ Driver 的 Work 处理器在事务外认领并执行，可复用 [`ClaimedExecut
 子 TURN_START(COMPACTION_BRANCH_INPUT) -> Driver generation -> ASSISTANT MESSAGE(summaryText) -> TURN_END
 ```
 
-平台按当前请求实际发送的 system 与历史估算输入 token，`输入 + reserve` 超过 `min(会话模型上下文窗口, 压缩模型上下文窗口)` 时可先压缩同一历史；provider 报告上下文溢出时也可触发压缩。最近一次完整压缩之后，若当前请求前还没有成功完成的 `INPUT` 或 `CONTINUATION` 回合，不论上次压缩由什么触发，再次超过预算或溢出时都保留真实失败，不启动新的自动压缩。显式 `compactThread` 请求和内置 `compact` 工具不受这个重试窗口限制；它们与自动压缩共用同一预算和切点规则。
+平台按当前请求实际发送的 system 与历史估算输入 token，`输入 + reserve` 超过冻结执行身份所选模型的上下文窗口时可先压缩同一历史；provider 报告上下文溢出时也可触发压缩。最近一次完整压缩之后，若当前请求前还没有成功完成的 `INPUT` 或 `CONTINUATION` 回合，不论上次压缩由什么触发，再次超过预算或溢出时都保留真实失败，不启动新的自动压缩。显式 `compactThread` 请求和内置 `compact` 工具不受这个重试窗口限制；它们与自动压缩共用同一预算和切点规则。
 
 压缩在同一 Session 的 `COMPACTION` branch Thread 中执行。该分支继承 owner 的系统基线与约束，使用专用摘要指令；完成后将摘要结果结算到 owner Thread。[`CompactionStart`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/compaction/CompactionStart.java) 冻结触发原因、执行模型、输出预算、切点与子身份，后来排队的输入不会污染它。
 
@@ -298,7 +300,7 @@ effectiveReserve = min(16384, maxOutputTokens)
 summaryBudget    = floor(0.8 * effectiveReserve)
 ```
 
-压缩执行模型来自 `aiRuntime.compactionModel`：可配置带 variant 的具体 MODEL，或不带 variant 的 MODEL_GROUP；未配置、无法解析、模型已删除或不可用时回退到会话当前模型与 variant。有效配置的执行失败只按普通模型调用重试并最终失败，不切换模型。压缩模型支持消息级 effort 时，分支请求在摘要指令之后声明 `low`；Anthropic 压缩分支的首个请求可以[尝试复用主 Thread 的前缀缓存](harness-agent-builtin.md)，但不保证命中，也不能阻止 Provider 写入。OpenAI 没有只读缓存模式：GPT-5.6+ 的 explicit breakpoint 模式在未命中时同样写入，而开启 explicit 模式却不放断点会关闭缓存；因此分支与其它请求使用同一请求级缓存档位，原生 TTL 用量优先于可靠的已生效档位 TTL。
+压缩执行模型来自压缩回合的冻结执行身份，不单独配置或回退到其他模型；模型配置失效时按普通模型调用规则拒绝。压缩模型支持消息级 effort 时，分支请求在摘要指令之后声明 `low`；Anthropic 压缩分支的首个请求可以[尝试复用主 Thread 的前缀缓存](harness-agent-builtin.md)，但不保证命中，也不能阻止 Provider 写入。OpenAI 没有只读缓存模式：GPT-5.6+ 的 explicit breakpoint 模式在未命中时同样写入，而开启 explicit 模式却不放断点会关闭缓存；因此分支与其它请求使用同一请求级缓存档位，原生 TTL 用量优先于可靠的已生效档位 TTL。
 
 [`CompactionPlanner`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/compaction/CompactionPlanner.java) 只在完整 turn 边界选切点：从最近一次完成压缩的切点起累计历史，取第一个越过 `effectiveKeep` 的完整 turn 之前，且切点不早于最近一次完成压缩回合的结束边界（保证派生压缩子分支完整包含前次压缩摘要），始终保留最新模型调用 turn 及其工具结果，不切入 turn、工具回合或压缩回合内部。摘要文本逐字保存为单一 `COMPACTION` 结果；截断、过滤、工具调用、空结果或超出输出预算均视为失败，按普通模型调用重试策略处理。
 

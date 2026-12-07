@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionChildSpawn;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverWorkRequest;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -76,7 +75,14 @@ final class TurnCommitter {
       contextWindow = compaction.contextWindow();
       maxOutputTokens = compaction.maxOutputTokens();
       compactionStart =
-          CompactionChildSpawn.start(tx, thread, compaction, plan.preparation(), driverRegistry);
+          CompactionChildSpawn.start(
+              tx,
+              thread,
+              compaction,
+              plan.preparation(),
+              driverRegistry,
+              ((TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload())
+                  .identity());
     }
     List<Entry> candidateEntries = plan.candidateEntries();
     if (accepted != null && accepted.systemChange() != null) {
@@ -120,48 +126,16 @@ final class TurnCommitter {
   /** Install Driver-private state, then request only Work types registered by that Driver. */
   private void installAccepted(
       HarnessStore.Transaction tx, TurnPlan plan, TurnResolution.Accepted accepted) {
-    AgentDriver driver = driverRegistry.of(plan.candidatePath().baseSettings());
-    List<DriverWorkRequest> requests =
-        List.copyOf(
-            Objects.requireNonNull(
-                accepted.install(
-                    DriverCommits.of(tx, driver.id(), plan.threadId()),
-                    plan.threadId(),
-                    plan.turnStartEntryId(),
-                    plan.candidateHeadEntryId()),
-                "Accepted.install result"));
-    List<WorkTargetType> declaredWorkTypes =
-        List.copyOf(Objects.requireNonNull(driver.workTypes(), "driver.workTypes"));
-    for (DriverWorkRequest request : requests) {
-      WorkTargetType requestedType = request.target().type();
-      if (requestedType.equals(WorkTargetType.THREAD)
-          || requestedType.equals(WorkTargetType.TOOL)) {
-        throw new IllegalStateException(
-            "driver " + driver.id() + " requested kernel work type " + requestedType);
-      }
-      WorkTargetType declaredType = null;
-      for (WorkTargetType workType : declaredWorkTypes) {
-        if (workType.equals(request.target().type())) {
-          declaredType = workType;
-          break;
-        }
-      }
-      if (declaredType == null
-          || declaredType.rank() != request.target().type().rank()
-          || declaredType.environmentAffinity() != request.target().type().environmentAffinity()) {
-        throw new IllegalStateException(
-            "driver " + driver.id() + " requested undeclared work type " + request.target().type());
-      }
-      if (request.requiredEnvironmentId() != null && !declaredType.environmentAffinity()) {
-        throw new IllegalStateException(
-            "driver " + driver.id() + " requested environment affinity for " + declaredType);
-      }
-      if (request.requiredEnvironmentId() == null) {
-        tx.work().request(request.target());
-      } else {
-        tx.work().request(request.target(), request.requiredEnvironmentId());
-      }
-    }
+    TurnStartPayload start =
+        (TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload();
+    AgentDriver driver = driverRegistry.of(Objects.requireNonNull(start.identity(), "identity"));
+    DriverCommits.installAccepted(
+        tx,
+        driver,
+        plan.threadId(),
+        plan.turnStartEntryId(),
+        plan.candidateHeadEntryId(),
+        accepted);
   }
 
   /** 把每条已消费 Command 的物化坐标写回 command 行。 */

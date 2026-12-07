@@ -68,17 +68,26 @@ public class ChatSpaceAccess {
   }
 
   private boolean canUse(UUID actor, Asset asset, @Nullable UUID space) {
+    return readQualification(actor, asset, space).isPresent();
+  }
+
+  /** Advisory counterpart to lockUse, evaluated within the caller's read snapshot. */
+  Optional<Qualification> readQualification(UUID actor, Asset asset, @Nullable UUID space) {
     if (!enabled(actor) || (space != null && relations.membership(space, actor).isEmpty())) {
-      return false;
+      return Optional.empty();
     }
     return find(asset)
         .filter(state -> !state.archived() && state.ownerEnabled())
-        .map(
-            state ->
-                actor.equals(state.ownerUserId())
-                    || (space != null
-                        && relations.shared(space, asset.kind(), asset.id(), state.ownerUserId())))
-        .orElse(false);
+        .flatMap(
+            state -> {
+              UUID owner = state.ownerUserId();
+              if (actor.equals(owner)) {
+                return Optional.of(new Qualification(asset, owner, Source.OWNED));
+              }
+              return space != null && relations.shared(space, asset.kind(), asset.id(), owner)
+                  ? Optional.of(new Qualification(asset, owner, Source.SHARED))
+                  : Optional.empty();
+            });
   }
 
   /**

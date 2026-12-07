@@ -421,6 +421,7 @@ async function resetControllerTestEnvironment() {
   )
   vi.mocked(harnessService.compactThread).mockResolvedValue({
     thread: threadFixture({ version: '1' }),
+    turnId: 'manual-compact-turn',
     turnStartEntryId: 't1',
     childThreadId: null,
   })
@@ -1705,7 +1706,7 @@ describe('useAgentThreadController', () => {
     expect(messagePlan.turnRequest).not.toHaveProperty('expectedNextCommandSequence')
   })
 
-  it('runs manual compaction with authoritative expectedVersion, blocks non-root and concurrent re-entry, and surfaces localized 409 conflict', async () => {
+  it('runs manual compaction with the bound Thread head, blocks non-root and concurrent re-entry, and surfaces localized 409 conflict', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
       snapshotOf(threadFixture({ version: '7' })),
     )
@@ -1725,7 +1726,7 @@ describe('useAgentThreadController', () => {
     })
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
-    // pending 防重入：并发两次调用只发出一次 POST /compact 且携带权威 version '7'。
+    // pending 防重入：并发两次调用只发出一次 POST /compact 且携带绑定 Thread 的 head。
     let p1!: Promise<void>
     let p2!: Promise<void>
     act(() => {
@@ -1735,12 +1736,13 @@ describe('useAgentThreadController', () => {
     expect(result.current.compactPending).toBe(true)
     await waitFor(() => expect(harnessService.compactThread).toHaveBeenCalledTimes(1))
     expect(harnessService.compactThread).toHaveBeenCalledWith(THREAD_ID, {
-      expectedVersion: '7',
+      expectedHeadEntryId: 'h1',
     })
 
     await act(async () => {
       resolveCompact({
         thread: threadFixture({ version: '8' }),
+        turnId: 'turn-id-8',
         turnStartEntryId: 'turn-8',
         childThreadId: null,
       })
@@ -2450,6 +2452,7 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       resolveCompactEpoch0({
         thread: threadFixture({ threadId: THREAD_ID, version: '1' }),
+        turnId: 'manual-compact-turn',
         turnStartEntryId: 't1',
         childThreadId: null,
       })

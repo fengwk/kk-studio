@@ -70,7 +70,7 @@ class PostgresqlThreadProcessorReplayTest {
   @Test
   void orderedAssistantBlocksRoundTripUnchangedThroughPostgresql() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    StoreTestSupport.TurnBaseline baseline = StoreTestSupport.seedTurnBaseline(store);
+    PostgresqlThreadProcessorTestSupport.AdmittedRoot baseline = seedAdmittedRoot(store);
     ProviderReplayAffinity affinity =
         new ProviderReplayAffinity(ProviderType.ANTHROPIC, "test-provider", "test-model");
     ThinkingMessageContent thinking =
@@ -135,6 +135,13 @@ class PostgresqlThreadProcessorReplayTest {
         List.of(thinking, redacted, text, toolCall, opaque), reloaded.message().contents());
   }
 
+  private PostgresqlThreadProcessorTestSupport.AdmittedRoot seedAdmittedRoot(HarnessStore store) {
+    return PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(
+        store,
+        builtinRegistry(store, (threadId, rootSessionId, path, preparation) -> null),
+        "replay fixture turn");
+  }
+
   private static ProviderBlockData blockData(
       ProviderReplayAffinity affinity,
       String owner,
@@ -161,7 +168,7 @@ class PostgresqlThreadProcessorReplayTest {
     // 真实 PostgreSQL Store 的父子删除约束要求 pending 响应生成的子行先于 Model 删除。
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     ModelRequestSpec request = succeededRequest();
-    var baseline = StoreTestSupport.seedTurnBaseline(store, request.toolBindings());
+    var baseline = seedAdmittedRoot(store);
     UUID modelId =
         store.transaction(
             tx -> {
@@ -247,8 +254,7 @@ class PostgresqlThreadProcessorReplayTest {
   @Test
   void toolSiblingBatchAdvancesAndWakesContinuation() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    StoreTestSupport.TurnBaseline baseline =
-        StoreTestSupport.seedTurnBaseline(store, succeededRequest().toolBindings());
+    PostgresqlThreadProcessorTestSupport.AdmittedRoot baseline = seedAdmittedRoot(store);
     Instant now = Instant.now().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS);
     WorkTarget target = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
     UUID userId =

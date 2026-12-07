@@ -1,0 +1,199 @@
+package fun.fengwk.kkstudio.platform.harness.store;
+
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/** PostgreSQL processor fixtures backed by the same explicit turn admission as production input. */
+final class PostgresqlThreadProcessorTestSupport {
+
+  private static final UUID AGENT_ID = new UUID(0x746872656164L, 1);
+
+  record AdmittedRoot(
+      UUID sessionId,
+      UUID rootEntryId,
+      UUID threadId,
+      UUID turnStartEntryId,
+      UUID userEntryId,
+      TurnIdentity identity) {}
+
+  private PostgresqlThreadProcessorTestSupport() {}
+
+  /** Creates an admitted turn, then leaves its durable start as a consumed historical fixture. */
+  static AdmittedRoot seedAdmittedRoot(
+      HarnessStore store, DriverRegistry registry, String admittedMessage) {
+    HarnessRuntime runtime =
+        new HarnessRuntime(store, registry, () -> new CompactionConfig(20_000));
+    return seedAdmittedRoot(store, runtime, admittedMessage);
+  }
+
+  static AdmittedRoot seedAdmittedRoot(
+      HarnessStore store, HarnessRuntime runtime, String admittedMessage) {
+    var baseline = seedThreadBaseline(store);
+    TurnIdentity identity =
+        submitTurn(store, runtime, baseline.threadId(), baseline.rootEntryId(), admittedMessage);
+    record TurnAndUser(UUID turnStartId, UUID userEntryId) {}
+    TurnAndUser turn =
+        store.transaction(
+            tx -> {
+              var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+              ThreadCommand accepted = tx.commands().listQueued(baseline.threadId()).getFirst();
+              UserMessageCommandPayload user = (UserMessageCommandPayload) accepted.payload();
+              Instant createdAt = tx.now();
+              UUID turnStartId = tx.nextId();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          turnStartId,
+                          baseline.sessionId(),
+                          baseline.rootEntryId(),
+                          resolvedTurnStart(baseline.threadId(), identity),
+                          createdAt));
+              UUID userEntryId = tx.nextId();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          userEntryId,
+                          baseline.sessionId(),
+                          turnStartId,
+                          new MessagePayload(user.message(), null, null),
+                          createdAt));
+              ThreadCommand command = tx.commands().loadQueued(baseline.threadId()).getFirst();
+              tx.commands().update(List.of(command.markApplied(turnStartId)));
+              tx.threads()
+                  .update(
+                      thread.advanceHeadAndInputThroughSequence(
+                          userEntryId, command.sequence(), createdAt));
+              tx.work().delete(new WorkTarget(WorkTargetType.THREAD, baseline.threadId()));
+              return new TurnAndUser(turnStartId, userEntryId);
+            });
+    UUID turnStartEntryId = turn.turnStartId();
+    return new AdmittedRoot(
+        baseline.sessionId(),
+        baseline.rootEntryId(),
+        baseline.threadId(),
+        turnStartEntryId,
+        turn.userEntryId(),
+        identity);
+  }
+
+  /** Closes the admitted fixture turn while retaining its durable identity in history. */
+  static void closeAdmittedRoot(HarnessStore store, AdmittedRoot admitted) {
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(admitted.threadId()).orElseThrow();
+          Instant now = tx.now();
+          UUID assistantId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      assistantId,
+                      admitted.sessionId(),
+                      thread.headEntryId(),
+                      StoreTestSupport.assistantPayload(),
+                      now));
+          UUID endId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      endId,
+                      admitted.sessionId(),
+                      assistantId,
+                      new TurnEndPayload(
+                          admitted.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
+                      now));
+          tx.threads().update(thread.advanceHead(endId, now));
+          return null;
+        });
+  }
+
+  static ThreadCommand withPayload(ThreadCommand command, ThreadCommandPayload payload) {
+    return new ThreadCommand(
+        command.threadId(),
+        command.sequence(),
+        payload,
+        command.idempotencyKey(),
+        command.requestHash(),
+        command.appliedEntryId(),
+        command.stopRequestId(),
+        command.cancelledAt(),
+        command.createdAt(),
+        command.submittedBy());
+  }
+
+  static TurnStartPayload resolvedTurnStart(UUID ownerThreadId, TurnIdentity identity) {
+    TurnStartPayload start =
+        (TurnStartPayload) StoreTestSupport.resolvedTurnStartPayload(ownerThreadId);
+    return new TurnStartPayload(
+        start.reason(),
+        start.settings(),
+        start.ownerThreadId(),
+        start.contextWindow(),
+        start.maxOutputTokens(),
+        start.compaction(),
+        start.executedSelection(),
+        start.capabilities(),
+        identity);
+  }
+
+  /** Accepts a new turn on an idle execution root and returns its production-frozen identity. */
+  static TurnIdentity submitTurn(
+      HarnessStore store,
+      HarnessRuntime runtime,
+      UUID threadId,
+      UUID expectedHeadEntryId,
+      String text) {
+    UUID actorId = UUID.randomUUID();
+    new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
+        .update(
+            "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+            actorId,
+            actorId.toString().substring(0, 32));
+    TurnIdentity.AgentSnapshot agent =
+        new TurnIdentity.AgentSnapshot(AGENT_ID, actorId, "1", "builtin", branchSettings(), "{}");
+    TurnReceipt receipt =
+        runtime.submitTurn(
+            new TurnCommand.Start(
+                threadId,
+                actorId,
+                UUID.randomUUID(),
+                expectedHeadEntryId,
+                agent.agentId(),
+                null,
+                AgentMessage.user(text),
+                agent,
+                new TurnIdentity.Placement(new UUID(0x746872656164L, 2), "/test"),
+                "processor-test-fixture"),
+            AcceptancePreflight.IDENTITY);
+    ThreadCommand accepted =
+        store.transaction(
+            tx -> tx.commands().find(threadId, receipt.commandSequence()).orElseThrow());
+    return ((UserMessageCommandPayload) accepted.payload()).identity();
+  }
+}

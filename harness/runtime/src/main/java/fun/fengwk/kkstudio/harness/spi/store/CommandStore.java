@@ -28,6 +28,9 @@ public interface CommandStore {
   /** 从一致读快照列出 QUEUED Command，不取得或登记写锁。 */
   List<ThreadCommand> listQueued(UUID threadId);
 
+  /** 读取 sequence 大于给定值的 APPLIED NOTIFICATION Command，按 sequence 升序。 */
+  List<ThreadCommand> loadAppliedNotificationsAfter(UUID threadId, long afterSequence);
+
   /** 判断是否存在 sequence 大于给定值的 APPLIED NOTIFICATION Command。 */
   boolean hasAppliedNotificationAfter(UUID threadId, long afterSequence);
 

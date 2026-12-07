@@ -46,8 +46,6 @@ class SystemSettingsTest {
         InvocationRetryBackoffStrategy.EXPONENTIAL, defaults.aiRuntime().retryBackoffStrategy());
     assertEquals(2_000L, defaults.aiRuntime().retryBaseDelayMillis());
     assertEquals(60_000L, defaults.aiRuntime().retryMaxDelayMillis());
-    // 压缩模型默认未配置（运行时用对话当前模型）。
-    assertEquals(null, defaults.aiRuntime().compactionModel());
     assertEquals(20_000, defaults.aiRuntime().compactionKeepRecentTokens());
     assertEquals(2, defaults.aiRuntime().subagentMaxDepth());
     assertEquals(10, defaults.aiRuntime().subagentMaxConcurrency());
@@ -140,7 +138,6 @@ class SystemSettingsTest {
                 base.retryBackoffStrategy(),
                 60_000L,
                 2_000L,
-                base.compactionModel(),
                 base.compactionKeepRecentTokens(),
                 base.subagentMaxDepth(),
                 base.subagentMaxConcurrency(),
@@ -160,7 +157,6 @@ class SystemSettingsTest {
                 base.retryBackoffStrategy(),
                 base.retryBaseDelayMillis(),
                 base.retryMaxDelayMillis(),
-                base.compactionModel(),
                 base.compactionKeepRecentTokens(),
                 0,
                 base.subagentMaxConcurrency(),
@@ -175,7 +171,6 @@ class SystemSettingsTest {
                 base.retryBackoffStrategy(),
                 base.retryBaseDelayMillis(),
                 base.retryMaxDelayMillis(),
-                base.compactionModel(),
                 base.compactionKeepRecentTokens(),
                 base.subagentMaxDepth(),
                 base.subagentMaxConcurrency(),
@@ -190,7 +185,6 @@ class SystemSettingsTest {
                 base.retryBackoffStrategy(),
                 base.retryBaseDelayMillis(),
                 base.retryMaxDelayMillis(),
-                base.compactionModel(),
                 base.compactionKeepRecentTokens(),
                 base.subagentMaxDepth(),
                 base.subagentMaxConcurrency(),
@@ -217,7 +211,6 @@ class SystemSettingsTest {
                 base.retryBackoffStrategy(),
                 base.retryBaseDelayMillis(),
                 base.retryMaxDelayMillis(),
-                base.compactionModel(),
                 base.compactionKeepRecentTokens(),
                 base.subagentMaxDepth(),
                 base.subagentMaxConcurrency(),
@@ -235,7 +228,6 @@ class SystemSettingsTest {
                   base.retryBackoffStrategy(),
                   base.retryBaseDelayMillis(),
                   base.retryMaxDelayMillis(),
-                  base.compactionModel(),
                   base.compactionKeepRecentTokens(),
                   base.subagentMaxDepth(),
                   base.subagentMaxConcurrency(),

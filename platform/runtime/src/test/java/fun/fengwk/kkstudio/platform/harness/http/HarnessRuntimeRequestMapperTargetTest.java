@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.idText;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -11,20 +13,37 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO;
 class HarnessRuntimeRequestMapperTargetTest {
 
   @Test
-  void mapperRejectsNonCanonicalIdentityAndNegativeVersion() {
-    // 真实 DTO 映射拒绝大写 UUID 与负版本游标。
-    HarnessThreadCompactDTO uppercase = new HarnessThreadCompactDTO();
-    uppercase.setExpectedVersion(1L);
+  void mapperAcceptsExactlyOneCanonicalIdleOrActiveTarget() {
+    var idle =
+        HarnessRuntimeRequestMapper.toManualCompactionTarget(
+            idText(1), new HarnessThreadCompactDTO(idText(2), null));
+    assertEquals(idText(1), idle.threadId().toString());
+    assertEquals(idText(2), idle.expectedHeadEntryId().toString());
+    assertNull(idle.turnId());
+
+    var active =
+        HarnessRuntimeRequestMapper.toManualCompactionTarget(
+            idText(1), new HarnessThreadCompactDTO(null, idText(3)));
+    assertEquals(idText(3), active.turnId().toString());
+    assertNull(active.expectedHeadEntryId());
+  }
+
+  @Test
+  void mapperRejectsMissingBothOrMalformedTarget() {
     assertThrows(
         DomainException.class,
         () ->
-            HarnessRuntimeRequestMapper.toCompactThreadCommand(
-                "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA", uppercase));
-
-    HarnessThreadCompactDTO negative = new HarnessThreadCompactDTO();
-    negative.setExpectedVersion(-1L);
+            HarnessRuntimeRequestMapper.toManualCompactionTarget(
+                idText(1), new HarnessThreadCompactDTO(null, null)));
     assertThrows(
         DomainException.class,
-        () -> HarnessRuntimeRequestMapper.toCompactThreadCommand(idText(1), negative));
+        () ->
+            HarnessRuntimeRequestMapper.toManualCompactionTarget(
+                idText(1), new HarnessThreadCompactDTO(idText(2), idText(3))));
+    assertThrows(
+        DomainException.class,
+        () ->
+            HarnessRuntimeRequestMapper.toManualCompactionTarget(
+                idText(1), new HarnessThreadCompactDTO("not-a-uuid", null)));
   }
 }

@@ -48,7 +48,6 @@ public final class ThreadCommandPayloadJsonCodec {
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private static final Set<String> USER_MESSAGE_FIELDS = orderedSet("message");
-  private static final Set<String> CUSTOM_MESSAGE_FIELDS = orderedSet("message");
   private static final Set<String> SET_EXECUTION_FIELDS = orderedSet("execution");
   private static final Set<String> NOTIFICATION_FIELDS =
       orderedSet("notificationId", "kind", "sourceThreadId", "message");
@@ -153,9 +152,14 @@ public final class ThreadCommandPayloadJsonCodec {
       }
         // CUSTOM_MESSAGE 永远使用 durable message 形态：request hash 同样基于 durable 形态，
         // attachment / media 内容在 durable codec 中确定性拒绝。
-      case CustomMessageCommandPayload value -> NODES
-          .objectNode()
-          .set("message", MESSAGE_CODEC.encodeNode(value.message()));
+      case CustomMessageCommandPayload value -> {
+        ObjectNode node = NODES.objectNode();
+        node.set("message", MESSAGE_CODEC.encodeNode(value.message()));
+        if (value.identity() != null) {
+          node.set("identity", MAPPER.valueToTree(value.identity()));
+        }
+        yield node;
+      }
       case SetExecutionCommandPayload value -> NODES
           .objectNode()
           .set("execution", ExecutionSelectionJsonCodec.encode(value.execution()));
@@ -191,8 +195,10 @@ public final class ThreadCommandPayloadJsonCodec {
 
   private static CustomMessageCommandPayload decodeCustomMessage(JsonNode value) {
     ObjectNode node = object(value, "CUSTOM_MESSAGE");
-    requireFields(node, CUSTOM_MESSAGE_FIELDS, "CUSTOM_MESSAGE");
-    return new CustomMessageCommandPayload(MESSAGE_CODEC.decodeNode(node.get("message")));
+    requireFields(node, orderedSet("message"), Set.of("identity"), "CUSTOM_MESSAGE");
+    return new CustomMessageCommandPayload(
+        MESSAGE_CODEC.decodeNode(node.get("message")),
+        node.has("identity") ? MAPPER.treeToValue(node.get("identity"), TurnIdentity.class) : null);
   }
 
   private static SetExecutionCommandPayload decodeSetExecution(JsonNode value) {

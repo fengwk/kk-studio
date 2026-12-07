@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.user
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
@@ -49,8 +51,6 @@ class HarnessRuntimeApiRecordsTest {
 
   @Test
   void manualCompactionRecordsValidateTheirShapes() {
-    assertThrows(NullPointerException.class, () -> new CompactThreadCommand(null, 0));
-    assertThrows(IllegalArgumentException.class, () -> new CompactThreadCommand(TestIds.id(1), -1));
     assertTrue(ManualCompactionAvailability.enabled().available());
     ManualCompactionAvailability disabled =
         ManualCompactionAvailability.disabled(
@@ -59,12 +59,69 @@ class HarnessRuntimeApiRecordsTest {
         ManualCompactionAvailability.DisabledReason.THREAD_BUSY, disabled.disabledReason());
     assertThrows(NullPointerException.class, () -> ManualCompactionAvailability.disabled(null));
 
+    TurnIdentity.AgentSnapshot agent =
+        new TurnIdentity.AgentSnapshot(
+            TestIds.id(7), TestIds.id(8), "v1", "builtin", settings(), "{}");
+    TurnIdentity.Placement placement = new TurnIdentity.Placement(TestIds.id(9), "/work");
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new CompactThreadCommand.Idle(
+                null, TestIds.id(8), TestIds.id(11), agent, placement, "grant"));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new CompactThreadCommand.Idle(
+                TestIds.id(10), null, TestIds.id(11), agent, placement, "grant"));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new CompactThreadCommand.Idle(
+                TestIds.id(10), TestIds.id(8), null, agent, placement, "grant"));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new CompactThreadCommand.Idle(
+                TestIds.id(10), TestIds.id(8), TestIds.id(11), null, placement, "grant"));
+    CompactThreadCommand.Idle unplaced =
+        new CompactThreadCommand.Idle(
+            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, null, "grant");
+    assertNull(unplaced.placement());
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new CompactThreadCommand.Idle(
+                TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, placement, null));
+    CompactThreadCommand.Idle idle =
+        new CompactThreadCommand.Idle(
+            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, placement, "grant");
+    assertEquals(TestIds.id(10), idle.threadId());
+    assertEquals(TestIds.id(8), idle.actorId());
+    assertEquals(TestIds.id(11), idle.expectedHeadEntryId());
+    assertEquals(agent, idle.agent());
+    assertEquals(placement, idle.placement());
+    assertEquals("grant", idle.authorizationSource());
+
     ThreadState thread =
         HarnessRuntimeTestSupport.thread(TestIds.id(1), TestIds.id(2), TestIds.id(3));
-    CompactThreadResult result = new CompactThreadResult(thread, TestIds.id(4), null);
+    var turnId = TestIds.id(4);
+    var turnStartEntryId = TestIds.id(5);
+    var childThreadId = TestIds.id(6);
+    CompactThreadResult result =
+        new CompactThreadResult(thread, turnId, turnStartEntryId, childThreadId);
     assertEquals(thread, result.thread());
+    assertEquals(turnId, result.turnId());
+    assertEquals(turnStartEntryId, result.turnStartEntryId());
+    assertEquals(childThreadId, result.childThreadId());
     assertThrows(
-        NullPointerException.class, () -> new CompactThreadResult(null, TestIds.id(4), null));
+        NullPointerException.class,
+        () -> new CompactThreadResult(null, turnId, turnStartEntryId, childThreadId));
+    assertThrows(
+        NullPointerException.class,
+        () -> new CompactThreadResult(thread, null, turnStartEntryId, childThreadId));
+    assertThrows(
+        NullPointerException.class,
+        () -> new CompactThreadResult(thread, turnId, null, childThreadId));
   }
 
   @Test

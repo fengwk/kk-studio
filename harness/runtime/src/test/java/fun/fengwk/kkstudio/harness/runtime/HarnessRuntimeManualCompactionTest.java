@@ -12,17 +12,18 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.StopResult;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -70,6 +71,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SessionFirstThreadLockStore;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.TurnInputs;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
@@ -89,7 +91,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * HarnessRuntime 压缩入口与运行时结算：显式压缩的 availability 与提交、自动压缩后的重试。
+ * HarnessRuntime 压缩入口与运行时结算：显式压缩的可用性/提交事务与自动压缩后的重试。显式用例沿用合成历史与 fake resolver，不证明生产压缩链。
  *
  * <p>用户显式触发的压缩冻结 {@link CompactionTrigger#USER_REQUEST}：{@link CompactionTrigger#MANUAL} 只保留给内置
  * {@code compact} 工具与既有历史。已持久 STOPPED 的 Thread 不再一概拒绝，而是只允许这类显式压缩；是否放行由复用 {@code resumeConverged}
@@ -100,6 +102,7 @@ class HarnessRuntimeManualCompactionTest {
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
   private static final int CONTEXT_WINDOW = 100_000;
   private static final int MAX_OUTPUT_TOKENS = 16_384;
+  private static final UUID TEST_AGENT_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final ModelUsage USAGE =
       new ModelUsage(50_000L, 2L, 0L, 0L, Map.of(), 0L, 50_002L);
   private static final ModelCost COST =
@@ -115,15 +118,9 @@ class HarnessRuntimeManualCompactionTest {
   @Test
   void thresholdCompactionDoesNotRepeatWhenInputRetryStillExceedsBudget() {
     Fixture fixture = fixture();
-    UUID ownerId = seedClosedTurn(fixture.store, 50_000, 50_000).threadId();
-    HarnessRuntimeTestSupport.inTransaction(
-        fixture.store,
-        tx -> {
-          ThreadState owner = tx.threads().lock(ownerId).orElseThrow();
-          appendCompletedInput(tx, owner, userMessage("x".repeat(30_000)), null);
-          appendCompletedInput(
-              tx, tx.threads().find(ownerId).orElseThrow(), userMessage("y".repeat(30_000)), null);
-        });
+    UUID ownerId = seedClosedTurn(fixture, 50_000, 50_000).threadId();
+    appendAdmittedCompletedInput(fixture, ownerId, "x".repeat(30_000));
+    appendAdmittedCompletedInput(fixture, ownerId, "y".repeat(30_000));
     // 重试窗口收紧，确保 planner 仍有第二个合法切点；不能靠无切点掩盖重复压缩。
     var retry = new TurnResolution.CompactionRequired(20_000);
     fixture.resolver.results.addAll(
@@ -132,11 +129,7 @@ class HarnessRuntimeManualCompactionTest {
             FakeTurnResolver.compaction(),
             retry,
             FakeTurnResolver.compaction()));
-    fixture.runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(ownerId),
-            List.of(HarnessRuntimeTestSupport.userMessageCommand(UUID.randomUUID(), "new input"))),
-        AcceptancePreflight.IDENTITY);
+    submitInput(fixture, ownerId, "new input");
     processThread(fixture, ownerId);
     EntryPath firstPath = path(fixture.store, ownerId);
     assertEquals(2, fixture.resolver.calls, "the initial input must trigger compaction planning");
@@ -235,6 +228,100 @@ class HarnessRuntimeManualCompactionTest {
         fixture.processor.process(claimThread(fixture.store, threadId)));
   }
 
+  private static void submitInput(Fixture fixture, UUID threadId, String text) {
+    fixture.runtime.submitTurn(
+        turnCommand(fixture, threadId, userMessage(text)), AcceptancePreflight.IDENTITY);
+  }
+
+  /**
+   * Admits test input through Runtime, then closes its synthetic fixture turn using that admission
+   * identity.
+   */
+  private static void appendAdmittedCompletedInput(Fixture fixture, UUID threadId, String text) {
+    appendAdmittedCompletedInput(fixture, threadId, text, "summary");
+  }
+
+  private static void appendAdmittedCompletedInput(
+      Fixture fixture, UUID threadId, String text, String assistantText) {
+    TurnCommand.Start command = turnCommand(fixture, threadId, userMessage(text));
+    var receipt = fixture.runtime.submitTurn(command, AcceptancePreflight.IDENTITY);
+    HarnessRuntimeTestSupport.inTransaction(
+        fixture.store,
+        tx -> {
+          ThreadState owner = tx.threads().lock(threadId).orElseThrow();
+          ThreadCommand source =
+              tx.commands().loadQueued(threadId).stream()
+                  .filter(candidate -> candidate.idempotencyKey().equals(command.idempotencyKey()))
+                  .findFirst()
+                  .orElseThrow();
+          UserMessageCommandPayload input = (UserMessageCommandPayload) source.payload();
+          TurnIdentity identity = input.identity();
+          assertNotNull(identity);
+          assertEquals(TEST_AGENT_ID, identity.agent().agentId());
+          assertEquals(receipt.turnId(), identity.turnId());
+          UUID start = tx.nextId();
+          UUID user = tx.nextId();
+          UUID answer = tx.nextId();
+          UUID end = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      start,
+                      owner.sessionId(),
+                      owner.headEntryId(),
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT,
+                          identity.agent().settings(),
+                          owner.id(),
+                          CONTEXT_WINDOW,
+                          MAX_OUTPUT_TOKENS,
+                          null,
+                          null,
+                          null,
+                          identity),
+                      NOW));
+          tx.entries().insert(message(user, owner.sessionId(), start, input.message(), null));
+          tx.entries()
+              .insert(
+                  message(
+                      answer,
+                      owner.sessionId(),
+                      user,
+                      assistantMessage(assistantText),
+                      metadata()));
+          tx.entries().insert(turnEnd(end, owner.sessionId(), answer, start));
+          tx.commands().update(List.of(source.markApplied(start)));
+          tx.threads()
+              .update(owner.advanceHeadAndInputThroughSequence(end, source.sequence(), NOW));
+        });
+    ClaimedWork claim = claimThread(fixture.store, threadId);
+    HarnessRuntimeTestSupport.inTransaction(
+        fixture.store,
+        tx -> {
+          tx.work().lockClaimed(claim);
+          tx.work().complete(claim);
+        });
+  }
+
+  private static TurnCommand.Start turnCommand(
+      Fixture fixture, UUID threadId, AgentMessage message) {
+    ThreadState thread = thread(fixture.store, threadId);
+    UUID actorId = UUID.randomUUID();
+    UUID agentId = TEST_AGENT_ID;
+    TurnInputs inputs = new TestTurnInputs(actorId);
+    return new TurnCommand.Start(
+        threadId,
+        actorId,
+        UUID.randomUUID(),
+        thread.headEntryId(),
+        agentId,
+        null,
+        message,
+        inputs.agent(agentId, null),
+        inputs.placement(thread.sessionId()),
+        "test-manual-compaction");
+  }
+
   /** 在模型边界注入成功摘要，仍由真实 Join 交付与 ThreadProcessor 结算父回合。 */
   private static void completeSummary(Fixture fixture, UUID childId, UUID joinId) {
     ClaimedWork claim = claimThread(fixture.store, childId);
@@ -312,9 +399,10 @@ class HarnessRuntimeManualCompactionTest {
   void availabilityUsesTheCompactionCutRuleAndRejectsBusyThreads() {
     // 小历史没有越过 keepRecent，cut 落在 ROOT：没有可摘要前缀，稳定返回 NOTHING_TO_COMPACT。
     Fixture smallFixture = fixture();
-    ClosedTurnBaseline small = seedSmallClosedTurn(smallFixture.store);
+    ClosedTurnBaseline small = seedSmallClosedTurn(smallFixture);
     ManualCompactionAvailability smallAvailability =
-        smallFixture.runtime.manualCompactionAvailability(small.threadId());
+        smallFixture.runtime.manualCompactionAvailability(
+            manualCommand(smallFixture, small.threadId()));
     assertFalse(smallAvailability.available());
     assertEquals(
         ManualCompactionAvailability.DisabledReason.NOTHING_TO_COMPACT,
@@ -324,7 +412,8 @@ class HarnessRuntimeManualCompactionTest {
     HarnessRuntimeTestSupport.TurnBaseline busy =
         HarnessRuntimeTestSupport.seedOpenTurn(busyFixture.store);
     ManualCompactionAvailability busyAvailability =
-        busyFixture.runtime.manualCompactionAvailability(busy.threadId());
+        busyFixture.runtime.manualCompactionAvailability(
+            manualCommand(busyFixture, busy.threadId()));
     assertFalse(busyAvailability.available());
     assertEquals(
         ManualCompactionAvailability.DisabledReason.THREAD_BUSY, busyAvailability.disabledReason());
@@ -334,14 +423,18 @@ class HarnessRuntimeManualCompactionTest {
   void compactThreadCommitsUserRequestTurnAndModelWorkWithoutMailboxCommand() {
     // Runtime 同步提交 TURN_START 和摘要子执行；父线程不消费邮箱，也不创建模型调用。
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture.store);
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
-    assertTrue(fixture.runtime.manualCompactionAvailability(baseline.threadId()).available());
+    assertTrue(
+        fixture
+            .runtime
+            .manualCompactionAvailability(manualCommand(fixture, baseline.threadId()))
+            .available());
 
     CompactThreadResult result =
-        fixture.runtime.compactThread(new CompactThreadCommand(baseline.threadId(), 0));
+        fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId()));
 
-    assertEquals(1L, result.thread().version());
+    assertEquals(baseline.version() + 1, result.thread().version());
     assertNotNull(result.childThreadId());
     EntryPath path = path(fixture.store, baseline.threadId());
     TurnStartPayload start = (TurnStartPayload) path.head().payload();
@@ -355,27 +448,19 @@ class HarnessRuntimeManualCompactionTest {
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
   }
 
-  /**
-   * 测试意图：回合 A、B、C -> 首次压缩切在 A 后 -> 新增回合 D -> 二次压缩（手动与阈值触发），验证新切点位于首次压缩回合结束处， 派生压缩子分支能够看到首次压缩的完成摘要。
-   */
+  /** 存储夹具回归：验证手动/阈值切点可以读取先前合成的摘要结果；fake resolver 生命周期检查不证明生产模型压缩链。 */
   @Test
   void secondCompactionSpawnsChildBranchSeeingPreviousSummaryForManualAndThresholdTriggers() {
     for (boolean manual : List.of(true, false)) {
       Fixture fixture = fixture();
-      UUID ownerId = seedClosedTurn(fixture.store, 50_000, 50_000).threadId();
+      UUID ownerId = seedClosedTurn(fixture, 50_000, 50_000).threadId();
       UUID turnAEndId = path(fixture.store, ownerId).entries().get(4).id();
-      HarnessRuntimeTestSupport.inTransaction(
-          fixture.store,
-          tx -> {
-            ThreadState owner = tx.threads().lock(ownerId).orElseThrow();
-            appendCompletedInput(tx, owner, userMessage("c".repeat(40_000)), null);
-          });
+      appendAdmittedCompletedInput(fixture, ownerId, "c".repeat(40_000));
 
       // 首次压缩切在回合 A 之后（保留回合 B、C）。
       fixture.resolver.results.add(FakeTurnResolver.compaction());
       CompactThreadResult firstResult =
-          fixture.runtime.compactThread(
-              new CompactThreadCommand(ownerId, thread(fixture.store, ownerId).version()));
+          fixture.runtime.compactThread(manualCommand(fixture, ownerId));
       var firstTurn = CompactionTurns.scan(path(fixture.store, ownerId)).getFirst();
       assertEquals(turnAEndId, firstTurn.freezing().cutEntryId());
       completeSummary(
@@ -385,30 +470,20 @@ class HarnessRuntimeManualCompactionTest {
       UUID firstCompactionEndId = afterFirstCompaction.head().id();
 
       // 新增回合 D 后发起二次压缩。
-      HarnessRuntimeTestSupport.inTransaction(
-          fixture.store,
-          tx -> {
-            ThreadState owner = tx.threads().lock(ownerId).orElseThrow();
-            appendCompletedInput(tx, owner, userMessage("d".repeat(40_000)), null);
-          });
+      appendAdmittedCompletedInput(fixture, ownerId, "d".repeat(40_000));
 
       UUID secondChildId;
       if (manual) {
         fixture.resolver.results.add(FakeTurnResolver.compaction());
         CompactThreadResult secondResult =
-            fixture.runtime.compactThread(
-                new CompactThreadCommand(ownerId, thread(fixture.store, ownerId).version()));
+            fixture.runtime.compactThread(manualCommand(fixture, ownerId));
         secondChildId = secondResult.childThreadId();
       } else {
         fixture.resolver.results.addAll(
             List.of(
                 new TurnResolution.CompactionRequired(CONTEXT_WINDOW),
                 FakeTurnResolver.compaction()));
-        fixture.runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(ownerId),
-                List.of(HarnessRuntimeTestSupport.userMessageCommand(UUID.randomUUID(), "turn E"))),
-            AcceptancePreflight.IDENTITY);
+        submitInput(fixture, ownerId, "turn E");
         processThread(fixture, ownerId);
         secondChildId =
             CompactionTurns.scan(path(fixture.store, ownerId)).getLast().freezing().childThreadId();
@@ -428,26 +503,27 @@ class HarnessRuntimeManualCompactionTest {
     // availability 与单事务 compact 均经过守卫，防止 Entry 外键锁与 Session 深删除形成 Thread -> Session 逆序。
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     Fixture fixture = fixture(store, SessionFirstThreadLockStore.wrap(store));
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store);
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
 
     CompactThreadResult result =
-        fixture.runtime.compactThread(new CompactThreadCommand(baseline.threadId(), 0));
+        fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId()));
 
     assertNotNull(result.childThreadId());
   }
 
   @Test
-  void compactThreadUsesTypedVersionAndAvailabilityConflicts() {
+  void compactThreadUsesHeadAndAvailabilityConflicts() {
     Fixture staleFixture = fixture();
-    ClosedTurnBaseline stale = seedCompactionReadyClosedTurn(staleFixture.store);
+    ClosedTurnBaseline stale = seedCompactionReadyClosedTurn(staleFixture);
     DomainException staleError =
         assertThrows(
             DomainException.class,
             () ->
-                staleFixture.runtime.compactThread(new CompactThreadCommand(stale.threadId(), 1)));
+                staleFixture.runtime.compactThread(
+                    manualCommand(staleFixture, stale.threadId(), UUID.randomUUID())));
     assertEquals(DomainErrorCode.CONFLICT, staleError.code());
-    assertEquals(HarnessConflictReason.STALE_VERSION.name(), staleError.reason());
+    assertEquals(HarnessConflictReason.TURN_HEAD_CHANGED.name(), staleError.reason());
     assertEquals(9, path(staleFixture.store, stale.threadId()).entries().size());
 
     Fixture busyFixture = fixture();
@@ -456,30 +532,33 @@ class HarnessRuntimeManualCompactionTest {
     DomainException busyError =
         assertThrows(
             DomainException.class,
-            () -> busyFixture.runtime.compactThread(new CompactThreadCommand(busy.threadId(), 0)));
+            () -> busyFixture.runtime.compactThread(manualCommand(busyFixture, busy.threadId())));
     assertEquals(DomainErrorCode.CONFLICT, busyError.code());
     assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), busyError.reason());
   }
 
   @Test
-  void resolverRejectionClosesManualTurnWithoutModelInvocation() {
-    // Resolver 业务拒绝仍形成完整 failed turn；没有半开的 manual intent。
+  void deterministicResolverRejectionIsUnavailableWithoutWritingHistory() {
+    // 确定性不可用不制造失败历史：拒绝必须在存储边界回滚，Thread/head/Entry/child 均保持原样。
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture.store);
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     fixture.resolver.results.add(
         new TurnResolution.Rejected(new AssistantError("CONFIG_ERROR", "model unavailable")));
 
-    CompactThreadResult result =
-        fixture.runtime.compactThread(new CompactThreadCommand(baseline.threadId(), 0));
+    DomainException rejected =
+        assertThrows(
+            DomainException.class,
+            () -> fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId())));
 
-    assertNull(result.childThreadId());
-    assertEquals(1L, result.thread().version());
-    EntryPath path = path(fixture.store, baseline.threadId());
-    assertEquals(12, path.entries().size());
-    TurnStartPayload start = (TurnStartPayload) path.entries().get(9).payload();
-    assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
-    TurnEndPayload end = (TurnEndPayload) path.head().payload();
-    assertEquals(TurnEndOutcome.FAILED, end.outcome());
+    assertEquals(DomainErrorCode.CONFLICT, rejected.code());
+    assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), rejected.reason());
+    assertEquals(1, fixture.resolver.calls);
+    assertUnchanged(
+        fixture,
+        baseline.threadId(),
+        baseline.turnEndEntryId(),
+        baseline.version(),
+        path(fixture.store, baseline.threadId()).entries().size());
   }
 
   @Test
@@ -490,13 +569,14 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(
-                DomainException.class, () -> fixture.runtime.manualCompactionAvailability(missing))
+                DomainException.class,
+                () -> fixture.runtime.manualCompactionAvailability(manualCommand(fixture, missing)))
             .code());
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(
                 DomainException.class,
-                () -> fixture.runtime.compactThread(new CompactThreadCommand(missing, 0)))
+                () -> fixture.runtime.compactThread(manualCommand(fixture, missing)))
             .code());
   }
 
@@ -507,18 +587,22 @@ class HarnessRuntimeManualCompactionTest {
   @Test
   void compactThreadOnStoppedThreadFreezesUserRequestAndKeepsStop() {
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture.store);
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
     StopResult stopped =
-        fixture.runtime.stop(new StopCommand(baseline.threadId(), UUID.randomUUID(), 0));
+        fixture.runtime.stop(
+            new StopCommand(baseline.threadId(), UUID.randomUUID(), baseline.version()));
     assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
     assertTrue(
-        fixture.runtime.manualCompactionAvailability(baseline.threadId()).available(),
+        fixture
+            .runtime
+            .manualCompactionAvailability(manualCommand(fixture, baseline.threadId()))
+            .available(),
         "STOPPED thread with converged exit and joins still accepts an explicit compaction");
+    assertEquals(0, fixture.resolver.calls, "availability must not resolve the manual plan");
 
     CompactThreadResult result =
-        fixture.runtime.compactThread(
-            new CompactThreadCommand(baseline.threadId(), stopped.thread().version()));
+        fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId()));
 
     // 显式压缩只写摘要 turn：执行控制保持 STOPPED，version 只按本次 turn 提交推进一次。
     assertEquals(ThreadExecutionControl.STOPPED, result.thread().executionControl());
@@ -530,7 +614,7 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(TurnStartReason.COMPACTION, start.reason());
     assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
     assertEquals(result.childThreadId(), start.compaction().childThreadId());
-    assertEquals(1, fixture.resolver.calls);
+    assertEquals(1, fixture.resolver.calls, "only the submitted compaction resolves its plan");
 
     // 只有压缩子拿到执行 Work：STOPPED Thread 不会被再次催醒执行模型。
     assertNotNull(
@@ -554,11 +638,12 @@ class HarnessRuntimeManualCompactionTest {
   @Test
   void stoppedThreadFenceRejectsManualCompactionUntilExitIsConfirmed() {
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture.store);
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
     ExecutionExitFact pendingExit = seedUnconfirmedDriverExit(fixture.store, baseline.threadId());
     StopResult stopped =
-        fixture.runtime.stop(new StopCommand(baseline.threadId(), UUID.randomUUID(), 0));
+        fixture.runtime.stop(
+            new StopCommand(baseline.threadId(), UUID.randomUUID(), baseline.version()));
     assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
 
     EntryPath stoppedPath = path(fixture.store, baseline.threadId());
@@ -567,7 +652,7 @@ class HarnessRuntimeManualCompactionTest {
     int stoppedEntryCount = stoppedPath.entries().size();
 
     ManualCompactionAvailability fenced =
-        fixture.runtime.manualCompactionAvailability(baseline.threadId());
+        fixture.runtime.manualCompactionAvailability(manualCommand(fixture, baseline.threadId()));
     assertFalse(fenced.available());
     assertEquals(
         ManualCompactionAvailability.DisabledReason.THREAD_STOPPED, fenced.disabledReason());
@@ -575,9 +660,7 @@ class HarnessRuntimeManualCompactionTest {
     DomainException rejected =
         assertThrows(
             DomainException.class,
-            () ->
-                fixture.runtime.compactThread(
-                    new CompactThreadCommand(baseline.threadId(), stoppedVersion)));
+            () -> fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId())));
     assertEquals(DomainErrorCode.CONFLICT, rejected.code());
     assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), rejected.reason());
     assertEquals(0, fixture.resolver.calls, "unconfirmed exit must be rejected before resolve");
@@ -585,13 +668,16 @@ class HarnessRuntimeManualCompactionTest {
 
     // 真实退出证据落账后围栏开放：显式压缩可提交，但不把 Thread 恢复为 RUNNABLE。
     confirmExit(fixture.store, pendingExit);
-    assertTrue(fixture.runtime.manualCompactionAvailability(baseline.threadId()).available());
-    long confirmedVersion = thread(fixture.store, baseline.threadId()).version();
+    assertTrue(
+        fixture
+            .runtime
+            .manualCompactionAvailability(manualCommand(fixture, baseline.threadId()))
+            .available());
+    assertEquals(0, fixture.resolver.calls, "availability must not resolve the manual plan");
     CompactThreadResult result =
-        fixture.runtime.compactThread(
-            new CompactThreadCommand(baseline.threadId(), confirmedVersion));
+        fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId()));
     assertEquals(ThreadExecutionControl.STOPPED, result.thread().executionControl());
-    assertEquals(1, fixture.resolver.calls);
+    assertEquals(1, fixture.resolver.calls, "only the submitted compaction resolves its plan");
     TurnStartPayload start =
         (TurnStartPayload)
             entry(path(fixture.store, baseline.threadId()), result.turnStartEntryId()).payload();
@@ -602,7 +688,7 @@ class HarnessRuntimeManualCompactionTest {
   @Test
   void stoppedThreadWithUnsettledOwnerTicketStaysFenced() {
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedStoppedCompactionReadyClosedTurn(fixture.store);
+    ClosedTurnBaseline baseline = seedStoppedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
     seedChildThread(
         fixture.store,
@@ -621,7 +707,7 @@ class HarnessRuntimeManualCompactionTest {
     int stoppedEntryCount = stoppedPath.entries().size();
 
     ManualCompactionAvailability fenced =
-        fixture.runtime.manualCompactionAvailability(baseline.threadId());
+        fixture.runtime.manualCompactionAvailability(manualCommand(fixture, baseline.threadId()));
     assertFalse(fenced.available());
     assertEquals(
         ManualCompactionAvailability.DisabledReason.THREAD_STOPPED, fenced.disabledReason());
@@ -629,9 +715,7 @@ class HarnessRuntimeManualCompactionTest {
     DomainException rejected =
         assertThrows(
             DomainException.class,
-            () ->
-                fixture.runtime.compactThread(
-                    new CompactThreadCommand(baseline.threadId(), stoppedVersion)));
+            () -> fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId())));
     assertEquals(DomainErrorCode.CONFLICT, rejected.code());
     assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), rejected.reason());
     assertEquals(
@@ -639,66 +723,64 @@ class HarnessRuntimeManualCompactionTest {
     assertUnchanged(fixture, baseline.threadId(), stoppedHeadId, stoppedVersion, stoppedEntryCount);
   }
 
-  /**
-   * STOPPED 上 resolver 业务拒绝只落 FAILED turn：不催醒该 Thread（父模型不会被再次调用），也不产生压缩子或未结算票据。
-   *
-   * <p>同一 deferred 输入在 RUNNABLE 上会被唤醒（见 {@link
-   * #resolverRejectionWakesThreadOnlyForDeferredUserDemand()}），这里必须保持静默。
-   */
+  /** STOPPED Thread 的确定性拒绝不写 failed turn、不催醒线程，deferred command 保持排队。 */
   @Test
-  void stoppedThreadResolverRejectionClosesFailedTurnWithoutWakingIt() {
+  void stoppedThreadDeterministicRejectionDoesNotWriteOrWakeIt() {
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture.store);
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     StopResult stopped =
-        fixture.runtime.stop(new StopCommand(baseline.threadId(), UUID.randomUUID(), 0));
+        fixture.runtime.stop(
+            new StopCommand(baseline.threadId(), UUID.randomUUID(), baseline.version()));
     assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
-    seedCommand(
-        fixture.store,
-        baseline.threadId(),
-        new CustomMessageCommandPayload(userMessage("deferred input")));
-    fixture.resolver.results.add(rejection());
+    UUID deferredCommandKey =
+        seedCommand(
+            fixture.store,
+            baseline.threadId(),
+            new CustomMessageCommandPayload(userMessage("deferred input")));
+    EntryPath before = path(fixture.store, baseline.threadId());
     long version = thread(fixture.store, baseline.threadId()).version();
+    List<ThreadCommand> beforeCommands = commands(fixture.store, baseline.threadId());
+    DomainException rejected =
+        assertThrows(
+            DomainException.class,
+            () -> fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId())));
 
-    CompactThreadResult result =
-        fixture.runtime.compactThread(new CompactThreadCommand(baseline.threadId(), version));
-
-    assertNull(result.childThreadId());
-    assertEquals(ThreadExecutionControl.STOPPED, result.thread().executionControl());
-    assertEquals(1, fixture.resolver.calls);
-    EntryPath path = path(fixture.store, baseline.threadId());
-    assertEquals(TurnEndOutcome.FAILED, ((TurnEndPayload) path.head().payload()).outcome());
+    assertEquals(DomainErrorCode.CONFLICT, rejected.code());
+    assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), rejected.reason());
     assertEquals(
-        CompactionTrigger.USER_REQUEST,
-        ((TurnStartPayload) entry(path, result.turnStartEntryId()).payload())
-            .compaction()
-            .trigger());
+        ThreadExecutionControl.STOPPED,
+        thread(fixture.store, baseline.threadId()).executionControl());
+    assertEquals(
+        0,
+        fixture.resolver.calls,
+        "queued commands make the thread busy before resolver invocation");
 
-    // 拒绝不催醒也不恢复：没有 THREAD Work、没有压缩子、没有未结算票据，排队输入继续留在邮箱。
+    // Rejection preserves the stopped state and all durable history; deferred input stays queued.
+    assertUnchanged(
+        fixture, baseline.threadId(), before.head().id(), version, before.entries().size());
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
     assertTrue(joins(fixture.store, baseline.threadId()).isEmpty());
     assertEquals(
         1,
         fixture.store.<Integer>transaction(
-            tx -> tx.threads().listBySession(path.root().sessionId()).size()));
-    List<ThreadCommand> queued =
-        fixture.store.<List<ThreadCommand>>transaction(
-            tx -> loadCommandsByThread(tx, baseline.threadId()));
-    assertEquals(1, queued.size());
-    assertEquals(ThreadCommandState.QUEUED, queued.getFirst().state());
+            tx -> tx.threads().listBySession(before.root().sessionId()).size()));
+    assertDeferredCommandUnchanged(
+        fixture, baseline.threadId(), beforeCommands, deferredCommandKey);
   }
 
   /** open 的手动压缩 turn 与 Stop 的关系：同一 stopRequestId 的重放不动任何事实，新 Stop 取消该压缩并不留未结算票据。 */
   @Test
   void stopReplayAndNewStopGovernOpenManualCompactionOnStoppedThread() {
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture.store);
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
     UUID stopRequestId = UUID.randomUUID();
-    StopResult first = fixture.runtime.stop(new StopCommand(baseline.threadId(), stopRequestId, 0));
+    StopResult first =
+        fixture.runtime.stop(
+            new StopCommand(baseline.threadId(), stopRequestId, baseline.version()));
     assertFalse(first.replayed());
     CompactThreadResult compaction =
-        fixture.runtime.compactThread(
-            new CompactThreadCommand(baseline.threadId(), first.thread().version()));
+        fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId()));
     UUID compactionChild = compaction.childThreadId();
     assertNotNull(compactionChild);
     EntryPath opened = path(fixture.store, baseline.threadId());
@@ -760,16 +842,16 @@ class HarnessRuntimeManualCompactionTest {
   void compactThreadRejectsNullResolverResult() {
     // Resolver 返回 null 违背契约，必须零 durable mutation。
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture.store);
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
 
     IllegalStateException error =
         assertThrows(
             IllegalStateException.class,
-            () -> fixture.runtime.compactThread(new CompactThreadCommand(baseline.threadId(), 0)));
+            () -> fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId())));
     // FakeAgentDriver 未配置 resolution 时返回 null，Runtime 必须直接拒绝。
-    assertEquals("turn resolver returned null for manual compaction", error.getMessage());
+    assertEquals("Driver returned an invalid resolution for IDLE_SUMMARY", error.getMessage());
     // 零 durable mutation：Thread 版本、Entry 历史与 COMPACTION 子线程都不变。
-    assertEquals(0L, thread(fixture.store, baseline.threadId()).version());
+    assertEquals(baseline.version(), thread(fixture.store, baseline.threadId()).version());
     EntryPath path = path(fixture.store, baseline.threadId());
     assertEquals(9, path.entries().size());
     assertEquals(
@@ -783,14 +865,14 @@ class HarnessRuntimeManualCompactionTest {
   void resolverRunsInsideTheSameCompactionTransaction() {
     // 嵌套 store transaction 会被明确拒绝：resolver 能在 onResolve 中观察到活动事务，证明 candidate 构造与 resolve 同事务。
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture.store);
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
     fixture.resolver.onResolve =
         () ->
             assertThrows(IllegalStateException.class, () -> fixture.store.transaction(tx -> null));
 
     CompactThreadResult result =
-        fixture.runtime.compactThread(new CompactThreadCommand(baseline.threadId(), 0));
+        fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId()));
 
     assertNotNull(result.childThreadId());
     assertEquals(
@@ -804,12 +886,9 @@ class HarnessRuntimeManualCompactionTest {
   void typedSqlFailureRollsBackCompactionTurnChildThreadAndCommands() {
     // SQL 失败可能已污染当前事务：typed transient 整体回滚，绝不落 COMPACTION/child/Command marker/Work。
     Fixture fixture = fixture();
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture.store);
-    seedCommand(
-        fixture.store,
-        baseline.threadId(),
-        new CustomMessageCommandPayload(userMessage("deferred input")));
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
     long version = thread(fixture.store, baseline.threadId()).version();
+    List<ThreadCommand> beforeCommands = commands(fixture.store, baseline.threadId());
     fixture.resolver.onResolve =
         () -> {
           throw new TurnResolveTransientException("sql failed", new RuntimeException("db down"));
@@ -817,8 +896,7 @@ class HarnessRuntimeManualCompactionTest {
 
     assertThrows(
         TurnResolveTransientException.class,
-        () ->
-            fixture.runtime.compactThread(new CompactThreadCommand(baseline.threadId(), version)));
+        () -> fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId())));
 
     EntryPath after = path(fixture.store, baseline.threadId());
     assertEquals(9, after.entries().size());
@@ -829,44 +907,93 @@ class HarnessRuntimeManualCompactionTest {
         1,
         fixture.store.<Integer>transaction(
             tx -> tx.threads().listBySession(after.root().sessionId()).size()));
-    List<ThreadCommand> commands =
-        fixture.store.<List<ThreadCommand>>transaction(
-            tx -> loadCommandsByThread(tx, baseline.threadId()));
-    assertEquals(1, commands.size());
-    assertEquals(ThreadCommandState.QUEUED, commands.getFirst().state());
+    assertEquals(beforeCommands, commands(fixture.store, baseline.threadId()));
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
   }
 
   @Test
-  void resolverRejectionWakesThreadOnlyForDeferredUserDemand() {
-    // 任何 queued 消息命令（USER_MESSAGE 或 USER CUSTOM_MESSAGE，含运行时 reminder）都保留 INPUT obligation；
-    // SET_* 配置命令不构成 user demand。
-    Fixture userFixture = fixture();
-    ClosedTurnBaseline userBaseline = seedCompactionReadyClosedTurn(userFixture.store);
-    seedCommand(
-        userFixture.store,
-        userBaseline.threadId(),
+  void queuedCommandsRejectManualCompactionBeforeResolving() {
+    assertQueuedCommandRejectsBeforeResolve(
         new CustomMessageCommandPayload(userMessage("deferred input")));
-    userFixture.resolver.results.add(rejection());
-    long userVersion = thread(userFixture.store, userBaseline.threadId()).version();
-    userFixture.runtime.compactThread(
-        new CompactThreadCommand(userBaseline.threadId(), userVersion));
-    assertNotNull(
-        work(userFixture.store, new WorkTarget(WorkTargetType.THREAD, userBaseline.threadId())));
-
-    Fixture configFixture = fixture();
-    ClosedTurnBaseline configBaseline = seedCompactionReadyClosedTurn(configFixture.store);
-    seedCommand(
-        configFixture.store,
-        configBaseline.threadId(),
+    assertQueuedCommandRejectsBeforeResolve(
         new SetExecutionCommandPayload(new ExecutionSelection("fake", "{\"m\":\"b\"}")));
-    configFixture.resolver.results.add(rejection());
-    long configVersion = thread(configFixture.store, configBaseline.threadId()).version();
-    configFixture.runtime.compactThread(
-        new CompactThreadCommand(configBaseline.threadId(), configVersion));
-    assertNull(
-        work(
-            configFixture.store, new WorkTarget(WorkTargetType.THREAD, configBaseline.threadId())));
+  }
+
+  private static void assertQueuedCommandRejectsBeforeResolve(ThreadCommandPayload payload) {
+    Fixture fixture = fixture();
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
+    UUID deferredCommandKey = seedCommand(fixture.store, baseline.threadId(), payload);
+    EntryPath before = path(fixture.store, baseline.threadId());
+    long version = thread(fixture.store, baseline.threadId()).version();
+    List<ThreadCommand> beforeCommands = commands(fixture.store, baseline.threadId());
+
+    DomainException rejected =
+        assertThrows(
+            DomainException.class,
+            () -> fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId())));
+
+    assertEquals(DomainErrorCode.CONFLICT, rejected.code());
+    assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), rejected.reason());
+    assertEquals(
+        0,
+        fixture.resolver.calls,
+        "queued commands make the thread busy before resolver invocation");
+    assertUnchanged(
+        fixture, baseline.threadId(), before.head().id(), version, before.entries().size());
+    assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
+    assertDeferredCommandUnchanged(
+        fixture, baseline.threadId(), beforeCommands, deferredCommandKey);
+  }
+
+  private static void assertDeferredCommandUnchanged(
+      Fixture fixture, UUID threadId, List<ThreadCommand> before, UUID idempotencyKey) {
+    List<ThreadCommand> after = commands(fixture.store, threadId);
+    assertEquals(before, after);
+    List<ThreadCommand> queued =
+        after.stream().filter(command -> command.state() == ThreadCommandState.QUEUED).toList();
+    assertEquals(1, queued.size());
+    assertEquals(idempotencyKey, queued.getFirst().idempotencyKey());
+  }
+
+  private static List<ThreadCommand> commands(InMemoryHarnessStore store, UUID threadId) {
+    return store.transaction(tx -> loadCommandsByThread(tx, threadId));
+  }
+
+  private static CompactThreadCommand.Idle manualCommand(Fixture fixture, UUID threadId) {
+    ThreadState thread = fixture.store.transaction(tx -> tx.threads().find(threadId).orElse(null));
+    UUID headEntryId = thread == null ? UUID.randomUUID() : thread.headEntryId();
+    return manualCommand(fixture, threadId, headEntryId);
+  }
+
+  /** Builds the trusted candidate from the admitted historical agent when available. */
+  private static CompactThreadCommand.Idle manualCommand(
+      Fixture fixture, UUID threadId, UUID expectedHeadEntryId) {
+    ThreadState thread = fixture.store.transaction(tx -> tx.threads().find(threadId).orElse(null));
+    TurnIdentity.AgentSnapshot agent =
+        thread == null
+            ? null
+            : path(fixture.store, threadId).entries().reversed().stream()
+                .filter(
+                    entry ->
+                        entry.payload() instanceof TurnStartPayload start
+                            && (start.reason() == TurnStartReason.INPUT
+                                || start.reason() == TurnStartReason.CONTINUATION))
+                .map(entry -> ((TurnStartPayload) entry.payload()).identity())
+                .filter(identity -> identity != null)
+                .map(TurnIdentity::agent)
+                .findFirst()
+                .orElse(null);
+    UUID actorId = UUID.randomUUID();
+    if (agent == null) {
+      agent = new TestTurnInputs(actorId).agent(TEST_AGENT_ID, null);
+    }
+    return new CompactThreadCommand.Idle(
+        threadId,
+        actorId,
+        expectedHeadEntryId,
+        agent,
+        new TurnIdentity.Placement(UUID.randomUUID(), "/"),
+        "test-trusted-runtime-command");
   }
 
   private static Fixture fixture() {
@@ -916,14 +1043,14 @@ class HarnessRuntimeManualCompactionTest {
         });
   }
 
-  private static ClosedTurnBaseline seedCompactionReadyClosedTurn(InMemoryHarnessStore store) {
-    return seedClosedTurn(store, 50_000, 90_000);
+  private static ClosedTurnBaseline seedCompactionReadyClosedTurn(Fixture fixture) {
+    return seedClosedTurn(fixture, 50_000, 90_000);
   }
 
   /** 已持久 STOPPED 且退出/子 Join 围栏干净的可压缩历史：把“停止事实”本身与 Stop 控制面行为隔开。 */
-  private static ClosedTurnBaseline seedStoppedCompactionReadyClosedTurn(
-      InMemoryHarnessStore store) {
-    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store);
+  private static ClosedTurnBaseline seedStoppedCompactionReadyClosedTurn(Fixture fixture) {
+    ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(fixture);
+    InMemoryHarnessStore store = fixture.store;
     HarnessRuntimeTestSupport.inTransaction(
         store,
         tx -> {
@@ -985,91 +1112,60 @@ class HarnessRuntimeManualCompactionTest {
         .orElseThrow(() -> new AssertionError("entry " + entryId + " is not on the path"));
   }
 
-  private static ClosedTurnBaseline seedSmallClosedTurn(InMemoryHarnessStore store) {
-    return seedClosedTurn(store, 10, 10);
+  private static ClosedTurnBaseline seedSmallClosedTurn(Fixture fixture) {
+    return seedClosedTurn(fixture, 10, 10);
   }
 
   private static ClosedTurnBaseline seedClosedTurn(
-      InMemoryHarnessStore store, int historicalChars, int currentChars) {
-    return store.transaction(
-        tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootId = tx.nextId();
-          UUID firstStartId = tx.nextId();
-          UUID firstUserId = tx.nextId();
-          UUID firstAssistantId = tx.nextId();
-          UUID firstEndId = tx.nextId();
-          UUID secondStartId = tx.nextId();
-          UUID secondUserId = tx.nextId();
-          UUID secondAssistantId = tx.nextId();
-          UUID secondEndId = tx.nextId();
-          UUID threadId = tx.nextId();
-          tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      rootId,
-                      sessionId,
-                      null,
-                      new RootPayload(HarnessRuntimeTestSupport.settings()),
-                      NOW));
-          tx.entries().insert(turnStart(firstStartId, sessionId, rootId, threadId));
-          tx.entries()
-              .insert(
-                  message(
-                      firstUserId,
-                      sessionId,
-                      firstStartId,
-                      userMessage("historical user " + "h".repeat(historicalChars)),
-                      null));
-          tx.entries()
-              .insert(
-                  message(
-                      firstAssistantId,
-                      sessionId,
-                      firstUserId,
-                      assistantMessage("historical assistant " + "a".repeat(historicalChars)),
-                      metadata()));
-          tx.entries().insert(turnEnd(firstEndId, sessionId, firstAssistantId, firstStartId));
-          tx.entries().insert(turnStart(secondStartId, sessionId, firstEndId, threadId));
-          tx.entries()
-              .insert(
-                  message(
-                      secondUserId,
-                      sessionId,
-                      secondStartId,
-                      userMessage("user asks a very long question" + "x".repeat(currentChars)),
-                      null));
-          tx.entries()
-              .insert(
-                  message(
-                      secondAssistantId,
-                      sessionId,
-                      secondUserId,
-                      assistantMessage("assistant reply"),
-                      metadata()));
-          tx.entries().insert(turnEnd(secondEndId, sessionId, secondAssistantId, secondStartId));
-          tx.threads()
-              .insert(
-                  new ThreadState(
-                      threadId,
-                      sessionId,
-                      null,
-                      secondEndId,
-                      HarnessRuntimeTestSupport.CREATION_REQUEST_HASH,
-                      "main",
-                      threadId,
-                      false,
-                      ThreadKind.USER,
-                      ThreadConstraints.NONE,
-                      ThreadExecutionControl.RUNNABLE,
-                      0L,
-                      1,
-                      0,
-                      NOW,
-                      NOW));
-          return new ClosedTurnBaseline(threadId, secondEndId);
-        });
+      Fixture fixture, int historicalChars, int currentChars) {
+    UUID threadId =
+        fixture.store.transaction(
+            tx -> {
+              UUID sessionId = tx.nextId();
+              UUID rootId = tx.nextId();
+              UUID newThreadId = tx.nextId();
+              tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          rootId,
+                          sessionId,
+                          null,
+                          new RootPayload(HarnessRuntimeTestSupport.settings()),
+                          NOW));
+              tx.threads()
+                  .insert(
+                      new ThreadState(
+                          newThreadId,
+                          sessionId,
+                          null,
+                          rootId,
+                          HarnessRuntimeTestSupport.CREATION_REQUEST_HASH,
+                          "main",
+                          newThreadId,
+                          false,
+                          ThreadKind.USER,
+                          ThreadConstraints.NONE,
+                          ThreadExecutionControl.RUNNABLE,
+                          0L,
+                          1L,
+                          0L,
+                          NOW,
+                          NOW));
+              return newThreadId;
+            });
+    appendAdmittedCompletedInput(
+        fixture,
+        threadId,
+        "historical user " + "h".repeat(historicalChars),
+        "historical assistant " + "a".repeat(historicalChars));
+    appendAdmittedCompletedInput(
+        fixture,
+        threadId,
+        "user asks a very long question" + "x".repeat(currentChars),
+        "assistant reply");
+    ThreadState thread = thread(fixture.store, threadId);
+    return new ClosedTurnBaseline(threadId, thread.headEntryId(), thread.version());
   }
 
   private static Entry turnStart(UUID id, UUID sessionId, UUID parentId, UUID threadId) {
@@ -1153,7 +1249,7 @@ class HarnessRuntimeManualCompactionTest {
         fixture.store.<Boolean>transaction(tx -> tx.joins().loadIncomplete(descendant).isEmpty()));
 
     ManualCompactionAvailability descendantAvailability =
-        fixture.runtime.manualCompactionAvailability(descendant);
+        fixture.runtime.manualCompactionAvailability(manualCommand(fixture, descendant));
     assertFalse(descendantAvailability.available());
     assertEquals(
         ManualCompactionAvailability.DisabledReason.THREAD_BUSY,
@@ -1161,18 +1257,22 @@ class HarnessRuntimeManualCompactionTest {
     DomainException rejected =
         assertThrows(
             DomainException.class,
-            () -> fixture.runtime.compactThread(new CompactThreadCommand(descendant, 0)));
+            () -> fixture.runtime.compactThread(manualCommand(fixture, descendant)));
     assertEquals(DomainErrorCode.CONFLICT, rejected.code());
     assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), rejected.reason());
 
-    assertFalse(fixture.runtime.manualCompactionAvailability(compactionChild).available());
+    assertFalse(
+        fixture
+            .runtime
+            .manualCompactionAvailability(manualCommand(fixture, compactionChild))
+            .available());
 
     // 该压缩树的父 Thread 只是 Join owner，不在压缩子执行树内：其可用性仍由自身历史决定，不被压缩树牵连。
     ManualCompactionAvailability ownerAvailability =
-        fixture.runtime.manualCompactionAvailability(parentThreadId);
+        fixture.runtime.manualCompactionAvailability(manualCommand(fixture, parentThreadId));
     assertFalse(ownerAvailability.available());
     assertEquals(
-        ManualCompactionAvailability.DisabledReason.NO_RESOLVED_CONTEXT,
+        ManualCompactionAvailability.DisabledReason.THREAD_BUSY,
         ownerAvailability.disabledReason());
   }
 
@@ -1275,7 +1375,21 @@ class HarnessRuntimeManualCompactionTest {
       HarnessRuntime runtime,
       ThreadProcessor processor) {}
 
-  private record ClosedTurnBaseline(UUID threadId, UUID turnEndEntryId) {}
+  /** Synthetic platform facts for explicit turn admission in these kernel tests. */
+  private record TestTurnInputs(UUID actorId) implements TurnInputs {
+    @Override
+    public TurnIdentity.AgentSnapshot agent(UUID agentId, ExecutionSelection modelOverride) {
+      return new TurnIdentity.AgentSnapshot(
+          agentId, actorId, "test", "fake", HarnessRuntimeTestSupport.settings(), "{}");
+    }
+
+    @Override
+    public TurnIdentity.Placement placement(UUID sessionId) {
+      return new TurnIdentity.Placement(UUID.randomUUID(), "/");
+    }
+  }
+
+  private record ClosedTurnBaseline(UUID threadId, UUID turnEndEntryId, long version) {}
 
   /** Scripted resolver：可返回显式结果、在 resolve 中触发竞态，或按冻结 compaction facts 生成一致请求。 */
   private static final class FakeTurnResolver {

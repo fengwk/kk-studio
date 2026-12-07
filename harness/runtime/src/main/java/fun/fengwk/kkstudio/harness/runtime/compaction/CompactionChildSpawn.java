@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
@@ -32,13 +33,14 @@ public final class CompactionChildSpawn {
 
   private CompactionChildSpawn() {}
 
-  /** 在调用方事务内创建压缩子执行，返回写入父 TURN_START 的冻结事实。 */
+  /** Starts a child whose first executable turn inherits the exact frozen identity. */
   public static CompactionStart start(
       HarnessStore.Transaction tx,
       ThreadState parentThread,
       CompactionResolution resolved,
       CompactionPreparation preparation,
-      DriverRegistry driverRegistry) {
+      DriverRegistry driverRegistry,
+      TurnIdentity identity) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(parentThread, "parentThread");
     Objects.requireNonNull(resolved, "resolved");
@@ -52,7 +54,7 @@ public final class CompactionChildSpawn {
 
     String prompt = CompactionBranchPrompts.instruction(resolved.outputBudget());
     CustomMessageCommandPayload payload =
-        new CustomMessageCommandPayload(AgentMessage.user(prompt));
+        new CustomMessageCommandPayload(AgentMessage.user(prompt), identity);
     String requestHash = ThreadCommandPayloadJsonCodec.requestHash(payload);
     NewThreadCommand command = new NewThreadCommand(payload, ticketId, requestHash);
 

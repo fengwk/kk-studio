@@ -301,6 +301,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             List.of(ToolInvocationStatus.SUCCEEDED, ToolInvocationStatus.SUCCEEDED));
     requestThreadWork(fixture.store, chain.turn().threadId());
     fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    long versionBeforeBatch = thread(fixture.store, chain.turn().threadId()).version();
 
     // claim1：Tool batch apply（TOOL0/TOOL1/TURN_END(COMPLETED, continueModel=true)），删除
     // children+parent，
@@ -346,8 +347,9 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     TurnStartPayload continuation = (TurnStartPayload) entries.get(8).payload();
     assertEquals(TurnStartReason.CONTINUATION, continuation.reason());
     assertEquals(entries.get(8).id(), thread(fixture.store, chain.turn().threadId()).headEntryId());
-    // baseline(0) + seed assistant 推进(1) + batch apply(2) + continuation(3)。
-    assertEquals(3L, thread(fixture.store, chain.turn().threadId()).version());
+    // Exactly two durable Thread transitions occur after the seeded tool transcript: batch and
+    // continuation.
+    assertEquals(versionBeforeBatch + 2, thread(fixture.store, chain.turn().threadId()).version());
     ModelInvocation continuationModel =
         inTx(
                 fixture,

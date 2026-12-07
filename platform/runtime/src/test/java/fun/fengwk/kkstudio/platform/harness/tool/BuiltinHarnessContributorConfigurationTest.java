@@ -53,7 +53,6 @@ class BuiltinHarnessContributorConfigurationTest {
             SystemSettingsTestFixture.AI_RUNTIME.retryBackoffStrategy(),
             SystemSettingsTestFixture.AI_RUNTIME.retryBaseDelayMillis(),
             SystemSettingsTestFixture.AI_RUNTIME.retryMaxDelayMillis(),
-            SystemSettingsTestFixture.AI_RUNTIME.compactionModel(),
             SystemSettingsTestFixture.AI_RUNTIME.compactionKeepRecentTokens(),
             4,
             7,

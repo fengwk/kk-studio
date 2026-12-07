@@ -6,17 +6,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 
 import java.util.List;
+import java.util.UUID;
 
 class ThreadCommandPayloadJsonCodecTest {
 
@@ -29,6 +32,7 @@ class ThreadCommandPayloadJsonCodecTest {
         List.of(
             new UserMessageCommandPayload(user("hello")),
             new CustomMessageCommandPayload(user("custom")),
+            new CustomMessageCommandPayload(user("compaction"), identity()),
             new SetExecutionCommandPayload(EXECUTION));
     for (ThreadCommandPayload payload : payloads) {
       assertEquals(payload, codec.decode(payload.type(), codec.encode(payload)));
@@ -87,6 +91,25 @@ class ThreadCommandPayloadJsonCodecTest {
     assertThrows(NullPointerException.class, () -> codec.decode(null, "{}"));
     assertThrows(
         NullPointerException.class, () -> codec.decode(ThreadCommandType.SET_EXECUTION, null));
+  }
+
+  private static TurnIdentity identity() {
+    BranchSettings settings = new BranchSettings("agent", EXECUTION);
+    var agent =
+        new TurnIdentity.AgentSnapshot(
+            UUID.fromString("00000000-0000-0000-0000-000000000001"),
+            UUID.fromString("00000000-0000-0000-0000-000000000002"),
+            "1",
+            "builtin",
+            settings,
+            "{}");
+    return new TurnIdentity(
+        UUID.fromString("00000000-0000-0000-0000-000000000003"),
+        UUID.fromString("00000000-0000-0000-0000-000000000004"),
+        agent,
+        null,
+        "test",
+        UUID.fromString("00000000-0000-0000-0000-000000000005"));
   }
 
   private static AgentMessage user(String text) {

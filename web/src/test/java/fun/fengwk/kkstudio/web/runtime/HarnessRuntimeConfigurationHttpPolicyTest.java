@@ -108,7 +108,6 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
             ai.retryBackoffStrategy(),
             ai.retryBaseDelayMillis(),
             ai.retryMaxDelayMillis(),
-            ai.compactionModel(),
             ai.compactionKeepRecentTokens(),
             ai.subagentMaxDepth(),
             ai.subagentMaxConcurrency(),

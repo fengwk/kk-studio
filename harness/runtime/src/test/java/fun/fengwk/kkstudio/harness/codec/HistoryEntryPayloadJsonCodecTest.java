@@ -719,6 +719,21 @@ class HistoryEntryPayloadJsonCodecTest {
     assertEquals(pendingPayload, CODEC.decode(EntryType.TURN_START, CODEC.encode(pendingPayload)));
     assertEquals(
         pendingPayload, CODEC.decodeNode(EntryType.TURN_START, CODEC.encodeNode(pendingPayload)));
+
+    CompactionStart nativeRequest = CompactionStart.nativeRequest();
+    TurnStartPayload nativePayload =
+        new TurnStartPayload(
+            TurnStartReason.COMPACTION,
+            settings(),
+            OWNER_THREAD_ID,
+            null,
+            null,
+            nativeRequest,
+            null);
+    assertEquals(nativePayload, CODEC.decode(EntryType.TURN_START, CODEC.encode(nativePayload)));
+    assertEquals(
+        nativePayload, CODEC.decodeNode(EntryType.TURN_START, CODEC.encodeNode(nativePayload)));
+    assertTrue(CODEC.encode(nativePayload).contains("\"mode\":\"NATIVE\""));
   }
 
   @Test

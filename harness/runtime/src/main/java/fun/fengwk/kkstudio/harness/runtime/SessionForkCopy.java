@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -51,7 +53,11 @@ final class SessionForkCopy {
     Map<UUID, UUID> newIds = new HashMap<>();
     UUID parentId = newRootEntryId;
     List<Entry> copiedEntries = new ArrayList<>();
+    boolean[] nativeCompactionEntries = nativeCompactionEntries(entries, forkCutIndex);
     for (int i = copyStartIndex; i <= forkCutIndex; i++) {
+      if (nativeCompactionEntries[i]) {
+        continue;
+      }
       Entry source = entries.get(i);
       EntryPayload shared = VisibleHistory.sharedPayload(source.payload());
       if (shared == null) {
@@ -68,8 +74,34 @@ final class SessionForkCopy {
     return List.copyOf(copiedEntries);
   }
 
+  /** Native compaction is execution-local; omit each complete or open native round as one unit. */
+  private static boolean[] nativeCompactionEntries(List<Entry> entries, int forkCutIndex) {
+    boolean[] skipped = new boolean[entries.size()];
+    for (int startIndex = 1; startIndex <= forkCutIndex; startIndex++) {
+      EntryPayload payload = entries.get(startIndex).payload();
+      if (!(payload instanceof TurnStartPayload start)
+          || start.reason() != TurnStartReason.COMPACTION
+          || start.compaction().mode() != CompactionMode.NATIVE) {
+        continue;
+      }
+      int endIndex = forkCutIndex;
+      for (int i = startIndex + 1; i <= forkCutIndex; i++) {
+        if (entries.get(i).payload() instanceof TurnEndPayload end
+            && end.turnStartEntryId().equals(entries.get(startIndex).id())) {
+          endIndex = i;
+          break;
+        }
+      }
+      for (int i = startIndex; i <= endIndex; i++) {
+        skipped[i] = true;
+      }
+      startIndex = endIndex;
+    }
+    return skipped;
+  }
+
   /**
-   * 有效上下文起点：存在 complete 压缩时从该压缩 {@code cutEntryId} 所属完整 Turn 的 TURN_START 起（cut
+   * 有效上下文起点：存在 complete summary 压缩时从该压缩 {@code cutEntryId} 所属完整 Turn 的 TURN_START 起（cut
    * 之前的对话消息不复制，由摘要覆盖）；否则从 ROOT 之后起。
    *
    * <p>切点可能落在 Turn 中间（合法 cut point 只需是可见的 USER/ASSISTANT/CUSTOM/Aborted 消息），因此必须回溯到所属 TURN_START

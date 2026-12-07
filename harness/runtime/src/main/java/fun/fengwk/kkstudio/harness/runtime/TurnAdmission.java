@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -201,7 +202,7 @@ final class TurnAdmission {
         .map(UserMessageCommandPayload::identity);
   }
 
-  private static boolean busyAtHead(ThreadState root, EntryCurrentState state) {
+  static boolean busyAtHead(ThreadState root, EntryCurrentState state) {
     return state.openTurnStart().isPresent()
         || (!root.executionControl().isStopped()
             && state.headIgnoringTrailingControlEntries().payload() instanceof TurnEndPayload end
@@ -220,6 +221,25 @@ final class TurnAdmission {
   static TurnIdentity current(HarnessStore.Transaction tx, ThreadState root) {
     return TurnIdentity.active(
         root, tx.entries().loadCurrent(root.headEntryId()), tx.commands().listQueued(root.id()));
+  }
+
+  /**
+   * Returns the identity used to select a revocation target, including a stopped maintenance turn.
+   */
+  static TurnIdentity currentForRevocation(HarnessStore.Transaction tx, ThreadState root) {
+    EntryCurrentState state = tx.entries().loadCurrent(root.headEntryId());
+    TurnIdentity active = TurnIdentity.active(root, state, tx.commands().listQueued(root.id()));
+    if (active != null || !root.executionControl().isStopped()) {
+      return active;
+    }
+    Entry openStart = state.openTurnStartEntry();
+    if (openStart != null
+        && openStart.payload() instanceof TurnStartPayload start
+        && start.ownerThreadId().equals(root.id())
+        && start.reason() == TurnStartReason.COMPACTION) {
+      return start.identity();
+    }
+    return null;
   }
 
   static TurnIdentity requireActor(

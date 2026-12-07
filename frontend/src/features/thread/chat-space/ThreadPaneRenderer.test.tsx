@@ -430,14 +430,14 @@ describe('ThreadPaneRenderer', () => {
     }
   })
 
-  it('invokes /compact with authoritative expectedVersion and renders ConflictPresenter on 409', async () => {
+  it('invokes /compact with authoritative expectedHeadEntryId and renders ConflictPresenter on 409', async () => {
     const user = userEvent.setup()
     vi.spyOn(harnessService, 'getCompactionAvailability').mockResolvedValue({
       available: true,
       disabledReason: null,
     })
     const compactSpy = vi.spyOn(harnessService, 'compactThread')
-      .mockRejectedValueOnce(new ApiError('stale', 409, 'conflict', undefined, 'STALE_VERSION'))
+      .mockRejectedValueOnce(new ApiError('stale', 409, 'conflict', undefined, 'TURN_HEAD_CHANGED'))
     const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn')
 
     renderThreadPane()
@@ -448,11 +448,11 @@ describe('ThreadPaneRenderer', () => {
     expect(option).toBeEnabled()
     await user.click(option)
 
-    await waitFor(() => expect(compactSpy).toHaveBeenCalledWith(THREAD, { expectedVersion: '1' }))
+    await waitFor(() => expect(compactSpy).toHaveBeenCalledWith(THREAD, { expectedHeadEntryId: MESSAGE_ENTRY }))
     expect(sendSpy).not.toHaveBeenCalled()
     // 409 冲突不得静默丢失，必须打开 ConflictPresenter alertdialog。
     const dialog = await screen.findByRole('alertdialog')
-    expect(dialog).toHaveTextContent('STALE_VERSION')
+    expect(dialog).toHaveTextContent('TURN_HEAD_CHANGED')
   })
 
   it('/agent selects a shared Local runtime without side effects and sends with its id, restoring text on 409', async () => {

@@ -142,7 +142,7 @@ final class StopControl {
             for (var candidate : root.candidates()) {
               ThreadState thread = locked.get(candidate.thread().id());
               if (!subtreeByThread.containsKey(thread.id())) {
-                TurnIdentity identity = TurnAdmission.current(tx, thread);
+                TurnIdentity identity = TurnAdmission.currentForRevocation(tx, thread);
                 if (identity != null && revoked.test(identity)) {
                   var command = new StopCommand(thread.id(), tx.nextId(), thread.version());
                   var subtree = StopTreeCollector.collect(tx, command);
