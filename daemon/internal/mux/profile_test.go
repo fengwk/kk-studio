@@ -3,6 +3,7 @@ package mux
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -397,6 +398,68 @@ func TestProfileNoiseHandshakeAndAuthenticationDeadlines(t *testing.T) {
 		}
 		expectProfileCarrierClosed(t, remote)
 	})
+}
+
+func TestProfileAuthGateValidatesGoAwayCutoff(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		cutoff   uint32
+		wantCode Code
+	}{
+		{name: "zero cutoff is accepted", cutoff: 0, wantCode: Unauthorized},
+		{name: "nonzero cutoff is a protocol error", cutoff: 1, wantCode: ProtocolError},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			clientConn, serverConn := net.Pipe()
+			defer clientConn.Close()
+			defer serverConn.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			deadline, _ := ctx.Deadline()
+			if err := serverConn.SetDeadline(deadline); err != nil {
+				t.Fatal(err)
+			}
+			clientKey, serverKey := profileNoiseKey(t, 0x31), profileNoiseKey(t, 0x41)
+			finished := make(chan error, 1)
+			go func() {
+				_, err := Dial(ctx, clientConn, Config{
+					Noise: &NoiseConfig{StaticKey: clientKey, PeerStatic: serverKey.Public},
+				})
+				finished <- err
+			}()
+			send, recv, _, err := noiseHandshake(serverConn, false, NoiseConfig{StaticKey: serverKey})
+			if err != nil {
+				t.Fatal(err)
+			}
+			peer := wire{conn: serverConn, send: send, recv: recv}
+			if f, err := peer.read(); err != nil || f.Type != Auth {
+				t.Fatalf("first frame = %#v, %v; want AUTH", f, err)
+			}
+			// Before AUTH_ACK no stream ID has been allocated; only cutoff zero is valid.
+			if err := peer.write(goAwayFrame(tt.cutoff, Unauthorized)); err != nil {
+				t.Fatal(err)
+			}
+			response, err := peer.read()
+			if tt.wantCode == ProtocolError {
+				if err != nil || response.Type != GoAway || binary.BigEndian.Uint32(response.Payload[:4]) != 0 || decodeError(response.Payload[4:]).Code != ProtocolError {
+					t.Fatalf("response = %#v, %v; want GOAWAY(PROTOCOL_ERROR) before close", response, err)
+				}
+				_, err = peer.read()
+			}
+			if !errors.Is(err, io.EOF) {
+				t.Fatalf("carrier after GOAWAY = %v, want EOF", err)
+			}
+			select {
+			case err := <-finished:
+				var muxErr *Error
+				if !errors.As(err, &muxErr) || muxErr.Code != tt.wantCode {
+					t.Fatalf("Dial error = %v, want mux error %d", err, tt.wantCode)
+				}
+			case <-ctx.Done():
+				t.Fatal("Dial did not finish after GOAWAY")
+			}
+		})
+	}
 }
 
 func TestProfileAuthGateRejectsPrematureOpenAndRejectedAuth(t *testing.T) {

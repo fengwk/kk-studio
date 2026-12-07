@@ -78,13 +78,17 @@ class SessionTest {
       assertEquals(
           REFUSED_STREAM,
           assertThrows(MuxException.class, () -> client.open("events", 1, EMPTY)).code());
-      assertEquals(REFUSED_STREAM, assertThrows(MuxException.class, client::accept).code());
+      assertEquals(REFUSED_STREAM, assertThrows(MuxException.class, server::accept).code());
       accepted.output().write(42);
       accepted.output().close();
       assertEquals(42, remote.input().read());
       assertEquals(-1, remote.input().read());
       remote.output().close();
       assertEquals(-1, accepted.input().read());
+      // The receiver's accept loop ends at carrier close, not at receipt of GOAWAY.
+      MuxException closed = assertThrows(MuxException.class, client::accept);
+      assertEquals(NO_ERROR, closed.code());
+      assertEquals("done", closed.getMessage());
     }
   }
 

@@ -3,6 +3,7 @@ package mux
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"time"
@@ -244,7 +245,10 @@ func authenticate(ctx context.Context, w wire, cfg Config, initiator bool, peer 
 	}
 	f, err := w.read()
 	if err == nil && f.Type == GoAway {
-		return nil, decodeError(f.Payload[4:])
+		if binary.BigEndian.Uint32(f.Payload[:4]) == 0 {
+			return nil, decodeError(f.Payload[4:])
+		}
+		err = protocolError("invalid GOAWAY stream ID")
 	}
 	if err == nil && f.Type != expected {
 		err = protocolError("unexpected frame before AUTH_ACK")

@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonSession;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSessions;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -67,6 +68,26 @@ class DaemonMuxSessionTest {
   private static final UUID RECEIPT = UUID.randomUUID();
   private static final byte[] EMPTY = new byte[0];
   private static final String REF = RelayTickets.encode(new byte[32]);
+
+  // A short bulk read must not turn the remaining header bytes into scalar Mux reads.
+  @Test
+  void readsFragmentedControlHeaderUsingBulkMuxReads() throws Exception {
+    try (var pair = MuxTestPair.open()) {
+      MuxStream outgoing = pair.client().open("control", 0, EMPTY);
+      MuxStream incoming = pair.peer().accept();
+      incoming.acknowledge(EMPTY);
+      assertArrayEquals(EMPTY, outgoing.awaitAcknowledgment());
+
+      Envelope expected = ready();
+      outgoing.output().write(ControlProtocolCodec.encodeFrame(expected));
+      var input = new FragmentingMuxInput(incoming.input());
+
+      assertEquals(expected, ControlProtocolCodec.readFrame(input));
+      assertEquals(0, input.scalarReads);
+      assertEquals(4, input.firstRequest);
+      assertEquals(2, input.secondRequest);
+    }
+  }
 
   @Test
   void registeredSessionRoutesControlAndRelayThenDrainsOnFin() throws Exception {
@@ -305,6 +326,38 @@ class DaemonMuxSessionTest {
                 .setMediaType("text/plain")
                 .setTicketRef(REF))
         .build();
+  }
+
+  private static final class FragmentingMuxInput extends InputStream {
+    private final InputStream delegate;
+    private int scalarReads;
+    private int bulkReads;
+    private int firstRequest;
+    private int secondRequest;
+
+    private FragmentingMuxInput(InputStream delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public int read() throws IOException {
+      scalarReads++;
+      return delegate.read();
+    }
+
+    @Override
+    public int read(byte[] bytes, int offset, int length) throws IOException {
+      switch (++bulkReads) {
+        case 1 -> {
+          firstRequest = length;
+          // The frame was sent as one Mux DATA; expose only two header bytes on the first read.
+          length = Math.min(length, 2);
+        }
+        case 2 -> secondRequest = length;
+        default -> {}
+      }
+      return delegate.read(bytes, offset, length);
+    }
   }
 
   private static final class Sessions implements DaemonSessions, DaemonSession {

@@ -105,6 +105,15 @@
       "note": "payload = u32 lastPeerStreamId | u32 code | UTF-8 reason"
     },
     {
+      "name": "goaway-no-streams",
+      "type": "GOAWAY",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 0,
+      "payloadHex": "0000000000000000",
+      "recordHex": "00140107000000000000000000080000000000000000"
+    },
+    {
       "name": "auth",
       "type": "AUTH",
       "flags": 0,

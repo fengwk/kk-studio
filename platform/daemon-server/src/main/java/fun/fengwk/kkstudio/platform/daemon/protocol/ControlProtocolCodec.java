@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.daemon.protocol;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 
-import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -53,7 +52,19 @@ public final class ControlProtocolCodec {
 
   /** Read exactly one length-prefixed control envelope from an ordered byte stream. */
   public static Envelope readFrame(InputStream input) throws IOException {
-    int length = new DataInputStream(input).readInt();
+    byte[] header = new byte[ControlFraming.PREFIX_BYTES];
+    int headerBytesRead = input.readNBytes(header, 0, header.length);
+    if (headerBytesRead == 0) {
+      throw new EOFException();
+    }
+    if (headerBytesRead != header.length) {
+      throw new EOFException("truncated control frame length prefix");
+    }
+    int length =
+        (Byte.toUnsignedInt(header[0]) << 24)
+            | (Byte.toUnsignedInt(header[1]) << 16)
+            | (Byte.toUnsignedInt(header[2]) << 8)
+            | Byte.toUnsignedInt(header[3]);
     if (length <= 0 || length > ControlFraming.MAX_MESSAGE_BYTES) {
       throw new ControlProtocolException("invalid control frame length");
     }

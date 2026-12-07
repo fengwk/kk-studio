@@ -253,7 +253,7 @@ public final class MuxSession implements AutoCloseable {
   public synchronized MuxStream accept() throws IOException {
     while (incoming.isEmpty()) {
       checkRunning();
-      if (sentGoAway || peerGoAway != null) {
+      if (sentGoAway) {
         throw new MuxException(REFUSED_STREAM, "Connection draining");
       }
       awaitChange();
@@ -649,8 +649,8 @@ public final class MuxSession implements AutoCloseable {
       throw Frame.protocol("Unexpected OPEN ID");
     }
     nextPeer += 2;
-    if (sentGoAway || peerGoAway != null || peerStreams == MAX_STREAMS) {
-      int code = sentGoAway || peerGoAway != null ? REFUSED_STREAM : TOO_MANY_STREAMS;
+    if (sentGoAway || peerStreams == MAX_STREAMS) {
+      int code = sentGoAway ? REFUSED_STREAM : TOO_MANY_STREAMS;
       enqueue(resetFrame(frame.streamId(), code, ""));
       return;
     }
