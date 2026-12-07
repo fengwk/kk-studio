@@ -5,27 +5,29 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.AdditionalAnswers.delegatesTo;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.stubbing.Answer;
 import org.postgresql.PGConnection;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -61,7 +63,6 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
-import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
@@ -117,6 +118,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Real Studio HTTP/Work/PostgreSQL and packaged-layout Go daemon; only the native CLI is fake. */
 @Import({
   LocalTurnProductionChainTest.FakeModelConfiguration.class,
+  LocalTurnProductionChainTest.HookConfiguration.class,
   WebStorageS3TestConfiguration.class
 })
 @TestPropertySource(
@@ -147,8 +149,62 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private SessionBlobRefManager sessionBlobRefs;
   @Autowired private PlatformTransactionManager transactions;
-  @MockitoSpyBean private RelayConnections relayConnections;
+  @Autowired private RelayConnections relayConnections;
+  @Autowired private CopyRelayHooks hooks;
   private final HttpClient http = HttpClient.newHttpClient();
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class HookConfiguration {
+    @Bean
+    static CopyRelayHooks copyRelayHooks() {
+      return new CopyRelayHooks();
+    }
+  }
+
+  private record CopyRelay(UUID source, UUID target, Answer<MuxStream> open) {}
+
+  static final class CopyRelayHooks implements BeanPostProcessor {
+    private final AtomicReference<CopyRelay> copy = new AtomicReference<>();
+    private RelayConnections connections;
+
+    @Override
+    public Object postProcessAfterInitialization(Object bean, String beanName) {
+      if (bean instanceof RelayConnections real) {
+        connections =
+            mock(
+                RelayConnections.class,
+                withSettings()
+                    .spiedInstance(real)
+                    .defaultAnswer(
+                        call -> {
+                          var fixture = copy.get();
+                          if (fixture != null) {
+                            switch (call.getMethod().getName()) {
+                              case "open" -> {
+                                return fixture.open().answer(call);
+                              }
+                              case "signal" -> {
+                                Daemon daemon = call.getArgument(0);
+                                if (fixture.source().equals(daemon.environmentId())
+                                    || fixture.target().equals(daemon.environmentId())) {
+                                  return false;
+                                }
+                              }
+                              default -> {}
+                            }
+                          }
+                          return call.callRealMethod();
+                        }));
+        return connections;
+      }
+      return bean;
+    }
+  }
+
+  @AfterEach
+  void disarmHooks() {
+    hooks.copy.set(null);
+  }
 
   @Test
   void resumesHandsOffAndCompactsThroughProductionRoutes(@TempDir Path files) throws Exception {
@@ -834,55 +890,59 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       Runnable endpointRevocation)
       throws Exception {
     int transferGateBytes = 64 * 1024;
-    doReturn(false).when(relayConnections).signal(any(Daemon.class), any(RelayRtcSignal.class));
     var transferPaused = new CountDownLatch(1);
     var releaseTransfer = new CountDownLatch(1);
     var targetStreamClosed = new CountDownLatch(1);
     var outputRequested = new CountDownLatch(1);
     var observedOpens = new ConcurrentLinkedQueue<String>();
     var operationId = new AtomicReference<String>();
-    doAnswer(
-            call -> {
-              Daemon target = call.getArgument(0);
-              byte[] parameters = call.getArgument(1);
-              JsonNode grant = json.readTree(parameters);
-              observedOpens.add(
-                  target.environmentId()
-                      + " operation="
-                      + grant.path("operation").asString()
-                      + " copyGrant="
-                      + grant.path("copyGrant"));
-              MuxStream stream = (MuxStream) call.callRealMethod();
-              if (targetEnvironment.equals(target.environmentId())
-                  && "upload".equals(grant.path("copyGrant").path("mode").asString())) {
-                operationId.set(grant.path("copyGrant").path("operationId").asString());
-                // MuxSession owns the original stream identity, including resetting it on revoke.
-                MuxStream gatedStream = mock(MuxStream.class, delegatesTo(stream));
-                doAnswer(
-                        output -> {
-                          outputRequested.countDown();
-                          return new CopyOutputGate(
-                              stream.output(), transferGateBytes, transferPaused, releaseTransfer);
-                        })
-                    .when(gatedStream)
-                    .output();
-                doAnswer(
-                        close -> {
-                          try {
-                            stream.close();
-                            return null;
-                          } finally {
-                            targetStreamClosed.countDown();
+    Answer<MuxStream> observeOpen =
+        call -> {
+          Daemon target = call.getArgument(0);
+          byte[] parameters = call.getArgument(1);
+          JsonNode grant = json.readTree(parameters);
+          observedOpens.add(
+              target.environmentId()
+                  + " operation="
+                  + grant.path("operation").asString()
+                  + " copyGrant="
+                  + grant.path("copyGrant"));
+          MuxStream stream = (MuxStream) call.callRealMethod();
+          if (targetEnvironment.equals(target.environmentId())
+              && "upload".equals(grant.path("copyGrant").path("mode").asString())) {
+            operationId.set(grant.path("copyGrant").path("operationId").asString());
+            // MuxSession owns the original stream identity, including resetting it on revoke.
+            var delegate = delegatesTo(stream);
+            return mock(
+                MuxStream.class,
+                withSettings()
+                    .defaultAnswer(
+                        streamCall -> {
+                          switch (streamCall.getMethod().getName()) {
+                            case "output" -> {
+                              outputRequested.countDown();
+                              return new CopyOutputGate(
+                                  stream.output(),
+                                  transferGateBytes,
+                                  transferPaused,
+                                  releaseTransfer);
+                            }
+                            case "close" -> {
+                              try {
+                                stream.close();
+                                return null;
+                              } finally {
+                                targetStreamClosed.countDown();
+                              }
+                            }
+                            default -> {
+                              return delegate.answer(streamCall);
+                            }
                           }
-                        })
-                    .when(gatedStream)
-                    .close();
-                return gatedStream;
-              }
-              return stream;
-            })
-        .when(relayConnections)
-        .open(any(Daemon.class), any(byte[].class));
+                        }));
+          }
+          return stream;
+        };
 
     String session = localFact(turn, "native_session_id");
     Path authorizationFile = cwd.resolve("fixture-cli-auth-" + session + ".json");
@@ -891,6 +951,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     Files.write(stagedSource, new byte[2 * 1024 * 1024]);
     Path destination = targetCwd.resolve("revoked-copy-" + UUID.randomUUID() + ".bin");
     Path staged = destination.resolveSibling(destination.getFileName() + ".part");
+    assertSame(hooks.connections, relayConnections);
+    hooks.copy.set(new CopyRelay(sourceEnvironment, targetEnvironment, observeOpen));
     CompletableFuture<CliResult> copy =
         CompletableFuture.supplyAsync(
             () -> {
@@ -969,6 +1031,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     }
 
     CliResult result = copy.get(60, TimeUnit.SECONDS);
+    hooks.copy.set(null);
     assertNotEquals(0, result.exitCode(), "revoking a COPY dependency must prevent publication");
     assertFalse(Files.exists(destination), "the revoked COPY must not publish its destination");
     UUID id = UUID.fromString(operationId.get());

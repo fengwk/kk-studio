@@ -2,20 +2,23 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -44,8 +47,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 @ResourceLock("jvm-proxy-selector")
+@Import(ProviderProxyFailurePostgresIntegrationTest.HookConfiguration.class)
 class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport {
   private static final String REMEDIATION =
       "Add the destination host to backendNetwork.noProxyHosts and retry.";
@@ -56,7 +61,8 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private HarnessWorkDispatcher workers;
   @Autowired private SystemSettingsSnapshot settings;
-  @MockitoSpyBean private EnvironmentDaemonServer daemon;
+  @Autowired private EnvironmentDaemonServer daemon;
+  @Autowired private HostPreparationHooks hooks;
 
   @Autowired
   @Qualifier("nodeInstanceId")
@@ -91,7 +97,8 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
         environment,
         nodeInstanceId,
         daemonInstance);
-    respondToHostPreparation(environment, daemonInstance);
+    assertSame(hooks.daemon, daemon);
+    hooks.readyDaemon.set(new ReadyDaemon(EnvironmentId.of(environment), daemonInstance));
 
     var requests = new AtomicInteger();
     var upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -164,29 +171,65 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
     }
   }
 
-  /**
-   * Stub only the READY Daemon's filesystem answers; Studio still routes host preparation to this
-   * owner, validates the cwd and freezes the real turn.
-   */
-  private void respondToHostPreparation(UUID environment, UUID daemonInstance) {
-    doAnswer(
-            invocation -> {
-              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
-              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(3);
-              String details;
-              if (request.descriptor().id().equals(EnvironmentCapabilityIds.FS_READ)) {
-                details = "{\"kind\":\"directory\"}";
-              } else {
-                assertEquals(EnvironmentCapabilityIds.AGENT_CONTEXT, request.descriptor().id());
-                details = "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}";
-              }
-              listener.onComplete(
-                  new EnvironmentCapabilityResult(request.call().id(), List.of(), false, details));
-              listener.onExitConfirmed();
-              return mock(EnvironmentCapabilityExecutionHandle.class);
-            })
-        .when(daemon)
-        .invokeOnReadyInstance(eq(EnvironmentId.of(environment)), eq(daemonInstance), any(), any());
+  @TestConfiguration(proxyBeanMethods = false)
+  static class HookConfiguration {
+    @Bean
+    static HostPreparationHooks hostPreparationHooks() {
+      return new HostPreparationHooks();
+    }
+  }
+
+  private record ReadyDaemon(EnvironmentId environment, UUID instance) {}
+
+  static final class HostPreparationHooks implements BeanPostProcessor {
+    private final AtomicReference<ReadyDaemon> readyDaemon = new AtomicReference<>();
+    private EnvironmentDaemonServer daemon;
+
+    @Override
+    public Object postProcessAfterInitialization(Object bean, String beanName) {
+      if (bean instanceof EnvironmentDaemonServer real) {
+        daemon =
+            mock(
+                EnvironmentDaemonServer.class,
+                withSettings()
+                    .spiedInstance(real)
+                    .defaultAnswer(
+                        call -> {
+                          var fixture = readyDaemon.get();
+                          if (fixture == null
+                              || !call.getMethod().getName().equals("invokeOnReadyInstance")
+                              || !fixture.environment().equals(call.getArgument(0))
+                              || !fixture.instance().equals(call.getArgument(1))) {
+                            return call.callRealMethod();
+                          }
+                          return respondToHostPreparation(call.getArgument(2), call.getArgument(3));
+                        }));
+        return daemon;
+      }
+      return bean;
+    }
+
+    /** Studio still routes host preparation to this owner, validates cwd and freezes the turn. */
+    private static EnvironmentCapabilityExecutionHandle respondToHostPreparation(
+        EnvironmentCapabilityExecutionRequest request,
+        EnvironmentCapabilityExecutionListener listener) {
+      String details;
+      if (request.descriptor().id().equals(EnvironmentCapabilityIds.FS_READ)) {
+        details = "{\"kind\":\"directory\"}";
+      } else {
+        assertEquals(EnvironmentCapabilityIds.AGENT_CONTEXT, request.descriptor().id());
+        details = "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}";
+      }
+      listener.onComplete(
+          new EnvironmentCapabilityResult(request.call().id(), List.of(), false, details));
+      listener.onExitConfirmed();
+      return mock(EnvironmentCapabilityExecutionHandle.class);
+    }
+  }
+
+  @AfterEach
+  void disarmHooks() {
+    hooks.readyDaemon.set(null);
   }
 
   private JsonNode awaitTerminalHistory(HttpClient client, UUID session) throws Exception {

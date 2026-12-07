@@ -2,13 +2,16 @@ package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.RETURNS_DEFAULTS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.convention.TestBean;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
@@ -45,6 +48,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Normal Studio logout must close an already-upgraded IDE tunnel in the real web container. */
 class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
@@ -60,8 +64,58 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private IdeBootstrapTicketService bootstrapTickets;
   @Autowired private IdeViewSnapshotStore snapshots;
 
-  @MockitoBean private EnvironmentDaemonServer daemonServer;
-  @MockitoBean private JdbcClusterNodeRegistry clusterNodeRegistry;
+  private static final AtomicReference<LocalIdeStream> LOCAL_TUNNEL = new AtomicReference<>();
+
+  @TestBean(methodName = "createDaemonServer", enforceOverride = true)
+  private EnvironmentDaemonServer daemonServer;
+
+  @TestBean(methodName = "createClusterNodeRegistry", enforceOverride = true)
+  private JdbcClusterNodeRegistry clusterNodeRegistry;
+
+  private static EnvironmentDaemonServer createDaemonServer() {
+    return mock(
+        EnvironmentDaemonServer.class,
+        withSettings()
+            .defaultAnswer(
+                call -> {
+                  var tunnel = LOCAL_TUNNEL.get();
+                  if (tunnel != null
+                      && call.getArguments().length == 1
+                      && ENVIRONMENT_ID.equals(call.getArgument(0))) {
+                    switch (call.getMethod().getName()) {
+                      case "connectionIdentity" -> {
+                        return Optional.of(tunnel.identity());
+                      }
+                      case "local" -> {
+                        return Optional.of(tunnel);
+                      }
+                      default -> {}
+                    }
+                  }
+                  return RETURNS_DEFAULTS.answer(call);
+                }));
+  }
+
+  private static JdbcClusterNodeRegistry createClusterNodeRegistry() {
+    var route = Optional.of(ClusterOwnerRoute.local(UUID.randomUUID()));
+    return mock(
+        JdbcClusterNodeRegistry.class,
+        withSettings()
+            .defaultAnswer(
+                call -> {
+                  if (call.getMethod().getName().equals("route")
+                      && ENVIRONMENT_ID.equals(call.getArgument(0))
+                      && LOCAL_TUNNEL.get() != null) {
+                    return route;
+                  }
+                  return RETURNS_DEFAULTS.answer(call);
+                }));
+  }
+
+  @AfterEach
+  void disarmTunnel() {
+    LOCAL_TUNNEL.set(null);
+  }
 
   @Test
   void ordinaryUserLogoutClosesHealthyIdeWebSocket() throws Exception {
@@ -74,10 +128,7 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
         user.id());
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENVIRONMENT_ID, "local-test");
     LocalIdeStream tunnel = new LocalIdeStream(identity);
-    when(daemonServer.connectionIdentity(ENVIRONMENT_ID)).thenReturn(Optional.of(identity));
-    when(daemonServer.local(ENVIRONMENT_ID)).thenReturn(Optional.of(tunnel));
-    when(clusterNodeRegistry.route(ENVIRONMENT_ID))
-        .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    LOCAL_TUNNEL.set(tunnel);
     snapshots.accept(
         identity,
         1L,

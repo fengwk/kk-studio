@@ -2,18 +2,23 @@ package fun.fengwk.kkstudio.web.events;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -58,6 +63,7 @@ import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
@@ -82,11 +88,13 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * {@code /ws/client} 的真实端到端覆盖（RANDOM_PORT + testcontainers PG）：真实 Jetty 握手、Mux events 流、
  * 应用事件、资源错误、合法订阅 ack，以及多条事件共享同一流的顺序。
  */
+@Import(ApplicationEventWebSocketEndpointIntegrationTest.HookConfiguration.class)
 class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSupport {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
@@ -96,11 +104,108 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
   @Autowired private IdeBrowserUseRegistry browserUseRegistry;
   @Autowired private IdeBrowserUseClient browserUseClient;
-  @MockitoSpyBean private StudioAccountService accounts;
-  @MockitoSpyBean private HarnessVisibility visibility;
+  @Autowired private StudioAccountService accounts;
+  @Autowired private HarnessVisibility visibility;
+  @Autowired private WebSocketHooks hooks;
   @Autowired private JdbcClient jdbc;
   @Autowired private HarnessRuntime runtime;
   @Autowired private ChatSpaceService chatSpaces;
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class HookConfiguration {
+    @Bean
+    static WebSocketHooks webSocketHooks() {
+      return new WebSocketHooks();
+    }
+  }
+
+  private record AuthenticationReview(
+      String slowToken,
+      CountDownLatch slowEntered,
+      CountDownLatch releaseSlow,
+      String healthyToken,
+      CountDownLatch healthyReviewed) {}
+
+  private record AdmissionReview(
+      UUID memberId,
+      List<UUID> threadIds,
+      AtomicInteger reads,
+      CountDownLatch admitted,
+      CountDownLatch release) {}
+
+  static final class WebSocketHooks implements BeanPostProcessor {
+    private final AtomicReference<AuthenticationReview> authentication = new AtomicReference<>();
+    private final AtomicReference<AdmissionReview> admission = new AtomicReference<>();
+    private StudioAccountService accounts;
+    private HarnessVisibility visibility;
+
+    @Override
+    public Object postProcessAfterInitialization(Object bean, String beanName) {
+      if (bean instanceof StudioAccountService real) {
+        // Delegate through the initialized Spring proxy so account methods retain transactions.
+        var delegate = delegatesTo(real);
+        accounts =
+            mock(
+                real.getClass(),
+                withSettings()
+                    .spiedInstance(real)
+                    .defaultAnswer(
+                        call -> {
+                          var review = authentication.get();
+                          if (review == null
+                              || !call.getMethod().getName().equals("authenticate")) {
+                            return delegate.answer(call);
+                          }
+                          String token = call.getArgument(0);
+                          if (review.slowToken().equals(token)) {
+                            review.slowEntered().countDown();
+                            assertTrue(review.releaseSlow().await(60, TimeUnit.SECONDS));
+                          }
+                          Object result = delegate.answer(call);
+                          if (review.healthyToken().equals(token)) {
+                            review.healthyReviewed().countDown();
+                          }
+                          return result;
+                        }));
+        return accounts;
+      }
+      if (bean instanceof HarnessVisibility real) {
+        visibility =
+            mock(
+                HarnessVisibility.class,
+                withSettings()
+                    .spiedInstance(real)
+                    .defaultAnswer(
+                        call -> {
+                          Object result = call.callRealMethod();
+                          var review = admission.get();
+                          if (review != null
+                              && call.getMethod().getName().equals("visibleThreads")) {
+                            StudioPrincipal principal = call.getArgument(0);
+                            // The first two reads resolve and confirm the execution root. The third
+                            // is the
+                            // ACK's final admission; its positive result must not survive the
+                            // notification.
+                            if (review.memberId().equals(principal.userId())
+                                && review.threadIds().equals(call.getArgument(1))
+                                && review.reads().incrementAndGet() == 3) {
+                              review.admitted().countDown();
+                              assertTrue(review.release().await(15, TimeUnit.SECONDS));
+                            }
+                          }
+                          return result;
+                        }));
+        return visibility;
+      }
+      return bean;
+    }
+  }
+
+  @AfterEach
+  void disarmHooks() {
+    hooks.authentication.set(null);
+    hooks.admission.set(null);
+  }
 
   @BeforeEach
   void resolveAdminId() {
@@ -264,21 +369,14 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       assertConnected(observer);
       owner.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\"}}");
       assertEquals("subscribed", MAPPER.readTree(observer.nextText()).path("type").asText());
-      doAnswer(
-              call -> {
-                Object result = call.callRealMethod();
-                // The first two reads resolve and confirm the execution root. The third is the
-                // ACK's
-                // final admission; its positive database result must not survive the access
-                // notification.
-                if (visibilityReads.incrementAndGet() == 3) {
-                  admittedBeforeRemoval.countDown();
-                  assertTrue(releaseAdmission.await(15, TimeUnit.SECONDS));
-                }
-                return result;
-              })
-          .when(visibility)
-          .visibleThreads(any(), eq(List.of(UUID.fromString(threadId))));
+      assertSame(hooks.visibility, visibility);
+      hooks.admission.set(
+          new AdmissionReview(
+              memberId,
+              List.of(UUID.fromString(threadId)),
+              visibilityReads,
+              admittedBeforeRemoval,
+              releaseAdmission));
       try {
         member.sendText(subscribeThreadTreeFrame(threadId, null));
         assertTrue(admittedBeforeRemoval.await(5, TimeUnit.SECONDS), "ACK admission did not run");
@@ -324,22 +422,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       // authentication has entered the gate, regardless of connection iteration order.
       try (var healthy = connect(healthyCollector, healthyToken)) {
         assertConnected(healthyCollector);
-        doAnswer(
-                call -> {
-                  slowEntered.countDown();
-                  assertTrue(releaseSlow.await(60, TimeUnit.SECONDS));
-                  return call.callRealMethod();
-                })
-            .when(accounts)
-            .authenticate(slowToken);
-        doAnswer(
-                call -> {
-                  Object result = call.callRealMethod();
-                  healthyReviewed.countDown();
-                  return result;
-                })
-            .when(accounts)
-            .authenticate(healthyToken);
+        assertSame(hooks.accounts, accounts);
+        hooks.authentication.set(
+            new AuthenticationReview(
+                slowToken, slowEntered, releaseSlow, healthyToken, healthyReviewed));
         try {
           assertTrue(
               slowEntered.await(50, TimeUnit.SECONDS), "periodic authentication did not run");
