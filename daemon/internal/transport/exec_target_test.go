@@ -102,8 +102,8 @@ func TestExecCutEndsRunningScope(t *testing.T) {
 	assertTerminated(t, result, nil)
 }
 
-// Lose the carrier with the terminal packet unread, then recover only the receipt.
-func TestExecQueryAfterCutDoesNotReplay(t *testing.T) {
+// Lose the carrier with the terminal packet unread, then recover only the control receipt.
+func TestExecControlReceiptAfterCutDoesNotReplay(t *testing.T) {
 	ctx, target, grant := execFixture(t)
 	src := execTestSession(t, ctx, target, grant)
 	stream := openExecFixture(t, ctx, src, grant, `printf x >> marker; printf ready; while [ ! -f done ]; do sleep 0.05; done; exit 23`)
@@ -111,12 +111,9 @@ func TestExecQueryAfterCutDoesNotReplay(t *testing.T) {
 	if err != nil || string(p.GetStdout()) != "ready" {
 		t.Fatalf("start output = %v, %v", p, err)
 	}
-	queryGrant := grant
-	queryGrant.statusOnly, queryGrant.startBefore = true, time.Time{}
-	query := execTestSession(t, ctx, target, queryGrant)
-	result, err := QueryExec(ctx, query, grant.operationID)
-	if err != nil || result.GetState() != protocol.ExecOutcome_RUNNING {
-		t.Fatalf("query before release = %v, %v", result, err)
+	result := queryExecReceipt(t, ctx, target, grant)
+	if result.GetState() != protocol.ExecOutcome_RUNNING {
+		t.Fatalf("control receipt before release = %v", result)
 	}
 	if err := os.WriteFile(filepath.Join(grant.workdir, "done"), nil, 0600); err != nil {
 		t.Fatal(err)
@@ -124,10 +121,9 @@ func TestExecQueryAfterCutDoesNotReplay(t *testing.T) {
 	// Wait for exit evidence to exist, without consuming the terminal stream DATA.
 	waitExecReceipt(t, ctx, target, grant)
 	_ = src.Close()
-	query = execTestSession(t, ctx, target, queryGrant)
-	result, err = QueryExec(ctx, query, grant.operationID)
-	if err != nil || result.GetState() != protocol.ExecOutcome_EXITED || result.GetExitCode() != 23 {
-		t.Fatalf("query after cut = %v, %v", result, err)
+	result = queryExecReceipt(t, ctx, target, grant)
+	if result.GetState() != protocol.ExecOutcome_EXITED || result.GetExitCode() != 23 {
+		t.Fatalf("control receipt after cut = %v", result)
 	}
 	start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"sh", "-c", "printf x >> marker"}}
 	_, err = StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard)
@@ -138,10 +134,11 @@ func TestExecQueryAfterCutDoesNotReplay(t *testing.T) {
 	if err != nil || string(marker) != "x" {
 		t.Fatalf("marker = %q, %v", marker, err)
 	}
-	queryGrant.executionID = uuid.New()
-	result, err = QueryExec(ctx, execTestSession(t, ctx, target, queryGrant), grant.operationID)
-	if err != nil || result.GetState() != protocol.ExecOutcome_UNKNOWN {
-		t.Fatalf("other execution read receipt: %v, %v", result, err)
+	other := grant
+	other.executionID = uuid.New()
+	result = queryExecReceipt(t, ctx, target, other)
+	if result.GetState() != protocol.ExecOutcome_UNKNOWN {
+		t.Fatalf("other execution read receipt: %v", result)
 	}
 }
 
@@ -244,7 +241,7 @@ func waitExecReceipt(t *testing.T, ctx context.Context, target *ExecTarget, gran
 	t.Helper()
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
-	for target.status(execKey{grant.executionID, grant.turnID, grant.operationID}).GetState() == protocol.ExecOutcome_RUNNING {
+	for queryExecReceipt(t, ctx, target, grant).GetState() == protocol.ExecOutcome_RUNNING {
 		select {
 		case <-ctx.Done():
 			t.Fatal("no exit receipt")

@@ -726,8 +726,9 @@ message ExecOpen {
   string operation_id = 1;
   oneof request {
     ExecStart start = 2;
-    ExecStatusQuery status = 3;
   }
+  reserved 3;
+  reserved "status";
 }
 
 message ExecStart {
@@ -736,7 +737,6 @@ message ExecStart {
   bytes stdin = 3;
 }
 
-message ExecStatusQuery {}
 message ExecRenew {}
 
 message ExecPacket {

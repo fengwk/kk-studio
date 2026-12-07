@@ -50,20 +50,13 @@ public final class RelayTickets {
 
   /** Execution metadata authorized by Studio and carried only with an EXEC grant. */
   public record ExecScope(
-      UUID executionId,
-      UUID turnId,
-      UUID operationId,
-      String workdir,
-      boolean statusOnly,
-      long startBefore) {
+      UUID executionId, UUID turnId, UUID operationId, String workdir, long startBefore) {
     public ExecScope {
       Objects.requireNonNull(executionId);
       Objects.requireNonNull(turnId);
       Objects.requireNonNull(operationId);
       Objects.requireNonNull(workdir);
-      if (statusOnly
-          ? !workdir.isEmpty() || startBefore != 0
-          : workdir.isBlank() || startBefore <= 0) {
+      if (workdir.isBlank() || startBefore <= 0) {
         throw new IllegalArgumentException("Invalid exec grant mode");
       }
     }
@@ -89,10 +82,10 @@ public final class RelayTickets {
       if (endpointId.equals(otherEndpointId)) {
         throw new IllegalArgumentException("Copy endpoints must be distinct");
       }
-      if (!mode.equals("read") && !mode.equals("upload") && !mode.equals("status")) {
+      if (!mode.equals("read") && !mode.equals("upload")) {
         throw new IllegalArgumentException("Invalid copy grant mode");
       }
-      if (mode.equals("status") ? !path.isEmpty() : path.isBlank()) {
+      if (path.isBlank()) {
         throw new IllegalArgumentException("Invalid copy grant path");
       }
     }

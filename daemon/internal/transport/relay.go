@@ -52,14 +52,12 @@ type relayExecGrant struct {
 	TurnID      string `json:"turnId"`
 	OperationID string `json:"operationId"`
 	Workdir     string `json:"workdir"`
-	StatusOnly  bool   `json:"statusOnly"`
 	StartBefore int64  `json:"startBefore"`
 }
 
 func (g *relayExecGrant) valid() bool {
 	return g != nil && uuid.Canonical(g.ExecutionID) && uuid.Canonical(g.TurnID) &&
-		uuid.Canonical(g.OperationID) && (g.StatusOnly && g.Workdir == "" && g.StartBefore == 0 ||
-		!g.StatusOnly && g.Workdir != "" && g.StartBefore > 0)
+		uuid.Canonical(g.OperationID) && g.Workdir != "" && g.StartBefore > 0
 }
 
 type relayTarget struct {
@@ -222,7 +220,7 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 	innerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	for {
-		innerStream, err := inner.AcceptStream(ctx)
+		innerStream, err := inner.AcceptStream(innerCtx)
 		if err != nil {
 			return
 		}
@@ -232,7 +230,7 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 			g := request.ExecGrant
 			go control.exec.serve(innerCtx, innerStream, execGrant{
 				executionID: g.ExecutionID, turnID: g.TurnID, operationID: g.OperationID,
-				workdir: g.Workdir, statusOnly: g.StatusOnly, startBefore: time.UnixMilli(g.StartBefore),
+				workdir: g.Workdir, startBefore: time.UnixMilli(g.StartBefore),
 			})
 		} else {
 			_ = innerStream.Reset(mux.Unauthorized)

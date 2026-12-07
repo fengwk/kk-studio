@@ -34,8 +34,8 @@ func (r *corruptCopyReader) Read(p []byte) (int, error) {
 }
 
 // Between recording the operation outcome and sending the first result,
-// record the publication and reset only the upload stream. A later status
-// stream runs unmodified and must find the target's original outcome.
+// record the publication and reset only the upload stream. Studio must recover
+// the lost response by querying this target's control receipt, never uploading again.
 func copyFaultBeforeResult(grant *copyGrant, stream *mux.Stream, status string) bool {
 	if filepath.Base(grant.Path) != "lost-receipt.bin" || status != temp.CopyComplete {
 		return false

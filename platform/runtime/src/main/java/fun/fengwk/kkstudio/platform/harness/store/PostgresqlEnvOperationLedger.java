@@ -1,0 +1,381 @@
+package fun.fengwk.kkstudio.platform.harness.store;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.ActiveExecutionQuery;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Predicate;
+
+/** Evidence for env exec/cp, committed with the original REMOTE exit fact. */
+@Component
+public final class PostgresqlEnvOperationLedger {
+  public record Registration(
+      UUID id, UUID source, UUID sourceEnvironment, UUID turn, Daemon host, UUID copyFrom) {
+    public Kind kind() {
+      return copyFrom == null ? Kind.EXEC : Kind.COPY;
+    }
+
+    UUID dependency() {
+      return host.environmentId().equals(sourceEnvironment) && copyFrom != null
+          ? copyFrom
+          : host.environmentId();
+    }
+  }
+
+  public record Operation(
+      EnvOperationKey key,
+      UUID sourceEnvironment,
+      UUID copyFrom,
+      UUID host,
+      UUID instance,
+      String outcome,
+      Long exitCode) {
+    public boolean matches(Kind kind, UUID source, UUID environment, UUID turn) {
+      return key.getKind() == kind
+          && key.getSourceExecutionId().equals(source.toString())
+          && key.getTurnId().equals(turn.toString())
+          && sourceEnvironment.equals(environment);
+    }
+  }
+
+  public record Route(UUID environment, UUID instance, UUID generation) {}
+
+  private static final String ROUTE =
+      """
+      select 1 from environment_connection c
+       where c.environment_id=:host and c.daemon_instance_id=:instance
+         and c.route_generation=:generation and c.status='READY'
+         and c.lease_until > statement_timestamp()
+      """;
+
+  private final HarnessStore store;
+  private final JdbcClient jdbc;
+
+  public PostgresqlEnvOperationLedger(HarnessStore store, JdbcClient jdbc) {
+    this.store = store;
+    this.jdbc = jdbc;
+  }
+
+  public boolean register(Registration intent) {
+    return store.transaction(
+        tx -> {
+          var source = tx.exits().find(intent.source()).orElse(null);
+          if (source == null
+              || !EnvironmentId.of(intent.sourceEnvironment()).equals(source.environmentId())) {
+            return false;
+          }
+          ExecutionExitLedger.lockAncestorChain(tx, source.threadId());
+          if (ActiveExecutionQuery.find(tx, intent.source())
+              .filter(active -> active.turn().turnId().equals(intent.turn()))
+              .isEmpty()) {
+            return false;
+          }
+          var parent = parent(tx, source);
+          if (parent == null
+              || (source.kind() == ExecutionExitKind.REMOTE && !ownsToolLease(tx, source))
+              || tx.exits().find(intent.id()).isPresent()) {
+            return false;
+          }
+          ExecutionExitLedger.register(
+              tx,
+              intent.id(),
+              source.threadId(),
+              source.invocationId(),
+              source.attempt(),
+              source.ownerLeaseToken(),
+              ExecutionExitKind.REMOTE,
+              parent.executionId(),
+              EnvironmentId.of(intent.dependency()));
+          jdbc.sql(
+                  """
+          insert into harness_env_operation_exit(operation_id, kind, source_execution_id,
+              source_environment_id, turn_id, copy_from_environment_id, receipt_environment_id,
+              receipt_instance_id, probe_until, next_probe_at)
+          values (:id, :kind, :source, :sourceEnv, :turn, :copyFrom, :host, :instance,
+              statement_timestamp() + :window * interval '1 second', statement_timestamp())
+          """)
+              .param("id", intent.id())
+              .param("kind", intent.kind().name())
+              .param("source", intent.source())
+              .param("sourceEnv", intent.sourceEnvironment())
+              .param("turn", intent.turn())
+              .param("copyFrom", intent.copyFrom())
+              .param("host", intent.host().environmentId())
+              .param("instance", intent.host().instanceId())
+              .param("window", intent.copyFrom() == null ? 631 : 2_130)
+              .update();
+          return true;
+        });
+  }
+
+  public Optional<Operation> find(UUID id) {
+    return jdbc.sql("select * from harness_env_operation_exit where operation_id=:id")
+        .param("id", id)
+        .query((rs, row) -> operation(rs))
+        .optional();
+  }
+
+  public Optional<Operation> visible(UUID id) {
+    return jdbc.sql(
+            """
+        select o.* from harness_env_operation_exit o join harness_execution_exit f on f.execution_id=o.operation_id
+         where o.operation_id=:id and f.access_revoked_at is null and f.abandoned_at is null
+        """)
+        .param("id", id)
+        .query((rs, row) -> operation(rs))
+        .optional();
+  }
+
+  public Optional<Operation> authorized(UUID id) {
+    return jdbc.sql(
+            """
+        select o.* from harness_env_operation_exit o join harness_execution_exit f on f.execution_id=o.operation_id
+         where o.operation_id=:id and f.state in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED')
+           and f.access_revoked_at is null and f.abandoned_at is null
+        """)
+        .param("id", id)
+        .query((rs, row) -> operation(rs))
+        .optional();
+  }
+
+  public boolean relocate(UUID id, Daemon original, Daemon replacement) {
+    return jdbc.sql(
+                """
+        update harness_env_operation_exit o set receipt_instance_id=:newInstance,
+            next_probe_at=statement_timestamp(), probe_attempt=0
+         where o.operation_id=:id and o.receipt_environment_id=:host
+           and o.receipt_instance_id=:oldInstance and o.outcome is null
+           and exists (select 1 from harness_execution_exit f where f.execution_id=o.operation_id
+                and f.state='UNCONFIRMED' and f.access_revoked_at is null)
+        """)
+            .param("newInstance", replacement.instanceId())
+            .param("id", id)
+            .param("host", original.environmentId())
+            .param("oldInstance", original.instanceId())
+            .update()
+        == 1;
+  }
+
+  public List<Route> dueRoutes(UUID nodeId, EnvironmentId ready) {
+    return jdbc.sql(
+            """
+        select c.environment_id, c.daemon_instance_id, c.route_generation
+          from environment_connection c cross join lateral (
+            select o.next_probe_at from harness_env_operation_exit o
+             where o.receipt_environment_id=c.environment_id and o.receipt_instance_id=c.daemon_instance_id
+               and o.probe_until > statement_timestamp() and o.outcome is null
+               and (:ready or o.next_probe_at <= statement_timestamp())
+             order by o.next_probe_at, o.operation_id limit 1
+          ) due
+         where c.status='READY' and c.lease_until > statement_timestamp() and c.owner_node_id=:node
+           and (:readyId::uuid is null or c.environment_id=:readyId::uuid)
+         order by due.next_probe_at, c.environment_id limit 32
+        """)
+        .param("node", nodeId)
+        .param("ready", ready != null)
+        .param("readyId", ready == null ? null : ready.value())
+        .query(
+            (rs, row) ->
+                new Route(
+                    id(rs, "environment_id"),
+                    id(rs, "daemon_instance_id"),
+                    id(rs, "route_generation")))
+        .list();
+  }
+
+  public List<EnvOperationKey> dueOperations(Route route, boolean ready) {
+    return jdbc.sql(
+            """
+        select * from harness_env_operation_exit
+         where receipt_environment_id=:host and receipt_instance_id=:instance
+           and probe_until > statement_timestamp() and outcome is null
+           and (:ready or next_probe_at <= statement_timestamp())
+         order by next_probe_at, operation_id limit 32
+        """)
+        .param("host", route.environment())
+        .param("instance", route.instance())
+        .param("ready", ready)
+        .query((rs, row) -> operation(rs).key())
+        .list();
+  }
+
+  public void defer(Route route, EnvOperationKey key) {
+    jdbc.sql(
+            """
+        update harness_env_operation_exit
+           set next_probe_at=statement_timestamp() + least(15, 1 << probe_attempt::integer) * interval '1 second',
+               probe_attempt=least(4, probe_attempt+1)
+         where operation_id=:id and outcome is null and receipt_instance_id=:instance
+           and exists (
+        """
+                + ROUTE
+                + ")")
+        .param("id", UUID.fromString(key.getOperationId()))
+        .param("host", route.environment())
+        .param("instance", route.instance())
+        .param("generation", route.generation())
+        .update();
+  }
+
+  public void accept(Route route, EnvOperationReceipt receipt) {
+    var key = receipt.getOperation();
+    String outcome =
+        receipt.hasExec() ? receipt.getExec().getState().name() : receipt.getCopy().name();
+    if ("UNKNOWN".equals(outcome) || "RUNNING".equals(outcome) || "PENDING".equals(outcome)) {
+      defer(route, key);
+    } else {
+      Long code =
+          receipt.hasExec() && receipt.getExec().hasExitCode()
+              ? Integer.toUnsignedLong(receipt.getExec().getExitCode())
+              : null;
+      settle(
+          UUID.fromString(key.getOperationId()), op -> op.key().equals(key), route, outcome, code);
+    }
+  }
+
+  public boolean notStarted(UUID id, Kind kind, UUID source, UUID environment, UUID turn) {
+    return settle(id, op -> op.matches(kind, source, environment, turn), null, "NOT_STARTED", null);
+  }
+
+  private boolean settle(
+      UUID id, Predicate<Operation> matches, Route route, String outcome, Long code) {
+    return store.transaction(
+        tx -> {
+          var fact = tx.exits().find(id).orElse(null);
+          if (fact == null) {
+            return false;
+          }
+          ExecutionExitLedger.lockAncestorChain(tx, fact.threadId());
+          var operation = find(id).orElse(null);
+          if (operation == null || !matches.test(operation)) {
+            return false;
+          }
+          if (operation.outcome() != null) {
+            return operation.outcome().equals(outcome)
+                && Objects.equals(operation.exitCode(), code);
+          }
+          if (route != null
+              && (!operation.host().equals(route.environment())
+                  || !operation.instance().equals(route.instance()))) {
+            return false;
+          }
+          String filter =
+              route == null
+                  ? ""
+                  : " and probe_until > statement_timestamp() and receipt_instance_id=:instance and exists ("
+                      + ROUTE
+                      + ")";
+          var update =
+              jdbc.sql(
+                      """
+          update harness_env_operation_exit set outcome=:outcome, exit_code=:code
+           where operation_id=:id and outcome is null
+          """
+                          + filter)
+                  .param("outcome", outcome)
+                  .param("code", code)
+                  .param("id", id);
+          if (route != null) {
+            update
+                .param("host", route.environment())
+                .param("instance", route.instance())
+                .param("generation", route.generation());
+          }
+          if (update.update() != 1) {
+            return false;
+          }
+          var confirmation =
+              ExecutionExitLedger.confirm(
+                      tx,
+                      fact,
+                      "NOT_STARTED".equals(outcome)
+                          ? ExecutionExitState.NOT_STARTED
+                          : ExecutionExitState.REMOTE_ACKNOWLEDGED,
+                      tx.now())
+                  .orElseThrow();
+          ExecutionExitLedger.advanceAfterConfirmation(tx, fact.threadId(), confirmation);
+          return true;
+        });
+  }
+
+  private static Operation operation(ResultSet rs) throws SQLException {
+    var key =
+        EnvOperationKey.newBuilder()
+            .setKind(Kind.valueOf(rs.getString("kind")))
+            .setOperationId(id(rs, "operation_id").toString())
+            .setSourceExecutionId(id(rs, "source_execution_id").toString())
+            .setTurnId(id(rs, "turn_id").toString())
+            .build();
+    return new Operation(
+        key,
+        id(rs, "source_environment_id"),
+        id(rs, "copy_from_environment_id"),
+        id(rs, "receipt_environment_id"),
+        id(rs, "receipt_instance_id"),
+        rs.getString("outcome"),
+        rs.getObject("exit_code", Long.class));
+  }
+
+  private static UUID id(ResultSet rs, String column) throws SQLException {
+    return rs.getObject(column, UUID.class);
+  }
+
+  private static boolean ownsToolLease(HarnessStore.Transaction tx, ExecutionExitFact source) {
+    var invocation = tx.tools().find(source.invocationId()).orElse(null);
+    return invocation != null
+        && tx.tools().lockByAssistantEntry(invocation.assistantEntryId()).stream()
+            .anyMatch(
+                tool ->
+                    tool.id().equals(source.invocationId())
+                        && tool.status() == ToolInvocationStatus.RUNNING
+                        && tool.attempt() == source.attempt())
+        && tx.work()
+            .lock(new WorkTarget(WorkTargetType.TOOL, source.invocationId()))
+            .filter(work -> work.isOwnedBy(source.ownerLeaseToken(), tx.now()))
+            .isPresent();
+  }
+
+  private static ExecutionExitFact parent(HarnessStore.Transaction tx, ExecutionExitFact source) {
+    if (source.kind() == ExecutionExitKind.LOCAL_TURN) {
+      return source;
+    }
+    if (source.kind() != ExecutionExitKind.REMOTE) {
+      return null;
+    }
+    var parent = tx.exits().find(source.parentExecutionId()).orElse(null);
+    var invocation = tx.tools().find(source.invocationId()).orElse(null);
+    if (parent == null
+        || parent.kind() != ExecutionExitKind.TOOL
+        || invocation == null
+        || !"shell".equals(invocation.call().toolName())
+        || !source.environmentId().equals(invocation.requiredEnvironmentId())) {
+      return null;
+    }
+    try {
+      source.requireRemoteParent(parent);
+      return parent;
+    } catch (IllegalArgumentException invalidParent) {
+      return null;
+    }
+  }
+}

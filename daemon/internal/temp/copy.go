@@ -1,6 +1,7 @@
 package temp
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 )
@@ -23,6 +25,13 @@ const (
 	CopyUnknown           = "UNKNOWN"
 )
 
+const CopyOperationTimeout = 30 * time.Minute
+
+type copyReceipt struct {
+	status    string
+	expiresAt time.Time
+}
+
 // BeginCopy atomically claims one execution/turn/operation tuple. Existing
 // terminal results and in-flight attempts are returned without starting again.
 func (m *Manager) BeginCopy(executionID, turnID, operationID string) (string, bool) {
@@ -32,12 +41,19 @@ func (m *Manager) BeginCopy(executionID, turnID, operationID string) (string, bo
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if status, exists := m.copyOutcomes[key]; exists {
-		return status, false
+	now := m.now()
+	for id, receipt := range m.copyOutcomes {
+		if receipt.status != CopyPending && !now.Before(receipt.expiresAt) {
+			delete(m.copyOutcomes, id)
+		}
 	}
-	m.copyOutcomes[key] = CopyPending
-	m.copyTimeline = append(m.copyTimeline, key)
-	m.trimCopyOutcomes()
+	if receipt, exists := m.copyOutcomes[key]; exists {
+		return receipt.status, false
+	}
+	if len(m.copyOutcomes) >= copyOutcomeLimit {
+		return CopyUnknown, false
+	}
+	m.copyOutcomes[key] = copyReceipt{status: CopyPending, expiresAt: now.Add(CopyOperationTimeout + 5*time.Minute)}
 	return CopyPending, true
 }
 
@@ -52,11 +68,10 @@ func (m *Manager) FinishCopy(executionID, turnID, operationID, status string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, exists := m.copyOutcomes[key]; !exists {
-		m.copyTimeline = append(m.copyTimeline, key)
+	if receipt, exists := m.copyOutcomes[key]; exists && receipt.status == CopyPending {
+		receipt.status = status
+		m.copyOutcomes[key] = receipt
 	}
-	m.copyOutcomes[key] = status
-	m.trimCopyOutcomes()
 }
 
 // CopyStatus returns UNKNOWN until an upload starts or has a terminal result.
@@ -67,8 +82,8 @@ func (m *Manager) CopyStatus(executionID, turnID, operationID string) string {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if status, exists := m.copyOutcomes[key]; exists {
-		return status
+	if receipt, exists := m.copyOutcomes[key]; exists && (receipt.status == CopyPending || m.now().Before(receipt.expiresAt)) {
+		return receipt.status
 	}
 	return CopyUnknown
 }
@@ -82,24 +97,19 @@ func copyKey(executionID, turnID, operationID string) (string, bool) {
 
 func terminalCopyStatus(status string) bool {
 	switch status {
-	case CopyComplete, CopyDestinationExists, CopySizeMismatch, CopyDigestMismatch, CopyFailed:
+	case CopyComplete, CopyDestinationExists, CopySizeMismatch, CopyDigestMismatch, CopyFailed, CopyUnknown:
 		return true
 	default:
 		return false
 	}
 }
 
-func (m *Manager) trimCopyOutcomes() {
-	for len(m.copyTimeline) > copyOutcomeLimit {
-		oldest := m.copyTimeline[0]
-		m.copyTimeline = m.copyTimeline[1:]
-		delete(m.copyOutcomes, oldest)
-	}
-}
-
 // OpenCopyRead opens a regular file without following a final-component symlink
 // and returns its byte size and lowercase SHA-256.
-func OpenCopyRead(path string) (*os.File, int64, string, error) {
+func OpenCopyRead(ctx context.Context, path string) (*os.File, int64, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, "", err
+	}
 	root, name, err := openCopyParent(path)
 	if err != nil {
 		return nil, 0, "", err
@@ -113,6 +123,8 @@ func OpenCopyRead(path string) (*os.File, int64, string, error) {
 	if err != nil {
 		return nil, 0, "", err
 	}
+	stop := context.AfterFunc(ctx, func() { _ = file.Close() })
+	defer stop()
 	info, err := file.Stat()
 	if err != nil || !os.SameFile(before, info) || !info.Mode().IsRegular() {
 		return nil, 0, "", errors.Join(err, file.Close(), errors.New("temp: copy source changed while opening"))
@@ -128,12 +140,15 @@ func OpenCopyRead(path string) (*os.File, int64, string, error) {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, 0, "", errors.Join(err, file.Close())
 	}
+	if !stop() || ctx.Err() != nil {
+		return nil, 0, "", errors.Join(ctx.Err(), file.Close())
+	}
 	return file, info.Size(), hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // PublishCopy stages bytes beside the destination and hard-links the verified
 // file into place, so an existing destination is never overwritten.
-func PublishCopy(path string, source io.Reader, size int64, digest string) string {
+func PublishCopy(path string, source io.Reader, size int64, digest string, permit func() bool) string {
 	if size < 0 || size == math.MaxInt64 || source == nil || !validHex(digest) {
 		return CopyFailed
 	}
@@ -208,15 +223,18 @@ func PublishCopy(path string, source io.Reader, size int64, digest string) strin
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return CopyFailed
 	}
+	if !permit() {
+		return CopyFailed
+	}
 	if err := root.Link(part, name); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return CopyDestinationExists
 		}
-		return CopyFailed
+		return CopyUnknown
 	}
 	final, err := regular(root, name)
 	if err != nil || !os.SameFile(staged, final) {
-		return CopyFailed
+		return CopyUnknown
 	}
 	return CopyComplete
 }

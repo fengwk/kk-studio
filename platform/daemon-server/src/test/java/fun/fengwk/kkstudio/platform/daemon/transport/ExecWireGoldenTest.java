@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecOutcome;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecPacket;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecRenew;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStart;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStatusQuery;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -36,10 +35,6 @@ class ExecWireGoldenTest {
                         .setWorkdir("/x")
                         .addAllArgv(List.of("echo", "x y"))
                         .setStdin(bytes))
-                .build(),
-            ExecOpen.newBuilder()
-                .setOperationId(operationId)
-                .setStatus(ExecStatusQuery.getDefaultInstance())
                 .build(),
             ExecPacket.newBuilder().setRenew(ExecRenew.getDefaultInstance()).build(),
             ExecPacket.newBuilder().setStdout(bytes).build(),

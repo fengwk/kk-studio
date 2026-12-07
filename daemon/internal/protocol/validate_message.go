@@ -214,6 +214,48 @@ func ValidateExecutionArguments(operation string, args []string) error {
 			}
 		}
 	}
+	switch operation {
+	case "env.exec":
+		if len(args) == 0 {
+			return invalid("env.exec requires a command")
+		}
+		switch args[0] {
+		case "start":
+			if len(args) != 4 || !canonicalUUID.MatchString(args[1]) || !canonicalUUID.MatchString(args[2]) || args[3] == "" {
+				return invalid("env.exec start requires operation, target and workdir")
+			}
+		case "status", "not-started":
+			if len(args) != 2 || !canonicalUUID.MatchString(args[1]) {
+				return invalid("env.exec status requires an operation ID")
+			}
+		case "relocate":
+			if len(args) != 2 || args[1] == "" {
+				return invalid("env.exec relocate requires a ticket reference")
+			}
+		default:
+			return invalid("env.exec command is not allowed")
+		}
+	case "env.cp":
+		if len(args) == 0 {
+			return invalid("env.cp requires a command")
+		}
+		switch args[0] {
+		case "start":
+			if len(args) != 6 || !canonicalUUID.MatchString(args[1]) || !canonicalUUID.MatchString(args[2]) || !canonicalUUID.MatchString(args[3]) || args[4] == "" || args[5] == "" {
+				return invalid("env.cp start requires operation, source, destination, source path and destination path")
+			}
+		case "status", "not-started", "publish-local":
+			if len(args) != 2 || !canonicalUUID.MatchString(args[1]) {
+				return invalid("env.cp command requires an operation ID")
+			}
+		case "relocate":
+			if len(args) != 2 || args[1] == "" {
+				return invalid("env.cp relocate requires a ticket reference")
+			}
+		default:
+			return invalid("env.cp command is not allowed")
+		}
+	}
 	return nil
 }
 

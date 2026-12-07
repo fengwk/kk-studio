@@ -58,47 +58,28 @@ func (d execDaemon) execute(ctx context.Context, identity executionipc.Identity,
 			return executionipc.ExecResult{}, err
 		default:
 			// No exec OPEN has been sent, including if the ticket response was lost.
-			d.report(ctx, identity, "not-started", id)
+			noteEnvNotStarted(ctx, id, func(ctx context.Context, args ...string) (json.RawMessage, error) {
+				return d.forward(ctx, identity, executionipc.Request{Operation: executionipc.EnvExec, Args: args})
+			})
 			return executionipc.ExecResult{OperationID: id}, err
 		}
 	}
 	result, err := transport.StartExec(ctx, session, id, start, stdout, stderr)
 	_ = session.Close()
-	if err != nil && ctx.Err() == nil {
-		// Never repeat START. The fresh ticket admits only STATUS for the same ID.
-		result, err = d.reconcile(ctx, identity, id, request.Target)
-	}
-	if state := result.GetState(); state == protocol.ExecOutcome_EXITED || state == protocol.ExecOutcome_TERMINATED || state == protocol.ExecOutcome_NOT_STARTED {
-		d.report(ctx, identity, "exit", id)
-	}
 	response := executionipc.ExecResult{OperationID: id}
 	if result != nil {
 		response.ExitCode = result.ExitCode
 	}
-	return response, err
-}
-
-func (d execDaemon) reconcile(ctx context.Context, identity executionipc.Identity, id, target string) (*protocol.ExecOutcome, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	for {
-		session, _, err := d.open(ctx, identity, []string{"status", id, target})
-		if err != nil {
-			return nil, err
-		}
-		result, err := transport.QueryExec(ctx, session, id)
-		_ = session.Close()
-		if err != nil || result.GetState() != protocol.ExecOutcome_RUNNING {
-			return result, err
-		}
-		timer := time.NewTimer(250 * time.Millisecond)
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
-			return nil, ctx.Err()
+	if err != nil && ctx.Err() == nil {
+		outcome := awaitEnvOutcome(ctx, id, func(ctx context.Context, args ...string) (json.RawMessage, error) {
+			return d.forward(ctx, identity, executionipc.Request{Operation: executionipc.EnvExec, Args: args})
+		})
+		if outcome.Status == "EXITED" || outcome.Status == "TERMINATED" {
+			response.ExitCode = outcome.ExitCode
+			return response, nil
 		}
 	}
+	return response, err
 }
 
 func (d execDaemon) open(ctx context.Context, identity executionipc.Identity, args []string) (*mux.Session, bool, error) {
@@ -128,11 +109,40 @@ func decodeRelayTicket(data json.RawMessage, err error) (transport.RelayTicket, 
 	return ticket, nil
 }
 
-func (d execDaemon) report(ctx context.Context, identity executionipc.Identity, evidence, id string) {
-	// Evidence can arrive after IPC cancellation or after the execution stops.
+type envOutcome struct {
+	Status   string  `json:"status"`
+	ExitCode *uint32 `json:"exitCode"`
+}
+
+type envExecutionCall func(context.Context, ...string) (json.RawMessage, error)
+
+func noteEnvNotStarted(ctx context.Context, id string, call envExecutionCall) {
+	// Only for an attempt that never reached an inner OPEN or local publish.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if _, err := d.forward(ctx, identity, executionipc.Request{Operation: executionipc.EnvExec, Args: []string{evidence, id}}); err != nil {
-		slog.Warn("exec exit evidence was not accepted", "operationId", id)
+	if _, err := call(ctx, "not-started", id); err != nil {
+		slog.Warn("env operation non-start evidence was not accepted", "operationId", id)
 	}
+}
+
+func awaitEnvOutcome(ctx context.Context, id string, call envExecutionCall) envOutcome {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	for delay := 250 * time.Millisecond; ctx.Err() == nil; delay = min(2*delay, time.Second) {
+		data, err := call(ctx, "status", id)
+		var result envOutcome
+		if err != nil || json.Unmarshal(data, &result) != nil || result.Status == "" {
+			break
+		}
+		if result.Status != "PENDING" {
+			return result
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+		}
+	}
+	return envOutcome{Status: "UNKNOWN"}
 }

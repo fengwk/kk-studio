@@ -30,10 +30,8 @@ const (
 
 // execGrant is trusted metadata from the relay authority, not inner OPEN data.
 // The authority must keep startBefore fixed for the same operation across tickets.
-// A query grant has no startBefore and must never admit a start.
 type execGrant struct {
 	executionID, turnID, operationID, workdir string
-	statusOnly                                bool
 	startBefore                               time.Time
 }
 
@@ -66,27 +64,21 @@ func (t *ExecTarget) serve(ctx context.Context, stream *mux.Stream, grant execGr
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	if !uuid.Canonical(grant.executionID) || !uuid.Canonical(grant.turnID) || !uuid.Canonical(grant.operationID) || open.OperationId != grant.operationID ||
-		grant.statusOnly != (open.GetStatus() != nil) {
+	if !uuid.Canonical(grant.executionID) || !uuid.Canonical(grant.turnID) || !uuid.Canonical(grant.operationID) || open.OperationId != grant.operationID {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
-	key := execKey{grant.executionID, grant.turnID, grant.operationID}
-	switch request := open.Request.(type) {
-	case *protocol.ExecOpen_Status:
-		if request.Status == nil || len(request.Status.ProtoReflect().GetUnknown()) != 0 {
-			_ = stream.Reset(mux.RefusedStream)
-			return
-		}
-		t.serveStatus(stream, key)
-	case *protocol.ExecOpen_Start:
-		start := request.Start
-		if !validExecStart(start) || start.Workdir != grant.workdir || t.processes == nil || !t.reserve(key, grant.startBefore) {
-			_ = stream.Reset(mux.RefusedStream)
-			return
-		}
-		t.serveStart(stream, key, start, grant.startBefore)
+	start, ok := open.Request.(*protocol.ExecOpen_Start)
+	if !ok || !validExecStart(start.Start) || start.Start.Workdir != grant.workdir || t.processes == nil {
+		_ = stream.Reset(mux.RefusedStream)
+		return
 	}
+	key := execKey{grant.executionID, grant.turnID, grant.operationID}
+	if !t.reserve(key, grant.startBefore) {
+		_ = stream.Reset(mux.RefusedStream)
+		return
+	}
+	t.serveStart(stream, key, start.Start, grant.startBefore)
 }
 
 func validExecStart(start *protocol.ExecStart) bool {
@@ -140,20 +132,6 @@ func (t *ExecTarget) status(key execKey) *protocol.ExecOutcome {
 		return &protocol.ExecOutcome{State: protocol.ExecOutcome_RUNNING}
 	}
 	return receipt.result
-}
-
-func (t *ExecTarget) serveStatus(stream *mux.Stream, key execKey) {
-	_ = execWriteBounded(stream, func() error {
-		if err := stream.Accept(nil); err != nil {
-			return err
-		}
-		// A status query sends no DATA and must close its request side.
-		var extra [1]byte
-		if _, err := io.ReadFull(stream, extra[:]); err != io.EOF {
-			return errExecWire
-		}
-		return finishExec(stream, t.status(key))
-	})
 }
 
 func (t *ExecTarget) serveStart(stream *mux.Stream, key execKey, start *protocol.ExecStart, startBefore time.Time) {

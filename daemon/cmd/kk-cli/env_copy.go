@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
@@ -60,6 +59,8 @@ func withDaemonCopy(next executionipc.Handler, core *daemonruntime.Runtime, loca
 
 func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity executionipc.Identity, local string, copy copyRequest) (json.RawMessage, error) {
 	id := uuid.New()
+	ctx, stop := context.WithTimeout(ctx, temp.CopyOperationTimeout)
+	defer stop()
 	call := func(ctx context.Context, args ...string) (json.RawMessage, error) {
 		return core.ForwardExecution(ctx, identity, executionipc.Request{Operation: executionipc.EnvCopy, Args: args})
 	}
@@ -75,13 +76,6 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 			return decodeRelayTicket(call(ctx, "relocate", ref))
 		})
 	}
-	report := func(evidence string) {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if _, err := call(ctx, evidence, id); err != nil {
-			slog.Warn("file copy exit evidence was not accepted", "operationId", id)
-		}
-	}
 	result := func(status string) (json.RawMessage, error) {
 		return json.Marshal(copyResult{OperationID: id, Status: status})
 	}
@@ -94,7 +88,7 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 	data, err := call(admission, args...)
 	if err != nil {
 		if !errors.Is(err, executionipc.ErrForbidden) && !errors.Is(err, executionipc.ErrInvalidArguments) && !errors.Is(err, executionipc.ErrUnavailable) {
-			report("not-started") // No target OPEN was sent even if the ticket response was lost.
+			noteEnvNotStarted(ctx, id, call) // No target OPEN was sent even if the ticket response was lost.
 		}
 		return nil, err
 	}
@@ -103,7 +97,7 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 		WriteTicket *transport.RelayTicket `json:"writeTicket"`
 	}
 	if json.Unmarshal(data, &tickets) != nil || (copy.from == local) != (tickets.ReadTicket == nil) || (copy.to == local) != (tickets.WriteTicket == nil) {
-		report("not-started")
+		noteEnvNotStarted(ctx, id, call)
 		return result(temp.CopyFailed)
 	}
 	// Open the upload carrier before potentially hashing a large source file, so
@@ -112,7 +106,7 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 	if tickets.WriteTicket != nil {
 		upload, err = open(admission, tickets.WriteTicket, copy.to)
 		if err != nil {
-			report("not-started")
+			noteEnvNotStarted(ctx, id, call)
 			return result(temp.CopyFailed)
 		}
 		defer upload.Close()
@@ -123,7 +117,7 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 	if tickets.ReadTicket != nil {
 		read, openErr := open(admission, tickets.ReadTicket, copy.from)
 		if openErr != nil {
-			report("not-started")
+			noteEnvNotStarted(ctx, id, call)
 			return result(temp.CopyFailed)
 		}
 		defer read.Close()
@@ -134,58 +128,26 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 		source, size, digest, err = transport.OpenLocalCopyRead(ctx, copy.src)
 	}
 	if err != nil {
-		report("not-started")
+		noteEnvNotStarted(ctx, id, call)
 		return result(temp.CopyFailed)
 	}
-	defer source.Close()
 	if upload == nil {
-		status := transport.PublishLocalCopy(ctx, copy.dst, source, size, digest)
-		report("exit")
-		return result(status)
+		defer source.Close()
+		connection, ok := core.ReadyConnection().(*transport.ControlConnection)
+		if !ok {
+			noteEnvNotStarted(ctx, id, call)
+			return result(temp.CopyFailed)
+		}
+		return result(connection.PublishLocalCopy(ctx, identity.ExecutionID, identity.TurnID, id, copy.dst, source, size, digest, func(ctx context.Context) error {
+			_, err := call(ctx, "publish-local", id)
+			return err
+		}))
 	}
 	status, err := transport.UploadCopy(ctx, upload, id, source, size, digest)
+	_ = source.Close()
 	_ = upload.Close()
-	if err != nil || status == temp.CopyPending {
-		status = reconcileCopy(ctx, id, func(ctx context.Context) (*mux.Session, error) {
-			data, err := call(ctx, "status", id, copy.from, copy.to)
-			if err != nil {
-				return nil, err
-			}
-			var ticket transport.RelayTicket
-			if err := json.Unmarshal(data, &ticket); err != nil {
-				return nil, err
-			}
-			return open(ctx, &ticket, copy.to)
-		})
-	}
-	if status != temp.CopyUnknown {
-		report("exit")
+	if err != nil || status == temp.CopyPending || status == temp.CopyUnknown {
+		status = awaitEnvOutcome(ctx, id, call).Status
 	}
 	return result(status)
-}
-
-func reconcileCopy(ctx context.Context, id string, open func(context.Context) (*mux.Session, error)) string {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	for {
-		session, err := open(ctx)
-		if err != nil {
-			return temp.CopyUnknown
-		}
-		status, err := transport.QueryCopy(ctx, session, id)
-		_ = session.Close()
-		if err != nil {
-			return temp.CopyUnknown
-		}
-		if status != temp.CopyPending {
-			return status
-		}
-		timer := time.NewTimer(250 * time.Millisecond)
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
-			return temp.CopyUnknown
-		}
-	}
 }

@@ -223,7 +223,7 @@ func (c *ControlConnection) Receive(ctx context.Context) (*protocol.Envelope, er
 			continue
 		}
 		if err == nil && envelope.GetMessageType() == protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT {
-			return nil, errors.New("Studio must not send env operation receipt results")
+			return nil, errors.New("unexpected env operation receipt result from Studio")
 		}
 		if err == nil && envelope.GetMessageType() == protocol.MessageType_RELAY_RTC_SIGNAL {
 			if envelope.GetEnvironmentId() != c.environmentID {

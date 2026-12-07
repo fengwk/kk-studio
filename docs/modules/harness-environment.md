@@ -133,6 +133,8 @@ Protobuf `Envelope` 的固定字段为：
 message_type / environment_id / invocation_id? / payload (oneof body)
 ```
 
+`ENV_OPERATION_RECEIPT_QUERY` / `ENV_OPERATION_RECEIPT_RESULT` 在证据 Daemon 实例的 READY `control` 流上交换。查询用 `requestId` 关联一次请求，包含至多 32 个 `{kind, operationId, sourceExecutionId, turnId}`；结果按原序逐键回显目标实例保存的退出或发布状态。该交换不携带发起端授权，也不启动、续租或重放业务操作。
+
 `environment_id` 是规范小写 UUID 字符串作用域。调用、资源上传与资源下载消息通过非空 `invocation_id`（UUID 字符串）关联具体执行；IDE 命令与回执同样携带请求 UUID；而 `SETTINGS`、`READY`、`HEARTBEAT`、`RUNTIME_STATUS`、`TEMPORARY_RESOURCE_POLICY`、`UPDATE`、`UPDATE_RESULT`、`IDE_LEASE` 与 `ENVIRONMENT_CONFIG` 作用于整个连接作用域，不携带 `invocation_id`。
 
 重连恢复按 `invocationId` 以不终止执行的 `RECOVER` 取回在途调用（Daemon 回放 STARTED，或重放冻结的终态与退出确认），只有调用方已表达取消意图的调用才重放 `CANCEL`；各调用沿自己的 STARTED/PROGRESS/终态推进。
