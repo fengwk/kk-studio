@@ -60,7 +60,7 @@ READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实
 
 `kk-cli env cp --from <Environment UUID> --to <Environment UUID> <绝对源路径> <绝对目标路径>` 复制普通文件。Studio 复核两端资格；发起 Daemon 在本地处理同宿主的一端，其他端使用 Noise AUTH 下的 `file` 票据。票据只允许指定操作的读取或上传；路径由 Studio 授权，不从内层 OPEN 自报。
 
-目标使用同目录 `.part` 暂存，校验实际大小和 SHA-256 后原子发布；目标已存在则不覆盖，源始终保留。本地与远端发布共用目标实例的回执，按操作 ID 预留一次，在回应前记录结果。只有 `COMPLETE` 表示发布成功。本地发布在原子发布前向 Studio 取得最后准入：Studio 在短事务内锁定两端使用资格，再复核原执行、待发布操作与目标实例；发给发布端的判定先提交，文件发布不在数据库事务内。即时回执丢失时，仍有授权的 CLI 可用原 `operationId` 读取 Studio 的对账结果，不重传。
+目标使用同目录 `.part` 暂存，校验实际大小和 SHA-256 后原子发布；目标已存在则不覆盖，源始终保留。本地与远端发布共用目标实例的有界回执表，按操作身份只受理一次，在回应前记录结果。只有 `COMPLETE` 表示发布成功。本地发布在原子发布前向 Studio 取得最后准入：Studio 在短事务内锁定两端使用资格，再复核原执行、待发布操作与目标实例；发给发布端的判定先提交，文件发布不在数据库事务内。COPY 发布端对已经认证并送达 handler 的 upload OPEN，在可确定未进入发布流程时可原子封存 `CopyOutcome.NOT_STARTED = 8`；Studio 通过既有 `ENV_OPERATION_RECEIPT_QUERY` 读取该结果，同一操作绝不因此重试发布。可查询时 CLI 沿用原 `operationId` 对账，不重传；若目标实例/路由不可达则结果仍不确定，并非保证能取得确认。
 
 #### `exec` 流契约
 
@@ -69,14 +69,14 @@ READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实
 [`exec` 流编解码器](../../daemon/internal/transport/exec_wire.go)与[受管进程实现](../../daemon/internal/transport/exec_target.go)使用同一线协议。定义在 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，不占用控制流的 `Envelope` 编号。Go 和 Java 使用[同一组 wire 样例](../../platform/daemon-server/src/main/protocol/golden/exec/wire.hex)。
 
 - 内层流类型为 `exec`、优先级为 2。OPEN 是至多 8 KiB 的 `ExecOpen`，包含 `operationId` 和 `start`。`start` 携带绝对工作目录、原样 argv、可选的有限字节 stdin；目标不拼接 shell 命令或传递执行句柄。ACK 无负载，只表示接受流，不证明进程已经启动。
-- 目标按 Studio 票据核对执行 ID、回合 ID、操作 ID、工作目录与固定准入截止时间。内层 OPEN 本身不携带执行授权。
-- Studio 在登记操作时锁定目标 Environment 的使用资格；撤销源执行授权或仅撤销目标资格，都将对应操作标记为不可恢复授权。签发、开流和活动 relay 复核均检查原操作；重新共享不会恢复旧票据。撤权关闭承载后，目标按现有租约收敛受管范围，Studio 只凭独立退出证据结算。
+- 目标按 Studio 票据核对执行 ID、回合 ID、操作 ID、工作目录与固定准入截止时间。Studio 发证固定 `startBefore = issuedAt + 25s`；部署要求 Studio 与目标 Daemon 时钟同步且绝对偏差不超过 10s。目标准入采用半开窗口 `[startBefore−25s−10s, startBefore+10s)`，下界接受、上界拒绝；ACK 使用同一有效上界，调用 supervisor 前重新校验逻辑 start 准入，ACK/调度延迟不重新开放窗口。只有 scoped EXEC/COPY relay 的目标 AUTH 与 replay-cache 将过期上界延至 `expiresAt+10s`；Studio 票据与 RTC 信令的校验、普通 FILE/Temp 的授权保持原截止。COPY carrier 另可持续至 `expiresAt+10s+30min`。内层 OPEN 本身不携带执行授权。时钟超出预算时可能拒绝或无法确定对账。
+- Studio 登记操作时冻结发起身份和端点资格；EXEC 目标与 COPY 来源/目标都是授权依赖，撤销端点资格只收回精确命中的 REMOTE 操作授权，不因此停止仍有资格的发起回合。端点资格由冻结 Actor 与不可变资产 owner 推导（相等为 OWNED，否则 SHARED）；共享空间取冻结授权来源中的空间。签发、开流和活动 relay 复核原操作，重新共享不恢复旧票据。撤权关闭承载后，目标按现有租约收敛受管范围，Studio 仍须从证据宿主独立取证；撤权不是退出回执。
 - DATA 的每条消息是四字节无符号大端长度（不含长度字段）加 `ExecPacket`，正文至多 8224 字节。启动流中源每 2 秒发 `renew`；目标可分别发送至多 8 KiB 的 stdout / stderr，再发一个 `outcome` 和 FIN。租约为 5 秒，硬截止为 5 分钟，失联、FIN 或逾期后不再续租。目标尝试终止受管范围；无法证明退出时不编造退出码。
-- 回执按执行 ID、回合 ID 和 `operationId` 存在当前 Daemon 实例内存，不包含输出。`NOT_STARTED` 确认未到进程启动边界，`EXITED` 确认已观察到退出，`TERMINATED` 确认受管范围已收敛（包括启动边界内失败、但已证明没有存活进程）。只有实际取得退出码时才提供退出码；`RUNNING` 与 `UNKNOWN` 不确认退出。
+- 回执按执行 ID、回合 ID 和 `operationId` 存在当前 Daemon 实例的有界账本，不包含输出。EXEC `NOT_STARTED` 确认该许可未进入进程启动边界；`EXITED` 确认已观察到退出，`TERMINATED` 确认受管范围已收敛（包括启动边界内失败、但已证明没有存活进程）。只有实际取得退出码时才提供退出码；`NOT_STARTED` 不带退出码，null 退出码绝不能解释为退出状态。`RUNNING` 与 `UNKNOWN` 不确认退出。
 
-点对点端点优先使用 WebRTC DataChannel。端点分属不同 Studio 节点时，SDP 沿受理该票据的签名单跳 WebSocket 转发到 Daemon 所在节点，无须另建信令连接。本机承载适配器位于 [`internal/transport/webrtc.go`](../../daemon/internal/transport/webrtc.go)，使用纯 Go 的 Pion 传输可靠有序的二进制记录。Studio 先按同一张票据受理外层 `relay`，在建连时读取 `mux.stunUrls`，并在已认证 `control` 流上交换含 ICE 候选的 SDP；空列表不配置公网 STUN。直连未建立时使用已受理的 `relay` 承载，不重新签发票据。选定承载后才开始内层 Noise Mux，`AUTH` 只提交一次。直连期间空闲的外层流保留授权复核；外层撤权或断开即关闭内层，已经受理的业务流按原操作 ID 对账，不自动重放。仅当外层 OPEN 明确返回 `REFUSED_STREAM` 和 `TARGET_RELOCATED`，证明旧目标尚未受理时，Daemon 在原准入期限内重签一次并重开该载体。
+点对点端点优先使用 WebRTC DataChannel。端点分属不同 Studio 节点时，SDP 沿受理该票据的签名单跳 WebSocket 转发到 Daemon 所在节点，无须另建信令连接。本机承载适配器位于 [`internal/transport/webrtc.go`](../../daemon/internal/transport/webrtc.go)，使用纯 Go 的 Pion 传输可靠有序的二进制记录。Studio 先按同一张票据受理外层 `relay`，在建连时读取 `mux.stunUrls`，并在已认证 `control` 流上交换含 ICE 候选的 SDP；空列表不配置公网 STUN。直连未建立时使用已受理的 `relay` 承载，不重新签发票据。选定承载后才开始内层 Noise Mux，`AUTH` 只提交一次。直连期间空闲的外层流保留授权复核；外层撤权或断开即关闭内层，已经受理的业务流按原操作 ID 对账，不自动重放。仅当外层 OPEN 明确返回 `REFUSED_STREAM` 和 `TARGET_RELOCATED`，证明旧目标尚未受理时，Daemon 在原准入期限内重签一次并重开该载体；重签沿用原 `startBefore` 与 `expiresAt`，已受理操作不重放。过期但已鉴权的 OPEN 只在有效截止后的 30 秒半开区间内可建立未启动回执；超出区间且没有回执时为 UNKNOWN。
 
-停止或撤权后，发起端停止续租和传输，不再查询目标或报告退出。Studio 通过目标实例的 READY `control` 连接交换 `ENV_OPERATION_RECEIPT_QUERY` / `ENV_OPERATION_RECEIPT_RESULT`，独立对账已登记的 `env exec` 或 `env cp`。没有目标实例的可证实结果（例如取证前目标进程已重启）时，退出保持待确认。
+停止或撤权后，发起端停止续租和传输，不再代替 Studio 查询目标或报告退出。Studio 通过证据宿主原 Daemon 实例的 READY `control` 连接交换 `ENV_OPERATION_RECEIPT_QUERY` / `ENV_OPERATION_RECEIPT_RESULT`，独立对账已登记的 `env exec` 或 `env cp`；EXEC 探测预算为 652 秒、COPY 为 2150 秒，都是有界查询窗口，不保证所有操作都能确认。Environment 归档会关闭路由且不允许重新注册；若证据宿主不可达或实例更换，不能制造回执，退出保持待确认或由用户显式放弃等待。普通拒绝、断线、查询 miss 或未确认状态都不代表命令退出。
 
 ### 能力装配与运行时调度
 

@@ -4,8 +4,6 @@ import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.util.List;
@@ -112,12 +110,8 @@ public record RevokedDependencies(
         || matchesShare(root.path("environment"), environmentShares);
   }
 
-  public boolean matchesExecution(TurnIdentity identity, ExecutionExitFact fact) {
-    return fact.kind() == ExecutionExitKind.REMOTE
-        && matchesRemoteTarget(identity, fact.environmentId().value());
-  }
-
-  public boolean matchesRemoteTarget(TurnIdentity identity, UUID environmentId) {
+  /** The share mutation supplies the immutable asset owner, not necessarily the frozen Actor. */
+  public boolean matchesRemoteEnvironment(TurnIdentity identity, UUID environmentId) {
     return environmentAssets.contains(environmentId)
         || (environmentShares.contains(environmentId)
             && !identity.actorId().equals(shareOwner)

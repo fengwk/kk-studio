@@ -117,7 +117,7 @@ func webRTCTestAuth(source []byte, target noise.DHKey, secret []byte, expiry tim
 		Noise: &mux.NoiseConfig{StaticKey: target},
 		Authenticate: func(_ context.Context, peer, payload []byte) ([]byte, error) {
 			if !bytes.Equal(peer, source) || len(payload) != 32 || !digestMatches(request.TicketRef, payload) ||
-				!consumeRelayTicket(request.TicketRef, expiry.UnixMilli()) {
+				!consumeRelayTicketScopedAt(request.TicketRef, expiry.UnixMilli(), false, time.Now()) {
 				return nil, errors.New("test ticket authentication rejected")
 			}
 			return nil, nil

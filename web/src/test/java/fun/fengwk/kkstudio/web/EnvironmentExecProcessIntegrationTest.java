@@ -635,8 +635,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           () -> acknowledgedRemoteCount(seed, fixtureTarget.id()) == acknowledgedBeforeCopy + 1,
           "a completed copy must acknowledge one target-side remote operation");
 
-      // Reverse the copy so the REMOTE dependency is the reader, but only the local
-      // publishing Daemon can confirm the result.
+      // The reverse copy depends on the remote reader but records the local publisher as evidence
+      // host.
       Path localDestination = sourceWorkdir.resolve("copied-back.txt");
       var localPublish =
           invokeEnvironmentCopy(
@@ -650,7 +650,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               seed);
       assertFalse(localPublish.error(), localPublish.text());
       String localOperationId = mapper.readTree(localPublish.text()).path("operationId").asText();
-      assertCopyAcknowledged(seed, fixtureTarget.id(), localOperationId);
+      assertCopyAcknowledged(seed, fixtureSource.id(), localOperationId);
       assertEquals(
           fixtureSource.id().value(),
           jdbc.queryForObject(
@@ -734,7 +734,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               publishSeed);
       assertFalse(published.error(), published.text());
       String publishedOperationId = mapper.readTree(published.text()).path("operationId").asText();
-      assertCopyAcknowledged(publishSeed, fixtureTarget.id(), publishedOperationId);
+      assertCopyAcknowledged(publishSeed, fixtureSource.id(), publishedOperationId);
       assertEquals(
           "COMPLETE",
           jdbc.queryForObject(
@@ -1103,6 +1103,37 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(contents, Files.readString(sourceFile));
       assertFalse(Files.exists(targetWorkdir.resolve("lost-receipt.bin.part")));
       assertCopyAcknowledged(seed, target.id(), operationId);
+      opens.clear();
+
+      // Inject only expiry at the authenticated publisher, after the real upload OPEN is delivered.
+      Path expired = targetWorkdir.resolve("expired-upload.bin");
+      var notStarted =
+          invokeEnvironmentCopy(
+              source.id(),
+              binary,
+              sourceWorkdir,
+              source.id(),
+              target.id(),
+              sourceFile,
+              expired,
+              seed);
+      notStarted.assertCapabilityFailure();
+      assertTrue(notStarted.text().contains("NOT_STARTED"), notStarted.text());
+      assertFalse(Files.exists(expired));
+      var expiredOpens = List.copyOf(opens);
+      assertEquals(List.of("upload"), expiredOpens.stream().map(CopyOpen::mode).toList());
+      String expiredOperation = expiredOpens.getFirst().operationId();
+      awaitReceiptReply(
+          receiptReplies,
+          expiredOperation,
+          outcome -> outcome.hasCopy() && outcome.getCopy().name().equals("NOT_STARTED"));
+      assertEventually(
+          () ->
+              store.readSnapshot(
+                      tx ->
+                          tx.exits().find(UUID.fromString(expiredOperation)).orElseThrow().state())
+                  == ExecutionExitState.NOT_STARTED,
+          "Studio did not settle the target NOT_STARTED receipt");
     }
   }
 
@@ -1125,7 +1156,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     Path transport = repo.resolve("daemon/internal/transport");
     Path sourceFile = transport.resolve("copy_file.go");
     String source = Files.readString(sourceFile);
-    String publish = "temp.PublishCopy(grant.Path, stream, *open.Size, open.SHA256,";
+    String copyInput = "&copyContextReader{ctx: transferCtx, reader: stream}";
+    String publish = "temp.PublishCopy(grant.Path, " + copyInput + ", *open.Size, open.SHA256,";
     String finished =
         "outcomes.FinishCopy(grant.ExecutionID, grant.TurnID, grant.OperationID, status)\n"
             + "\t\tfinished = true";
@@ -1133,13 +1165,21 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         1, source.split(Pattern.quote(publish), -1).length - 1, "staging hook anchor changed");
     assertEquals(
         1, source.split(Pattern.quote(finished), -1).length - 1, "receipt hook anchor changed");
+    String admission = "\n\tswitch grant.Mode {\n\tcase \"read\":";
+    assertEquals(
+        1, source.split(Pattern.quote(admission), -1).length - 1, "admission hook anchor changed");
     Path replacement =
         Files.writeString(
             temp.resolve("copy_file.go"),
             source
                 .replace(
+                    admission,
+                    "\n\tcarrierDeadline = copyFaultDeadline(grant, carrierDeadline)" + admission)
+                .replace(
                     publish,
-                    "temp.PublishCopy(grant.Path, copyFaultInput(grant.Path, stream), *open.Size, open.SHA256,")
+                    "temp.PublishCopy(grant.Path, copyFaultInput(grant.Path, "
+                        + copyInput
+                        + "), *open.Size, open.SHA256,")
                 .replace(
                     finished,
                     finished + "\n\t\tif copyFaultBeforeResult(grant, stream, status) { return }"));

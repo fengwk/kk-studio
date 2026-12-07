@@ -23,6 +23,7 @@ const (
 	CopyFailed            = "FAILED"
 	CopyPending           = "PENDING"
 	CopyUnknown           = "UNKNOWN"
+	CopyNotStarted        = "NOT_STARTED"
 )
 
 const CopyOperationTimeout = 30 * time.Minute
@@ -35,6 +36,12 @@ type copyReceipt struct {
 // BeginCopy atomically claims one execution/turn/operation tuple. Existing
 // terminal results and in-flight attempts are returned without starting again.
 func (m *Manager) BeginCopy(executionID, turnID, operationID string) (string, bool) {
+	return m.BeginCopyUntil(executionID, turnID, operationID, m.now().Add(CopyOperationTimeout+5*time.Minute))
+}
+
+// BeginCopyUntil atomically claims a remote publication and retains its receipt
+// through the fixed carrier deadline and evidence retention period.
+func (m *Manager) BeginCopyUntil(executionID, turnID, operationID string, retainUntil time.Time) (string, bool) {
 	key, ok := copyKey(executionID, turnID, operationID)
 	if !ok {
 		return CopyFailed, false
@@ -53,8 +60,32 @@ func (m *Manager) BeginCopy(executionID, turnID, operationID string) (string, bo
 	if len(m.copyOutcomes) >= copyOutcomeLimit {
 		return CopyUnknown, false
 	}
-	m.copyOutcomes[key] = copyReceipt{status: CopyPending, expiresAt: now.Add(CopyOperationTimeout + 5*time.Minute)}
+	m.copyOutcomes[key] = copyReceipt{status: CopyPending, expiresAt: retainUntil}
 	return CopyPending, true
+}
+
+// RecordCopyNotStarted seals a delivered remote OPEN without replacing any prior result.
+func (m *Manager) RecordCopyNotStarted(executionID, turnID, operationID string, retainUntil time.Time) string {
+	key, ok := copyKey(executionID, turnID, operationID)
+	if !ok {
+		return CopyUnknown
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	for id, receipt := range m.copyOutcomes {
+		if receipt.status != CopyPending && !now.Before(receipt.expiresAt) {
+			delete(m.copyOutcomes, id)
+		}
+	}
+	if receipt, exists := m.copyOutcomes[key]; exists {
+		return receipt.status
+	}
+	if len(m.copyOutcomes) >= copyOutcomeLimit {
+		return CopyUnknown
+	}
+	m.copyOutcomes[key] = copyReceipt{status: CopyNotStarted, expiresAt: retainUntil}
+	return CopyNotStarted
 }
 
 // FinishCopy records the outcome before the transport acknowledges it.
@@ -97,7 +128,7 @@ func copyKey(executionID, turnID, operationID string) (string, bool) {
 
 func terminalCopyStatus(status string) bool {
 	switch status {
-	case CopyComplete, CopyDestinationExists, CopySizeMismatch, CopyDigestMismatch, CopyFailed, CopyUnknown:
+	case CopyComplete, CopyDestinationExists, CopySizeMismatch, CopyDigestMismatch, CopyFailed, CopyUnknown, CopyNotStarted:
 		return true
 	default:
 		return false

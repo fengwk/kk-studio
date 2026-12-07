@@ -86,22 +86,30 @@ public class HarnessRevocationQuery {
               order by c.sequence limit 1
           ) q on t.execution_control = 'RUNNABLE' and a.entry_type <> 'TURN_START' and own.id is null
           where t.execution_control = 'RUNNABLE' or a.entry_type = 'TURN_START'
+      ), remote_dependencies as (
+          select x.execution_id, x.environment_id as environment_id from harness_execution_exit x
+          where x.kind = 'REMOTE' and x.state in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
+              and x.environment_id = any(:remoteIds)
+          union all
+          select x.execution_id, o.copy_from_environment_id from harness_env_operation_exit o
+          join harness_execution_exit x on x.execution_id = o.operation_id
+          where x.kind = 'REMOTE' and x.state in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
+              and o.copy_from_environment_id is not null and o.copy_from_environment_id = any(:remoteIds)
       ), surviving as (
-          select x.thread_id, m.identity, null::uuid as target_environment
+          select x.thread_id, m.identity, null::uuid as dependency_environment, null::uuid as remote_execution
           from matched_entries m join harness_execution_exit x
               on x.thread_id = m.thread_id and x.turn_start_entry_id = m.id
           where x.state in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
           union all
-          select x.thread_id, e.payload -> 'identity', x.environment_id
-          from harness_execution_exit x join harness_entry e on e.id = x.turn_start_entry_id
+          select x.thread_id, e.payload -> 'identity', d.environment_id, d.execution_id
+          from remote_dependencies d join harness_execution_exit x on x.execution_id = d.execution_id
+          join harness_entry e on e.id = x.turn_start_entry_id
               and e.entry_type = 'TURN_START' and e.payload ->> 'ownerThreadId' = x.thread_id::text
-          where x.kind = 'REMOTE' and x.state in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
-              and x.environment_id = any(:remoteIds)
       )
-      select root_thread_id, identity, null::uuid as target_environment, true as active from active
-      where identity is not null
+      select root_thread_id, identity, null::uuid as dependency_environment,
+             null::uuid as remote_execution, true as active from active where identity is not null
       union all
-      select t.root_thread_id, s.identity, s.target_environment, false
+      select t.root_thread_id, s.identity, s.dependency_environment, s.remote_execution, false
       from surviving s join harness_thread t on t.id = s.thread_id where s.identity is not null
       """;
 
@@ -112,7 +120,10 @@ public class HarnessRevocationQuery {
   }
 
   public record Selection(
-      Set<UUID> roots, Set<UUID> spaces, Map<PluginPromptTaskOrigin, UUID> prompts) {}
+      Set<UUID> roots,
+      Set<UUID> spaces,
+      Map<PluginPromptTaskOrigin, UUID> prompts,
+      Set<UUID> remoteExecutions) {}
 
   public Selection select(RevokedDependencies dependencies) {
     List<String> keys = new ArrayList<>();
@@ -156,7 +167,7 @@ public class HarnessRevocationQuery {
       parameters.put("edgePatterns", new SqlArrayValue("jsonb", edgePatterns.toArray()));
     }
     if (shortlist.isEmpty()) {
-      return new Selection(Set.of(), Set.of(), Map.of());
+      return new Selection(Set.of(), Set.of(), Map.of(), Set.of());
     }
     return jdbc.sql(SELECT.formatted(String.join(" or ", shortlist)))
         .params(parameters)
@@ -165,13 +176,19 @@ public class HarnessRevocationQuery {
               Set<UUID> roots = new HashSet<>();
               Set<UUID> spaces = new HashSet<>();
               Map<PluginPromptTaskOrigin, UUID> prompts = new HashMap<>();
+              Set<UUID> remoteExecutions = new HashSet<>();
               while (rs.next()) {
                 TurnIdentity identity =
                     HarnessJson.STRICT.readValue(rs.getString("identity"), TurnIdentity.class);
-                UUID remote = rs.getObject("target_environment", UUID.class);
-                if (!dependencies.matches(identity)
-                    && (remote == null || !dependencies.matchesRemoteTarget(identity, remote))) {
+                UUID environment = rs.getObject("dependency_environment", UUID.class);
+                boolean remoteMatch =
+                    environment != null
+                        && dependencies.matchesRemoteEnvironment(identity, environment);
+                if (!remoteMatch && !dependencies.matches(identity)) {
                   continue;
+                }
+                if (remoteMatch) {
+                  remoteExecutions.add(rs.getObject("remote_execution", UUID.class));
                 }
                 UUID root = rs.getObject("root_thread_id", UUID.class);
                 roots.add(root);
@@ -187,7 +204,11 @@ public class HarnessRevocationQuery {
                       root);
                 }
               }
-              return new Selection(Set.copyOf(roots), Set.copyOf(spaces), Map.copyOf(prompts));
+              return new Selection(
+                  Set.copyOf(roots),
+                  Set.copyOf(spaces),
+                  Map.copyOf(prompts),
+                  Set.copyOf(remoteExecutions));
             });
   }
 

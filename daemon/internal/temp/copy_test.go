@@ -46,6 +46,35 @@ func TestCopyReceiptClaimsAndReplaysScopedOutcome(t *testing.T) {
 	}
 }
 
+func TestCopyNotStartedTombstoneIsImmutableAndRetainedUntilFixedDeadline(t *testing.T) {
+	manager, err := Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2025, time.January, 2, 3, 4, 5, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+	retainUntil := now.Add(time.Hour)
+	if got := manager.RecordCopyNotStarted(execution, turn, operation, retainUntil); got != CopyNotStarted {
+		t.Fatalf("tombstone result = %q", got)
+	}
+	if status, started := manager.BeginCopyUntil(execution, turn, operation, now.Add(time.Minute)); status != CopyNotStarted || started {
+		t.Fatalf("duplicate claim = %q, %t", status, started)
+	}
+	manager.FinishCopy(execution, turn, operation, CopyComplete)
+	if got := manager.CopyStatus(execution, turn, operation); got != CopyNotStarted {
+		t.Fatalf("tombstone was overwritten: %q", got)
+	}
+	now = retainUntil.Add(-time.Nanosecond)
+	if got := manager.CopyStatus(execution, turn, operation); got != CopyNotStarted {
+		t.Fatalf("tombstone expired early: %q", got)
+	}
+	now = retainUntil
+	if got := manager.CopyStatus(execution, turn, operation); got != CopyUnknown {
+		t.Fatalf("tombstone survived retention deadline: %q", got)
+	}
+}
+
 func TestCopyReceiptExpiresAndCanBeClaimedAgain(t *testing.T) {
 	manager, err := Open(t.TempDir(), uuid.New())
 	if err != nil {

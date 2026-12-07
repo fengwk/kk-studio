@@ -18,7 +18,11 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 )
 
-const copyOperationTimeout = 30 * time.Minute
+const copyOperationTimeout = temp.CopyOperationTimeout
+
+func copyCarrierDeadline(expiresAt int64) time.Time {
+	return time.UnixMilli(expiresAt).Add(targetClockSkew + copyOperationTimeout)
+}
 
 type copyGrant struct {
 	ExecutionID string `json:"executionId"`
@@ -177,25 +181,35 @@ func (c *ControlConnection) PublishLocalCopy(ctx context.Context, execution, tur
 	return status
 }
 
-func serveCopyFile(ctx context.Context, stream *mux.Stream, grant *copyGrant, outcomes *temp.Manager) {
-	ctx, cancel := context.WithTimeout(ctx, copyOperationTimeout)
+func serveCopyFileUntil(ctx context.Context, stream *mux.Stream, grant *copyGrant, outcomes *temp.Manager, carrierDeadline time.Time) {
+	if carrierDeadline.IsZero() {
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
+	ctx, cancel := context.WithDeadline(ctx, carrierDeadline.Add(targetEvidenceTail))
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { _ = stream.Reset(mux.Cancel) })
 	defer stop()
 	var open copyFileOpen
 	if stream.Type() != "file" || stream.Priority() != 2 || len(stream.Params()) > 2048 ||
-		!decodeCopyOpen(stream.Params(), &open) || !grant.valid() || open.OperationID != grant.OperationID || open.Mode != grant.Mode {
+		!decodeBoundCopyOpen(stream.Params(), &open) || !grant.valid() || open.OperationID != grant.OperationID || open.Mode != grant.Mode {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
 	switch grant.Mode {
 	case "read":
+		if !time.Now().Before(carrierDeadline) {
+			_ = stream.Reset(mux.RefusedStream)
+			return
+		}
 		if open.Size != nil || open.SHA256 != "" {
 			_ = stream.Reset(mux.Unauthorized)
 			return
 		}
-		read, cancelRead := context.WithCancel(ctx)
+		read, cancelRead := context.WithDeadline(ctx, carrierDeadline)
 		defer cancelRead()
+		stopRead := context.AfterFunc(read, func() { _ = stream.Reset(mux.Timeout) })
+		defer stopRead()
 		defer context.AfterFunc(stream.Context(), cancelRead)()
 		file, size, digest, err := temp.OpenCopyRead(read, grant.Path)
 		if err != nil {
@@ -214,15 +228,24 @@ func serveCopyFile(ctx context.Context, stream *mux.Stream, grant *copyGrant, ou
 			awaitTempFileFIN(stream)
 		}
 	case "upload":
-		if open.Size == nil || *open.Size < 0 || *open.Size == math.MaxInt64 || !validCopyDigest(open.SHA256) {
-			_ = stream.Reset(mux.Unauthorized)
+		retainUntil := carrierDeadline.Add(5 * time.Minute)
+		if !time.Now().Before(carrierDeadline) {
+			if time.Now().Before(carrierDeadline.Add(targetEvidenceTail)) {
+				status := outcomes.RecordCopyNotStarted(grant.ExecutionID, grant.TurnID, grant.OperationID, retainUntil)
+				replyStoredCopyResult(stream, status)
+			} else {
+				_ = stream.Reset(mux.RefusedStream)
+			}
 			return
 		}
-		status, started := outcomes.BeginCopy(grant.ExecutionID, grant.TurnID, grant.OperationID)
+		if open.Size == nil || *open.Size < 0 || *open.Size == math.MaxInt64 || !validCopyDigest(open.SHA256) {
+			status := outcomes.RecordCopyNotStarted(grant.ExecutionID, grant.TurnID, grant.OperationID, retainUntil)
+			replyStoredCopyResult(stream, status)
+			return
+		}
+		status, started := outcomes.BeginCopyUntil(grant.ExecutionID, grant.TurnID, grant.OperationID, retainUntil)
 		if !started {
-			if ackCopyFile(stream, copyFileMessage{Status: "RESULT"}) && awaitTempFileFIN(stream) {
-				writeCopyResult(stream, status)
-			}
+			replyStoredCopyResult(stream, status)
 			return
 		}
 		finished := false
@@ -231,32 +254,29 @@ func serveCopyFile(ctx context.Context, stream *mux.Stream, grant *copyGrant, ou
 				outcomes.FinishCopy(grant.ExecutionID, grant.TurnID, grant.OperationID, temp.CopyFailed)
 			}
 		}()
-		if !ackCopyFile(stream, copyFileMessage{Status: "SEND"}) {
+		if !time.Now().Before(carrierDeadline) || !ackCopyFile(stream, copyFileMessage{Status: "SEND"}) {
+			outcomes.FinishCopy(grant.ExecutionID, grant.TurnID, grant.OperationID, temp.CopyNotStarted)
+			finished = true
+			_ = stream.Reset(mux.Timeout)
 			return
 		}
-		status = temp.PublishCopy(grant.Path, stream, *open.Size, open.SHA256, func() bool {
-			return ctx.Err() == nil && stream.Context().Err() == nil
+		transferCtx, cancelTransfer := context.WithDeadline(ctx, carrierDeadline)
+		stopTransfer := context.AfterFunc(transferCtx, func() { _ = stream.Reset(mux.Timeout) })
+		status = temp.PublishCopy(grant.Path, &copyContextReader{ctx: transferCtx, reader: stream}, *open.Size, open.SHA256, func() bool {
+			return transferCtx.Err() == nil && stream.Context().Err() == nil && time.Now().Before(carrierDeadline)
 		})
+		stopTransfer()
+		cancelTransfer()
 		outcomes.FinishCopy(grant.ExecutionID, grant.TurnID, grant.OperationID, status)
 		finished = true
 		writeCopyResult(stream, status)
 	}
 }
 
-func decodeCopyOpen(params []byte, open *copyFileOpen) bool {
+func decodeBoundCopyOpen(params []byte, open *copyFileOpen) bool {
 	decoder := json.NewDecoder(bytes.NewReader(params))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(open) != nil || decoder.Decode(new(any)) != io.EOF || !uuid.Canonical(open.OperationID) {
-		return false
-	}
-	switch open.Mode {
-	case "read":
-		return open.Size == nil && open.SHA256 == ""
-	case "upload":
-		return open.Size != nil && *open.Size >= 0 && *open.Size < math.MaxInt64 && validCopyDigest(open.SHA256)
-	default:
-		return false
-	}
+	return decoder.Decode(open) == nil && decoder.Decode(new(any)) == io.EOF && uuid.Canonical(open.OperationID)
 }
 
 func decodeCopyMessage(encoded []byte) (copyFileMessage, error) {
@@ -289,10 +309,20 @@ func readCopyResult(stream *mux.Stream) (string, error) {
 	return message.Status, nil
 }
 
+func replyStoredCopyResult(stream *mux.Stream, status string) {
+	if status == temp.CopyUnknown {
+		_ = stream.Reset(mux.RefusedStream)
+		return
+	}
+	if ackCopyFile(stream, copyFileMessage{Status: "RESULT"}) && awaitTempFileFIN(stream) {
+		writeCopyResult(stream, status)
+	}
+}
+
 func validCopyStatus(status string) bool {
 	switch status {
 	case temp.CopyComplete, temp.CopyDestinationExists, temp.CopySizeMismatch, temp.CopyDigestMismatch,
-		temp.CopyFailed, temp.CopyPending, temp.CopyUnknown:
+		temp.CopyFailed, temp.CopyPending, temp.CopyUnknown, temp.CopyNotStarted:
 		return true
 	default:
 		return false

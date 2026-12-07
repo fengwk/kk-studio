@@ -1044,6 +1044,10 @@ create index idx_harness_env_operation_exit_due
     on harness_env_operation_exit (receipt_environment_id, receipt_instance_id, next_probe_at, operation_id)
     where outcome is null;
 
+create index idx_harness_env_operation_exit_copy_from
+    on harness_env_operation_exit (copy_from_environment_id)
+    where copy_from_environment_id is not null;
+
 comment on index idx_harness_env_operation_exit_due is '按目标实例扫描到期的未确认回执查询';
 
 create table session_blob_ref (

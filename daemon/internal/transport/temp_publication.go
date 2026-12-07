@@ -26,7 +26,8 @@ func (c *ControlConnection) serveRelayTempFile(ctx context.Context, stream *mux.
 			_ = stream.Reset(mux.Unauthorized)
 			return
 		}
-		serveCopyFile(ctx, stream, request.CopyGrant, c.temporary)
+		carrierDeadline := copyCarrierDeadline(request.ExpiresAt)
+		serveCopyFileUntil(ctx, stream, request.CopyGrant, c.temporary, carrierDeadline)
 		return
 	}
 	file := request.File
