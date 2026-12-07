@@ -13,6 +13,9 @@ const REVIEW_THREAD_ID = 'f4000000-0000-4000-8000-000000000002'
 const NEW_SESSION_ID = 'f5000000-0000-4000-8000-000000000001'
 const NEW_THREAD_ID = 'f5000000-0000-4000-8000-000000000002'
 const ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000001'
+const PERSONAL_ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000002'
+const SHARING_OWNER_ID = 'f2000000-0000-4000-8000-000000000002'
+const ENVIRONMENT_NAME = 'Test environment'
 const AGENT_ID = 'f7000000-0000-4000-8000-000000000001'
 const ROOT_ENTRY_ID = 'f8000000-0000-4000-8000-000000000001'
 const MESSAGE_ENTRY_ID = 'f8000000-0000-4000-8000-000000000002'
@@ -98,9 +101,9 @@ function mockThreadTreeNode(threadId: string) {
 
 async function mockChatSpace(
   context: BrowserContext,
-  options: { localTurn?: boolean; actorId?: string } = {},
+  options: { localTurn?: boolean; actorId?: string; sharedEnvironment?: boolean } = {},
 ) {
-  const { localTurn = false, actorId = USER_ID } = options
+  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false } = options
   // Serve the production entry on both URLs, as the deployed SPA fallback would.
   await context.route(/\/(?:spaces|workspaces)\/[^/?]+(?:\?|$)/, async route => {
     const entry = await route.fetch({ url: new URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
@@ -118,6 +121,8 @@ async function mockChatSpace(
   let created: { threadId: string; sessionId: string } | undefined
   let abandoned = false
   let directory = tree
+  let placementOnline = true
+  let updateEnvironment: ((online: boolean) => void) | undefined
   let push: ((frame: unknown) => void) | undefined
 
   await routeApplicationEvents(context, (frame, send) => {
@@ -145,6 +150,12 @@ async function mockChatSpace(
         send({ type: 'event', resource, name: 'snapshot', cursor: TREE_CURSOR, data: { nodes: mockThreadTreeNode(resource.id!) } })
       } else {
         send({ type: 'subscribed', resource, cursor: '0' })
+        if (resource.kind === 'environments') {
+          updateEnvironment = (online) => {
+            placementOnline = online
+            send({ type: 'event', resource, name: 'changed', data: {} })
+          }
+        }
       }
       return
     }
@@ -165,14 +176,19 @@ async function mockChatSpace(
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/chat-spaces' && method === 'GET') return json([{ id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null }])
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
-      return json([{ id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID, online: true, sharedInSpace: false }])
+      const placement = { id: ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: sharedEnvironment ? SHARING_OWNER_ID : USER_ID,
+        online: placementOnline, sharedInSpace: sharedEnvironment }
+      return json(sharedEnvironment
+        ? [{ id: PERSONAL_ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: USER_ID, online: true, sharedInSpace: false }, placement]
+        : [placement])
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin', description: null,
         runtime: localTurn ? 'claude' : null }])
     }
     if (path === '/api/platform/environment-summaries' && method === 'GET') {
-      return json([{ id: ENVIRONMENT_ID, name: 'Test environment', status: 'READY', ready: true, capabilities: [] }])
+      return json([{ id: sharedEnvironment ? PERSONAL_ENVIRONMENT_ID : ENVIRONMENT_ID,
+        name: ENVIRONMENT_NAME, status: 'READY', ready: true, capabilities: [] }])
     }
     if (path === '/api/platform/agent-summaries' && method === 'GET') return json([
       { name: 'assistant', driver: localTurn ? 'local' : 'builtin' },
@@ -235,6 +251,7 @@ async function mockChatSpace(
   })
   return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets,
     getCreated: () => created,
+    getEnvironmentUpdater: () => updateEnvironment,
     deleteReview: () => {
       snapshots.delete(REVIEW_THREAD_ID)
       directory = { ...tree, treeVersion: '2', items: tree.items.map(item => ({
@@ -291,6 +308,21 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
     await capture(page, testInfo, 'chat-space-thread-route-narrow.png')
     expect(mock.treeSubscriptions).toEqual([THREAD_ID, NEW_THREAD_ID])
     expect(mock.treeGets).toEqual([])
+})
+
+// The placed shared environment can go offline while the same-name personal environment stays online.
+test('production Thread footer follows the placed shared environment', async ({ page, context }) => {
+  const mock = await mockChatSpace(context, { sharedEnvironment: true })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+  const footer = page.locator('.chat-space-thread-view .thread-status-footer')
+  await expect(footer.getByText(ENVIRONMENT_NAME, { exact: true })).toBeVisible()
+
+  await expect.poll(() => mock.getEnvironmentUpdater()).toBeDefined()
+  await page.setViewportSize({ width: 390, height: 844 })
+  mock.getEnvironmentUpdater()!(false)
+  await expect(footer.getByText(`${ENVIRONMENT_NAME} · unavailable`, { exact: true })).toBeVisible()
 })
 
 test('production ChatSpace renders Local history and actor-owned exit confirmation at desktop and narrow sizes', async ({ page, context }, testInfo) => {
