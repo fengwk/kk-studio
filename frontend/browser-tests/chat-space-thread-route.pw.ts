@@ -159,7 +159,7 @@ async function mockChatSpace(
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/chat-spaces' && method === 'GET') return json([{ id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null }])
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
-      return json([{ id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID, online: true, sharedInSpace: false }])
+      return json([{ id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID, sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin', description: null,

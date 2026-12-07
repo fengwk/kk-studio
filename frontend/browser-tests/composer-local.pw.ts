@@ -1,7 +1,7 @@
 import type { Route } from '@playwright/test'
 import type {
   AgentDTO,
-  ChatSpaceAssetDTO,
+  ChatSpaceEnvironmentDTO,
   ChatSpaceDTO,
   ChatSpaceForksCreated,
   ChatSpaceForksRequest,
@@ -48,21 +48,25 @@ const SOURCE_SPACE: ChatSpaceDTO = {
   treeVersion: '1',
 }
 const spaces = [SOURCE_SPACE, TARGET_SPACE]
-const sourceEnvironment: ChatSpaceAssetDTO = {
+const sourceEnvironment: ChatSpaceEnvironmentDTO = {
   id: SOURCE_ENVIRONMENT_ID,
   name: 'Local source environment',
   ownerId: USER_ID,
-  online: false,
+  status: 'OFFLINE',
+  ready: false,
+  statusExpiresAt: null,
   sharedInSpace: false,
 }
-const targetEnvironment: ChatSpaceAssetDTO = {
+const targetEnvironment: ChatSpaceEnvironmentDTO = {
   id: LOCAL_COMPOSER_TARGET_ENVIRONMENT_ID,
   name: 'Target environment',
   ownerId: USER_ID,
-  online: true,
+  status: 'READY',
+  ready: true,
+  statusExpiresAt: null,
   sharedInSpace: false,
 }
-const environmentsBySpace: Record<string, ChatSpaceAssetDTO[]> = {
+const environmentsBySpace: Record<string, ChatSpaceEnvironmentDTO[]> = {
   [SOURCE_SPACE_ID]: [sourceEnvironment],
   [TARGET_SPACE_ID]: [targetEnvironment],
 }

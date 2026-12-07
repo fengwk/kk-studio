@@ -6,6 +6,7 @@ import { useAccount } from '@/features/account/account-context'
 import { CanvasWorkbench } from '@/features/canvas/CanvasWorkbench'
 import { EnvironmentList } from '@/features/environment/ide/EnvironmentList'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
+import { IdeBrowserSessionProvider } from '@/features/environment/ide/IdeBrowserSessionProvider'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
@@ -47,7 +48,7 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
   const [guards] = useState(() => new Map<string, () => Promise<boolean>>())
   const closeView = (id: string) => guards.get(id)?.() ?? Promise.resolve(false)
   return <QueryClientProvider client={client}>
-    <IdeWorkspaceProvider userId={props.userId}>
+    <IdeWorkspaceProvider userId={props.userId} chatSpaceId={props.space.id} verifyingAccess={props.verifyingAccess}>
       <ChatSpaceShell {...props} renderers={renderers} account={account} environments={EnvironmentList} closeView={closeView}
         wrapPanes={(content, remove) => <IdePaneScope guards={guards} remove={remove}>{content}</IdePaneScope>} />
     </IdeWorkspaceProvider>
@@ -56,7 +57,9 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
 
 export function ChatSpaceRoute() {
   const { user, expired } = useAccount()
-  return user && <ChatSpaceAccess key={user.id} userId={user.id} expired={Boolean(expired)} />
+  return user && <IdeBrowserSessionProvider key={user.id} userId={user.id}>
+    <ChatSpaceAccess userId={user.id} expired={Boolean(expired)} />
+  </IdeBrowserSessionProvider>
 }
 
 function ChatSpaceAccess({ userId, expired }: { userId: string; expired: boolean }) {

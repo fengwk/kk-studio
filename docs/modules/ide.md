@@ -115,7 +115,7 @@ IDE 边界保留精确原因，所有本地/Daemon 错误都按已知 code 映�
 | `CLAIM_CONFLICT` | 同 claim 被用于不同操作 | 协议错误，不能自动重试 |
 | `IDE_CAPACITY_EXCEEDED` | 创建容量不足 | 管理已有 view；已有 view 的 resume 不受此分支影响 |
 | `DIRTY` | 切换目录前 Daemon 判定编辑器仍有未保存修改 | 不写工作区，等用户保存或放弃后再显式重试 |
-| `VIEW_IN_USE` | 重绑与当前绑定冲突，例如不同连接请求重绑时原文档连接的绑定授权仍有效 | 保持等待，稍后重试，不接管原文档 |
+| `VIEW_IN_USE` | RESUME 与当前绑定冲突，原窗口尚未释放 | 显示等待，按有上限的退避用新 claim 登记意图并重试；也可在同目录新开独立视图 |
 | `IDE_UNAVAILABLE` | Daemon 侧 `UNAVAILABLE`/`BUSY` 拒绝，或使用意图查询不可达 | 保留当前绑定与真实原因，稍后按原意图重试，不视作已执行 |
 | `IDE_OUTCOME_UNKNOWN` | 命令已发送但没有结果确认；目录操作意图仍在同代 bridge 中等待目标 host 对账 | 纯读对账，不重放命令；待目录状态收敛前不覆盖该意图 |
 | `IDE_CLEANUP_FAILED` | 资源清理未完成，或已确认的目标目录未能持久化 | 保留 CLOSING 与容量，等待显式重试或人工处理 |
@@ -141,7 +141,9 @@ iframe 使用同源视图作用域路径 `/ide/{environmentId}/{viewId}/...`。�
 - `MuxStream(ide)` 的 OPEN 分别传递 `viewId`、`bindingEpoch` 和 view 相对 path/query。Daemon 校验当前 OPEN 绑定后，为上游添加一次 `/__kk/ide/view/{viewId}/{bindingEpoch}` 前缀。绑定 CAS 在途时拒绝新流和使用证明；租约到期或重绑时中止旧流。Go Mux `Stream.Context()` 在 RST、会话关闭或流完整结束时取消；单向 FIN 不取消。IDE 上游请求即使尚未收到响应也随之取消。
 - 公开 IDE WebSocket 交接给 Jetty 隧道后，[入口节点的会话校验](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeStudioSessionMonitor.java) 每轮间隔 5 秒重新读取 Studio 登录状态；同一登录的多条连接在一轮内共享结果。会话撤销、过期、用户不匹配或校验失败时关闭对应隧道。Studio Cookie 不转发给 owner 节点；关闭浏览器隧道不删除 IDE 视图，不改变 Daemon 的租约回收规则。
 
-每个 browserSession 使用浏览器 Web Locks 做同源独占：刷新复用会话；复制 tab 发现会话已被活页面持有就生成新会话并清空复制来的运行身份，只保留非运行态展示偏好。pagehide 只撤回或暂停使用证明，不删除视图；BFCache pageshow 重新确认锁与权威绑定。Web Locks 不可用时明确报告浏览器能力不足，不退回共享身份或基于本地时间的接管。
+刷新复用当前标签页保存的 `browserSessionId`；新文档启动时用 BroadcastChannel 探测复制标签页，原页面回复后复制页生成独立身份并丢弃复制来的恢复记录。探测没有回复时照常启动；视图互斥始终由服务端按连接与 `bindingEpoch` 裁决。`pagehide` 尽力撤回使用证明、不关闭视图；从 BFCache 返回后沿用本页身份并重新核对绑定。
+
+ChatSpace 内的视图（包括本人的环境）随恢复记录保存开窗空间。HTTP `create`、`resume`、`recover` 均携带该 `chatSpaceId`；`ide-use` 只登记连接所持有的视图和绑定意图。前端不从当前路由重新推断已有视图的授权作用域。
 
 非安全上下文（`window.isSecureContext === false`）下，IDE 窗格提示 Webview 功能需要可信 HTTPS 或 localhost；核心编辑仍可使用。
 

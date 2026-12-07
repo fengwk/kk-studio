@@ -35,12 +35,16 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.http.ChatSpaceController;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
@@ -50,6 +54,7 @@ import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.StrictJsonHttpMessageConverter;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -73,6 +78,7 @@ class ChatSpaceControllerTest {
   private ChatSpaceShares shares;
   private ChatSpaceCanvases canvases;
   private ChatSpaceDirectoryInputs directoryInputs;
+  private EnvironmentService environmentService;
   private AgentService agentService;
   private ChatSpaceSessions sessions;
   private ChatSpaceSessionCreation sessionCreation;
@@ -85,6 +91,7 @@ class ChatSpaceControllerTest {
     shares = mock(ChatSpaceShares.class);
     canvases = mock(ChatSpaceCanvases.class);
     directoryInputs = mock(ChatSpaceDirectoryInputs.class);
+    environmentService = mock(EnvironmentService.class);
     agentService = mock(AgentService.class);
     sessions = mock(ChatSpaceSessions.class);
     sessionCreation = mock(ChatSpaceSessionCreation.class);
@@ -97,6 +104,7 @@ class ChatSpaceControllerTest {
             shares,
             canvases,
             directoryInputs,
+            environmentService,
             agentService,
             sessions,
             sessionCreation,
@@ -122,8 +130,11 @@ class ChatSpaceControllerTest {
     when(shares.sharedEnvironments(ACTOR_ID, SPACE_ID)).thenReturn(List.of(ENVIRONMENT_ID));
     when(directoryInputs.environments(ACTOR_ID, List.of(ENVIRONMENT_ID)))
         .thenReturn(
-            List.of(
-                new ChatSpaceDirectoryInputs.Environment(ENVIRONMENT_ID, "dev", ACTOR_ID, true)));
+            List.of(new ChatSpaceDirectoryInputs.Environment(ENVIRONMENT_ID, "dev", ACTOR_ID)));
+    when(environmentService.summaryStatus(EnvironmentId.of(ENVIRONMENT_ID)))
+        .thenReturn(
+            new EnvironmentSummaryStatus(
+                EnvironmentStatus.READY, true, Instant.parse("2026-07-26T00:01:00Z")));
     when(shares.sharedAgents(ACTOR_ID, SPACE_ID)).thenReturn(List.of(AGENT_ID));
     var agentKeys = List.of(new AgentSharedProjection.Key(ACTOR_ID, AGENT_ID));
     when(directoryInputs.sharedAgentCandidates(List.of(AGENT_ID))).thenReturn(agentKeys);
@@ -207,7 +218,10 @@ class ChatSpaceControllerTest {
     mvc.perform(get(BASE + "/" + SPACE_ID + "/environments"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].name").value("dev"))
-        .andExpect(jsonPath("$[0].sharedInSpace").value(true));
+        .andExpect(jsonPath("$[0].sharedInSpace").value(true))
+        .andExpect(jsonPath("$[0].status").value("READY"))
+        .andExpect(jsonPath("$[0].ready").value(true))
+        .andExpect(jsonPath("$[0].statusExpiresAt").value(1785024060000.0));
     mvc.perform(get(BASE + "/" + SPACE_ID + "/agents"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].id").value(AGENT_ID.toString()))
@@ -223,6 +237,7 @@ class ChatSpaceControllerTest {
     verify(directoryInputs).enabledUsers();
     verify(shares).sharedEnvironments(ACTOR_ID, SPACE_ID);
     verify(directoryInputs).environments(ACTOR_ID, List.of(ENVIRONMENT_ID));
+    verify(environmentService).summaryStatus(EnvironmentId.of(ENVIRONMENT_ID));
     verify(shares).sharedAgents(ACTOR_ID, SPACE_ID);
     verify(directoryInputs).sharedAgentCandidates(List.of(AGENT_ID));
     verify(agentService)

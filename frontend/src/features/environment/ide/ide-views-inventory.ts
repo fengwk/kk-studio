@@ -97,6 +97,7 @@ export function classifyInventoryView(
   const canResume = !isClosing
   const canNormalClose =
     item.state === 'OPEN'
+    && candidate.status !== 'waiting-release'
     && candidate.bindingEpoch != null
     && candidate.daemonInstanceId != null
     && candidate.status !== 'binding'

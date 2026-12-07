@@ -98,6 +98,7 @@ import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
@@ -220,6 +221,7 @@ class ChatSpacePostgresIntegrationTest {
     context.registerBean(
         CanvasFunctionRunTransactions.class, () -> mock(CanvasFunctionRunTransactions.class));
     context.registerBean(AgentService.class, () -> mock(AgentService.class));
+    context.registerBean(EnvironmentService.class, () -> mock(EnvironmentService.class));
     context.registerBean(
         CanvasFunctionRunStateCodec.class, () -> mock(CanvasFunctionRunStateCodec.class));
     context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));

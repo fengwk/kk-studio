@@ -51,7 +51,7 @@ interface IdePanelStatusBannersProps {
   viewBusy: boolean
   claimError: string | undefined
   terminalError: string | undefined
-  onOpenNewView: (environmentId: string) => void
+  onOpenNewView?: () => void
   onRetryClaim: (environmentId: string) => void
   onReprobeSession: (viewId: string) => void
   onDismissCloseError: (viewId: string) => void
@@ -94,16 +94,9 @@ export function IdePanelStatusBanners({
           {t('ai.ide.recoveryUnreadable')}
         </div>
       ) : null}
-      {sessionStatus !== 'ready' && sessionStatus !== 'cloned' && sessionStatus !== 'acquiring'
-        && sessionStatus !== 'suspended' ? (
-        <div className="ide-panel-warning-banner" role="alert" data-testid="ide-session-unavailable">
-          {t(sessionStatus === 'unsupported'
-            ? 'ai.ide.sessionUnsupported'
-            : sessionStatus === 'conflict'
-              ? 'ai.ide.sessionConflict'
-              : 'ai.ide.sessionUnavailable')}
-        </div>
-      ) : null}
+      {sessionStatus === 'cloned' && (
+        <div className="ide-panel-warning-banner" role="status">{t('ai.ide.sessionCloned')}</div>
+      )}
       {connectionState.reason?.kind === 'connecting' ? (
         <div className="ide-panel-warning-banner" role="status" data-testid="ide-connecting">
           {t('ai.ide.connecting')}
@@ -127,40 +120,15 @@ export function IdePanelStatusBanners({
           {t('ai.ide.reconciling')}
         </div>
       ) : null}
-      {selectedView?.status === 'detached' ? (
-        <div className="ide-panel-recovery-banner" role="status" data-testid="ide-view-detached">
-          <span>{t('ai.ide.viewOwnedByOther')}</span>
-          <Button
-            variant="secondary"
-            size="compact"
-            onClick={() => {
-              if (selectedEnvironmentId != null) {
-                onOpenNewView(selectedEnvironmentId)
-              }
-            }}
-            data-testid="ide-open-new-view-btn"
-          >
-            {t('ai.ide.openNewView')}
-          </Button>
+      {(selectedView?.status === 'waiting-release' || selectedView?.status === 'detached' || selectedView?.status === 'gone') && (
+        <div className="ide-panel-recovery-banner" role={selectedView.status === 'gone' ? 'alert' : 'status'}
+          data-testid={selectedView.status === 'waiting-release' ? 'ide-waiting-release' : `ide-view-${selectedView.status}`}>
+          <span>{t(selectedView.status === 'waiting-release' ? 'ai.ide.waitingRelease'
+            : selectedView.status === 'detached' ? 'ai.ide.viewOwnedByOther' : 'ai.ide.viewGone')}</span>
+          <Button variant="secondary" size="compact" disabled={!onOpenNewView} onClick={onOpenNewView}
+            data-testid="ide-open-new-view-btn">{t('ai.ide.openNewView')}</Button>
         </div>
-      ) : null}
-      {selectedView?.status === 'gone' ? (
-        <div className="ide-panel-recovery-banner" role="alert" data-testid="ide-view-gone">
-          <span>{t('ai.ide.viewGone')}</span>
-          <Button
-            variant="secondary"
-            size="compact"
-            onClick={() => {
-              if (selectedEnvironmentId != null) {
-                onOpenNewView(selectedEnvironmentId)
-              }
-            }}
-            data-testid="ide-open-new-view-btn"
-          >
-            {t('ai.ide.openNewView')}
-          </Button>
-        </div>
-      ) : null}
+      )}
       {selectedView != null
       && selectedView.entryUrl != null
       && viewBusy ? (
@@ -173,9 +141,7 @@ export function IdePanelStatusBanners({
           <span>
             {claimError === 'IDE_CLOSING'
               ? t('ai.ide.cleanupPending')
-              : claimError === 'VIEW_IN_USE'
-                ? t('ai.ide.viewInUse')
-                : claimError === 'CHAT_SPACE_ACCESS_REVOKED'
+              : claimError === 'CHAT_SPACE_ACCESS_REVOKED'
                   ? t('ai.ide.chatSpaceAccessRevoked')
                   : claimError || t('ai.ide.error')}
           </span>

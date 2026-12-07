@@ -59,9 +59,9 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   }, [])
   useEffect(() => {
     let mounted = true
-    queueMicrotask(() => { if (mounted) latest.current.ensureView(environmentId, viewId) })
+    queueMicrotask(() => { if (mounted) latest.current.ensureTarget(target) })
     return () => { mounted = false }
-  }, [environmentId, viewId, ide.sessionStatus])
+  }, [target, ide.sessionStatus])
   useEffect(() => {
     const element = host.current!
     resumeFrame.current?.()
@@ -244,12 +244,12 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
         viewBusy={busy}
         claimError={view?.errorMessage}
         terminalError={view?.terminalError}
-        onOpenNewView={() => {
-          const next = latest.current.resolveTarget(environmentId)
+        onOpenNewView={environment?.ready ? () => {
+          const next = latest.current.resolveTarget(environmentId, view?.status === 'waiting-release' ? view.directory : undefined)
           if (next != null) {
             replace(next)
           }
-        }}
+        } : undefined}
         onRetryClaim={() => ide.retryClaim(viewId)}
         onReprobeSession={(id) => ide.reprobeSession(id)}
         onDismissCloseError={ide.dismissCloseError}

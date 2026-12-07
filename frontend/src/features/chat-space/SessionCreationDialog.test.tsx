@@ -24,7 +24,7 @@ beforeEach(() => {
   ] as never)
   vi.spyOn(chatSpaceApi, 'listChatSpaceAgents').mockResolvedValue([])
   vi.spyOn(chatSpaceApi, 'listChatSpaceEnvironments').mockResolvedValue([
-    { id: 'environment-id', name: 'Environment', ownerId: 'user-id', online: true, sharedInSpace: false },
+    { id: 'environment-id', name: 'Environment', ownerId: 'user-id', sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null },
   ])
 })
 

@@ -303,7 +303,7 @@ describe('ThreadPaneRenderer', () => {
       if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
       if (endpoint === 'GET /api/chat-spaces') return [{ id: 'space', title: 'Space', version: '1', treeVersion: '1' }]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [
-        { id: 'env-current', name: 'Current environment', ownerId: 'u-test', online: true, sharedInSpace: true },
+        { id: 'env-current', name: 'Current environment', ownerId: 'u-test', sharedInSpace: true, status: 'READY', ready: true, statusExpiresAt: null },
       ]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return []
       if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') {

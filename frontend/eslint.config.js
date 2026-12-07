@@ -14,8 +14,9 @@ const featureDependencies = {
   ],
   thread: ['account/account-context', 'catalog', 'chat-space/pane-target', 'chat-space/queries', 'chat-space/chat-space-tree-query'],
   catalog: ['environment/environment-service'],
-  environment: ['chat-space/pane-target'],
+  environment: ['chat-space/pane-target', 'chat-space/chat-space-api', 'chat-space/queries'],
   'chat-space': [
+    'environment/ide/IdeOpenButton',
     'thread/runtime/interactions/InteractionCardBody',
     'thread/runtime/interactions/InteractionOwnerSource',
     'thread/runtime/interactions/useInteractionsController',

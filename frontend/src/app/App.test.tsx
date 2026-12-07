@@ -11,6 +11,7 @@ import { serializePaneState } from '@/features/chat-space/panes/usePaneState'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { sessionExpiry } from '@/shared/api/session-expiry'
+import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -328,16 +329,19 @@ describe('ChatSpace routes', () => {
       request: async (name: string, _options: LockOptions, callback: LockGrantedCallback) => callback({ name, mode: 'exclusive' }),
     } }))
     const sockets = fakeChannels()
-    const env = id(6), view = id(7), pane = id(8)
+    const env = id(6), pane = id(8)
+    let view = ''
     localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
-      layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'vscode', environmentId: env, viewId: view } },
+      layout: { paneId: pane }, focusedPaneId: pane, bindings: {},
     }))
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (path, init) => {
-      if (path === '/api/platform/environment-summaries') return json([{ id: env, name: 'Dev', status: 'READY', ready: true, capabilities: [] }])
-      if (path === `/api/ide/environments/${env}/views/${view}`) {
+      const url = String(path)
+      if (path === `/api/chat-spaces/${first}/environments`) return json([{ id: env, name: 'Dev', ownerId: 'member', sharedInSpace: false, status: 'READY', ready: true }])
+      if (url.startsWith(`/api/ide/environments/${env}/views/`)) {
+        view = url.slice(`/api/ide/environments/${env}/views/`.length)
         const claim = JSON.parse(String(init?.body))
-        if (revalidateClaim && claim.action === 'resume') return revalidateClaim()
+        if (revalidateClaim && claim.action !== 'create') return revalidateClaim()
         return json({ ...claim, environmentId: env, viewId: view, daemonInstanceId: id(9),
           bindingEpoch: '1', directory: null, workspacePath: '/workspace.code-workspace', state: 'OPEN', requiresResume: false,
           entryUrl: `/ide/${env}/${view}/__ide/bootstrap?token=test` })
@@ -354,6 +358,7 @@ describe('ChatSpace routes', () => {
     }
     renderApp(`/spaces/${first}`, sockets, respondToIdeUse)
     await screen.findByRole('button', { name: 'First' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Open VS Code in Dev' }))
     const connectIde = (socket: FakeApplicationEventChannel, connectionId = recent) => {
       respondToIdeUse(socket)
       connect(socket, connectionId)
@@ -559,24 +564,11 @@ describe('ChatSpace routes', () => {
   it('preserves browserSessionId, recovery state and single WS across SpaceMenu ChatSpace switches', async () => {
     const user = userEvent.setup()
     const sockets = fakeChannels()
-    const heldLocks = new Set<string>()
-    const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
-    Object.defineProperty(navigator, 'locks', {
-      configurable: true,
-      value: {
-        request: vi.fn(async (name: string, _opts: LockOptions, cb: (lock: Lock | null) => Promise<unknown>) => {
-          if (heldLocks.has(name)) { await cb(null); return }
-          heldLocks.add(name)
-          try { await cb({ name } as Lock) } finally { heldLocks.delete(name) }
-        }),
-      } as unknown as LockManager,
-    })
-
-    const envId = id(20), viewId = id(21), daemonId = id(22), sessionKey = 'kk-studio.tab-state:vscode:member'
+    const envId = id(20), viewId = id(21), daemonId = id(22), sessionKey = ideSessionStorageKey('member')
     const browserSessionId = id(23)
     sessionStorage.setItem(sessionKey, JSON.stringify({
       browserSessionId,
-      recoveryByView: { [viewId]: { environmentId: envId, viewId, daemonInstanceId: daemonId, bindingEpoch: '1' } },
+      recoveryByView: { [viewId]: { environmentId: envId, viewId, chatSpaceId: first, daemonInstanceId: daemonId, bindingEpoch: '1' } },
     }))
     const pane = id(24)
     const groupId = id(25), itemId = id(26)
@@ -592,7 +584,6 @@ describe('ChatSpace routes', () => {
       await screen.findByText('Old canvas contentOld signed URL')
       const oldClient = scopedClient!
       await waitFor(() => expect(sockets.channels).toHaveLength(1))
-      await waitFor(() => expect(heldLocks.size).toBe(1))
       connect(sockets.latest!)
 
       await user.click(await screen.findByRole('button', { name: 'First' }))
@@ -602,15 +593,11 @@ describe('ChatSpace routes', () => {
       expect(router.state.location.pathname).toBe(`/spaces/${recent}`)
       expect(oldClient.getQueryCache().getAll()).toEqual([])
       expect(sockets.channels).toHaveLength(1)
-      await waitFor(() => expect(navigator.locks.request).toHaveBeenCalledTimes(2))
-      await waitFor(() => expect(heldLocks.size).toBe(1))
       expect(JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null')).toMatchObject({
         browserSessionId,
-        recoveryByView: { [viewId]: { environmentId: envId, viewId, daemonInstanceId: daemonId, bindingEpoch: '1' } },
+        recoveryByView: { [viewId]: { environmentId: envId, viewId, chatSpaceId: first, daemonInstanceId: daemonId, bindingEpoch: '1' } },
       })
     } finally {
-      if (originalLocks == null) Reflect.deleteProperty(navigator, 'locks')
-      else Object.defineProperty(navigator, 'locks', originalLocks)
       sessionStorage.clear()
     }
   })
