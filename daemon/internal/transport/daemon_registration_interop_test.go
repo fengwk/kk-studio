@@ -192,10 +192,26 @@ func serveRejectedLocalTurns(t *testing.T, ctx context.Context, connection *Cont
 			if item.err != nil {
 				return
 			}
-			if item.envelope.GetMessageType() != protocol.MessageType_LOCAL_TURN_CONTROL {
-				t.Fatalf("unexpected control message %v", item.envelope.GetMessageType())
+			envelope := item.envelope
+			if envelope.GetMessageType() == protocol.MessageType_IDE_COMMAND &&
+				envelope.GetIdeCommand().GetAction() == protocol.IdeAction_LIST_VIEWS {
+				// Studio reviews IDE access on READY. This host has an initial, empty view snapshot.
+				if err := connection.Send(ctx, &protocol.Envelope{
+					MessageType:   protocol.MessageType_IDE_RESULT,
+					EnvironmentId: proto.String(connection.environmentID),
+					InvocationId:  envelope.InvocationId,
+					Payload: &protocol.Envelope_IdeResult{IdeResult: &protocol.IdeResult{
+						Ok: proto.Bool(true), Revision: proto.Int64(0),
+					}},
+				}); err != nil {
+					t.Fatalf("send empty IDE snapshot: %v", err)
+				}
+				continue
 			}
-			control := item.envelope.GetLocalTurnControl()
+			if envelope.GetMessageType() != protocol.MessageType_LOCAL_TURN_CONTROL {
+				t.Fatalf("unexpected control message %v", envelope.GetMessageType())
+			}
+			control := envelope.GetLocalTurnControl()
 			if control.GetStart() != nil {
 				appendInteropEvent(t, "START")
 				if dropStart {
