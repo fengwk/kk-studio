@@ -621,7 +621,7 @@ Environment 所有者通过 `POST /api/platform/environments/{id}/bind-codes` �
 
 ## 宿主准备与回合准入
 
-宿主准备查询从 PostgreSQL 解析 READY owner，本机执行或使用 `ClusterHttpTransport` 单跳查询。创建会话和首条消息、NEW_SESSION 定时运行需要的目录与回合证据属于同一 Daemon 实例。远端 I/O 不占用产品事务；最终短事务在产品资格复核后，无锁读取 READY 实例并与准备证据对照，不锁定 `environment_connection`。
+宿主准备查询从 PostgreSQL 解析 READY owner，本机执行或使用 `ClusterHttpTransport` 单跳查询。创建会话和首条消息、NEW_SESSION 定时运行需要的目录与回合证据属于同一 Daemon 实例。宿主 I/O 在任何事务作用域之外执行，等待 Daemon 或 owner 节点时不占用连接池连接：owner 的 Daemon 控制连接按序处理入站消息，排在回复前的心跳也要取连接，占住连接会让回复等到准备超时。最终短事务在产品资格复核后，无锁读取 READY 实例并与准备证据对照，不锁定 `environment_connection`。
 
 最终读取到提交之间仍可换主：执行按当时的 READY 路由和权限准入。Builtin 冻结的规则是准备时快照，不会因宿主换代重读；工具实际在当前宿主执行，并校验当前租约、调用权限与宿主路径。Local START 校验当前绑定、计划和 cwd；压缩及指定原生 Agent 时，Daemon 还在启动前重新探测所需能力。普通 Local START 不做无条件版本重探测，运行时和工作目录最终由当前宿主按启动计划打开；准备结果不是启动成功证明。
 

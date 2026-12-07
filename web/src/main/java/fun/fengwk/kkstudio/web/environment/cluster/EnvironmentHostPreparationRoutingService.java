@@ -1,8 +1,7 @@
 package fun.fengwk.kkstudio.web.environment.cluster;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -17,8 +16,12 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Resolves and routes bounded queries to one current READY owner without holding database
- * transactions across host I/O.
+ * Resolves and routes bounded queries to one current READY owner.
+ *
+ * <p>Host I/O can wait seconds on the Daemon or the owner node, so it runs outside every Spring
+ * transaction scope. Any active scope, including an empty one, keeps the first pooled connection
+ * checked out until the scope ends, while the owner's Daemon control reader needs that pool to
+ * deliver the reply.
  */
 @Service
 public class EnvironmentHostPreparationRoutingService implements EnvironmentHostQueries {
@@ -47,7 +50,6 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
   }
 
   @Override
-  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public boolean directory(HostStamp stamp, String cwd, DirectoryUse use) {
     return onOwner(
         stamp,
@@ -59,7 +61,6 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
   }
 
   @Override
-  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public HostAgentContext agentContext(
       HostStamp stamp, String cwd, List<String> skillNames, String builtinAgentsMdPath) {
     return onOwner(
@@ -77,7 +78,6 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
   }
 
   @Override
-  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public RuntimeProbe runtime(HostStamp stamp, String runtime) {
     return onOwner(
         stamp,
@@ -88,6 +88,9 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
   }
 
   private <T> T onOwner(HostStamp stamp, Query<T> query) {
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      throw new IllegalStateException("Host preparation must run outside a transaction scope");
+    }
     var route = routes.route(stamp);
     T value = query.apply(route);
     if (route.local()) {

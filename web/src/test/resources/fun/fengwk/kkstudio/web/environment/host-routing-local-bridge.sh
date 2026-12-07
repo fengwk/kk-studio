@@ -3,6 +3,13 @@ set -eu
 
 if [[ "${1:-}" == "--probe" ]]; then
   runtime="${2:?runtime required}"
+  # The test keeps one probe in flight while probe.hold exists beside this script.
+  fixture="$(dirname "$0")"
+  if [[ -e "$fixture/probe.hold" ]]; then
+    : > "$fixture/probe.waiting"
+    while [[ -e "$fixture/probe.hold" ]]; do sleep 0.02; done
+    rm -f "$fixture/probe.waiting"
+  fi
   if [[ "$runtime" == "claude" ]]; then
     printf '{"runtime":"%s","installed":true,"supported":true,"version":"1.2.3","capabilities":{"answer":false,"steer":"none","compact":true,"nativeAgent":true,"piExtensions":false}}\n' "$runtime"
   else

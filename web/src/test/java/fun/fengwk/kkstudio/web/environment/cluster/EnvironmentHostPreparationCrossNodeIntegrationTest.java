@@ -10,6 +10,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -64,8 +65,11 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyStore;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -79,6 +83,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private static final String SECRET = "host-preparation-cross-node-test-secret";
   private static final String PASSWORD = "host-preparation-test-password";
   private static final JsonMapper JSON = JsonMapper.builder().build();
+  // PostgresNotificationBus keeps its control and realtime LISTEN connections checked out.
+  private static final int LISTEN_CONNECTIONS = 2;
   private static final Path TLS_DIR;
   private static final Path KEY_STORE;
   private static final Path TRUST_STORE;
@@ -119,6 +125,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   @Autowired private JdbcClusterNodeRegistry clusterNodes;
   @Autowired private ClusterInternalAuthentication authentication;
   @Autowired private HarnessWorkDispatcher ownerWorkers;
+  @Autowired private HikariDataSource ownerPool;
 
   @Autowired
   @Qualifier("nodeInstanceId")
@@ -401,7 +408,13 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     // A Local turn starts and compacts on A while its authenticated requests arrive at B.
     ownerWorkers.start();
     ownerWorkersStarted = true;
-    String localTurn = startLocalTurn(secondClient, secondOrigin, threadPath, localAgentId);
+    String localTurn =
+        startLocalTurnWithHeldProbe(
+            secondClient,
+            secondOrigin,
+            threadPath,
+            localAgentId,
+            distribution.resolve("runtime/localagent"));
     awaitLocalCompletion(localTurn);
     JsonNode localEvidence = localTurnParameters(localTurn);
     assertEquals("1.2.3", localEvidence.required("localRuntimeVersion").asString());
@@ -767,6 +780,80 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             200)
         .required("turnId")
         .asString();
+  }
+
+  /**
+   * Starts a Local turn through B while A's runtime probe is held open on the Daemon. While the
+   * request waits on host I/O, each node may keep only its LISTEN connections checked out: A's
+   * Daemon control reader needs the rest of the pool for heartbeats queued ahead of the probe
+   * reply, so a connection kept across the probe stalls the reply until the probe times out.
+   */
+  private String startLocalTurnWithHeldProbe(
+      HttpClient client, URI origin, String path, UUID agentId, Path bridge) throws Exception {
+    Path hold = Files.createFile(bridge.resolve("probe.hold"));
+    try {
+      var response =
+          client.sendAsync(
+              request(origin, path + "/turns")
+                  .header("Idempotency-Key", UUID.randomUUID().toString())
+                  .header("Content-Type", "application/json")
+                  .POST(
+                      HttpRequest.BodyPublishers.ofString(
+                          turnBody(head(client, origin, path), agentId)))
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      awaitHeldProbe(bridge.resolve("probe.waiting"));
+      assertOnlyListenConnectionsCheckedOut(
+          Map.of(
+              "owner A", ownerPool, "non-owner B", secondContext.getBean(HikariDataSource.class)));
+      Files.delete(hold);
+      var started = response.get(30, TimeUnit.SECONDS);
+      assertEquals(200, started.statusCode(), started.body());
+      return JSON.readTree(started.body()).required("turnId").asString();
+    } finally {
+      Files.deleteIfExists(hold);
+    }
+  }
+
+  private void awaitHeldProbe(Path waiting) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+    while (!Files.exists(waiting)) {
+      assertTrue(daemon.isAlive(), () -> "Daemon exited: " + readLog());
+      if (System.nanoTime() >= deadline) {
+        throw new AssertionError("The owner's runtime probe was not held: " + readLog());
+      }
+      Thread.sleep(20);
+    }
+  }
+
+  /**
+   * Background work borrows connections only briefly, so each pool settles to its LISTEN
+   * connections within milliseconds. A request that keeps a connection across the held probe never
+   * lets its pool settle.
+   */
+  private static void assertOnlyListenConnectionsCheckedOut(Map<String, HikariDataSource> pools)
+      throws InterruptedException {
+    Map<String, Integer> lowest = new HashMap<>();
+    Set<String> unsettled = new HashSet<>(pools.keySet());
+    long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+    while (!unsettled.isEmpty() && System.nanoTime() < deadline) {
+      for (var node = unsettled.iterator(); node.hasNext(); ) {
+        String name = node.next();
+        int active = pools.get(name).getHikariPoolMXBean().getActiveConnections();
+        lowest.merge(name, active, Math::min);
+        if (active <= LISTEN_CONNECTIONS) {
+          node.remove();
+        }
+      }
+      Thread.sleep(5);
+    }
+    assertTrue(
+        unsettled.isEmpty(),
+        () ->
+            "Pooled connections stayed checked out while the probe waited; lowest active "
+                + lowest
+                + ", LISTEN connections "
+                + LISTEN_CONNECTIONS);
   }
 
   private String compactLocalTurn(HttpClient client, URI origin, String path) throws Exception {

@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.web.environment.cluster;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,6 +27,8 @@ import java.util.UUID;
 
 /**
  * Authenticates and executes host preparation only on this node's matching READY owner instance.
+ * Handlers run without a transaction scope so no pooled connection stays checked out while the
+ * Daemon answers.
  */
 @RestController
 @RequestMapping(
@@ -58,7 +58,6 @@ public class EnvironmentHostPreparationInternalController {
   }
 
   @PostMapping("/cwd")
-  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public Boolean directory(
       @PathVariable String environmentId,
       @PathVariable String daemonInstanceId,
@@ -75,7 +74,6 @@ public class EnvironmentHostPreparationInternalController {
   }
 
   @PostMapping("/agent-context")
-  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public HostAgentContext agentContext(
       @PathVariable String environmentId,
       @PathVariable String daemonInstanceId,
@@ -93,7 +91,6 @@ public class EnvironmentHostPreparationInternalController {
   }
 
   @PostMapping("/local-runtime")
-  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public EnvironmentHostPreparationOwnerClient.RuntimeResponse runtime(
       @PathVariable String environmentId,
       @PathVariable String daemonInstanceId,
