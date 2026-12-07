@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.mux;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.util.Objects;
 
 /** A logical full-duplex stream; there may be one application reader and one writer. */
@@ -21,7 +22,7 @@ public final class MuxStream implements MuxTransport {
   IOException failure;
   int sendWindow = MuxSession.STREAM_WINDOW;
   int receiveWindow = MuxSession.STREAM_WINDOW;
-  byte[] pending;
+  ByteBuffer pending;
   private byte[] buffer;
   private int head;
   private int size;

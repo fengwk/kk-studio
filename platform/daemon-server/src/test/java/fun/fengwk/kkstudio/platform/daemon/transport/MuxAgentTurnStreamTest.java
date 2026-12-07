@@ -64,6 +64,17 @@ class MuxAgentTurnStreamTest {
     }
   }
 
+  @Test
+  void readsMultipleEventsBufferedFromOneDataFrame() throws Exception {
+    // The persistent buffered reader must retain a following frame read ahead with this event.
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      Opened opened = open(pair, openAt(0));
+      writeMessages(opened.peer(), event(1), event(2));
+      assertEquals(1, opened.client().readEvent().getCursor());
+      assertEquals(2, opened.client().readEvent().getCursor());
+    }
+  }
+
   // Identity, encoded size, and protobuf extensions are rejected before an OPEN is sent.
   @Test
   void rejectsInvalidOpenIdentitySizeUnknownFieldsAndNullArguments() throws Exception {
@@ -157,7 +168,8 @@ class MuxAgentTurnStreamTest {
     assertRejectedEvent(event(1).toBuilder().setStreamEpoch("wrong-epoch").build(), 0);
   }
 
-  // Framing and protobuf failures have distinct checked-I/O messages, including truncated payloads.
+  // Framing and protobuf failures have distinct checked-I/O messages, including truncated
+  // payloads.
   @Test
   void rejectsMalformedAndTruncatedEventFrames() throws Exception {
     assertRejectedFrame(ByteBuffer.allocate(4).putInt(0).array(), "Invalid AgentTurnEvent length");
@@ -258,11 +270,17 @@ class MuxAgentTurnStreamTest {
   }
 
   private static void writeMessage(MuxStream stream, AgentTurnEvent event) throws IOException {
-    byte[] bytes = event.toByteArray();
-    ByteArrayOutputStream framed = new ByteArrayOutputStream(Integer.BYTES + bytes.length);
+    writeMessages(stream, event);
+  }
+
+  private static void writeMessages(MuxStream stream, AgentTurnEvent... events) throws IOException {
+    ByteArrayOutputStream framed = new ByteArrayOutputStream();
     DataOutputStream output = new DataOutputStream(framed);
-    output.writeInt(bytes.length);
-    output.write(bytes);
+    for (AgentTurnEvent event : events) {
+      byte[] bytes = event.toByteArray();
+      output.writeInt(bytes.length);
+      output.write(bytes);
+    }
     stream.output().write(framed.toByteArray());
   }
 

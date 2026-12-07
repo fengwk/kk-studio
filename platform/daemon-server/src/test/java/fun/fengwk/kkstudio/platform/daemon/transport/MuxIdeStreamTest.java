@@ -34,7 +34,8 @@ class MuxIdeStreamTest {
 
   @Test
   void exchangesRawRequestAndResponseBytesWithIndependentHalfCloses() throws Exception {
-    // OPEN binds the view/epoch; response metadata and raw bytes travel separately from OPEN_ACK.
+    // OPEN binds the view/epoch; response metadata and raw bytes travel separately from
+    // OPEN_ACK.
     var identity = new DaemonConnectionIdentity(new EnvironmentId(UUID.randomUUID()), "daemon-1");
     try (var pair = MuxTestPair.open();
         var exchange = new DaemonMuxIdeStreams(identity, pair.client()).open(request(false))) {
@@ -47,10 +48,15 @@ class MuxIdeStreamTest {
       exchange.write(ByteBuffer.wrap(requestBody)).toCompletableFuture().get(5, TimeUnit.SECONDS);
       exchange.endOutput().toCompletableFuture().get(5, TimeUnit.SECONDS);
       assertArrayEquals(requestBody, peer.input().readAllBytes());
-      peer.output().write(frame(201, false));
-      peer.output().write("reply".getBytes(StandardCharsets.UTF_8));
+      byte[] metadata = frame(201, false);
+      byte[] reply = "reply".getBytes(StandardCharsets.UTF_8);
+      peer.output()
+          .write(
+              ByteBuffer.allocate(metadata.length + reply.length).put(metadata).put(reply).array());
       peer.output().close();
       assertEquals(201, exchange.readResponse().getStatus());
+      // The body in the same DATA frame was read ahead into the shared reader.
+      assertEquals(reply.length, ((MuxIdeStream) exchange).input().available());
       assertEquals(
           "reply",
           StandardCharsets.UTF_8
