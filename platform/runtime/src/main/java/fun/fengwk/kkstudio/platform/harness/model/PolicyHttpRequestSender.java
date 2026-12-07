@@ -14,6 +14,7 @@ import org.apache.hc.core5.http.protocol.BasicHttpContext;
 import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.Timeout;
 
+import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
@@ -85,14 +86,22 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
     return new PluginHttpClient() {
       @Override
       public void validate(URI destination) throws DestinationException {
-        pinnedRoute(destination);
+        try {
+          pinnedRoute(destination);
+        } catch (OutboundProxyConflictException conflict) {
+          throw new DestinationException(OutboundProxyConflictException.DIAGNOSTIC);
+        }
       }
 
       @Override
       public PluginHttpClient.Response send(HttpRequest request, Duration connectTimeout)
           throws IOException, InterruptedException {
-        ApacheResponse response =
-            exchange(request, request.timeout().orElseThrow(), connectTimeout, true);
+        ApacheResponse response;
+        try {
+          response = exchange(request, request.timeout().orElseThrow(), connectTimeout, true);
+        } catch (OutboundProxyConflictException conflict) {
+          throw new DestinationException(OutboundProxyConflictException.DIAGNOSTIC);
+        }
         try {
           destinationResolver.validateRedirect(
               request.uri(), response.statusCode(), response.firstHeader("Location"));
@@ -176,7 +185,8 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
     client.close();
   }
 
-  private HttpRoute pinnedRoute(URI uri) throws DestinationException {
+  private HttpRoute pinnedRoute(URI uri)
+      throws DestinationException, OutboundProxyConflictException {
     InetAddress address = destinationResolver.resolve(uri)[0];
     requireDirectRoute(uri);
     boolean secure = "https".equalsIgnoreCase(uri.getScheme());
@@ -190,18 +200,19 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
     return new HttpRoute(pinned, originalName, null, secure);
   }
 
-  private void requireDirectRoute(URI uri) throws DestinationException {
+  private void requireDirectRoute(URI uri)
+      throws DestinationException, OutboundProxyConflictException {
     List<Proxy> routes;
     try {
       routes = proxySelector.select(uri);
     } catch (RuntimeException failure) {
       throw new DestinationException("Outbound HTTP route is unavailable");
     }
-    if (routes == null
-        || routes.size() != 1
-        || routes.getFirst() == null
-        || routes.getFirst().type() != Proxy.Type.DIRECT) {
-      throw new DestinationException("Outbound HTTP proxy destinations cannot be verified");
+    if (routes == null || routes.size() != 1 || routes.getFirst() == null) {
+      throw new DestinationException("Outbound HTTP route is unavailable");
+    }
+    if (routes.getFirst().type() != Proxy.Type.DIRECT) {
+      throw new OutboundProxyConflictException();
     }
   }
 

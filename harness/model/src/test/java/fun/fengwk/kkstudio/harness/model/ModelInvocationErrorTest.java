@@ -22,6 +22,10 @@ class ModelInvocationErrorTest {
         new ModelInvocationError(ProviderErrorKind.REQUEST_BODY_LIMIT, "body too large")
             .retryCandidate());
     assertFalse(new ModelInvocationError(ProviderErrorKind.MEDIA_LIMIT, "media").retryCandidate());
+    // A local configuration conflict is terminal even when retry hints would allow a remote retry.
+    assertFalse(
+        new ModelInvocationError(ProviderErrorKind.OUTBOUND_PROXY_CONFLICT, "proxy", 503)
+            .retryCandidate());
     assertFalse(
         new ModelInvocationError(ProviderErrorKind.CANCELLED, "cancelled").retryCandidate());
     assertFalse(
