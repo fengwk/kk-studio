@@ -1,16 +1,44 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { frameWriter } from './output.mjs';
+import { atLeast, parseVersion } from './version.mjs';
 
 const fixture = fileURLToPath(new URL('./dist/fixture.mjs', import.meta.url));
+const main = fileURLToPath(new URL('./main.mjs', import.meta.url));
+const execute = promisify(execFile);
 
-async function run(t, input, nativeSessionId, onFrame, freshSessionInput) {
-  const child = spawn(process.execPath, [fixture], { stdio: ['pipe', 'pipe', 'inherit'] });
+async function fakeCLI(t, command) {
+  const cwd = await mkdtemp(join(tmpdir(), 'kk-bridge-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const script = join(cwd, command);
+  await copyFile(new URL('./fake-claude.mjs', import.meta.url), script);
+  let executable = script;
+  if (process.platform === 'win32') {
+    executable += '.cmd';
+    await writeFile(executable, `@"${process.execPath}" "${script}" %*\r\n`);
+  } else {
+    await chmod(executable, 0o700);
+  }
+  return { cwd, env: {
+    PATH: [cwd, dirname(process.execPath)].join(delimiter),
+    HOME: cwd, USERPROFILE: cwd, TMPDIR: cwd, TEMP: cwd,
+    OAR_CLAUDE_BIN: executable, KK_IPC_ADDR: '127.0.0.1:1', KK_EXECUTION_HANDLE: 'fixture-handle',
+  } };
+}
+
+async function run(t, input, options = {}) {
+  const { nativeSessionId, onFrame, freshSessionInput, env, cwd = process.cwd(), runtime, type = 'start', diagnostics } = options;
+  const child = spawn(process.execPath, [fixture], { cwd, env, stdio: ['pipe', 'pipe', diagnostics ? 'pipe' : 'inherit'] });
+  if (diagnostics) child.stderr.setEncoding('utf8').on('data', diagnostics);
   t.after(() => child.kill());
   const exited = new Promise((resolve, reject) => {
     child.once('close', (code, signal) => resolve({ code, signal }));
@@ -20,7 +48,8 @@ async function run(t, input, nativeSessionId, onFrame, freshSessionInput) {
   const send = command => child.stdin.write(`${JSON.stringify(command)}\n`);
   const frames = [];
   const streamEpoch = nativeSessionId ? 'resumed-epoch' : 'first-epoch';
-  send({ type: 'start', id: 1, streamEpoch, plan: { turnId: 'fixture-turn', cwd: process.cwd(), input, nativeSessionId, freshSessionInput } });
+  send({ type, id: 1, streamEpoch, plan: { turnId: 'fixture-turn', cwd, input, nativeSessionId, freshSessionInput,
+    runtime, nativeAgent: runtime === 'claude' ? 'fixture-profile' : undefined } });
   for await (const line of createInterface({ input: child.stdout })) {
     const frame = JSON.parse(line);
     frames.push(frame);
@@ -42,7 +71,7 @@ test('a second bridge opens the saved native ID in a fresh stream, then both pro
   assert.equal(text(fresh), 'fixture:hello:new');
   assert.equal(fresh.at(-1).type, 'turn_ended');
   assert.equal(fresh.at(-1).outcome.kind, 'completed');
-  const resumed = await run(t, 'resume', sessionId);
+  const resumed = await run(t, 'resume', { nativeSessionId: sessionId });
   assert.equal(resumed[0].nativeSessionId, sessionId);
   assert.equal(text(resumed), `fixture:resume:${sessionId}`);
   assert.equal(resumed.at(-1).type, 'turn_ended');
@@ -78,22 +107,22 @@ test('assistant text is split losslessly and tool output is a bounded secret-fre
 });
 
 test('an abort gets a control acknowledgement and a separate native terminal event', { timeout: 10000 }, async t => {
-  const frames = await run(t, 'wait-for-abort', undefined, (frame, send) => {
+  const frames = await run(t, 'wait-for-abort', { onFrame(frame, send) {
     if (frame.event?.kind === 'text_delta') send({ type: 'abort', id: 2 });
-  });
+  } });
   assert.equal(frames.find(frame => frame.type === 'result' && frame.id === 2)?.outcome.kind, 'accepted');
   assert.equal(frames.find(frame => frame.type === 'turn_ended')?.outcome.kind, 'aborted');
 });
 
 test('an unexpected resume ID falls back without sending the resume input', { timeout: 10000 }, async t => {
-  const frames = await run(t, 'resume', 'wrong-session-id', undefined, 'handoff');
+  const frames = await run(t, 'resume', { nativeSessionId: 'wrong-session-id', freshSessionInput: 'handoff' });
   assert.equal(text(frames), 'fixture:handoff:new');
   assert.equal(frames.filter(frame => frame.type === 'session').length, 1);
   assert.equal(frames.at(-1).type, 'turn_ended');
 });
 
 test('a native exit after prompt does not fall back or fabricate native turn_ended', { timeout: 10000 }, async t => {
-  const frames = await run(t, 'exit-without-end', 'saved-session', undefined, 'handoff');
+  const frames = await run(t, 'exit-without-end', { nativeSessionId: 'saved-session', freshSessionInput: 'handoff' });
   assert.equal(text(frames), 'fixture:exit-without-end:saved-session');
   assert.equal(frames.filter(frame => frame.type === 'session').length, 1);
   assert.equal(frames.at(-1).type, 'error');
@@ -102,13 +131,88 @@ test('a native exit after prompt does not fall back or fabricate native turn_end
 });
 
 test('reusing the start ID stops the session without dispatching the duplicate', { timeout: 10000 }, async t => {
-  const frames = await run(t, 'wait-for-abort', undefined, (frame, send) => {
+  const frames = await run(t, 'wait-for-abort', { onFrame(frame, send) {
     if (frame.event?.kind === 'text_delta') send({ type: 'abort', id: 1 });
-  });
+  } });
   assert.equal(frames.at(-1).type, 'error');
   assert.equal(frames.at(-1).code, 'duplicate_command_id');
   assert.equal(frames.filter(frame => frame.type === 'result' && frame.id === 1).length, 1);
   assert(!frames.some(frame => frame.type === 'turn_ended'));
+});
+
+test('a long native turn clips raw payloads, streams whole records and disposes on the record budget', { timeout: 20000 }, async t => {
+  // Exercise real bridge assembly and OAR retention with a fake native process.
+  const cli = await fakeCLI(t, 'claude');
+  let diagnostic = '';
+  const frames = await run(t, 'fixture pressure', {
+    ...cli, nativeSessionId: 'saved-session', runtime: 'claude', diagnostics: chunk => { diagnostic += chunk; },
+  });
+  const events = frames.flatMap(frame => frame.event ? [frame.event] : []);
+  const reasoning = events.filter(event => event.kind === 'reasoning').map(event => event.content.text);
+  assert.equal(reasoning.length, 64);
+  assert.deepEqual(reasoning, Array.from({ length: 64 }, (_, index) => `${index}:` + 'R'.repeat(1024)));
+  const liveText = events.filter(event => event.kind === 'text_delta').map(event => event.text).join('');
+  const expectedText = Array.from({ length: 64 }, (_, index) => `${index}:` + 'Z'.repeat(256 * 1024)).join('');
+  assert(liveText === expectedText, 'live text differs from the complete ordered prefix');
+  assert.equal(events.find(event => event.tool === 'PressureRead')?.input.length, 1024);
+  const retained = JSON.parse(diagnostic);
+  assert.equal(retained.clippedText, true);
+  assert.equal(retained.clippedTool, true);
+  assert(retained.retainedNativeBytes <= (1 << 20), diagnostic);
+  assert.deepEqual(frames.filter(frame => ['error', 'turn_ended', 'input_handled'].includes(frame.type)), [frames.at(-1)]);
+  assert.equal(frames.at(-1).code, 'record_budget_exceeded');
+  assert.match(frames.at(-1).message, /record budget/);
+  // Wait for bridge close and independently verify that its fake CLI is gone.
+  const pid = Number(await readFile(join(cli.cwd, 'fixture-pressure-pid'), 'utf8'));
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+});
+
+test('probe and native open agree on questions at and above the stable floor', { timeout: 20000 }, async t => {
+  // Use the same fake --version for both entry points, then open via OAR.
+  const cli = await fakeCLI(t, 'claude');
+  for (const [version, answer] of [['2.1.274-rc.1', false], ['2.1.274+local.1', true], ['2.1.275-rc.1+local', true]]) {
+    const env = { ...cli.env, KK_FIXTURE_VERSION: `${version} (Claude Code)` };
+    const { stdout } = await execute(process.execPath, [main, '--probe', 'claude'], { env, cwd: cli.cwd });
+    const probe = JSON.parse(stdout);
+    assert.equal(probe.supported, true, version);
+    assert.equal(probe.capabilities.answer, answer, version);
+    const frames = await run(t, undefined,
+      { ...cli, env, nativeSessionId: 'saved-session', runtime: 'claude', type: 'compact' });
+    assert.equal(frames[0].capabilities.answer, answer, version);
+    assert.equal(frames.at(-1).type, 'compact_ended');
+  }
+});
+
+test('probe applies version floors within the OpenCode major and requires a stable Pi release', { timeout: 10000 }, async t => {
+  const openCode = await fakeCLI(t, 'opencode');
+  const pi = await fakeCLI(t, 'pi');
+  for (const [cli, runtime, version, supported, steer] of [
+    [openCode, 'opencode', 'opencode v2.0.27-rc.1', false, 'unsupported'],
+    [openCode, 'opencode', 'opencode v2.2.7-rc.1', true, 'unsupported'],
+    [openCode, 'opencode', 'opencode v2.2.8-rc.1', true, 'handshake'],
+    [openCode, 'opencode', 'opencode v3.0.0', false, 'unsupported'],
+    [pi, 'pi', '1.20.0-rc.1', false, 'unsupported'],
+  ]) {
+    const { stdout } = await execute(process.execPath, [main, '--probe', runtime],
+      { cwd: cli.cwd, env: { ...cli.env, KK_FIXTURE_VERSION: version } });
+    const probe = JSON.parse(stdout);
+    assert.equal(probe.supported, supported, version);
+    assert.equal(probe.capabilities.steer, steer, version);
+  }
+});
+
+test('SemVer orders numeric and alphanumeric prerelease identifiers and ignores build metadata', () => {
+  // Include comparisons that cannot be implemented by dropping the suffix.
+  const order = ['1.0.0-alpha', '1.0.0-alpha.1', '1.0.0-alpha.beta', '1.0.0-beta.2', '1.0.0-beta.11', '1.0.0'];
+  for (let index = 1; index < order.length; index++) {
+    assert(atLeast(parseVersion(order[index]), order[index - 1]));
+    assert(!atLeast(parseVersion(order[index - 1]), order[index]));
+  }
+  assert(atLeast(parseVersion('vendor v1.0.0+local.001'), '1.0.0'));
+  assert(atLeast(parseVersion('1.9007199254740993.0'), '1.9007199254740992.1'));
+  for (const invalid of ['1.01.0', '1.0.0-01', '1.0.0+', '1.0.0+bad..build', '1.0.0-rc_1']) {
+    assert.equal(parseVersion(invalid), undefined, invalid);
+  }
 });
 
 test('stdout pauses until drain, flushes FIFO, and closes on buffer overflow', { timeout: 10000 }, async () => {

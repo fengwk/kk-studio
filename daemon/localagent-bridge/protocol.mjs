@@ -3,6 +3,17 @@ import { createInterface } from 'node:readline';
 import { awaitTurnEnd, userQuestionOf } from '@botiverse/oar/observe';
 import { frameWriter } from './output.mjs';
 
+const turnRecordBytes = 16 << 20;
+const minRecordBytes = 1024;
+
+function recordCost(record) {
+  // OAR already caps retained native frame bodies. Charge requests, responses
+  // and normalized frame events (including tool payloads, conservatively).
+  const chargeable = record.kind === 'frame'
+    ? { ...record, body: { ...record.body, native: null } } : record;
+  return Math.max(minRecordBytes, Buffer.byteLength(JSON.stringify(chargeable)));
+}
+
 export function serve(open) {
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const controls = new Set();
@@ -168,6 +179,15 @@ export function serve(open) {
     const { id, plan } = command;
     let input = plan.input;
     streamEpoch = command.streamEpoch;
+    let disposal;
+    async function disposeSession() {
+      try {
+        await session?.dispose();
+      } catch {
+        console.error('OAR session disposal failed');
+        process.exitCode = 1;
+      }
+    }
     try {
       try {
         session = await open(plan);
@@ -190,6 +210,7 @@ export function serve(open) {
         steer: typeof session.steer === 'function' && command.type === 'start',
         compact: typeof session.compact === 'function',
       } });
+      const afterSeq = session.records().at(-1)?.seq ?? -1;
       const cursor = { sessionId: session.id, afterSeq: -1 };
       let prompting = false;
       const nativeEnds = new Set();
@@ -201,11 +222,26 @@ export function serve(open) {
           emit('event', { event });
         }
       }, { cursor });
-      const unsubscribeQuestions = session.rawEvents(record => {
-        if (ending || !session.answerQuestion || record.kind !== 'request' || record.direction !== 'toApp' || record.body.kind !== 'native') return;
-        const question = userQuestionOf(record.body.type, record.body.native);
-        if (question) emit('question', { requestId: record.id, question });
-      });
+      let charged = 0;
+      // Register after events(): all projections of the crossing record go out
+      // before the terminal error. Replay also charges records made at open.
+      const unsubscribeRecords = session.rawEvents(record => {
+        if (ending) return;
+        if (record.seq > afterSeq && session.answerQuestion && record.kind === 'request' && record.direction === 'toApp' && record.body.kind === 'native') {
+          const question = userQuestionOf(record.body.type, record.body.native);
+          if (question) emit('question', { requestId: record.id, question });
+        }
+        try {
+          charged += recordCost(record);
+          if (charged <= turnRecordBytes) return;
+          finish('error', { code: 'record_budget_exceeded', message: 'LocalAgent turn exceeded its OAR record budget' });
+        } catch (error) {
+          fail(error);
+        }
+        // Stop production without waiting for a potentially blocked control.
+        // Scope exit is still settled independently by the Daemon.
+        disposal = disposeSession();
+      }, cursor);
       try {
         if (ending) return;
         if (command.type === 'compact') {
@@ -216,7 +252,6 @@ export function serve(open) {
             finish('compact_ended', { outcome: { kind, code, reason } });
           }
         } else {
-          const afterSeq = session.records().at(-1)?.seq ?? -1;
           prompting = true;
           const inputId = randomUUID();
           const admission = await Promise.race([session.prompt(input, { inputId }), stopped.promise]);
@@ -232,20 +267,17 @@ export function serve(open) {
           else finish('error', { code: 'no_turn_end', outcome });
         }
       } finally {
-        unsubscribeQuestions();
+        unsubscribeRecords();
         unsubscribe();
       }
     } catch (error) {
       fail(error);
     } finally {
-      // An abort can cause turn_ended before its acknowledgement resolves.
-      await Promise.race([Promise.allSettled(controls), stdoutFailed.promise]);
-      try {
-        await session?.dispose();
-      } catch {
-        console.error('OAR session disposal failed');
-        process.exitCode = 1;
+      if (!disposal) {
+        // An abort can cause turn_ended before its acknowledgement resolves.
+        await Promise.race([Promise.allSettled(controls), stdoutFailed.promise]);
       }
+      await (disposal ?? disposeSession());
       await output.flush();
       // Node's built-in stdout can keep its fd open after destroy(). On the
       // failed path do not let an unread pipe keep the disposed bridge alive.

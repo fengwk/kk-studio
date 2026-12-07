@@ -1,5 +1,6 @@
-// Test-only bundle using OAR's production Session surface without any native CLI.
+// Test-only bundle using OAR sessions with a scripted runtime or fake executable.
 import { scriptedRuntime } from '@botiverse/oar/testing';
+import { open } from './runtime.mjs';
 import { serve } from './protocol.mjs';
 
 const runtime = scriptedRuntime({
@@ -24,7 +25,27 @@ const runtime = scriptedRuntime({
     if (input === 'exit-without-end') exit(42);
   },
 });
-serve(plan => runtime.session({ kind: 'available', via: 'bundled' }, {
-  cwd: plan.cwd,
-  resume: plan.nativeSessionId === 'wrong-session-id' ? 'unexpected-id' : plan.nativeSessionId,
-}));
+serve(async plan => {
+  if (!plan.runtime) return runtime.session({ kind: 'available', via: 'bundled' }, {
+    cwd: plan.cwd,
+    resume: plan.nativeSessionId === 'wrong-session-id' ? 'unexpected-id' : plan.nativeSessionId,
+  });
+  const session = await open(plan);
+  if (plan.input !== 'fixture pressure') return session;
+  return {
+    ...session,
+    async dispose() {
+      await session.dispose();
+      // Inspect OAR's public log after the live notification and retention pass.
+      const frames = session.records().filter(record => record.kind === 'frame');
+      const clipped = frames.filter(record => record.body.elided && record.body.native === null);
+      console.error(JSON.stringify({
+        clippedText: clipped.some(record => record.body.events.some(event => event.kind === 'text_delta' && event.text)),
+        clippedTool: clipped.some(record => record.body.events.some(event =>
+          event.kind === 'tool_call_started' && !Object.hasOwn(event, 'input'))),
+        retainedNativeBytes: frames.reduce((bytes, { body }) =>
+          bytes + (body.native == null ? 0 : Buffer.byteLength(JSON.stringify(body.native))), 0),
+      }));
+    },
+  };
+});
