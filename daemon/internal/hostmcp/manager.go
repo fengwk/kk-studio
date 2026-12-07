@@ -18,12 +18,14 @@ import (
 const requestTimeout = 2 * time.Minute
 
 type Manager struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	mu      sync.Mutex
-	current *generation
-	retired sync.WaitGroup
-	closed  bool
+	ctx       context.Context
+	cancel    context.CancelFunc
+	mu        sync.Mutex
+	current   *generation
+	retired   sync.WaitGroup
+	closed    bool
+	clock     authorityClock
+	authority func() AuthorityStatus
 }
 
 type generation struct {
@@ -40,7 +42,14 @@ type server struct {
 
 func New(ctx context.Context) *Manager {
 	ctx, cancel := context.WithCancel(ctx)
-	return &Manager{ctx: ctx, cancel: cancel}
+	return &Manager{ctx: ctx, cancel: cancel, clock: realAuthorityClock{}}
+}
+
+// SetAuthority installs the current Studio control status observed by future and in-flight MCP calls.
+func (m *Manager) SetAuthority(authority func() AuthorityStatus) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.authority = authority
 }
 
 // Publish atomically selects the new configuration for future requests. The

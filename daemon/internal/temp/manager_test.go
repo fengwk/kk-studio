@@ -48,7 +48,7 @@ func TestPublishReceiptLookupAndPersistedRecovery(t *testing.T) {
 	receipt := publishTest(t, m, cwd, "result.bin", content)
 	wantPath := filepath.Join(".kk-studio", "temp", testEnvironment, receipt.EntryID, "result.bin")
 	if receipt.RelativePath != wantPath || receipt.Size != int64(len(content)) || receipt.SHA256 != digestHex(content) ||
-		!receipt.PublishedAt.Equal(m.now()) || !receipt.ExpiresAt.Equal(m.now().Add(TTL)) {
+		!receipt.PublishedAt.Equal(m.now()) || !receipt.ExpiresAt.Equal(m.now().Add(ttl)) {
 		t.Fatalf("unexpected receipt: %+v", receipt)
 	}
 	if got, ok := m.Lookup(receipt.EntryID); !ok || got != receipt {
@@ -429,7 +429,7 @@ func TestRecoveryOfInterruptedPartAndPreparedLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := m.now().UTC()
-	receipt := &Receipt{EntryID: writer.ID(), RelativePath: m.relative(writer.ID(), "recovered"), Size: int64(len(content)), SHA256: digestHex(content), PublishedAt: now, ExpiresAt: now.Add(TTL)}
+	receipt := &Receipt{EntryID: writer.ID(), RelativePath: m.relative(writer.ID(), "recovered"), Size: int64(len(content)), SHA256: digestHex(content), PublishedAt: now, ExpiresAt: now.Add(ttl)}
 	writer.entry.Receipt = receipt
 	if err := m.save(writer.entry); err != nil {
 		t.Fatal(err)

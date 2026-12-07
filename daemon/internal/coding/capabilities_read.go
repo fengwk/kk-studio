@@ -188,18 +188,38 @@ func readFile(ctx context.Context, call runtime.CapabilityCall, args arguments, 
 	}
 	imageType := DetectImageType(probe)
 	mediaType := DetectMediaType(probe)
-	if (imageType != "" || mediaType != "") && call.MaxOutputBytes > 0 && size > call.MaxOutputBytes {
-		file.Close()
-		message := fmt.Sprintf("File is %s MiB, which exceeds the tool output size limit of %d MiB. The file was not read. Use a smaller file, for example by converting or splitting it with bash, or ask the user to raise the limit in system settings.", formatMiB(size, call.MaxOutputBytes), call.MaxOutputBytes/(1<<20))
-		return codedErrorResult(call.InvocationID, "INVALID_ARGUMENT", message), nil
-	}
-	if imageType != "" || mediaType != "" {
-		data, err := readAllAndClose(file)
+	if imageType != "" {
+		tier, tierErr := parseImageTier(call.ImageInputTier)
+		if tierErr != nil {
+			file.Close()
+			return errorResult(call.InvocationID, tierErr), nil
+		}
+		if size > imagescaler.MaxInputBytes {
+			file.Close()
+			return imageInputLimitError(call, size), nil
+		}
+		if tier == imagescaler.Original && exceedsReadOutputLimit(call, size) {
+			file.Close()
+			return readOutputLimitError(call, size), nil
+		}
+		// The file can grow after Stat, so bound the read itself as well.
+		data, err := readAllAndClose(file, imagescaler.MaxInputBytes+1)
 		if err != nil {
 			return errorResult(call.InvocationID, err), nil
 		}
-		if imageType != "" {
-			return readImage(ctx, call, imageType, data)
+		if size := int64(len(data)); size > imagescaler.MaxInputBytes {
+			return imageInputLimitError(call, size), nil
+		}
+		return readImage(ctx, call, imageType, tier, data)
+	}
+	if mediaType != "" && exceedsReadOutputLimit(call, size) {
+		file.Close()
+		return readOutputLimitError(call, size), nil
+	}
+	if mediaType != "" {
+		data, err := readAllAndClose(file, 0)
+		if err != nil {
+			return errorResult(call.InvocationID, err), nil
 		}
 		return readMedia(call, args.Path, mediaType, data)
 	}
@@ -216,13 +236,31 @@ func probeMedia(file *os.File) ([]byte, error) {
 	return probe[:n], nil
 }
 
-// readAllAndClose rewinds file and returns its whole content.
-func readAllAndClose(file *os.File) ([]byte, error) {
+func exceedsReadOutputLimit(call runtime.CapabilityCall, size int64) bool {
+	return call.MaxOutputBytes > 0 && size > call.MaxOutputBytes
+}
+
+func readOutputLimitError(call runtime.CapabilityCall, size int64) runtime.CapabilityResult {
+	message := fmt.Sprintf("File is %s MiB, which exceeds the tool output size limit of %d MiB. The file was not read. Use a smaller file, for example by converting or splitting it with bash, or ask the user to raise the limit in system settings.", formatMiB(size, call.MaxOutputBytes), call.MaxOutputBytes/(1<<20))
+	return codedErrorResult(call.InvocationID, "INVALID_ARGUMENT", message)
+}
+
+func imageInputLimitError(call runtime.CapabilityCall, size int64) runtime.CapabilityResult {
+	message := fmt.Sprintf("Image is %s MiB, which exceeds the fs.read image input byte limit of %d MiB. The image was not decoded.", formatMiB(size, imagescaler.MaxInputBytes), imagescaler.MaxInputBytes/(1<<20))
+	return codedErrorResult(call.InvocationID, "INVALID_ARGUMENT", message)
+}
+
+// readAllAndClose rewinds the file and reads up to limit bytes (zero means no limit).
+func readAllAndClose(file *os.File, limit int64) ([]byte, error) {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		file.Close()
 		return nil, err
 	}
-	data, readErr := io.ReadAll(file)
+	var input io.Reader = file
+	if limit > 0 {
+		input = io.LimitReader(file, limit)
+	}
+	data, readErr := io.ReadAll(input)
 	closeErr := file.Close()
 	if readErr != nil {
 		return nil, readErr
@@ -234,11 +272,7 @@ func readAllAndClose(file *os.File) ([]byte, error) {
 }
 
 // readImage scales one image to the requested input tier.
-func readImage(ctx context.Context, call runtime.CapabilityCall, imageType string, data []byte) (runtime.CapabilityResult, error) {
-	tier, err := parseImageTier(call.ImageInputTier)
-	if err != nil {
-		return errorResult(call.InvocationID, err), nil
-	}
+func readImage(ctx context.Context, call runtime.CapabilityCall, imageType string, tier imagescaler.Tier, data []byte) (runtime.CapabilityResult, error) {
 	result, err := imagescaler.ScaleContext(ctx, imageType, data, tier, call.MaxOutputBytes)
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil

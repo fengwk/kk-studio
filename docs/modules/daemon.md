@@ -24,14 +24,14 @@ Studio 是代理、Bash 与 LSP 配置的唯一来源；这些设置不是 Daemo
 
 Builtin `shell` 的 `process.exec` 调用携带 Studio 提供的执行身份时，[`executionipc`](../../daemon/internal/executionipc/)
 在内存中签发绑定该调用的随机 256 位句柄。Daemon 把回环地址和句柄注入子进程，在 Bash 登录初始化后将 `kk-cli` 所在目录置于 `PATH` 首位。
-调用返回、取消或超时即失效，并取消在途的 IPC 等待；Studio 每次独立复核执行状态和当前权限。
+调用返回、取消或超时即失效，并取消在途的 IPC 等待；Studio 对每次转发操作独立复核执行状态和当前权限。
 IPC 不隔离同一操作系统账号下的进程，句柄不随 Daemon 重启恢复。
 
 ### 宿主 MCP 与 Studio 插件工具
 
 Environment 所有者通过 `daemon_config.mcpServers` 配置 stdio（`command`、`args`）或 Streamable HTTP（`url`）服务。stdio 从 Daemon 的运行环境启动，配置的 `env` 会覆盖同名变量；HTTP 请求使用配置的 `headers`，不跟随重定向。`env` 和 `headers` 只通过写入专用密钥更新设置，Studio 只在认证加密的 `control` 流下发；普通读取、导出、诊断和 Daemon 的设置缓存都不包含密钥。远程 HTTP 服务应使用 HTTPS。
 
-Daemon 用官方 MCP Go SDK 按配置代次复用连接，不经过 Studio 调用 MCP；配置换代后，仅已接纳请求继续使用旧连接。每次本地 MCP 请求至多两分钟，句柄撤销或 Daemon 停止可提前取消等待，旧代在请求结算后关闭。`plugin` 在 Studio 按执行 Actor 租用插件，详见[插件工具](plugins.md#执行期插件工具)。
+Daemon 用官方 MCP Go SDK 按配置代次复用连接，不经过 Studio 调用 MCP；配置换代后，仅已接纳请求继续使用旧连接。READY 控制连接提供持续的 Studio 授权依据；失联后最多保留 15 秒复核窗口。窗口到期时拒绝新的 MCP 请求并取消在途调用；重新达到 READY 后可接纳新请求，不重放旧调用。每次本地 MCP 请求至多两分钟，句柄撤销或 Daemon 停止可提前取消等待，旧代在请求结算后关闭。`plugin` 在 Studio 按执行 Actor 租用插件，详见[插件工具](plugins.md#执行期插件工具)。
 
 - `kk-cli mcp list [<server>]` 和 `kk-cli plugin list [<plugin>]` 输出 TypeScript 风格签名与说明；超过两个可选参数时折叠，`--all-parameters` 展开。
 - `kk-cli mcp call <server>.<tool>` 和 `kk-cli plugin call <plugin>.<tool>` 接受 `key=value`、`--key value`，或单独使用 `--args '<json-object>'` / `--args -`。按 Schema 处理命令行标量，字符串参数保留原文；显式 JSON 保留其类型。字符串与枚举参数的 `@path` 读取本地 UTF-8 文本作为参数值；其他声明为文件的参数通过 Studio 授权的签名 PUT 流式上传文件原件，不把文件内容放入命令行参数。
@@ -87,12 +87,12 @@ Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/) 与 [`i
 `agent.context` 按调用传入的绝对 `cwd` 读取宿主上下文，不执行技能或安装器。技能来自
 `~/.agents/skills/*/SKILL.md` 和 `<cwd>/.agents/skills/*/SKILL.md`，使用单一 YAML front matter 文档中的
 `name` 与 `description`；同名时项目技能优先。每个技能根最多扫描 512 项、读取 128 个技能，每个技能文件最多
-64 KiB。技能根内只允许不越界的相对符号链接。Daemon 每次调用重新检查文件和目录，只按文件内容缓存解析后的技能元数据；
+64 KiB。技能根内只允许不越界的相对符号链接。无效或无法读取的单个技能条目记入 Daemon 诊断日志，不返回该技能，也不影响其他技能和规则。Daemon 每次调用重新检查文件和目录，只按文件内容缓存解析后的技能元数据；
 修改、替换或删除源文件在下次调用生效。
 
 规则按全局、项目顺序返回，连同各自的绝对来源路径：全局默认 `~/.agents/AGENTS.md`，可由调用传入的
 `builtinAgentsMdPath` 覆盖；项目为 `<cwd>/AGENTS.md`。每个规则文件最多 32 KiB。不存在的默认文件无需创建；
-显式配置的文件必须存在。读取失败、无效文件或超限返回错误，不返回部分上下文。请求和结果字段见
+显式配置的文件必须存在。规则文件读取失败、无效或超限时返回错误，不返回部分上下文。请求和结果字段见
 [原子能力目录](harness-environment.md#原子能力目录)。
 
 ### 命令执行环境
@@ -111,7 +111,7 @@ Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/) 与 [`i
 
 Temp 在 Environment 数据目录保存清单，使 Daemon 重启后能查询发布回执与继续清理。每张 Environment 跨工作目录合计 2 GiB，包含在途预留和 `.part` 中的字节。写入先预留，再校验实际大小和 SHA-256，以不覆盖的方式原子发布；回执记录条目 ID、相对路径、大小、摘要与发布和到期时刻。条目发布 72 小时后不再接受新读取租约。Daemon 启动时及每 30 分钟独立清理，不扫描工作目录；配额不足时，先清理过期条目，再按发布时间从早到晚回收。活跃写入、读取租约和执行持有不会被回收；没有可回收空间则拒绝写入。
 
-受管上传在同一 Temp 清单中按授权方提供的操作键对账。操作键绑定上传者和放置，不是浏览器声明的文件 ID。失败关闭写入即释放预留；已确认发布后，重放只能取得同一条目的结果。清理文件后清单保留操作墓碑，阻止旧操作再次发布；墓碑不占文件配额。读取端按受管条目 ID 从清单打开文件并持有租约，不接受调用者指定路径。
+受管上传在同一 Temp 清单中按授权方提供的操作键对账。操作键绑定上传者和放置，不是浏览器声明的文件 ID。失败关闭写入即释放预留；已确认发布后，重放只能取得同一条目的结果。清理文件后保留操作墓碑，以便延迟重试和回执对账；这 7 天内阻止旧操作再次发布，到期后由下一次清理移除墓碑。墓碑不占文件配额。读取端按受管条目 ID 从清单打开文件并持有租约，不接受调用者指定路径。
 
 二进制资源通过 [`internal/transport`](../../daemon/internal/transport/) 申请服务端票据并直接传输，不经控制消息承载字节。更新由 [`internal/update`](../../daemon/internal/update/) 负责。受管在线更新会临时暂停监管：先停止受管原生进程并拒绝新启动。若停止受管进程失败、安装器未能准备就绪，或安装器报告失败且 Daemon 仍在运行，则恢复监管；成功交接后保持暂停。监管器关闭（`Close`）后不可恢复。
 

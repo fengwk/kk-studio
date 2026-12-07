@@ -120,6 +120,10 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	resourceControl.runtime = core
+	mcpServers.SetAuthority(func() hostmcp.AuthorityStatus {
+		status := core.AuthorityStatus()
+		return hostmcp.AuthorityStatus{Ready: status.Ready, DisconnectedAt: status.DisconnectedAt, Epoch: status.Epoch, Changed: status.Changed}
+	})
 	if r.executionForwarder != nil {
 		tools := executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, temporaryResources, initial.DataDir)
 		r.executionForwarder.attach(withDaemonCopy(tools, core, initial.EnvironmentID), daemonExec(core))

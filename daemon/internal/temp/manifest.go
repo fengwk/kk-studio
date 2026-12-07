@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 )
@@ -42,7 +43,13 @@ func (m *Manager) load() error {
 			return err
 		}
 		e := new(entry)
-		if err := json.Unmarshal(data, e); err != nil {
+		// Normalize pre-timestamp deletion records on load without trusting the
+		// workspace path, where a removed file could have been recreated.
+		wire := struct {
+			*entry
+			Removed bool
+		}{entry: e}
+		if err := json.Unmarshal(data, &wire); err != nil {
 			return fmt.Errorf("temp: decode manifest record %s: %w", id, err)
 		}
 		if e.ID != id || !filepath.IsAbs(e.CWD) || filepath.Clean(e.CWD) != e.CWD || !validName(e.Name) || !m.validReceipt(e) {
@@ -55,9 +62,15 @@ func (m *Manager) load() error {
 			}
 			m.uploads[e.Upload.Key] = e
 		}
-		if e.Removed {
+		if wire.Removed || !e.RemovedAt.IsZero() {
 			if !e.Published || e.Upload == nil {
 				return fmt.Errorf("temp: invalid removed manifest record %s", id)
+			}
+			if e.RemovedAt.IsZero() {
+				e.RemovedAt = m.now()
+				if err := m.save(e); err != nil {
+					return err
+				}
 			}
 			m.entries[id] = e
 			continue
@@ -85,7 +98,7 @@ func (m *Manager) validReceipt(e *entry) bool {
 	}
 	sum, err := hex.DecodeString(r.SHA256)
 	return err == nil && len(sum) == 32 && r.EntryID == e.ID && r.RelativePath == m.relative(e.ID, e.Name) &&
-		r.Size >= 0 && r.Size <= Quota && !r.PublishedAt.IsZero() && r.PublishedAt.Add(TTL).Equal(r.ExpiresAt)
+		r.Size >= 0 && r.Size <= Quota && !r.PublishedAt.IsZero() && r.PublishedAt.Add(ttl).Equal(r.ExpiresAt)
 }
 
 func (m *Manager) stagedCharge(e *entry) int64 {
@@ -181,9 +194,9 @@ func (m *Manager) remove(e *entry) error {
 		return err
 	}
 	if e.Published && e.Upload != nil {
-		e.Removed = true
+		e.RemovedAt = m.now()
 		if err := m.save(e); err != nil {
-			e.Removed = false
+			e.RemovedAt = time.Time{}
 			return err
 		}
 		delete(m.byPath, m.path(e))

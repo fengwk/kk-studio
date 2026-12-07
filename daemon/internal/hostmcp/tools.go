@@ -26,8 +26,13 @@ type content struct {
 	MIMEType string `json:"mimeType,omitempty"`
 }
 
-// Handle is reached only after the local IPC server has admitted the handle and operation.
+// Handle uses the configured Studio authority for admission and continuously watches it for expiry.
 func (m *Manager) Handle(ctx context.Context, request executionipc.Request) (json.RawMessage, error) {
+	ctx, stopAuthorityWatch, err := m.authorityContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer stopAuthorityWatch()
 	g := m.acquire()
 	if g == nil {
 		return nil, executionipc.ErrUnavailable

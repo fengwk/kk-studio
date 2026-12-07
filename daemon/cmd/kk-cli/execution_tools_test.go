@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,6 +43,7 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 
 	manager := hostmcp.New(context.Background())
 	defer manager.Close()
+	manager.SetAuthority(func() hostmcp.AuthorityStatus { return hostmcp.AuthorityStatus{Ready: true, Epoch: 1} })
 	manager.Publish([]*protocol.McpServer{{Id: "local", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	workspace := t.TempDir()
 	storage, err := temp.Open(t.TempDir(), uuid.New())
@@ -108,6 +111,78 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	if _, err := executionipc.Call(ctx, ipc.Addr(), "", executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local.outputs"}}); err != executionipc.ErrExecutionRequired {
 		t.Fatalf("MCP call without execution handle error = %v, want execution required", err)
 	}
+}
+
+func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
+	var calls atomic.Int32
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "execution-authority-test", Version: "1"}, nil)
+	mcpServer.AddTool(&mcp.Tool{Name: "echo", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		calls.Add(1)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "authorized"}}}, nil
+	})
+	server := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil))
+	defer server.Close()
+
+	manager := hostmcp.New(context.Background())
+	defer manager.Close()
+	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
+	bus := newExecutionAuthorityBus()
+	manager.SetAuthority(bus.Status)
+	handler := executionTools(nil, nil, nil, manager, nil, t.TempDir())
+	registry := &executionipc.Registry{}
+	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, executionipc.MCPCall)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Revoke(handle)
+	ipc, err := executionipc.Listen(registry, handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ipc.Close()
+	request := executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}}
+
+	if _, err := executionipc.Call(context.Background(), ipc.Addr(), handle, request); !errors.Is(err, executionipc.ErrAuthorityUnavailable) {
+		t.Fatalf("MCP call without authority error = %v, want explicit authority unavailable", err)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("MCP server received %d unauthorized calls", got)
+	}
+
+	bus.Set(hostmcp.AuthorityStatus{Ready: true, Epoch: 1})
+	result, err := executionipc.Call(context.Background(), ipc.Addr(), handle, request)
+	if err != nil {
+		t.Fatalf("MCP call after authority READY error = %v", err)
+	}
+	if string(result) != `{"contents":[{"type":"text","text":"authorized"}],"error":false}` || calls.Load() != 1 {
+		t.Fatalf("authorized IPC/MCP result = %s, server calls=%d", result, calls.Load())
+	}
+}
+
+type executionAuthorityBus struct {
+	mu      sync.RWMutex
+	status  hostmcp.AuthorityStatus
+	changed chan struct{}
+}
+
+func newExecutionAuthorityBus() *executionAuthorityBus {
+	changed := make(chan struct{})
+	return &executionAuthorityBus{status: hostmcp.AuthorityStatus{Epoch: 1, Changed: changed}, changed: changed}
+}
+
+func (b *executionAuthorityBus) Status() hostmcp.AuthorityStatus {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.status
+}
+
+func (b *executionAuthorityBus) Set(status hostmcp.AuthorityStatus) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	close(b.changed)
+	b.changed = make(chan struct{})
+	status.Changed = b.changed
+	b.status = status
 }
 
 const tempLongTextLimit = 64 << 10

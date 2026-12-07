@@ -266,6 +266,11 @@ func (r *Runtime) dropConnection(active *activeConnection) error {
 	close(active.done)
 	active.resources = resourceExchanges{}
 	r.bound = false
+	if r.authorityReady {
+		r.authorityReady = false
+		r.authorityDisconnected = r.now()
+		r.signalAuthorityChangedLocked()
+	}
 	r.ready = false
 	r.mu.Unlock()
 	r.cancelExecutionCalls(active)
