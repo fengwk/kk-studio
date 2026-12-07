@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSchedules;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
@@ -121,6 +122,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private AgentService agents;
   @Autowired private ChatSpaceSessionCreation sessions;
   @Autowired private ChatSpaceSchedules schedules;
+  @Autowired private ChatSpaceService spaces;
   @Autowired private ThreadProcessor threadProcessor;
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ToolProcessor toolProcessor;
@@ -154,32 +156,16 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       awaitRuntimeEvidence(created.threadId());
       UUID previousTurn = latestTurn(created.threadId());
       awaitConfirmedExit(previousTurn);
+      var firstPlan = localClients.plans.get(previousTurn.toString());
+      assertTrue(firstPlan.getInjectedContext().contains("chat_space: Turn preparation fixture"));
+      assertFalse(firstPlan.getInjectedContext().contains("MCP tools on this environment"));
+      assertFalse(firstPlan.getInjectedContext().contains("Your plugins"));
 
-      UUID currentHead =
-          jdbc.queryForObject(
-              "select head_entry_id from harness_thread where id = ?",
-              UUID.class,
-              created.threadId());
-      var response =
-          http.send(
-              HttpRequest.newBuilder(
-                      URI.create(
-                          origin() + "/api/harness/threads/" + created.threadId() + "/turns"))
-                  .header("Origin", origin())
-                  .header("Cookie", adminCookieHeader())
-                  .header("Content-Type", "application/json")
-                  .header("Idempotency-Key", UUID.randomUUID().toString())
-                  .POST(
-                      HttpRequest.BodyPublishers.ofString(
-                          "{\"expectedHeadEntryId\":\"%s\",\"agentId\":\"%s\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"second turn\"}]}"
-                              .formatted(currentHead, agent)))
-                  .build(),
-              HttpResponse.BodyHandlers.ofString());
-      assertEquals(200, response.statusCode(), response.body());
-      UUID secondTurn = UUID.fromString(json.readTree(response.body()).path("turnId").asString());
+      UUID secondTurn = submitIdle(created.threadId(), agent, "second turn");
       awaitConfirmedExit(secondTurn);
-      assertEquals(
-          NATIVE_SESSION_ID, localClients.plans.get(secondTurn.toString()).getNativeSessionId());
+      var resumed = localClients.plans.get(secondTurn.toString());
+      assertEquals(NATIVE_SESSION_ID, resumed.getNativeSessionId());
+      assertEquals("", resumed.getInjectedContext());
       assertEquals(
           NATIVE_SESSION_ID,
           jdbc.queryForObject(
@@ -187,7 +173,23 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
               String.class,
               previousTurn));
 
-      assertEquals(2, localClients.probeCount.get());
+      // A display-only change updates the reminder, not the native reuse fingerprint.
+      spaces.rename(actor, space, 0, "Renamed fixture");
+      UUID renamedTurn = submitIdle(created.threadId(), agent, "after rename");
+      awaitConfirmedExit(renamedTurn);
+      var renamedPlan = localClients.plans.get(renamedTurn.toString());
+      assertEquals(NATIVE_SESSION_ID, renamedPlan.getNativeSessionId());
+      assertTrue(renamedPlan.getInjectedContext().contains("chat_space: Renamed fixture"));
+
+      // Override only effort: the settled binding must not be passed to the Daemon.
+      UUID overrideTurn =
+          submitIdle(
+              created.threadId(), agent, "new effort", "{\"type\":\"LOCAL\",\"effort\":\"high\"}");
+      awaitConfirmedExit(overrideTurn);
+      var overriddenPlan = localClients.plans.get(overrideTurn.toString());
+      assertEquals("high", overriddenPlan.getEffort());
+      assertEquals("", overriddenPlan.getNativeSessionId());
+      assertEquals(4, localClients.probeCount.get());
       assertFalse(localClients.probedInsideTransaction.get());
     }
   }
@@ -294,6 +296,11 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   private UUID submitIdle(UUID threadId, UUID agent, String text) throws Exception {
+    return submitIdle(threadId, agent, text, "null");
+  }
+
+  private UUID submitIdle(UUID threadId, UUID agent, String text, String override)
+      throws Exception {
     UUID currentHead =
         jdbc.queryForObject(
             "select head_entry_id from harness_thread where id = ?", UUID.class, threadId);
@@ -307,8 +314,8 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .POST(
                     HttpRequest.BodyPublishers.ofString(
-                        "{\"expectedHeadEntryId\":\"%s\",\"agentId\":\"%s\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"%s\"}]}"
-                            .formatted(currentHead, agent, text)))
+                        "{\"expectedHeadEntryId\":\"%s\",\"agentId\":\"%s\",\"modelOverride\":%s,\"contents\":[{\"type\":\"TEXT\",\"text\":\"%s\"}]}"
+                            .formatted(currentHead, agent, override, text)))
                 .build(),
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, response.statusCode(), response.body());
@@ -424,7 +431,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
         environment,
         actor);
     jdbc.update(
-        "insert into environment_connection(environment_id,owner_node_id,lease_token,daemon_instance_id,route_generation,daemon_public_key,status,ready_metadata,last_seen_at,lease_until) values (?, ?, gen_random_uuid(), ?, ?, decode(repeat('01',32),'hex'), 'READY', '{\"daemonVersion\":\"fixture-daemon\",\"hostInfo\":{\"operatingSystem\":\"linux\",\"timeZone\":\"UTC\",\"userName\":\"fixture\",\"homeDirectory\":\"/home/fixture\",\"tempDirectory\":\"/tmp\",\"architecture\":\"amd64\"}}'::jsonb, statement_timestamp(), statement_timestamp() + interval '1 hour')",
+        "insert into environment_connection(environment_id,owner_node_id,lease_token,daemon_instance_id,route_generation,daemon_public_key,status,ready_metadata,last_seen_at,lease_until) values (?, ?, gen_random_uuid(), ?, ?, decode(repeat('01',32),'hex'), 'READY', '{\"daemonVersion\":\"fixture-daemon\",\"hostInfo\":{\"operatingSystem\":\"linux\",\"timeZone\":\"UTC\",\"userName\":\"fixture\",\"homeDirectory\":\"/srv/fixture-home\",\"tempDirectory\":\"/tmp\",\"architecture\":\"amd64\"}}'::jsonb, statement_timestamp(), statement_timestamp() + interval '1 hour')",
         environment,
         node,
         daemon,

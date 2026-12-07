@@ -4,8 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -14,7 +12,6 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 
@@ -44,6 +41,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -189,6 +187,31 @@ class BuiltinHostPreparationTest {
     assertEquals(original, frozen);
   }
 
+  @Test
+  void changedEnvironmentVersionCannotReuseTheOldHostRead() {
+    // Model the two committed reads around a successful Daemon response.
+    var transport =
+        new CapturingTransport(
+            (id, request, listener) -> {
+              listener.onComplete(
+                  new EnvironmentCapabilityResult(
+                      request.call().id(),
+                      List.of(),
+                      false,
+                      "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}"));
+              return new FakeHandle();
+            });
+    var fixture = fixture(transport, true, true);
+    var original = agent("[]");
+    var selected = fixture.select(original, placement(), TurnPreparation.Purpose.MESSAGE);
+    var prepared = fixture.preparation().prepare(selected);
+    fixture.environmentRepository().getById(ENVIRONMENT_UUID).setVersion(4L);
+    var current = fixture.select(original, placement(), TurnPreparation.Purpose.MESSAGE);
+    var failure = assertThrows(DomainException.class, () -> fixture.freeze(prepared, current));
+    assertEquals("TURN_SELECTION_CHANGED", failure.reason());
+    assertEquals(1, transport.invocations);
+  }
+
   private static Fixture fixture(
       CapturingTransport transport, boolean withAgentsPath, boolean online) {
     EnvironmentRepository environments = mock(EnvironmentRepository.class);
@@ -219,11 +242,12 @@ class BuiltinHostPreparationTest {
             Instant.now().plusSeconds(60));
     when(connections.find(ENVIRONMENT_ID))
         .thenReturn(online ? Optional.of(connection) : Optional.empty());
-    JdbcClient jdbc = jdbc();
+    var spaces = mock(ChatSpaceRelations.class);
+    when(spaces.title(SPACE_ID)).thenReturn(Optional.of("Shared space"));
     BuiltinHostPreparation builtin = new BuiltinHostPreparation(transport);
     return new Fixture(
         new TurnPreparation(
-            jdbc,
+            spaces,
             environments,
             connections,
             builtin,
@@ -234,18 +258,6 @@ class BuiltinHostPreparationTest {
             mock(PluginCredentialStore.class)),
         environments,
         connections);
-  }
-
-  private static JdbcClient jdbc() {
-    JdbcClient jdbc = mock(JdbcClient.class);
-    JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class);
-    @SuppressWarnings("unchecked")
-    JdbcClient.MappedQuerySpec<String> query = mock(JdbcClient.MappedQuerySpec.class);
-    when(jdbc.sql(anyString())).thenReturn(statement);
-    when(statement.param(anyString(), any())).thenReturn(statement);
-    when(statement.query(String.class)).thenReturn(query);
-    when(query.single()).thenReturn("Shared space");
-    return jdbc;
   }
 
   private static AgentSnapshot agent(String tools) {
@@ -273,8 +285,8 @@ class BuiltinHostPreparationTest {
       try {
         return preparation.select(
             purpose,
-            UUID.randomUUID(),
-            new TurnPreparation.Target(UUID.randomUUID(), UUID.randomUUID()),
+            agent.ownerId(),
+            new TurnPreparation.Target(SPACE_ID, ENVIRONMENT_UUID),
             AUTHORIZATION,
             placement,
             agent);

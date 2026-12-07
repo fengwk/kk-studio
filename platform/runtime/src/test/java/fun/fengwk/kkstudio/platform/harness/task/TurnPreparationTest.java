@@ -1,16 +1,14 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -21,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -33,6 +32,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -95,7 +95,7 @@ class TurnPreparationTest {
     when(environments.getById(ENVIRONMENT)).thenReturn(environment);
     var host =
         new DaemonHostInfo(
-            DaemonOperatingSystem.LINUX, "UTC", "developer", "/home/developer", "/tmp", "x86_64");
+            DaemonOperatingSystem.LINUX, "UTC", "developer", "/srv/fixture-home", "/tmp", "x86_64");
     EnvironmentId environmentId = EnvironmentId.of(ENVIRONMENT);
     when(connections.find(environmentId))
         .thenReturn(
@@ -162,7 +162,7 @@ class TurnPreparationTest {
                 .build());
     var preparation =
         new TurnPreparation(
-            jdbc(),
+            spaces(),
             environments,
             connections,
             mock(BuiltinHostPreparation.class),
@@ -201,17 +201,11 @@ class TurnPreparationTest {
     assertTrue(parameters.contains("\"answer\":true"));
     String reminder =
         HarnessJson.STRICT_DECIMAL.readTree(parameters).required("localSystemReminder").asString();
-    assertTrue(reminder.contains("chat_space: Shared &amp; &lt;space&gt;"));
-    assertTrue(reminder.contains("session_id: " + SESSION));
-    assertTrue(reminder.contains("thread_id: " + THREAD));
-    assertTrue(reminder.contains("environment: Work &amp; &lt;env&gt; (" + ENVIRONMENT));
-    assertTrue(reminder.contains("linux/x86_64"));
-    assertTrue(reminder.contains("cwd: /work/&amp;&lt;project&gt;"));
-    assertTrue(reminder.contains("servers: alpha, zeta"));
-    assertTrue(reminder.contains("plugins: usable.tool"));
-    assertFalse(reminder.contains("no-credential.tool"));
-    assertFalse(reminder.contains("canvas.only"));
-    assertFalse(reminder.contains("do-not-render"));
+    assertEquals(
+        PromptRenderer.read("fun/fengwk/kkstudio/platform/harness/task/local-reminder.snapshot.md")
+            .formatted(SPACE, SESSION, THREAD, ENVIRONMENT)
+            .stripTrailing(),
+        reminder);
   }
 
   private static PluginCredentialAccess unavailableAccess() {
@@ -234,16 +228,10 @@ class TurnPreparationTest {
         unavailableAccess(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
-  private static JdbcClient jdbc() {
-    JdbcClient jdbc = mock(JdbcClient.class);
-    JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class);
-    @SuppressWarnings("unchecked")
-    JdbcClient.MappedQuerySpec<String> query = mock(JdbcClient.MappedQuerySpec.class);
-    when(jdbc.sql(anyString())).thenReturn(statement);
-    when(statement.param(anyString(), any())).thenReturn(statement);
-    when(statement.query(String.class)).thenReturn(query);
-    when(query.single()).thenReturn("Shared & <space>");
-    return jdbc;
+  private static ChatSpaceRelations spaces() {
+    var spaces = mock(ChatSpaceRelations.class);
+    when(spaces.title(SPACE)).thenReturn(Optional.of("Shared & <space>"));
+    return spaces;
   }
 
   private static AgentSnapshot localAgent() {

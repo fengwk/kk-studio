@@ -1480,6 +1480,25 @@ export interface HarnessManualCompactionDTO {
   disabledReason: string | null
 }
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO.BuiltinDTO */
+export interface HarnessModelOverrideBuiltinDTO {
+  type: 'BUILTIN'
+  modelName: string
+  variant?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO.LocalDTO */
+export interface HarnessModelOverrideLocalDTO {
+  type: 'LOCAL'
+  model?: string | null
+  effort?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO */
+export type HarnessModelOverrideDTO =
+  | HarnessModelOverrideBuiltinDTO
+  | HarnessModelOverrideLocalDTO
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.CacheControlDTO */
 export interface HarnessModelRequestDebugCacheControlDTO {
   retention: PromptCacheRetention
@@ -1775,7 +1794,7 @@ export interface HarnessTurnReceiptDTO {
 export interface HarnessTurnSubmissionDTO {
   expectedHeadEntryId?: string | null
   agentId?: string | null
-  modelOverride?: HarnessExecutionSelectionDTO | null
+  modelOverride?: HarnessModelOverrideDTO | null
   turnId?: string | null
   contents: HarnessUserMessageContentDTO[]
 }

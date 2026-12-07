@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
@@ -12,7 +11,6 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeCapability;
@@ -20,6 +18,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
@@ -41,7 +40,9 @@ public class TurnPreparation {
   private static final String REMINDER =
       "fun/fengwk/kkstudio/harness/prompts/local/system-reminder.md";
 
-  private final JdbcClient jdbc;
+  private static final String LOCAL_DRIVER = "local";
+
+  private final ChatSpaceRelations spaces;
   private final EnvironmentRepository environments;
   private final EnvironmentRegistry connections;
   private final BuiltinHostPreparation builtin;
@@ -52,7 +53,7 @@ public class TurnPreparation {
   private final PluginCredentialStore credentials;
 
   public TurnPreparation(
-      JdbcClient jdbc,
+      ChatSpaceRelations spaces,
       EnvironmentRepository environments,
       EnvironmentRegistry connections,
       BuiltinHostPreparation builtin,
@@ -61,7 +62,7 @@ public class TurnPreparation {
       PluginRegistry registry,
       PluginConfigurationRepository pluginConfigurations,
       PluginCredentialStore credentials) {
-    this.jdbc = jdbc;
+    this.spaces = spaces;
     this.environments = environments;
     this.connections = connections;
     this.builtin = builtin;
@@ -116,7 +117,7 @@ public class TurnPreparation {
       AgentSnapshot agent) {
     requireTransaction(true);
     if (placement == null) {
-      if (LocalAgentDriver.ID.equals(agent.driverId())) {
+      if (LOCAL_DRIVER.equals(agent.driverId())) {
         throw DomainException.conflict(
             "TURN_PLACEMENT_CHANGED", "A Local turn requires a Session Environment");
       }
@@ -124,11 +125,7 @@ public class TurnPreparation {
           purpose, actorId, target, authorizationSource, null, agent, null, null, null);
     }
     UUID space = HarnessTurnAuthorization.authorizedSpace(authorizationSource);
-    String title =
-        jdbc.sql("select title from chat_space where id = :space")
-            .param("space", space)
-            .query(String.class)
-            .single();
+    String title = spaces.title(space).orElseThrow(() -> DomainException.notFound("chat-space"));
     var environment = environments.getById(placement.environmentId());
     if (environment == null || environment.getArchivedAt() != null) {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session Environment changed");
@@ -177,7 +174,7 @@ public class TurnPreparation {
                 selected.environment().builtinAgentsMdPath());
         yield new Prepared(selected, context, host, null);
       }
-      case LocalAgentDriver.ID -> {
+      case LOCAL_DRIVER -> {
         String runtime =
             HarnessJson.STRICT_DECIMAL
                 .readTree(agent.settings().execution().settingsJson())

@@ -44,7 +44,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
@@ -87,7 +87,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ChatSpaceShares chatSpaceShares;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
-  @MockitoBean private EnvironmentCapabilityTransport capabilityTransport;
+  @MockitoBean private EnvironmentDaemonServer capabilityTransport;
 
   private MockMvc mvc;
   private Cookie administrator;

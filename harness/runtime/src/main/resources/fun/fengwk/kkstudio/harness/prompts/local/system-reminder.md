@@ -8,6 +8,7 @@ Context:
 {{#environment}}- environment: {{environment}}
 {{/environment}}{{#cwd}}- cwd: {{cwd}}
 {{/cwd}}
+
 You can run `kk-cli` in the shell. Run `kk-cli --help` or `kk-cli <command> --help` for usage.
 - ChatSpace and history: `kk-cli space inspect`, `kk-cli session history`, `kk-cli session export`
 - Environments in this ChatSpace: `kk-cli env list`, `kk-cli env cp`, `kk-cli env exec`
