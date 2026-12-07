@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"google.golang.org/protobuf/proto"
-
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -45,39 +42,24 @@ func (r *Runtime) handleEnvironmentConfig(ctx context.Context, e *protocol.Envel
 	if version < 0 {
 		return r.sendBoundError(nil, "environment configuration is invalid")
 	}
-	r.mu.RLock()
-	previous := r.config
-	previousProto := r.configProto
-	ready := r.ready
-	r.mu.RUnlock()
-	if ready && version < previous.ConfigVersion {
+	result, err := r.options.EnvironmentConfig.Submit(ctx, version, payload.EnvironmentConfig.Config)
+	if err != nil {
+		return err
+	}
+	switch result.Kind {
+	case ConfigFailed:
+		return r.sendStatus()
+	case ConfigFatal:
+		return fmt.Errorf("%w: environment configuration is inconsistent", ErrRuntimeFatal)
+	}
+
+	// The manager has already published the accepted configuration and its status.
+	r.mu.Lock()
+	first := !r.ready
+	if !first && (result.Kind == ConfigConfirmed || result.Kind == ConfigStale) {
+		r.mu.Unlock()
 		return nil
 	}
-	if r.options.EnvironmentConfig == nil && ready && version == previous.ConfigVersion {
-		if proto.Equal(previousProto, config.CanonicalConfiguration(payload.EnvironmentConfig.Config)) {
-			return nil
-		}
-		return errors.New("the same environment config version must not change its content")
-	}
-	candidate, handled, err := r.applyEnvironmentConfig(ctx, ready, version, payload.EnvironmentConfig.Config)
-	if err != nil || handled {
-		return err
-	}
-	if candidate.EnvironmentID != "" && candidate.EnvironmentID != r.options.EnvironmentID {
-		return errors.New("applied configuration changed environment scope")
-	}
-	candidate.EnvironmentID = r.options.EnvironmentID
-	candidate.ConfigVersion = version
-	r.mu.Lock()
-	if err := r.status.ApplyConfiguration(version, candidate.ProxyURL); err != nil {
-		r.mu.Unlock()
-		return err
-	}
-	r.config = candidate
-	if r.options.EnvironmentConfig == nil {
-		r.configProto = config.CanonicalConfiguration(payload.EnvironmentConfig.Config)
-	}
-	first := !r.ready
 	r.ready = true
 	r.mu.Unlock()
 	r.gate.MarkReady()
@@ -85,38 +67,4 @@ func (r *Runtime) handleEnvironmentConfig(ctx context.Context, e *protocol.Envel
 		return r.sendReady()
 	}
 	return r.sendStatus()
-}
-
-// applyEnvironmentConfig resolves the incoming snapshot through the configuration runtime when one
-// is injected and through the injected applier otherwise. handled reports that the outcome was
-// already answered on the control stream, so the caller must not publish a candidate.
-func (r *Runtime) applyEnvironmentConfig(ctx context.Context, ready bool, version int64, wire *protocol.DaemonConfiguration) (config.DaemonConfig, bool, error) {
-	if r.options.EnvironmentConfig != nil {
-		result, err := r.options.EnvironmentConfig.Submit(ctx, version, wire)
-		if err != nil {
-			return config.DaemonConfig{}, false, err
-		}
-		switch result.Kind {
-		case ConfigFailed:
-			if err := r.sendStatus(); err != nil {
-				return config.DaemonConfig{}, true, err
-			}
-			return config.DaemonConfig{}, true, nil
-		case ConfigFatal:
-			return config.DaemonConfig{}, false, fmt.Errorf("%w: environment configuration is inconsistent", ErrRuntimeFatal)
-		case ConfigStale, ConfigConfirmed:
-			return result.Config, ready, nil
-		default:
-			return result.Config, false, nil
-		}
-	}
-	candidate, err := r.options.ApplyConfig(ctx, version, wire)
-	if err != nil {
-		if !ready {
-			_ = r.sendBoundError(nil, "environment configuration could not be applied")
-			return config.DaemonConfig{}, true, nil
-		}
-		return config.DaemonConfig{}, true, r.sendBoundError(nil, "environment configuration could not be applied")
-	}
-	return candidate, false, nil
 }

@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/update"
 	"google.golang.org/protobuf/proto"
@@ -16,9 +15,7 @@ func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 		HeartbeatInterval: 5 * time.Millisecond,
 	})
 	if err != nil {
@@ -80,9 +77,7 @@ func TestRuntimeHandlesInFlightCancelAndRecoverBeforeReady(t *testing.T) {
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)

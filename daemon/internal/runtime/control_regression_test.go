@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -26,9 +25,7 @@ func TestRuntimeSettingsRefreshKeepsReadyInvocationAvailable(t *testing.T) {
 	connection.in <- invocationEnvelope()
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 		Capabilities: map[string]CapabilityExecutor{"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 			return CapabilityResult{CallID: call.InvocationID}, nil
 		}},
@@ -113,9 +110,7 @@ func TestRuntimePreReadyInvokeIsJournaledAsFailedAndExited(t *testing.T) {
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env"}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -155,9 +150,7 @@ func TestRuntimeRecoveredInvocationIsNotExecutedAgain(t *testing.T) {
 	var executions int
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection}, InvocationJournalPath: path,
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env"}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 		Capabilities: map[string]CapabilityExecutor{"echo": func(context.Context, CapabilityCall, CapabilityContext) (CapabilityResult, error) {
 			executions++
 			return CapabilityResult{}, nil
@@ -184,9 +177,7 @@ func TestRuntimePreReadyRecoverReturnsRetryableConnectionFailure(t *testing.T) {
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env"}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)

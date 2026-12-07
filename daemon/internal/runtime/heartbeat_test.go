@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -29,9 +28,10 @@ func (ide *leaseTrackingIDE) HasActiveViews() bool { return ide.active.Load() }
 // Heartbeat publication requires a bound environment but not a completed READY handshake.
 func TestRuntimeHeartbeatsAfterEnvironmentBinding(t *testing.T) {
 	c := newTestConnection()
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: fixedConnectionFactory{connection: c}, HeartbeatInterval: 5 * time.Millisecond, ApplyConfig: func(_ context.Context, v int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: v}, nil
-	}})
+	options := runtimeOptionsForTest()
+	options.Connections = fixedConnectionFactory{connection: c}
+	options.HeartbeatInterval = 5 * time.Millisecond
+	r, err := NewRuntime(options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,8 @@ func TestRuntimeHeartbeatsAfterEnvironmentBinding(t *testing.T) {
 		}
 		return false
 	})
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}}
+	initial := options.EnvironmentConfig.Current()
+	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}}
 	c.waitFor(t, func(frames []*protocol.Envelope) bool {
 		for _, frame := range frames {
 			if frame.MessageType == protocol.MessageType_READY {

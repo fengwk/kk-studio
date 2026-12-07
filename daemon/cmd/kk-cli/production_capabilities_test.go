@@ -13,7 +13,6 @@ import (
 
 	"github.com/fengwk/kk-studio/daemon/internal/capability"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
-	"github.com/fengwk/kk-studio/daemon/internal/lsp"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
@@ -251,11 +250,24 @@ type productionRuntimeUnderTest struct {
 
 func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	t.Helper()
-	dataDir := t.TempDir()
-	bash, bashErr := config.ResolveBash(nil)
-	if bashErr != nil {
-		bash = ""
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
+		t.Fatal(err)
 	}
+	initial, err := config.LoadCardConfig(dataDir, distribution, e2eEnvironmentID, "https://studio.example", "studio-test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bash := ""
+	if initial.BashExecutable != nil {
+		bash = *initial.BashExecutable
+	}
+	var cleanupErr error
+	t.Cleanup(func() {
+		if cleanupErr != nil {
+			t.Errorf("production runtime cleanup: %v", cleanupErr)
+		}
+	})
 	supervisor, err := native.NewSupervisor()
 	if err != nil {
 		t.Fatal(err)
@@ -265,23 +277,24 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 			t.Errorf("close supervisor: %v", err)
 		}
 	})
-	facade := lsp.NewFacade(supervisor, lsp.PoolOptions{})
-	prepared, err := facade.Prepare(nil, nil)
+	networks, closeNetworks, err := startNetworks(initial, &cleanupErr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := prepared.Publish(); err != nil {
+	t.Cleanup(closeNetworks)
+	load := func(ctx context.Context, bash string) ([]string, error) {
+		return loadLoginEnvironment(ctx, supervisor, bash)
+	}
+	facade, closeLSP, err := startLanguageServers(context.Background(), &initial, supervisor, load, &cleanupErr)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := facade.Close(); err != nil {
-			t.Errorf("close LSP facade: %v", err)
-		}
-	})
-	applied := config.DaemonConfig{DataDir: dataDir}
-	if bash != "" {
-		applied.BashExecutable = &bash
+	t.Cleanup(closeLSP)
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(environmentConfig.Close)
 	temporaryResources, err := temp.Open(dataDir, e2eEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
@@ -297,17 +310,13 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 		exited: make(chan struct{}),
 	}
 	runtime, err := daemonruntime.NewRuntime(daemonruntime.RuntimeOptions{
-		EnvironmentID: e2eEnvironmentID,
-		DaemonVersion: config.DaemonVersion,
-		Connections:   productionCapabilityConnectionFactory{connection: connection},
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			candidate := applied
-			candidate.EnvironmentID = e2eEnvironmentID
-			candidate.ConfigVersion = version
-			return candidate, nil
-		},
-		Capabilities: capabilities,
-		Processes:    supervisor,
+		EnvironmentID:     e2eEnvironmentID,
+		DaemonVersion:     config.DaemonVersion,
+		Connections:       productionCapabilityConnectionFactory{connection: connection},
+		EnvironmentConfig: environmentConfig,
+		Status:            environmentConfig.StatusTracker(),
+		Capabilities:      capabilities,
+		Processes:         supervisor,
 	})
 	if err != nil {
 		t.Fatal(err)

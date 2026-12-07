@@ -451,7 +451,8 @@ func TestRuntimeIDECommandCancelsAndWaitsForShutdown(t *testing.T) {
 	options.Connections = fixedConnectionFactory{connection: connection}
 	options.IDE = ide
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{}}}}
+	bootstrap := options.EnvironmentConfig.Current()
+	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(bootstrap.ConfigVersion), Config: bootstrap.ConfigurationSnapshot()}}}
 	invocationID := "123e4567-e89b-42d3-a456-426614174000"
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS}}}
 	r, err := NewRuntime(options)

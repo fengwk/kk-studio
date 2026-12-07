@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,13 +15,49 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/update"
 )
 
-func runtimeOptionsForTest() RuntimeOptions {
-	return RuntimeOptions{
-		EnvironmentID: "env",
-		Connections:   fixedConnectionFactory{connection: newTestConnection()},
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
+func freshRuntimeConfigForTest(t *testing.T, environmentID string) config.DaemonConfig {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := config.LoadCardConfig(t.TempDir(), filepath.Dir(executable), environmentID, "https://card-origin.example", "test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return initial
+}
+
+func queueEnvironmentConfigHandshake(connection *testConnection, manager *EnvironmentConfigRuntime) {
+	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	initial := manager.Current()
+	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}}
+}
+
+func runtimeEnvironmentConfigForTest(environmentID string, status *StatusTracker) *EnvironmentConfigRuntime {
+	initial := initialRuntimeConfig()
+	initial.EnvironmentID = environmentID
+	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
+		Initial: initial,
+		Cache:   &testCacheWriter{},
+		Prepare: func(_ context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (PreparedConfiguration, error) {
+			return &testPreparedConfiguration{config: candidate}, nil
 		},
+		Status: status,
+	})
+	if err != nil {
+		panic(err)
+	}
+	return manager
+}
+
+func runtimeOptionsForTest() RuntimeOptions {
+	status := NewStatusTracker()
+	return RuntimeOptions{
+		EnvironmentID:     "env",
+		Connections:       fixedConnectionFactory{connection: newTestConnection()},
+		EnvironmentConfig: runtimeEnvironmentConfigForTest("env", status),
+		Status:            status,
 	}
 }
 
@@ -33,7 +71,6 @@ func TestNewRuntimeRejectsInvalidOptions(t *testing.T) {
 	}{
 		{"missing environment", func(o *RuntimeOptions) { o.EnvironmentID = "" }, "runtime requires environmentId"},
 		{"missing connections", func(o *RuntimeOptions) { o.Connections = nil }, "runtime requires environmentId"},
-		{"missing config applier", func(o *RuntimeOptions) { o.ApplyConfig = nil }, "runtime requires environmentId"},
 		{"negative reconnect delay", func(o *RuntimeOptions) { o.InitialReconnectDelay = -1 }, "invalid reconnect delay bounds"},
 		{"max reconnect below initial", func(o *RuntimeOptions) { o.InitialReconnectDelay = time.Second; o.MaxReconnectDelay = time.Millisecond }, "invalid reconnect delay bounds"},
 		{"zero invocation limit", func(o *RuntimeOptions) { o.MaxConcurrentInvocations = -1 }, "maxConcurrentInvocations must be between 1 and 64"},
@@ -48,6 +85,11 @@ func TestNewRuntimeRejectsInvalidOptions(t *testing.T) {
 				t.Fatalf("NewRuntime error = %v, want containing %q", err, tc.want)
 			}
 		})
+	}
+	missingConfig := valid
+	missingConfig.EnvironmentConfig = nil
+	if _, err := NewRuntime(missingConfig); err == nil {
+		t.Fatal("missing environment config was accepted")
 	}
 	defaultOptions, err := NewRuntime(valid)
 	if err != nil || defaultOptions.options.InitialReconnectDelay != time.Second {

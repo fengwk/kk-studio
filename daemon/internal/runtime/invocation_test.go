@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -50,13 +49,11 @@ func invocationEnvelope() *protocol.Envelope {
 func newInvocationRuntime(t *testing.T, c *testConnection, executor CapabilityExecutor) *Runtime {
 	t.Helper()
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env",
-		DaemonVersion: "1.0.0",
-		Connections:   fixedConnectionFactory{connection: c},
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
-		Capabilities: map[string]CapabilityExecutor{"echo": executor},
+		EnvironmentID:     "env",
+		DaemonVersion:     "1.0.0",
+		Connections:       fixedConnectionFactory{connection: c},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		Capabilities:      map[string]CapabilityExecutor{"echo": executor},
 	})
 	if err != nil {
 		t.Fatal(err)

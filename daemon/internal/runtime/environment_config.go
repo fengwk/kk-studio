@@ -331,11 +331,12 @@ func (r *EnvironmentConfigRuntime) apply(request *configRequest) ConfigApplyResu
 		r.abort(previous, candidate, nil)
 		return r.failed(request.version, err)
 	}
-	if prepared.Config().ConfigVersion != request.version {
+	next := prepared.Config()
+	if next.ConfigVersion != request.version || next.EnvironmentID != current.EnvironmentID {
 		r.abort(previous, candidate, prepared)
 		return r.failed(request.version, &config.EnvironmentConfigError{Code: "VALIDATION_FAILED"})
 	}
-	candidate = cloneDaemonConfig(prepared.Config())
+	candidate = cloneDaemonConfig(next)
 	return r.persistAndPublish(request, previous, candidate, prepared)
 }
 

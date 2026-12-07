@@ -105,9 +105,7 @@ func (r *Runtime) shutDown(runCtx context.Context, cancel context.CancelFunc, he
 		return nil
 	})
 	r.shutdown.release("environment config close", func() error {
-		if r.options.EnvironmentConfig != nil {
-			r.options.EnvironmentConfig.Close()
-		}
+		r.options.EnvironmentConfig.Close()
 		return nil
 	})
 	r.shutdown.release("in-flight execution did not converge", func() error {
