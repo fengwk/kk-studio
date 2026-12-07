@@ -2,6 +2,7 @@ import { expect, test } from './fixture'
 import type { BrowserContext, Page, TestInfo } from '@playwright/test'
 import { routeApplicationEvents } from './application-events-mux'
 import { decodeServerMessage } from '@/shared/app-events/protocol'
+import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
 const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
 const USER_ID = 'f2000000-0000-4000-8000-000000000001'
@@ -49,15 +50,15 @@ function mockThreadSnapshot(
   localTurn = false,
   actorId = USER_ID,
   abandoned = false,
-) {
+): HarnessThreadSnapshotDTO {
   const threadVersion = localTurn ? (abandoned ? '8' : '7') : sentMessage ? '2' : '1'
-  const messageEntries = sentMessage ? [
+  const messageEntries: HarnessThreadSnapshotDTO['entries'] = sentMessage ? [
     { entryId: MESSAGE_ENTRY_ID, sessionId, parentEntryId: ROOT_ENTRY_ID, entryType: 'MESSAGE',
       payload: { message: { role: 'USER', contents: [{ type: 'text', text: sentMessage }] } }, createdAt: 1, usageCost: null },
     { entryId: TURN_END_ENTRY_ID, sessionId, parentEntryId: MESSAGE_ENTRY_ID, entryType: 'TURN_END',
       payload: { reason: 'COMPLETED' }, createdAt: 2, usageCost: null },
   ] : []
-  const localEntries = localTurn ? [
+  const localEntries: HarnessThreadSnapshotDTO['entries'] = localTurn ? [
     { entryId: LOCAL_USER_ENTRY_ID, sessionId, parentEntryId: ROOT_ENTRY_ID, entryType: 'MESSAGE',
       payload: { message: { role: 'USER', contents: [{ type: 'text', text: LOCAL_USER_TEXT }] } },
       localHistory: { sharedContextInjected: true, nativeToolCallCount: 0, nativeTools: [] }, createdAt: 1, usageCost: null },
@@ -103,9 +104,19 @@ function mockThreadTreeNode(threadId: string) {
 
 async function mockChatSpace(
   context: BrowserContext,
-  options: { localTurn?: boolean; actorId?: string; sharedEnvironment?: boolean; overrideAgents?: boolean } = {},
+  options: {
+    localTurn?: boolean
+    actorId?: string
+    sharedEnvironment?: boolean
+    overrideAgents?: boolean
+    sharedLocalSnapshot?: (snapshot: HarnessThreadSnapshotDTO) => HarnessThreadSnapshotDTO
+  } = {},
 ) {
-  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, overrideAgents = false } = options
+  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false, overrideAgents = false, sharedLocalSnapshot } = options
+  const snapshotFor = (threadId: string, sessionId: string, text?: string) => {
+    const snapshot = mockThreadSnapshot(threadId, sessionId, text, localTurn, actorId, abandoned)
+    return sharedLocalSnapshot ? sharedLocalSnapshot(snapshot) : snapshot
+  }
   // Serve the production entry on both URLs, as the deployed SPA fallback would.
   await context.route(/\/(?:spaces|workspaces)\/[^/?]+(?:\?|$)/, async route => {
     const entry = await route.fetch({ url: new URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
@@ -140,7 +151,7 @@ async function mockChatSpace(
         const id = resource.id!
         const current = snapshots.get(id)
         if (current) {
-          const event = { type: 'event', resource, name: 'snapshot', data: mockThreadSnapshot(id, current.sessionId, current.text, localTurn, actorId, abandoned) }
+          const event = { type: 'event', resource, name: 'snapshot', data: snapshotFor(id, current.sessionId, current.text) }
           expect(decodeServerMessage(JSON.stringify(event))).toMatchObject({ type: 'event' })
           send(event)
         } else {
@@ -164,7 +175,7 @@ async function mockChatSpace(
     const resource = frame.resource as { kind?: string; id?: string } | undefined
     if (frame.type === 'refresh' && resource?.kind === 'thread') {
       const current = snapshots.get(resource.id!)
-      if (current) send({ type: 'event', resource, name: 'snapshot', data: mockThreadSnapshot(resource.id!, current.sessionId, current.text, localTurn, actorId, abandoned) })
+      if (current) send({ type: 'event', resource, name: 'snapshot', data: snapshotFor(resource.id!, current.sessionId, current.text) })
     }
   })
 
@@ -186,8 +197,8 @@ async function mockChatSpace(
         : [placement])
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
-      return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin', description: null,
-        runtime: localTurn ? 'claude' : null }, ...(overrideAgents ? [
+      return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn || sharedLocalSnapshot ? 'local' : 'builtin', description: null,
+        runtime: localTurn || sharedLocalSnapshot ? 'claude' : null }, ...(overrideAgents ? [
         { id: SHARED_AGENT_ID, name: 'shared', driver: 'local', runtime: 'claude' },
       ] : [])])
     }
@@ -203,6 +214,7 @@ async function mockChatSpace(
         { name: 'Test group', type: 'GROUP', variantIds: [] }])
     }
     if (path === '/api/platform/agents' && method === 'GET') {
+      if (sharedLocalSnapshot) return json([])
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin',
         runtime: localTurn ? 'claude' : null, tools: [], skills: [], subagentIds: [], launchArgs: [],
         archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }, ...(overrideAgents ? [
@@ -238,7 +250,7 @@ async function mockChatSpace(
       const endpoint = threadMatch[2]
       const current = snapshots.get(threadId)
       if (!current) return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
-      if (method === 'GET' && endpoint === undefined) return json(mockThreadSnapshot(threadId, current.sessionId, current.text, localTurn, actorId, abandoned))
+      if (method === 'GET' && endpoint === undefined) return json(snapshotFor(threadId, current.sessionId, current.text))
       if (method === 'GET' && endpoint === 'compaction-availability') return json({ available: false, disabledReason: 'NOT_AVAILABLE' })
       if (method === 'POST' && endpoint === 'turns') {
         const body = request.postDataJSON() as Record<string, unknown>
@@ -395,6 +407,105 @@ test('production Thread sends only explicit owned-Agent overrides for the next t
   await expect(pane.getByRole('dialog', { name: 'Local model and effort' })).toBeInViewport({ ratio: 1 })
   await capture(page, testInfo, 'thread-local-override-narrow.png')
 })
+
+function sharedLocalThread(snapshot: HarnessThreadSnapshotDTO, compact?: boolean): HarnessThreadSnapshotDTO {
+  const review = snapshot.thread.threadId === REVIEW_THREAD_ID
+  return {
+    ...snapshot,
+    thread: {
+      ...snapshot.thread,
+      parentThreadId: review ? THREAD_ID : null,
+      rootThreadId: THREAD_ID,
+      // An existing Local turn is required for frozen native capability evidence.
+      headEntryId: LOCAL_TURN_END_ENTRY_ID,
+      branchSettings: { agentName: 'assistant', execution: { driver: 'local', settings: { runtime: 'claude' } } },
+    },
+    entries: mockThreadSnapshot(snapshot.thread.threadId, snapshot.thread.sessionId, undefined, true).entries,
+    localRuntimeCapabilities: compact === undefined ? undefined
+      : { runtime: 'claude', steer: false, answer: false, compact, nativeAgent: false },
+  }
+}
+
+test('production Thread compacts an idle shared Local root by head, not as a message', async ({ page, context }, testInfo) => {
+  const mock = await mockChatSpace(context, { sharedLocalSnapshot: snapshot => sharedLocalThread(snapshot, true) })
+  const endpoint = `/api/harness/threads/${THREAD_ID}`
+  let availabilityChecks = 0
+  const compactions: unknown[] = []
+  await page.route(`**${endpoint}/compaction-availability`, async route => {
+    expect(route.request().method()).toBe('GET')
+    availabilityChecks++
+    await route.fulfill({ json: { available: true, disabledReason: null } })
+  })
+  await page.route(`**${endpoint}/compact`, async route => {
+    expect(route.request().method()).toBe('POST')
+    compactions.push(route.request().postDataJSON())
+    await route.fulfill({ json: {
+      thread: sharedLocalThread(mockThreadSnapshot(THREAD_ID, SESSION_ID), true).thread,
+      turnId: LOCAL_TURN_ID, turnStartEntryId: LOCAL_TURN_END_ENTRY_ID, childThreadId: null,
+    } })
+  })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+  const pane = page.locator('.chat-space-thread-view')
+  await expect(pane.getByText(/assistant · Local.*Shared/)).toBeVisible()
+  await pane.getByRole('textbox', { name: 'Send a message to AI' }).fill('/compact')
+  const compact = pane.getByRole('option', { name: /^compact\b/i })
+  await expect(compact).toBeEnabled()
+  expect(availabilityChecks).toBeGreaterThan(0)
+  await capture(page, testInfo, 'thread-local-compact-idle.png')
+  await compact.click()
+  await expect.poll(() => compactions).toEqual([{ expectedHeadEntryId: LOCAL_TURN_END_ENTRY_ID }])
+  expect(mock.sentRequests).toEqual([])
+})
+
+for (const reason of ['missing capability', 'false capability', 'access revoked', 'nothing to compact', 'busy', 'child'] as const) {
+  test(`production Thread cannot compact Local with ${reason}`, async ({ page, context }) => {
+    const mock = await mockChatSpace(context, { sharedLocalSnapshot: snapshot => {
+      const local = sharedLocalThread(snapshot, reason === 'missing capability' ? undefined : reason !== 'false capability')
+      return reason === 'busy' ? {
+        ...local, activeTurnId: LOCAL_TURN_ID, thread: { ...local.thread, status: 'RUNNING' },
+      } : local
+    } })
+    const disabledReason = reason === 'access revoked' ? 'EXECUTION_FORBIDDEN'
+      : reason === 'nothing to compact' ? 'NOTHING_TO_COMPACT' : null
+    const availabilityChecks: string[] = []
+    await page.route('**/compaction-availability', async route => {
+      availabilityChecks.push(new URL(route.request().url()).pathname)
+      await route.fulfill({ json: { available: disabledReason == null, disabledReason } })
+    })
+    const compactions: string[] = []
+    await page.route('**/compact', async route => {
+      compactions.push(route.request().method())
+      await route.fulfill({ status: 409 })
+    })
+    await page.goto(`/spaces/${SPACE_ID}`)
+    if (reason === 'child') {
+      await page.getByRole('treeitem', { name: 'Project session', exact: true }).click()
+      await page.getByRole('treeitem', { name: 'Review', exact: true }).click()
+      await expect(page.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Open commands' })).toHaveCount(0)
+    } else {
+      await openMainBranch(page)
+      const pane = page.locator('.chat-space-thread-view')
+      const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
+      await editor.fill('/compact')
+      const compact = pane.getByRole('option', { name: /^compact\b/i })
+      if (disabledReason) {
+        await expect(compact).toContainText(reason === 'access revoked' ? 'Manual compaction is currently unavailable' : 'nothing to compact')
+        await expect(compact).toBeDisabled()
+      } else {
+        await expect(compact).toHaveCount(0)
+      }
+      await editor.press('Enter')
+      await expect(pane.getByRole('button', { name: 'Send message' })).toBeDisabled()
+    }
+    if (disabledReason) expect(availabilityChecks).toContain(`/api/harness/threads/${THREAD_ID}/compaction-availability`)
+    else expect(availabilityChecks).toEqual([])
+    expect(compactions).toEqual([])
+    expect(mock.sentRequests).toEqual([])
+  })
+}
 
 // The placed shared environment can go offline while the same-name personal environment stays online.
 test('production Thread footer follows the placed shared environment', async ({ page, context }) => {

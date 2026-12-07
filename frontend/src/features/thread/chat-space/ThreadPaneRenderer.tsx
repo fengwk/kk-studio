@@ -208,11 +208,14 @@ function RootPane({
   const snapshotRevision = projection.thread
     ? `${projection.thread.version}:${projection.thread.headEntryId}:${projection.thread.status}`
     : undefined
+  // Frozen Local capability enables discovery, not authorization to compact.
+  const canDiscoverLocalCompact = driver === 'local' && localRuntimeCapabilities?.compact === true
+    && controller.compactionIdle
   const compactionState = useCompactionAvailability({
     bound: projection.bound,
     isRoot: projection.isRoot === true,
     boundThreadId: threadId,
-    enabled: driver === 'builtin',
+    enabled: controller.compactionIdle && (driver === 'builtin' || canDiscoverLocalCompact),
     snapshotRevision,
   })
   const stopAvailability: StopCommandAvailability = controller.stopPending
@@ -234,10 +237,10 @@ function RootPane({
           }
         : { disabled: !activeTurnId && !projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN') }
   const commands = buildThreadCommands({
-    includeCompact: projection.isRoot === true && driver === 'builtin' && !(
+    includeCompact: projection.isRoot === true && (canDiscoverLocalCompact || (driver === 'builtin' && !(
       compactionState?.status === 'ready' && compactionState.availability.disabledReason === 'EXECUTION_UNSUPPORTED'
-    ),
-    compactionState,
+    ))),
+    compactionState: controller.compactionIdle ? compactionState : { status: 'busy' },
     compactPending: controller.compactPending,
     includeTree: focusTree != null,
     stopAvailability,
@@ -290,7 +293,9 @@ function RootPane({
     if (id === 'branch' && thread) setBranchCut({ expectedHeadEntryId: thread.headEntryId })
     if (id === 'debug') views.switchMode('debug')
     if (id === 'stop') void controller.stopThread()
-    if (id === 'compact') void controller.compactThread()
+    if (id === 'compact' && compactionState?.status === 'ready' && compactionState.availability.available) {
+      void controller.compactThread()
+    }
     if (id === 'tree') focusTree?.()
   }
   /** 退出 Debug 后把焦点交回 Composer；交互面板接管输入或弹窗打开时 Composer 自行放弃聚焦。 */
@@ -433,7 +438,6 @@ function RootPane({
         void requestThreadSnapshotRefresh(cache, applicationEvents, threadId)
         void cache.invalidateQueries({
           queryKey: queryKeys.threads.compactionAvailability(threadId),
-          exact: true,
         })
       }}
       onRetry={controller.pendingMessage?.unknownOutcome

@@ -30,6 +30,7 @@ import {
 import { loadPendingStop, pendingStopStorageKey } from '@/features/thread/runtime/state/pending-stop-sidecar'
 import { loadBoundPendingMessage } from '@/features/thread/runtime/state/pending-request-store'
 import { translate as t } from '@/shared/i18n'
+import { queryKeys } from '@/shared/lib/query-keys'
 
 function useTestController(
   threadId: string,
@@ -1706,9 +1707,9 @@ describe('useAgentThreadController', () => {
     expect(messagePlan.turnRequest).not.toHaveProperty('expectedNextCommandSequence')
   })
 
-  it('runs manual compaction with the bound Thread head, blocks non-root and concurrent re-entry, and surfaces localized 409 conflict', async () => {
+  it('runs manual compaction with the bound Thread head, blocks busy, non-root and concurrent calls, and surfaces localized 409 conflict', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-      snapshotOf(threadFixture({ version: '7' })),
+      snapshotOf(threadFixture({ version: '7' }), { activeTurnId: null }),
     )
     let resolveCompact!: (value: HarnessThreadCompactResultDTO) => void
     vi.mocked(harnessService.compactThread).mockImplementationOnce(
@@ -1782,9 +1783,17 @@ describe('useAgentThreadController', () => {
     expect(result.current.conflict?.reason).toBe('STALE_VERSION')
     expect(result.current.conflict?.detail).toContain('stale compact version')
 
+    // A live turn blocks the request even when the controller is called directly.
+    act(() => client.setQueryData(queryKeys.threads.snapshot(THREAD_ID), snapshotOf(threadFixture({
+      version: '8', status: 'RUNNING',
+    }))))
+    await waitFor(() => expect(result.current.thread?.status).toBe('RUNNING'))
+    await act(async () => { await result.current.compactThread() })
+    expect(harnessService.compactThread).toHaveBeenCalledTimes(3)
+
     // 非执行根 Thread 不允许触发压缩。
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-      snapshotOf(threadFixture({ threadId: THREAD_ID_2, parentThreadId: THREAD_ID })),
+      snapshotOf(threadFixture({ threadId: THREAD_ID_2, parentThreadId: THREAD_ID }), { activeTurnId: null }),
     )
     const child = renderHook(() => useTestController(THREAD_ID_2), {
       wrapper: clientWrapper(client),
@@ -2414,8 +2423,9 @@ describe('useAgentThreadController', () => {
   it('A -> B -> A switching: stale compact success from epoch 0 does not clear current conflict in epoch 2', async () => {
     const threadA = threadFixture({ threadId: THREAD_ID })
     const threadB = threadFixture({ threadId: THREAD_ID_2 })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async (tid) => {
-      return snapshotOf(tid === THREAD_ID ? threadA : threadB)
+      return snapshotOf(tid === THREAD_ID ? threadA : threadB, { activeTurnId: null })
     })
 
     let resolveCompactEpoch0!: (res: HarnessThreadCompactResultDTO) => void
@@ -2426,7 +2436,7 @@ describe('useAgentThreadController', () => {
 
     const { result, rerender } = renderHook(
       ({ tid }: { tid: string }) => useTestController(tid),
-      { wrapper, initialProps: { tid: THREAD_ID } },
+      { wrapper: clientWrapper(client), initialProps: { tid: THREAD_ID } },
     )
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
@@ -2441,6 +2451,10 @@ describe('useAgentThreadController', () => {
     rerender({ tid: THREAD_ID })
     await waitFor(() => expect(result.current.thread?.threadId).toBe(THREAD_ID))
 
+    act(() => client.setQueryData(queryKeys.threads.snapshot(THREAD_ID), snapshotOf({
+      ...threadA, version: '1', status: 'RUNNING',
+    })))
+    await waitFor(() => expect(result.current.thread?.status).toBe('RUNNING'))
     vi.mocked(harnessService.decideApproval).mockRejectedValueOnce(
       new ApiError('stale conflict', 409, 'conflict', undefined, 'STALE_VERSION'),
     )

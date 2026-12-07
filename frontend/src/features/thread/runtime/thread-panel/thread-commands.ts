@@ -3,6 +3,7 @@ import type { HarnessManualCompactionDTO } from '@/shared/api/generated/contract
 
 export type CommandCompactionState =
   | { status: 'checking' }
+  | { status: 'busy' }
   | { status: 'failed' }
   | { status: 'ready'; availability: HarnessManualCompactionDTO }
 
@@ -98,6 +99,13 @@ export function createCompactCommand(
       ...base,
       disabled: true,
       disabledReasonKey: 'ai.runtime.command.disabled.compaction.pending',
+    }
+  }
+  if (compactionState?.status === 'busy') {
+    return {
+      ...base,
+      disabled: true,
+      disabledReasonKey: 'ai.runtime.command.disabled.compaction.threadBusy',
     }
   }
   if (compactionState == null || compactionState.status === 'checking') {
