@@ -11,7 +11,7 @@ import (
 
 func TestCallExecStreamsOutputAndPreservesExitResult(t *testing.T) {
 	registry := new(Registry)
-	identity := Identity{ExecutionID: "execution", TurnID: "turn"}
+	identity := Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}
 	handle, err := registry.Issue(identity, EnvExec)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestCallExecStreamsOutputAndPreservesExitResult(t *testing.T) {
 
 func TestCallExecReportsSafeUnknownOutcome(t *testing.T) {
 	registry := new(Registry)
-	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn"}, EnvExec)
+	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}, EnvExec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestCallExecReportsSafeUnknownOutcome(t *testing.T) {
 
 func TestCallExecRequiresExecGrant(t *testing.T) {
 	registry := new(Registry)
-	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn"}, EnvList)
+	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}, EnvList)
 	if err != nil {
 		t.Fatal(err)
 	}

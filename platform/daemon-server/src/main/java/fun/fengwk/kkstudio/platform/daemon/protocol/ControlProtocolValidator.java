@@ -18,9 +18,11 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireZone;
 
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
+import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
+import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -782,6 +784,14 @@ public final class ControlProtocolValidator {
   private static void validateExecutionIdentity(ExecutionIdentity execution, String path) {
     requireUuid(true, execution.getExecutionId(), path + ".executionId");
     requireUuid(true, execution.getTurnId(), path + ".turnId");
+    String cwd =
+        requireText(true, execution.getCwd(), path + ".cwd", DaemonWorkdirSyntax.MAX_LENGTH, true);
+    if (!cwd.equals(cwd.strip())
+        || cwd.codePoints().anyMatch(Character::isISOControl)
+        || !(cwd.startsWith("/")
+            || DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.WINDOWS))) {
+      throw new ControlProtocolException(path + ".cwd must be an absolute path");
+    }
   }
 
   /** Host operations exposed by Builtin shell and managed Local turns. */

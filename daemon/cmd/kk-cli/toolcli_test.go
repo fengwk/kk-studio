@@ -15,7 +15,7 @@ import (
 
 func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 	registry := new(executionipc.Registry)
-	identity := executionipc.Identity{ExecutionID: "execution-tools", TurnID: "turn-tools"}
+	identity := executionipc.Identity{ExecutionID: "execution-tools", TurnID: "turn-tools", CWD: t.TempDir()}
 	handle, err := registry.Issue(identity, executionipc.MCPList, executionipc.MCPCall)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 
 func TestToolCLIUsesJSONArgumentFormAndReturnsStructuredErrors(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "exec", TurnID: "turn"}, executionipc.PluginCall)
+	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "exec", TurnID: "turn", CWD: t.TempDir()}, executionipc.PluginCall)
 	if err != nil {
 		t.Fatal(err)
 	}

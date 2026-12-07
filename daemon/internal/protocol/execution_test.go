@@ -2,11 +2,42 @@ package protocol
 
 import (
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 )
 
 // The new control messages require correlation and reject operations outside the CLI contract.
+func TestExecutionIdentityCWDValidation(t *testing.T) {
+	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", TurnId: "cccccccc-4ccc-4ccc-8ccc-cccccccccccc"}
+	for _, cwd := range []string{"/workspace", `C:\workspace`, `\\server\share\workspace`} {
+		identity.Cwd = cwd
+		if err := validateExecutionIdentity(identity, "execution"); err != nil {
+			t.Errorf("foreign absolute path %q rejected: %v", cwd, err)
+		}
+	}
+	for _, cwd := range []string{"", "workspace", `C:workspace`, `\\server`, "/workspace\x00/tmp"} {
+		identity.Cwd = cwd
+		if err := validateExecutionIdentity(identity, "execution"); err == nil {
+			t.Errorf("invalid cwd %q accepted", cwd)
+		}
+	}
+}
+
+func TestInvokeExecutionCWDValidation(t *testing.T) {
+	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", TurnId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Cwd: "/session"}
+	invoke := &Invoke{CapabilityId: proto.String("process.exec"), ArgumentsJson: proto.String(`{"command":"true"}`), TimeoutMillis: proto.Int64(0), Execution: identity}
+	valid := testEnvelope(MessageType_INVOKE, testInvocationID, &Envelope_Invoke{Invoke: invoke})
+	if _, err := MarshalEnvelope(valid); err != nil {
+		t.Fatalf("valid process execution invoke rejected: %v", err)
+	}
+	identity.Cwd = "relative"
+	if _, err := MarshalEnvelope(valid); err == nil {
+		t.Fatal("relative invoke cwd accepted")
+	}
+}
+
 func TestExecutionEnvelopeValidation(t *testing.T) {
-	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", TurnId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc"}
+	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", TurnId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Cwd: "/workspace"}
 	valid := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{Execution: identity, Operation: "env.list"}})
 	if _, err := MarshalEnvelope(valid); err != nil {
 		t.Fatalf("valid execution call rejected: %v", err)
@@ -22,7 +53,7 @@ func TestExecutionEnvelopeValidation(t *testing.T) {
 }
 
 func TestPluginTransferExecutionValidation(t *testing.T) {
-	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", TurnId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc"}
+	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", TurnId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Cwd: "/workspace"}
 	transfer := &PluginTransfer{OperationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Phase: PluginTransferPhase_PLUGIN_TRANSFER_RESERVE}
 	validArgs := []string{"team.server.send", `{"key":"file"}`}
 	valid := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{

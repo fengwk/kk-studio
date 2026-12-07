@@ -54,14 +54,14 @@ capability 身份是 [`EnvironmentCapabilityId`](../../harness/environment/src/m
 `agent.context` 通过通用能力通道调用。调用方从当前 Environment 配置快照取 `builtinAgentsMdPath`（可选的宿主绝对路径），
 连同必填的绝对 `cwd` 和 `skillNames`（最多 128 个非空白名称）发送。空选择只读规则。成功时 `detailsJson` 包含三个数组：
 `skills`（按请求顺序返回 `{name, description, path}`）、`rules`（按全局、项目顺序返回 `{path, content}`）、
-`missingSkillNames`（按请求顺序列出找不到的名称，不视为失败）。路径均为规范化的宿主绝对路径。
+`missingSkillNames`（按请求顺序列出找不到的名称，不视为失败）。无效或无法读取的技能条目被省略，原因记入 Daemon 诊断日志。路径均为规范化的宿主绝对路径。
 [输出 Schema](../../harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json)
 描述 `detailsJson`；Daemon 的查找规则和限制见 [Agent 上下文](daemon.md#agent-上下文)。
 
 ## 执行与传输契约
 
 [`EnvironmentCapabilityCatalog`](../../harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityCatalog.java) 是原子能力描述符与输入 schema 的唯一事实源，[`daemon/internal/capability/schemas`](../../daemon/internal/capability/schemas) 是同一批 schema 的生成副本。能力在 Daemon 本机执行（[`daemon/internal/coding`](../../daemon/internal/coding/) 与 [`daemon/internal/lsp`](../../daemon/internal/lsp/)），Java 侧只保留调用方契约：
-[`EnvironmentCapabilityExecutionRequest`](../../harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityExecutionRequest.java) 组合 descriptor、call（标识与 arguments）、timeout、可选 `ExpectedFile`（仅 `fs.edit` / `fs.write`）与可选 `imageInputTier`（`720P`、`1080P` 或 `ORIGINAL`）。Harness 工具调用携带关联 `TURN_START` 冻结的图片档位；其它直接调用未提供档位时使用发送时的当前系统档位，但 `fs.read` 必须显式提供档位。非法档位在请求构造时拒绝，不会默认或静默回退。`workdir` 只属于具体工具的 arguments（仅 `process.exec`）；timeout 是上游解析后的有效值，执行层原样采用，0 表示无限 execution deadline。
+[`EnvironmentCapabilityExecutionRequest`](../../harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityExecutionRequest.java) 组合 descriptor、call（标识与 arguments）、timeout、可选 `ExpectedFile`（仅 `fs.edit` / `fs.write`）与可选 `imageInputTier`（`720P`、`1080P` 或 `ORIGINAL`）。Harness 工具调用携带关联 `TURN_START` 冻结的图片档位；其它直接调用未提供档位时使用发送时的当前系统档位，但 `fs.read` 必须显式提供档位。非法档位在请求构造时拒绝，不会默认或静默回退。`workdir` 只属于具体工具的 arguments（仅 `process.exec`）。带执行授权的 `process.exec` 同时在 `ExecutionIdentity.cwd` 携带回合冻结的会话目录，供 `kk-cli` 结果物化；显式覆盖 `workdir` 只改变进程启动目录。timeout 是上游解析后的有效值，执行层原样采用，0 表示无限 execution deadline。
 
 [`EnvironmentCapabilityTransport`](../../harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityTransport.java) 是调用方的传输窄端口：
 
@@ -169,8 +169,11 @@ Daemon -> IDE_RESULT
 Studio -> IDE_LEASE(round, bindings)
 ```
 
-空的 `SETTINGS` 握手绑定连接的 Environment。Daemon Temp 使用固定策略：每张 Environment 2 GiB、发布后保留 72 小时、每 30 分钟清理。每个 `INVOKE` 携带 `max_output_bytes` 与必填 `image_input_tier`：输出上限按发送时的当前系统工具输出设置（MiB）换算为字节；Harness 工具调用对所有 capability 使用其 `TURN_START` 冻结档位（Builtin 在冻结模型调用时读取系统设置 `storageMedia.imageTier`），确保一次回合内不受后续设置变化影响。非 Harness 直接调用使用当前系统档位；其中 `fs.read` 调用方必须显式提供该档位，缺失时在发送前拒绝。档位只能是 `P720`、`P1080` 或 `ORIGINAL`，任何无效字符串均拒绝。Daemon 使用该次调用携带的值：`fs.read` 读图片时按该档位缩放，非图片输出不受影响。平台在每个 `RESOURCE_UPLOAD_REQUEST` 到达时按当前设置复核上传声明大小；超限会返回该调用的 `FAILED` 上传票据与统一工具输出超限错误，不会断开连接。
-同一连接上随后下发 `ENVIRONMENT_CONFIG` 完整卡片配置快照（`version` 与协议 `DaemonConfiguration`）；Studio origin 使用绑定卡片中的唯一连接 origin，不随配置快照下发。Daemon 应用成功后才回执 `READY`。后续配置变更仍使用
+空的 `SETTINGS` 握手绑定连接的 Environment。Daemon Temp 使用固定策略：每张 Environment 2 GiB、发布后保留 72 小时、每 30 分钟清理。
+
+每个 `INVOKE` 携带 `max_output_bytes` 与必填 `image_input_tier`：输出上限按发送时的当前系统工具输出设置（MiB）换算为字节；Harness 工具调用对所有 capability 使用其 `TURN_START` 冻结档位（Builtin 在冻结模型调用时读取系统设置 `storageMedia.imageTier`），确保一次回合内不受后续设置变化影响。非 Harness 直接调用使用当前系统档位；其中 `fs.read` 调用方必须显式提供该档位，缺失时在发送前拒绝。档位只能是 `P720`、`P1080` 或 `ORIGINAL`，任何无效字符串均拒绝。Daemon 使用该次调用携带的值：`fs.read` 读图片时按该档位缩放，`max_output_bytes` 限制缩放后字节；`ORIGINAL` 按原件字节检查。图片另有 32 MiB 输入字节和 4000 万像素的上限；非图片不受图片档位影响。平台在每个 `RESOURCE_UPLOAD_REQUEST` 到达时按当前设置复核上传声明大小；超限会返回该调用的 `FAILED` 上传票据与统一工具输出超限错误，不会断开连接。
+
+握手后同一连接下发 `ENVIRONMENT_CONFIG` 完整卡片配置快照（`version` 与协议 `DaemonConfiguration`）；Studio origin 使用绑定卡片中的唯一连接 origin，不随配置快照下发。Daemon 应用成功后才回执 `READY`。后续配置变更仍使用
 `ENVIRONMENT_CONFIG` 下发完整快照，不重复发送 READY；配置校验失败时已有可用快照继续运行并上报
 `RUNTIME_STATUS` 错误，尚无可用快照的会话保持 CONNECTING。
 

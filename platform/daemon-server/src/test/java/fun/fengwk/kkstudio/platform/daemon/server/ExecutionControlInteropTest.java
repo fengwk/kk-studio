@@ -4,12 +4,15 @@ import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.INSTANCE_ID;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.TOKEN;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.registration;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,12 +33,17 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSup
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -53,7 +61,47 @@ class ExecutionControlInteropTest {
   @Test
   void bashChildReceivesStudioResultAndReportsSubsequentDenial() throws Exception {
     var calls = new AtomicInteger();
-    var execution = new Execution(UUID.randomUUID(), UUID.randomUUID());
+    var downloads = new AtomicInteger();
+    var pluginBytes = new byte[] {42, 0, 127, -1};
+    var download = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    download.createContext(
+        "/media",
+        exchange -> {
+          try (exchange) {
+            assertEquals("GET", exchange.getRequestMethod());
+            assertEquals("fixture", exchange.getRequestHeaders().getFirst("X-Signed"));
+            downloads.incrementAndGet();
+            exchange.sendResponseHeaders(200, pluginBytes.length);
+            exchange.getResponseBody().write(pluginBytes);
+          }
+        });
+    String downloadUrl = "http://127.0.0.1:" + download.getAddress().getPort() + "/media";
+    String pluginResult =
+        new JsonMapper()
+            .writeValueAsString(
+                Map.of(
+                    "error",
+                    false,
+                    "contents",
+                    List.of(
+                        Map.of(
+                            "type",
+                            "download",
+                            "url",
+                            downloadUrl,
+                            "headers",
+                            Map.of("X-Signed", "fixture"),
+                            "size",
+                            Integer.toString(pluginBytes.length),
+                            "sha256",
+                            HexFormat.of()
+                                .formatHex(
+                                    MessageDigest.getInstance("SHA-256").digest(pluginBytes)),
+                            "mimeType",
+                            "application/octet-stream"))));
+    String cwd = workdir.toRealPath().toString();
+    Path processWorkdir = Files.createDirectories(workdir.resolve("process-workdir")).toRealPath();
+    var execution = new Execution(UUID.randomUUID(), UUID.randomUUID(), cwd);
     var fixture =
         new Fixture(
             Runnable::run,
@@ -63,6 +111,11 @@ class ExecutionControlInteropTest {
               assertEquals(
                   execution.executionId().toString(), call.getExecution().getExecutionId());
               assertEquals(execution.turnId().toString(), call.getExecution().getTurnId());
+              assertEquals(execution.cwd(), call.getExecution().getCwd());
+              if ("plugin.call".equals(call.getOperation())) {
+                assertEquals(List.of("fixture.media"), call.getArgsList());
+                return ExecutionResult.newBuilder().setResultJson(pluginResult).build();
+              }
               assertEquals("env.list", call.getOperation());
               assertEquals(0, call.getArgsCount());
               return calls.incrementAndGet() == 1
@@ -73,6 +126,7 @@ class ExecutionControlInteropTest {
                       .setErrorCode(ExecutionErrorCode.EXECUTION_FORBIDDEN)
                       .build();
             });
+    download.start();
     try (var listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
       listener.setSoTimeout(5000);
       Path peerOutput = workdir.resolve("peer.log");
@@ -104,11 +158,15 @@ class ExecutionControlInteropTest {
           var command =
               "kk-cli env list || exit 2; "
                   + "if env -u KK_EXECUTION_HANDLE kk-cli env list; then exit 3; fi; "
-                  + "if kk-cli env list; then exit 4; fi";
+                  + "if kk-cli env list; then exit 4; fi; "
+                  + "kk-cli mcp call local.outputs > mcp-paths || exit 5; "
+                  + "kk-cli plugin call fixture.media > plugin-path || exit 6; "
+                  // Force process.exec to spill independently of the CLI result files.
+                  + "printf '%060000d\\n' 0";
           var arguments =
               new JsonMapper()
                   .writeValueAsString(
-                      Map.of("command", command, "workdir", workdir.toRealPath().toString()));
+                      Map.of("command", command, "workdir", processWorkdir.toString()));
           var request =
               new EnvironmentCapabilityExecutionRequest(
                   EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
@@ -126,6 +184,35 @@ class ExecutionControlInteropTest {
           assertTrue(result.completedText().contains("valid execution handle"));
           assertTrue(result.completedText().contains("not permitted"));
           assertEquals(2, calls.get());
+          var mcpPaths = Files.readAllLines(processWorkdir.resolve("mcp-paths"));
+          assertEquals(2, mcpPaths.size(), mcpPaths.toString());
+          assertAll(
+              () ->
+                  assertMaterialized(
+                      cwd,
+                      mcpPaths.getFirst(),
+                      "mcp payload\n".repeat(6000).getBytes(StandardCharsets.UTF_8)),
+              () -> assertMaterialized(cwd, mcpPaths.getLast(), new byte[] {0, 1, 127, -1}),
+              () ->
+                  assertMaterialized(
+                      cwd,
+                      Files.readString(processWorkdir.resolve("plugin-path")).strip(),
+                      pluginBytes));
+          assertEquals(1, downloads.get());
+          String spill =
+              new JsonMapper()
+                  .readTree(result.completed.detailsJson())
+                  .path("textOutput")
+                  .path("path")
+                  .asText();
+          Path spillPath = Path.of(spill);
+          Path tempRoot = Path.of(cwd, ".kk-studio", "temp", ENVIRONMENT_ID.value().toString());
+          assertTrue(
+              spillPath.isAbsolute() && spillPath.startsWith(tempRoot),
+              () -> spillPath + " not under " + tempRoot);
+          assertEquals("output.log", spillPath.getFileName().toString());
+          assertTrue(Files.readString(spillPath).endsWith("0".repeat(60000) + "\n"));
+          assertTrue(Files.notExists(processWorkdir.resolve(".kk-studio")));
         }
         assertTrue(peer.waitFor(5, TimeUnit.SECONDS), "Go peer did not exit");
         assertEquals(0, peer.exitValue());
@@ -138,7 +225,18 @@ class ExecutionControlInteropTest {
         }
         fixture.server.drain();
       }
+    } finally {
+      download.stop(0);
     }
+  }
+
+  private static void assertMaterialized(String cwd, String output, byte[] expected)
+      throws IOException {
+    Path root = Path.of(cwd, ".kk-studio", "temp", ENVIRONMENT_ID.value().toString());
+    Path path = Path.of(output);
+    assertTrue(path.isAbsolute() && path.startsWith(root), () -> path + " not under " + root);
+    assertEquals(2, root.relativize(path).getNameCount(), "expected an entry directory and a file");
+    assertArrayEquals(expected, Files.readAllBytes(path));
   }
 
   private static void receive(Socket socket, DaemonSession session) throws IOException {

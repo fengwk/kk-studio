@@ -601,6 +601,7 @@ public final class EnvironmentDaemonServer
           ExecutionIdentity.newBuilder()
               .setExecutionId(execution.executionId().toString())
               .setTurnId(execution.turnId().toString())
+              .setCwd(execution.cwd())
               .build());
     }
     if (request.expectedFile() != null) {

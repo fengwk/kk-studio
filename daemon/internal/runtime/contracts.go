@@ -31,6 +31,7 @@ type CapabilityCall struct {
 type ExecutionIdentity struct {
 	ExecutionID string
 	TurnID      string
+	CWD         string
 }
 
 type ImageInputTier string

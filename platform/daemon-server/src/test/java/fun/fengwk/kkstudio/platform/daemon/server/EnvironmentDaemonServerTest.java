@@ -131,7 +131,7 @@ class EnvironmentDaemonServerTest {
   void processExecInvokeCarriesOptionalExecutionIdentity() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("invoke-execution-identity");
-    Execution execution = new Execution(UUID.randomUUID(), UUID.randomUUID());
+    Execution execution = new Execution(UUID.randomUUID(), UUID.randomUUID(), "/srv/repo");
     EnvironmentCapabilityExecutionRequest request =
         new EnvironmentCapabilityExecutionRequest(
             processExecDescriptor(),
@@ -146,7 +146,12 @@ class EnvironmentDaemonServerTest {
     assertEquals(
         execution.executionId().toString(), invoke.getInvoke().getExecution().getExecutionId());
     assertEquals(execution.turnId().toString(), invoke.getInvoke().getExecution().getTurnId());
-    assertThrows(NullPointerException.class, () -> new Execution(null, execution.turnId()));
+    assertEquals(execution.cwd(), invoke.getInvoke().getExecution().getCwd());
+    assertThrows(
+        NullPointerException.class, () -> new Execution(null, execution.turnId(), execution.cwd()));
+    assertThrows(
+        NullPointerException.class,
+        () -> new Execution(execution.executionId(), execution.turnId(), null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -255,7 +260,8 @@ class EnvironmentDaemonServerTest {
                 .setExecution(
                     ExecutionIdentity.newBuilder()
                         .setExecutionId(UUID.randomUUID().toString())
-                        .setTurnId(UUID.randomUUID().toString()))
+                        .setTurnId(UUID.randomUUID().toString())
+                        .setCwd("/srv/repo"))
                 .setOperation("env.list"))
         .build();
   }
