@@ -124,7 +124,7 @@ func TestRelayRTCSelectsOneNoiseCarrier(t *testing.T) {
 				TicketRef: grant.TicketRef, Ticket: base64.RawURLEncoding.EncodeToString(secret),
 				TargetEnvironmentID: grant.Target.EnvironmentID, TargetInstanceID: grant.Target.InstanceID,
 				TargetGeneration: grant.Target.Generation, TargetPublicKey: grant.Target.PublicKey,
-			}, "FILE")
+			}, "FILE", nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -13,11 +13,17 @@ import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.ide.view.IdeLeaseCoordinator;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
+import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Environment 会话组合：把 dispatcher 唤醒与 IDE 换代收口到同一个会话监听器。
@@ -45,9 +51,25 @@ public class HarnessEnvironmentConfiguration {
       HarnessStore store,
       EnvironmentCapabilityTransport capabilityTransport,
       ExecutionExitConfirmer executionExitConfirmer,
+      PostgresqlEnvOperationLedger envLedger,
+      EnvironmentDaemonServer daemons,
+      @Qualifier("nodeInstanceId") UUID node,
       @Qualifier("remoteExitReconcileExecutor") ExecutorService remoteExitReconcileExecutor) {
     return new RemoteExitReconciler(
-        store, capabilityTransport, executionExitConfirmer, remoteExitReconcileExecutor);
+        store,
+        capabilityTransport,
+        executionExitConfirmer,
+        remoteExitReconcileExecutor,
+        new EnvOperationExitQueries(node, envLedger, daemons, remoteExitReconcileExecutor));
+  }
+
+  @Bean(destroyMethod = "shutdown")
+  public ScheduledExecutorService envOperationExitTimer(RemoteExitReconciler reconciler) {
+    var timer =
+        Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon().name("env-operation-exits").factory());
+    timer.scheduleWithFixedDelay(reconciler::sweepEnvironmentOperations, 1, 1, TimeUnit.SECONDS);
+    return timer;
   }
 
   /**

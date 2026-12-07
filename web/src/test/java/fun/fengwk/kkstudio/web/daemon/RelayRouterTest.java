@@ -81,7 +81,8 @@ class RelayRouterTest {
             Clock.systemUTC().millis() + TimeUnit.MINUTES.toMillis(1),
             null,
             null,
-            null);
+            null,
+            false);
 
     RelayGrants grants = mock(RelayGrants.class);
     when(grants.reserve(eq(TICKET_REF), eq(target.environmentId()), eq(openedSource)))
@@ -187,7 +188,8 @@ class RelayRouterTest {
             Clock.systemUTC().millis() + TimeUnit.MINUTES.toMillis(1),
             null,
             null,
-            null);
+            null,
+            false);
 
     RelayGrants grants = mock(RelayGrants.class);
     when(grants.reserve(eq(TICKET_REF), eq(ENVIRONMENT), eq(source))).thenReturn(grant);

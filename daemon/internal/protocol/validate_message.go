@@ -36,6 +36,29 @@ func validateMessage(e *Envelope) error {
 		if x.TempPublicationResult.ReceiptId != nil {
 			return uuid(x.TempPublicationResult.GetReceiptId(), "tempPublicationResult.receiptId")
 		}
+	case *Envelope_EnvOperationReceiptQuery:
+		q := x.EnvOperationReceiptQuery
+		return validateOperationKeys(q.RequestId, q.Operations)
+	case *Envelope_EnvOperationReceiptResult:
+		result := x.EnvOperationReceiptResult
+		keys := make([]*EnvOperationKey, 0, len(result.Receipts))
+		for _, receipt := range result.Receipts {
+			key := receipt.GetOperation()
+			switch outcome := receipt.GetOutcome().(type) {
+			case *EnvOperationReceipt_Exec:
+				if key.GetKind() != EnvOperationKey_EXEC || !ValidExecOutcome(outcome.Exec) {
+					return invalid("invalid exec receipt")
+				}
+			case *EnvOperationReceipt_Copy:
+				if key.GetKind() != EnvOperationKey_COPY || outcome.Copy < EnvOperationReceipt_PENDING || outcome.Copy > EnvOperationReceipt_FAILED {
+					return invalid("invalid copy receipt")
+				}
+			default:
+				return invalid("missing env operation outcome")
+			}
+			keys = append(keys, key)
+		}
+		return validateOperationKeys(result.RequestId, keys)
 	case *Envelope_RelayRtcSignal:
 		v := x.RelayRtcSignal
 		ref, err := base64.RawURLEncoding.Strict().DecodeString(v.TicketRef)
@@ -191,6 +214,48 @@ func ValidateExecutionArguments(operation string, args []string) error {
 			if unicode.IsControl(c) && !(multiline && (c == '\r' || c == '\n' || c == '\t')) {
 				return invalid("executionCall.args contains an invalid argument")
 			}
+		}
+	}
+	switch operation {
+	case "env.exec":
+		if len(args) == 0 {
+			return invalid("env.exec requires a command")
+		}
+		switch args[0] {
+		case "start":
+			if len(args) != 4 || !canonicalUUID.MatchString(args[1]) || !canonicalUUID.MatchString(args[2]) || args[3] == "" {
+				return invalid("env.exec start requires operation, target and workdir")
+			}
+		case "status", "not-started":
+			if len(args) != 2 || !canonicalUUID.MatchString(args[1]) {
+				return invalid("env.exec status requires an operation ID")
+			}
+		case "relocate":
+			if len(args) != 2 || args[1] == "" {
+				return invalid("env.exec relocate requires a ticket reference")
+			}
+		default:
+			return invalid("env.exec command is not allowed")
+		}
+	case "env.cp":
+		if len(args) == 0 {
+			return invalid("env.cp requires a command")
+		}
+		switch args[0] {
+		case "start":
+			if len(args) != 6 || !canonicalUUID.MatchString(args[1]) || !canonicalUUID.MatchString(args[2]) || !canonicalUUID.MatchString(args[3]) || args[4] == "" || args[5] == "" {
+				return invalid("env.cp start requires operation, source, destination, source path and destination path")
+			}
+		case "status", "not-started", "publish-local":
+			if len(args) != 2 || !canonicalUUID.MatchString(args[1]) {
+				return invalid("env.cp command requires an operation ID")
+			}
+		case "relocate":
+			if len(args) != 2 || args[1] == "" {
+				return invalid("env.cp relocate requires a ticket reference")
+			}
+		default:
+			return invalid("env.cp command is not allowed")
 		}
 	}
 	return nil

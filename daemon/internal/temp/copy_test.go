@@ -1,0 +1,89 @@
+package temp
+
+import (
+	"testing"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+)
+
+func TestCopyReceiptClaimsAndReplaysScopedOutcome(t *testing.T) {
+	manager, err := Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+	if got := manager.CopyStatus(execution, turn, operation); got != CopyUnknown {
+		t.Fatalf("unstarted status = %q", got)
+	}
+	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyPending || !started {
+		t.Fatalf("first claim = %q, %t", status, started)
+	}
+	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyPending || started {
+		t.Fatalf("duplicate in-flight claim = %q, %t", status, started)
+	}
+	if status, started := manager.BeginCopy(uuid.New(), turn, operation); status != CopyPending || !started {
+		t.Fatalf("other execution claim = %q, %t", status, started)
+	}
+	if status, started := manager.BeginCopy(execution, uuid.New(), operation); status != CopyPending || !started {
+		t.Fatalf("other turn claim = %q, %t", status, started)
+	}
+
+	manager.FinishCopy(execution, turn, operation, CopyPending)
+	if got := manager.CopyStatus(execution, turn, operation); got != CopyPending {
+		t.Fatalf("non-terminal finish changed pending receipt: %q", got)
+	}
+	manager.FinishCopy(execution, turn, operation, CopyComplete)
+	manager.FinishCopy(execution, turn, operation, CopyFailed)
+	if got := manager.CopyStatus(execution, turn, operation); got != CopyComplete {
+		t.Fatalf("terminal result was not immutable: %q", got)
+	}
+	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyComplete || started {
+		t.Fatalf("duplicate terminal claim = %q, %t", status, started)
+	}
+	if got := manager.CopyStatus(uuid.New(), turn, operation); got != CopyUnknown {
+		t.Fatalf("unrelated execution exposed receipt: %q", got)
+	}
+}
+
+func TestCopyReceiptExpiresAndCanBeClaimedAgain(t *testing.T) {
+	manager, err := Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2025, time.January, 2, 3, 4, 5, 0, time.UTC)
+	manager.now = func() time.Time { return now }
+	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyPending || !started {
+		t.Fatalf("claim = %q, %t", status, started)
+	}
+	manager.FinishCopy(execution, turn, operation, CopyDestinationExists)
+	now = now.Add(CopyOperationTimeout + 5*time.Minute)
+	if got := manager.CopyStatus(execution, turn, operation); got != CopyUnknown {
+		t.Fatalf("expired receipt status = %q", got)
+	}
+	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyPending || !started {
+		t.Fatalf("expired operation could not be reclaimed: %q, %t", status, started)
+	}
+}
+
+func TestCopyReceiptRejectsInvalidScopeAndBoundsPendingOperations(t *testing.T) {
+	manager, err := Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, started := manager.BeginCopy("bad", uuid.New(), uuid.New()); status != CopyFailed || started {
+		t.Fatalf("invalid scope claim = %q, %t", status, started)
+	}
+	manager.FinishCopy(uuid.New(), uuid.New(), uuid.New(), CopyComplete)
+
+	for i := 0; i < copyOutcomeLimit; i++ {
+		execution := uuid.New()
+		if status, started := manager.BeginCopy(execution, uuid.New(), uuid.New()); status != CopyPending || !started {
+			t.Fatalf("claim %d = %q, %t", i, status, started)
+		}
+	}
+	if status, started := manager.BeginCopy(uuid.New(), uuid.New(), uuid.New()); status != CopyUnknown || started {
+		t.Fatalf("over-capacity claim = %q, %t", status, started)
+	}
+}

@@ -13,6 +13,9 @@ import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Cancel;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvironmentConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
@@ -32,8 +35,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -71,6 +76,7 @@ final class DaemonConnectionSession implements DaemonSession {
   private final DaemonUpdateCoordinator updateCoordinator;
   private final Consumer<DaemonConnectionSession> onClosed;
 
+  private ReceiptExchange receiptExchange;
   private boolean ready;
   private boolean cleaned;
   private boolean closeAfterFlush;
@@ -355,6 +361,10 @@ final class DaemonConnectionSession implements DaemonSession {
               requireReady();
               UUID invocationId = parseInvocationId(envelope);
               ideCoordinator.handleIdeResult(invocationId, envelope.getIdeResult(), this, deferred);
+            }
+            case ENV_OPERATION_RECEIPT_RESULT -> {
+              requireReady();
+              handleEnvOperationReceipts(envelope.getEnvOperationReceiptResult(), deferred);
             }
             case LOCAL_TURN_RESULT -> {
               requireReady();
@@ -961,6 +971,67 @@ final class DaemonConnectionSession implements DaemonSession {
     }
   }
 
+  private record ReceiptExchange(
+      EnvOperationReceiptQuery query, CompletableFuture<EnvOperationReceiptResult> result) {}
+
+  Optional<CompletableFuture<EnvOperationReceiptResult>> queryEnvOperationReceipts(
+      EnvOperationReceiptQuery query) {
+    var envelope =
+        Envelope.newBuilder()
+            .setMessageType(MessageType.ENV_OPERATION_RECEIPT_QUERY)
+            .setEnvironmentId(environmentId.value().toString())
+            .setEnvOperationReceiptQuery(query)
+            .build();
+    ControlProtocolCodec.validateBinary(envelope);
+    var exchange = new ReceiptExchange(query, new CompletableFuture<>());
+    synchronized (stateLock) {
+      if (!isReady()
+          || !isCurrent()
+          || receiptExchange != null
+          || !leaseStore.holdsReadyLease(environmentId, leaseToken)) {
+        return Optional.empty();
+      }
+      if (offerResult(envelope) != DaemonOfferResult.ACCEPTED) {
+        return Optional.empty();
+      }
+      receiptExchange = exchange;
+    }
+    exchange
+        .result()
+        .orTimeout(2, TimeUnit.SECONDS)
+        .whenComplete(
+            (result, error) -> {
+              synchronized (stateLock) {
+                if (receiptExchange == exchange) {
+                  receiptExchange = null;
+                }
+              }
+            });
+    return Optional.of(exchange.result());
+  }
+
+  private void handleEnvOperationReceipts(
+      EnvOperationReceiptResult result, List<Runnable> deferred) {
+    ReceiptExchange exchange;
+    synchronized (stateLock) {
+      exchange = receiptExchange;
+      if (exchange == null
+          || !exchange.query().getRequestId().equals(result.getRequestId())
+          || !isCurrent()) {
+        return;
+      }
+      if (!exchange
+          .query()
+          .getOperationsList()
+          .equals(
+              result.getReceiptsList().stream().map(EnvOperationReceipt::getOperation).toList())) {
+        throw new ControlProtocolException("env operation receipt keys do not match request");
+      }
+      receiptExchange = null;
+    }
+    deferred.add(() -> exchange.result().complete(result));
+  }
+
   private void requireReady() {
     synchronized (stateLock) {
       if (!ready || cleaned) {
@@ -984,6 +1055,7 @@ final class DaemonConnectionSession implements DaemonSession {
   @Override
   public void closed() {
     boolean flush;
+    ReceiptExchange pendingReceipt;
     synchronized (stateLock) {
       if (cleaned) {
         return;
@@ -991,6 +1063,11 @@ final class DaemonConnectionSession implements DaemonSession {
       cleaned = true;
       ready = false;
       flush = closeAfterFlush;
+      pendingReceipt = receiptExchange;
+      receiptExchange = null;
+    }
+    if (pendingReceipt != null) {
+      pendingReceipt.result().cancel(false);
     }
     onClosed.accept(this);
     Throwable leaseFailure = null;
