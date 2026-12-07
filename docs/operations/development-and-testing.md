@@ -134,7 +134,9 @@ Studio → Daemon → code-server 的真实链路入口是
 
 验证受管视图到期后的本机草稿恢复时，按上述真实链路命令追加 `-Dkk-studio.it.ide.lease-expiry=true`，并用 `-Dtest=IdeProductionChainAcceptanceTest#preservesDirtyTextForLocalRecoveryWhenLeaseReclaimsView` 定向运行。该用例使用 Daemon 的真实 10 分钟租约：保留有未保存文本的 Chromium 工作台，撤回使用证明，检查到期回收留下完整的本机草稿、宿主原文件不变，且旧入口与原视图的重新绑定请求均被拒绝。
 
-测量 Studio 界面的冷开、第二个新窗和原窗恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。驱动在真实工作区点击开窗与右分栏新窗后，通过工作区菜单（`SpaceMenu`）在同一 Document 与同一 `/ws/client` Mux 连接内切换到另一工作区，再从 `IDE Windows` 对话框点击恢复原窗（保持同一 `viewId`、`browserSessionId` 与单调递增的 usage revision，不触发整页重载，也不发视图预读 `GET`），核对每次绑定的一次阻塞 ACK、一次 PUT 与原生 T4；`studio-ui-timing-*.json` 记录各阶段毫秒数、epoch、连接/文档/读取计数和进程是否复用所需的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
+测量 Studio 界面的冷开、第二个新窗和原空间窗格恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。
+
+驱动通过真实界面打开两个 IDE 窗口，再用工作区菜单切到共享同一 Environment 的另一 ChatSpace：`IDE Windows` 中的原视图不提供 `Resume`。导航回原 ChatSpace 后，两块已保存窗格自动恢复原视图，浏览器会话不变，各自生成新 epoch；此时清单把原视图标为当前标签页，选择 `Resume` 并指向原窗格只聚焦已恢复的窗口。整个往返保留同一 Document 和同一 `/ws/client` Mux 连接，usage revision 单调递增，只有两次 CREATE 和两次 RESUME 的 PUT，不发视图预读 `GET` 或关闭请求。每次绑定验证一次意图及其阻塞 ACK、一次 PUT 与原生 T4。`studio-ui-timing-*.json` 记录四次绑定的阶段毫秒数、epoch、连接/文档/读取计数和用于确认进程复用的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
 
 ### CI 验证与镜像发布
 
