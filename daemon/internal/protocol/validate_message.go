@@ -119,7 +119,25 @@ func validateExecutionIdentity(v *ExecutionIdentity, path string) error {
 	if !canonicalUUID.MatchString(v.ExecutionId) || !canonicalUUID.MatchString(v.TurnId) {
 		return invalid(path + " requires canonical executionId and turnId UUIDs")
 	}
+	if !absolutePath(v.GetCwd()) || strings.IndexByte(v.GetCwd(), 0) >= 0 {
+		return invalid(path + ".cwd must be an absolute path without NUL")
+	}
 	return nil
+}
+
+// absolutePath recognizes Unix, drive-rooted Windows, and UNC paths independent of this host OS.
+func absolutePath(value string) bool {
+	if strings.HasPrefix(value, "/") {
+		return true
+	}
+	if len(value) >= 3 && ((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= 'a' && value[0] <= 'z')) && value[1] == ':' && (value[2] == '/' || value[2] == '\\') {
+		return true
+	}
+	if strings.HasPrefix(value, `\\`) {
+		parts := strings.Split(strings.TrimLeft(value, `\`), `\`)
+		return len(parts) >= 2 && parts[0] != "" && parts[1] != ""
+	}
+	return false
 }
 
 func validateExecutionCall(v *ExecutionCall) error {

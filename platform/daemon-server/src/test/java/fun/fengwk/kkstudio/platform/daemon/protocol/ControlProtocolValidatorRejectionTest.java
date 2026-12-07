@@ -178,6 +178,25 @@ class ControlProtocolValidatorRejectionTest {
   }
 
   @Test
+  void rejectsExecutionIdentityWithRelativeCwd() {
+    Envelope invoke = ControlProtocolFixtures.invokeEnvelope();
+    Invoke scoped =
+        invoke.getInvoke().toBuilder()
+            .setCapabilityId("process.exec")
+            .clearExpectedFile()
+            .setExecution(
+                ExecutionIdentity.newBuilder()
+                    .setExecutionId(ControlProtocolFixtures.EXECUTION_ID)
+                    .setTurnId(ControlProtocolFixtures.TURN_ID)
+                    .setCwd("relative/project"))
+            .build();
+
+    assertRejected(
+        "invoke.execution.cwd must be an absolute path",
+        invoke.toBuilder().setInvoke(scoped).build());
+  }
+
+  @Test
   void rejectsOversizedSteerInputAndUnknownLocalTurnResultEnum() {
     // The execution id is valid so the oversized input exercises the intended bounded field.
     assertRejected(
@@ -237,7 +256,8 @@ class ControlProtocolValidatorRejectionTest {
             .setExecution(
                 ExecutionIdentity.newBuilder()
                     .setExecutionId(ControlProtocolFixtures.EXECUTION_ID)
-                    .setTurnId(ControlProtocolFixtures.TURN_ID))
+                    .setTurnId(ControlProtocolFixtures.TURN_ID)
+                    .setCwd(ControlProtocolFixtures.CWD))
             .build();
     assertRejected(
         "invoke.execution is only valid for process.exec",

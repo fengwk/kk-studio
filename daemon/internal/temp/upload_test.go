@@ -2,7 +2,6 @@ package temp
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -147,58 +146,6 @@ func TestRemovedUploadTombstoneExpiresAtBoundedWindow(t *testing.T) {
 	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// A pre-timestamp deletion record still denies access even if its old path has been recreated.
-func TestLoadLegacyRemovedUploadUsesTimestampState(t *testing.T) {
-	m, dataDir, cwd := newTestManager(t)
-	m.now = time.Now
-	content := []byte("attachment bytes")
-	u := Upload{Key: digestHex([]byte("legacy tombstone operation")), SHA256: digestHex(content), MediaType: "text/plain", Size: int64(len(content))}
-	w, _, err := m.ReserveUpload(cwd, "file.txt", u)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write(content); err != nil {
-		t.Fatal(err)
-	}
-	r, err := w.Publish(u.Size, sha256.Sum256(content))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	manifestPath := m.recordPath(r.EntryID)
-	data, err := os.ReadFile(manifestPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var record map[string]json.RawMessage
-	if err := json.Unmarshal(data, &record); err != nil {
-		t.Fatal(err)
-	}
-	delete(record, "RemovedAt")
-	record["Removed"] = json.RawMessage("true")
-	data, err = json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(manifestPath, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	restarted, err := Open(dataDir, testEnvironment)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if file, _, release, err := restarted.OpenRead(r.EntryID); !errors.Is(err, ErrRemoved) {
-		if file != nil {
-			file.Close()
-			release()
-		}
-		t.Fatalf("read of removed upload = %v, want ErrRemoved", err)
-	}
-	if _, _, err := restarted.ReserveUpload(cwd, "file.txt", u); !errors.Is(err, ErrRemoved) {
-		t.Fatalf("replay of removed upload = %v, want ErrRemoved", err)
 	}
 }
 

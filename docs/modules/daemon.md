@@ -20,10 +20,10 @@ Studio 是代理、Bash 与 LSP 配置的唯一来源；这些设置不是 Daemo
 
 执行期命令包括 `space inspect`、`session history|export`、`env list|cp|exec`、`mcp list|call` 和
 `plugin list|call`。常规执行期命令通过 `POST /v1/call` 向 `KK_IPC_ADDR` 指定的本机回环地址发送 `{operation, args}`，
-以 `KK_EXECUTION_HANDLE` 作为 bearer。Daemon 在本机校验句柄和允许的操作；`mcp` 在本机执行，`plugin` 等转发操作经当前 READY `control` 流发送执行 ID、回合 ID、操作和参数，不转发 bearer。每次请求单独关联结果，断线不重放。`env list` 输出 `{"environments":[...]}`，条目包含 ID、名称、所有者 ID 和在线状态；未注册的操作返回暂不可用。失败时 CLI 输出简短诊断并以非零码退出。
+以 `KK_EXECUTION_HANDLE` 作为 bearer。Daemon 在本机校验句柄和允许的操作；`mcp` 在本机执行，`plugin` 等转发操作经当前 READY `control` 流发送执行 ID、回合 ID、冻结的会话 cwd、操作和参数，不转发 bearer。每次请求单独关联结果，断线不重放。`env list` 输出 `{"environments":[...]}`，条目包含 ID、名称、所有者 ID 和在线状态；未注册的操作返回暂不可用。失败时 CLI 输出简短诊断并以非零码退出。
 
 Builtin `shell` 的 `process.exec` 调用携带 Studio 提供的执行身份时，[`executionipc`](../../daemon/internal/executionipc/)
-在内存中签发绑定该调用的随机 256 位句柄。Daemon 把回环地址和句柄注入子进程，在 Bash 登录初始化后将 `kk-cli` 所在目录置于 `PATH` 首位。
+在内存中签发绑定该调用的随机 256 位句柄。Builtin 从执行身份取冻结的会话 cwd，Local 从冻结的回合计划取 cwd；Daemon 校验它是本机绝对路径并随句柄固定，不使用 shell 或原生进程的当前目录推断。Daemon 把回环地址和句柄注入子进程，在 Bash 登录初始化后将 `kk-cli` 所在目录置于 `PATH` 首位。
 调用返回、取消或超时即失效，并取消在途的 IPC 等待；Studio 对每次转发操作独立复核执行状态和当前权限。
 IPC 不隔离同一操作系统账号下的进程，句柄不随 Daemon 重启恢复。
 
@@ -36,7 +36,7 @@ Daemon 用官方 MCP Go SDK 按配置代次复用连接，不经过 Studio 调�
 - `kk-cli mcp list [<server>]` 和 `kk-cli plugin list [<plugin>]` 输出 TypeScript 风格签名与说明；超过两个可选参数时折叠，`--all-parameters` 展开。
 - `kk-cli mcp call <server>.<tool>` 和 `kk-cli plugin call <plugin>.<tool>` 接受 `key=value`、`--key value`，或单独使用 `--args '<json-object>'` / `--args -`。按 Schema 处理命令行标量，字符串参数保留原文；显式 JSON 保留其类型。字符串与枚举参数的 `@path` 读取本地 UTF-8 文本作为参数值；其他声明为文件的参数通过 Studio 授权的签名 PUT 流式上传文件原件，不把文件内容放入命令行参数。
 - 文件参数上传完成并校验 S1 完整状态、大小与 SHA-256 后，调用参数使用操作范围内的 `resource://files/<id>` 引用；数组文件参数使用单项列表。文件传输调用结果未知时，Studio 将输入上传与暂存产出一同保留 5 分钟，到期清理；Studio 节点丢失后由 Storage 的上传到期机制回收。状态查询只读取原操作在 Studio 节点上的短期回执，不重放调用。
-- 授权的 staged/session 资源在对应操作范围内保留；Daemon 通过签名 GET 获取资源并校验，再原子发布到受管 Temp。对象存储字节通过直接 HTTP 访问传输，并按已验证元数据校验；输出不包含签名 URL。成功时直接输出文本；内联图片、音频、二进制和超过 64 KiB 的文本写入卡片数据目录内的受管 Temp，输出绝对路径。失败信息是 `{target, tool, issue}` JSON。未能确认调用结果时，不自动重放。
+- 授权的 staged/session 资源在对应操作范围内保留；Daemon 通过签名 GET 获取资源并校验，再原子发布到受管 Temp。对象存储字节通过直接 HTTP 访问传输，并按已验证元数据校验；输出不包含签名 URL。短文本直接输出；内联图片、音频、二进制、超过 64 KiB 的文本和插件下载物写入冻结会话的 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/`，并输出文件的绝对路径。失败信息是 `{target, tool, issue}` JSON。未能确认调用结果时，不自动重放。
 
 ## 控制会话与运行时
 
@@ -109,7 +109,7 @@ Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/) 与 [`i
 
 命令与检索的较大输出写入宿主 [Temp](../../daemon/internal/temp/)，结果保留有界预览和 `details.textOutput.path`，可用 `read` 分页或 `grep` 检索。文件位于 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/`，命令使用其工作目录，检索使用搜索目录（单个文件则使用其所在目录）。首次创建 `.kk-studio/temp` 时独占创建内容为 `*` 的 `.gitignore`，不改已有文件；工作目录不可写时无法保存完整输出，结果仍提供预览。
 
-Temp 在 Environment 数据目录保存清单，使 Daemon 重启后能查询发布回执与继续清理。每张 Environment 跨工作目录合计 2 GiB，包含在途预留和 `.part` 中的字节。写入先预留，再校验实际大小和 SHA-256，以不覆盖的方式原子发布；回执记录条目 ID、相对路径、大小、摘要与发布和到期时刻。条目发布 72 小时后不再接受新读取租约。Daemon 启动时及每 30 分钟独立清理，不扫描工作目录；配额不足时，先清理过期条目，再按发布时间从早到晚回收。活跃写入、读取租约和执行持有不会被回收；没有可回收空间则拒绝写入。
+Temp 只在 Environment 卡片数据目录的 `temp-manifest-v2/` 保存清单；文件内容保存在各自工作区的受管条目目录。清单使 Daemon 重启后仍能查询发布回执并继续清理。每张 Environment 跨工作目录合计 2 GiB，包含在途预留和 `.part` 中的字节。写入先预留，再校验实际大小和 SHA-256，以不覆盖的方式原子发布；回执记录条目 ID、相对路径、大小、摘要与发布和到期时刻。条目发布 72 小时后不再接受新读取租约。Daemon 启动时及每 30 分钟独立清理，不扫描工作目录；配额不足时，先清理过期条目，再按发布时间从早到晚回收。活跃写入、读取租约和执行持有不会被回收；没有可回收空间则拒绝写入。
 
 受管上传在同一 Temp 清单中按授权方提供的操作键对账。操作键绑定上传者和放置，不是浏览器声明的文件 ID。失败关闭写入即释放预留；已确认发布后，重放只能取得同一条目的结果。清理文件后保留操作墓碑，以便延迟重试和回执对账；这 7 天内阻止旧操作再次发布，到期后由下一次清理移除墓碑。墓碑不占文件配额。读取端按受管条目 ID 从清单打开文件并持有租约，不接受调用者指定路径。
 

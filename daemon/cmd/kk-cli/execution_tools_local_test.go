@@ -1,0 +1,276 @@
+//go:build linux || darwin
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/hostmcp"
+	"github.com/fengwk/kk-studio/daemon/internal/localagent"
+	"github.com/fengwk/kk-studio/daemon/internal/native"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
+	"github.com/fengwk/kk-studio/daemon/internal/transport"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Exercises the production attachment path through a Local turn. The bridge is a shell fixture,
+// but the supervisor, Local host/service, CLI process, execution IPC, runtime authority and MCP
+// server are real; no model runtime or native agent is launched.
+func TestLocalExecutionToolsMaterializeUnderFrozenTurnCWD(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+
+	cli := buildCLIForTest(t)
+	cliDir := filepath.Dir(cli)
+
+	cardDir := t.TempDir()
+	frozenCWD := t.TempDir()
+	differentCWD := t.TempDir()
+	outputFile := filepath.Join(t.TempDir(), "cli-output")
+	calledFile := filepath.Join(t.TempDir(), "called")
+	releaseFile := filepath.Join(t.TempDir(), "release")
+	bridge := filepath.Join(t.TempDir(), "bridge.sh")
+	bridgeScript := fmt.Sprintf(`#!/bin/bash
+set -eu
+IFS= read -r command
+stream_epoch=$(printf '%%s' "$command" | sed -n 's/.*"streamEpoch":"\([^"]*\)".*/\1/p')
+if [ -z "$stream_epoch" ]; then exit 31; fi
+printf '{"type":"session","streamEpoch":"%%s","seq":1,"nativeSessionId":"shell-fixture"}\n' "$stream_epoch"
+cd %q
+%q mcp call workspace.large > %q
+touch %q
+while [ ! -f %q ]; do sleep 0.02; done
+printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
+`, differentCWD, cli, outputFile, calledFile, releaseFile)
+	if err := os.WriteFile(bridge, []byte(bridgeScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	largeText := strings.Repeat("workspace-result-", (tempLongTextLimit/len("workspace-result-"))+2)
+	mcpStarted, releaseMCP := make(chan struct{}), make(chan struct{})
+	var releaseMCPOnce sync.Once
+	unblockMCP := func() { releaseMCPOnce.Do(func() { close(releaseMCP) }) }
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "local-cwd-regression", Version: "1"}, nil)
+	mcpServer.AddTool(&mcp.Tool{Name: "large", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		close(mcpStarted)
+		select {
+		case <-releaseMCP:
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: largeText}}}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	server := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil))
+	defer server.Close()
+	defer unblockMCP()
+
+	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
+	storage, err := temp.Open(cardDir, environmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := new(executionipc.Registry)
+	forwarder := new(executionForwarder)
+	ipc, err := executionipc.Listen(registry, forwarder.call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ipc.Close()
+
+	supervisor, err := native.NewSupervisor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := localagent.New(supervisor, "/bin/bash", bridge, cliDir)
+	if err != nil {
+		_ = supervisor.Close(context.Background())
+		t.Fatal(err)
+	}
+	localTurns, err := localagent.NewService(ctx, host, filepath.Join(t.TempDir(), "journal"), ipc.Addr(), registry, func() int { return 2 })
+	if err != nil {
+		_ = supervisor.Close(context.Background())
+		t.Fatal(err)
+	}
+	defer func() {
+		localTurns.StopAdmission()
+		if err := supervisor.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+		localTurns.Wait()
+	}()
+
+	control := newLocalCwdRuntimeConnection()
+	control.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: localCwdString(environmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
+	control.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: localCwdString(environmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: localCwdInt64(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}}
+	hostInfo, err := daemonruntime.DetectHostInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtimeCore, err := daemonruntime.NewRuntime(daemonruntime.RuntimeOptions{
+		EnvironmentID: environmentID, DaemonVersion: config.DaemonVersion, HostInfo: hostInfo,
+		Connections: connectionFactory(func(context.Context, daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
+			return control, nil
+		}), Processes: supervisor,
+		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
+			return config.DaemonConfig{EnvironmentID: environmentID, DataDir: cardDir}, nil
+		},
+		ExecutionRegistry: registry, ExecutionIPCAddress: ipc.Addr(), CLIExecutable: cli,
+		ReportError: func(err error) { t.Errorf("runtime: %v", err) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mcpServers := hostmcp.New(ctx)
+	defer mcpServers.Close()
+	mcpServers.Publish([]*protocol.McpServer{{Id: "workspace", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
+	// Production's shared helper uses this exact attachment path and wraps it with daemon copy/exec.
+	production := productionRuntime{executionForwarder: forwarder}
+	production.attachExecutionTools(runtimeCore, localCwdNetworks(t), mcpServers, storage, environmentID)
+	runtimeDone := make(chan error, 1)
+	go func() { runtimeDone <- runtimeCore.Run(ctx) }()
+	waitForLocalCwd(t, ctx, func() bool { return runtimeCore.AuthorityStatus().Ready })
+
+	executionID := "523e4567-e89b-42d3-a456-426614174000"
+	instanceID := "623e4567-e89b-42d3-a456-426614174000"
+	generation := "723e4567-e89b-42d3-a456-426614174000"
+	turnID := "823e4567-e89b-42d3-a456-426614174000"
+	authorization := &protocol.LocalLaunchAuthorization{ExecutionId: executionID, DaemonInstanceId: instanceID, RouteGeneration: generation, IssuedAtMillis: time.Now().UnixMilli()}
+	start := &protocol.LocalTurnControl{TurnId: turnID, RequestId: "start-local-cwd", Action: &protocol.LocalTurnControl_Start{Start: &protocol.LocalTurnStart{
+		Plan: &protocol.LocalTurnPlan{Runtime: "claude", Cwd: frozenCWD, Input: "execute the local fixture", AllowedOperations: []string{string(executionipc.MCPCall)}}, Authorization: authorization,
+	}}}
+	started := localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, start, true)
+	if started.ErrorCode != "" || started.State != protocol.LocalTurnState_LOCAL_TURN_ACCEPTED {
+		t.Fatalf("Local START rejected: %+v", started)
+	}
+	select {
+	case <-mcpStarted:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-time.After(15 * time.Second):
+		t.Fatal("MCP call did not reach the local server")
+	}
+	active := localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, &protocol.LocalTurnControl{
+		TurnId: turnID, RequestId: "attach-during-mcp-call",
+		Action: &protocol.LocalTurnControl_Attach{Attach: &protocol.LocalTurnAttach{Authorization: authorization}},
+	}, false)
+	if active.ErrorCode != "" || active.State != protocol.LocalTurnState_LOCAL_TURN_RUNNING {
+		t.Fatalf("turn was not active while MCP call was in flight: %+v", active)
+	}
+	unblockMCP()
+	waitForLocalCwd(t, ctx, func() bool {
+		_, err := os.Stat(calledFile)
+		return err == nil
+	})
+	stdout, err := os.ReadFile(outputFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultPath := strings.TrimSpace(string(stdout))
+	root := filepath.Join(frozenCWD, ".kk-studio", "temp", environmentID)
+	if relative, err := filepath.Rel(root, resultPath); !filepath.IsAbs(resultPath) || err != nil || !filepath.IsLocal(relative) || len(strings.Split(relative, string(os.PathSeparator))) != 2 {
+		t.Fatalf("materialized MCP result path = %q, want absolute path in entry under %q", resultPath, root)
+	}
+	resultBytes, err := os.ReadFile(resultPath)
+	if err != nil || string(resultBytes) != largeText {
+		t.Fatalf("materialized MCP result bytes differ: got %d bytes, read err %v", len(resultBytes), err)
+	}
+	if _, err := os.Stat(filepath.Join(cardDir, ".kk-studio")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("execution results must not materialize in the card directory: %v", err)
+	}
+
+	if err := os.WriteFile(releaseFile, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	waitForLocalCwd(t, ctx, func() bool {
+		return localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, &protocol.LocalTurnControl{
+			TurnId: turnID, RequestId: "attach-after-completion",
+			Action: &protocol.LocalTurnControl_Attach{Attach: &protocol.LocalTurnAttach{Authorization: authorization}},
+		}, false).State == protocol.LocalTurnState_LOCAL_TURN_EXITED
+	})
+	cancel()
+	if err := <-runtimeDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("runtime shutdown: %v", err)
+	}
+}
+
+func localCwdString(value string) *string { return &value }
+func localCwdInt64(value int64) *int64    { return &value }
+
+func localCwdNetworks(t *testing.T) *networkRuntimeStore {
+	t.Helper()
+	policy, err := transport.NewProxyPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
+	t.Cleanup(func() {
+		if err := store.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return store
+}
+
+func waitForLocalCwd(t *testing.T, ctx context.Context, predicate func() bool) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if predicate() {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+type localCwdRuntimeConnection struct {
+	in     chan *protocol.Envelope
+	closed chan struct{}
+}
+
+func newLocalCwdRuntimeConnection() *localCwdRuntimeConnection {
+	return &localCwdRuntimeConnection{in: make(chan *protocol.Envelope, 8), closed: make(chan struct{})}
+}
+
+func (c *localCwdRuntimeConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
+	select {
+	case message := <-c.in:
+		return message, nil
+	case <-c.closed:
+		return nil, net.ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (c *localCwdRuntimeConnection) Send(context.Context, *protocol.Envelope) error { return nil }
+func (c *localCwdRuntimeConnection) Close() error {
+	select {
+	case <-c.closed:
+	default:
+		close(c.closed)
+	}
+	return nil
+}
+
+var _ daemonruntime.Connection = (*localCwdRuntimeConnection)(nil)

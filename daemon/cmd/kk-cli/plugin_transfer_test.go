@@ -41,10 +41,6 @@ func TestPluginCallUploadsNonStringFileAndOmitsLocalPath(t *testing.T) {
 	}
 	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
 	defer networks.close()
-	storage, err := temp.Open(t.TempDir(), "00000000-0000-4000-8000-000000000001")
-	if err != nil {
-		t.Fatal(err)
-	}
 	identity := executionipc.Identity{ExecutionID: "00000000-0000-4000-8000-000000000002", TurnID: "00000000-0000-4000-8000-000000000003"}
 	var phases []protocol.PluginTransferPhase
 	var operationIDs []string
@@ -91,7 +87,7 @@ func TestPluginCallUploadsNonStringFileAndOmitsLocalPath(t *testing.T) {
 		}
 	}
 	request := executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"team.server.send", "file=@" + filePath, "count=3"}, Files: map[string]string{"file": filePath}}
-	result, err := pluginCallWithTransfers(context.Background(), identity, request, forward, transfer, networks, storage, t.TempDir())
+	result, err := pluginCallWithTransfers(context.Background(), identity, request, forward, transfer, networks)
 	if err != nil || string(result) != `{"error":false,"contents":[]}` {
 		t.Fatalf("plugin call result = %s, %v", result, err)
 	}
@@ -128,7 +124,7 @@ func TestPluginCallStringFileReadsTextWithoutLeakingPath(t *testing.T) {
 	}
 	result, err := pluginCallWithTransfers(context.Background(), executionipc.Identity{}, executionipc.Request{
 		Operation: executionipc.PluginCall, Args: []string{"server.echo", "text=@" + filePath}, Files: map[string]string{"text": filePath},
-	}, forward, transfer, nil, nil, "")
+	}, forward, transfer, nil)
 	if err != nil || !called || string(result) != `{"error":false,"contents":[]}` {
 		t.Fatalf("string plugin call = %s, called %v, err %v", result, called, err)
 	}
@@ -238,13 +234,12 @@ func TestPluginCallChecksStatusOnceAfterIndeterminateInvoke(t *testing.T) {
 	policy, _ := transport.NewProxyPolicy("")
 	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
 	defer networks.close()
-	storage, _ := temp.Open(t.TempDir(), "00000000-0000-4000-8000-000000000004")
 	forward := func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
 		return json.RawMessage(`{"tools":[{"target":"server","name":"send","inputSchema":{"type":"object","properties":{"file":{"type":"object"}}}}]}`), nil
 	}
 	result, err := pluginCallWithTransfers(context.Background(), executionipc.Identity{}, executionipc.Request{
 		Operation: executionipc.PluginCall, Args: []string{"server.send", "file=@" + filePath}, Files: map[string]string{"file": filePath},
-	}, forward, transfer, networks, storage, t.TempDir())
+	}, forward, transfer, networks)
 	if err != nil || string(result) != `{"issue":"tool result is unknown; call was not retried"}` {
 		t.Fatalf("status result = %s, %v", result, err)
 	}

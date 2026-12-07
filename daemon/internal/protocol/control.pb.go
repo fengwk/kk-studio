@@ -4317,6 +4317,7 @@ type ExecutionIdentity struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ExecutionId   string                 `protobuf:"bytes,1,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
 	TurnId        string                 `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Cwd           string                 `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4361,6 +4362,13 @@ func (x *ExecutionIdentity) GetExecutionId() string {
 func (x *ExecutionIdentity) GetTurnId() string {
 	if x != nil {
 		return x.TurnId
+	}
+	return ""
+}
+
+func (x *ExecutionIdentity) GetCwd() string {
+	if x != nil {
+		return x.Cwd
 	}
 	return ""
 }
@@ -7393,10 +7401,11 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x0f_timeout_millisB\x10\n" +
 	"\x0e_expected_fileB\x13\n" +
 	"\x11_max_output_bytesB\x13\n" +
-	"\x11_image_input_tier\"O\n" +
+	"\x11_image_input_tier\"a\n" +
 	"\x11ExecutionIdentity\x12!\n" +
 	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x17\n" +
-	"\aturn_id\x18\x02 \x01(\tR\x06turnId\"\xe7\x01\n" +
+	"\aturn_id\x18\x02 \x01(\tR\x06turnId\x12\x10\n" +
+	"\x03cwd\x18\x03 \x01(\tR\x03cwd\"\xe7\x01\n" +
 	"\rExecutionCall\x12M\n" +
 	"\texecution\x18\x01 \x01(\v2/.kkstudio.environment.control.ExecutionIdentityR\texecution\x12\x1c\n" +
 	"\toperation\x18\x02 \x01(\tR\toperation\x12\x12\n" +

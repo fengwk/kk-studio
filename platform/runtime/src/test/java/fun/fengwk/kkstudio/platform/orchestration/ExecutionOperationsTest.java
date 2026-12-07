@@ -94,6 +94,14 @@ class ExecutionOperationsTest {
             EnvironmentId.parse(ENVIRONMENT.toString()),
             call(UUID.randomUUID(), ENVIRONMENT.toString(), "env.list"));
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongTurn.getErrorCode());
+
+    ExecutionCall wrongCwd =
+        request.toBuilder()
+            .setExecution(request.getExecution().toBuilder().setCwd("/another/project"))
+            .build();
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), wrongCwd).getErrorCode());
   }
 
   @Test
@@ -252,7 +260,8 @@ class ExecutionOperationsTest {
         .setExecution(
             ExecutionIdentity.newBuilder()
                 .setExecutionId(EXECUTION.toString())
-                .setTurnId(turn.toString()))
+                .setTurnId(turn.toString())
+                .setCwd(CWD))
         .setOperation(operation)
         .addAllArgs(List.of(args))
         .build();

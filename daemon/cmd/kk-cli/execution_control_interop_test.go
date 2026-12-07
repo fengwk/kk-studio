@@ -4,8 +4,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +24,7 @@ import (
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"github.com/fengwk/kk-studio/daemon/internal/transport"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Java owns one authenticated-session fixture; this peer uses the real runtime, IPC and shell.
@@ -86,9 +93,22 @@ func TestExecutionControlPeer(t *testing.T) {
 	}
 	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
 	defer networks.close()
-	forwarder.attach(executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, storage, data))
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "interop-cwd", Version: "1"}, nil)
+	mcpServer.AddTool(&mcp.Tool{Name: "outputs", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{
+			&mcp.TextContent{Text: strings.Repeat("mcp payload\n", 6000)},
+			&mcp.ImageContent{Data: []byte{0, 1, 127, 255}, MIMEType: "image/png"},
+		}}, nil
+	})
+	mcpHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil))
+	defer mcpHTTP.Close()
+	mcpServers.Publish([]*protocol.McpServer{{Id: "local", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: mcpHTTP.URL}}}})
+	productionRuntime{executionForwarder: forwarder}.attachExecutionTools(core, networks, mcpServers, storage, environment)
 	if err := core.Run(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(data, ".kk-studio")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("execution results must not materialize in the card directory: %v", err)
 	}
 }
 

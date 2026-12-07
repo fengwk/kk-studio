@@ -11,6 +11,35 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
+// The INVOKE boundary carries the Studio-authorized cwd into the capability call.
+func TestAdmitInvokeCarriesExecutionCWD(t *testing.T) {
+	r, err := NewRuntime(RuntimeOptions{
+		EnvironmentID: "env",
+		Connections:   fixedConnectionFactory{connection: newTestConnection()},
+		Capabilities: map[string]CapabilityExecutor{"process.exec": func(context.Context, CapabilityCall, CapabilityContext) (CapabilityResult, error) {
+			return CapabilityResult{}, nil
+		}},
+		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
+			return config.DaemonConfig{}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope := &protocol.Envelope{Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{
+		CapabilityId: stringPtr("process.exec"), ArgumentsJson: stringPtr(`{"command":"true"}`),
+		TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720),
+		Execution: &protocol.ExecutionIdentity{ExecutionId: "execution", TurnId: "turn", Cwd: "/session/project"},
+	}}}
+	call, _, admitted, err := r.admitInvoke(testInvocationID, envelope)
+	if !admitted || err != nil {
+		t.Fatalf("process invoke was not admitted: %v", err)
+	}
+	if call.Execution.CWD != "/session/project" {
+		t.Fatalf("capability execution cwd = %q", call.Execution.CWD)
+	}
+}
+
 // Correlates an execution result with its fresh call ID and preserves execution identity.
 func TestForwardExecutionCorrelatesStudioResult(t *testing.T) {
 	connection := newTestConnection()
@@ -31,7 +60,7 @@ func TestForwardExecutionCorrelatesStudioResult(t *testing.T) {
 	resultCh := make(chan json.RawMessage, 1)
 	errorCh := make(chan error, 1)
 	go func() {
-		result, callErr := r.ForwardExecution(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, executionipc.Request{Operation: executionipc.EnvList})
+		result, callErr := r.ForwardExecution(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: "/session/cwd"}, executionipc.Request{Operation: executionipc.EnvList})
 		resultCh <- result
 		errorCh <- callErr
 	}()
@@ -50,7 +79,7 @@ func TestForwardExecutionCorrelatesStudioResult(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if sent.MessageType != protocol.MessageType_EXECUTION_CALL || sent.GetExecutionCall().GetExecution().GetExecutionId() != "execution" || sent.GetExecutionCall().GetExecution().GetTurnId() != "turn" {
+	if sent.MessageType != protocol.MessageType_EXECUTION_CALL || sent.GetExecutionCall().GetExecution().GetExecutionId() != "execution" || sent.GetExecutionCall().GetExecution().GetTurnId() != "turn" || sent.GetExecutionCall().GetExecution().GetCwd() != "/session/cwd" {
 		t.Fatalf("execution call = %v", sent)
 	}
 	if err := r.handleExecutionResult(active, &protocol.Envelope{
@@ -92,7 +121,7 @@ func TestForwardExecutionStopsOnDisconnect(t *testing.T) {
 	r.mu.Unlock()
 	done := make(chan error, 1)
 	go func() {
-		_, callErr := r.ForwardExecution(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, executionipc.Request{Operation: executionipc.EnvList})
+		_, callErr := r.ForwardExecution(context.Background(), executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: "/session/cwd"}, executionipc.Request{Operation: executionipc.EnvList})
 		done <- callErr
 	}()
 	deadline := time.After(time.Second)

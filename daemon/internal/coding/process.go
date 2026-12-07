@@ -61,7 +61,7 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 			return errorResult(call.InvocationID, failServiceUnavailable("execution CLI forwarding is unavailable")), nil
 		}
 		handle, revoke, issueErr := executionipc.IssueForCall(ctx, capability.ExecutionRegistry,
-			executionipc.Identity{ExecutionID: capability.Execution.ExecutionID, TurnID: capability.Execution.TurnID},
+			executionipc.Identity{ExecutionID: capability.Execution.ExecutionID, TurnID: capability.Execution.TurnID, CWD: capability.Execution.CWD},
 			executionipc.SpaceInspect, executionipc.SessionHistory, executionipc.SessionExport,
 			executionipc.EnvList, executionipc.EnvCopy, executionipc.EnvExec,
 			executionipc.MCPList, executionipc.MCPCall, executionipc.PluginList, executionipc.PluginCall)

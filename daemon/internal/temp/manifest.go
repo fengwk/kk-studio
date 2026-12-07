@@ -43,13 +43,7 @@ func (m *Manager) load() error {
 			return err
 		}
 		e := new(entry)
-		// Normalize pre-timestamp deletion records on load without trusting the
-		// workspace path, where a removed file could have been recreated.
-		wire := struct {
-			*entry
-			Removed bool
-		}{entry: e}
-		if err := json.Unmarshal(data, &wire); err != nil {
+		if err := json.Unmarshal(data, e); err != nil {
 			return fmt.Errorf("temp: decode manifest record %s: %w", id, err)
 		}
 		if e.ID != id || !filepath.IsAbs(e.CWD) || filepath.Clean(e.CWD) != e.CWD || !validName(e.Name) || !m.validReceipt(e) {
@@ -62,15 +56,9 @@ func (m *Manager) load() error {
 			}
 			m.uploads[e.Upload.Key] = e
 		}
-		if wire.Removed || !e.RemovedAt.IsZero() {
+		if !e.RemovedAt.IsZero() {
 			if !e.Published || e.Upload == nil {
 				return fmt.Errorf("temp: invalid removed manifest record %s", id)
-			}
-			if e.RemovedAt.IsZero() {
-				e.RemovedAt = m.now()
-				if err := m.save(e); err != nil {
-					return err
-				}
 			}
 			m.entries[id] = e
 			continue

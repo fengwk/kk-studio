@@ -44,7 +44,7 @@ type pluginFile struct {
 }
 
 func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity, request executionipc.Request,
-	forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, storage *temp.Manager, tempDir string) (json.RawMessage, error) {
+	forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore) (json.RawMessage, error) {
 	if len(request.Args) == 0 {
 		return nil, executionipc.ErrInvalidArguments
 	}
@@ -73,7 +73,7 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 	if len(files) == 0 {
 		return forward(ctx, identity, executionipc.Request{Operation: executionipc.PluginCall, Args: invokeArgs})
 	}
-	if transfer == nil || networks == nil || storage == nil {
+	if transfer == nil || networks == nil {
 		return nil, executionipc.ErrUnavailable
 	}
 	opened, err := openPluginFiles(files)

@@ -46,7 +46,8 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	manager.SetAuthority(func() hostmcp.AuthorityStatus { return hostmcp.AuthorityStatus{Ready: true, Epoch: 1} })
 	manager.Publish([]*protocol.McpServer{{Id: "local", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	workspace := t.TempDir()
-	storage, err := temp.Open(t.TempDir(), uuid.New())
+	cardDir := t.TempDir()
+	storage, err := temp.Open(cardDir, uuid.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,10 +55,10 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
 		forwarded.Add(1)
 		return json.RawMessage(`{"forwarded":true}`), nil
-	}, nil, nil, manager, storage, workspace)
+	}, nil, nil, manager, storage)
 
 	registry := &executionipc.Registry{}
-	identity := executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}
+	identity := executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: workspace}
 	handle, err := registry.Issue(identity, executionipc.MCPCall)
 	if err != nil {
 		t.Fatal(err)
@@ -128,9 +129,9 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	bus := newExecutionAuthorityBus()
 	manager.SetAuthority(bus.Status)
-	handler := executionTools(nil, nil, nil, manager, nil, t.TempDir())
+	handler := executionTools(nil, nil, nil, manager, nil)
 	registry := &executionipc.Registry{}
-	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, executionipc.MCPCall)
+	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}, executionipc.MCPCall)
 	if err != nil {
 		t.Fatal(err)
 	}
