@@ -1,19 +1,23 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
-import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.modelInvocation;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessException;
 
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
+import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -32,6 +36,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** 真实 PostgreSQL 组冷却版本围栏、并发延长与跨 store 共享语义。 */
 class PostgresqlGroupCooldownTest {
@@ -168,9 +173,7 @@ class PostgresqlGroupCooldownTest {
         IllegalArgumentException.class,
         () ->
             store.transaction(
-                tx ->
-                    builtin(store, tx)
-                        .isModelGroupMemberCooling(groupIdentity(), 0L, foreignMember, "v1")));
+                tx -> cooldowns(tx).isCooling(groupIdentity(), 0L, foreignMember, "v1")));
   }
 
   /** 回滚事务不得留下组冷却，即使同一事务内已经能够读到它。 */
@@ -181,13 +184,12 @@ class PostgresqlGroupCooldownTest {
         () ->
             store.transaction(
                 tx -> {
-                  builtin(store, tx)
-                      .freezeModelGroupMember(
-                          groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1", now.plusSeconds(30));
+                  cooldowns(tx)
+                      .lock(groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1")
+                      .orElseThrow()
+                      .freeze(now.plusSeconds(30));
                   assertTrue(
-                      builtin(store, tx)
-                          .isModelGroupMemberCooling(
-                              groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1"));
+                      cooldowns(tx).isCooling(groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1"));
                   throw new IllegalStateException("rollback");
                 }));
     assertEquals(0, cooldownRows());
@@ -202,7 +204,7 @@ class PostgresqlGroupCooldownTest {
     store.transaction(
         tx -> {
           tx.threads().lock(turn.threadId()).orElseThrow();
-          builtin(store, tx)
+          builtin(tx)
               .insertModelInvocation(
                   modelInvocation(
                       modelId,
@@ -228,17 +230,15 @@ class PostgresqlGroupCooldownTest {
         () ->
             store.transaction(
                 tx -> {
+                  var guard =
+                      cooldowns(tx)
+                          .lock(groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1")
+                          .orElseThrow();
                   tx.threads().lock(turn.threadId()).orElseThrow();
-                  var model = builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
+                  var model = builtin(tx).lockModelInvocation(modelId).orElseThrow();
                   tx.work().lockClaimed(claim).orElseThrow();
-                  builtin(store, tx)
-                      .freezeModelGroupMember(
-                          groupIdentity(),
-                          0L,
-                          memberIdentity(MODEL_ID),
-                          "v1",
-                          tx.now().plusSeconds(30));
-                  builtin(store, tx).updateModelInvocation(model.markRunning(tx.now()));
+                  guard.freeze(tx.now().plusSeconds(30));
+                  builtin(tx).updateModelInvocation(model.markRunning(tx.now()));
                   tx.work().reschedule(claim, Duration.ofSeconds(5));
                   throw new IllegalStateException("rollback");
                 }));
@@ -246,8 +246,7 @@ class PostgresqlGroupCooldownTest {
     assertEquals(before, store.transaction(tx -> tx.work().find(target).orElseThrow()));
     assertEquals(
         ModelInvocationStatus.READY,
-        store.transaction(
-            tx -> builtin(store, tx).findModelInvocation(modelId).orElseThrow().status()));
+        store.transaction(tx -> builtin(tx).findModelInvocation(modelId).orElseThrow().status()));
   }
 
   /** 调用方误吞冷却 SQL 异常也不能提交该事务内的其他写入。 */
@@ -255,26 +254,33 @@ class PostgresqlGroupCooldownTest {
   void swallowedCooldownDatabaseFailurePoisonsTransaction() {
     var turn = seedTurnBaseline(store);
     var target = new WorkTarget(WorkTargetType.THREAD, turn.threadId());
-    assertThrows(
-        RuntimeException.class,
-        () ->
-            store.transaction(
-                tx -> {
-                  tx.threads().lock(turn.threadId()).orElseThrow();
-                  tx.work().request(target);
-                  try {
-                    builtin(store, tx)
-                        .freezeModelGroupMember(
-                            groupIdentity(),
-                            0L,
-                            memberIdentity(UUID.randomUUID()),
-                            "v1",
-                            tx.now().plusSeconds(30));
-                  } catch (IllegalArgumentException expected) {
-                    // 故意吞掉失败，事务核心仍必须拒绝提交。
-                  }
-                  return null;
-                }));
+    installCooldownFailureTrigger();
+    try {
+      var swallowed = new AtomicReference<DataAccessException>();
+      var rejected =
+          assertThrows(
+              DataAccessException.class,
+              () ->
+                  store.transaction(
+                      tx -> {
+                        var guard =
+                            cooldowns(tx)
+                                .lock(groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1")
+                                .orElseThrow();
+                        tx.threads().lock(turn.threadId()).orElseThrow();
+                        tx.work().request(target);
+                        try {
+                          guard.freeze(tx.now().plusSeconds(30));
+                        } catch (DataAccessException failure) {
+                          swallowed.set(failure);
+                        }
+                        return null;
+                      }));
+      assertSame(
+          swallowed.get(), rejected, "the transaction must rethrow the swallowed SQL failure");
+    } finally {
+      removeCooldownFailureTrigger();
+    }
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
     assertEquals(0, cooldownRows());
   }
@@ -282,19 +288,38 @@ class PostgresqlGroupCooldownTest {
   private void freeze(String member, Instant until) {
     store.transaction(
         tx -> {
-          builtin(store, tx)
-              .freezeModelGroupMember(
-                  groupIdentity(), 0L, memberIdentity(memberId(member)), "v1", until);
+          cooldowns(tx)
+              .lock(groupIdentity(), 0L, memberIdentity(memberId(member)), "v1")
+              .ifPresent(guard -> guard.freeze(until));
           return null;
         });
   }
 
   private boolean cooling(HarnessStore target, String member) {
     return target.transaction(
-        tx ->
-            builtin(target, tx)
-                .isModelGroupMemberCooling(
-                    groupIdentity(), 0L, memberIdentity(memberId(member)), "v1"));
+        tx -> cooldowns(tx).isCooling(groupIdentity(), 0L, memberIdentity(memberId(member)), "v1"));
+  }
+
+  private static BuiltinStore builtin(HarnessStore.Transaction tx) {
+    return tx.driverStorage(BuiltinExecution.DRIVER, BuiltinStore.class);
+  }
+
+  private static ModelGroupCooldowns cooldowns(HarnessStore.Transaction tx) {
+    return tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);
+  }
+
+  private static void installCooldownFailureTrigger() {
+    execute(
+        "create function fail_test_group_cooldown() returns trigger language plpgsql as $$"
+            + " begin raise exception 'injected cooldown failure'; end $$",
+        "create trigger fail_test_group_cooldown before insert or update on model_group_cooldown"
+            + " for each row execute function fail_test_group_cooldown()");
+  }
+
+  private static void removeCooldownFailureTrigger() {
+    execute(
+        "drop trigger fail_test_group_cooldown on model_group_cooldown",
+        "drop function fail_test_group_cooldown()");
   }
 
   private static String groupIdentity() {

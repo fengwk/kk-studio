@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -135,6 +137,10 @@ func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	initialAuthority := r.AuthorityStatus()
+	if initialAuthority.Ready || !initialAuthority.DisconnectedAt.IsZero() {
+		t.Fatalf("initial authority status = %+v, want never-READY", initialAuthority)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
@@ -159,6 +165,16 @@ func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
+	select {
+	case <-initialAuthority.Changed:
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("authority observer was not notified after READY")
+	}
+	if status := r.AuthorityStatus(); !status.Ready || !status.DisconnectedAt.IsZero() {
+		cancel()
+		t.Fatalf("authority status after READY = %+v", status)
+	}
 	for _, frame := range c.frames() {
 		if frame.MessageType == protocol.MessageType_READY {
 			ready := frame.GetReady()
@@ -171,6 +187,80 @@ func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	authority := r.AuthorityStatus()
+	if authority.Ready || authority.DisconnectedAt.IsZero() {
+		t.Fatalf("authority status after READY connection closed = %+v", authority)
+	}
+}
+
+// Increments the authority epoch only when a READY reconnect follows an expired grace period.
+func TestRuntimeAuthorityEpochAcrossReconnectGrace(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		delay     time.Duration
+		wantEpoch uint64
+	}{
+		{name: "within grace", delay: executionipc.AuthorityGracePeriod - time.Nanosecond, wantEpoch: 1},
+		{name: "after grace", delay: executionipc.AuthorityGracePeriod, wantEpoch: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first, second := newTestConnection(), newTestConnection()
+			queueHandshake(first)
+			factory := &sequenceConnectionFactory{connections: []Connection{first, second}}
+			r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 2 * time.Millisecond, EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			initialTime := time.Unix(500, 0)
+			var nowNanos atomic.Int64
+			nowNanos.Store(initialTime.UnixNano())
+			r.now = func() time.Time { return time.Unix(0, nowNanos.Load()) }
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- r.Run(ctx) }()
+			ready := waitAuthorityStatus(t, r, func(status AuthorityStatus) bool { return status.Ready })
+			if ready.Epoch != 1 {
+				cancel()
+				t.Fatalf("initial READY authority = %+v, want epoch 1", ready)
+			}
+			first.fail(errors.New("test disconnect"))
+			disconnected := waitAuthorityStatus(t, r, func(status AuthorityStatus) bool { return !status.Ready && !status.DisconnectedAt.IsZero() })
+			select {
+			case <-ready.Changed:
+			case <-time.After(time.Second):
+				cancel()
+				t.Fatal("authority observer was not notified on disconnect")
+			}
+			nowNanos.Store(initialTime.Add(tc.delay).UnixNano())
+			queueHandshake(second)
+			status := waitAuthorityStatus(t, r, func(status AuthorityStatus) bool { return status.Ready })
+			if status.Epoch != tc.wantEpoch || !disconnected.DisconnectedAt.Equal(initialTime) {
+				cancel()
+				t.Fatalf("reconnected authority = %+v, disconnect snapshot=%+v, want READY epoch %d", status, disconnected, tc.wantEpoch)
+			}
+			cancel()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func waitAuthorityStatus(t *testing.T, r *Runtime, predicate func(AuthorityStatus) bool) AuthorityStatus {
+	t.Helper()
+	deadline := time.After(time.Second)
+	for {
+		status := r.AuthorityStatus()
+		if predicate(status) {
+			return status
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("authority status did not reach expected state: %+v", status)
+		case <-status.Changed:
+		}
 	}
 }
 

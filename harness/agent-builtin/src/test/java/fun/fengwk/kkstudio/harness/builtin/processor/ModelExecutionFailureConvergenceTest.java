@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
@@ -88,16 +87,16 @@ class ModelExecutionFailureConvergenceTest {
     }
   }
 
-  /** 运行 store 资格在进入任何执行前校验：非 Builtin store 不得建立 execution。 */
+  /**
+   * Builtin execution uses its registered private storage without requiring a BuiltinStore marker.
+   */
   @Test
-  void constructorRejectsNonBuiltinStore() {
+  void constructorAcceptsHarnessStoreWithBuiltinDriverStorage() {
     Fixture fixture = fixture();
 
-    assertThrows(
-        IllegalArgumentException.class,
+    assertDoesNotThrow(
         () ->
-            fixture.execution(
-                nonBuiltinStore(), fixture.lifecycle, 1, "test-provider", ignored -> {}));
+            fixture.execution(fixture.store, fixture.lifecycle, 1, "test-provider", ignored -> {}));
   }
 
   /** close 已赢得启动窗口时 lifecycle.begin 抛出：markRunning 返回 false，不登记 RUNNING、不进入 body、不谎报未启动。 */
@@ -328,20 +327,6 @@ class ModelExecutionFailureConvergenceTest {
   private static ProviderResponse response(String text) {
     return new ProviderResponse(
         text, "", List.of(), GenerationStopReason.COMPLETE, USAGE, "req-1", null, "{}");
-  }
-
-  private static HarnessStore nonBuiltinStore() {
-    return new HarnessStore() {
-      @Override
-      public <T> T transaction(Function<HarnessStore.Transaction, T> callback) {
-        throw new UnsupportedOperationException("not a BuiltinStore");
-      }
-
-      @Override
-      public void afterCommit(Runnable action) {
-        throw new UnsupportedOperationException("not a BuiltinStore");
-      }
-    };
   }
 
   private static LocalExecutionLifecycle wrapping(

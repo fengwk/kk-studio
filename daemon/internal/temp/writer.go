@@ -110,7 +110,7 @@ func (w *Writer) Publish(size int64, digest [sha256.Size]byte) (Receipt, error) 
 		return Receipt{}, errors.New("temp: staged file was replaced")
 	}
 	now := m.now().UTC()
-	receipt := Receipt{EntryID: e.ID, RelativePath: m.relative(e.ID, e.Name), Size: size, SHA256: fmt.Sprintf("%x", digest), PublishedAt: now, ExpiresAt: now.Add(TTL)}
+	receipt := Receipt{EntryID: e.ID, RelativePath: m.relative(e.ID, e.Name), Size: size, SHA256: fmt.Sprintf("%x", digest), PublishedAt: now, ExpiresAt: now.Add(ttl)}
 	e.Receipt = &receipt
 	if err := m.save(e); err != nil {
 		e.Receipt = nil

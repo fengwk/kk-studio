@@ -12,7 +12,7 @@ import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
-import type { ChatSpaceAssetDTO, ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO, ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
@@ -194,13 +194,15 @@ function placeCaretAtStart(editor: HTMLElement) {
 describe('ThreadPaneRenderer', () => {
   // Both lists can contain the same name. Only the placed ID's status in this space is authoritative.
   it.each([
-    { scenario: 'a shared environment online', ownerId: 'other-user', online: true, sameName: false },
-    { scenario: 'a shared environment offline with an online same-name personal environment', ownerId: 'other-user', online: false, sameName: true },
-    { scenario: 'a personal environment offline', ownerId: 'u-test', online: false, sameName: false },
-    { scenario: 'a placed environment no longer in the space list', ownerId: 'other-user', online: false, sameName: true, missing: true },
-  ])('shows $scenario in the footer', async ({ ownerId, online, sameName, missing }) => {
-    const placed: ChatSpaceAssetDTO = { id: 'placed', name: 'Workshop', ownerId, online, sharedInSpace: ownerId !== 'u-test' }
-    const personal = { id: 'personal', name: sameName ? 'Workshop' : 'My own environment', ownerId: 'u-test', online: true, sharedInSpace: false }
+    { scenario: 'a shared environment online', ownerId: 'other-user', ready: true, sameName: false },
+    { scenario: 'a shared environment offline with an online same-name personal environment', ownerId: 'other-user', ready: false, sameName: true },
+    { scenario: 'a personal environment offline', ownerId: 'u-test', ready: false, sameName: false },
+    { scenario: 'a placed environment no longer in the space list', ownerId: 'other-user', ready: false, sameName: true, missing: true },
+  ])('shows $scenario in the footer', async ({ ownerId, ready, sameName, missing }) => {
+    const placed: ChatSpaceEnvironmentDTO = { id: 'placed', name: 'Workshop', ownerId, sharedInSpace: ownerId !== 'u-test',
+      status: ready ? 'READY' : 'OFFLINE', ready, statusExpiresAt: null }
+    const personal: ChatSpaceEnvironmentDTO = { id: 'personal', name: sameName ? 'Workshop' : 'My own environment', ownerId: 'u-test',
+      sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }
     // The workbench caches the directory's WebSocket baseline before opening the pane.
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       treeVersion: '1', groups: [], items: [{ id: SESSION, kind: 'SESSION', position: 0, sessionTitle: 'My Session',
@@ -215,7 +217,7 @@ describe('ThreadPaneRenderer', () => {
 
     renderThreadPane()
     const footer = screen.getByRole('contentinfo', { name: 'Thread 状态' })
-    const status = missing ? '环境不可用' : online ? 'Workshop' : 'Workshop · 不可用'
+    const status = missing ? '环境不可用' : ready ? 'Workshop' : 'Workshop · 不可用'
     expect(await within(footer).findByText(status, { exact: true })).toBeVisible()
   })
 
@@ -330,7 +332,7 @@ describe('ThreadPaneRenderer', () => {
       if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
       if (endpoint === 'GET /api/chat-spaces') return [{ id: 'space', title: 'Space', version: '1', treeVersion: '1' }]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [
-        { id: 'env-current', name: 'Current environment', ownerId: 'u-test', online: true, sharedInSpace: true },
+        { id: 'env-current', name: 'Current environment', ownerId: 'u-test', sharedInSpace: true, status: 'READY', ready: true, statusExpiresAt: null },
       ]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return []
       if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') {

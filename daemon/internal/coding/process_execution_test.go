@@ -17,8 +17,9 @@ import (
 // Injects only the per-invocation grant and prepends the distribution to PATH after login startup.
 func TestProcessExecutionInjectsScopedCLIGrant(t *testing.T) {
 	registry := new(executionipc.Registry)
+	executionCWD := t.TempDir()
 	server, err := executionipc.Listen(registry, func(_ context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		if identity.ExecutionID != "execution" || identity.TurnID != "turn" || (request.Operation != executionipc.EnvList && request.Operation != executionipc.SpaceInspect) {
+		if identity.ExecutionID != "execution" || identity.TurnID != "turn" || identity.CWD != executionCWD || (request.Operation != executionipc.EnvList && request.Operation != executionipc.SpaceInspect) {
 			t.Errorf("IPC request identity=%#v request=%#v", identity, request)
 		}
 		return json.RawMessage(`{"ok":true}`), nil
@@ -50,7 +51,7 @@ func TestProcessExecutionInjectsScopedCLIGrant(t *testing.T) {
 	provider := testProvider(t)
 	_, err = provider.executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "invocation"}, runtime.CapabilityContext{
 		Config: config.DaemonConfig{DataDir: t.TempDir()}, Processes: supervisor,
-		Execution: runtime.ExecutionIdentity{ExecutionID: "execution", TurnID: "turn"}, ExecutionRegistry: registry,
+		Execution: runtime.ExecutionIdentity{ExecutionID: "execution", TurnID: "turn", CWD: executionCWD}, ExecutionRegistry: registry,
 		ExecutionIPCAddress: server.Addr(), CLIExecutable: filepath.Join(cliDir, "kk-cli"),
 	}, "true", workdir)
 	if err != nil {

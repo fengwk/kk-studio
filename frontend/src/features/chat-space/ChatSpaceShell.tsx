@@ -337,7 +337,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
           }}
           rename={async (row, name) => { await write<unknown>(() => renameTreeRow(space.id, row, name, tree.treeVersion)) }} remove={remove} move={move} />,
         status: <StatusPanel onOpenThread={(threadId) => open({ kind: 'thread', threadId })} />,
-        environments: <SpaceEnvironments spaceId={space.id} userId={userId} />,
+        environments: <SpaceEnvironments spaceId={space.id} userId={userId} open={Environments ? open : undefined} />,
       }}
       schedules={<SchedulesPanel key={space.id} spaceId={space.id} userId={userId} tree={tree} />}
       environments={Environments && tab === 'directory' && <Environments open={open} />}

@@ -73,7 +73,7 @@ func TestBindDoesNotExposeCredentials(t *testing.T) {
 // The CLI forwards the recognized operation and exact operands and prints only the handler result.
 func TestExecutionCommands(t *testing.T) {
 	registry := new(executionipc.Registry)
-	id := executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}
+	id := executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}
 	handle, err := registry.Issue(id, executionipc.SpaceInspect, executionipc.MCPList)
 	if err != nil {
 		t.Fatal(err)

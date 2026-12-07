@@ -8,6 +8,7 @@ const ENV_1 = 'a1000000-0000-4000-8000-000000000001'
 const ENV_2 = 'a1000000-0000-4000-8000-000000000002'
 const NODE = 'e1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
+const CHAT_SPACE_ID = '10000000-0000-4000-8000-000000000001'
 const OTHER_VIEW = 'c9000000-0000-4000-8000-000000000099'
 const CLOSING_VIEW = 'c8000000-0000-4000-8000-000000000088'
 
@@ -49,6 +50,7 @@ async function setupInventoryHarness(page: Page, options: {
     pendingClaim?: string
     pendingIntentRevision?: string
     connectionId: string
+    chatSpaceId?: string
   }> = []
   const closeRequests: Array<{ viewId: string; discard: boolean }> = []
   const mobileLayoutRequests: string[] = []
@@ -97,6 +99,13 @@ async function setupInventoryHarness(page: Page, options: {
   await page.route('**/api/**', async (route) => {
     const request = route.request()
     const url = new globalThis.URL(request.url())
+    if (url.pathname === `/api/chat-spaces/${CHAT_SPACE_ID}/environments`) {
+      await route.fulfill({ json: [
+        { id: ENV_1, name: 'local-node', ownerId: 'u-harness', sharedInSpace: false, ready: true, status: 'READY' },
+        { id: ENV_2, name: 'remote-node', ownerId: 'u-harness', sharedInSpace: false, ready: true, status: 'READY' },
+      ] })
+      return
+    }
     if (url.pathname === '/api/platform/environment-summaries') {
       await route.fulfill({
         json: [
@@ -144,6 +153,7 @@ async function setupInventoryHarness(page: Page, options: {
         pendingClaim: storedPending.claimId,
         pendingIntentRevision: storedPending.intentRevision,
         connectionId: String(body.connectionId),
+        ...(body.chatSpaceId == null ? {} : { chatSpaceId: String(body.chatSpaceId) }),
       })
       protocolSequence.push(`put:${action}:${viewId}`)
 
@@ -315,6 +325,7 @@ test('reads inventory lazily on open, isolates other-tab views, and supports nor
   ])
   expect(mock.openRequests[0]!.pendingClaim).toBe(mock.openRequests[0]!.claimId)
   expect(mock.openRequests[0]!.pendingIntentRevision).toBe(mock.openRequests[0]!.intentRevision)
+  expect(mock.openRequests[0]!.chatSpaceId).toBe(CHAT_SPACE_ID)
   expect(mock.sessionProbes).toHaveLength(1)
 
   await page.getByRole('button', { name: 'IDE 窗口' }).click()

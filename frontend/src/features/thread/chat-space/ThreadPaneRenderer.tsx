@@ -97,7 +97,7 @@ function LoadedPane(props: Props) {
   const environment: ThreadPaneEnvironment = environmentId == null ? null : {
     environmentId,
     environmentName: placedEnvironment?.name,
-    online: placedEnvironment?.online === true,
+    online: placedEnvironment?.ready === true,
   }
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   const editableRoot = projection.isRoot === true && !unavailable

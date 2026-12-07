@@ -318,6 +318,12 @@ SQL 校验引用、唯一性、枚举和 JSON 容器，Java 值类型与 codec �
 - **能力**：`capabilities` 冻结 `subagentBindings`、`mediaCapabilities` 和必填的 `imageInputTier`。未冻结能力的回合可保存 `capabilities=null`，但工具执行及其终态结果投影必须读取原回合冻结的能力。`compaction` 在压缩回合保存 `trigger`、`execution`、`outputBudget`、`cutEntryId`、`childThreadId`、`joinInvocationId`。`executedSelection` 记录实际采用的执行配置覆盖项。
 - **消息**：`contents` 是有序的带 `type` 的内容块，包括 `text`、`thinking`、`redacted_thinking`、`json`、`tool_call`、`tool_result`、`resource`。接受阶段将上传 ID 解析成持久 Resource，历史保存该引用。Tool 结果 metadata 记录 `assistantEntryId`、`toolCallId`、`callIndex`、`status`、`synthetic`、`reason`、`inputReceipt`、`invocationId`、`toolName`，用于调用行删除后的回溯和重放核对。
 
+### 回合准备
+
+空闲发送、带首条输入的新建会话、Branch、定时运行与 Subagent 共用 Platform 的 `TurnPreparation`。第一次短事务按产品锁序校验授权、解析有效 Agent 和目标放置；事务外读取宿主；第二次短事务重新锁定并验证选择、环境配置版本与放置，把准备结果与输入一起接受。内核仍负责 head CAS、忙闲和幂等重放。忙时追加沿用活跃回合的冻结执行身份。
+
+Builtin 按实际 `cwd` 读取所选技能和宿主规则；启用 `shell` 时，第 3 段展示 `kk-cli` 及所选 Environment 的 MCP server 和 Actor 已认证且提供工具的 Plugin，省略空列表。无环境内部任务跳过宿主读取。Local 探测原生运行时版本和能力，并在 Platform 冻结 `<system-reminder>`：含空间、Session、目标 Thread、环境、`cwd` 和同源的 `kk-cli` 指引。Driver 只读取冻结文本；新原生会话或提醒哈希变化时注入。未探测到有效版本不授予能力，也不复用原生会话。
+
 ### Command、Invocation 与模型配置
 
 #### Command
@@ -546,7 +552,7 @@ HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstu
 
 读服务随后用 Work 和连接租约计算 `waitingForEnvironment`，用用量与目录费率计算费用。Thread version 跟踪内核已提交的结构与控制变更。压缩可用性按需另查。
 
-`getExecutionRootFacts` 按一组根在同一个 PostgreSQL 事务快照中读取执行树的成员 Thread，向已注册的每个 Driver 批量读取活动 Work，再用一条查询汇总人工等待、可推进工作、阻塞、STOPPED、根 head 回合结果及最近活动时间。Builtin Driver 只提供 `READY` / `RUNNING` 的模型调用；内核 Store 不读取 Driver 私有表。若加入外层事务，该事务必须提供可重复读或更强的隔离级别。最近活动取树内 Thread 行的最大 `updated_at`；单独更新调用行的进度不计入。上层按用途投影，不持久化另一套状态。
+Thread 快照提供单个 Thread 的当前状态与执行事实，执行树提供各节点的状态投影；Work 调度状态与执行退出凭证分别由各自的读取接口提供。
 
 ### 执行控制、运行状态与回合结果
 

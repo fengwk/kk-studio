@@ -27,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.canvas.http.CanvasHttpAutoConfiguration;
 import fun.fengwk.kkstudio.canvas.infra.CanvasInfraAutoConfiguration;
 import fun.fengwk.kkstudio.canvas.infra.platform.CanvasPlatformAutoConfiguration;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.ide.IdeAutoConfiguration;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
@@ -221,14 +222,17 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     }
   }
 
+  // Revoked login is a carrier-level failure, unlike an application protocol error.
   @Test
-  void revokedLoginDeliversTerminalJsonBeforeFin() throws Exception {
+  void revokedLoginClosesCarrierInsteadOfSendingTerminalEvent() throws Exception {
     StudioAccountService accounts = context.getBean(StudioAccountService.class);
     try (MuxWebSocketTestClient socket = connect(TOKEN, origin())) {
       assertEquals("connected", MAPPER.readTree(socket.nextText()).path("type").asText());
       when(accounts.authenticate(TOKEN)).thenReturn(Optional.empty());
       socket.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
-      assertEquals("NOT_AUTHENTICATED", MAPPER.readTree(socket.nextText()).path("code").asText());
+      assertEquals(
+          new MuxWebSocketTestClient.SocketClose(4001, "NOT_AUTHENTICATED"),
+          socket.awaitSocketClose(10, TimeUnit.SECONDS));
       assertTrue(socket.awaitEventsEnd(10, TimeUnit.SECONDS));
     } finally {
       when(accounts.authenticate(TOKEN)).thenReturn(Optional.of(PRINCIPAL));
@@ -302,6 +306,11 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
       StudioAccountService accounts = mock(StudioAccountService.class);
       when(accounts.authenticate(TOKEN)).thenReturn(Optional.of(PRINCIPAL));
       return accounts;
+    }
+
+    @Bean
+    NotificationBus notifications() {
+      return mock(NotificationBus.class);
     }
 
     @Bean

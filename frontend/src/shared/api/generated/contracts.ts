@@ -553,15 +553,6 @@ export interface ChatSpaceArchiveDTO {
   expectedVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAssetDTO */
-export interface ChatSpaceAssetDTO {
-  id: string
-  name: string
-  ownerId: string
-  online: boolean
-  sharedInSpace: boolean
-}
-
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO */
 export interface ChatSpaceBranchCreateDTO {
   title: string
@@ -610,6 +601,17 @@ export interface ChatSpaceDTO {
 export interface ChatSpaceDirectoryInputsUser {
   id: string
   username: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceEnvironmentDTO */
+export interface ChatSpaceEnvironmentDTO {
+  id: string
+  name: string
+  ownerId: string
+  sharedInSpace: boolean
+  status: EnvironmentStatus
+  ready: boolean
+  statusExpiresAt?: number | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Created */
@@ -1480,6 +1482,25 @@ export interface HarnessManualCompactionDTO {
   disabledReason: string | null
 }
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO.BuiltinDTO */
+export interface HarnessModelOverrideBuiltinDTO {
+  type: 'BUILTIN'
+  modelName: string
+  variant?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO.LocalDTO */
+export interface HarnessModelOverrideLocalDTO {
+  type: 'LOCAL'
+  model?: string | null
+  effort?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO */
+export type HarnessModelOverrideDTO =
+  | HarnessModelOverrideBuiltinDTO
+  | HarnessModelOverrideLocalDTO
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.CacheControlDTO */
 export interface HarnessModelRequestDebugCacheControlDTO {
   retention: PromptCacheRetention
@@ -1777,7 +1798,7 @@ export interface HarnessTurnReceiptDTO {
 export interface HarnessTurnSubmissionDTO {
   expectedHeadEntryId?: string | null
   agentId?: string | null
-  modelOverride?: HarnessExecutionSelectionDTO | null
+  modelOverride?: HarnessModelOverrideDTO | null
   turnId?: string | null
   contents: HarnessUserMessageContentDTO[]
 }
@@ -3114,7 +3135,7 @@ export interface ApiRoutes {
   }
   'GET /api/chat-spaces/{spaceId}/environments': {
     path: { spaceId: string }
-    response: ChatSpaceAssetDTO[]
+    response: ChatSpaceEnvironmentDTO[]
   }
   'GET /api/chat-spaces/{spaceId}/members': {
     path: { spaceId: string }

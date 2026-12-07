@@ -32,9 +32,11 @@ const env = (id: string, name: string, overrides: Partial<EnvironmentSummaryDTO>
   ...overrides,
 })
 
+const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
 const localView = (overrides: Partial<IdeViewState> = {}): IdeViewState => ({
   environmentId: 'env-1',
   viewId: 'view-local',
+  chatSpaceId: CHAT_SPACE,
   mode: 'resume',
   status: 'ready',
   claimId: 'claim-1',
@@ -138,7 +140,7 @@ describe('IdeViewsDialog', () => {
 
     mockWorkspace({
       views: {
-        'view-err': localView({ viewId: 'view-err', status: 'error', errorMessage: 'VIEW_IN_USE' }),
+        'view-err': localView({ viewId: 'view-err', status: 'error', errorMessage: 'other-error' }),
         'view-ready': localView({ viewId: 'view-ready', status: 'ready' }),
       },
       retryClaim,
@@ -158,7 +160,7 @@ describe('IdeViewsDialog', () => {
     render(<IdeViewsDialog onResumeView={onResumeView} onClose={vi.fn()} />)
 
     const errRow = (await screen.findByText('view-err')).closest('li')!
-    expect(within(errRow).getByText('此 IDE 视图仍在其他位置运行。请等待其关闭后重试。')).toBeInTheDocument()
+    expect(within(errRow).getByText('other-error')).toBeInTheDocument()
 
     fireEvent.click(within(errRow).getByRole('button', { name: '对账' }))
     expect(retryClaim).toHaveBeenCalledWith('view-err')

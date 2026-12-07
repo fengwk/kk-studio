@@ -205,7 +205,7 @@ Canvas 命令冲突包含 `conflicts`。响应不包含内部 `resource`。
 
 - `AgentDriver` 声明 `id()`、`capabilities()` 与 `validateSettings()`，实现回合生命周期（`resolveTurn`、
   `readState`、`lockState`、`applyResponse`、`completeToolBatch`、`stop`），
-  并通过 `works()` 交出 `DriverWork(type, handler)`、通过 `cancelWork()` 与 `hasActiveWork()` 参与停止与排空。
+  并通过 `works()` 交出 `DriverWork(type, handler)`，通过 `cancelWork()` 响应已提交的停止。
 - Work 类型由定义方声明：内核只有 `WorkTargetType.THREAD` 与 `TOOL`；Driver 用
   `WorkTargetType.driver(value, rank)` 定义自己的类型；环境亲和性只有内核 `TOOL` 声明。`rank` 决定调度顺序与锁阶梯，Builtin 的
   `MODEL` 位于 THREAD 与 TOOL 之间。`DriverRegistry` 拒绝内核类型与重复类型，并把各 Driver 的处理器交给平台分发。
@@ -214,9 +214,8 @@ Canvas 命令冲突包含 `conflicts`。响应不包含内部 `resource`。
   `lockThreadStateForDeletion` 与 `deleteLockedThreadState`。通用 `PostgresqlThreadStore` 只负责内核锁序，以及命令、Tool、Work、
   Stop 回执、执行退出等内核行与 Thread 本身，从不引用具体 Driver 的私有表。
 - 内置 Driver 是 `BuiltinAgentDriver`：`id()` 为 `builtin`，用 `MODEL` Work 在 Studio 进程内调用模型，
-  `BuiltinStore` 是它的私有持久化端口（`ModelInvocation` 的读写与按回合索引），`TurnResolver` 与
-  `ModelGateway` 是它的执行端口。模块不依赖 Spring、JDBC 或数据库；模型组成员冷却由平台模型目录持有，Builtin
-  经 `ModelGateway` 在调用方事务与数据库时间下读写。
+  `BuiltinStore` 是仅含模型私表操作的事务端口，不继承 Harness 公共事务视图；同步 Driver 回调取得该私有视图，异步 MODEL Work 经 Runtime 的 `DriverWorkCommits` 在 claim-scoped 短事务中提交。
+  Entry/head、Work、Join、Stop 与执行退出仍由 Runtime 独占提交。模块不依赖 Spring、JDBC 或数据库；模型组成员冷却由独立的 `ModelGroupCooldowns` 端口提供并由平台模型目录持有，组失败先取得目录写入资格再进入 Harness 锁序，冷却与 invocation、Work 处置在同一物理事务中提交或回滚。
 - Agent 的执行方式以 `execution = {driver, settings}` 保存在 Agent 定义中，Builtin 的 settings 为
   `{modelName, variant}`。模型改名或删除时，模型目录在同一事务内更新或拒绝引用了它的 Agent。
 - 完整方法契约、锁序与新增 Driver 的步骤见 [Harness Runtime](modules/harness-runtime.md#agent-driver)，
@@ -233,7 +232,7 @@ Canvas 命令冲突包含 `conflicts`。响应不包含内部 `resource`。
 | `store` | `HarnessStore` 的 PostgreSQL 实现：事务核心、九个聚合视图、行映射与锁阶梯守护 |
 | `dispatch` | 有界 Work 分发：claim 短事务、按 `rank` 轮转、合并唤醒、周期 poll 与停止生命周期 |
 | `realtime` | 本地优先的 realtime 总线与 PostgreSQL 通知通道，跨节点只传输有损 overlay |
-| `builtin`、`builtin/store` | Builtin 专属适配：模型预算、请求预览与调试、流式追帧，以及 Builtin 私有行 |
+| `builtin`、`builtin/store` | Builtin 专属适配：模型预算、请求预览与调试、流式追帧及私表视图；目录冷却另由事务绑定的 `ModelGroupCooldowns` 适配 |
 | `thread`、`task`、`model`、`tool`、`prompt`、`read` | 与 Driver 无关的回合上下文：Agent、环境、技能、工具目录、system prompt、`TurnResolver`、`ModelGateway`、`ToolGateway`，以及技能与平台资源内容的读取 |
 
 事务与状态约束：
@@ -247,9 +246,9 @@ Canvas 命令冲突包含 `conflicts`。响应不包含内部 `resource`。
   `harness_tool_invocation`、`durable_work`、`harness_thread_join`、`harness_thread_stop_receipt`、
   `harness_execution_exit` 分别只由对应 store 访问；`WorkStore` 的 SQL 委托 [`work`](../work/pom.xml) 的
   `DurableWorkStore`，与业务事实共享同一事务。
-- Builtin 的私有行只在 `builtin/store` 内出现：`PostgresqlBuiltinHarnessStore` 在通用 store 之上注入 Driver
-  存储视图，`PostgresqlModelTransaction` 只访问 `builtin_model_invocation`（另读 `harness_tool_invocation`），
-  通用代码通过 `PostgresqlDriverWorkStorage` 的 `workOwner` 与 `workTargetExists` 做围栏，不认识 Builtin 概念。
+- Builtin 的私有行只在 `builtin/store` 内出现：`PostgresqlBuiltinHarnessStore` 注册 Driver storage factory，
+  `PostgresqlModelTransaction` 只访问 `builtin_model_invocation`（另读 `harness_tool_invocation`）；异步 MODEL Work
+  通过 Runtime 的 `DriverWorkCommits` 使用 claim-scoped 窄提交视图。目录冷却由独立 `ModelGroupCooldowns` 适配，组失败在 Harness 锁前取得组资产与成员边的写入资格，再与 invocation / Work 处置同事务提交或回滚；通用代码通过 `PostgresqlDriverWorkStorage` 的 `workOwner` 与 `workTargetExists` 做围栏，不认识 Builtin 概念。
 - `durable_work.target_type` 只校验大写格式，类型常量由各模块定义：内核 `THREAD`、`TOOL`，Builtin `MODEL`，
   Canvas `CANVAS_RUN`，ChatSpace `SCHEDULE`。环境亲和性由 Work 类型声明，只有当前节点持有目标 Environment 的 READY
   路由租约时该 Work 才可被 claim。

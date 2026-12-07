@@ -25,6 +25,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
@@ -60,7 +61,6 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
-import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 
@@ -68,7 +68,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
+import java.util.function.Function;
 
 /**
  * 平台侧 task 委派接受的回归基线：权限校验、稳定身份、幂等回放、忙碌子线程追加与错误收敛。
@@ -85,6 +85,7 @@ class SubagentTaskRunnerTest {
   private final UUID parentThreadId = UUID.randomUUID();
   private final UUID invocationId = UUID.randomUUID();
   private final UUID parentHeadEntryId = UUID.randomUUID();
+  private final UUID rootSessionId = UUID.randomUUID();
   private final BranchSettings target = new BranchSettings(AGENT, BuiltinExecution.of(MODEL));
 
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
@@ -95,7 +96,13 @@ class SubagentTaskRunnerTest {
   private static final String AUTHORIZATION_SOURCE = "delegation-policy";
 
   private SubagentTaskRunner runner(SubagentConfig config) {
-    doAnswer(invocation -> ((Supplier<?>) invocation.getArgument(3)).get())
+    doAnswer(
+            invocation ->
+                ((Function<TurnIdentity.AgentSnapshot, ?>) invocation.getArgument(3))
+                    .apply(
+                        ((SubagentTurnAdmission.Prepared) invocation.getArgument(2))
+                            .selection()
+                            .snapshot()))
         .when(admission)
         .commit(any(), any(), any(), any());
     return new SubagentTaskRunner(
@@ -128,7 +135,7 @@ class SubagentTaskRunnerTest {
         .thenReturn(
             new ThreadState(
                 parentThreadId,
-                UUID.randomUUID(),
+                rootSessionId,
                 null,
                 parentHeadEntryId,
                 "0".repeat(64),
@@ -176,11 +183,12 @@ class SubagentTaskRunnerTest {
     when(runtime.getThreadSnapshot(parentThreadId)).thenReturn(parent);
     TurnIdentity.AgentSnapshot childSnapshot =
         new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "builtin", target, "{}");
-    when(admission.prepare(any(), any(), any(), any()))
+    when(admission.prepare(any(), any(), any(), any(), any()))
         .thenReturn(
             new SubagentTurnAdmission.Prepared(
-                new SubagentTurnAdmission.Selection(childSnapshot, AUTHORIZATION_SOURCE),
-                childSnapshot));
+                new SubagentTurnAdmission.Selection(
+                    null, childSnapshot, AUTHORIZATION_SOURCE, null),
+                null));
   }
 
   private static AcceptedCommands accepted(UUID sessionId, UUID threadId, boolean replayed) {
@@ -196,10 +204,10 @@ class SubagentTaskRunnerTest {
   }
 
   @Test
-  void preparesLocalDelegationOutsideAdmissionTransaction() {
+  void preparesDelegationOutsideAdmissionTransaction() {
     var authorization = mock(HarnessTurnAuthorization.class);
     var agents = mock(SessionInitialSettings.class);
-    var host = mock(BuiltinHostPreparation.class);
+    var turnPreparation = mock(TurnPreparation.class);
     var transactions = mock(PlatformTransactionManager.class);
     when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     when(authorization.lockDelegation(eq(parentThreadId), any(), eq(TARGET_AGENT_ID)))
@@ -208,7 +216,9 @@ class SubagentTaskRunnerTest {
     var child =
         new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "local", settings, "{}");
     when(agents.resolve(TARGET_AGENT_ID, OWNER_ID, null)).thenReturn(child);
-    var local = mock(LocalTurnPreparation.class);
+    var candidate = mock(TurnPreparation.Selection.class);
+    var prepared = mock(TurnPreparation.Prepared.class);
+    var target = new TurnPreparation.Target(UUID.randomUUID(), UUID.randomUUID());
     var parent =
         new TurnIdentity(
             UUID.randomUUID(),
@@ -217,17 +227,44 @@ class SubagentTaskRunnerTest {
             parentPlacement,
             AUTHORIZATION_SOURCE,
             parentHeadEntryId);
-    when(host.prepare(child, parent.placement())).thenReturn(child);
-    when(local.prepare(child, parent.placement())).thenReturn(child);
+    when(turnPreparation.select(
+            TurnPreparation.Purpose.MESSAGE,
+            parent.actorId(),
+            target,
+            AUTHORIZATION_SOURCE,
+            parent.placement(),
+            child))
+        .thenReturn(candidate);
+    when(turnPreparation.prepare(candidate))
+        .thenAnswer(
+            call -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              return prepared;
+            });
+    when(turnPreparation.freeze(prepared, candidate)).thenReturn(child);
     var admission =
         new SubagentTurnAdmission(
-            authorization, agents, host, local, mock(JdbcClient.class), transactions);
+            authorization, agents, turnPreparation, mock(JdbcClient.class), transactions);
 
     assertEquals(
-        child, admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT).snapshot());
-    var ordered = inOrder(transactions, local);
+        child,
+        admission
+            .prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target)
+            .selection()
+            .snapshot());
+    var ordered = inOrder(transactions, turnPreparation);
     ordered.verify(transactions).commit(any());
-    ordered.verify(local).prepare(child, parent.placement());
+    ordered.verify(turnPreparation).prepare(candidate);
+    var frozen =
+        new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "2", "local", settings, "{}");
+    when(turnPreparation.freeze(prepared, candidate)).thenReturn(frozen);
+    assertEquals(
+        frozen,
+        admission.commit(
+            parentThreadId,
+            parent,
+            admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target),
+            agent -> agent));
   }
 
   private SubagentTaskRequest request(Integer maxTurns, UUID resumeThreadId) {
@@ -248,10 +285,19 @@ class SubagentTaskRunnerTest {
     SubagentTaskAcceptance result = runner(config()).accept(request(null, null), ignored -> {});
 
     ArgumentCaptor<TurnIdentity> parentIdentity = ArgumentCaptor.forClass(TurnIdentity.class);
+    ArgumentCaptor<TurnPreparation.Target> target =
+        ArgumentCaptor.forClass(TurnPreparation.Target.class);
     verify(admission)
-        .prepare(eq(parentThreadId), parentIdentity.capture(), eq(TARGET_AGENT_ID), eq(AGENT));
+        .prepare(
+            eq(parentThreadId),
+            parentIdentity.capture(),
+            eq(TARGET_AGENT_ID),
+            eq(AGENT),
+            target.capture());
     assertEquals(parentActorId, parentIdentity.getValue().actorId());
     assertEquals(parentPlacement, parentIdentity.getValue().placement());
+    assertEquals(rootSessionId, target.getValue().sessionId());
+    assertEquals(childThreadId, target.getValue().threadId());
     assertEquals(childThreadId, result.childThreadId());
     verify(runtime, never()).projectJoinReceipt(invocationId);
     ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
@@ -845,7 +891,7 @@ class SubagentTaskRunnerTest {
     // Admission 的准备阶段错误不能被包装成 task 拒绝。
     stubParent(List.of(AGENT));
     DomainException failure = DomainException.notFound("model", "model missing");
-    doThrow(failure).when(admission).prepare(any(), any(), any(), any());
+    doThrow(failure).when(admission).prepare(any(), any(), any(), any(), any());
     assertSame(
         failure,
         assertThrows(

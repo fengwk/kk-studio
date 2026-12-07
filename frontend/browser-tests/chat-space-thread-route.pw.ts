@@ -121,8 +121,8 @@ async function mockChatSpace(
   let created: { threadId: string; sessionId: string } | undefined
   let abandoned = false
   let directory = tree
-  let placementOnline = true
-  let updateEnvironment: ((online: boolean) => void) | undefined
+  let placementReady = true
+  let updateEnvironment: ((ready: boolean) => void) | undefined
   let push: ((frame: unknown) => void) | undefined
 
   await routeApplicationEvents(context, (frame, send) => {
@@ -151,8 +151,8 @@ async function mockChatSpace(
       } else {
         send({ type: 'subscribed', resource, cursor: '0' })
         if (resource.kind === 'environments') {
-          updateEnvironment = (online) => {
-            placementOnline = online
+          updateEnvironment = (ready) => {
+            placementReady = ready
             send({ type: 'event', resource, name: 'changed', data: {} })
           }
         }
@@ -177,9 +177,10 @@ async function mockChatSpace(
     if (path === '/api/chat-spaces' && method === 'GET') return json([{ id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null }])
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
       const placement = { id: ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: sharedEnvironment ? SHARING_OWNER_ID : USER_ID,
-        online: placementOnline, sharedInSpace: sharedEnvironment }
+        sharedInSpace: sharedEnvironment, status: placementReady ? 'READY' : 'OFFLINE', ready: placementReady, statusExpiresAt: null }
       return json(sharedEnvironment
-        ? [{ id: PERSONAL_ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: USER_ID, online: true, sharedInSpace: false }, placement]
+        ? [{ id: PERSONAL_ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: USER_ID, sharedInSpace: false,
+          status: 'READY', ready: true, statusExpiresAt: null }, placement]
         : [placement])
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {

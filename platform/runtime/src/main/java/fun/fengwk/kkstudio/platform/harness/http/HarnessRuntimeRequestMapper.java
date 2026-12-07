@@ -1,7 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
 import org.jspecify.annotations.Nullable;
-import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
@@ -22,11 +23,12 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
-import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionAbandonDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessImageInputTier;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugRequestDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelSelectionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO;
@@ -210,20 +212,37 @@ public final class HarnessRuntimeRequestMapper {
         requestKey,
         parseUuid(dto.expectedHeadEntryId(), "expectedHeadEntryId"),
         parseUuid(dto.agentId(), "agentId"),
-        dto.modelOverride() == null ? null : toExecutionSelection(dto.modelOverride()),
+        dto.modelOverride() == null ? null : toModelOverrideSelection(dto.modelOverride()),
         null,
         message);
   }
 
-  private static ExecutionSelection toExecutionSelection(HarnessExecutionSelectionDTO dto) {
-    requireNonNull(dto, "execution");
-    String driver = requireText(dto.getDriver(), "execution.driver");
-    JsonNode settings = requireNonNull(dto.getSettings(), "execution.settings");
-    if (!settings.isObject()) {
-      throw DomainException.validation("execution", "execution.settings must be a JSON object");
-    }
-    String settingsJson = StrictJson.standard().write(settings, "execution.settings");
-    return validation("execution", () -> new ExecutionSelection(driver, settingsJson));
+  /** Converts the request-only union into the canonical Driver settings stored by Turn Start. */
+  private static ExecutionSelection toModelOverrideSelection(HarnessModelOverrideDTO dto) {
+    return validation(
+        "modelOverride",
+        () ->
+            switch (requireNonNull(dto, "modelOverride")) {
+              case HarnessModelOverrideDTO.BuiltinDTO builtin -> BuiltinExecution.of(
+                  new ModelSelection(
+                      requireText(builtin.modelName(), "modelOverride.modelName"),
+                      builtin.variant()));
+              case HarnessModelOverrideDTO.LocalDTO local -> {
+                ObjectNode settings = JsonNodeFactory.instance.objectNode();
+                if (local.model() != null) {
+                  settings.put("model", requireText(local.model(), "modelOverride.model"));
+                }
+                if (local.effort() != null) {
+                  settings.put("effort", requireText(local.effort(), "modelOverride.effort"));
+                }
+                if (settings.isEmpty()) {
+                  throw DomainException.validation(
+                      "modelOverride", "Local override must include model or effort");
+                }
+                yield new ExecutionSelection(
+                    "local", StrictJson.standard().write(settings, "modelOverride"));
+              }
+            });
   }
 
   private static ModelSelection toModelSelection(HarnessModelSelectionDTO dto) {

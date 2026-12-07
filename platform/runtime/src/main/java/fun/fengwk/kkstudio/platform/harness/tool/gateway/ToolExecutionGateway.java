@@ -274,6 +274,23 @@ public final class ToolExecutionGateway implements ToolGateway {
       }
 
       ToolGateway.ExecutionScope scope = execution.scope();
+      TurnIdentity.Placement executionPlacement;
+      try {
+        executionPlacement =
+            needsExecutionCwd(tool, binding.environmentId())
+                ? requirePlacement(scope, binding.environmentId())
+                : null;
+      } catch (IllegalArgumentException invalidPlacement) {
+        return reject(
+            catalogLease,
+            lease,
+            new ToolInvocationError(
+                ToolErrorClassifier.INVALID_REQUEST_KIND,
+                ToolErrorGuidance.message(
+                    ToolErrorClassifier.failureMessage(invalidPlacement, "Tool request is invalid"),
+                    ExecutionFact.NOT_EXECUTED,
+                    "Correct the tool arguments, then call the tool again")));
+      }
       BoundEnvironment boundEnvironment =
           binding.environmentId() != null
               ? remoteExecution.bind(
@@ -282,6 +299,7 @@ public final class ToolExecutionGateway implements ToolGateway {
                   execution.expectedFile(),
                   execution.remoteExecutions(),
                   scope.turnId(),
+                  executionPlacement == null ? null : executionPlacement.cwd(),
                   scope.imageInputTier().wireName())
               : null;
       ToolExecutionContext context =
@@ -301,7 +319,8 @@ public final class ToolExecutionGateway implements ToolGateway {
         toolRequest =
             new ToolExecutionRequest(
                 binding.descriptor(),
-                withShellDefaultWorkdir(tool, execution.request(), binding.environmentId(), scope),
+                withShellDefaultWorkdir(
+                    tool, execution.request(), binding.environmentId(), executionPlacement),
                 tool.resolveTimeout(execution.request().call()),
                 context);
       } catch (IllegalArgumentException invalidRequest) {
@@ -324,6 +343,28 @@ public final class ToolExecutionGateway implements ToolGateway {
     }
   }
 
+  private boolean needsExecutionCwd(Tool tool, EnvironmentId environmentId) {
+    return environmentId != null
+        && tool instanceof EnvironmentCapabilityTool environmentTool
+        && EnvironmentCapabilityIds.PROCESS_EXEC.equals(environmentTool.capability().id());
+  }
+
+  private TurnIdentity.Placement requirePlacement(
+      ExecutionScope scope, EnvironmentId environmentId) {
+    TurnIdentity.Placement placement =
+        shellPlacementResolver
+            .apply(scope)
+            .orElseThrow(
+                () ->
+                    new IllegalArgumentException(
+                        "process.exec requires the active turn's frozen Environment placement"));
+    if (!environmentId.value().equals(placement.environmentId())) {
+      throw new IllegalArgumentException(
+          "process.exec placement does not match the bound Environment");
+    }
+    return placement;
+  }
+
   /**
    * Adds the frozen turn placement to shell arguments before they become a process.exec request.
    */
@@ -331,7 +372,7 @@ public final class ToolExecutionGateway implements ToolGateway {
       Tool tool,
       ToolInvocationRequest invocation,
       EnvironmentId environmentId,
-      ExecutionScope scope) {
+      TurnIdentity.Placement placement) {
     if (!"shell".equals(tool.descriptor().name())
         || !(tool instanceof EnvironmentCapabilityTool environmentTool)
         || !EnvironmentCapabilityIds.PROCESS_EXEC.equals(environmentTool.capability().id())
@@ -346,13 +387,10 @@ public final class ToolExecutionGateway implements ToolGateway {
     if (arguments.has("workdir")) {
       return invocation.call();
     }
-    TurnIdentity.Placement placement =
-        shellPlacementResolver
-            .apply(scope)
-            .orElseThrow(
-                () ->
-                    new IllegalArgumentException(
-                        "shell workdir requires the active turn's frozen Environment placement"));
+    if (placement == null) {
+      throw new IllegalArgumentException(
+          "shell workdir requires the active turn's frozen Environment placement");
+    }
     if (!environmentId.value().equals(placement.environmentId())) {
       throw new IllegalArgumentException(
           "shell workdir placement does not match the bound Environment");

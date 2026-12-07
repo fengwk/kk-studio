@@ -54,17 +54,9 @@ export const environmentCatalog = {
     'en-US': 'The previous IDE recovery state could not be verified. Its saved history was preserved; do not open a replacement view until you review it.',
     'zh-CN': '无法确认此前的 IDE 恢复状态，已保留原有记录。请先检查恢复记录，再决定是否打开替代视图。',
   },
-  'ai.ide.sessionUnsupported': {
-    'en-US': 'This browser does not support Web Locks, so an isolated IDE session cannot be established.',
-    'zh-CN': '当前浏览器不支持 Web Locks，无法建立隔离的 IDE 会话。',
-  },
-  'ai.ide.sessionUnavailable': {
-    'en-US': 'An independent IDE session is unavailable in this tab. Reload the page to try again.',
-    'zh-CN': '当前标签页无法取得独立 IDE 会话，请刷新页面后重试。',
-  },
-  'ai.ide.sessionConflict': {
-    'en-US': 'This IDE session is currently owned by another live page. The old binding was left untouched.',
-    'zh-CN': '该 IDE 会话当前由另一个活动页面持有，旧绑定未被改动。',
+  'ai.ide.sessionCloned': {
+    'en-US': 'This tab uses a separate IDE session.',
+    'zh-CN': '此标签页使用独立的 IDE 会话。',
   },
   'ai.ide.waitingReady': {
     'en-US': 'Waiting for the environment and event connection to become ready.',
@@ -90,9 +82,9 @@ export const environmentCatalog = {
     'en-US': 'The IDE view is gone and was not recreated automatically.',
     'zh-CN': 'IDE 视图已不存在，未自动创建替代视图。',
   },
-  'ai.ide.viewInUse': {
-    'en-US': 'This IDE view is still active elsewhere. Wait for it to close, then retry.',
-    'zh-CN': '此 IDE 视图仍在其他位置运行。请等待其关闭后重试。',
+  'ai.ide.waitingRelease': {
+    'en-US': 'Waiting for the previous window to release this view.',
+    'zh-CN': '等待上一窗口释放此视图。',
   },
   'ai.ide.chatSpaceAccessRevoked': {
     'en-US': 'Access to this IDE view was revoked. Retry after access is restored.',
@@ -100,7 +92,7 @@ export const environmentCatalog = {
   },
   'ai.ide.openNewView': {
     'en-US': 'Open New View',
-    'zh-CN': '打开新视图',
+    'zh-CN': '新开视图',
   },
   'ai.ide.viewNotReady': {
     'en-US': 'The IDE view is not ready',

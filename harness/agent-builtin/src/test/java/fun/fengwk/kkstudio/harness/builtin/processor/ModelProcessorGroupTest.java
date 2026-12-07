@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.cooldowns;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -65,15 +66,14 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
   private static void freezeGroupMember(Fixture fixture, String member, Instant until) {
     fixture.store.transaction(
         tx -> {
-          builtin(fixture.store, tx).freezeModelGroupMember("group", 7L, member, "v1", until);
+          cooldowns(tx).lock("group", 7L, member, "v1").orElseThrow().freeze(until);
           return null;
         });
   }
 
   /** 在 fixture 当前时钟下该成员是否仍处于组冷却。 */
   private static boolean cooling(Fixture fixture, String member) {
-    return fixture.store.transaction(
-        tx -> builtin(fixture.store, tx).isModelGroupMemberCooling("group", 7L, member, "v1"));
+    return fixture.store.transaction(tx -> cooldowns(tx).isCooling("group", 7L, member, "v1"));
   }
 
   private static ModelGroupProgress groupProgress(ModelInvocation invocation) {

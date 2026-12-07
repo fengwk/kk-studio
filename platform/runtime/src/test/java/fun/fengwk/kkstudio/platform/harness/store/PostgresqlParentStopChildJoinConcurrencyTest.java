@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
@@ -275,59 +274,37 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
       UUID targetRoot,
       CountDownLatch treeLockedLatch,
       CountDownLatch canCommitLatch) {
-    ThreadLocal<BuiltinStore.Transaction> active = new ThreadLocal<>();
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
-              if (method.getDeclaringClass() == BuiltinStore.class
-                  && method.getName().equals("in")) {
-                if (active.get() == null || active.get() != args[0]) {
-                  throw new IllegalArgumentException("transaction is not owned by this test store");
-                }
-                return active.get();
-              }
               if (method.getName().equals("transaction")) {
                 @SuppressWarnings("unchecked")
                 Function<HarnessStore.Transaction, Object> callback =
                     (Function<HarnessStore.Transaction, Object>) args[0];
                 return delegate.transaction(
-                    tx -> {
-                      BuiltinStore.Transaction rawTransaction = ((BuiltinStore) delegate).in(tx);
-                      BuiltinStore.Transaction wrapped =
-                          (BuiltinStore.Transaction)
-                              wrap(
-                                  rawTransaction,
-                                  (call, next) -> {
-                                    // Runtime owns driver-storage lookup, not the Builtin view.
-                                    if ("driverStorage".equals(call.operation())) {
-                                      return tx.driverStorage(
-                                          (String) call.argument(0), (Class<?>) call.argument(1));
-                                    }
-                                    Object res = next.invoke();
-                                    if ("threads.lockTree".equals(call.operation())
-                                        && targetRoot.equals(call.argument(0))) {
-                                      treeLockedLatch.countDown();
-                                      try {
-                                        if (!canCommitLatch.await(10, TimeUnit.SECONDS)) {
-                                          throw new IllegalStateException(
-                                              "timeout on canCommitLatch");
-                                        }
-                                      } catch (InterruptedException e) {
-                                        Thread.currentThread().interrupt();
-                                        throw new IllegalStateException(e);
+                    tx ->
+                        callback.apply(
+                            wrap(
+                                tx,
+                                (call, next) -> {
+                                  Object res = next.invoke();
+                                  if ("threads.lockTree".equals(call.operation())
+                                      && targetRoot.equals(call.argument(0))) {
+                                    treeLockedLatch.countDown();
+                                    try {
+                                      if (!canCommitLatch.await(10, TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException(
+                                            "timeout on canCommitLatch");
                                       }
+                                    } catch (InterruptedException e) {
+                                      Thread.currentThread().interrupt();
+                                      throw new IllegalStateException(e);
                                     }
-                                    return res;
-                                  });
-                      active.set(wrapped);
-                      try {
-                        return callback.apply(wrapped);
-                      } finally {
-                        active.remove();
-                      }
-                    });
+                                  }
+                                  return res;
+                                })));
               }
               return method.invoke(delegate, args);
             });

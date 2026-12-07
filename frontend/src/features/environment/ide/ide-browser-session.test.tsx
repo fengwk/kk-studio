@@ -1,44 +1,53 @@
 import { StrictMode } from 'react'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useIdeBrowserSession } from '@/features/environment/ide/ide-browser-session'
 import type { IdeSessionLoadResult } from '@/features/environment/ide/ide-session-state'
 
 const BROWSER_A = 'b1000000-0000-4000-8000-000000000001'
+const CHANNEL_NAME = 'kk-studio.ide-browser-session:u-1'
 
-interface DeferredLockRequest {
-  name: string
-  options: LockOptions
-  callback: (lock: Lock | null) => Promise<unknown>
-  resolve: () => void
-  reject: (reason?: unknown) => void
-}
+type Listener = (event: MessageEvent) => void
 
-function deferredLocks() {
-  const calls: DeferredLockRequest[] = []
-  const request = vi.fn((
-    name: string,
-    options: LockOptions,
-    callback: (lock: Lock | null) => Promise<unknown>,
-  ) => new Promise<void>((resolve, reject) => {
-    calls.push({ name, options, callback, resolve, reject })
-  }))
-  return {
-    calls,
-    request,
-    manager: { request } as unknown as LockManager,
+class TestBroadcastChannel {
+  static channels = new Set<TestBroadcastChannel>()
+  readonly listeners = new Set<Listener>()
+  readonly name: string
+  closed = false
+
+  constructor(name: string) {
+    this.name = name
+    TestBroadcastChannel.channels.add(this)
   }
-}
 
-function installLocks(manager: LockManager): void {
-  Object.defineProperty(navigator, 'locks', {
-    configurable: true,
-    value: manager,
-  })
-}
+  addEventListener(type: string, listener: Listener): void {
+    if (type === 'message') {
+      this.listeners.add(listener)
+    }
+  }
 
-function availableLock(call: DeferredLockRequest): Lock {
-  return { name: call.name } as Lock
+  removeEventListener(type: string, listener: Listener): void {
+    if (type === 'message') {
+      this.listeners.delete(listener)
+    }
+  }
+
+  postMessage(data: unknown): void {
+    for (const channel of TestBroadcastChannel.channels) {
+      if (channel !== this && channel.name === this.name && !channel.closed) {
+        queueMicrotask(() => {
+          for (const listener of channel.listeners) {
+            listener({ data } as MessageEvent)
+          }
+        })
+      }
+    }
+  }
+
+  close(): void {
+    this.closed = true
+    TestBroadcastChannel.channels.delete(this)
+  }
 }
 
 function initial(sessionSaved = true): IdeSessionLoadResult {
@@ -50,9 +59,26 @@ function initial(sessionSaved = true): IdeSessionLoadResult {
   }
 }
 
+const originalBroadcastChannel = globalThis.BroadcastChannel
 const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
 
+beforeEach(() => {
+  TestBroadcastChannel.channels.clear()
+  vi.stubGlobal('BroadcastChannel', TestBroadcastChannel)
+  Reflect.deleteProperty(navigator, 'locks')
+})
+
 afterEach(() => {
+  for (const channel of TestBroadcastChannel.channels) {
+    channel.close()
+  }
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  if (originalBroadcastChannel === undefined) {
+    Reflect.deleteProperty(globalThis, 'BroadcastChannel')
+  } else {
+    vi.stubGlobal('BroadcastChannel', originalBroadcastChannel)
+  }
   if (originalLocks == null) {
     Reflect.deleteProperty(navigator, 'locks')
   } else {
@@ -60,10 +86,15 @@ afterEach(() => {
   }
 })
 
-describe('useIdeBrowserSession locks', () => {
-  it('does not leak a lock released before the async native callback and serializes StrictMode remount', async () => {
-    const locks = deferredLocks()
-    installLocks(locks.manager)
+describe('useIdeBrowserSession BroadcastChannel lifecycle', () => {
+  it('runs without Web Locks and clones only after a matching live-document probe reply', async () => {
+    const peer = new TestBroadcastChannel(CHANNEL_NAME)
+    peer.addEventListener('message', ((event: MessageEvent<{ type: string; browserSessionId: string; documentId: string; probeId: string }>) => {
+      const message = event.data
+      if (message.type === 'probe') {
+        peer.postMessage({ ...message, documentId: 'peer-document', type: 'ready' })
+      }
+    }) as Listener)
     const onClone = vi.fn()
     const onRestore = vi.fn()
     const onSuspend = vi.fn()
@@ -72,30 +103,18 @@ describe('useIdeBrowserSession locks', () => {
       { wrapper: StrictMode },
     )
 
-    await waitFor(() => expect(locks.calls).toHaveLength(1))
-    expect(locks.request).toHaveBeenCalledTimes(1)
-    expect(result.current.status).toBe('acquiring')
-
-    const firstCallback = locks.calls[0]!.callback(availableLock(locks.calls[0]!))
-    await firstCallback
-    locks.calls[0]!.resolve()
-
-    await waitFor(() => expect(locks.calls).toHaveLength(2))
-    const secondCallback = locks.calls[1]!.callback(availableLock(locks.calls[1]!))
-    locks.calls[1]!.resolve()
-
-    await waitFor(() => expect(result.current.status).toBe('ready'))
-    expect(result.current.browserSessionId).toBe(BROWSER_A)
-    expect(onClone).not.toHaveBeenCalled()
-    expect(onRestore).toHaveBeenCalled()
+    await waitFor(() => expect(result.current.status).toBe('cloned'))
+    expect(navigator.locks).toBeUndefined()
+    expect(result.current.browserSessionId).not.toBe(BROWSER_A)
+    expect(onClone).toHaveBeenCalledWith(result.current.browserSessionId)
+    expect(onRestore).not.toHaveBeenCalled()
 
     unmount()
-    await secondCallback
+    peer.close()
   })
 
-  it('preserves the real sessionSaved flag across pagehide/pageshow', async () => {
-    const locks = deferredLocks()
-    installLocks(locks.manager)
+  it('uses bounded fallback without a channel and suspends/restores across page lifecycle events', async () => {
+    vi.stubGlobal('BroadcastChannel', undefined)
     const onClone = vi.fn()
     const onRestore = vi.fn()
     const onSuspend = vi.fn()
@@ -107,109 +126,46 @@ describe('useIdeBrowserSession locks', () => {
       onSuspend,
     }))
 
-    await waitFor(() => expect(locks.calls).toHaveLength(1))
-    const firstCallback = locks.calls[0]!.callback(availableLock(locks.calls[0]!))
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(result.current.sessionSaved).toBe(false)
+    expect(result.current.browserSessionId).toBe(BROWSER_A)
+    expect(onRestore).toHaveBeenCalledTimes(1)
 
-    act(() => {
-      window.dispatchEvent(new Event('pagehide'))
-    })
+    act(() => window.dispatchEvent(new Event('pagehide')))
     expect(result.current.status).toBe('suspended')
-    await firstCallback
-    locks.calls[0]!.resolve()
+    expect(onSuspend).toHaveBeenCalledTimes(1)
 
-    act(() => {
-      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
-    })
-    await waitFor(() => expect(locks.calls).toHaveLength(2))
-    const secondCallback = locks.calls[1]!.callback(availableLock(locks.calls[1]!))
-    locks.calls[1]!.resolve()
-
+    act(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(result.current.sessionSaved).toBe(false)
-    expect(onSuspend).toHaveBeenCalled()
-    expect(onRestore).toHaveBeenCalled()
+    expect(onRestore).toHaveBeenCalledTimes(2)
     expect(onClone).not.toHaveBeenCalled()
 
     unmount()
-    await secondCallback
   })
 
-  // 意图：验证同文档内不同 hook 实例先后卸载与挂载时，后者等待前者释放锁回调退出而不误判为复制标签页；
-  //       同时确认锁未被释放时（跨标签页并发），仍立即识别占用并派生克隆会话。
-  it('serializes same-document lock handoff across separate hook remounts while preserving clone detection', async () => {
-    const heldNames = new Set<string>()
-    let releaseFirstCallback!: () => void
-    const firstLockExited = new Promise<void>((resolve) => {
-      releaseFirstCallback = resolve
-    })
-    const request = vi.fn(async (
-      name: string,
-      _options: LockOptions,
-      callback: (lock: Lock | null) => Promise<unknown>,
-    ) => {
-      if (heldNames.has(name)) {
-        await callback(null)
-        return
-      }
-      heldNames.add(name)
-      try {
-        await callback({ name } as Lock)
-        if (request.mock.calls.length === 1) {
-          await firstLockExited
-        }
-      } finally {
-        heldNames.delete(name)
-      }
-    })
-    installLocks({ request } as unknown as LockManager)
-
-    const onClone1 = vi.fn()
-    const onRestore1 = vi.fn()
-    const first = renderHook(() => useIdeBrowserSession({
+  it('ignores replies for another probe and continues with the original identity after timeout', async () => {
+    const peer = new TestBroadcastChannel(CHANNEL_NAME)
+    const onClone = vi.fn()
+    const { result, unmount } = renderHook(() => useIdeBrowserSession({
       userId: 'u-1',
       initial: initial(),
-      onClone: onClone1,
-      onRestore: onRestore1,
-      onSuspend: vi.fn(),
-    }))
-    await waitFor(() => expect(first.result.current.status).toBe('ready'))
-
-    // 卸载第一个实例：release() 触发但锁回调仍阻塞在 firstLockExited；同文档第二个实例立即挂载。
-    first.unmount()
-    const onClone2 = vi.fn()
-    const onRestore2 = vi.fn()
-    const second = renderHook(() => useIdeBrowserSession({
-      userId: 'u-1',
-      initial: initial(),
-      onClone: onClone2,
-      onRestore: onRestore2,
-      onSuspend: vi.fn(),
-    }))
-    await Promise.resolve()
-    expect(request).toHaveBeenCalledTimes(1)
-
-    releaseFirstCallback()
-    await waitFor(() => expect(second.result.current.status).toBe('ready'))
-    expect(second.result.current.browserSessionId).toBe(BROWSER_A)
-    expect(onClone2).not.toHaveBeenCalled()
-    expect(onRestore2).toHaveBeenCalledTimes(1)
-
-    // 当同文档尚未释放该锁时（模拟另一活标签页持有锁），新实例立即判为 cloned。
-    const onCloneOtherTab = vi.fn()
-    const otherTab = renderHook(() => useIdeBrowserSession({
-      userId: 'u-1',
-      initial: initial(),
-      onClone: onCloneOtherTab,
+      onClone,
       onRestore: vi.fn(),
       onSuspend: vi.fn(),
     }))
-    await waitFor(() => expect(otherTab.result.current.status).toBe('cloned'))
-    expect(otherTab.result.current.browserSessionId).not.toBe(BROWSER_A)
-    expect(onCloneOtherTab).toHaveBeenCalledTimes(1)
+    peer.addEventListener('message', ((event: MessageEvent<{ type: string; browserSessionId: string; documentId: string; probeId: string }>) => {
+      const message = event.data
+      if (message.type === 'probe') {
+        peer.postMessage({ ...message, documentId: 'peer-document', probeId: 'unrelated-probe', type: 'ready' })
+      }
+    }) as Listener)
 
-    otherTab.unmount()
-    second.unmount()
+    await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 1000 })
+    expect(result.current.browserSessionId).toBe(BROWSER_A)
+    expect(onClone).not.toHaveBeenCalled()
+
+    unmount()
+    peer.close()
   })
 })

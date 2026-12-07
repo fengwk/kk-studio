@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelExecution;
@@ -378,17 +377,12 @@ class ExecutionTreeLockRegressionTest {
 
   // --- 记录 Store 装饰器 ---
 
-  static final class RecordingStore implements HarnessStore, BuiltinStore {
+  static final class RecordingStore implements HarnessStore {
     private final InMemoryBuiltinHarnessStore delegate;
     private final List<List<String>> recordedOperations = new CopyOnWriteArrayList<>();
 
     RecordingStore(InMemoryBuiltinHarnessStore delegate) {
       this.delegate = delegate;
-    }
-
-    @Override
-    public BuiltinStore.Transaction in(HarnessStore.Transaction tx) {
-      return delegate.in(tx);
     }
 
     List<List<String>> recordedOperations() {

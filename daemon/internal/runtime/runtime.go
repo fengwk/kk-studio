@@ -91,6 +91,11 @@ type Runtime struct {
 	admissionMu            sync.Mutex
 	admissionPaused        bool
 	candidateSuspension    *bool
+	authorityReady         bool
+	authorityEpoch         uint64
+	authorityChanged       chan struct{}
+	authorityDisconnected  time.Time
+	now                    func() time.Time
 	shutdown               *shutdownFailureTracker
 }
 
@@ -116,7 +121,7 @@ func NewRuntime(options RuntimeOptions) (*Runtime, error) {
 		return nil, err
 	}
 	initialConfig := options.EnvironmentConfig.Current()
-	runtime := &Runtime{options: options, hostInfo: hostInfo, journal: journal, status: options.Status, config: initialConfig, calls: make(map[string]*runningCall), exitRequested: make(map[string]bool), exitCleanupUnconfirmed: make(map[string]bool), ideCommands: make(map[string]*ideCommandCall), executionCalls: make(map[string]*executionCall), updateOps: update.NewOperations(), shutdown: newShutdownFailureTracker(nil)}
+	runtime := &Runtime{options: options, hostInfo: hostInfo, journal: journal, status: options.Status, config: initialConfig, calls: make(map[string]*runningCall), exitRequested: make(map[string]bool), exitCleanupUnconfirmed: make(map[string]bool), ideCommands: make(map[string]*ideCommandCall), executionCalls: make(map[string]*executionCall), updateOps: update.NewOperations(), authorityEpoch: 1, authorityChanged: make(chan struct{}), now: time.Now, shutdown: newShutdownFailureTracker(nil)}
 	runtime.bindOptionCallbacks()
 	runtime.bindEnvironmentHooks(options.EnvironmentConfig)
 	return runtime, nil

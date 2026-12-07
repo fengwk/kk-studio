@@ -57,7 +57,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
@@ -66,7 +65,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
-import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.time.Clock;
 import java.time.Instant;
@@ -304,22 +302,11 @@ public abstract class HarnessRuntimeThreadTreeContract {
   }
 
   private static HarnessStore recordingStore(HarnessStore delegate, List<String> locks) {
-    ThreadLocal<RecordingTransaction> active = new ThreadLocal<>();
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
-              if (method.getDeclaringClass() == BuiltinStore.class
-                  && method.getName().equals("in")) {
-                RecordingTransaction recording = active.get();
-                if (recording == null || recording.wrapped() != args[0]) {
-                  throw new IllegalArgumentException("transaction is not owned by this test store");
-                }
-                // 校验原生事务归属后返回装饰视图，保留 Driver 的只读/锁拦截。
-                ((BuiltinStore) delegate).in(recording.delegate());
-                return (BuiltinStore.Transaction) recording.wrapped();
-              }
               if (!method.getName().equals("transaction")
                   && !method.getName().equals("readSnapshot")) {
                 return method.invoke(delegate, args);
@@ -328,51 +315,34 @@ public abstract class HarnessRuntimeThreadTreeContract {
               Function<HarnessStore.Transaction, ?> callback =
                   (Function<HarnessStore.Transaction, ?>) args[0];
               Function<HarnessStore.Transaction, ?> recordingCallback =
-                  tx -> {
-                    HarnessStore.Transaction wrapped =
-                        wrap(
-                            ((BuiltinStore) delegate).in(tx),
-                            (call, next) -> {
-                              String name = call.operation();
-                              Object[] transactionArgs = call.arguments();
-                              locks.add(name);
-                              if (name.equals("driverStorage")
-                                  && call.argument(1) == BuiltinStore.PrivateModels.class) {
-                                tx.driverStorage(
-                                    (String) call.argument(0), BuiltinStore.PrivateModels.class);
-                                // Bind the default adapter to the probe so private calls are
-                                // recorded too.
-                                return InvocationHandler.invokeDefault(
-                                    active.get().wrapped(),
-                                    BuiltinStore.Transaction.class.getMethod("privateModels"));
-                              }
-                              if (name.equals("commands.listQueued")
-                                  || name.equals("findModelInvocationByTurn")) {
-                                locks.add(name + ":" + transactionArgs[0]);
-                              }
-                              if (name.startsWith("lockModel") || name.startsWith("tools.lock")) {
-                                throw new AssertionError(
-                                    "tree query must probe invocations: " + name);
-                              }
-                              if (name.startsWith("insert")
-                                  || name.startsWith("update")
-                                  || name.startsWith("delete")
-                                  || name.endsWith(".insert")
-                                  || name.endsWith(".update")
-                                  || name.endsWith(".delete")
-                                  || name.equals("ensureWork")
-                                  || name.equals("nextId")) {
-                                throw new AssertionError("tree query must not write: " + name);
-                              }
-                              return next.invoke();
-                            });
-                    active.set(new RecordingTransaction(tx, wrapped));
-                    try {
-                      return callback.apply(wrapped);
-                    } finally {
-                      active.remove();
-                    }
-                  };
+                  tx ->
+                      callback.apply(
+                          wrap(
+                              tx,
+                              (call, next) -> {
+                                String name = call.operation();
+                                Object[] transactionArgs = call.arguments();
+                                locks.add(name);
+                                if (name.equals("commands.listQueued")
+                                    || name.equals("findModelInvocationByTurn")) {
+                                  locks.add(name + ":" + transactionArgs[0]);
+                                }
+                                if (name.startsWith("lockModel") || name.startsWith("tools.lock")) {
+                                  throw new AssertionError(
+                                      "tree query must probe invocations: " + name);
+                                }
+                                if (name.startsWith("insert")
+                                    || name.startsWith("update")
+                                    || name.startsWith("delete")
+                                    || name.endsWith(".insert")
+                                    || name.endsWith(".update")
+                                    || name.endsWith(".delete")
+                                    || name.equals("ensureWork")
+                                    || name.equals("nextId")) {
+                                  throw new AssertionError("tree query must not write: " + name);
+                                }
+                                return next.invoke();
+                              }));
               if (method.getName().equals("readSnapshot")) {
                 locks.add("readSnapshot");
                 return delegate.readSnapshot(recordingCallback);
@@ -381,9 +351,6 @@ public abstract class HarnessRuntimeThreadTreeContract {
               return delegate.transaction(recordingCallback);
             });
   }
-
-  private record RecordingTransaction(
-      HarnessStore.Transaction delegate, HarnessStore.Transaction wrapped) {}
 
   private static TreeFixture seedCrossSessionTree(HarnessStore store) {
     // 低 UUID 的兄弟后创建，验证顺序是 createdAt 再 UUID，而不是插入顺序。

@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverActiveWork;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverWork;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -96,24 +95,6 @@ public final class DriverRegistry implements DriverThreadDeletion {
     for (AgentDriver driver : drivers.values()) {
       driver.cancelWork(executionId);
     }
-  }
-
-  /** 本机是否仍有任一 Driver 执行。 */
-  public boolean hasActiveWork() {
-    for (AgentDriver driver : drivers.values()) {
-      if (driver.hasActiveWork()) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  public List<DriverActiveWork> readActiveWork(HarnessStore.Transaction tx, List<UUID> threadIds) {
-    return orderedDrivers().stream()
-        .flatMap(
-            driver ->
-                driver.readActiveWork(DriverCommits.storageOf(tx, driver.id()), threadIds).stream())
-        .toList();
   }
 
   @Override

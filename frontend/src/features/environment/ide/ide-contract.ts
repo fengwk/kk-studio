@@ -218,6 +218,7 @@ export function validateCommandView(
 export function buildOpenRequest(
   pending: IdePendingClaim,
   browserSessionId: string,
+  chatSpaceId?: string,
 ): EnvironmentIdeOpenViewDTO {
   if (!isCanonicalPositiveSigned64(pending.intentRevision)) {
     throw new IdeProtocolError('Cannot build IDE PUT request without persisted intentRevision')
@@ -228,6 +229,7 @@ export function buildOpenRequest(
     connectionId: pending.connectionId,
     claimId: pending.claimId,
     intentRevision: pending.intentRevision,
+    ...(chatSpaceId == null ? {} : { chatSpaceId }),
   }
   switch (pending.action) {
     case 'create':

@@ -38,7 +38,6 @@ import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ExecutionRootFacts;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
@@ -429,40 +428,6 @@ public final class HarnessRuntime {
           roots.stream().distinct().sorted(UuidOrder.COMPARATOR).forEach(tx.threads()::lockTree);
           return null;
         });
-  }
-
-  /** Caller holds the execution tree lock, preventing admission of new obligations. */
-  public boolean executionSettled(UUID root, boolean requireRunnable) {
-    return store.transaction(
-        tx -> {
-          tx.threads().lockTree(root);
-          var roots = List.of(root);
-          var members = tx.threads().listThreadIdsByRoots(roots);
-          var facts =
-              tx.threads().findExecutionFacts(roots, driverRegistry.readActiveWork(tx, members));
-          return facts.stream()
-              .findFirst()
-              .map(
-                  fact ->
-                      !fact.hasWork()
-                          && !fact.waitingForHuman()
-                          && !fact.blocked()
-                          && (!requireRunnable || !fact.stopped()))
-              .orElse(!requireRunnable);
-        });
-  }
-
-  /** 在一个一致读快照内按执行根批量读取投影所用事实。 */
-  public List<ExecutionRootFacts> getExecutionRootFacts(Collection<UUID> rootThreadIds) {
-    List<UUID> ids = List.copyOf(rootThreadIds);
-    return ids.isEmpty()
-        ? List.of()
-        : store.readSnapshot(
-            tx -> {
-              List<UUID> threadIds = tx.threads().listThreadIdsByRoots(ids);
-              return tx.threads()
-                  .findExecutionFacts(ids, driverRegistry.readActiveWork(tx, threadIds));
-            });
   }
 
   /** 用同一个不取领域锁的只读快照，读取目标 Thread 所属执行树的窄摘要。 */
