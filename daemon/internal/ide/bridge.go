@@ -77,6 +77,7 @@ type bridgeView struct {
 	directory           string
 	latestDirectoryOpID string
 	retiredHosts        []string // Oldest first, scoped to this epoch.
+	released            bool
 	hostID              string
 	stream              *bridgeStream
 }
@@ -180,6 +181,30 @@ func (b *Bridge) Revoke(viewID string, expectedEpoch int64) {
 		view.stream.close(false)
 	}
 	delete(b.views, viewID)
+}
+
+// ReleaseBinding revokes one connection's bridge access while retaining the committed directory
+// and pending directory reconciliation needed to resume the same managed view.
+func (b *Bridge) ReleaseBinding(viewID string, expectedEpoch int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	view := b.views[viewID]
+	if view == nil || view.epoch != expectedEpoch {
+		return
+	}
+	view.released = true
+	view.retireHost(view.hostID)
+	view.hostID = ""
+	if view.stream != nil {
+		view.stream.close(false)
+		view.stream = nil
+	}
+	b.rejectWaitersLocked(viewID, NewError("IDE binding was released", "STALE_BINDING"))
+	for id, pending := range b.pending {
+		if pending.viewID == viewID && pending.epoch == expectedEpoch && pending.op != "changeDirectory" {
+			b.resolvePendingLocked(id, BridgeResult{Code: "VIEW_GONE", Message: "IDE binding was released"})
+		}
+	}
 }
 
 // IsConnected reports whether the current view has an admitted host stream.
@@ -478,6 +503,9 @@ func (b *Bridge) admitStream(viewID string, epoch int64, hostID string, folders 
 	if view.epoch != epoch {
 		slog.Warn("IDE bridge rejected retired binding", "viewId", viewID, "bindingEpoch", epoch, "hostId", hostID, "reason", "stale_epoch")
 		return nil, http.StatusGone, "view binding is retired"
+	}
+	if view.released {
+		return nil, http.StatusGone, "view binding is released"
 	}
 	if slices.Contains(view.retiredHosts, hostID) {
 		return nil, http.StatusGone, "workspace host is retired"

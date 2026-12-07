@@ -90,8 +90,10 @@ public final class IdeBrowserSessionHandler {
             .snapshot(ticket.identity())
             .flatMap(snapshot -> snapshot.find(viewId))
             .filter(view -> view.state() == IdeViewState.OPEN)
+            .filter(view -> !view.bindingReleased())
             .filter(view -> view.bindingEpoch() == ticket.bindingEpoch())
             .filter(view -> view.workspacePath().equals(ticket.workspacePath()))
+            .filter(view -> Objects.equals(view.chatSpaceId(), ticket.chatSpaceId()))
             .isPresent();
     if (!current
         || IdeGenerationState.of(transport, ticket.identity()) == IdeGenerationState.REPLACED) {
@@ -291,8 +293,10 @@ public final class IdeBrowserSessionHandler {
         .snapshot(binding.identity())
         .flatMap(snapshot -> snapshot.find(viewId))
         .filter(view -> view.state() == IdeViewState.OPEN)
+        .filter(view -> !view.bindingReleased())
         .filter(view -> view.bindingEpoch() == binding.bindingEpoch())
-        .filter(view -> view.workspacePath().equals(binding.workspacePath()));
+        .filter(view -> view.workspacePath().equals(binding.workspacePath()))
+        .filter(view -> Objects.equals(view.chatSpaceId(), binding.chatSpaceId()));
   }
 
   private static String sessionToken(HttpServletRequest request) {

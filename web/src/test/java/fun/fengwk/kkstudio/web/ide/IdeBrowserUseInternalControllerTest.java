@@ -56,7 +56,7 @@ class IdeBrowserUseInternalControllerTest {
     authentication =
         new HmacClusterInternalAuthentication(
             SECRET, NODE, Clock.systemUTC(), Duration.ofSeconds(30), 1024);
-    registry = new IdeBrowserUseRegistry();
+    registry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     mockMvc =
         MockMvcBuilders.standaloneSetup(
                 new IdeBrowserUseInternalController(authentication, registry))

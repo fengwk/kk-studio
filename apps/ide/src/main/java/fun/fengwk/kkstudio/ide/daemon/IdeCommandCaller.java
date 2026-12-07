@@ -35,9 +35,12 @@ public final class IdeCommandCaller {
 
   /** 发送并等待回执；发送不确定、超时与中断都以 {@link IdeOutcomeUnknownException} 失败。 */
   public IdeCall call(EnvironmentId environmentId, IdeCommand command) {
-    IdeRequest request;
+    return await(offer(environmentId, command), command);
+  }
+
+  public IdeRequest offer(EnvironmentId environmentId, IdeCommand command) {
     try {
-      request = transport.requestIde(environmentId, command);
+      return transport.requestIde(environmentId, command);
     } catch (EnvironmentCapabilitySendUncertainException error) {
       throw new IdeOutcomeUnknownException("environment IDE command outcome is uncertain", error);
     } catch (EnvironmentCapabilityUnavailableException | EnvironmentCapabilityBusyException error) {
@@ -49,6 +52,9 @@ public final class IdeCommandCaller {
       throw DomainException.unavailable(
           "DAEMON_NOT_READY", "environment daemon is not ready", error);
     }
+  }
+
+  public IdeCall await(IdeRequest request, IdeCommand command) {
     IdeResult reply;
     try {
       reply =

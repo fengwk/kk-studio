@@ -1,57 +1,74 @@
 package fun.fengwk.kkstudio.ide.view;
 
+import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.Snapshot;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.View;
 import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * 在 owner 上把 Daemon 的一轮 {@code ideLeaseRound} 翻译为一次 {@code IDE_LEASE}。
- *
- * <p>流程固定为：{@code LIST_VIEWS} 读取 Daemon 当前绑定 → 按 eventNode/connection/browser session
- * 分组查询事件节点已确认的使用列表 → 只保留 viewId/browserSessionId/bindingEpoch
- * 完全匹配的条目。事件节点查询失败、快照缺失或控制代际已换代都不续租；Daemon 心跳本身永远不被当作浏览器活跃证明。
- *
- * <p>每个 Environment 至多一个在途轮次；同一轮不会重放，下一轮由下一次正常心跳触发。回调只投递到有界执行器，不阻塞会话核心。
- */
+/** Owner-side lease renewal and authorization revocation for the current IDE bindings. */
 public final class IdeLeaseCoordinator {
 
   private static final Logger log = LoggerFactory.getLogger(IdeLeaseCoordinator.class);
+  private static final String CHAT_SPACE_ACCESS_TOPIC = "chat_space_access";
 
   private final IdeViewService ideViewService;
   private final IdeCommandTransport transport;
   private final IdeBrowserUseAccess browserUse;
+  private final ChatSpaceAccess chatSpaceAccess;
+  private final NotificationBus notifications;
   private final Executor executor;
   private final Map<EnvironmentId, AtomicBoolean> inFlight = new ConcurrentHashMap<>();
+  private final Set<RevocationKey> revocationsInFlight = ConcurrentHashMap.newKeySet();
 
   public IdeLeaseCoordinator(
       IdeViewService ideViewService,
       IdeCommandTransport transport,
       IdeBrowserUseAccess browserUse,
+      ChatSpaceAccess chatSpaceAccess,
+      NotificationBus notifications,
       Executor executor) {
     this.ideViewService = Objects.requireNonNull(ideViewService, "ideViewService");
     this.transport = Objects.requireNonNull(transport, "transport");
     this.browserUse = Objects.requireNonNull(browserUse, "browserUse");
+    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
+    this.notifications = Objects.requireNonNull(notifications, "notifications");
     this.executor = Objects.requireNonNull(executor, "executor");
+  }
+
+  @PostConstruct
+  void start() {
+    notifications.subscribe(
+        CHAT_SPACE_ACCESS_TOPIC, payload -> scheduleReview(null), this::scheduleReviewAll);
+    notifications.subscribe(
+        EnvironmentChangeNotifier.ARCHIVED_TOPIC,
+        this::scheduleArchivedEnvironmentReview,
+        this::scheduleReviewAll);
   }
 
   /** 会话核心在心跳状态推进后投递；{@code null} 轮次表示没有视图，不需要查询或续租。 */
@@ -87,14 +104,13 @@ public final class IdeLeaseCoordinator {
 
   private void renew(
       EnvironmentId environmentId, DaemonConnectionIdentity identity, long ideLeaseRound) {
-    if (!identity.equals(transport.connectionIdentity(environmentId).orElse(null))) {
+    if (!isCurrent(identity)) {
       return;
     }
-    EnvironmentIdeViewsDTO snapshot;
+    Snapshot snapshot;
     try {
-      snapshot = ideViewService.listViews(environmentId);
+      snapshot = ideViewService.leaseSnapshot(identity);
     } catch (RuntimeException error) {
-      // LIST_VIEWS 失败时这一轮不写任何证明；等下一次正常心跳，绝不重放旧轮次。
       log.warn(
           "IDE lease snapshot failed for environment {} round {}",
           environmentId,
@@ -102,107 +118,265 @@ public final class IdeLeaseCoordinator {
           error);
       return;
     }
-    List<EnvironmentIdeViewDTO> views = snapshot.getViews();
-    if (views == null) {
-      return;
-    }
-    Map<Group, List<EnvironmentIdeViewDTO>> groups = new LinkedHashMap<>();
-    for (EnvironmentIdeViewDTO view : views) {
-      try {
-        UUID viewId = Uuids.parseCanonical(view.getViewId(), "viewId");
-        UUID userId =
-            ideViewService.boundUser(
-                identity, viewId, requirePositiveEpoch(view.getBindingEpoch()));
-        Group group =
-            new Group(
-                Uuids.parseCanonical(view.getEventNodeId(), "eventNodeId"),
-                Uuids.parseCanonical(view.getConnectionId(), "connectionId"),
-                Uuids.parseCanonical(view.getBrowserSessionId(), "browserSessionId"),
-                userId);
-        groups.computeIfAbsent(group, ignored -> new ArrayList<>()).add(view);
-      } catch (IllegalArgumentException error) {
-        // UI 服务返回的 DTO 已在写入时校验；这里仍然 fail-closed 地跳过坏条目。
-        log.warn("Invalid IDE lease snapshot binding for environment {}", environmentId, error);
+
+    Map<Group, List<View>> groups = new LinkedHashMap<>();
+    for (View view : snapshot.views()) {
+      if (!renewable(view)) {
+        continue;
       }
+      UUID userId;
+      try {
+        userId = ideViewService.boundUser(identity, view.viewId(), view.bindingEpoch());
+      } catch (RuntimeException error) {
+        log.warn(
+            "Unable to resolve IDE lease owner for environment {} view {}",
+            environmentId,
+            view.viewId(),
+            error);
+        continue;
+      }
+      Group group =
+          new Group(view.eventNodeId(), view.connectionId(), view.browserSessionId(), userId);
+      groups.computeIfAbsent(group, ignored -> new ArrayList<>()).add(view);
     }
 
-    List<DaemonIdeLease.Binding> bindings = new ArrayList<>();
-    for (Map.Entry<Group, List<EnvironmentIdeViewDTO>> entry : groups.entrySet()) {
+    List<LeaseCandidate> candidates = new ArrayList<>();
+    for (Map.Entry<Group, List<View>> entry : groups.entrySet()) {
       Group group = entry.getKey();
       Optional<IdeBrowserUseAccess.Proofs> proofs;
       try {
         proofs =
-            group.userId != null
+            group.userId() != null
                 ? browserUse.activeBoundProofs(
-                    group.eventNodeId, group.connectionId, group.browserSessionId, group.userId)
+                    group.eventNodeId(),
+                    group.connectionId(),
+                    group.browserSessionId(),
+                    group.userId())
                 : browserUse.authenticatedBoundProofs(
-                    group.eventNodeId, group.connectionId, group.browserSessionId);
+                    group.eventNodeId(), group.connectionId(), group.browserSessionId());
       } catch (RuntimeException error) {
-        // 事件节点不可达/查询失败：该组不续租，不把失败当成不活跃以外的任何事实。
         log.warn(
             "IDE lease proof query failed for environment {} event node {}",
             environmentId,
-            group.eventNodeId,
+            group.eventNodeId(),
             error);
         continue;
       }
-      if (proofs.isEmpty()) {
+      if (proofs.isEmpty() || proofs.get().userId() == null) {
         continue;
       }
-      for (EnvironmentIdeViewDTO view : entry.getValue()) {
-        try {
-          UUID viewId = Uuids.parseCanonical(view.getViewId(), "viewId");
-          UUID browserSessionId =
-              Uuids.parseCanonical(view.getBrowserSessionId(), "browserSessionId");
-          long epoch = requirePositiveEpoch(view.getBindingEpoch());
-          if (hasExactProof(proofs.get(), environmentId, viewId, browserSessionId, epoch)) {
-            if (group.userId == null && proofs.get().userId() != null) {
-              ideViewService.recoverUserBinding(identity, viewId, epoch, proofs.get().userId());
-            }
-            bindings.add(new DaemonIdeLease.Binding(viewId, browserSessionId, epoch));
-          }
-        } catch (IllegalArgumentException error) {
-          // 无有效 epoch 的意图不构成使用证明。
-          log.warn("Invalid IDE lease proof binding for environment {}", environmentId, error);
+      UUID userId = proofs.get().userId();
+      if (group.userId() != null && !group.userId().equals(userId)) {
+        continue;
+      }
+      for (View view : entry.getValue()) {
+        if (!hasExactProof(proofs.get(), environmentId, view, userId)) {
+          continue;
         }
+        if (group.userId() == null) {
+          try {
+            // The authenticated physical connection proves the user; the immutable snapshot is the
+            // scope authority.
+            ideViewService.recoverUserBinding(identity, view.viewId(), view.bindingEpoch(), userId);
+          } catch (RuntimeException error) {
+            log.warn(
+                "Unable to recover IDE lease owner for environment {} view {}",
+                environmentId,
+                view.viewId(),
+                error);
+            continue;
+          }
+        }
+        candidates.add(new LeaseCandidate(userId, view));
       }
     }
 
-    if (!identity.equals(transport.connectionIdentity(environmentId).orElse(null))) {
+    if (!isCurrent(identity)) {
+      return;
+    }
+    Map<AuthorizationScope, Boolean> authorization = new HashMap<>();
+    Set<AuthorizationScope> authorizationFailures = new HashSet<>();
+    List<DaemonIdeLease.Binding> bindings = new ArrayList<>();
+    List<View> revoked = new ArrayList<>();
+    for (LeaseCandidate candidate : candidates) {
+      View view = candidate.view();
+      AuthorizationScope scope = new AuthorizationScope(candidate.userId(), view.chatSpaceId());
+      if (!authorization.containsKey(scope) && !authorizationFailures.contains(scope)) {
+        try {
+          authorization.put(
+              scope,
+              chatSpaceAccess.canUseEnv(
+                  candidate.userId(), environmentId.value(), view.chatSpaceId()));
+        } catch (RuntimeException error) {
+          authorizationFailures.add(scope);
+          log.warn(
+              "IDE lease authorization check failed for environment {} user {}",
+              environmentId,
+              candidate.userId(),
+              error);
+        }
+      }
+      if (authorizationFailures.contains(scope)) {
+        continue;
+      }
+      if (!authorization.get(scope)) {
+        revoked.add(view);
+        continue;
+      }
+      bindings.add(
+          new DaemonIdeLease.Binding(view.viewId(), view.browserSessionId(), view.bindingEpoch()));
+    }
+
+    if (!isCurrent(identity)) {
       return;
     }
     try {
       transport.sendIdeLease(environmentId, identity, new DaemonIdeLease(ideLeaseRound, bindings));
     } catch (RuntimeException error) {
-      // 发送失败只影响本轮；下一次正常心跳重新核对，不自动重试旧轮次。
       log.warn(
           "IDE lease send failed for environment {} round {}", environmentId, ideLeaseRound, error);
     }
+    // A slow host cleanup must not delay the lease proof for unrelated views in this round.
+    revoked.forEach(view -> revokeExact(identity, view));
   }
 
-  private static long requirePositiveEpoch(Long value) {
-    if (value == null || value <= 0) {
-      throw new IllegalArgumentException("bindingEpoch must be positive");
+  private static boolean renewable(View view) {
+    return view.state() == IdeViewState.OPEN && !view.bindingReleased();
+  }
+
+  private void scheduleArchivedEnvironmentReview(String payload) {
+    try {
+      scheduleReview(EnvironmentId.parse(payload));
+    } catch (IllegalArgumentException error) {
+      log.warn("Ignoring malformed archived-environment notification", error);
     }
-    return value;
+  }
+
+  private void scheduleReviewAll() {
+    scheduleReview(null);
+  }
+
+  private void scheduleReview(EnvironmentId environmentId) {
+    try {
+      executor.execute(() -> reviewBindings(environmentId));
+    } catch (RejectedExecutionException error) {
+      log.warn("IDE access recheck rejected for environment {}", environmentId, error);
+    }
+  }
+
+  private void reviewBindings(EnvironmentId environmentId) {
+    final List<Map.Entry<DaemonConnectionIdentity, View>> bindings;
+    try {
+      bindings = ideViewService.cachedBindings();
+    } catch (RuntimeException error) {
+      log.warn("Unable to read cached IDE bindings for access recheck", error);
+      return;
+    }
+    for (Map.Entry<DaemonConnectionIdentity, View> binding : bindings) {
+      DaemonConnectionIdentity identity = binding.getKey();
+      View view = binding.getValue();
+      if (environmentId != null && !identity.environmentId().equals(environmentId)) {
+        continue;
+      }
+      if (view.state() != IdeViewState.OPEN || !isCurrent(identity)) {
+        continue;
+      }
+      try {
+        reviewBinding(identity, view);
+      } catch (RuntimeException error) {
+        log.warn(
+            "IDE access recheck failed for environment {} view {}",
+            identity.environmentId(),
+            view.viewId(),
+            error);
+      }
+    }
+  }
+
+  private void reviewBinding(DaemonConnectionIdentity identity, View view) {
+    UUID userId = ideViewService.boundUser(identity, view.viewId(), view.bindingEpoch());
+    if (userId == null) {
+      Optional<IdeBrowserUseAccess.Proofs> proofs;
+      try {
+        proofs =
+            browserUse.authenticatedBoundProofs(
+                view.eventNodeId(), view.connectionId(), view.browserSessionId());
+      } catch (RuntimeException error) {
+        log.warn(
+            "IDE access proof query failed for environment {} event node {}",
+            identity.environmentId(),
+            view.eventNodeId(),
+            error);
+        return;
+      }
+      if (proofs.isEmpty() || proofs.get().userId() == null) {
+        return;
+      }
+      userId = proofs.get().userId();
+      if (!hasExactProof(proofs.get(), identity.environmentId(), view, userId)) {
+        return;
+      }
+      ideViewService.recoverUserBinding(identity, view.viewId(), view.bindingEpoch(), userId);
+    }
+
+    final boolean authorized;
+    try {
+      authorized =
+          chatSpaceAccess.canUseEnv(userId, identity.environmentId().value(), view.chatSpaceId());
+    } catch (RuntimeException error) {
+      log.warn(
+          "IDE access authorization check failed for environment {} user {}",
+          identity.environmentId(),
+          userId,
+          error);
+      return;
+    }
+    if (!authorized) {
+      revokeExact(identity, view);
+    }
+  }
+
+  private void revokeExact(DaemonConnectionIdentity identity, View view) {
+    RevocationKey key = new RevocationKey(identity, view.viewId(), view.bindingEpoch());
+    if (!revocationsInFlight.add(key)) {
+      return;
+    }
+    try {
+      if (isCurrent(identity)) {
+        ideViewService.revokeAccess(identity, view);
+      }
+    } catch (RuntimeException error) {
+      log.warn(
+          "IDE access revocation failed for environment {} view {}",
+          identity.environmentId(),
+          view.viewId(),
+          error);
+    } finally {
+      revocationsInFlight.remove(key);
+    }
+  }
+
+  private boolean isCurrent(DaemonConnectionIdentity identity) {
+    return identity.equals(transport.connectionIdentity(identity.environmentId()).orElse(null));
   }
 
   private static boolean hasExactProof(
-      IdeBrowserUseAccess.Proofs proofs,
-      EnvironmentId environmentId,
-      UUID viewId,
-      UUID browserSessionId,
-      long bindingEpoch) {
-    for (IdeBrowserUseAccess.Proof proof : proofs.views()) {
-      if (proof.environmentId().equals(environmentId)
-          && proof.viewId().equals(viewId)
-          && proof.browserSessionId().equals(browserSessionId)
-          && proof.bindingEpoch() == bindingEpoch) {
-        return true;
-      }
-    }
-    return false;
+      IdeBrowserUseAccess.Proofs proofs, EnvironmentId environmentId, View view, UUID userId) {
+    return proofs.views().stream()
+        .anyMatch(
+            proof ->
+                proof.environmentId().equals(environmentId)
+                    && proof.viewId().equals(view.viewId())
+                    && proof.browserSessionId().equals(view.browserSessionId())
+                    && proof.bindingEpoch() == view.bindingEpoch()
+                    && userId.equals(proof.userId()));
   }
 
   private record Group(UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {}
+
+  private record LeaseCandidate(UUID userId, View view) {}
+
+  private record AuthorizationScope(UUID userId, UUID chatSpaceId) {}
+
+  private record RevocationKey(DaemonConnectionIdentity identity, UUID viewId, long bindingEpoch) {}
 }

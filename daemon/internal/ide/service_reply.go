@@ -16,7 +16,10 @@ func viewSummary(view *viewRecord) *protocol.IdeViewSummary {
 	if view.state == viewClosing {
 		state = protocol.IdeViewState_CLOSING
 	}
-	summary := &protocol.IdeViewSummary{ViewId: stringPtr(view.viewID), BrowserSessionId: stringPtr(view.browserSession), EventNodeId: stringPtr(view.eventNode), ConnectionId: stringPtr(view.connectionID), ClaimId: stringPtr(view.claimID), BindingEpoch: int64Ptr(view.bindingEpoch), Directory: optionalStringPtr(view.directory), WorkspacePath: stringPtr(view.workspacePath), State: state}
+	summary := &protocol.IdeViewSummary{ViewId: stringPtr(view.viewID), BrowserSessionId: stringPtr(view.browserSession), EventNodeId: stringPtr(view.eventNode), ConnectionId: stringPtr(view.connectionID), ClaimId: stringPtr(view.claimID), BindingEpoch: int64Ptr(view.bindingEpoch), Directory: optionalStringPtr(view.directory), WorkspacePath: stringPtr(view.workspacePath), State: state, ChatSpaceId: optionalStringPtr(view.chatSpaceID)}
+	if view.bindingReleased {
+		summary.BindingReleased = boolPtr(true)
+	}
 	if view.releaseDeferred {
 		summary.ReleaseDeferred = boolPtr(true)
 	}

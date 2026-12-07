@@ -15,29 +15,35 @@ import (
 )
 
 type viewRecord struct {
-	viewID            string
-	browserSession    string
-	eventNode         string
-	connectionID      string
-	claimID           string
-	bindingEpoch      int64
-	bindingPending    bool
-	directory         string
-	workspacePath     string
-	state             viewState
-	cleanupFailed     bool
-	releaseDeferred   bool
-	createdAt         time.Time
-	lastProofAt       time.Time
-	hasProof          bool
-	bindingExpiresAt  time.Time
-	expiresAt         time.Time
-	expiryTimer       IdeTimer
-	expiryGeneration  uint64
-	streams           map[*activeIdeStream]struct{}
-	forceAllowed      bool
-	nativeCloseCancel context.CancelCauseFunc
-	sessionGeneration uint64
+	viewID                string
+	browserSession        string
+	chatSpaceID           string
+	bindingReleased       bool
+	bindingReleasePending bool
+	accessRevoking        bool
+	pendingEventNode      string
+	pendingConnection     string
+	eventNode             string
+	connectionID          string
+	claimID               string
+	bindingEpoch          int64
+	bindingPending        bool
+	directory             string
+	workspacePath         string
+	state                 viewState
+	cleanupFailed         bool
+	releaseDeferred       bool
+	createdAt             time.Time
+	lastProofAt           time.Time
+	hasProof              bool
+	bindingExpiresAt      time.Time
+	expiresAt             time.Time
+	expiryTimer           IdeTimer
+	expiryGeneration      uint64
+	streams               map[*activeIdeStream]struct{}
+	forceAllowed          bool
+	nativeCloseCancel     context.CancelCauseFunc
+	sessionGeneration     uint64
 
 	directoryPersistenceFailed bool
 }
@@ -58,11 +64,11 @@ type claimRecord struct {
 }
 
 type parsedOpen struct {
-	viewID, browserSession, eventNode, connectionID, claimID string
-	mode                                                     protocol.IdeOpenMode
-	directory                                                string
-	hasDirectory                                             bool
-	expectedEpoch                                            int64
+	viewID, browserSession, eventNode, connectionID, claimID, chatSpaceID string
+	mode                                                                  protocol.IdeOpenMode
+	directory                                                             string
+	hasDirectory                                                          bool
+	expectedEpoch                                                         int64
 }
 
 func (s *Service) openCommand(ctx context.Context, command *protocol.IdeCommand) (*protocol.IdeResult, error) {
@@ -146,7 +152,7 @@ func (s *Service) createView(ctx context.Context, parsed parsedOpen, shape strin
 	}
 	view := &viewRecord{
 		viewID: parsed.viewID, browserSession: parsed.browserSession, eventNode: parsed.eventNode,
-		connectionID: parsed.connectionID, claimID: parsed.claimID, bindingEpoch: epoch,
+		connectionID: parsed.connectionID, claimID: parsed.claimID, chatSpaceID: parsed.chatSpaceID, bindingEpoch: epoch,
 		directory: directory, workspacePath: workspacePath, state: viewOpen,
 		createdAt: s.scheduler.Now(), streams: make(map[*activeIdeStream]struct{}), sessionGeneration: session.Generation,
 	}
@@ -214,7 +220,7 @@ func (s *Service) registerOpenView(ctx context.Context, parsed parsedOpen, epoch
 	s.mu.Lock()
 	retainForCrash := s.crashEpoch != crashAtStart && (s.crashRecovery != nil || s.crashUnconverged)
 	if cleanupFailed || retainForCrash {
-		view := &viewRecord{viewID: parsed.viewID, browserSession: parsed.browserSession, eventNode: parsed.eventNode, connectionID: parsed.connectionID, claimID: parsed.claimID, bindingEpoch: epoch, directory: directory, workspacePath: workspacePath, state: viewClosing, cleanupFailed: true, createdAt: s.scheduler.Now(), streams: make(map[*activeIdeStream]struct{}), sessionGeneration: session.Generation}
+		view := &viewRecord{viewID: parsed.viewID, browserSession: parsed.browserSession, chatSpaceID: parsed.chatSpaceID, eventNode: parsed.eventNode, connectionID: parsed.connectionID, claimID: parsed.claimID, bindingEpoch: epoch, directory: directory, workspacePath: workspacePath, state: viewClosing, cleanupFailed: true, createdAt: s.scheduler.Now(), streams: make(map[*activeIdeStream]struct{}), sessionGeneration: session.Generation}
 		_, _ = s.commitRevisionLocked()
 		s.views[view.viewID] = view
 		s.mu.Unlock()
@@ -278,7 +284,7 @@ func (s *Service) resumeView(ctx context.Context, command parsedOpen, view *view
 // bindingBlocksResume reports whether a different physical connection still holds the binding.
 // The caller must hold s.mu.
 func (s *Service) bindingBlocksResume(command parsedOpen, view *viewRecord) bool {
-	return (view.eventNode != command.eventNode || view.connectionID != command.connectionID) &&
+	return !view.bindingReleased && (view.eventNode != command.eventNode || view.connectionID != command.connectionID) &&
 		s.scheduler.Now().Before(view.bindingExpiresAt)
 }
 
@@ -286,7 +292,7 @@ func (s *Service) bindingBlocksResume(command parsedOpen, view *viewRecord) bool
 func (s *Service) admitsResume(command parsedOpen, view *viewRecord) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if view.state != viewOpen {
+	if view.state != viewOpen || view.accessRevoking {
 		return "", NewError("view is closing", "BUSY")
 	}
 	if view.cleanupFailed {
@@ -298,6 +304,9 @@ func (s *Service) admitsResume(command parsedOpen, view *viewRecord) (string, er
 	if view.bindingEpoch != command.expectedEpoch {
 		return "", NewError("view binding changed", "STALE_BINDING")
 	}
+	if view.chatSpaceID != command.chatSpaceID {
+		return "", NewError("view scope changed", "VIEW_OWNED_BY_OTHER_SESSION")
+	}
 	if s.bindingBlocksResume(command, view) {
 		return "", NewError("current IDE binding is still active", "VIEW_IN_USE")
 	}
@@ -307,7 +316,7 @@ func (s *Service) admitsResume(command parsedOpen, view *viewRecord) (string, er
 // beginResume takes the epoch pair and marks the binding pending until it is settled.
 func (s *Service) beginResume(command parsedOpen, view *viewRecord) (resumeBinding, error) {
 	s.mu.Lock()
-	if s.views[view.viewID] != view || view.state != viewOpen || view.bindingPending || view.bindingEpoch != command.expectedEpoch {
+	if s.views[view.viewID] != view || view.state != viewOpen || view.bindingPending || view.accessRevoking || view.bindingEpoch != command.expectedEpoch {
 		s.mu.Unlock()
 		return resumeBinding{}, NewError("view binding changed", "STALE_BINDING")
 	}
@@ -317,6 +326,9 @@ func (s *Service) beginResume(command parsedOpen, view *viewRecord) (resumeBindi
 	}
 	binding := resumeBinding{view: view, command: command, oldEpoch: view.bindingEpoch, crashAtStart: s.crashEpoch}
 	view.bindingPending = true
+	view.pendingEventNode = command.eventNode
+	view.pendingConnection = command.connectionID
+	view.bindingReleasePending = false
 	s.clearExpiryLocked(view)
 	newEpoch, err := s.commitRevisionLocked()
 	if err != nil {
@@ -331,9 +343,22 @@ func (s *Service) beginResume(command parsedOpen, view *viewRecord) (resumeBindi
 	session := s.manager.Session()
 	if session == nil {
 		s.mu.Lock()
+		released := view.bindingReleasePending && view.pendingEventNode == command.eventNode && view.pendingConnection == command.connectionID
 		view.bindingPending = false
+		view.pendingEventNode, view.pendingConnection = "", ""
+		view.bindingReleasePending = false
+		if released {
+			if _, commitErr := s.commitRevisionLocked(); commitErr == nil {
+				view.bindingReleased = true
+			}
+		}
 		s.scheduleExpiryLocked(view, s.scheduler.Now().Add(viewLeaseDuration))
+		epoch := view.bindingEpoch
 		s.mu.Unlock()
+		if released {
+			s.resolver.UnbindView(view.viewID, epoch)
+			s.bridge.ReleaseBinding(view.viewID, epoch)
+		}
 		return resumeBinding{}, NewError("code-server is not running", "UNAVAILABLE")
 	}
 	binding.session = session
@@ -368,9 +393,22 @@ func (s *Service) reconcileResume(binding resumeBinding, registerErr error) (*pr
 		}
 		if nativeView.BindingEpoch == strconv.FormatInt(binding.oldEpoch, 10) {
 			s.mu.Lock()
-			binding.view.bindingPending = false
-			s.scheduleExpiryLocked(binding.view, s.scheduler.Now().Add(viewLeaseDuration))
+			view := binding.view
+			released := view.bindingReleasePending && view.pendingEventNode == binding.command.eventNode && view.pendingConnection == binding.command.connectionID
+			view.bindingPending = false
+			view.pendingEventNode, view.pendingConnection = "", ""
+			view.bindingReleasePending = false
+			if released {
+				if _, commitErr := s.commitRevisionLocked(); commitErr == nil {
+					view.bindingReleased = true
+				}
+			}
+			s.scheduleExpiryLocked(view, s.scheduler.Now().Add(viewLeaseDuration))
 			s.mu.Unlock()
+			if released {
+				s.resolver.UnbindView(view.viewID, binding.oldEpoch)
+				s.bridge.ReleaseBinding(view.viewID, binding.oldEpoch)
+			}
 			return nil, registerErr
 		}
 	}
@@ -385,11 +423,25 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 	workspacePath, directory := binding.workspacePath, binding.directory
 	s.mu.Lock()
 	current := s.views[view.viewID] == view && view.state == viewOpen && view.bindingPending && view.bindingEpoch == oldEpoch && s.crashEpoch == crashAtStart
+	s.mu.Unlock()
+	if !current {
+		return nil
+	}
+
+	// Publish the new native binding before changing the snapshot-visible identity. While this
+	// work is in flight, the old epoch remains fenced by bindingPending and snapshots stay stable.
+	s.bridge.Assign(view.viewID, workspacePath, newEpoch, directory)
+	s.resolver.BindView(view.viewID, newEpoch, session.Port, session.Cookie)
+
+	s.mu.Lock()
+	current = s.views[view.viewID] == view && view.state == viewOpen && view.bindingPending && view.bindingEpoch == oldEpoch && s.crashEpoch == crashAtStart
 	var err error
 	if current {
 		_, err = s.commitRevisionLocked()
 		if err == nil {
 			view.bindingEpoch = newEpoch
+			view.bindingReleased = view.accessRevoking || view.bindingReleasePending && view.pendingEventNode == command.eventNode && view.pendingConnection == command.connectionID
+			view.bindingReleasePending = false
 			view.eventNode = command.eventNode
 			view.connectionID = command.connectionID
 			view.claimID = command.claimID
@@ -402,20 +454,22 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 			if assignDirectory {
 				view.directory = directory
 			}
+			view.bindingPending = false
+			view.pendingEventNode, view.pendingConnection = "", ""
+			s.scheduleExpiryLocked(view, time.Time{})
+			s.rememberClaimLocked(command.claimID, claimRecord{shape: openShape(command), viewID: view.viewID, epoch: newEpoch})
 		}
 	}
-	s.mu.Unlock()
-	if !current || err != nil {
-		return nil
+	var reply *protocol.IdeResult
+	if current && err == nil {
+		reply = openReply(view, s.snapshotLocked())
 	}
-	s.bridge.Assign(view.viewID, workspacePath, newEpoch, directory)
-	s.resolver.BindView(view.viewID, newEpoch, session.Port, session.Cookie)
-	s.mu.Lock()
-	view.bindingPending = false
-	s.scheduleExpiryLocked(view, time.Time{})
-	s.rememberClaimLocked(command.claimID, claimRecord{shape: openShape(command), viewID: view.viewID, epoch: newEpoch})
-	reply := openReply(view, s.snapshotLocked())
+	released := current && err == nil && view.bindingReleased
 	s.mu.Unlock()
+	if !current || err != nil || released {
+		s.resolver.UnbindView(view.viewID, newEpoch)
+		s.bridge.ReleaseBinding(view.viewID, newEpoch)
+	}
 	return reply
 }
 
@@ -429,6 +483,7 @@ func (s *Service) markResumeUnverified(view *viewRecord, registerErr error) erro
 		s.clearExpiryLocked(view)
 	}
 	view.bindingPending = false
+	view.pendingEventNode, view.pendingConnection = "", ""
 	s.mu.Unlock()
 	s.emit(IdeServiceEvent{Kind: "cleanup-failed", ViewID: view.viewID, Message: "resume binding outcome could not be verified"})
 	return registerErr
@@ -700,6 +755,7 @@ func (s *Service) closeView(ctx context.Context, command *protocol.IdeCommand) (
 }
 
 var errNativeCloseLeaseExpired = errors.New("IDE lease expired while waiting for native close")
+var errIDEAccessRevoked = errors.New("IDE binding access was revoked")
 
 // requestNativeClose asks the connected window to close while holding its view key lock.
 func (s *Service) requestNativeClose(ctx context.Context, view *viewRecord, epoch int64) (*BridgeResult, error) {
@@ -708,6 +764,10 @@ func (s *Service) requestNativeClose(ctx context.Context, view *viewRecord, epoc
 	s.mu.Lock()
 	// A due expiry may already be queued on the view key lock. Do not start an
 	// unbounded wait that its callback could no longer interrupt.
+	if s.views[view.viewID] != view || view.state != viewOpen || view.bindingReleased || view.accessRevoking || view.bindingEpoch != epoch {
+		s.mu.Unlock()
+		return nil, NewError("IDE binding is no longer active", "STALE_BINDING")
+	}
 	if !s.scheduler.Now().Before(view.expiresAt) {
 		s.mu.Unlock()
 		return nil, NewError("IDE view lease expired", "BUSY")
@@ -728,6 +788,9 @@ func (s *Service) requestNativeClose(ctx context.Context, view *viewRecord, epoc
 		// The host may still finish its dialog. Leave the due timer in charge of
 		// recovery, rather than treating the interrupted wait as a new lease.
 		return nil, NewError("IDE close outcome is unknown", "OUTCOME_UNKNOWN")
+	}
+	if errors.Is(context.Cause(closeCtx), errIDEAccessRevoked) {
+		return nil, NewError("IDE binding access was revoked", "STALE_BINDING")
 	}
 	if requestErr == nil && result.Code == "CANCELLED" {
 		return &result, nil
@@ -989,7 +1052,7 @@ func (s *Service) ApplyLease(lease *protocol.IdeLease, roundStartedAt time.Time)
 			continue
 		}
 		view := s.views[binding.GetViewId()]
-		if view == nil || view.state != viewOpen || view.bindingPending || view.browserSession != binding.GetBrowserSessionId() || view.bindingEpoch != binding.GetBindingEpoch() || roundStartedAt.Before(view.createdAt) || view.hasProof && !roundStartedAt.After(view.lastProofAt) {
+		if view == nil || view.state != viewOpen || view.bindingPending || view.bindingReleased || view.browserSession != binding.GetBrowserSessionId() || view.bindingEpoch != binding.GetBindingEpoch() || roundStartedAt.Before(view.createdAt) || view.hasProof && !roundStartedAt.After(view.lastProofAt) {
 			continue
 		}
 		if view.releaseDeferred {

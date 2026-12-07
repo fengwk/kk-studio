@@ -1196,6 +1196,168 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
   }
 
+  /** A top-level refresh replaces the event connection but resumes the same native view. */
+  @Test
+  @Order(17)
+  void resumesTheOriginalViewAndTerminalAfterTopLevelRefresh() throws Exception {
+    Path playwright = explicitPlaywrightModule();
+    Path node = nodeBinary();
+    browserTempDir = Files.createTempDirectory("kk-ide-br-");
+    Files.setPosixFilePermissions(browserTempDir, PosixFilePermissions.fromString("rwx------"));
+
+    String environmentId = startEnvironmentAndDaemon();
+    Path workspace = daemon.workspaceDirectory();
+    Files.writeString(workspace.resolve("editable.txt"), "original refresh workspace\n");
+    UUID browserSessionId = UUID.randomUUID();
+    UUID viewId = UUID.randomUUID();
+    UUID firstClaim = UUID.randomUUID();
+    String terminalMarker = "KK_REFRESH_TERMINAL_" + UUID.randomUUID();
+    EventChannel oldEvents = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH));
+    EventIdentity oldIdentity = oldEvents.awaitConnected();
+    oldEvents.registerUsage(
+        browserSessionId,
+        1L,
+        List.of(IntentView.create(environmentId, viewId, firstClaim, workspace)));
+    JsonNode opened = openView(environmentId, viewId, browserSessionId, oldIdentity, firstClaim);
+    long firstEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
+    String daemonInstance = opened.path("daemonInstanceId").asText();
+    String workspacePath = opened.path("workspacePath").asText();
+    String directory = opened.path("directory").asText();
+    String firstCookie = bootstrap(environmentId, viewId, opened.path("entryUrl").asText());
+    String firstEntryUrl =
+        reissueOpenEntry(
+            environmentId,
+            viewId,
+            browserSessionId,
+            oldIdentity,
+            firstClaim,
+            firstEpoch,
+            daemonInstance);
+    oldEvents.registerUsage(
+        browserSessionId,
+        2L,
+        List.of(new IntentView(environmentId, viewId, firstClaim, firstEpoch)));
+
+    browserDriver = BrowserDriver.start(node, recordsDir());
+    browserDriver.send(
+        Map.ofEntries(
+            Map.entry("playwrightModule", playwright.toString()),
+            Map.entry("baseUrl", baseUrl()),
+            Map.entry("accountCookie", adminCookieHeader()),
+            Map.entry("environmentId", environmentId),
+            Map.entry("browserSessionId", browserSessionId.toString()),
+            Map.entry("workspaceDirectory", workspace.toString()),
+            Map.entry("browserTempDirectory", browserTempDir.toString()),
+            Map.entry("entryUrl", firstEntryUrl),
+            Map.entry("viewId", viewId.toString()),
+            Map.entry("bindingEpoch", Long.toString(firstEpoch)),
+            Map.entry("scenario", "top-level-refresh"),
+            Map.entry("terminalMarker", terminalMarker)));
+    browserDriver.await("workbench-ready");
+    JsonNode startedTerminal = browserDriver.await("terminal-ready");
+
+    // Closing the physical event carrier is the authoritative release trigger; no lease wait or
+    // state mutation is simulated.
+    oldEvents.close();
+    try (EventChannel newEvents = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
+      EventIdentity newIdentity = newEvents.awaitConnected();
+      assertFalse(
+          oldIdentity.connectionId().equals(newIdentity.connectionId()),
+          "a top-level refresh must use a new physical event connection");
+
+      JsonNode resumed = null;
+      long newEpoch = 0;
+      long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+      long revision = 0;
+      while (System.nanoTime() < deadline) {
+        UUID claimId = UUID.randomUUID();
+        newEvents.registerUsage(
+            browserSessionId,
+            ++revision,
+            List.of(IntentView.resume(environmentId, viewId, claimId, daemonInstance, firstEpoch)));
+        try (Response response =
+            postOpenView(
+                environmentId,
+                viewId,
+                browserSessionId,
+                newIdentity,
+                claimId,
+                "resume",
+                workspace)) {
+          String body = response.body().string();
+          if (response.code() == 200) {
+            resumed = JsonMapper.builder().build().readTree(body);
+            newEpoch = Long.parseLong(resumed.path("bindingEpoch").asText());
+            break;
+          }
+          assertEquals(
+              409,
+              response.code(),
+              "only a transient active-binding conflict may be retried: " + body);
+          assertEquals(
+              "VIEW_IN_USE", JsonMapper.builder().build().readTree(body).path("reason").asText());
+        }
+        Thread.sleep(100);
+      }
+      assertNotNull(
+          resumed, "the closed event connection must release its view for RESUME within seconds");
+      assertTrue(newEpoch > firstEpoch, "RESUME must issue a new binding epoch");
+      assertCurrentSnapshot(resumed, viewId, browserSessionId, newEpoch, workspacePath, directory);
+      assertEquals(daemonInstance, resumed.path("daemonInstanceId").asText());
+      assertEquals(oldIdentity.eventNodeId(), newIdentity.eventNodeId());
+      var reboundView =
+          localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews().stream()
+              .filter(view -> viewId.toString().equals(view.getViewId()))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(newIdentity.eventNodeId(), reboundView.getEventNodeId());
+      assertEquals(newIdentity.connectionId(), reboundView.getConnectionId());
+      assertEquals(newEpoch, reboundView.getBindingEpoch());
+
+      try (Response staleEpoch = deleteView(environmentId, viewId, browserSessionId, firstEpoch)) {
+        assertEquals(
+            409, staleEpoch.code(), "a request carrying the previous epoch must be rejected");
+      }
+      assertViewRejected(
+          environmentId, viewId, firstCookie, "the previous epoch cookie must be rejected");
+
+      String newEntryUrl = resumed.path("entryUrl").asText();
+      assertFalse(newEntryUrl.isBlank(), "the resumed binding must issue a fresh bootstrap entry");
+      newEvents.registerUsage(
+          browserSessionId,
+          ++revision,
+          List.of(
+              new IntentView(
+                  environmentId, viewId, UUID.fromString(reboundView.getClaimId()), newEpoch)));
+      browserDriver.send(
+          Map.of(
+              "entryUrl", newEntryUrl,
+              "viewId", viewId.toString(),
+              "bindingEpoch", Long.toString(newEpoch)));
+      JsonNode restoredTerminal = browserDriver.await("terminal-restored");
+      assertEquals(
+          startedTerminal.path("terminalPid").asLong(),
+          restoredTerminal.path("terminalPid").asLong(),
+          "the refreshed workbench must reconnect to the original terminal process");
+      browserDriver.await("done");
+      browserDriver.finish();
+      browserDriver = null;
+
+      assertEquals(workspacePath, resumed.path("workspacePath").asText());
+      assertEquals(directory, resumed.path("directory").asText());
+      assertEquals(
+          "original refresh workspace\n",
+          Files.readString(workspace.resolve("editable.txt")),
+          "refresh and rebind must preserve the original workspace contents");
+      closeView(environmentId, viewId, browserSessionId, newEpoch);
+    } finally {
+      if (browserDriver != null) {
+        browserDriver.close();
+        browserDriver = null;
+      }
+    }
+  }
+
   /** Raw reload restores the newly active tab through the real gateway without rebinding. */
   @Test
   @Order(16)

@@ -51,6 +51,9 @@ func (s *Service) requiredViewCommand(command *protocol.IdeCommand, requireOpen 
 	if view.bindingEpoch != command.GetBindingEpoch() {
 		return "", NewError("view binding changed", "STALE_BINDING")
 	}
+	if view.bindingReleased {
+		return "", NewError("view binding has been released", "STALE_BINDING")
+	}
 	if requireOpen && view.state != viewOpen {
 		return "", NewError("view is closing", "BUSY")
 	}
@@ -68,6 +71,9 @@ func (s *Service) requireBound(command *protocol.IdeCommand, requireOpen bool) (
 	if view == nil {
 		return nil, NewError("view is not open", "VIEW_GONE")
 	}
+	if view.bindingReleased {
+		return nil, NewError("view binding has been released", "STALE_BINDING")
+	}
 	return view, nil
 }
 
@@ -80,7 +86,7 @@ func (s *Service) isCurrent(view *viewRecord) bool {
 func (s *Service) isCurrentOpen(view *viewRecord) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.views[view.viewID] == view && view.state == viewOpen && !view.bindingPending
+	return s.views[view.viewID] == view && view.state == viewOpen && !view.bindingPending && !view.bindingReleased
 }
 
 func (s *Service) replayClaim(claimID, shape string) (*protocol.IdeResult, error) {
@@ -94,7 +100,7 @@ func (s *Service) replayClaim(claimID, shape string) (*protocol.IdeResult, error
 		return nil, NewError("claimId was reused with different request fields", "CLAIM_CONFLICT")
 	}
 	view := s.views[cached.viewID]
-	if view != nil && view.state == viewOpen && view.bindingEpoch == cached.epoch && view.claimID == claimID {
+	if view != nil && view.state == viewOpen && !view.bindingReleased && view.bindingEpoch == cached.epoch && view.claimID == claimID {
 		return openReply(view, s.snapshotLocked()), nil
 	}
 	return nil, NewError("claim was superseded by a newer binding", "STALE_BINDING")
@@ -152,11 +158,12 @@ func openShape(command parsedOpen) string {
 		BrowserSessionID     string `json:"browserSessionId"`
 		EventNodeID          string `json:"eventNodeId"`
 		ConnectionID         string `json:"connectionId"`
+		ChatSpaceID          string `json:"chatSpaceId,omitempty"`
 		ClaimID              string `json:"claimId"`
 		Mode                 string `json:"mode"`
 		Directory            any    `json:"directory"`
 		ExpectedBindingEpoch string `json:"expectedBindingEpoch"`
-	}{"OPEN_VIEW", command.viewID, command.browserSession, command.eventNode, command.connectionID, command.claimID, mode, directory, strconv.FormatInt(command.expectedEpoch, 10)}
+	}{"OPEN_VIEW", command.viewID, command.browserSession, command.eventNode, command.connectionID, command.chatSpaceID, command.claimID, mode, directory, strconv.FormatInt(command.expectedEpoch, 10)}
 	encoded, _ := json.Marshal(shape)
 	return string(encoded)
 }
@@ -218,7 +225,14 @@ func (s *Service) parseOpen(command *protocol.IdeCommand) (parsedOpen, error) {
 	if err != nil {
 		return parsedOpen{}, err
 	}
-	parsed := parsedOpen{viewID: viewID, browserSession: browserSession, eventNode: eventNode, connectionID: connectionID, claimID: claimID, mode: command.GetMode(), expectedEpoch: expected}
+	chatSpaceID := ""
+	if command.ChatSpaceId != nil {
+		chatSpaceID, err = validateUUIDField(command.GetChatSpaceId(), "chatSpaceId")
+		if err != nil {
+			return parsedOpen{}, err
+		}
+	}
+	parsed := parsedOpen{viewID: viewID, browserSession: browserSession, eventNode: eventNode, connectionID: connectionID, claimID: claimID, chatSpaceID: chatSpaceID, mode: command.GetMode(), expectedEpoch: expected}
 	if command.Directory != nil {
 		directory := command.GetDirectory()
 		if strings.TrimSpace(directory) == "" || len([]rune(directory)) > maxCommandTextCharacters || hasControl(directory) {

@@ -98,6 +98,8 @@ enum IdeAction {
   reserved "LIST_DIRECTORIES";
   COLLAPSE_MOBILE = 8;
   OPEN_ATTACHMENT = 9;
+  RELEASE_CONNECTION = 10;
+  REVOKE_VIEW_ACCESS = 11;
 }
 
 enum IdeOpenMode {
@@ -628,6 +630,8 @@ message IdeCommand {
   optional string expected_daemon_instance_id = 12;
   optional string attachment_id = 13;
   optional string attachment_text = 14;
+  // Studio-authorized scope of OPEN_VIEW; absent means personal use.
+  optional string chat_space_id = 15;
 }
 
 message IdeResult {
@@ -661,6 +665,8 @@ message IdeViewSummary {
   IdeViewState state = 9;
   // Lease expiry kept the view because draft recovery could not be guaranteed. Absent means false.
   optional bool release_deferred = 10;
+  optional bool binding_released = 11;
+  optional string chat_space_id = 12;
 }
 
 message IdeLease {

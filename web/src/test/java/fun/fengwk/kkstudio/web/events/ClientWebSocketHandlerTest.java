@@ -151,7 +151,7 @@ class ClientWebSocketHandlerTest {
             null,
             null,
             chatSpaceNotifications);
-    browserUseRegistry = new IdeBrowserUseRegistry();
+    browserUseRegistry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     nowNanos = new AtomicLong(1_000_000_000L);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
   }

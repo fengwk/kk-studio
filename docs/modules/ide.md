@@ -15,7 +15,7 @@ IDE 让用户在 Studio 同源下打开某个 Environment 上由 Daemon 托管�
 | `bindingEpoch` | Daemon 已提交的绑定代次；新绑定废止旧网络流、旧命令与旧凭据。 |
 | Environment + `daemonInstanceId` | 整个授权代际；进程变化时旧身份全部不可复用。 |
 
-浏览器控制请求使用已认证的 `StudioPrincipal`，不接受调用方自报用户身份。打开时核验当前连接已 ACK 的意图和 Environment 使用权。没有指定 `chatSpaceId` 时只能用自有 Environment；指定时必须仍是该空间成员，使用自有或共享到该空间的 Environment。空间范围随视图绑定和 IDE cookie 保存并在后续请求中复核。范围丢失时不可借任意共享重开旧绑定；只有能核验原用户归属且当前拥有该 Environment 时，才可按个人范围恢复。已有窗口的动作核验用户、`browserSessionId`、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。owner 先核验用户归属和文档连接的意图，Daemon 在视图锁内裁决重绑：当前物理连接可以用精确旧 epoch 恢复自己的窗口，重绑后生成新 epoch；不同连接即使持有相同 `browserSessionId`，也必须等旧绑定的权威租约到期。旧连接迟到的 proof、注销或关闭只按原 connection/epoch 处理，不能续租或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
+浏览器控制请求使用已认证的 `StudioPrincipal`，不接受调用方自报用户身份。打开时核验当前连接已 ACK 的意图和 Environment 使用权。没有指定 `chatSpaceId` 时只能用自有 Environment；指定时必须仍是该空间成员，使用自有或共享到该空间的 Environment。`chatSpaceId` 随 Daemon 视图绑定与权威快照保存，空值表示个人范围；切主后续期与撤权仍按原范围复核 `canUseEnv`，不能从浏览器证明恢复或扩大授权。已有窗口的动作核验用户、`browserSessionId`、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。owner 先核验用户归属和当前连接的意图，Daemon 在视图锁内裁决重绑：RESUME 必须匹配原用户、浏览器会话、`chatSpaceId`、Daemon 实例与精确旧 epoch。旧物理连接仍有效时，不同连接即使持有相同 `browserSessionId` 也收到 `VIEW_IN_USE`；owner 权威观察到旧事件连接结束并下发精确释放后，新连接可立即 RESUME 并生成新 epoch。结束通知不可达时仍按原租约到期。迟到 proof、释放或关闭只按原 connection/epoch 处理，不能续租、释放或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
 
 ## 控制面
 
@@ -29,32 +29,34 @@ IdeViewService -> IdeCommandTransport -> IDE_COMMAND / IDE_RESULT
 
 [`EnvironmentDaemonServer`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentDaemonServer.java) 的 `requestIde` 沿用 Agent 调用准入（本节点持有 READY 连接、无更新在途、锁内复核数据库 READY 租约），登记一条在途调用，并把匹配 `invocationId` 的 `IDE_RESULT` 载荷原样交回。IDE 调用不进入 Agent journal，也不重放：确认未进入传输时返回 `DAEMON_NOT_READY`；递交过程中传输失败或连接代际关闭时以 `IDE_OUTCOME_UNKNOWN` 终结，调用方超时后 `abandonIde`，迟到回执不再改变权威快照。
 
-[`IdeCommandTransport`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/IdeCommandTransport.java) 使用 Protobuf 生成的 [`IdeCommand`](../../platform/daemon-server/src/main/protocol/control.proto) 与 [`IdeResult`](../../platform/daemon-server/src/main/protocol/control.proto)。命令与回执都是严格形状，多余或缺失字段都是协议错误。下表成功回执均包含 `ok:true`，OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 还携带同一提交点冻结的 `revision` 与 `views`：
+[`IdeCommandTransport`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/IdeCommandTransport.java) 使用 Protobuf 生成的 [`IdeCommand`](../../platform/daemon-server/src/main/protocol/control.proto) 与 [`IdeResult`](../../platform/daemon-server/src/main/protocol/control.proto)。命令与回执都是严格形状，多余或缺失字段都是协议错误。下表成功回执均包含 `ok:true`；状态变更动作还携带同一提交点冻结的 `revision` 与 `views`。视图摘要可返回原 `chatSpaceId`（个人范围省略）及仅在连接释放后为真的 `bindingReleased`：
 
 | action | 请求字段 | 成功回执 |
 | --- | --- | --- |
-| `OPEN_VIEW` | `viewId`、`browserSessionId`、`eventNodeId`、`connectionId`、`claimId`、`mode(CREATE/RESUME)`、`expectedBindingEpoch`、`expectedDaemonInstanceId`、可选 `directory` | `viewId`、`browserSessionId`、`eventNodeId`、`connectionId`、`claimId`、`bindingEpoch`、可选 `directory`、`workspacePath`、`revision`、`views` |
+| `OPEN_VIEW` | `viewId`、`browserSessionId`、`eventNodeId`、`connectionId`、`claimId`、`mode(CREATE/RESUME)`、`expectedBindingEpoch`、`expectedDaemonInstanceId`、可选 `chatSpaceId`、可选 `directory` | `viewId`、`browserSessionId`、`eventNodeId`、`connectionId`、`claimId`、`bindingEpoch`、可选 `directory`、`workspacePath`、`revision`、`views` |
 | `CHANGE_DIRECTORY` | `viewId`、`browserSessionId`、`bindingEpoch`、`expectedDaemonInstanceId`、`directory` | `revision`、`views[]`：目标视图的摘要包含 Daemon 确认的规范 `directory` |
 | `FOCUS_TERMINAL` | `viewId`、`browserSessionId`、`bindingEpoch`、`expectedDaemonInstanceId` | `viewId` |
 | `OPEN_ATTACHMENT` | 绑定字段、`attachmentId`、不超过 64 KiB 的 UTF-8 `attachmentText` | `viewId` |
 | `COLLAPSE_MOBILE` | `viewId`、`browserSessionId`、`bindingEpoch`、`expectedDaemonInstanceId` | `viewId` |
 | `CLOSE_VIEW` | `viewId`、`browserSessionId`、`bindingEpoch`、`expectedDaemonInstanceId`、`discard` | `viewId`、`revision`、`views` |
+| `RELEASE_CONNECTION` | `eventNodeId`、`connectionId`、`expectedDaemonInstanceId` | `revision`、`views`：精确释放此物理连接仍持有的视图绑定，不删除视图 |
+| `REVOKE_VIEW_ACCESS` | `viewId`、`browserSessionId`、正 `bindingEpoch`、`expectedDaemonInstanceId` | `revision`、`views`：撤销精确绑定并按安全回收规则关闭视图 |
 | `LIST_VIEWS` | 无 | `revision`、`views[]`：完整权威视图快照 |
 
 失败回执只携带安全大写 `code` 与去敏 `message`，不把不同原因压成同一个错误。UUID 一律规范小写；Protobuf 的 `bindingEpoch` 是正 int64，`revision` 是非负 int64，HTTP 中均使用规范十进制字符串。`directory` 与 `workspacePath` 只接受 Daemon 确认的值，客户端输入永不进入摘要。
 
 路径字段（`ideCommand.directory`、`ideResult.directory`、`ideResult.workspacePath` 与视图摘要中的同名字段）在 Studio 协议校验、IDE 入参校验与 Daemon(Go) 校验中使用同一口径：非空白、合法 Unicode、最多 4096 个码点（不按 UTF-16 单元计），且不含任何控制字符——C0、DEL 与 C1（U+0080–U+009F）全部拒绝。Studio 先行拒绝同一样本，不会出现 Studio 放行而 Daemon 以 `IDE_COMMAND` 校验失败终止命令的情形。
 
-`OPEN_VIEW` 是唯一安装/恢复入口，内部明确分成“确保 view 资源”和“绑定当前连接”：create 必须携带 `expectedBindingEpoch=0`，resume 必须携带最后确认的正 epoch；两者都核对 `expectedDaemonInstanceId`。同一已提交 claim 的完全相同请求返回同一绑定且不分配新 epoch，参数漂移为 `CLAIM_CONFLICT`；同一 owner 以不同 claim 对已有 view 再次 create 返回 `STALE_BINDING`，不会创建第二个 workspace。resume 不隐式创建视图、不改目录，也不占用新 view 容量；不同 `browserSessionId` 不得借租约到期接管。每个 Daemon 进程最多 64 个视图，创建预留与 CLOSING 同样占用容量。
+`OPEN_VIEW` 是唯一安装/恢复入口，内部明确分成“确保 view 资源”和“绑定当前连接”：create 必须携带 `expectedBindingEpoch=0`，resume 必须携带最后确认的正 epoch；两者都核对 `expectedDaemonInstanceId` 与相同的可空 `chatSpaceId`。同一已提交 claim 的完全相同请求返回同一绑定且不分配新 epoch，参数漂移为 `CLAIM_CONFLICT`；同一 owner 以不同 claim 对已有 view 再次 create 返回 `STALE_BINDING`，不会创建第二个 workspace。resume 不隐式创建视图、不改目录，也不占用新 view 容量；不同 `browserSessionId` 不得接管。只有原连接仍有效时不同连接才因互斥收到 `VIEW_IN_USE`；连接被精确释放后，同用户、同范围可用旧 epoch CAS 恢复原 view 并生成新 epoch。每个 Daemon 进程最多 64 个视图，创建预留与 CLOSING 同样占用容量。
 
 Server 只从 `CHANGE_DIRECTORY` 回执的完整快照读取目标视图的目录，并核对原绑定；缺失或不完整的快照使调用不可用。
 若该绑定已被更新快照取代，则返回 `STALE_BINDING`，不重新发布旧授权。
 
 ## 快照与 revision
 
-Daemon 只维护一个 IDE revision 序列。create/resume 在原生注册前从同一序列提前分配候选 `bindingEpoch`；创建、绑定、目录变更、关闭、进入 CLOSING 与到期删除等可见状态提交时再推进 revision。允许间隙，因此始终 `bindingEpoch <= revision`。revision 与 epoch 都限定在同一 Daemon 进程内。
+Daemon 只维护一个 IDE revision 序列。create/resume 在原生注册前从同一序列提前分配候选 `bindingEpoch`；创建、绑定、目录变更、连接释放、撤权、关闭、进入 CLOSING 与到期删除等可见状态提交时再推进 revision。释放不改变 epoch、租约起点或工作台资源；`bindingReleased` 与 `chatSpaceId` 是快照内容，因此状态变化必须使用新 revision。允许 epoch 有间隙，当前绑定始终满足 `bindingEpoch <= revision`。revision 与 epoch 都限定在同一 Daemon 进程内。
 
-OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 的可见状态回执提供 `{revision, views}`；错误若已改变 CLOSING 或其它可见状态，也携带完整的提交后快照。快照同步冻结当前已提交视图，不等待其它 view 的在途绑定，不把执行前旧列表包装成新 revision。`views` 按 `viewId` 排序，最多 64 项，不包含票据、用户文件内容或心跳时间；相同 revision 必须对应相同内容，否则是协议错误。reservation 不在快照中，一个 view 的绑定 CAS 也不阻塞对其它 view 的同步读取。
+OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 的可见状态回执提供 `{revision, views}`；错误若已改变 CLOSING 或其它可见状态，也携带完整的提交后快照。快照同步冻结当前已提交视图，不等待其它 view 的在途绑定，不把执行前旧列表包装成新 revision。`views` 按 `viewId` 排序，最多 64 项；摘要包含绑定作用域与可选的 `bindingReleased` 状态，但不包含票据、用户文件内容或心跳时间。相同 revision 必须对应相同内容，否则是协议错误。reservation 不在快照中，一个 view 的绑定 CAS 也不阻塞对其它 view 的同步读取。
 
 [`IdeViewSnapshotStore`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeViewSnapshotStore.java) 是 Backend 唯一接受的权威快照缓存：同一 Daemon 进程只接受单调递增 revision，更大 revision 原子替换，更小 revision 不生效，相同 revision 内容漂移为 `IDE_PROTOCOL_ERROR`。新 Daemon 进程使用新的缓存代际，不跨 `daemonInstanceId` 比较 revision；迟到旧快照中的 absent view 不能删除新绑定。[`IdeBindings`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeBindings.java) 按 `(Daemon 身份, viewId)` 记录视图绑定的 `userId`，随权威快照刷新、Daemon 换代、显式关闭与未建立视图的创建失败自动淘汰失效条目；owner 节点重启或切主后，本地没有用户绑定时，只能从视图登记的原物理连接的认证主体恢复归属。没有证据则拒绝访问，核验异常则返回 `IDE_UNAVAILABLE`；两者都不发起视图变更或签发新票据。若本地归属与原连接证据都已丢失，即使是同一 tab 也不能认领旧视图；用户可打开新的独立视图，旧视图仍按租约与草稿恢复规则处理。网关授权、绑定查询、容量与 bootstrap 校验都读取同一个已接受快照；[`IdeBrowserSessionRegistry`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeBrowserSessionRegistry.java) 只管理 cookie，[`IdeBootstrapTicketService`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeBootstrapTicketService.java) 只管理一次性票据。票据与 cookie 按完整 `(Daemon 身份, viewId, bindingEpoch)` 处理，旧 epoch 的回滚、清理或迟到回执不能撤销新 cookie/票据。cookie 登记在签发新 cookie 时回收已过期条目与同一 `(Daemon 身份, viewId)` 下更旧 `bindingEpoch` 的条目，条目数不随历史打开次数增长。
 
@@ -145,11 +147,11 @@ iframe 使用同源视图作用域路径 `/ide/{environmentId}/{viewId}/...`。�
 
 非安全上下文（`window.isSecureContext === false`）下，IDE 窗格提示 Webview 功能需要可信 HTTPS 或 localhost；核心编辑仍可使用。
 
-使用证明由 [`IdeLeaseCoordinator`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeLeaseCoordinator.java) 在心跳轮次上驱动：Daemon 的心跳带 `ideLeaseRound`，owner 先用 `LIST_VIEWS` 读取当前权威快照，再按 eventNode/connection/browserSession 分组向事件节点查询已确认的持有列表，在核对视图用户归属（含切主后按已认证连接主体认领无主快照视图）且 environment/view/browserSession/epoch 完全匹配后才写进 `IDE_LEASE`。心跳本身不续租，查询失败不写证明，也不重放旧轮次；同一 Environment 同一时刻只有一轮在途。Daemon 仅接受当前未过期的轮次一次；迟到、过期或已消费的合法证明不续租，也不影响控制连接继续处理消息。有效证明按该轮发出时刻计算 600 秒到期；延迟清理不会延长绑定授权，到期回收只在取得安全证据时发生，规则见下节。
+使用证明由 [`IdeLeaseCoordinator`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeLeaseCoordinator.java) 在心跳轮次上驱动：Daemon 的心跳带 `ideLeaseRound`，owner 先用 `LIST_VIEWS` 读取当前权威快照，再仅对已授权且未释放的绑定，按 eventNode/connection/browserSession 分组向事件节点查询已确认的持有列表；它按快照记录的原始 `chatSpaceId` 和用户逐组复核 `canUseEnv`，并要求 environment/view/browserSession/epoch 精确匹配后才写进 `IDE_LEASE`。缺少授权用户或作用域、权限复核为 false、查询失败都不续租。IDE owner 订阅 `chat_space_access` 提示并重新核验当前绑定；仅 `canUseEnv` 明确拒绝时才向 Daemon 发送精确 `REVOKE_VIEW_ACCESS`，通知中的 actor 不直接决定关闭名单。心跳本身不续租，查询失败不写证明，也不重放旧轮次；同一 Environment 同一时刻只有一轮在途。Daemon 仅接受当前未过期的轮次一次；迟到、过期或已消费的合法证明不续租，也不影响控制连接继续处理消息。有效证明按该轮发出时刻计算 600 秒到期；延迟清理不会延长绑定授权，到期回收只在取得安全证据时发生，规则见下节。
 
-### 自动到期回收
+### 回收与撤权
 
-用户显式关闭仍走正常保存/不保存/取消与经确认的强制关闭；只有租约到期后的回收是自动动作，前提是「已证明安全」而不是「先备份再关」。有效租约到期时，Daemon 先结束同一绑定中仍在等待确认的原生关闭命令，再取得视图键锁。在锁内复核当前 view 身份、`bindingEpoch`、状态与真实到期时刻后才提交 CLOSING，随后只排空该视图已有的数据流并再次复核，不等待也不影响其它 view。只有下列任一条成立才回收：快照明确报告完整且没有 dirty 或不可观察内容；或与当前 `bindingEpoch` 匹配的全部 dirty 普通文件文档已作为完整备份持久化成功。
+用户显式关闭仍走正常保存/不保存/取消与经确认的强制关闭；租约到期回收和已确认撤权后的系统关闭都以「已证明安全」为前提，而不是「先备份再关」。有效租约到期时，Daemon 先结束同一绑定中仍在等待确认的原生关闭命令，再取得视图键锁。在锁内复核当前 view 身份、`bindingEpoch`、状态与真实到期时刻后才提交 CLOSING，随后只排空该视图已有的数据流并再次复核，不等待也不影响其它 view。撤权按精确的 view、browser session 与 epoch 封闭访问及续租，再走同一排空和安全证明；证据不足时保留隔离的 CLOSING 视图与宿主资源，不恢复为可重绑的 OPEN，也不强制丢弃草稿。只有下列任一条成立才执行受管资源回收：快照明确报告完整且没有 dirty 或不可观察内容；或与当前 `bindingEpoch` 匹配的全部 dirty 普通文件文档已作为完整备份持久化成功。
 
 完整性必须是显式事实，不能推断：dirty 的 untitled、虚拟文档、不可用路径、workbench 已关闭的镜像缓冲、无法观察的编辑器状态以及超出条数或字节预算的文档都记为省略，出现省略即不完整；缺少 `complete` 字段同样不算安全，只有明确的完整空快照才表示没有需要保留的草稿。干净快照不会用空数据覆盖上一条可用备份；显式强制关闭可以继续，但不完整的快照不会替换上一份有效的完整备份。
 

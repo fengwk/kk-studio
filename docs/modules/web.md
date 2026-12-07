@@ -233,6 +233,8 @@ attempt fence，不回广播、不回查 head；连接重连不重放追帧提�
 浏览器据此重新登记 IDE 使用证明。Mux 负责承载保活，事件流仍发送应用 `heartbeat` 以报告事件通道进度。
 服务端在处理 `subscribe`、`refresh`、`ide-use` 前重新认证，也定期复核登录和现有订阅权限。
 登录失效时立即释放订阅与 IDE 使用证明，发送 `NOT_AUTHENTICATED` 并结束事件流；复核异常按同样的方式停止投递，不影响其他连接。
+
+事件连接准确注销时，Studio 按该连接实际获准过的 Environment 发布瞬时 `ide_connection_ended` 通知，身份仅包含 `(environmentId, eventNodeId, connectionId)`。当前持有该 Environment READY Daemon 路由的 owner 将 `RELEASE_CONNECTION` 排在该连接已接收的 `OPEN_VIEW` 之后处理；Daemon 原子标记绑定已释放、关闭其旧 epoch 的数据流与 bridge，但保留 view、工作区、code-server 与原租约。此时同用户、同 browserSession、同 `chatSpaceId` 的新连接可用旧 epoch RESUME 并生成新 epoch；其它仍活跃连接仍收到 `VIEW_IN_USE`。通知是瞬时传递，READY 路由不可用或通知漏失时不猜测连接结束，按原租约到期收敛。Mux 对端静默超时与 WebSocket close 共用该连接注销路径。
 按 ID 订阅 `thread`、`canvas`、`thread-tree`、`chat-space` 或 `chat-space-tree`；`interactions`、`environments` 和 `chat-spaces` 不带 `id`。`subscribed.cursor` 按资源定义：Thread 与提示资源为 `"0"`，Canvas revision 与 ChatSpace `treeVersion` 为规范十进制字符串，执行树为 actor 可见完整 DTO 列表的规范 JSON SHA-256 小写 64 位十六进制。`chat-spaces` 绑定当前登录用户，不接受客户端 `userId`，空间变更提示不携带空间 ID、标题或成员名单。
 
 `chat-space-tree` 的初次订阅发送完整 ChatSpace 树 DTO。重连可带 `afterTreeVersion`（规范十进制）；同一 actor/空间缓存中存在该版本且仍可连续比较时，服务端发送从该版本至当前 `treeVersion` 的合并 delta；未知、淘汰或倒退的基线发 `resync`。增量 `data` 精确为 `{fromCursor,groups,items,removedGroupIds,removedItemIds}`，顶层 `cursor` 是新 `treeVersion`。目录变化提示后，服务端先检查权威 tree version，仅变化时读取当前权威投影并计算增量；通知不作为可靠交付依据。缓存按 actor 与空间隔离、有界，空间成员资格每次读都复核。
@@ -267,7 +269,7 @@ recover 意图以 `originalClaimId`、`originalEventNodeId`、`originalConnectio
 可单独提供并与查询结果的 Daemon 实例精确比较；`expectedBindingEpoch` 若提供则必须同时带实例，并与原 claim 的查询结果 epoch 精确比较。
 `ide-use-accepted` 确认 revision，并为每条打开意图返回 `intentRevision`，供后续 PUT 校验。帧字段集精确，
 多余或未知字段一律拒绝；同一 revision 的相同内容幂等，不同内容是连接级冲突错误，更高 revision 原子替换整份列表。
-`revision` 只是同一连接内的 usage 序号，不是 Daemon 的视图快照 revision；一个连接被接受后 `browserSessionId` 固定。该身份与当前
+`revision` 只是同一连接内的 usage 序号，不是 Daemon 的视图快照 revision；一个连接被接受后 `browserSessionId` 固定。`ide-use` 不携带 `chatSpaceId`，空间只由经过认证的打开/恢复 HTTP 请求确定并作为 `OPEN_VIEW` 的可空范围写入 Daemon 视图。该身份与当前
 `eventNodeId` / `connectionId` 只证明当前页面连接的使用意图，不是绕过认证的授权凭据。结果未知时同一物理连接重放原 claim 的相同 PUT 只走已有许可的 `REPLAY`，不会再次发 OPEN；连接换代后必须登记新的 recover 意图，recover 只读确认原连接的提交结果，再显式 resume。详见 [IDE 开窗与使用证明](ide.md#开窗与使用证明)。
 
 每条 `events` 流使用独立 FIFO。`applicationEventQueueCapacity` 限制排队与在途消息总数，`applicationEventMaxBytes` 同时限制其 UTF-8 正文总量（不计长度前缀）。

@@ -2,7 +2,14 @@ package fun.fengwk.kkstudio.ide.view;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,17 +17,18 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.Snapshot;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.View;
 import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
@@ -37,11 +45,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
-/**
- * 意图：heartbeat 只提供 round，续租必须经 LIST_VIEWS 后按 eventNode/connection/document 查询事件节点，并且只写入
- * view+doc+epoch 全匹配的 证明；查询失败、身份换代或无轮次都不能凭心跳本身续租。
- */
+/** 意图：heartbeat 只提供 round，续租必须使用权威 Daemon 快照、精确事件连接证明和授权 scope 复核；查询失败、身份换代或无轮次都不能凭心跳本身续租。 */
 @ExtendWith(OutputCaptureExtension.class)
 class IdeLeaseCoordinatorTest {
 
@@ -54,25 +61,33 @@ class IdeLeaseCoordinatorTest {
   private static final UUID CONNECTION = UUID.fromString("12345678-1234-1234-1234-123456789abc");
   private static final UUID CLAIM = UUID.fromString("87654321-4321-4321-4321-cba987654321");
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final UUID CHAT_SPACE_ID = UUID.fromString("99999999-9999-4999-8999-999999999999");
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
 
   private FakeViews views;
   private FakeTransport transport;
   private FakeGateway gateway;
+  private ChatSpaceAccess chatSpaceAccess;
+  private RecordingNotificationBus notifications;
   private IdeLeaseCoordinator coordinator;
 
   @BeforeEach
   void setUp() {
-    views = new FakeViews();
+    views = spy(new FakeViews());
     transport = new FakeTransport();
     gateway = new FakeGateway();
-    coordinator = new IdeLeaseCoordinator(views, transport, gateway, Runnable::run);
+    chatSpaceAccess = mock(ChatSpaceAccess.class);
+    when(chatSpaceAccess.canUseEnv(any(UUID.class), any(UUID.class), nullable(UUID.class)))
+        .thenReturn(true);
+    notifications = new RecordingNotificationBus();
+    coordinator = coordinator(Runnable::run);
+    coordinator.start();
   }
 
   @Test
   void renewsOnlyExactViewDocumentEpochProofs() {
-    views.response = views(view(VIEW_1, 7L), view(VIEW_2, 8L));
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(view(VIEW_1, 7L), view(VIEW_2, 8L)));
     gateway.proofs.put(
         new Group(EVENT_NODE, CONNECTION, DOCUMENT),
         new IdeBrowserUseAccess.Proofs(
@@ -98,9 +113,22 @@ class IdeLeaseCoordinatorTest {
   /** 零根视图没有 directory，但租约只按 view/browserSession/epoch 匹配，续租不受影响。 */
   @Test
   void leasesZeroRootViewsWithoutDirectory() {
-    EnvironmentIdeViewDTO zeroRoot = view(VIEW_1, 7L);
-    zeroRoot.setDirectory(null);
-    views.response = views(zeroRoot);
+    View zeroRoot = view(VIEW_1, 7L);
+    zeroRoot =
+        new View(
+            zeroRoot.viewId(),
+            zeroRoot.browserSessionId(),
+            zeroRoot.eventNodeId(),
+            zeroRoot.connectionId(),
+            zeroRoot.claimId(),
+            zeroRoot.bindingEpoch(),
+            null,
+            zeroRoot.workspacePath(),
+            zeroRoot.state(),
+            zeroRoot.releaseDeferred(),
+            zeroRoot.bindingReleased(),
+            zeroRoot.chatSpaceId());
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(zeroRoot));
     gateway.proofs.put(
         new Group(EVENT_NODE, CONNECTION, DOCUMENT),
         new IdeBrowserUseAccess.Proofs(
@@ -116,11 +144,22 @@ class IdeLeaseCoordinatorTest {
   @Test
   void failedEventNodeQueryDoesNotRenewThatGroupButDoesNotBlockOtherGroups() {
     UUID otherNode = UUID.fromString("dddddddd-eeee-ffff-0000-111111111111");
-    EnvironmentIdeViewDTO first = view(VIEW_1, 7L);
-    first.setEventNodeId(EVENT_NODE.toString());
-    EnvironmentIdeViewDTO second = view(VIEW_2, 8L);
-    second.setEventNodeId(otherNode.toString());
-    views.response = views(first, second);
+    View first = view(VIEW_1, 7L);
+    View second =
+        new View(
+            VIEW_2,
+            DOCUMENT,
+            otherNode,
+            CONNECTION,
+            CLAIM,
+            8L,
+            "/dir",
+            "/ws",
+            IdeViewState.OPEN,
+            false,
+            false,
+            CHAT_SPACE_ID);
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(first, second));
     gateway.failures.add(new Group(EVENT_NODE, CONNECTION, DOCUMENT));
     gateway.proofs.put(
         new Group(otherNode, CONNECTION, DOCUMENT),
@@ -140,14 +179,14 @@ class IdeLeaseCoordinatorTest {
 
     coordinator.onHeartbeat(ENV, IDENTITY, 44L);
 
-    assertEquals(0, views.calls);
+    assertEquals(0, snapshotCalls());
     assertTrue(transport.leases.isEmpty());
   }
 
   /** 对账查询进行中发生换代的场景：查询返回后必须再次核对身份，旧轮次不得落入新连接。 */
   @Test
   void generationReplacedDuringProofQueryDoesNotSendLateLease() {
-    views.response = views(view(VIEW_1, 7L));
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(view(VIEW_1, 7L)));
     gateway.proofs.put(
         new Group(EVENT_NODE, CONNECTION, DOCUMENT),
         new IdeBrowserUseAccess.Proofs(
@@ -157,39 +196,42 @@ class IdeLeaseCoordinatorTest {
 
     coordinator.onHeartbeat(ENV, IDENTITY, 44L);
 
-    assertEquals(1, views.calls);
+    assertEquals(1, snapshotCalls());
     assertTrue(transport.leases.isEmpty());
     assertTrue(transport.expectedIdentities.isEmpty());
   }
 
   @Test
-  void uppercaseViewIdentityIsSkippedBeforeLease() {
-    // 测试意图：Daemon 回报的大写 viewId 不是 canonical，续租必须跳过该条目且不发送租约。
-    EnvironmentIdeViewDTO reported = view(VIEW_2, 7L);
-    reported.setViewId(VIEW_2.toString().toUpperCase());
-    views.response = views(reported);
+  void releasedBindingsAreNeitherProvedNorLeased() {
+    when(views.leaseSnapshot(IDENTITY))
+        .thenReturn(snapshot(view(VIEW_1, 7L, true), view(VIEW_2, 8L)));
     gateway.proofs.put(
         new Group(EVENT_NODE, CONNECTION, DOCUMENT),
         new IdeBrowserUseAccess.Proofs(
-            DOCUMENT, USER_ID, 1L, List.of(proof(VIEW_2, DOCUMENT, 7L))));
+            DOCUMENT,
+            USER_ID,
+            1L,
+            List.of(proof(VIEW_1, DOCUMENT, 7L), proof(VIEW_2, DOCUMENT, 8L))));
 
     coordinator.onHeartbeat(ENV, IDENTITY, 44L);
 
-    assertEquals(List.of(), transport.leases.getFirst().bindings());
+    assertEquals(
+        List.of(new DaemonIdeLease.Binding(VIEW_2, DOCUMENT, 8L)),
+        transport.leases.getFirst().bindings());
   }
 
   @Test
   void noHeartbeatRoundDoesNothing() {
     coordinator.onHeartbeat(ENV, IDENTITY, null);
 
-    assertEquals(0, views.calls);
+    assertEquals(0, snapshotCalls());
     assertTrue(transport.leases.isEmpty());
   }
 
   /** 发送失败必须可观测且不能重放旧轮次。 */
   @Test
   void failedLeaseSendIsLoggedWithoutRetry(CapturedOutput output) {
-    views.response = views();
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot());
     transport.failSend = true;
 
     coordinator.onHeartbeat(ENV, IDENTITY, 48L);
@@ -203,8 +245,8 @@ class IdeLeaseCoordinatorTest {
   @Test
   void concurrentHeartbeatIsCoalesced() {
     Deque<Runnable> pending = new ArrayDeque<>();
-    coordinator = new IdeLeaseCoordinator(views, transport, gateway, pending::add);
-    views.response = views(view(VIEW_1, 7L));
+    coordinator = coordinator(pending::add);
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(view(VIEW_1, 7L)));
 
     coordinator.onHeartbeat(ENV, IDENTITY, 45L);
     coordinator.onHeartbeat(ENV, IDENTITY, 46L);
@@ -214,17 +256,20 @@ class IdeLeaseCoordinatorTest {
     coordinator.onHeartbeat(ENV, IDENTITY, 47L);
 
     assertEquals(1, pending.size());
-    assertEquals(1, views.calls);
+    assertEquals(1, snapshotCalls());
     pending.removeFirst().run();
-    assertEquals(2, views.calls);
+    assertEquals(2, snapshotCalls());
   }
 
-  /** Daemon 切主到新节点后本地 boundUser 初始为空：续租协调器必须向事件节点查询已认证连接的持有证明，对精确匹配的视图继续续租并回填用户绑定。 */
+  /**
+   * Unknown local ownership is recovered only from the authenticated physical connection and daemon
+   * scope.
+   */
   @Test
-  void renewsAndRecoversUserBindingWhenLocalOwnerHasNoCachedUserAfterFailover() {
+  void renewsWithSnapshotScopeAfterRecoveringAuthenticatedUserOnFailover() {
     views.boundUserOverride = null;
     views.useOverride = true;
-    views.response = views(view(VIEW_1, 7L));
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(view(VIEW_1, 7L)));
     gateway.proofs.put(
         new Group(EVENT_NODE, CONNECTION, DOCUMENT),
         new IdeBrowserUseAccess.Proofs(
@@ -238,45 +283,108 @@ class IdeLeaseCoordinatorTest {
         transport.leases.getFirst().bindings());
     assertEquals(USER_ID, views.recoveredUsers.get(VIEW_1));
     assertEquals(7L, views.recoveredEpochs.get(VIEW_1));
+    verify(chatSpaceAccess).canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID);
   }
 
-  private static EnvironmentIdeViewsDTO views(EnvironmentIdeViewDTO... entries) {
-    EnvironmentIdeViewsDTO dto = new EnvironmentIdeViewsDTO();
-    dto.setViews(List.of(entries));
-    return dto;
+  @Test
+  void explicitAuthorizationFailureRevokesExactViewAndOmitsItsLease() {
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(view(VIEW_1, 7L)));
+    gateway.proofs.put(
+        new Group(EVENT_NODE, CONNECTION, DOCUMENT),
+        new IdeBrowserUseAccess.Proofs(
+            DOCUMENT, USER_ID, 1L, List.of(proof(VIEW_1, DOCUMENT, 7L))));
+    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(false);
+
+    coordinator.onHeartbeat(ENV, IDENTITY, 51L);
+
+    assertEquals(List.of(), transport.leases.getFirst().bindings());
+    assertEquals(List.of(view(VIEW_1, 7L)), views.revoked);
   }
 
-  private static EnvironmentIdeViewDTO view(UUID viewId, long epoch) {
-    EnvironmentIdeViewDTO dto = new EnvironmentIdeViewDTO();
-    dto.setViewId(viewId.toString());
-    dto.setEnvironmentId(ENV.toString());
-    dto.setBrowserSessionId(DOCUMENT.toString());
-    dto.setEventNodeId(EVENT_NODE.toString());
-    dto.setConnectionId(CONNECTION.toString());
-    dto.setClaimId(CLAIM.toString());
-    dto.setDaemonInstanceId(IDENTITY.daemonInstanceId());
-    dto.setBindingEpoch(epoch);
-    dto.setDirectory("/dir");
-    dto.setWorkspacePath("/ws");
-    dto.setState(EnvironmentIdeViewState.OPEN);
-    return dto;
+  @Test
+  void unknownUserWithoutExactBrowserProofIsNotRevoked() {
+    views.boundUserOverride = null;
+    views.useOverride = true;
+    views.cached.add(Map.entry(IDENTITY, view(VIEW_1, 7L)));
+
+    notifications.message("chat_space_access", "ignored-actor");
+
+    assertTrue(views.revoked.isEmpty());
+    verify(chatSpaceAccess, never())
+        .canUseEnv(any(UUID.class), any(UUID.class), nullable(UUID.class));
+  }
+
+  @Test
+  void accessNotificationsAndResyncReviewCurrentCachedBindings() {
+    View view = view(VIEW_1, 7L);
+    views.cached.add(Map.entry(IDENTITY, view));
+    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(false);
+
+    notifications.message("chat_space_access", "ignored-actor");
+    notifications.resync("chat_space_access");
+
+    assertEquals(List.of(view, view), views.revoked);
+  }
+
+  private IdeLeaseCoordinator coordinator(Executor executor) {
+    return new IdeLeaseCoordinator(
+        views, transport, gateway, chatSpaceAccess, notifications, executor);
+  }
+
+  private int snapshotCalls() {
+    return Math.toIntExact(
+        mockingDetails(views).getInvocations().stream()
+            .filter(invocation -> invocation.getMethod().getName().equals("leaseSnapshot"))
+            .count());
+  }
+
+  private static Snapshot snapshot(View... views) {
+    return new Snapshot(IDENTITY, 1L, List.of(views));
+  }
+
+  private static View view(UUID viewId, long epoch) {
+    return view(viewId, epoch, false);
+  }
+
+  private static View view(UUID viewId, long epoch, boolean bindingReleased) {
+    return new View(
+        viewId,
+        DOCUMENT,
+        EVENT_NODE,
+        CONNECTION,
+        CLAIM,
+        epoch,
+        "/dir",
+        "/ws",
+        IdeViewState.OPEN,
+        false,
+        bindingReleased,
+        CHAT_SPACE_ID);
   }
 
   private static IdeBrowserUseAccess.Proof proof(UUID viewId, UUID browserSessionId, long epoch) {
     return new IdeBrowserUseAccess.Proof(ENV, viewId, browserSessionId, USER_ID, epoch);
   }
 
-  private record Group(UUID eventNodeId, UUID connectionId, UUID browserSessionId) {}
+  private record Group(UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {
+    private Group(UUID eventNodeId, UUID connectionId, UUID browserSessionId) {
+      this(eventNodeId, connectionId, browserSessionId, USER_ID);
+    }
+  }
 
-  /** 只覆盖续租轮次使用的快照读取；其余命令路径在续租中不会被调用。 */
+  /** 覆盖续租和 revocation review 中用到的 owner 元数据与确切撤权调用。 */
   private static final class FakeViews extends IdeViewService {
+    @Override
+    Snapshot leaseSnapshot(DaemonConnectionIdentity identity) {
+      return snapshot();
+    }
 
-    private EnvironmentIdeViewsDTO response;
-    private int calls;
     private boolean useOverride;
     private UUID boundUserOverride = USER_ID;
     private final Map<UUID, UUID> recoveredUsers = new HashMap<>();
     private final Map<UUID, Long> recoveredEpochs = new HashMap<>();
+    private final List<View> revoked = new ArrayList<>();
+    private final List<Map.Entry<DaemonConnectionIdentity, View>> cached = new ArrayList<>();
 
     private FakeViews() {
       super(
@@ -291,12 +399,6 @@ class IdeLeaseCoordinatorTest {
     }
 
     @Override
-    public EnvironmentIdeViewsDTO listViews(EnvironmentId environmentId) {
-      calls++;
-      return response;
-    }
-
-    @Override
     UUID boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {
       assertEquals(IDENTITY, identity);
       return useOverride ? boundUserOverride : USER_ID;
@@ -307,6 +409,16 @@ class IdeLeaseCoordinatorTest {
         DaemonConnectionIdentity identity, UUID viewId, long epoch, UUID userId) {
       recoveredUsers.put(viewId, userId);
       recoveredEpochs.put(viewId, epoch);
+    }
+
+    @Override
+    List<Map.Entry<DaemonConnectionIdentity, View>> cachedBindings() {
+      return List.copyOf(cached);
+    }
+
+    @Override
+    void revokeAccess(DaemonConnectionIdentity identity, View view) {
+      revoked.add(view);
     }
   }
 
@@ -349,6 +461,31 @@ class IdeLeaseCoordinatorTest {
     public void abandonIde(UUID invocationId) {}
   }
 
+  private static final class RecordingNotificationBus implements NotificationBus {
+    private final Map<String, Consumer<String>> messages = new HashMap<>();
+    private final Map<String, Runnable> resyncs = new HashMap<>();
+
+    @Override
+    public void publish(String topic, String payload) {}
+
+    @Override
+    public void publishAll(String topic, List<String> payloads) {}
+
+    @Override
+    public void subscribe(String topic, Consumer<String> onMessage, Runnable onResync) {
+      messages.put(topic, onMessage);
+      resyncs.put(topic, onResync);
+    }
+
+    private void message(String topic, String payload) {
+      messages.get(topic).accept(payload);
+    }
+
+    private void resync(String topic) {
+      resyncs.get(topic).run();
+    }
+  }
+
   private static final class FakeGateway extends IdeBrowserUseAccess {
 
     private FakeGateway() {
@@ -376,7 +513,7 @@ class IdeLeaseCoordinatorTest {
     public Optional<Proofs> activeBoundProofs(
         UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {
       queryUsers.add(userId);
-      Group group = new Group(eventNodeId, connectionId, browserSessionId);
+      Group group = new Group(eventNodeId, connectionId, browserSessionId, USER_ID);
       if (failures.contains(group)) {
         throw new IllegalStateException("event node unavailable");
       }
@@ -388,7 +525,7 @@ class IdeLeaseCoordinatorTest {
     @Override
     public Optional<Proofs> authenticatedBoundProofs(
         UUID eventNodeId, UUID connectionId, UUID browserSessionId) {
-      Group group = new Group(eventNodeId, connectionId, browserSessionId);
+      Group group = new Group(eventNodeId, connectionId, browserSessionId, USER_ID);
       if (failures.contains(group)) {
         throw new IllegalStateException("event node unavailable");
       }
