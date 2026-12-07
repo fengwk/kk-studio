@@ -22,15 +22,13 @@ import java.util.stream.Collectors;
 class PostgresqlHarnessSchemaTest {
 
   /**
-   * Harness runtime 协议的专有表恰好八张，Work 位于共享的 {@code durable_work}；Builtin 模型表不使用 harness_ 前缀，因此 {@code
-   * harness_%} 全量查询结果必须精确等于这八张表。
-   *
-   * <p>{@code harness_thread_join} 是原子源 prompt 接受与 join 契约的持久事实（无独立状态枚举，无 prompt/report 冗余）， {@code
-   * harness_thread_stop_receipt} 是 Stop 回执集合的持久事实，均属于 runtime 协议空间。
+   * {@code harness_%} 全量查询必须精确匹配 Harness runtime 协议的专有表，包括跨环境操作的退出回执。 Work 位于共享的 {@code
+   * durable_work}，Builtin 模型表和产品表不属于这个命名空间。
    */
   private static final List<String> RUNTIME_TABLES =
       List.of(
           "harness_entry",
+          "harness_env_operation_exit",
           "harness_execution_exit",
           "harness_session",
           "harness_thread",
@@ -497,15 +495,22 @@ class PostgresqlHarnessSchemaTest {
     assertEquals(
         List.of(
             "idx_builtin_model_invocation_thread_nonterminal",
+            "idx_harness_command_revocation_edges",
+            "idx_harness_command_revocation_keys",
             "idx_harness_entry_parent",
+            "idx_harness_entry_revocation_edges",
+            "idx_harness_entry_revocation_keys",
             "idx_harness_entry_session_seq",
             "idx_harness_entry_turn_actor",
             "idx_harness_entry_turn_end_start",
+            "idx_harness_env_operation_exit_copy_from",
+            "idx_harness_env_operation_exit_due",
             "idx_harness_execution_exit_invocation",
             "idx_harness_execution_exit_parent",
             "idx_harness_execution_exit_thread",
             "idx_harness_execution_exit_thread_unconfirmed",
             "idx_harness_execution_exit_unconfirmed_remote",
+            "idx_harness_exit_revocation_environment",
             "idx_harness_thread_command_actor",
             "idx_harness_thread_command_queued",
             "idx_harness_thread_command_stop_request",
@@ -517,6 +522,7 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_thread_stop_receipt_root_request",
             "idx_harness_tool_invocation_pending",
             "idx_harness_tool_invocation_thread_nonterminal",
+            "pk_harness_env_operation_exit",
             "pk_harness_thread_stop_receipt",
             "uk_builtin_model_invocation_result",
             "uk_builtin_model_invocation_turn",
