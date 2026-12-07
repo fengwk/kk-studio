@@ -17,15 +17,17 @@ const DAEMON_A = 'd1000000-0000-4000-8000-000000000001'
 const DAEMON_B = 'd2000000-0000-4000-8000-000000000002'
 const CLAIM_A = 'e1000000-0000-4000-8000-000000000001'
 const CLAIM_B = 'e2000000-0000-4000-8000-000000000002'
+const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
 
 function recovery(viewId: string, daemonInstanceId: string): IdeRecovery {
-  return { environmentId: ENV, viewId, daemonInstanceId, bindingEpoch: '2' }
+  return { environmentId: ENV, viewId, chatSpaceId: CHAT_SPACE, daemonInstanceId, bindingEpoch: '2' }
 }
 
 function view(viewId: string, claimId: string, daemonInstanceId: string): IdeViewState {
   return {
     environmentId: ENV,
     viewId,
+    chatSpaceId: CHAT_SPACE,
     mode: 'resume',
     status: 'ready',
     claimId,

@@ -50,8 +50,12 @@ public class TempUploadReceiptService {
 
   /** Call within send acceptance, after resolving and authorizing its exact target and Actor. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public Reference consume(UUID receiptId, Binding send) {
+  public Reference consume(UUID receiptId, Binding send, UUID sessionId) {
     Objects.requireNonNull(send, "send");
+    Objects.requireNonNull(sessionId, "sessionId");
+    if (send.harnessSessionId() != null && !sessionId.equals(send.harnessSessionId())) {
+      throw new IllegalArgumentException("Session must match the send binding");
+    }
     TempUploadReceipt receipt =
         receipts.lockActive(receiptId).orElseThrow(TempUploadReceiptService::unavailable);
     if (!receipt.registration().binding().equals(send)) {
@@ -61,7 +65,7 @@ public class TempUploadReceiptService {
     if (receipt.consumed()) {
       throw DomainException.conflict("TEMP_RECEIPT_CONSUMED", "Temp receipt was already consumed");
     }
-    if (!receipts.markConsumed(receiptId)) {
+    if (!receipts.markConsumed(receiptId, sessionId)) {
       throw unavailable();
     }
     return receipt.registration().reference();
@@ -111,8 +115,7 @@ public class TempUploadReceiptService {
   }
 
   private static void requireArchivedSource(TempUploadReceipt receipt, UUID sessionId) {
-    if (!receipt.consumed()
-        || !sessionId.equals(receipt.registration().binding().harnessSessionId())) {
+    if (!sessionId.equals(receipt.consumedBySessionId())) {
       throw DomainException.forbidden(
           "TEMP_ARCHIVE_SCOPE", "Temp attachment does not belong to this Session");
     }

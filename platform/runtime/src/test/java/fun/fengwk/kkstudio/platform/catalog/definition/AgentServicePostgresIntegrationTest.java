@@ -14,6 +14,8 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
@@ -169,6 +171,54 @@ class AgentServicePostgresIntegrationTest {
     assertThrows(
         DomainException.class, () -> service.deleteAgent(owner, "shared", edited.getVersion()));
     service.deleteAgent(owner, "shared", edited.getVersion() + 1);
+  }
+
+  /** The pre-change Catalog explicitly rejected Local overrides before constructing a snapshot. */
+  @Test
+  void localOverrideIsFrozenInBothParameterViewsWithoutPersistingIt() {
+    AgentCreateDTO input = local("local-override", "claude", null, List.of());
+    input.setModel("default-model");
+    input.setEffort("medium");
+    var created = service.createAgent(owner, input);
+    var adapter =
+        new CatalogAgentSnapshotAdapter(
+            service,
+            repository,
+            new AgentAccessQuery(jdbcClient),
+            jdbcClient,
+            JsonMapper.builder().build());
+
+    ExecutionSelection modelOnly = new ExecutionSelection("local", "{\"model\":\"request-model\"}");
+    var changedModel =
+        service.resolveSnapshot(created.getId(), owner, created.getVersion(), modelOnly);
+    assertThat(changedModel.agent().model()).isEqualTo("request-model");
+    assertThat(changedModel.agent().effort()).isEqualTo("medium");
+    var frozenModel = adapter.resolve(created.getId(), owner, created.getVersion(), modelOnly);
+    assertThat(frozenModel.settings().execution().driver()).isEqualTo("local");
+    assertThat(frozenModel.settings().execution().settingsJson())
+        .contains("request-model", "medium");
+    assertThat(frozenModel.effectiveParameters()).contains("request-model", "medium");
+
+    ExecutionSelection effortOnly = new ExecutionSelection("local", "{\"effort\":\"high\"}");
+    var changedEffort =
+        service.resolveSnapshot(created.getId(), owner, created.getVersion(), effortOnly);
+    assertThat(changedEffort.agent().model()).isEqualTo("default-model");
+    assertThat(changedEffort.agent().effort()).isEqualTo("high");
+    var frozenEffort = adapter.resolve(created.getId(), owner, created.getVersion(), effortOnly);
+    assertThat(frozenEffort.settings().execution().settingsJson())
+        .contains("default-model", "high");
+    assertThat(frozenEffort.effectiveParameters()).contains("default-model", "high");
+
+    assertThat(repository.getById(owner, created.getId()).model()).isEqualTo("default-model");
+    assertThat(repository.getById(owner, created.getId()).effort()).isEqualTo("medium");
+    assertThrows(
+        DomainException.class,
+        () ->
+            service.resolveSnapshot(
+                created.getId(),
+                owner,
+                created.getVersion(),
+                BuiltinExecution.of(new ModelSelection("model", null))));
   }
 
   /** The archived row still participates in ownership and version checks. */

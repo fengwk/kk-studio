@@ -11,25 +11,16 @@ import {
   type ResourceBlobUrls,
 } from '@/features/thread/runtime/thread-panel/messages/ResourceBlobUrlContext'
 import { ResourceSessionContext } from '@/shared/ui/markdown/ResourceUriContext'
-import { useBoundThreadPanelLabels } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
 import { UnconfirmedExecutionsPanel } from '@/features/thread/runtime/panes/UnconfirmedExecutionsPanel'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import { resolveSessionBlobUrls } from '@/shared/api/resource-service'
-import type { EnvironmentStatusIdentity } from '@/features/thread/runtime/thread-panel/thread-status-format'
-import type { TurnUsage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { useI18n } from '@/shared/i18n'
-import { isExitPendingStatus } from '@/features/thread/runtime/thread-panel/thread-status-format'
+import { isExitPendingStatus, type EnvironmentStatusIdentity } from '@/features/thread/runtime/thread-panel/thread-status-format'
 import type { StopOperationPhase } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
-import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { deriveThreadWorkPhase } from '@/features/thread/runtime/thread-timeline/thread-work-phase'
 
-/** 只读 Footer facts；缺失字段整段省略。 */
-export interface ThreadPaneLabels {
-  environment?: EnvironmentStatusIdentity | null
-  environmentReady?: boolean
-  branchUsage?: TurnUsage | null
-  contextWindow?: number
-}
+/** 会话已放置时保留身份；环境不在当前空间列表时不视为就绪。 */
+export type ThreadPaneEnvironment = (EnvironmentStatusIdentity & { online: boolean }) | null
 
 /** 只读 Thread 视图的可选交互：仅根面板的 Debug 预检需要。 */
 interface ThreadPaneActivityInput {
@@ -59,21 +50,20 @@ interface ThreadPaneViews {
 
 export function ThreadPane({
   projection,
-  environments,
+  environment,
   heading,
   controls,
   activity,
   views,
 }: {
   projection: ThreadProjection
-  environments: EnvironmentSummaryDTO[]
+  environment: ThreadPaneEnvironment
   heading?: ReactNode
   /** 输入与控制区：仅根面板传入；只读身份与导航由宿主单一顶栏呈现。 */
   controls?: ReactNode
   activity: ThreadPaneActivityInput
   views: ThreadPaneViews
 }) {
-  const labels = useBoundThreadPanelLabels(environments, projection)
   const { t } = useI18n()
   const [footerCollapsed, setFooterCollapsed] = useState(false)
   const workPhase = projection.unavailable ? { kind: 'none' } as const : deriveThreadWorkPhase({
@@ -170,7 +160,10 @@ export function ThreadPane({
               ? undefined
               : (
                 <ThreadStatusFooter
-                  {...labels}
+                  environment={environment}
+                  environmentReady={environment?.online}
+                  branchUsage={projection.branchUsage}
+                  contextWindow={projection.contextWindow}
                   collapsed={footerCollapsed}
                   onCollapsedChange={setFooterCollapsed}
                 />

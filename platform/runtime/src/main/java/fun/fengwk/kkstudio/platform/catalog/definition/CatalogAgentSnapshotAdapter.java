@@ -19,7 +19,7 @@ import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnInputs;
+import fun.fengwk.kkstudio.platform.orchestration.AgentSnapshotResolver;
 
 import java.util.List;
 import java.util.Objects;
@@ -27,7 +27,7 @@ import java.util.UUID;
 
 /** Adapts an already-authorized Catalog Agent snapshot to the Harness frozen identity port. */
 @Component
-public class CatalogAgentSnapshotAdapter implements HarnessTurnInputs.AgentSnapshotResolver {
+public class CatalogAgentSnapshotAdapter implements AgentSnapshotResolver {
   private final AgentService agents;
   private final AgentRepository agentRepository;
   private final AgentAccessQuery access;
@@ -76,7 +76,7 @@ public class CatalogAgentSnapshotAdapter implements HarnessTurnInputs.AgentSnaps
     Agent agent = snapshot.agent();
     ExecutionSelection effectiveSelection =
         snapshot.model() == null
-            ? (modelOverride == null ? defaultSelection(agent) : modelOverride)
+            ? defaultSelection(agent)
             : BuiltinExecution.of(
                 new ModelSelection(snapshot.model().name(), snapshot.effectiveVariant()));
     if (!agent.driver().equals(effectiveSelection.driver())) {

@@ -4,12 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -51,12 +55,18 @@ import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -68,7 +78,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * {@code /ws/client} 的真实端到端覆盖（RANDOM_PORT + testcontainers PG）：真实 Jetty 握手、Mux events 流、
@@ -83,7 +96,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
   @Autowired private IdeBrowserUseRegistry browserUseRegistry;
   @Autowired private IdeBrowserUseClient browserUseClient;
-  @Autowired private StudioAccountService accounts;
+  @MockitoSpyBean private StudioAccountService accounts;
+  @MockitoSpyBean private HarnessVisibility visibility;
   @Autowired private JdbcClient jdbc;
   @Autowired private HarnessRuntime runtime;
   @Autowired private ChatSpaceService chatSpaces;
@@ -197,6 +211,150 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertFalse(list.path("resource").has("id"));
     assertEquals(MAPPER.createObjectNode(), list.path("data"));
     socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+  }
+
+  @Test
+  void removingMemberRevokesIdleThreadTreeSubscriptionOnNotify() throws Exception {
+    String username = "removed-member";
+    String password = "test-member-password";
+    UUID memberId = accounts.create(username, password, StudioRole.USER).id();
+    String token = accounts.login(username, password).token();
+    UUID spaceId = chatSpaces.create(adminId, "Subscription access").id();
+    chatSpaces.putMember(adminId, spaceId, memberId, Role.MEMBER);
+    String threadId = createChatSpaceThread(spaceId, "before membership removal");
+    FrameCollector collector = new FrameCollector();
+    try (var socket = connect(collector, token)) {
+      assertConnected(collector);
+      socket.sendText(subscribeThreadTreeFrame(threadId, null));
+      assertEquals("subscribed", MAPPER.readTree(collector.nextText()).path("type").asText());
+      assertEquals("snapshot", MAPPER.readTree(collector.nextText()).path("name").asText());
+
+      // A Thread tree does not consume chat_space_changed. No client refresh or Thread update
+      // triggers the denial; only the committed access notification can beat the 59-second check.
+      chatSpaces.removeMember(adminId, spaceId, memberId);
+      JsonNode denied = MAPPER.readTree(collector.nextText());
+      assertEquals("RESOURCE_NOT_FOUND", denied.path("code").asText());
+      assertEquals(threadId, denied.path("resource").path("id").asText());
+      socket.sendText(
+          "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
+              + threadId
+              + "\"}}");
+      assertEquals(
+          "RESOURCE_NOT_SUBSCRIBED", MAPPER.readTree(collector.nextText()).path("code").asText());
+    }
+  }
+
+  @Test
+  void membershipNoticeDiscardsPendingAdmissionAndQueuedTreeBaseline() throws Exception {
+    String username = "removed-during-admission";
+    String password = "test-member-password";
+    UUID memberId = accounts.create(username, password, StudioRole.USER).id();
+    String token = accounts.login(username, password).token();
+    UUID spaceId = chatSpaces.create(adminId, "Subscription admission race").id();
+    chatSpaces.putMember(adminId, spaceId, memberId, Role.MEMBER);
+    String threadId = createChatSpaceThread(spaceId, "queued snapshot");
+    var removed = new FrameCollector();
+    var observer = new FrameCollector();
+    var admittedBeforeRemoval = new CountDownLatch(1);
+    var releaseAdmission = new CountDownLatch(1);
+    var visibilityReads = new AtomicInteger();
+    try (var member = connect(removed, token);
+        var owner = connect(observer)) {
+      assertConnected(removed);
+      assertConnected(observer);
+      owner.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\"}}");
+      assertEquals("subscribed", MAPPER.readTree(observer.nextText()).path("type").asText());
+      doAnswer(
+              call -> {
+                Object result = call.callRealMethod();
+                // The first two reads resolve and confirm the execution root. The third is the
+                // ACK's
+                // final admission; its positive database result must not survive the access
+                // notification.
+                if (visibilityReads.incrementAndGet() == 3) {
+                  admittedBeforeRemoval.countDown();
+                  assertTrue(releaseAdmission.await(15, TimeUnit.SECONDS));
+                }
+                return result;
+              })
+          .when(visibility)
+          .visibleThreads(any(), eq(List.of(UUID.fromString(threadId))));
+      try {
+        member.sendText(subscribeThreadTreeFrame(threadId, null));
+        assertTrue(admittedBeforeRemoval.await(5, TimeUnit.SECONDS), "ACK admission did not run");
+        chatSpaces.removeMember(adminId, spaceId, memberId);
+        // The same committed transaction publishes access before the chat-space list hint on
+        // the same LISTEN connection. Observe that hint before allowing the stale read to return.
+        JsonNode hint = MAPPER.readTree(observer.nextText());
+        assertEquals("chat-spaces", hint.path("resource").path("kind").asText());
+        assertEquals(MAPPER.createObjectNode(), hint.path("data"));
+      } finally {
+        releaseAdmission.countDown();
+      }
+      JsonNode denied = MAPPER.readTree(removed.nextText());
+      assertEquals("RESOURCE_NOT_FOUND", denied.path("code").asText());
+      // A later unguarded ACK is a FIFO marker: no queued snapshot may precede it.
+      member.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"environments\"}}");
+      JsonNode marker = MAPPER.readTree(removed.nextText());
+      assertEquals("subscribed", marker.path("type").asText());
+      assertEquals("environments", marker.path("resource").path("kind").asText());
+    }
+  }
+
+  @Test
+  void blockedPeriodicAuthenticationDoesNotStallAnotherConnection() throws Exception {
+    String slowToken =
+        accounts
+            .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
+            .token();
+    String healthyToken =
+        accounts
+            .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
+            .token();
+    var slowCollector = new FrameCollector();
+    var healthyCollector = new FrameCollector();
+    var slowEntered = new CountDownLatch(1);
+    var releaseSlow = new CountDownLatch(1);
+    var healthyReviewed = new CountDownLatch(1);
+    try (var slow = connect(slowCollector, slowToken)) {
+      assertConnected(slowCollector);
+      assertEquals(
+          "heartbeat", MAPPER.readTree(slowCollector.nextHeartbeat()).path("type").asText());
+      // Stagger opening so the healthy connection's first periodic review is due after the slow
+      // authentication has entered the gate, regardless of connection iteration order.
+      try (var healthy = connect(healthyCollector, healthyToken)) {
+        assertConnected(healthyCollector);
+        doAnswer(
+                call -> {
+                  slowEntered.countDown();
+                  assertTrue(releaseSlow.await(60, TimeUnit.SECONDS));
+                  return call.callRealMethod();
+                })
+            .when(accounts)
+            .authenticate(slowToken);
+        doAnswer(
+                call -> {
+                  Object result = call.callRealMethod();
+                  healthyReviewed.countDown();
+                  return result;
+                })
+            .when(accounts)
+            .authenticate(healthyToken);
+        try {
+          assertTrue(
+              slowEntered.await(50, TimeUnit.SECONDS), "periodic authentication did not run");
+          while (healthyCollector.pollText(0) != null) {
+            // Ignore heartbeats sent before the slow call began.
+          }
+          assertEquals(
+              "heartbeat", MAPPER.readTree(healthyCollector.nextHeartbeat()).path("type").asText());
+          assertTrue(
+              healthyReviewed.await(28, TimeUnit.SECONDS), "healthy authentication did not run");
+        } finally {
+          releaseSlow.countDown();
+        }
+      }
+    }
   }
 
   @Test
@@ -328,6 +486,19 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"1\",\"intents\":[]}", collector.nextText());
     assertTrue(browserUseRegistry.activeBoundProofs(identity, browserSessionId).isPresent());
+    MuxStream sibling = socket.openStream("events");
+    sibling.awaitAcknowledgment();
+    var siblingEnds =
+        new FutureTask<>(
+            () -> {
+              try {
+                sibling.input().transferTo(OutputStream.nullOutputStream());
+              } catch (IOException carrierClosed) {
+                // Mux may report carrier closure as an I/O error rather than EOF.
+              }
+              return null;
+            });
+    Thread.startVirtualThread(siblingEnds);
 
     HttpResponse<String> logout =
         http.send(
@@ -338,14 +509,14 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             HttpResponse.BodyHandlers.ofString());
     assertEquals(204, logout.statusCode(), logout.body());
 
-    // 下一次使用证明更新立即触发登录复核，无需等待心跳。
-    socket
-        .sendText(ideUseFrame(browserSessionId, environmentId, viewId, claimId), true)
-        .get(10, TimeUnit.SECONDS);
-    assertEquals(
-        "{\"type\":\"error\",\"code\":\"NOT_AUTHENTICATED\",\"message\":\"Login required\"}",
-        collector.nextText());
+    // A new ide-use triggers real session lookup. A stream-only error used to leave the
+    // same WebSocket (and therefore sibling Mux streams) alive after logout.
+    socket.sendText(ideUseFrame(browserSessionId, environmentId, viewId, claimId));
     assertTrue(collector.awaitEventsEnd());
+    assertEquals(
+        new MuxWebSocketTestClient.SocketClose(4001, "NOT_AUTHENTICATED"),
+        socket.awaitSocketClose(5, TimeUnit.SECONDS));
+    siblingEnds.get(5, TimeUnit.SECONDS);
     assertFalse(browserUseRegistry.usage(identity).isPresent());
   }
 
@@ -904,7 +1075,11 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   /** Creates a Thread whose Session placement uses ChatSpace rather than P2c Workspace storage. */
   private String createChatSpaceThread(String userText) {
     String title = "event-thread-" + UUID.randomUUID();
-    UUID spaceId = chatSpaces.create(adminId, title).id();
+    return createChatSpaceThread(chatSpaces.create(adminId, title).id(), userText);
+  }
+
+  private String createChatSpaceThread(UUID spaceId, String userText) {
+    String title = "event-thread-" + UUID.randomUUID();
     UUID environmentId = UUID.randomUUID();
     jdbc.sql(
             """
@@ -1073,6 +1248,13 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
     private String pollText(long timeoutMillis) throws InterruptedException {
       return client.pollText(timeoutMillis);
+    }
+
+    private String nextHeartbeat() throws InterruptedException {
+      String message = pollText(25_000);
+      assertTrue(
+          message != null, "expected heartbeat within advertised interval and scheduling margin");
+      return message;
     }
 
     private String nextText() throws Exception {

@@ -73,7 +73,7 @@ class HarnessRuntimeForkTest {
   @BeforeEach
   void setUp() {
     store = new InMemoryBuiltinHarnessStore();
-    // 该 helper 使用 BuiltinAgentDriver；内存 store 同时实现 BuiltinStore。
+    // helper 注册 BuiltinAgentDriver；私有模型视图从每个事务解析。
     runtime = runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
   }
 

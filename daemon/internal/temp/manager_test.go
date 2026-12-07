@@ -41,6 +41,40 @@ func publishTest(t *testing.T, m *Manager, cwd, name string, content []byte) Rec
 	return receipt
 }
 
+// Open and publish through the Manager while proving the retired manifest directory stays untouched.
+func TestOpenLeavesOldManifestDirectoryUntouched(t *testing.T) {
+	dataDir := t.TempDir()
+	oldManifest := filepath.Join(dataDir, "temp-manifest")
+	if err := os.Mkdir(oldManifest, 0700); err != nil {
+		t.Fatal(err)
+	}
+	oldRecord := testEnvironment + ".json"
+	sentinel := filepath.Join(oldManifest, oldRecord)
+	if err := os.WriteFile(sentinel, []byte("old manifest data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	m, err := Open(dataDir, testEnvironment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	receipt := publishTest(t, m, cwd, "result.txt", []byte("new publication"))
+	if _, err := os.Stat(filepath.Join(dataDir, "temp-manifest-v2", receipt.EntryID+".json")); err != nil {
+		t.Fatalf("new manifest record missing: %v", err)
+	}
+	entries, err := os.ReadDir(oldManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != oldRecord {
+		t.Fatalf("old manifest contents changed: %+v", entries)
+	}
+	if got, err := os.ReadFile(sentinel); err != nil || string(got) != "old manifest data" {
+		t.Fatalf("old manifest sentinel = %q, %v", got, err)
+	}
+}
+
 // Check cwd-relative metadata, staging cleanup and durable publication together.
 func TestPublishReceiptLookupAndPersistedRecovery(t *testing.T) {
 	m, dataDir, cwd := newTestManager(t)
@@ -48,7 +82,7 @@ func TestPublishReceiptLookupAndPersistedRecovery(t *testing.T) {
 	receipt := publishTest(t, m, cwd, "result.bin", content)
 	wantPath := filepath.Join(".kk-studio", "temp", testEnvironment, receipt.EntryID, "result.bin")
 	if receipt.RelativePath != wantPath || receipt.Size != int64(len(content)) || receipt.SHA256 != digestHex(content) ||
-		!receipt.PublishedAt.Equal(m.now()) || !receipt.ExpiresAt.Equal(m.now().Add(TTL)) {
+		!receipt.PublishedAt.Equal(m.now()) || !receipt.ExpiresAt.Equal(m.now().Add(ttl)) {
 		t.Fatalf("unexpected receipt: %+v", receipt)
 	}
 	if got, ok := m.Lookup(receipt.EntryID); !ok || got != receipt {
@@ -429,7 +463,7 @@ func TestRecoveryOfInterruptedPartAndPreparedLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := m.now().UTC()
-	receipt := &Receipt{EntryID: writer.ID(), RelativePath: m.relative(writer.ID(), "recovered"), Size: int64(len(content)), SHA256: digestHex(content), PublishedAt: now, ExpiresAt: now.Add(TTL)}
+	receipt := &Receipt{EntryID: writer.ID(), RelativePath: m.relative(writer.ID(), "recovered"), Size: int64(len(content)), SHA256: digestHex(content), PublishedAt: now, ExpiresAt: now.Add(ttl)}
 	writer.entry.Receipt = receipt
 	if err := m.save(writer.entry); err != nil {
 		t.Fatal(err)

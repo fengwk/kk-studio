@@ -115,6 +115,81 @@ class SessionRevisionTest {
     }
   }
 
+  @Test
+  void coalescesCreditPerTargetWhileWriterIsBlocked() throws Exception {
+    TestCarrier[] pair = TestCarrier.pair();
+    GateTransport gated = new GateTransport(pair[0]);
+    try (RawPeer peer = new RawPeer(pair[1]);
+        MuxSession session = MuxSession.plaintext(gated, true)) {
+      peer.send(open(2));
+      MuxStream stream = session.accept();
+      gated.blockNextWrite();
+      stream.acknowledge(EMPTY);
+      gated.awaitBlocked();
+      // Connection credit accrues on receipt; stream credit accrues on each application read.
+      for (int i = 0; i < 2; i++) {
+        peer.send(new Frame(DATA, 0, 1, 2, new byte[1000]));
+      }
+      for (int i = 0; i < 2000; i++) {
+        assertEquals(0, stream.input().read());
+      }
+      peer.send(Frame.control(PING, 0, new byte[8]));
+      gated.release();
+      assertFrame(peer, OPEN_ACK, 2);
+      assertEquals(2000, assertFrame(peer, WINDOW_UPDATE, 0).intAt(0));
+      assertEquals(2000, assertFrame(peer, WINDOW_UPDATE, 2).intAt(0));
+      assertEquals(1, assertFrame(peer, PING, 0).flags());
+    }
+  }
+
+  @Test
+  void slicesQueuedDataToRemainingConnectionWindow() throws Exception {
+    TestCarrier[] pair = TestCarrier.pair();
+    GateTransport gated = new GateTransport(pair[0]);
+    try (RawPeer peer = new RawPeer(pair[1]);
+        MuxSession session = MuxSession.plaintext(gated, true)) {
+      int remaining = MuxSession.CONNECTION_WINDOW - 100;
+      while (remaining > 0) {
+        MuxStream filler = session.open("filler", 1, EMPTY);
+        int id = peer.read().streamId();
+        int window = Math.min(remaining, MuxSession.STREAM_WINDOW);
+        remaining -= window;
+        while (window > 0) {
+          int size = Math.min(window, Frame.MAX_DATA);
+          filler.output().write(new byte[size]);
+          assertEquals(size, assertFrame(peer, DATA, id).payload().length);
+          window -= size;
+        }
+      }
+      MuxStream first = session.open("first", 1, EMPTY);
+      int firstId = peer.read().streamId();
+      MuxStream second = session.open("second", 1, EMPTY);
+      int secondId = peer.read().streamId();
+
+      // Both writes queue against the same 100 bytes of available connection credit.
+      gated.blockNextWrite();
+      peer.send(Frame.control(PING, 0, new byte[8]));
+      gated.awaitBlocked();
+      first.output().write(new byte[80]);
+      byte[] payload = new byte[80];
+      payload[19] = 1;
+      payload[20] = 2;
+      second.output().write(payload);
+      second.output().close();
+      gated.release();
+      assertFrame(peer, PING, 0);
+      assertEquals(80, assertFrame(peer, DATA, firstId).payload().length);
+      byte[] prefix = assertFrame(peer, DATA, secondId).payload();
+      assertEquals(20, prefix.length);
+      assertEquals(1, prefix[19]);
+      peer.send(Frame.control(WINDOW_UPDATE, 0, ByteBuffer.allocate(4).putInt(60).array()));
+      byte[] suffix = assertFrame(peer, DATA, secondId).payload();
+      assertEquals(60, suffix.length);
+      assertEquals(2, suffix[0]);
+      assertFrame(peer, FIN, secondId);
+    }
+  }
+
   private static void blockOnFirstAck(GateTransport gated, MuxSession session, RawPeer peer)
       throws Exception {
     peer.send(open(2));

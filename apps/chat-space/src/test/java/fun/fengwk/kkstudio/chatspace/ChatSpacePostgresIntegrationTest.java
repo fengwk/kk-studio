@@ -98,9 +98,10 @@ import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
@@ -201,7 +202,7 @@ class ChatSpacePostgresIntegrationTest {
         EnvironmentCapabilityTransport.class, () -> mock(EnvironmentCapabilityTransport.class));
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     context.registerBean(SessionInitialSettings.class, () -> mock(SessionInitialSettings.class));
-    context.registerBean(BuiltinHostPreparation.class, () -> mock(BuiltinHostPreparation.class));
+    context.registerBean(TurnPreparation.class, () -> mock(TurnPreparation.class));
     acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
     context.registerBean(HarnessCommandAcceptanceOrchestrator.class, () -> acceptance);
     context.registerBean(
@@ -220,6 +221,7 @@ class ChatSpacePostgresIntegrationTest {
     context.registerBean(
         CanvasFunctionRunTransactions.class, () -> mock(CanvasFunctionRunTransactions.class));
     context.registerBean(AgentService.class, () -> mock(AgentService.class));
+    context.registerBean(EnvironmentService.class, () -> mock(EnvironmentService.class));
     context.registerBean(
         CanvasFunctionRunStateCodec.class, () -> mock(CanvasFunctionRunStateCodec.class));
     context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));

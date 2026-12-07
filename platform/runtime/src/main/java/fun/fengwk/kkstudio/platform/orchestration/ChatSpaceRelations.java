@@ -28,6 +28,9 @@ public interface ChatSpaceRelations {
 
   Optional<Role> membership(UUID spaceId, UUID userId);
 
+  /** Display title of an already authorized space. */
+  Optional<String> title(UUID spaceId);
+
   /**
    * Locks space, then the caller's member row. An exclusive space lock guards structure changes.
    */

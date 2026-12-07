@@ -12,7 +12,7 @@ import (
 func validateMessage(e *Envelope) error {
 	switch x := e.Payload.(type) {
 	case *Envelope_Settings:
-		return validateSettings(x.Settings)
+		return nil
 	case *Envelope_EnvironmentConfig:
 		return validateEnvironmentConfig(x.EnvironmentConfig)
 	case *Envelope_Ready:
@@ -67,8 +67,6 @@ func validateMessage(e *Envelope) error {
 			return err
 		}
 		return uuid(x.ResourceUploadCommit.GetUploadId(), "resourceUploadCommit.uploadId")
-	case *Envelope_TemporaryResourcePolicy:
-		return validateTemporaryResourcePolicy(x.TemporaryResourcePolicy)
 	case *Envelope_Update:
 		if err := uuid(x.Update.GetOperationId(), "update.operationId"); err != nil {
 			return err
@@ -111,20 +109,6 @@ func validateMessage(e *Envelope) error {
 	return nil
 }
 
-func validateSettings(s *Settings) error {
-	b := s.ResourceBudgets
-	if b == nil {
-		return invalid("settings.resourceBudgets is required")
-	}
-	if b.TemporaryResourceTtlSeconds == nil || b.GetTemporaryResourceTtlSeconds() <= 0 {
-		return invalid("settings.resourceBudgets.temporaryResourceTtlSeconds must be positive")
-	}
-	if b.TemporaryResourceCleanupIntervalSeconds == nil || b.GetTemporaryResourceCleanupIntervalSeconds() <= 0 {
-		return invalid("settings.resourceBudgets.temporaryResourceCleanupIntervalSeconds must be positive")
-	}
-	return nil
-}
-
 func validateExecutionIdentity(v *ExecutionIdentity, path string) error {
 	if v == nil {
 		return invalid(path + " is required")
@@ -132,7 +116,25 @@ func validateExecutionIdentity(v *ExecutionIdentity, path string) error {
 	if !canonicalUUID.MatchString(v.ExecutionId) || !canonicalUUID.MatchString(v.TurnId) {
 		return invalid(path + " requires canonical executionId and turnId UUIDs")
 	}
+	if !absolutePath(v.GetCwd()) || strings.IndexByte(v.GetCwd(), 0) >= 0 {
+		return invalid(path + ".cwd must be an absolute path without NUL")
+	}
 	return nil
+}
+
+// absolutePath recognizes Unix, drive-rooted Windows, and UNC paths independent of this host OS.
+func absolutePath(value string) bool {
+	if strings.HasPrefix(value, "/") {
+		return true
+	}
+	if len(value) >= 3 && ((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= 'a' && value[0] <= 'z')) && value[1] == ':' && (value[2] == '/' || value[2] == '\\') {
+		return true
+	}
+	if strings.HasPrefix(value, `\\`) {
+		parts := strings.Split(strings.TrimLeft(value, `\`), `\`)
+		return len(parts) >= 2 && parts[0] != "" && parts[1] != ""
+	}
+	return false
 }
 
 func validateExecutionCall(v *ExecutionCall) error {
@@ -220,16 +222,6 @@ func validateExecutionResult(v *ExecutionResult) error {
 		}
 	default:
 		return invalid("executionResult.outcome is invalid")
-	}
-	return nil
-}
-
-func validateTemporaryResourcePolicy(v *TemporaryResourcePolicy) error {
-	if v.TemporaryResourceTtlSeconds == nil || v.GetTemporaryResourceTtlSeconds() <= 0 {
-		return invalid("temporaryResourcePolicy.temporaryResourceTtlSeconds must be positive")
-	}
-	if v.TemporaryResourceCleanupIntervalSeconds == nil || v.GetTemporaryResourceCleanupIntervalSeconds() <= 0 {
-		return invalid("temporaryResourcePolicy.temporaryResourceCleanupIntervalSeconds must be positive")
 	}
 	return nil
 }

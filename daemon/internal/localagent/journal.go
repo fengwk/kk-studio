@@ -91,7 +91,7 @@ func (s *Service) load() error {
 		}
 		s.records[id] = r
 	}
-	s.prune(time.Now())
+	s.prune(s.admissionNow())
 	if s.failed != nil {
 		return s.failed
 	}

@@ -6,8 +6,9 @@ import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
@@ -16,7 +17,7 @@ import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.runtime.DriverWorkCommits;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
@@ -38,7 +39,6 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.function.LongSupplier;
 
 /**
@@ -67,7 +67,7 @@ public final class ModelExecution
     implements ModelGateway.Sink, ClaimAdmissionGuard.GuardedExecution {
 
   private final HarnessStore store;
-  private final BuiltinStore builtinStore;
+  private final DriverWorkCommits commits;
   private final LocalExecutionLifecycle lifecycle;
   private final ClaimedWork claim;
   private final UUID invocationId;
@@ -238,7 +238,7 @@ public final class ModelExecution
       LongSupplier nanoTime,
       LocalExecutionLifecycle lifecycle) {
     this.store = Objects.requireNonNull(store, "store");
-    this.builtinStore = requireBuiltinStore(store);
+    this.commits = new DriverWorkCommits(store, BuiltinExecution.DRIVER, BuiltinWorkType.MODEL);
     this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
     this.claim = Objects.requireNonNull(claim, "claim");
     this.invocationId = claim.target().id();
@@ -277,7 +277,7 @@ public final class ModelExecution
       ScheduledExecutorService scheduler,
       Executor flushExecutor) {
     ModelCheckpointCommitter checkpoints =
-        new ModelCheckpointCommitter(store, builtinStore, claim, invocationId, attempt);
+        new ModelCheckpointCommitter(commits, claim, invocationId, attempt);
     return new ModelStreamPublisher(
         threadId,
         invocationId,
@@ -300,8 +300,7 @@ public final class ModelExecution
       String providerName,
       boolean groupInvocation) {
     return new ModelTerminalCommitter(
-        store,
-        builtinStore,
+        commits,
         config,
         claim,
         threadId,
@@ -312,17 +311,6 @@ public final class ModelExecution
         Objects.requireNonNull(providerName, "providerName"),
         groupInvocation,
         stream);
-  }
-
-  private static BuiltinStore requireBuiltinStore(HarnessStore store) {
-    if (store instanceof BuiltinStore builtin) {
-      return builtin;
-    }
-    throw new IllegalArgumentException("model execution requires a BuiltinStore runtime store");
-  }
-
-  private <T> T inTransaction(Function<BuiltinStore.Transaction, T> work) {
-    return store.transaction(tx -> work.apply(builtinStore.in(tx)));
   }
 
   UUID invocationId() {
@@ -412,33 +400,24 @@ public final class ModelExecution
 
   /** 在 PREPARED 已落盘后登记 RUNNING + 退出事实；事务提交成功但未登记（stale / Stop / 失权）时返回 {@code null}。 */
   private ExecutionExitFact registerRunning() {
-    return inTransaction(
+    return commits.transaction(
+        claim,
         tx -> {
           Instant now = tx.now();
-          ThreadState thread = tx.threads().lock(threadId).orElse(null);
-          if (thread == null) {
+          if (tx.lockThread(threadId).isEmpty()) {
             return null;
           }
-          ModelInvocation model = tx.lockModelInvocation(invocationId).orElse(null);
-          if (model == null || tx.work().lockClaimed(claim).isEmpty()) {
+          BuiltinStore models = tx.privateStorage(BuiltinStore.class);
+          ModelInvocation model = models.lockModelInvocation(invocationId).orElse(null);
+          if (model == null || !tx.lockClaim()) {
             return null;
           }
           if (model.status() != ModelInvocationStatus.READY || model.attempt() != attempt - 1) {
             return null;
           }
-          tx.updateModelInvocation(model.markRunning(now));
-          tx.threads().update(thread.touchVersion(now));
-          return ExecutionExitLedger.register(
-              tx,
-              executionId(),
-              threadId,
-              invocationId,
-              attempt,
-              claim.leaseToken(),
-              ExecutionExitKind.DRIVER,
-              null,
-              null,
-              model.turnStartEntryId());
+          models.updateModelInvocation(model.markRunning(now));
+          tx.touchThread();
+          return tx.registerExecution(executionId(), attempt, model.turnStartEntryId());
         });
   }
 

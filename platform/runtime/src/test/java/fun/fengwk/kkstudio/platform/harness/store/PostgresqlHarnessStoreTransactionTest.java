@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -277,7 +278,8 @@ class PostgresqlHarnessStoreTransactionTest {
                     tx -> {
                       tx.sessions().insert(session(id(1L)));
                       try {
-                        ((BuiltinStore) store).in(tx).findModelInvocation(id(2L));
+                        tx.driverStorage(BuiltinExecution.DRIVER, BuiltinStore.class)
+                            .findModelInvocation(id(2L));
                       } catch (DataAccessException failure) {
                         caught.set(failure);
                       }

@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsBackendNetworkDTO;
@@ -125,8 +126,8 @@ class StrictJacksonConfigurationTest {
   }
 
   /**
-   * Turn submission carries optional start fields and typed user content; idempotency comes from a
-   * header.
+   * Turn submission carries a nullable Driver-discriminated override and typed user content;
+   * idempotency comes from a header.
    */
   @Test
   void shouldDeserializeTurnSubmissionWireShapeWithNullableModelOverride() {
@@ -147,6 +148,27 @@ class StrictJacksonConfigurationTest {
           assertEquals("00000000-0000-0000-0000-000000000002", dto.agentId());
           assertNull(dto.modelOverride());
           assertNull(dto.turnId());
+
+          HarnessTurnSubmissionDTO builtin =
+              mapper.readValue(
+                  "{\"modelOverride\":{\"type\":\"BUILTIN\",\"modelName\":\"model-a\"},"
+                      + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}",
+                  HarnessTurnSubmissionDTO.class);
+          assertEquals(
+              new HarnessModelOverrideDTO.BuiltinDTO("model-a", null), builtin.modelOverride());
+          HarnessTurnSubmissionDTO local =
+              mapper.readValue(
+                  "{\"modelOverride\":{\"type\":\"LOCAL\",\"effort\":\"high\"},"
+                      + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}",
+                  HarnessTurnSubmissionDTO.class);
+          assertEquals(new HarnessModelOverrideDTO.LocalDTO(null, "high"), local.modelOverride());
+          assertThrows(
+              JacksonException.class,
+              () ->
+                  mapper.readValue(
+                      "{\"modelOverride\":{\"type\":\"UNKNOWN\"},"
+                          + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}",
+                      HarnessTurnSubmissionDTO.class));
           assertEquals(
               "hello", ((HarnessUserMessageContentDTO.TextDTO) dto.contents().getFirst()).text());
           assertThrows(

@@ -35,9 +35,9 @@ function assertNativeAttachment(label, message, input) {
 function assertNativeFile(label, filename, path, expected, managedResource) {
   assert(existsSync(path), path);
   assert.deepEqual(readFileSync(path), Buffer.from(expected));
+  const prefix = `${process.cwd()}/.kk-studio/temp/`;
+  assert(path.startsWith(prefix), path);
   if (managedResource) {
-    const prefix = `${process.cwd()}/.kk-studio/temp/`;
-    assert(path.startsWith(prefix), path);
     const segments = path.slice(prefix.length).split('/');
     assert.equal(segments.length, 3, path);
     assert.match(segments[0], /^[0-9a-f-]{36}$/u);

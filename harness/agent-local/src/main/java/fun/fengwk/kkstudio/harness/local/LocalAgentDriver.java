@@ -138,7 +138,10 @@ public final class LocalAgentDriver implements AgentDriver {
       return rejected("A Local turn requires an input message.");
     }
     var placement = identity.placement();
-    String reminder = reminder(thread, identity);
+    String reminder = reminder(identity);
+    if (reminder.isBlank()) {
+      return rejected("The Local turn has no frozen system reminder.");
+    }
     var next = binding(thread, identity, identity.acceptedHeadEntryId(), null);
     boolean reuse = previous != null && hasRuntimeVersion(identity) && matches(previous, next);
     String nativeSessionId = reuse ? previous.nativeSessionId() : null;
@@ -208,36 +211,12 @@ public final class LocalAgentDriver implements AgentDriver {
         fingerprint,
         head,
         nativeId,
-        Sha256.hex(reminder(thread, identity)));
+        Sha256.hex(reminder(identity)));
   }
 
-  private static String reminder(ThreadState thread, TurnIdentity identity) {
-    var placement = identity.placement();
-    return """
-        <system-reminder>
-        You are working in a shared ChatSpace. A Session is a conversation tree bound to one Environment (a host machine) and one working directory (cwd). You are executing on one Thread (branch) of it.
-
-        Context:
-        - session_id: %s
-        - thread_id: %s
-        - environment: %s
-        - cwd: %s
-        </system-reminder>
-        """
-        .formatted(
-            thread.sessionId(),
-            thread.id(),
-            placement.environmentId(),
-            escapeContext(placement.cwd()))
-        .stripTrailing();
-  }
-
-  private static String escapeContext(String cwd) {
-    return cwd.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\n", "&#10;")
-        .replace("\r", "&#13;");
+  private static String reminder(TurnIdentity identity) {
+    var text = JSON.readTree(identity.agent().effectiveParameters()).path("localSystemReminder");
+    return text.isString() ? text.asString() : "";
   }
 
   private static TurnResolution.Rejected rejected(String message) {

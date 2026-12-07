@@ -21,26 +21,40 @@ type NoiseConfig struct {
 // It deliberately does not set deadlines or authenticate application payloads; those
 // responsibilities belong to the connection owner.
 func noiseHandshake(conn io.ReadWriteCloser, initiator bool, config NoiseConfig) (send, recv *noise.CipherState, peerStatic []byte, err error) {
+	suite := &noiseHandshakeSuite{CipherSuite: muxNoiseSuite}
+	return suite.handshake(conn, initiator, config)
+}
+
+func (suite *noiseHandshakeSuite) handshake(conn io.ReadWriteCloser, initiator bool, config NoiseConfig) (send, recv *noise.CipherState, peerStatic []byte, err error) {
+	defer suite.clear()
 	if conn == nil {
 		return nil, nil, nil, noiseProtocolError("nil Noise connection")
 	}
 	if len(config.StaticKey.Private) != noise.DH25519.DHLen() || len(config.StaticKey.Public) != noise.DH25519.DHLen() || (initiator && len(config.PeerStatic) != noise.DH25519.DHLen()) || (!initiator && len(config.PeerStatic) != 0 && len(config.PeerStatic) != noise.DH25519.DHLen()) {
 		return nil, nil, nil, noiseProtocolError("invalid Noise static key")
 	}
-	derivedKey, err := noise.DH25519.GenerateKeypair(bytes.NewReader(config.StaticKey.Private))
+	derivedKey, err := suite.GenerateKeypair(bytes.NewReader(config.StaticKey.Private))
 	if err != nil || !bytes.Equal(derivedKey.Public, config.StaticKey.Public) {
 		return nil, nil, nil, noiseProtocolError("Noise static public key does not match private key")
 	}
+
+	// Noise retains the static key slices in its HandshakeState. Copy only the
+	// private key so the handshake can clear it without changing caller state.
+	staticKey := noise.DHKey{
+		Private: append([]byte(nil), config.StaticKey.Private...),
+		Public:  config.StaticKey.Public,
+	}
+	suite.secrets = append(suite.secrets, staticKey.Private)
 	peerStaticKey := config.PeerStatic
 	if !initiator {
 		peerStaticKey = nil
 	}
 	hs, err := noise.NewHandshakeState(noise.Config{
-		CipherSuite:   muxNoiseSuite,
+		CipherSuite:   suite,
 		Pattern:       noise.HandshakeIK,
 		Initiator:     initiator,
 		Prologue:      []byte(noisePrologue),
-		StaticKeypair: config.StaticKey,
+		StaticKeypair: staticKey,
 		PeerStatic:    peerStaticKey,
 	})
 	if err != nil {
@@ -95,6 +109,32 @@ func noiseHandshake(conn io.ReadWriteCloser, initiator bool, config NoiseConfig)
 		return nil, nil, nil, err
 	}
 	return sendState, recvState, append([]byte(nil), hs.PeerStatic()...), nil
+}
+
+// The suite owns the private-key and DH output buffers exposed by flynn/noise.
+// The library's internal chaining and cipher keys are not exposed by this API.
+type noiseHandshakeSuite struct {
+	noise.CipherSuite
+	secrets [][]byte
+}
+
+func (s *noiseHandshakeSuite) clear() {
+	for _, secret := range s.secrets {
+		clear(secret)
+	}
+	s.secrets = nil
+}
+
+func (s *noiseHandshakeSuite) GenerateKeypair(random io.Reader) (noise.DHKey, error) {
+	key, err := s.CipherSuite.GenerateKeypair(random)
+	s.secrets = append(s.secrets, key.Private)
+	return key, err
+}
+
+func (s *noiseHandshakeSuite) DH(privateKey, publicKey []byte) ([]byte, error) {
+	secret, err := s.CipherSuite.DH(privateKey, publicKey)
+	s.secrets = append(s.secrets, secret)
+	return secret, err
 }
 
 func writeRecord(conn io.Writer, msg []byte) error {

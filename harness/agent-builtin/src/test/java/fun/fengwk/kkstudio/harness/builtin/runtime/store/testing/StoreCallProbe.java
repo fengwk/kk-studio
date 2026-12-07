@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime.store.testing;
 
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.lang.reflect.InvocationTargetException;
@@ -12,8 +11,8 @@ import java.util.Map;
 /**
  * 测试用的事务调用探针。
  *
- * <p>把真实聚合视图包成接口代理，调用方按实际聚合路径（例如 {@code threads.lock}、{@code work.lockClaimed}）
- * 记录调用、覆盖返回值或注入故障。直接位于事务接口上的 Builtin 方法保留真实方法名。
+ * <p>把核心事务聚合与经 {@code driverStorage} 投影的 Builtin 私有视图分别包成接口代理，调用方按实际路径 （例如 {@code
+ * threads.lock}、{@code work.lockClaimed}）记录调用、覆盖返回值或注入故障。
  */
 public final class StoreCallProbe {
 
@@ -41,10 +40,7 @@ public final class StoreCallProbe {
 
   public static HarnessStore.Transaction wrap(HarnessStore.Transaction tx, Handler handler) {
     Map<String, Object> aggregates = new HashMap<>();
-    Class<?>[] interfaces =
-        tx instanceof BuiltinStore.Transaction
-            ? new Class<?>[] {BuiltinStore.Transaction.class}
-            : new Class<?>[] {HarnessStore.Transaction.class};
+    Class<?>[] interfaces = {HarnessStore.Transaction.class};
     return (HarnessStore.Transaction)
         Proxy.newProxyInstance(
             HarnessStore.Transaction.class.getClassLoader(),
@@ -54,6 +50,15 @@ public final class StoreCallProbe {
                 return invoke(tx, method, args);
               }
               Class<?> type = method.getReturnType();
+              if ("driverStorage".equals(method.getName())
+                  && args != null
+                  && args.length == 2
+                  && args[1] instanceof Class<?> storageType) {
+                Object storage =
+                    handler.handle(
+                        new Call(method.getName(), method, args), () -> invoke(tx, method, args));
+                return storageProxy(storageType, storage, handler);
+              }
               if (type.isInterface()) {
                 String aggregate = method.getName();
                 return aggregates.computeIfAbsent(
@@ -65,6 +70,19 @@ public final class StoreCallProbe {
               return handler.handle(
                   new Call(method.getName(), method, args), () -> invoke(tx, method, args));
             });
+  }
+
+  private static Object storageProxy(Class<?> type, Object target, Handler handler) {
+    return Proxy.newProxyInstance(
+        type.getClassLoader(),
+        new Class<?>[] {type},
+        (proxy, method, args) -> {
+          if (method.getDeclaringClass() == Object.class) {
+            return invoke(target, method, args);
+          }
+          return handler.handle(
+              new Call(method.getName(), method, args), () -> invoke(target, method, args));
+        });
   }
 
   private static Object aggregateProxy(

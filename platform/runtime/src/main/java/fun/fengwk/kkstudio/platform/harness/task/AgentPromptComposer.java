@@ -5,7 +5,6 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,15 +27,13 @@ public final class AgentPromptComposer {
       sections.put("1-role", render("1-role.md", Map.of("role", input.agentInstructions())));
     }
 
-    Map<String, Object> collaboration = collaborationValues(input);
+    Map<String, Object> collaboration = input.collaboration().values();
     if (collaboration.values().stream().anyMatch(value -> !Boolean.FALSE.equals(value))) {
       sections.put("2-collaboration", render("2-collaboration.md", collaboration));
     }
 
     if (tools.contains("shell")) {
-      List<Map<String, String>> plugins =
-          input.pluginNames().stream().map(name -> Map.of("name", name)).toList();
-      sections.put("3-kk-cli", render("3-kk-cli.md", Map.of("plugins", plugins)));
+      sections.put("3-kk-cli", render("3-kk-cli.md", input.collaboration().cliValues()));
     }
 
     if (tools.contains("read") && !input.hostContext().skills().isEmpty()) {
@@ -70,32 +67,6 @@ public final class AgentPromptComposer {
       sections.put("6-host-rules", render("6-host-rules.md", Map.of("rules", rules)));
     }
     return Collections.unmodifiableMap(sections);
-  }
-
-  private static Map<String, Object> collaborationValues(AgentPromptInput input) {
-    CurrentEnvironmentContext environment = input.currentEnvironment();
-    Map<String, Object> values = new LinkedHashMap<>();
-    put(values, "chatSpaceId", input.chatSpaceId());
-    put(values, "sessionId", input.sessionId());
-    put(values, "threadId", input.threadId());
-    put(values, "cwd", input.cwd());
-    put(values, "architecture", input.architecture());
-    put(values, "environmentName", environment.environmentName());
-    put(
-        values,
-        "operatingSystem",
-        environment.environmentId() == null ? null : operatingSystem(environment));
-    return values;
-  }
-
-  private static void put(Map<String, Object> values, String key, Object value) {
-    values.put(key, value == null || value.toString().isBlank() ? false : value);
-  }
-
-  private static String operatingSystem(CurrentEnvironmentContext environment) {
-    return environment.operatingSystem() == null
-        ? "unknown"
-        : environment.operatingSystem().wireValue();
   }
 
   private static boolean hasText(String value) {

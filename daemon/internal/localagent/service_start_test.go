@@ -3,7 +3,9 @@ package localagent
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -209,6 +211,102 @@ func TestPreProcessFailureReleasesConcurrentSlot(t *testing.T) {
 		t.Fatalf("pre-process failure retained concurrency slot: %v", got)
 	}
 	<-host.startCalled
+}
+
+// Full capacity cannot prove absence within the launch window. After that window,
+// a healthy original route can seal by age without retaining another record.
+func TestSealExpiredOfferWithFullJournalRejectsLateStartAfterClockRollback(t *testing.T) {
+	host := &startTestHost{probeStarted: make(chan struct{}, 1), probeRelease: make(chan struct{})}
+	s := startTestService(t, host, 1)
+	releaseProbe := sync.OnceFunc(func() { close(host.probeRelease) })
+	defer releaseProbe()
+	issued := time.Now().Truncate(time.Millisecond)
+	current := issued
+	s.mu.Lock()
+	s.now = func() time.Time { return current }
+	for i := 0; i < journalRecords; i++ {
+		id := uuid.New()
+		expires := issued.Add(journalWindow)
+		if i == 0 {
+			expires = issued.Add(2 * launchWindow)
+		}
+		r := &record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: id}, State: exited,
+			Exit: &p.LocalTurnExit{Confirmed: true}, Requests: make(map[string]receipt), Expires: expires}
+		if !s.save(id, r) {
+			s.mu.Unlock()
+			t.Fatal("could not fill journal")
+		}
+		s.records[id] = r
+	}
+	s.mu.Unlock()
+	setClock := func(at time.Time) {
+		s.mu.Lock()
+		current = at
+		s.mu.Unlock()
+	}
+	route := Route{uuid.New(), uuid.New()}
+	q := startRequest(uuid.New(), route, issued, true)
+	a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
+	if got := s.Control(t.Context(), route, a, false); got.GetErrorCode() != "CAPACITY" || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
+		t.Fatalf("in-window full journal did not require a tombstone: %v", got)
+	}
+	inFlight := make(chan *p.LocalTurnResult, 1)
+	go func() { inFlight <- s.Control(t.Context(), route, q, true) }()
+	select {
+	case <-host.probeStarted:
+	case got := <-inFlight:
+		t.Fatalf("START never reached the controlled probe: %v", got)
+	case <-time.After(time.Second):
+		t.Fatal("START probe did not begin")
+	}
+	setClock(issued.Add(launchWindow))
+	for _, foreign := range []Route{{uuid.New(), route.Generation}, {route.Instance, uuid.New()}} {
+		if got := s.Control(t.Context(), foreign, a, false); got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
+			t.Fatalf("foreign route inferred absence: %v", got)
+		}
+	}
+	if got := s.Control(t.Context(), route, a, false); got.GetState() != notStarted || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_SEALED || got.GetErrorCode() != "" {
+		t.Fatalf("expired launch within retention did not seal at capacity: %v", got)
+	}
+	if _, err := os.Stat(s.file(q.TurnId)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("age-based seal persisted an extra record: %v", err)
+	}
+
+	// Let an unrelated record expire, then roll back into the launch window.
+	// Both the delayed probe and a later START would otherwise have space to run.
+	setClock(issued.Add(2 * launchWindow))
+	s.Control(t.Context(), route, a, false)
+	setClock(issued.Add(time.Second))
+	releaseProbe()
+	if got := <-inFlight; got.GetErrorCode() != "AUTHORIZATION_EXPIRED" || got.GetState() != notStarted {
+		t.Fatalf("in-flight START escaped its age-based seal: %v", got)
+	}
+	if got := s.Control(t.Context(), route, q, true); got.GetState() != notStarted || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION || host.startCount.Load() != 0 {
+		t.Fatalf("late START escaped its age-based seal: %v", got)
+	}
+}
+
+func TestSealDoesNotInferAbsenceAfterRetentionOrWithFailedJournal(t *testing.T) {
+	s := startTestService(t, nil, 1)
+	route := Route{uuid.New(), uuid.New()}
+	now := time.Now().Truncate(time.Millisecond)
+	s.mu.Lock()
+	s.now = func() time.Time { return now }
+	s.mu.Unlock()
+	attach := func(issued time.Time) *p.LocalTurnResult {
+		q := startRequest(uuid.New(), route, issued, false)
+		a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
+		return s.Control(t.Context(), route, a, false)
+	}
+	if got := attach(now.Add(-journalWindow)); got.GetHistory() != expired || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
+		t.Fatalf("seal after journal retention: %v", got)
+	}
+	s.mu.Lock()
+	s.failed = errors.New("fixture journal failure")
+	s.mu.Unlock()
+	if got := attach(now.Add(-launchWindow)); got.GetErrorCode() != "JOURNAL_UNAVAILABLE" || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
+		t.Fatalf("seal with failed journal: %v", got)
+	}
 }
 
 // Only a matching original route can turn a deterministic rejection/expiry

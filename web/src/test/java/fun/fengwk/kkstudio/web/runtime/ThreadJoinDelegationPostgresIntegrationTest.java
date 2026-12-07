@@ -86,8 +86,8 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
+import fun.fengwk.kkstudio.platform.orchestration.AgentSnapshotResolver;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnInputs.AgentSnapshotResolver;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import javax.xml.parsers.DocumentBuilderFactory;

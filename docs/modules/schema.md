@@ -1,11 +1,11 @@
 # Schema 模块
 
-[`V1__schema.sql`](../../schema/src/main/resources/db/migration/V1__schema.sql) 是 PostgreSQL 17 的唯一 Flyway 基线。Web 和隔离的契约测试使用同一份 SQL。基线共 **48 张表**，不含 Flyway 历史表；下表按职责分区，不表示 PostgreSQL 物理分区。
+[`V1__schema.sql`](../../schema/src/main/resources/db/migration/V1__schema.sql) 是 PostgreSQL 17 的唯一 Flyway 基线。Web 和隔离的契约测试使用同一份 SQL。基线共 **49 张表**，不含 Flyway 历史表；下表按职责分区，不表示 PostgreSQL 物理分区。
 
 | 区域 | 表 |
 | --- | --- |
 | 存储（4） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup` |
-| 平台内核（16） | `studio_user`、`login_session`、`environment`、`environment_connection`、`cluster_node`、`system_setting`、`harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`session_blob_ref` |
+| 平台内核（17） | `studio_user`、`login_session`、`environment`、`environment_connection`、`cluster_node`、`system_setting`、`harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`session_blob_ref`、`session_temp_archive` |
 | 调度（1） | `durable_work`（Work 模块独占写入） |
 | 个人目录和插件（9） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` |
 | Driver 私有（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` |
@@ -54,9 +54,9 @@ Harness 命令保留序号与幂等键，`submitted_by` 留存账号；纯内部
 | 种类 | 必填或禁填事实 | 消费与清理 |
 | --- | --- | --- |
 | `BLOB`（默认） | `candidate_blob_id` 必填，Temp 专用列为空。S3 上传列与 `blob_id` 保持正式上传语义；`blob_id` 为空为 PENDING，非空为 READY。 | 只有验证内容或当前有效持有证明后才绑定 Blob；所有正式上传读写和 cleanup claim 过滤 `upload_kind = 'BLOB'`。S3 清理租约与对象墓碑仍按各自时限回收。 |
-| `TEMP` | `owner_user_id`、`chat_space_id`、`environment_id`、`cwd`、`managed_entry_id`、`expires_at` 必填；`harness_session_id` 与 `create_request_hash` 恰有其一。没有 `candidate_blob_id`、`blob_id`、图片变换和 S3 上传清理字段。 | 现有会话的空间/环境通过放置外键检查。新建会话使用 Studio 派生的创建绑定摘要（`storage_upload.create_request_hash`），不同于 `chat_space_item` 的完整创建请求摘要。应用在发送事务内复核上传者、路径及准确目标，按 `consumed_at IS NULL` 且未过期原子设置 `consumed_at`；按 `expires_at` 索引查找过期回执。Daemon 管理 Temp 文件本身的生命周期。 |
+| `TEMP` | `owner_user_id`、`chat_space_id`、`environment_id`、`cwd`、`managed_entry_id`、`expires_at` 必填。未消费时，`harness_session_id` 与 `create_request_hash` 恰有其一；消费后会话 ID 必填，创建摘要保留。没有 `candidate_blob_id`、`blob_id`、图片变换和 S3 上传清理字段。 | 会话的空间和 Environment 由放置外键校验。`storage_upload.create_request_hash` 是 Studio 派生的上传绑定摘要，不同于 `chat_space_item` 的完整创建请求摘要。发送事务复核上传者、路径及准确目标，锁定未消费且未过期的回执，同时写入 `harness_session_id` 和 `consumed_at`。按 `expires_at` 索引查找过期回执；Daemon 管理 Temp 文件的生命周期。 |
 
-两类共用文件名、声明媒体类型、大小和摘要。Blob 按 `(sha256, size_bytes)` 对正引用行去重；去重命中不是读取授权。正式会话附件以 `session_blob_ref` 持有 Blob，Canvas 以资源行持有；`storage_image_model_view` 只登记实际持有的 `720P` 或 `1080P` 派生图，`ORIGINAL` 使用原件。Temp 不自动产生 Blob 或派生视图。
+两类共用文件名、声明媒体类型、大小和摘要。Blob 按 `(sha256, size_bytes)` 对正引用行去重；去重命中不是读取授权。正式会话附件以 `session_blob_ref` 持有 Blob，Canvas 以资源行持有；`storage_image_model_view` 只登记实际持有的 `720P` 或 `1080P` 派生图，`ORIGINAL` 使用原件。Temp 不自动产生 Blob 或派生视图。保存到会话时，`session_temp_archive` 把原回执 ID 映射到该会话持有的 Blob；映射随 `session_blob_ref` 删除，不依赖回执继续存在。
 
 ## Seed 与验证
 

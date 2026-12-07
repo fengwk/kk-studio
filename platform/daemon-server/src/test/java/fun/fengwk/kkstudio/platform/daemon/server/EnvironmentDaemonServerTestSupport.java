@@ -607,19 +607,9 @@ final class EnvironmentDaemonServerTestSupport {
           version, DaemonConfiguration.newBuilder().setBashExecutable("/bin/bash").build());
     }
 
-    void updateSettings(long ttlSeconds, long cleanupIntervalSeconds) {
-      settings.set(
-          new EnvironmentServerSettings(
-              Duration.ofSeconds(60),
-              16L * 1024 * 1024,
-              ImageInputTier.P720,
-              ttlSeconds,
-              cleanupIntervalSeconds));
-    }
-
     private static EnvironmentServerSettings defaultSettings() {
       return new EnvironmentServerSettings(
-          Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.P720, 259200L, 1800L);
+          Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.P720);
     }
 
     private static EnvironmentId environmentIdForToken(String token) {

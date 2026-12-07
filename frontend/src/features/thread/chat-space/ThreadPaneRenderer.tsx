@@ -10,7 +10,7 @@ import { ActiveThreadTree } from '@/features/thread/runtime/panes/ActiveThreadTr
 import { ConnectedThreadView } from '@/features/thread/runtime/panes/ChildThreadView'
 import { CompactionBranchView } from '@/features/thread/runtime/panes/CompactionBranchView'
 import { RootThreadControlArea } from '@/features/thread/runtime/panes/RootThreadControlArea'
-import { ThreadPane } from '@/features/thread/runtime/panes/ThreadPane'
+import { ThreadPane, type ThreadPaneEnvironment } from '@/features/thread/runtime/panes/ThreadPane'
 import { ThreadNavigationContext, type ThreadNavigationOptions } from '@/features/thread/runtime/panes/thread-navigation-context'
 import { isDebugCloseEscape } from '@/features/thread/runtime/panes/thread-presentation'
 import { useActiveThreadTree } from '@/features/thread/runtime/queries/useActiveThreadTree'
@@ -28,10 +28,12 @@ import { bindTempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
+import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
 import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
-import type { ChatSpaceDTO, EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useApplicationEvents } from '@/shared/app-events'
+import { useResourceSync } from '@/shared/app-events/useResourceSync'
 import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
 import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -45,7 +47,6 @@ import { ForkSessionDialog } from './ForkSessionDialog'
 import './thread-chat-space.css'
 
 type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
-const emptyEnvironments: EnvironmentSummaryDTO[] = []
 
 export function ThreadPaneRenderer(props: Props) {
   return <LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} />
@@ -76,10 +77,28 @@ function LoadedPane(props: Props) {
     },
   } : null, [events, chatSpaceId, sessionId])
   const rootRef = useRef<HTMLDivElement>(null)
-  const environments = useQuery({
-    queryKey: queryKeys.environments.summaries,
-    queryFn: () => request('GET /api/platform/environment-summaries', {}),
-  }).data ?? emptyEnvironments
+  const cache = useQueryClient()
+  const placement = useQuery({
+    ...chatSpaceTreeQuery(chatSpaceId),
+    select: snapshot => sessionId == null ? null : snapshot.items.find(item => item.harnessSessionId === sessionId) ?? null,
+  }).data
+  const environmentId = placement?.environmentId
+  const environmentsKey = [...chatSpaceKeys.space(chatSpaceId), 'environments']
+  const { data: environments } = useQuery({
+    queryKey: environmentsKey,
+    enabled: environmentId != null,
+    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId: chatSpaceId } }, { signal }),
+  })
+  useResourceSync(environmentId != null ? { kind: 'environments' } : null, {
+    sync: () => cache.invalidateQueries({ queryKey: environmentsKey, exact: true }),
+    syncOn: name => name === 'changed',
+  })
+  const placedEnvironment = environments?.find(item => item.id === environmentId)
+  const environment: ThreadPaneEnvironment = environmentId == null ? null : {
+    environmentId,
+    environmentName: placedEnvironment?.name,
+    online: placedEnvironment?.ready === true,
+  }
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   const editableRoot = projection.isRoot === true && !unavailable
 
@@ -101,19 +120,19 @@ function LoadedPane(props: Props) {
 
   return <TempAttachmentContext.Provider value={access}>
     {editableRoot
-      ? <RootPane {...props} projection={projection} environments={environments} rootRef={rootRef} />
-      : <ReadOnlyPane projection={projection} environments={environments} onUnsentChange={props.onUnsentChange} />}
+      ? <RootPane {...props} projection={projection} placement={placement} environment={environment} rootRef={rootRef} />
+      : <ReadOnlyPane projection={projection} environment={environment} onUnsentChange={props.onUnsentChange} />}
   </TempAttachmentContext.Provider>
 }
 
-function ReadOnlyPane({ projection, environments, onUnsentChange }: {
+function ReadOnlyPane({ projection, environment, onUnsentChange }: {
   projection: ThreadProjection
-  environments: EnvironmentSummaryDTO[]
+  environment: ThreadPaneEnvironment
   onUnsentChange: Props['onUnsentChange']
 }) {
   useLayoutEffect(() => { onUnsentChange(false) }, [onUnsentChange])
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
-  return <ThreadPane projection={{ ...projection, unavailable }} environments={environments} activity={{}}
+  return <ThreadPane projection={{ ...projection, unavailable }} environment={environment} activity={{}}
     views={{ initialConversationScrollTop: null }} />
 }
 
@@ -122,7 +141,8 @@ function RootPane({
   space,
   onUnsentChange,
   projection,
-  environments,
+  placement,
+  environment,
   focusIntent,
   onConsumeFocusIntent,
   focusTree,
@@ -131,7 +151,8 @@ function RootPane({
   rootRef,
 }: Props & {
   projection: ThreadProjection
-  environments: EnvironmentSummaryDTO[]
+  placement: ChatSpaceTreeDTO['items'][number] | null | undefined
+  environment: ThreadPaneEnvironment
   rootRef: RefObject<HTMLDivElement | null>
 }) {
   const { t } = useI18n()
@@ -140,10 +161,6 @@ function RootPane({
   const cache = useQueryClient()
   const applicationEvents = useApplicationEvents()
   const { threadId, timeline, sessionId } = projection
-  const placement = useQuery({
-    ...chatSpaceTreeQuery(space.id),
-    select: snapshot => sessionId == null ? null : snapshot.items.find(item => item.harnessSessionId === sessionId) ?? null,
-  }).data
   const forkPlacement = placement?.environmentId && placement.cwd
     ? { environmentId: placement.environmentId, cwd: placement.cwd }
     : null
@@ -299,7 +316,7 @@ function RootPane({
                 <Button variant="secondary" size="compact" onClick={closeDebug}>{t('ai.runtime.debug.close')}</Button>
               </header>
             )}
-            <ThreadPane projection={projection} environments={environments} views={views}
+            <ThreadPane projection={projection} environment={environment} views={views}
               activity={{
                 widgets: <ActiveThreadTree tree={tree} currentThreadId={threadId} />,
                 actionError: controller.actionError ?? controller.draftRestoreError ?? settings.settingsError ?? settings.yoloError,
@@ -384,7 +401,8 @@ function RootPane({
     </div>
     {inspection && (inspection.afterEntryId
       ? <CompactionBranchView key={inspection.afterEntryId} {...inspection} afterEntryId={inspection.afterEntryId} onBack={back} />
-      : <ConnectedThreadView key={inspection.threadId} threadId={inspection.threadId} environments={environments} active={active}
+      : <ConnectedThreadView key={inspection.threadId} threadId={inspection.threadId}
+        environment={environment} active={active}
         onParent={back} navigation={<Button variant="secondary" onClick={back}>{t('ai.runtime.childThread.back')}</Button>} />)}
     {branchCut && <CreateBranchDialog cut={branchCut} spaceId={space.id} sourceThreadId={threadId}
       title={t('ai.runtime.branch.suggestedBranch', { title: thread?.name ?? '' })}

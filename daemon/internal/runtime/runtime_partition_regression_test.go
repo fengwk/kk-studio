@@ -12,10 +12,6 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/update"
 )
 
-type temporarySweeperFunc func(time.Duration) (int, error)
-
-func (f temporarySweeperFunc) Sweep(ttl time.Duration) (int, error) { return f(ttl) }
-
 type blockingIDEAdmission struct {
 	// entered must be buffered: HandleCommand signals without blocking, so an unbuffered
 	// channel drops the signal whenever the test is not already receiving.
@@ -53,10 +49,6 @@ func (s *blockingIDEAdmission) ApplyLease(_ *protocol.IdeLease, roundStartedAt t
 func (s *blockingIDEAdmission) CanStartUpdate() bool { return s.canUpdate }
 func (s *blockingIDEAdmission) HasActiveViews() bool { return s.hasViews.Load() }
 
-type TypeError struct{ message string }
-
-func (e *TypeError) Error() string { return e.message }
-
 // Confirms an inconsistent bootstrap configuration terminates instead of reconnecting.
 func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {
 	initial := initialRuntimeConfig()
@@ -71,8 +63,8 @@ func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	connection := newTestConnection()
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(0), Config: configurationOf(initial)}}}
+	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(0), Config: initial.ConfigurationSnapshot()}}}
 	factory := &sequenceConnectionFactory{connections: []Connection{connection}}
 	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 2 * time.Millisecond, EnvironmentConfig: manager, Status: status})
 	if err != nil {
@@ -126,30 +118,6 @@ func TestRuntimeReportsMissingIDELeaseHandler(t *testing.T) {
 	r, _ := newReadyRuntimeForTest(t, runtimeOptionsForTest())
 	if err := r.handle(context.Background(), ideLeaseEnvelope(1)); err == nil || err.Error() != "IDE lease requires a READY bound connection" {
 		t.Fatalf("missing IDE lease handler error = %v", err)
-	}
-}
-
-// Rejects a temporary-resource policy until the environment is READY.
-func TestRuntimeTemporaryResourcePolicyRequiresReady(t *testing.T) {
-	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest())
-	r.mu.Lock()
-	r.ready = false
-	r.mu.Unlock()
-	err := r.handle(context.Background(), &protocol.Envelope{
-		MessageType:   protocol.MessageType_TEMPORARY_RESOURCE_POLICY,
-		EnvironmentId: stringPtr("env"),
-		Payload: &protocol.Envelope_TemporaryResourcePolicy{TemporaryResourcePolicy: &protocol.TemporaryResourcePolicy{
-			TemporaryResourceTtlSeconds: int64Ptr(7), TemporaryResourceCleanupIntervalSeconds: int64Ptr(1),
-		}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !connection.sent(protocol.MessageType_ERROR) {
-		t.Fatal("pre-READY temporary resource policy did not receive an ERROR")
-	}
-	if ttl, interval, active := r.temporaryResourcePolicy(); ttl != 0 || interval != 0 || active {
-		t.Fatalf("pre-READY policy changed active sweep configuration: ttl=%s interval=%s active=%t", ttl, interval, active)
 	}
 }
 
@@ -482,8 +450,9 @@ func TestRuntimeIDECommandCancelsAndWaitsForShutdown(t *testing.T) {
 	options := runtimeOptionsForTest()
 	options.Connections = fixedConnectionFactory{connection: connection}
 	options.IDE = ide
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{}}}}
+	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	bootstrap := options.EnvironmentConfig.Current()
+	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(bootstrap.ConfigVersion), Config: bootstrap.ConfigurationSnapshot()}}}
 	invocationID := "123e4567-e89b-42d3-a456-426614174000"
 	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS}}}
 	r, err := NewRuntime(options)
@@ -515,63 +484,5 @@ func TestRuntimeIDECommandCancelsAndWaitsForShutdown(t *testing.T) {
 		if frame.MessageType == protocol.MessageType_IDE_RESULT && frame.GetInvocationId() == invocationID {
 			t.Fatal("shutdown sent a stale IDE command result")
 		}
-	}
-}
-
-// Hot-updates the sweeper policy and reports failures without exposing their messages.
-func TestRuntimeTemporaryResourceSweeperHotPolicyAndSafeFailure(t *testing.T) {
-	connection := newTestConnection()
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{
-		TemporaryResourceTtlSeconds: int64Ptr(7), TemporaryResourceCleanupIntervalSeconds: int64Ptr(60),
-	}}}}
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{}}}}
-	seenTTL := make(chan time.Duration, 1)
-	reported := make(chan error, 1)
-	factory := &sequenceConnectionFactory{connections: []Connection{connection}}
-	options := runtimeOptionsForTest()
-	options.Connections = factory
-	options.InitialReconnectDelay = time.Millisecond
-	options.MaxReconnectDelay = 2 * time.Millisecond
-	options.TemporaryResources = temporarySweeperFunc(func(ttl time.Duration) (int, error) {
-		select {
-		case seenTTL <- ttl:
-		default:
-		}
-		return 0, &TypeError{message: "sweep failed at /tmp/private"}
-	})
-	options.ReportError = func(err error) { reported <- err }
-	r, err := NewRuntime(options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- r.Run(ctx) }()
-	connection.waitFor(t, func(frames []*protocol.Envelope) bool { return countFrames(frames, protocol.MessageType_READY) == 1 })
-	connection.in <- &protocol.Envelope{MessageType: protocol.MessageType_TEMPORARY_RESOURCE_POLICY, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_TemporaryResourcePolicy{TemporaryResourcePolicy: &protocol.TemporaryResourcePolicy{
-		TemporaryResourceTtlSeconds: int64Ptr(9), TemporaryResourceCleanupIntervalSeconds: int64Ptr(1),
-	}}}
-	select {
-	case got := <-seenTTL:
-		if got != 9*time.Second {
-			t.Fatalf("sweep TTL = %s, want 9s", got)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("temporary resource sweeper did not run")
-	}
-	select {
-	case err := <-reported:
-		if err.Error() != "daemon temporary resource sweep failed: TypeError" {
-			t.Fatalf("unsafe sweep diagnostic = %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("temporary resource sweep failure was not reported")
-	}
-	if !connection.sent(protocol.MessageType_READY) {
-		t.Fatal("sweeper failure disrupted the READY connection")
-	}
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
 	}
 }

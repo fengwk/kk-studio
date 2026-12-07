@@ -298,6 +298,10 @@ export const chatCatalog = {
     'en-US': 'Environment: {{environment}} · Follows the main conversation',
     'zh-CN': '环境：{{environment}} · 跟随主对话',
   },
+  'ai.runtime.childThread.environmentUnavailable': {
+    'en-US': 'Environment: unavailable · Follows the main conversation',
+    'zh-CN': '环境：不可用 · 跟随主对话',
+  },
   'ai.runtime.childThread.environmentNone': {
     'en-US': 'Environment: not selected · Follows the main conversation',
     'zh-CN': '环境：未选择 · 跟随主对话',
@@ -844,6 +848,10 @@ export const chatCatalog = {
   'ai.runtime.status.environmentUnavailableTitle': {
     'en-US': 'Environment: {{name}} · unavailable',
     'zh-CN': '环境：{{name}} · 不可用',
+  },
+  'ai.runtime.status.environmentMissingText': {
+    'en-US': 'Environment unavailable',
+    'zh-CN': '环境不可用',
   },
   'ai.runtime.status.environmentNoneText': {
     'en-US': 'No environment',

@@ -14,11 +14,13 @@ const VIEW_A = 'c1000000-0000-4000-8000-000000000001'
 const VIEW_B = 'c2000000-0000-4000-8000-000000000002'
 const DAEMON_ID = 'd1000000-0000-4000-8000-000000000001'
 const CLAIM_ID = 'e1000000-0000-4000-8000-000000000001'
+const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
 
 function makeView(overrides: Partial<IdeViewState> = {}): IdeViewState {
   return {
     environmentId: ENV_ID,
     viewId: VIEW_A,
+    chatSpaceId: CHAT_SPACE,
     mode: 'create',
     status: 'ready',
     claimId: CLAIM_ID,
@@ -42,6 +44,7 @@ function mockWorkspace(views: Record<string, IdeViewState>, overrides: Record<st
     storageUnavailable: false,
     recoveryError: false,
     views,
+    ensureTarget: vi.fn(),
     ensureView: vi.fn(),
     releaseFrame: vi.fn(),
     closeEnvironment: vi.fn(async () => ({ ok: true, requiresForceConfirmation: false })),
@@ -289,16 +292,17 @@ describe('VsCodePaneRenderer', () => {
     expect(preReadyWithProbeError.reprobeSession).toHaveBeenCalledWith(VIEW_A)
     expect(preReadyWithProbeError.retryClaim).not.toHaveBeenCalled()
 
-    const inUse = mockWorkspace({
-      [VIEW_A]: makeView({ status: 'error', entryUrl: undefined, errorMessage: 'VIEW_IN_USE' }),
-    })
-    rerender(<VsCodePaneRenderer {...props} />)
-    expect(screen.getByTestId('ide-error-banner')).toHaveTextContent(
-      '此 IDE 视图仍在其他位置运行。请等待其关闭后重试。',
-    )
-    expect(screen.getByTestId('ide-retry-claim-btn')).toHaveTextContent('对账')
-    fireEvent.click(screen.getByTestId('ide-retry-claim-btn'))
-    expect(inUse.retryClaim).toHaveBeenCalledWith(VIEW_A)
+    const resolveTarget = vi.fn(() => ({ kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_B }))
+    const replace = vi.fn()
+    mockWorkspace({
+      [VIEW_A]: makeView({ status: 'waiting-release', entryUrl: undefined, directory: '/srv/existing' }),
+    }, { resolveTarget })
+    rerender(<VsCodePaneRenderer {...props} replace={replace} />)
+    expect(screen.getByTestId('ide-waiting-release')).toHaveTextContent('等待上一窗口释放此视图。')
+    expect(screen.getByTestId('ide-open-new-view-btn')).toHaveTextContent('新开视图')
+    fireEvent.click(screen.getByTestId('ide-open-new-view-btn'))
+    expect(resolveTarget).toHaveBeenCalledWith(ENV_ID, '/srv/existing')
+    expect(replace).toHaveBeenCalledWith({ kind: 'vscode', environmentId: ENV_ID, viewId: VIEW_B })
 
   })
 
@@ -355,7 +359,8 @@ describe('VsCodePaneRenderer', () => {
     const open = vi.fn()
     const openBeside = vi.fn()
     const resolveTarget = vi.fn(() => ({ kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_B }))
-    mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: true }) }, { resolveTarget })
+    const ensureTarget = vi.fn()
+    mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: true }) }, { resolveTarget, ensureTarget })
 
     render(
       <IdePaneCloseContext.Provider value={{ register: () => () => {}, remove: vi.fn() }}>
@@ -403,6 +408,7 @@ describe('VsCodePaneRenderer', () => {
     })
     expect(open).not.toHaveBeenCalled()
     expect(openBeside).not.toHaveBeenCalled()
+    await waitFor(() => expect(ensureTarget).toHaveBeenCalledWith({ kind: 'vscode', environmentId: ENV_ID, viewId: VIEW_A }))
 
     await act(async () => {
       window.dispatchEvent(new MessageEvent('message', {

@@ -3,7 +3,9 @@ package runtime
 import (
 	"context"
 	"errors"
+	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -99,6 +101,17 @@ func (r *Runtime) writeControlFrame(ctx context.Context, active *activeConnectio
 	}
 	if e.MessageType == protocol.MessageType_READY {
 		active.sentReady = true
+		r.mu.Lock()
+		now := r.now()
+		if r.connection == active {
+			if !r.authorityDisconnected.IsZero() && !now.Before(r.authorityDisconnected.Add(executionipc.AuthorityGracePeriod)) {
+				r.authorityEpoch++
+			}
+			r.authorityReady = true
+			r.authorityDisconnected = time.Time{}
+			r.signalAuthorityChangedLocked()
+		}
+		r.mu.Unlock()
 	}
 	return nil
 }

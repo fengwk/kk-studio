@@ -70,11 +70,6 @@ func (r *Runtime) handleWithIDEContext(ctx, ideCtx context.Context, active *acti
 			return errors.New("IDE lease requires a READY bound connection")
 		}
 		return r.handleIDELease(e)
-	case protocol.MessageType_TEMPORARY_RESOURCE_POLICY:
-		if !ready {
-			return r.sendBoundError(e.InvocationId, "TEMPORARY_RESOURCE_POLICY requires a READY bound connection")
-		}
-		return r.handleTemporaryResourcePolicy(e)
 	case protocol.MessageType_READY:
 		if err := r.sendBoundError(nil, "daemon must not receive READY from server"); err != nil {
 			return err

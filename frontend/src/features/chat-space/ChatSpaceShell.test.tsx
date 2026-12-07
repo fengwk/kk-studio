@@ -20,6 +20,11 @@ const tree: ChatSpaceTreeDTO = {
   groups: [{ id: groupId, parentId: null, name: 'General', position: 0 }],
   items: [{ id: itemId, groupId, position: 0, kind: 'CANVAS', harnessSessionId: null, canvasId, canvasTitle: 'Architecture', sessionTitle: null, branches: null, environmentId: null, cwd: null, createdByUserId: id(1) }],
 }
+const mainThreadId = id(51), reviewThreadId = id(52), sessionId = id(53)
+const branchTree: ChatSpaceTreeDTO = { ...tree, items: [...tree.items, {
+  id: id(54), groupId, position: 1, kind: 'SESSION', createdByUserId: id(1), harnessSessionId: sessionId,
+  sessionTitle: 'Planning', branches: [{ id: mainThreadId, title: '' }, { id: reviewThreadId, title: 'Review' }],
+}] }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 function setupWithoutTree() {
@@ -33,7 +38,7 @@ function setupWithoutTree() {
   return { query, sockets }
 }
 
-function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search = '', spaces: ChatSpaceDTO[] = [space]) {
+function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search = '', spaces: ChatSpaceDTO[] = [space], snapshot = tree) {
   vi.stubGlobal('fetch', fetchImpl)
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const sockets = new FakeApplicationEventChannelHarness()
@@ -57,8 +62,8 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
     socket.open()
     socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
     socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space', id: spaceId }, cursor: '0' })
-    socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space-tree', id: spaceId }, cursor: tree.treeVersion })
-    socket.emitServer({ type: 'event', resource: { kind: 'chat-space-tree', id: spaceId }, name: 'snapshot', cursor: tree.treeVersion, data: tree })
+    socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space-tree', id: spaceId }, cursor: snapshot.treeVersion })
+    socket.emitServer({ type: 'event', resource: { kind: 'chat-space-tree', id: spaceId }, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
   })
   const publishSnapshot = (snapshot: ChatSpaceTreeDTO) => act(() => {
     socket.emitServer({ type: 'event', resource: { kind: 'chat-space-tree', id: spaceId }, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
@@ -67,7 +72,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
-beforeEach(() => { setLocale('en-US') })
+beforeEach(() => { localStorage.clear(); setLocale('en-US') })
 
 describe('ChatSpaceShell with ChatSpace data', () => {
   it('shows reconnecting while the event connection backs off before the first tree snapshot', () => {
@@ -150,7 +155,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) {
-        return json([{ id: environmentId, name: 'Local', ownerId: id(1), online: true, sharedInSpace: false }])
+        return json([{ id: environmentId, name: 'Local', ownerId: id(1), sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) {
         return json([{ id: agentId, name: 'Shared Agent', description: null, driver: 'local', runtime: null }])
@@ -169,7 +174,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
         if (sessionAttempts === 1) return json({ code: 'unavailable' }, 503)
         current = { ...tree, treeVersion: '2', items: [...tree.items, {
           id: placementId, groupId: null, position: 0, kind: 'SESSION', harnessSessionId: sessionId,
-          sessionTitle: 'Planning', canvasId: null, canvasTitle: null, branches: null,
+          sessionTitle: 'Planning', canvasId: null, canvasTitle: null, branches: [{ id: threadId, title: 'Main' }],
           environmentId, cwd: '/project', createdByUserId: id(1),
         }] }
         publish(current)
@@ -249,7 +254,54 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(await screen.findByTestId(`vscode-${id(41)}`)).toBeInTheDocument()
   })
 
-  it('leaves thread deep links unavailable until ChatSpace thread access exists', async () => {
+  // Exercise restoration via the shell's storage boundary, not just the pane target decoder.
+  it('restores a saved Thread pane and resolves its title by branch ID', async () => {
+    const paneId = id(34)
+    localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+      version: 1, layout: { paneId }, focusedPaneId: paneId,
+      bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
+    }))
+    setup(undefined, '', undefined, branchTree)
+    expect(await screen.findByTestId(`thread-${reviewThreadId}`)).toBeVisible()
+    expect(screen.getByRole('banner', { name: 'Review' })).toBeVisible()
+  })
+
+  // A stale binding keeps its slot and uses an unavailable header instead of a generic title.
+  it('renders an unavailable pane for a saved Thread absent from this space', async () => {
+    const paneId = id(34)
+    localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+      version: 1, layout: { paneId }, focusedPaneId: paneId,
+      bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
+    }))
+    setup()
+    expect(await screen.findByRole('banner', { name: 'Resource unavailable' })).toBeVisible()
+  })
+
+  // The branch row, not its parent session, is the navigation target.
+  it('expands a session to show all branches and opens the second branch', async () => {
+    setup(undefined, '', undefined, branchTree)
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+    const session = within(directory).getByRole('treeitem', { name: 'Planning' })
+    expect(session).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(session)
+    expect(within(directory).getAllByRole('treeitem').filter(row => row.getAttribute('aria-level') === '3')
+      .map(row => row.getAttribute('aria-label'))).toEqual(['Planning', 'Review'])
+    fireEvent.click(within(directory).getByRole('treeitem', { name: 'Review' }))
+    expect(await screen.findByTestId(`thread-${reviewThreadId}`)).toBeVisible()
+    expect(screen.getByRole('banner', { name: 'Review' })).toBeVisible()
+    expect(screen.queryByTestId(`thread-${mainThreadId}`)).not.toBeInTheDocument()
+  })
+
+  // The deep link selects the exact branch, using the session title only when the branch is untitled.
+  it('opens a visible Thread deep link with its session title fallback', async () => {
+    const { consume } = setup(undefined, `?thread=${mainThreadId}`, undefined, branchTree)
+    expect(await screen.findByTestId(`thread-${mainThreadId}`)).toBeVisible()
+    expect(screen.getByRole('banner', { name: 'Planning' })).toBeVisible()
+    expect(consume).toHaveBeenCalledOnce()
+  })
+
+  // An ID missing from the authorized directory must not open a Thread from another space.
+  it('rejects a deep link to a Thread absent from the space', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
     const { consume } = setup(fetchMock, `?thread=${id(50)}`)
     expect(await screen.findByRole('dialog', { name: 'Resource unavailable' })).toBeInTheDocument()
@@ -343,6 +395,29 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     await waitFor(() => expect(within(directory).queryByRole('treeitem', { name: 'After' })).not.toBeInTheDocument())
     expect(fetchMock.mock.calls.map(([input, init]) => [String(input), init?.method ?? 'GET']).filter(([path]) => String(path).includes('/sessions/')))
       .toEqual([[`/api/chat-spaces/${spaceId}/sessions/${sessionId}`, 'PATCH'], [`/api/chat-spaces/${spaceId}/sessions/${sessionId}?expectedTreeVersion=2`, 'DELETE']])
+  })
+
+  // A root Canvas uses the same create contract as a grouped Canvas, with a null group ID.
+  it('creates and opens a Canvas from the root directory toolbar', async () => {
+    const rootCanvasId = id(66)
+    let publish = (_snapshot: ChatSpaceTreeDTO) => {}
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input) !== `/api/chat-spaces/${spaceId}/canvases` || init?.method !== 'POST') return json({}, 404)
+      expect(JSON.parse(String(init.body))).toEqual({ groupId: null, title: 'Root Canvas', expectedTreeVersion: '1' })
+      expect(new Headers(init.headers).get('Idempotency-Key')).toBeTruthy()
+      publish({ ...tree, treeVersion: '2', items: [...tree.items, {
+        ...tree.items[0]!, id: id(67), groupId: null, canvasId: rootCanvasId, canvasTitle: 'Root Canvas',
+      }] })
+      return json({ canvasId: rootCanvasId, treeVersion: '2' }, 201)
+    })
+    publish = setup(fetchMock).publishSnapshot
+    await screen.findByRole('tree', { name: 'Directory' })
+    fireEvent.click(screen.getByRole('button', { name: 'New canvas' }))
+    const dialog = screen.getByRole('dialog', { name: 'New canvas' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Root Canvas' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByTestId(`canvas-${rootCanvasId}`)).toBeVisible()
+    expect(screen.getByRole('treeitem', { name: 'Root Canvas' })).toHaveAttribute('aria-level', '1')
   })
 
   it('creates a group through the ChatSpace group endpoint using the current tree version', async () => {

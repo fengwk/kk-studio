@@ -104,7 +104,9 @@ public class SubagentTaskRunner implements SubagentRunner {
             parent.rootThreadId(),
             parent.identity(),
             parent.subagentAgentId(),
-            request.subagentType());
+            request.subagentType(),
+            new TurnPreparation.Target(
+                visibleSessionId(runtime, parent.rootThreadId()), childThreadId));
     // 默认 maxTurns 是软预算默认值：一次接受内只物化一次，避免重试/回放改写既有 join 的预算。
     int maxTurns =
         request.maxTurns() != null
@@ -134,13 +136,26 @@ public class SubagentTaskRunner implements SubagentRunner {
         return replayed;
       }
       try {
-        var task = task(runtime, request, parent, prepared, childThreadId, requestHash, maxTurns);
+        ThreadSnapshot child =
+            request.resumeThreadId() == null ? null : requireChild(runtime, parent, childThreadId);
         AcceptedCommands accepted =
             admission.commit(
                 parent.rootThreadId(),
                 parent.identity(),
                 prepared,
-                () -> agentTasks.submit(task).accepted());
+                snapshot ->
+                    agentTasks
+                        .submit(
+                            task(
+                                child,
+                                request,
+                                parent,
+                                prepared,
+                                snapshot,
+                                childThreadId,
+                                requestHash,
+                                maxTurns))
+                        .accepted());
         return new SubagentTaskAcceptance(
             accepted.session().id(),
             accepted.thread().id(),
@@ -214,14 +229,15 @@ public class SubagentTaskRunner implements SubagentRunner {
    * 能精确识别为重放而不是「另一份委派」。
    */
   private AgentTaskRequest task(
-      HarnessRuntime runtime,
+      ThreadSnapshot child,
       SubagentTaskRequest request,
       ParentInvocation parent,
       SubagentTurnAdmission.Prepared prepared,
+      TurnIdentity.AgentSnapshot snapshot,
       UUID childThreadId,
       String requestHash,
       int maxTurns) {
-    BranchSettings settings = prepared.snapshot().settings();
+    BranchSettings settings = snapshot.settings();
     SubagentConfig config = parent.config();
     SpawnRequest.Budget budget =
         new SpawnRequest.Budget(
@@ -240,7 +256,7 @@ public class SubagentTaskRunner implements SubagentRunner {
                   request.invocationId(),
                   0,
                   new CustomMessageCommandPayload(AgentMessage.user(request.prompt())))),
-          freeze(request, parent, prepared, () -> admission.newThreadHead(childThreadId)),
+          freeze(request, parent, prepared, snapshot, () -> admission.newThreadHead(childThreadId)),
           ThreadKind.SUBAGENT,
           parent.threadId(),
           parent.headEntryId(),
@@ -250,7 +266,7 @@ public class SubagentTaskRunner implements SubagentRunner {
           budget,
           requestHash);
     }
-    ThreadSnapshot child = requireChild(runtime, parent, childThreadId);
+    Objects.requireNonNull(child, "continuation snapshot");
     List<ThreadCommandPayload> payloads =
         List.of(
             new SetExecutionCommandPayload(settings.execution()),
@@ -265,7 +281,7 @@ public class SubagentTaskRunner implements SubagentRunner {
         null,
         settings,
         List.copyOf(commands),
-        freeze(request, parent, prepared, child.thread()::headEntryId),
+        freeze(request, parent, prepared, snapshot, child.thread()::headEntryId),
         ThreadKind.SUBAGENT,
         parent.threadId(),
         parent.headEntryId(),
@@ -281,13 +297,14 @@ public class SubagentTaskRunner implements SubagentRunner {
       SubagentTaskRequest request,
       ParentInvocation parent,
       SubagentTurnAdmission.Prepared prepared,
+      TurnIdentity.AgentSnapshot snapshot,
       Supplier<UUID> acceptedHead) {
     return (session, commands, entries, settings) -> {
       var identity =
           new TurnIdentity(
               derive(request.invocationId(), "kk-studio/harness/subagent/turn/"),
               parent.identity().actorId(),
-              prepared.snapshot(),
+              snapshot,
               parent.identity().placement(),
               prepared.selection().authorizationSource(),
               acceptedHead.get());
@@ -387,6 +404,17 @@ public class SubagentTaskRunner implements SubagentRunner {
         identity,
         targetAgentId,
         configProvider.subagentConfig());
+  }
+
+  private static UUID visibleSessionId(HarnessRuntime runtime, UUID rootThreadId) {
+    try {
+      return runtime.getThreadSnapshot(rootThreadId).thread().sessionId();
+    } catch (DomainException notFound) {
+      if (!isMissingThread(notFound)) {
+        throw notFound;
+      }
+      throw reject("subagent task parent thread no longer exists", notFound);
+    }
   }
 
   private static UUID sessionIdOf(HarnessRuntime runtime, UUID childThreadId) {

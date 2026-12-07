@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
-	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
 type testUploader struct{ calls int }
@@ -17,11 +16,26 @@ func (u *testUploader) Upload(_ context.Context, _ string, content ResultContent
 	return ResultContent{Type: "resource", UploadID: "upload-1", MediaType: content.MediaType, Name: content.Name, Size: int64(len(content.Bytes)), SHA256: "abc"}, nil
 }
 
+func managedRuntimeEnvironmentConfigForTest(t *testing.T, environmentID string) *EnvironmentConfigRuntime {
+	t.Helper()
+	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
+		Initial: freshRuntimeConfigForTest(t, environmentID),
+		Cache:   &testCacheWriter{},
+		Prepare: func(_ context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (PreparedConfiguration, error) {
+			return &testPreparedConfiguration{config: candidate}, nil
+		},
+		Status: NewStatusTracker(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(manager.Close)
+	return manager
+}
+
 func newEncodingRuntime(t *testing.T, uploader ResourceUploader) *Runtime {
 	t.Helper()
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: fixedConnectionFactory{connection: newTestConnection()}, Resources: uploader, ApplyConfig: func(_ context.Context, v int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: v}, nil
-	}})
+	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: fixedConnectionFactory{connection: newTestConnection()}, Resources: uploader, EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env")})
 	if err != nil {
 		t.Fatal(err)
 	}

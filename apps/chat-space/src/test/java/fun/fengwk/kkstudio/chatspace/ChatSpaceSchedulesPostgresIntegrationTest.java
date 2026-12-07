@@ -90,10 +90,11 @@ import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
@@ -113,6 +114,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -197,6 +199,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(
         CanvasFunctionRunTransactions.class, () -> mock(CanvasFunctionRunTransactions.class));
     context.registerBean(AgentService.class, () -> mock(AgentService.class));
+    context.registerBean(EnvironmentService.class, () -> mock(EnvironmentService.class));
     context.registerBean(
         CanvasFunctionRunStateCodec.class, () -> mock(CanvasFunctionRunStateCodec.class));
     context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
@@ -221,7 +224,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         });
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     context.registerBean(SessionInitialSettings.class, this::mockSettings);
-    context.registerBean(BuiltinHostPreparation.class, this::mockHostPreparation);
+    context.registerBean(TurnPreparation.class, this::mockTurnPreparation);
     context.registerBean(HarnessCommandAcceptanceOrchestrator.class, this::mockAcceptance);
     context.registerBean(
         ModelImageCountLimitResolver.class, () -> mock(ModelImageCountLimitResolver.class));
@@ -794,7 +797,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var due = databaseNow().minus(Duration.ofMinutes(1)).truncatedTo(ChronoUnit.MINUTES);
     setWorkDue(created.id(), due);
     var claim = schedules.claim().orElseThrow();
-    when(context.getBean(BuiltinHostPreparation.class).prepare(any(), any()))
+    when(context.getBean(TurnPreparation.class).prepare(any()))
         .thenAnswer(
             invocation -> {
               schedules.patch(
@@ -803,7 +806,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                   created.id(),
                   new ChatSpaceSchedulePatchDTO(
                       "1", null, "New message", null, null, null, null, null));
-              return invocation.getArgument(0);
+              return mock(TurnPreparation.Prepared.class);
             });
 
     schedules.dispatch(claim);
@@ -1026,10 +1029,20 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     return settings;
   }
 
-  private BuiltinHostPreparation mockHostPreparation() {
-    BuiltinHostPreparation host = mock(BuiltinHostPreparation.class);
-    when(host.prepare(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
-    return host;
+  private TurnPreparation mockTurnPreparation() {
+    TurnPreparation preparation = mock(TurnPreparation.class);
+    Map<TurnPreparation.Selection, TurnIdentity.AgentSnapshot> selections = new HashMap<>();
+    when(preparation.select(any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              TurnPreparation.Selection selection = mock(TurnPreparation.Selection.class);
+              selections.put(selection, invocation.getArgument(5));
+              return selection;
+            });
+    when(preparation.prepare(any())).thenReturn(mock(TurnPreparation.Prepared.class));
+    when(preparation.freeze(any(), any()))
+        .thenAnswer(invocation -> selections.get(invocation.getArgument(1)));
+    return preparation;
   }
 
   private HarnessCommandAcceptanceOrchestrator mockAcceptance() {

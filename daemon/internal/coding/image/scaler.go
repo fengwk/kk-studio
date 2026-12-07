@@ -19,7 +19,10 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-const MaxPixels int64 = 40_000_000
+const (
+	MaxInputBytes int64 = 32 << 20
+	MaxPixels     int64 = 40_000_000
+)
 
 var scalingSlots = make(chan struct{}, 2)
 
@@ -35,8 +38,8 @@ func ScaleContext(ctx context.Context, mediaType string, data []byte, tier Tier,
 	if err != nil {
 		return Result{}, err
 	}
-	if result.Resized && maxOutputBytes > 0 && int64(len(result.Bytes)) > maxOutputBytes {
-		return Result{}, fmt.Errorf("resized image exceeds %d bytes (%d bytes)", maxOutputBytes, len(result.Bytes))
+	if maxOutputBytes > 0 && int64(len(result.Bytes)) > maxOutputBytes {
+		return Result{}, fmt.Errorf("image output exceeds output size limit of %d bytes (%d bytes)", maxOutputBytes, len(result.Bytes))
 	}
 	return result, nil
 }
@@ -131,6 +134,9 @@ func scale(mediaType string, data []byte, tier Tier) (Result, error) {
 // inspectImage reads the container metadata of an encoded image and refuses anything that is not
 // a supported, bounded single image.
 func inspectImage(mediaType string, data []byte) (container, error) {
+	if int64(len(data)) > MaxInputBytes {
+		return container{}, fmt.Errorf("image input exceeds input byte limit of %d bytes (%d bytes)", MaxInputBytes, len(data))
+	}
 	if len(data) == 0 {
 		return container{}, errors.New("empty image")
 	}

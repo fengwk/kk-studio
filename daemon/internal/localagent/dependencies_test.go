@@ -35,9 +35,9 @@ func publishDependency(t *testing.T, manager *temp.Manager, cwd string) temp.Rec
 	return receipt
 }
 
-func expireAndFillTempReceiptQuotaOnDisk(t *testing.T, dataDir, id string) {
+func expireAndFillTempReceiptQuotaOnDisk(t *testing.T, dataDir string, original temp.Receipt) {
 	t.Helper()
-	path := filepath.Join(dataDir, "temp-manifest", id+".json")
+	path := filepath.Join(dataDir, "temp-manifest-v2", original.EntryID+".json")
 	body, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -47,9 +47,10 @@ func expireAndFillTempReceiptQuotaOnDisk(t *testing.T, dataDir, id string) {
 		t.Fatal(err)
 	}
 	receipt := entry["Receipt"].(map[string]any)
-	published := time.Now().UTC().Add(-96 * time.Hour)
+	expires := time.Now().UTC().Add(-time.Hour)
+	published := expires.Add(-original.ExpiresAt.Sub(original.PublishedAt))
 	receipt["publishedAt"] = published.Format(time.RFC3339Nano)
-	receipt["expiresAt"] = published.Add(temp.TTL).Format(time.RFC3339Nano)
+	receipt["expiresAt"] = expires.Format(time.RFC3339Nano)
 	// Open trusts manifest logical charges; this fixture drives quota pressure without large files.
 	receipt["size"] = temp.Quota
 	body, err = json.Marshal(entry)
@@ -129,8 +130,8 @@ func TestRecoverAndReleaseTempHoldsForStartAndSteer(t *testing.T) {
 	service.Wait()
 	cancel()
 
-	expireAndFillTempReceiptQuotaOnDisk(t, dataDir, startReceipt.EntryID)
-	expireAndFillTempReceiptQuotaOnDisk(t, dataDir, steerReceipt.EntryID)
+	expireAndFillTempReceiptQuotaOnDisk(t, dataDir, startReceipt)
+	expireAndFillTempReceiptQuotaOnDisk(t, dataDir, steerReceipt)
 	recoveredManager, err := temp.Open(dataDir, dependencyTestEnvironment)
 	if err != nil {
 		t.Fatal(err)

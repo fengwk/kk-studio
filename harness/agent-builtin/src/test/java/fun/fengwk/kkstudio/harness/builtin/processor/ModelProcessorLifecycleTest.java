@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ClaimOwnershipTestSupport;
@@ -477,7 +476,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
         (HarnessStore)
             Proxy.newProxyInstance(
                 HarnessStore.class.getClassLoader(),
-                new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+                new Class<?>[] {HarnessStore.class},
                 (proxy, method, args) -> {
                   if (method.getName().equals("transaction") && fail.compareAndSet(true, false)) {
                     throw failure;

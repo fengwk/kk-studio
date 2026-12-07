@@ -198,6 +198,7 @@ function renderPanel(
   const setToast = vi.fn()
   const setSelection = vi.fn()
   const discardPendingRun = vi.fn(() => true)
+  const resolveFunctionRun = vi.fn()
   const isNodeInFlight = vi.fn(() => false)
   const runtime = {
     userId: 'user-1',
@@ -208,6 +209,7 @@ function renderPanel(
     setToast,
     setSelection,
     discardPendingRun,
+    resolveFunctionRun,
     isNodeInFlight,
     localPendingErrors: {},
   } as unknown as CanvasController
@@ -245,6 +247,7 @@ function renderPanel(
     setToast,
     setSelection,
     discardPendingRun,
+    resolveFunctionRun,
     isNodeInFlight,
   }
 }
@@ -844,7 +847,7 @@ describe('Canvas generic generation panel', () => {
   })
 
   it('keeps UNKNOWN verification and the discard confirmation when the model catalog briefly empties', async () => {
-    // 面板短暂拿不到模型定义时不渲染，但核查输入、核查决定与丢弃确认属于面板生命周期，不得被重置。
+    // 用户的目录缺少原 Actor 的函数时仍能核查；目录刷新也不能丢失输入或丢弃确认。
     const user = userEvent.setup()
     window.localStorage.setItem(
       getPendingRunStorageKey('user-1', CANVAS_ID, NODE_TARGET),
@@ -867,6 +870,8 @@ describe('Canvas generic generation panel', () => {
     view.runtime.models = []
     view.rerenderPanel(view.snapshot, view.target)
     expect(screen.getByLabelText('Function 生成面板')).toHaveTextContent('目录中没有此函数')
+    expect(screen.getByLabelText('核查说明')).toHaveValue('checked provider side')
+    expectSelectValue('核查决定', 'FAILED')
 
     view.runtime.models = models
     view.rerenderPanel(view.snapshot, view.target)
@@ -875,6 +880,14 @@ describe('Canvas generic generation panel', () => {
     expectSelectValue('核查决定', 'FAILED')
     expect(screen.getByTestId('local-pending-error')).toBeInTheDocument()
     expect(screen.getByRole('alertdialog', { name: '确认放弃未决记录' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    view.runtime.models = []
+    view.rerenderPanel(view.snapshot, view.target)
+    await user.click(screen.getByRole('button', { name: '提交核查' }))
+    expect(view.resolveFunctionRun).toHaveBeenCalledExactlyOnceWith(
+      NODE_TARGET, 'c9c9c9c9-9999-4999-8999-999999999994', 'FAILED', 'checked provider side',
+    )
 
     window.localStorage.removeItem(getPendingRunStorageKey('user-1', CANVAS_ID, NODE_TARGET))
     view.unmount()

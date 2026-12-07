@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
 import type {
   ModelCatalogPageDTO,
@@ -9,6 +9,7 @@ import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import { Button } from '@/shared/ui/controls/Button'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { useI18n } from '@/shared/i18n'
+import { AccountContext } from '@/features/account/account-context'
 import { formatCatalogSupportIssue } from '@/features/catalog/catalog-utils'
 import './catalog-form-layout.css'
 import './ai-model-catalog-picker.css'
@@ -23,6 +24,7 @@ export function ModelCatalogPicker({
   onApply: (candidate: ModelCatalogCandidateDTO) => void
 }) {
   const { t } = useI18n()
+  const canRefresh = useContext(AccountContext)?.user?.role === 'ADMIN'
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<ModelCatalogCandidateDTO[]>([])
   const [loading, setLoading] = useState(false)
@@ -117,7 +119,7 @@ export function ModelCatalogPicker({
         <span className="inline-hint">
           models.dev
         </span>
-        <Button
+        {canRefresh && <Button
           variant="secondary"
           size="compact"
           loading={loading}
@@ -126,7 +128,7 @@ export function ModelCatalogPicker({
         >
           <RefreshCw aria-hidden="true" />
           {t('ai.catalog.catalog.refresh')}
-        </Button>
+        </Button>}
       </div>
 
       {error ? (

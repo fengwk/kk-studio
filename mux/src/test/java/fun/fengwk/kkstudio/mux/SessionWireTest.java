@@ -365,6 +365,29 @@ class SessionWireTest {
     }
   }
 
+  @Test
+  void rejectsGoAwayCutoffsThatAreNotAllocatedOrThatIncrease() throws Exception {
+    for (int cutoff : new int[] {1, 6, 4}) {
+      withPeer(
+          (session, peer) -> {
+            session.open("first", 1, new byte[0]);
+            assertEquals(2, peer.read().streamId());
+            session.open("second", 1, new byte[0]);
+            assertEquals(4, peer.read().streamId());
+            if (cutoff == 4) {
+              // A later GOAWAY cannot re-admit the second stream.
+              peer.send(goAway(2));
+            }
+            peer.send(goAway(cutoff));
+            assertGoAway(peer, MuxException.PROTOCOL_ERROR);
+          });
+    }
+  }
+
+  private static Frame goAway(int cutoff) {
+    return Frame.control(GOAWAY, 0, ByteBuffer.allocate(8).putInt(cutoff).array());
+  }
+
   private static void assertProtocolFailure(SendAction action, int code) throws Exception {
     withPeer(
         (session, peer) -> {

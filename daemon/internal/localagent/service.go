@@ -36,23 +36,24 @@ const (
 type Route struct{ Instance, Generation string }
 
 type Service struct {
-	host      LocalRuntimeHost
-	temp      *temp.Manager
-	registry  *executionipc.Registry
-	ipc, dir  string
-	limit     func() int
-	mu        sync.Mutex
-	records   map[string]*record
-	live      map[string]*liveTurn
-	starting  map[string]bool
-	tempHolds map[string]map[string]map[string]func()
-	changed   chan struct{}
-	failed    error
-	closing   bool
-	clock     time.Time
-	stopped   chan struct{}
-	swept     chan struct{}
-	work      sync.WaitGroup
+	host            LocalRuntimeHost
+	temp            *temp.Manager
+	registry        *executionipc.Registry
+	ipc, dir        string
+	limit           func() int
+	mu              sync.Mutex
+	records         map[string]*record
+	live            map[string]*liveTurn
+	starting        map[string]bool
+	tempHolds       map[string]map[string]map[string]func()
+	changed         chan struct{}
+	failed          error
+	closing         bool
+	now             func() time.Time
+	admissionMillis int64 // nondecreasing wall-clock projection, guarded by mu
+	stopped         chan struct{}
+	swept           chan struct{}
+	work            sync.WaitGroup
 }
 
 const bodyBackpressureGrace = 2 * time.Second
@@ -69,7 +70,8 @@ func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, reg
 	if err := native.EnsurePrivateDirectory(dir); err != nil {
 		return nil, err
 	}
-	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*record), live: make(map[string]*liveTurn), starting: make(map[string]bool), tempHolds: make(map[string]map[string]map[string]func()), changed: make(chan struct{}), clock: time.Now(), stopped: make(chan struct{}), swept: make(chan struct{})}
+	clock := time.Now()
+	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*record), live: make(map[string]*liveTurn), starting: make(map[string]bool), tempHolds: make(map[string]map[string]map[string]func()), changed: make(chan struct{}), now: func() time.Time { return clock.Add(time.Since(clock)) }, stopped: make(chan struct{}), swept: make(chan struct{})}
 	if err := s.load(); err != nil {
 		return nil, err
 	}
@@ -86,7 +88,7 @@ func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, reg
 			case <-ticker.C:
 				s.mu.Lock()
 				if s.failed == nil && !s.closing {
-					s.prune(s.now())
+					s.prune(s.admissionNow())
 				}
 				s.mu.Unlock()
 			}
@@ -109,9 +111,16 @@ func (s *Service) StopAdmission() {
 // Wait must be called after shutting down the process supervisor.
 func (s *Service) Wait() { <-s.swept; s.work.Wait() }
 
-// Keep a wall-clock epoch anchored to monotonic time. A clock rollback cannot
-// make an already-expired authorization fresh again in the same instance.
-func (s *Service) now() time.Time { return s.clock.Add(time.Since(s.clock)) }
+// Pruning and authorization decisions share this nondecreasing clock under mu.
+// Once this instance proves an offer too old to admit, no START can become fresh.
+func (s *Service) admissionNow() time.Time {
+	s.admissionMillis = max(s.admissionMillis, s.now().UnixMilli())
+	return time.UnixMilli(s.admissionMillis)
+}
+
+func (s *Service) authorizationAge(auth *p.LocalLaunchAuthorization) time.Duration {
+	return s.admissionNow().Sub(time.UnixMilli(auth.GetIssuedAtMillis()))
+}
 
 func canonicalID(id string) bool { return uuid.Canonical(id) }
 
@@ -141,7 +150,7 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.prune(s.now())
+	s.prune(s.admissionNow())
 	if s.failed != nil {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return out
@@ -200,11 +209,18 @@ func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchA
 		s.snapshot(out, r)
 		return r
 	}
-	age := s.now().Sub(time.UnixMilli(auth.IssuedAtMillis))
+	age := s.authorizationAge(auth)
 	if auth.DaemonInstanceId != route.Instance || auth.RouteGeneration != route.Generation || age < 0 || age >= journalWindow {
 		if age >= journalWindow && auth.DaemonInstanceId == route.Instance && auth.RouteGeneration == route.Generation {
 			out.History = expired
 		}
+		return nil
+	}
+	if age >= launchWindow {
+		// No admission record exists, and even an in-flight START must recheck age
+		// at its final admission point under this same lock. No tombstone needed.
+		out.State = notStarted
+		out.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_SEALED
 		return nil
 	}
 	if len(s.records) >= journalRecords {
@@ -235,7 +251,7 @@ func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLa
 		s.snapshot(out, r)
 		return r
 	}
-	age := s.now().Sub(time.UnixMilli(auth.IssuedAtMillis))
+	age := s.authorizationAge(auth)
 	switch {
 	case age >= journalWindow:
 		out.History = expired
@@ -283,7 +299,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 			out.State = notStarted
 			out.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION
 			if len(s.records) < journalRecords {
-				r := &record{Authorization: proto.CloneOf(auth), Digest: frozen, State: notStarted, NoStartEvidence: out.NoStartEvidence, Requests: make(map[string]receipt), Expires: s.now().Add(journalWindow)}
+				r := &record{Authorization: proto.CloneOf(auth), Digest: frozen, State: notStarted, NoStartEvidence: out.NoStartEvidence, Requests: make(map[string]receipt), Expires: s.admissionNow().Add(journalWindow)}
 				if s.save(id, r) {
 					s.records[id] = r
 				} else {
@@ -310,7 +326,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		return out
 	}
 	if out.ErrorCode == "" && matchesRoute && auth.GetIssuedAtMillis() > 0 {
-		age := s.now().Sub(time.UnixMilli(auth.IssuedAtMillis))
+		age := s.authorizationAge(auth)
 		if age >= launchWindow && age < journalWindow {
 			result := reject("AUTHORIZATION_EXPIRED")
 			s.mu.Unlock()
@@ -331,7 +347,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		s.mu.Unlock()
 		return out
 	}
-	age := s.now().Sub(time.UnixMilli(auth.IssuedAtMillis))
+	age := s.authorizationAge(auth)
 	if age < 0 || age >= launchWindow {
 		result := reject("AUTHORIZATION_EXPIRED")
 		s.mu.Unlock()
@@ -380,7 +396,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		if out.State != notStarted {
 			return out
 		}
-		age = s.now().Sub(time.UnixMilli(auth.IssuedAtMillis))
+		age = s.authorizationAge(auth)
 		if age < 0 || age >= launchWindow {
 			return reject("AUTHORIZATION_EXPIRED")
 		}
@@ -403,11 +419,11 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		for i, op := range plan.AllowedOperations {
 			ops[i] = executionipc.Operation(op)
 		}
-		handle, revoke, err := executionipc.IssueForCall(context.Background(), s.registry, executionipc.Identity{ExecutionID: auth.ExecutionId, TurnID: id}, ops...)
+		handle, revoke, err := executionipc.IssueForCall(context.Background(), s.registry, executionipc.Identity{ExecutionID: auth.ExecutionId, TurnID: id, CWD: plan.GetCwd()}, ops...)
 		if err != nil {
 			return reject("INVALID_OPERATIONS")
 		}
-		r := &record{Authorization: proto.CloneOf(auth), Cwd: plan.Cwd, Digest: frozen, Plan: proto.CloneOf(plan), State: accepted, Requests: make(map[string]receipt), Expires: s.now().Add(journalWindow)}
+		r := &record{Authorization: proto.CloneOf(auth), Cwd: plan.Cwd, Digest: frozen, Plan: proto.CloneOf(plan), State: accepted, Requests: make(map[string]receipt), Expires: s.admissionNow().Add(journalWindow)}
 		if !s.save(id, r) {
 			revoke()
 			out.State = unknown
@@ -597,7 +613,7 @@ func (s *Service) finish(id string, r *record, scope *ScopeExit) {
 	defer s.mu.Unlock()
 	delete(s.live, id)
 	r.Question = ""
-	r.Expires = s.now().Add(journalWindow)
+	r.Expires = s.admissionNow().Add(journalWindow)
 	if scope != nil {
 		r.Exit = &p.LocalTurnExit{Confirmed: scope.Confirmed, Signal: scope.Status.Signal}
 		if scope.Status.Code != nil {

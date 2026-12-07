@@ -1,15 +1,13 @@
 package config
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
-	runtime "runtime"
-	"strings"
+	"runtime"
 	"testing"
 )
 
-// Covers list, marker, control-character, and declaration-order validation branches.
+// Covers path-list and control-character validation used by snapshot and LSP checks.
 func TestConfigValidationHelpers(t *testing.T) {
 	if validStringList(nil, true) || !validStringList(nil, false) || !validStringList([]string{"a", "b"}, true) || validStringList([]string{" "}, false) || validStringList([]string{"bad\x00value"}, false) {
 		t.Fatal("string-list validation returned an unexpected result")
@@ -24,45 +22,12 @@ func TestConfigValidationHelpers(t *testing.T) {
 			t.Fatalf("invalid relative path %q accepted", path)
 		}
 	}
-	if hasControl("safe") || !hasControl("line\u2028break") || hasControl("ordinary") {
+	if hasControl("safe") || !hasControl("line\u2028break") {
 		t.Fatal("control-character validation returned an unexpected result")
 	}
-	if hasUnknown(map[string]json.RawMessage{"known": nil}, "known") || !hasUnknown(map[string]json.RawMessage{"extra": nil}, "known") {
-		t.Fatal("unknown-field validation returned an unexpected result")
-	}
-	if _, err := orderedJSONKeys([]byte(`[]`)); err == nil {
-		t.Fatal("accepted a non-object JSON value")
-	}
-	if _, err := orderedJSONKeys([]byte(`{"key":1} trailing`)); err == nil {
-		t.Fatal("accepted trailing JSON data")
-	}
-	if _, err := orderedJSONKeys([]byte(`{"key":`)); err == nil {
-		t.Fatal("accepted an incomplete JSON object")
-	}
-	for _, document := range [][]byte{
-		[]byte(`{"key":1,"key":2}`),
-		[]byte(strings.Repeat("[", 22) + "0" + strings.Repeat("]", 22)),
-		[]byte(strings.Repeat("9", 65)),
-		[]byte(`{} {}`),
-	} {
-		if err := rejectDuplicateKeys(document); err == nil {
-			t.Errorf("accepted invalid strict JSON %q", document)
-		}
-	}
 }
 
-func TestConfigNestingDepthBoundary(t *testing.T) {
-	withinLimit := []byte(strings.Repeat("[", 20) + "0" + strings.Repeat("]", 20))
-	if err := rejectDuplicateKeys(withinLimit); err != nil {
-		t.Fatalf("20 nested containers rejected: %v", err)
-	}
-	overLimit := []byte(strings.Repeat("[", 21) + "0" + strings.Repeat("]", 21))
-	if err := rejectDuplicateKeys(overLimit); err == nil {
-		t.Fatal("21 nested containers accepted")
-	}
-}
-
-// Exercise hot Bash resolution and executable path validation.
+// Exercise executable path validation and Bash resolution branches.
 func TestResolveExecutableBranches(t *testing.T) {
 	resolved, err := ResolveExecutable(os.Args[0])
 	if err != nil || !filepath.IsAbs(resolved) {
@@ -91,94 +56,35 @@ func TestResolveExecutableBranches(t *testing.T) {
 	}
 	invalidBash := filepath.Join(t.TempDir(), "missing-bash")
 	if _, err := ResolveBash(&invalidBash); err == nil {
-		t.Fatal("resolved a missing hot-configuration Bash executable")
+		t.Fatal("resolved a missing configured Bash executable")
 	}
 }
 
-// Cache loading does not depend on a sibling credential file.
-func TestLoadDaemonCacheDoesNotRequireTokenSidecar(t *testing.T) {
-	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`)
-	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "daemon.token")); !os.IsNotExist(err) {
-		t.Fatalf("fixture unexpectedly has a token sidecar: %v", err)
-	}
-	if _, err := LoadDaemonCache(path); err != nil {
-		t.Fatalf("LoadDaemonCache required a token sidecar: %v", err)
-	}
-}
-
-// Exercise additional environment validation branches.
-func TestLoadRejectsInvalidConfigurationBranches(t *testing.T) {
-	base := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`
-	cases := []string{
-		strings.Replace(base, `"lsp":{"servers":`, `"lsp":{"servers":{}}`, 1),
-		strings.Replace(base, `"command":["x"]`, `"command":[]`, 1),
-		strings.Replace(base, `"extensions":[".x"]`, `"extensions":[]`, 1),
-		strings.Replace(base, `"extensions":[".x"]`, `"extensions":["."]`, 1),
-		strings.Replace(base, `"extensions":[".x"]`, `"extensions":[".x\\y"]`, 1),
-		strings.Replace(base, `"extensions":[".x"]`, `"extensions":[".x\\n"]`, 1),
-		strings.Replace(base, `"extensions":[".x"]`, `"extensions":[".x"],"rootMarkers":["../escape"]`, 1),
-		strings.Replace(base, `"lsp":`, `"bashExecutable":"  ","lsp":`, 1),
-		strings.Replace(base, `"lsp":`, `"proxyUrl":"https://proxy.example:1234","lsp":`, 1),
-		strings.Replace(base, `"lsp":{"servers":`, `"lsp":{"extra":true,"servers":`, 1),
-	}
-	for index, document := range cases {
-		path := writeConfigFixture(t, document)
-		if _, err := LoadDaemonCache(path); err == nil {
-			t.Errorf("case %d accepted invalid configuration", index)
-		}
-	}
-}
-
-// Cover optional config values and derived executable paths.
-func TestLoadOptionalFieldsAndDistributionPaths(t *testing.T) {
+// Cached settings are applied over the current distribution and need no token sidecar.
+func TestLoadConfigurationCacheOptionalFieldsAndDistribution(t *testing.T) {
 	bash := writeExecutableFixture(t, "bash")
-	bashJSON, err := json.Marshal(bash)
-	if err != nil {
-		t.Fatal(err)
-	}
-	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"9","daemonConfig":{"bashExecutable":` + string(bashJSON) + `,"proxyUrl":"http://proxy.example:8080","lsp":{"servers":{"go":{"command":["gopls"],"extensions":[".go"],"rootMarkers":["go.mod"],"firstMatchMarkers":["go.work"]}}}}}`
-	path := writeConfigFixture(t, document)
-	got, err := LoadDaemonCache(path)
+	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"9","configuration":{"bashExecutable":"` + bash + `","proxyUrl":"http://proxy.example:8080","lsp":{"servers":[{"id":"go","command":["gopls"],"extensions":[".go"],"rootMarkers":["go.mod"],"firstMatchMarkers":["go.work"]}]}}}`
+	got, err := loadTestCard(t, document)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.ConfigVersion != 9 || got.ProxyURL == nil || *got.ProxyURL != "http://proxy.example:8080" || got.BashExecutable == nil || *got.BashExecutable != bash || len(got.LSP) != 1 || got.LSP[0].FirstMatchMarkers[0] != "go.work" {
 		t.Fatalf("optional config fields = %+v", got)
 	}
-	executable, err := os.Executable()
-	if err != nil {
+	if got.DistributionDir == "" {
+		t.Fatal("distribution directory was not retained")
+	}
+}
+
+// Rejects an oversized private snapshot before parsing it.
+func TestLoadConfigurationCacheRejectsOversizedConfig(t *testing.T) {
+	dataDir := privateCardData(t)
+	origin, key := "https://studio.example", "card-key"
+	path := writeRawCardCache(t, dataDir, origin, key, "")
+	if err := os.Truncate(path, maxConfigBytes+1); err != nil {
 		t.Fatal(err)
 	}
-	if got.DistributionDir != filepath.Dir(executable) {
-		t.Fatalf("distribution directory = %q; want executable directory", got.DistributionDir)
-	}
-}
-
-// Rejects an oversized configuration before parsing it.
-func TestLoadRejectsOversizedConfig(t *testing.T) {
-	path := writeConfigFixture(t, strings.Repeat(" ", maxConfigBytes+1))
-	if _, err := LoadDaemonCache(path); err == nil {
-		t.Fatal("accepted oversized configuration")
-	}
-}
-
-// Cover malformed nested configuration fields.
-func TestLoadRejectsInvalidConfigShapes(t *testing.T) {
-	base := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`
-	cases := []string{
-		`[]`,
-		strings.Replace(base, `"version":"0"`, `"version":"01"`, 1),
-		strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"INVALID"`, 1),
-		strings.Replace(base, `"lsp":{"servers":`, `"lsp":{"extra":1,"servers":`, 1),
-		strings.Replace(base, `"command":["x"]`, `"command":"x"`, 1),
-		strings.Replace(base, `"extensions":[".x"]`, `"extensions":["x"]`, 1),
-		strings.Replace(base, `"command":["x"]`, `"command":[" "]`, 1),
-		strings.Replace(base, `"extensions":[".x"]`, `"extensions":["a/b"]`, 1),
-	}
-	for index, document := range cases {
-		path := writeConfigFixture(t, document)
-		if _, err := LoadDaemonCache(path); err == nil {
-			t.Errorf("case %d accepted invalid configuration", index)
-		}
+	if _, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, key); err == nil {
+		t.Fatalf("accepted oversized configuration at %s", path)
 	}
 }

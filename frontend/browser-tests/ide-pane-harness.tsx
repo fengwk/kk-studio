@@ -9,6 +9,7 @@ import { splitPane, closePane, swapPanes, paneIds, type PaneState } from '@/feat
 import { usePaneState } from '@/features/chat-space/panes/usePaneState'
 import { bindPane, sameTarget } from '@/features/chat-space/pane-bindings'
 import { isPaneTarget, type PaneOpenTarget, type PaneTarget } from '@/features/chat-space/pane-target'
+import { IdeBrowserSessionProvider } from '@/features/environment/ide/IdeBrowserSessionProvider'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
@@ -153,7 +154,9 @@ function PaneHarness() {
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
     <ApplicationEventProvider>
-      <IdeWorkspaceProvider userId="u-harness"><PaneHarness /></IdeWorkspaceProvider>
+      <IdeBrowserSessionProvider userId="u-harness">
+        <IdeWorkspaceProvider userId="u-harness" chatSpaceId="10000000-0000-4000-8000-000000000001"><PaneHarness /></IdeWorkspaceProvider>
+      </IdeBrowserSessionProvider>
     </ApplicationEventProvider>
   </QueryClientProvider>,
 )
