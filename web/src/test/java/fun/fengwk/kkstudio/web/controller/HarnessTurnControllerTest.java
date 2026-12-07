@@ -39,8 +39,7 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
-import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
@@ -68,14 +67,9 @@ class HarnessTurnControllerTest {
   private HarnessTurnAuthorization authorization;
   private HarnessCommandAcceptanceOrchestrator acceptance;
   private SessionInitialSettings settings;
+  private TurnPreparation turnPreparation;
   private TurnIdentity activeTurn;
   private MockMvc mockMvc;
-
-  private static LocalTurnPreparation localTurns() {
-    LocalTurnPreparation preparation = mock(LocalTurnPreparation.class);
-    when(preparation.prepare(any(), any())).thenAnswer(call -> call.getArgument(0));
-    return preparation;
-  }
 
   @BeforeEach
   void setUp() {
@@ -90,8 +84,7 @@ class HarnessTurnControllerTest {
     when(runtime.findActiveTurn(THREAD)).thenReturn(Optional.of(activeTurn));
     when(imageLimits.resolve(activeTurn)).thenReturn(null);
     when(imageLimits.resolve(activeTurn.agent())).thenReturn(null);
-    BuiltinHostPreparation host = mock(BuiltinHostPreparation.class);
-    when(host.prepare(any(), any())).thenAnswer(call -> call.getArgument(0));
+    turnPreparation = mock(TurnPreparation.class);
     HarnessTurnSubmissionService service =
         new HarnessTurnSubmissionService(
             runtime,
@@ -100,8 +93,7 @@ class HarnessTurnControllerTest {
             acceptance,
             imageLimits,
             transactions,
-            host,
-            localTurns(),
+            turnPreparation,
             mock(TurnStartProbe.class));
     mockMvc =
         MockMvcBuilders.standaloneSetup(new HarnessTurnController(service))
@@ -170,6 +162,22 @@ class HarnessTurnControllerTest {
             grant.authorizationSource());
     when(authorization.lockStart(ACTOR_ID, THREAD, agentId)).thenReturn(grant);
     when(settings.resolve(agentId, ACTOR_ID, null)).thenReturn(activeTurn.agent());
+    var selection =
+        new TurnPreparation.Selection(
+            TurnPreparation.Purpose.MESSAGE,
+            ACTOR_ID,
+            new TurnPreparation.Target(id(25), THREAD),
+            grant.authorizationSource(),
+            grant.placement(),
+            activeTurn.agent(),
+            null,
+            null,
+            null);
+    var prepared = new TurnPreparation.Prepared(selection, null, null, null);
+    when(runtime.findThreadSessionId(THREAD)).thenReturn(Optional.of(id(25)));
+    when(turnPreparation.select(any(), any(), any(), any(), any(), any())).thenReturn(selection);
+    when(turnPreparation.prepare(selection)).thenReturn(prepared);
+    when(turnPreparation.freeze(prepared, selection)).thenReturn(activeTurn.agent());
     when(acceptance.submitTurn(expected, null, null))
         .thenReturn(new TurnReceipt(id(21), THREAD, 1, TURN));
 

@@ -23,6 +23,14 @@ class ChatSpaceJdbcRelations implements ChatSpaceRelations {
   }
 
   @Override
+  public Optional<String> title(UUID spaceId) {
+    return jdbc.sql("select title from chat_space where id = :space")
+        .param("space", spaceId)
+        .query(String.class)
+        .optional();
+  }
+
+  @Override
   public Optional<Role> membership(UUID spaceId, UUID userId) {
     return member(spaceId, userId, "");
   }

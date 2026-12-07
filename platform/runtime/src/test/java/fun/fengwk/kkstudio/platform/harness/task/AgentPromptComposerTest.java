@@ -29,15 +29,17 @@ class AgentPromptComposerTest {
     AgentPromptInput input =
         new AgentPromptInput(
             "You are a helpful agent.",
-            environment(),
             List.of("shell", "read", "task"),
             List.of(new SubagentBinding("explorer", "Read-only exploration.")),
-            CHAT_SPACE_ID,
-            SESSION_ID,
-            THREAD_ID,
-            "/workspace/project",
-            "x86_64",
-            List.of("git<tools>", "build&test"),
+            collaboration(
+                environment(),
+                CHAT_SPACE_ID,
+                SESSION_ID,
+                THREAD_ID,
+                "/workspace/project",
+                "x86_64",
+                List.of("mcp<one>"),
+                List.of("git<tools>", "build&test")),
             new HostAgentContext(
                 List.of(
                     new HostAgentContext.Skill(
@@ -56,7 +58,9 @@ class AgentPromptComposerTest {
     assertTrue(joined.contains("[1-role]\nYou are a helpful agent.\n\n[2-collaboration]"), joined);
     assertFalse(joined.contains("\r"), joined);
     assertTrue(sections.get("3-kk-cli").contains("kk-cli --help"));
-    assertTrue(sections.get("3-kk-cli").contains("git&lt;tools&gt;"));
+    assertTrue(sections.get("3-kk-cli").contains("Available MCP servers: mcp&lt;one&gt;"));
+    assertTrue(
+        sections.get("3-kk-cli").contains("Available Plugins: git&lt;tools&gt;, build&amp;test"));
     assertTrue(sections.get("4-skills").contains("<location>/skills/java/SKILL.md</location>"));
     assertTrue(sections.get("5-subagents").contains("<name>explorer</name>"));
     assertTrue(sections.get("5-subagents").contains("parallel"));
@@ -67,9 +71,13 @@ class AgentPromptComposerTest {
             < rules.indexOf("/workspace/project/AGENTS.md"));
     assertTrue(rules.indexOf("User instructions") < rules.indexOf("Project instructions"));
     String prompt = String.join("\n\n", sections.values());
-    assertTrue(prompt.contains("<chat_space>" + CHAT_SPACE_ID + "</chat_space>"));
+    assertTrue(prompt.contains("<chat_space>Engineering (" + CHAT_SPACE_ID + ")</chat_space>"));
     assertTrue(prompt.contains("<cwd>/workspace/project</cwd>"));
-    assertTrue(prompt.contains("<environment>NAS</environment>"));
+    assertTrue(
+        prompt.contains(
+            "<environment>NAS ("
+                + environment().environmentId()
+                + ", linux/x86_64)</environment>"));
   }
 
   @Test
@@ -77,15 +85,9 @@ class AgentPromptComposerTest {
     AgentPromptInput input =
         new AgentPromptInput(
             "Role",
-            none(),
             List.of("read", "shell"),
             List.of(),
-            null,
-            null,
-            null,
-            null,
-            null,
-            List.of(),
+            CollaborationContext.internal(SESSION_ID, THREAD_ID),
             new HostAgentContext(
                 List.of(new HostAgentContext.Skill("skill", "description", "/skill")),
                 List.of(new HostAgentContext.Rule("/AGENTS.md", "rule")),
@@ -93,22 +95,18 @@ class AgentPromptComposerTest {
 
     var sections = composer.composeSections(input);
     assertEquals(
-        List.of("1-role", "3-kk-cli", "4-skills", "6-host-rules"), List.copyOf(sections.keySet()));
-    assertFalse(sections.containsKey("2-collaboration"));
+        List.of("1-role", "2-collaboration", "3-kk-cli", "4-skills", "6-host-rules"),
+        List.copyOf(sections.keySet()));
+    assertFalse(sections.get("3-kk-cli").contains("Available MCP servers:"));
+    assertFalse(sections.get("3-kk-cli").contains("Available Plugins:"));
     assertFalse(sections.containsKey("5-subagents"));
 
     AgentPromptInput withoutRead =
         new AgentPromptInput(
             "Role",
-            none(),
             List.of("shell"),
             List.of(),
-            null,
-            null,
-            null,
-            null,
-            null,
-            List.of(),
+            CollaborationContext.internal(SESSION_ID, THREAD_ID),
             new HostAgentContext(
                 List.of(new HostAgentContext.Skill("skill", "description", "/skill")),
                 List.of(),
@@ -117,26 +115,61 @@ class AgentPromptComposerTest {
   }
 
   @Test
+  void sectionThreeOmitsEmptyLabelsButRetainsShellSection() {
+    CollaborationContext mcpOnly =
+        collaboration(
+            environment(),
+            CHAT_SPACE_ID,
+            SESSION_ID,
+            THREAD_ID,
+            "/workspace/project",
+            "x86_64",
+            List.of("mcp-one"),
+            List.of());
+    AgentPromptInput input =
+        new AgentPromptInput("Role", List.of("shell"), List.of(), mcpOnly, HostAgentContext.EMPTY);
+
+    String cliSection = composer.composeSections(input).get("3-kk-cli");
+    assertEquals(
+        "[3-kk-cli]\nYou can use `kk-cli` from the shell. Run `kk-cli --help` to see available commands.\n"
+            + "Available MCP servers: mcp-one",
+        cliSection);
+
+    AgentPromptInput noCliLists =
+        new AgentPromptInput(
+            "Role",
+            List.of("shell"),
+            List.of(),
+            CollaborationContext.internal(SESSION_ID, THREAD_ID),
+            HostAgentContext.EMPTY);
+    assertEquals(
+        "[3-kk-cli]\nYou can use `kk-cli` from the shell. Run `kk-cli --help` to see available commands.",
+        composer.composeSections(noCliLists).get("3-kk-cli"));
+  }
+
+  @Test
   void escapesXmlMetadataButLeavesRolePromptVerbatim() {
     AgentPromptInput input =
         new AgentPromptInput(
             "Use <&> literally.",
-            new CurrentEnvironmentContext(
-                TestEnvironments.environmentId("env-1"),
-                "NAS<&>",
-                DaemonOperatingSystem.LINUX,
-                null,
-                null,
-                null,
-                null),
             List.of("shell", "read", "task"),
             List.of(new SubagentBinding("agent<&>", "sub & desc")),
-            CHAT_SPACE_ID,
-            null,
-            null,
-            "/work/<project>&",
-            "arm&64",
-            List.of("plugin<&>"),
+            collaboration(
+                new CurrentEnvironmentContext(
+                    TestEnvironments.environmentId("env-1"),
+                    "NAS<&>",
+                    DaemonOperatingSystem.LINUX,
+                    null,
+                    null,
+                    null,
+                    null),
+                CHAT_SPACE_ID,
+                SESSION_ID,
+                THREAD_ID,
+                "/work/<project>&",
+                "arm&64",
+                List.of(),
+                List.of("plugin<&>")),
             new HostAgentContext(
                 List.of(new HostAgentContext.Skill("skill<&>", "desc <&>", "/skill/<&>")),
                 List.of(new HostAgentContext.Rule("/AGENTS<&>.md", "Rule <&>")),
@@ -145,9 +178,12 @@ class AgentPromptComposerTest {
     var sections = composer.composeSections(input);
     String prompt = String.join("\n\n", sections.values());
     assertTrue(sections.get("1-role").contains("Use <&> literally."));
-    assertTrue(prompt.contains("<environment>NAS&lt;&amp;&gt;</environment>"));
+    assertTrue(
+        prompt.contains(
+            "<environment>NAS&lt;&amp;&gt; ("
+                + TestEnvironments.environmentId("env-1")
+                + ", linux/arm&amp;64)</environment>"));
     assertTrue(prompt.contains("<cwd>/work/&lt;project&gt;&amp;</cwd>"));
-    assertTrue(prompt.contains("<architecture>arm&amp;64</architecture>"));
     assertTrue(prompt.contains("plugin&lt;&amp;&gt;"));
     assertTrue(prompt.contains("skill&lt;&amp;&gt;"));
     assertTrue(prompt.contains("/AGENTS&lt;&amp;&gt;.md"));
@@ -162,15 +198,9 @@ class AgentPromptComposerTest {
     AgentPromptInput input =
         new AgentPromptInput(
             "Role",
-            none(),
             tools,
             List.of(),
-            null,
-            null,
-            null,
-            null,
-            null,
-            List.of(),
+            CollaborationContext.internal(SESSION_ID, THREAD_ID),
             HostAgentContext.EMPTY);
     tools.add("shell");
     assertEquals(List.of("read"), input.toolNames());
@@ -187,13 +217,25 @@ class AgentPromptComposerTest {
         NullPointerException.class,
         () ->
             new AgentPromptInput(
-                "Role", none(), List.of(), List.of(), null, null, null, null, null, List.of(),
+                "Role",
+                List.of(),
+                List.of(),
+                CollaborationContext.internal(SESSION_ID, THREAD_ID),
                 null));
     assertThrows(NullPointerException.class, () -> composer.composeSections(null));
   }
 
-  private static CurrentEnvironmentContext none() {
-    return CurrentEnvironmentContext.none();
+  private static CollaborationContext collaboration(
+      CurrentEnvironmentContext environment,
+      UUID spaceId,
+      UUID sessionId,
+      UUID threadId,
+      String cwd,
+      String architecture,
+      List<String> mcp,
+      List<String> plugins) {
+    return new CollaborationContext(
+        spaceId, "Engineering", sessionId, threadId, environment, architecture, cwd, mcp, plugins);
   }
 
   private static CurrentEnvironmentContext environment() {
