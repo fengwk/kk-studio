@@ -1635,7 +1635,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     Path node = nodeBinary();
     String environmentId = startEnvironmentAndDaemon();
     String firstSpace = createBrowserChatSpace("IDE benchmark", environmentId);
-    String resumeSpace = createBrowserChatSpace("IDE resume", environmentId);
+    String otherSpace = createBrowserChatSpace("IDE other scope", environmentId);
     assertFalse(daemon.hasCodeServer(), "cold open must begin before code-server starts");
 
     browserDriver = BrowserDriver.start(node, recordsDir(), "ide-studio-ui-browser.mjs");
@@ -1651,12 +1651,16 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             environmentId,
             "workspaceId",
             firstSpace,
-            "resumeWorkspaceId",
-            resumeSpace));
+            "otherWorkspaceId",
+            otherSpace));
     List<Map<String, Object>> timings = new ArrayList<>();
     List<ProcessHandle> initialProcesses = null;
     for (String scenario :
-        List.of("cold-open", "warm-second-window", "warm-original-window-resume")) {
+        List.of(
+            "cold-open",
+            "warm-second-window",
+            "warm-original-window-resume",
+            "warm-second-resume")) {
       JsonNode timing = browserDriver.await("studio-ui-timing").path("metrics");
       assertEquals(1, timing.path("intentCount").asInt(), "each scenario must send one intent");
       assertEquals(1, timing.path("intentAckCount").asInt(), "each scenario must await one ACK");

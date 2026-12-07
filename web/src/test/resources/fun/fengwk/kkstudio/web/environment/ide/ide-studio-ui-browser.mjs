@@ -49,7 +49,7 @@ function createEventsDecoder() {
 }
 
 async function observe(context, config, lines) {
-  const { baseUrl, environmentId, workspaceId } = config
+  const { baseUrl, environmentId, workspaceId, otherWorkspaceId } = config
   const separator = config.accountCookie.indexOf('=')
   check(separator > 0, 'InvalidAccountCookie')
   await context.addCookies([{
@@ -62,6 +62,7 @@ async function observe(context, config, lines) {
   const acks = []
   const puts = []
   const viewGets = []
+  const viewCloses = []
   let order = 0
   const sockets = []
   let wsClosed = 0
@@ -107,6 +108,10 @@ async function observe(context, config, lines) {
   page.on('request', request => {
     const url = new URL(request.url())
     const viewId = url.pathname.match(/^\/api\/ide\/environments\/[^/]+\/views\/([^/]+)$/)?.[1]
+    if (url.origin === baseUrl && request.method() === 'POST'
+      && /^\/api\/ide\/environments\/[^/]+\/views\/[^/]+\/close$/.test(url.pathname)) {
+      viewCloses.push(url.pathname)
+    }
     if (url.origin === baseUrl && viewId != null) {
       if (request.method() === 'PUT') {
         puts.push({ request, viewId, order: ++order })
@@ -116,16 +121,18 @@ async function observe(context, config, lines) {
     }
   })
 
-  async function measure(name, action, click, previous) {
-    at(name)
-    const putStart = puts.length
-    const timing = page.waitForEvent('console', {
-      predicate: msg => msg.type() === 'info' && msg.text().startsWith('[ide-timing] '),
+  const readyFrame = (viewId) => page.locator(`iframe[data-testid="ide-iframe"][data-ide-view="${viewId}"][data-loaded="true"][data-ready="true"]`)
+
+  async function nextTiming(expectedViewId) {
+    const message = await page.waitForEvent('console', {
+      predicate: async msg => msg.type() === 'info' && msg.text().startsWith('[ide-timing] ')
+        && (expectedViewId == null || (await msg.args()[1].jsonValue()).viewId === expectedViewId),
       timeout: 60_000,
     })
-    const [message] = await Promise.all([timing, click()])
-    at(`${name}-verify`)
-    const result = await message.args()[1].jsonValue()
+    return message.args()[1].jsonValue()
+  }
+
+  async function verifyBinding(view, action, result, putStart, previous) {
     const { viewId, claimId, bindingEpoch } = result
     check(result.environmentId === environmentId && uuid(viewId) && uuid(claimId)
       && epoch(bindingEpoch) && result.action === action && result.stage === 'T4_WORKBENCH_READY', 'InvalidTimingIdentity')
@@ -141,16 +148,16 @@ async function observe(context, config, lines) {
         : viewId !== previous.viewId, 'UnexpectedViewOrEpoch')
     }
 
-    const iframe = page.locator(`iframe[data-testid="ide-iframe"][data-ide-view="${viewId}"][data-loaded="true"][data-ready="true"]`)
+    const iframe = readyFrame(viewId)
     await iframe.waitFor({ state: 'visible' })
     await iframe.contentFrame().locator('.monaco-workbench').waitFor({ state: 'visible' })
 
-    const attempt = puts.slice(putStart)
-    check(attempt.length === 1 && attempt[0].viewId === viewId, 'ExpectedOneViewPut')
+    const attempt = puts.slice(putStart).filter(put => put.viewId === viewId)
+    check(attempt.length === 1, 'ExpectedOneViewPut')
     const [{ request, order: putOrder }] = attempt
     check(new URL(request.url()).pathname === `/api/ide/environments/${environmentId}/views/${viewId}`, 'UnexpectedPutTarget')
     const body = request.postDataJSON()
-    check(body.claimId === claimId && body.action === action, 'PutMismatch')
+    check(body.claimId === claimId && body.action === action && body.chatSpaceId === workspaceId, 'PutMismatch')
     const response = await request.response()
     check(response?.ok(), 'PutFailed')
     const binding = await response.json()
@@ -167,7 +174,7 @@ async function observe(context, config, lines) {
     check(sent.length === 1 && accepted.length === 1, 'ExpectedOneIntentAndAck')
     check(sockets.length === 1 && sent[0].socket === sockets[0], 'ExpectedSingleEventsSocket')
     check(sent[0].view.environmentId === environmentId && sent[0].view.action === action
-      && sent[0].browserSessionId === body.browserSessionId
+      && !Object.hasOwn(sent[0].view, 'chatSpaceId') && sent[0].browserSessionId === body.browserSessionId
       && sent[0].socket === accepted[0].socket && sent[0].revision === accepted[0].revision
       && accepted[0].intent.intentRevision === body.intentRevision
       && sent[0].order < accepted[0].order && accepted[0].order < putOrder, 'AckMustPrecedePut')
@@ -177,55 +184,91 @@ async function observe(context, config, lines) {
       check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
     }
 
-    emit({ event: 'studio-ui-timing', metrics: {
-      view: name === 'warm-second-window' ? 'B' : 'A', action, bindingEpoch,
-      intentCount: sent.length, intentAckCount: accepted.length, putCount: attempt.length,
-      eventsSocketCount: sockets.length, documentLoadCount: documentLoads, viewGetCount: viewGets.length,
-      ...Object.fromEntries(durations.map(key => [key, result[key]])),
-    } })
+    return {
+      viewId, claimId, bindingEpoch, browserSessionId: binding.browserSessionId, daemonInstanceId: binding.daemonInstanceId,
+      metrics: {
+        view, action, bindingEpoch, intentCount: sent.length, intentAckCount: accepted.length, putCount: attempt.length,
+        eventsSocketCount: sockets.length, documentLoadCount: documentLoads, viewGetCount: viewGets.length,
+        ...Object.fromEntries(durations.map(key => [key, result[key]])),
+      },
+    }
+  }
+
+  async function report({ metrics }) {
+    emit({ event: 'studio-ui-timing', metrics })
     const next = await lines.next()
     check(!next.done && JSON.parse(next.value).continue === true, 'ProtocolError')
-    return { viewId, claimId, bindingEpoch, browserSessionId: binding.browserSessionId, daemonInstanceId: binding.daemonInstanceId }
+  }
+
+  async function verifySameDocumentAndSocket() {
+    check(documentLoads === 1 && await page.evaluate(() => window.__studioSameDocumentMarker === 'same-doc-marker'),
+      'ExpectedSameDocumentAcrossSpaceSwitch')
+    check(sockets.length === 1 && wsClosed === 0, 'ExpectedSingleEventsSocketAcrossSpaceSwitch')
+    check(wsErrors.length === 0, 'UnexpectedEventsSocketError')
+  }
+
+  async function switchSpace(from, to, spaceId) {
+    await page.getByRole('button', { name: from, exact: true }).click()
+    await page.getByRole('menu', { name: 'Spaces', exact: true }).getByRole('menuitem', { name: to, exact: true }).click()
+    await page.waitForURL(new URL(`/spaces/${spaceId}`, baseUrl).href)
+    await page.getByRole('button', { name: to, exact: true }).waitFor({ state: 'visible' })
+    await verifySameDocumentAndSocket()
   }
 
   at('studio-workspace')
   await page.goto(`${baseUrl}/spaces/${workspaceId}`)
   const open = page.getByRole('button', { name: /^Open VS Code in / })
-  const first = await measure('cold-open', 'create', () => open.click())
-  at('split-pane')
+  at('cold-open')
+  const [coldTiming] = await Promise.all([nextTiming(), open.click()])
+  const first = await verifyBinding('A', 'create', coldTiming, 0)
+  await report(first)
+  at('warm-second-window')
   await page.getByRole('button', { name: 'Split right', exact: true }).click()
-  await measure('warm-second-window', 'create', () => open.click(), first)
+  check(puts.length === 1, 'UnexpectedPutBeforeSecondOpen')
+  const [secondTiming] = await Promise.all([nextTiming(), open.click()])
+  const second = await verifyBinding('B', 'create', secondTiming, 1, first)
+  await report(second)
 
-  at('resume-inventory')
+  at('inventory-in-other-scope')
   await page.evaluate(() => { window.__studioSameDocumentMarker = 'same-doc-marker' })
-  await page.getByRole('button', { name: 'IDE benchmark', exact: true }).click()
-  await page.getByRole('menu', { name: 'Spaces', exact: true })
-    .getByRole('menuitem', { name: 'IDE resume', exact: true }).click()
-  await page.getByRole('button', { name: 'IDE resume', exact: true }).waitFor({ state: 'visible' })
-  check(await page.evaluate(() => window.__studioSameDocumentMarker === 'same-doc-marker'),
-    'ExpectedSameDocumentAcrossSpaceSwitch')
-  check(documentLoads === 1, 'ExpectedNoDocumentReloadAcrossSpaceSwitch')
-  check(new URL(page.url()).pathname === `/spaces/${config.resumeWorkspaceId}`,
-    'ExpectedResumeWorkspaceUrl')
-  check(sockets.length === 1 && wsClosed === 0, 'ExpectedSingleEventsSocketAcrossSpaceSwitch')
-  check(wsErrors.length === 0, 'UnexpectedEventsSocketError')
+  await switchSpace('IDE benchmark', 'IDE other scope', otherWorkspaceId)
+  const inventoryTrigger = page.getByRole('button', { name: 'IDE Windows', exact: true })
+  const inventory = page.getByRole('dialog', { name: 'IDE Windows' })
+  const row = inventory.locator(`[data-view-id="${first.viewId}"]`)
+  const resume = row.getByRole('button', { name: 'Resume', exact: true })
+  await inventoryTrigger.click()
+  await row.getByText('Other tab', { exact: true }).waitFor({ state: 'visible' })
+  check(await resume.count() === 0, 'OtherScopeMustNotOfferResume')
+  check(puts.length === 2 && viewCloses.length === 0, 'LeavingScopeMustNotBindOrCloseViews')
+  await page.keyboard.press('Escape')
+  await inventory.waitFor({ state: 'hidden' })
 
-  await page.getByRole('button', { name: 'IDE Windows', exact: true }).click()
-  const row = page.getByRole('dialog', { name: 'IDE Windows' }).locator(`[data-view-id="${first.viewId}"]`)
-  await row.waitFor({ state: 'visible', timeout: 15_000 })
+  // Returning to the original space remounts both saved panes. Each uses a fresh resume claim.
+  at('restore-original-space')
+  const [firstResume, secondResume] = await Promise.all([
+    nextTiming(first.viewId), nextTiming(second.viewId),
+    switchSpace('IDE other scope', 'IDE benchmark', workspaceId),
+  ])
+  at('verify-restored-bindings')
+  const restoredFirst = await verifyBinding('A', 'resume', firstResume, 2, first)
+  const restoredSecond = await verifyBinding('B', 'resume', secondResume, 2, second)
+  await report(restoredFirst)
+  await report(restoredSecond)
+
+  at('inventory-in-original-scope')
+  await inventoryTrigger.click()
   await row.getByText('Current tab', { exact: true }).waitFor({ state: 'visible' })
-  const resumeBtn = row.getByRole('button', { name: 'Resume', exact: true })
-  check(await resumeBtn.isVisible(), 'ResumeButtonNotVisible')
-  const resumed = await measure('warm-original-window-resume', 'resume', () => resumeBtn.click(), first)
-  check(resumed.viewId === first.viewId && resumed.browserSessionId === first.browserSessionId,
-    'ExpectedOriginalWindowAndBrowserSession')
-  check(puts.length === 3, 'ExpectedThreeTotalViewPuts')
+  await resume.click()
+  const picker = page.getByRole('dialog', { name: 'Open in pane' })
+  await picker.waitFor({ state: 'visible' })
+  // Choose the original pane. Selecting an already restored view focuses it, without rebinding.
+  await picker.getByRole('button', { name: /^A: VS Code/ }).click()
+  await picker.waitFor({ state: 'hidden' })
+  await page.locator('section[data-pane-active]').filter({ has: readyFrame(first.viewId) }).waitFor({ state: 'visible' })
+  await readyFrame(second.viewId).waitFor({ state: 'visible' })
+  check(puts.length === 4 && viewCloses.length === 0, 'ExpectedOnlyTwoCreatesAndTwoResumesWithoutClosing')
   check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
-  check(sockets.length === 1 && wsClosed === 0, 'ExpectedSingleEventsSocket')
-  check(wsErrors.length === 0, 'UnexpectedEventsSocketError')
-  check(documentLoads === 1, 'ExpectedSameDocumentAfterResume')
-  check(await page.evaluate(() => window.__studioSameDocumentMarker === 'same-doc-marker'),
-    'ExpectedSameDocumentMarkerAfterResume')
+  await verifySameDocumentAndSocket()
   check(ideUseRevisions.length >= 4 && ideUseRevisions.every((rev, index) => (
     index === 0 ? rev === 1n : rev > ideUseRevisions[index - 1]
   )), 'ExpectedMonotonicIdeUseRevisions')
