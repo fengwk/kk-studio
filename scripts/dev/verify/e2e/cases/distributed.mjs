@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { assert, assertDecimalVersion, assertExactFields, captureHttpError, expectHttpError, loginStudio, sleep } from '../lib/http.mjs'
+import { execFileSync } from 'node:child_process'
+import { assert, assertDecimalVersion, assertExactFields, captureHttpError, expectHttpError, httpJson, loginStudio, sleep } from '../lib/http.mjs'
 import {
   assertDistributedContext,
   ENV_A_ID,
@@ -16,6 +17,7 @@ import {
   archiveChatSpace,
   createChatSpaceSession,
   deleteChatSpaceSession,
+  submitTurn,
 } from '../lib/harness.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 import { connectDaemonsForDirectPhase } from '../lib/z0-daemon-peer-network.mjs'
@@ -37,6 +39,16 @@ async function relayThrough(node, environmentId, chatSpaceId, hooks) {
     : process.env.DISTRIBUTED_HTTPS_B_PORT ?? 18483
   const baseUrl = `https://127.0.0.1:${port}`
   return runRelayProbe({ baseUrl, environmentId, chatSpaceId, cookie: await loginStudio(baseUrl), ...hooks })
+}
+
+function distributedAppARegistration() {
+  const [instanceId, ...other] = execFileSync('docker', [
+    'exec', 'z0-distributed-stack-postgres-1', 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1',
+    '-U', 'kk_studio', '-d', 'kk_studio_distributed', '-c',
+    "SELECT instance_id FROM cluster_node WHERE internal_url = 'https://daemon-ingress:8444' AND lease_until > now();",
+  ], { encoding: 'utf8', timeout: 10_000 }).trim().split('\n')
+  assert(instanceId && other.length === 0, 'expected exactly one live registration for app-a')
+  return instanceId
 }
 
 registerCase({
@@ -702,6 +714,104 @@ async function setupDistributedHarness(ctx, suffix, options = {}) {
 
   return { provider, model, agent }
 }
+
+registerCase({
+  id: 'distributed.host_preparation_non_owner',
+  level: 'L5',
+  title: 'Non-owner Session creation and Builtin host preparation',
+  requires: ['distributed'],
+  docs: '核验 distributed-a 的 READY 租约 owner 与 cluster_node 中 app-a 的登记实例一致；从 app-b 以独立认证请求创建空 Session，再显式向 app-b 提交 Builtin turn（两个写请求均带 Idempotency-Key）；轮询并从 B、A 验证同一 Thread 持久到达 IDLE/TURN_END，最后确认 READY 租约代次未变。',
+  async run(ctx) {
+    assertDistributedContext(ctx)
+    const leaseBefore = readDistributedReadyLease(ENV_A_ID)
+    const nodeA = distributedAppARegistration()
+    assert(leaseBefore?.owner === nodeA, 'distributed-a READY owner must match app-a cluster registration')
+    const onB = {
+      request: (path, { method = 'GET', body, timeoutMs, headers } = {}) =>
+        httpJson(ctx.baseUrls.b, method, path, body, timeoutMs, headers),
+    }
+
+    const suffix = randomUUID().slice(0, 8)
+    let harness = null
+    let session = null
+    const originalAllowlist = await setDistributedOutboundAllowlist(ctx, 'stub.local')
+    try {
+      harness = await setupDistributedHarness(ctx, `host-prep-${suffix}`, {
+        systemPrompt: 'Answer the user briefly. Do not call tools.',
+      })
+      const spaceId = await ctx.createSpace(`e2e-host-preparation-${suffix}`)
+      session = { spaceId }
+      const { sessionId, threadId } = await createChatSpaceSession(onB, spaceId, {
+        title: `e2e-host-preparation-${suffix}`,
+        environmentId: ENV_A_ID,
+        cwd: '/workspace',
+        agentId: harness.agent.id,
+        idempotencyKey: randomUUID(),
+      })
+      session = { spaceId, sessionId, threadId }
+      const threadPath = `/api/harness/threads/${encodeURIComponent(threadId)}`
+      const initial = await ctx.callNode('b', 'GET', threadPath)
+      const turn = await submitTurn(onB, threadId, {
+        expectedHeadEntryId: initial.json?.thread?.headEntryId,
+        agentId: harness.agent.id,
+        contents: [{ type: 'TEXT', text: 'Reply with the deterministic acceptance response.' }],
+        idempotencyKey: randomUUID(),
+      })
+      assert(turn.sessionId === sessionId, 'node B returned a turn for the wrong Session')
+
+      let closed = null
+      for (let attempt = 0; attempt < 120; attempt++) {
+        const snapshot = await ctx.callNode('b', 'GET', threadPath)
+        assert(snapshot.status === 200, `poll Thread through node B status ${snapshot.status}`)
+        const ends = (snapshot.json?.entries ?? []).filter((entry) => entry.entryType === 'TURN_END')
+        if (snapshot.json?.thread?.status === 'IDLE' && ends.at(-1)?.payload?.continueModel === false) {
+          closed = snapshot.json
+          break
+        }
+        await sleep(500)
+      }
+      assert(closed, 'Builtin turn did not durably close on node B')
+      const assistantText = (closed.entries ?? [])
+        .filter((entry) => entry.entryType === 'MESSAGE' && entry.payload?.message?.role === 'ASSISTANT')
+        .flatMap((entry) => entry.payload.message.contents ?? [])
+        .filter((content) => content.type === 'text')
+        .map((content) => content.text ?? '')
+        .join('')
+      assert(assistantText.includes('This is a deterministic offline acceptance stub response.'),
+        `Builtin response did not come from deterministic default mock: ${assistantText}`)
+
+      const fromA = await ctx.callNode('a', 'GET', threadPath)
+      assert(fromA.status === 200, `read closed Thread through node A status ${fromA.status}`)
+      assert(fromA.json?.thread?.status === 'IDLE'
+        && fromA.json.thread.headEntryId === closed.thread.headEntryId,
+      `node A did not observe the same durable head: ${JSON.stringify(fromA.json?.thread)}`)
+      const leaseAfter = readDistributedReadyLease(ENV_A_ID)
+      const nodeAAfter = distributedAppARegistration()
+      assert(leaseAfter?.owner === leaseBefore.owner
+        && leaseAfter.generation === leaseBefore.generation
+        && leaseAfter.daemonInstanceId === leaseBefore.daemonInstanceId,
+      `distributed-a READY route changed during case: before=${JSON.stringify(leaseBefore)} after=${JSON.stringify(leaseAfter)}`)
+      assert(nodeAAfter === nodeA, 'app-a cluster registration changed during the case')
+      ctx.writeArtifact('host-preparation-non-owner.json', JSON.stringify({
+        owner: leaseBefore,
+        session,
+        turn,
+        closedThreadStatus: closed.thread.status,
+        assistantText,
+      }, null, 2))
+    } finally {
+      try {
+        await cleanupDistributedSession(ctx, session)
+      } finally {
+        try {
+          if (harness) await cleanupDistributedHarness(ctx, harness)
+        } finally {
+          await setDistributedOutboundAllowlist(ctx, originalAllowlist)
+        }
+      }
+    }
+  },
+})
 
 async function cleanupDistributedHarness(ctx, { agent, model, provider }) {
   if (agent?.name) {

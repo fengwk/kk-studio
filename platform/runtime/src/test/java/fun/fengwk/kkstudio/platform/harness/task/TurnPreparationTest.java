@@ -23,11 +23,13 @@ import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeCapability;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
@@ -147,24 +149,19 @@ class TurnPreparationTest {
             8,
             Duration.ofMinutes(5),
             Clock.systemUTC());
+    var hostQueries = mock(EnvironmentHostQueries.class);
+    var stamp =
+        new HostStamp(environmentId, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
+    when(hostQueries.ready(environmentId)).thenReturn(Optional.of(stamp));
     var local = mock(LocalTurnPreparation.class);
-    when(local.probe(ENVIRONMENT, "node"))
-        .thenReturn(
-            LocalRuntimeCapability.newBuilder()
-                .setRuntime("node")
-                .setVersion("22.1.0")
-                .setInstalled(true)
-                .setSupported(true)
-                .setNativeAgent(true)
-                .setAnswer(true)
-                .setCompact(true)
-                .setSteer("turn")
-                .build());
+    when(local.probe(stamp, "node"))
+        .thenReturn(new RuntimeProbe.Available("22.1.0", true, true, true, "turn"));
     var preparation =
         new TurnPreparation(
             spaces(),
             environments,
             connections,
+            hostQueries,
             mock(BuiltinHostPreparation.class),
             local,
             plugins,
@@ -187,6 +184,7 @@ class TurnPreparationTest {
       TransactionSynchronizationManager.setActualTransactionActive(false);
     }
     TurnPreparation.Prepared prepared = preparation.prepare(selection);
+    assertEquals(stamp, prepared.hostStamp());
     AgentSnapshot frozen;
     TransactionSynchronizationManager.setActualTransactionActive(true);
     try {

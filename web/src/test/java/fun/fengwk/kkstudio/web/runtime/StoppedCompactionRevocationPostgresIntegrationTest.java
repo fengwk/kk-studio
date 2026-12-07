@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -49,14 +51,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
@@ -69,8 +63,12 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
+import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Selection;
@@ -126,6 +124,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   @Autowired private ChatSpaceShares chatSpaceShares;
   @Autowired private SystemSettingsService settings;
   @MockitoSpyBean private TurnPreparation turnPreparation;
+  @Autowired private EnvironmentHostQueries hostQueries;
 
   private static final AtomicInteger HOST_CAPABILITY_CALLS = new AtomicInteger();
   private MockMvc mvc;
@@ -139,6 +138,31 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   @BeforeEach
   void setUp() {
     HOST_CAPABILITY_CALLS.set(0);
+    when(hostQueries.ready(any()))
+        .thenAnswer(
+            invocation ->
+                Optional.of(
+                    new HostStamp(
+                        invocation.getArgument(0),
+                        UUID.fromString("00000000-0000-4000-8000-000000000001"))));
+    when(hostQueries.directory(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              HOST_CAPABILITY_CALLS.incrementAndGet();
+              return true;
+            });
+    when(hostQueries.agentContext(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              HOST_CAPABILITY_CALLS.incrementAndGet();
+              return HostAgentContext.EMPTY;
+            });
+    when(hostQueries.runtime(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              HOST_CAPABILITY_CALLS.incrementAndGet();
+              return new RuntimeProbe.Unsupported();
+            });
     CompactionTestSettings.setKeepRecent(settings);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     actorId = WebAccountTestFixture.adminUserId(jdbc);
@@ -762,31 +786,8 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   static class CapabilityConfiguration {
     @Bean
     @Primary
-    EnvironmentCapabilityTransport controlledEnvironmentCapabilities() {
-      return new EnvironmentCapabilityTransport() {
-        @Override
-        public EnvironmentCapabilityExecutionHandle invoke(
-            EnvironmentId environmentId,
-            EnvironmentCapabilityExecutionRequest request,
-            EnvironmentCapabilityExecutionListener listener) {
-          HOST_CAPABILITY_CALLS.incrementAndGet();
-          String details =
-              EnvironmentCapabilityIds.FS_READ.equals(request.descriptor().id())
-                  ? "{\"kind\":\"directory\",\"entries\":[]}"
-                  : "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}";
-          listener.onComplete(
-              new EnvironmentCapabilityResult(request.call().id(), List.of(), false, details));
-          return new CompletedCapability();
-        }
-
-        @Override
-        public EnvironmentCapabilityExecutionHandle attach(
-            EnvironmentId environmentId,
-            UUID invocationId,
-            EnvironmentCapabilityExecutionListener listener) {
-          throw new UnsupportedOperationException("test does not recover capability executions");
-        }
-      };
+    EnvironmentHostQueries controlledHostQueries() {
+      return mock(EnvironmentHostQueries.class);
     }
   }
 
@@ -816,24 +817,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 @Override
                 public void close() {}
               });
-    }
-  }
-
-  private static final class CompletedCapability implements EnvironmentCapabilityExecutionHandle {
-    @Override
-    public void cancel() {}
-
-    @Override
-    public boolean isCancelled() {
-      return false;
-    }
-
-    @Override
-    public void terminate(EnvironmentCapabilityTerminationCause cause) {}
-
-    @Override
-    public Duration terminalDeliveryGrace() {
-      return Duration.ZERO;
     }
   }
 }

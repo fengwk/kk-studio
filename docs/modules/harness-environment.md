@@ -218,6 +218,12 @@ runtimeStatus: {
 
 `IDE_COMMAND` 与 `IDE_RESULT` 是连接上的 IDE 控制通道；`IDE_LEASE` 承载 IDE 租约批量证明下发。资源上传控制消息（`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）通过 `invocationId` 与 `transferId` 精确关联单次传输。二进制字节不进入控制通道，实际 PUT 上传由 Daemon 直连对象存储。
 
+### 宿主准备查询
+
+建会话、Fork、Builtin 回合的规则与 Skills、Local 发送及手动压缩的运行时探测，都由当前 READY Environment 的 owner 执行。定时运行使用同一路径。入口与 owner 不同则经内部 HTTPS 单跳查询；只提供目录判定、`agent.context` 和单运行时探测，不转发通用能力调用。目录查询只返回判定，不返回目录条目，也不改写会话的逻辑 cwd。
+
+宿主准备证据绑定 Environment 与 Daemon 进程实例；同一实例重连可沿用已经读到的证据，不要求 owner 或传输代次保持不变。新的 Daemon 实例不能代答旧实例的请求。Local 只有收到匹配的合法探测结果才能判定运行时未安装或不支持，探测失败不是否定证据。
+
 ### IDE 数据流与多节点路由
 
 IDE 请求通过 Mux IDE 流送至当前 Daemon 连接。每条 IDE 流以优先级 1 开启，并携带有界 Protobuf 参数头：`viewId`、`bindingEpoch`、method、path、headers、mode 和 body length。`OPEN_ACK` 只确认 Mux 流已打开，不代表上游 HTTP 响应；应用回传实际 status、headers 与 101 标志，再发送原始 body 或 WebSocket 字节，并以 FIN 表示方向结束。双向流关闭或连接结束时释放相应 IDE 请求资源。

@@ -79,7 +79,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -91,6 +91,7 @@ import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
@@ -197,8 +198,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         SessionDeletionOrchestrator.class, () -> mock(SessionDeletionOrchestrator.class));
     context.registerBean(HarnessStore.class, () -> harnessStore);
     context.registerBean(
-        EnvironmentCapabilityTransport.class, () -> mock(EnvironmentCapabilityTransport.class));
-    context.registerBean(
         CanvasFunctionRunTransactions.class, () -> mock(CanvasFunctionRunTransactions.class));
     context.registerBean(AgentService.class, () -> mock(AgentService.class));
     context.registerBean(EnvironmentService.class, () -> mock(EnvironmentService.class));
@@ -211,17 +210,15 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         SessionCwdProbe.class,
         () -> {
           var probe = mock(SessionCwdProbe.class);
-          try {
-            when(probe.probe(any(), any()))
-                .thenAnswer(
-                    invocation -> {
-                      assertEquals(
-                          false, TransactionSynchronizationManager.isActualTransactionActive());
-                      return SessionCwdProbe.Outcome.VALID;
-                    });
-          } catch (InterruptedException unexpected) {
-            throw new AssertionError(unexpected);
-          }
+          when(probe.probe(any(), any()))
+              .thenAnswer(
+                  invocation -> {
+                    assertEquals(
+                        false, TransactionSynchronizationManager.isActualTransactionActive());
+                    var environmentId = invocation.getArgument(0, EnvironmentId.class);
+                    return new HostStamp(
+                        environmentId, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
+                  });
           return probe;
         });
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
@@ -1042,6 +1039,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
               return selection;
             });
     when(preparation.prepare(any())).thenReturn(mock(TurnPreparation.Prepared.class));
+    when(preparation.prepare(any(), any())).thenReturn(mock(TurnPreparation.Prepared.class));
     when(preparation.freeze(any(), any()))
         .thenAnswer(invocation -> selections.get(invocation.getArgument(1)));
     return preparation;

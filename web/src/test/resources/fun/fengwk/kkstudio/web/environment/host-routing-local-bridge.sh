@@ -1,0 +1,31 @@
+#!/bin/bash
+set -eu
+
+if [[ "${1:-}" == "--probe" ]]; then
+  runtime="${2:?runtime required}"
+  if [[ "$runtime" == "claude" ]]; then
+    printf '{"runtime":"%s","installed":true,"supported":true,"version":"1.2.3","capabilities":{"answer":false,"steer":"none","compact":true,"nativeAgent":true,"piExtensions":false}}\n' "$runtime"
+  else
+    printf '{"runtime":"%s","installed":true,"supported":false,"version":"","capabilities":{"answer":false,"steer":"none","compact":false,"nativeAgent":false,"piExtensions":false}}\n' "$runtime"
+  fi
+  exit 0
+fi
+
+IFS= read -r command || exit 31
+stream_epoch="$(printf '%s' "$command" | sed -n 's/.*"streamEpoch":"\([^"]*\)".*/\1/p')"
+command_type="$(printf '%s' "$command" | sed -n 's/.*"type":"\([^"]*\)".*/\1/p')"
+native_session_id="$(printf '%s' "$command" | sed -n 's/.*"nativeSessionId":"\([^"]*\)".*/\1/p')"
+if [[ -z "$stream_epoch" ]]; then
+  exit 32
+fi
+if [[ "$command_type" == "start" ]]; then
+  native_session_id="host-routing-native-session"
+elif [[ "$command_type" != "compact" || "$native_session_id" != "host-routing-native-session" ]]; then
+  exit 33
+fi
+printf '{"type":"session","streamEpoch":"%s","seq":1,"nativeSessionId":"%s","capabilities":{"answer":false,"steer":false,"compact":true}}\n' "$stream_epoch" "$native_session_id"
+if [[ "$command_type" == "start" ]]; then
+  printf '{"type":"turn_ended","streamEpoch":"%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
+else
+  printf '{"type":"compact_ended","streamEpoch":"%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
+fi

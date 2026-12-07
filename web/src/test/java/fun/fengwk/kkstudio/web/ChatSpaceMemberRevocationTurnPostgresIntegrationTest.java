@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -28,15 +27,13 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.SessionCwdProbe;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 
@@ -47,6 +44,7 @@ import java.sql.ResultSet;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -76,13 +74,17 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @Autowired private EnvironmentService environments;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
-  @MockitoBean private EnvironmentDaemonServer capabilityTransport;
+  @MockitoBean private EnvironmentHostQueries hostQueries;
 
   private MockMvc mvc;
   private Cookie adminCookie;
 
   @BeforeEach
   void configure() {
+    when(hostQueries.ready(any()))
+        .thenAnswer(
+            invocation -> Optional.of(new HostStamp(invocation.getArgument(0), UUID.randomUUID())));
+    when(hostQueries.agentContext(any(), any(), any(), any())).thenReturn(HostAgentContext.EMPTY);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(filter).build();
     var admin =
         accounts.login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD);
@@ -310,7 +312,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     chatSpaceShares.share(administratorId, space.id(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
     chatSpaceShares.share(administratorId, space.id(), AssetKind.AGENT, agentId);
     when(sessionCwdProbe.probe(EnvironmentId.of(ENVIRONMENT_ID), CWD))
-        .thenReturn(SessionCwdProbe.Outcome.VALID);
+        .thenReturn(new HostStamp(EnvironmentId.of(ENVIRONMENT_ID), UUID.randomUUID()));
 
     String sessionBody =
         mapper.writeValueAsString(
@@ -334,19 +336,6 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     UUID headEntryId =
         jdbc.queryForObject(
             "select head_entry_id from harness_thread where id = ?", UUID.class, threadId);
-    when(capabilityTransport.invoke(any(), any(), any()))
-        .thenAnswer(
-            invocation -> {
-              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(1);
-              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(2);
-              listener.onComplete(
-                  new EnvironmentCapabilityResult(
-                      request.call().id(),
-                      List.of(),
-                      false,
-                      "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}"));
-              return mock(EnvironmentCapabilityExecutionHandle.class);
-            });
     MvcResult turnResponse =
         mvc.perform(
                 post(turnPath(threadId))

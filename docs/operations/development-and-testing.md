@@ -502,16 +502,19 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 
 运行分布式用例前执行 `npm --prefix frontend ci` 并将 `JAVA_HOME=/usr/local/opt/jdk21`（或本机 JDK 21 路径）设为环境变量。`distributed.sh up` 为本次运行生成临时 CA 和服务端证书，经受信 HTTPS 申请绑定码，再通过标准输入交给真实 `kk-cli daemon bind`；三张卡片只写入各自的 Daemon 私有卷。普通 HTTP API 默认绑定 loopback `18082`/`18083`，独立 TLS 入口默认绑定 `18482`/`18483`。宿主上的预签名上传通过 MinIO 专用入口访问 `127.0.0.1:19001`，两侧 App 仍不共享网络。端口、TLS、named volume 与手动生命周期见[部署与运行](deployment.md#deploydistributed双节点零-app-to-app-网络栈)。
 
-API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、租约路由、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转、RTC 与租约换主。进程崩溃用例在首个工具 attempt 执行时记录快照中的 `executionId`，确认接管后保留同一条未确认退出摘要。可信中转用例在节点 A 签发票据，经节点 B 连接目标 Daemon，验证内层 Noise 的 `file` 上传与 Temp 回执。RTC Z0 用例由真实 Chromium 连接 A 的 `/ws/client`，分别验证到 B 的 RTC DataChannel 记录传输，以及强制 answer 失败后通过原票据回退完成上传；它核对当前 READY 租约、每次只签一张票据并取得独立 Temp 回执；另在 FILE 已受理时断开直连的授权流，验证不会重新开流。换主用例停止 Daemon C 的原所有者节点，检查新代次 READY、未受理的 relay OPEN 重新签票一次，以及已经受理的 FILE 流中断且不重放。运行这些 L5 回归：
+API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、租约路由、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转、RTC、租约换主和非 owner 宿主准备。进程崩溃用例在首个工具 attempt 执行时记录快照中的 `executionId`，确认接管后保留同一条未确认退出摘要。可信中转用例在节点 A 签发票据，经节点 B 连接目标 Daemon，验证内层 Noise 的 `file` 上传与 Temp 回执。RTC Z0 用例由真实 Chromium 连接 A 的 `/ws/client`，分别验证到 B 的 RTC DataChannel 记录传输，以及强制 answer 失败后通过原票据回退完成上传；它核对当前 READY 租约、每次只签一张票据并取得独立 Temp 回执；另在 FILE 已受理时断开直连的授权流，验证不会重新开流。换主用例停止 Daemon C 的原所有者节点，检查新代次 READY、未受理的 relay OPEN 重新签票一次，以及已经受理的 FILE 流中断且不重放。运行这些 L5 回归：
 
 ```bash
 ./scripts/dev/verify/e2e/run.sh --distributed \
   --only distributed-trusted-relay \
   --only distributed.z0_browser_daemon_rtc \
   --only distributed-lease-generation-failover
+./scripts/dev/verify/e2e/run.sh --distributed --only distributed.host_preparation_non_owner
 ```
 
 首次运行 Chromium Z0 用例前，在 `frontend/` 执行 `npx playwright install chromium`；只运行该项可保留上面对应的一个 `--only`。报告中的 `z0-browser-daemon-rtc.json` 保存目标路由、签票与 OPEN 次数、DataChannel 记录数及回执结果。
+
+`distributed.host_preparation_non_owner` 以 `environment_connection` 的 READY 租约确认 distributed-a 当前 owner，并将其 UUID 与 `cluster_node` 中 app-a 的有效登记 origin 对照；然后经带 B 自身登录 cookie、Origin 与 `Idempotency-Key` 的请求直达 app-b，先创建 `/workspace` 空 Session，再单独提交 Builtin turn。用默认确定性 mock（不触发工具专用 prompt），轮询 B 的持久 Thread 到达 `IDLE`/`TURN_END`，并在 A 验证相同关闭结果及 Environment 租约代次未变；结束后尽力删除 Session、归档 ChatSpace、清理临时 Harness 资产，并恢复出站白名单。
 
 使用 `./scripts/dev/verify/e2e/run.sh --distributed --only distributed.z0_cli_env_exec_cp` 验证真实 `kk-cli` 在不同 Studio 节点持有的两台 Daemon 之间执行命令和复制文件。用例以免费 mock 驱动真实 `shell`，以空 STUN 列表跑两次：先让两个 Daemon 共用临时 Docker 内部网络，验证直连；移除该网络后两端仍可经 Studio 交换 SDP，但无法建立直连，验证同票据回落。两次都核对每个 CLI 请求恰好一次签票和 relay OPEN、一次命令副作用、复制回执及文件字节。`z0-cli-env-exec-cp.json` 还记录各承载的选择值和中转字节数：直连只中转选择字节，回落另中转内层 Noise 记录。结束时恢复 STUN 设置并清理本轮临时网络和分布式栈。
 

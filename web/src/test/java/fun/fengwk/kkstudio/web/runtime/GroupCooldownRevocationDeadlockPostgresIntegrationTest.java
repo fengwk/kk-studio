@@ -24,13 +24,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -55,6 +48,8 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
@@ -71,6 +66,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -106,7 +102,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
   @Autowired private ModelService models;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceSessionCreation sessionCreation;
-  @Autowired private EnvironmentCapabilityTransport hostTransport;
+  @Autowired private EnvironmentHostQueries hostQueries;
 
   private final List<HarnessWorkDispatcher> dispatchers = new ArrayList<>();
   private final List<ExecutorService> executors = new ArrayList<>();
@@ -125,23 +121,15 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
   @Test
   @Timeout(value = 90, unit = TimeUnit.SECONDS)
   void revocationAndGroupFailureUseCatalogBeforeHarnessLockOrder() throws Exception {
-    when(hostTransport.invoke(any(), any(), any()))
+    when(hostQueries.ready(any()))
         .thenAnswer(
-            invocation -> {
-              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(1);
-              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(2);
-              String details;
-              if (EnvironmentCapabilityIds.FS_READ.equals(request.descriptor().id())) {
-                details = "{\"kind\":\"directory\"}";
-              } else {
-                assertEquals(EnvironmentCapabilityIds.AGENT_CONTEXT, request.descriptor().id());
-                details = HarnessJson.STRICT.valueToTree(HostAgentContext.EMPTY).toString();
-              }
-              listener.onComplete(
-                  new EnvironmentCapabilityResult(request.call().id(), List.of(), false, details));
-              listener.onExitConfirmed();
-              return mock(EnvironmentCapabilityExecutionHandle.class);
-            });
+            invocation ->
+                Optional.of(
+                    new HostStamp(
+                        invocation.getArgument(0),
+                        UUID.fromString("00000000-0000-4000-8000-000000000001"))));
+    when(hostQueries.directory(any(), any(), any())).thenReturn(true);
+    when(hostQueries.agentContext(any(), any(), any(), any())).thenReturn(HostAgentContext.EMPTY);
     enableVerbosePostgresErrors();
 
     UUID ownerId =
@@ -582,8 +570,8 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
   static class GatewayConfiguration {
     @Bean
     @Primary
-    EnvironmentCapabilityTransport controlledHostTransport() {
-      return mock(EnvironmentCapabilityTransport.class);
+    EnvironmentHostQueries controlledHostQueries() {
+      return mock(EnvironmentHostQueries.class);
     }
 
     @Bean

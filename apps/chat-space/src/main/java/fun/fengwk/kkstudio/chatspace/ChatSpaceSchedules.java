@@ -418,9 +418,12 @@ public class ChatSpaceSchedules {
     TurnPreparation.Prepared prepared;
     try {
       if (schedule.target().type() == Type.NEW_SESSION) {
-        sessions.requireCwd(schedule.target().environmentId(), schedule.target().cwd());
+        var cwdStamp =
+            sessions.requireCwd(schedule.target().environmentId(), schedule.target().cwd());
+        prepared = turnPreparation.getObject().prepare(initial.selection(), cwdStamp);
+      } else {
+        prepared = turnPreparation.getObject().prepare(initial.selection());
       }
-      prepared = turnPreparation.getObject().prepare(initial.selection());
     } catch (DomainException rejected) {
       return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
     }

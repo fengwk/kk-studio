@@ -599,6 +599,12 @@ Environment 所有者通过 `POST /api/platform/environments/{id}/bind-codes` �
 同实例重连依赖 Gateway 在途记录和 Daemon 进程内 journal；新实例接管使旧调用进入
 结果不确定，恢复保证止于这两个进程内记录的生命周期。
 
+## 宿主准备与回合准入
+
+宿主准备查询从 PostgreSQL 解析 READY owner，本机执行或使用 `ClusterHttpTransport` 单跳查询。创建会话和首条消息、NEW_SESSION 定时运行需要的目录与回合证据属于同一 Daemon 实例。远端 I/O 不占用产品事务；最终短事务在产品资格复核后，无锁读取 READY 实例并与准备证据对照，不锁定 `environment_connection`。
+
+最终读取到提交之间仍可换主：执行按当时的 READY 路由和权限准入。Builtin 冻结的规则是准备时快照，不会因宿主换代重读；工具实际在当前宿主执行，并校验当前租约、调用权限与宿主路径。Local START 校验当前绑定、计划和 cwd；压缩及指定原生 Agent 时，Daemon 还在启动前重新探测所需能力。普通 Local START 不做无条件版本重探测，运行时和工作目录最终由当前宿主按启动计划打开；准备结果不是启动成功证明。
+
 ## 跨节点内部认证
 
 节点间流量由两层保护各自负责一件事：HMAC 认证说明是哪个节点在调用，TLS 保护报文本身。

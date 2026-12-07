@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest.Execution;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
@@ -567,6 +568,30 @@ public final class EnvironmentDaemonServer
       EnvironmentId environmentId,
       EnvironmentCapabilityExecutionRequest request,
       EnvironmentCapabilityExecutionListener listener) {
+    return invokeOnSession(environmentId, null, request, listener);
+  }
+
+  /** Invoke a capability only on the currently selected local READY session for this instance. */
+  public EnvironmentCapabilityExecutionHandle invokeOnReadyInstance(
+      EnvironmentId environmentId,
+      UUID daemonInstanceId,
+      EnvironmentCapabilityExecutionRequest request,
+      EnvironmentCapabilityExecutionListener listener) {
+    Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
+    Objects.requireNonNull(request, "request");
+    EnvironmentCapabilityId capabilityId = request.descriptor().id();
+    if (!EnvironmentCapabilityIds.FS_READ.equals(capabilityId)
+        && !EnvironmentCapabilityIds.AGENT_CONTEXT.equals(capabilityId)) {
+      throw new IllegalArgumentException("capability is not a host preparation query");
+    }
+    return invokeOnSession(environmentId, daemonInstanceId, request, listener);
+  }
+
+  private EnvironmentCapabilityExecutionHandle invokeOnSession(
+      EnvironmentId environmentId,
+      UUID expectedDaemonInstanceId,
+      EnvironmentCapabilityExecutionRequest request,
+      EnvironmentCapabilityExecutionListener listener) {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(listener, "listener");
@@ -585,6 +610,10 @@ public final class EnvironmentDaemonServer
           "environment " + environmentId + " is being updated");
     }
     DaemonConnectionSession session = requireReadySession(environmentId, descriptor.id().value());
+    if (expectedDaemonInstanceId != null
+        && !expectedDaemonInstanceId.toString().equals(session.daemonInstanceId())) {
+      throw new EnvironmentDaemonInstanceMismatchException();
+    }
     validateRequiredWorkdirShape(session.daemonOperatingSystem(), descriptor, request.call());
     UUID leaseToken = session.leaseToken();
     requireHeldLease(environmentId, leaseToken, descriptor.id().value());
@@ -594,7 +623,9 @@ public final class EnvironmentDaemonServer
     DaemonOfferResult outcome;
     RuntimeException sendFailure = null;
     synchronized (session.stateLock()) {
-      if (!session.isReady() || !leaseToken.equals(session.leaseToken())) {
+      if (!session.isReady()
+          || !leaseToken.equals(session.leaseToken())
+          || (expectedDaemonInstanceId != null && !session.isCurrent())) {
         throw unavailable(environmentId, descriptor.id().value());
       }
       if (updateCoordinator.isUpdating(environmentId)) {
