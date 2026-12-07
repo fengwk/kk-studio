@@ -1121,6 +1121,16 @@ export const ENVIRONMENT_EVENT_TYPE_VALUES: readonly EnvironmentEventType[] = [
   'UPDATE_FAILED',
 ]
 
+/** Java：fun.fengwk.kkstudio.web.environment.cluster.EnvironmentHostPreparationOwnerClient.RuntimeResponse */
+export interface EnvironmentHostPreparationOwnerClientRuntimeResponse {
+  supported: boolean
+  version: string
+  answer: boolean
+  compact: boolean
+  nativeAgent: boolean
+  steer: string
+}
+
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO */
 export interface EnvironmentIdeChangeDirectoryDTO {
   browserSessionId: string
@@ -1845,6 +1855,26 @@ export type HarnessUserMessageContentDTO =
   | HarnessUserMessageContentAttachmentDTO
   | HarnessUserMessageContentTempAttachmentDTO
   | HarnessUserMessageContentResourceDTO
+
+/** Java：fun.fengwk.kkstudio.platform.harness.task.HostAgentContext */
+export interface HostAgentContext {
+  skills: HostAgentContextSkill[]
+  rules: HostAgentContextRule[]
+  missingSkillNames: string[]
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.task.HostAgentContext.Rule */
+export interface HostAgentContextRule {
+  path: string
+  content: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.task.HostAgentContext.Skill */
+export interface HostAgentContextSkill {
+  name: string
+  description: string
+  path: string
+}
 
 /** Java：fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply */
 export interface IdeBrowserUseIntentReply {
