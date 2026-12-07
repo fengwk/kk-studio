@@ -538,6 +538,7 @@ class CanvasFunctionWorkerHeartbeatTest {
       frozen =
           new CanvasFunctionFrozenRun(
               UUID.randomUUID(),
+              UUID.randomUUID(),
               run.nodeId(),
               "output",
               run.requestId(),
@@ -554,6 +555,7 @@ class CanvasFunctionWorkerHeartbeatTest {
       frozenSubmitting =
           new CanvasFunctionFrozenRun(
               frozen.canvasId(),
+              frozen.spaceId(),
               frozen.nodeId(),
               frozen.nodeName(),
               frozen.requestId(),
@@ -568,6 +570,7 @@ class CanvasFunctionWorkerHeartbeatTest {
       frozenSubmitted =
           new CanvasFunctionFrozenRun(
               frozen.canvasId(),
+              frozen.spaceId(),
               frozen.nodeId(),
               frozen.nodeName(),
               frozen.requestId(),

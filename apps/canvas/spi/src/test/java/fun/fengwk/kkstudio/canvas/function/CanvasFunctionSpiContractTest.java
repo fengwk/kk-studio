@@ -22,6 +22,7 @@ import java.util.UUID;
 class CanvasFunctionSpiContractTest {
 
   private static final UUID CANVAS_ID = new UUID(0L, 10);
+  private static final UUID SPACE_ID = new UUID(0L, 11);
   private static final UUID NODE_ID = new UUID(0L, 20);
   private static final UUID REQUEST_ID = new UUID(0L, 30);
   private static final UUID TARGET_ID = new UUID(0L, 40);
@@ -146,6 +147,7 @@ class CanvasFunctionSpiContractTest {
             new CanvasFunctionReferencePolicy(Set.of(CanvasResourceKind.IMAGE), 1, Map.of()));
     return new CanvasFunctionFrozenRun(
         CANVAS_ID,
+        SPACE_ID,
         NODE_ID,
         "node",
         REQUEST_ID,

@@ -76,6 +76,7 @@ class OpenCliCanvasFunctionAdaptersTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
   private static final UUID CANVAS = new UUID(0L, 1L);
+  private static final UUID SPACE = new UUID(0L, 4L);
   private static final UUID NODE = new UUID(0L, 2L);
   private static final UUID REQUEST = new UUID(0L, 3L);
   private static final UUID TARGET = new UUID(0L, 900L);
@@ -178,6 +179,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     CanvasFunctionFrozenRun submittedRun =
         new CanvasFunctionFrozenRun(
             CANVAS,
+            SPACE,
             NODE,
             "output",
             REQUEST,
@@ -459,6 +461,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     CanvasFunctionFrozenRun submittedRun =
         new CanvasFunctionFrozenRun(
             CANVAS,
+            SPACE,
             NODE,
             "output",
             REQUEST,
@@ -1733,6 +1736,7 @@ class OpenCliCanvasFunctionAdaptersTest {
         var submitted =
             new CanvasFunctionFrozenRun(
                 checkpoint.canvasId(),
+                checkpoint.spaceId(),
                 checkpoint.nodeId(),
                 checkpoint.nodeName(),
                 checkpoint.requestId(),
@@ -1852,6 +1856,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     }
     return new CanvasFunctionFrozenRun(
         CANVAS,
+        SPACE,
         NODE,
         "output",
         REQUEST,

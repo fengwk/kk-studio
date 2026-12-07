@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -403,6 +404,24 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             configuredAgentId,
             SYSTEM_TEXT,
             List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
+
+    // Both production admission paths must freeze the same real space, never the Canvas ID.
+    assertNotEquals(canvasId, spaceId);
+    assertEquals(
+        spaceId,
+        jdbc.queryForObject(
+            "select (state_json #>> '{plan,spaceId}')::uuid from canvas_function_run where node_id = ?",
+            UUID.class,
+            nodeId));
+    assertEquals(
+        spaceId,
+        jdbc.queryForObject(
+            """
+            select ((payload #>> '{identity,authorizationSource}')::jsonb ->> 'spaceId')::uuid
+            from harness_thread_command where thread_id = ? and command_type = 'USER_MESSAGE'
+            """,
+            UUID.class,
+            taskId));
 
     chatSpaces.removeMember(spaceOwnerId, spaceId, actorUserId);
 

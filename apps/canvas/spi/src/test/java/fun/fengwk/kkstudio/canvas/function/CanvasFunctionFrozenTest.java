@@ -16,6 +16,7 @@ class CanvasFunctionFrozenTest {
 
   private static final UUID NODE_ID = new UUID(0L, 20);
   private static final UUID CANVAS_ID = new UUID(0L, 10);
+  private static final UUID SPACE_ID = new UUID(0L, 11);
   private static final UUID REQUEST_ID = new UUID(0L, 30);
   private static final UUID RESOURCE_ID = new UUID(0L, 1);
   private static final UUID BLOB_ID = new UUID(0L, 99);
@@ -238,6 +239,7 @@ class CanvasFunctionFrozenTest {
     CanvasFunctionFrozenRun run =
         new CanvasFunctionFrozenRun(
             CANVAS_ID,
+            SPACE_ID,
             NODE_ID,
             "fn",
             REQUEST_ID,
@@ -285,6 +287,7 @@ class CanvasFunctionFrozenTest {
       CanvasFunctionSubmitState submitState) {
     return new CanvasFunctionFrozenRun(
         CANVAS_ID,
+        SPACE_ID,
         NODE_ID,
         "fn",
         REQUEST_ID,

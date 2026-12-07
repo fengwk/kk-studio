@@ -46,6 +46,7 @@ class CanvasFunctionBindingExecutionTest {
 
   private static final Instant NOW = Instant.parse("2026-02-03T04:05:06.123Z");
   private static final UUID CANVAS = UUID.randomUUID();
+  private static final UUID SPACE = UUID.randomUUID();
   private static final UUID NODE = UUID.randomUUID();
   private static final UUID REQUEST = UUID.randomUUID();
   private static final UUID TARGET = UUID.randomUUID();
@@ -233,6 +234,7 @@ class CanvasFunctionBindingExecutionTest {
       CanvasFunctionBinding binding, CanvasFunctionSubmitState submitState) {
     return new CanvasFunctionFrozenRun(
         CANVAS,
+        SPACE,
         NODE,
         "output",
         REQUEST,

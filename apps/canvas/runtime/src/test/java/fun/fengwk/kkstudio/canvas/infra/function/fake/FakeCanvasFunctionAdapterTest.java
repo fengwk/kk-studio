@@ -32,6 +32,7 @@ import java.util.UUID;
 class FakeCanvasFunctionAdapterTest {
 
   private static final UUID CANVAS = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID SPACE = UUID.fromString("00000000-0000-0000-0000-000000000008");
   private static final UUID NODE = UUID.fromString("00000000-0000-0000-0000-000000000002");
   private static final UUID REQUEST = UUID.fromString("00000000-0000-0000-0000-000000000003");
   private static final UUID IMAGE_TARGET = UUID.fromString("00000000-0000-0000-0000-000000000004");
@@ -63,6 +64,7 @@ class FakeCanvasFunctionAdapterTest {
     CanvasFunctionFrozenRun run =
         new CanvasFunctionFrozenRun(
             CANVAS,
+            SPACE,
             NODE,
             "output",
             REQUEST,
@@ -88,6 +90,7 @@ class FakeCanvasFunctionAdapterTest {
     CanvasFunctionFrozenRun reportRun =
         new CanvasFunctionFrozenRun(
             CANVAS,
+            SPACE,
             NODE,
             "output",
             REQUEST,
@@ -125,6 +128,7 @@ class FakeCanvasFunctionAdapterTest {
     CanvasFunctionFrozenRun unsupportedRun =
         new CanvasFunctionFrozenRun(
             CANVAS,
+            SPACE,
             NODE,
             "output",
             REQUEST,

@@ -365,6 +365,7 @@ class OpenCliPluginPostgresIntegrationTest {
                 var submitted =
                     new CanvasFunctionFrozenRun(
                         initial.canvasId(),
+                        initial.spaceId(),
                         initial.nodeId(),
                         initial.nodeName(),
                         initial.requestId(),
@@ -1014,6 +1015,7 @@ class OpenCliPluginPostgresIntegrationTest {
             UUID.randomUUID(), 0, spec.kind(), spec.resolveName("output"));
     JsonObject args = new JsonObject(Map.of("prompt", new JsonText(prompt)));
     return new CanvasFunctionFrozenRun(
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         "output",

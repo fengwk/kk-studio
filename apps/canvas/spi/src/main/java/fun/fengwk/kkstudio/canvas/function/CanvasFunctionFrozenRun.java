@@ -71,37 +71,6 @@ public record CanvasFunctionFrozenRun(
             new LinkedHashMap<>(Objects.requireNonNull(adapterState, "adapterState")));
   }
 
-  /**
-   * Source-compatible constructor for existing callers; production starts always provide the locked
-   * space.
-   */
-  public CanvasFunctionFrozenRun(
-      UUID canvasId,
-      UUID nodeId,
-      String nodeName,
-      UUID requestId,
-      CanvasFunctionBinding binding,
-      JsonObject args,
-      List<CanvasFunctionFrozenReference> manifest,
-      List<CanvasFunctionFrozenOutput> outputs,
-      CanvasFunctionSubmitState submitState,
-      String stage,
-      Map<String, Object> adapterState) {
-    this(
-        canvasId,
-        canvasId,
-        nodeId,
-        nodeName,
-        requestId,
-        binding,
-        args,
-        manifest,
-        outputs,
-        submitState,
-        stage,
-        adapterState);
-  }
-
   /** 冻结绑定的完整函数定义便捷访问器；adapter 据此声明校验，不能改读当前目录。 */
   public CanvasFunctionDefinition definition() {
     return binding.definition();

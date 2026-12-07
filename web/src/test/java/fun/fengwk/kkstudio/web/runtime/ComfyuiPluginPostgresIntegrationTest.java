@@ -432,6 +432,7 @@ class ComfyuiPluginPostgresIntegrationTest {
         new CanvasFunctionFrozenRun(
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
             "comfyui-node",
             UUID.randomUUID(),
             new CanvasFunctionBinding(definition),
@@ -448,6 +449,7 @@ class ComfyuiPluginPostgresIntegrationTest {
         context,
         new CanvasFunctionFrozenRun(
             fresh.canvasId(),
+            fresh.spaceId(),
             fresh.nodeId(),
             fresh.nodeName(),
             fresh.requestId(),

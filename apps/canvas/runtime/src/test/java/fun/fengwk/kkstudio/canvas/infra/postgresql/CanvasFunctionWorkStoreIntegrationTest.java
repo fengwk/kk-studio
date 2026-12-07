@@ -402,6 +402,7 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
     CanvasFunctionFrozenRun frozen =
         new CanvasFunctionFrozenRun(
             canvasId,
+            UUID.randomUUID(),
             node.id(),
             "test",
             requestId,

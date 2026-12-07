@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.canvas.infra.function;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -39,6 +40,7 @@ import java.util.UUID;
 class CanvasFunctionRunStateCodecTest {
 
   private static final UUID CANVAS = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID SPACE = UUID.fromString("00000000-0000-0000-0000-000000000008");
   private static final UUID NODE = UUID.fromString("00000000-0000-0000-0000-000000000002");
   private static final UUID SOURCE_NODE = UUID.fromString("00000000-0000-0000-0000-000000000003");
   private static final UUID RESOURCE = UUID.fromString("00000000-0000-0000-0000-000000000004");
@@ -99,6 +101,7 @@ class CanvasFunctionRunStateCodecTest {
     run =
         new CanvasFunctionFrozenRun(
             CANVAS,
+            SPACE,
             NODE,
             "output",
             REQUEST,
@@ -131,6 +134,8 @@ class CanvasFunctionRunStateCodecTest {
     CanvasFunctionFrozenRun decoded = codec.decode(json);
 
     assertEquals(run, decoded);
+    assertEquals(SPACE, decoded.spaceId());
+    assertNotEquals(decoded.canvasId(), decoded.spaceId());
     assertEquals(definition, decoded.definition());
     assertEquals("SUBMITTED", codec.stage(json));
     assertEquals(json, codec.initial(run));
@@ -272,6 +277,7 @@ class CanvasFunctionRunStateCodecTest {
     CanvasFunctionFrozenRun oversizedRun =
         new CanvasFunctionFrozenRun(
             run.canvasId(),
+            run.spaceId(),
             run.nodeId(),
             run.nodeName(),
             run.requestId(),
@@ -394,6 +400,7 @@ class CanvasFunctionRunStateCodecTest {
     CanvasFunctionFrozenRun bigDecimalRun =
         new CanvasFunctionFrozenRun(
             run.canvasId(),
+            run.spaceId(),
             run.nodeId(),
             run.nodeName(),
             run.requestId(),

@@ -345,6 +345,16 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         turnResponse.getResponse().getContentAsString());
     JsonNode turn = json(turnResponse);
     UUID turnId = UUID.fromString(turn.path("turnId").asText());
+    // The revocation key must be the space through which the HTTP turn was actually accepted.
+    assertEquals(
+        space.id(),
+        jdbc.queryForObject(
+            """
+            select ((payload #>> '{identity,authorizationSource}')::jsonb ->> 'spaceId')::uuid
+            from harness_thread_command where thread_id = ? and command_type = 'USER_MESSAGE'
+            """,
+            UUID.class,
+            threadId));
     return new Scenario(space.id(), member.id(), memberCookie, threadId, turnId);
   }
 
