@@ -159,6 +159,8 @@ JSON Controller 直接返回资源本身：读取、更新与动作 200，创建
 [`ClusterInternalErrors`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterInternalErrors.java)
 解析机器类别、原因和详情。
 
+会话创建、Fork、Builtin 和 Local 回合准备可从任意节点进入。`POST /internal/platform/environments/{environmentId}/host-preparation/{daemonInstanceId}/{cwd|agent-context|local-runtime}` 只允许通过内部认证的调用；接收方确认本机仍是 READY owner 且请求匹配当前 Daemon 实例，绝不继续转发。`HOST_PREPARATION_UNAVAILABLE` 和 `HOST_PREPARATION_STALE` 是可重试的 409；`LOCAL_RUNTIME_UNSUPPORTED` 表示目标宿主明确不支持或未安装所选运行时，不准入回合。定时运行记录 `NOT_SUBMITTED` 和原因，不自动重做同一次运行。
+
 [`StrictJacksonConfiguration`](../../web/src/main/java/fun/fengwk/kkstudio/web/StrictJacksonConfiguration.java)
 定制 Boot4 装配的唯一 Jackson 3 `JsonMapper`（它与其父类型 `ObjectMapper` 是同一 bean）：
 启用重复键检测、Long 字符串序列化和 DTO 声明顺序，默认省略 null。

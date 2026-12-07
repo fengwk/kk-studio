@@ -2,6 +2,9 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -39,14 +42,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -58,8 +53,11 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
+import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
@@ -70,6 +68,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -111,6 +110,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   @Autowired private ChatSpaceShares chatSpaceShares;
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private SystemSettingsService settings;
+  @Autowired private EnvironmentHostQueries hostQueries;
 
   private MockMvc mvc;
   private Cookie actorCookie;
@@ -123,6 +123,15 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   @BeforeEach
   void setUp() {
     CompactionTestSettings.setKeepRecent(settings);
+    when(hostQueries.ready(any()))
+        .thenAnswer(
+            invocation ->
+                Optional.of(
+                    new HostStamp(
+                        invocation.getArgument(0),
+                        UUID.fromString("00000000-0000-4000-8000-000000000001"))));
+    when(hostQueries.directory(any(), any(), any())).thenReturn(true);
+    when(hostQueries.agentContext(any(), any(), any(), any())).thenReturn(HostAgentContext.EMPTY);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     actorId = WebAccountTestFixture.adminUserId(jdbc);
     actorCookie =
@@ -466,52 +475,12 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
 
   private record CreatedThread(UUID spaceId, UUID sessionId, UUID threadId) {}
 
-  private static final class CompletedCapability implements EnvironmentCapabilityExecutionHandle {
-    @Override
-    public void cancel() {}
-
-    @Override
-    public boolean isCancelled() {
-      return false;
-    }
-
-    @Override
-    public void terminate(EnvironmentCapabilityTerminationCause cause) {}
-
-    @Override
-    public Duration terminalDeliveryGrace() {
-      return Duration.ZERO;
-    }
-  }
-
   @Configuration(proxyBeanMethods = false)
   static class CapabilityConfiguration {
     @Bean
     @Primary
-    EnvironmentCapabilityTransport controlledEnvironmentCapabilities() {
-      return new EnvironmentCapabilityTransport() {
-        @Override
-        public EnvironmentCapabilityExecutionHandle invoke(
-            EnvironmentId environmentId,
-            EnvironmentCapabilityExecutionRequest request,
-            EnvironmentCapabilityExecutionListener listener) {
-          String details =
-              EnvironmentCapabilityIds.FS_READ.equals(request.descriptor().id())
-                  ? "{\"kind\":\"directory\",\"entries\":[]}"
-                  : "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}";
-          listener.onComplete(
-              new EnvironmentCapabilityResult(request.call().id(), List.of(), false, details));
-          return new CompletedCapability();
-        }
-
-        @Override
-        public EnvironmentCapabilityExecutionHandle attach(
-            EnvironmentId environmentId,
-            UUID invocationId,
-            EnvironmentCapabilityExecutionListener listener) {
-          throw new UnsupportedOperationException("test does not recover capability executions");
-        }
-      };
+    EnvironmentHostQueries controlledHostQueries() {
+      return mock(EnvironmentHostQueries.class);
     }
   }
 

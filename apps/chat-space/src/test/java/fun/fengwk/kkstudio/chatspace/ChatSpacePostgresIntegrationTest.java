@@ -7,13 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.flywaydb.core.Flyway;
@@ -80,13 +80,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -99,6 +92,9 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
@@ -128,6 +124,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -154,7 +151,7 @@ class ChatSpacePostgresIntegrationTest {
   private ChatSpaceRevocations revocations;
   private ChatSpaceSessionCreation sessionCreation;
   private HarnessCommandAcceptanceOrchestrator acceptance;
-  private EnvironmentCapabilityTransport cwdTransport;
+  private EnvironmentHostQueries cwdQueries;
 
   @BeforeAll
   static void migrate() {
@@ -200,8 +197,8 @@ class ChatSpacePostgresIntegrationTest {
     context.registerBean(JdbcTransactionManager.class, () -> transactionManager);
     context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
     context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
-    context.registerBean(
-        EnvironmentCapabilityTransport.class, () -> mock(EnvironmentCapabilityTransport.class));
+    cwdQueries = mock(EnvironmentHostQueries.class);
+    context.registerBean(EnvironmentHostQueries.class, () -> cwdQueries);
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     context.registerBean(SessionInitialSettings.class, () -> mock(SessionInitialSettings.class));
     context.registerBean(TurnPreparation.class, () -> mock(TurnPreparation.class));
@@ -237,7 +234,6 @@ class ChatSpacePostgresIntegrationTest {
     access = context.getBean(ChatSpaceAccess.class);
     revocations = context.getBean(ChatSpaceRevocations.class);
     sessionCreation = context.getBean(ChatSpaceSessionCreation.class);
-    cwdTransport = context.getBean(EnvironmentCapabilityTransport.class);
   }
 
   @AfterEach
@@ -359,30 +355,16 @@ class ChatSpacePostgresIntegrationTest {
     var request =
         new ChatSpaceSessionCreateDTO(
             "Session", group.group().id(), environment, "/work", agent, null);
-    mockCwdResponse(false, "{\"kind\":\"directory\"}");
+    mockCwdResponse(true, true);
     var created = sessionCreation.create(actor, space, key, request);
     assertEquals(treeVersion + 1, Long.parseLong(created.treeVersion()));
     assertTrue(harness().sessionExists(created.sessionId()));
     assertNull(created.initialCommandId());
-    verify(cwdTransport)
-        .invoke(
-            any(EnvironmentId.class),
-            any(EnvironmentCapabilityExecutionRequest.class),
-            any(EnvironmentCapabilityExecutionListener.class));
+    verify(cwdQueries).directory(any(), any(), eq(DirectoryUse.SESSION_CREATE));
 
-    reset(cwdTransport);
-    doThrow(new EnvironmentCapabilityUnavailableException("private transport failure"))
-        .when(cwdTransport)
-        .invoke(
-            any(EnvironmentId.class),
-            any(EnvironmentCapabilityExecutionRequest.class),
-            any(EnvironmentCapabilityExecutionListener.class));
+    reset(cwdQueries);
     assertEquals(created, sessionCreation.create(actor, space, key, request));
-    verify(cwdTransport, never())
-        .invoke(
-            any(EnvironmentId.class),
-            any(EnvironmentCapabilityExecutionRequest.class),
-            any(EnvironmentCapabilityExecutionListener.class));
+    verifyNoInteractions(cwdQueries);
     assertEquals(
         "IDEMPOTENCY_KEY_REUSED",
         assertDomainFailure(
@@ -412,8 +394,8 @@ class ChatSpacePostgresIntegrationTest {
             .query(UUID.class)
             .single());
 
-    reset(cwdTransport);
-    mockCwdResponse(false, "{\"kind\":\"directory\"}");
+    reset(cwdQueries);
+    mockCwdResponse(true, true);
     assertDomainFailure(
         DomainErrorCode.NOT_FOUND,
         "chat-space-group",
@@ -441,19 +423,16 @@ class ChatSpacePostgresIntegrationTest {
     verify(acceptance).createSession(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
-  /** cwd probe results preserve their validation, offline, and generic-failure reasons. */
+  /**
+   * Host authorization, directory rejection, and sanitized probe failure remain domain behavior.
+   */
   @Test
-  void sessionCreationTranslatesCwdProbeOutcomes() {
-    mockCwdResponse(false, "{\"kind\":\"directory\"}");
+  void sessionCreationPreservesCwdProbeOutcomes() {
+    mockCwdResponse(true, true);
     sessionCreation.requireCwd(UUID.randomUUID(), "/work");
 
-    reset(cwdTransport);
-    doThrow(new EnvironmentCapabilityUnavailableException("private transport failure"))
-        .when(cwdTransport)
-        .invoke(
-            any(EnvironmentId.class),
-            any(EnvironmentCapabilityExecutionRequest.class),
-            any(EnvironmentCapabilityExecutionListener.class));
+    reset(cwdQueries);
+    mockCwdResponse(false, false);
     assertEquals(
         "ENVIRONMENT_OFFLINE",
         assertDomainFailure(
@@ -462,15 +441,18 @@ class ChatSpacePostgresIntegrationTest {
                 () -> sessionCreation.requireCwd(UUID.randomUUID(), "/work"))
             .reason());
 
-    reset(cwdTransport);
-    mockCwdResponse(true, "{\"code\":\"NOT_FOUND\"}");
+    reset(cwdQueries);
+    mockCwdResponse(true, false);
     assertDomainFailure(
         DomainErrorCode.VALIDATION,
         "cwd",
         () -> sessionCreation.requireCwd(UUID.randomUUID(), "/missing"));
 
-    reset(cwdTransport);
-    mockCwdResponse(true, "{\"code\":\"PERMISSION_DENIED\"}");
+    reset(cwdQueries);
+    mockCwdResponse(true, true);
+    doThrow(DomainException.unavailable("HOST_CWD_PROBE_FAILED", "private host diagnostic"))
+        .when(cwdQueries)
+        .directory(any(), any(), eq(DirectoryUse.SESSION_CREATE));
     assertEquals(
         "CWD_PROBE_FAILED",
         assertDomainFailure(
@@ -478,29 +460,6 @@ class ChatSpacePostgresIntegrationTest {
                 null,
                 () -> sessionCreation.requireCwd(UUID.randomUUID(), "/work"))
             .reason());
-  }
-
-  /** An interrupted cwd probe reports failure and restores the caller's interrupt status. */
-  @Test
-  void sessionCreationRestoresInterruptWhenCwdProbeIsInterrupted() {
-    EnvironmentCapabilityExecutionHandle handle = mock(EnvironmentCapabilityExecutionHandle.class);
-    doAnswer(invocation -> handle)
-        .when(cwdTransport)
-        .invoke(
-            any(EnvironmentId.class),
-            any(EnvironmentCapabilityExecutionRequest.class),
-            any(EnvironmentCapabilityExecutionListener.class));
-    Thread.currentThread().interrupt();
-    try {
-      DomainException interrupted =
-          assertThrows(
-              DomainException.class, () -> sessionCreation.requireCwd(UUID.randomUUID(), "/work"));
-      assertEquals("CWD_PROBE_FAILED", interrupted.reason());
-      assertTrue(Thread.currentThread().isInterrupted());
-      verify(handle).terminate(EnvironmentCapabilityTerminationCause.CANCELLED);
-    } finally {
-      Thread.interrupted();
-    }
   }
 
   private void assertSessionRequired(ChatSpaceSessionCreateDTO request) {
@@ -525,21 +484,19 @@ class ChatSpacePostgresIntegrationTest {
                 request));
   }
 
-  private void mockCwdResponse(boolean error, String details) {
-    EnvironmentCapabilityExecutionHandle handle = mock(EnvironmentCapabilityExecutionHandle.class);
-    doAnswer(
+  private void mockCwdResponse(boolean online, boolean directory) {
+    when(cwdQueries.ready(any(EnvironmentId.class)))
+        .thenAnswer(
             invocation -> {
-              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(1);
-              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(2);
-              listener.onComplete(
-                  new EnvironmentCapabilityResult(request.call().id(), List.of(), error, details));
-              return handle;
-            })
-        .when(cwdTransport)
-        .invoke(
-            any(EnvironmentId.class),
-            any(EnvironmentCapabilityExecutionRequest.class),
-            any(EnvironmentCapabilityExecutionListener.class));
+              EnvironmentId environmentId = invocation.getArgument(0);
+              if (!online) {
+                return Optional.empty();
+              }
+              return Optional.of(
+                  new HostStamp(
+                      environmentId, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff")));
+            });
+    when(cwdQueries.directory(any(), any(), eq(DirectoryUse.SESSION_CREATE))).thenReturn(directory);
   }
 
   /** Competing workbench entries must both observe the same committed space and owner. */

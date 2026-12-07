@@ -103,10 +103,10 @@ public class ChatSpaceForks {
                     + "\n"
                     + name)
                 .getBytes(StandardCharsets.UTF_8));
-    boolean probe = receipt(target, session).isEmpty();
-    if (probe) {
-      directories.requireDirectory(request.environmentId(), request.cwd());
-    }
+    var cwdStamp =
+        receipt(target, session).isEmpty()
+            ? directories.requireDirectory(request.environmentId(), request.cwd())
+            : null;
     return Objects.requireNonNull(
         write.execute(
             status -> {
@@ -122,9 +122,10 @@ public class ChatSpaceForks {
                 return new Created(
                     session, thread, Long.toString(replay.get().createdTreeVersion()));
               }
-              if (!probe) {
+              if (cwdStamp == null) {
                 throw DomainException.notFound("session");
               }
+              directories.requireCurrent(cwdStamp);
               long version = spaces.advanceTree(target);
               acceptance.createForkedSession(
                   session,

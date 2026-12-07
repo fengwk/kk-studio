@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -42,9 +44,8 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -161,6 +162,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
+    stubDirectoryProbe(environment, daemonId);
 
     String username = "local-archive-member";
     String password = "test-password";
@@ -268,6 +270,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
+    stubDirectoryProbe(environment, daemonId);
     when(tempPublisher.publish(any(), anyString(), any(byte[].class)))
         .thenReturn(
             new Publication(UUID.randomUUID(), "history.txt", "/tmp/kkstudio-test-history.txt"));
@@ -327,6 +330,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
+    stubDirectoryProbe(environment, daemonId);
     when(tempPublisher.publish(any(), anyString(), any(byte[].class)))
         .thenReturn(
             new Publication(UUID.randomUUID(), "history.txt", "/tmp/kkstudio-test-history.txt"));
@@ -429,6 +433,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
     insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
+    stubDirectoryProbe(environment, daemonId);
     when(tempPublisher.publish(any(), anyString(), any(byte[].class)))
         .thenReturn(
             new Publication(UUID.randomUUID(), "history.txt", "/tmp/kkstudio-test-history.txt"));
@@ -672,64 +677,33 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
         actor);
   }
 
+  // The host owner answers every directory probe (session creation, Fork, turn) for /work.
+  private void stubDirectoryProbe(UUID environment, UUID daemonId) {
+    when(daemon.invokeOnReadyInstance(
+            eq(EnvironmentId.of(environment)), eq(daemonId), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
+              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(3);
+              assertEquals(EnvironmentCapabilityIds.FS_READ, request.descriptor().id());
+              listener.onComplete(
+                  new EnvironmentCapabilityResult(
+                      request.call().id(),
+                      List.of(
+                          new TextResultContent(
+                              "path: /work\nkind: directory\n\n[Showing 0 entries of 0.]")),
+                      false,
+                      "{\"kind\":\"directory\"}"));
+              return mock(EnvironmentCapabilityExecutionHandle.class);
+            });
+  }
+
   @TestConfiguration
   static class FakeEnvironmentConfiguration {
     @Bean
     @Primary
     FakeEnvironmentLocalTurnClients localTurnClients() {
       return new FakeEnvironmentLocalTurnClients();
-    }
-
-    @Bean
-    @Primary
-    EnvironmentCapabilityTransport fixtureCwdTransport() {
-      return new EnvironmentCapabilityTransport() {
-        @Override
-        public EnvironmentCapabilityExecutionHandle invoke(
-            EnvironmentId environmentId,
-            EnvironmentCapabilityExecutionRequest request,
-            EnvironmentCapabilityExecutionListener listener) {
-          listener.onComplete(
-              new EnvironmentCapabilityResult(
-                  request.call().id(),
-                  List.of(
-                      new TextResultContent(
-                          "path: /work\nkind: directory\n\n[Showing 0 entries of 0.]")),
-                  false,
-                  "{\"kind\":\"directory\"}"));
-          return new EnvironmentCapabilityExecutionHandle() {
-            private boolean cancelled;
-
-            @Override
-            public void cancel() {
-              cancelled = true;
-            }
-
-            @Override
-            public boolean isCancelled() {
-              return cancelled;
-            }
-
-            @Override
-            public void terminate(EnvironmentCapabilityTerminationCause cause) {
-              cancelled = true;
-            }
-
-            @Override
-            public Duration terminalDeliveryGrace() {
-              return Duration.ZERO;
-            }
-          };
-        }
-
-        @Override
-        public EnvironmentCapabilityExecutionHandle attach(
-            EnvironmentId environmentId,
-            UUID invocationId,
-            EnvironmentCapabilityExecutionListener listener) {
-          throw new AssertionError("CWD fixture does not recover invocations");
-        }
-      };
     }
   }
 

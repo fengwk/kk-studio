@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -40,11 +39,9 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.SessionCwdProbe;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
-import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
@@ -55,8 +52,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -87,7 +84,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ChatSpaceShares chatSpaceShares;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
-  @MockitoBean private EnvironmentDaemonServer capabilityTransport;
+  @MockitoBean private EnvironmentHostQueries hostQueries;
 
   private MockMvc mvc;
   private Cookie administrator;
@@ -116,20 +113,11 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         ENVIRONMENT_ID,
         administratorId);
     when(sessionCwdProbe.probe(EnvironmentId.of(ENVIRONMENT_ID), CWD))
-        .thenReturn(SessionCwdProbe.Outcome.VALID);
-    when(capabilityTransport.invoke(any(), any(), any()))
+        .thenReturn(new HostStamp(EnvironmentId.of(ENVIRONMENT_ID), UUID.randomUUID()));
+    when(hostQueries.ready(any()))
         .thenAnswer(
-            invocation -> {
-              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(1);
-              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(2);
-              listener.onComplete(
-                  new EnvironmentCapabilityResult(
-                      request.call().id(),
-                      List.of(),
-                      false,
-                      "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}"));
-              return mock(EnvironmentCapabilityExecutionHandle.class);
-            });
+            invocation -> Optional.of(new HostStamp(invocation.getArgument(0), UUID.randomUUID())));
+    when(hostQueries.agentContext(any(), any(), any(), any())).thenReturn(HostAgentContext.EMPTY);
   }
 
   @Test

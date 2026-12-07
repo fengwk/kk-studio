@@ -13,8 +13,10 @@ import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeCapability;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe.Available;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
@@ -45,6 +47,7 @@ public class TurnPreparation {
   private final ChatSpaceRelations spaces;
   private final EnvironmentRepository environments;
   private final EnvironmentRegistry connections;
+  private final EnvironmentHostQueries hostQueries;
   private final BuiltinHostPreparation builtin;
   private final LocalTurnPreparation local;
   private final PluginCatalogRuntime plugins;
@@ -56,6 +59,7 @@ public class TurnPreparation {
       ChatSpaceRelations spaces,
       EnvironmentRepository environments,
       EnvironmentRegistry connections,
+      EnvironmentHostQueries hostQueries,
       BuiltinHostPreparation builtin,
       LocalTurnPreparation local,
       PluginCatalogRuntime plugins,
@@ -65,6 +69,7 @@ public class TurnPreparation {
     this.spaces = spaces;
     this.environments = environments;
     this.connections = connections;
+    this.hostQueries = hostQueries;
     this.builtin = builtin;
     this.local = local;
     this.plugins = plugins;
@@ -96,7 +101,8 @@ public class TurnPreparation {
       Selection selection,
       @Nullable CollaborationContext collaboration,
       @Nullable HostAgentContext host,
-      @Nullable LocalRuntimeCapability runtime) {}
+      @Nullable Available runtime,
+      @Nullable HostStamp hostStamp) {}
 
   private record EnvironmentFacts(
       long version,
@@ -154,25 +160,32 @@ public class TurnPreparation {
 
   /** Performs no writes and does not hold the caller's authorization or Harness locks. */
   public Prepared prepare(Selection selected) {
+    return prepare(selected, null);
+  }
+
+  /** Opening turns reuse the instance that verified their new Session's cwd. */
+  public Prepared prepare(Selection selected, @Nullable HostStamp cwdStamp) {
     requireTransaction(false);
     var agent = selected.agent();
     var placement = selected.placement();
     return switch (agent.driverId()) {
       case BuiltinExecution.DRIVER -> {
         if (placement == null || selected.purpose() == Purpose.COMPACTION) {
-          yield new Prepared(selected, null, null, null);
+          yield new Prepared(selected, null, null, null, cwdStamp);
         }
         var config = HarnessJson.STRICT.readTree(agent.effectiveParameters()).required("agent");
         boolean shell =
             config.path("tools").valueStream().anyMatch(tool -> "shell".equals(tool.asText()));
         var context = collaboration(selected, shell);
+        var stamp = hostStamp(placement, cwdStamp, "AGENT_CONTEXT_UNAVAILABLE");
         var host =
             builtin.read(
+                stamp,
                 agent,
-                placement,
+                placement.cwd(),
                 config.required("skills"),
                 selected.environment().builtinAgentsMdPath());
-        yield new Prepared(selected, context, host, null);
+        yield new Prepared(selected, context, host, null, stamp);
       }
       case LOCAL_DRIVER -> {
         String runtime =
@@ -180,11 +193,37 @@ public class TurnPreparation {
                 .readTree(agent.settings().execution().settingsJson())
                 .required("runtime")
                 .asString();
-        var evidence = local.probe(Objects.requireNonNull(placement).environmentId(), runtime);
-        yield new Prepared(selected, collaboration(selected, true), null, evidence);
+        var stamp =
+            hostStamp(
+                Objects.requireNonNull(placement),
+                cwdStamp,
+                EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE);
+        var evidence = local.probe(stamp, runtime);
+        if (selected.purpose() == Purpose.COMPACTION && !evidence.compact()) {
+          throw DomainException.conflict(
+              "MANUAL_COMPACTION_UNAVAILABLE", "The selected runtime does not support compaction");
+        }
+        yield new Prepared(selected, collaboration(selected, true), null, evidence, stamp);
       }
       default -> throw DomainException.validation("agent", "Unsupported Agent driver");
     };
+  }
+
+  private HostStamp hostStamp(
+      Placement placement, @Nullable HostStamp cwdStamp, String offlineReason) {
+    var environment = EnvironmentId.of(placement.environmentId());
+    if (cwdStamp != null) {
+      if (!environment.equals(cwdStamp.environmentId())) {
+        throw EnvironmentHostQueries.stale("Prepared Environment changed");
+      }
+      return cwdStamp;
+    }
+    return hostQueries
+        .ready(environment)
+        .orElseThrow(
+            () ->
+                DomainException.unavailable(
+                    offlineReason, "The selected Environment is not READY"));
   }
 
   /** Compare the requalified selection and attach the prepared inputs for atomic admission. */
@@ -197,6 +236,9 @@ public class TurnPreparation {
         || !initial.actorId().equals(current.actorId())) {
       throw DomainException.conflict(
           "TURN_AUTHORIZATION_CHANGED", "Turn authorization or placement changed");
+    }
+    if (prepared.hostStamp() != null) {
+      hostQueries.requireCurrent(prepared.hostStamp());
     }
     if (!initial.equals(current)) {
       throw DomainException.conflict(
@@ -217,18 +259,14 @@ public class TurnPreparation {
       values.putAll(prepared.collaboration().cliValues());
       parameters.put(
           "localSystemReminder", PromptRenderer.render(REMINDER, values).stripTrailing());
-      var evidence = prepared.runtime();
-      parameters.remove("localRuntimeVersion");
-      parameters.remove("localRuntimeCapabilities");
-      if (evidence != null) {
-        parameters.put("localRuntimeVersion", evidence.getVersion());
-        parameters
-            .putObject("localRuntimeCapabilities")
-            .put("answer", evidence.getAnswer())
-            .put("compact", evidence.getCompact())
-            .put("nativeAgent", evidence.getNativeAgent())
-            .put("steer", evidence.getSteer());
-      }
+      var evidence = Objects.requireNonNull(prepared.runtime());
+      parameters.put("localRuntimeVersion", evidence.version());
+      parameters
+          .putObject("localRuntimeCapabilities")
+          .put("answer", evidence.answer())
+          .put("compact", evidence.compact())
+          .put("nativeAgent", evidence.nativeAgent())
+          .put("steer", evidence.steer());
     }
     return new AgentSnapshot(
         agent.agentId(),

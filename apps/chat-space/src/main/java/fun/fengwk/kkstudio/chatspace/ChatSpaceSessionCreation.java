@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
@@ -121,7 +122,7 @@ public class ChatSpaceSessionCreation {
         || !access.canUseAgent(actor, agentId, space)) {
       throw DomainException.notFound("session-assets", "Session assets are not available");
     }
-    requireCwd(environment, cwd);
+    var cwdStamp = requireCwd(environment, cwd);
     var initial =
         Objects.requireNonNull(
             writes.execute(
@@ -145,7 +146,9 @@ public class ChatSpaceSessionCreation {
     var prepared =
         message == null
             ? null
-            : turnPreparation.getObject().prepare(Objects.requireNonNull(initial.selection()));
+            : turnPreparation
+                .getObject()
+                .prepare(Objects.requireNonNull(initial.selection()), cwdStamp);
     return Objects.requireNonNull(
         writes.execute(
             status -> {
@@ -175,6 +178,9 @@ public class ChatSpaceSessionCreation {
               } else if (!initial.grant().equals(grant) || !initial.agent().equals(currentAgent)) {
                 throw DomainException.conflict(
                     "TURN_SELECTION_CHANGED", "Agent or authorization changed");
+              }
+              if (message == null) {
+                probe.requireCurrent(cwdStamp);
               }
               var opening =
                   message == null
@@ -286,23 +292,8 @@ public class ChatSpaceSessionCreation {
             }));
   }
 
-  void requireCwd(UUID environment, String cwd) {
-    SessionCwdProbe.Outcome outcome;
-    try {
-      outcome = probe.probe(new EnvironmentId(environment), cwd);
-    } catch (InterruptedException interrupted) {
-      Thread.currentThread().interrupt();
-      throw DomainException.conflict("CWD_PROBE_FAILED", "Working directory check was interrupted");
-    }
-    switch (outcome) {
-      case VALID -> {}
-      case OFFLINE -> throw DomainException.conflict(
-          "ENVIRONMENT_OFFLINE", "Environment is offline");
-      case INVALID_CWD -> throw DomainException.validation(
-          "cwd", "Expected an existing absolute directory");
-      case FAILED -> throw DomainException.conflict(
-          "CWD_PROBE_FAILED", "Could not check the working directory");
-    }
+  HostStamp requireCwd(UUID environment, String cwd) {
+    return probe.probe(new EnvironmentId(environment), cwd);
   }
 
   /** Caller holds the exclusive space guard and all asset qualifications. */

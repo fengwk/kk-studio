@@ -173,7 +173,7 @@ class HarnessTurnControllerTest {
             null,
             null,
             null);
-    var prepared = new TurnPreparation.Prepared(selection, null, null, null);
+    var prepared = new TurnPreparation.Prepared(selection, null, null, null, null);
     when(runtime.findThreadSessionId(THREAD)).thenReturn(Optional.of(id(25)));
     when(turnPreparation.select(any(), any(), any(), any(), any(), any())).thenReturn(selection);
     when(turnPreparation.prepare(selection)).thenReturn(prepared);

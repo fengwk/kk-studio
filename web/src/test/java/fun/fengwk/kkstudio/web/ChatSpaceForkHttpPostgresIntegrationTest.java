@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,8 +37,10 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 
@@ -88,6 +91,8 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertTrue(access.canUseEnv(actorId, targetEnvironment, targetSpace));
 
     UUID key = UUID.randomUUID();
+    var cwdStamp = new HostStamp(EnvironmentId.of(targetEnvironment), UUID.randomUUID());
+    when(directoryProbe.requireDirectory(targetEnvironment, CWD)).thenReturn(cwdStamp);
     String body =
         "{\"sourceSessionId\":\"%s\",\"sourceThreadId\":\"%s\",\"turnEndEntryId\":\"%s\","
                 .formatted(sourceSession, sourceThread, turnEnd)
@@ -167,8 +172,9 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
             sourceSession,
             tempReceipt));
 
-    // The first request checks the Daemon path; replay returns its receipt without probing again.
+    // The first request checks the host route; replay returns its receipt without probing again.
     verify(directoryProbe).requireDirectory(targetEnvironment, CWD);
+    verify(directoryProbe).requireCurrent(cwdStamp);
 
     // Without the source reference, no placement, tree update or retain survives the failed Fork.
     jdbc.update(
