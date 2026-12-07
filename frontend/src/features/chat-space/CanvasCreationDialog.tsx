@@ -7,9 +7,9 @@ import '@/shared/ui/overlays/NameDialog.css'
 import { freezeTreeCreation, isCreateRejected, type TreeCreation } from './chat-space-action-retry'
 
 export function CanvasCreationDialog({ folderId, treeVersion, onCreate, onCancel }: {
-  folderId: string
+  folderId: string | null
   treeVersion: string
-  onCreate: (request: TreeCreation<string>) => Promise<void>
+  onCreate: (request: TreeCreation<string | null>) => Promise<void>
   onCancel: () => void
 }) {
   const { t } = useI18n()
@@ -17,7 +17,7 @@ export function CanvasCreationDialog({ folderId, treeVersion, onCreate, onCancel
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  const [frozen, setFrozen] = useState<TreeCreation<string>>()
+  const [frozen, setFrozen] = useState<TreeCreation<string | null>>()
 
   async function submit() {
     if (pending) return

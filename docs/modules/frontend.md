@@ -16,9 +16,9 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 [`AppRouter`](../../frontend/src/app/router.tsx) 将 `/` 和 `/spaces/:spaceId` 交给 `ChatSpaceRoute`，将 `/settings/:section` 交给 `SettingsRoute`；未匹配的路径显示不可用状态。登录不改变地址；空间列表由 ChatSpace API 提供，首次读取时确保当前账号的个人默认空间存在。浏览器在用户明确选择新建时发送创建请求。
 
-[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、个人 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。当前空间归档或访问资格失效时，工作台切出原空间并提示。
+[`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、个人 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。归档前列出仍启用的定时任务；归档不暂停这些任务。当前空间归档或访问资格失效时，工作台切出原空间并提示。
 
-目录与环境视图读取 [ChatSpace API](chat-space.md)。空目录提供新建会话入口；目录对分组和内容分别排序，结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页区分自有、共享与在线状态，无可用环境时可打开环境设置。分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
+目录与环境视图读取 [ChatSpace API](chat-space.md)。目录同级先列分组，再列会话和 Canvas，两段独立排序。展开会话可打开其任一公开分支；根目录与分组内均可新建 Canvas。结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页区分自有、共享与在线状态，无可用环境时可打开环境设置。分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
 
 空间成员可在环境页的「共享 Agent」区域选择「共享我的 Agent」，从自己未归档且尚未共享到该空间的 Agent 中选择；没有候选项时可打开 Agent 设置。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
 
@@ -201,7 +201,8 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 已计划但尚未执行的 Composer 聚焦也在 pane 失去工作台焦点时取消。
 本地快照按 `(userId, spaceId)` 保存布局、各窗格的 `PaneTarget` 绑定、目录展开与侧栏宽度；
 无效的布局快照回到默认布局。有效布局中的缺失或无效绑定呈现为空窗格；同一画布槽位重复绑定时，
-仅保留布局顺序中的第一个绑定。服务端已保存的对话与画布仍可从当前空间打开。
+仅保留布局顺序中的第一个绑定。刷新页面或在同一浏览器中复制标签页会恢复已绑定的 Thread 窗格。
+`?thread=<threadId>` 打开当前空间目录中的公开分支；标题取分支标题，未命名时用会话标题。已失去访问权或删除的 Thread 显示不可用状态。
 
 `PaneTarget` 有四种状态：`empty`（窗格没有打开资源）、`thread`（既有 Thread，携带 `threadId`）、
 `canvas`（画布视图，携带 `canvasId` 与 `viewSlot`）与 `vscode`（受管环境 IDE 视图，携带 `environmentId` 与 `viewId`）。
@@ -403,7 +404,7 @@ Builtin Agent 的工具和子代理在对应区块展开多选；搜索和「已
 选中后只更新表单，保存时才提交。会话内切换 Agent 先校验模型和预设，失败保留已编辑内容。
 已配置价格以基础费率、固定三类互斥规则和 ISO 日期调价计划组成；同组规则互斥、组间倍率相乘。
 价格编辑器一次编辑一套方案，默认显示当前生效方案。规则收起时显示条件和覆盖摘要；服务端按整份草稿试算费率，不保存草稿。
-新建 Model 的 models.dev 候选目录按当前搜索词分页读取：刷新后重取筛选后的第一页，
+新建 Model 的 models.dev 候选目录按当前搜索词分页读取。只有管理员可刷新目录；刷新后重取筛选后的第一页，
 不把不带 query 的刷新首页混入列表，翻页游标只与产生它的搜索词配对，迟到响应按请求代际丢弃。
 Catalog 三个目录页共享 `CatalogRuntime` 上下文：页面控制器负责搜索、过滤与查询聚合；
 资源控制器持有编辑器草稿、打开计划、校验、保存与删除确认；查询和写入分别由数据 Hook 承担。
