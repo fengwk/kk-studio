@@ -19,6 +19,7 @@ public final class RelayTickets {
   private static final SecureRandom RANDOM = new SecureRandom();
   private final Clock clock;
   private final Map<String, Grant> pending = new HashMap<>();
+  private final Map<String, Grant> relocated = new HashMap<>();
 
   public RelayTickets(Clock clock) {
     this.clock = Objects.requireNonNull(clock);
@@ -140,7 +141,8 @@ public final class RelayTickets {
       long expiresAt,
       FileIntent file,
       ExecScope execScope,
-      CopyScope copyScope) {}
+      CopyScope copyScope,
+      boolean replaceable) {}
 
   /**
    * Called only after resolving the authenticated user or execution and checking use eligibility.
@@ -156,7 +158,18 @@ public final class RelayTickets {
     if (operation != Operation.FILE) {
       throw new IllegalArgumentException("EXEC relay grants require an explicit execution scope");
     }
-    return issueScoped(source, userId, spaceId, sourceKey, target, operation, file, null, null);
+    return issueScoped(
+        source,
+        userId,
+        spaceId,
+        sourceKey,
+        target,
+        operation,
+        file,
+        null,
+        null,
+        expiresAt(),
+        false);
   }
 
   /** Issues an EXEC ticket only with Studio-authorized execution metadata. */
@@ -169,7 +182,17 @@ public final class RelayTickets {
       ExecScope execScope) {
     Objects.requireNonNull(execScope, "execScope");
     return issueScoped(
-        source, userId, spaceId, sourceKey, target, Operation.EXEC, null, execScope, null);
+        source,
+        userId,
+        spaceId,
+        sourceKey,
+        target,
+        Operation.EXEC,
+        null,
+        execScope,
+        null,
+        expiresAt(),
+        true);
   }
 
   /** Issues a daemon FILE ticket carrying an authorized copy scope, never a browser file intent. */
@@ -182,7 +205,17 @@ public final class RelayTickets {
       CopyScope copyScope) {
     Objects.requireNonNull(copyScope, "copyScope");
     return issueScoped(
-        source, userId, spaceId, sourceKey, target, Operation.FILE, null, null, copyScope);
+        source,
+        userId,
+        spaceId,
+        sourceKey,
+        target,
+        Operation.FILE,
+        null,
+        null,
+        copyScope,
+        expiresAt(),
+        true);
   }
 
   private Issued issueScoped(
@@ -194,7 +227,9 @@ public final class RelayTickets {
       Operation operation,
       FileIntent file,
       ExecScope execScope,
-      CopyScope copyScope) {
+      CopyScope copyScope,
+      long expiresAt,
+      boolean replaceable) {
     requireKey(sourceKey);
     Objects.requireNonNull(target);
     Objects.requireNonNull(userId);
@@ -248,10 +283,11 @@ public final class RelayTickets {
             sourceKey,
             target,
             operation,
-            now + TTL.toMillis(),
+            expiresAt,
             file,
             execScope,
-            copyScope));
+            copyScope,
+            replaceable));
     return new Issued(ENCODER.encodeToString(secret), reference, target);
   }
 
@@ -266,6 +302,56 @@ public final class RelayTickets {
     }
     pending.remove(reference);
     return grant;
+  }
+
+  private long expiresAt() {
+    return clock.millis() + TTL.toMillis();
+  }
+
+  /** Called only for a reserved carrier that was rejected before any downstream acceptance. */
+  public synchronized void markRelocated(Grant grant) {
+    long now = clock.millis();
+    if (!grant.replaceable() || grant.expiresAt() <= now) {
+      return;
+    }
+    relocated.values().removeIf(previous -> previous.expiresAt() <= now);
+    if (relocated.size() < MAX_PENDING) {
+      relocated.put(grant.ticketRef(), grant);
+    }
+  }
+
+  public synchronized Grant takeRelocated(
+      String reference, DaemonSource source, Operation operation) {
+    Grant previous = relocated.get(reference);
+    if (previous == null
+        || previous.expiresAt() <= clock.millis()
+        || previous.operation() != operation
+        || !previous.source().equals(source)) {
+      return null;
+    }
+    relocated.remove(reference);
+    return previous;
+  }
+
+  /** Reissue exactly the original scope and expiry, with a new target pin and secret. */
+  public synchronized Issued replace(Grant previous, Daemon target) {
+    if (previous.expiresAt() <= clock.millis()
+        || !previous.target().environmentId().equals(target.environmentId())
+        || previous.target().equals(target)) {
+      return null;
+    }
+    return issueScoped(
+        previous.source(),
+        previous.userId(),
+        previous.spaceId(),
+        previous.sourceKey(),
+        target,
+        previous.operation(),
+        previous.file(),
+        previous.execScope(),
+        previous.copyScope(),
+        previous.expiresAt(),
+        false);
   }
 
   public static boolean sameConnection(Source issued, Source opened) {

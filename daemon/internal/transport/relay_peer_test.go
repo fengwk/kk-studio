@@ -91,7 +91,7 @@ func TestRelayCrossLanguageFileProbe(t *testing.T) {
 		TargetEnvironmentID: environmentID, TargetInstanceID: instanceID,
 		TargetGeneration: generation,
 		TargetPublicKey:  base64.RawURLEncoding.EncodeToString(targetKey.Public),
-	}, "FILE")
+	}, "FILE", nil)
 	if err != nil {
 		t.Fatalf("production OpenRelay failed: %v", err)
 	}

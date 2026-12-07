@@ -60,6 +60,34 @@ class RelayTicketsTest {
   }
 
   @Test
+  void relocationConsumesTheRefusedGrantAndPreservesItsScopeAndDeadline() {
+    var source = new DaemonSource(new Daemon(id(), id(), id(), KEY), id());
+    var replacement = new Daemon(target.environmentId(), id(), id(), KEY);
+    var scope = new ExecScope(source.executionId(), id(), id(), "/repo", false, 20_000);
+    var ticket = tickets.issueExec(source, id(), id(), KEY, target, scope);
+    var reserved = tickets.reserve(ticket.ticketRef(), target.environmentId(), source);
+    assertNull(tickets.takeRelocated(ticket.ticketRef(), source, Operation.EXEC));
+
+    tickets.markRelocated(reserved);
+    assertNull(
+        tickets.takeRelocated(
+            ticket.ticketRef(), new DaemonSource(source.daemon(), id()), Operation.EXEC));
+    assertNull(tickets.takeRelocated(ticket.ticketRef(), source, Operation.FILE));
+    var previous = tickets.takeRelocated(ticket.ticketRef(), source, Operation.EXEC);
+    assertEquals(reserved, previous);
+    assertNull(tickets.takeRelocated(ticket.ticketRef(), source, Operation.EXEC));
+    now.addAndGet(1_000);
+    var fresh = tickets.replace(previous, replacement);
+    assertNotEquals(ticket.ticketRef(), fresh.ticketRef());
+    var reopened = tickets.reserve(fresh.ticketRef(), target.environmentId(), source);
+    assertEquals(replacement, reopened.target());
+    assertEquals(scope, reopened.execScope());
+    assertEquals(reserved.expiresAt(), reopened.expiresAt());
+    tickets.markRelocated(reopened);
+    assertNull(tickets.takeRelocated(fresh.ticketRef(), source, Operation.EXEC));
+  }
+
+  @Test
   void daemonExecRequiresExplicitScope() {
     var daemon = new Daemon(id(), id(), id(), KEY);
     var source = new DaemonSource(daemon, id());

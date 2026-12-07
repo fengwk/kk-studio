@@ -32,6 +32,7 @@ import java.util.UUID;
 @Slf4j
 public final class RelayGrants {
   private final JdbcClient jdbc;
+  private final Clock clock;
   private final ChatSpaceAccess access;
   private final ExecutionLookup executions;
   private final RelayTickets tickets;
@@ -46,6 +47,7 @@ public final class RelayGrants {
       TempRelayAuthorization temp,
       PostgresqlEnvExecLedger execLedger) {
     this.jdbc = jdbc;
+    this.clock = clock;
     this.access = access;
     this.executions = executions;
     this.tickets = new RelayTickets(clock);
@@ -186,6 +188,46 @@ public final class RelayGrants {
                         && active.space().equals(space)
                         && active.turnId().equals(scope.turnId()))
             .isPresent();
+  }
+
+  public void markRelocated(Grant grant) {
+    tickets.markRelocated(grant);
+  }
+
+  public Issued relocate(UUID executionId, String reference, Operation operation) {
+    var execution = executions.find(executionId).orElse(null);
+    if (execution == null) {
+      return null;
+    }
+    Daemon source = readyDaemon(execution.environment());
+    if (source == null) {
+      return null;
+    }
+    Grant previous =
+        tickets.takeRelocated(reference, new DaemonSource(source, executionId), operation);
+    if (previous == null
+        || !execution.actor().equals(previous.userId())
+        || !execution.space().equals(previous.spaceId())) {
+      return null;
+    }
+    Daemon target = readyDaemon(previous.target().environmentId());
+    if (target == null
+        || !access.canUseEnv(execution.actor(), target.environmentId(), execution.space())) {
+      return null;
+    }
+    ExecScope exec = previous.execScope();
+    if (exec != null
+        && (!exec.turnId().equals(execution.turnId())
+            || (!exec.statusOnly() && exec.startBefore() <= clock.millis())
+            || !execLedger.isRegistered(
+                exec.operationId(), executionId, source.environmentId(), target.environmentId()))) {
+      return null;
+    }
+    CopyScope copy = previous.copyScope();
+    if (copy != null && !allowCopy(copy, execution.actor(), execution.space(), target)) {
+      return null;
+    }
+    return tickets.replace(previous, target);
   }
 
   public Grant reserve(String reference, UUID target, Source source) {

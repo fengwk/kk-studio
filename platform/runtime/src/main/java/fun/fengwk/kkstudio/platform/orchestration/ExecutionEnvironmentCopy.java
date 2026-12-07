@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.CopyScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvExecLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
@@ -64,6 +65,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     return switch (args.getFirst()) {
       case "start" -> start(execution, executionId, args);
       case "status" -> status(execution, executionId, args);
+      case "relocate" -> relocate(executionId, args);
       default -> invalid();
     };
   }
@@ -181,6 +183,16 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     }
     UUID otherEndpoint = remote.equals(from) ? to : from;
     Issued issued = issue(execution, executionId, operationId, "status", "", remote, otherEndpoint);
+    return issued == null
+        ? ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE)
+        : ExecutionOperations.success(json, ticketResult(issued));
+  }
+
+  private ExecutionResult relocate(UUID executionId, List<String> args) {
+    if (args.size() != 2) {
+      return invalid();
+    }
+    Issued issued = grants.relocate(executionId, args.get(1), Operation.FILE);
     return issued == null
         ? ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE)
         : ExecutionOperations.success(json, ticketResult(issued));

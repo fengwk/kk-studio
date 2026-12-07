@@ -76,46 +76,63 @@ type relayReplayCache struct {
 
 var acceptedRelayTickets relayReplayCache
 
-// OpenRelay opens a Studio-routed relay and authenticates a new inner Noise session.
-// operation is grant-specific and must be FILE or EXEC.
-func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, operation string) (*mux.Session, error) {
+// OpenRelay opens a Studio-routed relay. Only the Studio's explicit pre-ACK
+// relocation refusal permits a second OPEN, with a newly authorized ticket.
+func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, operation string, relocate func(context.Context, string) (RelayTicket, error)) (*mux.Session, error) {
+	session, relocated, err := c.openRelay(ctx, ticket, operation)
+	if !relocated || relocate == nil || ctx.Err() != nil {
+		return session, err
+	}
+	fresh, err := relocate(ctx, ticket.TicketRef)
+	if err != nil {
+		return nil, err
+	}
+	if fresh.TargetEnvironmentID != ticket.TargetEnvironmentID || fresh.TicketRef == ticket.TicketRef {
+		return nil, errors.New("invalid replacement relay ticket")
+	}
+	session, _, err = c.openRelay(ctx, fresh, operation)
+	return session, err
+}
+
+func (c *ControlConnection) openRelay(ctx context.Context, ticket RelayTicket, operation string) (*mux.Session, bool, error) {
 	if operation != "FILE" && operation != "EXEC" {
-		return nil, errors.New("invalid relay operation")
+		return nil, false, errors.New("invalid relay operation")
 	}
 	if !validTicketRef(ticket.TicketRef) || !uuid.Canonical(ticket.TargetEnvironmentID) ||
 		!uuid.Canonical(ticket.TargetInstanceID) || !uuid.Canonical(ticket.TargetGeneration) {
-		return nil, errors.New("invalid relay ticket target")
+		return nil, false, errors.New("invalid relay ticket target")
 	}
 	secret, err := base64.RawURLEncoding.Strict().DecodeString(ticket.Ticket)
 	if err != nil || len(secret) != 32 || base64.RawURLEncoding.EncodeToString(secret) != ticket.Ticket {
-		return nil, errors.New("invalid relay ticket secret")
+		return nil, false, errors.New("invalid relay ticket secret")
 	}
 	if !digestMatches(ticket.TicketRef, secret) {
-		return nil, errors.New("relay ticket reference does not match secret")
+		return nil, false, errors.New("relay ticket reference does not match secret")
 	}
 	peerKey, err := decodeRelayKey(ticket.TargetPublicKey)
 	if err != nil {
-		return nil, errors.New("invalid pinned relay target key")
+		return nil, false, errors.New("invalid pinned relay target key")
 	}
 	params, err := json.Marshal(relayOpen{TicketRef: ticket.TicketRef, TargetEnvironmentID: ticket.TargetEnvironmentID, RTC: c.control != nil})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	outer, err := c.session.OpenStream(ctx, "relay", params, relayPriority)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = outer.Reset(mux.Cancel) })
 	defer stop()
 	ack, err := outer.WaitOpen(ctx)
 	if err != nil {
 		_ = outer.Reset(mux.Cancel)
-		return nil, err
+		var refusal *mux.Error
+		return nil, errors.As(err, &refusal) && refusal.Code == mux.RefusedStream && refusal.Reason == "TARGET_RELOCATED", err
 	}
 	localKey, err := processNoiseKey()
 	if err != nil {
 		_ = outer.Reset(mux.InternalError)
-		return nil, err
+		return nil, false, err
 	}
 	var carrier io.ReadWriteCloser = outer
 	config := mux.Config{Noise: &mux.NoiseConfig{StaticKey: localKey, PeerStatic: peerKey}, AuthPayload: secret}
@@ -125,18 +142,19 @@ func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, o
 		}
 		if c.control == nil || json.Unmarshal(ack, &setup) != nil || setup.StunURLs == nil || len(setup.StunURLs) > 16 {
 			_ = outer.Reset(mux.ProtocolError)
-			return nil, errors.New("invalid relay RTC setup")
+			return nil, false, errors.New("invalid relay RTC setup")
 		}
 		direct, err := c.selectRTC(ctx, outer, ticket.TicketRef, setup.StunURLs)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if direct != nil {
 			carrier = direct
 			config.MaxRecordSize = direct.maxMessageSize
 		}
 	}
-	return mux.Dial(ctx, carrier, config)
+	session, err := mux.Dial(ctx, carrier, config)
+	return session, false, err
 }
 
 func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string, serveFile func(context.Context, *mux.Stream, relayRequest), control *ControlConnection) {

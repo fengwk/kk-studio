@@ -71,7 +71,9 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 		if !ok {
 			return nil, executionipc.ErrUnavailable
 		}
-		return connection.OpenRelay(ctx, *ticket, "FILE")
+		return connection.OpenRelay(ctx, *ticket, "FILE", func(ctx context.Context, ref string) (transport.RelayTicket, error) {
+			return decodeRelayTicket(call(ctx, "relocate", ref))
+		})
 	}
 	report := func(evidence string) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

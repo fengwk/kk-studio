@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvExecLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
@@ -71,6 +72,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     return switch (args.getFirst()) {
       case "start" -> start(execution, executionId, args);
       case "status" -> status(execution, executionId, args);
+      case "relocate" -> relocate(executionId, args);
       default -> invalid();
     };
   }
@@ -168,6 +170,16 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     }
     ExecScope scope = new ExecScope(executionId, execution.turnId(), operationId, "", true, 0L);
     Issued issued = grants.issueDaemon(executionId, targetId, scope);
+    return issued == null
+        ? ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE)
+        : ExecutionOperations.success(json, ticketResult(issued));
+  }
+
+  private ExecutionResult relocate(UUID executionId, List<String> args) {
+    if (args.size() != 2) {
+      return invalid();
+    }
+    Issued issued = grants.relocate(executionId, args.get(1), Operation.EXEC);
     return issued == null
         ? ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE)
         : ExecutionOperations.success(json, ticketResult(issued));

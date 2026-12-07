@@ -28,16 +28,16 @@ func (f *executionForwarder) exec(ctx context.Context, identity executionipc.Ide
 
 type execDaemon struct {
 	forward   executionipc.Handler
-	openRelay func(context.Context, transport.RelayTicket) (*mux.Session, error)
+	openRelay func(context.Context, transport.RelayTicket, func(context.Context, string) (transport.RelayTicket, error)) (*mux.Session, error)
 }
 
 func daemonExec(core *daemonruntime.Runtime) executionipc.ExecHandler {
-	return execDaemon{forward: core.ForwardExecution, openRelay: func(ctx context.Context, ticket transport.RelayTicket) (*mux.Session, error) {
+	return execDaemon{forward: core.ForwardExecution, openRelay: func(ctx context.Context, ticket transport.RelayTicket, relocate func(context.Context, string) (transport.RelayTicket, error)) (*mux.Session, error) {
 		connection, ok := core.ReadyConnection().(*transport.ControlConnection)
 		if !ok {
 			return nil, executionipc.ErrUnavailable
 		}
-		return connection.OpenRelay(ctx, ticket, "EXEC")
+		return connection.OpenRelay(ctx, ticket, "EXEC", relocate)
 	}}.execute
 }
 
@@ -110,8 +110,22 @@ func (d execDaemon) open(ctx context.Context, identity executionipc.Identity, ar
 	if err := json.Unmarshal(data, &ticket); err != nil || ticket.TargetEnvironmentID != args[2] {
 		return nil, true, errors.New("invalid exec ticket response")
 	}
-	session, err := d.openRelay(ctx, ticket)
+	session, err := d.openRelay(ctx, ticket, func(ctx context.Context, ref string) (transport.RelayTicket, error) {
+		data, err := d.forward(ctx, identity, executionipc.Request{Operation: executionipc.EnvExec, Args: []string{"relocate", ref}})
+		return decodeRelayTicket(data, err)
+	})
 	return session, true, err
+}
+
+func decodeRelayTicket(data json.RawMessage, err error) (transport.RelayTicket, error) {
+	var ticket transport.RelayTicket
+	if err != nil {
+		return ticket, err
+	}
+	if err := json.Unmarshal(data, &ticket); err != nil {
+		return ticket, errors.New("invalid relay ticket response")
+	}
+	return ticket, nil
 }
 
 func (d execDaemon) report(ctx context.Context, identity executionipc.Identity, evidence, id string) {
