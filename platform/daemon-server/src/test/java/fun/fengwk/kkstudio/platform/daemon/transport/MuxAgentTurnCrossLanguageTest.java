@@ -300,6 +300,12 @@ class MuxAgentTurnCrossLanguageTest {
               LocalTurnResult answerReply =
                   client.exchange(answer, Duration.ofSeconds(15)).get(16, TimeUnit.SECONDS);
               assertTrue(answerReply.getErrorCode().isEmpty(), answerReply.getErrorCode());
+              assertEquals(
+                  "answered",
+                  new JsonMapper()
+                      .readTree(answerReply.getControlReceiptJson())
+                      .path("kind")
+                      .asString());
 
               try (AgentTurnSubscription subscription =
                   client.subscribe(
