@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.canvas.infra.platform.CanvasPlatformAutoConfiguration
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.ide.IdeAutoConfiguration;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.mux.Frame;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.platform.PlatformAutoConfiguration;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -51,10 +52,15 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -131,6 +137,69 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
   }
 
   @Test
+  void splitEventPrefixUsesBufferedMuxReadsAndReturnsCreditInOneUpdate() throws Exception {
+    var subscribed = new CountDownLatch(1);
+    var releaseSubscribe = new CountDownLatch(1);
+    var unsubscribed = new CountDownLatch(1);
+    var subscription = mock(ApplicationEventHub.Subscription.class);
+    when(subscription.cursor()).thenReturn(0L);
+    doAnswer(
+            call -> {
+              unsubscribed.countDown();
+              return null;
+            })
+        .when(subscription)
+        .close();
+    doAnswer(
+            call -> {
+              subscribed.countDown();
+              assertTrue(releaseSubscribe.await(10, TimeUnit.SECONDS));
+              return subscription;
+            })
+        .when(hub)
+        .subscribe(any(), any(), any());
+    var credits = new LinkedBlockingQueue<Integer>();
+    byte[] subscribe = subscriptionJson("subscribe");
+    byte[] unsubscribe = subscriptionJson("unsubscribe");
+    byte[] messages =
+        ByteBuffer.allocate(2 * Integer.BYTES + subscribe.length + unsubscribe.length)
+            .putInt(subscribe.length)
+            .put(subscribe)
+            .putInt(unsubscribe.length)
+            .put(unsubscribe)
+            .array();
+
+    try (var socket =
+        MuxWebSocketTestClient.connect(
+            HttpClient.newHttpClient(),
+            endpoint(),
+            "studio_session=" + TOKEN,
+            origin(),
+            frame -> {
+              if (frame.type() == Frame.Type.WINDOW_UPDATE && frame.streamId() != 0) {
+                credits.add(ByteBuffer.wrap(frame.payload()).getInt());
+              }
+            })) {
+      try {
+        assertEquals("connected", MAPPER.readTree(socket.nextText()).path("type").asText());
+
+        // Wait for credit on the first byte before sending a split prefix and the following
+        // message together. Subscribe is held so only reading ahead can credit the second message.
+        socket.sendRawEventBytes(new byte[] {messages[0]});
+        assertEquals(1, credits.poll(5, TimeUnit.SECONDS));
+        socket.sendRawEventBytes(Arrays.copyOfRange(messages, 1, messages.length));
+        assertTrue(subscribed.await(5, TimeUnit.SECONDS));
+        assertEquals(messages.length - 1, credits.poll(5, TimeUnit.SECONDS));
+      } finally {
+        releaseSubscribe.countDown();
+      }
+      assertEquals("subscribed", MAPPER.readTree(socket.nextText()).path("type").asText());
+      assertTrue(
+          unsubscribed.await(5, TimeUnit.SECONDS), "the buffered unsubscribe must be handled");
+    }
+  }
+
+  @Test
   void unauthenticatedAndCrossOriginHandshakeAreRejected() throws Exception {
     HttpClient client = HttpClient.newHttpClient();
     URI endpoint = endpoint();
@@ -164,6 +233,11 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     } finally {
       when(accounts.authenticate(TOKEN)).thenReturn(Optional.of(PRINCIPAL));
     }
+  }
+
+  private static byte[] subscriptionJson(String type) {
+    return ("{\"type\":\"" + type + "\",\"resource\":{\"kind\":\"interactions\"}}")
+        .getBytes(StandardCharsets.UTF_8);
   }
 
   private MuxWebSocketTestClient connect(String token, String origin) throws Exception {
