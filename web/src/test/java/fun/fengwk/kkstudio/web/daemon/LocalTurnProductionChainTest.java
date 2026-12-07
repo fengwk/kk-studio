@@ -16,6 +16,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -47,12 +50,21 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
+import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
+import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
+import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
+import fun.fengwk.kkstudio.web.storage.StorageUploadTestSupport;
+import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
 import java.io.IOException;
 import java.net.URI;
@@ -76,7 +88,18 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 
 /** Real Studio HTTP/Work/PostgreSQL and packaged-layout Go daemon; only the native CLI is fake. */
-@Import(LocalTurnProductionChainTest.FakeModelConfiguration.class)
+@Import({
+  LocalTurnProductionChainTest.FakeModelConfiguration.class,
+  WebStorageS3TestConfiguration.class
+})
+@TestPropertySource(
+    properties = {
+      "kk-studio.storage.s3.endpoint=http://minio.example.local:9000",
+      "kk-studio.storage.s3.region=us-east-1",
+      "kk-studio.storage.s3.bucket=test-bucket",
+      "kk-studio.storage.s3.access-key=local-test-access-key",
+      "kk-studio.storage.s3.secret-key=local-test-secret-key"
+    })
 @EnabledOnOs(OS.LINUX)
 @EnabledIfEnvironmentVariable(named = "KK_LOCALAGENT_PRODUCTION_TEST", matches = "1")
 class LocalTurnProductionChainTest extends WebPostgresTestSupport {
@@ -89,6 +112,11 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   @Autowired private ObjectMapper json;
   @Autowired private StudioAccountService accounts;
   @Autowired private AgentService agents;
+  @Autowired private ExecutionTempPublisher tempPublisher;
+  @Autowired private StorageUploadService storageUploadService;
+  @Autowired private InMemoryS3StorageService s3Storage;
+  @Autowired private SessionBlobRefManager sessionBlobRefs;
+  @Autowired private PlatformTransactionManager transactions;
   private final HttpClient http = HttpClient.newHttpClient();
 
   @Test
@@ -203,7 +231,13 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           "secondary daemon READY");
       Files.createFile(cwd.resolve("fixture-project-output"));
       workers.start();
-      String turn = startAndObserveRuntimeCapabilities(root, thread, agent);
+      Publication startAttachment =
+          publishAttachment(
+              root, actor, environment, cwd, "start-note.txt", "start attachment bytes\n");
+      var startResource = uploadResource("start-resource.txt", "start resource bytes\n");
+      String turn =
+          startAndObserveRuntimeCapabilities(
+              root, thread, agent, startAttachment, startResource.uploadId());
       JsonNode question = question(root.thread(), turn);
       assertLocalCliOperations(turn, root, environment, cwd, secondaryCwd, secondaryEnvironment);
       ModelDelta delta = liveOutput.get(10, TimeUnit.SECONDS);
@@ -218,7 +252,12 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               .required("text")
               .asString());
       assertEquals("2.1.330 (Claude Code)", runtimeVersion(turn));
-      assertSupportedSteer(thread, turn, cwd);
+      Publication steerAttachment =
+          publishAttachment(
+              root, actor, environment, cwd, "steer-note.txt", "steer attachment bytes\n");
+      var steerResource = uploadResource("steer-resource.txt", "steer resource bytes\n");
+      assertSupportedSteer(
+          thread, turn, cwd, steerAttachment, startResource.blobId(), steerResource);
       AnswerSubmission answer = answerAndWait(thread, turn, question);
       assertSuccessfulAnswerReplay(thread, turn, answer);
       assertProjectedAssistantOutput(turn);
@@ -242,7 +281,17 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           List.of(original, original, fresh), Files.readAllLines(cwd.resolve("fixture-inputs")));
       answerAndWait(thread, next, fallbackQuestion);
       Files.delete(cwd.resolve("fixture-missing-history"));
-      Files.createFile(cwd.resolve("fixture-expect-handoff"));
+      // The shared history still names this blob, but it is no longer held by this Session.
+      new TransactionTemplate(transactions)
+          .executeWithoutResult(
+              status -> sessionBlobRefs.releaseRef(root.session(), startResource.blobId()));
+      String unheldObject = StorageObjectKeys.blobOriginal(startResource.blobId());
+      String missingObject = StorageObjectKeys.blobOriginal(steerResource.blobId());
+      s3Storage.deleteObject(missingObject);
+      s3Storage.clearNetworkCalls();
+      Files.write(
+          cwd.resolve("fixture-expect-handoff"),
+          List.of(startResource.blobId().toString(), steerResource.blobId().toString()));
       var member = createMember();
       share(root.space(), actor, member.id(), environment, UUID.fromString(agent));
       String otherCookie = member.cookie();
@@ -256,6 +305,14 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                   .asString(),
               otherCookie);
       var newActorQuestion = question(root.thread(), newActorTurn, otherCookie);
+      var objectReads =
+          s3Storage.networkCalls().stream()
+              .filter(call -> "readObject".equals(call.operation()))
+              .toList();
+      assertFalse(objectReads.stream().anyMatch(call -> call.key().equals(unheldObject)));
+      assertTrue(objectReads.stream().anyMatch(call -> call.key().equals(missingObject)));
+      assertFalse(
+          objectReads.stream().anyMatch(InMemoryS3StorageService.NetworkCall::transactionActive));
       String newActorSession = localFact(newActorTurn, "native_session_id");
       assertNotEquals(fresh, newActorSession);
       assertEquals(
@@ -332,7 +389,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     }
   }
 
-  private String startAndObserveRuntimeCapabilities(Root root, String thread, String agent)
+  private String startAndObserveRuntimeCapabilities(
+      Root root, String thread, String agent, Publication attachment, UUID resource)
       throws Exception {
     try (var socket =
         MuxWebSocketTestClient.connect(
@@ -347,7 +405,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               .formatted(root.thread()));
       var initial = await(() -> nextSnapshot(socket), "initial Local WS snapshot");
       assertFalse(initial.required("localRuntimeCapabilities").required("steer").asBoolean());
-      String turn = start(thread, agent, root.head().toString());
+      String turn =
+          startWithAttachment(thread, agent, root.head().toString(), attachment, resource);
       var opened =
           await(
               () -> {
@@ -477,9 +536,17 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
   private record CliResult(int exitCode, String output) {}
 
-  private void assertSupportedSteer(String thread, String turn, Path cwd) throws Exception {
+  private void assertSupportedSteer(
+      String thread,
+      String turn,
+      Path cwd,
+      Publication attachment,
+      UUID startResource,
+      UploadedResource resource)
+      throws Exception {
     String key = UUID.randomUUID().toString();
-    var accepted = append(thread, turn, "fixture steer", key);
+    var accepted =
+        appendWithAttachment(thread, turn, "fixture steer", attachment, resource.uploadId(), key);
     await(
         () -> {
           var snapshot = request(thread, null, null, 200);
@@ -489,10 +556,19 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               : null;
         },
         "steer committed into the current turn");
-    assertEquals(accepted, append(thread, turn, "fixture steer", key));
+    assertEquals(
+        accepted,
+        appendWithAttachment(thread, turn, "fixture steer", attachment, resource.uploadId(), key));
     assertEquals(
         List.of(localFact(turn, "native_session_id")),
         Files.readAllLines(cwd.resolve("fixture-steers")));
+    assertEquals(
+        List.of(
+            "start:start-note.txt:start attachment bytes",
+            "start-resource:resource-" + startResource + ":start resource bytes",
+            "steer:steer-note.txt:steer attachment bytes",
+            "steer-resource:resource-" + resource.blobId() + ":steer resource bytes"),
+        Files.readAllLines(cwd.resolve("fixture-native-attachments")));
     assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
   }
 
@@ -543,6 +619,19 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         {"turnId":"%s","contents":[{"type":"TEXT","text":"%s"}]}
         """
             .formatted(turn, text),
+        key,
+        200);
+  }
+
+  private JsonNode appendWithAttachment(
+      String thread, String turn, String text, Publication attachment, UUID resource, String key)
+      throws Exception {
+    return request(
+        thread + "/turns",
+        """
+        {"turnId":"%s","contents":[{"type":"TEXT","text":"%s"},{"type":"TEMP_ATTACHMENT","receiptId":"%s"},{"type":"ATTACHMENT","uploadId":"%s"}]}
+        """
+            .formatted(turn, text, attachment.entryId(), resource),
         key,
         200);
   }
@@ -788,6 +877,61 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     return json.readTree(parameters).path("localRuntimeVersion").asString();
   }
 
+  private UploadedResource uploadResource(String filename, String text) throws Exception {
+    byte[] content = text.getBytes(StandardCharsets.UTF_8);
+    var uploads = new StorageUploadTestSupport(storageUploadService, s3Storage, jdbc);
+    String uploadPath = "/api/platform/storage/uploads";
+    String uploadId =
+        request(
+                uploadPath,
+                """
+                {"filename":"%s","mediaType":"text/plain","sizeBytes":"%d","sha256":"%s"}
+                """
+                    .formatted(filename, content.length, uploads.sha256Hex(content)),
+                null,
+                201)
+            .required("id")
+            .asString();
+    uploads.putUploadContent(uploadId, content, "text/plain");
+    UUID blobId =
+        UUID.fromString(
+            request(uploadPath + "/" + uploadId + "/complete", "", null, 200)
+                .required("blobId")
+                .asString());
+    return new UploadedResource(UUID.fromString(uploadId), blobId);
+  }
+
+  private Publication publishAttachment(
+      Root root, UUID actor, UUID environment, Path cwd, String filename, String text) {
+    byte[] contents = text.getBytes(StandardCharsets.UTF_8);
+    return tempPublisher.publish(
+        new Execution(
+            UUID.randomUUID(),
+            actor,
+            root.session(),
+            root.thread(),
+            root.space(),
+            environment,
+            cwd.toString()),
+        filename,
+        contents);
+  }
+
+  private String startWithAttachment(
+      String thread, String agent, String head, Publication attachment, UUID resource)
+      throws Exception {
+    return request(
+            thread + "/turns",
+            """
+            {"agentId":"%s","expectedHeadEntryId":"%s","contents":[{"type":"TEXT","text":"fixture input"},{"type":"TEMP_ATTACHMENT","receiptId":"%s"},{"type":"ATTACHMENT","uploadId":"%s"}]}
+            """
+                .formatted(agent, head, attachment.entryId(), resource),
+            UUID.randomUUID().toString(),
+            200)
+        .required("turnId")
+        .asString();
+  }
+
   private String start(String thread, String agent, String head) throws Exception {
     return start(thread, agent, head, adminCookieHeader());
   }
@@ -899,7 +1043,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         actor,
         environment,
         cwd.toString());
-    return new Root(thread, head, space);
+    return new Root(thread, head, space, session);
   }
 
   private Process launchDaemon(Path repo, Path files, UUID environment, String token, Path log)
@@ -1048,7 +1192,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
   private record AnswerSubmission(String requestId, String questionId, JsonNode answer) {}
 
-  private record Root(UUID thread, UUID head, UUID space) {}
+  private record UploadedResource(UUID uploadId, UUID blobId) {}
+
+  private record Root(UUID thread, UUID head, UUID space, UUID session) {}
 
   static class FakeModelConfiguration {
     @Bean

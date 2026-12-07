@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 
@@ -29,6 +30,16 @@ class LocalTurnProjectionTest {
   }
 
   @Test
+  void reportsAnActualGapWithTheCommittedTextPrefix() {
+    String checkpoint = LocalTurnProjection.runtimeEvent(null, textEvent("committed prefix"));
+    var result = LocalTurnProjection.terminal(checkpoint, completed(), true);
+    var failure = (AssistantErrorPayload) result.beforeEnd().getFirst();
+    assertEquals("FAILED", result.status());
+    assertEquals("HISTORY_GAP", failure.error().code());
+    assertTrue(failure.error().message().endsWith("committed prefix"));
+  }
+
+  @Test
   void retainsHundredsOfCallsAndBoundsTheirSharedPreviewBudget() {
     String checkpoint = null;
     for (int i = 0; i < 600; i++) {
@@ -47,7 +58,8 @@ class LocalTurnProjectionTest {
             .map(call -> call.output() == null ? "" : call.output())
             .mapToLong(output -> output.chars().filter(character -> character == 'z').count())
             .sum();
-    assertTrue(previewBytes <= 256 * 1024);
+    assertEquals(256 * 1024, previewBytes);
+    assertTrue(assistant.nativeToolCalls().getLast().output().contains("\"truncated\":true"));
     assertTrue(
         assistant.nativeToolCalls().stream().allMatch(call -> call.toolName().equals("Read")));
     assertNotNull(checkpoint);

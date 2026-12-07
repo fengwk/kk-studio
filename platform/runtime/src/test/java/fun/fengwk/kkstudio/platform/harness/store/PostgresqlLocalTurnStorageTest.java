@@ -59,35 +59,43 @@ import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarne
 import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 import fun.fengwk.kkstudio.platform.harness.local.LocalQuestionService;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
+import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal.Prepared;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
 import javax.sql.DataSource;
 
+import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 class PostgresqlLocalTurnStorageTest {
   private static final PostgresqlLocalTurnJournal.Preparation PREPARATION =
       new PostgresqlLocalTurnJournal.Preparation() {
         @Override
-        public PreparedPlan prepare(
+        public Prepared<PreparedPlan> prepare(
             Execution execution,
             LocalTurnPlan plan,
             UUID cut,
             String summary,
             List<LocalTurnPlan.Input> history) {
-          return new PreparedPlan(plan, input(execution, plan.inputs()), null, List.of());
+          return new Prepared<>(
+              new PreparedPlan(plan, input(execution, plan.inputs()).value(), null, List.of()),
+              List.of());
         }
 
         @Override
-        public Input input(Execution execution, List<LocalTurnPlan.Input> inputs) {
+        public Prepared<Input> input(Execution execution, List<LocalTurnPlan.Input> inputs) {
           String text =
               String.join(
                   "\n\n",
@@ -95,7 +103,7 @@ class PostgresqlLocalTurnStorageTest {
                       .filter(input -> input.type() == LocalTurnPlan.InputType.TEXT)
                       .map(LocalTurnPlan.Input::value)
                       .toList());
-          return new Input(text, List.of());
+          return new Prepared<>(new Input(text, List.of()), List.of());
         }
       };
 
@@ -447,7 +455,50 @@ class PostgresqlLocalTurnStorageTest {
   }
 
   @Test
-  void pendingNativeQuestionBelongsToTheOriginalActorAndLeavesTheFeedWhenAnswerIsQueued() {
+  void incompatibleFrozenPlanFailsWithoutRetryingOrClaimingExit() {
+    var store = resetStore();
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    var env = EnvironmentId.of(UUID.randomUUID());
+    UUID turnId = UUID.randomUUID();
+    UUID node = UUID.randomUUID();
+    UUID daemon = UUID.randomUUID();
+    UUID generation = UUID.randomUUID();
+    seedRoute(jdbc, env, node, daemon, generation);
+    seedLocalTurn(store, env, turnId);
+    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION);
+    var route = new Route(env.value(), daemon, generation);
+    var target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
+    var claim = claim(store, target, node);
+    assertNotNull(journal.prepare(claim, route));
+    journal.beforeStart(claim, route);
+    jdbc.update(
+        "update local_turn_execution set frozen_plan = jsonb_build_object('protocolPlan', 'CgZjbGF1ZGU=') where id = ?",
+        turnId);
+
+    assertNull(journal.prepare(claim, route));
+    journal.yield(claim, true);
+
+    assertEquals("FAILED", privateTurn(store, turnId).terminalStatus());
+    assertEquals(
+        "The Local turn was rejected: LOCAL_PLAN_INCOMPATIBLE",
+        jdbc.queryForObject(
+            """
+            select failure.payload #>> '{error,message}' from local_turn_execution turn
+            join harness_entry turn_end on turn_end.id = turn.turn_end_entry_id
+            join harness_entry failure on failure.id = turn_end.parent_entry_id
+            where turn.id = ?
+            """,
+            String.class,
+            turnId));
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+    assertTrue(store.readSnapshot(tx -> tx.work().find(target)).isEmpty());
+  }
+
+  @Test
+  void pendingNativeQuestionBelongsToTheOriginalActorAndLeavesTheFeedWhenAnswerIsQueued()
+      throws Exception {
     var store = resetStore();
     var source = PostgresqlHarnessStoreFixture.dataSource();
     var jdbc = new JdbcTemplate(source);
@@ -496,8 +547,59 @@ class PostgresqlLocalTurnStorageTest {
         HarnessJson.STRICT_DECIMAL.readTree(
             "{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"fixture\"}}}");
     var actor = new StudioPrincipal(fixture.actor(), "fixture", StudioRole.USER);
-    answerService.answer(
-        actor, fixture.threadId(), turnId, requestId, question.questionId(), response);
+
+    // Hold the actual execution-tree advisory lock while the production answer transaction enters.
+    // PostgreSQL must show that service connection blocked by this holder before row locks are
+    // tried.
+    try (Connection treeLockHolder = source.getConnection();
+        ExecutorService executor = Executors.newSingleThreadExecutor()) {
+      treeLockHolder.setAutoCommit(false);
+      int holderPid;
+      try (var statement = treeLockHolder.prepareStatement("select pg_backend_pid()")) {
+        try (var result = statement.executeQuery()) {
+          assertTrue(result.next());
+          holderPid = result.getInt(1);
+        }
+      }
+      try (var statement =
+          treeLockHolder.prepareStatement(
+              "select pg_advisory_xact_lock(hashtextextended('harness-tree:' || ?::text, 0))")) {
+        statement.setObject(1, fixture.threadId());
+        statement.execute();
+      }
+
+      Future<?> answer =
+          executor.submit(
+              () ->
+                  answerService.answer(
+                      actor,
+                      fixture.threadId(),
+                      turnId,
+                      requestId,
+                      question.questionId(),
+                      response));
+      try {
+        awaitTreeLockWait(jdbc, holderPid);
+
+        // These independent NOWAIT probes fail if the service took either business row lock first.
+        assertEquals(
+            fixture.threadId(),
+            jdbc.queryForObject(
+                "select id from harness_thread where id = ? for update nowait",
+                UUID.class,
+                fixture.threadId()));
+        assertEquals(
+            turnId,
+            jdbc.queryForObject(
+                "select id from local_turn_execution where id = ? for update nowait",
+                UUID.class,
+                turnId));
+      } finally {
+        treeLockHolder.rollback();
+      }
+      answer.get(10, TimeUnit.SECONDS);
+    }
+
     answerService.answer(
         actor, fixture.threadId(), turnId, requestId, question.questionId(), response);
     assertTrue(pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).isEmpty());
@@ -525,6 +627,26 @@ class PostgresqlLocalTurnStorageTest {
     String explain = plan.get();
     assertNotNull(explain, "expected an EXPLAIN plan for the production query");
     assertTrue(explain.contains(index), explain);
+  }
+
+  private static void awaitTreeLockWait(JdbcTemplate jdbc, int holderPid)
+      throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (System.nanoTime() < deadline) {
+      Integer waiters =
+          jdbc.queryForObject(
+              """
+              select count(*) from pg_stat_activity
+              where ? = any(pg_blocking_pids(pid)) and wait_event_type = 'Lock'
+                and query like 'select true from pg_advisory_xact_lock%'
+              """,
+              Integer.class, holderPid);
+      if (waiters != null && waiters > 0) {
+        return;
+      }
+      Thread.sleep(10);
+    }
+    assertTrue(false, "LocalQuestionService did not block on the held execution-tree lock");
   }
 
   private static HarnessRuntime runtime(HarnessStore store, UUID node) {

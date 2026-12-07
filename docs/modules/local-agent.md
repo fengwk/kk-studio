@@ -18,7 +18,7 @@ Daemon 按冻结 cwd 校验 Temp manifest 和工作区，将可用条目解析�
 
 HTTP 和 WebSocket 使用相同的 Thread 快照字段 `localRuntimeCapabilities`。进入回合时冻结 READY Daemon 的探测结果；`steer` 和 `answer` 还需要当前会话确认，OpenCode v2 的探测结果不能替代握手。未证实的能力为 `false`。`compact` 表示运行时支持手动压缩，不是 Studio 压缩入口的可用性；快照不会发起新探测。
 
-忙时追加先进入持久队列。已确认支持 steer 的当前会话可按队列顺序接收文本；收到接受回执后，Studio 将输入记入当前回合并原子消费队列命令。已知未投递时保留命令，待进程退出后作为后续回合输入。丢失 RPC 回执时以同一执行和命令序号对账 Daemon journal，不重复调用原生 CLI；若最终无法确认投递，记录未知结果，不自动作为下一回合输入重送。
+忙时追加先进入持久队列。已确认支持 steer 的当前会话可按队列顺序接收文本与已授权的附件路径；收到接受回执后，Studio 将输入记入当前回合并原子消费队列命令。已知未投递时保留命令，待进程退出后作为后续回合输入。丢失 RPC 回执时以同一执行和命令序号对账 Daemon journal，不重复调用原生 CLI；若最终无法确认投递，记录未知结果，不自动作为下一回合输入重送。
 
 ## 回合内宿主命令
 
@@ -28,11 +28,11 @@ Local 回合与 Builtin `shell` 使用同一组 `kk-cli` 执行期操作：查�
 
 ## 实现位置
 
-[`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动，由 Web 组合根注册。`PostgresqlLocalTurnJournal` 在同一事务验证 READY 路由、锁定 Thread 和私有行，并在提交前复核 Work 租约。增量在提交游标后通过助手输出实时通道发送，并聚合到私有 checkpoint，供断线回读和接管后生成完整历史消息；助手文本与文本推理不因回合体量裁剪，不逐条生成 Entry。工具投影则保留每次调用的有限元数据（最多 512 次），输入预览最多 1 KiB；工具输出预览合计最多 256 KiB，并记录图片数量/占位、其它块数量及截断状态，不保存图片 base64。该投影限额不会把正常完成回合改判为 `HISTORY_GAP`。真实流正文缺失时保留游标不动并报告历史缺口；逻辑终态和独立退出回执仍按原代次分别结算。
+[`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动，由 Web 组合根注册。`PostgresqlLocalTurnJournal` 在同一事务验证 READY 路由、锁定 Thread 和私有行，并在提交前复核 Work 租约。增量在提交游标后通过助手输出实时通道发送，并聚合到私有 checkpoint，供断线回读和接管后生成完整历史消息；助手文本与文本推理不因回合体量裁剪，不逐条生成 Entry。工具投影则保留每次调用的有限元数据（最多 512 次），输入预览最多 1 KiB；工具输出文本和文件变更路径预览合计最多 256 KiB，并记录图片数量/占位、其它块数量及截断状态，不保存图片 base64。该投影限额不会把正常完成回合改判为 `HISTORY_GAP`。真实流正文缺失时保留游标不动并报告历史缺口；逻辑终态和独立退出回执仍按原代次分别结算。
 
-挂起的原生问题对原 Actor 显示在会话待办和全局待办，按 `LOCAL_QUESTION` 区别于工具问卷。支持普通回答和拒答；要求保密的问卷只提供拒答，不把秘密写入执行 journal。也可通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。受理记录与 digest 持久化在回合私有 journal：相同 requestId、问题和规范化答案重放返回原成功（无论问题帧是否仍在），同 requestId 的不同内容冲突；另一个 requestId 不能再次回答已受理的问题。最多保存 32 个受理请求。事务先复核当前 Actor 授权，再取 Thread 执行树锁，随后锁 Thread、Local turn；取树锁后重读回合与问题状态。读写都复核冻结 Actor 和当前授权。Stop 后不再接受回答；已派出的操作仍须对账。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
+挂起的原生问题对原 Actor 显示在会话待办和全局待办，按 `LOCAL_QUESTION` 区别于工具问卷。支持普通回答和拒答；要求保密的问卷只提供拒答，不把秘密写入执行 journal。也可通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。受理记录与 digest 持久化在回合私有 journal：相同 requestId、问题和规范化答案重放返回原成功（无论问题帧是否仍在），同 requestId 的不同内容冲突；另一个 requestId 不能再次回答已受理的问题。最多保存 32 个受理请求。事务先复核当前 Actor 授权，再取 Thread 执行树锁，随后锁 Thread、Local turn；取树锁后重读回合与问题状态。读写都复核冻结 Actor 和当前授权。Stop 后不再接受新的回答；已派出的操作仍须对账。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
 
-原生历史绑定只从成功且已确认退出的回合建立；Stop 清除绑定。接纳时从本节点的 READY Daemon 读取可用的运行时版本，作为有效配置指纹的一部分。线程、Actor、Agent、Environment、cwd、runtime、有效配置指纹和接纳前的历史 head 全部相符时，Daemon 在新的受管进程中尝试恢复旧会话 ID。只在输入投递前恢复失败时才回落到新会话；一旦开始投递，不会因此重发输入。新会话收到 reminder；存在既有历史时，`<handoff_context>` 附上可共享前缀的确定性摘要与受管 Temp `history.md` 绝对路径。Studio 在启动前准备这份文件，原生恢复成功时不注入交接正文。切回 Builtin 时，只回放共享历史，原生工具记录投影为文本摘要，不作为新的工具调用。
+原生历史绑定只从成功且已确认退出的回合建立；Stop 清除绑定。接纳时从本节点的 READY Daemon 读取可用的运行时版本，作为有效配置指纹的一部分。线程、Actor、Agent、Environment、cwd、runtime、有效配置指纹和接纳前的历史 head 全部相符时，Daemon 在新的受管进程中尝试恢复旧会话 ID。只在输入投递前恢复失败时才回落到新会话；一旦开始投递，不会因此重发输入。新会话收到 reminder；存在既有历史时，`<handoff_context>` 附上可共享前缀的确定性摘要，Daemon 另附验证过的受管 Temp `history.md` 绝对路径。Studio 在启动前准备这份文件，原生恢复成功时不注入交接正文。切回 Builtin 时，只回放共享历史，原生工具记录投影为文本摘要，不作为新的工具调用。
 
 Builtin 的 `task` 可委派冻结配置中获准的 Local 子 Agent。子执行继承 Actor、空间、Environment 和 cwd，有独立的执行 ID、原生会话和受管进程，占用宿主并发配额。Stop 和撤权沿执行树生效；确认子进程退出后，原 Join 向父工具调用交付一次结果。Daemon 端的安全模型、打包路径和调试入口见 [Daemon](daemon.md)。
 

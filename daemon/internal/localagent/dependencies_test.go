@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,7 +35,7 @@ func publishDependency(t *testing.T, manager *temp.Manager, cwd string) temp.Rec
 	return receipt
 }
 
-func expireTempReceiptOnDisk(t *testing.T, dataDir, id string) {
+func expireAndFillTempReceiptQuotaOnDisk(t *testing.T, dataDir, id string) {
 	t.Helper()
 	path := filepath.Join(dataDir, "temp-manifest", id+".json")
 	body, err := os.ReadFile(path)
@@ -49,6 +50,8 @@ func expireTempReceiptOnDisk(t *testing.T, dataDir, id string) {
 	published := time.Now().UTC().Add(-96 * time.Hour)
 	receipt["publishedAt"] = published.Format(time.RFC3339Nano)
 	receipt["expiresAt"] = published.Add(temp.TTL).Format(time.RFC3339Nano)
+	// Open trusts manifest logical charges; this fixture drives quota pressure without large files.
+	receipt["size"] = temp.Quota
 	body, err = json.Marshal(entry)
 	if err != nil {
 		t.Fatal(err)
@@ -126,8 +129,8 @@ func TestRecoverAndReleaseTempHoldsForStartAndSteer(t *testing.T) {
 	service.Wait()
 	cancel()
 
-	expireTempReceiptOnDisk(t, dataDir, startReceipt.EntryID)
-	expireTempReceiptOnDisk(t, dataDir, steerReceipt.EntryID)
+	expireAndFillTempReceiptQuotaOnDisk(t, dataDir, startReceipt.EntryID)
+	expireAndFillTempReceiptQuotaOnDisk(t, dataDir, steerReceipt.EntryID)
 	recoveredManager, err := temp.Open(dataDir, dependencyTestEnvironment)
 	if err != nil {
 		t.Fatal(err)
@@ -146,17 +149,34 @@ func TestRecoverAndReleaseTempHoldsForStartAndSteer(t *testing.T) {
 			t.Fatalf("recovered execution hold failed to protect %s", ref.EntryId)
 		}
 	}
+	pressureWriter, pressureErr := recoveredManager.Reserve(cwd, "pressure", 1)
+	if pressureErr == nil {
+		if err := pressureWriter.Close(); err != nil {
+			t.Fatal(err)
+		}
+		t.Fatal("quota pressure succeeded while all expired entries were execution-held")
+	}
+	if !errors.Is(pressureErr, temp.ErrQuota) {
+		t.Fatalf("quota pressure with recovered execution holds = %v, want ErrQuota", pressureErr)
+	}
+	for _, ref := range refs {
+		if _, ok := recoveredManager.Lookup(ref.EntryId); !ok {
+			t.Fatalf("quota pressure evicted execution-held entry %s", ref.EntryId)
+		}
+	}
 
 	recovered.finish(turnID, recovered.records[turnID], &ScopeExit{Confirmed: true})
 	if len(recovered.tempHolds[turnID]) != 0 {
 		t.Fatalf("execution hold bookkeeping remained after confirmed exit: %#v", recovered.tempHolds[turnID])
 	}
-	if err := recoveredManager.Sweep(); err != nil {
-		t.Fatal(err)
+	writer, err := recoveredManager.Reserve(cwd, "after-exit", 1)
+	if err != nil {
+		t.Fatalf("quota reservation after confirmed exit: %v", err)
 	}
+	defer writer.Close()
 	for _, ref := range refs {
 		if receipt, ok := recoveredManager.Lookup(ref.EntryId); ok {
-			t.Fatalf("confirmed exit retained Temp hold for %s (expired at %s)", ref.EntryId, receipt.ExpiresAt)
+			t.Fatalf("quota pressure after confirmed exit retained Temp entry %s (expired at %s)", ref.EntryId, receipt.ExpiresAt)
 		}
 	}
 }

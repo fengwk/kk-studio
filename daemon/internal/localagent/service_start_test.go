@@ -114,15 +114,26 @@ func TestStartProbeDoesNotBlockOtherTurns(t *testing.T) {
 	<-host.probeStarted
 
 	plainStart := startRequest(uuid.New(), route, time.Now(), false)
-	if got := s.Control(t.Context(), route, plainStart, true); got.State != accepted {
-		t.Fatalf("second turn did not progress during probe: %v", got)
-	}
+	second := make(chan *p.LocalTurnResult, 1)
+	go func() { second <- s.Control(t.Context(), route, plainStart, true) }()
 	select {
-	case <-host.startCalled:
+	case got := <-second:
+		if got.State != accepted {
+			close(host.probeRelease)
+			t.Fatalf("second turn did not progress during probe: %v", got)
+		}
 	case <-time.After(time.Second):
-		t.Fatal("second turn host admission did not run during blocked probe")
+		close(host.probeRelease)
+		t.Fatal("second turn admission blocked on an unrelated probe")
 	}
-	close(host.probeRelease)
+	func() {
+		defer close(host.probeRelease)
+		// The second turn's terminal observation must likewise be journaled during the probe.
+		proof := awaitNoStartEvidence(t, s, route, plainStart, p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE)
+		if proof.Terminal == nil {
+			t.Fatalf("second turn lost its terminal notification: %v", proof)
+		}
+	}()
 	if got := <-result; got.State != accepted {
 		t.Fatalf("probed turn: %v", got)
 	}

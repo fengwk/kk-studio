@@ -138,6 +138,7 @@ public final class LocalTurnProjection {
       call = calls.putObject(id);
       String tool = bounded(text(event, "tool"), 256);
       call.put("tool", tool.isBlank() ? "unknown" : tool);
+      call.put("status", "running");
       call.put("input", bounded(text(event, "input"), MAX_INPUT_PREVIEW_BYTES));
     } else if (call != null && kind.equals("tool_call_input")) {
       call.put("input", bounded(text(event, "input"), MAX_INPUT_PREVIEW_BYTES));
@@ -147,11 +148,12 @@ public final class LocalTurnProjection {
       if (event.has("content")) {
         ObjectNode output = MAPPER.createObjectNode();
         JsonNode content = event.get("content");
-        output.put(
-            "text", preview(projection, content.path("text").asString(""), MAX_PREVIEW_BYTES));
+        String text = content.path("text").asString("");
+        String preview = preview(projection, text, MAX_PREVIEW_BYTES);
+        output.put("text", preview);
         output.put("images", Math.max(0, Math.min(10000, content.path("images").asInt(0))));
         output.put("other", Math.max(0, Math.min(10000, content.path("other").asInt(0))));
-        output.put("truncated", content.path("truncated").asBoolean());
+        output.put("truncated", content.path("truncated").asBoolean() || !preview.equals(text));
         call.set("output", output);
       }
       if (event.path("exitCode").isIntegralNumber()) {
@@ -163,12 +165,18 @@ public final class LocalTurnProjection {
           if (changes.size() >= 4) {
             break;
           }
+          String path = preview(projection, text(change, "path"), 256);
+          if (path.isEmpty()) {
+            continue;
+          }
           ObjectNode safeChange = MAPPER.createObjectNode();
-          safeChange.put("path", bounded(text(change, "path"), 256));
+          safeChange.put("path", path);
           safeChange.put("status", bounded(text(change, "status"), 32));
           changes.add(safeChange);
         }
-        call.set("changes", changes);
+        if (!changes.isEmpty()) {
+          call.set("changes", changes);
+        }
       }
     }
   }
@@ -248,7 +256,7 @@ public final class LocalTurnProjection {
     String text = projection.path("text").asString("");
 
     if (historyGap) {
-      return failed("HISTORY_GAP", "Local turn event history is incomplete.", "");
+      return failed("HISTORY_GAP", "Local turn event history is incomplete.", text);
     }
     if ("turn_ended".equals(terminalType) && "completed".equals(kind)) {
       List<AgentMessageContent> contents = new ArrayList<>();

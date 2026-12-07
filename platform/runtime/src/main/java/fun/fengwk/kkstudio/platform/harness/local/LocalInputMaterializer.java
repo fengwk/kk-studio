@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.local;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -61,7 +62,8 @@ public final class LocalInputMaterializer {
    * most the provider's existing 100 MiB inline-blob limit) and a 30 second read deadline. Temp
    * upload receipts are host-managed already and are never read from the host here.
    */
-  public LocalTurnGateway.Input materialize(Execution execution, List<Input> inputs) {
+  PostgresqlLocalTurnJournal.Prepared<LocalTurnGateway.Input> materialize(
+      Execution execution, List<Input> inputs) {
     Objects.requireNonNull(execution, "execution");
     Objects.requireNonNull(inputs, "inputs");
     if (TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -69,15 +71,21 @@ public final class LocalInputMaterializer {
     }
     List<String> textParts = new ArrayList<>();
     List<LocalTurnGateway.Temp> entries = new ArrayList<>();
+    List<Input> sources = new ArrayList<>();
     for (Input input : inputs) {
       Objects.requireNonNull(input, "input");
+      int prior = entries.size();
       switch (input.type()) {
         case TEXT -> textParts.add(input.value());
         case RESOURCE -> materializeResource(execution, input, textParts, entries);
-        case TEMP -> materializeTemp(execution, inputs, input, textParts, entries);
+        case TEMP -> materializeTemp(execution, input, textParts, entries);
+      }
+      if (entries.size() > prior) {
+        sources.add(input);
       }
     }
-    return new LocalTurnGateway.Input(String.join("\n", textParts), entries);
+    return new PostgresqlLocalTurnJournal.Prepared<>(
+        new LocalTurnGateway.Input(String.join("\n", textParts), entries), List.copyOf(sources));
   }
 
   /**
@@ -105,7 +113,7 @@ public final class LocalInputMaterializer {
           }
         }
         case TEMP -> {
-          if (acceptedTemp(execution, inputs, input).isEmpty()) {
+          if (acceptedTemp(execution, input).isEmpty()) {
             return false;
           }
         }
@@ -155,17 +163,15 @@ public final class LocalInputMaterializer {
       }
       entries.add(new LocalTurnGateway.Temp(publication.entryId(), publication.filename()));
       textParts.add("Attached file: " + publication.filename());
+    } catch (NoSuchKeyException | StorageReadTimeoutException unavailable) {
+      unavailable(textParts, "resource " + blobId);
     } catch (DomainException error) {
-      if (error.code() == DomainErrorCode.NOT_FOUND && "blob".equals(error.resource())) {
+      if ("TEMP_PUBLISH_REJECTED".equals(error.reason())
+          || error.code() == DomainErrorCode.NOT_FOUND && "blob".equals(error.resource())) {
         unavailable(textParts, "resource " + blobId);
         return;
       }
       throw error;
-    } catch (StorageReadTimeoutException error) {
-      throw DomainException.unavailable(
-          "LOCAL_INPUT_READ_TIMEOUT",
-          "A local-turn input resource could not be read in time",
-          error);
     } catch (StorageReadInterruptedException error) {
       Thread.currentThread().interrupt();
       throw DomainException.unavailable(
@@ -177,11 +183,10 @@ public final class LocalInputMaterializer {
 
   private void materializeTemp(
       Execution execution,
-      List<Input> allInputs,
       Input input,
       List<String> textParts,
       List<LocalTurnGateway.Temp> entries) {
-    Optional<TempUploadReceipt> receipt = acceptedTemp(execution, allInputs, input);
+    Optional<TempUploadReceipt> receipt = acceptedTemp(execution, input);
     if (receipt.isEmpty()) {
       unavailable(textParts, "attachment " + input.id());
       return;
@@ -192,16 +197,11 @@ public final class LocalInputMaterializer {
     textParts.add("Attached file: " + registration.filename());
   }
 
-  private Optional<TempUploadReceipt> acceptedTemp(
-      Execution execution, List<Input> allInputs, Input input) {
+  private Optional<TempUploadReceipt> acceptedTemp(Execution execution, Input input) {
     if (input.type() != InputType.TEMP || input.id() == null) {
       return Optional.empty();
     }
-    // A null session binding is only usable because this ID occurs in the immutable accepted USER
-    // input snapshot. The create-request digest alone does not prove acceptance into this Session.
-    if (!allInputs.contains(input)) {
-      return Optional.empty();
-    }
+    // The caller supplies an accepted user input or history snapshot, not a client receipt ID.
     Optional<TempUploadReceipt> active = tempReceipts.findActive(input.id());
     if (active.isEmpty()) {
       return Optional.empty();

@@ -12,6 +12,42 @@ function writePrivateFile(file, contents) {
   renameSync(temporaryFile, file);
 }
 
+function assertNativeAttachment(label, message, input) {
+  assert.deepEqual(message.message.content.map(block => block.type), ['text']);
+  assert(!input.includes('[image omitted]'));
+  const references = [...input.matchAll(/- "([^"]+)": "([^"]+)"/gu)];
+  assert.equal(references.length, 2, input);
+  const expectedTemp = {
+    'start-note.txt': 'start attachment bytes\n',
+    'steer-note.txt': 'steer attachment bytes\n',
+  }[`${label}-note.txt`];
+  const temp = references.find(([, filename]) => filename === `${label}-note.txt`);
+  const resource = references.find(([, filename]) => filename.startsWith('resource-'));
+  assert(expectedTemp);
+  assert(temp, input);
+  assert(resource, input);
+  assertNativeFile(label, temp[1], temp[2], expectedTemp, false);
+  assertNativeFile(
+    `${label}-resource`, resource[1], resource[2], `${label} resource bytes\n`, true,
+  );
+}
+
+function assertNativeFile(label, filename, path, expected, managedResource) {
+  assert(existsSync(path), path);
+  assert.deepEqual(readFileSync(path), Buffer.from(expected));
+  if (managedResource) {
+    const prefix = `${process.cwd()}/.kk-studio/temp/`;
+    assert(path.startsWith(prefix), path);
+    const segments = path.slice(prefix.length).split('/');
+    assert.equal(segments.length, 3, path);
+    assert.match(segments[0], /^[0-9a-f-]{36}$/u);
+    assert.match(segments[1], /^[0-9a-f-]{36}$/u);
+    assert.equal(filename, segments[2]);
+    assert.match(filename, /^resource-[0-9a-f-]{36}$/u);
+  }
+  appendFileSync('fixture-native-attachments', `${label}:${filename}:${expected.trimEnd()}\n`);
+}
+
 if (process.argv[2] === '--version') {
   console.log('2.1.330 (Claude Code)');
 } else {
@@ -59,12 +95,16 @@ if (process.argv[2] === '--version') {
       send({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } });
       send({ type: 'result', subtype: 'success', is_error: false, user_message_uuid: message.uuid });
     } else if (message.type === 'user') {
-      if (message.message.content[0].text === 'fixture steer') {
+      if (message.message.content[0].text.startsWith('fixture steer')) {
+        assertNativeAttachment('steer', message, message.message.content[0].text);
         appendFileSync('fixture-steers', `${sessionId}\n`);
         continue;
       }
       if (production) {
         const input = message.message.content[0].text;
+        if (input.includes('\nAttachments:\n')) {
+          assertNativeAttachment('start', message, input);
+        }
         if (
           !resume &&
           existsSync('fixture-cli-operations.json') &&
@@ -91,7 +131,7 @@ if (process.argv[2] === '--version') {
         if (resume) {
           assert.equal(input, 'fixture input');
         } else {
-          assert.match(input, /^<system-reminder>[\s\S]*\n\nfixture input$/u);
+          assert.match(input, /^<system-reminder>[\s\S]*\n\nfixture input(?:\nAttached file: start-note\.txt\nAttached file: resource-[0-9a-f-]{36}\nAttachments:\n- "start-note\.txt": "[^"]+"\n- "resource-[0-9a-f-]{36}": "[^"]+")?$/u);
           const historyPath = input.match(/^Handoff history file: (.+)$/mu)?.[1];
           const history = historyPath && JSON.parse(historyPath);
           if (existsSync('fixture-missing-history') || existsSync('fixture-expect-handoff')) {
@@ -100,6 +140,13 @@ if (process.argv[2] === '--version') {
             assert(readFileSync(history, 'utf8').includes('fixture text'));
             assert(input.includes('<handoff_context>'));
             assert(input.includes('ASSISTANT: fixture text'));
+            if (existsSync('fixture-expect-handoff')) {
+              for (const id of readFileSync('fixture-expect-handoff', 'utf8').trim().split('\n')) {
+                assert(input.includes(`[Unavailable attachment: resource ${id}]`));
+              }
+              assert(input.includes('[Unavailable attachment: attachment '));
+              assert(!input.includes('\nHandoff attachments:\n'));
+            }
           }
         }
         appendFileSync('fixture-inputs', `${sessionId}\n`);

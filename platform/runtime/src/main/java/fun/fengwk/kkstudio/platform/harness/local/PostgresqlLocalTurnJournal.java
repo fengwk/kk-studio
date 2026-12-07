@@ -69,15 +69,21 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
   private final Preparation preparation;
 
+  /**
+   * Also carries the sources of dependencies actually included, for the final authorization check.
+   */
+  public record Prepared<T>(T value, List<LocalTurnPlan.Input> sources) {}
+
   public interface Preparation {
-    PreparedPlan prepare(
+    /** Returns null when the host definitively rejected a required history handoff. */
+    Prepared<PreparedPlan> prepare(
         Execution execution,
         LocalTurnPlan plan,
         UUID cut,
         String summary,
         List<LocalTurnPlan.Input> history);
 
-    Input input(Execution execution, List<LocalTurnPlan.Input> inputs);
+    Prepared<Input> input(Execution execution, List<LocalTurnPlan.Input> inputs);
 
     default void lockAuthorization(TurnIdentity identity, UUID rootThreadId) {}
 
@@ -121,7 +127,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             true,
             false,
             true);
-    PreparedPlan prepared =
+    Prepared<PreparedPlan> prepared =
         pending == null
             ? null
             : preparation.prepare(
@@ -143,15 +149,18 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           }
           UUID daemon = turn.daemonInstanceId();
           UUID generation = turn.routeGeneration();
-          PreparedPlan launchPlan = prepared;
+          PreparedPlan launchPlan;
           if (fact == null) {
-            if (prepared == null
-                || !preparation.authorizedReferences(pending.execution(), pending.plan().inputs())
-                || !preparation.authorizedReferences(pending.execution(), pending.history())) {
+            if (prepared == null) {
+              work.failRejected("LOCAL_HANDOFF_UNAVAILABLE");
+              return null;
+            }
+            if (!preparation.authorizedReferences(pending.execution(), prepared.sources())) {
               work.failRejected("LOCAL_INPUT_AUTHORIZATION_CHANGED");
               return null;
             }
-            work.data.set("preparedPlan", HarnessJson.STRICT_DECIMAL.valueToTree(prepared));
+            launchPlan = prepared.value();
+            work.data.set("preparedPlan", HarnessJson.STRICT_DECIMAL.valueToTree(launchPlan));
             work.save();
             daemon = route.instance();
             generation = route.generation();
@@ -394,7 +403,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             true,
             true,
             snapshot.state() == State.RUNNING);
-    Input input =
+    Prepared<Input> prepared =
         candidate == null ? null : preparation.input(candidate.execution(), candidate.parts());
     return commit(
         claim,
@@ -416,7 +425,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               || !work.canSteer(route, snapshot)) {
             return null;
           }
-          if (!preparation.authorizedReferences(candidate.execution(), candidate.parts())
+          Input input = prepared.value();
+          if (!preparation.authorizedReferences(candidate.execution(), prepared.sources())
               || input.text().getBytes(StandardCharsets.UTF_8).length > 16 * 1024) {
             work.data.withObjectProperty("steerReceipts").put(key, "QUEUED");
             work.save();
