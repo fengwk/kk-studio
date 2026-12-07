@@ -384,19 +384,48 @@ async function observe(context, config, lines) {
     await pane.and(page.locator('section[data-pane-active]')).waitFor({ state: 'visible' })
     return pane
   }
-  at('native-open-folder')
+  const runCommand = async (workbench, title, label) => {
+    // The Studio pane header owns focus after activation. Click inside the workbench before F1.
+    await workbench.locator('.part.editor').click({ position: { x: 12, y: 40 } })
+    await page.keyboard.press('F1')
+    const commandInput = workbench.locator('.quick-input-widget input')
+    await commandInput.waitFor({ state: 'visible' })
+    await commandInput.fill(`>${title}`)
+    await workbench.locator('.quick-input-widget .monaco-list-row.focused a')
+      .filter({ hasText: label }).waitFor({ state: 'visible', timeout: 10_000 })
+    await commandInput.press('Enter')
+  }
+
+  at('native-open-folder-activate-pane')
   await activatePane(refreshedFirst.viewId)
-  const originalWorkbench = page.frameLocator(
-    `iframe[data-testid="ide-iframe"][data-ide-view="${refreshedFirst.viewId}"]`,
-  )
+  const originalIframe = `iframe[data-testid="ide-iframe"][data-ide-view="${refreshedFirst.viewId}"]`
+  const originalWorkbench = page.frameLocator(originalIframe)
+  // Observe only messages from the original iframe, without altering how Studio handles them.
+  const nativeMessages = []
+  const reportNativeFailure = error => {
+    console.error(`Observed native action messages: ${JSON.stringify(nativeMessages)}`)
+    throw error
+  }
+  await page.exposeFunction('recordNativeActionForAcceptance', message => nativeMessages.push(message))
+  await page.evaluate(({ viewId, bindingEpoch }) => {
+    window.addEventListener('message', ({ origin, source, data }) => {
+      const frame = document.querySelector(`iframe[data-testid="ide-iframe"][data-ide-view="${viewId}"]`)
+      if (origin === location.origin && frame?.contentWindow === source
+          && data?.type === 'kk-studio.ide.native-action' && data.viewId === viewId) {
+        void window.recordNativeActionForAcceptance({
+          action: data.action,
+          atRefreshedEpoch: data.bindingEpoch === bindingEpoch,
+          keys: Object.keys(data).sort(),
+        })
+      }
+    })
+  }, refreshedFirst)
   const quickInput = originalWorkbench.locator('.quick-input-widget')
   const input = quickInput.locator('input')
-  const directoryRequestPromise = page.waitForRequest(request => {
-    const url = new URL(request.url())
-    return url.origin === baseUrl && request.method() === 'PUT'
-      && url.pathname === `/api/ide/environments/${environmentId}/views/${refreshedFirst.viewId}/directory`
-  })
-  await originalWorkbench.getByRole('button', { name: 'Open Folder', exact: true }).click()
+  at('native-open-folder-command')
+  // The explorer's Open Folder button is not guaranteed to be visible in a restored layout.
+  await runCommand(originalWorkbench, 'Open Folder', /^(File: )?Open Folder(\.\.\.|…)?$/)
+  at('native-open-folder-picker')
   const dialogTitle = quickInput.locator('.quick-input-title')
   await dialogTitle.waitFor({ state: 'visible' })
   check(await dialogTitle.innerText() === 'Open Folder', 'OpenFolderPickerMustBeVisible')
@@ -404,39 +433,46 @@ async function observe(context, config, lines) {
   const folderOption = quickInput.getByText(basename(nativeActionDirectory), { exact: true })
   await folderOption.click()
   check(await input.inputValue() === `${nativeActionDirectory}${sep}`, 'SelectedFolderMustMatchFixture')
-  await quickInput.getByRole('button', { name: 'OK', exact: true }).click()
-  const directoryRequest = await directoryRequestPromise
+  // The picker updates its input before replacing the parent directory's results.
+  await folderOption.waitFor({ state: 'hidden' })
+  at('native-open-folder-studio-request')
+  const [directoryRequest] = await Promise.all([
+    page.waitForRequest(request => {
+      const url = new URL(request.url())
+      return url.origin === baseUrl && request.method() === 'PUT'
+        && url.pathname === `/api/ide/environments/${environmentId}/views/${refreshedFirst.viewId}/directory`
+    }),
+    quickInput.getByRole('button', { name: 'OK', exact: true }).click(),
+  ]).catch(reportNativeFailure)
   const directoryResponse = await directoryRequest.response()
   check(directoryResponse?.ok(), 'StudioDirectoryChangeFailed')
   const directoryResult = await directoryResponse.json()
   await originalWorkbench.locator('.monaco-workbench').waitFor({ state: 'visible' })
 
   at('native-new-window')
-  const createRequestPromise = page.waitForRequest(request => {
-    if (request.method() !== 'PUT') return false
-    const url = new URL(request.url())
-    if (url.origin !== baseUrl || !/^\/api\/ide\/environments\/[^/]+\/views\/[^/]+$/.test(url.pathname)) return false
-    try {
-      return request.postDataJSON()?.action === 'create'
-    } catch {
-      return false
-    }
-  })
-  const runCommand = async (workbench, title) => {
-    await workbench.locator('.monaco-workbench').press('Control+Shift+P')
-    const commandInput = workbench.locator('.quick-input-widget input')
-    await commandInput.waitFor({ state: 'visible' })
-    await commandInput.fill(`>${title}`)
-    await workbench.locator('.quick-input-widget a')
-      .filter({ hasText: new RegExp(`^${title}$`) }).click()
-  }
-  await runCommand(originalWorkbench, 'New Window')
-  const createRequest = await createRequestPromise
+  // Both restored panes are occupied. Use the native action's Studio picker to open in a third
+  // pane without replacing either binding, so the original can still exercise Close Workspace.
+  const secondPane = await activatePane(refreshedSecond.viewId)
+  await secondPane.getByRole('button', { name: 'Split down', exact: true }).click()
+  await activatePane(refreshedFirst.viewId)
+  await runCommand(originalWorkbench, 'New Window', /^New Window$/)
+  const pickerAfterNativeAction = page.getByRole('dialog', { name: 'Open in pane' })
+  await pickerAfterNativeAction.waitFor({ state: 'visible' })
+  const [createRequest] = await Promise.all([
+    page.waitForRequest(request => {
+      if (request.method() !== 'PUT') return false
+      const url = new URL(request.url())
+      return url.origin === baseUrl && url.pathname.startsWith(`/api/ide/environments/${environmentId}/views/`)
+        && request.postDataJSON()?.action === 'create'
+    }),
+    pickerAfterNativeAction.getByRole('button', { name: /^C: / }).click(),
+  ])
   const createResponse = await createRequest.response()
   check(createResponse?.ok(), 'StudioNewWindowCreateFailed')
   const createResult = await createResponse.json()
   const newViewId = createResult.viewId
-  check(uuid(newViewId) && newViewId !== refreshedFirst.viewId, 'StudioNewWindowMustCreateDistinctView')
+  check(uuid(newViewId) && newViewId !== refreshedFirst.viewId && newViewId !== refreshedSecond.viewId,
+    'StudioNewWindowMustCreateDistinctView')
   const newWorkbenchFrame = readyFrame(newViewId)
   await newWorkbenchFrame.waitFor({ state: 'visible' })
   const newWorkbench = page.frameLocator(
@@ -446,16 +482,17 @@ async function observe(context, config, lines) {
 
   at('native-close-workspace')
   await activatePane(refreshedFirst.viewId)
-  const closeRequestPromise = page.waitForRequest(request => {
-    const url = new URL(request.url())
-    return request.method() === 'POST' && url.origin === baseUrl
-      && url.pathname === `/api/ide/environments/${environmentId}/views/${refreshedFirst.viewId}/close`
-  })
-  await runCommand(originalWorkbench, 'Close This Workspace')
-  const closeRequest = await closeRequestPromise
+  const [closeRequest] = await Promise.all([
+    page.waitForRequest(request => {
+      const url = new URL(request.url())
+      return request.method() === 'POST' && url.origin === baseUrl
+        && url.pathname === `/api/ide/environments/${environmentId}/views/${refreshedFirst.viewId}/close`
+    }),
+    runCommand(originalWorkbench, 'Close This Workspace', /^Close This Workspace$/),
+  ]).catch(reportNativeFailure)
   const closeResponse = await closeRequest.response()
   check(closeResponse?.ok(), 'StudioCloseWorkspaceFailed')
-  await readyFrame(refreshedFirst.viewId).waitFor({ state: 'detached' })
+  await page.locator(originalIframe).waitFor({ state: 'detached' })
   await newWorkbenchFrame.waitFor({ state: 'visible' })
 
   const requestRecord = async (request, response) => ({
@@ -465,6 +502,12 @@ async function observe(context, config, lines) {
     status: response.status(),
     response: response.status() === 204 ? null : await response.json(),
   })
+  const publicKeys = ['action', 'bindingEpoch', 'type', 'viewId']
+  check(nativeMessages.length === 3 && nativeMessages.every(({ action, atRefreshedEpoch, keys }, index) => {
+    const expected = index === 0 ? [...publicKeys, 'directory'].sort() : publicKeys
+    return action === ['open-folder', 'new-window', 'close-workspace'][index]
+      && atRefreshedEpoch && JSON.stringify(keys) === JSON.stringify(expected)
+  }), 'ExpectedPublicNativeActionMessagesAtRefreshedEpoch')
   emit({
     event: 'native-actions',
     refreshed: refreshedFirst,
