@@ -1,7 +1,7 @@
 // Drives the built Studio SPA with the real acceptance App; only observes traffic.
 import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
-import { resolve } from 'node:path'
+import { basename, dirname, resolve, sep } from 'node:path'
 
 const emit = frame => process.stdout.write(`${JSON.stringify(frame)}\n`)
 let stage = 'config'
@@ -63,7 +63,7 @@ function createEventsDecoder() {
 }
 
 async function observe(context, config, lines) {
-  const { baseUrl, environmentId, workspaceId, otherWorkspaceId, lanHttp } = config
+  const { baseUrl, environmentId, workspaceId, otherWorkspaceId, lanHttp, nativeActionDirectory } = config
   let lanContext = {}
   let coldNavigationEvidence
   const separator = config.accountCookie.indexOf('=')
@@ -219,7 +219,8 @@ async function observe(context, config, lines) {
     }
 
     return {
-      viewId, claimId, bindingEpoch, browserSessionId: binding.browserSessionId, daemonInstanceId: binding.daemonInstanceId,
+      viewId, claimId, bindingEpoch, browserSessionId: binding.browserSessionId,
+      daemonInstanceId: binding.daemonInstanceId,
       metrics: {
         view, action, bindingEpoch, intentCount: attempts.length, intentAckCount: attempts.length, putCount: attempts.length,
         eventsSocketCount: sockets.length, documentLoadCount: documentLoads, viewGetCount: viewGets.length,
@@ -375,6 +376,107 @@ async function observe(context, config, lines) {
   const refreshedSecond = await verifyBinding('B', 'resume', secondReload, putStart, restoredSecond, true)
   await report(refreshedFirst)
   await report(refreshedSecond)
+
+  // Exercise real workbench commands only after the top-level reload bound fresh epochs.
+  const activatePane = async viewId => {
+    const pane = page.locator('section[data-pane-id]').filter({ has: readyFrame(viewId) })
+    await pane.locator('[data-pane-header]').click()
+    await pane.and(page.locator('section[data-pane-active]')).waitFor({ state: 'visible' })
+    return pane
+  }
+  at('native-open-folder')
+  await activatePane(refreshedFirst.viewId)
+  const originalWorkbench = page.frameLocator(
+    `iframe[data-testid="ide-iframe"][data-ide-view="${refreshedFirst.viewId}"]`,
+  )
+  const quickInput = originalWorkbench.locator('.quick-input-widget')
+  const input = quickInput.locator('input')
+  const directoryRequestPromise = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.origin === baseUrl && request.method() === 'PUT'
+      && url.pathname === `/api/ide/environments/${environmentId}/views/${refreshedFirst.viewId}/directory`
+  })
+  await originalWorkbench.getByRole('button', { name: 'Open Folder', exact: true }).click()
+  const dialogTitle = quickInput.locator('.quick-input-title')
+  await dialogTitle.waitFor({ state: 'visible' })
+  check(await dialogTitle.innerText() === 'Open Folder', 'OpenFolderPickerMustBeVisible')
+  await input.fill(`${dirname(nativeActionDirectory)}${sep}`)
+  const folderOption = quickInput.getByText(basename(nativeActionDirectory), { exact: true })
+  await folderOption.click()
+  check(await input.inputValue() === `${nativeActionDirectory}${sep}`, 'SelectedFolderMustMatchFixture')
+  await quickInput.getByRole('button', { name: 'OK', exact: true }).click()
+  const directoryRequest = await directoryRequestPromise
+  const directoryResponse = await directoryRequest.response()
+  check(directoryResponse?.ok(), 'StudioDirectoryChangeFailed')
+  const directoryResult = await directoryResponse.json()
+  await originalWorkbench.locator('.monaco-workbench').waitFor({ state: 'visible' })
+
+  at('native-new-window')
+  const createRequestPromise = page.waitForRequest(request => {
+    if (request.method() !== 'PUT') return false
+    const url = new URL(request.url())
+    if (url.origin !== baseUrl || !/^\/api\/ide\/environments\/[^/]+\/views\/[^/]+$/.test(url.pathname)) return false
+    try {
+      return request.postDataJSON()?.action === 'create'
+    } catch {
+      return false
+    }
+  })
+  const runCommand = async (workbench, title) => {
+    await workbench.locator('.monaco-workbench').press('Control+Shift+P')
+    const commandInput = workbench.locator('.quick-input-widget input')
+    await commandInput.waitFor({ state: 'visible' })
+    await commandInput.fill(`>${title}`)
+    await workbench.locator('.quick-input-widget a')
+      .filter({ hasText: new RegExp(`^${title}$`) }).click()
+  }
+  await runCommand(originalWorkbench, 'New Window')
+  const createRequest = await createRequestPromise
+  const createResponse = await createRequest.response()
+  check(createResponse?.ok(), 'StudioNewWindowCreateFailed')
+  const createResult = await createResponse.json()
+  const newViewId = createResult.viewId
+  check(uuid(newViewId) && newViewId !== refreshedFirst.viewId, 'StudioNewWindowMustCreateDistinctView')
+  const newWorkbenchFrame = readyFrame(newViewId)
+  await newWorkbenchFrame.waitFor({ state: 'visible' })
+  const newWorkbench = page.frameLocator(
+    `iframe[data-testid="ide-iframe"][data-ide-view="${newViewId}"]`,
+  )
+  await newWorkbench.locator('.monaco-workbench').waitFor({ state: 'visible' })
+
+  at('native-close-workspace')
+  await activatePane(refreshedFirst.viewId)
+  const closeRequestPromise = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return request.method() === 'POST' && url.origin === baseUrl
+      && url.pathname === `/api/ide/environments/${environmentId}/views/${refreshedFirst.viewId}/close`
+  })
+  await runCommand(originalWorkbench, 'Close This Workspace')
+  const closeRequest = await closeRequestPromise
+  const closeResponse = await closeRequest.response()
+  check(closeResponse?.ok(), 'StudioCloseWorkspaceFailed')
+  await readyFrame(refreshedFirst.viewId).waitFor({ state: 'detached' })
+  await newWorkbenchFrame.waitFor({ state: 'visible' })
+
+  const requestRecord = async (request, response) => ({
+    method: request.method(),
+    path: new URL(request.url()).pathname,
+    body: request.postDataJSON(),
+    status: response.status(),
+    response: response.status() === 204 ? null : await response.json(),
+  })
+  emit({
+    event: 'native-actions',
+    refreshed: refreshedFirst,
+    actions: [
+      { action: 'open-folder', request: await requestRecord(directoryRequest, directoryResponse) },
+      { action: 'new-window', request: await requestRecord(createRequest, createResponse) },
+      { action: 'close-workspace', request: await requestRecord(closeRequest, closeResponse) },
+    ],
+    effects: { originalViewRemoved: true, newViewReady: true, directory: directoryResult.directory },
+  })
+  const next = await lines.next()
+  check(!next.done && JSON.parse(next.value).continue === true, 'NativeActionsProtocolError')
 }
 
 const reader = createInterface({ input: process.stdin })

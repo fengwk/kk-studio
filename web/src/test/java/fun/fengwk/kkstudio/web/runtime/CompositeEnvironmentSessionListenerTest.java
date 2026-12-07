@@ -106,6 +106,7 @@ class CompositeEnvironmentSessionListenerTest {
     assertDoesNotThrow(() -> listener.onEnvironmentReady(envId));
 
     verify(workDispatcher).wake();
+    verify(leaseCoordinator).onEnvironmentReady(envId);
     verify(reconciler).onEnvironmentReady(envId);
   }
 
@@ -117,6 +118,7 @@ class CompositeEnvironmentSessionListenerTest {
     assertDoesNotThrow(() -> listener.onEnvironmentReady(envId));
 
     verify(workDispatcher).wake();
+    verify(leaseCoordinator).onEnvironmentReady(envId);
     verify(reconciler).onEnvironmentReady(envId);
   }
 
@@ -159,6 +161,9 @@ class CompositeEnvironmentSessionListenerTest {
     EnvironmentId envId = EnvironmentId.of(UUID.randomUUID());
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(envId, "daemon-1");
     doThrow(new IllegalStateException("private detail")).when(workDispatcher).wake();
+    doThrow(new IllegalStateException("private detail"))
+        .when(leaseCoordinator)
+        .onEnvironmentReady(envId);
     doThrow(new IllegalStateException("private detail")).when(reconciler).onEnvironmentReady(envId);
     doThrow(new IllegalStateException("private detail"))
         .when(leaseCoordinator)
@@ -172,12 +177,16 @@ class CompositeEnvironmentSessionListenerTest {
       assertDoesNotThrow(() -> listener.onEnvironmentReady(envId));
       assertDoesNotThrow(() -> listener.onHeartbeat(envId, identity, 7L));
       verify(workDispatcher).wake();
+      verify(leaseCoordinator).onEnvironmentReady(envId);
       verify(reconciler).onEnvironmentReady(envId);
       verify(leaseCoordinator).onHeartbeat(envId, identity, 7L);
-      assertEquals(3, logs.list.size());
+      assertEquals(4, logs.list.size());
       List<String> callbacks =
           List.of(
-              "dispatcher.wake", "remoteExitReconcile.onEnvironmentReady", "ideLease.onHeartbeat");
+              "dispatcher.wake",
+              "ideLease.onEnvironmentReady",
+              "remoteExitReconcile.onEnvironmentReady",
+              "ideLease.onHeartbeat");
       for (int i = 0; i < callbacks.size(); i++) {
         ILoggingEvent event = logs.list.get(i);
         assertEquals(Level.WARN, event.getLevel());

@@ -343,22 +343,11 @@ func (s *Service) beginResume(command parsedOpen, view *viewRecord) (resumeBindi
 	session := s.manager.Session()
 	if session == nil {
 		s.mu.Lock()
-		released := view.bindingReleasePending && view.pendingEventNode == command.eventNode && view.pendingConnection == command.connectionID
 		view.bindingPending = false
 		view.pendingEventNode, view.pendingConnection = "", ""
 		view.bindingReleasePending = false
-		if released {
-			if _, commitErr := s.commitRevisionLocked(); commitErr == nil {
-				view.bindingReleased = true
-			}
-		}
-		s.scheduleExpiryLocked(view, s.scheduler.Now().Add(viewLeaseDuration))
-		epoch := view.bindingEpoch
+		s.scheduleExpiryLocked(view, time.Time{})
 		s.mu.Unlock()
-		if released {
-			s.resolver.UnbindView(view.viewID, epoch)
-			s.bridge.ReleaseBinding(view.viewID, epoch)
-		}
 		return resumeBinding{}, NewError("code-server is not running", "UNAVAILABLE")
 	}
 	binding.session = session
@@ -394,21 +383,11 @@ func (s *Service) reconcileResume(binding resumeBinding, registerErr error) (*pr
 		if nativeView.BindingEpoch == strconv.FormatInt(binding.oldEpoch, 10) {
 			s.mu.Lock()
 			view := binding.view
-			released := view.bindingReleasePending && view.pendingEventNode == binding.command.eventNode && view.pendingConnection == binding.command.connectionID
 			view.bindingPending = false
 			view.pendingEventNode, view.pendingConnection = "", ""
 			view.bindingReleasePending = false
-			if released {
-				if _, commitErr := s.commitRevisionLocked(); commitErr == nil {
-					view.bindingReleased = true
-				}
-			}
-			s.scheduleExpiryLocked(view, s.scheduler.Now().Add(viewLeaseDuration))
+			s.scheduleExpiryLocked(view, time.Time{})
 			s.mu.Unlock()
-			if released {
-				s.resolver.UnbindView(view.viewID, binding.oldEpoch)
-				s.bridge.ReleaseBinding(view.viewID, binding.oldEpoch)
-			}
 			return nil, registerErr
 		}
 	}

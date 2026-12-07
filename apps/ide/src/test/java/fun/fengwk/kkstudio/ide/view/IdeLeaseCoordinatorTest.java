@@ -202,6 +202,22 @@ class IdeLeaseCoordinatorTest {
   }
 
   @Test
+  void bindingChangedDuringRemoteProofIsNotConfirmedOrLeased() {
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(view(VIEW_1, 7L)));
+    gateway.proofs.put(
+        new Group(EVENT_NODE, CONNECTION, DOCUMENT),
+        new IdeBrowserUseAccess.Proofs(
+            DOCUMENT, USER_ID, 1L, List.of(proof(VIEW_1, DOCUMENT, 7L))));
+    gateway.afterQuery = () -> views.currentBinding = false;
+
+    coordinator.onHeartbeat(ENV, IDENTITY, 44L);
+
+    assertEquals(List.of(), transport.leases.getFirst().bindings());
+    assertTrue(views.revoked.isEmpty());
+    assertTrue(views.recoveredUsers.isEmpty());
+  }
+
+  @Test
   void releasedBindingsAreNeitherProvedNorLeased() {
     when(views.leaseSnapshot(IDENTITY))
         .thenReturn(snapshot(view(VIEW_1, 7L, true), view(VIEW_2, 8L)));
@@ -302,28 +318,47 @@ class IdeLeaseCoordinatorTest {
   }
 
   @Test
-  void unknownUserWithoutExactBrowserProofIsNotRevoked() {
+  void accessNotificationPullsFreshSnapshotAndDoesNotRevokeWithoutExactProof() {
     views.boundUserOverride = null;
     views.useOverride = true;
-    views.cached.add(Map.entry(IDENTITY, view(VIEW_1, 7L)));
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(view(VIEW_1, 7L)));
 
     notifications.message("chat_space_access", "ignored-actor");
 
+    assertEquals(1, snapshotCalls());
     assertTrue(views.revoked.isEmpty());
     verify(chatSpaceAccess, never())
         .canUseEnv(any(UUID.class), any(UUID.class), nullable(UUID.class));
   }
 
   @Test
-  void accessNotificationsAndResyncReviewCurrentCachedBindings() {
+  void accessNotificationsAndResyncPullFreshSnapshotAndReviewBindings() {
     View view = view(VIEW_1, 7L);
-    views.cached.add(Map.entry(IDENTITY, view));
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(view));
+    gateway.proofs.put(
+        new Group(EVENT_NODE, CONNECTION, DOCUMENT),
+        new IdeBrowserUseAccess.Proofs(
+            DOCUMENT, USER_ID, 1L, List.of(proof(VIEW_1, DOCUMENT, 7L))));
     when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(false);
 
     notifications.message("chat_space_access", "ignored-actor");
     notifications.resync("chat_space_access");
 
+    assertEquals(2, snapshotCalls());
     assertEquals(List.of(view, view), views.revoked);
+  }
+
+  @Test
+  void readyOwnerPullsFreshSnapshotWithoutWaitingForHeartbeat() {
+    View view = view(VIEW_1, 7L);
+    when(views.leaseSnapshot(IDENTITY)).thenReturn(snapshot(view));
+    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(false);
+
+    coordinator.onEnvironmentReady(ENV);
+
+    assertEquals(1, snapshotCalls());
+    assertEquals(List.of(view), views.revoked);
+    assertTrue(transport.leases.isEmpty());
   }
 
   private IdeLeaseCoordinator coordinator(Executor executor) {
@@ -380,11 +415,11 @@ class IdeLeaseCoordinatorTest {
     }
 
     private boolean useOverride;
+    private boolean currentBinding = true;
     private UUID boundUserOverride = USER_ID;
     private final Map<UUID, UUID> recoveredUsers = new HashMap<>();
     private final Map<UUID, Long> recoveredEpochs = new HashMap<>();
     private final List<View> revoked = new ArrayList<>();
-    private final List<Map.Entry<DaemonConnectionIdentity, View>> cached = new ArrayList<>();
 
     private FakeViews() {
       super(
@@ -405,15 +440,18 @@ class IdeLeaseCoordinatorTest {
     }
 
     @Override
-    void recoverUserBinding(
-        DaemonConnectionIdentity identity, UUID viewId, long epoch, UUID userId) {
-      recoveredUsers.put(viewId, userId);
-      recoveredEpochs.put(viewId, epoch);
+    View confirmProvenUser(DaemonConnectionIdentity identity, View view, UUID userId) {
+      if (!isCurrentOpenBinding(identity, view)) {
+        return null;
+      }
+      recoveredUsers.put(view.viewId(), userId);
+      recoveredEpochs.put(view.viewId(), view.bindingEpoch());
+      return view;
     }
 
     @Override
-    List<Map.Entry<DaemonConnectionIdentity, View>> cachedBindings() {
-      return List.copyOf(cached);
+    boolean isCurrentOpenBinding(DaemonConnectionIdentity identity, View view) {
+      return currentBinding && identity.equals(IDENTITY) && view.state() == IdeViewState.OPEN;
     }
 
     @Override
@@ -442,6 +480,11 @@ class IdeLeaseCoordinatorTest {
     @Override
     public Optional<DaemonConnectionIdentity> connectionIdentity(EnvironmentId environmentId) {
       return Optional.of(identity);
+    }
+
+    @Override
+    public List<DaemonConnectionIdentity> readyConnectionIdentities() {
+      return List.of(identity);
     }
 
     @Override

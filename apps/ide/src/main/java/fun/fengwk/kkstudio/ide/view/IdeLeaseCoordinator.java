@@ -71,7 +71,13 @@ public final class IdeLeaseCoordinator {
         this::scheduleReviewAll);
   }
 
-  /** 会话核心在心跳状态推进后投递；{@code null} 轮次表示没有视图，不需要查询或续租。 */
+  /** READY does not wait for a heartbeat to acquire and review the current owner's snapshot. */
+  public void onEnvironmentReady(EnvironmentId environmentId) {
+    Objects.requireNonNull(environmentId, "environmentId");
+    scheduleReview(environmentId);
+  }
+
+  /** A heartbeat round is only a lease opportunity; it is not a source of view state. */
   public void onHeartbeat(
       EnvironmentId environmentId, DaemonConnectionIdentity identity, Long ideLeaseRound) {
     Objects.requireNonNull(environmentId, "environmentId");
@@ -104,21 +110,10 @@ public final class IdeLeaseCoordinator {
 
   private void renew(
       EnvironmentId environmentId, DaemonConnectionIdentity identity, long ideLeaseRound) {
-    if (!isCurrent(identity)) {
+    Snapshot snapshot = pullSnapshot(environmentId, identity, "lease round " + ideLeaseRound);
+    if (snapshot == null) {
       return;
     }
-    Snapshot snapshot;
-    try {
-      snapshot = ideViewService.leaseSnapshot(identity);
-    } catch (RuntimeException error) {
-      log.warn(
-          "IDE lease snapshot failed for environment {} round {}",
-          environmentId,
-          ideLeaseRound,
-          error);
-      return;
-    }
-
     Map<Group, List<View>> groups = new LinkedHashMap<>();
     for (View view : snapshot.views()) {
       if (!renewable(view)) {
@@ -135,113 +130,125 @@ public final class IdeLeaseCoordinator {
             error);
         continue;
       }
-      Group group =
-          new Group(view.eventNodeId(), view.connectionId(), view.browserSessionId(), userId);
-      groups.computeIfAbsent(group, ignored -> new ArrayList<>()).add(view);
+      groups
+          .computeIfAbsent(
+              new Group(view.eventNodeId(), view.connectionId(), view.browserSessionId(), userId),
+              ignored -> new ArrayList<>())
+          .add(view);
     }
 
-    List<LeaseCandidate> candidates = new ArrayList<>();
+    Map<AuthorizationScope, Boolean> authorization = new HashMap<>();
+    Set<AuthorizationScope> authorizationFailures = new HashSet<>();
+    List<View> bindings = new ArrayList<>();
+    List<View> revoked = new ArrayList<>();
     for (Map.Entry<Group, List<View>> entry : groups.entrySet()) {
       Group group = entry.getKey();
-      Optional<IdeBrowserUseAccess.Proofs> proofs;
-      try {
-        proofs =
-            group.userId() != null
-                ? browserUse.activeBoundProofs(
-                    group.eventNodeId(),
-                    group.connectionId(),
-                    group.browserSessionId(),
-                    group.userId())
-                : browserUse.authenticatedBoundProofs(
-                    group.eventNodeId(), group.connectionId(), group.browserSessionId());
-      } catch (RuntimeException error) {
-        log.warn(
-            "IDE lease proof query failed for environment {} event node {}",
-            environmentId,
-            group.eventNodeId(),
-            error);
-        continue;
-      }
+      Optional<IdeBrowserUseAccess.Proofs> proofs = queryProofs(environmentId, group);
       if (proofs.isEmpty() || proofs.get().userId() == null) {
         continue;
       }
-      UUID userId = proofs.get().userId();
-      if (group.userId() != null && !group.userId().equals(userId)) {
-        continue;
-      }
       for (View view : entry.getValue()) {
-        if (!hasExactProof(proofs.get(), environmentId, view, userId)) {
+        UUID userId = proveAndConfirm(identity, environmentId, view, group.userId(), proofs.get());
+        if (userId == null) {
           continue;
         }
-        if (group.userId() == null) {
+        AuthorizationScope scope = new AuthorizationScope(userId, view.chatSpaceId());
+        if (!authorization.containsKey(scope) && !authorizationFailures.contains(scope)) {
           try {
-            // The authenticated physical connection proves the user; the immutable snapshot is the
-            // scope authority.
-            ideViewService.recoverUserBinding(identity, view.viewId(), view.bindingEpoch(), userId);
+            authorization.put(
+                scope,
+                chatSpaceAccess.canUseEnv(userId, environmentId.value(), view.chatSpaceId()));
           } catch (RuntimeException error) {
+            authorizationFailures.add(scope);
             log.warn(
-                "Unable to recover IDE lease owner for environment {} view {}",
+                "IDE lease authorization check failed for environment {} user {}",
                 environmentId,
-                view.viewId(),
+                userId,
                 error);
-            continue;
           }
         }
-        candidates.add(new LeaseCandidate(userId, view));
+        if (authorizationFailures.contains(scope)) {
+          continue;
+        }
+        if (!authorization.get(scope)) {
+          revoked.add(view);
+          continue;
+        }
+        bindings.add(view);
       }
     }
 
     if (!isCurrent(identity)) {
       return;
     }
-    Map<AuthorizationScope, Boolean> authorization = new HashMap<>();
-    Set<AuthorizationScope> authorizationFailures = new HashSet<>();
-    List<DaemonIdeLease.Binding> bindings = new ArrayList<>();
-    List<View> revoked = new ArrayList<>();
-    for (LeaseCandidate candidate : candidates) {
-      View view = candidate.view();
-      AuthorizationScope scope = new AuthorizationScope(candidate.userId(), view.chatSpaceId());
-      if (!authorization.containsKey(scope) && !authorizationFailures.contains(scope)) {
-        try {
-          authorization.put(
-              scope,
-              chatSpaceAccess.canUseEnv(
-                  candidate.userId(), environmentId.value(), view.chatSpaceId()));
-        } catch (RuntimeException error) {
-          authorizationFailures.add(scope);
-          log.warn(
-              "IDE lease authorization check failed for environment {} user {}",
-              environmentId,
-              candidate.userId(),
-              error);
-        }
-      }
-      if (authorizationFailures.contains(scope)) {
-        continue;
-      }
-      if (!authorization.get(scope)) {
-        revoked.add(view);
-        continue;
-      }
-      bindings.add(
-          new DaemonIdeLease.Binding(view.viewId(), view.browserSessionId(), view.bindingEpoch()));
-    }
-
+    List<DaemonIdeLease.Binding> currentBindings =
+        bindings.stream()
+            .filter(view -> isCurrentOpenBinding(identity, view))
+            .map(
+                view ->
+                    new DaemonIdeLease.Binding(
+                        view.viewId(), view.browserSessionId(), view.bindingEpoch()))
+            .toList();
     if (!isCurrent(identity)) {
       return;
     }
     try {
-      transport.sendIdeLease(environmentId, identity, new DaemonIdeLease(ideLeaseRound, bindings));
+      transport.sendIdeLease(
+          environmentId, identity, new DaemonIdeLease(ideLeaseRound, currentBindings));
     } catch (RuntimeException error) {
       log.warn(
           "IDE lease send failed for environment {} round {}", environmentId, ideLeaseRound, error);
     }
-    // A slow host cleanup must not delay the lease proof for unrelated views in this round.
+    // Cleanup for a denied binding must not delay renewal for unrelated ones.
     revoked.forEach(view -> revokeExact(identity, view));
   }
 
-  private static boolean renewable(View view) {
-    return view.state() == IdeViewState.OPEN && !view.bindingReleased();
+  private Optional<IdeBrowserUseAccess.Proofs> queryProofs(
+      EnvironmentId environmentId, Group group) {
+    try {
+      return group.userId() != null
+          ? browserUse.activeBoundProofs(
+              group.eventNodeId(), group.connectionId(), group.browserSessionId(), group.userId())
+          : browserUse.authenticatedBoundProofs(
+              group.eventNodeId(), group.connectionId(), group.browserSessionId());
+    } catch (RuntimeException error) {
+      log.warn(
+          "IDE lease proof query failed for environment {} event node {}",
+          environmentId,
+          group.eventNodeId(),
+          error);
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * Remote proof precedes confirmation; confirmation and every side effect are fenced by current
+   * snapshot state.
+   */
+  private UUID proveAndConfirm(
+      DaemonConnectionIdentity identity,
+      EnvironmentId environmentId,
+      View view,
+      UUID knownUser,
+      IdeBrowserUseAccess.Proofs proofs) {
+    UUID userId = proofs.userId();
+    if (knownUser != null && !knownUser.equals(userId)) {
+      return null;
+    }
+    if (!hasExactProof(proofs, environmentId, view, userId)) {
+      return null;
+    }
+    try {
+      View confirmed = ideViewService.confirmProvenUser(identity, view, userId);
+      return confirmed != null && isCurrentOpenBinding(identity, confirmed) ? userId : null;
+    } catch (RuntimeException error) {
+      log.warn(
+          "Unable to confirm IDE owner for environment {} view {}",
+          environmentId,
+          view.viewId(),
+          error);
+      return null;
+    }
   }
 
   private void scheduleArchivedEnvironmentReview(String payload) {
@@ -258,27 +265,35 @@ public final class IdeLeaseCoordinator {
 
   private void scheduleReview(EnvironmentId environmentId) {
     try {
-      executor.execute(() -> reviewBindings(environmentId));
+      executor.execute(() -> reviewReadyEnvironments(environmentId));
     } catch (RejectedExecutionException error) {
       log.warn("IDE access recheck rejected for environment {}", environmentId, error);
     }
   }
 
-  private void reviewBindings(EnvironmentId environmentId) {
-    final List<Map.Entry<DaemonConnectionIdentity, View>> bindings;
+  private void reviewReadyEnvironments(EnvironmentId environmentId) {
+    List<DaemonConnectionIdentity> identities;
     try {
-      bindings = ideViewService.cachedBindings();
+      identities =
+          environmentId == null
+              ? transport.readyConnectionIdentities()
+              : transport.connectionIdentity(environmentId).stream().toList();
     } catch (RuntimeException error) {
-      log.warn("Unable to read cached IDE bindings for access recheck", error);
+      log.warn("Unable to enumerate READY IDE environments for access recheck", error);
       return;
     }
-    for (Map.Entry<DaemonConnectionIdentity, View> binding : bindings) {
-      DaemonConnectionIdentity identity = binding.getKey();
-      View view = binding.getValue();
-      if (environmentId != null && !identity.environmentId().equals(environmentId)) {
-        continue;
-      }
-      if (view.state() != IdeViewState.OPEN || !isCurrent(identity)) {
+    for (DaemonConnectionIdentity identity : identities) {
+      reviewEnvironment(identity);
+    }
+  }
+
+  private void reviewEnvironment(DaemonConnectionIdentity identity) {
+    Snapshot snapshot = pullSnapshot(identity.environmentId(), identity, "access recheck");
+    if (snapshot == null) {
+      return;
+    }
+    for (View view : snapshot.views()) {
+      if (view.state() != IdeViewState.OPEN || !isCurrentOpenBinding(identity, view)) {
         continue;
       }
       try {
@@ -290,6 +305,19 @@ public final class IdeLeaseCoordinator {
             view.viewId(),
             error);
       }
+    }
+  }
+
+  private Snapshot pullSnapshot(
+      EnvironmentId environmentId, DaemonConnectionIdentity identity, String reason) {
+    if (!isCurrent(identity)) {
+      return null;
+    }
+    try {
+      return ideViewService.leaseSnapshot(identity);
+    } catch (RuntimeException error) {
+      log.warn("IDE snapshot failed for environment {} during {}", environmentId, reason, error);
+      return null;
     }
   }
 
@@ -309,16 +337,14 @@ public final class IdeLeaseCoordinator {
             error);
         return;
       }
-      if (proofs.isEmpty() || proofs.get().userId() == null) {
+      if (proofs.isEmpty()) {
         return;
       }
-      userId = proofs.get().userId();
-      if (!hasExactProof(proofs.get(), identity.environmentId(), view, userId)) {
-        return;
-      }
-      ideViewService.recoverUserBinding(identity, view.viewId(), view.bindingEpoch(), userId);
+      userId = proveAndConfirm(identity, identity.environmentId(), view, null, proofs.get());
     }
-
+    if (userId == null || !isCurrentOpenBinding(identity, view)) {
+      return;
+    }
     final boolean authorized;
     try {
       authorized =
@@ -331,7 +357,7 @@ public final class IdeLeaseCoordinator {
           error);
       return;
     }
-    if (!authorized) {
+    if (!authorized && isCurrentOpenBinding(identity, view)) {
       revokeExact(identity, view);
     }
   }
@@ -342,7 +368,7 @@ public final class IdeLeaseCoordinator {
       return;
     }
     try {
-      if (isCurrent(identity)) {
+      if (isCurrentOpenBinding(identity, view)) {
         ideViewService.revokeAccess(identity, view);
       }
     } catch (RuntimeException error) {
@@ -356,8 +382,19 @@ public final class IdeLeaseCoordinator {
     }
   }
 
+  private boolean isCurrentOpenBinding(DaemonConnectionIdentity identity, View view) {
+    return isCurrent(identity)
+        && view.state() == IdeViewState.OPEN
+        && !view.bindingReleased()
+        && ideViewService.isCurrentOpenBinding(identity, view);
+  }
+
   private boolean isCurrent(DaemonConnectionIdentity identity) {
     return identity.equals(transport.connectionIdentity(identity.environmentId()).orElse(null));
+  }
+
+  private static boolean renewable(View view) {
+    return view.state() == IdeViewState.OPEN && !view.bindingReleased();
   }
 
   private static boolean hasExactProof(
@@ -373,8 +410,6 @@ public final class IdeLeaseCoordinator {
   }
 
   private record Group(UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {}
-
-  private record LeaseCandidate(UUID userId, View view) {}
 
   private record AuthorizationScope(UUID userId, UUID chatSpaceId) {}
 

@@ -152,12 +152,6 @@ public final class IdeViewSnapshotStore {
     }
   }
 
-  List<Snapshot> cachedSnapshots() {
-    synchronized (lock) {
-      return List.copyOf(snapshots.values());
-    }
-  }
-
   private static List<View> canonical(List<View> views) {
     Objects.requireNonNull(views, "views");
     if (views.size() > MAX_VIEWS) {
