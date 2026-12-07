@@ -528,7 +528,7 @@ Config Sync 按当前用户导入、导出本人 Provider、Model/ModelGroup、A
 | `streamType` | 所在连接 | 用途 | 载荷 |
 | --- | --- | --- | --- |
 | `events` | Client ↔ Studio | 订阅、快照、增量、`ide-use` | 现有 JSON 事件帧 |
-| `control` | Daemon ↔ Studio | 注册后的心跳、配置、能力调用、IDE 控制、更新、Local 回合控制 | `control.proto` 目标 v5：探测能力、START/ATTACH（含状态对账）、ABORT、ANSWER、已验证的 STEER/COMPACT/原生命令控制；每条交互绑定目标 turn 与幂等请求 |
+| `control` | Daemon ↔ Studio | 注册后的心跳、配置、能力调用、IDE 控制、更新、Local 回合控制 | `control.proto` 目标 v6：探测能力、START/ATTACH（含状态对账）、ABORT、ANSWER、已验证的 STEER/COMPACT/原生命令控制；每条交互绑定目标 turn 与幂等请求 |
 | `agent-turn` | Daemon ↔ Studio | 单个 Local 回合的事件流 | 回合、stream epoch、journal cursor 与运行时事件；独立的终态/退出回执 |
 | `ide` | Daemon ↔ Studio | 一次 IDE HTTP 请求或 WebSocket 会话 | `OPEN` 带已授权视图、binding epoch；适配现有 HTTP 方法/路径/头与双向流，返回真实响应码和响应头（含 Range/206），明确 WS 升级成功/拒绝、半关和断开，不把传输 ACK 当成 HTTP/WS 成功 |
 | `relay` | 任一 Studio 连接 | 承载端到端的内层 MuxChannel | 内层密文字节流 |

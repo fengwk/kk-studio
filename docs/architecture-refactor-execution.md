@@ -47,7 +47,7 @@
 | P2 | D1、P1 接口 | ChatSpace、默认空间、OWNER/MEMBER、共享边、目录放置/排序/归档、环境＋cwd 与权威授权查询；实现 SPI 不向下层开放表 | 首次并发进入只有一个默认空间，不能移除最后 OWNER；共享只限本人资产；不共享宿主也可整理内容；作用域/版本不匹配不改任何事实 |
 | H1 | D1、W1、A1 身份契约 | Harness kernel 与 PostgreSQL 适配：窄 DriverCommit，多存储注册、Typed Entry、忙闲/Actor、精确幂等、深删、Join/Stop/退出、共用可见历史 | 两标签相同空闲 head 抢发只有一个成功；忙时不误作新回合；换 Actor 不继承 YOLO；不同 Driver 历史和多分支均能正确投影与清理 |
 | H2 | H1 接口、P1、P2 | Builtin 与平台适配、模型组冷却、`shell` 和内置读改查/LSP、`agent.context`、审批和 Subagent；宿主上下文锁外取、锁内复核；内核无网络 I/O | 新空间真实 Builtin 完成一轮；组冷却同物理事务，不下钻公共事务类型；宿主 Skill/规则按 cwd 生效；私有 SYSTEM 不出现在他人历史、预览、导出或 Fork |
-| N1 | A1、B1、W1 | `kk-cli daemon bind/start`、Go 监管与私有 IPC、一卡一实例、v5 控制/注册、进程监管、Node/OAR bridge；安装/服务接线由发行任务消费 | 安装码单次兑换、可信绑定、重连围栏、更新/退出握手；无句柄普通终端被拒。新进程可恢复相同获准历史；过期句柄与路由无效 |
+| N1 | A1、B1、W1 | `kk-cli daemon bind/start`、Go 监管与私有 IPC、一卡一实例、v6 控制/注册、进程监管、Node/OAR bridge；安装/服务接线由发行任务消费 | 安装码单次兑换、可信绑定、重连围栏、更新/退出握手；无句柄普通终端被拒。新进程可恢复相同获准历史；过期句柄与路由无效 |
 | N2 | A1、H1、N1 接口 | 新建 Harness 的 LocalAgent Driver 模块、`LOCAL_TURN` Worker、私有绑定/冻结计划、Daemon journal 与回执对账；N1 写进程/IPC，N2 写回合持久协议及实现 | START 已受理丢 ACK、Worker 换节点、宿主换代、提问时中断；不能证明未启动则不重投。Entry 与 cursor 同事务；逻辑回合结束不伪造进程退出 |
 | T1 | B1、N1、P1/P2 授权接口 | 生产 `/ws/client`、`/ws/daemon`、三端 Mux 注册与 relay、内部单跳、WebRTC 信令/传输。Java 端、Go 端、浏览器端独占各自目录；票据由服务端签发 | Browser↔Daemon、Daemon↔Daemon 两者均跑生产直连与强制中转；拒绝错 scope、旧 epoch，线路漂移按相同操作 ID 对账。IDE 走 Studio 网关，不走浏览器直连 |
 | T2 | T1 流接口、P2、S1 | 宿主 Temp、浏览器文件收发协议与回执、显式归档、图片 `read`；服务端授权和字节核验，前端 Composer 对接由 F2 写 | .part 不中途发布；新会话也能先上传；回执不可跨人/空间/目录/请求复用；过期不可读、在用不删。原件摘要不变，Daemon 返回所选档位的图，发送时没有二进制模型输入 |
@@ -81,7 +81,7 @@ G2a 的浏览器首发需要 F1/F2 可独立交付的基本表单、文本通路
 
 ## 发布顺序与失败处理
 
-1. **准备，不发布。** 开工前记录主仓 `dev/main`、code-server `kk-studio` 及远端实际 SHA；只带入经审核的设计/相关工作树改动，不覆盖既有未提交修改。以独立 worktree 分支集成，Git 保护规则照常生效；无授权不提交到远端。主仓这次是不兼容 V1，建议新版本 `2.0.0`；code-server 建议 `4.146.0-kk.2`。实际使用前重新核对两仓 tag 和 Release 均未占用。不得移动 tag 或覆盖资产。
+1. **准备，不发布。** 开工前记录主仓 `dev/main`、code-server `kk-studio` 及远端实际 SHA；只带入经审核的设计/相关工作树改动，不覆盖既有未提交修改。以独立 worktree 分支集成，Git 保护规则照常生效；无授权不提交到远端。主仓这次是不兼容升级，新版本为 `3.0.0`；code-server 为 `4.146.0-kk.3`。实际使用前重新核对两仓 tag 和 Release 均未占用。不得移动 tag 或覆盖资产。
 2. **候选联调，不让发布反过来成为原型依赖。** code-server 的 [Managed release 工作流](https://github.com/fengwk/code-server/blob/b9c1ca6a32f1e352bcc0dd3175298872aa0622f6/.github/workflows/managed-release.yml)用 `kk-studio` 分支构建候选归档，核五个 source metadata、包内 Node、受管视图回归。主仓候选使用这组锁定 SHA 的测试归档做全功能联调；不提前改生产 manifest 指向不存在的 URL。按授权推送候选分支，用 [docker-publish](../.github/workflows/docker-publish.yml) 的 `workflow_dispatch(validate_only=true)` 跑完整门禁，不发布镜像。另跑未纳入该 workflow 的真实模型/UI 等验收。
 3. **先发 code-server。** G3 通过、确认最终 fork SHA 后，才推匹配的新 `v…-kk.…` tag。核验 GitHub Release 五平台归档、`.sha256`、source metadata 及包内 Node；验证真实使用的归档和 checksum，不只看网页是否出现 tag。失败留在此步；已用的版本不可覆盖。
 4. **再锁 Daemon 依赖。** 把上步已核验的版本、五个 URL/SHA256 写入 [runtime-manifest](../daemon/runtime-manifest.json)。主仓五个版本值对齐（根 POM 的 version 与属性、Daemon、IDE 扩展及前端）。在包含最新 `origin/main` 的候选提交上运行全量 `validate_only` 和 [Daemon Release](../.github/workflows/daemon-release.yml) 的手动 candidate smoke，后者不发布；用最终归档重验安装、IDE 与真实 bridge 冒烟。源或摘要不同于 G3 候选时重验受影响链路。
