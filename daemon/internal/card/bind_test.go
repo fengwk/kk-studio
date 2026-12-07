@@ -85,7 +85,7 @@ func TestBindPostsTrustedRequestAndCreatesCard(t *testing.T) {
 	}); !errors.Is(err, ErrRunning) || !strings.Contains(err.Error(), "stop the daemon") {
 		t.Fatalf("rebinding a running card: %v", err)
 	}
-	if err := store.Check(testEnvironmentID); err != nil {
+	if _, _, err := store.Check(testEnvironmentID); err != nil {
 		t.Fatalf("installer could not check a running card: %v", err)
 	}
 	if err := running.Close(); err != nil {

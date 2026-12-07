@@ -260,10 +260,8 @@ func serveExecTestOutcome(ctx context.Context, conn net.Conn, state protocol.Exe
 	if err := writeExecTestPacket(stream, packet); err != nil {
 		return err
 	}
-	if err := stream.CloseWrite(); err != nil {
-		return err
-	}
-	// Do not cut the carrier before the client reads the terminal packet.
+	// The source closes the carrier as soon as it reads the terminal packet;
+	// a trailing FIN would race that close and is not needed to deliver the outcome.
 	select {
 	case <-session.Done():
 		return nil

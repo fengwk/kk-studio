@@ -10,6 +10,8 @@ import (
 
 func makePrivateDirectory(path string) error { return os.Mkdir(path, 0700) }
 
+func openCardFileForRead(path string) (*os.File, error) { return os.Open(path) }
+
 func verifyPrivate(path string, directory bool) error {
 	st, err := os.Lstat(path)
 	if err != nil {

@@ -67,8 +67,7 @@ func (d execDaemon) execute(ctx context.Context, identity executionipc.Identity,
 	result, err := transport.StartExec(ctx, session, id, start, stdout, stderr)
 	_ = session.Close()
 	if err == nil {
-		// StartExec has validated that this is a final target outcome.
-		return executionipc.ExecResult{OperationID: id, Status: executionipc.ExecStatus(result.State.String()), ExitCode: result.ExitCode}, nil
+		return execResult(id, execStreamStatus(result.State), result.ExitCode), nil
 	}
 	response := executionipc.ExecResult{OperationID: id, Status: executionipc.ExecUnknown}
 	if ctx.Err() != nil {
@@ -77,14 +76,45 @@ func (d execDaemon) execute(ctx context.Context, identity executionipc.Identity,
 	outcome := awaitEnvOutcome(ctx, id, func(ctx context.Context, args ...string) (json.RawMessage, error) {
 		return d.forward(ctx, identity, executionipc.Request{Operation: executionipc.EnvExec, Args: args})
 	})
-	switch status := executionipc.ExecStatus(outcome.Status); status {
-	case executionipc.ExecExited, executionipc.ExecTerminated:
-		response.Status = status
-		response.ExitCode = outcome.ExitCode
-	case executionipc.ExecNotStarted:
-		response.Status = status
+	return execResult(id, execReceiptStatus(outcome.Status), outcome.ExitCode), nil
+}
+
+func execStreamStatus(state protocol.ExecOutcome_State) executionipc.ExecStatus {
+	switch state {
+	case protocol.ExecOutcome_EXITED:
+		return executionipc.ExecExited
+	case protocol.ExecOutcome_TERMINATED:
+		return executionipc.ExecTerminated
+	case protocol.ExecOutcome_NOT_STARTED:
+		return executionipc.ExecNotStarted
+	case protocol.ExecOutcome_UNKNOWN:
+		return executionipc.ExecUnknown
+	default:
+		return executionipc.ExecUnknown
 	}
-	return response, nil
+}
+
+func execReceiptStatus(state string) executionipc.ExecStatus {
+	switch state {
+	case "EXITED":
+		return executionipc.ExecExited
+	case "TERMINATED":
+		return executionipc.ExecTerminated
+	case "NOT_STARTED":
+		return executionipc.ExecNotStarted
+	case "UNKNOWN":
+		return executionipc.ExecUnknown
+	default:
+		return executionipc.ExecUnknown
+	}
+}
+
+func execResult(id string, status executionipc.ExecStatus, exitCode *uint32) executionipc.ExecResult {
+	result := executionipc.ExecResult{OperationID: id, Status: status}
+	if status == executionipc.ExecExited || status == executionipc.ExecTerminated {
+		result.ExitCode = exitCode
+	}
+	return result
 }
 
 func (d execDaemon) open(ctx context.Context, identity executionipc.Identity, args []string) (*mux.Session, bool, error) {

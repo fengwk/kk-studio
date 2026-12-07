@@ -1,22 +1,28 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/fengwk/kk-studio/daemon/internal/card"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/lsp"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"github.com/flynn/noise"
@@ -105,6 +111,62 @@ func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 	}
 	if got := attempts.Load(); !errors.Is(err, daemonruntime.ErrRegistrationRejected) || got != 2 {
 		t.Fatalf("runtime exit = %v, attempts = %d; want permanent registration rejection on attempt 2", err, got)
+	}
+}
+
+// Exercise the process exit code that service managers observe on permanent rejection.
+func TestDaemonStartStopsWithoutFailureOnRegistrationRejection(t *testing.T) {
+	binary := buildCLIForTest(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := installLifecycleCard(home); err != nil {
+		t.Fatal(err)
+	}
+	const environment = "123e4567-e89b-42d3-a456-426614174000"
+	root := filepath.Join(home, ".kk-studio", "environments")
+	ctx, cancel := context.WithTimeout(context.Background(), productionLifecycleTimeout)
+	defer cancel()
+	key, err := noise.DH25519.GenerateKeypair(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var attempts atomic.Int32
+	studio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		_, _ = mux.Accept(ctx, mux.WebSocket(ws), mux.Config{
+			Noise: &mux.NoiseConfig{StaticKey: key},
+			Authenticate: func(context.Context, []byte, []byte) ([]byte, error) {
+				attempts.Add(1)
+				return nil, errors.New("credential rejected")
+			},
+		})
+	}))
+	defer studio.Close()
+	metadata, err := json.Marshal(card.Metadata{StudioOrigin: studio.URL, EnvironmentID: environment,
+		EnvironmentName: "Lifecycle", StudioPublicKey: base64.StdEncoding.EncodeToString(key.Public)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := native.WritePrivateFile(filepath.Join(root, environment, "daemon.json"), metadata); err != nil {
+		t.Fatal(err)
+	}
+
+	command := exec.CommandContext(ctx, binary, "daemon", "start", environment, "--card-root", root)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	err = command.Run()
+	if got := attempts.Load(); err != nil || got != 1 {
+		t.Errorf("daemon start = %v, attempts = %d; want exit 0 without retry, stderr = %q", err, got, stderr.String())
+	}
+	for _, want := range []string{"Studio rejected registration", "rebind the card", "upgrade kk-cli"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr = %q; want %q", stderr.String(), want)
+		}
 	}
 }
 

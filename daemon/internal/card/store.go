@@ -120,11 +120,8 @@ func (s Store) Open(selector string) (*Running, error) {
 
 func (s Store) openID(root, id string) (*Running, error) {
 	dir := filepath.Join(root, id)
-	if err := verifyPrivate(dir, true); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, ErrNotFound
-		}
-		return nil, fmt.Errorf("card directory: %w", err)
+	if err := verifyCardDirectory(dir); err != nil {
+		return nil, err
 	}
 	lock, err := native.AcquireDirectoryLock(dir, native.DaemonLockFileName)
 	if errors.Is(err, native.ErrDirectoryLockBusy) {
@@ -250,30 +247,53 @@ func recoverReplacement(dir string) error {
 	return os.RemoveAll(pending)
 }
 
-// Check validates a card for installation without requiring a running daemon to stop.
-func (s Store) Check(selector string) (err error) {
+// Check validates credentials and returns the card location without creating locks or recovering a rebind.
+func (s Store) Check(selector string) (Metadata, string, error) {
 	root, err := s.root(false)
 	if err != nil {
-		return err
+		return Metadata{}, "", err
 	}
-	lock, err := lockBindings(root)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, lock.Close()) }()
 	id, err := resolve(root, selector)
 	if err != nil {
-		return err
+		return Metadata{}, "", err
 	}
-	running, err := s.openID(root, id)
-	if !errors.Is(err, ErrRunning) {
-		if err != nil {
-			return err
+	dir := filepath.Join(root, id)
+	if err := verifyCardDirectory(dir); err != nil {
+		return Metadata{}, "", err
+	}
+	if err := checkReplacement(dir); err != nil {
+		return Metadata{}, "", err
+	}
+	metadata, _, err := readCredentials(dir, id, true)
+	if err != nil {
+		return Metadata{}, "", err
+	}
+	if !uuid.Canonical(strings.ToLower(selector)) && metadata.EnvironmentName != selector {
+		return Metadata{}, "", ErrNotFound
+	}
+	return metadata, dir, nil
+}
+
+func checkReplacement(dir string) error {
+	_, err := os.Lstat(filepath.Join(dir, pendingReplacement))
+	switch {
+	case err == nil:
+		return errors.New("environment card rebind is pending; finish the rebind or start the daemon to recover it")
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	default:
+		return fmt.Errorf("inspect replacement journal: %w", err)
+	}
+}
+
+func verifyCardDirectory(dir string) error {
+	if err := verifyPrivate(dir, true); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ErrNotFound
 		}
-		return running.Close()
+		return fmt.Errorf("card directory: %w", err)
 	}
-	_, err = openLocked(filepath.Join(root, id), id, nil)
-	return err
+	return nil
 }
 
 func resolve(root, selector string) (string, error) {
@@ -312,18 +332,62 @@ func resolve(root, selector string) (string, error) {
 }
 
 func openLocked(dir, id string, lock native.DirectoryLock) (*Running, error) {
-	metadata, err := readMetadata(dir, id)
+	metadata, token, err := readCredentials(dir, id, false)
 	if err != nil {
 		return nil, err
 	}
-	token, err := readPrivateFile(dir, tokenFile, maxToken)
+	return &Running{Metadata: metadata, DataDir: dir, token: token, lock: lock}, nil
+}
+
+func readCredentials(dir, id string, readOnly bool) (Metadata, string, error) {
+	metadataHandle, err := openPrivateFile(dir, metadataFile)
 	if err != nil {
-		return nil, err
+		return Metadata{}, "", err
+	}
+	defer metadataHandle.Close()
+	tokenHandle, err := openPrivateFile(dir, tokenFile)
+	if err != nil {
+		return Metadata{}, "", err
+	}
+	defer tokenHandle.Close()
+
+	if readOnly {
+		// Rebind publishes fresh files by rename. Keep both files open to pin their identities,
+		// then prove they were both current at the journal-free observation below. This also
+		// catches a replacement or rollback that finished after either file was opened.
+		if err := checkReplacement(dir); err != nil {
+			return Metadata{}, "", err
+		}
+		for _, file := range []*os.File{metadataHandle, tokenHandle} {
+			opened, err := file.Stat()
+			if err != nil {
+				return Metadata{}, "", err
+			}
+			current, err := os.Lstat(file.Name())
+			if err != nil {
+				return Metadata{}, "", err
+			}
+			if !os.SameFile(opened, current) {
+				return Metadata{}, "", errors.New("environment card changed during check; run the check again")
+			}
+		}
+	}
+	data, err := readCardFile(metadataHandle, maxMetadata)
+	if err != nil {
+		return Metadata{}, "", err
+	}
+	metadata, err := decodeMetadata(data, id)
+	if err != nil {
+		return Metadata{}, "", err
+	}
+	token, err := readCardFile(tokenHandle, maxToken)
+	if err != nil {
+		return Metadata{}, "", err
 	}
 	if !validToken(string(token)) {
-		return nil, errors.New("daemon.token: invalid token format")
+		return Metadata{}, "", errors.New("daemon.token: invalid token format")
 	}
-	return &Running{Metadata: metadata, DataDir: dir, token: string(token), lock: lock}, nil
+	return metadata, string(token), nil
 }
 
 func readMetadata(dir, id string) (Metadata, error) {
@@ -331,6 +395,10 @@ func readMetadata(dir, id string) (Metadata, error) {
 	if err != nil {
 		return Metadata{}, err
 	}
+	return decodeMetadata(data, id)
+}
+
+func decodeMetadata(data []byte, id string) (Metadata, error) {
 	var out Metadata
 	if !decodeFields(data, map[string]*string{
 		"studioOrigin": &out.StudioOrigin, "environmentId": &out.EnvironmentID,
@@ -368,18 +436,30 @@ func validToken(value string) bool {
 }
 
 func readPrivateFile(dir, name string, limit int64) ([]byte, error) {
+	file, err := openPrivateFile(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return readCardFile(file, limit)
+}
+
+func openPrivateFile(dir, name string) (*os.File, error) {
 	path := filepath.Join(dir, name)
 	if err := verifyPrivate(path, false); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	file, err := os.Open(path)
+	file, err := openCardFileForRead(path)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	defer file.Close()
+	return file, nil
+}
+
+func readCardFile(file *os.File, limit int64) ([]byte, error) {
 	data, err := readBounded(file, limit)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", filepath.Base(file.Name()), err)
 	}
 	return data, nil
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/card"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"github.com/fengwk/kk-studio/daemon/internal/toolcli"
 )
 
@@ -54,6 +55,11 @@ func main() {
 		return readBindingCode(ctx, os.Stdin, os.Stderr)
 	})
 	stop()
+	if errors.Is(err, daemonruntime.ErrRegistrationRejected) {
+		// This is a deliberate stop: service managers must not restart this instance.
+		fmt.Fprintln(os.Stderr, "kk-cli: daemon stopped: Studio rejected registration. The card is invalid or the protocol is incompatible; rebind the card or upgrade kk-cli, then start the service again.")
+		return
+	}
 	if err != nil {
 		var remoteErr *remoteExitError
 		if errors.As(err, &remoteErr) {
@@ -146,7 +152,7 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 			return err
 		}
 		if op == "daemon.check" {
-			return store.Check(operands[0])
+			return checkDaemon(store, operands[0])
 		}
 		return startDaemon(ctx, store, operands[0], distribution)
 	}

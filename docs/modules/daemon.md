@@ -12,7 +12,7 @@ Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为唯一�
 
 `kk-cli daemon bind --studio <origin> --env <uuid>` 通过验证 Studio 身份的 HTTPS 或受信回环 HTTP 兑换一次性绑定码；指定的 origin 写入本地卡片，并作为 Daemon 唯一连接 origin，不从 `daemonConfig` 读取。更换 origin 需停止 Daemon 后为目标环境重新签发绑定码并运行 `kk-cli daemon bind --studio <new-origin> --env <uuid>`。不跟随重定向。绑定码由私密提示读取，不回显；绑定码只进入 POST 请求体。卡片存于默认根 `~/.kk-studio/environments/<environmentId>/`。卡片 `daemon.json` 保存 `studioOrigin`、`environmentId`、`environmentName` 和 base64 编码的 32 字节 X25519 公钥 `studioPublicKey`，`daemon.token` 单独保存凭据。POSIX 卡片目录为 `0700`、两文件为 `0600`；Windows 使用受保护的当前用户专用 ACL。替代卡片根由 `--card-root <absolute-dir>` 指定，根目录及其父目录都必须对当前用户私有。
 
-Studio 是代理、Bash、LSP 与 LocalAgent 并发配置的唯一来源；这些设置不是 Daemon 命令行或环境变量的手动选项。控制连接通过空的 `SETTINGS` 握手绑定 Environment，随后由 `ENVIRONMENT_CONFIG` 交付配置快照。Daemon 在卡片目录按 issuer 派生的 `configuration-<issuer hash>.json` 私有缓存已接受的配置快照：内容是规范化的协议 `DaemonConfiguration`，不含 `mcp_servers`，因此 MCP 设置与凭据不落入此缓存。issuer hash 由 Studio origin 与公钥确定；重新绑定到不同 issuer 时不读取旧 issuer 的快照。Daemon 重启时先用缓存代理连接，再校验同版本快照并从认证连接取得 MCP 设置。`kk-cli daemon check <name|uuid>` 验证卡片元数据与凭据，无需停止运行中的 Daemon。
+Studio 是代理、Bash、LSP 与 LocalAgent 并发配置的唯一来源；这些设置不是 Daemon 命令行或环境变量的手动选项。控制连接通过空的 `SETTINGS` 握手绑定 Environment，随后由 `ENVIRONMENT_CONFIG` 交付配置快照。Daemon 在卡片目录按 issuer 派生的 `configuration-<issuer hash>.json` 私有缓存已接受的配置快照：内容是规范化的协议 `DaemonConfiguration`，不含 `mcp_servers`，因此 MCP 设置与凭据不落入此缓存。issuer hash 由 Studio origin 与公钥确定；重新绑定到不同 issuer 时不读取旧 issuer 的快照。Daemon 重启时先用缓存代理连接，再校验同版本快照并从认证连接取得 MCP 设置。`kk-cli daemon check <name|uuid>` 只读验证卡片元数据、凭据与当前 issuer 的配置缓存，缓存加载与 `daemon start` 相同。预检不启动服务、不创建锁文件、不恢复未完成的重新绑定；可在 Daemon 运行期间执行。
 
 重新绑定会先取得卡片锁，兑换成功后原子替换绑定元数据与 token；正在运行的卡片被拒绝，先停止 Daemon 再重试。`kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 按 UUID 或精确名称选择卡片，重名时使用 UUID；选项都跟在 selector 后。启动取得 `daemon.lock` 后装配并常驻运行。状态与配置默认目录按卡片隔离；OS 服务调用同一 `kk-cli daemon start` 命令。
 
@@ -44,7 +44,7 @@ Daemon 用官方 MCP Go SDK 按配置代次复用连接，不经过 Studio 调�
 
 控制流的单次接收超时只结束本次等待；正在读取的帧由下一次接收继续取得，不重置控制流或并行的 IDE 流。Daemon 定期发送心跳；连接中断后按退避策略重连。能力调用通过 invocation journal 去重，并在重连后响应 RECOVER，使已受理任务可以恢复对账而不重复执行副作用。取消、超时和关停都由运行时协调执行器收敛；子进程只有在受管范围结束得到确认后才报告退出。运行状态通过 READY、HEARTBEAT 和 RUNTIME_STATUS 上报。
 
-注册准入的永久凭据拒绝以 `GOAWAY(UNAUTHORIZED)` 表示，Daemon 无论此前是否已成功注册，都以不可重试错误 `ErrRegistrationRejected` 退出；尚未绑定、注册摘要为空或 token 不匹配的卡片属于此类。临时无法取得路由（包括路由仍被占用或 Environment 所有者已停用）以 `GOAWAY(UNAVAILABLE)`（Mux code 11）表示，注册连接没有获得新绑定，Daemon 保留卡片凭据并按现有有界退避重连。
+注册准入的永久凭据拒绝以 `GOAWAY(UNAUTHORIZED)` 表示，Daemon 无论此前是否已成功注册，都以不可重试错误 `ErrRegistrationRejected` 结束运行；`kk-cli daemon start` 将原因与处置写入 stderr，并以状态 `0` 停止以免服务管理器重启；尚未绑定、注册摘要为空或 token 不匹配的卡片属于此类。临时无法取得路由（包括路由仍被占用或 Environment 所有者已停用）以 `GOAWAY(UNAVAILABLE)`（Mux code 11）表示，注册连接没有获得新绑定，Daemon 保留卡片凭据并按现有有界退避重连。
 
 Studio 停用 Environment 所有者时，事务内围栏该 owner 现有路由：旧 lease token 轮换、旧租约立即失效，注册 token 与 route generation 保留。提交后各 Studio 节点关闭属于旧 lease 的 pending 握手或打开连接；迟到通知不能关闭重新启用后建立的新代次。重新启用后 Daemon 可用原绑定与 token 重连，成功握手后恢复 READY。连接关闭和撤权只表示授权/路由失效，不是对远端执行或受管进程退出的确认；执行退出仍只按独立退出证据对账。
 
