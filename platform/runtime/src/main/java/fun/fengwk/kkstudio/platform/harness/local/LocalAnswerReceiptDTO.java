@@ -6,10 +6,9 @@ import org.jspecify.annotations.Nullable;
 public record LocalAnswerReceiptDTO(
     String requestId, String questionId, Status status, @Nullable String resultCode) {
   public enum Status {
-    UNANSWERED,
     PENDING,
+    UNKNOWN,
     ACCEPTED,
-    REJECTED,
-    UNKNOWN
+    REJECTED
   }
 }

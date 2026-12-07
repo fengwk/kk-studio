@@ -33,7 +33,7 @@ import {
 import type { QuestionnaireAnswers } from './questionnaire-types'
 import './interaction-cards.css'
 import './interaction-card-content.css'
-import type { HarnessToolInputResultDTO } from '@/shared/api/generated/contracts'
+import type { HarnessToolInputResultDTO, InteractionLocalQuestion } from '@/shared/api/generated/contracts'
 
 interface QuestionnaireCardProps {
   interactionId: string
@@ -43,7 +43,7 @@ interface QuestionnaireCardProps {
   localQuestion?: {
     turnId: string
     questionId: string
-    answerStatus: 'UNANSWERED' | 'PENDING' | 'UNKNOWN' | 'REJECTED' | 'ACCEPTED'
+    answerStatus: InteractionLocalQuestion['answerStatus']
     answerRequestId: string | null
   }
   onSuccess?: (result?: HarnessToolInputResultDTO) => void
@@ -78,8 +78,7 @@ export function QuestionnaireCard({
   )
 
   const localReadOnly = localQuestion?.answerStatus === 'PENDING' ||
-    localQuestion?.answerStatus === 'UNKNOWN' ||
-    localQuestion?.answerStatus === 'ACCEPTED'
+    localQuestion?.answerStatus === 'UNKNOWN'
   const localAdmissionUnconfirmed = Boolean(
     localQuestion && draft.error && draft.frozenSubmissionId,
   )
@@ -258,9 +257,6 @@ export function QuestionnaireCard({
       ) : null}
       {localQuestion?.answerStatus === 'REJECTED' ? (
         <div className="interaction-questionnaire-status" role="status">{t('ai.interaction.localAnswerRejected')}</div>
-      ) : null}
-      {localQuestion?.answerStatus === 'ACCEPTED' ? (
-        <div className="interaction-questionnaire-status" role="status">{t('ai.interaction.localAnswerAccepted')}</div>
       ) : null}
       <div className="interaction-questions-list">
         {questionnaire.questions.map((q, qIdx) => {

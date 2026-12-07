@@ -149,9 +149,10 @@ public class LocalQuestionService {
                   if (!canonicalInput.equals(canonicalAnswer)) {
                     throw new IllegalStateException("Local answer canonicalization changed");
                   }
-                  switch (LocalAnswerJournal.status(answers.current())) {
-                    case UNANSWERED, REJECTED -> {}
-                    default -> throw answerConflict();
+                  var currentStatus = LocalAnswerJournal.status(answers.current());
+                  if (currentStatus != null
+                      && currentStatus != LocalAnswerReceiptDTO.Status.REJECTED) {
+                    throw answerConflict();
                   }
                   if (answers.size() >= MAX_ANSWER_REQUESTS) {
                     throw DomainException.conflict(

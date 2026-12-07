@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.RowMapper;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -263,7 +264,7 @@ public final class PostgresqlLocalTurnStorage
     return HarnessJson.STRICT_DECIMAL.readTree(turn.frozenPlan()).path("journal");
   }
 
-  private record QuestionProjection(String id, String attemptId, String status) {}
+  private record QuestionProjection(String id, String attemptId, @Nullable String status) {}
 
   private static QuestionProjection questionProjection(JsonNode journal) {
     var frame = journal.path("question");
@@ -272,8 +273,7 @@ public final class PostgresqlLocalTurnStorage
       return null;
     }
     String attemptId = journal.path("answerRequestId").asString();
-    String status =
-        journal.path("answerAttempts").path(attemptId).path("status").asString("UNANSWERED");
+    String status = journal.path("answerAttempts").path(attemptId).path("status").asString(null);
     return "ACCEPTED".equals(status)
         ? null
         : new QuestionProjection(

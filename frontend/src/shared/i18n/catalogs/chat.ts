@@ -1749,10 +1749,6 @@ export const chatCatalog = {
     'en-US': 'The answer was not accepted. You can submit a new answer.',
     'zh-CN': '回答未被接受，可以重新作答。',
   },
-  'ai.interaction.localAnswerAccepted': {
-    'en-US': 'The answer was accepted.',
-    'zh-CN': '回答已被接受。',
-  },
   'ai.interaction.allow': {
     'en-US': 'Allow',
     'zh-CN': '允许',

@@ -5,8 +5,6 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO.Status;
-
 import java.time.Instant;
 
 /**
@@ -72,11 +70,19 @@ public sealed interface InteractionDTO
       InteractionSourceDTO source,
       String turnId,
       String questionId,
-      Status answerStatus,
+      AnswerStatus answerStatus,
       @Nullable String answerRequestId,
       String argumentsJson,
       Instant createdAt)
-      implements InteractionDTO {}
+      implements InteractionDTO {
+    /** Accepted questions are no longer pending. */
+    public enum AnswerStatus {
+      UNANSWERED,
+      PENDING,
+      UNKNOWN,
+      REJECTED
+    }
+  }
 
   /** 等待审批的 ToolInvocation；{@code approval} 是冻结的审批载荷。 */
   record Approval(

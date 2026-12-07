@@ -1912,7 +1912,7 @@ export interface InteractionLocalQuestion {
   source: InteractionSourceDTO
   turnId: string
   questionId: string
-  answerStatus: LocalAnswerReceiptStatus
+  answerStatus: InteractionLocalQuestionAnswerStatus
   answerRequestId?: string | null
   argumentsJson: string
   createdAt: number
@@ -1951,6 +1951,20 @@ export type InteractionDTO =
   | InteractionLocalQuestion
   | InteractionApproval
   | InteractionEnvironmentWait
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion.AnswerStatus */
+export type InteractionLocalQuestionAnswerStatus =
+  | 'UNANSWERED'
+  | 'PENDING'
+  | 'UNKNOWN'
+  | 'REJECTED'
+
+export const INTERACTION_LOCAL_QUESTION_ANSWER_STATUS_VALUES: readonly InteractionLocalQuestionAnswerStatus[] = [
+  'UNANSWERED',
+  'PENDING',
+  'UNKNOWN',
+  'REJECTED',
+]
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO */
 export interface InteractionPageDTO {
@@ -1993,18 +2007,16 @@ export interface LocalAnswerReceiptDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO.Status */
 export type LocalAnswerReceiptStatus =
-  | 'UNANSWERED'
   | 'PENDING'
+  | 'UNKNOWN'
   | 'ACCEPTED'
   | 'REJECTED'
-  | 'UNKNOWN'
 
 export const LOCAL_ANSWER_RECEIPT_STATUS_VALUES: readonly LocalAnswerReceiptStatus[] = [
-  'UNANSWERED',
   'PENDING',
+  'UNKNOWN',
   'ACCEPTED',
   'REJECTED',
-  'UNKNOWN',
 ]
 
 /** Java：fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary */

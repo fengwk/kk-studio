@@ -102,12 +102,13 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     } as never))
   })
 
-  it('submits Local answers against the original turn, question and native item IDs', async () => {
+  it.each(['PENDING', 'ACCEPTED'] as const)('submits Local answers and refreshes the pending list for a %s receipt', async (status) => {
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     const submit = vi.spyOn(interactionService, 'submitLocalQuestion').mockImplementation(
       async (_threadId, _turnId, body) => ({
         requestId: body.requestId,
         questionId: body.questionId,
-        status: 'PENDING',
+        status,
         resultCode: null,
       }),
     )
@@ -143,7 +144,8 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
         'native-text': { text: 'Context' },
       } },
     }))
-    // HTTP admission does not prove native acceptance and must not optimistically remove the card.
+    // A receipt (even ACCEPTED) is not a pending card state; the refreshed projection owns removal.
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.interactions.all }))
     expect(onSuccess).not.toHaveBeenCalled()
   })
 

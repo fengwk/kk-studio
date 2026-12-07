@@ -63,6 +63,8 @@ import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion.AnswerStatus;
+import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO;
 import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO.Status;
 import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 import fun.fengwk.kkstudio.platform.harness.local.LocalQuestionService;
@@ -810,6 +812,10 @@ class PostgresqlLocalTurnStorageTest {
         pending.page(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();
     assertEquals(turnId, question.turnId());
     assertEquals("q-1", question.questionId());
+    // The old shared enum allowed an UNANSWERED receipt; only the pre-request projection is
+    // unanswered.
+    assertEquals(AnswerStatus.UNANSWERED, question.answerStatus());
+    assertNull(question.answerRequestId());
     assertTrue(pending.page(UUID.randomUUID(), null, Instant.EPOCH, zero, 1).isEmpty());
     assertTrue(
         pending
@@ -847,7 +853,7 @@ class PostgresqlLocalTurnStorageTest {
         statement.execute();
       }
 
-      Future<?> answer =
+      Future<LocalAnswerReceiptDTO> answer =
           executor.submit(
               () ->
                   answerService.answer(
@@ -876,16 +882,15 @@ class PostgresqlLocalTurnStorageTest {
       } finally {
         treeLockHolder.rollback();
       }
-      answer.get(10, TimeUnit.SECONDS);
+      var admission = answer.get(10, TimeUnit.SECONDS);
+      assertEquals(Status.PENDING, admission.status());
+      assertEquals(requestId.toString(), admission.requestId());
     }
 
-    var pendingReceipt =
-        answerService.answer(
-            actor, fixture.threadId(), turnId, requestId, question.questionId(), response);
-    assertEquals(Status.PENDING, pendingReceipt.status());
     var pendingQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
     assertEquals(question.interactionId(), pendingQuestion.interactionId());
-    assertEquals(Status.PENDING, pendingQuestion.answerStatus());
+    assertEquals(AnswerStatus.PENDING, pendingQuestion.answerStatus());
+    assertEquals(requestId.toString(), pendingQuestion.answerRequestId());
     assertEquals(
         Status.PENDING,
         answerService
@@ -925,7 +930,7 @@ class PostgresqlLocalTurnStorageTest {
     journal.beforeControl(claim, route, firstAnswer);
     var unknownQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
     assertEquals(question.interactionId(), unknownQuestion.interactionId());
-    assertEquals(Status.UNKNOWN, unknownQuestion.answerStatus());
+    assertEquals(AnswerStatus.UNKNOWN, unknownQuestion.answerStatus());
     assertEquals(
         Status.UNKNOWN,
         answerService
@@ -961,7 +966,7 @@ class PostgresqlLocalTurnStorageTest {
     assertTrue(journal.recordAnswer(claim, route, firstAnswer, rejected));
     var rejectedQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
     assertEquals(question.interactionId(), rejectedQuestion.interactionId());
-    assertEquals(Status.REJECTED, rejectedQuestion.answerStatus());
+    assertEquals(AnswerStatus.REJECTED, rejectedQuestion.answerStatus());
     assertEquals(
         Status.REJECTED,
         answerService
@@ -978,7 +983,7 @@ class PostgresqlLocalTurnStorageTest {
     journal.beforeControl(claim, route, retryAnswer);
     var retryQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
     assertEquals(question.interactionId(), retryQuestion.interactionId());
-    assertEquals(Status.UNKNOWN, retryQuestion.answerStatus());
+    assertEquals(AnswerStatus.UNKNOWN, retryQuestion.answerStatus());
     Snapshot accepted =
         new Snapshot(
             State.RUNNING,

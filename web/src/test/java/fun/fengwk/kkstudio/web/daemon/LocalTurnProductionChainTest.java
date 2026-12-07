@@ -291,6 +291,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           startAtHeadWithLocalOverride(compactThread, agent, "fixture-override-model", "high");
       assertRootInteractionNotice(notices, compactRoot.thread());
       JsonNode overrideQuestion = question(compactRoot.thread(), overrideTurn);
+      assertEquals("UNANSWERED", overrideQuestion.required("answerStatus").asString());
+      assertNull(overrideQuestion.path("answerRequestId").asString(null));
       Files.createFile(overrideCwd.resolve("fixture-reject-next-native-answer"));
       AnswerSubmission rejectedAnswer = answerSubmission(overrideQuestion);
       String answerRoute = compactThread + "/local-turns/" + overrideTurn + "/question";

@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnWorker.Answer;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO.Status;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /** Answer state belongs to the request ledger; a question points to its most recent request. */
@@ -34,10 +35,8 @@ final class LocalAnswerJournal {
     return journal.path(ATTEMPTS).path(journal.path(CURRENT).asString());
   }
 
-  static Status status(JsonNode attempt) {
-    return attempt.isMissingNode()
-        ? Status.UNANSWERED
-        : Status.valueOf(attempt.required("status").asString());
+  static @Nullable Status status(JsonNode attempt) {
+    return attempt.isMissingNode() ? null : Status.valueOf(attempt.required("status").asString());
   }
 
   LocalAnswerReceiptDTO receipt(UUID id) {
@@ -45,7 +44,7 @@ final class LocalAnswerJournal {
     return new LocalAnswerReceiptDTO(
         id.toString(),
         attempt.required("questionId").asString(),
-        status(attempt),
+        Objects.requireNonNull(status(attempt)),
         attempt.path("resultCode").asString(null));
   }
 
