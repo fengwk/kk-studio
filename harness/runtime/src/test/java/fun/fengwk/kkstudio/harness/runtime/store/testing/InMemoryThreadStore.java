@@ -6,11 +6,9 @@ import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.thread.ExecutionRootFacts;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverActiveWork;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.ThreadStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -145,23 +143,6 @@ final class InMemoryThreadStore implements ThreadStore {
             thread -> thread.kind() == ThreadKind.USER && thread.id().equals(thread.rootThreadId()))
         .map(ThreadState::id)
         .toList();
-  }
-
-  @Override
-  public List<UUID> listThreadIdsByRoots(List<UUID> rootThreadIds) {
-    tx.checkOpen();
-    Set<UUID> roots = Set.copyOf(rootThreadIds);
-    return state.threads.values().stream()
-        .filter(thread -> roots.contains(thread.rootThreadId()))
-        .map(ThreadState::id)
-        .toList();
-  }
-
-  @Override
-  public List<ExecutionRootFacts> findExecutionFacts(
-      List<UUID> rootThreadIds, List<DriverActiveWork> driverWork) {
-    throw new UnsupportedOperationException(
-        "execution facts are not supported by the in-memory fake");
   }
 
   @Override

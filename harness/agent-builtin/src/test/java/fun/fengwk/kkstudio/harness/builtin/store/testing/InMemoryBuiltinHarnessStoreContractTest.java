@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.store.testing;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.cooldowns;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.modelInvocation;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.TurnBaseline;
@@ -83,6 +85,21 @@ class InMemoryBuiltinHarnessStoreContractTest {
   }
 
   @Test
+  void cooldownGuardRejectsUseAfterItsTransactionEnds() {
+    store.setNow(T0);
+    inTransaction(store, tx -> gateway.setGroupVersion(tx, "group", 7L));
+    ModelGroupCooldowns.Guard[] escaped = new ModelGroupCooldowns.Guard[1];
+
+    store.transaction(
+        tx -> {
+          escaped[0] = cooldowns(tx).lock("group", 7L, "model", "v1").orElseThrow();
+          return null;
+        });
+
+    assertThrows(IllegalStateException.class, () -> escaped[0].freeze(T1));
+  }
+
+  @Test
   void groupCooldownChangesRollBackWithTheSharedCoreSnapshot() {
     store.setNow(T0);
     String groupName = "group";
@@ -99,10 +116,14 @@ class InMemoryBuiltinHarnessStoreContractTest {
             () ->
                 store.transaction(
                     tx -> {
-                      builtin(store, tx)
-                          .freezeModelGroupMember(groupName, groupVersion, "model-a", "v1", T4);
-                      builtin(store, tx)
-                          .freezeModelGroupMember(groupName, groupVersion, "model-b", "v1", T5);
+                      cooldowns(tx)
+                          .lock(groupName, groupVersion, "model-a", "v1")
+                          .orElseThrow()
+                          .freeze(T4);
+                      cooldowns(tx)
+                          .lock(groupName, groupVersion, "model-b", "v1")
+                          .orElseThrow()
+                          .freeze(T5);
                       throw failure;
                     })));
 
@@ -316,18 +337,16 @@ class InMemoryBuiltinHarnessStoreContractTest {
     inTransaction(
         store,
         tx ->
-            builtin(store, tx)
-                .freezeModelGroupMember(
-                    groupName, groupVersion, memberModelName, memberVariant, cooldownUntil));
+            cooldowns(tx)
+                .lock(groupName, groupVersion, memberModelName, memberVariant)
+                .orElseThrow()
+                .freeze(cooldownUntil));
   }
 
   private boolean cooling(
       String groupName, long groupVersion, String memberModelName, String memberVariant) {
     return store.transaction(
-        tx ->
-            builtin(store, tx)
-                .isModelGroupMemberCooling(
-                    groupName, groupVersion, memberModelName, memberVariant));
+        tx -> cooldowns(tx).isCooling(groupName, groupVersion, memberModelName, memberVariant));
   }
 
   private static String notLocked(String rank, String key) {

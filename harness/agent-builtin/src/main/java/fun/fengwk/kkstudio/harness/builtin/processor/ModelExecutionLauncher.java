@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
@@ -14,6 +13,7 @@ import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
+import fun.fengwk.kkstudio.harness.runtime.DriverWorkCommits;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -24,8 +24,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorExceptions;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -47,7 +45,7 @@ import java.util.function.Function;
 final class ModelExecutionLauncher {
 
   private final HarnessStore store;
-  private final BuiltinStore builtinStore;
+  private final DriverWorkCommits commits;
   private final LocalExecutionLifecycle lifecycle;
   private final ModelGateway gateway;
   private final RealtimeEventSink realtimeEventSink;
@@ -61,7 +59,7 @@ final class ModelExecutionLauncher {
 
   ModelExecutionLauncher(
       HarnessStore store,
-      BuiltinStore builtinStore,
+      DriverWorkCommits commits,
       LocalExecutionLifecycle lifecycle,
       ModelGateway gateway,
       RealtimeEventSink realtimeEventSink,
@@ -72,7 +70,7 @@ final class ModelExecutionLauncher {
       Executor executionExecutor,
       ClaimedExecutionSupport<ModelExecution> executions) {
     this.store = Objects.requireNonNull(store, "store");
-    this.builtinStore = Objects.requireNonNull(builtinStore, "builtinStore");
+    this.commits = Objects.requireNonNull(commits, "commits");
     this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
     this.gateway = Objects.requireNonNull(gateway, "gateway");
     this.realtimeEventSink = Objects.requireNonNull(realtimeEventSink, "realtimeEventSink");
@@ -226,11 +224,12 @@ final class ModelExecutionLauncher {
       ModelRequestSpec request) {
     EntryPath path =
         inTransaction(
+            claim,
             tx -> {
-              if (tx.work().lockClaimed(claim).isEmpty()) {
+              if (!tx.lockClaim()) {
                 throw new ClaimLostSignal();
               }
-              return tx.entries().loadPath(dispatched.requestHeadEntryId());
+              return tx.loadPath(dispatched.requestHeadEntryId());
             });
     return materializer.materialize(path, request);
   }
@@ -334,13 +333,15 @@ final class ModelExecutionLauncher {
     try {
       return Boolean.TRUE.equals(
           inTransaction(
+              claim,
               tx -> {
                 Instant now = tx.now();
-                ThreadState thread = tx.threads().lock(dispatched.threadId()).orElse(null);
-                if (thread == null) {
+                if (tx.lockThread(dispatched.threadId()).isEmpty()) {
                   return false;
                 }
-                ModelInvocation model = tx.lockModelInvocation(claim.target().id()).orElse(null);
+                BuiltinStore models = tx.privateStorage(BuiltinStore.class);
+                ModelInvocation model =
+                    models.lockModelInvocation(claim.target().id()).orElse(null);
                 if (model == null) {
                   return false;
                 }
@@ -348,13 +349,10 @@ final class ModelExecutionLauncher {
                     || model.attempt() != dispatched.attempt()) {
                   return false;
                 }
-                tx.work().request(new WorkTarget(WorkTargetType.THREAD, dispatched.threadId()));
-                if (tx.work().lockClaimed(claim).isEmpty()) {
-                  throw new ClaimLostSignal();
-                }
-                tx.updateModelInvocation(model.fail(error, now));
-                tx.threads().update(thread.touchVersion(now));
-                tx.work().complete(claim);
+                tx.lockClaimForCompletion(true);
+                models.updateModelInvocation(model.fail(error, now));
+                tx.touchThread();
+                tx.complete();
                 return true;
               }));
     } catch (ClaimLostSignal ignored) {
@@ -366,11 +364,12 @@ final class ModelExecutionLauncher {
   private boolean reschedule(ClaimedWork claim, Duration delay) {
     return Boolean.TRUE.equals(
         inTransaction(
+            claim,
             tx -> {
-              if (tx.work().lockClaimed(claim).isEmpty()) {
+              if (!tx.lockClaim()) {
                 return false;
               }
-              tx.work().reschedule(claim, delay);
+              tx.reschedule(delay);
               return true;
             }));
   }
@@ -397,7 +396,7 @@ final class ModelExecutionLauncher {
     return detail == null || detail.isBlank() ? fallback : detail;
   }
 
-  private <T> T inTransaction(Function<BuiltinStore.Transaction, T> work) {
-    return store.transaction(tx -> work.apply(builtinStore.in(tx)));
+  private <T> T inTransaction(ClaimedWork claim, Function<DriverWorkCommits.Commit, T> work) {
+    return commits.transaction(claim, work);
   }
 }

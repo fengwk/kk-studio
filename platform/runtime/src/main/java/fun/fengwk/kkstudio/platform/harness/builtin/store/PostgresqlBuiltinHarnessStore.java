@@ -5,8 +5,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStore;
 
@@ -19,8 +17,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /** 把 Builtin 私有存储装配到 Harness 的同一 PostgreSQL 事务中。 */
-public final class PostgresqlBuiltinHarnessStore extends PostgresqlHarnessStore
-    implements BuiltinStore {
+public final class PostgresqlBuiltinHarnessStore extends PostgresqlHarnessStore {
 
   public PostgresqlBuiltinHarnessStore(
       DataSource dataSource,
@@ -49,10 +46,5 @@ public final class PostgresqlBuiltinHarnessStore extends PostgresqlHarnessStore
                 additionalDrivers.stream())
             .toList(),
         notificationBus);
-  }
-
-  @Override
-  public BuiltinStore.Transaction in(HarnessStore.Transaction tx) {
-    return driverStorage(tx, BuiltinExecution.DRIVER, BuiltinStore.Transaction.class);
   }
 }

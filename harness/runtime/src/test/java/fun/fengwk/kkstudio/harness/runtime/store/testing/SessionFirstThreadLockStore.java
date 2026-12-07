@@ -45,7 +45,7 @@ public final class SessionFirstThreadLockStore {
     return (HarnessStore.Transaction)
         Proxy.newProxyInstance(
             HarnessStore.Transaction.class.getClassLoader(),
-            transaction.getClass().getInterfaces(),
+            new Class<?>[] {HarnessStore.Transaction.class},
             (transactionProxy, method, arguments) -> {
               if (method.getName().equals("lockSessionForKeyShare")
                   || method.getName().equals("lockSessionForUpdate")) {

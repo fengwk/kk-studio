@@ -95,6 +95,11 @@ public abstract class WebPostgresTestSupport {
     return POSTGRES.getPassword();
   }
 
+  /** Server log output for PostgreSQL concurrency tests that must observe swallowed SQLSTATEs. */
+  protected static String sharedPostgresLogs() {
+    return POSTGRES.getLogs();
+  }
+
   @Autowired private StudioAccountService accountService;
 
   @Autowired private WebAccountMockMvcTestConfiguration.AdminCredentials adminCredentials;

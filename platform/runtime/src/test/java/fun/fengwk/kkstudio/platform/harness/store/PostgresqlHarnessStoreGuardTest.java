@@ -11,6 +11,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -25,7 +26,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * Builtin typed view 的 Store 归属、owner thread 与事务生命周期守卫。
+ * Builtin private view 的 owner thread 与事务生命周期守卫。
  *
  * <p>本测试使用不访问数据库的 transaction manager，直接验证 view 在触达 SQL 之前 fail closed；真实 JDBC 同连接行为由 PostgreSQL
  * 集成测试覆盖。
@@ -47,27 +48,29 @@ class PostgresqlHarnessStoreGuardTest {
       };
 
   @Test
-  void typedViewSharesTheRuntimeTransactionAndRejectsCrossStoreCrossThreadAndEscapedUse()
-      throws Exception {
+  void privateViewChecksOwnerThreadAndRejectsEscapedUse() throws Exception {
     PostgresqlBuiltinHarnessStore store = newStore();
-    PostgresqlBuiltinHarnessStore otherStore = newStore();
-    BuiltinStore.Transaction[] escaped = new BuiltinStore.Transaction[1];
+    BuiltinStore[] escaped = new BuiltinStore[1];
 
     try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
       store.transaction(
           tx -> {
-            BuiltinStore.Transaction builtin = store.in(tx);
-            assertSame(builtin, store.in(tx));
+            BuiltinStore builtin = tx.driverStorage(BuiltinExecution.DRIVER, BuiltinStore.class);
+            assertSame(builtin, tx.driverStorage(BuiltinExecution.DRIVER, BuiltinStore.class));
             escaped[0] = builtin;
 
-            assertThrows(IllegalArgumentException.class, () -> otherStore.in(tx));
-            Future<BuiltinStore.Transaction> crossThread = executor.submit(() -> store.in(tx));
+            assertThrows(
+                IllegalArgumentException.class,
+                () -> tx.driverStorage("missing", BuiltinStore.class));
+            Future<?> crossThread =
+                executor.submit(() -> builtin.findModelInvocation(UUID.randomUUID()));
             ExecutionException failure = assertThrows(ExecutionException.class, crossThread::get);
             assertSame(IllegalStateException.class, failure.getCause().getClass());
             return null;
           });
     }
 
+    // The private view must reject use after its owning transaction has completed.
     assertThrows(
         IllegalStateException.class, () -> escaped[0].findModelInvocation(UUID.randomUUID()));
   }
@@ -90,7 +93,7 @@ class PostgresqlHarnessStoreGuardTest {
               LocalView local = store.driverStorage(tx, "local", LocalView.class);
               var concrete = (PostgresqlHarnessTransaction) tx;
               assertSame(local, concrete.driverWorkStorage(type));
-              assertNotSame(local, store.in(tx));
+              assertNotSame(local, tx.driverStorage(BuiltinExecution.DRIVER, BuiltinStore.class));
               assertThrows(
                   IllegalArgumentException.class,
                   () -> store.driverStorage(tx, "missing", LocalView.class));

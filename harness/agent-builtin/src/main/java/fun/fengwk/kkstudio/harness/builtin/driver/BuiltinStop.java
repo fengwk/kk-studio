@@ -38,9 +38,9 @@ final class BuiltinStop {
 
   private static final String CANCELLED_MESSAGE = "Cancelled by user";
 
-  private final BuiltinStore.PrivateModels modelWrites;
+  private final BuiltinStore modelWrites;
 
-  BuiltinStop(BuiltinStore.PrivateModels modelWrites) {
+  BuiltinStop(BuiltinStore modelWrites) {
     this.modelWrites = modelWrites;
   }
 

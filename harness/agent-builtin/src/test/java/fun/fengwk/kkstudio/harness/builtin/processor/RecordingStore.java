@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreCallProbe.wrap;
 
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -19,7 +18,7 @@ import java.util.function.Function;
  * <p>只统计 UPDATE 次数不足以证明「每个 buffered delta 零数据库开销」：流式测试必须同时证明零事务、零行锁查询；生命周期测试则要核对 Thread / Model /
  * Work 的加锁顺序。因此两套测试共用本夹具，而不是各自维护一层同构代理。
  */
-final class RecordingStore implements HarnessStore, BuiltinStore {
+final class RecordingStore implements HarnessStore {
 
   private final InMemoryBuiltinHarnessStore delegate;
   private final List<List<String>> transactions = new CopyOnWriteArrayList<>();
@@ -74,11 +73,6 @@ final class RecordingStore implements HarnessStore, BuiltinStore {
     return transactions.stream()
         .filter(ops -> ops.stream().anyMatch(op -> op.startsWith("threads.lock:")))
         .toList();
-  }
-
-  @Override
-  public BuiltinStore.Transaction in(HarnessStore.Transaction tx) {
-    return delegate.in(tx);
   }
 
   @Override

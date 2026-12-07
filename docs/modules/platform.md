@@ -95,7 +95,7 @@ HTTP 上 Entry、命令与取消输入的 `payload`、工具调用的 `result` /
 Platform 将 Runtime 的 Entry、命令、Invocation 与 Work 端口适配到 PostgreSQL。
 多节点 App 是对等体，通过持久化状态、行锁、租约与 NOTIFY 协调，没有跨节点共享的进程内协调器。
 [`store`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/) 实现持久化，
-[`builtin/store`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/) 适配 Builtin 模型状态与行映射，
+[`builtin/store`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/) 适配 Builtin 模型私表与目录冷却事务视图，
 [`dispatch`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dispatch/) 负责领取与派发，
 [`realtime`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime/) 提供实时事件传输。
 表结构统一由 [`V1__schema.sql`](../../schema/src/main/resources/db/migration/V1__schema.sql) 管理。
@@ -129,7 +129,7 @@ Thread 快照按 Thread ID 定点失效，执行树与交互按真实执行根�
 在每个回调外层开启 `READ_COMMITTED`、`PROPAGATION_REQUIRED`、名为 `harness-store` 的事务；
 同一 Store 实例用 `ThreadLocal` 拒绝嵌套事务，加入调用方外层事务时由外层决定最终提交。
 [`PostgresqlBuiltinHarnessStore`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/PostgresqlBuiltinHarnessStore.java)
-将 Builtin 私有事务视图装配到同一事务核心；Thread 深删除由 Driver 中立的 `DriverThreadDeletion`
+通过 Driver storage factory 将 Builtin 私表视图装配到同一事务核心，私有 `BuiltinStore` 不继承 Harness 公共事务视图；异步 MODEL Work 经 Runtime 的 `DriverWorkCommits` 取得 claim-scoped 短事务提交能力。目录冷却由独立的 `ModelGroupCooldowns` 视图提供，不属于 Builtin 私表。Thread 深删除由 Driver 中立的 `DriverThreadDeletion`
 两阶段端口协作：第一阶段按 Driver id 稳定排序锁定私有行并声明相应 Work，第二阶段在通用存储删除 Work
 与 ToolInvocation 之后再删除私有行，不由通用存储解析模型状态。
 [`PostgresqlHarnessTransaction`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlHarnessTransaction.java)
