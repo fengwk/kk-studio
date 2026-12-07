@@ -1,0 +1,173 @@
+package fun.fengwk.kkstudio.platform.daemon.server;
+
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.CALL_ONE;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.CALL_TWO;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.ENVIRONMENT_ID;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.INSTANCE_ID;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.OTHER_ENVIRONMENT_ID;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.OTHER_INSTANCE_ID;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.OTHER_TOKEN;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.TOKEN;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.capabilityRequest;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.registration;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCall;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.FakeControlChannel;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.Fixture;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.RecordingListener;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+class EnvironmentDaemonServerRoutingTest {
+
+  @ParameterizedTest(name = "resync={0}")
+  @ValueSource(booleans = {false, true})
+  void revocationClosesFencedPendingAndOpenedRoutes(boolean resync) {
+    // Both a notification and a resync must check the exact tokens, not just route existence.
+    Fixture fixture = new Fixture();
+    FakeControlChannel pending = new FakeControlChannel("pending");
+    DaemonAdmission.Admitted admission = admitPending(fixture, pending);
+    FakeControlChannel opened = connectOtherReady(fixture);
+    Consumer<EnvironmentDaemonServer> revoke =
+        resync
+            ? EnvironmentDaemonServer::resyncInvalidRoutes
+            : server -> server.revokeInvalidRoutes(List.of(ENVIRONMENT_ID, OTHER_ENVIRONMENT_ID));
+
+    revoke.accept(fixture.server);
+    assertFalse(pending.closed());
+    assertFalse(opened.closed());
+
+    var replacementToken = new UUID(0L, 42L);
+    fixture.leaseStore.activeLeaseTokens.replace(ENVIRONMENT_ID, replacementToken);
+    fixture.leaseStore.activeLeaseTokens.replace(OTHER_ENVIRONMENT_ID, replacementToken);
+    revoke.accept(fixture.server);
+
+    assertTrue(pending.closed());
+    assertThrows(
+        IllegalStateException.class,
+        () -> fixture.server.open(admission, pending, pending.ideStream));
+    assertTrue(opened.closed());
+    assertFalse(fixture.server.isReady(OTHER_ENVIRONMENT_ID));
+    assertTrue(fixture.leaseStore.hasActiveLeaseToken(ENVIRONMENT_ID, replacementToken));
+    assertTrue(fixture.leaseStore.hasActiveLeaseToken(OTHER_ENVIRONMENT_ID, replacementToken));
+  }
+
+  @Test
+  void archiveClosesPendingAndOpenedRoutesAndReleasesTheirLeases() {
+    // Archiving releases the lease even before a connection has been opened.
+    Fixture fixture = new Fixture();
+    FakeControlChannel pending = new FakeControlChannel("pending");
+    DaemonAdmission.Admitted admission = admitPending(fixture, pending);
+    FakeControlChannel opened = connectOtherReady(fixture);
+
+    fixture.server.environmentArchived(ENVIRONMENT_ID);
+
+    assertTrue(pending.closed());
+    assertThrows(
+        IllegalStateException.class,
+        () -> fixture.server.open(admission, pending, pending.ideStream));
+    assertFalse(fixture.leaseStore.activeLeaseTokens.containsKey(ENVIRONMENT_ID));
+    assertFalse(opened.closed());
+
+    fixture.server.environmentArchived(OTHER_ENVIRONMENT_ID);
+
+    assertTrue(opened.closed());
+    assertFalse(fixture.server.isReady(OTHER_ENVIRONMENT_ID));
+    assertFalse(fixture.leaseStore.activeLeaseTokens.containsKey(OTHER_ENVIRONMENT_ID));
+  }
+
+  @Test
+  void identitySnapshotIncludesOnlyReadySessions() {
+    // A connection opened but still waiting for READY must not be advertised.
+    Fixture fixture = new Fixture();
+    FakeControlChannel connecting = fixture.openSession("connecting");
+    connectOtherReady(fixture);
+
+    assertFalse(connecting.closed());
+    assertEquals(
+        List.of(new DaemonConnectionIdentity(OTHER_ENVIRONMENT_ID, OTHER_INSTANCE_ID)),
+        fixture.server.readyConnectionIdentities());
+  }
+
+  @Test
+  void hostPreparationInvokesReadAndAgentContextOnTheMatchingReadyInstance() {
+    // Both host preparation capabilities must reach the selected daemon unchanged.
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("host-preparation");
+    UUID instance = UUID.fromString(INSTANCE_ID);
+    var read = capabilityRequest(CALL_ONE);
+    var agentContext =
+        new EnvironmentCapabilityExecutionRequest(
+            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.AGENT_CONTEXT),
+            new EnvironmentCapabilityCall(
+                CALL_TWO.toString(), "{\"cwd\":\"/srv/repo\",\"skillNames\":[]}"),
+            Duration.ofSeconds(5));
+
+    for (var request : List.of(read, agentContext)) {
+      fixture.server.invokeOnReadyInstance(
+          ENVIRONMENT_ID, instance, request, new RecordingListener());
+
+      var envelope = channel.lastEnvelope();
+      assertEquals(MessageType.INVOKE, envelope.getMessageType());
+      assertEquals(request.call().id(), envelope.getInvocationId());
+      assertEquals(request.descriptor().id().value(), envelope.getInvoke().getCapabilityId());
+    }
+  }
+
+  @Test
+  void hostPreparationRejectsOtherCapabilitiesAndOtherInstancesWithoutSending() {
+    // A healthy route is not a fallback for unsupported queries or a stale instance selection.
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("host-preparation-rejection");
+    var grep =
+        new EnvironmentCapabilityExecutionRequest(
+            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_GREP),
+            new EnvironmentCapabilityCall(
+                CALL_ONE.toString(), "{\"pattern\":\"value\",\"path\":\"/srv/repo\"}"),
+            Duration.ofSeconds(5));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            fixture.server.invokeOnReadyInstance(
+                ENVIRONMENT_ID, UUID.fromString(INSTANCE_ID), grep, new RecordingListener()));
+    assertThrows(
+        EnvironmentDaemonInstanceMismatchException.class,
+        () ->
+            fixture.server.invokeOnReadyInstance(
+                ENVIRONMENT_ID,
+                UUID.fromString(OTHER_INSTANCE_ID),
+                capabilityRequest(CALL_TWO),
+                new RecordingListener()));
+    assertEquals(0, channel.countOf(MessageType.INVOKE));
+    assertFalse(channel.closed());
+  }
+
+  private static DaemonAdmission.Admitted admitPending(
+      Fixture fixture, FakeControlChannel channel) {
+    return assertInstanceOf(
+        DaemonAdmission.Admitted.class,
+        fixture.server.admit(registration(ENVIRONMENT_ID, TOKEN, INSTANCE_ID), channel::close));
+  }
+
+  private static FakeControlChannel connectOtherReady(Fixture fixture) {
+    return fixture.connectReady(
+        OTHER_ENVIRONMENT_ID, "other-ready", OTHER_INSTANCE_ID, OTHER_TOKEN);
+  }
+}
