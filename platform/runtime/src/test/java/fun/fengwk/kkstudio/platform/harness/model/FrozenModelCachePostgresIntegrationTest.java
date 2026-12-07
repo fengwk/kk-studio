@@ -9,24 +9,33 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
+import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpecJsonCodec;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
-import fun.fengwk.kkstudio.platform.harness.thread.command.LiveTurnPlan;
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
-import java.time.Instant;
+import javax.sql.DataSource;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -37,13 +46,13 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
   @Autowired private DatabaseTurnResolver resolver;
   @Autowired private CatalogAgentSnapshotAdapter agentSnapshots;
   @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private DataSource dataSource;
+  @Autowired private PostgresNotificationBus notificationBus;
 
   @Test
   void inFlightInvocationRetainsFrozenVariantAfterModelConfigChanges() {
     UUID session = UUID.randomUUID();
     UUID thread = UUID.randomUUID();
-    UUID rootId = UUID.randomUUID();
-    UUID turnId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
     UUID ownerUserId = UUID.randomUUID();
     UUID providerId = UUID.randomUUID();
@@ -74,41 +83,27 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         ownerUserId,
         modelId);
 
-    TurnIdentity firstIdentity = snapshot(agentId, ownerUserId, turnId, rootId);
-    BranchSettings settings = firstIdentity.agent().settings();
-    Instant now = Instant.parse("2026-01-01T00:00:00Z");
-    Entry root = new Entry(rootId, session, null, new RootPayload(settings), now);
-    Entry firstStart = turnStart(firstIdentity, thread, session, now);
-    EntryPath path = new EntryPath(List.of(root, firstStart));
+    HarnessStore store =
+        new PostgresqlBuiltinHarnessStore(
+            dataSource, transactionManager, UUID::randomUUID, notificationBus);
+    HarnessRuntime runtime =
+        new HarnessRuntime(
+            store,
+            new DriverRegistry(new BuiltinAgentDriver(resolver)),
+            () -> new CompactionConfig(20_000));
+    EntryPath path = admit(runtime, store, session, thread, agentId, ownerUserId);
     ModelRequestSpec frozen =
-        assertInstanceOf(LiveTurnPlan.Planned.class, resolver.planLive(thread, session, path))
+        assertInstanceOf(TurnResolver.Resolved.class, resolver.resolve(thread, session, path, null))
             .spec();
     assertEquals(PromptCacheRetention.SHORT, frozen.variant().promptCacheRetention());
 
     // Persist the accepted invocation before changing the catalog, then read its durable snapshot.
-    jdbc.update(
-        "insert into harness_session (id,name,created_at) values (?, 'cache', now())", session);
-    jdbc.update(
-        "insert into harness_entry (id,session_id,entry_type,payload,path_turn_count,path_tool_call_count,created_at)"
-            + " values (?,?,'ROOT','{}'::jsonb,0,0,now())",
-        rootId,
-        session);
-    jdbc.update(
-        "insert into harness_entry (id,session_id,parent_entry_id,entry_type,payload,path_turn_count,path_tool_call_count,created_at)"
-            + " values (?,?,?,'TURN_START','{\"reason\":\"INPUT\"}'::jsonb,1,0,now())",
-        turnId,
-        session,
-        rootId);
-    jdbc.update(
-        "insert into harness_thread (id,session_id,head_entry_id,creation_request_hash,name,"
-            + "root_thread_id,kind,constraints,execution_control,next_command_sequence,"
-            + "version,created_at,updated_at) values (?,?,?,repeat('a',64),'cache',?,'USER',"
-            + "'{\"maxOutputTokens\":null,\"allowAutoCompaction\":true}'::jsonb,"
-            + "'RUNNABLE',1,0,now(),now())",
-        thread,
-        session,
-        turnId,
-        thread);
+    store.transaction(
+        tx -> {
+          tx.entries().insert(path.head());
+          return null;
+        });
+    UUID turnId = path.head().id();
     ModelRequestSpecJsonCodec codec = new ModelRequestSpecJsonCodec();
     jdbc.update(
         "insert into builtin_model_invocation (id,thread_id,turn_start_entry_id,"
@@ -124,12 +119,10 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         "update model set config = ?::jsonb, version = version + 1 where id = ?",
         config("LONG"),
         modelId);
-    // Plan a different turn while the original invocation is still in flight.
+    // Resolve a different admitted turn while the original invocation is still in flight.
     UUID nextThread = UUID.randomUUID();
-    TurnIdentity nextIdentity = snapshot(agentId, ownerUserId, UUID.randomUUID(), rootId);
-    EntryPath nextPath =
-        new EntryPath(
-            List.of(root, turnStart(nextIdentity, nextThread, session, now.plusSeconds(1))));
+    UUID nextSession = UUID.randomUUID();
+    EntryPath nextPath = admit(runtime, store, nextSession, nextThread, agentId, ownerUserId);
 
     ModelRequestSpec durable =
         codec.decode(
@@ -143,38 +136,48 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         new ModelRequestMaterializer().materialize(path, durable).cacheControl());
     ModelRequestSpec next =
         assertInstanceOf(
-                LiveTurnPlan.Planned.class, resolver.planLive(nextThread, session, nextPath))
+                TurnResolver.Resolved.class,
+                resolver.resolve(nextThread, nextSession, nextPath, null))
             .spec();
     assertEquals(PromptCacheRetention.LONG, next.variant().promptCacheRetention());
     assertEquals(
-        ProviderCacheControl.session(PromptCacheRetention.LONG, session.toString()),
+        ProviderCacheControl.session(PromptCacheRetention.LONG, nextSession.toString()),
         new ModelRequestMaterializer().materialize(nextPath, next).cacheControl());
   }
 
-  private TurnIdentity snapshot(UUID agentId, UUID actorId, UUID turnId, UUID acceptedHeadId) {
+  private EntryPath admit(
+      HarnessRuntime runtime,
+      HarnessStore store,
+      UUID sessionId,
+      UUID threadId,
+      UUID agentId,
+      UUID actorId) {
     TurnIdentity.AgentSnapshot agent =
         new TransactionTemplate(transactionManager)
             .execute(status -> agentSnapshots.resolve(agentId, null));
-    return new TurnIdentity(turnId, actorId, agent, null, "{}", acceptedHeadId);
-  }
-
-  private static Entry turnStart(
-      TurnIdentity identity, UUID threadId, UUID sessionId, Instant now) {
-    return new Entry(
-        identity.turnId(),
+    runtime.createSession(
         sessionId,
-        identity.acceptedHeadEntryId(),
-        new TurnStartPayload(
-            TurnStartReason.INPUT,
-            identity.agent().settings(),
-            threadId,
-            null,
-            null,
-            null,
-            null,
-            null,
-            identity),
-        now);
+        threadId,
+        "cache",
+        agent.settings(),
+        new OpeningTurn(
+            actorId, UUID.randomUUID(), null, AgentMessage.user("Cache test"), agent, null, "{}"),
+        ignored -> {},
+        AcceptancePreflight.IDENTITY);
+    TurnIdentity identity = runtime.findActiveTurn(threadId).orElseThrow();
+    return store.transaction(
+        tx -> {
+          Entry root = tx.entries().loadPath(identity.acceptedHeadEntryId()).root();
+          Entry candidate =
+              new Entry(
+                  tx.nextId(),
+                  sessionId,
+                  root.id(),
+                  TurnStartPayload.execution(
+                      TurnStartReason.INPUT, identity.agent().settings(), threadId, null, identity),
+                  tx.now());
+          return new EntryPath(List.of(root, candidate));
+        });
   }
 
   private static String config(String retention) {

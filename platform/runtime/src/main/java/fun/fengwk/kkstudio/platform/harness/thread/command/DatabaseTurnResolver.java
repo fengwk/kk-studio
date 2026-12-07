@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -19,6 +18,8 @@ import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupMemberExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -90,19 +91,15 @@ public final class DatabaseTurnResolver implements TurnResolver {
       }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(rootSessionId, "rootSessionId");
-      RequestPlan request = planRequest(threadId, rootSessionId, path, path.baseSettings());
-      LiveTurnPlan.Planned planned = request.planned();
+      RequestPlan request = planRequest(threadId, rootSessionId, path);
       CompactionConfig compaction = compactionConfigProvider.compactionConfig();
       long reserve = compaction.effectiveReserve(request.conversationMaxOutputTokens());
-      long budget = planned.contextWindow();
-      if (request.estimatedInputTokens() + reserve > budget) {
-        return new CompactionRequired(planned.contextWindow());
+      int contextWindow = request.conversationContextWindow();
+      if (request.estimatedInputTokens() + reserve > contextWindow) {
+        return new CompactionRequired(contextWindow);
       }
       return new TurnResolver.Resolved(
-          planned.spec(),
-          planned.contextWindow(),
-          planned.spec().outputTokens(),
-          request.selection());
+          request.spec(), contextWindow, request.spec().outputTokens(), request.selection());
     } catch (TurnRejection | AgentTurnContextException rejection) {
       // 只把显式构造的确定性拒绝转为 typed Rejected；repository/registry 等基础设施异常按类型分别处理。
       return rejected(rejection.getMessage());
@@ -119,90 +116,20 @@ public final class DatabaseTurnResolver implements TurnResolver {
     Objects.requireNonNull(path, "path");
     try {
       return resolveCompactionBranch(path);
-    } catch (TurnRejection | AgentTurnContextException rejection) {
+    } catch (TurnRejection rejection) {
       return rejected(rejection.getMessage());
-    } catch (DataAccessException failure) {
-      throw new TurnResolveTransientException(
-          "turn resolution infrastructure unavailable", failure);
     }
-  }
-
-  /**
-   * 只读现算 live 规划：与 {@link #resolve} 共用同一条 Agent/Environment/Tool/Skill 解析纯函数，供 Debug 预览直接消费。
-   *
-   * <p>{@code rootSessionId} 是目标 Thread 的执行根会话；确定性拒绝被投影为 {@link LiveTurnPlan.Rejected}（稳定 {@value
-   * #REJECTION_CODE}）；repository / registry / projector 等基础设施或编程异常照常传播， 绝不伪装成 planning
-   * 失败。压缩路径不属于本入口。
-   */
-  public LiveTurnPlan planLive(UUID threadId, UUID rootSessionId, EntryPath path) {
-    return planLive(threadId, rootSessionId, path, path.baseSettings());
-  }
-
-  /**
-   * 显式 settings 的只读 live 规划：与正式入口共用同一个 planner，只把 draft 的 Agent/Model/Environment 快照换成调用方给出的 {@link
-   * BranchSettings}；EntryPath 本身不承载、也不被写入任何 draft。
-   *
-   * <p>供 Debug 预览以 UI 当前草稿选择现算，绝不改变 Thread 的持久事实：不落 Entry、不动 cursor、不做 CAS、不发布 Package、也不触发 Daemon
-   * sync。
-   */
-  public LiveTurnPlan planLiveWithSettings(
-      UUID threadId, UUID rootSessionId, EntryPath path, BranchSettings settings) {
-    return planLive(threadId, rootSessionId, path, settings);
-  }
-
-  private LiveTurnPlan planLive(
-      UUID threadId, UUID rootSessionId, EntryPath path, BranchSettings settings) {
-    Objects.requireNonNull(threadId, "threadId");
-    Objects.requireNonNull(rootSessionId, "rootSessionId");
-    Objects.requireNonNull(path, "path");
-    Objects.requireNonNull(settings, "settings");
-    try {
-      return plan(threadId, rootSessionId, path, settings);
-    } catch (TurnRejection | AgentTurnContextException rejection) {
-      return new LiveTurnPlan.Rejected(REJECTION_CODE, rejection.getMessage());
-    }
-  }
-
-  /**
-   * 历史模型输出的只读规划：请求前缀是 ROOT 到该输出的 parent。
-   *
-   * <p>普通输出与 live 共用同一 planner。父 COMPACTION turn 自身不创建 ModelInvocation：它只冻结 run group 与输出预算，真实
-   * provider 请求属于独立的压缩子 Thread（子请求按父冻结预算收紧），因此这里绝不伪造一份零工具请求，而是返回稳定 typed 拒绝。
-   */
-  public LiveTurnPlan planHistorical(UUID threadId, UUID rootSessionId, EntryPath path) {
-    Objects.requireNonNull(threadId, "threadId");
-    Objects.requireNonNull(rootSessionId, "rootSessionId");
-    Objects.requireNonNull(path, "path");
-    if (isCompactionParentTurnStart(path.head())) {
-      return new LiveTurnPlan.Rejected(
-          REJECTION_CODE,
-          "a COMPACTION parent turn has no model invocation; its provider request belongs to the"
-              + " compaction child thread");
-    }
-    return planLive(threadId, rootSessionId, path);
-  }
-
-  /** 请求头是否是父 COMPACTION turn 的 TURN_START：该回合只冻结 run group 与预算，从不发出 provider 请求。 */
-  private static boolean isCompactionParentTurnStart(Entry head) {
-    return head.payload() instanceof TurnStartPayload start
-        && start.reason() == TurnStartReason.COMPACTION;
-  }
-
-  private LiveTurnPlan.Planned plan(
-      UUID threadId, UUID rootSessionId, EntryPath path, BranchSettings settings) {
-    return planRequest(threadId, rootSessionId, path, settings).planned();
   }
 
   /** 普通请求的完整规划事实：冻结 spec 与触发阈值判定所需的输入/输出估算。 */
   private record RequestPlan(
-      LiveTurnPlan.Planned planned,
+      ModelRequestSpec spec,
       ModelSelection selection,
       long estimatedInputTokens,
       long conversationMaxOutputTokens,
       int conversationContextWindow) {}
 
-  private RequestPlan planRequest(
-      UUID threadId, UUID rootSessionId, EntryPath path, BranchSettings settings) {
+  private RequestPlan planRequest(UUID threadId, UUID rootSessionId, EntryPath path) {
     TurnIdentity identity = requiredIdentity(path);
     JsonNode parameters = parameters(identity);
     AgentTurnContext context =
@@ -243,20 +170,17 @@ public final class DatabaseTurnResolver implements TurnResolver {
             .min()
             .orElseThrow();
     return new RequestPlan(
-        new LiveTurnPlan.Planned(
-            new ModelRequestSpec(
-                first.providerType(),
-                resolved.descriptor(),
-                first.variant(),
-                outputTokens,
-                systemInstruction,
-                context.toolBindings(),
-                context.subagentBindings(),
-                resolved.group(),
-                context.systemSections(),
-                systemSettings.get().storageMedia().imageTier()),
-            contextWindow,
-            context.candidateTools()),
+        new ModelRequestSpec(
+            first.providerType(),
+            resolved.descriptor(),
+            first.variant(),
+            outputTokens,
+            systemInstruction,
+            context.toolBindings(),
+            context.subagentBindings(),
+            resolved.group(),
+            context.systemSections(),
+            systemSettings.get().storageMedia().imageTier()),
         resolved.group() == null
             ? ModelSelection.model(first.modelName(), first.variant().id())
             : ModelSelection.group(model.path("name").asText()),
@@ -342,15 +266,26 @@ public final class DatabaseTurnResolver implements TurnResolver {
             .min()
             .orElseThrow();
     MemberRuntime first = resolved.members().getFirst();
-    // 消息级 effort 模型：压缩分支在摘要指令之后显式声明 low，仍然保持同一具体模型与 variant 身份。
-    ModelVariant requestVariant =
-        resolved.descriptor().reasoning() && resolved.descriptor().messageLevelEffort()
-            ? new ModelVariant(
-                first.variant().id(),
-                "low",
-                first.variant().promptCacheRetention(),
-                first.variant().protocolOptions())
-            : first.variant();
+    ModelVariant requestVariant = first.variant();
+    ModelGroupExecution group = resolved.group();
+    // Group dispatch uses the selected member variant, not the top-level variant.
+    if (resolved.descriptor().reasoning() && resolved.descriptor().messageLevelEffort()) {
+      requestVariant = lowEffort(requestVariant);
+      if (group != null) {
+        group =
+            new ModelGroupExecution(
+                group.groupName(),
+                group.groupVersion(),
+                group.members().stream()
+                    .map(
+                        member ->
+                            new ModelGroupMemberExecution(
+                                member.providerType(), member.model(), lowEffort(member.variant())))
+                    .toList(),
+                group.fallbackStatusCodes(),
+                group.cooldownSeconds());
+      }
+    }
     return new TurnResolver.Resolved(
         new ModelRequestSpec(
             first.providerType(),
@@ -361,7 +296,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
             // 分支工具面来自切点 SYSTEM 基线（SystemContext.tools），不需要也不应重新冻结 ToolBinding。
             List.of(),
             List.of(),
-            resolved.group(),
+            group,
             inherited.sections(),
             systemSettings.get().storageMedia().imageTier()),
         resolved.contextWindow(),
@@ -369,6 +304,11 @@ public final class DatabaseTurnResolver implements TurnResolver {
         resolved.group() == null
             ? ModelSelection.model(first.modelName(), first.variant().id())
             : BuiltinExecution.model(identity.agent().settings().execution()));
+  }
+
+  private static ModelVariant lowEffort(ModelVariant variant) {
+    return new ModelVariant(
+        variant.id(), "low", variant.promptCacheRetention(), variant.protocolOptions());
   }
 
   private static TurnIdentity requiredIdentity(EntryPath path) {

@@ -119,7 +119,6 @@ class DatabaseTurnResolverImageTierTest {
         CurrentEnvironmentContext.none(),
         List.of(),
         List.of(),
-        List.of(),
         "system");
   }
 

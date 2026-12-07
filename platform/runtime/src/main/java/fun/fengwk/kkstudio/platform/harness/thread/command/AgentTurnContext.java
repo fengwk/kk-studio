@@ -24,7 +24,6 @@ public record AgentTurnContext(
     CurrentEnvironmentContext currentEnvironment,
     List<SubagentBinding> subagentBindings,
     List<ToolBinding> toolBindings,
-    List<LiveTurnPlan.CandidateTool> candidateTools,
     String systemInstruction,
     Map<String, String> systemSections) {
 
@@ -34,7 +33,6 @@ public record AgentTurnContext(
       CurrentEnvironmentContext currentEnvironment,
       List<SubagentBinding> subagentBindings,
       List<ToolBinding> toolBindings,
-      List<LiveTurnPlan.CandidateTool> candidateTools,
       String systemInstruction) {
     this(
         agent,
@@ -42,7 +40,6 @@ public record AgentTurnContext(
         currentEnvironment,
         subagentBindings,
         toolBindings,
-        candidateTools,
         systemInstruction,
         Map.of("system", systemInstruction));
   }
@@ -53,7 +50,6 @@ public record AgentTurnContext(
     currentEnvironment = Objects.requireNonNull(currentEnvironment, "currentEnvironment");
     subagentBindings = List.copyOf(Objects.requireNonNull(subagentBindings, "subagentBindings"));
     toolBindings = List.copyOf(Objects.requireNonNull(toolBindings, "toolBindings"));
-    candidateTools = List.copyOf(Objects.requireNonNull(candidateTools, "candidateTools"));
     systemInstruction = Objects.requireNonNull(systemInstruction, "systemInstruction");
     systemSections =
         Collections.unmodifiableMap(

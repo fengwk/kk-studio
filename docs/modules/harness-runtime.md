@@ -306,7 +306,7 @@ effectiveReserve = min(16384, maxOutputTokens)
 summaryBudget    = floor(0.8 * effectiveReserve)
 ```
 
-压缩执行模型来自压缩回合的冻结执行身份，不单独配置或回退到其他模型；模型配置失效时按普通模型调用规则拒绝。压缩模型支持消息级 effort 时，分支请求在摘要指令之后声明 `low`；Anthropic 压缩分支的首个请求可以[尝试复用主 Thread 的前缀缓存](harness-agent-builtin.md)，但不保证命中，也不能阻止 Provider 写入。OpenAI 没有只读缓存模式：GPT-5.6+ 的 explicit breakpoint 模式在未命中时同样写入，而开启 explicit 模式却不放断点会关闭缓存；因此分支与其它请求使用同一请求级缓存档位，原生 TTL 用量优先于可靠的已生效档位 TTL。
+压缩执行模型来自压缩回合的冻结执行身份，不单独配置或回退到其他模型；模型配置失效时按普通模型调用规则拒绝。压缩模型支持消息级 effort 时，分支请求在摘要指令之后声明 `low`。模型组仅在所有成员均支持消息级 effort 时声明 `low`，此时每个成员（含故障转移成员）均使用 `low`。Anthropic 压缩分支的首个请求可以[尝试复用主 Thread 的前缀缓存](harness-agent-builtin.md)，但不保证命中，也不能阻止 Provider 写入。OpenAI 没有只读缓存模式：GPT-5.6+ 的 explicit breakpoint 模式在未命中时同样写入，而开启 explicit 模式却不放断点会关闭缓存；因此分支与其它请求使用同一请求级缓存档位，原生 TTL 用量优先于可靠的已生效档位 TTL。
 
 [`CompactionPlanner`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/compaction/CompactionPlanner.java) 只在完整 turn 边界选切点：从最近一次完成压缩的切点起累计历史，取第一个越过 `effectiveKeep` 的完整 turn 之前，且切点不早于最近一次完成压缩回合的结束边界（保证派生压缩子分支完整包含前次压缩摘要），始终保留最新模型调用 turn 及其工具结果，不切入 turn、工具回合或压缩回合内部。摘要文本逐字保存为单一 `COMPACTION` 结果；截断、过滤、工具调用、空结果或超出输出预算均视为失败，按普通模型调用重试策略处理。
 

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
@@ -22,45 +23,32 @@ class AgentTurnContextTest {
         NullPointerException.class,
         () ->
             new AgentTurnContext(
-                null,
-                new AgentConfigDTO(),
-                environment,
-                List.of(),
-                List.of(),
-                List.of(),
-                "instruction"));
+                null, new AgentConfigDTO(), environment, List.of(), List.of(), "instruction"));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new AgentTurnContext(agent(), null, environment, List.of(), List.of(), "instruction"));
     assertThrows(
         NullPointerException.class,
         () ->
             new AgentTurnContext(
-                agent(), null, environment, List.of(), List.of(), List.of(), "instruction"));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new AgentTurnContext(
-                agent(),
-                new AgentConfigDTO(),
-                null,
-                List.of(),
-                List.of(),
-                List.of(),
-                "instruction"));
+                agent(), new AgentConfigDTO(), null, List.of(), List.of(), "instruction"));
 
-    List<LiveTurnPlan.CandidateTool> candidateTools = new ArrayList<>();
+    SubagentBinding subagent = new SubagentBinding("helper", "Assists with delegated work");
+    List<SubagentBinding> subagents = new ArrayList<>(List.of(subagent));
     AgentTurnContext context =
         new AgentTurnContext(
             agent(),
             new AgentConfigDTO(),
             environment,
+            subagents,
             new ArrayList<>(),
-            new ArrayList<>(),
-            candidateTools,
             "instruction");
-    assertThrows(UnsupportedOperationException.class, () -> context.candidateTools().clear());
+    subagents.clear();
+    assertThrows(UnsupportedOperationException.class, () -> context.subagentBindings().clear());
 
-    assertEquals(List.of(), context.subagentBindings());
+    assertEquals(List.of(subagent), context.subagentBindings());
     assertEquals(List.of(), context.toolBindings());
-    assertEquals(List.of(), context.candidateTools());
     assertEquals("instruction", context.systemInstruction());
     assertEquals("assistant", context.agent().name());
   }

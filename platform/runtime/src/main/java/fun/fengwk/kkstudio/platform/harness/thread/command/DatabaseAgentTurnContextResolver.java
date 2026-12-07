@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.harness.thread.command;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
@@ -43,13 +42,11 @@ public final class DatabaseAgentTurnContextResolver {
 
   private final RuntimeToolCatalogSource toolCatalogSource;
   private final AgentPromptComposer promptComposer;
-  private final SchemaJsonCodec schemaCodec;
 
   public DatabaseAgentTurnContextResolver(
       RuntimeToolCatalogSource toolCatalogSource, AgentPromptComposer promptComposer) {
     this.toolCatalogSource = Objects.requireNonNull(toolCatalogSource, "toolCatalogSource");
     this.promptComposer = Objects.requireNonNull(promptComposer, "promptComposer");
-    this.schemaCodec = new SchemaJsonCodec();
   }
 
   /**
@@ -90,12 +87,12 @@ public final class DatabaseAgentTurnContextResolver {
             ? CollaborationContext.internal(rootSessionId, threadId)
             : forPlanThread(frozen.collaboration(), threadId);
     HostAgentContext hostContext = frozen == null ? HostAgentContext.EMPTY : frozen.hostContext();
-    PlannedTools tools = planTools(agentConfig, environment);
+    List<ToolBinding> toolBindings = planTools(agentConfig, environment);
     Map<String, String> systemSections =
         promptComposer.composeSections(
             new AgentPromptInput(
                 agent.systemPrompt(),
-                tools.bindings().stream().map(binding -> binding.descriptor().name()).toList(),
+                toolBindings.stream().map(binding -> binding.descriptor().name()).toList(),
                 subagentBindings,
                 collaboration,
                 hostContext));
@@ -104,8 +101,7 @@ public final class DatabaseAgentTurnContextResolver {
         agentConfig,
         environment,
         subagentBindings,
-        tools.bindings(),
-        tools.candidates(),
+        toolBindings,
         String.join("\n\n", systemSections.values()),
         systemSections);
   }
@@ -126,10 +122,10 @@ public final class DatabaseAgentTurnContextResolver {
         frozen.pluginNames());
   }
 
-  private PlannedTools planTools(
+  private List<ToolBinding> planTools(
       AgentConfigDTO agentConfig, CurrentEnvironmentContext environment) {
     if (agentConfig.getTools().isEmpty()) {
-      return new PlannedTools(List.of(), List.of());
+      return List.of();
     }
     try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
       return resolveTools(
@@ -298,17 +294,14 @@ public final class DatabaseAgentTurnContextResolver {
   }
 
   /**
-   * 按最新 Agent 配置派生的精确顺序逐一规划候选工具。所有工具始终声明给模型；环境需求工具在 branch 未选择环境时冻结为 null 路由， 调用时由工具返回确定性的
+   * 按 Agent 配置派生的精确顺序逐一冻结工具绑定。所有工具始终声明给模型；环境需求工具在 branch 未选择环境时冻结为 null 路由， 调用时由工具返回确定性的
    * needs-an-Environment 结果。branch 已选择环境时冻结内部路由身份与环境名。OPTIONAL 工具在已选环境时冻结环境，未选环境时两者为 null；NONE
    * 工具始终不绑定环境。贡献声明的固定 {@code requiredEnvironmentId} 只在 branch 已选择另一个非 null 环境时确定性拒绝。
    * 缺失能力仍立即拒绝，绝不静默跳过。
-   *
-   * <p>候选按 Agent 配置顺序返回，与冻结的模型工具面顺序一致。
    */
-  private PlannedTools resolveTools(
+  private List<ToolBinding> resolveTools(
       RuntimeToolCatalog catalog, CurrentEnvironmentContext environment, List<String> toolNames) {
     List<ToolBinding> bindings = new ArrayList<>(toolNames.size());
-    List<LiveTurnPlan.CandidateTool> candidates = new ArrayList<>(toolNames.size());
     EnvironmentId environmentId = environment.environmentId();
     String environmentName = environment.environmentName();
     for (String toolName : toolNames) {
@@ -317,8 +310,6 @@ public final class DatabaseAgentTurnContextResolver {
         throw rejection("tool not found: " + toolName);
       }
       EnvironmentSupport environmentSupport = contribution.requirements().environmentSupport();
-      String inputSchemaJson =
-          schemaCodec.encode(contribution.definition().descriptor().inputSchema());
       ContributorBinding contributor =
           new ContributorBinding(
               contribution.id().contributorId().value(), contribution.id().localName());
@@ -333,19 +324,8 @@ public final class DatabaseAgentTurnContextResolver {
               environmentSupport,
               boundEnvironmentId,
               boundEnvironmentName));
-      candidates.add(candidateTool(contribution, inputSchemaJson));
     }
-    return new PlannedTools(List.copyOf(bindings), List.copyOf(candidates));
-  }
-
-  private static LiveTurnPlan.CandidateTool candidateTool(
-      ToolContribution contribution, String inputSchemaJson) {
-    return new LiveTurnPlan.CandidateTool(
-        contribution.definition().descriptor().name(),
-        contribution.definition().descriptor().description(),
-        inputSchemaJson,
-        contribution.requirements().environmentSupport(),
-        contribution.id().toString());
+    return List.copyOf(bindings);
   }
 
   private static AgentTurnContextException rejection(String message) {
@@ -356,8 +336,4 @@ public final class DatabaseAgentTurnContextResolver {
     String detail = error.getMessage();
     return detail == null || detail.isBlank() ? error.getClass().getSimpleName() : detail;
   }
-
-  /** 一次工具规划的全部事实：冻结进 spec 的 bindings 与 Agent 配置顺序的候选投影。 */
-  private record PlannedTools(
-      List<ToolBinding> bindings, List<LiveTurnPlan.CandidateTool> candidates) {}
 }
