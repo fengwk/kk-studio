@@ -1,14 +1,18 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
@@ -32,10 +36,9 @@ public class HarnessTurnSubmissionService {
   private final TurnPreparation turnPreparation;
   private final TurnStartProbe startProbe;
 
-  private record Selection(
-      Grant grant, TurnPreparation.Selection preparation, AgentSnapshot snapshot) {}
+  private record QualifiedAgent(Grant grant, AgentSnapshot snapshot) {}
 
-  private record Probe(Selection selection, TurnReceipt replay) {}
+  private record Probe(TurnPreparation.Selection selection, @Nullable TurnReceipt replay) {}
 
   public HarnessTurnSubmissionService(
       HarnessRuntime runtime,
@@ -84,55 +87,101 @@ public class HarnessTurnSubmissionService {
         Objects.requireNonNull(
             writes.execute(
                 status -> {
-                  Selection selection = select(actorId, input);
+                  var selection = selectMessage(actorId, input);
                   boolean replay =
                       startProbe.replayOrCheckHead(
                           input.threadId(), input.key(), input.expectedHeadEntryId());
                   return new Probe(
                       selection,
-                      replay ? accept(actorId, input, selection, selection.snapshot()) : null);
+                      replay ? accept(actorId, input, selection, selection.agent()) : null);
                 }));
     if (probe.replay() != null) {
       return probe.replay();
     }
     var selection = probe.selection();
-    var prepared = turnPreparation.prepare(selection.preparation());
+    var prepared = turnPreparation.prepare(selection);
     return Objects.requireNonNull(
         writes.execute(
             status -> {
-              Selection current = select(actorId, input);
-              AgentSnapshot frozen = turnPreparation.freeze(prepared, current.preparation());
+              var current = selectMessage(actorId, input);
+              AgentSnapshot frozen = turnPreparation.freeze(prepared, current);
               // Harness repeats the head and busy checks while holding the execution-root lock.
               return accept(actorId, input, current, frozen);
             }));
   }
 
-  private Selection select(UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
-    Grant grant = authorization.lockStart(actorId, input.threadId(), input.agentId());
-    if (input.modelOverride() != null && !grant.agentOwnerId().equals(actorId)) {
+  /** Idle compaction qualifies as a new execution, independently of the history's Actor. */
+  CompactThreadResult compactIdle(UUID actorId, UUID threadId, UUID expectedHead) {
+    UUID agentId =
+        runtime
+            .getManualCompactionAgentId(threadId)
+            .orElseThrow(
+                () ->
+                    DomainException.conflict(
+                        "MANUAL_COMPACTION_UNAVAILABLE", "no prior executable Agent is available"));
+    var selected =
+        Objects.requireNonNull(
+            writes.execute(status -> selectCompaction(actorId, threadId, expectedHead, agentId)));
+    var prepared = turnPreparation.prepare(selected);
+    return Objects.requireNonNull(
+        writes.execute(
+            status -> {
+              var current = selectCompaction(actorId, threadId, expectedHead, agentId);
+              AgentSnapshot frozen = turnPreparation.freeze(prepared, current);
+              return runtime.compactThread(
+                  new CompactThreadCommand.Idle(
+                      threadId,
+                      actorId,
+                      expectedHead,
+                      frozen,
+                      current.placement(),
+                      current.authorizationSource()));
+            }));
+  }
+
+  private TurnPreparation.Selection selectCompaction(
+      UUID actorId, UUID threadId, UUID expectedHead, UUID agentId) {
+    var qualified = qualify(actorId, threadId, agentId, null);
+    runtime.checkManualCompactionStart(threadId, expectedHead, qualified.snapshot());
+    return select(TurnPreparation.Purpose.COMPACTION, actorId, threadId, qualified);
+  }
+
+  private TurnPreparation.Selection selectMessage(
+      UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
+    return select(
+        TurnPreparation.Purpose.MESSAGE,
+        actorId,
+        input.threadId(),
+        qualify(actorId, input.threadId(), input.agentId(), input.modelOverride()));
+  }
+
+  private QualifiedAgent qualify(
+      UUID actorId, UUID threadId, UUID agentId, @Nullable ExecutionSelection modelOverride) {
+    Grant grant = authorization.lockStart(actorId, threadId, agentId);
+    if (modelOverride != null && !grant.agentOwnerId().equals(actorId)) {
       throw DomainException.validation("modelOverride", "A shared Agent cannot be overridden");
     }
-    AgentSnapshot agent =
-        settings.resolve(input.agentId(), grant.agentOwnerId(), input.modelOverride());
+    return new QualifiedAgent(
+        grant, settings.resolve(agentId, grant.agentOwnerId(), modelOverride));
+  }
+
+  private TurnPreparation.Selection select(
+      TurnPreparation.Purpose purpose, UUID actorId, UUID threadId, QualifiedAgent qualified) {
     UUID sessionId =
-        runtime
-            .findThreadSessionId(input.threadId())
-            .orElseThrow(() -> DomainException.notFound("thread"));
-    var preparation =
-        turnPreparation.select(
-            TurnPreparation.Purpose.MESSAGE,
-            actorId,
-            new TurnPreparation.Target(sessionId, input.threadId()),
-            grant.authorizationSource(),
-            grant.placement(),
-            agent);
-    return new Selection(grant, preparation, agent);
+        runtime.findThreadSessionId(threadId).orElseThrow(() -> DomainException.notFound("thread"));
+    return turnPreparation.select(
+        purpose,
+        actorId,
+        new TurnPreparation.Target(sessionId, threadId),
+        qualified.grant().authorizationSource(),
+        qualified.grant().placement(),
+        qualified.snapshot());
   }
 
   private TurnReceipt accept(
       UUID actorId,
       HarnessRuntimeRequestMapper.TurnSubmission input,
-      Selection selection,
+      TurnPreparation.Selection selection,
       AgentSnapshot snapshot) {
     return acceptance.submitTurn(
         new TurnCommand.Start(
@@ -144,8 +193,8 @@ public class HarnessTurnSubmissionService {
             input.modelOverride(),
             input.message(),
             snapshot,
-            selection.grant().placement(),
-            selection.grant().authorizationSource()),
+            selection.placement(),
+            selection.authorizationSource()),
         imageLimits.resolve(snapshot),
         null);
   }

@@ -145,14 +145,19 @@ class AgentServicePostgresIntegrationTest {
         .extracting(AgentSharedProjection::runtime)
         .containsExactly("claude");
 
-    var frozen =
+    var adapter =
         new CatalogAgentSnapshotAdapter(
-                service,
-                repository,
-                new AgentAccessQuery(jdbcClient),
-                jdbcClient,
-                JsonMapper.builder().build())
-            .resolve(edited.getId(), null);
+            service,
+            repository,
+            new AgentAccessQuery(jdbcClient),
+            jdbcClient,
+            JsonMapper.builder().build());
+    var frozen = adapter.resolve(edited.getId(), null);
+    var defaultFrozen = adapter.readDefault(edited.getId(), owner);
+    assertThat(defaultFrozen.agentId()).isEqualTo(edited.getId());
+    assertThat(defaultFrozen.ownerId()).isEqualTo(owner);
+    assertThat(defaultFrozen.effectiveParameters()).isEqualTo(frozen.effectiveParameters());
+    assertThrows(DomainException.class, () -> adapter.readDefault(edited.getId(), otherOwner));
     assertThat(frozen.agentId()).isEqualTo(edited.getId());
     assertThat(frozen.ownerId()).isEqualTo(owner);
     assertThat(frozen.version()).isEqualTo(edited.getVersion().toString());
@@ -164,6 +169,7 @@ class AgentServicePostgresIntegrationTest {
 
     service.archiveAgent(owner, "shared", edited.getVersion());
     assertThat(service.sharedProjections(keys)).isEmpty();
+    assertThrows(DomainException.class, () -> adapter.readDefault(edited.getId(), owner));
     assertThrows(
         DomainException.class,
         () -> service.resolveSnapshot(edited.getId(), owner, edited.getVersion() + 1));

@@ -81,6 +81,8 @@ class HarnessTurnSubmissionServiceTest {
     when(probe.replayOrCheckHead(THREAD, KEY, HEAD)).thenReturn(false);
     snapshot = snapshot("v1", "{}");
     var grant = new HarnessTurnAuthorization.Grant(ACTOR, null, "grant");
+    when(selection.agent()).thenReturn(snapshot);
+    when(selection.authorizationSource()).thenReturn(grant.authorizationSource());
     authorizationLocks = new AtomicInteger();
     authorizationLockHeld = new AtomicBoolean();
     when(authorization.lockStart(ACTOR, THREAD, AGENT_ID))

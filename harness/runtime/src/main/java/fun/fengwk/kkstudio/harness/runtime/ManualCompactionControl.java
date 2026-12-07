@@ -59,6 +59,20 @@ final class ManualCompactionControl {
         .findFirst();
   }
 
+  /** Checks the request before any preparation; the write still replans under the tree lock. */
+  void checkStart(UUID threadId, UUID expectedHead, TurnIdentity.AgentSnapshot agent) {
+    store.transaction(
+        tx -> {
+          ThreadState thread = findThread(tx, threadId);
+          requireHead(thread, expectedHead);
+          var prior = priorAgent(tx.entries().loadPath(thread.headEntryId()), threadId);
+          if (prior.isEmpty() || !prior.get().equals(agent.agentId())) {
+            throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread Agent changed");
+          }
+          return null;
+        });
+  }
+
   ManualCompactionAvailability availability(CompactThreadCommand command) {
     return store.readSnapshot(
         tx ->
@@ -90,9 +104,7 @@ final class ManualCompactionControl {
       return new Disabled(DisabledReason.EXECUTION_UNSUPPORTED);
     }
     var idle = (CompactThreadCommand.Idle) command;
-    if (!idle.expectedHeadEntryId().equals(thread.headEntryId())) {
-      throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread head no longer matches");
-    }
+    requireHead(thread, idle.expectedHeadEntryId());
     if (priorAgent(path, thread.id())
         .filter(id -> !id.equals(idle.agent().agentId()))
         .isPresent()) {
@@ -120,7 +132,7 @@ final class ManualCompactionControl {
             thread.headEntryId());
     AgentDriver driver = driverRegistry.of(identity);
     ManualCompaction mode = driver.capabilities().manualCompaction();
-    if (mode == ManualCompaction.UNSUPPORTED || (stopped && mode == ManualCompaction.IDLE_NATIVE)) {
+    if (unavailableMode(thread, mode)) {
       return new Disabled(DisabledReason.EXECUTION_UNSUPPORTED);
     }
     CompactionPreparation preparation = null;
@@ -233,6 +245,17 @@ final class ManualCompactionControl {
     }
     return new CompactThreadResult(
         updated, start.identity().turnId(), entry.id(), compaction.childThreadId());
+  }
+
+  private static boolean unavailableMode(ThreadState thread, ManualCompaction mode) {
+    return mode == ManualCompaction.UNSUPPORTED
+        || (thread.executionControl().isStopped() && mode == ManualCompaction.IDLE_NATIVE);
+  }
+
+  private static void requireHead(ThreadState thread, UUID expectedHead) {
+    if (!expectedHead.equals(thread.headEntryId())) {
+      throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread head no longer matches");
+    }
   }
 
   private static ThreadState lockThread(HarnessStore.Transaction tx, UUID threadId) {

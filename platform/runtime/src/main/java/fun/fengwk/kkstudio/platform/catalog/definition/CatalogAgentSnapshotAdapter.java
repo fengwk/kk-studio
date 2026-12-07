@@ -73,6 +73,16 @@ public class CatalogAgentSnapshotAdapter implements AgentSnapshotResolver {
       @Nullable ExecutionSelection modelOverride) {
     AgentSnapshot snapshot =
         agents.resolveSnapshot(agentId, expectedOwnerUserId, expectedVersion, modelOverride);
+    return toTurnIdentity(snapshot);
+  }
+
+  /** Reads the default Agent snapshot without locking rows or performing external I/O. */
+  @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+  public TurnIdentity.AgentSnapshot readDefault(UUID agentId, UUID authorizedOwnerId) {
+    return toTurnIdentity(agents.resolveDefaultSnapshot(agentId, authorizedOwnerId));
+  }
+
+  private TurnIdentity.AgentSnapshot toTurnIdentity(AgentSnapshot snapshot) {
     Agent agent = snapshot.agent();
     ExecutionSelection effectiveSelection =
         snapshot.model() == null

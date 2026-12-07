@@ -1,7 +1,12 @@
 package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,9 +24,11 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.ObjectMapper;
 
@@ -31,6 +38,8 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -62,6 +71,9 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Selection;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
@@ -82,13 +94,12 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/**
- * Production admission regression for revoking an accepted, not-yet-consumed STOPPED compaction.
- */
+/** Production admission regressions for manual compaction and STOPPED compaction revocation. */
 @Import({
   StoppedCompactionRevocationPostgresIntegrationTest.GatewayConfiguration.class,
   StoppedCompactionRevocationPostgresIntegrationTest.CapabilityConfiguration.class
@@ -97,6 +108,7 @@ import java.util.function.Consumer;
 class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTestSupport {
   private static final String ORIGIN = "http://localhost";
   private static final long AWAIT_SECONDS = 60;
+  private static final long PHASE_B_AWAIT_SECONDS = 5;
 
   @Autowired private WebApplicationContext context;
   @Autowired private StudioAccountFilter accountFilter;
@@ -112,7 +124,9 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ChatSpaceShares chatSpaceShares;
   @Autowired private SystemSettingsService settings;
+  @MockitoSpyBean private TurnPreparation turnPreparation;
 
+  private static final AtomicInteger HOST_CAPABILITY_CALLS = new AtomicInteger();
   private MockMvc mvc;
   private Cookie actorCookie;
   private UUID actorId;
@@ -123,6 +137,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
 
   @BeforeEach
   void setUp() {
+    HOST_CAPABILITY_CALLS.set(0);
     CompactionTestSettings.setKeepRecent(settings);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     actorId = WebAccountTestFixture.adminUserId(jdbc);
@@ -267,12 +282,340 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     }
   }
 
+  @Test
+  void manualCompactionRunsBuiltinSummaryWithRequestActorAndNoParentHostIo() throws Exception {
+    var space = chatSpaces.create(actorId, "manual compaction " + UUID.randomUUID());
+    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
+    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
+    String username = "manual-" + UUID.randomUUID().toString().substring(0, 8);
+    var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
+    var memberCookie =
+        new Cookie(
+            "studio_session",
+            accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
+    chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
+    UUID threadId =
+        sessionCreation
+            .create(
+                actorId,
+                space.id(),
+                UUID.randomUUID(),
+                new ChatSpaceSessionCreateDTO(
+                    "manual compaction", null, environmentId, "/workspace", agentId, null))
+            .threadId();
+
+    startDispatcher(null);
+    submitTurn(threadId, "word ".repeat(8_000));
+    await(() -> closedInputTurns(threadId) == 1, "first manual source turn");
+    submitTurn(threadId, "word ".repeat(8_000));
+    await(() -> closedInputTurns(threadId) == 2, "second manual source turn");
+    dispatcher.stop();
+    dispatcher = null;
+    runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
+
+    UUID expectedHead = threadHead(threadId);
+    String priorAgentVersion = priorAgentVersion(threadId);
+    jdbc.update("update agent set version = version + 1 where id = ?", agentId);
+    String currentAgentVersion =
+        Long.toString(
+            jdbc.queryForObject("select version from agent where id = ?", Long.class, agentId));
+    assertNotEquals(priorAgentVersion, currentAgentVersion);
+    HOST_CAPABILITY_CALLS.set(0);
+    var accepted =
+        mvc.perform(compact(threadId, expectedHead, memberCookie))
+            .andExpect(status().isAccepted())
+            .andReturn();
+    TurnStartPayload parentStart = openCompactionStart(threadId);
+    assertEquals(TurnStartReason.COMPACTION, parentStart.reason());
+    assertEquals(member.id(), parentStart.identity().actorId());
+    assertEquals(agentId, parentStart.identity().agent().agentId());
+    assertEquals(actorId, parentStart.identity().agent().ownerId());
+    assertEquals(currentAgentVersion, parentStart.identity().agent().version());
+    assertEquals(expectedHead, parentStart.identity().acceptedHeadEntryId());
+    assertEquals(0, HOST_CAPABILITY_CALLS.get(), "COMPACTION preparation must not call the host");
+    var receipt = mapper.readTree(accepted.getResponse().getContentAsString());
+    assertEquals(parentStart.identity().turnId().toString(), receipt.path("turnId").asText());
+    assertEquals(
+        parentStart.compaction().childThreadId().toString(),
+        receipt.path("childThreadId").asText());
+
+    startDispatcher(null);
+    await(() -> completedCompaction(threadId), "manual summary child completion");
+    TurnEndPayload parentEnd = compactionEnd(threadId);
+    assertEquals(TurnEndOutcome.COMPLETED, parentEnd.outcome());
+    assertEquals(0, HOST_CAPABILITY_CALLS.get(), "Builtin compaction must not perform host I/O");
+    assertTrue(
+        store.<Boolean>readSnapshot(
+            tx ->
+                tx
+                    .entries()
+                    .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
+                    .entries()
+                    .stream()
+                    .anyMatch(entry -> entry.payload() instanceof CompactionPayload)));
+    UUID childId = parentStart.compaction().childThreadId();
+    assertTrue(completedBranchInput(childId));
+  }
+
+  @Test
+  void concurrentTurnAfterCompactionSelectionRejectsFreezeWithoutRollingBackOtherActor()
+      throws Exception {
+    var space = chatSpaces.create(actorId, "compaction interleave " + UUID.randomUUID());
+    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
+    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
+    String username = "interleave-" + UUID.randomUUID().toString().substring(0, 8);
+    var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
+    var memberCookie =
+        new Cookie(
+            "studio_session",
+            accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
+    chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
+    UUID threadId =
+        sessionCreation
+            .create(
+                actorId,
+                space.id(),
+                UUID.randomUUID(),
+                new ChatSpaceSessionCreateDTO(
+                    "compaction interleave", null, environmentId, "/workspace", agentId, null))
+            .threadId();
+
+    startDispatcher(null);
+    submitTurn(threadId, "word ".repeat(8_000));
+    await(() -> closedInputTurns(threadId) == 1, "interleaving source turn");
+    submitTurn(threadId, "word ".repeat(8_000));
+    await(() -> closedInputTurns(threadId) == 2, "second interleaving source turn");
+    dispatcher.stop();
+    dispatcher = null;
+    runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
+    UUID selectedHead = threadHead(threadId);
+
+    CountDownLatch selected = new CountDownLatch(1);
+    CountDownLatch proceed = new CountDownLatch(1);
+    AtomicBoolean gateArmed = new AtomicBoolean(true);
+    doAnswer(
+            invocation -> {
+              Selection selection = invocation.getArgument(0);
+              if (selection.purpose() == Purpose.COMPACTION
+                  && gateArmed.compareAndSet(true, false)) {
+                selected.countDown();
+                assertFalse(
+                    TransactionSynchronizationManager.isActualTransactionActive(),
+                    "phase-B preparation must run outside the selection transaction");
+                if (!proceed.await(AWAIT_SECONDS, TimeUnit.SECONDS)) {
+                  throw new AssertionError("timed out at phase-B preparation gate");
+                }
+              }
+              return invocation.callRealMethod();
+            })
+        .when(turnPreparation)
+        .prepare(any(Selection.class));
+
+    ExecutorService request = Executors.newSingleThreadExecutor(threads("compaction-interleave-"));
+    executors.add(request);
+    var compactionRequest =
+        request.submit(
+            () -> mvc.perform(compact(threadId, selectedHead, memberCookie)).andReturn());
+    try {
+      assertTrue(
+          selected.await(PHASE_B_AWAIT_SECONDS, TimeUnit.SECONDS), "phase B must reach prepare");
+      startDispatcher(null);
+      submitTurn(threadId, "permitted concurrent owner turn");
+      await(() -> closedInputTurns(threadId) == 3, "third concurrent input completion");
+      dispatcher.stop();
+      dispatcher = null;
+      var afterPermittedTurn = persistedFacts(threadId);
+      UUID permittedHead = threadHead(threadId);
+      assertNotEquals(selectedHead, permittedHead);
+      proceed.countDown();
+      var rejected = compactionRequest.get(AWAIT_SECONDS, TimeUnit.SECONDS);
+      assertEquals(
+          409, rejected.getResponse().getStatus(), rejected.getResponse().getContentAsString());
+      assertEquals(
+          "TURN_HEAD_CHANGED",
+          mapper.readTree(rejected.getResponse().getContentAsString()).path("reason").asText());
+      assertEquals(permittedHead, threadHead(threadId));
+      assertEquals(
+          afterPermittedTurn, persistedFacts(threadId), "rejected compaction must add no writes");
+      assertEquals(0, compactionStarts(threadId));
+    } finally {
+      proceed.countDown();
+    }
+  }
+
+  @Test
+  void revokedAgentShareAfterCompactionSelectionReturnsNotFoundWithoutWrites() throws Exception {
+    var space = chatSpaces.create(actorId, "compaction revocation interleave " + UUID.randomUUID());
+    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
+    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
+    String username = "revoke-" + UUID.randomUUID().toString().substring(0, 8);
+    var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
+    var memberCookie =
+        new Cookie(
+            "studio_session",
+            accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
+    chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
+    UUID threadId =
+        sessionCreation
+            .create(
+                actorId,
+                space.id(),
+                UUID.randomUUID(),
+                new ChatSpaceSessionCreateDTO(
+                    "compaction revocation interleave",
+                    null,
+                    environmentId,
+                    "/workspace",
+                    agentId,
+                    null))
+            .threadId();
+
+    startDispatcher(null);
+    submitTurn(threadId, "word ".repeat(8_000));
+    await(() -> closedInputTurns(threadId) == 1, "first revocation source turn");
+    submitTurn(threadId, "word ".repeat(8_000));
+    await(() -> closedInputTurns(threadId) == 2, "second revocation source turn");
+    dispatcher.stop();
+    dispatcher = null;
+    runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
+    UUID selectedHead = threadHead(threadId);
+
+    CountDownLatch selected = new CountDownLatch(1);
+    CountDownLatch proceed = new CountDownLatch(1);
+    AtomicBoolean gateArmed = new AtomicBoolean(true);
+    doAnswer(
+            invocation -> {
+              Selection selection = invocation.getArgument(0);
+              if (selection.purpose() == Purpose.COMPACTION
+                  && gateArmed.compareAndSet(true, false)) {
+                selected.countDown();
+                assertFalse(
+                    TransactionSynchronizationManager.isActualTransactionActive(),
+                    "phase-B preparation must run outside the selection transaction");
+                if (!proceed.await(AWAIT_SECONDS, TimeUnit.SECONDS)) {
+                  throw new AssertionError("timed out at phase-B preparation gate");
+                }
+              }
+              return invocation.callRealMethod();
+            })
+        .when(turnPreparation)
+        .prepare(any(Selection.class));
+
+    ExecutorService request = Executors.newSingleThreadExecutor(threads("compaction-revoke-"));
+    executors.add(request);
+    var compactionRequest =
+        request.submit(
+            () -> mvc.perform(compact(threadId, selectedHead, memberCookie)).andReturn());
+    try {
+      assertTrue(
+          selected.await(PHASE_B_AWAIT_SECONDS, TimeUnit.SECONDS), "phase B must reach prepare");
+      mvc.perform(
+              delete("/api/chat-spaces/{spaceId}/agents/{agentId}", space.id(), agentId)
+                  .cookie(actorCookie)
+                  .header("Origin", ORIGIN))
+          .andExpect(status().isOk());
+      var afterRevocation = persistedFacts(threadId);
+      UUID unchangedHead = threadHead(threadId);
+      proceed.countDown();
+      var rejected = compactionRequest.get(AWAIT_SECONDS, TimeUnit.SECONDS);
+      assertEquals(
+          404, rejected.getResponse().getStatus(), rejected.getResponse().getContentAsString());
+      assertEquals(
+          "RESOURCE_NOT_FOUND",
+          mapper.readTree(rejected.getResponse().getContentAsString()).path("reason").asText());
+      assertEquals(unchangedHead, threadHead(threadId));
+      assertEquals(
+          afterRevocation,
+          persistedFacts(threadId),
+          "requalification rejection must add no writes");
+      assertEquals(0, compactionStarts(threadId));
+    } finally {
+      proceed.countDown();
+    }
+  }
+
   private MockHttpServletRequestBuilder compact(UUID threadId, UUID expectedHead, Cookie actor) {
     return post("/api/harness/threads/{threadId}/compact", threadId)
         .cookie(actor)
         .header("Origin", ORIGIN)
         .contentType(MediaType.APPLICATION_JSON)
         .content(mapper.writeValueAsString(Map.of("expectedHeadEntryId", expectedHead.toString())));
+  }
+
+  private String priorAgentVersion(UUID threadId) {
+    return store.readSnapshot(
+        tx ->
+            tx
+                .entries()
+                .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
+                .entries()
+                .stream()
+                .filter(entry -> entry.payload() instanceof TurnStartPayload)
+                .map(entry -> (TurnStartPayload) entry.payload())
+                .filter(start -> start.identity() != null)
+                .map(start -> start.identity().agent().version())
+                .findFirst()
+                .orElseThrow());
+  }
+
+  private boolean completedCompaction(UUID threadId) {
+    return store.readSnapshot(
+        tx ->
+            tx
+                .entries()
+                .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
+                .entries()
+                .stream()
+                .filter(entry -> entry.payload() instanceof TurnEndPayload)
+                .map(entry -> (TurnEndPayload) entry.payload())
+                .anyMatch(
+                    end ->
+                        tx.entries()
+                                .find(end.turnStartEntryId())
+                                .map(Entry::payload)
+                                .filter(TurnStartPayload.class::isInstance)
+                                .map(TurnStartPayload.class::cast)
+                                .filter(start -> start.reason() == TurnStartReason.COMPACTION)
+                                .isPresent()
+                            && end.outcome() == TurnEndOutcome.COMPLETED));
+  }
+
+  private boolean completedBranchInput(UUID childId) {
+    return store.readSnapshot(
+        tx ->
+            tx
+                .entries()
+                .loadPath(tx.threads().find(childId).orElseThrow().headEntryId())
+                .entries()
+                .stream()
+                .filter(entry -> entry.payload() instanceof TurnEndPayload)
+                .map(entry -> (TurnEndPayload) entry.payload())
+                .anyMatch(
+                    end ->
+                        tx.entries()
+                                .find(end.turnStartEntryId())
+                                .map(Entry::payload)
+                                .filter(TurnStartPayload.class::isInstance)
+                                .map(TurnStartPayload.class::cast)
+                                .filter(
+                                    start ->
+                                        start.reason() == TurnStartReason.COMPACTION_BRANCH_INPUT)
+                                .isPresent()
+                            && end.outcome() == TurnEndOutcome.COMPLETED));
+  }
+
+  private long compactionStarts(UUID threadId) {
+    return store.readSnapshot(
+        tx ->
+            tx
+                .entries()
+                .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
+                .entries()
+                .stream()
+                .filter(entry -> entry.payload() instanceof TurnStartPayload)
+                .map(entry -> (TurnStartPayload) entry.payload())
+                .filter(start -> start.reason() == TurnStartReason.COMPACTION)
+                .count());
   }
 
   private Map<String, Object> persistedFacts(UUID threadId) {
@@ -430,6 +773,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             EnvironmentId environmentId,
             EnvironmentCapabilityExecutionRequest request,
             EnvironmentCapabilityExecutionListener listener) {
+          HOST_CAPABILITY_CALLS.incrementAndGet();
           String details =
               EnvironmentCapabilityIds.FS_READ.equals(request.descriptor().id())
                   ? "{\"kind\":\"directory\",\"entries\":[]}"

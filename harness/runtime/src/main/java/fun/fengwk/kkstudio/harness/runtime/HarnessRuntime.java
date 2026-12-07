@@ -606,7 +606,13 @@ public final class HarnessRuntime {
     return ManualCompactionControl.priorAgent(getThreadHistory(threadId).path(), threadId);
   }
 
-  /** Advisory for this authorized intent; submission plans again under the same locks. */
+  /** Checks the submitted head and Agent anchor without probing driver capabilities. */
+  public void checkManualCompactionStart(
+      UUID threadId, UUID expectedHead, TurnIdentity.AgentSnapshot agent) {
+    manualCompactionControl.checkStart(threadId, expectedHead, agent);
+  }
+
+  /** Advisory for this authorized intent; submission plans again under the execution locks. */
   public ManualCompactionAvailability manualCompactionAvailability(CompactThreadCommand command) {
     return manualCompactionControl.availability(command);
   }
