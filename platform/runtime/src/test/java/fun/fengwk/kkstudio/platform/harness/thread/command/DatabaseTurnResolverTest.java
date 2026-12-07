@@ -84,6 +84,7 @@ import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelPricing;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
+import fun.fengwk.kkstudio.harness.model.ProviderProtocolOptions;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -98,6 +99,7 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiRe
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionBranchPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -169,6 +171,7 @@ class DatabaseTurnResolverTest {
   private static final Instant NOW = Instant.parse("2026-08-02T00:00:00Z");
 
   private static final UUID THREAD_ID = new UUID(0L, 1L);
+  private static final UUID COMPACTION_THREAD_ID = new UUID(0L, 12L);
   private static final UUID SESSION_ID = new UUID(0L, 100L);
   private static final UUID OWNER_ID = new UUID(0L, 101L);
 
@@ -254,20 +257,7 @@ class DatabaseTurnResolverTest {
   @Test
   void modelCapabilitiesReachRequestDescriptor() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    ParsedAgentModelConfig parsed = Fixture.parsedModel();
-    when(fixture.modelConfigParser.parse("model-config"))
-        .thenReturn(
-            new ParsedAgentModelConfig(
-                parsed.contextWindow(),
-                parsed.maxOutputTokens(),
-                parsed.inputModalities(),
-                parsed.tools(),
-                parsed.reasoning(),
-                true,
-                true,
-                parsed.variants(),
-                parsed.defaultVariant(),
-                parsed.pricing()));
+    fixture.enableMessageLevelEffort();
 
     assertTrue(
         fixture
@@ -474,40 +464,19 @@ class DatabaseTurnResolverTest {
     assertNull(clearedSpec.toolBindings().getFirst().environmentId());
   }
 
-  /** 测试意图：显式 draft settings 与正式入口共用同一 planner，只替换模型选择；候选 Tool 始终声明，且规划绝不写回 path。 */
   @Test
-  void explicitDraftSettingsReuseTheSharedPlannerWithoutTouchingThePath() {
+  void hostOwnedSkillNamesDoNotExpandPlatformToolsOrPrompt() {
     Fixture fixture =
         new Fixture(List.of("shell", "read"), List.of("host-defined-name"), List.of());
     fixture.readyEnvironment(ENV_A);
     EntryPath path = fixture.path(unboundSettings("default"));
 
-    // Configured skill names are host-owned and do not expand the Platform tool surface.
-    LiveTurnPlan.Planned unbound = fixture.plannedWithSettings(path, unboundSettings("default"));
-    assertEquals(
-        List.of("shell", "read"),
-        unbound.candidateTools().stream().map(LiveTurnPlan.CandidateTool::name).toList());
-    assertTrue(
-        unbound.spec().toolBindings().stream()
-            .allMatch(binding -> binding.environmentId() == null));
-    assertFalse(unbound.spec().systemInstruction().contains("host-defined-name"));
-
-    // Draft settings 不包含 Environment placement，环境工具保持未绑定。
-    LiveTurnPlan.Planned bound = fixture.plannedWithSettings(path, settings("default"));
-    assertEquals(
-        List.of("shell", "read"),
-        bound.candidateTools().stream().map(LiveTurnPlan.CandidateTool::name).toList());
-    assertNull(bound.spec().toolBindings().getFirst().environmentId());
-
-    // draft 换 model variant：同一 planner 按 draft 现算冻结 spec。
-    LiveTurnPlan.Planned custom =
-        fixture.plannedWithSettings(
-            path,
-            new BranchSettings(
-                "assistant", BuiltinExecution.of(new ModelSelection("model", "custom"))));
-    assertEquals("default", custom.spec().variant().id());
-
-    // 规划只读：path 的 base settings 与最初完全一致，Draft 绝不写回 EntryPath。
+    // Configured skill names are host-owned; admission still freezes only the declared tools.
+    ModelRequestSpec spec = fixture.resolved(path);
+    assertEquals(List.of("shell", "read"), toolNames(spec.toolBindings()));
+    assertTrue(spec.toolBindings().stream().allMatch(binding -> binding.environmentId() == null));
+    assertFalse(spec.systemInstruction().contains("host-defined-name"));
+    assertEquals("default", spec.variant().id());
     assertEquals(unboundSettings("default"), path.baseSettings());
   }
 
@@ -745,32 +714,8 @@ class DatabaseTurnResolverTest {
     assertFalse(projected.contains("provider exploded"));
   }
 
-  /**
-   * 测试意图：Debug 预览与正式 Turn 消费同一次规划——同一 path 上预览 spec 与 resolve 的 spec 完全相等，且预览的 SENT 候选 就是 spec 中冻结的
-   * toolBindings（名称与顺序一致），所以两侧的规划逻辑不可能漂移。
-   */
   @Test
-  void previewPlanAndRuntimeResolutionShareTheExactSpec() {
-    Fixture fixture = new Fixture(List.of("shell", "read"), List.of("host-skill-name"), List.of());
-    fixture.readyEnvironment(ENV_A);
-    EntryPath path = fixture.path(settings("default"));
-
-    LiveTurnPlan.Planned planned = fixture.planned(path);
-
-    assertEquals(fixture.resolved(path), planned.spec());
-    assertEquals(
-        planned.spec().toolBindings().stream().map(binding -> binding.descriptor().name()).toList(),
-        planned.candidateTools().stream().map(LiveTurnPlan.CandidateTool::name).toList());
-    assertTrue(planned.contextWindow() > 0);
-    assertFalse(planned.spec().systemInstruction().contains("host-skill-name"));
-  }
-
-  /**
-   * 测试意图：无 Environment 时 REQUIRED 候选仍在模型工具面，且每个候选与冻结 binding 保持一致的
-   * descriptor/schema、EnvironmentSupport、 固定 requiredEnvironmentId 与 contributor provenance。
-   */
-  @Test
-  void previewPlanDeclaresRequiredToolsWithoutEnvironment() {
+  void freezesRequiredToolDefinitionsAndProvenanceWithoutEnvironment() {
     HarnessCatalog fixedCatalog = fixedEnvironmentCatalog("fixed_tool");
     Fixture fixture =
         new Fixture(
@@ -779,70 +724,40 @@ class DatabaseTurnResolverTest {
             List.of(),
             fixedCatalog);
 
-    LiveTurnPlan.Planned planned = fixture.planned(fixture.path(unboundSettings("default")));
+    EntryPath path = fixture.path(unboundSettings("default"));
+    ModelRequestSpec spec = fixture.resolved(path);
+    List<ToolBinding> bindings = spec.toolBindings();
+    List<String> names = List.of("shell", "fixed_tool", BUSINESS_TOOL, "read");
+    assertEquals(names, toolNames(bindings));
 
-    List<LiveTurnPlan.CandidateTool> candidates = planned.candidateTools();
-    assertEquals(
-        List.of("shell", "fixed_tool", BUSINESS_TOOL, "read"),
-        candidates.stream().map(LiveTurnPlan.CandidateTool::name).toList());
-    // 最终模型工具面的顺序与 Agent 配置及候选投影一致。
-    assertEquals(
-        List.of("shell", "fixed_tool", BUSINESS_TOOL, "read"),
-        planned.spec().toolBindings().stream()
-            .map(binding -> binding.descriptor().name())
-            .toList());
-
-    LiveTurnPlan.CandidateTool environmentTool = candidates.get(1);
+    // Even without an Environment, the frozen binding and provider definition retain the tool.
+    ToolBinding environmentTool = bindings.get(1);
     assertEquals(EnvironmentSupport.REQUIRED, environmentTool.environmentSupport());
-    assertEquals("fixed:fixed.tool", environmentTool.provenance());
-    assertEquals("fixed_tool description", environmentTool.description());
+    assertNull(environmentTool.environmentId());
+    assertEquals("fixed", environmentTool.contributor().contributorId());
+    assertEquals("fixed.tool", environmentTool.contributor().localName());
+    var providerTools = new ModelRequestMaterializer().materialize(path, spec).tools();
+    assertEquals(names, providerTools.stream().map(tool -> tool.name()).toList());
+    assertEquals("fixed_tool description", providerTools.get(1).description());
     assertEquals(
         new SchemaJsonCodec().encode(hostDescriptor("fixed_tool").inputSchema()),
-        environmentTool.inputSchemaJson());
+        providerTools.get(1).inputSchemaJson());
 
-    // 每个 SENT 候选的 description / schema 都与冻结 spec 中的 descriptor 逐字一致。
-    SchemaJsonCodec schemaCodec = new SchemaJsonCodec();
-    for (ToolBinding binding : planned.spec().toolBindings()) {
-      LiveTurnPlan.CandidateTool sentCandidate =
-          candidates.stream()
-              .filter(tool -> tool.name().equals(binding.descriptor().name()))
-              .findFirst()
-              .orElseThrow();
-      assertEquals(
-          binding.descriptor().description(),
-          sentCandidate.description(),
-          binding.descriptor().name());
-      assertEquals(
-          schemaCodec.encode(binding.descriptor().inputSchema()),
-          sentCandidate.inputSchemaJson(),
-          binding.descriptor().name());
-    }
-
-    LiveTurnPlan.CandidateTool optionalTool = candidates.getLast();
+    ToolBinding optionalTool = bindings.getLast();
     assertEquals(EnvironmentSupport.ROUTED, optionalTool.environmentSupport());
-    assertEquals("builtin:read", optionalTool.provenance());
+    assertEquals("builtin", optionalTool.contributor().contributorId());
+    assertEquals("read", optionalTool.contributor().localName());
   }
 
-  /**
-   * 测试意图：预览入口的确定性拒绝只投影稳定 code 与同源 detail（与 resolve 的 typed 拒绝逐字一致）； repository 等基础设施异常照常传播，绝不伪装成
-   * planning 失败。
-   */
   @Test
-  void previewPlanProjectsStableRejectionAndPropagatesInfrastructureFailures() {
+  void missingToolReturnsStableRejection() {
     Fixture fixture =
         new Fixture(List.of("missing"), List.of(), List.of(), HarnessCatalog.from(List.of()));
 
-    LiveTurnPlan.Rejected rejected = fixture.plannedRejection(fixture.path(settings("default")));
-
-    assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.errorCode());
-    assertEquals("tool not found: missing", rejected.detail());
-    TurnResolver.Rejected runtimeRejected = fixture.rejected(fixture.path(settings("default")));
-    assertEquals(rejected.errorCode(), runtimeRejected.error().code());
-    assertEquals(rejected.detail(), runtimeRejected.error().message());
-
-    Fixture down = new Fixture(List.of(), List.of(), List.of());
-    down.failModelConfig(new IllegalStateException("model configuration parser is down"));
-    assertThrows(IllegalStateException.class, () -> down.planLive(down.path(settings("default"))));
+    // A missing configured tool rejects the turn instead of silently shrinking the tool surface.
+    TurnResolver.Rejected rejected = fixture.rejected(fixture.path(settings("default")));
+    assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.error().code());
+    assertEquals("tool not found: missing", rejected.error().message());
   }
 
   /** 意图：所选 variant 的留存档位进入冻结的请求。 */
@@ -1223,43 +1138,6 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
-  void historicalLivePlanIsIdenticalToLivePlanner() {
-    Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    EntryPath path = fixture.path(settings("default"));
-
-    LiveTurnPlan.Planned live = fixture.planned(path);
-    LiveTurnPlan.Planned historical =
-        assertInstanceOf(
-            LiveTurnPlan.Planned.class,
-            fixture.resolver.planHistorical(THREAD_ID, SESSION_ID, path));
-
-    assertEquals(live.spec(), historical.spec());
-    assertEquals(live.contextWindow(), historical.contextWindow());
-  }
-
-  @Test
-  void historicalCompactionParentTurnIsRejectedWithoutResolvingCatalog() {
-    Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    when(fixture.providers.getByName(OWNER_ID, "provider"))
-        .thenThrow(
-            new AssertionError("a COMPACTION parent turn must not resolve the provider catalog"));
-    when(fixture.models.getByName(OWNER_ID, "model"))
-        .thenThrow(
-            new AssertionError("a COMPACTION parent turn must not resolve the model catalog"));
-
-    LiveTurnPlan.Rejected rejected =
-        assertInstanceOf(
-            LiveTurnPlan.Rejected.class,
-            fixture.resolver.planHistorical(
-                THREAD_ID,
-                SESSION_ID,
-                compactionRequestPath(BuiltinExecution.model(settings("default").execution()))));
-
-    assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.errorCode());
-    assertTrue(rejected.detail().contains("compaction child thread"), rejected.detail());
-  }
-
-  @Test
   void estimatesClaudeBaselineAndSystemChangeMessagesSeparately() {
     Fixture fixture =
         new Fixture(
@@ -1274,17 +1152,8 @@ class DatabaseTurnResolverTest {
     fixture.modelSupportsMidConversationSystemMessages(true);
     EntryPath path = systemHistoryPath(settings("default"));
 
-    LiveTurnPlan.Planned planned = fixture.planned(path);
-    SystemContext existing = path.systemContext().orElseThrow();
-    SystemPayload pending =
-        existing
-            .changesTo(
-                new SystemContext(
-                    planned.spec().systemSections(), existing.tools(), existing.hostedTools()))
-            .orElseThrow();
-    SystemPayload stored = (SystemPayload) path.entries().getLast().payload();
-
-    assertEquals(List.of(planned.spec().systemInstruction()), fixture.estimatedSystemMessages);
+    ModelRequestSpec spec = fixture.resolved(path);
+    assertEquals(List.of(spec.systemInstruction()), fixture.estimatedSystemMessages);
     assertFalse(fixture.estimatedSystemMessages.getFirst().contains("[legacy]"));
   }
 
@@ -1293,12 +1162,11 @@ class DatabaseTurnResolverTest {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
     EntryPath path = systemHistoryPath(settings("default"));
 
-    LiveTurnPlan.Planned planned = fixture.planned(path);
-    SystemContext current =
-        new SystemContext(planned.spec().systemSections(), List.of(), List.of());
+    ModelRequestSpec spec = fixture.resolved(path);
+    SystemContext current = new SystemContext(spec.systemSections(), List.of(), List.of());
 
     assertEquals(List.of(current.systemInstruction()), fixture.estimatedSystemMessages);
-    assertEquals(List.of(planned.spec().systemInstruction()), fixture.estimatedSystemMessages);
+    assertEquals(List.of(spec.systemInstruction()), fixture.estimatedSystemMessages);
     assertNotEquals(
         List.of(SystemContext.collapseSystemInstruction(path.entries())),
         fixture.estimatedSystemMessages);
@@ -1309,7 +1177,7 @@ class DatabaseTurnResolverTest {
     List<Entry> committed = new ArrayList<>(path.entries());
     committed.add(new Entry(id(1000), SESSION_ID, path.head().id(), pending, NOW));
     ProviderRequest request =
-        new ModelRequestMaterializer().materialize(new EntryPath(committed), planned.spec());
+        new ModelRequestMaterializer().materialize(new EntryPath(committed), spec);
     assertEquals(List.of(request.systemInstruction()), fixture.estimatedSystemMessages);
   }
 
@@ -1320,13 +1188,9 @@ class DatabaseTurnResolverTest {
         fixture.path(
             new BranchSettings("assistant", BuiltinExecution.of(ModelSelection.group("group"))));
     TurnResolver.Resolved resolved = fixture.resolvedResult(path, null);
-    LiveTurnPlan.Planned planned = fixture.planned(path);
     assertEquals(2048, resolved.contextWindow());
     assertEquals(256, resolved.spec().outputTokens());
-    assertEquals(2048, planned.contextWindow());
-    assertEquals(256, planned.spec().outputTokens());
     var group = resolved.spec().groupExecution();
-    assertEquals(group, planned.spec().groupExecution());
     assertEquals(OWNER_ID + ":" + id(9500), group.groupName());
     assertEquals(7L, group.groupVersion());
     assertEquals(Set.of(429, 503), group.fallbackStatusCodes());
@@ -1482,39 +1346,61 @@ class DatabaseTurnResolverTest {
   }
 
   private static Fixture groupFixture(Set<ModelInputModality> secondModalities) {
-    Fixture fixture = new Fixture(List.of(), List.of(), List.of());
+    return groupFixture(
+        secondModalities,
+        ProviderType.OPENAI,
+        new ModelVariant("custom", "medium", PromptCacheRetention.NONE, null),
+        new ModelVariant("fast", null, PromptCacheRetention.NONE, null),
+        false);
+  }
+
+  private static Fixture groupFixture(
+      Set<ModelInputModality> secondModalities,
+      ProviderType providerType,
+      ModelVariant primaryVariant,
+      ModelVariant fallbackVariant,
+      boolean fallbackSupportsMessageLevelEffort) {
+    Fixture fixture =
+        new Fixture(
+            List.of(),
+            List.of(),
+            List.of(),
+            Set.of(),
+            providerType,
+            providerType,
+            PromptCacheRetention.NONE,
+            true);
     // 第一成员还支持 IMAGE，第二成员只支持 TEXT 时结果必须是交集而非首项或并集。
-    when(fixture.modelConfigParser.parse("model-config"))
-        .thenReturn(
-            new ParsedAgentModelConfig(
-                4096,
-                1024,
-                Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
-                true,
-                true,
-                true,
-                true,
-                List.of(
-                    new ModelVariant("custom", "medium", PromptCacheRetention.NONE, null),
-                    new ModelVariant("deep", "max", PromptCacheRetention.NONE, null)),
-                "custom",
-                pricing()));
-    fixture.addModel(
-        "second-provider",
-        ModelSelection.model("second", "fast"),
+    ParsedAgentModelConfig primary =
+        new ParsedAgentModelConfig(
+            4096,
+            1024,
+            Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
+            true,
+            true,
+            true,
+            true,
+            List.of(
+                primaryVariant, new ModelVariant("deep", "max", PromptCacheRetention.NONE, null)),
+            primaryVariant.id(),
+            pricing());
+    ParsedAgentModelConfig fallback =
         new ParsedAgentModelConfig(
             2048,
             256,
             secondModalities,
             false,
-            false,
-            false,
-            false,
+            fallbackSupportsMessageLevelEffort,
+            fallbackSupportsMessageLevelEffort,
+            fallbackSupportsMessageLevelEffort,
             List.of(
-                new ModelVariant("fast", null, PromptCacheRetention.NONE, null),
+                fallbackVariant,
                 new ModelVariant("careful", "high", PromptCacheRetention.NONE, null)),
-            "fast",
-            pricing()));
+            fallbackVariant.id(),
+            pricing());
+    when(fixture.modelConfigParser.parse("model-config")).thenReturn(primary);
+    fixture.addModel(
+        "second-provider", ModelSelection.model("second", fallbackVariant.id()), fallback);
     Model group =
         Model.builder()
             .name("group")
@@ -1526,10 +1412,10 @@ class DatabaseTurnResolverTest {
     var config = new ModelGroupConfigDTO();
     var first = new ModelGroupMemberDTO();
     first.setModelName("model");
-    first.setVariant("custom");
+    first.setVariant(primaryVariant.id());
     var second = new ModelGroupMemberDTO();
     second.setModelName("second");
-    second.setVariant("fast");
+    second.setVariant(fallbackVariant.id());
     config.setMembers(List.of(first, second));
     config.setFallbackStatusCodes(List.of(429, 503));
     config.setCooldownSeconds(31);
@@ -1549,47 +1435,23 @@ class DatabaseTurnResolverTest {
         id(9300),
         id(9400),
         "model",
-        "custom",
+        primaryVariant.id(),
         "wire-model",
+        providerType,
         "model-config");
     addFrozenGroupMember(
         frozenMembers.addObject(),
         id(9002),
         id(9003),
         "second",
-        "fast",
+        fallbackVariant.id(),
         "wire-second",
+        providerType,
         "second-provider-config");
     when(fixture.modelConfigParser.parse("{\"fixtureConfig\":\"model-config\"}"))
-        .thenReturn(
-            new ParsedAgentModelConfig(
-                4096,
-                1024,
-                Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
-                true,
-                true,
-                true,
-                true,
-                List.of(
-                    new ModelVariant("custom", "medium", PromptCacheRetention.NONE, null),
-                    new ModelVariant("deep", "max", PromptCacheRetention.NONE, null)),
-                "custom",
-                pricing()));
+        .thenReturn(primary);
     when(fixture.modelConfigParser.parse("{\"fixtureConfig\":\"second-provider-config\"}"))
-        .thenReturn(
-            new ParsedAgentModelConfig(
-                2048,
-                256,
-                secondModalities,
-                false,
-                false,
-                false,
-                false,
-                List.of(
-                    new ModelVariant("fast", null, PromptCacheRetention.NONE, null),
-                    new ModelVariant("careful", "high", PromptCacheRetention.NONE, null)),
-                "fast",
-                pricing()));
+        .thenReturn(fallback);
     fixture.frozenModelOverride = frozenGroup.toString();
     when(fixture.groupConfigCodec.decode(any(), any())).thenReturn(config);
     return fixture;
@@ -1602,13 +1464,14 @@ class DatabaseTurnResolverTest {
       String name,
       String variant,
       String wireId,
+      ProviderType providerType,
       String configJson) {
     member.put("modelId", modelId.toString());
     member.put("ownerId", OWNER_ID.toString());
     member.put("name", name);
     member.put("variant", variant);
     member.put("providerId", providerId.toString());
-    member.put("providerType", ProviderType.OPENAI.wireValue());
+    member.put("providerType", providerType.wireValue());
     member.put("wireModelId", wireId);
     ObjectNode config = new ObjectMapper().createObjectNode();
     config.put("fixtureConfig", configJson);
@@ -1665,36 +1528,6 @@ class DatabaseTurnResolverTest {
                 new SystemPayload(
                     Map.of("legacy", "[legacy] stored change"), List.of(), List.of(), false),
                 NOW.plusSeconds(2))));
-  }
-
-  /**
-   * ROOT + 关闭 INPUT turn + 父 COMPACTION TURN_START(head)：head 携带冻结的 executionModel 与输出预算，且该回合没有
-   * ModelInvocation。
-   */
-  private static EntryPath compactionRequestPath(ModelSelection executionModel) {
-    BranchSettings settings = settings("default");
-    CompactionStart start =
-        new CompactionStart(
-            CompactionTrigger.THRESHOLD,
-            BuiltinExecution.of(executionModel),
-            1234L,
-            id(3),
-            id(50),
-            id(51));
-    return new EntryPath(
-        List.of(
-            new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW),
-            turnEntry(id(2), id(1), settings),
-            userEntry(id(3), id(2), "hello"),
-            assistantEntry(id(4), id(3), "reply"),
-            turnEnd(id(5), id(4), id(2)),
-            new Entry(
-                id(6),
-                SESSION_ID,
-                id(5),
-                new TurnStartPayload(
-                    TurnStartReason.COMPACTION, settings, THREAD_ID, 4096, 1234, start, null),
-                NOW)));
   }
 
   /** 两个关闭 Turn：USER + ABORTED + STOPPED；CUSTOM + ASSISTANT_ERROR + FAILED。两个 Turn 使用同一 settings。 */
@@ -1859,6 +1692,258 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
+  void compactionFreezesSelectedModelAndUsesCompatibleSystemInChildRequest() {
+    Fixture fixture = new Fixture(List.of("read"), List.of(), List.of());
+    fixture.enableMessageLevelEffort();
+    BranchSettings settings = settings("custom");
+    CompactionPaths paths = compactionPaths(fixture, settings);
+    fixture.missingAgent();
+    fixture.missingModel();
+    fixture.missingProvider();
+
+    // The parent freezes the execution and budget, but only the child builds a model request.
+    TurnResolver.CompactionResolved parent = resolveCompaction(fixture, paths);
+    var execution = BuiltinExecution.of(ModelSelection.model(frozenModelName(), "custom"));
+    assertEquals(execution, parent.execution());
+    assertEquals(new BranchSettings(settings.agentName(), execution), parent.childSettings());
+    assertEquals(4096, parent.contextWindow());
+    assertEquals(1024, parent.maxOutputTokens());
+    assertEquals(819L, parent.outputBudget());
+
+    TurnResolver.Resolved child = resolveCompactionChild(fixture, paths, parent.outputBudget());
+    ModelRequestSpec spec = child.spec();
+    assertEquals(ModelSelection.model("model", "custom"), child.selection());
+    assertEquals(frozenModelName(), spec.model().modelName());
+    assertEquals("wire-model", spec.model().modelId());
+    assertEquals(
+        new ModelVariant("custom", "low", PromptCacheRetention.NONE, null), spec.variant());
+    assertEquals(Map.of("private", "System instructions at the cut"), spec.systemSections());
+    assertEquals(List.of("System instructions at the cut"), fixture.estimatedSystemMessages);
+    assertEquals(List.of(), spec.toolBindings());
+    assertEquals(1024, spec.outputTokens());
+    verifyNoInteractions(fixture.agents, fixture.models, fixture.providers);
+  }
+
+  @Test
+  void groupCompactionKeepsFrozenFallbackAndDoesNotReplayPrivateSystem() {
+    Fixture fixture = groupFixture(Set.of(ModelInputModality.TEXT));
+    ModelSelection group = ModelSelection.group("group");
+    BranchSettings settings = new BranchSettings("assistant", BuiltinExecution.of(group));
+    CompactionPaths paths = compactionPaths(fixture, settings);
+    fixture.missingModel();
+    when(fixture.models.getByName(OWNER_ID, "group")).thenReturn(null);
+    when(fixture.models.getByName(OWNER_ID, "second")).thenReturn(null);
+
+    // Freeze to the smallest member budget, preserving group identity rather than the first Model.
+    TurnResolver.CompactionResolved parent = resolveCompaction(fixture, paths);
+    var execution = BuiltinExecution.of(ModelSelection.group(OWNER_ID + ":" + id(9500)));
+    assertEquals(execution, parent.execution());
+    assertEquals(new BranchSettings(settings.agentName(), execution), parent.childSettings());
+    assertEquals(2048, parent.contextWindow());
+    assertEquals(256, parent.maxOutputTokens());
+    assertEquals(204L, parent.outputBudget());
+
+    TurnResolver.Resolved child = resolveCompactionChild(fixture, paths, parent.outputBudget());
+    ModelRequestSpec spec = child.spec();
+    assertEquals(group, child.selection());
+    assertEquals(2048, child.contextWindow());
+    assertEquals(256, spec.outputTokens());
+    assertEquals(Set.of(429, 503), spec.groupExecution().fallbackStatusCodes());
+    assertEquals("wire-model", spec.forMember(0).model().modelId());
+    assertEquals(
+        new ModelVariant("custom", "medium", PromptCacheRetention.NONE, null),
+        spec.forMember(0).variant());
+    ModelRequestSpec fallback = spec.forMember(1);
+    assertEquals("wire-second", fallback.model().modelId());
+    assertEquals(
+        new ModelVariant("fast", null, PromptCacheRetention.NONE, null), fallback.variant());
+    assertEquals(
+        Map.of(
+            "summary",
+            "Summarize the conversation according to the supplied summary instructions."),
+        spec.systemSections());
+    assertEquals(List.of(spec.systemInstruction()), fixture.estimatedSystemMessages);
+    verifyNoInteractions(fixture.models);
+  }
+
+  @Test
+  void groupCompactionFreezesLowEffortForEveryDispatchableMember() {
+    ModelVariant primary =
+        new ModelVariant(
+            "custom",
+            "medium",
+            PromptCacheRetention.SHORT,
+            new ProviderProtocolOptions("{\"top_k\":40}"));
+    ModelVariant fallback =
+        new ModelVariant(
+            "fast",
+            "high",
+            PromptCacheRetention.LONG,
+            new ProviderProtocolOptions("{\"stop_sequences\":[\"END\"]}"));
+    Fixture fixture =
+        groupFixture(
+            Set.of(ModelInputModality.TEXT), ProviderType.ANTHROPIC, primary, fallback, true);
+    BranchSettings settings =
+        new BranchSettings("assistant", BuiltinExecution.of(ModelSelection.group("group")));
+    var ordinary = fixture.resolved(fixture.path(settings)).groupExecution();
+    CompactionPaths paths = compactionPaths(fixture, settings);
+    ModelRequestSpec summary =
+        resolveCompactionChild(fixture, paths, resolveCompaction(fixture, paths).outputBudget())
+            .spec();
+
+    // Dispatch reads forMember, not the group's top-level variant.
+    ModelVariant lowPrimary =
+        new ModelVariant("custom", "low", PromptCacheRetention.SHORT, primary.protocolOptions());
+    ModelVariant lowFallback =
+        new ModelVariant("fast", "low", PromptCacheRetention.LONG, fallback.protocolOptions());
+    assertEquals(lowPrimary, summary.variant());
+    assertEquals(lowPrimary, summary.forMember(0).variant());
+    assertEquals(lowFallback, summary.forMember(1).variant());
+    assertEquals(
+        List.of(primary, fallback),
+        ordinary.members().stream().map(member -> member.variant()).toList());
+    for (int index = 0; index < 2; index++) {
+      var member = ordinary.members().get(index);
+      assertEquals(member.providerType(), summary.forMember(index).providerType());
+      assertEquals(member.model(), summary.forMember(index).model());
+    }
+    var frozenGroup = summary.groupExecution();
+    assertEquals(ordinary.groupName(), frozenGroup.groupName());
+    assertEquals(ordinary.groupVersion(), frozenGroup.groupVersion());
+    assertEquals(ordinary.fallbackStatusCodes(), frozenGroup.fallbackStatusCodes());
+    assertEquals(ordinary.cooldownSeconds(), frozenGroup.cooldownSeconds());
+  }
+
+  @Test
+  void compactionRejectsModelThatCannotReserveOneSummaryToken() {
+    Fixture fixture = new Fixture(List.of(), List.of(), List.of());
+    fixture.modelGlobalOutputLimit(1);
+    CompactionPaths paths = compactionPaths(fixture, settings("default"));
+
+    TurnResolver.Rejected rejected =
+        assertInstanceOf(
+            TurnResolver.Rejected.class,
+            fixture.resolver.resolve(THREAD_ID, SESSION_ID, paths.parent(), paths.preparation()));
+    assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.error().code());
+    assertEquals(
+        "compaction output budget must be a positive int, got 0", rejected.error().message());
+  }
+
+  @Test
+  void compactionChildRejectsWhenSummaryInputExhaustsFrozenModelWindow() {
+    Fixture fixture = new Fixture(List.of(), List.of(), List.of());
+    fixture.modelLimits(128, 64);
+    CompactionPaths paths = compactionPaths(fixture, settings("default"));
+    TurnResolver.CompactionResolved parent = resolveCompaction(fixture, paths);
+
+    // Parent can reserve output tokens, but the child must fit the actual summary request too.
+    TurnResolver.Rejected rejected =
+        assertInstanceOf(
+            TurnResolver.Rejected.class,
+            fixture.resolver.resolveCompactionBranch(
+                COMPACTION_THREAD_ID, SESSION_ID, paths.child(parent.outputBudget())));
+    assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.error().code());
+    assertTrue(
+        rejected
+            .error()
+            .message()
+            .startsWith(
+                "remaining context leaves no positive output budget: contextWindow=128, estimatedInputTokens="),
+        rejected.error()::message);
+  }
+
+  private static TurnResolver.CompactionResolved resolveCompaction(
+      Fixture fixture, CompactionPaths paths) {
+    return assertInstanceOf(
+        TurnResolver.CompactionResolved.class,
+        fixture.resolver.resolve(THREAD_ID, SESSION_ID, paths.parent(), paths.preparation()));
+  }
+
+  private static TurnResolver.Resolved resolveCompactionChild(
+      Fixture fixture, CompactionPaths paths, long outputBudget) {
+    return assertInstanceOf(
+        TurnResolver.Resolved.class,
+        fixture.resolver.resolveCompactionBranch(
+            COMPACTION_THREAD_ID, SESSION_ID, paths.child(outputBudget)));
+  }
+
+  /** Resolver-port candidates use an identity issued by admission and a closed cut with SYSTEM. */
+  private static CompactionPaths compactionPaths(Fixture fixture, BranchSettings settings) {
+    EntryPath admitted = fixture.path(settings);
+    TurnIdentity identity = ((TurnStartPayload) admitted.head().payload()).identity();
+    List<Entry> cut =
+        List.of(
+            admitted.root(),
+            new Entry(
+                id(2),
+                SESSION_ID,
+                admitted.root().id(),
+                new SystemPayload(
+                    Map.of("private", "System instructions at the cut"),
+                    List.of(),
+                    List.of(),
+                    true),
+                NOW),
+            new Entry(id(3), SESSION_ID, id(2), admitted.head().payload(), NOW),
+            userEntry(id(4), id(3), "earlier input"),
+            assistantEntry(id(5), id(4), "earlier reply"),
+            turnEnd(id(6), id(5), id(3)));
+    CompactionPreparation preparation =
+        new CompactionPreparation(CompactionTrigger.THRESHOLD, id(6));
+    List<Entry> parent = new ArrayList<>(cut);
+    parent.add(turnEntry(id(7), id(6), settings));
+    parent.add(userEntry(id(8), id(7), "recent input"));
+    parent.add(assistantEntry(id(9), id(8), "recent reply"));
+    parent.add(turnEnd(id(10), id(9), id(7)));
+    parent.add(
+        new Entry(
+            id(11),
+            SESSION_ID,
+            id(10),
+            TurnStartPayload.execution(
+                TurnStartReason.COMPACTION,
+                settings,
+                THREAD_ID,
+                preparation.pendingStart(),
+                identity),
+            NOW));
+    return new CompactionPaths(new EntryPath(parent), preparation, cut, identity);
+  }
+
+  private record CompactionPaths(
+      EntryPath parent, CompactionPreparation preparation, List<Entry> cut, TurnIdentity identity) {
+
+    EntryPath child(long outputBudget) {
+      List<Entry> entries = new ArrayList<>(cut);
+      entries.add(
+          new Entry(
+              id(13),
+              SESSION_ID,
+              preparation.cutEntryId(),
+              TurnStartPayload.execution(
+                  TurnStartReason.COMPACTION_BRANCH_INPUT,
+                  identity.agent().settings(),
+                  COMPACTION_THREAD_ID,
+                  null,
+                  identity),
+              NOW));
+      entries.add(
+          new Entry(
+              id(14),
+              SESSION_ID,
+              id(13),
+              new CustomMessagePayload(
+                  CustomMessagePayload.CORE_CONTRIBUTOR_ID,
+                  CustomMessagePayload.CORE_CUSTOM_TYPE,
+                  CustomMessagePayload.CORE_RENDERER_KEY,
+                  AgentMessage.user(CompactionBranchPrompts.instruction(outputBudget)),
+                  CustomMessagePayload.CORE_DETAILS_JSON),
+              NOW));
+      return new EntryPath(entries);
+    }
+  }
+
+  @Test
   void compactionWithInvalidFrozenModelConfigurationReturnsDeterministicRejected() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
     fixture.failModelConfig(new IllegalArgumentException("broken model config"));
@@ -1879,9 +1964,9 @@ class DatabaseTurnResolverTest {
     fixture.modelGlobalOutputLimit(600);
     EntryPath path = fixture.path(settings("default"));
 
-    LiveTurnPlan.Planned planned = fixture.planned(path);
+    ModelRequestSpec spec = fixture.resolved(path);
     long estimatedInputTokens =
-        TokenEstimator.estimateRequestTokens(path, List.of(planned.spec().systemInstruction()));
+        TokenEstimator.estimateRequestTokens(path, List.of(spec.systemInstruction()));
 
     // model 全局 limit.output=600 且剩余上下文充足时，冻结预算为 600。
     fixture.modelLimits(estimatedInputTokens + 600, 600);
@@ -1889,18 +1974,20 @@ class DatabaseTurnResolverTest {
     assertEquals(600, resolved.maxOutputTokens());
     assertEquals(600, resolved.spec().outputTokens());
 
-    // 上下文只剩 37 token 时严格取 remaining，不应用正数钳位或 variant 回退（预览与压缩分支共用该预算口径）。
-    fixture.modelLimits(estimatedInputTokens + 37, 600);
-    assertEquals(37, fixture.planned(path).spec().outputTokens());
+    // Above the compaction reserve cap, a request can fit the reserve but not its full output
+    // limit.
+    long remaining = CompactionConfig.EFFECTIVE_RESERVE_CAP;
+    fixture.modelLimits(estimatedInputTokens + remaining, remaining + 1);
+    assertEquals(remaining, fixture.resolved(path).outputTokens());
 
     // 上下文已耗尽时必须明确拒绝，不能伪造 1-token 请求。
-    fixture.modelLimits(estimatedInputTokens, 600);
+    fixture.modelLimits(estimatedInputTokens, Math.min(estimatedInputTokens, 600));
     assertEquals(
         "remaining context leaves no positive output budget: contextWindow="
             + estimatedInputTokens
             + ", estimatedInputTokens="
             + estimatedInputTokens,
-        fixture.plannedRejection(path).detail());
+        fixture.rejected(path).error().message());
 
     // 未改写 model limit 时取该 model 自己的 limit.output（1024），与所选 variant 无关。
     Fixture explicit = new Fixture(List.of(), List.of(), List.of());
@@ -1915,7 +2002,7 @@ class DatabaseTurnResolverTest {
     EntryPath path = fixture.path(settings("default"));
     long estimatedInputTokens =
         TokenEstimator.estimateRequestTokens(
-            path, List.of(fixture.planned(path).spec().systemInstruction()));
+            path, List.of(fixture.resolved(path).systemInstruction()));
     long reserve = new CompactionConfig(20_000).effectiveReserve(600);
 
     // 恰好等于窗口是允许的：estimated + reserve == limit 不触发压缩。
@@ -2647,6 +2734,23 @@ class DatabaseTurnResolverTest {
                   parsed.pricing()));
     }
 
+    private void enableMessageLevelEffort() {
+      ParsedAgentModelConfig parsed = parsedModel();
+      when(modelConfigParser.parse("model-config"))
+          .thenReturn(
+              new ParsedAgentModelConfig(
+                  parsed.contextWindow(),
+                  parsed.maxOutputTokens(),
+                  parsed.inputModalities(),
+                  parsed.tools(),
+                  parsed.reasoning(),
+                  true,
+                  true,
+                  parsed.variants(),
+                  parsed.defaultVariant(),
+                  parsed.pricing()));
+    }
+
     static ParsedAgentModelConfig parsedModel() {
       ModelVariant defaultVariant =
           new ModelVariant("default", null, PromptCacheRetention.NONE, null);
@@ -2681,24 +2785,6 @@ class DatabaseTurnResolverTest {
 
     private EntryPath admittedPath(EntryPath path) {
       return admittedTurnPath(this, path);
-    }
-
-    private LiveTurnPlan planLive(EntryPath path) {
-      return resolver.planLive(THREAD_ID, SESSION_ID, admittedPath(path));
-    }
-
-    private LiveTurnPlan.Planned plannedWithSettings(EntryPath path, BranchSettings settings) {
-      return assertInstanceOf(
-          LiveTurnPlan.Planned.class,
-          resolver.planLiveWithSettings(THREAD_ID, SESSION_ID, admittedPath(path), settings));
-    }
-
-    private LiveTurnPlan.Planned planned(EntryPath path) {
-      return assertInstanceOf(LiveTurnPlan.Planned.class, planLive(path));
-    }
-
-    private LiveTurnPlan.Rejected plannedRejection(EntryPath path) {
-      return assertInstanceOf(LiveTurnPlan.Rejected.class, planLive(path));
     }
 
     private ModelRequestSpec resolved(EntryPath path) {
