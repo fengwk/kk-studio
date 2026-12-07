@@ -9,7 +9,7 @@ final class StorageMediaSettingsSchema {
     return storageMediaSection();
   }
 
-  /** 存储与媒体：上传有效期、签名默认值与预览/临时资源预算。 */
+  /** 存储与媒体：上传有效期、签名默认值与媒体处理预算。 */
   private static SystemSettingsSchemaDTO.SectionDTO storageMediaSection() {
     return SystemSettingsSchemaDsl.section(
         "storageMedia",
@@ -17,8 +17,7 @@ final class StorageMediaSettingsSchema {
         "settings.section.storageMedia.description",
         uploadGroup(),
         imageInputGroup(),
-        canvasMediaGroup(),
-        temporaryResourceGroup());
+        canvasMediaGroup());
   }
 
   private static SystemSettingsSchemaDTO.GroupDTO uploadGroup() {
@@ -107,28 +106,5 @@ final class StorageMediaSettingsSchema {
             false,
             1,
             100));
-  }
-
-  private static SystemSettingsSchemaDTO.GroupDTO temporaryResourceGroup() {
-    return SystemSettingsSchemaDsl.group(
-        "storageMedia.temporaryResource",
-        "settings.section.storageMedia.temporaryResource.title",
-        "settings.section.storageMedia.temporaryResource.description",
-        SystemSettingsSchemaDsl.field(
-            "storageMedia.temporaryResourceTtlSeconds",
-            "settings.field.storageMedia.temporaryResourceTtlSeconds",
-            null,
-            FieldType.LONG,
-            false,
-            1,
-            null),
-        SystemSettingsSchemaDsl.field(
-            "storageMedia.temporaryResourceCleanupIntervalSeconds",
-            "settings.field.storageMedia.temporaryResourceCleanupIntervalSeconds",
-            null,
-            FieldType.LONG,
-            false,
-            1,
-            null));
   }
 }

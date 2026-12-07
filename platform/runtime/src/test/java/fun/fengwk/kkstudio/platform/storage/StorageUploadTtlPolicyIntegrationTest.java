@@ -218,8 +218,6 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
                 base.thumbnailMaxDimension(),
                 base.thumbnailQuality(),
                 base.imageTier(),
-                base.temporaryResourceTtlSeconds(),
-                base.temporaryResourceCleanupIntervalSeconds(),
                 base.maxImagesPerRequest()),
             SystemSettingsTestFixture.DEFAULT.mux(),
             SystemSettingsTestFixture.DEFAULT.advanced()));
