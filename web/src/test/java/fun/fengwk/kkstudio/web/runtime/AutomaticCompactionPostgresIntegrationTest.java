@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
@@ -163,14 +164,14 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
 
     ProgrammableModelGateway.Gate summary = gateway.succeedWithBlocked("compaction summary");
     gateway.succeedWith("post-compaction answer");
-    submit(thread, "word ".repeat(9_000));
+    UUID triggeringTurn = submit(thread, "word ".repeat(9_000));
     startDispatcher();
     try {
       await(
           () -> hasCompactionStart(thread.threadId()),
           "threshold compaction start",
           thread.threadId());
-      assertTrue(summary.awaitStarted(), "summary child must reach its model boundary");
+      assertTrue(summary.awaitStarted(), () -> describeTreeHistory(thread.threadId()));
       assertEquals(
           1, queuedCommands(thread.threadId()), "threshold planning must not consume the input");
     } finally {
@@ -178,7 +179,8 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     }
     await(
         () -> hasCompletedSummary(thread.threadId()), "threshold summary child", thread.threadId());
-    assertCompactionSummary(thread.threadId(), CompactionTrigger.THRESHOLD);
+    assertCompactionSummary(thread.threadId(), CompactionTrigger.THRESHOLD, triggeringTurn);
+    assertRecoveryCompleted(thread.threadId(), 4);
   }
 
   @Test
@@ -189,20 +191,21 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     gateway.failWith(ProviderErrorKind.CONTEXT_LIMIT);
     ProgrammableModelGateway.Gate summary = gateway.succeedWithBlocked("overflow summary");
     gateway.succeedWith("recovered answer");
-    submit(thread, "cause a provider-side context overflow");
+    UUID triggeringTurn = submit(thread, "cause a provider-side context overflow");
     startDispatcher();
     try {
       await(
           () -> hasCompactionStart(thread.threadId()),
           "overflow compaction start",
           thread.threadId());
-      assertTrue(summary.awaitStarted(), "summary child must reach its model boundary");
+      assertTrue(summary.awaitStarted(), () -> describeTreeHistory(thread.threadId()));
     } finally {
       summary.release();
     }
     await(
         () -> hasCompletedSummary(thread.threadId()), "overflow summary child", thread.threadId());
-    assertCompactionSummary(thread.threadId(), CompactionTrigger.OVERFLOW);
+    assertCompactionSummary(thread.threadId(), CompactionTrigger.OVERFLOW, triggeringTurn);
+    assertRecoveryCompleted(thread.threadId(), 5);
   }
 
   private void seedCompactionHistory(CreatedThread thread) throws Exception {
@@ -232,7 +235,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     return new CreatedThread(space.id(), result.sessionId(), result.threadId());
   }
 
-  private void submit(CreatedThread thread, String text) throws Exception {
+  private UUID submit(CreatedThread thread, String text) throws Exception {
     UUID expectedHead = threadHead(thread.threadId());
     String body =
         mapper.writeValueAsString(
@@ -240,14 +243,18 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                 "expectedHeadEntryId", expectedHead.toString(),
                 "agentId", agentId.toString(),
                 "contents", List.of(Map.of("type", "TEXT", "text", text))));
-    mvc.perform(
-            post("/api/harness/threads/{threadId}/turns", thread.threadId())
-                .cookie(actorCookie)
-                .header("Origin", ORIGIN)
-                .header("Idempotency-Key", UUID.randomUUID().toString())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(body))
-        .andExpect(status().isOk());
+    var result =
+        mvc.perform(
+                post("/api/harness/threads/{threadId}/turns", thread.threadId())
+                    .cookie(actorCookie)
+                    .header("Origin", ORIGIN)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body))
+            .andExpect(status().isOk())
+            .andReturn();
+    return UUID.fromString(
+        mapper.readTree(result.getResponse().getContentAsString()).path("turnId").asText());
   }
 
   private void startDispatcher() {
@@ -328,7 +335,26 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                     .anyMatch(entry -> entry.payload() instanceof CompactionPayload));
   }
 
-  private void assertCompactionSummary(UUID threadId, CompactionTrigger trigger) {
+  private void assertRecoveryCompleted(UUID threadId, int expectedClosedTurns)
+      throws InterruptedException {
+    await(
+        () -> closedTurnCount(threadId) >= expectedClosedTurns,
+        "recovered conversation turn",
+        threadId);
+    var payload =
+        store.readSnapshot(
+            tx ->
+                tx.entries()
+                    .find(tx.threads().find(threadId).orElseThrow().headEntryId())
+                    .orElseThrow()
+                    .payload());
+    assertEquals(TurnEndOutcome.COMPLETED, ((TurnEndPayload) payload).outcome());
+    assertEquals(expectedClosedTurns, closedTurnCount(threadId));
+    assertEquals(0, queuedCommands(threadId));
+  }
+
+  private void assertCompactionSummary(
+      UUID threadId, CompactionTrigger trigger, UUID triggeringTurn) {
     List<Entry> entries =
         store.readSnapshot(
             tx ->
@@ -344,6 +370,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
             .findFirst()
             .orElseThrow();
     assertEquals(trigger, start.compaction().trigger());
+    assertEquals(triggeringTurn, start.identity().turnId());
     assertTrue(hasSummaryChild(threadId));
     assertTrue(entries.stream().anyMatch(entry -> entry.payload() instanceof CompactionPayload));
     assertCompactionChildInheritsIdentity(threadId, start.identity());
@@ -394,6 +421,14 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     }
     throw new AssertionError(
         "timed out waiting for " + description + "; history=" + describeHistory(threadId));
+  }
+
+  private String describeTreeHistory(UUID threadId) {
+    var children = store.readSnapshot(tx -> tx.threads().listChildren(threadId));
+    return "summary child did not reach its model boundary; owner="
+        + describeHistory(threadId)
+        + "; children="
+        + children.stream().map(child -> describeHistory(child.id())).toList();
   }
 
   private String describeHistory(UUID threadId) {

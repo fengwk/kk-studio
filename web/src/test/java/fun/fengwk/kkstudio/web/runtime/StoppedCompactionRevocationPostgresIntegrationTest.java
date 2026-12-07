@@ -181,6 +181,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     startDispatcher(null);
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 1, "first production turn");
+    UUID staleHead = threadHead(threadId);
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second production turn");
     dispatcher.stop();
@@ -209,6 +210,11 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .cookie(memberCookie))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.available").value(true));
+    mvc.perform(compact(threadId, staleHead, memberCookie))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.reason").value("TURN_HEAD_CHANGED"));
+    assertEquals(expectedHeadEntryId, threadHead(threadId));
+    assertEquals(beforeRejection, persistedFacts(threadId));
 
     CountDownLatch compactionClaimed = new CountDownLatch(1);
     CountDownLatch allowThreadProcessor = new CountDownLatch(1);

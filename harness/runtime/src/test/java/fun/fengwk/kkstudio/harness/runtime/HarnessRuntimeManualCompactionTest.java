@@ -12,18 +12,18 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.StopResult;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -71,6 +71,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SessionFirstThreadLockStore;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.TurnInputs;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
@@ -101,6 +102,7 @@ class HarnessRuntimeManualCompactionTest {
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
   private static final int CONTEXT_WINDOW = 100_000;
   private static final int MAX_OUTPUT_TOKENS = 16_384;
+  private static final UUID TEST_AGENT_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final ModelUsage USAGE =
       new ModelUsage(50_000L, 2L, 0L, 0L, Map.of(), 0L, 50_002L);
   private static final ModelCost COST =
@@ -117,14 +119,8 @@ class HarnessRuntimeManualCompactionTest {
   void thresholdCompactionDoesNotRepeatWhenInputRetryStillExceedsBudget() {
     Fixture fixture = fixture();
     UUID ownerId = seedClosedTurn(fixture.store, 50_000, 50_000).threadId();
-    HarnessRuntimeTestSupport.inTransaction(
-        fixture.store,
-        tx -> {
-          ThreadState owner = tx.threads().lock(ownerId).orElseThrow();
-          appendCompletedInput(tx, owner, userMessage("x".repeat(30_000)), null);
-          appendCompletedInput(
-              tx, tx.threads().find(ownerId).orElseThrow(), userMessage("y".repeat(30_000)), null);
-        });
+    appendAdmittedCompletedInput(fixture, ownerId, "x".repeat(30_000));
+    appendAdmittedCompletedInput(fixture, ownerId, "y".repeat(30_000));
     // 重试窗口收紧，确保 planner 仍有第二个合法切点；不能靠无切点掩盖重复压缩。
     var retry = new TurnResolution.CompactionRequired(20_000);
     fixture.resolver.results.addAll(
@@ -133,11 +129,7 @@ class HarnessRuntimeManualCompactionTest {
             FakeTurnResolver.compaction(),
             retry,
             FakeTurnResolver.compaction()));
-    fixture.runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(ownerId),
-            List.of(HarnessRuntimeTestSupport.userMessageCommand(UUID.randomUUID(), "new input"))),
-        AcceptancePreflight.IDENTITY);
+    submitInput(fixture, ownerId, "new input");
     processThread(fixture, ownerId);
     EntryPath firstPath = path(fixture.store, ownerId);
     assertEquals(2, fixture.resolver.calls, "the initial input must trigger compaction planning");
@@ -234,6 +226,90 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(
         ThreadProcessResult.COMPLETED,
         fixture.processor.process(claimThread(fixture.store, threadId)));
+  }
+
+  private static void submitInput(Fixture fixture, UUID threadId, String text) {
+    fixture.runtime.submitTurn(
+        turnCommand(fixture, threadId, userMessage(text)), AcceptancePreflight.IDENTITY);
+  }
+
+  /**
+   * Admits test input through Runtime, then closes its synthetic fixture turn using that admission
+   * identity.
+   */
+  private static void appendAdmittedCompletedInput(Fixture fixture, UUID threadId, String text) {
+    TurnCommand.Start command = turnCommand(fixture, threadId, userMessage(text));
+    var receipt = fixture.runtime.submitTurn(command, AcceptancePreflight.IDENTITY);
+    HarnessRuntimeTestSupport.inTransaction(
+        fixture.store,
+        tx -> {
+          ThreadState owner = tx.threads().lock(threadId).orElseThrow();
+          ThreadCommand source =
+              tx.commands().loadQueued(threadId).stream()
+                  .filter(candidate -> candidate.idempotencyKey().equals(command.idempotencyKey()))
+                  .findFirst()
+                  .orElseThrow();
+          UserMessageCommandPayload input = (UserMessageCommandPayload) source.payload();
+          TurnIdentity identity = input.identity();
+          assertNotNull(identity);
+          assertEquals(receipt.turnId(), identity.turnId());
+          UUID start = tx.nextId();
+          UUID user = tx.nextId();
+          UUID answer = tx.nextId();
+          UUID end = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      start,
+                      owner.sessionId(),
+                      owner.headEntryId(),
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT,
+                          identity.agent().settings(),
+                          owner.id(),
+                          CONTEXT_WINDOW,
+                          MAX_OUTPUT_TOKENS,
+                          null,
+                          null,
+                          null,
+                          identity),
+                      NOW));
+          tx.entries().insert(message(user, owner.sessionId(), start, input.message(), null));
+          tx.entries()
+              .insert(
+                  message(
+                      answer, owner.sessionId(), user, assistantMessage("summary"), metadata()));
+          tx.entries().insert(turnEnd(end, owner.sessionId(), answer, start));
+          tx.commands().update(List.of(source.markApplied(start)));
+          tx.threads()
+              .update(owner.advanceHeadAndInputThroughSequence(end, source.sequence(), NOW));
+        });
+    ClaimedWork claim = claimThread(fixture.store, threadId);
+    HarnessRuntimeTestSupport.inTransaction(
+        fixture.store,
+        tx -> {
+          tx.work().lockClaimed(claim);
+          tx.work().complete(claim);
+        });
+  }
+
+  private static TurnCommand.Start turnCommand(
+      Fixture fixture, UUID threadId, AgentMessage message) {
+    ThreadState thread = thread(fixture.store, threadId);
+    UUID actorId = UUID.randomUUID();
+    UUID agentId = TEST_AGENT_ID;
+    TurnInputs inputs = new TestTurnInputs(actorId);
+    return new TurnCommand.Start(
+        threadId,
+        actorId,
+        UUID.randomUUID(),
+        thread.headEntryId(),
+        agentId,
+        null,
+        message,
+        inputs.agent(agentId, null),
+        inputs.placement(thread.sessionId()),
+        "test-manual-compaction");
   }
 
   /** 在模型边界注入成功摘要，仍由真实 Join 交付与 ThreadProcessor 结算父回合。 */
@@ -369,12 +445,7 @@ class HarnessRuntimeManualCompactionTest {
       Fixture fixture = fixture();
       UUID ownerId = seedClosedTurn(fixture.store, 50_000, 50_000).threadId();
       UUID turnAEndId = path(fixture.store, ownerId).entries().get(4).id();
-      HarnessRuntimeTestSupport.inTransaction(
-          fixture.store,
-          tx -> {
-            ThreadState owner = tx.threads().lock(ownerId).orElseThrow();
-            appendCompletedInput(tx, owner, userMessage("c".repeat(40_000)), null);
-          });
+      appendAdmittedCompletedInput(fixture, ownerId, "c".repeat(40_000));
 
       // 首次压缩切在回合 A 之后（保留回合 B、C）。
       fixture.resolver.results.add(FakeTurnResolver.compaction());
@@ -389,12 +460,7 @@ class HarnessRuntimeManualCompactionTest {
       UUID firstCompactionEndId = afterFirstCompaction.head().id();
 
       // 新增回合 D 后发起二次压缩。
-      HarnessRuntimeTestSupport.inTransaction(
-          fixture.store,
-          tx -> {
-            ThreadState owner = tx.threads().lock(ownerId).orElseThrow();
-            appendCompletedInput(tx, owner, userMessage("d".repeat(40_000)), null);
-          });
+      appendAdmittedCompletedInput(fixture, ownerId, "d".repeat(40_000));
 
       UUID secondChildId;
       if (manual) {
@@ -407,11 +473,7 @@ class HarnessRuntimeManualCompactionTest {
             List.of(
                 new TurnResolution.CompactionRequired(CONTEXT_WINDOW),
                 FakeTurnResolver.compaction()));
-        fixture.runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(ownerId),
-                List.of(HarnessRuntimeTestSupport.userMessageCommand(UUID.randomUUID(), "turn E"))),
-            AcceptancePreflight.IDENTITY);
+        submitInput(fixture, ownerId, "turn E");
         processThread(fixture, ownerId);
         secondChildId =
             CompactionTurns.scan(path(fixture.store, ownerId)).getLast().freezing().childThreadId();
@@ -893,7 +955,7 @@ class HarnessRuntimeManualCompactionTest {
             : path(fixture.store, threadId).baseSettings();
     UUID actorId = UUID.randomUUID();
     TurnIdentity.AgentSnapshot agent =
-        new TurnIdentity.AgentSnapshot(UUID.randomUUID(), actorId, "test", "fake", settings, "{}");
+        new TurnIdentity.AgentSnapshot(TEST_AGENT_ID, actorId, "test", "fake", settings, "{}");
     return new CompactThreadCommand.Idle(
         threadId,
         actorId,
@@ -1312,6 +1374,20 @@ class HarnessRuntimeManualCompactionTest {
       FakeTurnResolver resolver,
       HarnessRuntime runtime,
       ThreadProcessor processor) {}
+
+  /** Synthetic platform facts for explicit turn admission in these kernel tests. */
+  private record TestTurnInputs(UUID actorId) implements TurnInputs {
+    @Override
+    public TurnIdentity.AgentSnapshot agent(UUID agentId, ExecutionSelection modelOverride) {
+      return new TurnIdentity.AgentSnapshot(
+          agentId, actorId, "test", "fake", HarnessRuntimeTestSupport.settings(), "{}");
+    }
+
+    @Override
+    public TurnIdentity.Placement placement(UUID sessionId) {
+      return new TurnIdentity.Placement(UUID.randomUUID(), "/");
+    }
+  }
 
   private record ClosedTurnBaseline(UUID threadId, UUID turnEndEntryId) {}
 
