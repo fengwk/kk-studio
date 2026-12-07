@@ -85,7 +85,7 @@ validates the already-bound card. The installer never accepts or writes card con
 The official release must be named explicitly by -Version; no mutable "latest" release is resolved.
 
 Fixed layout under %USERPROFILE%\.kk-studio\environments\<environment-id>:
-  daemon.json, daemon.token, daemon.lock, install.lock, lib, ide, skills, .work,
+  daemon.json, daemon.token, daemon.lock, install.lock, lib, ide, .work,
   last-operation.json
 Task: kk-cli-<current-user-SID>-<environment-id>
 
@@ -104,8 +104,8 @@ Its working directory is the distribution directory for the bundled runtime reso
 Task Scheduler does not capture daemon stdout/stderr; task state is not connection health.
 RestartCount/RestartInterval are best effort settings, not Windows Service/systemd supervision.
 
-Uninstall stops and removes only this card's task and program; configuration, credentials,
-skills and other user data remain by default. Pass -DeleteCardData to explicitly remove this
+Uninstall stops and removes only this card's task and program; configuration, credentials and other
+user data remain by default. Pass -DeleteCardData to explicitly remove this
 card's data while retaining operation-lock files and the bounded diagnostic record. It does not
 delete the Studio card.
 Status exits 0 when Running, 1 when absent, 3 otherwise.

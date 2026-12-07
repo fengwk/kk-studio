@@ -165,9 +165,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         new EnvironmentServerSettings(
             Duration.ofMillis(settings.environment().heartbeatTimeoutMillis()),
             (long) settings.tool().maxOutputMib() * 1_048_576L,
-            ImageInputTier.valueOf(settings.storageMedia().imageTier().name()),
-            settings.storageMedia().temporaryResourceTtlSeconds(),
-            settings.storageMedia().temporaryResourceCleanupIntervalSeconds());
+            ImageInputTier.valueOf(settings.storageMedia().imageTier().name()));
     this.serverNode1 =
         new EnvironmentDaemonServer(
             registryNode1,

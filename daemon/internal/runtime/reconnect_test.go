@@ -8,16 +8,17 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
 // Keeps an in-flight invocation alive across disconnect and replays its RUNNING fact after reconnect.
 func TestRuntimeRetainsInFlightExecutionAcrossReconnect(t *testing.T) {
 	first, second := newTestConnection(), newTestConnection()
-	queueHandshake(first)
+	status := NewStatusTracker()
+	manager := runtimeEnvironmentConfigForTest("env", status)
+	queueEnvironmentConfigHandshake(first, manager)
 	first.in <- invocationEnvelope()
-	queueHandshake(second)
+	queueEnvironmentConfigHandshake(second, manager)
 	second.in <- &protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}}
 	started, release := make(chan struct{}), make(chan struct{})
 	var executions atomic.Int32
@@ -27,9 +28,8 @@ func TestRuntimeRetainsInFlightExecutionAcrossReconnect(t *testing.T) {
 		Connections:           &sequenceConnectionFactory{connections: []Connection{first, second}},
 		InitialReconnectDelay: time.Millisecond,
 		MaxReconnectDelay:     10 * time.Millisecond,
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
+		EnvironmentConfig:     manager,
+		Status:                status,
 		Capabilities: map[string]CapabilityExecutor{"echo": func(ctx context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 			executions.Add(1)
 			close(started)
@@ -95,9 +95,9 @@ func TestRuntimeRetainsInFlightExecutionAcrossReconnect(t *testing.T) {
 // Treats an explicit registration rejection as terminal rather than retryable.
 func TestRuntimeDoesNotRetryRegistrationRejection(t *testing.T) {
 	factory := &rejectingConnectionFactory{}
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: factory, ApplyConfig: func(_ context.Context, _ int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		return config.DaemonConfig{}, nil
-	}})
+	options := runtimeOptionsForTest()
+	options.Connections = factory
+	r, err := NewRuntime(options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,17 +119,13 @@ func (f *rejectingConnectionFactory) Connect(context.Context, ControlObserver) (
 // Retries a transient connection attempt and establishes the injected channel on the next attempt.
 func TestRuntimeRetriesTransientConnectFailure(t *testing.T) {
 	connection := newTestConnection()
-	queueHandshake(connection)
+	options := runtimeOptionsForTest()
+	queueEnvironmentConfigHandshake(connection, options.EnvironmentConfig)
 	factory := &retryingConnectionFactory{connection: connection}
-	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:         "env",
-		Connections:           factory,
-		InitialReconnectDelay: time.Millisecond,
-		MaxReconnectDelay:     10 * time.Millisecond,
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
-	})
+	options.Connections = factory
+	options.InitialReconnectDelay = time.Millisecond
+	options.MaxReconnectDelay = 10 * time.Millisecond
+	r, err := NewRuntime(options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,11 +172,11 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 					t.Fatal(err)
 				}
 				conn := newTestConnection()
-				conn.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
+				conn.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
 				environmentFrame := func(version int64, cfg *protocol.DaemonConfiguration) *protocol.Envelope {
 					return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: cfg}}}
 				}
-				conn.in <- environmentFrame(initial.ConfigVersion, configurationOf(initial))
+				conn.in <- environmentFrame(initial.ConfigVersion, initial.ConfigurationSnapshot())
 				var observer ControlObserver
 				var attempts int
 				dials := make(chan time.Time)
@@ -223,7 +219,7 @@ func TestRuntimeReconnectDelayByGenerationOutcome(t *testing.T) {
 				case "GOAWAY then dial failure":
 					observer.NotifyGoaway(0)
 				default:
-					next := configurationOf(initial)
+					next := initial.ConfigurationSnapshot()
 					next.ProxyUrl = stringPtr("http://new-proxy.example:8080")
 					conn.in <- environmentFrame(initial.ConfigVersion+1, next)
 				}

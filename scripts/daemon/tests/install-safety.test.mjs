@@ -217,13 +217,12 @@ describe('install.sh safety', () => {
       }
     }))
 
-  it('update failure keeps bound-card files, skills and the previous program', () =>
+  it('update failure keeps bound-card files, unrelated user data and the previous program', () =>
     withInstall(({ fixture, install, update }) => {
       assert.equal(install().status, 0)
       const root = envRoot(fixture)
-      mkdirSync(path.join(root, 'skills/skill-a'), { recursive: true, mode: 0o700 })
-      chmodSync(path.join(root, 'skills'), 0o700)
-      writeFileSync(path.join(root, 'skills/skill-a/SKILL.md'), 'user data')
+      mkdirSync(path.join(root, 'user-data'), { recursive: true, mode: 0o700 })
+      writeFileSync(path.join(root, 'user-data/keep.txt'), 'retained-private-data')
       const metadata = bytes(path.join(root, 'daemon.json'))
       const token = bytes(path.join(root, 'daemon.token'))
       writeFileSync(path.join(root, 'lib/previous-marker'), 'previous')
@@ -231,7 +230,7 @@ describe('install.sh safety', () => {
       assert.notEqual(result.status, 0)
       assert.deepEqual(bytes(path.join(root, 'daemon.json')), metadata)
       assert.deepEqual(bytes(path.join(root, 'daemon.token')), token)
-      assert.ok(existsSync(path.join(root, 'skills/skill-a/SKILL.md')))
+      assert.ok(existsSync(path.join(root, 'user-data/keep.txt')))
       assert.ok(existsSync(path.join(root, 'lib/previous-marker')))
       const record = JSON.parse(readFileSync(path.join(root, 'last-operation.json'), 'utf8'))
       assert.deepEqual(Object.keys(record).sort(), [
@@ -240,6 +239,6 @@ describe('install.sh safety', () => {
       assert.equal(record.type, 'install')
       assert.equal(record.result, 'succeeded')
       assert.ok(JSON.stringify(record).length <= 4096)
-      assert.doesNotMatch(JSON.stringify(record), /daemon-token-for-tests|user data/)
+      assert.doesNotMatch(JSON.stringify(record), /daemon-token-for-tests|retained-private-data/)
     }))
 })

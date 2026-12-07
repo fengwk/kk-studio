@@ -413,7 +413,7 @@ Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本
 能力键是完整标识符，按整键换行。事件级别、类型和说明按当前语言显示，原始协议码留在 `title` 提示。
 事件区在读取中显示加载状态，失败时可就地重试，仅在读取成功且无记录时显示空态。列表首载失败在内容区重试，
 后台列表刷新失败时保留卡片，在工具栏提示并重试；单卡运行快照读取失败不会把缓存中的配置或进度当成当前结果。
-创建/编辑复用同一表单，可编辑备注、Bash、LSP、代理、宿主全局规则文件路径（AGENTS.md）、本地会话并发上限和 MCP 服务器。Studio 连接 origin 由 `kk-cli daemon bind --studio <origin> --env <uuid>` 确定，不属于 `daemonConfig`；更换地址需停止 Daemon 并重新绑定。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除。设置面板显示各秘密键的已配置状态，不回显值，也不把状态写回配置。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
+创建/编辑复用同一表单，可编辑备注、Bash、LSP、代理、宿主全局规则文件路径（AGENTS.md）、本地会话并发上限（1–128）和 MCP 服务器。Studio 连接 origin 由 `kk-cli daemon bind --studio <origin> --env <uuid>` 确定，不属于 `daemonConfig`；更换地址需停止 Daemon 并重新绑定。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除。设置面板显示各秘密键的已配置状态，不回显值，也不把状态写回配置。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
 安装弹窗选择目标 OS，并随环境列表的实时更新显示等待 Daemon 连接或已连接。签发后一次性绑定码只在弹窗显示，倒计时结束自动隐藏。复制的 `kk-cli daemon bind --studio <origin> --env <uuid>` 命令不含绑定码，按宿主提示输入。首次绑定需要 HTTPS 或 Studio 主机的回环地址。通过 HTTPS 或回环 HTTP 访问 Studio 时，安装、绑定和卸载命令使用当前页面的源；通过非回环 HTTP 访问时，三个命令均可复制，统一使用 `http://localhost:<port>`（默认端口省略），且仅供在 Studio 主机上执行。如需在其他主机上运行，请通过 HTTPS 打开 Studio 后复制命令。安装和卸载命令不传递注册凭据。删除遇到引用冲突时，确认框显示服务端说明。
 配置状态由服务端卡片版本与当前 owner 运行快照派生，展示“已应用 / 待应用 / 待连接 / 应用失败 / 未知”，
 应用失败时附稳定的 `error.code` 与可空 `field`；配置状态与连接 READY 无关，READY 不代表最新配置已应用。

@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -75,9 +74,11 @@ func (c *closeCountingConnection) Close() error {
 // and the runtime reconnects immediately instead of waiting for the disconnect backoff.
 func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T) {
 	first, second := newCloseCountingConnection(), newTestConnection()
-	queueHandshake(first.testConnection)
+	status := NewStatusTracker()
+	manager := runtimeEnvironmentConfigForTest("env", status)
+	queueEnvironmentConfigHandshake(first.testConnection, manager)
 	first.in <- invocationEnvelope()
-	queueHandshake(second)
+	queueEnvironmentConfigHandshake(second, manager)
 	factory := &observingConnectionFactory{counting: []Connection{first, second}}
 	ide := &blockingIDEAdmission{entered: make(chan struct{}, 1), release: make(chan struct{}), canUpdate: true}
 	agentStarted, releaseAgent := make(chan struct{}), make(chan struct{})
@@ -88,9 +89,8 @@ func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T
 		InitialReconnectDelay: time.Hour,
 		MaxReconnectDelay:     time.Hour,
 		IDE:                   ide,
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
+		EnvironmentConfig:     manager,
+		Status:                status,
 		Capabilities: map[string]CapabilityExecutor{"echo": func(ctx context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 			close(agentStarted)
 			select {
@@ -201,8 +201,10 @@ func TestRuntimeClosesOldGenerationOnceOnGoawayAndCancelsItsIDEWork(t *testing.T
 // generation once it is attached, instead of leaving it serving traffic.
 func TestRuntimeRetiresGenerationForGoawayBeforeBind(t *testing.T) {
 	first, second := newCloseCountingConnection(), newTestConnection()
-	queueHandshake(first.testConnection)
-	queueHandshake(second)
+	status := NewStatusTracker()
+	manager := runtimeEnvironmentConfigForTest("env", status)
+	queueEnvironmentConfigHandshake(first.testConnection, manager)
+	queueEnvironmentConfigHandshake(second, manager)
 	factory := &observingConnectionFactory{counting: []Connection{first, second}}
 	r, err := NewRuntime(RuntimeOptions{
 		EnvironmentID:         "env",
@@ -210,9 +212,8 @@ func TestRuntimeRetiresGenerationForGoawayBeforeBind(t *testing.T) {
 		Connections:           factory,
 		InitialReconnectDelay: time.Hour,
 		MaxReconnectDelay:     time.Hour,
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
+		EnvironmentConfig:     manager,
+		Status:                status,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -242,7 +243,9 @@ func TestRuntimeRetiresGenerationForGoawayBeforeBind(t *testing.T) {
 // disconnect/backoff path so the daemon does not treat a failed session as a clean handover.
 func TestRuntimeIgnoresNonZeroGoawayCode(t *testing.T) {
 	connection := newCloseCountingConnection()
-	queueHandshake(connection.testConnection)
+	status := NewStatusTracker()
+	manager := runtimeEnvironmentConfigForTest("env", status)
+	queueEnvironmentConfigHandshake(connection.testConnection, manager)
 	factory := &observingConnectionFactory{counting: []Connection{connection}}
 	r, err := NewRuntime(RuntimeOptions{
 		EnvironmentID:         "env",
@@ -250,9 +253,8 @@ func TestRuntimeIgnoresNonZeroGoawayCode(t *testing.T) {
 		Connections:           factory,
 		InitialReconnectDelay: time.Hour,
 		MaxReconnectDelay:     time.Hour,
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
+		EnvironmentConfig:     manager,
+		Status:                status,
 	})
 	if err != nil {
 		t.Fatal(err)

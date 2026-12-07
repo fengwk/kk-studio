@@ -94,7 +94,7 @@ func NewEnvironmentConfigRuntime(options EnvironmentConfigOptions) (*Environment
 	if options.Report == nil {
 		options.Report = func(error) {}
 	}
-	initial := config.CanonicalConfiguration(configurationOf(options.Initial))
+	initial := options.Initial.ConfigurationSnapshot()
 	return &EnvironmentConfigRuntime{options: options, current: options.Initial, accepted: initial}, nil
 }
 
@@ -312,6 +312,9 @@ func (r *EnvironmentConfigRuntime) apply(request *configRequest) ConfigApplyResu
 	if err != nil {
 		return r.failed(request.version, err)
 	}
+	if candidate.BashExecutable == nil {
+		return r.failed(request.version, &config.EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "bashExecutable"})
+	}
 	previous := current
 	var runtimePrevious *config.DaemonConfig
 	if initialized {
@@ -328,11 +331,12 @@ func (r *EnvironmentConfigRuntime) apply(request *configRequest) ConfigApplyResu
 		r.abort(previous, candidate, nil)
 		return r.failed(request.version, err)
 	}
-	if prepared.Config().ConfigVersion != request.version {
+	next := prepared.Config()
+	if next.ConfigVersion != request.version || next.EnvironmentID != current.EnvironmentID {
 		r.abort(previous, candidate, prepared)
 		return r.failed(request.version, &config.EnvironmentConfigError{Code: "VALIDATION_FAILED"})
 	}
-	candidate = cloneDaemonConfig(prepared.Config())
+	candidate = cloneDaemonConfig(next)
 	return r.persistAndPublish(request, previous, candidate, prepared)
 }
 
@@ -344,7 +348,7 @@ func (r *EnvironmentConfigRuntime) persistAndPublish(request *configRequest, pre
 		r.abort(previous, candidate, prepared)
 		return ConfigApplyResult{Kind: ConfigFatal, Message: "configuration runtime is closed"}
 	}
-	data, err := config.SerializeDaemonCache(candidate)
+	data, err := config.EncodeConfigurationCache(candidate.EnvironmentID, request.version, request.wire)
 	if err == nil {
 		err = r.options.Cache.WritePrivateAtomic(context.Background(), candidate.ConfigPath, data)
 	}
@@ -456,33 +460,11 @@ func (r *EnvironmentConfigRuntime) Close() {
 }
 
 func matchesAccepted(accepted, incoming *protocol.DaemonConfiguration, initialized bool) bool {
-	if !initialized && len(incoming.GetMcpServers()) != 0 {
-		// The restart cache purposely contains no MCP configuration. Compare
-		// everything else against the cache until the first authenticated snapshot.
-		incoming = proto.Clone(incoming).(*protocol.DaemonConfiguration)
-		incoming.McpServers = nil
+	if !initialized {
+		// MCP is supplied by the first authenticated snapshot after a restart.
+		incoming = config.ConfigurationWithoutMCP(incoming)
 	}
 	return proto.Equal(accepted, incoming)
-}
-
-func configurationOf(value config.DaemonConfig) *protocol.DaemonConfiguration {
-	wire := &protocol.DaemonConfiguration{
-		BashExecutable: cloneConfigString(value.BashExecutableSetting),
-		ProxyUrl:       cloneConfigString(value.ProxyURL),
-	}
-	for _, server := range value.LSP {
-		if wire.Lsp == nil {
-			wire.Lsp = &protocol.LspConfiguration{}
-		}
-		wire.Lsp.Servers = append(wire.Lsp.Servers, &protocol.LspServer{
-			Id:                server.ID,
-			Command:           append([]string(nil), server.Command...),
-			Extensions:        append([]string(nil), server.Extensions...),
-			RootMarkers:       append([]string(nil), server.RootMarkers...),
-			FirstMatchMarkers: append([]string(nil), server.FirstMatchMarkers...),
-		})
-	}
-	return wire
 }
 
 func cloneDaemonConfig(value config.DaemonConfig) config.DaemonConfig {

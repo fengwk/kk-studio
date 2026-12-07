@@ -2,62 +2,64 @@ package runtime
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
-	"google.golang.org/protobuf/proto"
 )
 
-// Closes malformed, stale, duplicated, and failed hot-configuration paths.
+// Covers malformed, stale, duplicated, rejected, and applied snapshots through the config manager.
 func TestRuntimeEnvironmentConfigControlEdges(t *testing.T) {
 	base := runtimeOptionsForTest()
-	r, connection := newReadyRuntimeForTest(t, base)
-	wire := &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}
-	r.mu.Lock()
-	r.config = config.DaemonConfig{EnvironmentID: "env", ConfigVersion: 2}
-	r.configProto = config.CanonicalConfiguration(wire)
-	r.mu.Unlock()
+	t.Cleanup(base.EnvironmentConfig.Close)
+	connection := newTestConnection()
+	base.Connections = fixedConnectionFactory{connection: connection}
+	r, err := NewRuntime(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.attachConnection(connection)
+	if err := r.handleSettings(settingsEnvelope()); err != nil {
+		t.Fatal(err)
+	}
+	wire := base.EnvironmentConfig.Current().ConfigurationSnapshot()
+	if err := r.handleEnvironmentConfig(context.Background(), environmentConfigEdgeEnvelope(1, wire)); err != nil || !connection.sent(protocol.MessageType_READY) {
+		t.Fatalf("initial configuration did not reach READY: %v", err)
+	}
 	if err := r.handleEnvironmentConfig(context.Background(), &protocol.Envelope{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.handleEnvironmentConfig(context.Background(), &protocol.Envelope{Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(-1), Config: wire}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.handleEnvironmentConfig(context.Background(), &protocol.Envelope{Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: wire}}}); err != nil {
+	if err := r.handleEnvironmentConfig(context.Background(), environmentConfigEdgeEnvelope(0, wire)); err != nil {
 		t.Fatalf("stale configuration = %v", err)
 	}
-	if err := r.handleEnvironmentConfig(context.Background(), &protocol.Envelope{Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: proto.Clone(wire).(*protocol.DaemonConfiguration)}}}); err != nil {
+	if err := r.handleEnvironmentConfig(context.Background(), environmentConfigEdgeEnvelope(1, wire)); err != nil {
 		t.Fatalf("idempotent configuration = %v", err)
 	}
-	changed := proto.Clone(wire).(*protocol.DaemonConfiguration)
-	changed.BashExecutable = stringPtr("/bin/bash")
-	if err := r.handleEnvironmentConfig(context.Background(), &protocol.Envelope{Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: changed}}}); err == nil || err.Error() != "the same environment config version must not change its content" {
-		t.Fatalf("same-version drift = %v", err)
+	changed := wire
+	changed.BashExecutable = stringPtr(" ")
+	if err := r.handleEnvironmentConfig(context.Background(), environmentConfigEdgeEnvelope(2, changed)); err != nil {
+		t.Fatalf("validation failure should be reported on the connection, got %v", err)
 	}
-
-	r.options.ApplyConfig = func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		return config.DaemonConfig{}, errors.New("validation failed")
+	if !connection.sent(protocol.MessageType_RUNTIME_STATUS) {
+		t.Fatal("validation failure was not reported on the connection")
 	}
-	if err := r.handleEnvironmentConfig(context.Background(), &protocol.Envelope{Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: changed}}}); err != nil {
-		t.Fatalf("apply error should be reported on the connection, got %v", err)
-	}
-	r.options.ApplyConfig = func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		return config.DaemonConfig{EnvironmentID: "other", ConfigVersion: version}, nil
-	}
-	if err := r.handleEnvironmentConfig(context.Background(), &protocol.Envelope{Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: changed}}}); err == nil || err.Error() != "applied configuration changed environment scope" {
-		t.Fatalf("scope-changing candidate = %v", err)
-	}
-	r.options.ApplyConfig = func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-	}
-	if err := r.handleEnvironmentConfig(context.Background(), &protocol.Envelope{Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: changed}}}); err != nil {
+	valid := base.EnvironmentConfig.Current().ConfigurationSnapshot()
+	if err := r.handleEnvironmentConfig(context.Background(), environmentConfigEdgeEnvelope(2, valid)); err != nil {
 		t.Fatalf("valid replacement = %v", err)
 	}
-	if r.config.ConfigVersion != 3 || !connection.sent(protocol.MessageType_RUNTIME_STATUS) {
-		t.Fatalf("configuration snapshot/status not updated: %+v", r.config)
+	if r.config.ConfigVersion != 2 {
+		t.Fatalf("configuration snapshot not updated: %+v", r.config)
 	}
+	if err := r.handleEnvironmentConfig(context.Background(), environmentConfigEdgeEnvelope(2, changed)); err == nil || err.Error() != "the same environment config version must not change its content" {
+		t.Fatalf("same-version drift = %v", err)
+	}
+}
+
+func environmentConfigEdgeEnvelope(version int64, wire *protocol.DaemonConfiguration) *protocol.Envelope {
+	return &protocol.Envelope{Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: wire}}}
 }
 
 // Only a proxy change affects the control connection; other applied settings stay in-session.

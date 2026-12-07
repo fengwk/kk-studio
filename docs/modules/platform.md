@@ -567,7 +567,7 @@ HOME、临时目录），断线保留最后已接受的 metadata；`daemonVersio
 连接状态与运维事件按 owner/lease fence 写回；事件窗口有界并去敏。
 
 每张卡片的可编辑属性是 `note` 与 `daemonConfig`。绑定的 Studio origin 不属于 `daemonConfig`；Daemon 只连接该 origin，更换地址需停止 Daemon 并通过 `kk-cli daemon bind --studio <new-origin> --env <uuid>` 重新绑定。配置包括 Bash、LSP、代理、
-`builtinAgentsMdPath`、`mcpServers` 及 `localAgent.maxConcurrentSessions`（默认 4）。代理变更生效时，Daemon 会重连绑定的 origin。MCP 的环境变量和请求头通过
+`builtinAgentsMdPath`、`mcpServers` 及 `localAgent.maxConcurrentSessions`（默认 4，允许范围 1–128）。代理变更生效时，Daemon 会重连绑定的 origin。MCP 的环境变量和请求头通过
 `mcpSecretPatch` 的 `SecretUpdate`（`KEEP` / `SET` / `CLEAR`）写入，秘密值不进入普通读取、导出或诊断。本人设置响应在每个 MCP server 的 `secretConfigured` 中按 `env.<name>` 或 `headers.<name>` 返回布尔状态；清除的键不保留，导出不带状态。
 `environment.daemon_config` 是配置权威，`version` 既是 CAS 版本也是配置快照版本；
 每次显式 `PUT` 推进版本并发出 `environment_changed`。`EnvironmentConfigSource` 只暴露
@@ -747,7 +747,7 @@ storageMedia、mux、advanced 七个必需 section。strict codec 与 record 校
 每个使用点从内存快照读取当前值，已经开始的调用继续使用启动时取得的值。`SystemSettingsSchemaProvider` 提供 UI 编辑 metadata。
 `tool.maxOutputMib`（默认 16，范围 1–100）是所有工具单次调用输出大小上限，单位 MiB，按 1,048,576 字节换算。
 aiRuntime 包含 `modelHttpRetryStatusCodes`（唯一可重试 HTTP 状态名单，默认 `[408,429,500,502,503,504]`，仅接受 400–599）、调用重试次数与退避、压缩保留量与 subagent 限额；Provider 可用同名字段覆盖该名单（null 继承、数组完全替代、空数组禁用 HTTP 重试），压缩执行使用 `compactionModel`，null 表示使用对话当前模型。
-storageMedia 持有临时资源保留期与扫描间隔（默认 3 天 / 30 分钟，热更经心跳通道作用于尚未回收的 Daemon workspace）、上传有效期与下载签名默认值。
+`storageMedia.temporaryResourceTtlSeconds` 与清理扫描间隔只控制 Studio 存储中的临时资源保留和回收，不下发给 Daemon。Daemon 自身 Temp 固定按每张 Environment 2 GiB 配额、发布后 72 小时保留，并每 30 分钟清理；`storageMedia` 还持有上传有效期与下载签名默认值。
 
 mux 的 `stunUrls` 是必需数组，最多 16 个 `stun:` / `stuns:` URI，每个 URI 必须含主机名，端口可选；
 完全相同的字符串只保留首次出现项并维持原顺序。空数组 `[]` 禁用公网 STUN；V1 默认使用 `stun:stun.cloudflare.com:3478`。

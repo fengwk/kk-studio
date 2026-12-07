@@ -332,7 +332,7 @@ export function EnvironmentConfigModal({
           </label>
           <label className="form-group">
             <FieldLabel>{t('ai.environment.form.localConcurrency')}</FieldLabel>
-            <TextInput type="number" min={1} step={1} value={concurrency} placeholder="4" onChange={(event) => setConcurrency(event.target.value)}
+            <TextInput type="number" min={1} max={128} step={1} value={concurrency} placeholder="4" onChange={(event) => setConcurrency(event.target.value)}
               invalid={errorField === 'daemonConfig.localAgent'} />
           </label>
           <EnvironmentMcpFields servers={mcpServers} onServersChange={setMcpServers} secrets={secretRows} onSecretsChange={setSecretRows} editing={editing}
