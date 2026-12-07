@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.daemon.protocol;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.google.protobuf.UnknownFieldSet;
@@ -32,6 +33,21 @@ class ControlProtocolCodecTest {
     assertThrows(
         EOFException.class,
         () -> ControlProtocolCodec.readFrame(new ByteArrayInputStream(new byte[] {0, 0, 0, 2, 1})));
+  }
+
+  // EOF at a frame boundary is normal; a partial length prefix is a truncated frame.
+  @Test
+  void distinguishesEofAtFrameBoundaryFromTruncatedHeader() {
+    var cleanEof =
+        assertThrows(
+            EOFException.class,
+            () -> ControlProtocolCodec.readFrame(new ByteArrayInputStream(new byte[0])));
+    assertNull(cleanEof.getMessage());
+    var truncated =
+        assertThrows(
+            EOFException.class,
+            () -> ControlProtocolCodec.readFrame(new ByteArrayInputStream(new byte[] {0, 0})));
+    assertEquals("truncated control frame length prefix", truncated.getMessage());
   }
 
   /** 新 IDE 动作和 chatSpaceId 的作用域必须在 binary codec 边界保持一致。 */

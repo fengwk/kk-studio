@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -63,6 +64,41 @@ class GoldenTest {
     for (JsonNode item : fixtures.path("largeInvalid")) {
       assertProtocolError(
           () -> Frame.decode(body(recordWithRepeatedPayload(item))), item.path("name").asText());
+    }
+  }
+
+  @Test
+  @Timeout(10)
+  void peerGoAwayStopsLocalOpensButDoesNotRefuseInFlightPeerOpen() throws Exception {
+    JsonNode frames = fixture("frames.json").path("frames");
+    TestCarrier[] pair = TestCarrier.pair();
+    try (var peer = pair[0];
+        var session = MuxSession.plaintext(pair[1], false)) {
+      peer.output().write(goldenRecord(frames, "goaway-no-streams"));
+      // PING's reply proves the preceding GOAWAY has been processed on the same connection.
+      peer.output().write(goldenRecord(frames, "ping"));
+      assertArrayEquals(goldenRecord(frames, "ping-ack"), record(Records.read(peer.input())));
+      assertEquals(
+          MuxException.REFUSED_STREAM,
+          assertThrows(MuxException.class, () -> session.open("test", 0, new byte[0])).code());
+
+      peer.output().write(goldenRecord(frames, "open-events"));
+      MuxStream incoming = session.accept();
+      assertEquals("events", incoming.name());
+      incoming.acknowledge(new byte[0]);
+      assertArrayEquals(goldenRecord(frames, "open-ack-empty"), record(Records.read(peer.input())));
+
+      // Only our own GOAWAY cuts off the peer's OPENs.
+      session.goAway(MuxException.NO_ERROR, "");
+      Frame goAway = Frame.decode(Records.read(peer.input()));
+      assertEquals(Frame.Type.GOAWAY, goAway.type());
+      assertEquals(1, goAway.intAt(0));
+      Records.write(
+          peer.output(), new Frame(Frame.Type.OPEN, 0, 1, 3, new byte[] {1, 'x'}).encode());
+      Frame rst = Frame.decode(Records.read(peer.input()));
+      assertEquals(Frame.Type.RST, rst.type());
+      assertEquals(3, rst.streamId());
+      assertEquals(MuxException.REFUSED_STREAM, rst.intAt(0));
     }
   }
 
@@ -227,6 +263,15 @@ class GoldenTest {
       assertNotNull(input, name);
       return JSON.readTree(input);
     }
+  }
+
+  private static byte[] goldenRecord(JsonNode frames, String name) {
+    for (JsonNode item : frames) {
+      if (name.equals(item.path("name").asText())) {
+        return hex(item.path("recordHex").asText());
+      }
+    }
+    throw new AssertionError("Missing golden frame: " + name);
   }
 
   private static byte[] repeated(JsonNode node) {
