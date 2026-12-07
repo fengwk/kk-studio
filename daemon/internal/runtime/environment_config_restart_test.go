@@ -2,12 +2,10 @@ package runtime
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
@@ -35,14 +33,16 @@ func TestEnvironmentConfigCacheKeepsServerSnapshotIdentity(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	configured := "~/.local/share/nvim/mason/bin/" + name
-	directory := filepath.Join(t.TempDir(), "daemon")
-	if err := native.EnsurePrivateDirectory(directory); err != nil {
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	configPath := filepath.Join(directory, "daemon.json")
-	document := fmt.Sprintf(`{"environmentId":%q,"version":"1","daemonConfig":{"bashExecutable":null,"lsp":{"servers":{"jdtls":{"command":[%q,"--stdio"],"extensions":[".java"],"rootMarkers":["pom.xml"],"firstMatchMarkers":[".git"]}}},"proxyUrl":null}}`, environmentID, configured)
-	if err := native.WritePrivateFile(configPath, []byte(document)); err != nil {
-		t.Fatal(err)
+	load := func() config.DaemonConfig {
+		initial, err := config.LoadCardConfig(dataDir, distribution, environmentID, "https://card-origin.example", "test-key")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return initial
 	}
 	snapshot := &protocol.DaemonConfiguration{
 		Lsp: &protocol.LspConfiguration{Servers: []*protocol.LspServer{{
@@ -51,13 +51,7 @@ func TestEnvironmentConfigCacheKeepsServerSnapshotIdentity(t *testing.T) {
 		}}},
 	}
 	for attempt := range 2 {
-		initial, err := config.LoadDaemonCache(configPath)
-		if err != nil {
-			t.Fatalf("attempt %d: reload configuration cache: %v", attempt, err)
-		}
-		if len(initial.LSP) != 1 || initial.LSP[0].Command[0] != configured {
-			t.Fatalf("attempt %d: cached LSP command = %+v, want %q", attempt, initial.LSP, configured)
-		}
+		initial := load()
 		manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 			Initial: initial,
 			Cache:   native.PrivateConfigCacheWriter{},
@@ -68,19 +62,15 @@ func TestEnvironmentConfigCacheKeepsServerSnapshotIdentity(t *testing.T) {
 			t.Fatalf("attempt %d: %v", attempt, err)
 		}
 		result, err := manager.Submit(context.Background(), 1, snapshot)
-		if err != nil {
-			t.Fatalf("attempt %d: submitting the unchanged server snapshot: %v", attempt, err)
-		}
-		if result.Kind != ConfigApplied && result.Kind != ConfigConfirmed {
-			t.Fatalf("attempt %d: apply result = %+v, want an accepted snapshot", attempt, result)
+		if err != nil || result.Kind != ConfigApplied {
+			t.Fatalf("attempt %d: applying server snapshot = %+v, %v", attempt, result, err)
 		}
 		manager.Close()
-		cached, err := os.ReadFile(configPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(cached), configured) {
-			t.Fatalf("attempt %d: private cache does not keep the configured command: %s", attempt, cached)
+		if attempt == 0 {
+			reloaded := load()
+			if len(reloaded.LSP) != 1 || reloaded.LSP[0].Command[0] != configured {
+				t.Fatalf("reloaded LSP command = %+v, want %q", reloaded.LSP, configured)
+			}
 		}
 	}
 }
@@ -129,13 +119,8 @@ func TestEnvironmentConfigRestartAcceptsNormalizedEquivalentSnapshot(t *testing.
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	configured := "~/.local/share/nvim/mason/bin/" + name
-	directory := filepath.Join(t.TempDir(), "daemon")
-	if err := native.EnsurePrivateDirectory(directory); err != nil {
-		t.Fatal(err)
-	}
-	configPath := filepath.Join(directory, "daemon.json")
-	document := fmt.Sprintf(`{"environmentId":%q,"version":"1","daemonConfig":{"bashExecutable":null,"lsp":{"servers":{"jdtls":{"command":[%q,"--stdio"],"extensions":[".java"],"rootMarkers":["pom.xml"],"firstMatchMarkers":[".git"]}}},"proxyUrl":"http://proxy.example:8080"}}`, environmentID, configured)
-	if err := native.WritePrivateFile(configPath, []byte(document)); err != nil {
+	dataDir, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
 	wire := &protocol.DaemonConfiguration{
@@ -145,7 +130,7 @@ func TestEnvironmentConfigRestartAcceptsNormalizedEquivalentSnapshot(t *testing.
 			RootMarkers: []string{" pom.xml "}, FirstMatchMarkers: []string{" .git "},
 		}}},
 	}
-	initial, err := config.LoadDaemonCache(configPath)
+	initial, err := config.LoadCardConfig(dataDir, distribution, environmentID, "https://card-origin.example", "test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +149,7 @@ func TestEnvironmentConfigRestartAcceptsNormalizedEquivalentSnapshot(t *testing.
 	}
 	manager.Close()
 
-	reloaded, err := config.LoadDaemonCache(configPath)
+	reloaded, err := config.LoadCardConfig(dataDir, distribution, environmentID, "https://card-origin.example", "test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,19 +170,6 @@ func TestEnvironmentConfigRestartAcceptsNormalizedEquivalentSnapshot(t *testing.
 	}
 	if repeated.Lsp.Servers[0].Extensions[0] != wire.Lsp.Servers[0].Extensions[0] || repeated.Lsp.Servers[0].Command[0] != configured {
 		t.Fatal("fingerprint normalization mutated the inbound snapshot")
-	}
-
-	options := runtimeOptionsForTest()
-	options.EnvironmentID = environmentID
-	options.EnvironmentConfig = restarted
-	options.Status = restarted.StatusTracker()
-	ready, _ := newReadyRuntimeForTest(t, options)
-	ready.mu.Lock()
-	ready.config = restarted.Current()
-	ready.configProto = config.CanonicalConfiguration(wire)
-	ready.mu.Unlock()
-	if err := ready.handleEnvironmentConfig(context.Background(), &protocol.Envelope{Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: proto.Clone(wire).(*protocol.DaemonConfiguration)}}}); err != nil {
-		t.Fatalf("READY rejected a normalized equivalent snapshot: %v", err)
 	}
 
 	changedCommand := proto.Clone(wire).(*protocol.DaemonConfiguration)

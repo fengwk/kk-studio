@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { ChevronRight, Folder, MessageCircle, MoreHorizontal, Palette, Plus } from 'lucide-react'
+import { ChevronRight, Folder, GitBranch, MessageCircle, MoreHorizontal, Palette, Plus } from 'lucide-react'
 import { createUuid } from '@/shared/lib/uuid'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -17,7 +17,7 @@ function RowIcon({ row }: { row: TreeRow }) {
   if (row.kind === 'folder') return <Folder aria-hidden="true" />
   if (row.kind === 'canvas') return <Palette aria-hidden="true" />
   if (row.kind === 'session') return <MessageCircle aria-hidden="true" />
-  return null
+  return <GitBranch aria-hidden="true" />
 }
 
 export function ChatSpaceTree({
@@ -26,7 +26,7 @@ export function ChatSpaceTree({
   expanded,
   toggle,
   open,
-  create,
+  createCanvas,
   createSession,
   treeVersion,
   createDirectory,
@@ -45,7 +45,7 @@ export function ChatSpaceTree({
   expanded: ReadonlySet<string>
   toggle: (id: string, force?: boolean) => void
   open: (row: TreeRow, anchor: HTMLElement) => void
-  create: (kind: 'canvas', parentId: string) => void
+  createCanvas: (parentId: string | null) => void
   createSession: (parentId?: string) => void
   treeVersion: string
   createDirectory: (request: TreeCreation<string | undefined>) => Promise<string>
@@ -225,8 +225,8 @@ export function ChatSpaceTree({
     setEditing(undefined)
   }
   function activate(row: TreeRow, anchor: HTMLElement) {
-    if (row.kind === 'folder' || row.children.length) toggle(row.id)
-    else open(row, anchor)
+    if (row.kind === 'canvas' || row.kind === 'thread') open(row, anchor)
+    else if (row.kind === 'folder' || row.children.length) toggle(row.id)
   }
   const editorLocked = Boolean(editing?.pending || editing?.newFolder?.frozen)
   function startCreate(parentId?: string) {
@@ -239,6 +239,7 @@ export function ChatSpaceTree({
   function keys(event: KeyboardEvent<HTMLDivElement>, row: TreeRow) {
     if (editing?.newFolder && row.id === editing.id) return
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
+    if (row.kind === 'thread' && ['r', 'F2', 'd', 'Delete', 'ContextMenu', 'F10'].includes(event.key)) return
     const i = rows.indexOf(row)
     const parent = row.parentId && rows.find(candidate => candidate.id === row.parentId)
     const child = rows[i + 1]?.parentId === row.id ? rows[i + 1] : undefined
@@ -275,7 +276,7 @@ export function ChatSpaceTree({
         .map(([kind, label]) => ({ label, disabled: kind === 'folder' && editorLocked, onSelect: () => {
           if (kind === 'folder') startCreate(row.id)
           else if (kind === 'session') createSession(row.id)
-          else { setFilter(''); create(kind, row.id) }
+          else { setFilter(''); createCanvas(row.id) }
         } })) : []),
       { label: t('chatSpace.rename'), disabled: editorLocked, onSelect: () => startRename(row) },
       { label: t('chatSpace.delete'), onSelect: () => remove(row) },
@@ -287,6 +288,7 @@ export function ChatSpaceTree({
       <TextInput type="search" aria-label={t('chatSpace.filter')} placeholder={t('chatSpace.filter')} value={filter} onChange={event => setFilter(event.target.value)} />
       <IconButton ref={createButton} className="chat-space-touch" label={t('chatSpace.newFolder')} disabled={editorLocked} onClick={() => startCreate()}><Plus /></IconButton>
       <IconButton className="chat-space-touch" label={t('chatSpace.scheduleNewSession')} onClick={() => createSession()}><MessageCircle /></IconButton>
+      <IconButton className="chat-space-touch" label={t('chatSpace.newCanvas')} onClick={() => { setFilter(''); createCanvas(null) }}><Palette /></IconButton>
     </div>
     {roots.length === 0 && !filter.trim() && <div className="chat-space-tree-empty">
       <p>{t('chatSpace.noSessions')}</p>
@@ -307,7 +309,7 @@ export function ChatSpaceTree({
         function cancelEdit(form: HTMLFormElement | null) {
           finishEdit(form, !editor?.newFolder ? row.id : row.parentId ?? undefined)
         }
-        const movable = !filter.trim() && !editor
+        const movable = row.kind !== 'thread' && !filter.trim() && !editor
         const rowExpanded = row.children.length ? rows[i + 1]?.parentId === row.id : undefined
         return <div key={row.id} className="chat-space-row ui-list-row" role="treeitem" aria-level={row.level} data-ui-focus="row"
           tabIndex={selected === row ? 0 : -1} aria-selected={selected === row} aria-expanded={rowExpanded}
@@ -368,7 +370,7 @@ export function ChatSpaceTree({
               <Button type="submit" size="compact" className="chat-space-touch" loading={editor.pending}>{t(frozen ? 'chatSpace.retryCreation' : 'chatSpace.save')}</Button>
             </div>}
           </form> : <span className="ui-list-row-label" title={row.name}>{row.name}</span>}
-          {!editor && <div className="chat-space-row-menu">
+          {!editor && row.kind !== 'thread' && <div className="chat-space-row-menu">
             <IconButton className="chat-space-more chat-space-touch" label={t('chatSpace.actions', { name: row.name })} size="compact"
               aria-haspopup="menu" aria-expanded={menu?.id === row.id} tabIndex={-1}
               onClick={event => setMenu(menu?.id === row.id ? undefined : { id: row.id, anchor: event.currentTarget })}><MoreHorizontal /></IconButton>

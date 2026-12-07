@@ -5,7 +5,8 @@ export type TreeRow = {
   level: number
   children: TreeRow[]
   itemId?: string
-} & { kind: 'folder' | 'session' | 'canvas' }
+  kind: 'folder' | 'session' | 'canvas' | 'thread'
+}
 
 export function indexRows(rows: TreeRow[]): Map<string, TreeRow> {
   const index = new Map<string, TreeRow>()
@@ -33,10 +34,10 @@ export type TreeDrop = { parentId: string | null; beforeId: string | null; posit
 export function resolveTreeDrop(roots: TreeRow[], index: ReadonlyMap<string, TreeRow>, sourceId: string, targetId: string | null,
   relativeY: number): TreeDrop | undefined {
   const source = index.get(sourceId)
-  if (!source) return
+  if (!source || source.kind === 'thread') return
   if (targetId === null) return source.parentId !== null ? { parentId: null, beforeId: null, position: 'into' } : undefined
   const target = index.get(targetId)
-  if (!target || source === target) return
+  if (!target || target.kind === 'thread' || source === target) return
   const folder = source.kind === 'folder'
   if (folder && target.kind !== 'folder') return
   const into = target.kind === 'folder' && (!folder || relativeY >= 0.25 && relativeY <= 0.75)

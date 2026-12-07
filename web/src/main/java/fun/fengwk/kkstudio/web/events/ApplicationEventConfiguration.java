@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.canvas.notification.CanvasVersionNotifications;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
-import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
@@ -81,20 +80,10 @@ public class ApplicationEventConfiguration {
 
   @Bean
   SmartInitializingSingleton systemSettingsNotificationSubscription(
-      NotificationBus bus,
-      SystemSettingsChangeHandler handler,
-      ObjectProvider<EnvironmentDaemonServer> daemonServerProvider) {
+      NotificationBus bus, SystemSettingsChangeHandler handler) {
     return () ->
         bus.subscribe(
-            SystemSettingsChangeNotifier.TOPIC,
-            payload -> {
-              handler.onNotification(payload);
-              daemonServerProvider.ifAvailable(EnvironmentDaemonServer::resyncSettings);
-            },
-            () -> {
-              handler.onResync();
-              daemonServerProvider.ifAvailable(EnvironmentDaemonServer::resyncSettings);
-            });
+            SystemSettingsChangeNotifier.TOPIC, handler::onNotification, handler::onResync);
   }
 
   /** 注册跨节点事件订阅，监听连接由 NotificationBus 的生命周期统一管理。 */

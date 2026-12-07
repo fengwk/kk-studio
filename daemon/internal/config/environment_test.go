@@ -146,10 +146,6 @@ func TestBuildEnvironmentConfigRejectsInvalidCandidateFields(t *testing.T) {
 		{name: "proxy URL", mutate: func(c *protocol.DaemonConfiguration) { bad := "https://proxy.example:8080"; c.ProxyUrl = &bad }, field: "proxyUrl"},
 		{name: "proxy port range", mutate: func(c *protocol.DaemonConfiguration) { bad := "http://proxy.example:65536"; c.ProxyUrl = &bad }, field: "proxyUrl"},
 		{name: "empty bash", mutate: func(c *protocol.DaemonConfiguration) { empty := "  "; c.BashExecutable = &empty }, field: "bashExecutable"},
-		{name: "unresolvable bash", mutate: func(c *protocol.DaemonConfiguration) {
-			missing := filepath.Join(t.TempDir(), "missing-bash")
-			c.BashExecutable = &missing
-		}, field: "bashExecutable"},
 		{name: "duplicate LSP", mutate: func(c *protocol.DaemonConfiguration) { c.Lsp.Servers = append(c.Lsp.Servers, c.Lsp.Servers[0]) }, field: "lsp.servers"},
 		{name: "unsafe extension", mutate: func(c *protocol.DaemonConfiguration) { c.Lsp.Servers[0].Extensions = []string{"../secret"} }, field: "lsp.servers.typescript.extensions"},
 		{name: "unsafe root marker", mutate: func(c *protocol.DaemonConfiguration) { c.Lsp.Servers[0].RootMarkers = []string{"../secret"} }, field: "lsp.servers.typescript.markers"},

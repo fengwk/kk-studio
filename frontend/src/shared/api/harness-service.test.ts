@@ -8,6 +8,30 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// Typed routes must preserve the execution-scope IDs and the exact command payload on the wire.
+describe('turn-scoped harness mutations', () => {
+  const yolo = { turnId: 'turn-1', yoloEnabled: true }
+  const stop = { turnId: 'turn-1', stopRequestId: 'stop-1', expectedVersion: '5' }
+  const approval = { turnId: 'turn-1', decision: 'ALLOW' as const, decisionId: 'decision-1' }
+  const invocationId = 'tool-1'
+
+  it.each([
+    ['PUT', 'yolo', yolo, () => harnessService.setThreadYolo(THREAD_ID, yolo)],
+    ['POST', 'stop', stop, () => harnessService.stopThread(THREAD_ID, stop)],
+    ['PUT', `tool-invocations/${invocationId}/approval`, approval, () => harnessService.decideApproval(THREAD_ID, invocationId, approval)],
+  ] as const)('sends %s %s with the turn-scoped body', async (method, suffix, body, invoke) => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await invoke()
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`/api/harness/threads/${THREAD_ID}/${suffix}`, expect.objectContaining({
+      method,
+      body: JSON.stringify(body),
+    }))
+  })
+})
+
 describe('harnessService.sendThreadTurn', () => {
   it('posts an untagged start request with the Idempotency-Key header', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({

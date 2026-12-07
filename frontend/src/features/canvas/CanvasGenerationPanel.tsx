@@ -59,9 +59,6 @@ export function CanvasGenerationPanel({
     runtime.localPendingErrors,
   )
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
-  // UNKNOWN 运行必须由用户给出核查结论与说明，面板不自动重试。
-  const [unknownResolution, setUnknownResolution] = useState<CanvasFunctionUnknownResolution>('RESUME')
-  const [verificationText, setVerificationText] = useState('')
 
   // 离开面板（卸载、切换选中节点）前冲刷尚未发送的函数配置。
   useEffect(() => () => {
@@ -122,13 +119,6 @@ export function CanvasGenerationPanel({
                   <ParameterJsonToggle draft={draft} />
                 </>
               )}
-              <UnknownResolutionControls
-                node={node}
-                resolution={unknownResolution}
-                verification={verificationText}
-                onResolutionChange={setUnknownResolution}
-                onVerificationChange={setVerificationText}
-              />
               <RunFeedback node={node} />
             </div>
           </div>
@@ -136,6 +126,9 @@ export function CanvasGenerationPanel({
       ) : (
         <div className="generation-footer"><CanvasFunctionCatalogNotice showMissing /></div>
       )}
+      {node.run?.status === 'UNKNOWN' ? (
+        <UnknownResolutionControls key={node.run.requestId} nodeId={node.id} requestId={node.run.requestId} />
+      ) : null}
       <LocalPendingRunNotice
         node={node}
         pending={localPending}
@@ -276,25 +269,12 @@ function OutputBadges({ model }: { model: CanvasFunctionDefinitionDTO }) {
   )
 }
 
-/** UNKNOWN 运行必须由用户给出核查结论与说明，面板不自动重试。 */
-function UnknownResolutionControls({
-  node,
-  resolution,
-  verification,
-  onResolutionChange,
-  onVerificationChange,
-}: {
-  node: ResourceNode
-  resolution: CanvasFunctionUnknownResolution
-  verification: string
-  onResolutionChange: (next: CanvasFunctionUnknownResolution) => void
-  onVerificationChange: (next: string) => void
-}) {
+/** 核查针对当前 request，与核查者的函数目录无关。服务端复核当前资格。 */
+function UnknownResolutionControls({ nodeId, requestId }: { nodeId: string; requestId: string }) {
   const runtime = useCanvasRuntime()
   const { t } = useI18n()
-  if (node.run?.status !== 'UNKNOWN') {
-    return null
-  }
+  const [resolution, setResolution] = useState<CanvasFunctionUnknownResolution>('RESUME')
+  const [verification, setVerification] = useState('')
   const note = verification.trim()
   const options: SelectOption[] = [
     { value: 'RESUME', label: t('canvas.generation.resolution.resume') },
@@ -313,21 +293,21 @@ function UnknownResolutionControls({
           aria-label={t('canvas.generation.verifyDecision')}
           value={resolution}
           options={options}
-          onChange={(next) => onResolutionChange(next as CanvasFunctionUnknownResolution)}
+          onChange={(next) => setResolution(next as CanvasFunctionUnknownResolution)}
         />
         <TextInput
           className="generation-verify-note"
           aria-label={t('canvas.generation.verifyNote')}
           placeholder={t('canvas.generation.verifyNotePlaceholder')}
           value={verification}
-          onChange={(event) => onVerificationChange(event.target.value)}
+          onChange={(event) => setVerification(event.target.value)}
         />
         <Button
           size="compact"
           disabled={!note}
           onClick={() => {
-            if (node.run?.requestId && note) {
-              void runtime.resolveFunctionRun(node.id, node.run.requestId, resolution, note)
+            if (note) {
+              void runtime.resolveFunctionRun(nodeId, requestId, resolution, note)
             }
           }}
         >

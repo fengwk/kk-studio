@@ -49,7 +49,6 @@ final class ControlProtocolFixtures {
     "upload-request.bin",
     "upload-ticket.bin",
     "upload-commit.bin",
-    "policy.bin",
     "update.bin",
     "update-result.bin",
     "ide-command.bin",

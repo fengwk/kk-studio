@@ -5,6 +5,9 @@ public enum TransportErrorKind {
   /** 底层网络连接中断或 I/O 读写失败。 */
   IO,
 
+  /** 系统代理与目标必须直连的出站策略冲突，请求尚未发送。 */
+  OUTBOUND_PROXY_CONFLICT,
+
   /** 总模型调用时长或无活动闲置（idle）超时。 */
   TIMEOUT,
 

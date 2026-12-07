@@ -26,6 +26,10 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
+import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
+import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
+import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.sql.Timestamp;
@@ -208,14 +212,17 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(status().isNotFound());
   }
 
-  /** Ensure both owner and shared-space views apply the same heartbeat and lease freshness rules. */
+  /**
+   * Ensure both owner and shared-space views apply the same heartbeat and lease freshness rules.
+   */
   @Test
   void environmentSummaryAndSharedSpaceUseTheSameFreshnessProjection() throws Exception {
     String aliceSpace = createSpace(alice, "Environment status space");
     UUID readyEnvironment = environment(aliceId, "fresh-env");
     UUID expiredEnvironment = environment(aliceId, "expired-env");
     Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-    Duration heartbeatTimeout = Duration.ofMillis(settings.get().environment().heartbeatTimeoutMillis());
+    Duration heartbeatTimeout =
+        Duration.ofMillis(settings.get().environment().heartbeatTimeoutMillis());
     Instant freshHeartbeat = now.minusSeconds(1);
     Instant validLease = now.plus(heartbeatTimeout).plusSeconds(30);
     Instant expiredHeartbeat = now.minus(heartbeatTimeout).minusSeconds(30);
@@ -226,7 +233,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
             write(
                 put(BASE + "/" + aliceSpace + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
         .andExpect(status().isOk());
-    mvc.perform(write(put(BASE + "/" + aliceSpace + "/environments/" + readyEnvironment), alice, ""))
+    mvc.perform(
+            write(put(BASE + "/" + aliceSpace + "/environments/" + readyEnvironment), alice, ""))
         .andExpect(status().isOk());
 
     JsonNode owned =
@@ -248,7 +256,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         ownedReady.get("statusExpiresAt").asLong());
     assertEquals("OFFLINE", ownedExpired.get("status").asText());
     assertFalse(ownedExpired.get("ready").asBoolean());
-    assertTrue(ownedExpired.get("statusExpiresAt").isNull());
+    assertFalse(ownedExpired.hasNonNull("statusExpiresAt"));
     assertSameStatus(environmentById(owned, readyEnvironment), ownedReady);
     assertSameStatus(environmentById(owned, expiredEnvironment), ownedExpired);
 
@@ -456,18 +464,31 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   private void environmentConnection(UUID environmentId, Instant lastSeenAt, Instant leaseUntil) {
+    String metadata =
+        new DaemonReadyMetadataCodec()
+            .encode(
+                new DaemonReadyMetadata(
+                    "2.0.0",
+                    new DaemonHostInfo(
+                        DaemonOperatingSystem.LINUX,
+                        "UTC",
+                        "tester",
+                        "/home/tester",
+                        "/tmp",
+                        "amd64")));
     jdbc.update(
         """
         insert into environment_connection (
             environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
             daemon_public_key, status, ready_metadata, last_seen_at, lease_until
-        ) values (?, ?, ?, ?, ?, decode(repeat('00', 32), 'hex'), 'READY', '{}'::jsonb, ?, ?)
+        ) values (?, ?, ?, ?, ?, decode(repeat('00', 32), 'hex'), 'READY', ?::jsonb, ?, ?)
         """,
         environmentId,
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
+        metadata,
         Timestamp.from(lastSeenAt),
         Timestamp.from(leaseUntil));
   }

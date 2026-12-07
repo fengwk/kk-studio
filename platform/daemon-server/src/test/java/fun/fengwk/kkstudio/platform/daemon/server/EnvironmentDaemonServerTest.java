@@ -1068,7 +1068,7 @@ class EnvironmentDaemonServerTest {
 
     fixture.settings.set(
         new EnvironmentServerSettings(
-            Duration.ofSeconds(15), 16L * 1024 * 1024, ImageInputTier.P720, 259200L, 1800L));
+            Duration.ofSeconds(15), 16L * 1024 * 1024, ImageInputTier.P720));
     EnvironmentCapabilityExecutionHandle secondHandle =
         fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_TWO), new RecordingListener());
     assertEquals(Duration.ofSeconds(15), secondHandle.terminalDeliveryGrace());
@@ -2041,37 +2041,6 @@ class EnvironmentDaemonServerTest {
     assertEquals(MessageType.ERROR, channel.lastEnvelope().getMessageType());
   }
 
-  /** 测试意图：临时资源策略在心跳上推送，未变化时不产生冗余帧。 */
-  @Test
-  void heartbeatPushesUpdatedTemporaryResourcePolicyToReadyConnection() {
-    Fixture fixture = new Fixture();
-    FakeControlChannel channel = fixture.connectReady("channel-policy-hot");
-    assertEquals(List.of(MessageType.SETTINGS), channel.messageTypes(), "建连只通告一次策略");
-
-    // 设置未变：心跳不得产生策略帧。
-    fixture.receive(channel, heartbeatEnvelope());
-    assertEquals(0, channel.countOf(MessageType.TEMPORARY_RESOURCE_POLICY));
-
-    // 设置热更后，下一次心跳把当前策略推送给已 READY 连接。
-    fixture.updateSettings(1L, 2L);
-    fixture.receive(channel, heartbeatEnvelope());
-
-    assertEquals(1, channel.countOf(MessageType.TEMPORARY_RESOURCE_POLICY));
-    Envelope policy =
-        channel.envelopes().stream()
-            .filter(envelope -> envelope.getMessageType() == MessageType.TEMPORARY_RESOURCE_POLICY)
-            .reduce((first, second) -> second)
-            .orElseThrow();
-    assertEquals(ENVIRONMENT_ID.value().toString(), policy.getEnvironmentId());
-    assertEquals(1L, policy.getTemporaryResourcePolicy().getTemporaryResourceTtlSeconds());
-    assertEquals(
-        2L, policy.getTemporaryResourcePolicy().getTemporaryResourceCleanupIntervalSeconds());
-
-    // 已送达的策略不再重复推送。
-    fixture.receive(channel, heartbeatEnvelope());
-    assertEquals(1, channel.countOf(MessageType.TEMPORARY_RESOURCE_POLICY));
-  }
-
   /** 覆盖初始下发、通知对账与同版本去重：SETTINGS 之后发送完整 ENVIRONMENT_CONFIG，版本推进才重发。 */
   @Test
   void environmentConfigFollowsInitialAndNotifications() {
@@ -2812,22 +2781,6 @@ class EnvironmentDaemonServerTest {
     assertThrows(NullPointerException.class, () -> fixture.server.open(admitted, null, null));
   }
 
-  /** 测试意图：在线 Daemon 在系统设置更新后收到新的 SETTINGS。 */
-  @Test
-  void systemSettingsChangeResendsSettingsToConnectedDaemon() {
-    Fixture fixture = new Fixture();
-    FakeControlChannel channel = fixture.connectReady("channel-live-settings");
-    fixture.updateSettings(300L, 30L);
-
-    fixture.server.resyncSettings();
-
-    assertEquals(2L, channel.countOf(MessageType.SETTINGS));
-    assertEquals(
-        300L,
-        channel.lastEnvelope().getSettings().getResourceBudgets().getTemporaryResourceTtlSeconds());
-    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
-  }
-
   /** 测试意图：会话设置每次判定现读，心跳超时变更立即生效。 */
   @Test
   void settingsAreReadOnEveryDecision() {
@@ -3148,48 +3101,29 @@ class EnvironmentDaemonServerTest {
     assertFalse(fixture.server.isReady(ENVIRONMENT_ID));
   }
 
-  /** 测试意图：会话设置对象拒绝非正的心跳超时、资源上限与临时资源策略，避免装配期静默使用无效边界。 */
+  /** 测试意图：会话设置对象拒绝无效的心跳超时、资源上限和图片档位。 */
   @Test
   void settingsRejectNonPositiveBounds() {
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            new EnvironmentServerSettings(
-                Duration.ZERO, 1024L, ImageInputTier.P720, 259200L, 1800L));
+        () -> new EnvironmentServerSettings(Duration.ZERO, 1024L, ImageInputTier.P720));
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            new EnvironmentServerSettings(
-                Duration.ofSeconds(1), 0L, ImageInputTier.P720, 259200L, 1800L));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new EnvironmentServerSettings(
-                Duration.ofSeconds(1), 1024L, ImageInputTier.P720, 0L, 1800L));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new EnvironmentServerSettings(
-                Duration.ofSeconds(1), 1024L, ImageInputTier.P720, 259200L, 0L));
+        () -> new EnvironmentServerSettings(Duration.ofSeconds(1), 0L, ImageInputTier.P720));
     assertThrows(
         NullPointerException.class,
-        () -> new EnvironmentServerSettings(null, 1024L, ImageInputTier.P720, 259200L, 1800L));
+        () -> new EnvironmentServerSettings(null, 1024L, ImageInputTier.P720));
     assertThrows(
         NullPointerException.class,
-        () -> new EnvironmentServerSettings(Duration.ofSeconds(1), 1024L, null, 259200L, 1800L));
+        () -> new EnvironmentServerSettings(Duration.ofSeconds(1), 1024L, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new EnvironmentServerSettings(
-                Duration.ofSeconds(1),
-                1024L,
-                ImageInputTier.IMAGE_INPUT_TIER_UNSPECIFIED,
-                259200L,
-                1800L));
+                Duration.ofSeconds(1), 1024L, ImageInputTier.IMAGE_INPUT_TIER_UNSPECIFIED));
     assertEquals(
         Duration.ofSeconds(1),
-        new EnvironmentServerSettings(
-                Duration.ofSeconds(1), 1024L, ImageInputTier.P720, 259200L, 1800L)
+        new EnvironmentServerSettings(Duration.ofSeconds(1), 1024L, ImageInputTier.P720)
             .heartbeatTimeout());
   }
 
@@ -4078,7 +4012,7 @@ class EnvironmentDaemonServerTest {
 
     fixture.settings.set(
         new EnvironmentServerSettings(
-            Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.ORIGINAL, 259200L, 1800L));
+            Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.ORIGINAL));
     fixture.server.invoke(ENVIRONMENT_ID, fsGrepRequest(CALL_TWO), new RecordingListener());
 
     assertEquals(2, channel.countOf(MessageType.INVOKE));
@@ -4092,7 +4026,7 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel channel = fixture.connectReady("channel-frozen-image-tier");
     fixture.settings.set(
         new EnvironmentServerSettings(
-            Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.ORIGINAL, 259200L, 1800L));
+            Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.ORIGINAL));
     EnvironmentCapabilityExecutionRequest request =
         new EnvironmentCapabilityExecutionRequest(
             EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_GREP),

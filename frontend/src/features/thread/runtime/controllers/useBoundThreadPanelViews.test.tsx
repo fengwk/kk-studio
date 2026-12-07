@@ -2,19 +2,12 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import {
-  useBoundThreadPanelLabels,
-  useBoundThreadPanelViews,
-} from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
+import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import type { BoundThreadPanelController } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
 import { harnessService } from '@/shared/api/harness-service'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
-import type {
-  EnvironmentDTO,
-  HarnessModelRequestDebugDTO,
-} from '@/shared/api/generated/contracts'
-import { testDaemonConfig } from '@/test-support/environment-test-fixtures'
+import type { HarnessModelRequestDebugDTO } from '@/shared/api/generated/contracts'
 
 vi.mock('@/shared/api/harness-service', () => ({
   harnessService: { getModelRequestDebug: vi.fn(), previewHistoricalRequest: vi.fn() },
@@ -129,56 +122,6 @@ it('renders on-demand preview, inspector and history actions and clears history 
   fireEvent.click(screen.getByRole('button', { name: '关闭 Debug' }))
   fireEvent.click(screen.getByRole('button', { name: '测试 Debug 命令' }))
   expect(screen.queryByTestId('preview-request-body')).toBeNull()
-})
-
-const READY_ENVIRONMENT: EnvironmentDTO = {
-  id: '8d347585-fd47-46da-9e0b-66d61e0ff21b',
-  name: 'dev-box',
-  daemonConfig: testDaemonConfig(),
-  status: 'READY',
-  statusExpiresAt: null,
-  ready: true,
-  lastSeenAt: 1789776000000,
-  capabilities: [],
-  userName: 'dev-user',
-  homeDirectory: '/home/dev',
-  version: '1',
-  createdAt: 1789776000000,
-  updatedAt: 1789776000000,
-}
-
-describe('useBoundThreadPanelLabels', () => {
-  /**
-   * 测试意图：bound footer 只投影已生效 snapshot 的 environmentName；
-   * 已知名称解析为环境的 UUID/READY，未知名称保留原名并标记 unavailable，null 才表示 none。
-   */
-  it('resolves the active branch environment name without losing unknown identities', () => {
-    const { result, rerender } = renderHook(
-      ({ environmentName }: { environmentName: string | null }) =>
-        useBoundThreadPanelLabels([READY_ENVIRONMENT], {
-          runtimeLabels: { environmentName, contextWindow: 128_000 },
-          branchUsage: null,
-        }),
-      { initialProps: { environmentName: 'dev-box' as string | null } },
-    )
-
-    expect(result.current.environment).toEqual({
-      environmentId: READY_ENVIRONMENT.id,
-      environmentName: 'dev-box',
-    })
-    expect(result.current.environmentReady).toBe(true)
-
-    rerender({ environmentName: 'deleted-box' })
-    expect(result.current.environment).toEqual({
-      environmentId: 'deleted-box',
-      environmentName: 'deleted-box',
-    })
-    expect(result.current.environmentReady).toBe(false)
-
-    rerender({ environmentName: null })
-    expect(result.current.environment).toBeNull()
-    expect(result.current.environmentReady).toBeUndefined()
-  })
 })
 
 /** 换 Thread 时清掉 Debug 视图状态，同一 Thread 重渲染则保留。 */

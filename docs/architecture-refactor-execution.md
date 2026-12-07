@@ -39,7 +39,7 @@
 | C0 | G0 | code-server 独立仓；修复首次配置快照测试的观察对象，保留原有时序与工作区内容断言。验证受管多视图、分支构建与候选归档；暂不发 tag | Linux 两架构原 5 个快照用例全过、无跳过；五平台分支 CI、source metadata、实际运行包内 Node。开发 Node 可先做 A1，不能代替包验收 |
 | A1 | G0 | OAR 固定版本、许可证与 Node 依赖；共用 `LocalRuntimeHost` 探针，五条线分别核 claude、codex、opencode v2、pi、antigravity（可执行名 `agy`） | 每个 runtime 有真实 cwd、版本、一次输入、流/终态、Stop、`kk-cli` 和恢复证据；逐项记录 nativeAgent、PATH、提问、压缩、steer、Pi 扩展与不支持项；回合一进程、旧句柄不复活，宿主换代不盲目重发 |
 | B1 | G0 | 一位协议负责人给同一 profile/独立向量；Java、Go、浏览器 TS 各自实现，第四条线做跨端/嵌套中转和实际 code-server HTTP/WS 适配探针 | IK 后 REGISTER 才登记路由；一次性票据/旧代次拒绝；16 KiB DATA、协商更小上限、半关闭、控制开销、连接总预算、慢端中转、Range/206、WS 升级失败。锁定实测内存/并发/控制延迟预算；不自制密码原语 |
-| D1 | G0 | 空 PostgreSQL 17 目标 DDL、正负约束/锁图探针；按[48 张目标表](architecture-refactor.md#93-关键约束)逐项记录归属与删除策略，推导可执行接口 | 空库 Flyway+seed 成功；同 owner FK、ModelGroup variant、合法借用、错配拒绝、排序、并发撤权/Stop/定时、有引用资源不能删。G1 后才将候选替换为唯一生产 V1 |
+| D1 | G0 | 空 PostgreSQL 17 目标 DDL、正负约束/锁图探针；按[目标表](architecture-refactor.md#93-关键约束)逐项记录归属与删除策略，推导可执行接口 | 空库 Flyway+seed 成功；同 owner FK、ModelGroup variant、合法借用、错配拒绝、排序、并发撤权/Stop/定时、有引用资源不能删。G1 后才将候选替换为唯一生产 V1 |
 | W1 | G0 | Work、`NotificationBus`、LISTEN 重连、路由租约；Harness/Canvas/Schedule 分发端口和独立测试 | 事务回滚不发；按类型仅唤醒对应调度器，重连唤醒所有装配者；旧 owner 不能结算新 claim。队列只有 `work` 写 |
 | S1 | G0 | Storage 授权、安全去重、Session/Canvas 持有、归档与清理；现有入口先修后用，独立于 Temp 开发 | A-05：互不授权的两个用户无法通过全局去重取得他人引用，真实提交相同字节仍物理去重；grant/retain/release 均有事务测试。2a 硬门槛 |
 | L1 | G0 | 隔离 LAN 浏览器能力探针。NAS 上仅临时非特权容器、目标私网端口、受限内存/tmpfs、无宿主目录或 Docker socket 挂载；客户端用非 loopback HTTP 原点 | 分开记录 WS、双 tab、Web Crypto/Web Locks/SW、真实 RTC candidate pair 或明确不支持；合成原件到 Temp、读时缩图及摘要。端口/容器撤除并复核。探针不是生产 IDE/Mux 验收 |

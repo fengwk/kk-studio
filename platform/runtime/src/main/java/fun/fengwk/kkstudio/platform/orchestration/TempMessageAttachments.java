@@ -20,7 +20,10 @@ final class TempMessageAttachments {
   private TempMessageAttachments() {}
 
   static List<NewThreadCommand> consume(
-      TempUploadReceiptService store, List<NewThreadCommand> commands, Supplier<Binding> target) {
+      TempUploadReceiptService store,
+      List<NewThreadCommand> commands,
+      UUID sessionId,
+      Supplier<Binding> target) {
     var resolved = new TreeMap<UUID, TempFileMessageContent>();
     for (var command : commands) {
       if (command.payload() instanceof UserMessageCommandPayload user) {
@@ -44,7 +47,7 @@ final class TempMessageAttachments {
     }
     resolved.replaceAll(
         (id, unused) -> {
-          var ref = store.consume(id, binding);
+          var ref = store.consume(id, binding, sessionId);
           return new TempFileMessageContent(id, ref.filename(), ref.relativePath());
         });
     return commands.stream()

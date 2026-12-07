@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
@@ -728,6 +729,29 @@ class EnvironmentServiceTest {
             service.updateImportedEnvironment(
                 EnvironmentId.of(ENV_ID), null, h("new-token"), daemonConfig(), 0L));
     verify(repo, never()).updateById(any(), anyLong());
+  }
+
+  /** 意图：保存阶段拒绝协议不可下发的并发上限，且不持久化无效配置。 */
+  @Test
+  void createRejectsLocalAgentConcurrencyAboveProtocolLimitBeforePersistence() {
+    EnvironmentRepository repository = mock(EnvironmentRepository.class);
+    EnvironmentService service =
+        new EnvironmentService(
+            repository,
+            mock(EnvironmentRegistry.class),
+            mock(SystemSettingsSnapshot.class),
+            CLOCK,
+            mock(StudioNoiseKeys.class));
+    DaemonConfigDTO config = daemonConfig();
+    DaemonLocalAgentConfiguration localAgent = new DaemonLocalAgentConfiguration();
+    localAgent.setMaxConcurrentSessions(129);
+    config.setLocalAgent(localAgent);
+    EnvironmentCreateDTO request = new EnvironmentCreateDTO();
+    request.setName("new-environment");
+    request.setDaemonConfig(config);
+
+    assertThrows(DomainException.class, () -> service.create(OWNER_ID, request));
+    verify(repository, never()).create(any());
   }
 
   /** 意图：CRUD 与配置同步共用的静态校验覆盖全部拒绝分支。 */
