@@ -12,6 +12,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -57,6 +58,10 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private SystemSettingsSnapshot settings;
   @MockitoSpyBean private EnvironmentDaemonServer daemon;
 
+  @Autowired
+  @Qualifier("nodeInstanceId")
+  private UUID nodeInstanceId;
+
   @Test
   void exposesProxyConflictInFailedTurnHistoryAndModelDiscovery() throws Exception {
     UUID actor = WebAccountTestFixture.adminUserId(jdbc);
@@ -71,7 +76,22 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
             "select id from agent where owner_user_id = ? and name = 'default-assistant'",
             UUID.class,
             actor);
-    respondToHostPreparation(environment);
+    UUID daemonInstance = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into environment_connection(environment_id,owner_node_id,lease_token,
+          daemon_instance_id,route_generation,daemon_public_key,status,ready_metadata,last_seen_at,
+          lease_until)
+        values (?, ?, gen_random_uuid(), ?, gen_random_uuid(), decode(repeat('01',32),'hex'),
+          'READY', '{"daemonVersion":"fixture-daemon","hostInfo":{"operatingSystem":"linux",
+          "timeZone":"UTC","userName":"fixture","homeDirectory":"/srv/fixture-home",
+          "tempDirectory":"/tmp","architecture":"amd64"}}'::jsonb, statement_timestamp(),
+          statement_timestamp() + interval '1 hour')
+        """,
+        environment,
+        nodeInstanceId,
+        daemonInstance);
+    respondToHostPreparation(environment, daemonInstance);
 
     var requests = new AtomicInteger();
     var upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -144,12 +164,15 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
     }
   }
 
-  /** Stub only the remote filesystem; Studio still validates the cwd and freezes the real turn. */
-  private void respondToHostPreparation(UUID environment) {
+  /**
+   * Stub only the READY Daemon's filesystem answers; Studio still routes host preparation to this
+   * owner, validates the cwd and freezes the real turn.
+   */
+  private void respondToHostPreparation(UUID environment, UUID daemonInstance) {
     doAnswer(
             invocation -> {
-              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(1);
-              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(2);
+              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
+              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(3);
               String details;
               if (request.descriptor().id().equals(EnvironmentCapabilityIds.FS_READ)) {
                 details = "{\"kind\":\"directory\"}";
@@ -163,7 +186,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
               return mock(EnvironmentCapabilityExecutionHandle.class);
             })
         .when(daemon)
-        .invoke(eq(EnvironmentId.of(environment)), any(), any());
+        .invokeOnReadyInstance(eq(EnvironmentId.of(environment)), eq(daemonInstance), any(), any());
   }
 
   private JsonNode awaitTerminalHistory(HttpClient client, UUID session) throws Exception {
