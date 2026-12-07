@@ -130,8 +130,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * 真实隔离 PostgreSQL 与真实 HTTP 上 OpenCLI 插件的凭据与生命周期集成测试。
  *
- * <p>验证：启动只写入默认配置；保存的密钥以 Bearer 出网；轮换密钥后已租用的旧实例也立即使用新密钥（凭据每次调用现读）；目标地址变化而未重新录入密钥、或 撤销密钥后，新旧实例都在出网前
- * fail closed；连接检查只对本节点已应用的修订执行；真实管理服务到 HTTP 的响应体与共用 golden 一致；私有身份是受保护秘密，单独存在时不显示 CONNECTED。
+ * <p>凭据解析只允许租约绑定的当前配置修订与凭据代次；轮换、撤销或保存配置后，旧租约在出网前拒绝后续请求。连接检查与提交均使用同一凭据边界。
  */
 class OpenCliPluginPostgresIntegrationTest {
 
@@ -252,9 +251,9 @@ class OpenCliPluginPostgresIntegrationTest {
             });
   }
 
-  /** 轮换密钥后，旧租约继续使用旧密钥，新租约使用新密钥。 */
+  /** 轮换密钥或原样保存配置都会使旧租约失效；只有当前租约可发送当前密钥。 */
   @Test
-  void rotatedKeyRemainsScopedToItsLeaseGeneration() throws IOException {
+  void rotationAndPlainConfigurationSaveInvalidateOlderLeases() throws IOException {
     List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
     String values = enabledValues(createControlledServer(requests));
 
@@ -281,20 +280,36 @@ class OpenCliPluginPostgresIntegrationTest {
                     Map.of("apiKey", SecretUpdate.set("key-2")),
                     false);
 
-                submit(oldAdapter, "leased instance");
-                try (PluginCatalogRuntime.Lease newLease = runtime.acquire(OWNER_USER_ID)) {
-                  submit(adapter(newLease), "fresh instance");
-                }
+                assertThrows(
+                    CanvasFunctionUnknownException.class,
+                    () -> submit(oldAdapter, "after rotation"));
+                assertTrue(requests.isEmpty(), "the rotated scope must not reach the Hub");
               }
-              assertEquals(
-                  List.of("Bearer key-1", "Bearer key-2"),
-                  requests.stream().map(RecordedRequest::authorization).toList());
+
+              try (var rotatedLease = runtime.acquire(OWNER_USER_ID)) {
+                var rotatedAdapter = adapter(rotatedLease);
+                submit(rotatedAdapter, "current revision after rotation");
+                assertSingleSubmission(requests, "key-2");
+                requests.clear();
+
+                // 原样保存配置，无密钥更新；保留密钥不等于保留旧租约的权限。
+                configuration.configure(OWNER_USER_ID, PLUGIN_ID, 3L, values, Map.of(), false);
+                assertThrows(
+                    CanvasFunctionUnknownException.class,
+                    () -> submit(rotatedAdapter, "after plain configuration save"));
+                assertTrue(requests.isEmpty(), "the superseded revision must not reach the Hub");
+
+                try (var currentLease = runtime.acquire(OWNER_USER_ID)) {
+                  submit(adapter(currentLease), "current revision after plain configuration save");
+                }
+                assertSingleSubmission(requests, "key-2");
+              }
             });
   }
 
-  /** 目标变化且未重新录入密钥时，旧租约可用原目标和密钥；新租约在出网前 fail closed。 */
+  /** 更换目标但未录入新密钥时，旧租约失效，新租约没有凭据，两个目标都不会收到请求。 */
   @Test
-  void endpointChangeWithoutNewKeyKeepsTheOldLeaseAndFencesTheNewOne() throws IOException {
+  void endpointChangeWithoutReplacementKeyBlocksBothLeasesBeforeHttp() throws IOException {
     List<RecordedRequest> oldRequests = new CopyOnWriteArrayList<>();
     List<RecordedRequest> newRequests = new CopyOnWriteArrayList<>();
     HttpServer oldServer = createControlledServer(oldRequests);
@@ -320,10 +335,13 @@ class OpenCliPluginPostgresIntegrationTest {
                 configuration.configure(OWNER_USER_ID, PLUGIN_ID, 2L, moved, Map.of(), true);
 
                 assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
-                submit(oldAdapter, "old target after configuration change");
-                assertEquals(1, oldRequests.size());
-                assertEquals("Bearer key-1", oldRequests.getFirst().authorization());
-                assertEquals("/api/opencli/execute", oldRequests.getFirst().path());
+                assertThrows(
+                    CanvasFunctionUnknownException.class,
+                    () -> submit(oldAdapter, "old target after configuration change"));
+                assertTrue(
+                    oldRequests.isEmpty(), "the stale lease must not reach the old endpoint");
+                assertTrue(
+                    newRequests.isEmpty(), "the stale lease must not reach the new endpoint");
                 try (PluginCatalogRuntime.Lease newLease = runtime.acquire(OWNER_USER_ID)) {
                   CanvasFunctionAdapter newAdapter = adapter(newLease);
                   assertThrows(
@@ -331,13 +349,15 @@ class OpenCliPluginPostgresIntegrationTest {
                       () -> submit(newAdapter, "new target without key"));
                 }
               }
-              assertTrue(newRequests.isEmpty(), "the moved target must receive no request");
+              assertTrue(
+                  oldRequests.isEmpty(), "the new lease must not fall back to the old endpoint");
+              assertTrue(newRequests.isEmpty(), "the new endpoint has no replacement key");
             });
   }
 
-  /** 旧租约保持旧目标与旧密钥；新租约只处理新工作，不接管旧 checkpoint。 */
+  /** 更换目标与密钥后，旧租约不能提交或检查连接；新租约只在新目标提交，不接管旧 checkpoint。 */
   @Test
-  void endpointChangeWithReplacementKeyFencesOldLeaseAndConnectionCheck() throws IOException {
+  void endpointChangeWithReplacementKeyRevokesOldLeaseAndRejectsOldCheckpoint() throws IOException {
     List<RecordedRequest> oldRequests = new CopyOnWriteArrayList<>();
     List<RecordedRequest> newRequests = new CopyOnWriteArrayList<>();
     String before = enabledValues(createControlledServer(oldRequests));
@@ -360,8 +380,9 @@ class OpenCliPluginPostgresIntegrationTest {
                 oldAdapter.submit(execContext, initial);
                 ArgumentCaptor<Map<String, Object>> checkpoint = ArgumentCaptor.captor();
                 verify(execContext).checkpoint(eq("GPT_IMAGE_POLLING"), checkpoint.capture());
-                assertEquals(1, oldRequests.size());
-                assertEquals("Bearer key-1", oldRequests.getFirst().authorization());
+                assertSingleSubmission(oldRequests, "key-1");
+                assertTrue(newRequests.isEmpty());
+                oldRequests.clear();
                 var submitted =
                     new CanvasFunctionFrozenRun(
                         initial.canvasId(),
@@ -392,12 +413,16 @@ class OpenCliPluginPostgresIntegrationTest {
                     Map.of("apiKey", SecretUpdate.set("key-2")),
                     true);
 
+                assertThrows(
+                    CanvasFunctionUnknownException.class,
+                    () -> submit(oldAdapter, "stale lease after endpoint change"));
                 var oldCheckResult = oldCheck.check();
-                assertEquals(Reachability.REACHABLE, oldCheckResult.reachability());
-                assertEquals(Authentication.ACCEPTED, oldCheckResult.authentication());
-                assertEquals("GET", oldRequests.get(1).method());
-                assertEquals("/api/resources/dates", oldRequests.get(1).path());
-                assertEquals("Bearer key-1", oldRequests.get(1).authorization());
+                assertEquals(Reachability.NOT_CHECKED, oldCheckResult.reachability());
+                assertEquals(Authentication.UNAVAILABLE, oldCheckResult.authentication());
+                assertTrue(
+                    oldRequests.isEmpty(), "the stale lease must not reach the old endpoint");
+                assertTrue(
+                    newRequests.isEmpty(), "the stale lease must not reach the new endpoint");
 
                 try (var newLease = runtime.acquire(OWNER_USER_ID)) {
                   var currentAdapter = adapter(newLease);
@@ -410,19 +435,15 @@ class OpenCliPluginPostgresIntegrationTest {
                       "the new endpoint must not receive the old checkpoint");
                   submit(currentAdapter, "current instance");
                 }
-                assertEquals(
-                    List.of("Bearer key-1", "Bearer key-1"),
-                    oldRequests.stream().map(RecordedRequest::authorization).toList());
-                assertEquals(
-                    List.of("Bearer key-2"),
-                    newRequests.stream().map(RecordedRequest::authorization).toList());
+                assertTrue(oldRequests.isEmpty(), "the new lease must not reach the old endpoint");
+                assertSingleSubmission(newRequests, "key-2");
               }
             });
   }
 
-  /** 清除密钥后旧租约保留旧凭据，新租约在出网前 fail closed。 */
+  /** 清除密钥后，已成功提交过的旧租约与新租约都不能再发请求。 */
   @Test
-  void clearedKeyRemainsAvailableOnlyToTheOldLease() throws IOException {
+  void clearingKeyBlocksBothLeasesBeforeHttp() throws IOException {
     List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
     String values = enabledValues(createControlledServer(requests));
 
@@ -442,6 +463,8 @@ class OpenCliPluginPostgresIntegrationTest {
               try (PluginCatalogRuntime.Lease oldLease = runtime.acquire(OWNER_USER_ID)) {
                 CanvasFunctionAdapter oldAdapter = adapter(oldLease);
                 submit(oldAdapter, "before clear");
+                assertSingleSubmission(requests, "key-1");
+                requests.clear();
                 configuration.configure(
                     OWNER_USER_ID,
                     PLUGIN_ID,
@@ -451,17 +474,16 @@ class OpenCliPluginPostgresIntegrationTest {
                     false);
 
                 assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
-                submit(oldAdapter, "after clear in old lease");
+                assertThrows(
+                    CanvasFunctionUnknownException.class,
+                    () -> submit(oldAdapter, "after clear in old lease"));
                 try (PluginCatalogRuntime.Lease newLease = runtime.acquire(OWNER_USER_ID)) {
                   CanvasFunctionAdapter newAdapter = adapter(newLease);
                   assertThrows(
                       CanvasFunctionUnknownException.class, () -> submit(newAdapter, "fresh"));
                 }
               }
-              assertEquals(2, requests.size(), "only old-lease requests reach the Hub");
-              assertEquals(
-                  List.of("Bearer key-1", "Bearer key-1"),
-                  requests.stream().map(RecordedRequest::authorization).toList());
+              assertTrue(requests.isEmpty(), "neither lease may reach the Hub after clearing");
             });
   }
 
@@ -853,6 +875,14 @@ class OpenCliPluginPostgresIntegrationTest {
     adapter.submit(execContext, createTestRun(adapter.functions().get(0), prompt));
   }
 
+  private static void assertSingleSubmission(List<RecordedRequest> requests, String key) {
+    assertEquals(1, requests.size());
+    RecordedRequest request = requests.getFirst();
+    assertEquals("POST", request.method());
+    assertEquals("/api/opencli/execute", request.path());
+    assertEquals("Bearer " + key, request.authorization());
+  }
+
   /** {@code valuesJson} 是原文，但缺省值补齐后的键序不属于契约；比较其 JSON 值，其余字段仍逐值比对。 */
   private static JsonNode withParsedValuesJson(JsonNode plugin) {
     ObjectNode copy = (ObjectNode) plugin.deepCopy();
@@ -921,8 +951,9 @@ class OpenCliPluginPostgresIntegrationTest {
             os.write(response);
           }
         });
+    // 未处理的路径也必须记录，避免错误路由绕过无请求断言。
     server.createContext(
-        "/api/executions/",
+        "/",
         exchange -> {
           targetList.add(
               new RecordedRequest(
