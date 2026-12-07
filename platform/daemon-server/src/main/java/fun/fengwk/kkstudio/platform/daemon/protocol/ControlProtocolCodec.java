@@ -16,7 +16,7 @@ import java.io.InputStream;
 public final class ControlProtocolCodec {
 
   /** Control protocol version checked in protected REGISTER. */
-  public static final int PROTOCOL_VERSION = 5;
+  public static final int PROTOCOL_VERSION = 6;
 
   private ControlProtocolCodec() {}
 

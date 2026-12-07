@@ -31,8 +31,8 @@ record = length(u16, 大端) | body(length 字节)，1 ≤ length ≤ 65535
 
 1. 第一条记录是发起方的握手消息 `e, es, s, ss`（96 字节），第二条是响应方的 `e, ee, se`（48 字节）。握手消息本身不改变任何业务状态，包括在线路由、公钥登记和一次性票据。
 2. 握手完成后，每条记录体是一个帧经 ChaChaPoly 加密后的密文，长度为帧长加 16 字节认证标签，不超过 65535 字节。nonce 按 Noise 规范逐条递增；不支持 rekey，nonce 用尽前关闭连接。解密失败即关闭连接。
-3. 发起方的第一个帧必须是 `AUTH`。响应方验证载荷后回 `AUTH_ACK`，否则发送 `GOAWAY(UNAUTHORIZED)` 并关闭。`AUTH_ACK` 之前双方只能发送 `AUTH`、`AUTH_ACK` 与 `GOAWAY`；认证在 10 秒内未完成即关闭。
-4. 连接结束时（正常关闭、错误或超时），各端清零自己持有的握手私钥、DH 输出、链密钥与传输密钥副本。Go 端使用的 `flynn/noise` 不提供清零接口，其内部对称状态只随对象回收释放。
+3. 发起方的第一个帧必须是 `AUTH`。响应方受理后回 `AUTH_ACK`；认证或协议版本拒绝时发送 `GOAWAY(UNAUTHORIZED)` 并关闭。仅 Daemon 注册准入暂缓时改发 `GOAWAY(UNAVAILABLE)`，Daemon 保留凭据并退避重连。`AUTH_ACK` 之前双方只能发送 `AUTH`、`AUTH_ACK` 与 `GOAWAY`；认证在 10 秒内未完成即关闭。
+4. 各端在握手材料和传输密钥不再使用时清零其可直接访问的副本。Go 使用的 `flynn/noise` 不提供内部对称状态的清零接口；运行时和密码库的其他内部副本不在此保证内。
 
 `AUTH` 与 `AUTH_ACK` 的载荷由连接所属模块定义：Daemon 连接携带 `REGISTER`，点对点连接携带 Studio 签发的单次票据。明文 profile 在 WebSocket 升级时已完成 Cookie 与同源认证，不使用 `AUTH`，升级成功即可开流。
 
@@ -85,6 +85,7 @@ version(u8) = 1 | type(u8) | flags(u8) | priority(u8) | streamId(u32) | length(u
 | 8 | `UNSUPPORTED_STREAM_TYPE` | 不支持该流类型 |
 | 9 | `TOO_MANY_STREAMS` | 超出并发流上限，未被处理 |
 | 10 | `TIMEOUT` | 握手、认证或保活超时 |
+| 11 | `UNAVAILABLE` | Daemon 注册暂缓；可退避后重连 |
 
 `GOAWAY` 的 `lastPeerStreamId` 是发送方已受理（已发出 `OPEN_ACK`）的对端最大流编号。接收方只接受为 0、或为本端已分配且不大于本端最近分配编号的截点；同一连接上后续 `GOAWAY` 的截点不得大于之前的截点。其他值是 `PROTOCOL_ERROR`。发送 `GOAWAY` 时尚未受理的对端流、以及之后到达的 `OPEN`，都以 `RST(REFUSED_STREAM)` 拒绝；收到 `GOAWAY` 的一方把自己打开、编号大于截点的流视为未处理。发送 `GOAWAY` 后，发送方等待已受理的流结束，最长 30 秒后关闭承载。握手失败、解密失败、握手或认证超时时直接关闭承载，不发送 `GOAWAY`。只有 `REFUSED_STREAM`、`TOO_MANY_STREAMS` 与超出 `lastPeerStreamId` 的流可以重新打开；其他中断由流类型的操作回执对账，不由 Mux 自动重试。
 

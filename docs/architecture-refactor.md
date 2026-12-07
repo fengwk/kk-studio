@@ -129,7 +129,7 @@ flowchart TD
 | [common](../common/pom.xml) | 领域错误、严格 JSON、URI、`ResourceRef`、`ResultContent`、`InputSchema`、`WorkState`；`NotificationBus` 接口 | 新增 `NotificationBus` 接口 |
 | mux/（新） | `MuxChannel`、`MuxStream`、`MuxTransport` 接口与帧编解码、流控、`NoiseTransport`、跨语言 golden 夹具 | 新增；Go 与 TypeScript 各有一份同协议实现 |
 | [work](../work/pom.xml) | 独占 `durable_work` 队列读写、租约和有界调度；claim 仅保留必需的只读环境路由关联 | 唤醒改为通过 `NotificationBus` 发布 |
-| [schema](../schema/pom.xml) | 唯一 V1 基线（设计目标 49 张表）、seed、契约探针 | 重写 |
+| [schema](../schema/pom.xml) | 唯一 V1 基线（设计目标 50 张表）、seed、契约探针 | 重写 |
 | [harness/environment](../harness/environment/pom.xml) | `EnvironmentId`、宿主能力目录、`EnvironmentCapabilityTransport` | 新增 `agent.context` 能力（§6.2） |
 | [harness/model](../harness/model/pom.xml) | 四种模型协议、SSE、用量与定价 | 不变 |
 | [harness/runtime](../harness/runtime/pom.xml) | 内核状态机、命令与查询、Driver 注册、Work 处理器 | 见 §6.1 |
@@ -445,7 +445,7 @@ ComfyUI H3 等插件通过 `PluginPromptTasks` 调用 Agent 改写提示词。�
 ### 7.3 执行句柄
 
 - Daemon 为每次执行签发 256 位随机执行句柄，通过环境变量 `KK_IPC_ADDR`（本机回环地址）与 `KK_EXECUTION_HANDLE` 注入子进程，并把 `kk-cli` 所在目录加到 `PATH` 最前。
-- 句柄不可变绑定 `executionId/turnId` 与允许的操作；Builtin `shell` 限一次 tool invocation，Local 限本回合受管进程；两者冻结同一组执行期操作（§7.4 全部子命令）。逻辑终态、撤权与放弃等待均使其失效，旧 bearer 不能延续为新执行身份，即使对应原生历史能恢复。
+- 句柄不可变绑定 `executionId/turnId`、冻结的会话 cwd 与允许的操作；Builtin `shell` 限一次 tool invocation，Local 限本回合受管进程；两者冻结同一组执行期操作（§7.4 全部子命令）。逻辑终态、撤权与放弃等待均使其失效，旧 bearer 不能延续为新执行身份，即使对应原生历史能恢复。
 - Daemon 仅在执行活跃且授权有效时接受本机调用；转发时附执行身份，不转发 bearer。Studio 由执行记录解析 Actor、空间、会话与 Environment，再按 §4.2 验具体操作。普通终端、IDE 终端等无有效句柄的调用被拒；不承诺隔离同 OS 账号下的恶意进程。
 - 运行时若通过 login shell 重排 `PATH`，按实测使用 PATH 或在 `<system-reminder>` 中给出绝对路径。
 
@@ -478,7 +478,7 @@ Plugin：插件以 `PluginTool`（名称、说明、输入 Schema、执行函数
 
 ### 7.6 Temp、正式附件与模型图片
 
-**默认用户附件。** 图片和其它文件均由浏览器经 `file` 通道将原字节传到所选 Environment 的 `<cwd>/.kk-studio/temp/...`，中转不改变目的地。Daemon 先写 `.part`，按实际字节校验大小、SHA-256 和适用的媒体限制后原子发布，返回可对账的上传回执。浏览器不可信：回执由受信宿主发布并登记授权，绑定上传者、目标空间/会话放置、Environment/cwd 和受管条目（新建会话时绑定创建摘要 SHA-256(Actor ‖ 空间 ‖ 创建请求 `Idempotency-Key`)，由 Studio 计算）；发送事务复核并消费该回执，不接收浏览器自报路径或 Blob ID 作为持有证明。相同发送重放只返回既有结果。消息默认只附受管路径/引用，不自动入 S3，也不因附图自动喂给模型。读取需要当前环境权限和有效条目；过期、被清理或宿主离线不保证历史下载。
+**默认用户附件。** 图片和其它文件均由浏览器经 `file` 通道将原字节传到所选 Environment 的 `<cwd>/.kk-studio/temp/...`，中转不改变目的地。Daemon 先写 `.part`，按实际字节校验大小、SHA-256 和适用的媒体限制后原子发布，返回可对账的上传回执。浏览器不可信：回执由受信宿主发布并登记授权，绑定上传者、目标空间/会话放置、Environment/cwd 和受管条目（新建会话时绑定创建摘要 SHA-256(Actor ‖ 空间 ‖ 创建请求 `Idempotency-Key`)，由 Studio 计算）；发送事务复核并消费该回执，同时绑定实际创建或使用的 Session，不接收浏览器自报路径或 Blob ID 作为持有证明。相同发送重放只返回既有结果。消息默认只附受管路径/引用，不自动入 S3，也不因附图自动喂给模型。读取需要当前环境权限和有效条目；过期、被清理或宿主离线不保证历史下载。
 
 **正式附件与实际持有。** 显式“保存到会话”或确有持有关系的产品正式附件才归档未缩放的原件（`blobs/<blobId>/original`）；可从仍有效且有权访问的 Temp 归档，不改变先传 Temp 的默认路径。正式会话附件用 `session_blob_ref` 持有，持有效会话授权可独立于 Daemon 在线状态下载。Canvas、Plugin 和模型实际需要持有的资源继续使用有明确持有关系的 Blob；只有最后一个持有释放后才异步清理。需要宿主使用正式资源时，按有效持有引用授权物化副本；不能以 Temp 引用去偷取对象存储中的同内容，也不因 Temp 丢失而自动重取过期文件。
 
@@ -565,7 +565,7 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 
 浏览器 → Studio 同源网关 `/ide/<environmentId>/<viewId>/...` → Daemon 所在节点 → `MuxStream(ide)` → Daemon → 本机 code-server。保留网关认证、bootstrap 票据与 Cookie；所有部署模式使用这一个 HTTP/WS 数据面。授权除视图外须实时验证环境使用资格（§4.2、§5.5）。
 
-持有环境路由的一端按用户＋view 原子裁决活动文档连接及 `binding epoch`；请求和在途流必须属于当前绑定，旧 epoch 不可接管。当前物理连接凭精确的旧 epoch 恢复自身窗口并生成新 epoch；其他连接在原授权有效期内收到 409 `VIEW_IN_USE`。刷新换连接只在旧绑定已权威释放或失效后重新绑定；复制、重叠刷新或恢复遇冲突时创建新视图身份或明确等待，不能凭旧标签沉默接管。Web Locks、BroadcastChannel 仅加速提示，不裁决互斥。前端权限复核期间只遮罩并禁止交互，不因切标签卸载 iframe；确定失权后卸载，保护流到期未获确认即停。受管视图租约到期回收后，未保存的草稿留在宿主，由宿主操作者用 `kk-cli ide-recovery export` 取回，不自动回放到新视图。
+持有环境路由的一端按用户＋view 原子裁决活动文档连接及 `binding epoch`；请求和在途流必须属于当前绑定，旧 epoch 不可接管。当前物理连接凭精确的旧 epoch 恢复自身窗口并生成新 epoch；其他连接在原授权有效期内收到 409 `VIEW_IN_USE`。刷新换连接只在旧绑定已权威释放或失效后重新绑定；复制、重叠刷新或恢复遇冲突时创建新视图身份或明确等待，不能凭旧标签沉默接管。BroadcastChannel 只在新文档启动时识别复制的标签页，不裁决互斥；不依赖 Web Locks。视图冻结打开时的 Chat Space 作用域，Studio 续期和撤权均按该作用域复核。前端权限复核期间只遮罩并禁止交互，不因切标签卸载 iframe；确定失权后卸载，保护流到期未获确认即停。受管视图租约到期回收后，未保存的草稿留在宿主，由宿主操作者用 `kk-cli ide-recovery export` 取回，不自动回放到新视图。
 
 ### 8.7 订阅
 
@@ -573,12 +573,12 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 
 ## 9. Schema
 
-### 9.1 目标表清单（49 张）
+### 9.1 目标表清单（50 张）
 
 | 区域 | 表 | 归属模块 |
 | --- | --- | --- |
 | 1 存储（4） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup` | platform/storage |
-| 2 平台内核（17） | `studio_user`、`login_session`、`environment`、`environment_connection`、`cluster_node`、`system_setting`、`harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`session_blob_ref`、`session_temp_archive` | platform（account、environment、cluster、settings、harness、storage） |
+| 2 平台内核（18） | `studio_user`、`login_session`、`environment`、`environment_connection`、`cluster_node`、`system_setting`、`harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`session_blob_ref`、`session_temp_archive` | platform（account、environment、cluster、settings、harness、storage） |
 | 调度（1） | `durable_work` | work |
 | 3 个人目录与插件（9） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | platform（catalog、pluginhost） |
 | 4 Driver 私有（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | platform/harness（builtin、local） |
@@ -590,10 +590,10 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 | --- | --- |
 | 删除（4） | 平台 Skill 及其 Git 来源、平台 MCP 服务及其工具表 |
 | 重写替换（6 → 6） | `workspace` → `chat_space`；`workspace_member` → `chat_space_member`；`workspace_folder` → `chat_space_group`；`workspace_resource` → `chat_space_item`；`workspace_schedule` → `chat_space_schedule`；`workspace_schedule_run` → `chat_space_schedule_run` |
-| 新增（7） | `chat_space_environment`、`chat_space_agent`、`model_group_member`、`agent_subagent`、`local_thread_binding`、`local_turn_execution`、`session_temp_archive` |
+| 新增（8） | `chat_space_environment`、`chat_space_agent`、`model_group_member`、`agent_subagent`、`local_thread_binding`、`local_turn_execution`、`session_temp_archive`、`harness_env_operation_exit` |
 | 沿用表名 | 其余表按 §9.3 与相应运行契约调整；`harness_entry` 使用新载荷编码 |
 
-`46 − 4 + 7 = 49` 是设计目标，六张替换不改变数量。以空 PostgreSQL 上的 DDL、seed 和约束探针为准，不以表数当作 V1 验收。
+`46 − 4 + 8 = 50` 是设计目标，六张替换不改变数量。以空 PostgreSQL 上的 DDL、seed 和约束探针为准，不以表数当作 V1 验收。
 
 ### 9.3 关键约束
 

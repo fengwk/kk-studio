@@ -132,7 +132,8 @@ class DaemonMuxSessionTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"version", "scope", "uuid", "protobuf", "admission", "retry"})
+  @ValueSource(
+      strings = {"version", "previous-version", "scope", "uuid", "protobuf", "admission", "retry"})
   void rejectsRegistrationWithoutOpeningAControlSession(String reason) throws Exception {
     // Malformed/mismatched registration must not reach admission; explicit denial also has no ACK.
     var sessions = new Sessions();
@@ -140,6 +141,8 @@ class DaemonMuxSessionTest {
     byte[] auth =
         switch (reason) {
           case "version" -> register.setProtocolVersion(0).build().toByteArray();
+            // A v2.0.0 Daemon must fail before acquiring a lease, not later at SETTINGS.
+          case "previous-version" -> register.setProtocolVersion(5).build().toByteArray();
           case "scope" -> register
               .setEnvironmentId(UUID.randomUUID().toString())
               .build()

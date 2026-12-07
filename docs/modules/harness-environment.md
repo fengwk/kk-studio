@@ -256,7 +256,7 @@ IDE 请求通过 Mux IDE 流送至当前 Daemon 连接。每条 IDE 流以优先
 ```text
 WebSocket /ws/daemon?environmentId=<UUID>
   -> 只读当前路由代次
-  Noise IK -> protected Mux AUTH(REGISTER(environmentId, daemonInstanceId, token, protocolVersion=5))
+  Noise IK -> protected Mux AUTH(REGISTER(environmentId, daemonInstanceId, token, protocolVersion=6))
   核心 -> leaseStore.tryAcquire                          # 校验 token、当前代次和租约并原子登记
 Studio -> AUTH_ACK(routeGeneration)
 Daemon -> OPEN(control) -> DaemonSession
