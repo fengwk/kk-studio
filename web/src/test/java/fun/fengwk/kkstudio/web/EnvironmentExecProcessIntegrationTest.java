@@ -70,12 +70,15 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptResult;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 
 import java.io.IOException;
@@ -94,6 +97,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
@@ -110,6 +114,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @MockitoSpyBean private EnvironmentDaemonServer daemonServer;
   @MockitoSpyBean private RelayConnections relayConnections;
   @MockitoSpyBean private RelayGrants relayGrants;
+  @MockitoSpyBean private ExecutionLookup executionLookup;
+  @MockitoSpyBean private ExecutionOperations executionOperations;
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
   @Autowired private JdbcTemplate jdbc;
@@ -464,6 +470,133 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           remoteCountBeforeInactive,
           remoteFactCount(seed),
           "inactive execution must be denied before creating a child execution fact");
+
+      // A completed local publish remains complete, while Stop races a later publish's final
+      // authorization after the real preliminary execution lookup has already succeeded.
+      UUID publishSpace = chatSpaces.create(ADMIN_ID, "env-exec-publish-" + UUID.randomUUID()).id();
+      Seed publishSeed = seedRunningShell(fixtureSource.id().value(), publishSpace);
+      claimToolWork(publishSeed, fixtureSource.id().value());
+      registerExecution(publishSeed, fixtureSource.id().value());
+      Path publishedCopy = sourceWorkdir.resolve("published-before-stop.txt");
+      CapabilityOutcome published =
+          invokeEnvironmentCopy(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureTarget.id(),
+              fixtureSource.id(),
+              targetFile,
+              publishedCopy,
+              publishSeed);
+      assertFalse(published.error(), published.text());
+      String publishedOperationId = mapper.readTree(published.text()).path("operationId").asText();
+      assertCopyAcknowledged(publishSeed, fixtureTarget.id(), publishedOperationId);
+      assertEquals(
+          "COMPLETE",
+          jdbc.queryForObject(
+              "select outcome from harness_env_operation_exit where operation_id = ?",
+              String.class,
+              UUID.fromString(publishedOperationId)));
+
+      var publishLocalCall = new ThreadLocal<Boolean>();
+      var preliminaryAuthorization = new AtomicReference<Optional<ExecutionLookup.Execution>>();
+      var preliminaryLookupEntered = new CountDownLatch(1);
+      var resumePreliminaryLookup = new CountDownLatch(1);
+      doAnswer(
+              call -> {
+                ExecutionCall executionCall = call.getArgument(2);
+                boolean publishLocal =
+                    "env.cp".equals(executionCall.getOperation())
+                        && executionCall.getArgsCount() == 2
+                        && "publish-local".equals(executionCall.getArgs(0))
+                        && publishSeed
+                            .remoteId()
+                            .toString()
+                            .equals(executionCall.getExecution().getExecutionId());
+                if (!publishLocal) {
+                  return call.callRealMethod();
+                }
+                publishLocalCall.set(true);
+                try {
+                  return call.callRealMethod();
+                } finally {
+                  publishLocalCall.remove();
+                }
+              })
+          .when(executionOperations)
+          .handle(any(EnvironmentId.class), any(), any(ExecutionCall.class));
+      doAnswer(
+              call -> {
+                Optional<ExecutionLookup.Execution> authorization =
+                    (Optional<ExecutionLookup.Execution>) call.callRealMethod();
+                if (!Boolean.TRUE.equals(publishLocalCall.get())) {
+                  return authorization;
+                }
+                preliminaryAuthorization.set(authorization);
+                preliminaryLookupEntered.countDown();
+                if (!resumePreliminaryLookup.await(30, TimeUnit.SECONDS)) {
+                  throw new AssertionError(
+                      "timed out waiting to resume preliminary publish-local authorization");
+                }
+                return authorization;
+              })
+          .when(executionLookup)
+          .find(any(UUID.class));
+
+      Path racedCopy = sourceWorkdir.resolve("publish-raced-with-stop.txt");
+      CompletableFuture<CapabilityOutcome> racedPublish =
+          CompletableFuture.supplyAsync(
+              () -> {
+                try {
+                  return invokeEnvironmentCopy(
+                      fixtureSource.id(),
+                      binary,
+                      sourceWorkdir,
+                      fixtureTarget.id(),
+                      fixtureSource.id(),
+                      targetFile,
+                      racedCopy,
+                      publishSeed);
+                } catch (Exception failure) {
+                  throw new RuntimeException(failure);
+                }
+              });
+      assertTrue(
+          preliminaryLookupEntered.await(30, TimeUnit.SECONDS),
+          "publish-local did not complete its preliminary execution authorization");
+      try {
+        assertNotNull(preliminaryAuthorization.get(), "preliminary lookup was not observed");
+        assertTrue(
+            preliminaryAuthorization.get().isPresent(),
+            "the active execution must pass the preliminary authorization");
+        long publishThreadVersion =
+            store.readSnapshot(
+                tx -> tx.threads().find(publishSeed.threadId()).orElseThrow().version());
+        runtime.stop(
+            new StopCommand(publishSeed.threadId(), UUID.randomUUID(), publishThreadVersion));
+        assertEquals(
+            ThreadExecutionControl.STOPPED,
+            store.readSnapshot(
+                tx -> tx.threads().find(publishSeed.threadId()).orElseThrow().executionControl()));
+      } finally {
+        resumePreliminaryLookup.countDown();
+      }
+      CapabilityOutcome racedPublishResult = racedPublish.get(100, TimeUnit.SECONDS);
+      assertEquals(
+          "COMPLETE",
+          jdbc.queryForObject(
+              "select outcome from harness_env_operation_exit where operation_id = ?",
+              String.class,
+              UUID.fromString(publishedOperationId)),
+          "Stop must not revoke or rewrite an earlier published COMPLETE copy");
+      assertTrue(
+          racedPublishResult.error(),
+          "publish-local must be denied when Stop wins after preliminary authorization");
+      racedPublishResult.assertCapabilityFailure();
+      assertTrue(racedPublishResult.text().contains("FAILED"), racedPublishResult.text());
+      assertFalse(Files.exists(racedCopy));
+      assertFalse(Files.exists(racedCopy.resolveSibling(racedCopy.getFileName() + ".part")));
+      assertEquals(Files.readString(targetFile), Files.readString(publishedCopy));
 
       // Hold off probing until the revoked source Daemon is gone. Only the READY target
       // can supply the exit proof; the source must not settle its own operation.

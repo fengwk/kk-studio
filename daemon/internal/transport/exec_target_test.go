@@ -171,6 +171,52 @@ func TestExecRejectsOpenSelfReportedScope(t *testing.T) {
 	}
 }
 
+// Start failures after ExecTarget crosses the native start boundary must not be mistaken for exit evidence.
+func TestExecStartFailureControlReceipt(t *testing.T) {
+	t.Run("real supervisor controlled rejection proves termination", func(t *testing.T) {
+		ctx, target, grant := execFixture(t)
+		processes, ok := target.processes.(native.UpdateSupervisor)
+		if !ok {
+			t.Fatal("native supervisor does not support controlled admission rejection")
+		}
+		if err := processes.Suspend(ctx); err != nil {
+			t.Fatal(err)
+		}
+		start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"true"}}
+		result, err := StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard)
+		assertExecState(t, result, err, protocol.ExecOutcome_TERMINATED)
+		assertExecState(t, queryExecReceipt(t, ctx, target, grant), nil, protocol.ExecOutcome_TERMINATED)
+	})
+
+	t.Run("nonconvergence remains unknown", func(t *testing.T) {
+		ctx, target, grant := execFixture(t)
+		target = NewExecTarget(execStartFailureSupervisor{
+			Supervisor: target.processes,
+			err:        &native.ProcessScopeNotConvergedError{Cause: errors.New("injected convergence failure")},
+		})
+		start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"true"}}
+		result, err := StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard)
+		assertExecState(t, result, err, protocol.ExecOutcome_UNKNOWN)
+		assertExecState(t, queryExecReceipt(t, ctx, target, grant), nil, protocol.ExecOutcome_UNKNOWN)
+	})
+}
+
+type execStartFailureSupervisor struct {
+	native.Supervisor
+	err error
+}
+
+func (s execStartFailureSupervisor) Start(context.Context, native.ProcessSpec) (native.ManagedProcess, error) {
+	return nil, s.err
+}
+
+func assertExecState(t *testing.T, result *protocol.ExecOutcome, err error, want protocol.ExecOutcome_State) {
+	t.Helper()
+	if err != nil || result.GetState() != want || result.ExitCode != nil {
+		t.Fatalf("exec state = %v, %v; want %s without exit code", result, err, want)
+	}
+}
+
 func queryExecReceipt(t *testing.T, ctx context.Context, target *ExecTarget, grant execGrant) *protocol.ExecOutcome {
 	t.Helper()
 	left, right := net.Pipe()

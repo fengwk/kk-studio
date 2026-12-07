@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -52,6 +53,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     this.clock = clock;
     this.registry = registry;
     this.transactions = new TransactionTemplate(transactionManager);
+    this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
   @Override
@@ -72,8 +74,8 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     }
     return switch (args.getFirst()) {
       case "start" -> start(execution, source, args);
-      case "status" -> lookup(execution, source, args, false);
-      case "publish-local" -> lookup(execution, source, args, true);
+      case "status" -> status(execution, source, args);
+      case "publish-local" -> permitLocalPublish(execution, source, args);
       case "relocate" -> args.size() == 2
           ? ExecutionOperations.ticket(json, grants.relocate(source, args.get(1), Operation.FILE))
           : ExecutionOperations.invalid();
@@ -127,13 +129,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
       if (!Boolean.TRUE.equals(
           transactions.execute(
               tx -> {
-                access.lockUse(
-                    execution.actor(),
-                    execution.space(),
-                    List.of(
-                        new Asset(AssetKind.ENVIRONMENT, from),
-                        new Asset(AssetKind.ENVIRONMENT, to)),
-                    false);
+                lockEndpoints(execution, from, to);
                 return ledger.register(new Registration(id, source, local, turn, host, from));
               }))) {
         return ExecutionOperations.forbidden();
@@ -165,14 +161,14 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     return ExecutionOperations.success(json, result);
   }
 
-  private ExecutionResult lookup(
-      Execution execution, UUID source, List<String> args, boolean publish) {
+  private ExecutionResult status(Execution execution, UUID source, List<String> args) {
     UUID id = ExecutionOperations.operationId(args);
     if (id == null) {
       return ExecutionOperations.invalid();
     }
     var op =
-        (publish ? ledger.authorized(id) : ledger.visible(id))
+        ledger
+            .visible(id)
             .filter(
                 candidate ->
                     candidate.matches(
@@ -182,15 +178,49 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     if (op == null) {
       return ExecutionOperations.forbidden();
     }
-    if (publish) {
-      var host = grants.readyDaemon(op.host());
-      return op.host().equals(execution.environment())
-              && host != null
-              && host.instanceId().equals(op.instance())
+    return ExecutionOperations.outcome(json, op);
+  }
+
+  private ExecutionResult permitLocalPublish(Execution execution, UUID source, List<String> args) {
+    UUID id = ExecutionOperations.operationId(args);
+    if (id == null) {
+      return ExecutionOperations.invalid();
+    }
+    // The initial read only locates the frozen endpoints for product locks. It grants nothing.
+    var registered =
+        ledger
+            .find(id)
+            .filter(
+                op ->
+                    op.matches(Kind.COPY, source, execution.environment(), execution.turnId())
+                        && op.host().equals(execution.environment()))
+            .orElse(null);
+    if (registered == null) {
+      return ExecutionOperations.forbidden();
+    }
+    try {
+      boolean permitted =
+          Boolean.TRUE.equals(
+              transactions.execute(
+                  tx -> {
+                    lockEndpoints(execution, registered.copyFrom(), registered.host());
+                    return ledger.canPublishLocal(id, registered);
+                  }));
+      // The authenticated publisher receives the decision after commit; the link is not a DB write.
+      return permitted
           ? ExecutionOperations.success(json, Map.of("authorized", true))
           : ExecutionOperations.forbidden();
+    } catch (DomainException denied) {
+      return ExecutionOperations.forbidden();
     }
-    return ExecutionOperations.outcome(json, op);
+  }
+
+  private void lockEndpoints(Execution execution, UUID from, UUID to) {
+    access.lockUse(
+        execution.actor(),
+        execution.space(),
+        List.of(new Asset(AssetKind.ENVIRONMENT, from), new Asset(AssetKind.ENVIRONMENT, to)),
+        false);
   }
 
   private boolean canCopy(Execution execution, UUID from, UUID to) {

@@ -216,7 +216,7 @@ func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream 
 		if errors.Is(err, native.ErrScopeNotConverged) {
 			return unknown
 		}
-		return &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}
+		return &protocol.ExecOutcome{State: protocol.ExecOutcome_TERMINATED}
 	}
 
 	var readers sync.WaitGroup

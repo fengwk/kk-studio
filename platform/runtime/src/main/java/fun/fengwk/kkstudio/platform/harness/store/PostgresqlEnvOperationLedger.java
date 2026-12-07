@@ -158,6 +158,56 @@ public final class PostgresqlEnvOperationLedger {
         .optional();
   }
 
+  /** Rechecks a local publisher under the execution fence, after both product grants are locked. */
+  public boolean canPublishLocal(UUID id, Operation registered) {
+    UUID source = UUID.fromString(registered.key().getSourceExecutionId());
+    return store.transaction(
+        tx -> {
+          var initial = tx.exits().find(id).orElse(null);
+          if (initial == null) {
+            return false;
+          }
+          ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
+          var fact = tx.exits().find(id).orElse(null);
+          var operation = find(id).orElse(null);
+          if (fact == null
+              || fact.state() != ExecutionExitState.UNCONFIRMED
+              || fact.accessRevokedAt() != null
+              || operation == null
+              || operation.outcome() != null
+              || !registered.equals(operation)
+              || operation.key().getKind() != Kind.COPY
+              || !operation.host().equals(operation.sourceEnvironment())
+              || ActiveExecutionQuery.find(tx, source)
+                  .filter(
+                      active ->
+                          active.turn().turnId().toString().equals(operation.key().getTurnId())
+                              && active
+                                  .environmentId()
+                                  .value()
+                                  .equals(operation.sourceEnvironment()))
+                  .isEmpty()) {
+            return false;
+          }
+          var sourceFact = tx.exits().find(source).orElseThrow();
+          if (sourceFact.kind() == ExecutionExitKind.REMOTE && !ownsToolLease(tx, sourceFact)) {
+            return false;
+          }
+          return jdbc.sql(
+                  """
+          select 1 from environment_connection
+           where environment_id=:host and daemon_instance_id=:instance and status='READY'
+             and lease_until > statement_timestamp()
+           for share
+          """)
+              .param("host", operation.host())
+              .param("instance", operation.instance())
+              .query(Integer.class)
+              .optional()
+              .isPresent();
+        });
+  }
+
   public boolean relocate(UUID id, Daemon original, Daemon replacement) {
     return jdbc.sql(
                 """
