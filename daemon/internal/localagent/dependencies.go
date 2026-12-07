@@ -185,7 +185,7 @@ func (s *Service) recoverHolds() (err error) {
 				release, ok := s.temp.RestoreExecutionHold(key)
 				if !ok {
 					changed = true
-					slog.Warn("Local Temp hold missing from manifest", "turnId", id, "owner", owner, "entryId", key.EntryID)
+					slog.Warn("Local Temp hold not restorable from manifest; dropped", "turnId", id, "owner", owner, "entryId", key.EntryID)
 					continue
 				}
 				keep = append(keep, key)
