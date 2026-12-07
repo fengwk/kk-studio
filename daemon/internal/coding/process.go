@@ -54,7 +54,7 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 	if p.Temp == nil {
 		return errorResult(call.InvocationID, failServiceUnavailable("temporary output storage is unavailable")), nil
 	}
-	capture = newOutputCapture(p.Temp, workdir, call.InvocationID)
+	outputCWD := workdir // Direct capability calls have no frozen session placement.
 	spec := processSpec(capability.Config.BashExecutable, command, workdir)
 	if capability.Execution.ExecutionID != "" || capability.Execution.TurnID != "" {
 		if capability.Execution.ExecutionID == "" || capability.Execution.TurnID == "" || capability.ExecutionRegistry == nil || capability.ExecutionIPCAddress == "" || capability.CLIExecutable == "" {
@@ -69,6 +69,7 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 			return errorResult(call.InvocationID, failServiceUnavailable("execution CLI forwarding is unavailable")), nil
 		}
 		defer revoke()
+		outputCWD = capability.Execution.CWD
 		env, envErr := executionipc.Environment(capability.ExecutionIPCAddress, handle, capability.CLIExecutable, "")
 		if envErr != nil {
 			return errorResult(call.InvocationID, failServiceUnavailable("execution CLI forwarding is unavailable")), nil
@@ -78,6 +79,7 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 		spec.Args = append(spec.Args, filepath.ToSlash(filepath.Dir(capability.CLIExecutable)))
 		spec.Args[1] = `kk_cli_dir=$(cd -- "$2" && pwd) || exit 1; export PATH="$kk_cli_dir:$PATH"; unset kk_cli_dir; cd -- "$1" || exit 1; shift 2; ` + command
 	}
+	capture = newOutputCapture(p.Temp, outputCWD, call.InvocationID)
 	process, err := capability.Processes.Start(ctx, spec)
 	if err != nil {
 		executionExited = !errors.Is(err, native.ErrScopeNotConverged)

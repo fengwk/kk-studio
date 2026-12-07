@@ -160,7 +160,9 @@ class ExecutionControlInteropTest {
                   + "if env -u KK_EXECUTION_HANDLE kk-cli env list; then exit 3; fi; "
                   + "if kk-cli env list; then exit 4; fi; "
                   + "kk-cli mcp call local.outputs > mcp-paths || exit 5; "
-                  + "kk-cli plugin call fixture.media > plugin-path || exit 6";
+                  + "kk-cli plugin call fixture.media > plugin-path || exit 6; "
+                  // Force process.exec to spill independently of the CLI result files.
+                  + "printf '%060000d\\n' 0";
           var arguments =
               new JsonMapper()
                   .writeValueAsString(
@@ -197,6 +199,19 @@ class ExecutionControlInteropTest {
                       Files.readString(processWorkdir.resolve("plugin-path")).strip(),
                       pluginBytes));
           assertEquals(1, downloads.get());
+          String spill =
+              new JsonMapper()
+                  .readTree(result.completed.detailsJson())
+                  .path("textOutput")
+                  .path("path")
+                  .asText();
+          Path spillPath = Path.of(spill);
+          Path tempRoot = Path.of(cwd, ".kk-studio", "temp", ENVIRONMENT_ID.value().toString());
+          assertTrue(
+              spillPath.isAbsolute() && spillPath.startsWith(tempRoot),
+              () -> spillPath + " not under " + tempRoot);
+          assertEquals("output.log", spillPath.getFileName().toString());
+          assertTrue(Files.readString(spillPath).endsWith("0".repeat(60000) + "\n"));
           assertTrue(Files.notExists(processWorkdir.resolve(".kk-studio")));
         }
         assertTrue(peer.waitFor(5, TimeUnit.SECONDS), "Go peer did not exit");
