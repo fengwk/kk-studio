@@ -12,7 +12,7 @@ Studio 保存的可编辑配置由运行中的 Daemon 通过控制连接接收�
 
 ## 跨协议版本升级
 
-`3.0.0` 使用控制协议 6，与 `2.0.0` 的协议 5 不可混用。旧 Daemon 在注册时被拒绝，不能依赖 Studio 在线更新。先在旧部署结束 Local 回合并确认退出，保存必要的 Temp 附件和 IDE 草稿，再按[空库重建与恢复](deployment.md#空库重建与恢复)准备新 Studio。在目标宿主使用与新 Studio 同版本的发行包和本机安装器；新库中的 Environment 卡片按新实例的绑定指引重新绑定。确认 `kk-cli --version`、卡片 `READY` 与实际工具调用后再切换用户入口。
+`3.0.0` 使用控制协议 6，与 `2.0.0` 的协议 5 不可混用。旧 Daemon 在注册时被拒绝，不能依赖 Studio 在线更新。先在旧部署结束 Local 回合并确认退出，保存必要的 Temp 附件和 IDE 草稿，再按[空库重建与恢复](deployment.md#空库重建与恢复)准备新 Studio。在目标宿主使用与新 Studio 同版本的发行包和本机安装器。空库中的 Environment 必须使用新的 Environment UUID 重新绑定，以使用新的卡片数据目录；旧 `local-turns` journal 不会导入、迁移或兼容。相同 UUID 的重绑会复用原卡片数据，不是跨格式升级路径。确认 `kk-cli --version`、卡片 `READY` 与实际工具调用后再切换用户入口。
 
 旧 Local 执行计划不能在新版恢复。若运行记录报 `LOCAL_PLAN_INCOMPATIBLE`，新版不会重发旧输入，也不会把不兼容视为进程已退出。
 
@@ -142,7 +142,7 @@ Linux 启动前清除本卡片受管服务的旧失败计数，避免上一次�
 
 默认卡片存储根为 `~/.kk-studio/environments/`（Windows 为 `%USERPROFILE%\.kk-studio\environments\`），每张卡片使用 canonical Environment UUID 作为目录名。`kk-cli daemon bind`、`start` 与 `check` 的 `--card-root <absolute-dir>` 可选择替代根；显式根目录及其父目录都必须是当前用户私有目录。每卡片目录为 `0700`，元数据与 token 文件为 `0600`；Windows 使用仅当前用户可访问的 ACL。卡片元数据 `daemon.json` 保存 `studioOrigin`、`environmentId`、`environmentName` 与 `studioPublicKey`；注册 token 单独保存在 `daemon.token`。
 
-Studio 是 Bash、LSP、代理、MCP 与 LocalAgent 并发设置的唯一来源；它们不是 `daemon start` 的命令行或环境变量配置项。空的 `SETTINGS` 握手绑定连接的 Environment。Daemon 通过 `ENVIRONMENT_CONFIG` 接收完整配置，并在卡片目录中以 `configuration-<issuer hash>.json` 私有缓存已接受快照。缓存内容是规范化的协议 `DaemonConfiguration`，不含 `mcp_servers`，因此 MCP 设置与凭据不写入该缓存。issuer hash 由绑定的 Studio origin 与公钥确定；更换 issuer 不读取旧 issuer 的配置缓存。Daemon 重启时以缓存代理建立连接，再校验同版本快照并接收 MCP 设置。`kk-cli daemon check <name|uuid>` 校验已绑定卡片及配置缓存，可以在 Daemon 运行期间执行，不会要求先停止服务。Daemon Temp 策略固定为每张 Environment 2 GiB、发布后 72 小时保留、每 30 分钟清理；它不受 Studio 存储 TTL 设置影响。
+Studio 是 Bash、LSP、代理、MCP 与 LocalAgent 并发设置的唯一来源；它们不是 `daemon start` 的命令行或环境变量配置项。空的 `SETTINGS` 握手绑定连接的 Environment。Daemon 通过 `ENVIRONMENT_CONFIG` 接收完整配置，并在卡片目录中以 `configuration-<issuer hash>.json` 私有缓存已接受快照。缓存内容是规范化的协议 `DaemonConfiguration`，不含 `mcp_servers`，因此 MCP 设置与凭据不写入该缓存。issuer hash 由绑定的 Studio origin 与公钥确定；更换 issuer 不读取旧 issuer 的配置缓存。Daemon 重启时以缓存代理建立连接，再校验同版本快照并接收 MCP 设置。`kk-cli daemon check <name|uuid>` 校验已绑定卡片及配置缓存，可以在 Daemon 运行期间执行，不会要求先停止服务。Daemon Temp 策略固定为每张 Environment 2 GiB、发布后 72 小时保留、每 30 分钟清理；它不受 Studio 存储 TTL 设置影响。Local 以冻结逻辑 cwd 解析规范真实 workspace，用于 Temp manifest、附件与 handoff 校验；传给原生 runtime 的 cwd 始终保持原冻结逻辑值。执行持有恢复仅核对 journal 中的 manifest 身份（entry ID、文件名、规范 workspace），不访问用户工作区文件。manifest 条目缺失或身份不符时警告并逐项 prune；文件已删除或工作区已移动但条目仍在 manifest 时，不阻止恢复，该持有仍可能计数并受保护，直到退出确认或记录到期。
 
 卡片实例锁 `daemon.lock` 在整个 Daemon 生命周期持有；OS 服务与 `kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 使用同一入口，选项都跟在 selector 后。状态与配置默认目录按卡片隔离。运行时发行目录包含唯一可执行文件 `kk-cli`、`ide-extension/` 与受管 code-server 运行时。Standalone service installer 以已绑定 UUID 管理服务、程序发行目录与更新。
 

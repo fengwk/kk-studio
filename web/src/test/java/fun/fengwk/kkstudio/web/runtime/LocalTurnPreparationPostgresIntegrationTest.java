@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO.Type;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
@@ -70,9 +71,14 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnTerminal;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TempAttachmentDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
+import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
+import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
+import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -128,6 +134,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private DriverRegistry driverRegistry;
+  @Autowired private TempUploadReceiptService tempReceipts;
   @Autowired private FakeEnvironmentLocalTurnClients localClients;
   @MockitoBean private EnvironmentDaemonServer daemon;
   @MockitoBean private ExecutionTempPublisher tempPublisher;
@@ -295,6 +302,102 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
 
       assertEquals(5, localClients.probeCount.get());
       assertFalse(localClients.probedInsideTransaction.get());
+    }
+  }
+
+  @Test
+  void forkedHistoryCannotReuseCreationTempReceiptDuringLocalPreparation() throws Exception {
+    UUID actor = fixtureActor();
+    UUID environment = UUID.randomUUID();
+    UUID daemonId = UUID.randomUUID();
+    UUID generation = UUID.randomUUID();
+    UUID space = UUID.randomUUID();
+    UUID agent = createLocalAgent(actor);
+    insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
+    localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
+    when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));
+    when(tempPublisher.publish(any(), anyString(), any(byte[].class)))
+        .thenReturn(
+            new Publication(UUID.randomUUID(), "history.txt", "/tmp/kkstudio-test-history.txt"));
+
+    UUID creationKey = UUID.randomUUID();
+    UUID receiptId = UUID.randomUUID();
+    tempReceipts.register(
+        new Registration(
+            new Binding(
+                actor,
+                space,
+                null,
+                TempCreationBindingHash.sha256(actor, space, creationKey),
+                environment,
+                "/work"),
+            receiptId,
+            "notes.txt",
+            "text/plain",
+            14,
+            "a".repeat(64),
+            Instant.now().plus(Duration.ofHours(1))));
+
+    try (TestDispatcher dispatcher = new TestDispatcher(true)) {
+      dispatcher.start();
+      var source =
+          sessions.create(
+              actor,
+              space,
+              creationKey,
+              new ChatSpaceSessionCreateDTO(
+                  "Temp source",
+                  null,
+                  environment,
+                  "/work",
+                  agent,
+                  List.of(new TempAttachmentDTO(receiptId.toString()))));
+      awaitRuntimeEvidence(source.threadId());
+      UUID sourceTurn = latestTurn(source.threadId());
+      awaitConfirmedExit(sourceTurn);
+      UUID sourceCut = awaitTurnEnd(source.threadId());
+
+      var sourcePlan = localClients.plans.get(sourceTurn.toString());
+      assertEquals(1, sourcePlan.getTempEntriesCount());
+      assertEquals(receiptId.toString(), sourcePlan.getTempEntries(0).getEntryId());
+
+      String forkBody =
+          "{\"sourceSessionId\":\"%s\",\"sourceThreadId\":\"%s\","
+                  .formatted(source.sessionId(), source.threadId())
+              + "\"turnEndEntryId\":\"%s\",\"title\":\"Temp fork\",".formatted(sourceCut)
+              + "\"environmentId\":\"%s\",\"cwd\":\"/work\"}".formatted(environment);
+      var forkResponse =
+          http.send(
+              HttpRequest.newBuilder(URI.create(origin() + "/api/chat-spaces/" + space + "/forks"))
+                  .header("Origin", origin())
+                  .header("Cookie", adminCookieHeader())
+                  .header("Idempotency-Key", UUID.randomUUID().toString())
+                  .header("Content-Type", "application/json")
+                  .POST(HttpRequest.BodyPublishers.ofString(forkBody))
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, forkResponse.statusCode(), forkResponse.body());
+      var fork = json.readTree(forkResponse.body());
+      UUID forkSession = UUID.fromString(fork.path("sessionId").asString());
+      UUID forkThread = UUID.fromString(fork.path("threadId").asString());
+      assertTrue(
+          jdbc.queryForObject(
+                  "select count(*) from harness_entry where session_id = ? and payload::text like ?",
+                  Integer.class,
+                  forkSession,
+                  "%" + receiptId + "%")
+              > 0,
+          "the real Fork must retain the source TEMP history entry");
+
+      UUID forkTurn = submitIdle(forkThread, agent, "continue fork");
+      awaitConfirmedExit(forkTurn);
+      var forkPlan = localClients.plans.get(forkTurn.toString());
+      assertTrue(
+          forkPlan.getHandoffTempEntriesList().stream()
+              .noneMatch(entry -> receiptId.toString().equals(entry.getEntryId())));
+      assertTrue(
+          (forkPlan.getInjectedContext() + forkPlan.getFreshSessionContext())
+              .contains("[Unavailable attachment: attachment " + receiptId + "]"));
     }
   }
 
@@ -475,7 +578,12 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
             EnvironmentCapabilityExecutionListener listener) {
           listener.onComplete(
               new EnvironmentCapabilityResult(
-                  request.call().id(), List.of(), false, "{\"kind\":\"directory\"}"));
+                  request.call().id(),
+                  List.of(
+                      new TextResultContent(
+                          "path: /work\nkind: directory\n\n[Showing 0 entries of 0.]")),
+                  false,
+                  "{\"kind\":\"directory\"}"));
           return new EnvironmentCapabilityExecutionHandle() {
             private boolean cancelled;
 

@@ -95,7 +95,7 @@ func (m *Manager) uploadReceipt(e *entry) (*Receipt, error) {
 	if err := m.reconcile(e); err != nil {
 		return nil, err
 	}
-	root, _, err := m.available(e, true)
+	root, _, err := m.available(e)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (m *Manager) OpenRead(id string) (*os.File, Receipt, func(), error) {
 }
 
 func (m *Manager) openRead(e *entry) (*os.File, error) {
-	root, before, err := m.available(e, true)
+	root, before, err := m.available(e)
 	if err != nil {
 		return nil, err
 	}
