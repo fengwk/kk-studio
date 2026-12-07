@@ -95,6 +95,19 @@ export const interactionDraftStore = {
     notifyListeners()
   },
 
+  /** A Local rejection permits a new request ID while preserving the user's answer draft. */
+  markLocalRejected(interactionId: string) {
+    const draft = this.getDraft(interactionId)
+    draft.isSubmitting = false
+    draft.error = null
+    draft.isNonRecoverable = false
+    draft.frozenSubmissionId = undefined
+    draft.frozenAnswers = undefined
+    draft.frozenDeclined = undefined
+    draftMap.set(interactionId, { ...draft })
+    notifyListeners()
+  },
+
   clearDraft(interactionId: string) {
     draftMap.delete(interactionId)
     notifyListeners()

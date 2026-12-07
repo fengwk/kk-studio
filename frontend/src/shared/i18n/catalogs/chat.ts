@@ -1737,6 +1737,22 @@ export const chatCatalog = {
     'en-US': 'The latest state was reloaded. Review it and submit again.',
     'zh-CN': '此事项的最新状态已重新载入，请重新确认后提交。',
   },
+  'ai.interaction.localAnswerPending': {
+    'en-US': 'Your answer is being delivered.',
+    'zh-CN': '回答正在投递。',
+  },
+  'ai.interaction.localAnswerUnknown': {
+    'en-US': 'The answer result is unknown. Check the status before taking further action.',
+    'zh-CN': '回答结果未知，请先核对状态再进行后续操作。',
+  },
+  'ai.interaction.localAnswerRejected': {
+    'en-US': 'The answer was not accepted. You can submit a new answer.',
+    'zh-CN': '回答未被接受，可以重新作答。',
+  },
+  'ai.interaction.localAnswerAccepted': {
+    'en-US': 'The answer was accepted.',
+    'zh-CN': '回答已被接受。',
+  },
   'ai.interaction.allow': {
     'en-US': 'Allow',
     'zh-CN': '允许',

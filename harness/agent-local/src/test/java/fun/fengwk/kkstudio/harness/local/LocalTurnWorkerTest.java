@@ -80,7 +80,7 @@ class LocalTurnWorkerTest {
 
     assertEquals(1, first.count(Start.class));
     assertEquals(1, journal.yieldCount);
-    assertEquals(List.of("prepare", "observe", "beforeStart", "yield:false"), journal.order);
+    assertEquals(List.of("prepare", "observe", "beforeStart", "yield:false:false"), journal.order);
 
     FakeConnection replacement = new FakeConnection(REPLACEMENT_ROUTE);
     replacement.reply(snapshot(State.ACCEPTED, "", 0));
@@ -104,7 +104,7 @@ class LocalTurnWorkerTest {
     first.failNextSteer = true;
 
     worker(first, journal).accept(claim());
-    assertEquals(List.of("prepare", "yield:false"), journal.order);
+    assertEquals(List.of("prepare", "yield:false:false"), journal.order);
     journal.order.clear();
     journal.steer =
         new LocalTurnWorker.Steer(2, "steer:2", new Input("insert this", List.of()), true);
@@ -121,7 +121,14 @@ class LocalTurnWorkerTest {
     assertFalse(firstSteer.receiptOnly());
     assertTrue(secondSteer.receiptOnly());
     assertEquals(
-        List.of("prepare", "steer:accepted", "observe", "ack:1", "commit:2", "ack:2", "yield:true"),
+        List.of(
+            "prepare",
+            "steer:accepted",
+            "observe",
+            "ack:1",
+            "commit:2",
+            "ack:2",
+            "yield:true:false"),
         journal.order);
   }
 
@@ -136,7 +143,8 @@ class LocalTurnWorkerTest {
 
     assertTrue(journal.logicalTerminalCommitted);
     assertFalse(journal.exitCommitted);
-    assertEquals(List.of("prepare", "observe", "commit:1", "ack:1", "yield:true"), journal.order);
+    assertEquals(
+        List.of("prepare", "observe", "commit:1", "ack:1", "yield:true:false"), journal.order);
     assertEquals(0, client.openCursor);
 
     journal.order.clear();
@@ -147,7 +155,8 @@ class LocalTurnWorkerTest {
 
     assertTrue(journal.exitCommitted);
     assertEquals(
-        List.of("prepare", "observe", "ack:1", "commit:2", "ack:2", "yield:true"), journal.order);
+        List.of("prepare", "observe", "ack:1", "commit:2", "ack:2", "yield:true:false"),
+        journal.order);
     assertEquals(1, replacement.openCursor);
     assertEquals(AUTHORIZATION, ((Attach) replacement.controls.get(0).control()).authorization());
   }
@@ -205,6 +214,52 @@ class LocalTurnWorkerTest {
     assertEquals("abort:" + EXECUTION_ID, client.controls.get(1).requestId());
     assertFalse(journal.logicalTerminalCommitted);
     assertFalse(journal.exitCommitted);
+  }
+
+  @Test
+  void healthyLiveExecutionWithoutNewEvidenceDoesNotCountAsProgress() {
+    FakeJournal journal = new FakeJournal(launch(true, false, EPOCH, 0, false));
+    FakeConnection client = new FakeConnection(ORIGINAL_ROUTE);
+    client.reply(snapshot(State.RUNNING, EPOCH, 0));
+
+    worker(client, journal).accept(claim());
+
+    assertEquals(List.of("prepare", "observe", "yield:false:true"), journal.order);
+  }
+
+  @Test
+  void committedEventStillCountsAsProgressWhenAcknowledgementIsLost() {
+    FakeJournal journal = new FakeJournal(launch(true, false, EPOCH, 0, false));
+    FakeConnection client = new FakeConnection(ORIGINAL_ROUTE);
+    client.reply(snapshot(State.RUNNING, EPOCH, 1));
+    client.events.add(terminal(1));
+    client.failNextAck = true;
+
+    worker(client, journal).accept(claim());
+
+    assertTrue(journal.logicalTerminalCommitted);
+    assertEquals(List.of("prepare", "observe", "commit:1", "yield:true:false"), journal.order);
+  }
+
+  @Test
+  void unknownAnswerUsesOnlyReceiptLookupAfterStopEvenWithoutQuestionInSnapshot() {
+    var answer = new LocalTurnWorker.Answer(UUID.randomUUID(), "question", "{}", true);
+    LocalTurnWorker.Launch launch =
+        new LocalTurnWorker.Launch(AUTHORIZATION, PLAN, true, false, EPOCH, 0, true, answer);
+    FakeJournal journal = new FakeJournal(launch);
+    FakeConnection client = new FakeConnection(ORIGINAL_ROUTE);
+    client.reply(snapshot(State.RUNNING, EPOCH, 0));
+    client.reply(snapshot(State.RUNNING, EPOCH, 0));
+    client.reply(snapshot(State.RUNNING, EPOCH, 0));
+
+    worker(client, journal).accept(claim());
+
+    assertTrue(client.controls.get(1).control() instanceof LocalTurnGateway.Abort);
+    var answerControl = (LocalTurnGateway.Answer) client.controls.get(2).control();
+    assertTrue(answerControl.receiptOnly());
+    assertEquals(
+        List.of("prepare", "observe", "beforeControl", "answer", "yield:true:false"),
+        journal.order);
   }
 
   @Test
@@ -332,14 +387,16 @@ class LocalTurnWorkerTest {
     }
 
     @Override
-    public void observe(ClaimedWork claim, Route route, Snapshot snapshot) {
+    public boolean observe(ClaimedWork claim, Route route, Snapshot snapshot) {
       order.add("observe");
+      return false;
     }
 
     @Override
-    public void recordAnswer(
+    public boolean recordAnswer(
         ClaimedWork claim, Route route, LocalTurnWorker.Answer answer, Snapshot reply) {
-      throw new AssertionError("no answer is part of these scenarios");
+      order.add("answer");
+      return true;
     }
 
     @Override
@@ -348,12 +405,13 @@ class LocalTurnWorkerTest {
     }
 
     @Override
-    public void recordSteer(
+    public boolean recordSteer(
         ClaimedWork claim, Route route, LocalTurnWorker.Steer steer, Snapshot reply) {
       assertEquals(this.steer, steer);
       assertEquals("{\"kind\":\"accepted\"}", reply.receipt());
       order.add("steer:accepted");
       this.steer = null;
+      return true;
     }
 
     @Override
@@ -381,9 +439,9 @@ class LocalTurnWorkerTest {
     }
 
     @Override
-    public void yield(ClaimedWork claim, boolean reachable) {
+    public void yield(ClaimedWork claim, boolean progressed, boolean healthy) {
       yieldCount++;
-      order.add("yield:" + reachable);
+      order.add("yield:" + progressed + ":" + healthy);
     }
   }
 
@@ -395,6 +453,7 @@ class LocalTurnWorkerTest {
     private final List<Long> acknowledgements = new ArrayList<>();
     private IOException failNextStart;
     private boolean failNextSteer;
+    private boolean failNextAck;
     private int openCount;
     private long openCursor;
     private FakeJournal journal;
@@ -460,7 +519,11 @@ class LocalTurnWorkerTest {
         }
 
         @Override
-        public void acknowledge(long ackCursor) {
+        public void acknowledge(long ackCursor) throws IOException {
+          if (failNextAck) {
+            failNextAck = false;
+            throw new IOException("event was committed before acknowledgement was lost");
+          }
           acknowledgements.add(ackCursor);
           journal.order.add("ack:" + ackCursor);
         }

@@ -1,0 +1,65 @@
+#!/usr/bin/env node
+// Test-only proxy that injects one deterministic native answer rejection before forwarding later answers.
+import { appendFileSync, existsSync, unlinkSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const directory = dirname(fileURLToPath(import.meta.url));
+const bridge = spawn(
+  process.execPath,
+  [join(directory, 'bridge-production.mjs'), ...process.argv.slice(2)],
+  { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'inherit'] },
+);
+const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+const rejectOnce = join(process.cwd(), 'fixture-reject-next-native-answer');
+const holdOnce = join(process.cwd(), 'fixture-hold-next-native-answer');
+const releaseHeld = join(process.cwd(), 'fixture-release-native-answer');
+const answerCalls = join(process.cwd(), 'fixture-native-answer-control-calls');
+bridge.stdout.pipe(process.stdout, { end: false });
+
+input.on('line', line => {
+  const command = JSON.parse(line);
+  if (command.type === 'answer') {
+    if (existsSync(holdOnce)) {
+      unlinkSync(holdOnce);
+      appendFileSync(answerCalls, `held:${command.requestId}\n`);
+      const release = setInterval(() => {
+        if (!existsSync(releaseHeld)) {
+          return;
+        }
+        unlinkSync(releaseHeld);
+        clearInterval(release);
+        appendFileSync(answerCalls, `forwarded:${command.requestId}\n`);
+        bridge.stdin.write(`${line}\n`);
+      }, 10);
+      return;
+    }
+    const result = existsSync(rejectOnce) ? 'rejected' : 'forwarded';
+    appendFileSync(answerCalls, `${result}:${command.requestId}\n`);
+    if (result === 'rejected') {
+      unlinkSync(rejectOnce);
+      process.stdout.write(
+        `${JSON.stringify({
+          type: 'result',
+          id: command.id,
+          outcome: { kind: 'rejected', code: 'fixture_rejected' },
+        })}\n`,
+      );
+      return;
+    }
+  }
+  bridge.stdin.write(`${line}\n`);
+});
+
+input.on('close', () => bridge.stdin.end());
+bridge.on('error', error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
+bridge.on('close', code => {
+  input.close();
+  process.stdin.destroy();
+  process.exitCode = code ?? 1;
+});

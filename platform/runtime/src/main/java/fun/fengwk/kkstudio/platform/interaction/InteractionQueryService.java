@@ -203,6 +203,8 @@ public class InteractionQueryService {
                               source(thread),
                               row.turnId().toString(),
                               row.questionId(),
+                              row.answerStatus(),
+                              row.answerRequestId(),
                               row.argumentsJson(),
                               row.createdAt())));
             }

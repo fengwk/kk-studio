@@ -29,12 +29,12 @@ public class LocalQuestionController {
   }
 
   @PostMapping
-  public void answer(
+  public LocalAnswerReceiptDTO answer(
       @PathVariable UUID threadId,
       @PathVariable UUID turnId,
       @RequestBody AnswerRequest request,
       StudioPrincipal actor) {
-    service.answer(
+    return service.answer(
         actor, threadId, turnId, request.requestId(), request.questionId(), request.answer());
   }
 

@@ -1912,6 +1912,8 @@ export interface InteractionLocalQuestion {
   source: InteractionSourceDTO
   turnId: string
   questionId: string
+  answerStatus: LocalAnswerReceiptStatus
+  answerRequestId?: string | null
   argumentsJson: string
   createdAt: number
 }
@@ -1980,6 +1982,30 @@ export const INVOCATION_RETRY_BACKOFF_STRATEGY_VALUES: readonly InvocationRetryB
 export interface LiveEnvironmentCapabilityDTO {
   id: string
 }
+
+/** Java：fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO */
+export interface LocalAnswerReceiptDTO {
+  requestId: string
+  questionId: string
+  status: LocalAnswerReceiptStatus
+  resultCode?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO.Status */
+export type LocalAnswerReceiptStatus =
+  | 'UNANSWERED'
+  | 'PENDING'
+  | 'ACCEPTED'
+  | 'REJECTED'
+  | 'UNKNOWN'
+
+export const LOCAL_ANSWER_RECEIPT_STATUS_VALUES: readonly LocalAnswerReceiptStatus[] = [
+  'UNANSWERED',
+  'PENDING',
+  'ACCEPTED',
+  'REJECTED',
+  'UNKNOWN',
+]
 
 /** Java：fun.fengwk.kkstudio.harness.api.history.LocalHistorySummary */
 export interface LocalHistorySummary {
@@ -3444,7 +3470,7 @@ export interface ApiRoutes {
   'POST /api/harness/threads/{threadId}/local-turns/{turnId}/question': {
     path: { threadId: string; turnId: string }
     body: LocalQuestionControllerAnswerRequest
-    response: void
+    response: LocalAnswerReceiptDTO
   }
   'POST /api/harness/threads/{threadId}/stop': {
     path: { threadId: string }

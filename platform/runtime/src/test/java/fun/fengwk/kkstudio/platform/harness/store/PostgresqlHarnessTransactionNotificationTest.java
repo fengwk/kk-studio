@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.postgresql.PGConnection;
 import org.postgresql.PGNotification;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -52,6 +53,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.StreamCheckpoint;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
@@ -61,6 +63,8 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationChannel;
 
 import javax.sql.DataSource;
@@ -576,16 +580,18 @@ class PostgresqlHarnessTransactionNotificationTest {
     UUID node = UUID.randomUUID();
     seedEnvironmentConnection(jdbc, ENVIRONMENT, node);
     SessionRoot root = seedSessionRoot(store);
-    ToolChain chain = seedToolChain(store, root, null, null, ToolKind.BASH);
+    ToolChain rootChain = seedToolChain(store, root, null, null, ToolKind.BASH);
+    ToolChain chain =
+        seedToolChain(store, root, rootChain.threadId(), rootChain.threadId(), ToolKind.BASH);
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, chain.toolId());
 
     try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
       requestEnvironmentWork(store, chain.threadId(), target, ENVIRONMENT);
-      listener.expectExactly(interactionNotification(chain.threadId()));
+      listener.expectExactly(interactionNotification(rootChain.threadId()));
 
       // reset（重复唤醒）仍改变待领取事实。
       requestEnvironmentWork(store, chain.threadId(), target, ENVIRONMENT);
-      listener.expectExactly(interactionNotification(chain.threadId()));
+      listener.expectExactly(interactionNotification(rootChain.threadId()));
 
       Instant now = Instant.ofEpochMilli(System.currentTimeMillis());
       ClaimedWork claim =
@@ -596,11 +602,11 @@ class PostgresqlHarnessTransactionNotificationTest {
                           .claimNext(
                               WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(60), node))
               .orElseThrow();
-      listener.expectExactly(interactionNotification(chain.threadId()));
+      listener.expectExactly(interactionNotification(rootChain.threadId()));
 
       // cleanup/reset：重排清租约使 Work 可能重新进入待领取。
       inTransaction(store, tx -> tx.work().reschedule(claim, Duration.ZERO));
-      listener.expectExactly(interactionNotification(chain.threadId()));
+      listener.expectExactly(interactionNotification(rootChain.threadId()));
 
       ClaimedWork reclaimed =
           store
@@ -610,14 +616,14 @@ class PostgresqlHarnessTransactionNotificationTest {
                           .claimNext(
                               WorkTargetType.TOOL, UUID.randomUUID(), Duration.ofSeconds(60), node))
               .orElseThrow();
-      listener.expectExactly(interactionNotification(chain.threadId()));
+      listener.expectExactly(interactionNotification(rootChain.threadId()));
 
       // cleanup：终态删除。
       store.transaction(tx -> tx.work().complete(reclaimed));
-      listener.expectExactly(interactionNotification(chain.threadId()));
+      listener.expectExactly(interactionNotification(rootChain.threadId()));
 
       requestEnvironmentWork(store, chain.threadId(), target, ENVIRONMENT);
-      listener.expectExactly(interactionNotification(chain.threadId()));
+      listener.expectExactly(interactionNotification(rootChain.threadId()));
 
       inTransaction(
           store,
@@ -625,7 +631,79 @@ class PostgresqlHarnessTransactionNotificationTest {
             tx.threads().lock(chain.threadId()).orElseThrow();
             assertTrue(tx.work().delete(target));
           });
-      listener.expectExactly(interactionNotification(chain.threadId()));
+      listener.expectExactly(interactionNotification(rootChain.threadId()));
+    }
+  }
+
+  /** 测试意图：LOCAL_TURN request、claim、yield/reschedule、reclaim 与 complete 全程不向工具交互频道广播。 */
+  @Test
+  void localTurnWorkLifecycleStaysSilentOnToolInteractionChannel() throws SQLException {
+    JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+    UUID node = UUID.randomUUID();
+    seedEnvironmentConnection(jdbc, ENVIRONMENT, node);
+    SessionRoot root = seedSessionRoot(store);
+    ToolChain chain = seedToolChain(store, root, null, null, ToolKind.BASH);
+    HarnessStore localStore =
+        new PostgresqlBuiltinHarnessStore(
+            dataSource,
+            new DataSourceTransactionManager(dataSource),
+            PostgresqlHarnessStoreFixture.idGenerator(),
+            PostgresqlHarnessStoreFixture.notificationBus(dataSource),
+            List.of(PostgresqlLocalTurnStorage.factory()));
+    UUID turnId = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into local_turn_execution
+            (id, session_id, thread_id, turn_start_entry_id, environment_id, frozen_plan)
+        values (?, ?, ?, ?, ?, '{}'::jsonb)
+        """,
+        turnId,
+        root.sessionId(),
+        chain.threadId(),
+        root.rootEntryId(),
+        ENVIRONMENT.value());
+    WorkTarget target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
+
+    try (InvalidationListener listener = InvalidationListener.open(dataSource)) {
+      inTransaction(
+          localStore,
+          tx -> {
+            tx.threads().lock(chain.threadId()).orElseThrow();
+            tx.work().request(target, ENVIRONMENT);
+          });
+      listener.assertSilent();
+
+      ClaimedWork claim =
+          localStore
+              .transaction(
+                  tx ->
+                      tx.work()
+                          .claimNext(
+                              LocalTurnWorker.TYPE,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(60),
+                              node))
+              .orElseThrow();
+      listener.assertSilent();
+
+      inTransaction(localStore, tx -> tx.work().reschedule(claim, Duration.ZERO));
+      listener.assertSilent();
+
+      ClaimedWork reclaimed =
+          localStore
+              .transaction(
+                  tx ->
+                      tx.work()
+                          .claimNext(
+                              LocalTurnWorker.TYPE,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(60),
+                              node))
+              .orElseThrow();
+      listener.assertSilent();
+
+      localStore.transaction(tx -> tx.work().complete(reclaimed));
+      listener.assertSilent();
     }
   }
 
@@ -661,12 +739,9 @@ class PostgresqlHarnessTransactionNotificationTest {
     }
   }
 
-  /**
-   * 测试意图：环境等待的来源工具调用已被清理（合法清理先删调用再删 Work）时，Work 终态仍必须失效待处理读模型；此时已无法解析真实执行根， 按既有协议发空 payload，由
-   * listener 全量 resync。
-   */
+  /** 测试意图：环境亲和 TOOL Work 的来源调用被清理后，后续 Work 终态不再广播全量 resync。 */
   @Test
-  void environmentWorkInvalidationResyncsWhenToolSourceIsAlreadyDeleted() throws SQLException {
+  void environmentWorkStaysSilentWhenToolSourceIsAlreadyDeleted() throws SQLException {
     JdbcTemplate jdbc = new JdbcTemplate(dataSource);
     UUID node = UUID.randomUUID();
     seedEnvironmentConnection(jdbc, ENVIRONMENT, node);
@@ -698,9 +773,9 @@ class PostgresqlHarnessTransactionNotificationTest {
           });
       listener.assertSilent();
 
-      // 来源 Thread 已不可解析：Work 终态失效退化为空 payload 全量 resync。
+      // 来源调用已不存在，不再有依据定点失效任何根，也不退化为空 payload。
       store.transaction(tx -> tx.work().complete(claim));
-      listener.expectExactly(interactionResyncNotification());
+      listener.assertSilent();
     }
   }
 
@@ -918,11 +993,6 @@ class PostgresqlHarnessTransactionNotificationTest {
 
   private static String interactionNotification(UUID rootThreadId) {
     return INTERACTION_CHANNEL + "|" + rootThreadId;
-  }
-
-  /** 来源 Thread 已不可解析时的空 payload：listener 依此回退全量 resync。 */
-  private static String interactionResyncNotification() {
-    return INTERACTION_CHANNEL + "|";
   }
 
   private static void seedEnvironmentConnection(

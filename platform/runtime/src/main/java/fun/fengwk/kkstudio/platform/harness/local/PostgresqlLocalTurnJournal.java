@@ -190,15 +190,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           Authorization authorization =
               new Authorization(
                   fact.executionId(), daemon, generation, fact.registeredAt().toEpochMilli());
-          var answer = work.data.path("answer");
-          LocalTurnWorker.Answer pendingAnswer =
-              work.data.has("answerReceipt") || answer.isMissingNode()
-                  ? null
-                  : new LocalTurnWorker.Answer(
-                      UUID.fromString(answer.path("requestId").asString()),
-                      answer.path("questionId").asString(),
-                      answer.path("answerJson").asString(),
-                      work.data.path("answerOffered").asBoolean());
+          var pendingAnswer = work.answers().delivery(work.stopped() || turn.endEntryId() != null);
           return new LocalTurnWorker.Launch(
               authorization,
               launchPlan,
@@ -245,18 +237,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               || answer != null
                   && (work.stopped()
                       || work.turn.endEntryId() != null
-                      || work.data.has("answerReceipt")
-                      || !answer
-                          .questionId()
-                          .equals(work.data.path("question").path("requestId").asString())
-                      || !answer
-                          .requestId()
-                          .toString()
-                          .equals(work.data.path("answer").path("requestId").asString()))) {
+                      || !work.answers().offer(answer))) {
             throw new ClaimLostSignal();
           }
           if (answer != null) {
-            work.data.put("answerOffered", true);
             work.save();
           }
           return null;
@@ -264,8 +248,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   }
 
   @Override
-  public void observe(ClaimedWork claim, Route route, Snapshot snapshot) {
-    commit(
+  public boolean observe(ClaimedWork claim, Route route, Snapshot snapshot) {
+    return commit(
         claim,
         route,
         work -> {
@@ -286,9 +270,11 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                       });
               work.save();
               work.exit(ExecutionExitState.NOT_STARTED);
+              return true;
             }
-            return null;
+            return false;
           }
+          boolean ended = false;
           if (!empty(error)) {
             switch (error) {
               case "PLAN_CONFLICT",
@@ -301,13 +287,14 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   "CAPACITY",
                   "AUTHORIZATION_EXPIRED",
                   "ADMISSION_PAUSED" -> {
+                ended = work.turn.endEntryId() == null && !work.stopped();
                 work.failRejected(error);
                 work.save();
               }
               default -> {}
             }
             if (!"INVALID_CURSOR".equals(error) && !"PLAN_CONFLICT".equals(error)) {
-              return null;
+              return ended;
             }
           }
           State state = snapshot.state();
@@ -315,14 +302,18 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               && !work.data.path("offered").asBoolean()
               && !work.turn.accepted()
               && !work.stopped()) {
-            return null;
+            return false;
           }
+          boolean accepted = false;
           if (state == State.ACCEPTED
               || state == State.RUNNING
               || !empty(snapshot.epoch())
               || snapshot.terminal() != null
               || snapshot.exited()) {
-            work.local.accept(work.turn.id());
+            if (!work.turn.accepted()) {
+              work.local.accept(work.turn.id());
+              accepted = true;
+            }
           }
           boolean replayable =
               empty(error)
@@ -330,8 +321,12 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   && !empty(snapshot.epoch())
                   && (work.turn.epoch() == null || work.turn.epoch().equals(snapshot.epoch()))
                   && snapshot.lastCursor() > work.turn.cursor();
+          boolean exited = false;
           if (!replayable && (snapshot.terminal() != null || snapshot.exited())) {
-            if (work.turn.endEntryId() == null && !"PLAN_CONFLICT".equals(error)) {
+            if (work.turn.endEntryId() == null
+                && !work.stopped()
+                && !"PLAN_CONFLICT".equals(error)) {
+              ended = true;
               work.terminal(
                   snapshot.terminal() == null ? GAP : snapshot.terminal(),
                   snapshot.terminal() == null
@@ -339,46 +334,44 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                       || work.turn.epoch() != null && !work.turn.epoch().equals(snapshot.epoch())
                       || snapshot.lastCursor() > work.turn.cursor());
             }
-            if (snapshot.exited()) {
+            if (snapshot.exited() && work.fact != null && !work.fact.state().confirmed()) {
               work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
+              exited = true;
             }
           }
-          JsonNode question = work.data.path("question");
-          if (!question.isMissingNode()
-              && !question.path("requestId").asString().equals(snapshot.question())) {
-            work.data.remove("question");
+          var answers = work.answers();
+          if (snapshot.live()
+              && empty(error)
+              && work.turn.epoch() != null
+              && work.turn.epoch().equals(snapshot.epoch())
+              && !replayable
+              && !work.data.path("question").isMissingNode()
+              && !work.data
+                  .path("question")
+                  .path("requestId")
+                  .asString()
+                  .equals(snapshot.question())
+              && LocalAnswerJournal.status(answers.current())
+                  != LocalAnswerReceiptDTO.Status.UNKNOWN) {
+            answers.closeQuestion();
           }
           work.save();
-          return null;
+          return accepted || ended || exited;
         });
   }
 
   @Override
-  public void recordAnswer(
+  public boolean recordAnswer(
       ClaimedWork claim, Route route, LocalTurnWorker.Answer answer, Snapshot reply) {
-    commit(
+    return commit(
         claim,
         route,
         work -> {
-          if (answer
-              .requestId()
-              .toString()
-              .equals(work.data.path("answer").path("requestId").asString())) {
-            work.data
-                .putObject("answerReceipt")
-                .put("error", reply.error())
-                .put("receipt", reply.receipt());
-            work.data.remove("answer");
-            work.data.remove("answerOffered");
-            if (empty(reply.question())
-                && answer
-                    .questionId()
-                    .equals(work.data.path("question").path("requestId").asString())) {
-              work.data.remove("question");
-            }
+          boolean changed = work.answers().record(answer, reply);
+          if (changed) {
             work.save();
           }
-          return null;
+          return changed;
         });
   }
 
@@ -444,9 +437,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   }
 
   @Override
-  public void recordSteer(
+  public boolean recordSteer(
       ClaimedWork claim, Route route, LocalTurnWorker.Steer steer, Snapshot reply) {
-    commit(
+    return commit(
         claim,
         route,
         work -> {
@@ -454,7 +447,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               || work.queued.isEmpty()
               || work.queued.getFirst().sequence() != steer.sequence()
               || !steer.requestId().equals(work.data.path("pendingSteer").asString())) {
-            return null;
+            return false;
           }
           var command = work.queued.getFirst();
           var receipt =
@@ -505,7 +498,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
           }
           work.save();
-          return null;
+          return delivered || queued;
         },
         true,
         true);
@@ -531,12 +524,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
                 }
                 case "question" -> {
+                  work.answers().closeQuestion();
                   work.data.set("question", frame);
                   work.data.put("questionInteractionId", work.tx.nextId().toString());
                   work.data.put("questionCreatedAt", work.tx.now().toEpochMilli());
-                  work.data.remove("answer");
-                  work.data.remove("answerReceipt");
-                  work.data.remove("answerOffered");
                   work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
                 }
                 case "event" -> projectEvent(work, frame, event.json());
@@ -584,7 +575,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   }
 
   @Override
-  public void yield(ClaimedWork claim, boolean reachable) {
+  public void yield(ClaimedWork claim, boolean progressed, boolean healthy) {
     try {
       commit(
           claim,
@@ -597,17 +588,17 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               work.tx.work().complete(claim);
               return null;
             }
-            int failures =
-                reachable ? 0 : Math.min(7, work.data.path("recheckFailures").asInt(0) + 1);
-            if (failures != work.data.path("recheckFailures").asInt(0)) {
-              work.data.put("recheckFailures", failures);
+            int previous = work.data.path("rechecksWithoutEvidence").asInt(0);
+            int misses = progressed || healthy ? 0 : Math.min(6, previous + 1);
+            if (misses != previous) {
+              work.data.put("rechecksWithoutEvidence", misses);
               work.save();
             }
             fence(work.tx, claim);
             work.tx
                 .work()
                 .reschedule(
-                    claim, Duration.ofMillis(Math.min(30_000L, RECHECK.toMillis() << failures)));
+                    claim, Duration.ofMillis(Math.min(30_000L, RECHECK.toMillis() << misses)));
             return null;
           },
           false);
@@ -821,6 +812,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           || fact != null && (fact.abandonedAt() != null || fact.accessRevokedAt() != null);
     }
 
+    LocalAnswerJournal answers() {
+      return new LocalAnswerJournal(data);
+    }
+
     void save() {
       local.journal(turn.id(), data.toString());
     }
@@ -871,7 +866,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               commit.now()));
       tx.threads().update(thread.advanceHead(end, tx.now()));
       local.end(turn.id(), end, result.status());
-      data.remove("question");
+      answers().closeQuestion();
       data.remove("projection");
       if (gap) {
         data.put("historyGap", true);

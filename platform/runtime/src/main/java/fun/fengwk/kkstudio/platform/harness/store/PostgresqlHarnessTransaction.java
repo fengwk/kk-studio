@@ -305,16 +305,19 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   }
 
   /**
-   * 只有冻结环境亲和性的 TOOL Work 影响快照里的环境等待 sidecar：按本地调用事实定点提示；交互失效保持原协议。
-   * 不在事务内读取环境状态，调用已不存在时不广播无依据的全量快照失效。
+   * 只有冻结环境亲和性的 TOOL Work 影响快照里的环境等待 sidecar：按本地调用事实定点提示；交互失效保持原协议。 不在事务内读取环境状态；来源调用已不存在时保持静默，不广播全量
+   * resync。
    */
   void notifyWorkChanged(WorkTarget target, EnvironmentId requiredEnvironmentId) {
-    if (requiredEnvironmentId != null) {
-      if (WorkTargetType.TOOL.equals(target.type())) {
-        toolInvocationThread(target.id()).ifPresent(this::notifyThreadSnapshotChanged);
-      }
-      notifyToolInteraction(executionRootOfToolInvocation(target.id()));
+    if (requiredEnvironmentId == null || !WorkTargetType.TOOL.equals(target.type())) {
+      return;
     }
+    toolInvocationThread(target.id())
+        .ifPresent(
+            threadId -> {
+              notifyThreadSnapshotChanged(threadId);
+              notifyToolInteraction(executionRootOfThread(threadId));
+            });
   }
 
   private Optional<UUID> toolInvocationThread(UUID toolInvocationId) {

@@ -15,6 +15,8 @@ import java.util.UUID;
 @Component
 public class AgentAccessQuery {
 
+  public record OwnerRevisionDriver(long revision, String driver) {}
+
   private final JdbcClient jdbcClient;
 
   public AgentAccessQuery(JdbcClient jdbcClient) {
@@ -34,6 +36,19 @@ public class AgentAccessQuery {
         .query(Integer.class)
         .optional()
         .isPresent();
+  }
+
+  /** Reads active Agent revision and driver only within its owner scope. */
+  public Optional<OwnerRevisionDriver> findOwnerRevisionDriver(UUID owner, UUID id) {
+    return jdbcClient
+        .sql(
+            "select version, driver from agent where owner_user_id = :owner and id = :id"
+                + " and archived_at is null")
+        .param("owner", owner)
+        .param("id", id)
+        .query(
+            (rs, rowNum) -> new OwnerRevisionDriver(rs.getLong("version"), rs.getString("driver")))
+        .optional();
   }
 
   /** Reads the current Agent owner, archive state, and owner account state. */

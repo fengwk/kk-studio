@@ -103,13 +103,27 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
   })
 
   it('submits Local answers against the original turn, question and native item IDs', async () => {
-    const submit = vi.spyOn(interactionService, 'submitLocalQuestion').mockResolvedValue(undefined)
+    const submit = vi.spyOn(interactionService, 'submitLocalQuestion').mockImplementation(
+      async (_threadId, _turnId, body) => ({
+        requestId: body.requestId,
+        questionId: body.questionId,
+        status: 'PENDING',
+        resultCode: null,
+      }),
+    )
+    const onSuccess = vi.fn()
     const user = userEvent.setup()
     render(
       <QuestionnaireCard
         interactionId="local-item"
         threadId="thread-1"
-        localQuestion={{ turnId: 'local-turn', questionId: 'native-question' }}
+        localQuestion={{
+          turnId: 'local-turn',
+          questionId: 'native-question',
+          answerStatus: 'UNANSWERED',
+          answerRequestId: null,
+        }}
+        onSuccess={onSuccess}
         argumentsJson={JSON.stringify({ questions: [
           { id: 'native-choice', question: 'Pick one', options: [{ label: 'Yes' }], allowOther: false },
           { id: 'native-text', question: 'Explain', options: [{ label: 'Context' }], allowOther: true },
@@ -129,6 +143,133 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
         'native-text': { text: 'Context' },
       } },
     }))
+    // HTTP admission does not prove native acceptance and must not optimistically remove the card.
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['PENDING', '回答正在投递。'],
+    ['UNKNOWN', '回答结果未知，请先核对状态再进行后续操作。'],
+  ] as const)('Local %s is read-only and cannot submit or decline', async (answerStatus, statusText) => {
+    const submit = vi.spyOn(interactionService, 'submitLocalQuestion')
+    render(
+      <QuestionnaireCard
+        interactionId={`local-${answerStatus.toLowerCase()}`}
+        threadId="thread-1"
+        argumentsJson={JSON.stringify({ questions: [{
+          id: 'native-choice',
+          question: '选择迁移窗口',
+          options: [{ label: '本周日凌晨' }],
+          allowOther: false,
+        }] })}
+        localQuestion={{
+          turnId: 'local-turn',
+          questionId: 'native-question',
+          answerStatus,
+          answerRequestId: 'attempt-1',
+        }}
+      />,
+      { wrapper },
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent(statusText)
+    expect(screen.getAllByRole('radio').every((radio) => (radio as HTMLButtonElement).disabled)).toBe(true)
+    expect(screen.queryByRole('button', { name: '提交回答' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '拒绝回答' })).toBeNull()
+    expect(screen.getByRole('button', { name: '重新载入' })).toBeInTheDocument()
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('a lost Local admission response is confirmed with the same request ID and answer', async () => {
+    const requestIds: string[] = []
+    const answers: unknown[] = []
+    const submit = vi.spyOn(interactionService, 'submitLocalQuestion').mockImplementation(
+      async (_threadId, _turnId, body) => {
+        requestIds.push(body.requestId)
+        answers.push(body.answer)
+        if (requestIds.length === 1) throw new Error('Connection reset')
+        return {
+          requestId: body.requestId,
+          questionId: body.questionId,
+          status: 'PENDING',
+          resultCode: null,
+        }
+      },
+    )
+    const user = userEvent.setup()
+    render(
+      <QuestionnaireCard
+        interactionId="local-lost-admission"
+        threadId="thread-1"
+        argumentsJson={JSON.stringify({ questions: [{
+          id: 'native-choice',
+          question: '选择迁移窗口',
+          options: [{ label: '本周日凌晨' }],
+          allowOther: false,
+        }] })}
+        localQuestion={{
+          turnId: 'local-turn',
+          questionId: 'native-question',
+          answerStatus: 'UNANSWERED',
+          answerRequestId: null,
+        }}
+      />,
+      { wrapper },
+    )
+
+    await user.click(screen.getByRole('radio', { name: '本周日凌晨' }))
+    await user.click(screen.getByRole('button', { name: '提交回答' }))
+    await screen.findByText('Connection reset')
+    // Until the same request is confirmed, the answer and decline affordances cannot mint a new ID.
+    expect(screen.getByRole('button', { name: '拒绝回答' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '提交回答' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: '重试' }))
+
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2))
+    expect(requestIds[1]).toBe(requestIds[0])
+    expect(answers[1]).toEqual(answers[0])
+  })
+
+  it('REJECTED permits a fresh request ID while keeping the existing answer draft', async () => {
+    const submit = vi.spyOn(interactionService, 'submitLocalQuestion').mockImplementation(
+      async (_threadId, _turnId, body) => ({
+        requestId: body.requestId,
+        questionId: body.questionId,
+        status: 'REJECTED',
+        resultCode: null,
+      }),
+    )
+    const user = userEvent.setup()
+    render(
+      <QuestionnaireCard
+        interactionId="local-rejected"
+        threadId="thread-1"
+        argumentsJson={JSON.stringify({ questions: [{
+          id: 'native-choice',
+          question: '选择迁移窗口',
+          options: [{ label: '本周日凌晨' }],
+          allowOther: false,
+        }] })}
+        localQuestion={{
+          turnId: 'local-turn',
+          questionId: 'native-question',
+          answerStatus: 'REJECTED',
+          answerRequestId: 'previous-request',
+        }}
+      />,
+      { wrapper },
+    )
+    await user.click(screen.getByRole('radio', { name: '本周日凌晨' }))
+    await user.click(screen.getByRole('button', { name: '提交回答' }))
+
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    const firstBody = submit.mock.calls[0][2]
+    expect(firstBody.requestId).not.toBe('previous-request')
+    expect(firstBody.requestId).toMatch(/^[0-9a-f-]{36}$/u)
+    expect(firstBody.answer).toEqual({
+      kind: 'answered',
+      answers: { 'native-choice': { selected: ['本周日凌晨'] } },
+    })
   })
 
   it('单选选项是单选组里唯一 Tab 停靠点，方向键移动焦点，空格与回车完成选择', async () => {

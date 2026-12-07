@@ -208,10 +208,10 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 `canvas`（画布视图，携带 `canvasId` 与 `viewSlot`）与 `vscode`（受管环境 IDE 视图，携带 `environmentId` 与 `viewId`）。
 空闲时，`/agent` 从已加载的个人与空间共享目录选择 Builtin 或 Local Agent（目录提供 runtime 时一并显示），只修改当前窗格的草稿，不发送请求；没有可用 Agent 时可打开个人 Agent 设置。忙时禁用 `/agent` 和已打开的选择器，输入区显示活动回合使用的 Agent。开轮发送 `expectedHeadEntryId`、`agentId` 和可选的模型覆盖；个人 Builtin Agent 可在发送前选择模型与变体。409 保留草稿并显示冲突原因，不把开轮自动改成忙时追加。活动回合追加只提交 `turnId` 和内容，不切换 Agent；Local 快照明确确认 `steer` 时，忙时输入提示“插入当前回合”；否则提示“将在下一回合发送”，由服务端持久排队。YOLO 仅用于 Builtin 活动回合。Environment 与 cwd 来自会话放置，不属于 `BranchSettings`。
 
-Local 使用当前快照与实时增量显示文本和思考。历史消息只展示 `localHistory` 可见摘要：注入上下文标记、工具名称、输入和输出的记录状态、执行状态、退出码与变更文件数；超出可见列表的条目仅显示数量。当前回合的 `answer` 能力确认后，待处理原生提问可回答或拒答；Local 不显示按次工具审批或原生图片档位覆盖。子 Thread 的查看头部显示实际 Agent、
+Local 使用当前快照与实时增量显示文本和思考。历史消息只展示 `localHistory` 可见摘要：注入上下文标记、工具名称、输入和输出的记录状态、执行状态、退出码与变更文件数；超出可见列表的条目仅显示数量。当前回合确认 `answer` 能力后，待处理原生提问作为 `LOCAL_QUESTION` 呈现。卡片依据服务端 `answerStatus` 更新：`UNANSWERED` 可回答或拒答，`PENDING` 与 `UNKNOWN` 只读，`REJECTED` 且问题仍有效时可用新 requestId 再答；`ACCEPTED` 不再出现在待办。回答 POST 的 HTTP 200 是带 `requestId`、`questionId`、类型化 `status` 及可选受控 `resultCode` 的回执，不等同于原生接受；仅 `ACCEPTED` 结算完成。结果未知时保留卡片，只允许等待对账或沿执行根 Stop，不显示重答/拒答动作。已冻结提交使用 requestId 幂等回放，不能把网络重试变成新的原生投递。LOCAL_QUESTION 的服务端定点失效事件促使会话和全局待办重读 REST 投影。Local 不显示按次工具审批或原生图片档位覆盖。子 Thread 的查看头部显示实际 Agent、
 `modelName (variant)`、可复制的 Thread ID 与只读状态；返回时恢复前一层。
 
-手动 `/compact` 只能在空闲执行根启动。Builtin 忙时禁用命令；Local 仅在空闲且快照含冻结的 `localRuntimeCapabilities.compact: true` 时显示并查询。Builtin 生成摘要，Local 压缩可继续的原生会话。两个 Driver 都以当前快照对应的 `GET /compaction-availability` 为准，共享 Agent 也由服务端判断。可用时 `POST /compact` 只发送当前 `expectedHeadEntryId`；head 已变化或权限已失效时由服务端拒绝，不改发 `turnId` 或消息。子 Thread 不提供此命令。
+手动 `/compact` 只能在空闲执行根启动。Builtin 忙时禁用命令；Local 仅在空闲且快照含冻结的 `localRuntimeCapabilities.compact: true` 时显示并查询。Builtin 生成摘要，Local 压缩可继续的原生会话。两个 Driver 都以当前快照对应的 `GET /compaction-availability` 为准，共享 Agent 也由服务端判断。Local 可用性是只读建议：服务端从当前 head 路径选择最近普通 Local 回合的冻结 Agent 设置（含发送时 model/effort 覆盖），不以当前 Catalog 默认值替代，也不在 GET 探测宿主。可用时 `POST /compact` 只发送当前 `expectedHeadEntryId`；服务端重新探测并校验当前授权、Agent owner/version/driver、runtime 兼容性、同一历史前驱与 head，内核再执行 CAS。权限或 head 已变化、NativeSession 无法按冻结设置恢复时明确拒绝，不改发 `turnId` 或消息，也不静默新建会话。子 Thread 不提供此命令。
 
 模型与变体组合统一使用括号格式，包括输入区底栏及其提示、设置变更记录、执行树和 Agent 卡片；
 变体来自实际选择，不换算为 reasoningEffort。模型引用和单独选择模型的选项都使用全局逻辑
@@ -259,9 +259,9 @@ Thread ID 前 8 位，悬停查看完整值，复制按钮复制完整 ID。
 根交互区与工作区共用 `InteractionCardBody` / `ApprovalCard`。非文件变更工具的审批显示一次完整 `argumentsJson`（`shell` 显式指定时包含 `workdir`），
 默认权限原因本地化，额外原因完整展示；允许是唯一主动作，拒绝复用共享 Button 的 ghost + danger。
 跨空间待办列表展示所属 ChatSpace（`source.kind = CHAT_SPACE`）并跳转到对应空间与执行根。根面板内交互卡片只按需呈现 `subagent` 入口，不重复显示归属标签。
-审批与问卷的写回仍使用原始 Thread 与 invocation 身份，来源导航不改变它。两者遇到 409 时与成功提交一样
+审批与问卷的写回仍使用原始 Thread 与 invocation 身份，来源导航不改变它。审批与 Builtin 问卷遇到 409 时与成功提交一样
 先回读最新事实（失效交互列表并请求 Thread 快照刷新）：事项已不在待处理列表就按已由其他端处理移出列表，
-仍在待处理就解除锁定、改用新的决定或提交身份，等用户重新确认，不重放被拒的旧决定。
+仍在待处理就解除锁定、改用新的决定或提交身份，等用户重新确认，不重放被拒的旧决定。Local 问题以服务端 `answerStatus` 为准：`UNKNOWN` 不解锁为可答，`REJECTED` 只有在权威投影仍是同一活动题时才允许新 requestId；迟到的 HTTP 响应不能覆盖较新的 Snapshot。
 
 ### 文件变更审查与工具卡片
 
@@ -313,7 +313,7 @@ RUNNING、SUCCEEDED、FAILED、CANCELLED 与 UNKNOWN。只有 RUNNING 标记 `ar
 没有 invocation 的模型调用草稿不表示已运行或成功。task 卡片将子 Thread 的冻结 Join 结果呈现为完成、失败或取消，并保留子 Thread 导航；仅 Join 的完成状态表达执行成功，不替用户验证报告内容。
 Thread 处于等待审批时活动条显示“等待审批”；实际工具等待环境且没有其他执行中调用时显示真实环境等待，
 不与工具行相矛盾，Footer 不重复解释等待原因。通用执行文案为中文“执行中”、英文“Working...”。
-Thread 的待处理卡片读取 Invocation 事实：`WAITING_INPUT` 呈现冻结问卷卡片（单选/多选/自定义输入项，支持提交回答或明确拒答），`WAITING_APPROVAL` 呈现冻结调用的审批卡片（允许或拒绝）；审批和问卷回答均由用户显式提交。单选题使用圆形单选控件，方向键在组内移动，空格或回车选定；多选题使用独立复选控件，已回答时只读展示所选答案。问卷参数无法解析时以告警横幅说明无法显示该问题，原始参数默认收起，拒答仍是可用的退出路径。
+Thread 的待处理卡片读取服务端交互事实：`WAITING_INPUT` 的 Builtin 问卷呈现冻结问卷卡片（单选/多选/自定义输入项，支持提交回答或明确拒答），`WAITING_APPROVAL` 呈现冻结调用的审批卡片（允许或拒绝）；审批和 Builtin 问卷回答均由用户显式提交。Local 原生问题是单独的 `LOCAL_QUESTION`，其提交状态来自投影的 `answerStatus`，不是工具 `submissionId/result`：未答可提交；投递中与结果未知均只读；确定拒绝且问题仍有效才恢复回答；接受后移出待办。Local POST 回执按请求携带类型化状态及受控结果码，前端不从 HTTP 成功、空响应或错误文案推断已接受。单选题使用圆形单选控件，方向键在组内移动，空格或回车选定；多选题使用独立复选控件，已回答时只读展示所选答案。问卷参数无法解析时以告警横幅说明无法显示该问题，原始参数默认收起，拒答仍是 Builtin 问卷的可用退出路径。
 
 ### 思考、系统通知与压缩卡片
 

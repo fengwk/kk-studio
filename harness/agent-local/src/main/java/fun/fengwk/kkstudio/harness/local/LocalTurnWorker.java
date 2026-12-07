@@ -39,23 +39,23 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
     if (!TYPE.equals(claim.target().type()) || claim.requiredEnvironmentId() == null) {
       throw new IllegalArgumentException("Expected an environment-affine LOCAL_TURN claim");
     }
-    boolean reachable = false;
+    Recheck recheck = new Recheck();
     try {
       var connection = gateway.connect(claim.requiredEnvironmentId().value());
       if (connection.isPresent()) {
-        reachable = reconcile(claim, connection.orElseThrow());
+        recheck.healthy = reconcile(claim, connection.orElseThrow(), recheck);
       }
     } catch (ClaimLostSignal lost) {
       return;
     } catch (IOException disconnected) {
-      // Missing or mismatched replies prove nothing. The next claim attaches the same execution.
+      // A lost response proves neither delivery nor absence; keep any earlier committed progress.
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
     }
-    journal.yield(claim, reachable);
+    journal.yield(claim, recheck.progressed, recheck.healthy);
   }
 
-  private boolean reconcile(ClaimedWork claim, Connection connection)
+  private boolean reconcile(ClaimedWork claim, Connection connection, Recheck recheck)
       throws IOException, InterruptedException {
     Route route = connection.route();
     if (!route.environmentId().equals(claim.requiredEnvironmentId().value())) {
@@ -63,7 +63,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
     }
     Launch launch = journal.prepare(claim, route);
     if (launch == null) {
-      return true;
+      return false;
     }
     UUID turnId = claim.target().id();
     UUID executionId = launch.authorization().executionId();
@@ -75,11 +75,11 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
             executionId,
             new Attach(launch.authorization(), launch.epoch(), launch.cursor(), seal));
     if (snapshot.noStart() != NoStart.UNSPECIFIED || !snapshot.error().isEmpty()) {
-      journal.observe(claim, route, snapshot);
+      observe(claim, route, snapshot, recheck);
       return false;
     }
     if (snapshot.state() == State.NOT_STARTED) {
-      journal.observe(claim, route, snapshot);
+      observe(claim, route, snapshot, recheck);
       if (!launch.offered()
           && !launch.accepted()
           && !launch.abort()
@@ -96,12 +96,16 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
         Snapshot reply =
             connection.exchange(
                 turnId, nonce(), executionId, new Start(launch.authorization(), launch.plan()));
-        journal.observe(claim, route, reply);
+        observe(claim, route, reply, recheck);
       }
-      return true;
+      return false;
     }
 
-    if (!launch.abort() && !snapshot.epoch().isEmpty() && snapshot.epoch().equals(launch.epoch())) {
+    boolean sameCommittedEpoch =
+        !launch.epoch().isEmpty() && launch.epoch().equals(snapshot.epoch());
+    boolean uncertainControl = false;
+
+    if (!launch.abort() && sameCommittedEpoch) {
       var steer = journal.reserveSteer(claim, route, snapshot);
       if (steer != null) {
         Snapshot reply =
@@ -111,21 +115,35 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
                 executionId,
                 new LocalTurnGateway.Steer(steer.input(), steer.offered()));
         if (!reply.transientError()) {
-          journal.recordSteer(claim, route, steer, reply);
+          boolean resolved = journal.recordSteer(claim, route, steer, reply);
+          recheck.progressed |= resolved;
+          uncertainControl = !resolved;
         } else if (snapshot.terminal() != null) {
-          // Resolve a pending command before allowing the next turn to harvest it.
+          // Resolve the pending steer before allowing the next turn to harvest it.
           return false;
+        } else {
+          uncertainControl = true;
         }
       }
     }
-    journal.observe(claim, route, snapshot);
+
+    observe(claim, route, snapshot, recheck);
+
+    Answer answer = launch.answer();
     if (launch.abort() && snapshot.live()) {
       journal.beforeControl(claim, route, null);
       connection.exchange(turnId, "abort:" + executionId, executionId, new Abort());
-    } else if (!launch.abort() && launch.answer() != null) {
-      Answer answer = launch.answer();
-      if (answer.offered() || snapshot.live() && answer.questionId().equals(snapshot.question())) {
-        if (!answer.offered()) {
+    }
+    if (answer != null) {
+      boolean receiptOnly = answer.offered();
+      boolean freshAnswerAllowed =
+          !launch.abort()
+              && !receiptOnly
+              && snapshot.live()
+              && sameCommittedEpoch
+              && answer.questionId().equals(snapshot.question());
+      if (freshAnswerAllowed || receiptOnly) {
+        if (!receiptOnly) {
           journal.beforeControl(claim, route, answer);
         }
         Snapshot reply =
@@ -133,18 +151,27 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
                 turnId,
                 answer.requestId().toString(),
                 executionId,
-                new LocalTurnGateway.Answer(
-                    answer.questionId(), answer.answerJson(), answer.offered()));
-        if (!reply.transientError()) {
-          journal.recordAnswer(claim, route, answer, reply);
-        }
+                new LocalTurnGateway.Answer(answer.questionId(), answer.answerJson(), receiptOnly));
+        boolean resolved = journal.recordAnswer(claim, route, answer, reply);
+        recheck.progressed |= resolved;
+        uncertainControl |= !resolved;
       }
     }
-    drain(claim, connection, launch, snapshot);
-    return snapshot.state() != State.UNKNOWN || snapshot.history() == History.COMPLETE;
+
+    drain(claim, connection, launch, snapshot, recheck);
+    return !launch.abort()
+        && sameCommittedEpoch
+        && snapshot.live()
+        && snapshot.history() == History.COMPLETE
+        && !uncertainControl;
   }
 
-  private void drain(ClaimedWork claim, Connection connection, Launch launch, Snapshot snapshot)
+  private void observe(ClaimedWork claim, Route route, Snapshot snapshot, Recheck recheck) {
+    recheck.progressed |= journal.observe(claim, route, snapshot);
+  }
+
+  private void drain(
+      ClaimedWork claim, Connection connection, Launch launch, Snapshot snapshot, Recheck recheck)
       throws IOException {
     String epoch = snapshot.epoch();
     if (snapshot.history() != History.COMPLETE
@@ -170,6 +197,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
           throw new IOException("Local journal returned a different stream or cursor");
         }
         journal.commitEvent(claim, connection.route(), event);
+        recheck.progressed = true;
         stream.acknowledge(cursor);
       }
       stream.finish();
@@ -178,6 +206,11 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
 
   private static String nonce() {
     return UUID.randomUUID().toString();
+  }
+
+  private static final class Recheck {
+    private boolean progressed;
+    private boolean healthy;
   }
 
   public record Launch(
@@ -202,16 +235,16 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
 
     void beforeControl(ClaimedWork claim, Route route, Answer answer);
 
-    void observe(ClaimedWork claim, Route route, Snapshot snapshot);
+    boolean observe(ClaimedWork claim, Route route, Snapshot snapshot);
 
-    void recordAnswer(ClaimedWork claim, Route route, Answer answer, Snapshot reply);
+    boolean recordAnswer(ClaimedWork claim, Route route, Answer answer, Snapshot reply);
 
     Steer reserveSteer(ClaimedWork claim, Route route, Snapshot snapshot);
 
-    void recordSteer(ClaimedWork claim, Route route, Steer steer, Snapshot reply);
+    boolean recordSteer(ClaimedWork claim, Route route, Steer steer, Snapshot reply);
 
     void commitEvent(ClaimedWork claim, Route route, Event event);
 
-    void yield(ClaimedWork claim, boolean reachable);
+    void yield(ClaimedWork claim, boolean progressed, boolean healthy);
   }
 }

@@ -2,10 +2,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useApplicationEvents } from '@/shared/app-events'
 import { reconcileInteractionConflict } from './interaction-conflict'
 import { Check, RotateCw } from 'lucide-react'
-import { useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useI18n } from '@/shared/i18n'
 import { createUuid } from '@/shared/lib/uuid'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { Button } from '@/shared/ui/controls/Button'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import {
@@ -38,7 +40,12 @@ interface QuestionnaireCardProps {
   threadId: string
   argumentsJson: string
   result?: unknown
-  localQuestion?: { turnId: string; questionId: string }
+  localQuestion?: {
+    turnId: string
+    questionId: string
+    answerStatus: 'UNANSWERED' | 'PENDING' | 'UNKNOWN' | 'REJECTED' | 'ACCEPTED'
+    answerRequestId: string | null
+  }
   onSuccess?: (result?: HarnessToolInputResultDTO) => void
 }
 
@@ -70,11 +77,28 @@ export function QuestionnaireCard({
     [result],
   )
 
+  const localReadOnly = localQuestion?.answerStatus === 'PENDING' ||
+    localQuestion?.answerStatus === 'UNKNOWN' ||
+    localQuestion?.answerStatus === 'ACCEPTED'
+  const localAdmissionUnconfirmed = Boolean(
+    localQuestion && draft.error && draft.frozenSubmissionId,
+  )
+  const locked = Boolean(
+    draft.isSubmitting || draft.isNonRecoverable || localReadOnly || localAdmissionUnconfirmed,
+  )
+
+  useEffect(() => {
+    if (
+      localQuestion?.answerStatus === 'REJECTED' &&
+      localQuestion.answerRequestId === draft.frozenSubmissionId
+    ) {
+      interactionDraftStore.markLocalRejected(interactionId)
+    }
+  }, [draft.frozenSubmissionId, interactionId, localQuestion?.answerRequestId, localQuestion?.answerStatus])
+
   if (completed) {
     return <QuestionnaireCompletedView completed={completed} questionnaire={questionnaire} t={t} />
   }
-
-  const locked = Boolean(draft.isSubmitting || draft.isNonRecoverable)
 
   const submit = (
     submissionId: string,
@@ -101,6 +125,13 @@ export function QuestionnaireCard({
     if (reloading) return
     setReloading(true)
     try {
+      if (localQuestion) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: queryKeys.interactions.all }),
+          requestThreadSnapshotRefresh(queryClient, applicationEvents, threadId),
+        ])
+        return
+      }
       const outcome = await reconcileInteractionConflict({
         queryClient,
         applicationEvents,
@@ -124,7 +155,10 @@ export function QuestionnaireCard({
       return
     }
     // 失败重试沿用已冻结的拒答身份，避免重复决定。
-    if (draft.frozenSubmissionId && draft.frozenDeclined) {
+    if (
+      draft.frozenSubmissionId && draft.frozenDeclined &&
+      (!localQuestion || (draft.error && localQuestion.answerStatus !== 'REJECTED'))
+    ) {
       submit(draft.frozenSubmissionId, undefined, true)
       return
     }
@@ -216,6 +250,18 @@ export function QuestionnaireCard({
 
   return (
     <div className="interaction-questionnaire-card">
+      {localQuestion?.answerStatus === 'PENDING' ? (
+        <div className="interaction-questionnaire-status" role="status">{t('ai.interaction.localAnswerPending')}</div>
+      ) : null}
+      {localQuestion?.answerStatus === 'UNKNOWN' ? (
+        <div className="interaction-questionnaire-status" role="status">{t('ai.interaction.localAnswerUnknown')}</div>
+      ) : null}
+      {localQuestion?.answerStatus === 'REJECTED' ? (
+        <div className="interaction-questionnaire-status" role="status">{t('ai.interaction.localAnswerRejected')}</div>
+      ) : null}
+      {localQuestion?.answerStatus === 'ACCEPTED' ? (
+        <div className="interaction-questionnaire-status" role="status">{t('ai.interaction.localAnswerAccepted')}</div>
+      ) : null}
       <div className="interaction-questions-list">
         {questionnaire.questions.map((q, qIdx) => {
           const qDraft = draft.questionDrafts[qIdx] || {
@@ -340,17 +386,24 @@ export function QuestionnaireCard({
       ) : null}
 
       <div className="interaction-actions-bar">
-        <Button
-          variant="secondary"
-          className="interaction-decline-btn"
-          disabled={locked}
-          onClick={handleDecline}
-        >
-          {t('ai.interaction.decline')}
-        </Button>
+        {localReadOnly ? null : (
+          <Button
+            variant="secondary"
+            className="interaction-decline-btn"
+            disabled={locked}
+            onClick={handleDecline}
+          >
+            {t('ai.interaction.decline')}
+          </Button>
+        )}
 
         <div className="interaction-actions-right">
-          {draft.isNonRecoverable ? (
+          {localQuestion && (localQuestion.answerStatus === 'PENDING' || localQuestion.answerStatus === 'UNKNOWN') ? (
+            <Button variant="secondary" loading={reloading} onClick={() => void handleReload()}>
+              <RotateCw size={14} />
+              <span>{t('ai.interaction.reload')}</span>
+            </Button>
+          ) : draft.isNonRecoverable ? (
             <Button variant="secondary" loading={reloading} onClick={() => void handleReload()}>
               <RotateCw size={14} />
               <span>{t('ai.interaction.reload')}</span>

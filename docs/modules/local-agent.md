@@ -8,6 +8,8 @@ Local Agent 的宿主是 Environment 上的 Daemon。Studio 接纳的是 Catalog
 
 Agent-turn 流的 ACK 表示 Studio 已提交这一事件对应的 Entry、状态和 cursor；ATTACH 和 OPEN 都不代表 ACK。`turn_ended` 是逻辑终态，不能据此确认进程退出。`LOCAL_TURN` 退出账本以 Daemon 受管执行代次为身份，只有独立的正向退出回执才可确认已启动代次退出。Studio Worker 停止或移交不会提供退出证据。
 
+对账调度按是否提交了新的权威证据推进，而不是按 Daemon 是否可连接推进。已确认的同执行代次活动、且没有待对账的不确定操作时，以 500 ms 间隔正常采集事件；未知状态或尚未结算的执行在没有新证据时按 1、2、4、8、16、30 秒退避，取得新证据后恢复 500 ms。仅连接成功、重复快照、route 活跃/切换、ACK 重发、空错误字段、超时或无证明的 `NOT_STARTED` 都不是新证据；`UNKNOWN + COMPLETE` 也不是健康活动。START offer 持久化后至多发送一次，换路由只 ATTACH 同一执行；超时或无证明的空查既不代表未启动，也不代表已退出。
+
 ## 输入附件与执行持有
 
 Local 原生输入仅包含文本和文件路径引用，不构造或自动追加原生图片输入。已接纳用户消息中的 Temp 引用必须与宿主发布回执、空间、Environment/cwd 和有效期相符；路径和文件名取自该权威回执，不接受浏览器自报路径。正式附件先验证当前 Session 的 `session_blob_ref` 持有关系与 Blob 可用性，再将字节流式发布到目标 Environment 的受管 Temp，计划只携带 Temp entry ID 和文件名。附件不可用时在输入中列为 unavailable；忙时 steer 附件同样先授权/物化，再作为路径引用。
@@ -22,7 +24,7 @@ HTTP 和 WebSocket 使用相同的 Thread 快照字段 `localRuntimeCapabilities
 
 ## 手动原生压缩
 
-空闲执行根可用 `/compact` 请求原生历史压缩。可用性查询只读：它检查最近普通回合冻结的能力和归属匹配的已结算会话，不探测宿主，也不授予执行许可。提交重新探测并检查当前 head；仅在运行时支持压缩且能精确恢复同一原生会话时接纳。不发送普通 prompt、不会回落到新会话，也不生成 Studio 摘要或子 Thread。原生压缩结果结束逻辑回合，成功则记录 `NATIVE_COMPACTION` 审计条目；成功且受管进程范围确认退出后，原生会话绑定才推进到新 head，供下一普通回合继续使用。
+空闲执行根可用 `/compact` 请求原生历史压缩。可用性查询只读：它从当前 head 的历史路径选择最近普通 Local 回合的冻结 Agent 身份与执行设置，检查当前授权、Agent 所有权/版本/driver、head、归属绑定和冻结运行时能力；不读取 Catalog 默认设置、不探测宿主，也不授予执行许可。POST 以该冻结选择重新探测，并在准备前后重新核验授权、Agent 元数据、相同历史前驱与 head；内核再做 expected-head CAS 和执行状态复核。只有 runtime 兼容且能精确恢复同一 NativeSession 时才接纳，并以冻结的 model、effort 等设置下发压缩；绑定或能力不匹配时明确拒绝，不回落到新会话。压缩不发送普通 prompt，也不生成 Studio 摘要或子 Thread。原生压缩结果结束逻辑回合，成功则记录 `NATIVE_COMPACTION` 审计条目；成功且受管进程范围确认退出后，原生会话绑定才推进到新 head，供下一普通回合继续使用。
 
 ## 回合内宿主命令
 
@@ -34,7 +36,9 @@ Local 回合与 Builtin `shell` 使用同一组 `kk-cli` 执行期操作：查�
 
 [`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动，由 Web 组合根注册。`PostgresqlLocalTurnJournal` 在同一事务验证 READY 路由、锁定 Thread 和私有行，并在提交前复核 Work 租约。增量在提交游标后通过助手输出实时通道发送，并聚合到私有 checkpoint，供断线回读和接管后生成完整历史消息；助手文本与文本推理不因回合体量裁剪，不逐条生成 Entry。工具投影则保留每次调用的有限元数据（最多 512 次），输入预览最多 1 KiB；工具输出文本和文件变更路径预览合计最多 256 KiB，并记录图片数量/占位、其它块数量及截断状态，不保存图片 base64。该投影限额不会把正常完成回合改判为 `HISTORY_GAP`。真实流正文缺失时保留游标不动并报告历史缺口；逻辑终态和独立退出回执仍按原代次分别结算。
 
-挂起的原生问题对原 Actor 显示在会话待办和全局待办，按 `LOCAL_QUESTION` 区别于工具问卷。支持普通回答和拒答；要求保密的问卷只提供拒答，不把秘密写入执行 journal。也可通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。受理记录与 digest 持久化在回合私有 journal：相同 requestId、问题和规范化答案重放返回原成功（无论问题帧是否仍在），同 requestId 的不同内容冲突；另一个 requestId 不能再次回答已受理的问题。最多保存 32 个受理请求。事务先复核当前 Actor 授权，再取 Thread 执行树锁，随后锁 Thread、Local turn；取树锁后重读回合与问题状态。读写都复核冻结 Actor 和当前授权。Stop 后不再接受新的回答；已派出的操作仍须对账。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
+挂起的原生问题对原 Actor 显示在会话待办和全局待办，按 `LOCAL_QUESTION` 区别于工具问卷。支持普通回答和拒答；要求保密的问卷只提供拒答，不把秘密写入执行 journal。也可通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。回答 POST 使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`，返回 HTTP 200 和类型化 `AnswerReceiptDTO {requestId, questionId, status, resultCode?}`；结果码只允许受控类别，不透传运行时任意错误文本。`status` 区分 `PENDING`、`UNKNOWN`、`ACCEPTED` 与 `REJECTED`。每个 requestId 在私有 journal 中有独立 attempt，保存规范化请求摘要、显式投递状态与可回放终态回执；相同 ID、问题和答案重放读取同一结果，不能重新调用原生运行时；同 ID 不同内容冲突。仅在原问题仍有效且上次为确定拒绝时，才允许用新 requestId 重答。最多保存 32 个准入请求。事务先复核当前 Actor 授权，再取 Thread 执行树锁，随后锁 Thread、Local turn；取树锁后重读回合与问题状态。读写都复核冻结 Actor 和当前授权。Stop 后不再接受新的回答；已派出的操作仍须对账。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
+
+当前 `LOCAL_QUESTION` 投影带 `answerStatus`（`UNANSWERED`、`PENDING`、`UNKNOWN`、`REJECTED`）及当前 attempt 的 requestId。`answered` / `declined` 回执结算为 `ACCEPTED` 并退出待办；明确的 `rejected` / `unsupported` 或确定的控制拒绝结算为 `REJECTED`；`DELIVERY_UNKNOWN`、`DELIVERY_PENDING` 与无法解释的结果保持 `UNKNOWN`。`PENDING` 和 `UNKNOWN` 期间卡片只读；未知结果只允许对账或沿执行根 Stop，不得新建答复请求。`REJECTED` 且原题仍有效时允许保留答案草稿并用新 requestId 重答。提问出现、attempt 状态变化、接受/拒绝、Stop 与终态关闭通过执行根定点失效通知更新会话和全局待办，不依赖全量 resync。
 
 原生历史绑定只从成功且已确认退出的回合建立；Stop 清除绑定。接纳时从本节点的 READY Daemon 读取可用的运行时版本，作为有效配置指纹的一部分。线程、Actor、Agent、Environment、cwd、runtime、有效配置指纹和接纳前的历史 head 全部相符时，Daemon 在新的受管进程中尝试恢复旧会话 ID。只在输入投递前恢复失败时才回落到新会话；一旦开始投递，不会因此重发输入。新会话收到 reminder；存在既有历史时，`<handoff_context>` 附上可共享前缀的确定性摘要，Daemon 另附验证过的受管 Temp `history.md` 绝对路径。Studio 在启动前准备这份文件，原生恢复成功时不注入交接正文。切回 Builtin 时，只回放共享历史，原生工具记录投影为文本摘要，不作为新的工具调用。
 

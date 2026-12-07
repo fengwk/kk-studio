@@ -51,11 +51,27 @@ export async function submitQuestionnaireAnswer({
     let res: HarnessToolInputResultDTO | undefined
     if (localQuestion) {
       if (!declined && (!answers || Array.isArray(answers))) throw new Error('The Local answer is unavailable')
-      await interactionService.submitLocalQuestion(threadId, localQuestion.turnId, {
+      const receipt = await interactionService.submitLocalQuestion(threadId, localQuestion.turnId, {
         questionId: localQuestion.questionId,
         requestId: submissionId,
         answer: declined ? { kind: 'declined' } : { kind: 'answered', answers },
       })
+      // A receipt confirms the state of this request, not that the question has been accepted.
+      // Only apply a definite rejection while this exact attempt is still current.
+      const current = interactionDraftStore.getDraft(interactionId)
+      if (
+        receipt.requestId === submissionId &&
+        receipt.questionId === localQuestion.questionId &&
+        current.frozenSubmissionId === submissionId &&
+        receipt.status === 'REJECTED'
+      ) {
+        interactionDraftStore.markLocalRejected(interactionId)
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.interactions.all }),
+        requestThreadSnapshotRefresh(queryClient, applicationEvents, threadId),
+      ])
+      return
     } else {
       const snapshot = await harnessService.getThreadSnapshot(threadId)
       const turnId = snapshot.activeTurnId
@@ -79,7 +95,19 @@ export async function submitQuestionnaireAnswer({
     ])
     onSuccess?.(res)
   } catch (err: unknown) {
+    if (localQuestion && interactionDraftStore.getDraft(interactionId).frozenSubmissionId !== submissionId) {
+      return
+    }
     if (isConflictError(err)) {
+      if (localQuestion) {
+        // Local conflicts must be resolved against the Local status projection, not Tool input state.
+        interactionDraftStore.setSubmissionError(interactionId, conflictErrorText, true)
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: queryKeys.interactions.all }),
+          requestThreadSnapshotRefresh(queryClient, applicationEvents, threadId),
+        ])
+        return
+      }
       const outcome = await reconcileInteractionConflict({
         queryClient,
         applicationEvents,
