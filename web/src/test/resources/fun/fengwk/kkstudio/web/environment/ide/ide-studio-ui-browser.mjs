@@ -18,6 +18,20 @@ const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4})
 const epoch = value => typeof value === 'string' && /^[1-9][0-9]*$/.test(value)
 const durations = ['t1MinusT0Ms', 't2MinusT1Ms', 't3MinusT2Ms', 't4MinusT3Ms', 'totalMs']
 
+function studioProxy({ baseUrl, lanHttp }) {
+  const origin = new URL(baseUrl)
+  check(origin.protocol === 'http:' && origin.port && origin.origin === baseUrl, 'StudioMustUseHttpOrigin')
+  if (lanHttp) {
+    const [a, b] = origin.hostname.split('.').map(Number)
+    check(/^\d+\.\d+\.\d+\.\d+$/.test(origin.hostname)
+      && (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)), 'StudioMustUsePrivateIpv4')
+  } else {
+    check(origin.hostname === '127.0.0.1', 'StudioMustBeLoopback')
+  }
+  // Remove Chromium's implicit localhost bypass in LAN mode; allow only this host and port.
+  return { server: 'http://127.0.0.1:1', bypass: lanHttp ? `<-loopback>;${origin.host}` : origin.hostname }
+}
+
 function createEventsDecoder() {
   let streamId = null
   const buffers = { sent: Buffer.alloc(0), received: Buffer.alloc(0) }
@@ -49,7 +63,9 @@ function createEventsDecoder() {
 }
 
 async function observe(context, config, lines) {
-  const { baseUrl, environmentId, workspaceId, otherWorkspaceId } = config
+  const { baseUrl, environmentId, workspaceId, otherWorkspaceId, lanHttp } = config
+  let lanContext = {}
+  let coldNavigationEvidence
   const separator = config.accountCookie.indexOf('=')
   check(separator > 0, 'InvalidAccountCookie')
   await context.addCookies([{
@@ -189,6 +205,8 @@ async function observe(context, config, lines) {
       metrics: {
         view, action, bindingEpoch, intentCount: sent.length, intentAckCount: accepted.length, putCount: attempt.length,
         eventsSocketCount: sockets.length, documentLoadCount: documentLoads, viewGetCount: viewGets.length,
+        ...lanContext,
+        ...(view === 'A' && action === 'create' ? coldNavigationEvidence : undefined),
         ...Object.fromEntries(durations.map(key => [key, result[key]])),
       },
     }
@@ -207,6 +225,29 @@ async function observe(context, config, lines) {
     check(wsErrors.length === 0, 'UnexpectedEventsSocketError')
   }
 
+  async function verifyLanWorkbenchNavigation() {
+    const response = await page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.origin === baseUrl && response.request().isNavigationRequest()
+        && new RegExp(`^/ide/${environmentId}/[^/]+/$`).test(url.pathname)
+    }, { timeout: 60_000 })
+    const headers = await response.request().allHeaders()
+    const originPresent = headers.origin != null
+    const fetchSitePresent = headers['sec-fetch-site'] != null
+    const sameOriginReferer = headers.referer != null && URL.canParse(headers.referer)
+      && new URL(headers.referer).origin === baseUrl
+    coldNavigationEvidence = {
+      workbenchOriginPresent: originPresent,
+      workbenchFetchSitePresent: fetchSitePresent,
+      workbenchSameOriginReferer: sameOriginReferer,
+    }
+    if (response.status() === 403 && !originPresent && !fetchSitePresent) {
+      check(false, sameOriginReferer ? 'Workbench403WithOnlySameOriginReferer'
+        : 'Workbench403WithoutSameOriginEvidence')
+    }
+    check(response.ok(), `WorkbenchNavigationHttp${response.status()}`)
+  }
+
   async function switchSpace(from, to, spaceId) {
     await page.getByRole('button', { name: from, exact: true }).click()
     await page.getByRole('menu', { name: 'Spaces', exact: true }).getByRole('menuitem', { name: to, exact: true }).click()
@@ -217,9 +258,24 @@ async function observe(context, config, lines) {
 
   at('studio-workspace')
   await page.goto(`${baseUrl}/spaces/${workspaceId}`)
+  if (lanHttp) {
+    at('verify-insecure-studio-origin')
+    lanContext = await page.evaluate(() => ({
+      secureContext: window.isSecureContext, hasWebLocks: typeof navigator.locks !== 'undefined',
+    }))
+    check(new URL(page.url()).origin === baseUrl && lanContext.secureContext === false
+      && lanContext.hasWebLocks === false, 'ExpectedInsecureStudioWithoutWebLocks')
+  }
   const open = page.getByRole('button', { name: /^Open VS Code in / })
   at('cold-open')
-  const [coldTiming] = await Promise.all([nextTiming(), open.click()])
+  const timing = nextTiming()
+  const cold = lanHttp ? Promise.race([
+    Promise.all([timing, verifyLanWorkbenchNavigation()]).then(([result]) => result),
+    // The pre-LAN frontend stops at this banner without reaching the gateway.
+    page.getByText('This browser does not support Web Locks, so an isolated IDE session cannot be established.',
+      { exact: true }).waitFor({ state: 'visible', timeout: 0 }).then(() => check(false, 'LegacyWebLocksGate')),
+  ]) : timing
+  const [coldTiming] = await Promise.all([cold, open.click()])
   const first = await verifyBinding('A', 'create', coldTiming, 0)
   await report(first)
   at('warm-second-window')
@@ -227,6 +283,15 @@ async function observe(context, config, lines) {
   check(puts.length === 1, 'UnexpectedPutBeforeSecondOpen')
   const [secondTiming] = await Promise.all([nextTiming(), open.click()])
   const second = await verifyBinding('B', 'create', secondTiming, 1, first)
+  if (lanHttp) {
+    at('switch-ide-panes')
+    for (const binding of [first, second]) {
+      const pane = page.locator('section[data-pane-id]').filter({ has: readyFrame(binding.viewId) })
+      await pane.locator('[data-pane-header]').click()
+      await pane.and(page.locator('[data-pane-active]')).waitFor({ state: 'visible' })
+    }
+    check(puts.length === 2 && viewCloses.length === 0, 'PaneSwitchMustNotBindOrCloseViews')
+  }
   await report(second)
 
   at('inventory-in-other-scope')
@@ -279,11 +344,11 @@ let browser
 try {
   const lines = reader[Symbol.asyncIterator]()
   const config = JSON.parse((await lines.next()).value)
-  check(/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(config.baseUrl), 'StudioMustBeLoopback')
+  const proxy = studioProxy(config)
   const { chromium } = createRequire(import.meta.url)(resolve(config.playwrightModule))
   at('launch-chromium')
-  // Send non-loopback HTTP/WS traffic to a closed local proxy without intercepting Studio requests.
-  browser = await chromium.launch({ proxy: { server: 'http://127.0.0.1:1', bypass: '127.0.0.1' } })
+  // Send traffic outside the configured bypass to a closed local proxy; do not intercept Studio.
+  browser = await chromium.launch({ proxy })
   const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1600, height: 1000 } })
   await observe(context, config, lines)
   emit({ event: 'done' })

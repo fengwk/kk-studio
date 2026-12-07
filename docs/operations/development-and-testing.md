@@ -138,6 +138,10 @@ Studio → Daemon → code-server 的真实链路入口是
 
 驱动通过真实界面打开两个 IDE 窗口，再用工作区菜单切到共享同一 Environment 的另一 ChatSpace：`IDE Windows` 中的原视图不提供 `Resume`。导航回原 ChatSpace 后，两块已保存窗格自动恢复原视图，浏览器会话不变，各自生成新 epoch；此时清单把原视图标为当前标签页，选择 `Resume` 并指向原窗格只聚焦已恢复的窗口。整个往返保留同一 Document 和同一 `/ws/client` Mux 连接，usage revision 单调递增，只有两次 CREATE 和两次 RESUME 的 PUT，不发视图预读 `GET` 或关闭请求。每次绑定验证一次意图及其阻塞 ACK、一次 PUT 与原生 T4。`studio-ui-timing-*.json` 记录四次绑定的阶段毫秒数、epoch、连接/文档/读取计数和用于确认进程复用的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
 
+同一用例默认使用 loopback。要在隔离测试中复验普通 LAN HTTP，额外传入 `-Dkk-studio.it.ide.studio-ui.lan-ipv4=<本机已分配的私网 IPv4>`。该选项只为此用例开启一个临时 Jetty HTTP connector，只接受本机该地址发起的连接；Chromium 只直连该测试地址和端口，Daemon 初次绑定仍走 `127.0.0.1`。不要指向 NAS、公网或已有 Studio 实例。用实际前端构建和本地受管 code-server staging；候选构建应记录其来源，不以目录里的版本号代替发布包身份。
+
+LAN 模式要求 Chromium 报告 `window.isSecureContext === false` 且无 Web Locks，并在两个窗格间来回切换，确认不产生额外绑定或关闭。首个工作台导航单独记录 `Origin`、`Sec-Fetch-Site` 是否存在及 `Referer` 是否精确同源，只记录布尔值，不记录头内容。两种主要来源头都缺失时，普通 HTTP 工作台读取使用[同源网关的 Referer 校验](../modules/ide.md)。Service Worker 和 Webview 不属于这项核心验收，不开启浏览器安全例外，也不伪造请求头。
+
 ### CI 验证与镜像发布
 
 `docker-publish` 每次触发先执行版本、文档、敏感数据与能力 Schema 同步检查。

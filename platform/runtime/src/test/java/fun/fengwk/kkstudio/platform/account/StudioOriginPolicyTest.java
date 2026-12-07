@@ -7,6 +7,9 @@ import static org.mockito.Mockito.when;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Collections;
 import java.util.List;
@@ -48,6 +51,75 @@ class StudioOriginPolicyTest {
     when(mismatchOrigin.getServerName()).thenReturn("localhost");
     when(mismatchOrigin.getServerPort()).thenReturn(8080);
     assertFalse(StudioOriginPolicy.httpRequestAllowed(mismatchOrigin));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "GET, 8080, http://studio.internal:8080/spaces/current?pane=ide",
+    "HEAD, 80, http://STUDIO.internal/spaces/current?pane=ide"
+  })
+  void acceptsOnlyExactHttpRefererAsReadFallback(String method, int port, String referer) {
+    assertTrue(StudioOriginPolicy.httpRequestAllowed(readRequest(method, "http", port, referer)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "http://studio.internal/spaces/current",
+        "http://studio.internal:8081/spaces/current",
+        "https://studio.internal:8080/spaces/current",
+        "http://other.internal:8080/spaces/current",
+        "http://user@studio.internal:8080/spaces/current",
+        "http://studio.internal:8080/spaces/current#ide",
+        "http://studio.internal:/spaces/current",
+        "/spaces/current",
+        "http://studio.internal:8080/%xx",
+        ""
+      })
+  void rejectsInvalidOrDifferentReferer(String referer) {
+    assertFalse(StudioOriginPolicy.httpRequestAllowed(readRequest("GET", "http", 8080, referer)));
+  }
+
+  @Test
+  void refererCannotReplaceMissingEvidenceOutsideHttpReads() {
+    assertFalse(StudioOriginPolicy.httpRequestAllowed(readRequest("GET", "http", 80)));
+    assertFalse(
+        StudioOriginPolicy.httpRequestAllowed(
+            readRequest("GET", "https", 443, "https://studio.internal/spaces/current")));
+    String referer = "http://studio.internal/spaces/current";
+    for (String method : List.of("POST", "PUT", "PATCH", "DELETE", "OPTIONS")) {
+      assertFalse(StudioOriginPolicy.httpRequestAllowed(readRequest(method, "http", 80, referer)));
+    }
+    assertFalse(
+        StudioOriginPolicy.httpRequestAllowed(readRequest("GET", "http", 80, referer, referer)));
+    assertFalse(
+        StudioOriginPolicy.webSocketHandshakeAllowed(readRequest("GET", "http", 80, referer)));
+  }
+
+  @Test
+  void refererCannotOverrideBrowserOriginOrFetchMetadata() {
+    HttpServletRequest request =
+        readRequest("GET", "http", 80, "http://studio.internal/spaces/current");
+    when(request.getHeader("Sec-Fetch-Site")).thenReturn("cross-site", "same-site", null);
+    assertFalse(StudioOriginPolicy.httpRequestAllowed(request));
+    assertFalse(StudioOriginPolicy.httpRequestAllowed(request));
+
+    String foreignOrigin = "http://other.internal";
+    when(request.getHeader("Origin")).thenReturn(foreignOrigin);
+    when(request.getHeaders("Origin")).thenReturn(Collections.enumeration(List.of(foreignOrigin)));
+    assertFalse(StudioOriginPolicy.httpRequestAllowed(request));
+  }
+
+  private static HttpServletRequest readRequest(
+      String method, String scheme, int port, String... referers) {
+    HttpServletRequest request = mock(HttpServletRequest.class);
+    when(request.getMethod()).thenReturn(method);
+    when(request.getScheme()).thenReturn(scheme);
+    when(request.getServerName()).thenReturn("studio.internal");
+    when(request.getServerPort()).thenReturn(port);
+    when(request.getHeaders("Referer"))
+        .thenAnswer(invocation -> Collections.enumeration(List.of(referers)));
+    return request;
   }
 
   @Test
