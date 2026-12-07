@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web;
 
+import fun.fengwk.kkstudio.mux.Frame;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
@@ -23,6 +24,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 /** Real Java WebSocket client for the authenticated plaintext Mux browser endpoint. */
 public final class MuxWebSocketTestClient implements AutoCloseable {
@@ -51,7 +53,14 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
 
   public static MuxWebSocketTestClient connect(
       HttpClient client, URI endpoint, String cookie, String origin) throws Exception {
-    Carrier carrier = new Carrier();
+    return connect(client, endpoint, cookie, origin, null);
+  }
+
+  /** Optionally observes inbound wire frames without changing how Mux receives carrier bytes. */
+  public static MuxWebSocketTestClient connect(
+      HttpClient client, URI endpoint, String cookie, String origin, Consumer<Frame> observer)
+      throws Exception {
+    Carrier carrier = new Carrier(observer);
     var builder = client.newWebSocketBuilder().header("Origin", origin);
     if (cookie != null) {
       builder.header("Cookie", cookie);
@@ -73,7 +82,7 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
   public static MuxSession connectNoise(
       HttpClient client, URI endpoint, PrivateKey localKey, byte[] remoteKey, byte[] auth)
       throws Exception {
-    Carrier carrier = new Carrier();
+    Carrier carrier = new Carrier(null);
     WebSocket socket =
         client
             .newWebSocketBuilder()
@@ -200,10 +209,16 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
   private static final class Carrier implements WebSocket.Listener, MuxTransport {
     private final BlockingQueue<byte[]> inbound = new LinkedBlockingQueue<>();
     private final CompletableFuture<SocketClose> socketClose = new CompletableFuture<>();
+    private final Consumer<Frame> observer;
+    private final ByteArrayOutputStream observedRecord = new ByteArrayOutputStream();
     private volatile WebSocket socket;
     private volatile IOException terminal;
     private byte[] current;
     private int offset;
+
+    private Carrier(Consumer<Frame> observer) {
+      this.observer = observer;
+    }
 
     @Override
     public void onOpen(WebSocket webSocket) {
@@ -215,6 +230,24 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
     public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
       byte[] bytes = new byte[data.remaining()];
       data.get(bytes);
+      if (observer != null) {
+        observedRecord.writeBytes(bytes);
+        if (last) {
+          ByteBuffer record = ByteBuffer.wrap(observedRecord.toByteArray());
+          observedRecord.reset();
+          try {
+            if (record.remaining() < Short.BYTES
+                || Short.toUnsignedInt(record.getShort()) != record.remaining()) {
+              throw new IOException("expected one Mux record per WebSocket message");
+            }
+            byte[] body = new byte[record.remaining()];
+            record.get(body);
+            observer.accept(Frame.decode(body));
+          } catch (IOException failure) {
+            finish(failure);
+          }
+        }
+      }
       inbound.add(bytes);
       webSocket.request(1);
       return CompletableFuture.completedFuture(null);

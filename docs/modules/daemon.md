@@ -12,7 +12,7 @@ Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为唯一�
 
 `kk-cli daemon bind --studio <origin> --env <uuid>` 通过验证 Studio 身份的 HTTPS 或受信回环 HTTP 兑换一次性绑定码；指定的 origin 写入本地卡片，并作为 Daemon 唯一连接 origin，不从 `daemonConfig` 读取。更换 origin 需停止 Daemon 后为目标环境重新签发绑定码并运行 `kk-cli daemon bind --studio <new-origin> --env <uuid>`。不跟随重定向。绑定码由私密提示读取，不回显；绑定码只进入 POST 请求体。卡片存于默认根 `~/.kk-studio/environments/<environmentId>/`。卡片 `daemon.json` 保存 `studioOrigin`、`environmentId`、`environmentName` 和 base64 编码的 32 字节 X25519 公钥 `studioPublicKey`，`daemon.token` 单独保存凭据。POSIX 卡片目录为 `0700`、两文件为 `0600`；Windows 使用受保护的当前用户专用 ACL。替代卡片根由 `--card-root <absolute-dir>` 指定，根目录及其父目录都必须对当前用户私有。
 
-Studio 是代理、Bash 与 LSP 配置的唯一来源；这些设置不是 Daemon 命令行或环境变量的手动选项。Daemon 从已认证控制连接接收并同步当前设置，在卡片目录内按 `settings-<issuer-digest>.json` 私有缓存已应用配置。digest 由 Studio origin 与公钥确定；重新绑定到不同 issuer 时不复用旧 issuer 的设置。`kk-cli daemon check <name|uuid>` 验证卡片与设置缓存，无需停止运行中的 Daemon。
+Studio 是代理、Bash、LSP 与 LocalAgent 并发配置的唯一来源；这些设置不是 Daemon 命令行或环境变量的手动选项。控制连接通过空的 `SETTINGS` 握手绑定 Environment，随后由 `ENVIRONMENT_CONFIG` 交付配置快照。Daemon 在卡片目录按 issuer 派生的 `configuration-<issuer hash>.json` 私有缓存已接受的配置快照：内容是规范化的协议 `DaemonConfiguration`，不含 `mcp_servers`，因此 MCP 设置与凭据不落入此缓存。issuer hash 由 Studio origin 与公钥确定；重新绑定到不同 issuer 时不读取旧 issuer 的快照。Daemon 重启时先用缓存代理连接，再校验同版本快照并从认证连接取得 MCP 设置。`kk-cli daemon check <name|uuid>` 验证卡片与配置缓存，无需停止运行中的 Daemon。
 
 重新绑定会先取得卡片锁，兑换成功后原子替换绑定元数据与 token；正在运行的卡片被拒绝，先停止 Daemon 再重试。`kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 按 UUID 或精确名称选择卡片，重名时使用 UUID；选项都跟在 selector 后。启动取得 `daemon.lock` 后装配并常驻运行。状态与配置默认目录按卡片隔离；OS 服务调用同一 `kk-cli daemon start` 命令。
 
@@ -29,7 +29,7 @@ IPC 不隔离同一操作系统账号下的进程，句柄不随 Daemon 重启�
 
 ### 宿主 MCP 与 Studio 插件工具
 
-Environment 所有者通过 `daemon_config.mcpServers` 配置 stdio（`command`、`args`）或 Streamable HTTP（`url`）服务。stdio 从 Daemon 的运行环境启动，配置的 `env` 会覆盖同名变量；HTTP 请求使用配置的 `headers`，不跟随重定向。`env` 和 `headers` 只通过写入专用密钥更新设置，Studio 只在认证加密的 `control` 流下发；普通读取、导出、诊断和 Daemon 的设置缓存都不包含密钥。远程 HTTP 服务应使用 HTTPS。
+Environment 所有者通过 `daemon_config.mcpServers` 配置 stdio（`command`、`args`）或 Streamable HTTP（`url`）服务。stdio 从 Daemon 的运行环境启动，配置的 `env` 会覆盖同名变量；HTTP 请求使用配置的 `headers`，不跟随重定向。`env` 和 `headers` 只通过写入专用密钥更新设置，Studio 只在认证加密的 `control` 流下发；普通读取、导出、诊断和 Daemon 的私有配置缓存都不包含密钥。远程 HTTP 服务应使用 HTTPS。
 
 Daemon 用官方 MCP Go SDK 按配置代次复用连接，不经过 Studio 调用 MCP；配置换代后，仅已接纳请求继续使用旧连接。每次本地 MCP 请求至多两分钟，句柄撤销或 Daemon 停止可提前取消等待，旧代在请求结算后关闭。`plugin` 在 Studio 按执行 Actor 租用插件，详见[插件工具](plugins.md#执行期插件工具)。
 

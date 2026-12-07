@@ -360,7 +360,7 @@ class PluginCliDaemonPeerInteropTest {
         mock(DaemonResourceTicketService.class),
         () ->
             new EnvironmentServerSettings(
-                Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.P720, 259200, 1800),
+                Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.P720),
         Runnable::run,
         (environmentId, invocationId) -> false,
         Clock.systemUTC(),

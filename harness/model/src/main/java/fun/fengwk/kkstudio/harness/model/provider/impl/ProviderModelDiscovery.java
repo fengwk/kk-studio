@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
@@ -117,6 +118,8 @@ public final class ProviderModelDiscovery {
     HttpRequestSender.Response response;
     try {
       response = requestSender.send(request, timeout);
+    } catch (OutboundProxyConflictException conflict) {
+      throw new Failure(OutboundProxyConflictException.DIAGNOSTIC);
     } catch (IOException unreachable) {
       throw new Failure("Provider model list request failed: " + unreachable.getClass().getName());
     } catch (InterruptedException interrupted) {

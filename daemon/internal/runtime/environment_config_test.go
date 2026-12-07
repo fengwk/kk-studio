@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func TestEnvironmentConfigInitialPreparationUsesNilPrevious(t *testing.T) {
 	initial := initialRuntimeConfig()
 	preparer := &testConfigurationPreparer{}
 	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare, &testCacheWriter{})
-	result, err := manager.Submit(context.Background(), initial.ConfigVersion, configurationOf(initial))
+	result, err := manager.Submit(context.Background(), initial.ConfigVersion, initial.ConfigurationSnapshot())
 	if err != nil || result.Kind != ConfigApplied {
 		t.Fatalf("initial submission = %+v, %v", result, err)
 	}
@@ -34,10 +35,12 @@ func TestEnvironmentConfigInitialPreparationUsesNilPrevious(t *testing.T) {
 func TestEnvironmentConfigTreatsEmptyLSPRepresentationsAsSameContent(t *testing.T) {
 	t.Run("empty LSP block with nullable proxy", func(t *testing.T) {
 		initial := initialRuntimeConfig()
-		initial.LSP = nil
-		initial.ProxyURL = nil
+		initial, err := config.BuildEnvironmentConfig(initial, initial.ConfigVersion, &protocol.DaemonConfiguration{BashExecutable: cloneConfigString(initial.BashExecutableSetting)})
+		if err != nil {
+			t.Fatal(err)
+		}
 		manager := newTestEnvironmentConfigRuntime(t, initial, (&testConfigurationPreparer{}).prepare, &testCacheWriter{})
-		cachedResult, err := manager.Submit(context.Background(), initial.ConfigVersion, configurationOf(initial))
+		cachedResult, err := manager.Submit(context.Background(), initial.ConfigVersion, initial.ConfigurationSnapshot())
 		if err != nil || cachedResult.Kind != ConfigApplied {
 			t.Fatalf("startup cache snapshot = %+v, %v", cachedResult, err)
 		}
@@ -57,10 +60,18 @@ func TestEnvironmentConfigTreatsEmptyLSPRepresentationsAsSameContent(t *testing.
 
 	t.Run("LSP entries with empty repeated lists", func(t *testing.T) {
 		initial := initialRuntimeConfig()
-		initial.LSP = []config.LSPServerConfig{{ID: "go", Command: append([]string(nil), initial.LSP[0].Command...), Extensions: []string{".go"}}}
-		initial.ProxyURL = nil
+		wire := &protocol.DaemonConfiguration{
+			BashExecutable: cloneConfigString(initial.BashExecutableSetting),
+			Lsp: &protocol.LspConfiguration{Servers: []*protocol.LspServer{{
+				Id: "go", Command: append([]string(nil), initial.LSP[0].Command...), Extensions: []string{".go"},
+			}}},
+		}
+		initial, err := config.BuildEnvironmentConfig(initial, initial.ConfigVersion, wire)
+		if err != nil {
+			t.Fatal(err)
+		}
 		manager := newTestEnvironmentConfigRuntime(t, initial, (&testConfigurationPreparer{}).prepare, &testCacheWriter{})
-		cachedResult, err := manager.Submit(context.Background(), initial.ConfigVersion, configurationOf(initial))
+		cachedResult, err := manager.Submit(context.Background(), initial.ConfigVersion, initial.ConfigurationSnapshot())
 		if err != nil || cachedResult.Kind != ConfigApplied {
 			t.Fatalf("startup cache snapshot = %+v, %v", cachedResult, err)
 		}
@@ -86,10 +97,10 @@ func TestEnvironmentConfigSameContentPreparesEachNewVersion(t *testing.T) {
 	initial := initialRuntimeConfig()
 	preparer, cache := &testConfigurationPreparer{}, &testCacheWriter{}
 	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare, cache)
-	if result, err := manager.Submit(context.Background(), 1, configurationOf(initial)); err != nil || result.Kind != ConfigApplied {
+	if result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot()); err != nil || result.Kind != ConfigApplied {
 		t.Fatalf("initial apply = %+v, %v", result, err)
 	}
-	if result, err := manager.Submit(context.Background(), 2, configurationOf(initial)); err != nil || result.Kind != ConfigApplied {
+	if result, err := manager.Submit(context.Background(), 2, initial.ConfigurationSnapshot()); err != nil || result.Kind != ConfigApplied {
 		t.Fatalf("version advance = %+v, %v", result, err)
 	}
 	preparer.mu.Lock()
@@ -101,10 +112,10 @@ func TestEnvironmentConfigSameContentPreparesEachNewVersion(t *testing.T) {
 	if prepareCalls != 2 || writes != 2 || manager.Current().ConfigVersion != 2 {
 		t.Fatalf("prepares=%d writes=%d currentVersion=%d", prepareCalls, writes, manager.Current().ConfigVersion)
 	}
-	if result, err := manager.Submit(context.Background(), 2, configurationOf(initial)); err != nil || result.Kind != ConfigConfirmed {
+	if result, err := manager.Submit(context.Background(), 2, initial.ConfigurationSnapshot()); err != nil || result.Kind != ConfigConfirmed {
 		t.Fatalf("same-version confirmation = %+v, %v", result, err)
 	}
-	if result, err := manager.Submit(context.Background(), 1, configurationOf(initial)); err != nil || result.Kind != ConfigStale {
+	if result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot()); err != nil || result.Kind != ConfigStale {
 		t.Fatalf("stale version = %+v, %v", result, err)
 	}
 	if _, err := manager.Submit(context.Background(), 2, changedConfiguration(initial, "http://proxy-drift.example:8080")); err == nil || err.Error() != "the same environment config version must not change its content" {
@@ -131,7 +142,7 @@ func TestEnvironmentConfigSameVersionBootstrapAppliesMCPWithoutCachingSecrets(t 
 	}
 
 	// The restart cache has the same version but intentionally has no MCP fields.
-	bootstrap := configurationOf(initial)
+	bootstrap := initial.ConfigurationSnapshot()
 	if len(bootstrap.GetMcpServers()) != 0 {
 		t.Fatalf("bootstrap configuration unexpectedly contains MCP servers: %+v", bootstrap.GetMcpServers())
 	}
@@ -202,7 +213,7 @@ func TestEnvironmentConfigInitialQueueKeepsHighestPendingVersion(t *testing.T) {
 	manager := newTestEnvironmentConfigRuntime(t, initial, prepare, &testCacheWriter{})
 	firstDone := make(chan ConfigApplyResult, 1)
 	go func() {
-		result, _ := manager.Submit(context.Background(), 1, configurationOf(initial))
+		result, _ := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot())
 		firstDone <- result
 	}()
 	select {
@@ -212,7 +223,7 @@ func TestEnvironmentConfigInitialQueueKeepsHighestPendingVersion(t *testing.T) {
 	}
 	sameVersionDone := make(chan ConfigApplyResult, 1)
 	go func() {
-		result, _ := manager.Submit(context.Background(), 1, configurationOf(initial))
+		result, _ := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot())
 		sameVersionDone <- result
 	}()
 	secondDone := make(chan ConfigApplyResult, 1)
@@ -253,10 +264,10 @@ func TestEnvironmentConfigInitialQueueKeepsHighestPendingVersion(t *testing.T) {
 func TestEnvironmentConfigValidationFailureKeepsCurrentSnapshot(t *testing.T) {
 	initial := initialRuntimeConfig()
 	manager := newTestEnvironmentConfigRuntime(t, initial, (&testConfigurationPreparer{}).prepare, &testCacheWriter{})
-	if result, err := manager.Submit(context.Background(), 1, configurationOf(initial)); err != nil || result.Kind != ConfigApplied {
+	if result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot()); err != nil || result.Kind != ConfigApplied {
 		t.Fatalf("initial apply = %+v, %v", result, err)
 	}
-	invalid := configurationOf(initial)
+	invalid := initial.ConfigurationSnapshot()
 	invalid.BashExecutable = stringPtr(" ")
 	result, err := manager.Submit(context.Background(), 2, invalid)
 	if err != nil || result.Kind != ConfigFailed || result.Code != "VALIDATION_FAILED" || result.Field != "bashExecutable" {
@@ -280,7 +291,7 @@ func TestEnvironmentConfigPreparedVersionMismatchRetiresCandidate(t *testing.T) 
 	manager := newTestEnvironmentConfigRuntime(t, initial, func(_ context.Context, _ config.DaemonConfig, _ *config.DaemonConfig) (PreparedConfiguration, error) {
 		return prepared, nil
 	}, &testCacheWriter{})
-	result, err := manager.Submit(context.Background(), 1, configurationOf(initial))
+	result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot())
 	if err != nil || result.Kind != ConfigFailed || result.Code != "VALIDATION_FAILED" || result.Field != "" {
 		t.Fatalf("mismatched prepared version = %+v, %v", result, err)
 	}
@@ -296,7 +307,7 @@ func TestEnvironmentConfigPersistenceFailureRetiresCandidate(t *testing.T) {
 	preparer := &testConfigurationPreparer{prepared: prepared}
 	cache := &testCacheWriter{err: errors.New("disk unavailable")}
 	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare, cache)
-	result, err := manager.Submit(context.Background(), 1, configurationOf(initial))
+	result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot())
 	if err != nil || result.Kind != ConfigFailed || result.Code != "PERSIST_FAILED" {
 		t.Fatalf("cache failure = %+v, %v", result, err)
 	}
@@ -314,7 +325,7 @@ func TestEnvironmentConfigCloseWaitsAndRejectsPendingWork(t *testing.T) {
 	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare, &testCacheWriter{})
 	applyDone := make(chan ConfigApplyResult, 1)
 	go func() {
-		result, _ := manager.Submit(context.Background(), 1, configurationOf(initial))
+		result, _ := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot())
 		applyDone <- result
 	}()
 	select {
@@ -330,7 +341,7 @@ func TestEnvironmentConfigCloseWaitsAndRejectsPendingWork(t *testing.T) {
 		t.Fatal("close returned before active preparation settled")
 	default:
 	}
-	result, err := manager.Submit(context.Background(), 2, configurationOf(initial))
+	result, err := manager.Submit(context.Background(), 2, initial.ConfigurationSnapshot())
 	if err != nil || result.Kind != ConfigFatal || result.Message != "configuration runtime is closed" {
 		t.Fatalf("submission after close = %+v, %v", result, err)
 	}
@@ -439,22 +450,33 @@ func initialRuntimeConfig() config.DaemonConfig {
 	if err != nil {
 		panic(err)
 	}
-	bash := lspExecutable
-	bashSetting := lspExecutable
-	return config.DaemonConfig{
-		EnvironmentID:         "env",
-		ConfigVersion:         1,
-		ConfigPath:            "/data/daemon.json",
-		DataDir:               "/data",
-		BashExecutable:        &bash,
-		BashExecutableSetting: &bashSetting,
-		LSP:                   []config.LSPServerConfig{{ID: "go", Command: []string{lspExecutable}, Extensions: []string{".go"}}},
-		DistributionDir:       "/app",
+	dataDir, err := os.MkdirTemp("", "kk-studio-runtime-config-test-")
+	if err != nil {
+		panic(err)
 	}
+	base, err := config.LoadCardConfig(dataDir, filepath.Dir(lspExecutable), "env", "https://card-origin.example", "test-key")
+	if removeErr := os.RemoveAll(dataDir); removeErr != nil {
+		panic(removeErr)
+	}
+	if err != nil {
+		panic(err)
+	}
+	bash := lspExecutable
+	wire := &protocol.DaemonConfiguration{
+		BashExecutable: &bash,
+		Lsp: &protocol.LspConfiguration{Servers: []*protocol.LspServer{{
+			Id: "go", Command: []string{lspExecutable}, Extensions: []string{".go"},
+		}}},
+	}
+	initial, err := config.BuildEnvironmentConfig(base, 1, wire)
+	if err != nil {
+		panic(err)
+	}
+	return initial
 }
 
 func changedConfiguration(initial config.DaemonConfig, proxyURL string) *protocol.DaemonConfiguration {
-	wire := configurationOf(initial)
+	wire := initial.ConfigurationSnapshot()
 	wire.ProxyUrl = &proxyURL
 	return wire
 }

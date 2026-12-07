@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
@@ -15,11 +14,9 @@ import (
 func TestForwardExecutionCorrelatesStudioResult(t *testing.T) {
 	connection := newTestConnection()
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env",
-		Connections:   fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentID:     "env",
+		Connections:       fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -77,11 +74,9 @@ func TestForwardExecutionCorrelatesStudioResult(t *testing.T) {
 func TestForwardExecutionStopsOnDisconnect(t *testing.T) {
 	connection := newTestConnection()
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env",
-		Connections:   fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentID:     "env",
+		Connections:       fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)

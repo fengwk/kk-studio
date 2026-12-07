@@ -9,9 +9,13 @@ const GROUP_ID = 'f3000000-0000-4000-8000-000000000001'
 const ITEM_ID = 'f3000000-0000-4000-8000-000000000002'
 const SESSION_ID = 'f3000000-0000-4000-8000-000000000003'
 const THREAD_ID = 'f4000000-0000-4000-8000-000000000001'
+const REVIEW_THREAD_ID = 'f4000000-0000-4000-8000-000000000002'
 const NEW_SESSION_ID = 'f5000000-0000-4000-8000-000000000001'
 const NEW_THREAD_ID = 'f5000000-0000-4000-8000-000000000002'
 const ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000001'
+const PERSONAL_ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000002'
+const SHARING_OWNER_ID = 'f2000000-0000-4000-8000-000000000002'
+const ENVIRONMENT_NAME = 'Test environment'
 const AGENT_ID = 'f7000000-0000-4000-8000-000000000001'
 const ROOT_ENTRY_ID = 'f8000000-0000-4000-8000-000000000001'
 const MESSAGE_ENTRY_ID = 'f8000000-0000-4000-8000-000000000002'
@@ -32,7 +36,7 @@ const tree = {
   treeVersion: '1',
   groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
   items: [{ id: ITEM_ID, groupId: GROUP_ID, position: 0, kind: 'SESSION', harnessSessionId: SESSION_ID,
-    canvasId: null, canvasTitle: null, sessionTitle: 'Project session', branches: [{ id: THREAD_ID, title: 'Main' }],
+    canvasId: null, canvasTitle: null, sessionTitle: 'Project session', branches: [{ id: THREAD_ID, title: 'Main' }, { id: REVIEW_THREAD_ID, title: 'Review' }],
     environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
 }
 
@@ -97,15 +101,17 @@ function mockThreadTreeNode(threadId: string) {
 
 async function mockChatSpace(
   context: BrowserContext,
-  options: { localTurn?: boolean; actorId?: string } = {},
+  options: { localTurn?: boolean; actorId?: string; sharedEnvironment?: boolean } = {},
 ) {
-  const { localTurn = false, actorId = USER_ID } = options
+  const { localTurn = false, actorId = USER_ID, sharedEnvironment = false } = options
   // Serve the production entry on both URLs, as the deployed SPA fallback would.
   await context.route(/\/(?:spaces|workspaces)\/[^/?]+(?:\?|$)/, async route => {
     const entry = await route.fetch({ url: new URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
     await route.fulfill({ response: entry })
   })
-  const snapshots = new Map<string, { sessionId: string; text?: string }>([[THREAD_ID, { sessionId: SESSION_ID }]])
+  const snapshots = new Map<string, { sessionId: string; text?: string }>([
+    [THREAD_ID, { sessionId: SESSION_ID }], [REVIEW_THREAD_ID, { sessionId: SESSION_ID }],
+  ])
   const sentRequests: Array<{ threadId: string; body: Record<string, unknown> }> = []
   const abandonRequests: Array<{ threadId: string; executionId: string; body: Record<string, unknown> }> = []
   const unhandledApiRequests: string[] = []
@@ -114,6 +120,9 @@ async function mockChatSpace(
   const treeGets: string[] = []
   let created: { threadId: string; sessionId: string } | undefined
   let abandoned = false
+  let directory = tree
+  let placementOnline = true
+  let updateEnvironment: ((online: boolean) => void) | undefined
   let push: ((frame: unknown) => void) | undefined
 
   await routeApplicationEvents(context, (frame, send) => {
@@ -121,8 +130,8 @@ async function mockChatSpace(
     if (frame.type === 'subscribe' && frame.resource) {
       const resource = frame.resource as { kind?: string; id?: string }
       if (resource.kind === 'chat-space-tree') {
-        send({ type: 'subscribed', resource, cursor: tree.treeVersion })
-        send({ type: 'event', resource, name: 'snapshot', cursor: tree.treeVersion, data: tree })
+        send({ type: 'subscribed', resource, cursor: directory.treeVersion })
+        send({ type: 'event', resource, name: 'snapshot', cursor: directory.treeVersion, data: directory })
       } else if (resource.kind === 'thread') {
         threadSubscriptions.add(resource.id!)
         send({ type: 'subscribed', resource, cursor: '0' })
@@ -132,6 +141,8 @@ async function mockChatSpace(
           const event = { type: 'event', resource, name: 'snapshot', data: mockThreadSnapshot(id, current.sessionId, current.text, localTurn, actorId, abandoned) }
           expect(decodeServerMessage(JSON.stringify(event))).toMatchObject({ type: 'event' })
           send(event)
+        } else {
+          send({ type: 'error', resource, code: 'RESOURCE_NOT_FOUND', message: 'Resource not found' })
         }
       } else if (resource.kind === 'thread-tree') {
         treeSubscriptions.push(resource.id!)
@@ -139,6 +150,12 @@ async function mockChatSpace(
         send({ type: 'event', resource, name: 'snapshot', cursor: TREE_CURSOR, data: { nodes: mockThreadTreeNode(resource.id!) } })
       } else {
         send({ type: 'subscribed', resource, cursor: '0' })
+        if (resource.kind === 'environments') {
+          updateEnvironment = (online) => {
+            placementOnline = online
+            send({ type: 'event', resource, name: 'changed', data: {} })
+          }
+        }
       }
       return
     }
@@ -159,14 +176,19 @@ async function mockChatSpace(
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/chat-spaces' && method === 'GET') return json([{ id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null }])
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
-      return json([{ id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID, online: true, sharedInSpace: false }])
+      const placement = { id: ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: sharedEnvironment ? SHARING_OWNER_ID : USER_ID,
+        online: placementOnline, sharedInSpace: sharedEnvironment }
+      return json(sharedEnvironment
+        ? [{ id: PERSONAL_ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: USER_ID, online: true, sharedInSpace: false }, placement]
+        : [placement])
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin', description: null,
         runtime: localTurn ? 'claude' : null }])
     }
     if (path === '/api/platform/environment-summaries' && method === 'GET') {
-      return json([{ id: ENVIRONMENT_ID, name: 'Test environment', status: 'READY', ready: true, capabilities: [] }])
+      return json([{ id: sharedEnvironment ? PERSONAL_ENVIRONMENT_ID : ENVIRONMENT_ID,
+        name: ENVIRONMENT_NAME, status: 'READY', ready: true, capabilities: [] }])
     }
     if (path === '/api/platform/agent-summaries' && method === 'GET') return json([
       { name: 'assistant', driver: localTurn ? 'local' : 'builtin' },
@@ -227,7 +249,22 @@ async function mockChatSpace(
     unhandledApiRequests.push(`${method} ${path}`)
     return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404, detail: `Unhandled browser-test API request: ${method} ${path}` } })
   })
-  return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets, getCreated: () => created }
+  return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets,
+    getCreated: () => created,
+    getEnvironmentUpdater: () => updateEnvironment,
+    deleteReview: () => {
+      snapshots.delete(REVIEW_THREAD_ID)
+      directory = { ...tree, treeVersion: '2', items: tree.items.map(item => ({
+        ...item, branches: item.branches.filter(branch => branch.id !== REVIEW_THREAD_ID),
+      })) }
+    },
+  }
+}
+
+// A session row expands the directory; a branch row opens the corresponding Thread.
+async function openMainBranch(page: Page) {
+  await page.getByRole('treeitem', { name: 'Project session', exact: true }).click()
+  await page.getByRole('treeitem', { name: 'Main', exact: true }).click()
 }
 
 async function capture(page: Page, testInfo: TestInfo, file: string) {
@@ -239,9 +276,7 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
   const mock = await mockChatSpace(context)
   await page.goto(`/spaces/${SPACE_ID}`)
 
-    const session = page.getByRole('treeitem', { name: 'Project session', exact: true })
-    await expect(session).toBeVisible()
-    await session.click()
+  await openMainBranch(page)
     const threadPane = page.locator('.chat-space-thread-view')
     await expect(threadPane).toBeVisible()
     await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
@@ -260,7 +295,7 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
     await dialog.getByLabel('First message (optional)').fill(CREATED_MESSAGE)
     await dialog.getByRole('button', { name: 'Create session', exact: true }).click()
     await expect.poll(() => mock.getCreated()).toEqual({ threadId: NEW_THREAD_ID, sessionId: NEW_SESSION_ID })
-    await page.getByRole('dialog', { name: 'Open in pane' }).getByRole('button', { name: 'A: Thread' }).click()
+    await page.getByRole('dialog', { name: 'Open in pane' }).getByRole('button', { name: 'A: Main' }).click()
     await expect.poll(() => mock.threadSubscriptions.has(NEW_THREAD_ID)).toBe(true)
     await expect(page.getByText(CREATED_MESSAGE, { exact: true })).toBeVisible()
     await expect(page.getByRole('treeitem', { name: 'Created from space', exact: true })).toBeVisible()
@@ -275,6 +310,21 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
     expect(mock.treeGets).toEqual([])
 })
 
+// The placed shared environment can go offline while the same-name personal environment stays online.
+test('production Thread footer follows the placed shared environment', async ({ page, context }) => {
+  const mock = await mockChatSpace(context, { sharedEnvironment: true })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.goto(`/spaces/${SPACE_ID}`)
+  await openMainBranch(page)
+  const footer = page.locator('.chat-space-thread-view .thread-status-footer')
+  await expect(footer.getByText(ENVIRONMENT_NAME, { exact: true })).toBeVisible()
+
+  await expect.poll(() => mock.getEnvironmentUpdater()).toBeDefined()
+  await page.setViewportSize({ width: 390, height: 844 })
+  mock.getEnvironmentUpdater()!(false)
+  await expect(footer.getByText(`${ENVIRONMENT_NAME} · unavailable`, { exact: true })).toBeVisible()
+})
+
 test('production ChatSpace renders Local history and actor-owned exit confirmation at desktop and narrow sizes', async ({ page, context }, testInfo) => {
   const mock = await mockChatSpace(context, { localTurn: true })
   const abandonButton = page.getByRole('button', { name: /Abandon waiting|放弃等待/ })
@@ -286,7 +336,7 @@ test('production ChatSpace renders Local history and actor-owned exit confirmati
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
     if (viewport.width === 1440) {
       await page.goto(`/spaces/${SPACE_ID}`)
-      await page.getByRole('treeitem', { name: 'Project session', exact: true }).click()
+      await openMainBranch(page)
     }
 
     const threadPane = page.locator('.chat-space-thread-view')
@@ -329,6 +379,52 @@ test('production ChatSpace renders Local history and actor-owned exit confirmati
   expect(mock.unhandledApiRequests).toEqual([])
 })
 
+test('restores both Thread panes and reopens the second branch from its session', async ({ page, context }, testInfo) => {
+  const viewport = { width: 1440, height: 960 }
+  await page.setViewportSize(viewport)
+  const mock = await mockChatSpace(context)
+  const path = `/spaces/${SPACE_ID}`
+  await page.goto(path)
+  const paneHeader = (tab: Page, title: string) => tab.locator(`[data-pane-header][aria-label="${title}"]`)
+  const main = paneHeader(page, 'Main')
+  const review = paneHeader(page, 'Review')
+  const reviewRow = page.getByRole('treeitem', { name: 'Review', exact: true })
+  await openMainBranch(page)
+  await main.getByRole('button', { name: 'Split right' }).click()
+  await reviewRow.click()
+  await expect(review).toBeVisible()
+  await expect.poll(() => mock.threadSubscriptions.has(REVIEW_THREAD_ID)).toBe(true)
+
+  await page.reload()
+  await expect(main).toBeVisible()
+  await expect(review).toBeVisible()
+  await expect(page.locator('.chat-space-thread-view')).toHaveCount(2)
+  await capture(page, testInfo, 'restored-thread-panes.png')
+
+  // A second tab in the same browser context reads the same account/space layout.
+  const duplicate = await context.newPage()
+  await duplicate.setViewportSize(viewport)
+  await duplicate.goto(path)
+  await expect(paneHeader(duplicate, 'Main')).toBeVisible()
+  await expect(paneHeader(duplicate, 'Review')).toBeVisible()
+  await duplicate.close()
+
+  await review.getByRole('button', { name: 'Close pane' }).click()
+  await expect(review).toHaveCount(0)
+  await main.getByRole('button', { name: 'Split right' }).click()
+  await reviewRow.click()
+  await expect(review).toBeVisible()
+  await expect(main).toBeVisible()
+
+  // The persisted slot survives a branch deletion, but the server no longer serves its conversation.
+  mock.deleteReview()
+  await page.reload()
+  await expect(main).toBeVisible()
+  await expect(paneHeader(page, 'Resource unavailable')).toBeVisible()
+  await expect(page.getByText('This thread no longer exists. Saved history is read-only.')).toBeVisible()
+  await expect(reviewRow).toHaveCount(0)
+})
+
 test('the legacy workspace URL does not resolve to a ChatSpace', async ({ page, context }) => {
   await mockChatSpace(context)
   const path = `/workspaces/${SPACE_ID}`
@@ -342,7 +438,7 @@ test('production ChatSpace hides Local abandon action from a different Actor', a
   const mock = await mockChatSpace(context, { localTurn: true, actorId: OTHER_ACTOR_ID })
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await page.getByRole('treeitem', { name: 'Project session', exact: true }).click()
+  await openMainBranch(page)
   await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
   await expect(page.locator('.thread-unconfirmed-executions[data-execution-control="STOPPED"]')).toBeVisible()
   await expect(page.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()

@@ -461,7 +461,7 @@ export const environmentCatalog = {
   'ai.environment.form.agentsPath': { 'en-US': 'Global AGENTS.md path', 'zh-CN': '全局 AGENTS.md 路径' },
   'ai.environment.form.invalidAgentsPath': { 'en-US': 'Enter an absolute AGENTS.md path.', 'zh-CN': '请填写 AGENTS.md 的绝对路径。' },
   'ai.environment.form.localConcurrency': { 'en-US': 'Concurrent local sessions', 'zh-CN': '本地会话并发数' },
-  'ai.environment.form.invalidConcurrency': { 'en-US': 'Enter a positive whole number.', 'zh-CN': '请填写正整数。' },
+  'ai.environment.form.invalidConcurrency': { 'en-US': 'Enter a whole number from 1 to 128.', 'zh-CN': '请输入 1 到 128 之间的整数。' },
   'ai.environment.mcp.servers': { 'en-US': 'MCP servers', 'zh-CN': 'MCP 服务器' },
   'ai.environment.mcp.hint': { 'en-US': 'Use JSON keyed by server ID: stdio uses command and args; http uses url. Enter credentials separately below.', 'zh-CN': '使用以服务器 ID 为键的 JSON：stdio 填 command 和 args，http 填 url。凭据请在下方单独填写。' },
   'ai.environment.mcp.invalidServers': { 'en-US': 'Check the MCP server JSON. Enter credentials separately.', 'zh-CN': '请检查 MCP 服务器 JSON，并单独填写凭据。' },

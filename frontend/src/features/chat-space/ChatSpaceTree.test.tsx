@@ -12,7 +12,7 @@ function renderEmptyTree() {
     expanded={new Set()}
     toggle={vi.fn()}
     open={vi.fn()}
-    create={vi.fn()}
+    createCanvas={vi.fn()}
     createSession={createSession}
     treeVersion="1"
     createDirectory={vi.fn(async () => 'created')}

@@ -62,26 +62,6 @@ public class HarnessCommandAcceptanceOrchestrator {
             () -> settingsSnapshot.get().storageMedia().maxImagesPerRequest());
   }
 
-  /** Typed placement inputs supplied by the product creation transaction. */
-  private record CreationBinding(UUID chatSpaceId, UUID createKey, UUID environmentId, String cwd) {
-    public CreationBinding {
-      Objects.requireNonNull(chatSpaceId, "chatSpaceId");
-      Objects.requireNonNull(createKey, "createKey");
-      Objects.requireNonNull(environmentId, "environmentId");
-      Objects.requireNonNull(cwd, "cwd");
-    }
-
-    private Binding forActor(UUID actorId) {
-      return new Binding(
-          actorId,
-          chatSpaceId,
-          null,
-          TempCreationBindingHash.sha256(actorId, chatSpaceId, createKey),
-          environmentId,
-          cwd);
-    }
-  }
-
   /** Joins the product transaction; placement is inserted through the hook under pre-held locks. */
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<TurnReceipt> createSession(
@@ -118,12 +98,14 @@ public class HarnessCommandAcceptanceOrchestrator {
     if (chatSpaceId != null && firstTurn != null && firstTurn.placement() != null) {
       var placement = firstTurn.placement();
       binding =
-          new CreationBinding(
-                  chatSpaceId,
-                  firstTurn.idempotencyKey(),
-                  placement.environmentId(),
-                  placement.cwd())
-              .forActor(firstTurn.actorId());
+          new Binding(
+              firstTurn.actorId(),
+              chatSpaceId,
+              null,
+              TempCreationBindingHash.sha256(
+                  firstTurn.actorId(), chatSpaceId, firstTurn.idempotencyKey()),
+              placement.environmentId(),
+              placement.cwd());
     }
     return requireRuntime()
         .createSession(
@@ -187,6 +169,7 @@ public class HarnessCommandAcceptanceOrchestrator {
                     TempMessageAttachments.consume(
                         tempReceipts,
                         commands,
+                        session.id(),
                         () ->
                             sessionBinding(
                                 firstTurn.actorId(),
@@ -204,7 +187,8 @@ public class HarnessCommandAcceptanceOrchestrator {
             contentPreparer.prepare(
                 firstTurn.actorId(),
                 session.id(),
-                TempMessageAttachments.consume(tempReceipts, commands, () -> tempBinding),
+                TempMessageAttachments.consume(
+                    tempReceipts, commands, session.id(), () -> tempBinding),
                 protocolMaxImages);
   }
 
@@ -225,6 +209,7 @@ public class HarnessCommandAcceptanceOrchestrator {
                     TempMessageAttachments.consume(
                         tempReceipts,
                         commands,
+                        session.id(),
                         () -> turnBinding(command, session.id(), appendTarget)),
                     protocolMaxImages));
   }

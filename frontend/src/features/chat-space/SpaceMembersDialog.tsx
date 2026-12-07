@@ -11,7 +11,7 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { chatSpaceKeys } from './queries'
-import { leaveChatSpace, listChatSpaceMembers, listChatSpaceUserDirectory, putChatSpaceMember, removeChatSpaceMember, renameChatSpace, setChatSpaceArchived } from './chat-space-api'
+import { leaveChatSpace, listChatSpaceMembers, listChatSpaceSchedules, listChatSpaceUserDirectory, putChatSpaceMember, removeChatSpaceMember, renameChatSpace, setChatSpaceArchived } from './chat-space-api'
 import { SpaceNameDialog } from './SpaceNameDialog'
 import { isVersionConflict } from './chat-space-action-retry'
 import { useSpaceWrite } from './useSpaceWrite'
@@ -42,7 +42,7 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
     : isVersionConflict(change.error) ? 'chatSpace.versionConflict' : 'shared.requestFailed') : undefined
   const roleLabel = (role: ChatSpaceMemberDTO['role']) => t(role === 'OWNER' ? 'chatSpace.owner' : 'chatSpace.member')
   const confirmTitle = confirm?.kind === 'remove' ? t('chatSpace.removeMemberName', { name: confirm.member.username ?? confirm.member.userId })
-    : t(confirm?.kind === 'leave' ? 'chatSpace.leaveSpace' : 'chatSpace.archiveSpace')
+    : t('chatSpace.leaveSpace')
   const canConfirm = confirm?.kind === 'leave' ? Boolean(self) && !lastOwner : owner
   async function setArchived(archived: boolean) {
     try {
@@ -113,16 +113,45 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
         await refreshSpaces()
       }
     }} />}
-    <ConfirmActionModal pending={change.pending} error={error} onClose={closeConfirm} modal={confirm && canConfirm ? {
+    {owner && confirm?.kind === 'archive' && <ArchiveSpaceDialog spaceId={space.id} pending={change.pending} enabled={enabled}
+      error={error} close={closeConfirm} archive={() => void change.run(() => setArchived(true), closeConfirm)} />}
+    <ConfirmActionModal pending={change.pending} error={error} onClose={closeConfirm} modal={confirm && confirm.kind !== 'archive' && canConfirm ? {
       title: confirmTitle,
-      description: t(confirm.kind === 'remove' ? 'chatSpace.removeMemberPrompt' : confirm.kind === 'leave' ? 'chatSpace.leavePrompt' : 'chatSpace.archivePrompt'),
-      confirmLabel: t(confirm.kind === 'remove' ? 'chatSpace.removeMember' : confirm.kind === 'leave' ? 'chatSpace.leaveSpace' : 'chatSpace.archiveSpace'),
+      description: t(confirm.kind === 'remove' ? 'chatSpace.removeMemberPrompt' : 'chatSpace.leavePrompt'),
+      confirmLabel: t(confirm.kind === 'remove' ? 'chatSpace.removeMember' : 'chatSpace.leaveSpace'),
       tone: 'danger', onConfirm: () => {
         if (!enabled) return
         if (confirm.kind === 'remove') void change.run(() => removeChatSpaceMember(space.id, confirm.member.userId), closeConfirm)
-        else if (confirm.kind === 'leave') void change.run(async () => { await leaveChatSpace(space.id); onLeft() })
-        else void change.run(() => setArchived(true), closeConfirm)
+        else void change.run(async () => { await leaveChatSpace(space.id); onLeft() })
       },
     } : null} />
   </>
+}
+
+function ArchiveSpaceDialog({ spaceId, pending, enabled, error, close, archive }: {
+  spaceId: string; pending: boolean; enabled: boolean; error?: string; close: () => void; archive: () => void
+}) {
+  const { t } = useI18n()
+  const schedules = useQuery({ queryKey: chatSpaceKeys.schedules(spaceId), refetchOnMount: 'always',
+    queryFn: ({ signal }) => listChatSpaceSchedules(spaceId, signal) })
+  const active = schedules.data?.filter(schedule => schedule.enabled) ?? []
+  const ready = schedules.isSuccess && !schedules.isFetching
+  const title = t('chatSpace.archiveSpace')
+  return <Dialog role="alertdialog" title={title} onClose={close} pending={pending}>
+    <div className="modal-body chat-space-space-fields">
+      <p>{t('chatSpace.archivePrompt')}</p>
+      {ready ? (active.length > 0 ? <div>
+        <p>{t('chatSpace.archiveActiveSchedules')}</p>
+        <ul>{active.map(schedule => <li key={schedule.id}>{schedule.title}</li>)}</ul>
+      </div> : <p>{t('chatSpace.archiveNoActiveSchedules')}</p>)
+        : schedules.isError ? <StateBlock tone="danger" title={t('shared.requestFailed')}
+          action={<Button onClick={() => void schedules.refetch()}>{t('shared.retry')}</Button>} />
+        : <StateBlock title={t('chatSpace.loading')} />}
+      {error && <FieldError role="alert">{error}</FieldError>}
+    </div>
+    <div className="modal-footer">
+      <Button variant="secondary" data-autofocus disabled={pending} onClick={close}>{t('shared.cancel')}</Button>
+      <Button danger disabled={!enabled || !ready} loading={pending} onClick={archive}>{title}</Button>
+    </div>
+  </Dialog>
 }

@@ -7,11 +7,7 @@ import java.util.Objects;
 
 /** 核心每次判定现读的运行期设置；只包含平台资源约束。 */
 public record EnvironmentServerSettings(
-    Duration heartbeatTimeout,
-    long maxOutputBytes,
-    ImageInputTier imageInputTier,
-    long temporaryResourceTtlSeconds,
-    long temporaryResourceCleanupIntervalSeconds) {
+    Duration heartbeatTimeout, long maxOutputBytes, ImageInputTier imageInputTier) {
 
   public EnvironmentServerSettings {
     heartbeatTimeout = Objects.requireNonNull(heartbeatTimeout, "heartbeatTimeout");
@@ -25,13 +21,6 @@ public record EnvironmentServerSettings(
     if (imageInputTier == ImageInputTier.IMAGE_INPUT_TIER_UNSPECIFIED
         || imageInputTier == ImageInputTier.UNRECOGNIZED) {
       throw new IllegalArgumentException("imageInputTier must be a supported image tier");
-    }
-    if (temporaryResourceTtlSeconds <= 0L) {
-      throw new IllegalArgumentException("temporaryResourceTtlSeconds must be positive");
-    }
-    if (temporaryResourceCleanupIntervalSeconds <= 0L) {
-      throw new IllegalArgumentException(
-          "temporaryResourceCleanupIntervalSeconds must be positive");
     }
   }
 }

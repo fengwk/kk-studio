@@ -43,12 +43,7 @@ class ControlProtocolValidatorRejectionTest {
         "SETTINGS must not declare invocationId",
         envelope(MessageType.SETTINGS)
             .setInvocationId(ControlProtocolFixtures.INVOCATION_ID)
-            .setSettings(
-                Settings.newBuilder()
-                    .setResourceBudgets(
-                        ResourceBudgets.newBuilder()
-                            .setTemporaryResourceTtlSeconds(3600)
-                            .setTemporaryResourceCleanupIntervalSeconds(60)))
+            .setSettings(Settings.getDefaultInstance())
             .build());
 
     // Proto3's unspecified and forward-unknown enum values are both invalid wire message types.
@@ -56,35 +51,6 @@ class ControlProtocolValidatorRejectionTest {
         "messageType must be a known non-unspecified value", Envelope.getDefaultInstance());
     Envelope unknownType = Envelope.newBuilder().setMessageTypeValue(999).build();
     assertRejected("messageType must be a known non-unspecified value", unknownType);
-  }
-
-  @Test
-  void rejectsSettingsWithMissingOrOutOfRangeResourceBudgets() {
-    // Budget presence and positive-value bounds are required independently.
-    assertRejected(
-        "settings.resourceBudgets is required",
-        envelope(MessageType.SETTINGS).setSettings(Settings.getDefaultInstance()).build());
-
-    ResourceBudgets zeroTtl =
-        ResourceBudgets.newBuilder()
-            .setTemporaryResourceTtlSeconds(0)
-            .setTemporaryResourceCleanupIntervalSeconds(60)
-            .build();
-    assertRejected(
-        "settings.resourceBudgets.temporaryResourceTtlSeconds must be present and in 1.."
-            + Long.MAX_VALUE,
-        envelope(MessageType.SETTINGS)
-            .setSettings(Settings.newBuilder().setResourceBudgets(zeroTtl))
-            .build());
-
-    ResourceBudgets missingCleanupInterval =
-        ResourceBudgets.newBuilder().setTemporaryResourceTtlSeconds(3600).build();
-    assertRejected(
-        "settings.resourceBudgets.temporaryResourceCleanupIntervalSeconds must be present and in 1.."
-            + Long.MAX_VALUE,
-        envelope(MessageType.SETTINGS)
-            .setSettings(Settings.newBuilder().setResourceBudgets(missingCleanupInterval))
-            .build());
   }
 
   @Test

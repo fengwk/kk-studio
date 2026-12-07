@@ -6,11 +6,11 @@ ChatSpace 的成员可共同维护目录。OWNER 管理空间和成员，至少�
 
 平台 `ChatSpaceAccess` 组合 `ChatSpaceRelations` 的成员、共享、放置事实与个人资产查询。`canUseEnv` 和 `canUseAgent` 检查账号、成员（有空间时）、资产可用状态，以及自有或直接共享；个人入口只接受自有。查询结果不代替接受事务中的授权。`lockUse` 在调用方的 Read Committed 事务中一次锁定 Actor、发现的全部资产所有者、空间与成员、资产、实际依赖的共享边，返回资格来源及资产所有者。调用方随后才锁放置、排期或 Harness；宿主 I/O 必须在持锁事务外。`visiblePlacement` 与 `visiblePlacements` 只验证账号启用且是放置所在空间的成员，不因空间归档而隐藏内容，也不代表可以使用放置中的 Environment。Harness 交互列表按扫描页批量判定根 Session 的可见性；`lockVisiblePlacement` 在事务结束前保护成员资格和放置。
 
-分组与内容各有独立的同级序列。目录写入在空间排他锁内检查 `tree_version`，移动分组不能形成环；放置移动只改变分组和位置。Session 所属空间、Environment、cwd 和 Canvas 身份不随整理改变。Canvas 新建在同一事务中保存文档、放置和创建回执；重放相同请求返回初次创建的树版本。深删同时检查目录版本和 Canvas revision；文档拒绝删除时，放置及排序不变。
+同级先列分组，再列会话与 Canvas，两段独立排序。根目录与分组内均可创建 Canvas。目录写入在空间排他锁内检查 `tree_version`，移动分组不能形成环；放置移动只改变分组和位置。Session 所属空间、Environment、cwd 和 Canvas 身份不随整理改变。Canvas 新建在同一事务中保存文档、放置和创建回执；重放相同请求返回初次创建的树版本。深删同时检查目录版本和 Canvas revision；文档拒绝删除时，放置及排序不变。
 
 ## HTTP 与工作台
 
-`GET /api/chat-spaces` 列出当前账号的空间并确保默认空间存在。`POST /api/chat-spaces` 新建空间，`PATCH /{spaceId}` 改名，`PUT /{spaceId}/archive` 切换归档状态（以上相对 `/api/chat-spaces`）。改名和归档校验 `expectedVersion`。`GET /{spaceId}/members` 列出成员及角色，`PUT` / `DELETE /{spaceId}/members/{userId}` 管理成员，`DELETE /{spaceId}/membership` 退出；`GET /{spaceId}/user-directory` 只返回启用账号的 `id` 与 `username`。
+`GET /api/chat-spaces` 列出当前账号的空间并确保默认空间存在。`POST /api/chat-spaces` 新建空间，`PATCH /{spaceId}` 改名，`PUT /{spaceId}/archive` 切换归档状态（以上相对 `/api/chat-spaces`）。改名和归档校验 `expectedVersion`。工作台在归档确认中列出本空间仍启用的定时任务。`GET /{spaceId}/members` 列出成员及角色，`PUT` / `DELETE /{spaceId}/members/{userId}` 管理成员，`DELETE /{spaceId}/membership` 退出；`GET /{spaceId}/user-directory` 只返回启用账号的 `id` 与 `username`。
 
 `GET /{spaceId}/environments` 列出自有及已共享的可用环境，返回 `id`、名称、所有者、在线状态和 `sharedInSpace`。`GET /{spaceId}/agents` 按 Agent ID 升序列出本空间共享且可用的 Agent，返回 `id`、`name`、`description`、`driver`、`runtime`，不返回所有者或私有配置。对 `/environments/{id}` 或 `/agents/{id}` 执行 `PUT` / `DELETE` 以共享或撤回本人资产。独立 IDE 使用自有环境；在 IDE open 请求中显式指定 `chatSpaceId` 可使用该空间的共享环境，视图数据授权按绑定的空间复核。
 
@@ -20,7 +20,7 @@ ChatSpace 的成员可共同维护目录。OWNER 管理空间和成员，至少�
 
 `POST /{spaceId}/sessions` 接收 `Idempotency-Key`、标题、可选分组、Environment、绝对 cwd、Agent 和可选首条消息。新建会话与 `NEW_SESSION` 定时任务目标使用同一 cwd 校验：Studio 在事务外调用在线宿主的 `fs.read`（`path: cwd`、`limit: 1`），以成功结果的 `details.kind: directory` 确认目录。Daemon 只枚举 cwd 的直接条目，不遍历子树；Studio 不返回条目或宿主诊断。会话创建随后在同一个事务中复核资格、持久化不可变的 Environment/cwd、建立执行根，并在有首条消息时接纳回合。回执包含 Session、Thread、创建后树版本及可选 `initialCommandId`。相同请求重放返回原回执，改用同键提交不同内容返回冲突。首条消息的 Temp 回执绑定 Actor、空间、创建键、Environment 和 cwd，在回合接纳事务中消费。
 
-`POST /{spaceId}/threads/{sourceId}/branches` 在同一会话下新建执行根并接纳首条消息，要求提供当前 `expectedHeadEntryId` 或合法的历史 `turnEndEntryId`，两者只能选一个。树目录展示会话标题与公开执行分支。`PATCH` / `DELETE /{spaceId}/sessions/{id}` 校验 `expectedTreeVersion`，不要求使用其 Environment；深删拒绝未结算执行或仍被排期使用的会话；成功时按 Harness 给出的会话闭包移除本空间内已有的放置并收拢同级排序。未放置的子会话不占目录位置，深删不会删除宿主文件。
+`POST /{spaceId}/threads/{sourceId}/branches` 在同一会话下新建执行根并接纳首条消息，要求提供当前 `expectedHeadEntryId` 或合法的历史 `turnEndEntryId`，两者只能选一个。树目录按会话列出全部公开执行分支，每条分支可独立打开和恢复。`PATCH` / `DELETE /{spaceId}/sessions/{id}` 校验 `expectedTreeVersion`，不要求使用其 Environment；深删拒绝未结算执行或仍被排期使用的会话；成功时按 Harness 给出的会话闭包移除本空间内已有的放置并收拢同级排序。未放置的子会话不占目录位置，深删不会删除宿主文件。
 
 `/{spaceId}/schedules` 管理排期。触发支持一次性日期时间，以及 DAILY、WEEKDAYS、WEEKLY、HOURLY 或五字段 CRON 重复计划；时间按有效 IANA 时区计算，不存在的夏令时本地时刻跳过，重复时刻取较早 instant。`catchUpMinutes` 可设为 0–1440，缺省 10；调度器恢复时只补最近一次、且仅在其仍落于该窗口内，较早遗漏触发不会逐个补跑。`NEW_SESSION` 指定 Environment、cwd 和可选分组，`CONTINUE` 与 `BRANCH` 指定已有公开执行根；每种目标都指定 Agent 和消息，由创建者身份触发，空间 OWNER 也可以暂停或删除。运行在准备前记录来源 head，准入时按 head 校验：忙时记录 `SKIPPED (BUSY)`，永久失权时暂停并删除排期 Work，保留已有运行历史。`/schedules/preview` 预览最多三个触发时间，`GET /schedules/{id}/runs` 按 `before` 游标分页读取计划时间、开始时间、Actor、结果、原因和可选输出 Thread；`POST` 同一路径以幂等键手动运行。Run 记录的是提交、跳过或未提交结果，不是模型完成状态。
 

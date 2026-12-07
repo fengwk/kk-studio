@@ -60,6 +60,29 @@ it('shows the last-owner restriction and does not offer archiving the default sp
   expect(screen.getByRole('button', { name: 'Remove Sam' })).toBeEnabled()
 })
 
+// Archiving does not pause tasks, including tasks created by other members.
+it.each([
+  { schedules: [{ id: 'nightly', title: 'Nightly build', enabled: true, createdByUserId: 'sam' },
+    { id: 'disabled', title: 'Paused checks', enabled: false, createdByUserId: 'alex' }], warning: 'Nightly build' },
+  { schedules: [], warning: 'No scheduled tasks are enabled.' },
+])('shows the enabled schedules before archive: $warning', async ({ schedules, warning }) => {
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const path = String(input)
+    if (path === `${base}/schedules`) return json(schedules)
+    if (path === `${base}/members`) return json([owner, member])
+    if (path === `${base}/archive` && init?.method === 'PUT') return empty()
+    return json([])
+  })
+  mount(memberView('alex'), fetcher)
+  fireEvent.click(await screen.findByRole('button', { name: 'Archive space' }))
+  const confirm = screen.getByRole('alertdialog', { name: 'Archive space' })
+  expect(await within(confirm).findByText(warning)).toBeVisible()
+  expect(within(confirm).queryByText('Paused checks')).not.toBeInTheDocument()
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Archive space' }))
+  await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`${base}/archive`, expect.objectContaining({ method: 'PUT' })))
+})
+
 // Another owner can leave between rendering and the submitted role update.
 it('refreshes and explains a concurrent last-owner rejection', async () => {
   let members = [owner, { ...member, role: 'OWNER' }]

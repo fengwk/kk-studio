@@ -11,10 +11,6 @@ export type OpenTarget = (target: PaneOpenTarget, anchor?: HTMLElement | null) =
 
 type Bindings = PaneState<PaneTarget>
 
-function isSupportedPaneTarget(value: unknown): value is PaneTarget {
-  return isPaneTarget(value) && (value.kind === 'empty' || value.kind === 'canvas' || value.kind === 'vscode')
-}
-
 function targetKey(target: PaneTarget) {
   switch (target.kind) {
     case 'empty': return 'empty'
@@ -42,7 +38,7 @@ export function useChatSpacePanes({
   focusTree?: () => void
 }) {
   const { t } = useI18n()
-  const [stored, store] = usePaneState(userId, space.id, isSupportedPaneTarget)
+  const [stored, store] = usePaneState(userId, space.id, isPaneTarget)
   const [observedRows, observe] = useState<ReadonlyMap<string, TreeRow>>()
   const createImplicitEmpty = useCallback(() => newEmpty(), [])
   const createImplicitEmptyRef = useRef(createImplicitEmpty)
@@ -183,7 +179,13 @@ export function useChatSpacePanes({
       }),
     }
     switch (target.kind) {
-      case 'thread': return { title: renderers.thread ? rows.get(target.threadId)?.name ?? t('pane.thread') : t('chatSpace.unavailable'), content: renderers.thread && <renderers.thread key={key} {...props} target={target} /> }
+      case 'thread': {
+        const branch = rows.get(target.threadId)
+        return {
+          title: branch?.kind === 'thread' ? branch.name : t('chatSpace.unavailable'),
+          content: renderers.thread && <renderers.thread key={key} {...props} target={target} />,
+        }
+      }
       case 'canvas': return { title: rows.get(target.canvasId)?.name ?? t('pane.canvas'), content: renderers.canvas && <renderers.canvas key={key} {...props} target={target} /> }
       case 'vscode': return { title: titles[id]?.key === key ? titles[id].title : 'VS Code', content: renderers.vscode && <renderers.vscode key={key} {...props} target={target} /> }
       case 'empty': return { title: t('pane.empty'), content: null }
