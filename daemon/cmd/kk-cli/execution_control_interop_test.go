@@ -17,7 +17,6 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
-	"github.com/fengwk/kk-studio/daemon/internal/transport"
 )
 
 // Java owns one authenticated-session fixture; this peer uses the real runtime, IPC and shell.
@@ -28,7 +27,14 @@ func TestExecutionControlPeer(t *testing.T) {
 	}
 	binary := os.Getenv("KK_EXECUTION_TEST_CLI")
 	environment := os.Getenv("KK_EXECUTION_TEST_ENVIRONMENT")
-	data := t.TempDir()
+	data, distribution := t.TempDir(), t.TempDir()
+	if err := native.EnsurePrivateDirectory(data); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := config.LoadCardConfig(data, distribution, environment, "https://studio.example", "studio-test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
 	storage, err := temp.Open(data, environment)
 	if err != nil {
 		t.Fatal(err)
@@ -51,9 +57,36 @@ func TestExecutionControlPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ipc.Close()
+	load := func(ctx context.Context, bash string) ([]string, error) {
+		return loadLoginEnvironment(ctx, processes, bash)
+	}
+	var cleanupErr error
+	defer func() {
+		if cleanupErr != nil {
+			t.Error(cleanupErr)
+		}
+	}()
+	networks, closeNetworks, err := startNetworks(initial, &cleanupErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeNetworks()
+	facade, closeLSP, err := startLanguageServers(ctx, &initial, processes, load, &cleanupErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLSP()
+	mcpServers := hostmcp.New(ctx)
+	defer mcpServers.Close()
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, mcpServers.Publish)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer environmentConfig.Close()
 	connected := false
 	core, err := daemonruntime.NewRuntime(daemonruntime.RuntimeOptions{
 		EnvironmentID: environment, HostInfo: host, DaemonVersion: config.DaemonVersion,
+		EnvironmentConfig: environmentConfig, Status: environmentConfig.StatusTracker(),
 		Connections: connectionFactory(func(ctx context.Context, _ daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
 			if connected {
 				cancel()
@@ -68,9 +101,6 @@ func TestExecutionControlPeer(t *testing.T) {
 			_ = conn.SetDeadline(deadline)
 			return executionInteropConnection{conn}, nil
 		}),
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{DataDir: data}, nil
-		},
 		Processes: processes, Capabilities: coding.Provider{Temp: storage}.Capabilities(),
 		ExecutionRegistry: registry, ExecutionIPCAddress: ipc.Addr(), CLIExecutable: binary,
 		ReportError: func(err error) { t.Logf("control: %v", err) },
@@ -78,14 +108,6 @@ func TestExecutionControlPeer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mcpServers := hostmcp.New(ctx)
-	defer mcpServers.Close()
-	policy, err := transport.NewProxyPolicy("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
-	defer networks.close()
 	forwarder.attach(executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, storage, data))
 	if err := core.Run(ctx); err != nil {
 		t.Fatal(err)

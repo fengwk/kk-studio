@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.transport;
 
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -109,6 +110,16 @@ public class JdkHttpSseTransport {
           false,
           null,
           e,
+          ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
+    } catch (OutboundProxyConflictException conflict) {
+      throw new TransportException(
+          TransportErrorKind.OUTBOUND_PROXY_CONFLICT,
+          OutboundProxyConflictException.DIAGNOSTIC,
+          0,
+          null,
+          false,
+          null,
+          null,
           ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
     } catch (IOException e) {
       throw new TransportException(

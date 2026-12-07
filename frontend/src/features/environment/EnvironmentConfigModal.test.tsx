@@ -238,6 +238,19 @@ describe('EnvironmentConfigModal', () => {
       .toBe('http://draft.example.com:8081')
   })
 
+  it('rejects local session concurrency above the protocol limit before calling the API', async () => {
+    const user = userEvent.setup()
+    open()
+    const concurrency = screen.getByRole('spinbutton', { name: '本地会话并发数' })
+    expect(concurrency).toHaveAttribute('min', '1')
+    expect(concurrency).toHaveAttribute('max', '128')
+    fireEvent.change(concurrency, { target: { value: '129' } })
+    await user.type(screen.getByRole('textbox', { name: '环境名称' }), 'valid-env')
+    fireEvent.submit(concurrency.closest('form')!)
+    expect(await screen.findByRole('alert')).toHaveTextContent('请输入 1 到 128 之间的整数。')
+    expect(environmentService.createEnvironment).not.toHaveBeenCalled()
+  })
+
   it('validates proxy, LSP JSON and note before calling the API', async () => {
     const user = userEvent.setup()
     open()

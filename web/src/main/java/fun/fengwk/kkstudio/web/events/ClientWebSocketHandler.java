@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.web.events.EventFrameCodec.RelayRtcOffer;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.RelayTicketFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
 
+import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -323,7 +324,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       stream.acknowledge(new byte[0]);
       state = openEvents(token, principal, settings, sender);
       sender.start();
-      DataInputStream input = new DataInputStream(stream.input());
+      DataInputStream input = new DataInputStream(new BufferedInputStream(stream.input()));
       while (!state.isClosed()) {
         int first = input.read();
         if (first < 0) {

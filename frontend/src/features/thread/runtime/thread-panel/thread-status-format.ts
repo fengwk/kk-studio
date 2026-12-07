@@ -58,9 +58,9 @@ export function buildThreadStatusModel(
 ): ThreadStatusModel {
   const segments: ThreadStatusSegment[] = []
   const binding = input.environment
-  const environmentName = binding ? clean(binding.environmentName || binding.environmentId) : ''
+  const unavailable = input.environmentReady === false
+  const environmentName = binding ? clean(binding.environmentName || (unavailable ? '' : binding.environmentId)) : ''
   if (environmentName) {
-    const unavailable = input.environmentReady === false
     segments.push({
       key: 'environment',
       text: unavailable
@@ -71,11 +71,11 @@ export function buildThreadStatusModel(
         : t('ai.runtime.status.environmentTitle', { name: environmentName }),
     })
   } else {
-    const noneText = t('ai.runtime.status.environmentNoneText')
+    const text = t(binding && unavailable ? 'ai.runtime.status.environmentMissingText' : 'ai.runtime.status.environmentNoneText')
     segments.push({
       key: 'environment',
-      text: noneText,
-      title: noneText,
+      text,
+      title: text,
     })
   }
 

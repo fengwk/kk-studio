@@ -475,10 +475,10 @@ Storage 不 import Harness，存储设施与执行资源边界各自装配。
 ### 宿主 Temp 上传回执
 
 [`TempUploadReceiptService`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/TempUploadReceiptService.java)
-只接受受信发布处理方登记，经验证的受管条目 UUID 同时是回执 ID。`TEMP` 行记录上传者、空间、已有会话 ID 或新建请求摘要（二选一）、
-Environment、cwd、实际文件元数据以及宿主给出的期限。回执行保留期间，同一条目重报相同事实返回同一 ID；事实不同时拒绝覆盖。
+只接受受信发布处理方登记，经验证的受管条目 UUID 同时是回执 ID。发布时，`TEMP` 行记录上传者、空间、已有会话 ID 或新建会话绑定摘要（二选一）、
+Environment、cwd、实际文件元数据以及宿主给出的期限。回执行保留期间，同一条目重报相同发布事实返回同一 ID；事实不同时拒绝覆盖。
 
-发送接受事务用 Actor 和实际发送目标逐项复核绑定，再锁定消费有效回执。未通过校验不写行；已消费回执不能再消费。消费返回由 Storage 推导的
+发送接受事务锁定有效回执，按 Actor 和实际发送目标复核绑定后一次性消费。新建会话的首轮在同一事务内为回执写入新会话 ID，并保留原创建摘要。只有消费它的会话能将有效回执保存为正式附件。消费返回由 Storage 推导的
 cwd 相对路径 `.kk-studio/temp/{environmentId}/{managedEntryId}/{filename}` 及受管引用，不创建 Blob，也不访问 S3。
 读取授权按绑定的空间和 Environment 检查 `ChatSpaceAccess.canUseEnv`，不沿用上传或发送时的授权。授权结果供宿主按条目 ID 申请读取租约；
 宿主负责实际文件是否仍在，Studio 回执不是文件存活证明。
@@ -567,7 +567,7 @@ HOME、临时目录），断线保留最后已接受的 metadata；`daemonVersio
 连接状态与运维事件按 owner/lease fence 写回；事件窗口有界并去敏。
 
 每张卡片的可编辑属性是 `note` 与 `daemonConfig`。绑定的 Studio origin 不属于 `daemonConfig`；Daemon 只连接该 origin，更换地址需停止 Daemon 并通过 `kk-cli daemon bind --studio <new-origin> --env <uuid>` 重新绑定。配置包括 Bash、LSP、代理、
-`builtinAgentsMdPath`、`mcpServers` 及 `localAgent.maxConcurrentSessions`（默认 4）。代理变更生效时，Daemon 会重连绑定的 origin。MCP 的环境变量和请求头通过
+`builtinAgentsMdPath`、`mcpServers` 及 `localAgent.maxConcurrentSessions`（默认 4，允许范围 1–128）。代理变更生效时，Daemon 会重连绑定的 origin。MCP 的环境变量和请求头通过
 `mcpSecretPatch` 的 `SecretUpdate`（`KEEP` / `SET` / `CLEAR`）写入，秘密值不进入普通读取、导出或诊断。本人设置响应在每个 MCP server 的 `secretConfigured` 中按 `env.<name>` 或 `headers.<name>` 返回布尔状态；清除的键不保留，导出不带状态。
 `environment.daemon_config` 是配置权威，`version` 既是 CAS 版本也是配置快照版本；
 每次显式 `PUT` 推进版本并发出 `environment_changed`。`EnvironmentConfigSource` 只暴露
@@ -747,13 +747,13 @@ storageMedia、mux、advanced 七个必需 section。strict codec 与 record 校
 每个使用点从内存快照读取当前值，已经开始的调用继续使用启动时取得的值。`SystemSettingsSchemaProvider` 提供 UI 编辑 metadata。
 `tool.maxOutputMib`（默认 16，范围 1–100）是所有工具单次调用输出大小上限，单位 MiB，按 1,048,576 字节换算。
 aiRuntime 包含 `modelHttpRetryStatusCodes`（唯一可重试 HTTP 状态名单，默认 `[408,429,500,502,503,504]`，仅接受 400–599）、调用重试次数与退避、压缩保留量与 subagent 限额；Provider 可用同名字段覆盖该名单（null 继承、数组完全替代、空数组禁用 HTTP 重试）。
-storageMedia 持有临时资源保留期与扫描间隔（默认 3 天 / 30 分钟，热更经心跳通道作用于尚未回收的 Daemon workspace）、上传有效期与下载签名默认值。
+`storageMedia.temporaryResourceTtlSeconds` 与清理扫描间隔只控制 Studio 存储中的临时资源保留和回收，不下发给 Daemon。Daemon 自身 Temp 固定按每张 Environment 2 GiB 配额、发布后 72 小时保留，并每 30 分钟清理；`storageMedia` 还持有上传有效期与下载签名默认值。
 
 mux 的 `stunUrls` 是必需数组，最多 16 个 `stun:` / `stuns:` URI，每个 URI 必须含主机名，端口可选；
 完全相同的字符串只保留首次出现项并维持原顺序。空数组 `[]` 禁用公网 STUN；V1 默认使用 `stun:stun.cloudflare.com:3478`。
 `mux_static_key` 是服务端秘密，不属于 HTTP 设置或 Config Sync 数据，不能通过这些边界读取或写入。
 
-`backendNetwork` 统一提供 Backend 出站目的地策略与代理设置。`allowedPrivateDestinations` 是管理员维护的逗号分隔精确主机名或 CIDR allowlist：未列出的私网、loopback、link-local 与特殊地址默认拒绝；域名主机名项只授权该精确主机名解析出的私网地址，CIDR 按真实 DNS/IP 地址匹配。Provider/model、ComfyUI、OpenCLI、Mavis 及 Media staging 的目标使用同一策略；每次连接校验 DNS 返回的全部地址，并固定使用同一次解析中已通过检查的地址，避免重解析造成 DNS rebinding。Provider、ComfyUI、OpenCLI 与 Mavis API 仅接受可固定目标地址的直连路由。Media staging 的 GET 与预签名 Storage PUT 可直连；配置 HTTP 代理且未命中绕过规则时，使用固定到已校验 IP 的 CONNECT 隧道。Storage 的私网目标也需要管理员放行。
+`backendNetwork` 统一提供 Backend 出站目的地策略与代理设置。`allowedPrivateDestinations` 是管理员维护的逗号分隔精确主机名或 CIDR allowlist：未列出的私网、loopback、link-local 与特殊地址默认拒绝；域名主机名项只授权该精确主机名解析出的私网地址，CIDR 按真实 DNS/IP 地址匹配。Provider/model、ComfyUI、OpenCLI、Mavis 及 Media staging 的目标使用同一策略；每次连接校验 DNS 返回的全部地址，并固定使用同一次解析中已通过检查的地址，避免重解析造成 DNS rebinding。Provider、ComfyUI、OpenCLI 与 Mavis API 仅接受可固定目标地址的直连路由。系统代理命中时请求会在发送前被拒绝；Provider 模型查询与回合失败会提示管理员把目标主机加入 `backendNetwork.noProxyHosts` 后重试，目的地校验仍然生效。这个配置冲突不自动重试，其公开诊断使用固定文案，不包含底层异常文本。Media staging 的 GET 与预签名 Storage PUT 可直连；配置 HTTP 代理且未命中绕过规则时，使用固定到已校验 IP 的 CONNECT 隧道。Storage 的私网目标也需要管理员放行。
 
 `proxyUrl` 为无认证的 `http://host:port`，null 表示强制直连；`noProxyHosts` 为逗号分隔绕过规则，默认 `localhost,127.*,::1`，支持主机、域名后缀、IP、可选端口、`*` 与 IPv4/IPv6 CIDR（CIDR 只按目标 URL 中的数值 IP 逐位匹配，不为域名解析 DNS）。代理设置作用于允许使用该路由的 Backend HTTP 请求，不放宽目的地策略，也不回退宿主代理环境。Provider 和插件请求均不自动跟随重定向；插件检查响应中的重定向目标，但不建立连接或转发凭据。保存设置后新请求读取新策略，已开始的请求继续使用其当前策略与连接。Daemon 的代理只来自各自卡片的 `daemonConfig.proxyUrl`，Backend 设置不会下发给 Daemon；浏览器的网络策略独立。
 

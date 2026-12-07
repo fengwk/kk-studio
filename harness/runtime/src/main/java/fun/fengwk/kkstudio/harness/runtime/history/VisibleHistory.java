@@ -42,6 +42,8 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -271,6 +273,10 @@ public final class VisibleHistory {
   }
 
   public static String publicErrorMessage(String code) {
+    // Only render local copy for recognized codes; never use the stored exception text.
+    if (ProviderErrorKind.OUTBOUND_PROXY_CONFLICT.name().equals(code)) {
+      return OutboundProxyConflictException.DIAGNOSTIC;
+    }
     return AssistantError.CANCELLED_CODE.equals(code) ? "Execution cancelled" : "Execution failed";
   }
 

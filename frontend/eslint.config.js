@@ -13,7 +13,7 @@ const featureDependencies = {
     'catalog/agent-capability-candidates',
   ],
   thread: ['account/account-context', 'catalog', 'chat-space/pane-target', 'chat-space/queries', 'chat-space/chat-space-tree-query'],
-  catalog: ['environment/environment-service'],
+  catalog: ['environment/environment-service', 'account/account-context'],
   environment: ['chat-space/pane-target'],
   'chat-space': [
     'thread/runtime/interactions/InteractionCardBody',

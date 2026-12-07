@@ -1315,8 +1315,7 @@ describe('useAgentThreadController', () => {
       wrapper: clientWrapper(client),
     })
     await waitFor(() => expect(result.current.disabled).toBe(false))
-    expect(result.current.runtimeLabels.environmentName).toBeNull()
-    expect(result.current.runtimeLabels.contextWindow).toBe(128000)
+    expect(result.current.contextWindow).toBe(128000)
     expect(result.current.thread?.headEntryId).toBe('h1')
     expect(result.current.thread?.nextCommandSequence).toBe('1')
   })

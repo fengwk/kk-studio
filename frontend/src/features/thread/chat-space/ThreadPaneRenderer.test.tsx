@@ -12,7 +12,7 @@ import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
-import type { ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceAssetDTO, ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
@@ -192,8 +192,36 @@ function placeCaretAtStart(editor: HTMLElement) {
 }
 
 describe('ThreadPaneRenderer', () => {
+  // Both lists can contain the same name. Only the placed ID's status in this space is authoritative.
+  it.each([
+    { scenario: 'a shared environment online', ownerId: 'other-user', online: true, sameName: false },
+    { scenario: 'a shared environment offline with an online same-name personal environment', ownerId: 'other-user', online: false, sameName: true },
+    { scenario: 'a personal environment offline', ownerId: 'u-test', online: false, sameName: false },
+    { scenario: 'a placed environment no longer in the space list', ownerId: 'other-user', online: false, sameName: true, missing: true },
+  ])('shows $scenario in the footer', async ({ ownerId, online, sameName, missing }) => {
+    const placed: ChatSpaceAssetDTO = { id: 'placed', name: 'Workshop', ownerId, online, sharedInSpace: ownerId !== 'u-test' }
+    const personal = { id: 'personal', name: sameName ? 'Workshop' : 'My own environment', ownerId: 'u-test', online: true, sharedInSpace: false }
+    // The workbench caches the directory's WebSocket baseline before opening the pane.
+    queryClient.setQueryData(chatSpaceKeys.tree('space'), {
+      treeVersion: '1', groups: [], items: [{ id: SESSION, kind: 'SESSION', position: 0, sessionTitle: 'My Session',
+        harnessSessionId: SESSION, environmentId: placed.id, cwd: '/workspace', createdByUserId: 'u-test' }],
+    } satisfies ChatSpaceTreeDTO)
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
+      if (url === '/api/chat-spaces/space/environments') return json(missing ? [personal] : [personal, placed])
+      if (url === '/api/platform/environment-summaries') return json([{ id: personal.id, name: personal.name, ready: true }])
+      throw new Error(`Unexpected request: ${String(url)}`)
+    })
+
+    renderThreadPane()
+    const footer = screen.getByRole('contentinfo', { name: 'Thread 状态' })
+    const status = missing ? '环境不可用' : online ? 'Workshop' : 'Workshop · 不可用'
+    expect(await within(footer).findByText(status, { exact: true })).toBeVisible()
+  })
+
   it('hides the fork action when the source session has no current placement', async () => {
     renderThreadPane()
+    expect(screen.getByText('未选择环境', { exact: true })).toBeVisible()
     expect(screen.queryByRole('button', { name: '从此处分支' })).toBeNull()
     expect(screen.queryByRole('button', { name: '从此处新建会话' })).toBeNull()
   })
@@ -299,7 +327,6 @@ describe('ThreadPaneRenderer', () => {
     queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
     let forkCallCount = 0
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
-      if (endpoint === 'GET /api/platform/environment-summaries') return []
       if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
       if (endpoint === 'GET /api/chat-spaces') return [{ id: 'space', title: 'Space', version: '1', treeVersion: '1' }]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [
@@ -355,6 +382,9 @@ describe('ThreadPaneRenderer', () => {
     expect(childAction).not.toHaveAttribute('href')
     await user.click(childAction)
     const backBtn = await screen.findByRole('button', { name: '回到父 Agent' })
+    // Inspecting a descendant uses the same placement for both its read-only heading and its footer.
+    expect(screen.getByText('环境：Current environment · 跟随主对话')).toBeVisible()
+    expect(within(screen.getByRole('contentinfo', { name: 'Thread 状态' })).getByText('Current environment', { exact: true })).toBeVisible()
     await user.click(backBtn)
     expect(screen.queryByRole('button', { name: '回到父 Agent' })).toBeNull()
     reqSpy.mockRestore()

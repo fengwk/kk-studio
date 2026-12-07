@@ -13,9 +13,18 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -51,11 +60,17 @@ import java.util.function.BooleanSupplier;
       "kk-studio.storage.s3.secret-key=local-test-secret-key"
     })
 class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
+  private static final UUID CREATE_KEY = UUID.fromString("88888888-8888-4888-8888-888888888888");
+
   @LocalServerPort private int port;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StudioNoiseKeys noise;
   @Autowired private ObjectMapper json;
   @Autowired private SystemSettingsSnapshot settings;
+  @Autowired private HarnessCommandAcceptanceOrchestrator acceptance;
+  @Autowired private HarnessTurnAuthorization authorization;
+  @Autowired private SessionInitialSettings initialSettings;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   @Test
   void transfersAndReconcilesTempThroughProductionEndpoints(@TempDir Path files) throws Exception {
@@ -132,8 +147,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
               "select count(*) from storage_upload where upload_kind = 'TEMP'", Integer.class);
       assertEquals(2, count, "only the successful session and draft uploads register receipts");
       assertEquals(
-          TempCreationBindingHash.sha256(
-              actor, space, UUID.fromString("88888888-8888-4888-8888-888888888888")),
+          TempCreationBindingHash.sha256(actor, space, CREATE_KEY),
           jdbc.queryForObject(
               "select create_request_hash from storage_upload where id = ? and owner_user_id = ? and chat_space_id = ? and harness_session_id is null and environment_id = ? and cwd = ?",
               String.class,
@@ -162,55 +176,77 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       if ("1".equals(System.getenv("KK_RTC_INTEROP"))) {
         verifyRtc(root, files, browser);
       }
-      Path attachment = entry.resolve("attachment.txt");
+      Path attachment = entry.getParent().resolve(draftReceipt.toString()).resolve("draft.txt");
       byte[] original = Files.readAllBytes(attachment);
-      String sessionPath = "/api/chat-spaces/" + space + "/sessions/" + session;
-      String archivePath = sessionPath + "/temp-attachments/" + receipt + "/archive";
       String cookie = browser.get("KK_TEMP_INTEROP_COOKIE");
+      String existingSessionPath = "/api/chat-spaces/" + space + "/sessions/" + session;
+      String wrongArchivePath =
+          existingSessionPath + "/temp-attachments/" + draftReceipt + "/archive";
+      UUID createdSession = UUID.randomUUID();
+      String sessionPath = "/api/chat-spaces/" + space + "/sessions/" + createdSession;
+      String archivePath = sessionPath + "/temp-attachments/" + draftReceipt + "/archive";
       UUID blob;
       try (var http = HttpClient.newHttpClient()) {
+        assertArchiveScopeDenied(
+            http,
+            origin,
+            cookie,
+            existingSessionPath + "/temp-attachments/" + receipt + "/archive");
+        // A published creation receipt is not yet usable by an existing Session in the same space.
+        assertArchiveScopeDenied(http, origin, cookie, wrongArchivePath);
+        createSessionWithTemp(actor, space, environment, cwd, createdSession, draftReceipt);
+        // With identical space, Environment and cwd, only the consuming Session may save it.
+        assertArchiveScopeDenied(http, origin, cookie, wrongArchivePath);
         var pending = request(http, origin, cookie, "GET", archivePath);
         assertEquals(200, pending.statusCode());
         assertFalse(json.readTree(pending.body()).hasNonNull("blobId"));
-        assertEquals(403, request(http, origin, cookie, "POST", archivePath).statusCode());
-        // This test isolates the archive path from send admission, which owns this update.
-        jdbc.update(
-            "update storage_upload set consumed_at = statement_timestamp() where id = ?", receipt);
+        // The archive must still verify the bytes against the receipt after real admission.
         byte[] changed = original.clone();
         changed[0] ^= 1;
         Files.write(attachment, changed);
-        assertEquals(409, request(http, origin, cookie, "POST", archivePath).statusCode());
+        var mismatch = request(http, origin, cookie, "POST", archivePath);
+        assertEquals(
+            409, mismatch.statusCode(), () -> new String(mismatch.body(), StandardCharsets.UTF_8));
+        assertEquals(
+            "TEMP_CONTENT_CHANGED", json.readTree(mismatch.body()).path("reason").asText());
         assertEquals(
             0,
             jdbc.queryForObject(
                 "select count(*) from session_blob_ref where session_id = ?",
                 Integer.class,
-                session));
+                createdSession));
         Files.write(attachment, original);
         var saved = request(http, origin, cookie, "POST", archivePath);
         assertEquals(
             200, saved.statusCode(), () -> new String(saved.body(), StandardCharsets.UTF_8));
         blob = UUID.fromString(json.readTree(saved.body()).get("blobId").asString());
         assertEquals(
+            TempCreationBindingHash.sha256(actor, space, CREATE_KEY),
+            jdbc.queryForObject(
+                "select create_request_hash from storage_upload where id = ? and harness_session_id = ? and consumed_at is not null",
+                String.class,
+                draftReceipt,
+                createdSession));
+        assertEquals(
             1,
             jdbc.queryForObject(
                 "select count(*) from session_blob_ref where session_id = ? and blob_id = ?",
                 Integer.class,
-                session,
+                createdSession,
                 blob));
       }
       Files.delete(attachment);
-      runBrowser(root, files, browser, "removed", receipt.toString());
+      runBrowser(root, files, browser, "removed", draftReceipt.toString());
       Files.writeString(release, "release");
       assertTrue(managed.process().waitFor(10, TimeUnit.SECONDS));
       assertEquals(0, managed.process().exitValue(), () -> read(peerLog));
       await(() -> !isReady(environment), "wait for daemon to go offline");
-      runBrowser(root, files, browser, "offline", receipt.toString());
+      runBrowser(root, files, browser, "offline", draftReceipt.toString());
       jdbc.update(
           "update storage_upload set created_at = statement_timestamp() - interval '2 minutes', expires_at = statement_timestamp() - interval '1 minute', consumed_at = statement_timestamp() - interval '90 seconds' where id = ?",
-          receipt);
-      runBrowser(root, files, browser, "expired", receipt.toString());
-      jdbc.update("delete from storage_upload where id = ?", receipt);
+          draftReceipt);
+      runBrowser(root, files, browser, "expired", draftReceipt.toString());
+      jdbc.update("delete from storage_upload where id = ?", draftReceipt);
       try (var http = HttpClient.newHttpClient()) {
         var archived = request(http, origin, cookie, "GET", archivePath);
         assertEquals(200, archived.statusCode());
@@ -238,6 +274,57 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         assertEquals(blob.toString(), json.readTree(replay.body()).get("blobId").asString());
       }
     }
+  }
+
+  private void createSessionWithTemp(
+      UUID actor, UUID space, UUID environment, Path cwd, UUID session, UUID receipt) {
+    UUID agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = 'default-assistant'",
+            UUID.class,
+            actor);
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            status -> {
+              var grant =
+                  authorization.lockNewSession(actor, space, environment, cwd.toString(), agentId);
+              var agent = initialSettings.resolve(agentId, grant.agentOwnerId(), null);
+              var opening =
+                  new OpeningTurn(
+                      actor,
+                      CREATE_KEY,
+                      null,
+                      new AgentMessage(
+                          AgentMessageRole.USER, List.of(new TempReceiptMessageContent(receipt))),
+                      agent,
+                      grant.placement(),
+                      grant.authorizationSource());
+              acceptance
+                  .createSession(
+                      session,
+                      UUID.randomUUID(),
+                      "Archive draft",
+                      agent.settings(),
+                      opening,
+                      id ->
+                          jdbc.update(
+                              "insert into chat_space_item(chat_space_id,position,harness_session_id,created_by_user_id,environment_id,cwd) values (?,1,?,?,?,?)",
+                              space,
+                              id,
+                              actor,
+                              environment,
+                              cwd.toString()),
+                      null,
+                      space)
+                  .orElseThrow();
+            });
+  }
+
+  private void assertArchiveScopeDenied(HttpClient http, String origin, String cookie, String path)
+      throws Exception {
+    var response = request(http, origin, cookie, "POST", path);
+    assertEquals(403, response.statusCode());
+    assertEquals("TEMP_ARCHIVE_SCOPE", json.readTree(response.body()).path("reason").asText());
   }
 
   private static HttpResponse<byte[]> request(
