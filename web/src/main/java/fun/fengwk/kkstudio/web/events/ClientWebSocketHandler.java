@@ -15,6 +15,7 @@ import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.BinaryWebSocketHandler;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
@@ -61,6 +62,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -76,6 +79,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   static final long HEARTBEAT_CHECK_INTERVAL_MILLIS = 1_000L;
   private static final long AUTHENTICATION_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(59);
   static final int LOGIN_REQUIRED_CLOSE_CODE = 4001;
+  private static final String LOGIN_REQUIRED_REASON = "NOT_AUTHENTICATED";
 
   private final ApplicationEventHub hub;
   private final EventFrameCodec codec;
@@ -86,6 +90,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       new ScheduledThreadPoolExecutor(
           1, Thread.ofPlatform().name("events-send-timeout").daemon(true).factory());
   private final LongSupplier nanoClock;
+  private final Executor connectionWorker;
+  private final AtomicLong accessRevision = new AtomicLong();
   private final Map<String, ClientWebSocketTransport> carriers = new ConcurrentHashMap<>();
   private final Map<UUID, ConnectionState> connections = new ConcurrentHashMap<>();
   private final StudioAccountService accounts;
@@ -111,7 +117,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       RelayRouter relays,
       ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
       ThreadTreeEventPublisher threadTreePublisher,
-      @Qualifier("applicationEventTreeExecutor") Executor chatSpaceTreeExecutor) {
+      @Qualifier("applicationEventTreeExecutor") Executor chatSpaceTreeExecutor,
+      NotificationBus notifications) {
     this(
         hub,
         codec,
@@ -126,66 +133,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         relays,
         chatSpaceTreePublisher,
         threadTreePublisher,
-        chatSpaceTreeExecutor);
-  }
-
-  ClientWebSocketHandler(
-      ApplicationEventHub hub,
-      EventFrameCodec codec,
-      Supplier<ApplicationEventSettings> settingsProvider,
-      UUID eventNodeId,
-      IdeBrowserUseRegistry browserUseRegistry,
-      ScheduledExecutorService heartbeatScheduler,
-      LongSupplier nanoClock,
-      StudioAccountService accounts,
-      ChatSpaceAccess chatSpaces,
-      HarnessVisibility harnessVisibility,
-      RelayRouter relays) {
-    this(
-        hub,
-        codec,
-        settingsProvider,
-        eventNodeId,
-        browserUseRegistry,
-        heartbeatScheduler,
-        nanoClock,
-        accounts,
-        chatSpaces,
-        harnessVisibility,
-        relays,
-        null,
-        null,
-        Runnable::run);
-  }
-
-  ClientWebSocketHandler(
-      ApplicationEventHub hub,
-      EventFrameCodec codec,
-      Supplier<ApplicationEventSettings> settingsProvider,
-      UUID eventNodeId,
-      IdeBrowserUseRegistry browserUseRegistry,
-      ScheduledExecutorService heartbeatScheduler,
-      LongSupplier nanoClock,
-      StudioAccountService accounts,
-      ChatSpaceAccess chatSpaces,
-      HarnessVisibility harnessVisibility,
-      RelayRouter relays,
-      ChatSpaceTreeEventPublisher chatSpaceTreePublisher) {
-    this(
-        hub,
-        codec,
-        settingsProvider,
-        eventNodeId,
-        browserUseRegistry,
-        heartbeatScheduler,
-        nanoClock,
-        accounts,
-        chatSpaces,
-        harnessVisibility,
-        relays,
-        chatSpaceTreePublisher,
-        null,
-        Runnable::run);
+        chatSpaceTreeExecutor,
+        Thread::startVirtualThread);
+    notifications.subscribe("chat_space_access", ignored -> accessChanged(), this::accessChanged);
   }
 
   ClientWebSocketHandler(
@@ -202,13 +152,15 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       RelayRouter relays,
       ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
       ThreadTreeEventPublisher threadTreePublisher,
-      Executor chatSpaceTreeExecutor) {
+      Executor chatSpaceTreeExecutor,
+      Executor connectionWorker) {
     this.hub = Objects.requireNonNull(hub, "hub");
     this.codec = Objects.requireNonNull(codec, "codec");
     this.eventNodeId = Objects.requireNonNull(eventNodeId, "eventNodeId");
     this.browserUseRegistry = Objects.requireNonNull(browserUseRegistry, "browserUseRegistry");
     this.settingsProvider = Objects.requireNonNull(settingsProvider, "settingsProvider");
     this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
+    this.connectionWorker = connectionWorker;
     this.accounts = Objects.requireNonNull(accounts, "accounts");
     this.chatSpaces = Objects.requireNonNull(chatSpaces, "chatSpaces");
     this.harnessVisibility = Objects.requireNonNull(harnessVisibility, "harnessVisibility");
@@ -223,32 +175,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             HEARTBEAT_CHECK_INTERVAL_MILLIS,
             HEARTBEAT_CHECK_INTERVAL_MILLIS,
             TimeUnit.MILLISECONDS);
-  }
-
-  ClientWebSocketHandler(
-      ApplicationEventHub hub,
-      EventFrameCodec codec,
-      ApplicationEventSettings settings,
-      UUID eventNodeId,
-      IdeBrowserUseRegistry browserUseRegistry,
-      ScheduledExecutorService heartbeatScheduler,
-      LongSupplier nanoClock,
-      StudioAccountService accounts,
-      ChatSpaceAccess chatSpaces,
-      HarnessVisibility harnessVisibility,
-      RelayRouter relays) {
-    this(
-        hub,
-        codec,
-        () -> settings,
-        eventNodeId,
-        browserUseRegistry,
-        heartbeatScheduler,
-        nanoClock,
-        accounts,
-        chatSpaces,
-        harnessVisibility,
-        relays);
   }
 
   @Override
@@ -275,12 +201,15 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       StudioPrincipal principal,
       ApplicationEventSettings settings) {
     var browser = new BrowserSource(principal.userId(), UUID.randomUUID());
+    Runnable loginRequired = () -> carrier.close(LOGIN_REQUIRED_CLOSE_CODE, LOGIN_REQUIRED_REASON);
     BooleanSupplier authenticated =
-        () ->
-            accounts
-                .authenticate(token)
-                .filter(actor -> actor.userId().equals(browser.userId()))
-                .isPresent();
+        () -> {
+          if (authenticate(accounts, token, browser.userId()) != null) {
+            return true;
+          }
+          loginRequired.run();
+          return false;
+        };
     try (MuxSession mux = MuxSession.plaintext(carrier, false)) {
       while (true) {
         MuxStream stream = mux.accept();
@@ -293,7 +222,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         } else {
           Thread.startVirtualThread(
               () ->
-                  serveEvents(stream, carrier, token, principal, settings, browser, authenticated));
+                  serveEvents(
+                      stream, token, principal, settings, browser, authenticated, loginRequired));
         }
       }
     } catch (IOException ended) {
@@ -306,23 +236,20 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
 
   private void serveEvents(
       MuxStream stream,
-      ClientWebSocketTransport carrier,
       String token,
       StudioPrincipal principal,
       ApplicationEventSettings settings,
       BrowserSource browser,
-      BooleanSupplier authenticated) {
+      BooleanSupplier authenticated,
+      Runnable loginRequired) {
     var sender = new EventStreamSender(stream, settings, sendScheduler, Thread.currentThread());
     ConnectionState state = null;
     try {
-      var actor = accounts.authenticate(token).orElse(null);
-      if (actor == null || !actor.userId().equals(principal.userId())) {
-        stream.reset(MuxException.UNAUTHORIZED, "Login required");
-        carrier.close(LOGIN_REQUIRED_CLOSE_CODE, "NOT_AUTHENTICATED");
+      if (!authenticated.getAsBoolean()) {
         return;
       }
       stream.acknowledge(new byte[0]);
-      state = openEvents(token, principal, settings, sender);
+      state = openEvents(token, principal, settings, sender, loginRequired);
       sender.start();
       DataInputStream input = new DataInputStream(new BufferedInputStream(stream.input()));
       while (!state.isClosed()) {
@@ -421,7 +348,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       String token,
       StudioPrincipal principal,
       ApplicationEventSettings settings,
-      EventStreamSender sender) {
+      EventStreamSender sender,
+      Runnable loginRequired) {
     ConnectionIdentity identity = new ConnectionIdentity(eventNodeId, UUID.randomUUID());
     long generation = browserUseRegistry.register(identity, principal.userId());
     ConnectionState state =
@@ -441,6 +369,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             chatSpaceTreePublisher,
             threadTreePublisher,
             chatSpaceTreeExecutor,
+            loginRequired,
+            accessRevision,
             nanoClock.getAsLong());
     try {
       state.start();
@@ -494,18 +424,42 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     long nowNanos = nanoClock.getAsLong();
     for (Map.Entry<UUID, ConnectionState> entry : connections.entrySet()) {
       ConnectionState state = entry.getValue();
-      try {
-        state.authenticationTick(nowNanos);
-        state.heartbeat(nowNanos);
-      } catch (RuntimeException error) {
-        log.warn(
-            "closing event channel session {} after heartbeat tick failure", entry.getKey(), error);
-        failCloseSafely(state);
-      }
       if (state.isClosed()) {
         connections.remove(entry.getKey(), state);
+      } else if (state.tickRunning.compareAndSet(false, true)) {
+        connectionWorker.execute(
+            () -> {
+              try {
+                state.authenticationTick(nowNanos);
+                state.heartbeat(nowNanos);
+              } catch (RuntimeException error) {
+                log.warn(
+                    "closing event channel session {} after heartbeat tick failure",
+                    entry.getKey(),
+                    error);
+                failCloseSafely(state);
+              } finally {
+                state.tickRunning.set(false);
+              }
+            });
       }
     }
+  }
+
+  private void accessChanged() {
+    // Hints can name a space, an asset, or a user. Visibility is resolved from the current
+    // placement and membership, not from the notification payload.
+    accessRevision.incrementAndGet();
+    for (ConnectionState state : connections.values()) {
+      if (!state.isClosed() && state.accessReviewRunning.compareAndSet(false, true)) {
+        connectionWorker.execute(state::reviewAccessChanges);
+      }
+    }
+  }
+
+  private static StudioPrincipal authenticate(
+      StudioAccountService accounts, String token, UUID userId) {
+    return accounts.authenticate(token).filter(actor -> actor.userId().equals(userId)).orElse(null);
   }
 
   private static void failCloseSafely(ConnectionState state) {
@@ -560,6 +514,10 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         new HashMap<>();
     private final Map<ResourceKey, ThreadTreeEventPublisher.State> threadTreeStates =
         new HashMap<>();
+    private final Runnable loginRequired;
+    private final AtomicLong accessRevision;
+    private final AtomicBoolean tickRunning = new AtomicBoolean();
+    private final AtomicBoolean accessReviewRunning = new AtomicBoolean();
     private long lastPeriodicAuthenticationCheckNanos;
     private final Map<ResourceKey, ActiveSubscription> subscriptions = new HashMap<>();
 
@@ -591,6 +549,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
         ThreadTreeEventPublisher threadTreePublisher,
         Executor chatSpaceTreeExecutor,
+        Runnable loginRequired,
+        AtomicLong accessRevision,
         long nowNanos) {
       this.hub = hub;
       this.codec = codec;
@@ -607,6 +567,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       this.chatSpaceTreePublisher = chatSpaceTreePublisher;
       this.threadTreePublisher = threadTreePublisher;
       this.chatSpaceTreeExecutor = chatSpaceTreeExecutor;
+      this.loginRequired = loginRequired;
+      this.accessRevision = accessRevision;
       this.lastPeriodicAuthenticationCheckNanos = nowNanos;
       this.lastHeartbeatNanos = nowNanos;
     }
@@ -677,6 +639,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private void subscribe(
         ResourceKey resource, UUID afterEntryId, String afterTreeVersion, String afterTreeCursor) {
       while (!closed) {
+        long revision = accessRevision.get();
         StudioPrincipal actor = recheckAuthentication();
         if (actor == null) {
           return;
@@ -705,7 +668,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
           }
         }
         if (installSubscription(
-            resource, treeRootId, afterEntryId, afterTreeVersion, afterTreeCursor)) {
+            resource, treeRootId, afterEntryId, afterTreeVersion, afterTreeCursor, revision)) {
           return;
         }
       }
@@ -717,7 +680,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         UUID treeRootId,
         UUID afterEntryId,
         String afterTreeVersion,
-        String afterTreeCursor) {
+        String afterTreeCursor,
+        long revision) {
       ResourceKey routeResource =
           treeRootId == null ? resource : new ResourceKey(ResourceKind.THREAD_TREE, treeRootId);
       final Subscription handle;
@@ -805,7 +769,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         }
       }
       synchronized (closeLock) {
-        if (!closed && !subscriptions.containsKey(resource)) {
+        if (!closed && accessRevision.get() == revision && !subscriptions.containsKey(resource)) {
           ActiveSubscription subscription = new ActiveSubscription(handle);
           current[0] = subscription;
           subscriptions.put(resource, subscription);
@@ -1189,14 +1153,37 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     private void authenticationTick(long nowNanos) {
+      // Explicit actions and notification reviews do not postpone the fallback.
+      if (!closed
+          && nowNanos - lastPeriodicAuthenticationCheckNanos >= AUTHENTICATION_INTERVAL_NANOS) {
+        lastPeriodicAuthenticationCheckNanos = nowNanos;
+        reviewSubscriptions();
+      }
+    }
+
+    private void reviewAccessChanges() {
+      long reviewed;
+      do {
+        try {
+          do {
+            reviewed = accessRevision.get();
+            reviewSubscriptions();
+          } while (!closed && accessRevision.get() != reviewed);
+        } finally {
+          accessReviewRunning.set(false);
+        }
+        // Catch a notice received between the last revision check and releasing the worker slot.
+      } while (!closed
+          && accessRevision.get() != reviewed
+          && accessReviewRunning.compareAndSet(false, true));
+    }
+
+    private void reviewSubscriptions() {
       final Map<ResourceKey, ActiveSubscription> current;
       synchronized (closeLock) {
-        // 主动动作只检查自身目标，不推迟空闲订阅的周期复核。
-        if (closed
-            || nowNanos - lastPeriodicAuthenticationCheckNanos < AUTHENTICATION_INTERVAL_NANOS) {
+        if (closed) {
           return;
         }
-        lastPeriodicAuthenticationCheckNanos = nowNanos;
         current = Map.copyOf(subscriptions);
       }
       StudioPrincipal actor = recheckAuthentication();
@@ -1240,27 +1227,36 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
 
       @Override
       public boolean getAsBoolean() {
-        synchronized (closeLock) {
-          if (closed || subscriptions.get(resource) != subscription) {
+        while (true) {
+          long revision = accessRevision.get();
+          synchronized (closeLock) {
+            if (closed || subscriptions.get(resource) != subscription) {
+              return false;
+            }
+          }
+          StudioPrincipal actor = recheckAuthentication();
+          if (actor == null) {
             return false;
           }
-        }
-        StudioPrincipal actor = recheckAuthentication();
-        if (actor == null) {
-          return false;
-        }
-        try {
-          if (interactionRoot != null) {
-            return harnessVisibility.allowsInteractionRoot(actor, interactionRoot);
+          try {
+            if (interactionRoot != null) {
+              if (!harnessVisibility.allowsInteractionRoot(actor, interactionRoot)) {
+                return false;
+              }
+            } else if (!canRead(resource, actor)) {
+              deny(resource, subscription);
+              return false;
+            }
+          } catch (RuntimeException error) {
+            authorizationFailed(error);
+            return false;
           }
-          if (canRead(resource, actor)) {
+          // A notice arriving during the authority read invalidates its positive result.
+          // Retry instead of losing a tree delta on an unrelated access change.
+          if (accessRevision.get() == revision) {
             return true;
           }
-          deny(resource, subscription);
-        } catch (RuntimeException error) {
-          authorizationFailed(error);
         }
-        return false;
       }
     }
 
@@ -1295,7 +1291,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private StudioPrincipal recheckAuthentication() {
       final StudioPrincipal current;
       try {
-        current = accounts.authenticate(token).orElse(null);
+        current = authenticate(accounts, token, userId);
       } catch (RuntimeException error) {
         log.warn(
             "closing event channel connection {} after authentication recheck failure",
@@ -1304,9 +1300,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         fail(EventFrameCodec.SEND_FAILED, "Authentication check failed", StatusCode.SERVER_ERROR);
         return null;
       }
-      if (current == null || !current.userId().equals(userId)) {
-        fail("NOT_AUTHENTICATED", "Login required", LOGIN_REQUIRED_CLOSE_CODE);
-        return null;
+      if (current == null) {
+        try {
+          loginRequired.run();
+        } finally {
+          close();
+        }
       }
       return current;
     }
@@ -1344,7 +1343,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
           EventFrameCodec.SEND_FAILED,
           "event channel is shutting down",
           StatusCode.SERVICE_RESTART);
-      close();
     }
   }
 }

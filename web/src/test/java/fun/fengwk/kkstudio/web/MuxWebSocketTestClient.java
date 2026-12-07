@@ -16,6 +16,7 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.PrivateKey;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -27,6 +28,8 @@ import java.util.function.Consumer;
 
 /** Real Java WebSocket client for the authenticated plaintext Mux browser endpoint. */
 public final class MuxWebSocketTestClient implements AutoCloseable {
+
+  public record SocketClose(int code, String reason) {}
 
   private static final long TIMEOUT_SECONDS = 10;
   private static final int MAX_EVENT_BYTES = 64 * 1024 * 1024;
@@ -63,7 +66,6 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
       builder.header("Cookie", cookie);
     }
     WebSocket socket = builder.buildAsync(endpoint, carrier).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-    carrier.socket = socket;
     MuxSession session = MuxSession.plaintext(carrier, true);
     try {
       session.awaitReady();
@@ -76,9 +78,34 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
     }
   }
 
-  /** Open an arbitrary stream for endpoint rejection tests. */
+  /** Connect a protocol peer to a real Noise/Mux WebSocket endpoint. */
+  public static MuxSession connectNoise(
+      HttpClient client, URI endpoint, PrivateKey localKey, byte[] remoteKey, byte[] auth)
+      throws Exception {
+    Carrier carrier = new Carrier(null);
+    WebSocket socket =
+        client
+            .newWebSocketBuilder()
+            .buildAsync(endpoint, carrier)
+            .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    try {
+      return MuxSession.initiateNoise(carrier, localKey, remoteKey, auth);
+    } catch (RuntimeException failure) {
+      socket.abort();
+      throw failure;
+    }
+  }
+
   public MuxStream openStream(String name) throws IOException {
-    return session.open(name, 1, new byte[0]);
+    return openStream(name, new byte[0]);
+  }
+
+  public MuxStream openStream(String name, byte[] parameters) throws IOException {
+    return session.open(name, 1, parameters);
+  }
+
+  public SocketClose awaitSocketClose(long timeout, TimeUnit unit) throws Exception {
+    return carrier.socketClose.get(timeout, unit);
   }
 
   public void sendRawEventBytes(byte[] bytes) throws IOException {
@@ -142,7 +169,9 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
   @Override
   public void close() throws Exception {
     try {
-      sendClose();
+      if (!socket.isOutputClosed()) {
+        sendClose();
+      }
     } finally {
       session.close();
       carrier.finish(new EOFException("WebSocket closed"));
@@ -179,6 +208,7 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
 
   private static final class Carrier implements WebSocket.Listener, MuxTransport {
     private final BlockingQueue<byte[]> inbound = new LinkedBlockingQueue<>();
+    private final CompletableFuture<SocketClose> socketClose = new CompletableFuture<>();
     private final Consumer<Frame> observer;
     private final ByteArrayOutputStream observedRecord = new ByteArrayOutputStream();
     private volatile WebSocket socket;
@@ -192,6 +222,7 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
 
     @Override
     public void onOpen(WebSocket webSocket) {
+      socket = webSocket;
       webSocket.request(1);
     }
 
@@ -232,12 +263,14 @@ public final class MuxWebSocketTestClient implements AutoCloseable {
     @Override
     public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
       finish(new EOFException("WebSocket closed: " + statusCode + " " + reason));
+      socketClose.complete(new SocketClose(statusCode, reason));
       return CompletableFuture.completedFuture(null);
     }
 
     @Override
     public void onError(WebSocket webSocket, Throwable error) {
       finish(error instanceof IOException io ? io : new IOException(error));
+      socketClose.completeExceptionally(error);
     }
 
     @Override
