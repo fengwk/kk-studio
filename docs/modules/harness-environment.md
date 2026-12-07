@@ -133,7 +133,7 @@ Protobuf `Envelope` 的固定字段为：
 message_type / environment_id / invocation_id? / payload (oneof body)
 ```
 
-`ENV_OPERATION_RECEIPT_QUERY` / `ENV_OPERATION_RECEIPT_RESULT` 在证据 Daemon 实例的 READY `control` 流上交换。查询用 `requestId` 关联一次请求，包含至多 32 个 `{kind, operationId, sourceExecutionId, turnId}`；结果按原序逐键回显目标实例保存的退出或发布状态。该交换不携带发起端授权，也不启动、续租或重放业务操作。
+`ENV_OPERATION_RECEIPT_QUERY` / `ENV_OPERATION_RECEIPT_RESULT` 在冻结的证据宿主 Daemon 实例 READY `control` 流上交换。查询用 `requestId` 关联一次请求，包含至多 32 个 `{kind, operationId, sourceExecutionId, turnId}`；结果按原序逐键回显该实例保存的退出或发布状态。COPY 的 `CopyOutcome.NOT_STARTED = 8` 沿用此现有查询/结果交换，不新增 Envelope；它表示该已认证操作未进入发布流程，且不允许同一 operation 重放发布。该交换不携带发起端授权，也不启动、续租或重放业务操作。证据宿主路由因 Environment 归档关闭后不能重新注册；若原实例不可达，查询不能制造回执，Studio 保持待确认或允许显式放弃，而不保证所有操作都能取得确认。
 
 `environment_id` 是规范小写 UUID 字符串作用域。调用、资源上传与资源下载消息通过非空 `invocation_id`（UUID 字符串）关联具体执行；IDE 命令与回执同样携带请求 UUID；而 `SETTINGS`、`READY`、`HEARTBEAT`、`RUNTIME_STATUS`、`UPDATE`、`UPDATE_RESULT`、`IDE_LEASE` 与 `ENVIRONMENT_CONFIG` 作用于整个连接作用域，不携带 `invocation_id`。
 

@@ -411,6 +411,8 @@ ChatSpace 提供成员、共享和资源放置事实；平台的 ChatSpace 准�
 
 撤权选取由 `HarnessRevocationQuery` 从排队命令、开放 `TURN_START` 的冻结身份和待核实的执行退出账本中批量发现根；候选 SQL 不是最终授权判断，锁内仍按同一组类型化冻结依赖复核。授权来源中的空间、OWNED/SHARED 资产所有者与共享边、委派链和 placement 均来自执行身份快照，不从当前目录放置或插件当前配置推断。取消共享只命中准确共享边，成员撤销还包含该空间级联删除的共享边，资产归档、所有者停用与准确委派边按各自失效键匹配。REMOTE 的目标 Environment 是独立依赖：目标资格失效只 fencing 对应 REMOTE 操作，不因此停止仍有资格的源回合。
 
+`env exec` 与 `env cp` 的 REMOTE 操作分别冻结发起环境、EXEC 目标，或 COPY 来源与目标；`receipt_environment_id` 表示提供回执的目标证据宿主，`receipt_instance_id` 固定其 Daemon 实例。`harness_execution_exit.environment_id` 对 env 操作也只表示该证据宿主。端点资格从冻结 Actor 与不可变资产 owner 推导：相等为 OWNED，不等为 SHARED；SHARED 的授权空间取冻结 `authorizationSource.spaceId`。撤权查询对复制来源/目标及其共享授权来源作完整依赖匹配，使用同一精确 REMOTE execution ID 集选根与写 `access_revoked_at`，不把单一 `environment_id` 同时当依赖和证据宿主；仅命中操作依赖不会停止仍获准的发起回合。Environment 归档关闭路由并删除共享，归档资产不能重新注册；证据宿主不可达时无法制造回执，退出仍待确认，可显式放弃等待而不能伪称退出。
+
 插件提示任务是 `PLUGIN_TASK` 执行根，其接受身份绑定真实 Canvas 操作的 Actor、空间、实际选定的自有 Agent 及精确 `(nodeId, requestId)`。提示准入持有成员资格锁并复核绑定；撤权发现该任务后只把仍活跃且请求键精确匹配的依赖提升到对应 Canvas Run。所有命中的 Harness 根通过一次批量 `stopRevokedTurns` 在撤权事务中停止，Canvas 的批量 Run Stop 意图也在该事务内复核后写入；这不是外部任务退出证明，Canvas `UNKNOWN` 收敛语义由 Canvas Runtime 既有流程处理。
 
 Runtime 在 Gateway 本地准入通过后，于自己的 lease 所有权短事务内持久 `READY -> RUNNING`，提交之后才执行 Provider / Tool 调用，不反查 owner 或产品事实，也不存在产品侧派发门禁。需要终止在途 Run 时由业务显式调用 Stop；工具权限、preflight / 审批 / YOLO 与 Gateway 容量准入仍在各自边界生效。

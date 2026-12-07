@@ -50,7 +50,7 @@ func validateMessage(e *Envelope) error {
 					return invalid("invalid exec receipt")
 				}
 			case *EnvOperationReceipt_Copy:
-				if key.GetKind() != EnvOperationKey_COPY || outcome.Copy < EnvOperationReceipt_PENDING || outcome.Copy > EnvOperationReceipt_FAILED {
+				if key.GetKind() != EnvOperationKey_COPY || outcome.Copy < EnvOperationReceipt_PENDING || outcome.Copy > EnvOperationReceipt_NOT_STARTED {
 					return invalid("invalid copy receipt")
 				}
 			default:

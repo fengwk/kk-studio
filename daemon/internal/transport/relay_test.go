@@ -135,7 +135,7 @@ func TestRelayRejectsInvalidTicketAndIdentity(t *testing.T) {
 		t.Fatal("accepted malformed ticket reference")
 	}
 	ref := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
-	if consumeRelayTicket(ref, time.Now().Add(-time.Second).UnixMilli()) {
+	if consumeRelayTicketScopedAt(ref, time.Now().Add(-time.Second).UnixMilli(), false, time.Now()) {
 		t.Fatal("reserved expired ticket")
 	}
 	if _, err := decodeRelayKey(base64.RawURLEncoding.EncodeToString(make([]byte, 31))); err == nil {
@@ -167,15 +167,36 @@ func TestRelayRejectsStaleTargetGenerationBeforeAck(t *testing.T) {
 	}
 }
 
+func TestScopedRelayTicketAllowsSkewAndKeepsReplayLifetime(t *testing.T) {
+	now := time.Now()
+	expired := now.Add(-5 * time.Second).UnixMilli()
+	if relayTicketTimeValid(expired, false, now) || !relayTicketTimeValid(expired, true, now) {
+		t.Fatal("scoped AUTH expiry did not apply the approved skew exclusively")
+	}
+	secret := relayTestSecret(t)
+	digest := sha256.Sum256(secret)
+	ref := base64.RawURLEncoding.EncodeToString(digest[:])
+	if !consumeRelayTicketScopedAt(ref, expired, true, now) {
+		t.Fatal("scoped replay cache rejected ticket inside skew")
+	}
+	if consumeRelayTicketScopedAt(ref, expired, true, now) {
+		t.Fatal("scoped replay cache accepted duplicate AUTH")
+	}
+	unscopedDigest := sha256.Sum256([]byte("unscoped"))
+	if consumeRelayTicketScopedAt(base64.RawURLEncoding.EncodeToString(unscopedDigest[:]), expired, false, now) {
+		t.Fatal("unscoped ticket received the scoped expiry allowance")
+	}
+}
+
 func TestRelayTicketReplayIsRejected(t *testing.T) {
 	secret := relayTestSecret(t)
 	digest := sha256.Sum256(secret)
 	ref := base64.RawURLEncoding.EncodeToString(digest[:])
 	expires := time.Now().Add(time.Minute).UnixMilli()
-	if !consumeRelayTicket(ref, expires) {
+	if !consumeRelayTicketScopedAt(ref, expires, false, time.Now()) {
 		t.Fatal("first ticket reservation failed")
 	}
-	if consumeRelayTicket(ref, expires) {
+	if consumeRelayTicketScopedAt(ref, expires, false, time.Now()) {
 		t.Fatal("accepted repeated trusted relay OPEN")
 	}
 }

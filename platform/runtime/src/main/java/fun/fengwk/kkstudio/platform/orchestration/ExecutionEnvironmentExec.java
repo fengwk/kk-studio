@@ -131,7 +131,13 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     } catch (DomainException denied) {
       return ExecutionOperations.forbidden();
     }
-    var scope = new ExecScope(source, execution.turnId(), id, workdir, clock.millis() + 25_000L);
+    var scope =
+        new ExecScope(
+            source,
+            execution.turnId(),
+            id,
+            workdir,
+            clock.instant().plus(PostgresqlEnvOperationLedger.EXEC_START_WINDOW).toEpochMilli());
     var issued = grants.issueDaemon(source, target, scope);
     if (issued == null) {
       ledger.notStarted(id, Kind.EXEC, source, execution.environment(), execution.turnId());

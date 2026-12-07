@@ -933,6 +933,7 @@ const (
 	EnvOperationReceipt_SIZE_MISMATCH            EnvOperationReceipt_CopyOutcome = 5
 	EnvOperationReceipt_DIGEST_MISMATCH          EnvOperationReceipt_CopyOutcome = 6
 	EnvOperationReceipt_FAILED                   EnvOperationReceipt_CopyOutcome = 7
+	EnvOperationReceipt_NOT_STARTED              EnvOperationReceipt_CopyOutcome = 8
 )
 
 // Enum value maps for EnvOperationReceipt_CopyOutcome.
@@ -946,6 +947,7 @@ var (
 		5: "SIZE_MISMATCH",
 		6: "DIGEST_MISMATCH",
 		7: "FAILED",
+		8: "NOT_STARTED",
 	}
 	EnvOperationReceipt_CopyOutcome_value = map[string]int32{
 		"COPY_OUTCOME_UNSPECIFIED": 0,
@@ -956,6 +958,7 @@ var (
 		"SIZE_MISMATCH":            5,
 		"DIGEST_MISMATCH":          6,
 		"FAILED":                   7,
+		"NOT_STARTED":              8,
 	}
 )
 
@@ -8128,11 +8131,11 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x19EnvOperationReceiptResult\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12M\n" +
-	"\breceipts\x18\x02 \x03(\v21.kkstudio.environment.control.EnvOperationReceiptR\breceipts\"\xa5\x03\n" +
+	"\breceipts\x18\x02 \x03(\v21.kkstudio.environment.control.EnvOperationReceiptR\breceipts\"\xb6\x03\n" +
 	"\x13EnvOperationReceipt\x12K\n" +
 	"\toperation\x18\x01 \x01(\v2-.kkstudio.environment.control.EnvOperationKeyR\toperation\x12?\n" +
 	"\x04exec\x18\x02 \x01(\v2).kkstudio.environment.control.ExecOutcomeH\x00R\x04exec\x12S\n" +
-	"\x04copy\x18\x03 \x01(\x0e2=.kkstudio.environment.control.EnvOperationReceipt.CopyOutcomeH\x00R\x04copy\"\x9f\x01\n" +
+	"\x04copy\x18\x03 \x01(\x0e2=.kkstudio.environment.control.EnvOperationReceipt.CopyOutcomeH\x00R\x04copy\"\xb0\x01\n" +
 	"\vCopyOutcome\x12\x1c\n" +
 	"\x18COPY_OUTCOME_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aPENDING\x10\x01\x12\v\n" +
@@ -8142,7 +8145,8 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\rSIZE_MISMATCH\x10\x05\x12\x13\n" +
 	"\x0fDIGEST_MISMATCH\x10\x06\x12\n" +
 	"\n" +
-	"\x06FAILED\x10\aB\t\n" +
+	"\x06FAILED\x10\a\x12\x0f\n" +
+	"\vNOT_STARTED\x10\bB\t\n" +
 	"\aoutcome\"\x81\x02\n" +
 	"\vExecOutcome\x12E\n" +
 	"\x05state\x18\x01 \x01(\x0e2/.kkstudio.environment.control.ExecOutcome.StateR\x05state\x12 \n" +

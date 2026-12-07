@@ -47,7 +47,7 @@ Harness 命令保留序号与幂等键，`submitted_by` 留存账号；纯内部
 - `local_turn_execution.id` 是稳定 `turnId`，对应 Work `('LOCAL_TURN', id)`。`session_id` 将 Thread 和起止 Entry 约束到同一 Session。`frozen_plan` 是不可变计划；`start_state` 为 `READY`、`STARTING`、`ACCEPTED`。首次启动准入从 `READY` 进入 `STARTING` 时冻结原 `daemon_instance_id`、`route_generation`，后续对账沿用原身份。`native_session_id` 可稍后填入；UUID `stream_epoch` 与非负 `event_cursor` 成对保存。逻辑终态 `SUCCEEDED`、`FAILED`、`CANCELLED`、`UNKNOWN` 与 `turn_end_entry_id` 一起提交。
 - `harness_execution_exit` 按具体 `execution_id` 独立记账，并用可空 `turn_start_entry_id` 精确关联所属 `TURN_START`（受外键约束）；真实 Studio `DRIVER`、`TOOL` 登记必须提供由执行调用冻结的回合锚点，不能从当前 head 推断，远端子执行继承父事实的锚点。`LOCAL_TURN` 表示 Daemon 回合受管范围；`REMOTE` 表示按父 `execution_id` 关联的远端执行，Local 回合发起的跨环境操作以该 `LOCAL_TURN` 为父代次。Studio 范围仍使用 `DRIVER`、`TOOL`。`UNCONFIRMED` 无证据时间，`ABANDONED` 记 `abandoned_at`；已确认证据（`STUDIO_EXITED`、`OWNER_EXITED`、`REMOTE_ACKNOWLEDGED`、`NOT_STARTED`）记 `confirmed_at`，可保留先前的放弃时间。访问资格撤销单独记为 `reason=ACCESS_REVOKED` 和 `access_revoked_at`，不改变执行状态或退出证据。逻辑回合结束不代表退出，父范围身份与证据来源由应用复核。
 
-- `harness_env_operation_exit` 与 env exec/cp 的 REMOTE 退出事实同主键，固定发起执行、回合与证据宿主；复制另存文件来源环境。证据宿主可能是发起宿主（本地发布），不从 REMOTE 依赖环境推断。Studio 按目标实例和到期时间查询，确认时在同一事务保存目标结果与退出证据；查询截止不构成退出。
+- `harness_env_operation_exit` 与 env exec/cp 的 REMOTE 退出事实同主键，固定发起执行、回合及发起环境；COPY 另存 `copy_from_environment_id`，`receipt_environment_id` 固定提供回执的目标证据宿主（EXEC 目标或 COPY 发布目标），`receipt_instance_id` 固定其 Daemon 实例。`harness_execution_exit.environment_id` 对这些 env 操作同样只表示证据宿主，不表示授权依赖；本地发布时宿主可与发起环境相同。端点资格按冻结 Actor 与资产不可变 owner 推导，相等为 OWNED，否则 SHARED；共享授权空间使用冻结身份中的 `authorizationSource.spaceId`。按复制来源和未结 REMOTE 证据宿主的索引筛选撤权候选，再根据冻结身份精确匹配。Studio 按目标实例与有界探测窗口查询，匹配的真实结果才与退出证据同事务保存；查询截止、缺失或不可达都不构成退出。
 
 ## 上传回执与正式 Blob
 

@@ -126,9 +126,9 @@ func TestExecControlReceiptAfterCutDoesNotReplay(t *testing.T) {
 		t.Fatalf("control receipt after cut = %v", result)
 	}
 	start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"sh", "-c", "printf x >> marker"}}
-	_, err = StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard)
-	if err == nil {
-		t.Fatal("replayed start was accepted")
+	replay, err := StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard)
+	if err != nil || replay.GetState() != protocol.ExecOutcome_EXITED || replay.GetExitCode() != 23 {
+		t.Fatalf("replayed start result = %v, %v; want original exit receipt", replay, err)
 	}
 	marker, err := os.ReadFile(filepath.Join(grant.workdir, "marker"))
 	if err != nil || string(marker) != "x" {
@@ -143,6 +143,87 @@ func TestExecControlReceiptAfterCutDoesNotReplay(t *testing.T) {
 }
 
 // OPEN cannot grant itself a different operation or claim an execution scope.
+// A late authenticated OPEN seals its key once, and a replay returns that result without starting a process.
+func TestExecExpiredOpenReceiptIsImmutable(t *testing.T) {
+	ctx, target, grant := execFixture(t)
+	grant.startBefore = time.Now().Add(-11 * time.Second)
+	start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"sh", "-c", "printf x >> marker"}}
+	result, err := StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard)
+	assertExecState(t, result, err, protocol.ExecOutcome_NOT_STARTED)
+	assertExecState(t, queryExecReceipt(t, ctx, target, grant), nil, protocol.ExecOutcome_NOT_STARTED)
+	result, err = StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard)
+	assertExecState(t, result, err, protocol.ExecOutcome_NOT_STARTED)
+	if _, err := os.Stat(filepath.Join(grant.workdir, "marker")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired OPEN ran command: %v", err)
+	}
+}
+
+// Window edges are half-open and an expired miss can only be sealed during its fixed evidence tail.
+func TestExecAdmissionWindowBoundaries(t *testing.T) {
+	target := NewExecTarget(nil)
+	startBefore := time.Unix(1_700_000_000, 0)
+	lower, deadline := execAdmissionWindow(startBefore)
+	for _, tc := range []struct {
+		name string
+		now  time.Time
+		want bool
+	}{
+		{"lower inclusive", lower, true},
+		{"deadline excluded but sealed", deadline, false},
+		{"tail end excluded", deadline.Add(targetEvidenceTail), false},
+		{"too early", lower.Add(-time.Nanosecond), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := execKey{uuid.New(), uuid.New(), uuid.New()}
+			admitted, _ := target.reserve(key, startBefore, tc.now)
+			if admitted != tc.want {
+				t.Fatalf("admitted = %v, want %v", admitted, tc.want)
+			}
+		})
+	}
+}
+
+func TestExecDuplicateGrantMismatchIsUnknown(t *testing.T) {
+	target := NewExecTarget(nil)
+	key := execKey{uuid.New(), uuid.New(), uuid.New()}
+	startBefore := time.Now()
+	if admitted, _ := target.reserve(key, startBefore, startBefore); !admitted {
+		t.Fatal("initial admission rejected")
+	}
+	result := &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}
+	target.record(key, result)
+	if target.record(key, &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED}) {
+		t.Fatal("terminal receipt accepted a second terminal write")
+	}
+	if admitted, reused := target.reserve(key, startBefore.Add(time.Second), startBefore); admitted || reused != nil {
+		t.Fatalf("mismatched grant returned %v, %v; want UNKNOWN", admitted, reused)
+	}
+	if got := target.status(key); got.GetState() != protocol.ExecOutcome_EXITED {
+		t.Fatalf("mismatched grant changed stored result: %v", got)
+	}
+}
+
+// Capacity is reached through ordinary reservations; a late OPEN then remains UNKNOWN.
+func TestExecFullCapacityDoesNotForgeNotStarted(t *testing.T) {
+	ctx, target, grant := execFixture(t)
+	now := time.Now()
+	validStartBefore := now.Add(20 * time.Second)
+	for range execCapacity {
+		key := execKey{uuid.New(), uuid.New(), uuid.New()}
+		if admitted, _ := target.reserve(key, validStartBefore, now); !admitted {
+			t.Fatal("normal admission failed before receipt capacity was reached")
+		}
+	}
+	grant.startBefore = now.Add(-11 * time.Second)
+	start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"true"}}
+	if _, err := StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, io.Discard, io.Discard); err == nil {
+		t.Fatal("full-capacity expired OPEN was accepted")
+	}
+	if got := queryExecReceipt(t, ctx, target, grant).GetState(); got != protocol.ExecOutcome_UNKNOWN {
+		t.Fatalf("full-capacity miss = %s, want UNKNOWN", got)
+	}
+}
+
 func TestExecRejectsOpenSelfReportedScope(t *testing.T) {
 	ctx, target, grant := execFixture(t)
 	for _, addScope := range []bool{false, true} {

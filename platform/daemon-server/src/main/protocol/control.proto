@@ -792,6 +792,7 @@ message EnvOperationReceipt {
     SIZE_MISMATCH = 5;
     DIGEST_MISMATCH = 6;
     FAILED = 7;
+    NOT_STARTED = 8;
   }
   EnvOperationKey operation = 1;
   oneof outcome {

@@ -227,7 +227,9 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
             direct, derived, () -> Set.copyOf(executions.select(dependencies).prompts().values()));
     if (!selection.roots().isEmpty()) {
       harness.stopRevokedTurns(
-          selection.roots(), dependencies::matches, dependencies::matchesExecution);
+          selection.roots(),
+          dependencies::matches,
+          (identity, fact) -> selection.remoteExecutions().contains(fact.executionId()));
     }
     canvasRuns.deleteRevokedWork(stopped);
   }

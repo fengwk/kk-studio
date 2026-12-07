@@ -6,11 +6,20 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
+
+// Put the already authenticated OPEN just inside the expired permit's evidence tail.
+func copyFaultDeadline(grant *copyGrant, deadline time.Time) time.Time {
+	if filepath.Base(grant.Path) == "expired-upload.bin" {
+		return time.Now().Add(-time.Second)
+	}
+	return deadline
+}
 
 // Keep the authorized digest, declared size, and FIN intact; only change the
 // first received payload byte before the target stages and verifies it.

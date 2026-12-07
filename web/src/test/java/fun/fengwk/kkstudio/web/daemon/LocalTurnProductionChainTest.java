@@ -3,7 +3,14 @@ package fun.fengwk.kkstudio.web.daemon;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -17,14 +24,18 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent.ModelDelta;
@@ -34,6 +45,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
@@ -42,14 +54,23 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent.TextDelta;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
+import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
@@ -66,7 +87,9 @@ import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 import fun.fengwk.kkstudio.web.storage.StorageUploadTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
+import java.io.FilterOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -85,7 +108,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Real Studio HTTP/Work/PostgreSQL and packaged-layout Go daemon; only the native CLI is fake. */
 @Import({
@@ -111,12 +137,16 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   @Autowired private StudioNoiseKeys noise;
   @Autowired private ObjectMapper json;
   @Autowired private StudioAccountService accounts;
+  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private EnvironmentService environments;
   @Autowired private AgentService agents;
   @Autowired private ExecutionTempPublisher tempPublisher;
   @Autowired private StorageUploadService storageUploadService;
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private SessionBlobRefManager sessionBlobRefs;
   @Autowired private PlatformTransactionManager transactions;
+  @MockitoSpyBean private RelayConnections relayConnections;
   private final HttpClient http = HttpClient.newHttpClient();
 
   @Test
@@ -153,6 +183,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     Path log = files.resolve("daemon.log");
     Process daemon = launchDaemon(repo, files, environment, token, log);
     Process secondaryDaemon = null;
+    Process publicationDaemon = null;
     var liveOutput = new CompletableFuture<ModelDelta>();
     try (var subscription =
         realtime.subscribe(
@@ -163,22 +194,35 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               }
             },
             () -> {})) {
+      UUID remoteOwner =
+          accounts
+              .create(
+                  "copy-" + UUID.randomUUID().toString().substring(0, 20),
+                  UUID.randomUUID().toString(),
+                  StudioRole.USER)
+              .id();
+      chatSpaces.putMember(actor, root.space(), remoteOwner, Role.MEMBER);
       UUID secondaryEnvironment = UUID.randomUUID();
+      UUID publicationEnvironment = UUID.randomUUID();
       String secondaryToken = RegistrationTokens.generate();
+      String publicationToken = RegistrationTokens.generate();
       jdbc.update(
           """
           insert into environment(id,owner_user_id,name,daemon_config,registration_token_hash)
-          values (?,?,'Local secondary fixture','{}'::jsonb,?)
+          values (?,?,'Local secondary fixture','{}'::jsonb,?),
+                 (?,?,'Local publication fixture','{}'::jsonb,?)
           """,
           secondaryEnvironment,
-          actor,
-          RegistrationTokens.hash(secondaryToken));
-      jdbc.update(
-          "insert into chat_space_environment(chat_space_id,environment_id,shared_by_user_id) values (?,?,?)",
-          root.space(),
-          secondaryEnvironment,
-          actor);
+          remoteOwner,
+          RegistrationTokens.hash(secondaryToken),
+          publicationEnvironment,
+          remoteOwner,
+          RegistrationTokens.hash(publicationToken));
+      chatSpaceShares.share(remoteOwner, root.space(), AssetKind.ENVIRONMENT, secondaryEnvironment);
+      chatSpaceShares.share(
+          remoteOwner, root.space(), AssetKind.ENVIRONMENT, publicationEnvironment);
       Path secondaryCwd = Files.createDirectory(files.resolve("secondary-work"));
+      Path publicationCwd = Files.createDirectory(files.resolve("publication-work"));
       Process launchedSecondaryDaemon =
           launchDaemonInDistribution(
               files,
@@ -188,6 +232,15 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               files.resolve("secondary-daemon.log"),
               "secondary-home");
       secondaryDaemon = launchedSecondaryDaemon;
+      Process launchedPublicationDaemon =
+          launchDaemonInDistribution(
+              files,
+              files.resolve("distribution"),
+              publicationEnvironment,
+              publicationToken,
+              files.resolve("publication-daemon.log"),
+              "publication-home");
+      publicationDaemon = launchedPublicationDaemon;
       Files.writeString(cwd.resolve("fixture-copy-source.txt"), "copied from local turn\n");
       Files.writeString(
           cwd.resolve("fixture-cli-operations.json"),
@@ -228,6 +281,20 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                 : null;
           },
           "secondary daemon READY");
+      await(
+          () -> {
+            assertTrue(
+                launchedPublicationDaemon.isAlive(),
+                () -> "Publication daemon exited; see " + files.resolve("publication-daemon.log"));
+            return Boolean.TRUE.equals(
+                    jdbc.queryForObject(
+                        "select exists(select 1 from environment_connection where environment_id = ? and status = 'READY')",
+                        Boolean.class,
+                        publicationEnvironment))
+                ? Boolean.TRUE
+                : null;
+          },
+          "publication daemon READY");
       Files.createFile(cwd.resolve("fixture-project-output"));
       workers.start();
       Publication startAttachment =
@@ -239,6 +306,53 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               root, thread, agent, startAttachment, startResource.uploadId());
       JsonNode question = question(root.thread(), turn);
       assertLocalCliOperations(turn, root, environment, cwd, secondaryCwd, secondaryEnvironment);
+      // Check the COPY dependencies independently while the same production Local turn stays
+      // active.
+      chatSpaceShares.share(actor, root.space(), AssetKind.ENVIRONMENT, environment);
+      var unrelated = new EnvironmentCreateDTO();
+      unrelated.setName("Unrelated COPY fixture");
+      unrelated.setDaemonConfig(new DaemonConfigDTO());
+      UUID unrelatedEnvironment =
+          UUID.fromString(environments.create(remoteOwner, unrelated).getId());
+      chatSpaceShares.share(remoteOwner, root.space(), AssetKind.ENVIRONMENT, unrelatedEnvironment);
+      UUID otherSpace = chatSpaces.create(remoteOwner, "unrelated-copy-space").id();
+      chatSpaceShares.share(remoteOwner, otherSpace, AssetKind.ENVIRONMENT, secondaryEnvironment);
+      for (var revoked : List.of(secondaryEnvironment, publicationEnvironment)) {
+        assertRevokedCopy(
+            turn,
+            thread,
+            cwd,
+            secondaryCwd,
+            publicationCwd,
+            secondaryEnvironment,
+            publicationEnvironment,
+            revoked,
+            true,
+            () -> {
+              if (revoked.equals(secondaryEnvironment)) {
+                chatSpaceShares.unshare(
+                    remoteOwner, root.space(), AssetKind.ENVIRONMENT, unrelatedEnvironment);
+                chatSpaceShares.unshare(actor, root.space(), AssetKind.ENVIRONMENT, environment);
+                chatSpaceShares.unshare(
+                    remoteOwner, otherSpace, AssetKind.ENVIRONMENT, secondaryEnvironment);
+              }
+            },
+            () ->
+                chatSpaceShares.unshare(remoteOwner, root.space(), AssetKind.ENVIRONMENT, revoked));
+        chatSpaceShares.share(remoteOwner, root.space(), AssetKind.ENVIRONMENT, revoked);
+      }
+      assertRevokedCopy(
+          turn,
+          thread,
+          cwd,
+          secondaryCwd,
+          publicationCwd,
+          secondaryEnvironment,
+          publicationEnvironment,
+          secondaryEnvironment,
+          true,
+          () -> {},
+          () -> archiveEnvironment(remoteOwner, secondaryEnvironment));
       ModelDelta delta = liveOutput.get(10, TimeUnit.SECONDS);
       assertEquals(UUID.fromString(turn), delta.subject().id());
       assertEquals(new TextDelta("fixture text"), delta.delta());
@@ -387,6 +501,18 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
       String stopTurn = startAtHead(thread, agent);
       question(root.thread(), stopTurn);
+      assertRevokedCopy(
+          stopTurn,
+          thread,
+          cwd,
+          cwd,
+          publicationCwd,
+          environment,
+          publicationEnvironment,
+          publicationEnvironment,
+          false,
+          () -> {},
+          () -> archiveEnvironment(remoteOwner, publicationEnvironment));
       Path revokedHandle =
           cwd.resolve("fixture-cli-auth-" + localFact(stopTurn, "native_session_id") + ".json");
       stop(thread, stopTurn);
@@ -431,6 +557,13 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       if (!daemon.waitFor(15, TimeUnit.SECONDS)) {
         daemon.descendants().forEach(ProcessHandle::destroyForcibly);
         assertTrue(daemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
+      }
+      if (publicationDaemon != null) {
+        publicationDaemon.destroy();
+        if (!publicationDaemon.waitFor(15, TimeUnit.SECONDS)) {
+          publicationDaemon.descendants().forEach(ProcessHandle::destroyForcibly);
+          assertTrue(publicationDaemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
+        }
       }
       if (secondaryDaemon != null) {
         secondaryDaemon.destroy();
@@ -483,6 +616,269 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private JsonNode nextSnapshot(MuxWebSocketTestClient socket) throws Exception {
     var frame = json.readTree(socket.nextText());
     return "snapshot".equals(frame.path("name").asString()) ? frame.required("data") : null;
+  }
+
+  private void archiveEnvironment(UUID owner, UUID environment) {
+    var id = EnvironmentId.of(environment);
+    environments.archive(owner, id, environments.get(owner, id).getVersion());
+  }
+
+  private void assertRevokedCopy(
+      String turn,
+      String thread,
+      Path cwd,
+      Path sourceCwd,
+      Path targetCwd,
+      UUID sourceEnvironment,
+      UUID targetEnvironment,
+      UUID revokedEnvironment,
+      boolean expectReceipt,
+      Runnable unrelatedRevocation,
+      Runnable endpointRevocation)
+      throws Exception {
+    int transferGateBytes = 64 * 1024;
+    doReturn(false).when(relayConnections).signal(any(Daemon.class), any(RelayRtcSignal.class));
+    var transferPaused = new CountDownLatch(1);
+    var releaseTransfer = new CountDownLatch(1);
+    var targetStreamClosed = new CountDownLatch(1);
+    var outputRequested = new CountDownLatch(1);
+    var observedOpens = new ConcurrentLinkedQueue<String>();
+    var operationId = new AtomicReference<String>();
+    doAnswer(
+            call -> {
+              Daemon target = call.getArgument(0);
+              byte[] parameters = call.getArgument(1);
+              JsonNode grant = json.readTree(parameters);
+              observedOpens.add(
+                  target.environmentId()
+                      + " operation="
+                      + grant.path("operation").asString()
+                      + " copyGrant="
+                      + grant.path("copyGrant"));
+              MuxStream stream = (MuxStream) call.callRealMethod();
+              if (targetEnvironment.equals(target.environmentId())
+                  && "upload".equals(grant.path("copyGrant").path("mode").asString())) {
+                operationId.set(grant.path("copyGrant").path("operationId").asString());
+                // MuxSession owns the original stream identity, including resetting it on revoke.
+                MuxStream gatedStream = mock(MuxStream.class, delegatesTo(stream));
+                doAnswer(
+                        output -> {
+                          outputRequested.countDown();
+                          return new CopyOutputGate(
+                              stream.output(), transferGateBytes, transferPaused, releaseTransfer);
+                        })
+                    .when(gatedStream)
+                    .output();
+                doAnswer(
+                        close -> {
+                          try {
+                            stream.close();
+                            return null;
+                          } finally {
+                            targetStreamClosed.countDown();
+                          }
+                        })
+                    .when(gatedStream)
+                    .close();
+                return gatedStream;
+              }
+              return stream;
+            })
+        .when(relayConnections)
+        .open(any(Daemon.class), any(byte[].class));
+
+    String session = localFact(turn, "native_session_id");
+    Path authorizationFile = cwd.resolve("fixture-cli-auth-" + session + ".json");
+    // A large payload is gated below so the target has reserved and staged but cannot publish.
+    Path stagedSource = sourceCwd.resolve("revocation-fixture-payload.bin");
+    Files.write(stagedSource, new byte[2 * 1024 * 1024]);
+    Path destination = targetCwd.resolve("revoked-copy-" + UUID.randomUUID() + ".bin");
+    Path staged = destination.resolveSibling(destination.getFileName() + ".part");
+    CompletableFuture<CliResult> copy =
+        CompletableFuture.supplyAsync(
+            () -> {
+              try {
+                return runAuthorizedCli(
+                    cwd.resolve("../distribution/kk-cli").normalize(),
+                    cwd,
+                    authorizationFile,
+                    "env",
+                    "cp",
+                    "--from",
+                    sourceEnvironment.toString(),
+                    "--to",
+                    targetEnvironment.toString(),
+                    stagedSource.toString(),
+                    destination.toString());
+              } catch (Exception failure) {
+                throw new CompletionException(failure);
+              }
+            });
+    try {
+      if (!transferPaused.await(30, TimeUnit.SECONDS)) {
+        CliResult result = copy.get(60, TimeUnit.SECONDS);
+        assertTrue(
+            false,
+            "the real E2-to-E3 COPY did not reach E3's staged publication; CLI exit="
+                + result.exitCode()
+                + " output="
+                + result.output()
+                + " relay OPENs="
+                + observedOpens
+                + " target output requested="
+                + (outputRequested.getCount() == 0));
+      }
+      await(
+          () -> Files.exists(staged) && Files.size(staged) > 0 ? Boolean.TRUE : null,
+          "E3 has accepted and staged COPY bytes");
+      UUID id = UUID.fromString(operationId.get());
+      var pending = store.readSnapshot(tx -> tx.exits().find(id).orElseThrow());
+      assertEquals(ExecutionExitState.UNCONFIRMED, pending.state());
+      assertNull(pending.accessRevokedAt(), "the operation is registered before unshare");
+      assertEquals(
+          sourceEnvironment,
+          jdbc.queryForObject(
+              "select copy_from_environment_id from harness_env_operation_exit where operation_id = ?",
+              UUID.class,
+              id));
+      assertEquals(
+          targetEnvironment,
+          jdbc.queryForObject(
+              "select receipt_environment_id from harness_env_operation_exit where operation_id = ?",
+              UUID.class,
+              id));
+
+      unrelatedRevocation.run();
+      assertNull(
+          store.readSnapshot(tx -> tx.exits().find(id).orElseThrow().accessRevokedAt()),
+          "unrelated, own and other-space share removal must not revoke the COPY");
+      endpointRevocation.run();
+      var revoked = store.readSnapshot(tx -> tx.exits().find(id).orElseThrow());
+      assertEquals(ExecutionExitState.UNCONFIRMED, revoked.state());
+      assertNotNull(
+          revoked.accessRevokedAt(),
+          "revocation must mark the dependent COPY for " + revokedEnvironment);
+      assertTrue(
+          request(thread, null, null, 200)
+              .required("localRuntimeCapabilities")
+              .required("answer")
+              .asBoolean(),
+          "revoking a COPY dependency must not revoke the E1 Local turn");
+      assertTrue(
+          targetStreamClosed.await(15, TimeUnit.SECONDS),
+          "revocation must close the accepted upload relay before transfer resumes");
+    } finally {
+      releaseTransfer.countDown();
+    }
+
+    CliResult result = copy.get(60, TimeUnit.SECONDS);
+    assertNotEquals(0, result.exitCode(), "revoking a COPY dependency must prevent publication");
+    assertFalse(Files.exists(destination), "the revoked COPY must not publish its destination");
+    UUID id = UUID.fromString(operationId.get());
+    if (!expectReceipt) {
+      // The archived publisher cannot resume READY control to supply its evidence.
+      var fact = store.readSnapshot(tx -> tx.exits().find(id).orElseThrow());
+      assertEquals(ExecutionExitState.UNCONFIRMED, fact.state());
+      assertNotNull(fact.accessRevokedAt());
+      return;
+    }
+    String outcome =
+        await(
+            () ->
+                jdbc.queryForObject(
+                    "select outcome from harness_env_operation_exit where operation_id = ?",
+                    String.class,
+                    id),
+            "the READY E3 Daemon's real COPY receipt");
+    assertEquals("FAILED", outcome, "E3 must report the interrupted in-flight publication");
+    assertFalse(Files.exists(staged));
+    await(
+        () ->
+            store.readSnapshot(tx -> tx.exits().find(id).orElseThrow().state())
+                    == ExecutionExitState.REMOTE_ACKNOWLEDGED
+                ? Boolean.TRUE
+                : null,
+        "E3's COPY exit evidence reconciliation");
+    assertNotNull(store.readSnapshot(tx -> tx.exits().find(id).orElseThrow().accessRevokedAt()));
+    assertTrue(
+        request(thread, null, null, 200)
+            .required("localRuntimeCapabilities")
+            .required("answer")
+            .asBoolean(),
+        "E1 must remain qualified after COPY-only revocation");
+  }
+
+  private CliResult runAuthorizedCli(
+      Path executable, Path cwd, Path authorizationFile, String... args) throws Exception {
+    JsonNode authorization = json.readTree(Files.readString(authorizationFile));
+    var command = new ArrayList<String>();
+    command.add(executable.toString());
+    command.addAll(List.of(args));
+    ProcessBuilder builder = new ProcessBuilder(command).directory(cwd.toFile());
+    builder.redirectErrorStream(true);
+    builder.environment().put("KK_IPC_ADDR", authorization.required("address").asString());
+    builder.environment().put("KK_EXECUTION_HANDLE", authorization.required("handle").asString());
+    Process process = builder.start();
+    CompletableFuture<String> output =
+        CompletableFuture.supplyAsync(
+            () -> {
+              try {
+                return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+              } catch (IOException failure) {
+                throw new CompletionException(failure);
+              }
+            });
+    assertTrue(process.waitFor(60, TimeUnit.SECONDS), "authorized kk-cli env cp timed out");
+    return new CliResult(process.exitValue(), output.get(10, TimeUnit.SECONDS));
+  }
+
+  private static final class CopyOutputGate extends FilterOutputStream {
+    private final int stopAfterBytes;
+    private final CountDownLatch transferPaused;
+    private final CountDownLatch releaseTransfer;
+    private int written;
+    private boolean paused;
+
+    private CopyOutputGate(
+        OutputStream output,
+        int stopAfterBytes,
+        CountDownLatch transferPaused,
+        CountDownLatch releaseTransfer) {
+      super(output);
+      this.stopAfterBytes = stopAfterBytes;
+      this.transferPaused = transferPaused;
+      this.releaseTransfer = releaseTransfer;
+    }
+
+    @Override
+    public void write(int value) throws IOException {
+      write(new byte[] {(byte) value}, 0, 1);
+    }
+
+    @Override
+    public void write(byte[] bytes, int offset, int length) throws IOException {
+      int beforePause = Math.min(length, stopAfterBytes - written);
+      if (beforePause > 0) {
+        out.write(bytes, offset, beforePause);
+        written += beforePause;
+      }
+      if (!paused && written == stopAfterBytes) {
+        paused = true;
+        transferPaused.countDown();
+        try {
+          if (!releaseTransfer.await(30, TimeUnit.SECONDS)) {
+            throw new IOException("timed out waiting to release the staged COPY transfer");
+          }
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          throw new IOException(
+              "interrupted while waiting to release the staged COPY", interrupted);
+        }
+      }
+      if (length > beforePause) {
+        out.write(bytes, offset + beforePause, length - beforePause);
+      }
+    }
   }
 
   private void assertLocalCliOperations(

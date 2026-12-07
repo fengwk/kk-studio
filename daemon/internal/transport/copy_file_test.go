@@ -138,6 +138,7 @@ func TestCopyUploadLostReceiptIsReconciledByReadyControlReceipt(t *testing.T) {
 	apiUploadDigest := sha256.Sum256(apiUploadContent)
 	apiUploadGrant := &copyGrant{ExecutionID: uuid.New(), TurnID: uuid.New(), OperationID: uuid.New(), Mode: "upload", Path: filepath.Join(t.TempDir(), "api-upload.bin")}
 	var writeOpens atomic.Int32
+	carrierDeadline := time.Now().Add(time.Minute)
 	go func() {
 		for {
 			incoming, err := daemon.AcceptStream(ctx)
@@ -145,19 +146,19 @@ func TestCopyUploadLostReceiptIsReconciledByReadyControlReceipt(t *testing.T) {
 				return
 			}
 			var request copyFileOpen
-			if decodeCopyOpen(incoming.Params(), &request) {
+			if decodeBoundCopyOpen(incoming.Params(), &request) {
 				if request.OperationID == grant.OperationID && request.Mode == "upload" {
 					writeOpens.Add(1)
 				}
 				if request.OperationID == apiUploadGrant.OperationID {
-					go serveCopyFile(ctx, incoming, apiUploadGrant, manager)
+					go serveCopyFileUntil(ctx, incoming, apiUploadGrant, manager, carrierDeadline)
 					continue
 				}
 				switch request.Mode {
 				case "read":
-					go serveCopyFile(ctx, incoming, readGrant, manager)
+					go serveCopyFileUntil(ctx, incoming, readGrant, manager, carrierDeadline)
 				default:
-					go serveCopyFile(ctx, incoming, grant, manager)
+					go serveCopyFileUntil(ctx, incoming, grant, manager, carrierDeadline)
 				}
 			} else {
 				_ = incoming.Reset(mux.Unauthorized)
@@ -227,6 +228,216 @@ func TestCopyUploadLostReceiptIsReconciledByReadyControlReceipt(t *testing.T) {
 	}
 }
 
+// The fixed post-deadline carrier tail lets a delivered OPEN seal NOT_STARTED once.
+func TestCopyExpiredUploadReceiptIsImmutable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	left, right := net.Pipe()
+	client, daemon := relayTestOuter(t, ctx, left, right)
+	defer client.Close()
+	defer daemon.Close()
+	manager, err := temp.Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "expired.bin")
+	grant := &copyGrant{ExecutionID: uuid.New(), TurnID: uuid.New(), OperationID: uuid.New(), Mode: "upload", Path: path}
+	deadline := time.Now().Add(-time.Second)
+	invalidGrant := &copyGrant{ExecutionID: uuid.New(), TurnID: uuid.New(), OperationID: uuid.New(), Mode: "upload", Path: filepath.Join(t.TempDir(), "invalid.bin")}
+	invalidDeadline := time.Now().Add(time.Minute)
+	go func() {
+		for {
+			stream, err := daemon.AcceptStream(ctx)
+			if err != nil {
+				return
+			}
+			var open copyFileOpen
+			_ = decodeBoundCopyOpen(stream.Params(), &open)
+			if open.OperationID == invalidGrant.OperationID {
+				go serveCopyFileUntil(ctx, stream, invalidGrant, manager, invalidDeadline)
+			} else {
+				go serveCopyFileUntil(ctx, stream, grant, manager, deadline)
+			}
+		}
+	}()
+	content := []byte("must not publish")
+	digest := sha256.Sum256(content)
+	status, err := UploadCopy(ctx, client, grant.OperationID, bytesReader(content), int64(len(content)), hex.EncodeToString(digest[:]))
+	if err != nil || status != temp.CopyNotStarted {
+		t.Fatalf("expired upload result = %q, %v", status, err)
+	}
+	if got := manager.CopyStatus(grant.ExecutionID, grant.TurnID, grant.OperationID); got != temp.CopyNotStarted {
+		t.Fatalf("stored receipt = %s, want NOT_STARTED", got)
+	}
+	status, err = UploadCopy(ctx, client, grant.OperationID, bytesReader(content), int64(len(content)), hex.EncodeToString(digest[:]))
+	if err != nil || status != temp.CopyNotStarted {
+		t.Fatalf("duplicate expired upload result = %q, %v", status, err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired upload created destination: %v", err)
+	}
+	invalidParams, err := json.Marshal(copyFileOpen{Mode: "upload", OperationID: invalidGrant.OperationID, SHA256: hex.EncodeToString(digest[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalidStream, err := client.OpenStream(ctx, "file", invalidParams, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ack, err := invalidStream.WaitOpen(ctx)
+	message, decodeErr := decodeCopyMessage(ack)
+	if err != nil || decodeErr != nil || message.Status != "RESULT" {
+		t.Fatalf("invalid upload acknowledgment = %s, %v, %v", ack, err, decodeErr)
+	}
+	if err := invalidStream.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := readCopyResult(invalidStream); err != nil || result != temp.CopyNotStarted {
+		t.Fatalf("bound-invalid upload result = %q, %v", result, err)
+	}
+	if got := manager.CopyStatus(invalidGrant.ExecutionID, invalidGrant.TurnID, invalidGrant.OperationID); got != temp.CopyNotStarted {
+		t.Fatalf("bound-invalid stored receipt = %q", got)
+	}
+	if _, err := os.Stat(invalidGrant.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("bound-invalid upload created destination: %v", err)
+	}
+}
+
+// A reset before SEND reaches the publisher proves no publication attempt was accepted.
+func TestCopyUploadAckFailureRecordsNotStarted(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	left, right := net.Pipe()
+	client, daemon := relayTestOuter(t, ctx, left, right)
+	defer client.Close()
+	defer daemon.Close()
+	manager, err := temp.Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := &copyGrant{ExecutionID: uuid.New(), TurnID: uuid.New(), OperationID: uuid.New(), Mode: "upload", Path: filepath.Join(t.TempDir(), "ack-failed.bin")}
+	deadline := time.Now().Add(time.Minute)
+	delivered := make(chan struct{})
+	go func() {
+		stream, err := daemon.AcceptStream(ctx)
+		if err == nil {
+			close(delivered)
+			<-stream.Context().Done()
+			serveCopyFileUntil(ctx, stream, grant, manager, deadline)
+		}
+	}()
+	params, err := json.Marshal(copyFileOpen{Mode: "upload", OperationID: grant.OperationID,
+		Size: int64Pointer(1), SHA256: hex.EncodeToString(sha256Bytes([]byte("x")))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := client.OpenStream(ctx, "file", params, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-delivered:
+	case <-ctx.Done():
+		t.Fatal("upload OPEN was not delivered")
+	}
+	if err := stream.Reset(mux.Cancel); err != nil {
+		t.Fatal(err)
+	}
+	for status := manager.CopyStatus(grant.ExecutionID, grant.TurnID, grant.OperationID); status == temp.CopyUnknown || status == temp.CopyPending; status = manager.CopyStatus(grant.ExecutionID, grant.TurnID, grant.OperationID) {
+		select {
+		case <-ctx.Done():
+			t.Fatal("publisher did not seal failed ACK")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if got := manager.CopyStatus(grant.ExecutionID, grant.TurnID, grant.OperationID); got != temp.CopyNotStarted {
+		t.Fatalf("failed ACK receipt = %q, want NOT_STARTED", got)
+	}
+	if _, err := os.Stat(grant.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed ACK created destination: %v", err)
+	}
+}
+
+// The carrier cutoff rejects new reads and cancels an already admitted upload transfer.
+func TestCopyCarrierCutoffStopsTransfersOutsideEvidenceTail(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	left, right := net.Pipe()
+	client, daemon := relayTestOuter(t, ctx, left, right)
+	defer client.Close()
+	defer daemon.Close()
+	manager, err := temp.Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	readPath := filepath.Join(dir, "source.bin")
+	if err := os.WriteFile(readPath, []byte("source"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(300 * time.Millisecond)
+	uploadGrant := &copyGrant{ExecutionID: uuid.New(), TurnID: uuid.New(), OperationID: uuid.New(), Mode: "upload", Path: filepath.Join(dir, "destination.bin")}
+	readGrant := &copyGrant{ExecutionID: uuid.New(), TurnID: uuid.New(), OperationID: uuid.New(), Mode: "read", Path: readPath}
+	readDeadline := deadline.Add(-time.Second)
+	go func() {
+		for {
+			stream, err := daemon.AcceptStream(ctx)
+			if err != nil {
+				return
+			}
+			var open copyFileOpen
+			if !decodeBoundCopyOpen(stream.Params(), &open) {
+				_ = stream.Reset(mux.Unauthorized)
+				continue
+			}
+			if open.OperationID == readGrant.OperationID {
+				go serveCopyFileUntil(ctx, stream, readGrant, manager, readDeadline)
+			} else {
+				go serveCopyFileUntil(ctx, stream, uploadGrant, manager, deadline)
+			}
+		}
+	}()
+	if reader, _, _, err := OpenCopyRead(ctx, client, readGrant.OperationID); err == nil {
+		_ = reader.Close()
+		t.Fatal("COPY READ was admitted after the carrier cutoff")
+	}
+	if got := manager.CopyStatus(readGrant.ExecutionID, readGrant.TurnID, readGrant.OperationID); got != temp.CopyUnknown {
+		t.Fatalf("COPY READ wrote publisher receipt %q", got)
+	}
+	content := []byte("upload")
+	digest := sha256.Sum256(content)
+	params, err := json.Marshal(copyFileOpen{Mode: "upload", OperationID: uploadGrant.OperationID,
+		Size: int64Pointer(int64(len(content))), SHA256: hex.EncodeToString(digest[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := client.OpenStream(ctx, "file", params, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ack, err := stream.WaitOpen(ctx)
+	message, decodeErr := decodeCopyMessage(ack)
+	if err != nil || decodeErr != nil || message.Status != "SEND" {
+		t.Fatalf("upload acknowledgment = %s, %v, %v", ack, err, decodeErr)
+	}
+	for status := manager.CopyStatus(uploadGrant.ExecutionID, uploadGrant.TurnID, uploadGrant.OperationID); status == temp.CopyPending; status = manager.CopyStatus(uploadGrant.ExecutionID, uploadGrant.TurnID, uploadGrant.OperationID) {
+		select {
+		case <-ctx.Done():
+			t.Fatal("carrier cutoff did not terminate upload")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if got := manager.CopyStatus(uploadGrant.ExecutionID, uploadGrant.TurnID, uploadGrant.OperationID); got != temp.CopyFailed {
+		t.Fatalf("active upload terminal result = %q, want FAILED", got)
+	}
+	if _, err := os.Stat(uploadGrant.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cutoff upload published destination: %v", err)
+	}
+	if _, err := os.Stat(uploadGrant.Path + ".part"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cutoff upload left staged part: %v", err)
+	}
+}
+
 func int64Pointer(value int64) *int64 { return &value }
 
 func sha256Bytes(value []byte) []byte {
@@ -285,7 +496,11 @@ func queryCopyReceipt(t *testing.T, ctx context.Context, manager *temp.Manager, 
 	if _, err := protocol.ReadFrame(peer); err != nil {
 		t.Fatal(err)
 	}
-	go func() { _, _ = connection.Receive(ctx) }()
+	receiveErr := make(chan error, 1)
+	go func() {
+		_, err := connection.Receive(ctx)
+		receiveErr <- err
+	}()
 	key := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, OperationId: grant.OperationID,
 		SourceExecutionId: grant.ExecutionID, TurnId: grant.TurnID}
 	query := &protocol.EnvOperationReceiptQuery{RequestId: uuid.New(), Operations: []*protocol.EnvOperationKey{key}}
@@ -303,7 +518,12 @@ func queryCopyReceipt(t *testing.T, ctx context.Context, manager *temp.Manager, 
 	defer stop()
 	encoded, err = protocol.ReadFrame(peer)
 	if err != nil {
-		t.Fatal(err)
+		select {
+		case receiveErr := <-receiveErr:
+			t.Fatalf("control receive ended before replying: %v (read: %v)", receiveErr, err)
+		default:
+			t.Fatal(err)
+		}
 	}
 	envelope, err := protocol.UnmarshalEnvelope(encoded)
 	if err != nil {
@@ -314,4 +534,20 @@ func queryCopyReceipt(t *testing.T, ctx context.Context, manager *temp.Manager, 
 		t.Fatalf("unexpected control receipt: %v", result)
 	}
 	return result.Receipts[0].GetCopy()
+}
+
+func TestCopyNotStartedControlReceiptUsesGeneratedOutcome(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	manager, err := temp.Open(t.TempDir(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := &copyGrant{ExecutionID: uuid.New(), TurnID: uuid.New(), OperationID: uuid.New(), Mode: "upload", Path: filepath.Join(t.TempDir(), "not-started.bin")}
+	if got := manager.RecordCopyNotStarted(grant.ExecutionID, grant.TurnID, grant.OperationID, time.Now().Add(time.Minute)); got != temp.CopyNotStarted {
+		t.Fatalf("recorded outcome = %q", got)
+	}
+	if got := queryCopyReceipt(t, ctx, manager, grant); got != protocol.EnvOperationReceipt_NOT_STARTED {
+		t.Fatalf("READY control outcome = %s, want NOT_STARTED", got)
+	}
 }

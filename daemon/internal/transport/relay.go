@@ -8,16 +8,20 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"sync"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
-	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 	"github.com/flynn/noise"
 )
 
-const relayPriority = 1
+const (
+	relayPriority      = 1
+	targetClockSkew    = 10 * time.Second
+	targetEvidenceTail = 30 * time.Second
+)
 
 // RelayTicket is the issued one-use credential and independently pinned target identity.
 // Ticket is the unpadded base64url encoding of the 32-byte inner AUTH secret.
@@ -163,14 +167,26 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 	var request relayRequest
 	params := stream.Params()
 	if stream.Type() != "relay" || stream.Priority() != relayPriority || len(params) == 0 || len(params) > 16*1024 ||
-		json.Unmarshal(params, &request) != nil || !validTicketRef(request.TicketRef) ||
+		json.Unmarshal(params, &request) != nil {
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
+	scoped := request.ExecGrant != nil || request.CopyGrant != nil
+	now := time.Now()
+	if !relayTicketTimeValid(request.ExpiresAt, scoped, now) {
+		if scoped {
+			log.Printf("relay target admission rejected reason=clock_skew skew_ms=%d", boundedSkewMillis(now.Sub(time.UnixMilli(request.ExpiresAt))))
+		}
+		_ = stream.Reset(mux.Unauthorized)
+		return
+	}
+	if !validTicketRef(request.TicketRef) ||
 		!uuid.Canonical(request.Target.EnvironmentID) || !uuid.Canonical(request.Target.InstanceID) ||
 		!uuid.Canonical(request.Target.Generation) || request.Target.EnvironmentID != environmentID ||
 		request.Target.InstanceID != instanceID || request.Target.Generation != generation ||
 		request.Operation != "FILE" && request.Operation != "EXEC" ||
 		request.Operation == "EXEC" && (request.File != nil || request.CopyGrant != nil || !request.ExecGrant.valid()) ||
-		request.Operation == "FILE" && (request.ExecGrant != nil || request.File != nil && request.CopyGrant != nil || request.CopyGrant != nil && !request.CopyGrant.valid()) ||
-		request.ExpiresAt <= time.Now().UnixMilli() {
+		request.Operation == "FILE" && (request.ExecGrant != nil || request.File != nil && request.CopyGrant != nil || request.CopyGrant != nil && !request.CopyGrant.valid()) {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
@@ -211,7 +227,17 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 		Noise:         &mux.NoiseConfig{StaticKey: localKey},
 		Authenticate: func(_ context.Context, peer, payload []byte) ([]byte, error) {
 			if len(peer) != 32 || subtle.ConstantTimeCompare(peer, sourceKey) != 1 || len(payload) != 32 ||
-				!digestMatches(request.TicketRef, payload) || !consumeRelayTicket(request.TicketRef, request.ExpiresAt) {
+				!digestMatches(request.TicketRef, payload) {
+				return nil, errors.New("relay authentication rejected")
+			}
+			now := time.Now()
+			if !relayTicketTimeValid(request.ExpiresAt, scoped, now) {
+				if scoped {
+					log.Printf("relay target AUTH rejected reason=clock_skew skew_ms=%d", boundedSkewMillis(now.Sub(time.UnixMilli(request.ExpiresAt))))
+				}
+				return nil, errors.New("relay authentication rejected")
+			}
+			if !consumeRelayTicketScopedAt(request.TicketRef, request.ExpiresAt, scoped, now) {
 				return nil, errors.New("relay authentication rejected")
 			}
 			return nil, nil
@@ -226,7 +252,8 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 	if request.CopyGrant != nil {
 		// Keep the original admission deadline across replacement tickets. The
 		// carrier cannot admit or finish a copy after its fixed execution window.
-		innerCtx, cancel = context.WithDeadline(ctx, time.UnixMilli(request.ExpiresAt).Add(temp.CopyOperationTimeout))
+		carrierDeadline := copyCarrierDeadline(request.ExpiresAt)
+		innerCtx, cancel = context.WithDeadline(ctx, carrierDeadline.Add(targetEvidenceTail))
 	} else {
 		innerCtx, cancel = context.WithCancel(ctx)
 	}
@@ -269,24 +296,37 @@ func decodeRelayKey(encoded string) ([]byte, error) {
 	return key, nil
 }
 
-func consumeRelayTicket(ref string, expiresAt int64) bool {
-	now := time.Now().UnixMilli()
+func relayTicketTimeValid(expiresAt int64, scoped bool, now time.Time) bool {
+	return now.Before(relayTicketDeadline(expiresAt, scoped))
+}
+
+func relayTicketDeadline(expiresAt int64, scoped bool) time.Time {
+	deadline := time.UnixMilli(expiresAt)
+	if scoped {
+		return deadline.Add(targetClockSkew)
+	}
+	return deadline
+}
+
+func consumeRelayTicketScopedAt(ref string, expiresAt int64, scoped bool, now time.Time) bool {
+	deadline := relayTicketDeadline(expiresAt, scoped)
+	nowMillis := now.UnixMilli()
 	acceptedRelayTickets.Lock()
 	defer acceptedRelayTickets.Unlock()
 	if acceptedRelayTickets.refs == nil {
 		acceptedRelayTickets.refs = make(map[string]int64)
 	}
 	for existing, expiry := range acceptedRelayTickets.refs {
-		if expiry <= now {
+		if expiry <= nowMillis {
 			delete(acceptedRelayTickets.refs, existing)
 		}
 	}
-	if expiresAt <= now || len(acceptedRelayTickets.refs) >= 4096 {
+	if !now.Before(deadline) || len(acceptedRelayTickets.refs) >= 4096 {
 		return false
 	}
 	if _, exists := acceptedRelayTickets.refs[ref]; exists {
 		return false
 	}
-	acceptedRelayTickets.refs[ref] = expiresAt
+	acceptedRelayTickets.refs[ref] = deadline.UnixMilli()
 	return true
 }
