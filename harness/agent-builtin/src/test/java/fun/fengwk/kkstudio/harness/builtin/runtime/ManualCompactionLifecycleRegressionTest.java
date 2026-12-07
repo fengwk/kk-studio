@@ -7,18 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -184,17 +181,7 @@ class ManualCompactionLifecycleRegressionTest {
   private static CompactThreadCommand.Idle manualCommand(
       InMemoryBuiltinHarnessStore store, UUID threadId) {
     ThreadState thread = thread(store, threadId);
-    var settings =
-        store.transaction(tx -> tx.entries().loadPath(thread.headEntryId()).baseSettings());
-    UUID actorId = UUID.randomUUID();
-    return new CompactThreadCommand.Idle(
-        threadId,
-        actorId,
-        thread.headEntryId(),
-        new TurnIdentity.AgentSnapshot(
-            UUID.randomUUID(), actorId, "test", "builtin", settings, "{}"),
-        new TurnIdentity.Placement(UUID.randomUUID(), "/"),
-        "test-trusted-runtime-command");
+    return HarnessRuntimeTestSupport.manualCompactionCommand(threadId, thread.headEntryId());
   }
 
   private static TwoLevelBaseline seedTwoLevelTree(InMemoryBuiltinHarnessStore store) {
@@ -361,7 +348,7 @@ class ManualCompactionLifecycleRegressionTest {
     UUID secondAssistantId = tx.nextId();
     UUID secondEndId = tx.nextId();
 
-    tx.entries().insert(turnStart(firstStartId, sessionId, initialParentId, threadId));
+    tx.entries().insert(turnStart(firstStartId, sessionId, initialParentId, threadId, tx.nextId()));
     tx.entries()
         .insert(
             message(
@@ -380,7 +367,7 @@ class ManualCompactionLifecycleRegressionTest {
                 metadata()));
     tx.entries().insert(turnEnd(firstEndId, sessionId, firstAssistantId, firstStartId));
 
-    tx.entries().insert(turnStart(secondStartId, sessionId, firstEndId, threadId));
+    tx.entries().insert(turnStart(secondStartId, sessionId, firstEndId, threadId, tx.nextId()));
     tx.entries()
         .insert(
             message(
@@ -402,19 +389,14 @@ class ManualCompactionLifecycleRegressionTest {
     return secondEndId;
   }
 
-  private static Entry turnStart(UUID id, UUID sessionId, UUID parentId, UUID threadId) {
+  private static Entry turnStart(
+      UUID id, UUID sessionId, UUID parentId, UUID threadId, UUID turnId) {
     return new Entry(
         id,
         sessionId,
         parentId,
-        new TurnStartPayload(
-            TurnStartReason.INPUT,
-            HarnessRuntimeTestSupport.settings(),
-            threadId,
-            CONTEXT_WINDOW,
-            MAX_OUTPUT_TOKENS,
-            null,
-            null),
+        HarnessRuntimeTestSupport.resolvedCompactionFixtureInput(
+            threadId, parentId, turnId, CONTEXT_WINDOW, MAX_OUTPUT_TOKENS),
         NOW);
   }
 

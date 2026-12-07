@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
@@ -63,6 +64,16 @@ class TurnCommitterTest {
     var baseline = seedBaseline(store);
     var sourcePath = path(store, baseline.threadId());
     AtomicLong ids = new AtomicLong(100);
+    // A continuation inherits the frozen identity of the execution it continues.
+    var identity =
+        new TurnIdentity(
+            id(90),
+            id(91),
+            new TurnIdentity.AgentSnapshot(
+                id(92), id(91), "test", "fake", sourcePath.baseSettings(), "{}"),
+            new TurnIdentity.Placement(id(93), "/"),
+            "test",
+            baseline.rootEntryId());
     TurnPlan plan =
         new TurnPlanBuilder()
             .build(
@@ -74,7 +85,9 @@ class TurnCommitterTest {
                 () -> id(ids.incrementAndGet()),
                 NOW,
                 null,
-                false);
+                false,
+                List.of(),
+                identity);
     AgentDriver driver = mock(AgentDriver.class);
     when(driver.id()).thenReturn("fake");
     when(driver.workTypes()).thenReturn(List.of(declaredType));
