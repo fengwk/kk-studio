@@ -289,18 +289,21 @@ export function serve(open) {
     const { id, type } = command;
     const rejected = code => result(id, { kind: 'rejected', code });
     if (ending || !session) return rejected('not_active');
+    let dispatch;
+    if (type === 'abort') dispatch = () => session.abort();
+    else if (type === 'answer' && session.answerQuestion) dispatch = () => session.answerQuestion(command.requestId, command.answer);
+    else if (type === 'steer' && session.steer) dispatch = () => session.steer(command.input);
+    else return rejected('unsupported');
+    let response;
     try {
-      let response;
-      if (type === 'abort') response = await session.abort();
-      else if (type === 'answer' && session.answerQuestion) response = await session.answerQuestion(command.requestId, command.answer);
-      else if (type === 'steer' && session.steer) response = await session.steer(command.input);
-      else return rejected('unsupported');
-      // Never return a raw OAR record containing an answer or native request.
-      const { kind, code, reason } = response;
-      result(id, { kind, code, reason });
+      response = await dispatch();
     } catch {
-      rejected('operation_failed');
+      // The native command may already have been delivered.
+      return result(id, { kind: 'unknown', code: 'operation_failed' });
     }
+    // Never return a raw OAR record containing an answer or native request.
+    const { kind, code, reason } = response;
+    result(id, { kind, code, reason });
   }
 
   lines.on('line', line => {

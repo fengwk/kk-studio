@@ -114,6 +114,18 @@ test('an abort gets a control acknowledgement and a separate native terminal eve
   assert.equal(frames.find(frame => frame.type === 'turn_ended')?.outcome.kind, 'aborted');
 });
 
+test('a thrown control after acceptance yields an unknown receipt without ending the turn', { timeout: 10000 }, async t => {
+  // Lose the steer receipt after the runtime accepted it, then end the turn separately.
+  const frames = await run(t, 'lost-steer-receipt', { onFrame(frame, send) {
+    if (frame.event?.kind === 'text_delta') send({ type: 'steer', id: 2, input: 'follow-up' });
+    if (frame.type === 'result' && frame.id === 2) send({ type: 'abort', id: 3 });
+  } });
+  assert.deepEqual(frames.find(frame => frame.type === 'result' && frame.id === 2)?.outcome,
+    { kind: 'unknown', code: 'operation_failed' });
+  assert.equal(frames.find(frame => frame.type === 'result' && frame.id === 3)?.outcome.kind, 'accepted');
+  assert.equal(frames.find(frame => frame.type === 'turn_ended')?.outcome.kind, 'aborted');
+});
+
 test('an unexpected resume ID falls back without sending the resume input', { timeout: 10000 }, async t => {
   const frames = await run(t, 'resume', { nativeSessionId: 'wrong-session-id', freshSessionInput: 'handoff' });
   assert.equal(text(frames), 'fixture:handoff:new');

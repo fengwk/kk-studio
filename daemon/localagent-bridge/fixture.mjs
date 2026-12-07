@@ -21,15 +21,28 @@ const runtime = scriptedRuntime({
       return;
     }
     say(`fixture:${input}:${options.resume ?? 'new'}`);
-    if (input === 'wait-for-abort') await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    if (input === 'wait-for-abort' || input === 'lost-steer-receipt') {
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    }
     if (input === 'exit-without-end') exit(42);
   },
 });
 serve(async plan => {
-  if (!plan.runtime) return runtime.session({ kind: 'available', via: 'bundled' }, {
-    cwd: plan.cwd,
-    resume: plan.nativeSessionId === 'wrong-session-id' ? 'unexpected-id' : plan.nativeSessionId,
-  });
+  if (!plan.runtime) {
+    const session = await runtime.session({ kind: 'available', via: 'bundled' }, {
+      cwd: plan.cwd,
+      resume: plan.nativeSessionId === 'wrong-session-id' ? 'unexpected-id' : plan.nativeSessionId,
+    });
+    if (plan.input !== 'lost-steer-receipt') return session;
+    return {
+      ...session,
+      async steer(input) {
+        const outcome = await session.steer(input);
+        if (outcome.kind === 'accepted') throw new Error('fixture lost the steer receipt after acceptance');
+        return outcome;
+      },
+    };
+  }
   const session = await open(plan);
   if (plan.input !== 'fixture pressure') return session;
   return {
