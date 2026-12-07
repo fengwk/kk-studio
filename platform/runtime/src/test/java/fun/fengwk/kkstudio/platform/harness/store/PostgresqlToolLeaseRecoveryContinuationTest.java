@@ -141,7 +141,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
    */
   @Test
   void waitingChildStatusAndToolWorkRowsSurviveStoreRecreation() {
-    StoreTestSupport.TurnBaseline turn = StoreTestSupport.seedTurnBaseline(store);
+    PostgresqlThreadProcessorTestSupport.AdmittedRoot turn = seedAdmittedRoot();
     String argumentsJson = "{\"subagent_type\":\"alpha\",\"prompt\":\"work\"}";
     ToolDescriptor descriptor =
         new ToolDescriptor(
@@ -377,8 +377,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
 
   @Test
   void expiredToolRecoveryFeedsHonestResultAndContinuesModelLoop() {
-    StoreTestSupport.TurnBaseline turn =
-        StoreTestSupport.seedTurnBaseline(store, succeededRequest().toolBindings());
+    PostgresqlThreadProcessorTestSupport.AdmittedRoot turn = seedAdmittedRoot();
     UUID userId = seedUserEntry(turn);
     ModelRequestSpec request = succeededRequest();
     ProviderResponse response = StoreTestSupport.assistantResponse("call-0");
@@ -489,8 +488,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   @Test
   void expiredRemoteToolRecoveryReattachesAndSucceedsContinuation() {
     ToolBinding remoteBinding = remoteBinding();
-    StoreTestSupport.TurnBaseline turn =
-        StoreTestSupport.seedTurnBaseline(store, List.of(remoteBinding));
+    PostgresqlThreadProcessorTestSupport.AdmittedRoot turn = seedAdmittedRoot();
     UUID userId = seedUserEntry(turn);
     ModelRequestSpec request = succeededRequest();
     ProviderResponse response = StoreTestSupport.assistantResponse("call-0");
@@ -648,6 +646,13 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         (sessionId, toolName, result) -> result);
   }
 
+  private PostgresqlThreadProcessorTestSupport.AdmittedRoot seedAdmittedRoot() {
+    return PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(
+        store,
+        builtinRegistry(store, (threadId, sessionId, path, preparation) -> null),
+        "tool turn");
+  }
+
   private ThreadProcessor newThreadProcessor() {
     TurnResolver resolver =
         (threadId, rootSessionId, path, preparation) ->
@@ -658,7 +663,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         new ThreadProcessorConfig(() -> Duration.ofSeconds(5), () -> new CompactionConfig(20_000)));
   }
 
-  private UUID seedUserEntry(StoreTestSupport.TurnBaseline turn) {
+  private UUID seedUserEntry(PostgresqlThreadProcessorTestSupport.AdmittedRoot turn) {
     return store.transaction(
         tx -> {
           var thread = tx.threads().lock(turn.threadId()).orElseThrow();
@@ -681,7 +686,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
    * 持有者随后失联」的线上状态。
    */
   private UUID seedRunningModelWithToolCall(
-      StoreTestSupport.TurnBaseline turn,
+      PostgresqlThreadProcessorTestSupport.AdmittedRoot turn,
       UUID requestHeadEntryId,
       ModelRequestSpec request,
       ProviderResponse response) {
@@ -765,7 +770,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
 
   /** Accept a genuine SETTLE_TOOL_RESULT Join matching a durable task invocation. */
   private AcceptedTask acceptWaitingTask() {
-    StoreTestSupport.TurnBaseline turn = StoreTestSupport.seedTurnBaseline(store);
+    PostgresqlThreadProcessorTestSupport.AdmittedRoot turn = seedAdmittedRoot();
     String prompt = "work";
     String argumentsJson = "{\"subagent_type\":\"alpha\",\"prompt\":\"work\"}";
     ToolBinding binding = taskBinding();
@@ -911,7 +916,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   }
 
   private UUID seedRunningModelWithRemoteToolCall(
-      StoreTestSupport.TurnBaseline turn,
+      PostgresqlThreadProcessorTestSupport.AdmittedRoot turn,
       UUID requestHeadEntryId,
       ModelRequestSpec request,
       ProviderResponse response,

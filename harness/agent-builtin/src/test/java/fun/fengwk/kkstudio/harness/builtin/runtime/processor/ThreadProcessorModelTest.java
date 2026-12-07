@@ -100,6 +100,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
             successResponse(List.of(), "bash"),
             null);
     requestThreadWork(fixture.store, baseline.threadId());
+    long versionBeforeApply = thread(fixture.store, baseline.threadId()).version();
 
     // terminal no-tool：一个 claim 只 apply/close（COMPLETE 无 calls 关闭 turn），无 queued input 不请求 THREAD。
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
@@ -126,7 +127,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
     assertFalse(end.continueModel());
     assertEquals(
         path.entries().get(4).id(), thread(fixture.store, baseline.threadId()).headEntryId());
-    assertEquals(1L, thread(fixture.store, baseline.threadId()).version());
+    assertEquals(versionBeforeApply + 1, thread(fixture.store, baseline.threadId()).version());
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
   }
 
@@ -194,7 +195,6 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
         fixture.store,
         baseline.threadId(),
         new UserMessageCommandPayload(userMessage("follow-up")));
-    requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
 
     // claim1：closed apply（COMPLETE 无 calls）按 queued 快照先 request THREAD 再 complete。
@@ -234,6 +234,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
             successResponse(List.of("call-1", "call-2"), "bash"),
             null);
     requestThreadWork(fixture.store, baseline.threadId());
+    long versionBeforeApply = thread(fixture.store, baseline.threadId()).version();
 
     // 一个 claim：active Tool phase 只 materialize 并请求 TOOL Work，完成 claim；THREAD Work 不保留。
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
@@ -268,7 +269,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
       assertNotNull(work(fixture.store, new WorkTarget(WorkTargetType.TOOL, tool.id())));
     }
     assertEquals(assistant.id(), thread(fixture.store, baseline.threadId()).headEntryId());
-    assertEquals(1L, thread(fixture.store, baseline.threadId()).version());
+    assertEquals(versionBeforeApply + 1, thread(fixture.store, baseline.threadId()).version());
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
   }
 
@@ -880,6 +881,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
             successResponse(List.of(), "bash"),
             null);
     requestThreadWork(real, baseline.threadId());
+    long versionBeforeApply = thread(real, baseline.threadId()).version();
     ClaimedWork claim = claimThreadWork(real, baseline.threadId());
 
     // fence 调用序列：process 前置 claimOwned（1）-> applyModel final fence（2）丢失 -> 整事务回滚（零 mutation）。
@@ -888,6 +890,6 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
     assertEquals(3, path(real, baseline.threadId()).entries().size());
     assertNull(model(real, modelId).resultEntryId());
     assertEquals(baseline.userEntryId(), thread(real, baseline.threadId()).headEntryId());
-    assertEquals(0L, thread(real, baseline.threadId()).version());
+    assertEquals(versionBeforeApply, thread(real, baseline.threadId()).version());
   }
 }

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -99,13 +100,23 @@ class PostgresqlJoinAcceptanceRollbackTest {
 
   private static Child newSessionChild(
       UUID sessionId, UUID childThreadId, UUID parentThreadId, String prompt) {
+    return newSessionChild(sessionId, childThreadId, parentThreadId, prompt, null);
+  }
+
+  private static Child newSessionChild(
+      UUID sessionId,
+      UUID childThreadId,
+      UUID parentThreadId,
+      String prompt,
+      TurnIdentity identity) {
     return new Child(
         sessionId,
         childThreadId,
         parentThreadId,
         List.of(
             new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user(prompt)), UUID.randomUUID())));
+                new UserMessageCommandPayload(AgentMessage.user(prompt), identity, null, identity),
+                UUID.randomUUID())));
   }
 
   private static Ticket joinRequest(
@@ -594,7 +605,11 @@ class PostgresqlJoinAcceptanceRollbackTest {
     // delivery_seq）；
     // 5. 验证父线程接收到系统 NOTIFICATION 交付命令，并由 ThreadProcessor 驱动父级顺利开启下一轮 Turn。
     Instant now = T1;
-    Baseline baseline = seedThreadBaseline(store);
+    PostgresqlThreadProcessorTestSupport.AdmittedRoot baseline =
+        PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, "parent task");
+    PostgresqlThreadProcessorTestSupport.closeAdmittedRoot(store, baseline);
+    UUID parentHeadEntryId =
+        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow().headEntryId());
 
     UUID childSessionId = UUID.randomUUID();
     UUID childThreadId = UUID.randomUUID();
@@ -605,8 +620,12 @@ class PostgresqlJoinAcceptanceRollbackTest {
         SpawnTestSupport.acceptAndJoin(
             runtime,
             newSessionChild(
-                childSessionId, childThreadId, baseline.threadId(), "calculate factorial(5)"),
-            joinRequest(joinInvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 3),
+                childSessionId,
+                childThreadId,
+                baseline.threadId(),
+                "calculate factorial(5)",
+                baseline.identity()),
+            joinRequest(joinInvocationId, baseline.threadId(), parentHeadEntryId, 5, 3),
             AcceptancePreflight.IDENTITY);
     assertNotNull(accepted);
 
@@ -620,7 +639,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
             SpawnTestSupport.acceptAndJoin(
                 runtime,
                 newSessionChild(abortedSessionId, abortedThreadId, baseline.threadId(), "garbage"),
-                joinRequest(abortedJoinId, baseline.threadId(), baseline.rootEntryId(), 5, 3),
+                joinRequest(abortedJoinId, baseline.threadId(), parentHeadEntryId, 5, 3),
                 (current, commands, copiedEntries, branchSettings) -> {
                   throw new RuntimeException("abort");
                 }));
@@ -703,7 +722,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
       ThreadState finalChildState =
           store.transaction(tx -> tx.threads().find(childThreadId).orElseThrow());
       assertEquals(ThreadExecutionControl.RUNNABLE, finalChildState.executionControl());
-      assertEquals(1L, joinInPg.deliveryCommandSequence());
+      assertEquals(2L, joinInPg.deliveryCommandSequence());
 
       // 5. 校验父线程收到唯一的 NOTIFICATION 交付命令
       List<ThreadCommand> parentQueued =
@@ -716,7 +735,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
       ThreadCommand deliveredCmd = parentQueued.get(0);
       assertEquals(ThreadCommandType.NOTIFICATION, deliveredCmd.type());
       assertEquals(joinInvocationId, deliveredCmd.idempotencyKey());
-      assertEquals(1L, deliveredCmd.sequence());
+      assertEquals(2L, deliveredCmd.sequence(), "sequence 1 is the admitted parent input");
 
       // 6. 驱动父线程消费该交付回执，启动父级 Turn
       ClaimedWork parentWork =

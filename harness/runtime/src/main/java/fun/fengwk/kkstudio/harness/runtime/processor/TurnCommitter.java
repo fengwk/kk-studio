@@ -128,10 +128,7 @@ final class TurnCommitter {
       HarnessStore.Transaction tx, TurnPlan plan, TurnResolution.Accepted accepted) {
     TurnStartPayload start =
         (TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload();
-    AgentDriver driver =
-        start.identity() == null
-            ? driverRegistry.of(plan.candidatePath().baseSettings())
-            : driverRegistry.of(start.identity());
+    AgentDriver driver = driverRegistry.of(Objects.requireNonNull(start.identity(), "identity"));
     DriverCommits.installAccepted(
         tx,
         driver,

@@ -112,6 +112,9 @@ public final class ThreadProcessor {
           "TURN_RESOLVE_FAILED",
           "Turn planning failed before the model was invoked. Send a new message to retry.");
 
+  private static final AssistantError MISSING_IDENTITY =
+      new AssistantError("TURN_IDENTITY_REQUIRED", "The turn has no frozen execution identity.");
+
   /** 请求无法放入模型上下文且已无可压缩前缀（或压缩后的唯一重试仍放不下）。 */
   private static final AssistantError CONTEXT_BUDGET_EXCEEDED =
       new AssistantError(
@@ -622,12 +625,14 @@ public final class ThreadProcessor {
       EntryPath path,
       TurnPlan plan,
       Instant now) {
+    var start = (TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload();
+    TurnIdentity identity = start.identity();
+    if (identity == null || !thread.id().equals(start.ownerThreadId())) {
+      turnCommitter.commit(tx, claim, thread, plan, new TurnResolution.Rejected(MISSING_IDENTITY));
+      return;
+    }
+    AgentDriver driver = driverRegistry.of(identity);
     TurnResolution resolution;
-    TurnIdentity identity = candidateIdentity(plan.candidatePath());
-    AgentDriver driver =
-        identity == null
-            ? driverRegistry.of(plan.candidatePath().baseSettings())
-            : driverRegistry.of(identity);
     try {
       resolution =
           driver.resolveTurn(
@@ -668,16 +673,8 @@ public final class ThreadProcessor {
               compactionGate.preparation(
                   path, CompactionTrigger.THRESHOLD, required.conversationContextWindow());
           if (preparation != null) {
-            TurnIdentity inheritedIdentity = candidateIdentity(plan.candidatePath());
             planStep(
-                tx,
-                claim,
-                thread,
-                path,
-                TurnStartReason.COMPACTION,
-                preparation,
-                inheritedIdentity,
-                now);
+                tx, claim, thread, path, TurnStartReason.COMPACTION, preparation, identity, now);
             return;
           }
         }

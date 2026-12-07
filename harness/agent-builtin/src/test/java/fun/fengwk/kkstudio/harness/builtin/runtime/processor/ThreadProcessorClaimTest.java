@@ -10,6 +10,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.requestThreadWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommand;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommandWithoutIdentity;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedModelInvocation;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedOpenInputTurn;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedToolChain;
@@ -28,6 +29,9 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
@@ -85,6 +89,36 @@ class ThreadProcessorClaimTest extends ThreadProcessorTestBase {
             .store
             .transaction(tx -> builtin(fixture.store, tx).findModelInvocation(modelId))
             .orElse(null));
+  }
+
+  @Test
+  void identitylessUserCandidateIsRejectedBeforeResolver() {
+    Fixture fixture = fixture();
+    var baseline = seedBaseline(fixture.store);
+    // Deliberately bypass admission: this negative fixture must not receive the helper's automatic
+    // identity.
+    UUID command =
+        seedCommandWithoutIdentity(
+            fixture.store,
+            baseline.threadId(),
+            new UserMessageCommandPayload(userMessage("no identity")));
+    requestThreadWork(fixture.store, baseline.threadId());
+    fixture.resolver.autoConsistent = true;
+
+    fixture.nextClaim(baseline.threadId());
+
+    var rejectedPath = path(fixture.store, baseline.threadId());
+    assertEquals(
+        0, fixture.resolver.calls, "missing identity must stop planning before resolution");
+    assertEquals(5, rejectedPath.entries().size());
+    AssistantErrorPayload error = (AssistantErrorPayload) rejectedPath.entries().get(3).payload();
+    assertEquals("TURN_IDENTITY_REQUIRED", error.error().code());
+    TurnEndPayload end = (TurnEndPayload) rejectedPath.head().payload();
+    assertEquals(TurnEndOutcome.FAILED, end.outcome());
+    assertEquals("TURN_FAILED", end.reason().name());
+    assertEquals(
+        ThreadCommandState.APPLIED, command(fixture.store, baseline.threadId(), command).state());
+    assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
   }
 
   @Test
@@ -194,6 +228,7 @@ class ThreadProcessorClaimTest extends ThreadProcessorTestBase {
         null,
         null);
     requestThreadWork(real, baseline.threadId());
+    long versionBeforeProcess = thread(real, baseline.threadId()).version();
     ClaimedWork claim = claimThreadWork(real, baseline.threadId());
 
     // fence 调用序列：claimOwned（1）-> GenerationActive blocker 的 Work fence（2）丢失 -> ClaimLostSignal ->
@@ -201,7 +236,7 @@ class ThreadProcessorClaimTest extends ThreadProcessorTestBase {
     // no-op。
     assertEquals(ThreadProcessResult.LOST_OWNERSHIP, fixture.processor.process(claim));
     assertEquals(3, path(real, baseline.threadId()).entries().size());
-    assertEquals(0L, thread(real, baseline.threadId()).version());
+    assertEquals(versionBeforeProcess, thread(real, baseline.threadId()).version());
     assertNotNull(work(real, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
   }
 

@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -31,11 +32,12 @@ import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
-import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -69,6 +71,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -112,33 +115,22 @@ class PostgresqlSubagentContinuationTest {
     }
   }
 
-  private record Delegation(AcceptedCommands parent, AcceptedCommands child, UUID firstJoin) {}
+  private record Delegation(
+      UUID parentSessionId,
+      UUID parentThreadId,
+      AcceptedCommands child,
+      TurnIdentity identity,
+      UUID firstJoin) {}
 
   private static BranchSettings branchSettings() {
     return new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
   }
 
   private Delegation runningChild() {
-    UUID parentThreadId = UUID.randomUUID();
-    runtime.createSession(
-        UUID.randomUUID(),
-        parentThreadId,
-        "parent task",
-        branchSettings(),
-        null,
-        ignored -> {},
-        AcceptancePreflight.IDENTITY);
-    ThreadState root = snapshot(parentThreadId).thread();
-    AcceptedCommands parent =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(
-                    parentThreadId, root.headEntryId(), root.nextCommandSequence()),
-                List.of(prompt("parent task"))),
-            AcceptancePreflight.IDENTITY);
-    processNext(parent.thread().id());
-    finishModel(parent.thread().id(), "parent final");
-    processNext(parent.thread().id());
+    PostgresqlThreadProcessorTestSupport.AdmittedRoot parent =
+        PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, "parent task");
+    UUID parentThreadId = parent.threadId();
+    UUID parentSessionId = parent.sessionId();
     UUID invocation = UUID.randomUUID();
     AcceptedCommands child =
         SpawnTestSupport.acceptAndJoin(
@@ -146,31 +138,32 @@ class PostgresqlSubagentContinuationTest {
             new Child(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
-                parent.thread().id(),
+                parentThreadId,
                 List.of(prompt("first task"))),
             branchSettings(),
-            joinRequest(invocation, parent.thread().id()),
-            AcceptancePreflight.IDENTITY);
-    assertNotEquals(parent.session().id(), child.session().id());
-    assertEquals(parent.thread().id(), child.thread().parentThreadId());
+            joinRequest(invocation, parentThreadId),
+            subagentInputPreflight(parent.identity()));
+    assertNotEquals(parentSessionId, child.session().id());
+    assertEquals(parentThreadId, child.thread().parentThreadId());
     processNext(child.thread().id());
     startModel(child.thread().id());
     assertEquals(ThreadRuntimeStatus.RUNNING, snapshot(child.thread().id()).runtimeStatus());
-    assertFalse(hasThreadWork(parent.thread().id()));
-    return new Delegation(parent, child, invocation);
+    assertFalse(hasThreadWork(parentThreadId));
+    return new Delegation(parentSessionId, parentThreadId, child, parent.identity(), invocation);
   }
 
   @Test
   void runningChildQueuesResumeAndBothJoinsDeliverLatestQuiescentFinalExactlyOnce() {
     Delegation delegation = runningChild();
     UUID childId = delegation.child().thread().id();
-    UUID parentId = delegation.parent().thread().id();
+    UUID parentId = delegation.parentThreadId();
     ThreadSnapshot running = snapshot(childId);
     UUID secondJoin = UUID.randomUUID();
     AcceptCommandsCommand resume = resume(childId, prompt("second task"));
     Ticket request = joinRequest(secondJoin, parentId);
     AcceptedCommands accepted =
-        SpawnTestSupport.acceptAndJoin(runtime, resume, request, AcceptancePreflight.IDENTITY);
+        SpawnTestSupport.acceptAndJoin(
+            runtime, resume, request, subagentInputPreflight(delegation.identity()));
     assertEquals(2L, accepted.acceptedCommands().getFirst().sequence());
     assertEquals(3L, accepted.acceptedCommands().getLast().sequence());
     ThreadSnapshot queued = snapshot(childId);
@@ -182,15 +175,21 @@ class PostgresqlSubagentContinuationTest {
     assertEquals(
         List.of(
             new SetExecutionCommandPayload(settings.execution()),
-            new CustomMessageCommandPayload(AgentMessage.user("second task"))),
+            new UserMessageCommandPayload(
+                AgentMessage.user("second task"),
+                delegation.identity(),
+                null,
+                delegation.identity())),
         pendingBatch.stream().map(ThreadCommand::payload).toList());
     for (ThreadCommand command : pendingBatch) {
       assertEquals(ThreadCommandState.QUEUED, command.state());
     }
     ThreadCommand secondInput = pendingBatch.getLast();
-    assertEquals(ThreadCommandType.CUSTOM_MESSAGE, secondInput.type());
+    assertEquals(ThreadCommandType.USER_MESSAGE, secondInput.type());
     assertEquals(
-        new CustomMessageCommandPayload(AgentMessage.user("second task")), secondInput.payload());
+        new UserMessageCommandPayload(
+            AgentMessage.user("second task"), delegation.identity(), null, delegation.identity()),
+        secondInput.payload());
     assertEquals(
         running.generation().generationId(),
         queued.generation().generationId(),
@@ -233,8 +232,8 @@ class PostgresqlSubagentContinuationTest {
         secondTurn.requireFullPath().entries().stream()
             .anyMatch(
                 entry ->
-                    entry.payload() instanceof CustomMessagePayload custom
-                        && custom.message().equals(AgentMessage.user("second task"))));
+                    entry.payload() instanceof MessagePayload message
+                        && message.message().equals(AgentMessage.user("second task"))));
     assertUnmatchedWithoutReceipts(delegation, secondJoin);
     startModel(childId);
     finishModel(childId, "second final");
@@ -270,7 +269,8 @@ class PostgresqlSubagentContinuationTest {
     assertEquals(ThreadProcessResult.LOST_OWNERSHIP, processor.process(busyClaim));
     assertEquals(ThreadProcessResult.LOST_OWNERSHIP, processor.process(finalClaim));
     assertTrue(
-        SpawnTestSupport.acceptAndJoin(runtime, resume, request, AcceptancePreflight.IDENTITY)
+        SpawnTestSupport.acceptAndJoin(
+                runtime, resume, request, subagentInputPreflight(delegation.identity()))
             .replayed());
     assertEquals(deliveries, notifications(parentId));
     assertEquals(first, join(first.invocationId()));
@@ -280,7 +280,7 @@ class PostgresqlSubagentContinuationTest {
   @Test
   void idleBranchDoesNotTakeRunningChildOrItsReceipt() {
     Delegation delegation = runningChild();
-    UUID parentId = delegation.parent().thread().id();
+    UUID parentId = delegation.parentThreadId();
     UUID childId = delegation.child().thread().id();
     ThreadSnapshot running = snapshot(childId);
     var source = seedThreadBaseline(store);
@@ -292,19 +292,14 @@ class PostgresqlSubagentContinuationTest {
     var fork = runtime.createIdleBranch(source.threadId(), idleCut, UUID.randomUUID(), "fork");
     UUID forkId = fork.id();
     assertEquals(source.sessionId(), fork.sessionId());
-    assertNotEquals(delegation.parent().session().id(), fork.sessionId());
+    assertNotEquals(delegation.parentSessionId(), fork.sessionId());
     assertNull(fork.parentThreadId());
     assertEquals(parentId, snapshot(childId).thread().parentThreadId());
     assertEquals(Set.of(parentId, childId), treeIds(parentId));
     assertEquals(Set.of(forkId), treeIds(forkId));
     assertEquals(running, snapshot(childId));
-    ThreadState forkState = snapshot(forkId).thread();
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(
-                forkId, forkState.headEntryId(), forkState.nextCommandSequence()),
-            List.of(prompt("fork task"))),
-        AcceptancePreflight.IDENTITY);
+    PostgresqlThreadProcessorTestSupport.submitTurn(
+        store, runtime, forkId, snapshot(forkId).thread().headEntryId(), "fork task");
 
     // 新分支企图为旧 child 添加 Join：direct-parent mismatch 必须在任何新 command/join 写入前拒绝。
     UUID stolenJoin = UUID.randomUUID();
@@ -317,7 +312,7 @@ class PostgresqlSubagentContinuationTest {
                     runtime,
                     resume(childId, prompt("take over old child")),
                     joinRequest(stolenJoin, forkId),
-                    AcceptancePreflight.IDENTITY));
+                    subagentInputPreflight(delegation.identity())));
     assertEquals("join parent differs from immutable child parent", rejected.getMessage());
     assertTrue(runtime.findJoin(stolenJoin).isEmpty());
     assertEquals(beforeCommands, commands(childId));
@@ -362,13 +357,25 @@ class PostgresqlSubagentContinuationTest {
       assertFalse(join(invocation).matched());
       assertTrue(runtime.projectJoinReceipt(invocation).isEmpty());
     }
-    assertTrue(notifications(delegation.parent().thread().id()).isEmpty());
-    assertFalse(hasThreadWork(delegation.parent().thread().id()));
+    assertTrue(notifications(delegation.parentThreadId()).isEmpty());
+    assertFalse(hasThreadWork(delegation.parentThreadId()));
   }
 
   private static NewThreadCommand prompt(String text) {
     return new NewThreadCommand(
         new CustomMessageCommandPayload(AgentMessage.user(text)), UUID.randomUUID());
+  }
+
+  private static AcceptancePreflight subagentInputPreflight(TurnIdentity identity) {
+    return (session, commands, copiedEntries, settings) -> {
+      List<NewThreadCommand> accepted = new ArrayList<>(commands);
+      NewThreadCommand draft = accepted.getLast();
+      CustomMessageCommandPayload message = (CustomMessageCommandPayload) draft.payload();
+      accepted.set(
+          accepted.size() - 1,
+          draft.withPayload(new UserMessageCommandPayload(message.message(), identity, null)));
+      return List.copyOf(accepted);
+    };
   }
 
   private AcceptCommandsCommand resume(UUID childId, NewThreadCommand prompt) {

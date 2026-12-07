@@ -10,9 +10,6 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantResponse;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.command;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.resolvedTurnStartPayload;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.rootEntry;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.withConsumedTurnStart;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -32,6 +29,7 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
@@ -40,6 +38,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -130,14 +129,16 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
   }
 
   private Tree seedThreeLevelTree(Instant now, boolean bTerminalPending) {
+    PostgresqlThreadProcessorTestSupport.AdmittedRoot admitted =
+        PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(
+            store, runtime, "join quiescence fixture");
+    PostgresqlThreadProcessorTestSupport.closeAdmittedRoot(store, admitted);
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          tx.sessions().insert(session(sessionId));
-          tx.entries().insert(rootEntry(rootEntryId, sessionId));
-
-          UUID threadA = tx.nextId();
+          UUID sessionId = admitted.sessionId();
+          UUID rootEntryId = admitted.rootEntryId();
+          UUID threadA = admitted.threadId();
+          var identity = admitted.identity();
           UUID threadB = tx.nextId();
           UUID threadC = tx.nextId();
 
@@ -149,7 +150,11 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           tx.entries()
               .insert(
                   new Entry(
-                      bStart, sessionId, rootEntryId, resolvedTurnStartPayload(threadB), now));
+                      bStart,
+                      sessionId,
+                      rootEntryId,
+                      PostgresqlThreadProcessorTestSupport.resolvedTurnStart(threadB, identity),
+                      now));
           tx.entries().insert(new Entry(bUser, sessionId, bStart, userMessagePayload(), now));
           if (!bTerminalPending) {
             tx.entries().insert(new Entry(bAssistant, sessionId, bUser, assistantPayload(), now));
@@ -169,29 +174,15 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           tx.entries()
               .insert(
                   new Entry(
-                      cStart, sessionId, rootEntryId, resolvedTurnStartPayload(threadC), now));
+                      cStart,
+                      sessionId,
+                      rootEntryId,
+                      PostgresqlThreadProcessorTestSupport.resolvedTurnStart(threadC, identity),
+                      now));
           tx.entries().insert(new Entry(cUser, sessionId, cStart, userMessagePayload(), now));
 
-          // 锁序 SESSION -> THREAD：所有 Thread 必须先于任何 COMMAND 建立。
-          tx.threads()
-              .insert(
-                  new ThreadState(
-                      threadA,
-                      sessionId,
-                      null,
-                      rootEntryId,
-                      REQUEST_HASH,
-                      "root-A",
-                      threadA,
-                      false,
-                      ThreadKind.USER,
-                      ThreadConstraints.NONE,
-                      ThreadExecutionControl.RUNNABLE,
-                      0L,
-                      1L,
-                      0L,
-                      now,
-                      now));
+          // Root A is admitted through HarnessRuntime; only delegated child fixture rows are
+          // synthetic.
           tx.threads()
               .insert(
                   new ThreadState(
@@ -231,10 +222,18 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       now,
                       now));
 
-          ThreadCommand bCommand = command(threadB, 1L, tx.nextId());
+          ThreadCommand bCommand =
+              PostgresqlThreadProcessorTestSupport.withPayload(
+                  command(threadB, 1L, tx.nextId()),
+                  new UserMessageCommandPayload(
+                      AgentMessage.user("message 1"), identity, null, identity));
           tx.commands().insert(List.of(bCommand));
           tx.commands().update(List.of(withConsumedTurnStart(bCommand, bStart)));
-          ThreadCommand cCommand = command(threadC, 1L, tx.nextId());
+          ThreadCommand cCommand =
+              PostgresqlThreadProcessorTestSupport.withPayload(
+                  command(threadC, 1L, tx.nextId()),
+                  new UserMessageCommandPayload(
+                      AgentMessage.user("message 1"), identity, null, identity));
           tx.commands().insert(List.of(cCommand));
           tx.commands().update(List.of(withConsumedTurnStart(cCommand, cStart)));
 
@@ -379,7 +378,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       if (parentFirst) {
         assertEquals(ThreadProcessResult.COMPLETED, processor.process(bClaim));
         assertFalse(join(tree.joinAB()).matched());
-        assertTrue(commandsOf(tree.threadA()).isEmpty());
+        assertTrue(notificationsOf(tree.threadA()).isEmpty());
         assertFalse(hasThreadWork(tree.threadA()));
         assertEquals(ThreadProcessResult.COMPLETED, processor.process(cClaim));
       } else {
@@ -389,7 +388,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       }
       UUID earlyFinal = runtime.getThreadSnapshot(tree.threadB()).thread().headEntryId();
       assertFalse(join(tree.joinAB()).matched(), "a local final is not delegation quiescence");
-      assertTrue(commandsOf(tree.threadA()).isEmpty());
+      assertTrue(notificationsOf(tree.threadA()).isEmpty());
       assertFalse(hasThreadWork(tree.threadA()));
       assertEquals(1, queuedOf(tree.threadB()).size());
       assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim(UUID.randomUUID(), T1)));
@@ -411,11 +410,11 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           runtime.projectJoinReceipt(tree.joinAB()).orElseThrow().outcome());
       assertEquals(
           "assistant reply", runtime.projectJoinReceipt(tree.joinAB()).orElseThrow().report());
-      assertEquals(1, commandsOf(tree.threadA()).size());
+      assertEquals(1, notificationsOf(tree.threadA()).size());
       // 重放已完成的 claim 不得改变冻结入口或重投。
       assertEquals(ThreadProcessResult.LOST_OWNERSHIP, processor.process(bClaim));
       assertEquals(settled, join(tree.joinAB()));
-      assertEquals(1, commandsOf(tree.threadA()).size());
+      assertEquals(1, notificationsOf(tree.threadA()).size());
     } finally {
       scheduler.shutdownNow();
     }
@@ -571,7 +570,8 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       assertTrue(hasThreadWork(tree.threadB()), "B must be woken to consume the report");
       assertFalse(hasThreadWork(tree.threadA()), "A must not be woken while B is unsettled");
       assertTrue(
-          commandsOf(tree.threadA()).isEmpty(), "A must receive no command while B is unsettled");
+          notificationsOf(tree.threadA()).isEmpty(),
+          "A must receive no command while B is unsettled");
 
       // 只有真实 Processor 继续 B（B 消费通知并到达新的不可继续失败终态）后，A 才恰好收到一次回执。
       ClaimedWork bClaim = claim(UUID.randomUUID(), now);
@@ -582,7 +582,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       ThreadJoin settledAB = join(tree.joinAB());
       assertTrue(settledAB.matched(), "B's upstream join settles only after B's own next terminal");
       assertNotNull(settledAB.deliveryCommandSequence());
-      List<ThreadCommand> aDeliveries = commandsOf(tree.threadA());
+      List<ThreadCommand> aDeliveries = notificationsOf(tree.threadA());
       assertEquals(1, aDeliveries.size(), "A must receive exactly one receipt");
       assertEquals(settledAB.invocationId(), aDeliveries.getFirst().idempotencyKey());
     } finally {
@@ -628,7 +628,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           workBefore, store.transaction(tx -> tx.work().find(childClaim.target()).orElseThrow()));
       assertTrue(queuedOf(tree.threadB()).isEmpty(), "no parent notification may survive rollback");
       assertFalse(hasThreadWork(tree.threadB()), "no parent wake may survive rollback");
-      assertTrue(commandsOf(tree.threadA()).isEmpty());
+      assertTrue(notificationsOf(tree.threadA()).isEmpty());
 
       // 从同一 durable claim 重试：真实 Processor 干净地重新完成结算，恰一份回执。
       ThreadProcessor retryProcessor = processor(store, now, scheduler);
@@ -647,7 +647,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           "B keeps its applied source command plus exactly one delivered notification");
       assertFalse(
           join(tree.joinAB()).matched(), "B's upstream join stays unmatched until B is continued");
-      assertTrue(commandsOf(tree.threadA()).isEmpty());
+      assertTrue(notificationsOf(tree.threadA()).isEmpty());
       assertEquals(ThreadProcessResult.LOST_OWNERSHIP, retryProcessor.process(childClaim));
       assertEquals(retriedJoin, join(tree.joinBC()));
       assertEquals(1, queuedOf(tree.threadB()).size());
@@ -675,6 +675,12 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
 
   private List<ThreadCommand> commandsOf(UUID threadId) {
     return store.transaction(tx -> loadCommandsByThread(tx, threadId));
+  }
+
+  private List<ThreadCommand> notificationsOf(UUID threadId) {
+    return commandsOf(threadId).stream()
+        .filter(command -> command.type() == ThreadCommandType.NOTIFICATION)
+        .toList();
   }
 
   private List<ThreadCommand> queuedOf(UUID threadId) {

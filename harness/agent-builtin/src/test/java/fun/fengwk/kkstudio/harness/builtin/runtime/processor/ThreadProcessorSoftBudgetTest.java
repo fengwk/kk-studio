@@ -6,7 +6,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.path;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.requestThreadWork;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommand;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedChildCommand;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.succeedToolWith;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.successResponse;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.thread;
@@ -102,7 +102,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task start")));
+    seedChildCommand(
+        fixture.store, childId, new UserMessageCommandPayload(userMessage("task start")));
     requestThreadWork(fixture.store, childId);
 
     UUID invocationId = UUID.randomUUID();
@@ -208,7 +209,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     UUID childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
+    seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
     requestThreadWork(fixture.store, childId);
     UUID invocationId = UUID.randomUUID();
     insertJoin(fixture, invocationId, parentId, childId, 1L, 1);
@@ -252,7 +253,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("instant task")));
+    seedChildCommand(
+        fixture.store, childId, new UserMessageCommandPayload(userMessage("instant task")));
     requestThreadWork(fixture.store, childId);
 
     UUID invocationId = UUID.randomUUID();
@@ -318,7 +320,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
+    seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
     requestThreadWork(fixture.store, childId);
 
     UUID invocationId = UUID.randomUUID();
@@ -401,8 +403,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
     // 放入两条命令
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("msg 1")));
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("msg 2")));
+    seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("msg 1")));
+    seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("msg 2")));
     requestThreadWork(fixture.store, childId);
 
     UUID invocationId = UUID.randomUUID();
@@ -522,7 +524,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
+    seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
     requestThreadWork(fixture.store, childId);
 
     UUID invocationId = UUID.randomUUID();
@@ -598,7 +600,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     UUID assistant2 = UUID.randomUUID();
     UUID turnEnd2 = UUID.randomUUID();
 
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("initial")));
+    seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("initial")));
 
     ModelUsage usage = new ModelUsage(10L, 20L, 0L, 0L, Map.of(), 0L, 30L);
     ModelCost cost =
@@ -776,7 +778,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
+    seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
     requestThreadWork(fixture.store, childId);
 
     UUID invocationId = UUID.randomUUID();
@@ -838,7 +840,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     UUID childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("first")));
+    seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("first")));
     requestThreadWork(fixture.store, childId);
     UUID firstJoin = UUID.randomUUID();
     insertJoin(fixture, firstJoin, parentId, childId, 1L, 1);
@@ -859,7 +861,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         ThreadExecutionControl.RUNNABLE, thread(fixture.store, childId).executionControl());
 
     long resumedSource = thread(fixture.store, childId).nextCommandSequence();
-    seedCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("resume")));
+    seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("resume")));
     requestThreadWork(fixture.store, childId);
     UUID resumedJoin = UUID.randomUUID();
     insertJoin(fixture, resumedJoin, parentId, childId, resumedSource, 1);
