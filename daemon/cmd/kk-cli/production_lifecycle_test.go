@@ -105,6 +105,9 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 	defer stopFirst()
 
 	waitForDaemonLock(t, dataDir, firstDone, &firstStderr, &exited)
+	if output, err := exec.Command(binary, "daemon", "check", environmentID, "--card-root", cardRoot).CombinedOutput(); err != nil {
+		t.Fatalf("check failed on a running daemon: %v, output=%q", err, output)
+	}
 	if info, err := os.Stat(dataDir); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("private card data directory mode = %v, err=%v", info, err)
 	}

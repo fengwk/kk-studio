@@ -251,25 +251,14 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 	}
 	environmentConfig := assembly.environmentConfig
 	execTarget := transport.NewExecTarget(assembly.processes)
-	registered := false // The runtime serializes connection attempts.
 	connections := connectionFactory(func(ctx context.Context, observer daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
 		applied := environmentConfig.Current()
-		connection, err := transport.Dial(ctx, transport.DialConfig{
+		return transport.Dial(ctx, transport.DialConfig{
 			Applied: applied, Origin: r.studioOrigin, InstanceID: assembly.instanceID,
 			Token: r.token, StudioPublicKey: r.studioKey,
 			Observer: observer, Resolver: assembly.ideService, Temp: assembly.temporaryResources, LocalTurns: assembly.localTurns,
 			Exec: execTarget,
 		})
-		if err != nil {
-			if registered && errors.Is(err, daemonruntime.ErrRegistrationRejected) {
-				// A previous route may still be leased after an abrupt disconnect. The
-				// responder deliberately does not distinguish it from invalid credentials.
-				return nil, errors.New("daemon re-registration rejected")
-			}
-			return nil, err
-		}
-		registered = true
-		return connection, nil
 	})
 	resourceControl := &runtimeResourceControl{}
 	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade, assembly.temporaryResources))

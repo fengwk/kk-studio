@@ -29,7 +29,7 @@ func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 		_, _ = io.WriteString(stdout, "stdout\n")
 		_, _ = io.WriteString(stderr, "stderr\n")
 		code := uint32(7)
-		return executionipc.ExecResult{OperationID: "operation-7", ExitCode: &code}, nil
+		return executionipc.ExecResult{OperationID: "operation-7", Status: executionipc.ExecExited, ExitCode: &code}, nil
 	})
 	if err != nil {
 		t.Fatal(err)

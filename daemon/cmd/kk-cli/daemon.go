@@ -40,6 +40,19 @@ func (f *executionForwarder) attach(handler executionipc.Handler, execHandlers .
 	f.mu.Unlock()
 }
 
+func checkDaemon(store card.Store, selector string) error {
+	metadata, dataDir, err := store.Check(selector)
+	if err != nil {
+		return err
+	}
+	_, err = loadCardConfig(metadata, dataDir, "")
+	return err
+}
+
+func loadCardConfig(metadata card.Metadata, dataDir, distribution string) (config.DaemonConfig, error) {
+	return config.LoadCardConfig(dataDir, distribution, metadata.EnvironmentID, metadata.StudioOrigin, metadata.StudioPublicKey)
+}
+
 func startDaemon(ctx context.Context, store card.Store, selector, distribution string) error {
 	return runCard(ctx, store, selector, distribution, startProcessSupervision)
 }
@@ -52,7 +65,7 @@ func runCard(ctx context.Context, store card.Store, selector, distribution strin
 	defer func() { err = errors.Join(err, running.Close()) }()
 
 	meta := running.Metadata
-	initial, err := config.LoadCardConfig(running.DataDir, distribution, meta.EnvironmentID, meta.StudioOrigin, meta.StudioPublicKey)
+	initial, err := loadCardConfig(meta, running.DataDir, distribution)
 	if err != nil {
 		return err
 	}

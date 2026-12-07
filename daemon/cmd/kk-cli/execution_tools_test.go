@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +20,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/hostmcp"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
+	"github.com/fengwk/kk-studio/daemon/internal/toolcli"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -114,15 +117,28 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	}
 }
 
+// Exercise authority rejection, grace, and loss after dispatch across the CLI, IPC and real MCP peer.
 func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	var calls atomic.Int32
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
 	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "execution-authority-test", Version: "1"}, nil)
 	mcpServer.AddTool(&mcp.Tool{Name: "echo", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		calls.Add(1)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "authorized"}}}, nil
 	})
-	server := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil))
+	mcpServer.AddTool(&mcp.Tool{Name: "interrupt", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		calls.Add(1)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		return &mcp.CallToolResult{}, nil
+	})
+	server := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, &mcp.StreamableHTTPOptions{JSONResponse: true}))
 	defer server.Close()
+	defer close(release)
 
 	manager := hostmcp.New(context.Background())
 	defer manager.Close()
@@ -141,22 +157,48 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ipc.Close()
+	t.Setenv(executionipc.AddressEnv, ipc.Addr())
+	t.Setenv(executionipc.HandleEnv, handle)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	request := executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}}
 
-	if _, err := executionipc.Call(context.Background(), ipc.Addr(), handle, request); !errors.Is(err, executionipc.ErrAuthorityUnavailable) {
+	if _, err := executionipc.Call(ctx, ipc.Addr(), handle, request); !errors.Is(err, executionipc.ErrAuthorityUnavailable) {
 		t.Fatalf("MCP call without authority error = %v, want explicit authority unavailable", err)
+	}
+	bus.Set(hostmcp.AuthorityStatus{Epoch: 1, DisconnectedAt: time.Now().Add(-executionipc.AuthorityGracePeriod)})
+	err = run(ctx, []string{"mcp", "call", "srv.echo"}, io.Discard, nil)
+	var cliErr *toolcli.CLIError
+	if !errors.As(err, &cliErr) || !strings.Contains(cliErr.Issue, "tool was not executed") || strings.Contains(cliErr.Issue, "unknown") {
+		t.Errorf("expired authority diagnostic = %v, want definitely not executed", err)
 	}
 	if got := calls.Load(); got != 0 {
 		t.Fatalf("MCP server received %d unauthorized calls", got)
 	}
 
-	bus.Set(hostmcp.AuthorityStatus{Ready: true, Epoch: 1})
-	result, err := executionipc.Call(context.Background(), ipc.Addr(), handle, request)
-	if err != nil {
-		t.Fatalf("MCP call after authority READY error = %v", err)
+	bus.Set(hostmcp.AuthorityStatus{Epoch: 2, DisconnectedAt: time.Now()})
+	var out bytes.Buffer
+	err = run(ctx, []string{"mcp", "call", "srv.echo"}, &out, nil)
+	if err != nil || out.String() != "authorized\n" || calls.Load() != 1 {
+		t.Fatalf("MCP result within grace = %q, error = %v, server calls = %d", out.String(), err, calls.Load())
 	}
-	if string(result) != `{"contents":[{"type":"text","text":"authorized"}],"error":false}` || calls.Load() != 1 {
-		t.Fatalf("authorized IPC/MCP result = %s, server calls=%d", result, calls.Load())
+
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, []string{"mcp", "call", "srv.interrupt"}, io.Discard, nil) }()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("MCP peer did not receive the tool call")
+	}
+	server.CloseClientConnections()
+	select {
+	case err := <-done:
+		var cliErr *toolcli.CLIError
+		if !errors.As(err, &cliErr) || cliErr.Issue != toolcli.ToolResultUnknown || calls.Load() != 2 || ctx.Err() != nil {
+			t.Fatalf("MCP result after peer disconnected = %v, server calls = %d", err, calls.Load())
+		}
+	case <-ctx.Done():
+		t.Fatal("CLI did not report a result after disconnect")
 	}
 }
 
