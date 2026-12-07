@@ -216,6 +216,15 @@ func (c *ControlConnection) Receive(ctx context.Context) (*protocol.Envelope, er
 	defer releaseCancellation()
 	for {
 		envelope, err := c.receiveEnvelope(ctx)
+		if err == nil && envelope.GetMessageType() == protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY {
+			if err := c.replyEnvOperationReceipts(ctx, envelope); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if err == nil && envelope.GetMessageType() == protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT {
+			return nil, errors.New("Studio must not send env operation receipt results")
+		}
 		if err == nil && envelope.GetMessageType() == protocol.MessageType_RELAY_RTC_SIGNAL {
 			if envelope.GetEnvironmentId() != c.environmentID {
 				return nil, errors.New("RTC signal environment mismatch")

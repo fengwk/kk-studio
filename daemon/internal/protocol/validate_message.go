@@ -36,6 +36,29 @@ func validateMessage(e *Envelope) error {
 		if x.TempPublicationResult.ReceiptId != nil {
 			return uuid(x.TempPublicationResult.GetReceiptId(), "tempPublicationResult.receiptId")
 		}
+	case *Envelope_EnvOperationReceiptQuery:
+		q := x.EnvOperationReceiptQuery
+		return validateOperationKeys(q.RequestId, q.Operations)
+	case *Envelope_EnvOperationReceiptResult:
+		result := x.EnvOperationReceiptResult
+		keys := make([]*EnvOperationKey, 0, len(result.Receipts))
+		for _, receipt := range result.Receipts {
+			key := receipt.GetOperation()
+			switch outcome := receipt.GetOutcome().(type) {
+			case *EnvOperationReceipt_Exec:
+				if key.GetKind() != EnvOperationKey_EXEC || !ValidExecOutcome(outcome.Exec) {
+					return invalid("invalid exec receipt")
+				}
+			case *EnvOperationReceipt_Copy:
+				if key.GetKind() != EnvOperationKey_COPY || outcome.Copy < EnvOperationReceipt_PENDING || outcome.Copy > EnvOperationReceipt_FAILED {
+					return invalid("invalid copy receipt")
+				}
+			default:
+				return invalid("missing env operation outcome")
+			}
+			keys = append(keys, key)
+		}
+		return validateOperationKeys(result.RequestId, keys)
 	case *Envelope_RelayRtcSignal:
 		v := x.RelayRtcSignal
 		ref, err := base64.RawURLEncoding.Strict().DecodeString(v.TicketRef)

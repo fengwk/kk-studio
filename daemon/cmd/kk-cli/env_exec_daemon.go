@@ -68,7 +68,7 @@ func (d execDaemon) execute(ctx context.Context, identity executionipc.Identity,
 		// Never repeat START. The fresh ticket admits only STATUS for the same ID.
 		result, err = d.reconcile(ctx, identity, id, request.Target)
 	}
-	if result.GetExitConfirmed() {
+	if state := result.GetState(); state == protocol.ExecOutcome_EXITED || state == protocol.ExecOutcome_TERMINATED || state == protocol.ExecOutcome_NOT_STARTED {
 		d.report(ctx, identity, "exit", id)
 	}
 	response := executionipc.ExecResult{OperationID: id}

@@ -108,7 +108,7 @@ func exchangeExec(ctx context.Context, session *mux.Session, open *protocol.Exec
 				return nil, err
 			}
 		case *protocol.ExecPacket_Outcome:
-			if !validExecOutcome(body.Outcome) || (isStart && body.Outcome.State == protocol.ExecOutcome_RUNNING) {
+			if !protocol.ValidExecOutcome(body.Outcome) || (isStart && body.Outcome.State == protocol.ExecOutcome_RUNNING) {
 				return nil, errExecWire
 			}
 			if isStart {

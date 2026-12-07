@@ -46,10 +46,7 @@ class ExecWireGoldenTest {
             ExecPacket.newBuilder().setStderr(ByteString.copyFromUtf8("err")).build(),
             ExecPacket.newBuilder()
                 .setOutcome(
-                    ExecOutcome.newBuilder()
-                        .setState(ExecOutcome.State.EXITED)
-                        .setExitCode(7)
-                        .setExitConfirmed(true))
+                    ExecOutcome.newBuilder().setState(ExecOutcome.State.EXITED).setExitCode(7))
                 .build());
     var lines = Files.readAllLines(Path.of("src/main/protocol/golden/exec/wire.hex"));
     assertEquals(vectors.size(), lines.size());

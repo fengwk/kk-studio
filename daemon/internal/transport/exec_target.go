@@ -165,7 +165,7 @@ func (t *ExecTarget) serveStart(stream *mux.Stream, key execKey, start *protocol
 	ackValid := resetAck() && ack.Err() == nil
 	stopAck()
 	if ackErr != nil || !ackValid {
-		t.record(key, &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN, ExitConfirmed: true})
+		t.record(key, &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED})
 		_ = stream.Reset(mux.Cancel)
 		return
 	}
@@ -227,8 +227,7 @@ func watchExecLease(ctx context.Context, cancel context.CancelFunc, stream *mux.
 func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream *mux.Stream, start *protocol.ExecStart) *protocol.ExecOutcome {
 	unknown := &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	if ctx.Err() != nil {
-		unknown.ExitConfirmed = true
-		return unknown
+		return &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED}
 	}
 	process, err := t.processes.Start(ctx, native.ProcessSpec{
 		Executable: start.Argv[0], Args: start.Argv[1:], Directory: start.Workdir,
@@ -236,8 +235,10 @@ func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream 
 		TrackDetachedDescendants: true,
 	})
 	if err != nil {
-		unknown.ExitConfirmed = !errors.Is(err, native.ErrScopeNotConverged)
-		return unknown
+		if errors.Is(err, native.ErrScopeNotConverged) {
+			return unknown
+		}
+		return &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}
 	}
 
 	var readers sync.WaitGroup
@@ -286,18 +287,19 @@ func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream 
 	select {
 	case <-pipesDone:
 		if exit, err := process.Wait(ctx); err == nil {
-			unknown.ExitConfirmed = true
 			if exit.Code != nil && *exit.Code >= 0 && uint64(*exit.Code) <= uint64(^uint32(0)) {
 				code := uint32(*exit.Code)
-				return &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED, ExitCode: &code, ExitConfirmed: true}
+				return &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED, ExitCode: &code}
 			}
-			return unknown
+			return &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}
 		}
 	case <-ctx.Done():
 	}
 	cleanup, stop := context.WithTimeout(context.Background(), execCleanupLimit)
 	defer stop()
-	unknown.ExitConfirmed = process.Terminate(cleanup, 0) == nil
+	if process.Terminate(cleanup, 0) == nil {
+		unknown = &protocol.ExecOutcome{State: protocol.ExecOutcome_TERMINATED}
+	}
 	// Even if convergence failed, do not leave pipe consumers behind.
 	cancel()
 	_ = process.Stdin().Close()

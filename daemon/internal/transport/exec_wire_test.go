@@ -29,7 +29,7 @@ func TestExecWireGolden(t *testing.T) {
 		&protocol.ExecPacket{Body: &protocol.ExecPacket_Stdout{Stdout: []byte{0, 255}}},
 		&protocol.ExecPacket{Body: &protocol.ExecPacket_Stderr{Stderr: []byte("err")}},
 		&protocol.ExecPacket{Body: &protocol.ExecPacket_Outcome{Outcome: &protocol.ExecOutcome{
-			State: protocol.ExecOutcome_EXITED, ExitCode: proto.Uint32(7), ExitConfirmed: true,
+			State: protocol.ExecOutcome_EXITED, ExitCode: proto.Uint32(7),
 		}}},
 	}
 	if len(lines) != len(vectors) {

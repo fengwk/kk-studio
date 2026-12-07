@@ -50,7 +50,7 @@ func TestExecManagedOutput(t *testing.T) {
 				"fixture", argument, tc.code,
 			}}
 			result, err := StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, &stdout, &stderr)
-			if err != nil || result.GetState() != protocol.ExecOutcome_EXITED || !result.GetExitConfirmed() || result.GetExitCode() != tc.want {
+			if err != nil || result.GetState() != protocol.ExecOutcome_EXITED || result.GetExitCode() != tc.want {
 				t.Fatalf("exec result = %v, %v; want exit %d", result, err, tc.want)
 			}
 			if stdout.String() != argument+"\ndata\n" || stderr.String() != "err" {
@@ -84,8 +84,8 @@ func TestExecLeaseAndHardDeadline(t *testing.T) {
 	})
 }
 
-// Losing the carrier also ends a still-running scope; a fresh authorized
-// status stream cannot renew it and does not invent an exit code.
+// Losing the data carrier ends a still-running scope. Studio's independent
+// control connection can obtain the resulting proof without a relay ticket.
 func TestExecCutEndsRunningScope(t *testing.T) {
 	ctx, target, grant := execFixture(t)
 	src := execTestSession(t, ctx, target, grant)
@@ -98,9 +98,8 @@ func TestExecCutEndsRunningScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitExecReceipt(t, ctx, target, grant)
-	grant.statusOnly, grant.startBefore = true, time.Time{}
-	result, err := QueryExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID)
-	assertTerminated(t, result, err)
+	result := queryExecReceipt(t, ctx, target, grant)
+	assertTerminated(t, result, nil)
 }
 
 // Lose the carrier with the terminal packet unread, then recover only the receipt.
@@ -141,7 +140,7 @@ func TestExecQueryAfterCutDoesNotReplay(t *testing.T) {
 	}
 	queryGrant.executionID = uuid.New()
 	result, err = QueryExec(ctx, execTestSession(t, ctx, target, queryGrant), grant.operationID)
-	if err != nil || result.GetState() != protocol.ExecOutcome_UNKNOWN || result.GetExitConfirmed() {
+	if err != nil || result.GetState() != protocol.ExecOutcome_UNKNOWN {
 		t.Fatalf("other execution read receipt: %v, %v", result, err)
 	}
 }
@@ -175,6 +174,72 @@ func TestExecRejectsOpenSelfReportedScope(t *testing.T) {
 	}
 }
 
+func queryExecReceipt(t *testing.T, ctx context.Context, target *ExecTarget, grant execGrant) *protocol.ExecOutcome {
+	t.Helper()
+	left, right := net.Pipe()
+	daemon, studio := relayTestOuter(t, ctx, left, right)
+	defer daemon.Close()
+	defer studio.Close()
+	control, err := daemon.OpenStream(ctx, "control", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := studio.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.Accept(nil); err != nil {
+		t.Fatal(err)
+	}
+	environment := uuid.New()
+	c := &ControlConnection{control: control, session: daemon, ready: make(chan struct{}), environmentID: environment, exec: target}
+	const version = "1.3.6"
+	if err := c.Send(ctx, &protocol.Envelope{
+		MessageType: protocol.MessageType_READY, EnvironmentId: &environment,
+		Payload: &protocol.Envelope_Ready{Ready: &protocol.Ready{
+			DaemonVersion: proto.String(version), HostInfo: &protocol.HostInfo{
+				OperatingSystem: protocol.OperatingSystem_LINUX, Architecture: protocol.Architecture_AMD64,
+				TimeZone: proto.String("UTC"), UserName: proto.String("fixture"),
+				HomeDirectory: proto.String("/var/empty"), TempDirectory: proto.String("/tmp"),
+			}, RuntimeStatus: &protocol.RuntimeSnapshot{Revision: proto.Int64(1), Status: &protocol.RuntimeBody{
+				DaemonVersion: proto.String(version), Configuration: &protocol.ConfigurationStatus{AppliedVersion: proto.Int64(1)},
+			}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := protocol.ReadFrame(peer); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = c.Receive(ctx) }()
+	key := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, OperationId: grant.operationID,
+		SourceExecutionId: grant.executionID, TurnId: grant.turnID}
+	request := &protocol.EnvOperationReceiptQuery{RequestId: uuid.New(), Operations: []*protocol.EnvOperationKey{key}}
+	encoded, err := protocol.MarshalEnvelope(&protocol.Envelope{MessageType: protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY,
+		EnvironmentId: &environment, Payload: &protocol.Envelope_EnvOperationReceiptQuery{EnvOperationReceiptQuery: request}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := protocol.WriteFrame(peer, encoded); err != nil {
+		t.Fatal(err)
+	}
+	stop := context.AfterFunc(ctx, func() { _ = studio.Close() })
+	defer stop()
+	encoded, err = protocol.ReadFrame(peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := protocol.UnmarshalEnvelope(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := envelope.GetEnvOperationReceiptResult()
+	if result.GetRequestId() != request.RequestId || len(result.GetReceipts()) != 1 || !proto.Equal(result.Receipts[0].GetOperation(), key) {
+		t.Fatalf("unexpected control receipt: %v", result)
+	}
+	return result.Receipts[0].GetExec()
+}
+
 func waitExecReceipt(t *testing.T, ctx context.Context, target *ExecTarget, grant execGrant) {
 	t.Helper()
 	ticker := time.NewTicker(20 * time.Millisecond)
@@ -190,7 +255,7 @@ func waitExecReceipt(t *testing.T, ctx context.Context, target *ExecTarget, gran
 
 func assertTerminated(t *testing.T, result *protocol.ExecOutcome, err error) {
 	t.Helper()
-	if err != nil || result.GetState() != protocol.ExecOutcome_UNKNOWN || !result.GetExitConfirmed() {
+	if err != nil || result.GetState() != protocol.ExecOutcome_TERMINATED || result.ExitCode != nil {
 		t.Fatalf("termination = %v, %v; want proven scope exit with unknown code", result, err)
 	}
 }
