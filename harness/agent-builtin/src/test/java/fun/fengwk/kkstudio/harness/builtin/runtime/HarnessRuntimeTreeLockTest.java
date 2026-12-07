@@ -21,16 +21,13 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -318,6 +315,35 @@ class HarnessRuntimeTreeLockTest {
             baseline.sessionId(),
             baseline.rootEntryId(),
             baseline.threadId());
+    // Reach the read-only cut check with a completed, child-owned input and too little history.
+    store.transaction(
+        tx -> {
+          ThreadState child = tx.threads().lock(childId).orElseThrow();
+          UUID sessionId = child.sessionId();
+          UUID start = tx.nextId();
+          UUID user = tx.nextId();
+          UUID assistant = tx.nextId();
+          UUID end = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      start,
+                      sessionId,
+                      child.headEntryId(),
+                      HarnessRuntimeTestSupport.resolvedCompactionFixtureInput(
+                          childId, child.headEntryId(), tx.nextId(), 100_000, 16_384),
+                      T0));
+          tx.entries()
+              .insert(HarnessRuntimeTestSupport.userMessageEntry(user, sessionId, start, T0));
+          tx.entries()
+              .insert(HarnessRuntimeTestSupport.assistantEntry(assistant, sessionId, user, T0));
+          tx.entries()
+              .insert(
+                  HarnessRuntimeTestSupport.turnEndEntry(
+                      end, sessionId, assistant, T0, start, false));
+          tx.threads().update(child.advanceHead(end, T0));
+          return null;
+        });
 
     List<String> locks = new ArrayList<>();
     HarnessRuntime recordingRuntime =
@@ -326,6 +352,9 @@ class HarnessRuntimeTreeLockTest {
     ManualCompactionAvailability availability =
         recordingRuntime.manualCompactionAvailability(manualCommand(store, childId));
     assertFalse(availability.available());
+    assertEquals(
+        ManualCompactionAvailability.DisabledReason.NOTHING_TO_COMPACT,
+        availability.disabledReason());
     assertTrue(locks.isEmpty());
   }
 
@@ -477,17 +506,7 @@ class HarnessRuntimeTreeLockTest {
   private static CompactThreadCommand.Idle manualCommand(
       InMemoryBuiltinHarnessStore store, UUID threadId) {
     ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
-    var settings =
-        store.transaction(tx -> tx.entries().loadPath(thread.headEntryId()).baseSettings());
-    UUID actorId = UUID.randomUUID();
-    return new CompactThreadCommand.Idle(
-        threadId,
-        actorId,
-        thread.headEntryId(),
-        new TurnIdentity.AgentSnapshot(
-            UUID.randomUUID(), actorId, "test", "builtin", settings, "{}"),
-        new TurnIdentity.Placement(UUID.randomUUID(), "/"),
-        "test-trusted-runtime-command");
+    return HarnessRuntimeTestSupport.manualCompactionCommand(threadId, thread.headEntryId());
   }
 
   private static HarnessStore recordingStore(
@@ -654,14 +673,8 @@ class HarnessRuntimeTreeLockTest {
                       firstStartId,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          HarnessRuntimeTestSupport.settings(),
-                          threadId,
-                          100_000,
-                          16_384,
-                          null,
-                          null),
+                      HarnessRuntimeTestSupport.resolvedCompactionFixtureInput(
+                          threadId, rootEntryId, tx.nextId(), 100_000, 16_384),
                       now));
           tx.entries()
               .insert(
@@ -710,14 +723,8 @@ class HarnessRuntimeTreeLockTest {
                       secondStartId,
                       sessionId,
                       firstEndId,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          HarnessRuntimeTestSupport.settings(),
-                          threadId,
-                          100_000,
-                          16_384,
-                          null,
-                          null),
+                      HarnessRuntimeTestSupport.resolvedCompactionFixtureInput(
+                          threadId, firstEndId, tx.nextId(), 100_000, 16_384),
                       now));
           tx.entries()
               .insert(

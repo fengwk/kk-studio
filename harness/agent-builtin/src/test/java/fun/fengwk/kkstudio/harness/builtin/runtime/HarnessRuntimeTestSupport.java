@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.common.schema.ObjectSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -39,6 +40,7 @@ import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -1127,6 +1129,40 @@ public final class HarnessRuntimeTestSupport {
             null,
             capabilities),
         createdAt);
+  }
+
+  // The same trusted inputs are frozen on seeded turns and submitted by manual compaction.
+  static CompactThreadCommand.Idle manualCompactionCommand(UUID threadId, UUID headEntryId) {
+    UUID actorId = new UUID(1, 1);
+    return new CompactThreadCommand.Idle(
+        threadId,
+        actorId,
+        headEntryId,
+        new TurnIdentity.AgentSnapshot(
+            new UUID(1, 2), actorId, "test", "builtin", settings(), "{}"),
+        new TurnIdentity.Placement(new UUID(1, 3), "/"),
+        "test-trusted-runtime-command");
+  }
+
+  static TurnStartPayload resolvedCompactionFixtureInput(
+      UUID threadId, UUID parentEntryId, UUID turnId, int contextWindow, int maxOutputTokens) {
+    var input = manualCompactionCommand(threadId, parentEntryId);
+    return new TurnStartPayload(
+        TurnStartReason.INPUT,
+        input.agent().settings(),
+        threadId,
+        contextWindow,
+        maxOutputTokens,
+        null,
+        null,
+        capabilities(),
+        new TurnIdentity(
+            turnId,
+            input.actorId(),
+            input.agent(),
+            input.placement(),
+            input.authorizationSource(),
+            parentEntryId));
   }
 
   static TurnCapabilities capabilities(ToolBinding... bindings) {

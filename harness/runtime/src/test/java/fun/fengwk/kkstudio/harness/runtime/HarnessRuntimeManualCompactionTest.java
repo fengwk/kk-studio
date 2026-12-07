@@ -7,6 +7,16 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +25,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
+import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
@@ -25,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -73,6 +85,8 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -416,6 +430,184 @@ class HarnessRuntimeManualCompactionTest {
     assertFalse(busyAvailability.available());
     assertEquals(
         ManualCompactionAvailability.DisabledReason.THREAD_BUSY, busyAvailability.disabledReason());
+  }
+
+  @Test
+  void settledNativeCompactionUsesDriverAvailabilityAndCommitsOnTheSameThread() {
+    // Exercise the native driver SPI at a settled head, without requiring a native host process.
+    Fixture fixture = nativeFixture();
+    CompactThreadCommand.Idle command = settledNativeCommand(fixture);
+    UUID threadId = command.threadId();
+    ThreadState before = thread(fixture.store, threadId);
+    var notResumable = ManualCompactionAvailability.disabled(DisabledReason.NO_RESOLVED_CONTEXT);
+    doReturn(notResumable, ManualCompactionAvailability.enabled())
+        .when(fixture.driver)
+        .nativeCompactionAvailability(
+            eq(command),
+            eq(before),
+            argThat(history -> history.head().id().equals(before.headEntryId())),
+            any());
+
+    assertEquals(notResumable, fixture.runtime.manualCompactionAvailability(command));
+    assertEquals(
+        ManualCompactionAvailability.enabled(),
+        fixture.runtime.manualCompactionAvailability(command));
+    assertEquals(before, thread(fixture.store, threadId));
+    assertEquals(0, fixture.resolver.calls, "availability must not resolve a turn");
+
+    var accepted = mock(TurnResolution.Accepted.class);
+    when(accepted.contextWindow()).thenReturn(CONTEXT_WINDOW);
+    when(accepted.maxOutputTokens()).thenReturn(MAX_OUTPUT_TOKENS);
+    var capabilities = HarnessRuntimeTestSupport.capabilities();
+    when(accepted.capabilities()).thenReturn(capabilities);
+    when(accepted.install(any(), eq(threadId), any(), any())).thenReturn(List.of());
+    doAnswer(
+            call -> {
+              EntryPath candidate = call.getArgument(2);
+              assertEquals(before.headEntryId(), candidate.head().parentEntryId());
+              var start = (TurnStartPayload) candidate.head().payload();
+              assertEquals(CompactionStart.nativeRequest(), start.compaction());
+              assertEquals(command.agent(), start.identity().agent());
+              return accepted;
+            })
+        .when(fixture.driver)
+        .resolveTurn(eq(before.sessionId()), eq(before), any(), isNull(), any());
+
+    CompactThreadResult result = fixture.runtime.compactThread(command);
+
+    Entry head = path(fixture.store, threadId).head();
+    var start = (TurnStartPayload) head.payload();
+    assertEquals(result.turnStartEntryId(), head.id());
+    assertEquals(before.version() + 1, thread(fixture.store, threadId).version());
+    assertEquals(TurnStartReason.COMPACTION, start.reason());
+    assertEquals(threadId, start.ownerThreadId());
+    assertEquals(CompactionStart.nativeRequest(), start.compaction());
+    assertEquals(Integer.valueOf(CONTEXT_WINDOW), start.contextWindow());
+    assertEquals(Integer.valueOf(MAX_OUTPUT_TOKENS), start.maxOutputTokens());
+    assertEquals(capabilities, start.capabilities());
+    assertEquals(
+        new TurnIdentity(
+            result.turnId(),
+            command.actorId(),
+            command.agent(),
+            command.placement(),
+            command.authorizationSource(),
+            before.headEntryId()),
+        start.identity());
+    assertNull(result.childThreadId());
+    verify(accepted).install(any(), eq(threadId), eq(head.id()), eq(head.id()));
+    assertEquals(
+        List.of(result.thread()), fixture.runtime.listThreadsBySession(before.sessionId()));
+  }
+
+  @Test
+  void nativeCompactionRejectsSummaryResolutionWithoutChangingTheThread() {
+    // A summary resolution cannot be installed for a native request, even though it is otherwise
+    // valid.
+    Fixture fixture = nativeFixture();
+    CompactThreadCommand.Idle command = settledNativeCommand(fixture);
+    ThreadState before = thread(fixture.store, command.threadId());
+    fixture.resolver.results.add(FakeTurnResolver.compaction());
+
+    var failure =
+        assertThrows(IllegalStateException.class, () -> fixture.runtime.compactThread(command));
+
+    assertEquals("Driver returned an invalid resolution for IDLE_NATIVE", failure.getMessage());
+    assertEquals(1, fixture.resolver.calls);
+    assertEquals(before, thread(fixture.store, command.threadId()));
+    assertEquals(List.of(before), fixture.runtime.listThreadsBySession(before.sessionId()));
+  }
+
+  @Test
+  void activeCompactionIsUnsupportedEvenForTheAuthorizedActor() {
+    // Admit a real active target; idle admission of the same thread must still report busy.
+    Fixture fixture = fixture();
+    UUID threadId = HarnessRuntimeTestSupport.seedBaseline(fixture.store).threadId();
+    submitInput(fixture, threadId, "active input");
+    ThreadState before = thread(fixture.store, threadId);
+    TurnIdentity active = fixture.runtime.findActiveThreadTurn(threadId).orElseThrow();
+    var command =
+        new CompactThreadCommand.Active(threadId, active.actorId(), active.turnId(), active);
+
+    assertEquals(
+        ManualCompactionAvailability.disabled(DisabledReason.THREAD_BUSY),
+        fixture.runtime.manualCompactionAvailability(manualCommand(fixture, threadId)));
+    assertEquals(
+        ManualCompactionAvailability.disabled(DisabledReason.EXECUTION_UNSUPPORTED),
+        fixture.runtime.manualCompactionAvailability(command));
+    var failure = assertThrows(DomainException.class, () -> fixture.runtime.compactThread(command));
+    assertEquals(DomainErrorCode.CONFLICT, failure.code());
+    assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), failure.reason());
+    assertEquals(DisabledReason.EXECUTION_UNSUPPORTED.name(), failure.getMessage());
+    assertEquals(before, thread(fixture.store, threadId));
+    assertEquals(active, fixture.runtime.findActiveThreadTurn(threadId).orElseThrow());
+    assertEquals(0, fixture.resolver.calls);
+  }
+
+  @Test
+  void rejectedInputLeavesNoResolvedContextForSummaryCompaction() {
+    // A rejected admission still freezes its agent, but it cannot supply a context window.
+    Fixture fixture = fixture();
+    UUID threadId = HarnessRuntimeTestSupport.seedBaseline(fixture.store).threadId();
+    fixture.resolver.results.add(rejection());
+    submitInput(fixture, threadId, "rejected input");
+    processThread(fixture, threadId);
+
+    assertEquals(
+        ManualCompactionAvailability.disabled(DisabledReason.NO_RESOLVED_CONTEXT),
+        fixture.runtime.manualCompactionAvailability(manualCommand(fixture, threadId)));
+    assertEquals(1, fixture.resolver.calls);
+  }
+
+  @Test
+  void summaryCompactionCannotUseResolvedContextOwnedByTheBranchSource() {
+    // After an owned rejected turn, the closest resolved turn belongs to the branch source.
+    Fixture fixture = fixture();
+    ClosedTurnBaseline source = seedSmallClosedTurn(fixture);
+    UUID branchId = UUID.randomUUID();
+    fixture.runtime.createIdleBranch(
+        source.threadId(), source.turnEndEntryId(), branchId, "branch");
+    fixture.resolver.results.add(rejection());
+    submitInput(fixture, branchId, "rejected branch input");
+    processThread(fixture, branchId);
+
+    assertEquals(
+        ManualCompactionAvailability.disabled(DisabledReason.OWNERSHIP_BARRIER),
+        fixture.runtime.manualCompactionAvailability(manualCommand(fixture, branchId)));
+    assertEquals(1, fixture.resolver.calls);
+  }
+
+  @Test
+  void manualCompactionRejectsAnAgentThatDoesNotMatchTheLatestOwnedTurn() {
+    // Keep the head and driver valid so that only the frozen agent can cause the conflict.
+    Fixture fixture = fixture();
+    UUID threadId = seedCompactionReadyClosedTurn(fixture).threadId();
+    var valid = manualCommand(fixture, threadId);
+    var wrongAgent =
+        new TurnIdentity.AgentSnapshot(
+            UUID.randomUUID(),
+            valid.agent().ownerId(),
+            valid.agent().version(),
+            valid.agent().driverId(),
+            valid.agent().settings(),
+            valid.agent().effectiveParameters());
+    var command =
+        new CompactThreadCommand.Idle(
+            threadId,
+            valid.actorId(),
+            valid.expectedHeadEntryId(),
+            wrongAgent,
+            valid.placement(),
+            valid.authorizationSource());
+    ThreadState before = thread(fixture.store, threadId);
+
+    var failure = assertThrows(DomainException.class, () -> fixture.runtime.compactThread(command));
+
+    assertEquals(DomainErrorCode.CONFLICT, failure.code());
+    assertEquals(HarnessConflictReason.TURN_HEAD_CHANGED.name(), failure.reason());
+    assertEquals("thread Agent changed", failure.getMessage());
+    assertEquals(before, thread(fixture.store, threadId));
+    assertEquals(0, fixture.resolver.calls);
   }
 
   @Test
@@ -1002,7 +1194,41 @@ class HarnessRuntimeManualCompactionTest {
 
   private static Fixture fixture(InMemoryHarnessStore store, HarnessStore runtimeStore) {
     FakeTurnResolver resolver = new FakeTurnResolver();
-    DriverRegistry registry = new DriverRegistry(List.of(new FakeAgentDriver(resolver::resolve)));
+    return fixture(store, runtimeStore, resolver, new FakeAgentDriver(resolver::resolve));
+  }
+
+  private static Fixture nativeFixture() {
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    FakeTurnResolver resolver = new FakeTurnResolver();
+    var driver =
+        spy(
+            new FakeAgentDriver(resolver::resolve)
+                .withCapabilities(new DriverCapabilities(true, ManualCompaction.IDLE_NATIVE)));
+    return fixture(store, store, resolver, driver);
+  }
+
+  private static CompactThreadCommand.Idle settledNativeCommand(Fixture fixture) {
+    UUID threadId = HarnessRuntimeTestSupport.seedBaseline(fixture.store).threadId();
+    appendAdmittedCompletedInput(fixture, threadId, "native session input");
+    EntryPath settled = path(fixture.store, threadId);
+    TurnEndPayload end = (TurnEndPayload) settled.head().payload();
+    TurnIdentity identity =
+        ((TurnStartPayload) entry(settled, end.turnStartEntryId()).payload()).identity();
+    return new CompactThreadCommand.Idle(
+        threadId,
+        identity.actorId(),
+        settled.head().id(),
+        identity.agent(),
+        identity.placement(),
+        identity.authorizationSource());
+  }
+
+  private static Fixture fixture(
+      InMemoryHarnessStore store,
+      HarnessStore runtimeStore,
+      FakeTurnResolver resolver,
+      FakeAgentDriver driver) {
+    DriverRegistry registry = new DriverRegistry(List.of(driver));
     HarnessRuntime runtime =
         new HarnessRuntime(runtimeStore, registry, () -> new CompactionConfig(20_000));
     ThreadProcessor processor =
@@ -1011,7 +1237,7 @@ class HarnessRuntimeManualCompactionTest {
             registry,
             new ThreadProcessorConfig(
                 () -> Duration.ofSeconds(1), () -> new CompactionConfig(20_000)));
-    return new Fixture(store, resolver, runtime, processor);
+    return new Fixture(store, resolver, runtime, processor, driver);
   }
 
   private static TurnResolution.Rejected rejection() {
@@ -1372,7 +1598,8 @@ class HarnessRuntimeManualCompactionTest {
       InMemoryHarnessStore store,
       FakeTurnResolver resolver,
       HarnessRuntime runtime,
-      ThreadProcessor processor) {}
+      ThreadProcessor processor,
+      FakeAgentDriver driver) {}
 
   /** Synthetic platform facts for explicit turn admission in these kernel tests. */
   private record TestTurnInputs(UUID actorId) {
