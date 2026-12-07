@@ -65,12 +65,16 @@ import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 
@@ -91,6 +95,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -104,6 +109,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @LocalServerPort private int port;
   @MockitoSpyBean private EnvironmentDaemonServer daemonServer;
   @MockitoSpyBean private RelayConnections relayConnections;
+  @MockitoSpyBean private RelayGrants relayGrants;
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
   @Autowired private JdbcTemplate jdbc;
@@ -138,6 +144,18 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     DaemonBinary.provisionCard(
         cardRoot, bind(http, studio, outsiderLogin.token(), crossSpaceTarget));
 
+    var targetDisconnect = new AtomicReference<Runnable>();
+    doAnswer(
+            call -> {
+              DaemonRegistration registration = call.getArgument(0);
+              if (fixtureTarget.id().equals(registration.environmentId())) {
+                targetDisconnect.set(call.getArgument(1));
+              }
+              return call.callRealMethod();
+            })
+        .when(daemonServer)
+        .admit(any(DaemonRegistration.class), any(Runnable.class));
+
     try (DaemonProcess source = startDaemon(binary, fixtureSource, cardRoot, sourceWorkdir);
         DaemonProcess target = startDaemon(binary, fixtureTarget, cardRoot, targetWorkdir);
         DaemonProcess privateTarget =
@@ -151,6 +169,29 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       claimToolWork(seed, fixtureSource.id().value());
       registerExecution(seed, fixtureSource.id().value());
 
+      // Shift the route after the original grant is frozen but before the source receives it.
+      // The real router must reject the stale outer OPEN and the source must re-sign once.
+      var initialGrant = new AtomicReference<Issued>();
+      doAnswer(
+              call -> {
+                Issued grant = (Issued) call.callRealMethod();
+                if (grant != null && initialGrant.compareAndSet(null, grant)) {
+                  targetDisconnect.get().run();
+                  assertEventually(
+                      () ->
+                          daemonServer.isReady(fixtureTarget.id())
+                              && daemonServer
+                                  .routeGeneration(fixtureTarget.id())
+                                  .filter(
+                                      generation -> !grant.target().generation().equals(generation))
+                                  .isPresent(),
+                      "target did not move before the original relay OPEN");
+                }
+                return grant;
+              })
+          .when(relayGrants)
+          .issueDaemon(any(UUID.class), any(UUID.class), any(ExecScope.class));
+      Path relocationMarker = targetWorkdir.resolve("exec-relocated.marker");
       CapabilityOutcome execution =
           invokeProcessExec(
               fixtureSource.id(),
@@ -159,14 +200,24 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               fixtureTarget.id(),
               targetWorkdir,
               seed,
-              "printf 'target-stdout\\n'; printf 'target-stderr\\n' >&2; exit 7");
+              "printf 'ran\\n' >> "
+                  + shellQuote(relocationMarker.toString())
+                  + "; printf 'target-stdout\\n'; printf 'target-stderr\\n' >&2; exit 7");
       assertTrue(execution.error(), "the remote exit status must make process.exec fail");
       execution.assertCapabilityFailure();
       String output = execution.text();
       assertTrue(output.contains("target-stdout"), output);
       assertTrue(output.contains("target-stderr"), output);
       assertTrue(output.contains("7"), output);
+      assertNotNull(initialGrant.get());
+      assertEquals(List.of("ran"), Files.readAllLines(relocationMarker));
       assertRemoteExit(seed, fixtureTarget.id(), ExecutionExitState.REMOTE_ACKNOWLEDGED);
+      assertEquals(
+          7L,
+          jdbc.queryForObject(
+              "select exit_code from harness_env_operation_exit where source_execution_id = ? and kind = 'EXEC'",
+              Long.class,
+              seed.remoteId()));
 
       CapabilityOutcome success =
           invokeProcessExec(
@@ -223,6 +274,14 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       awaitMarker(marker);
       RelayOpen start = awaitRelayOpen(relayOpens);
       assertFalse(start.operationId().isBlank(), "EXEC start must carry an operationId");
+      awaitReceiptReply(
+          receiptReplies,
+          start.operationId(),
+          receipt -> receipt.hasExec() && receipt.getExec().getState().name().equals("RUNNING"));
+      assertEquals(
+          ExecutionExitState.UNCONFIRMED,
+          store.readSnapshot(
+              tx -> tx.exits().find(UUID.fromString(start.operationId())).orElseThrow().state()));
       long threadVersion =
           store.readSnapshot(tx -> tx.threads().find(stopSeed.threadId()).orElseThrow().version());
       runtime.stop(new StopCommand(stopSeed.threadId(), UUID.randomUUID(), threadVersion));
@@ -326,6 +385,30 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           () -> acknowledgedRemoteCount(seed, fixtureTarget.id()) == acknowledgedBeforeCopy + 1,
           "a completed copy must acknowledge one target-side remote operation");
 
+      // Reverse the copy so the REMOTE dependency is the reader, but only the local
+      // publishing Daemon can confirm the result.
+      Path localDestination = sourceWorkdir.resolve("copied-back.txt");
+      var localPublish =
+          invokeEnvironmentCopy(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureTarget.id(),
+              fixtureSource.id(),
+              targetFile,
+              localDestination,
+              seed);
+      assertFalse(localPublish.error(), localPublish.text());
+      String localOperationId = mapper.readTree(localPublish.text()).path("operationId").asText();
+      assertCopyAcknowledged(seed, fixtureTarget.id(), localOperationId);
+      assertEquals(
+          fixtureSource.id().value(),
+          jdbc.queryForObject(
+              "select receipt_environment_id from harness_env_operation_exit where operation_id = ?",
+              UUID.class,
+              UUID.fromString(localOperationId)));
+      assertEquals("copied through kk-cli\n", Files.readString(localDestination));
+
       Files.writeString(sourceFile, "replacement must not be copied\n");
       CapabilityOutcome noOverwrite =
           invokeEnvironmentCopy(
@@ -386,7 +469,21 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       // can supply the exit proof; the source must not settle its own operation.
       relayOpens.clear();
       receiptReplies.clear();
-      captureReceiptReplies(fixtureTarget.id(), receiptReplies, () -> !source.process().isAlive());
+      UUID targetGeneration = daemonServer.routeGeneration(fixtureTarget.id()).orElseThrow();
+      UUID targetInstance =
+          jdbc.queryForObject(
+              "select daemon_instance_id from environment_connection where environment_id = ?",
+              UUID.class,
+              fixtureTarget.id().value());
+      captureReceiptReplies(
+          fixtureTarget.id(),
+          receiptReplies,
+          () ->
+              !source.process().isAlive()
+                  && daemonServer
+                      .routeGeneration(fixtureTarget.id())
+                      .filter(generation -> !targetGeneration.equals(generation))
+                      .isPresent());
       UUID revokedSpace = chatSpaces.create(ADMIN_ID, "env-exec-revoked-" + UUID.randomUUID()).id();
       Seed revokedSeed = seedRunningShell(fixtureSource.id().value(), revokedSpace);
       claimToolWork(revokedSeed, fixtureSource.id().value());
@@ -412,7 +509,21 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(ExecutionExitState.UNCONFIRMED, waiting.state());
       source.close();
       assertFalse(source.process().isAlive());
-      assertTrue(daemonServer.isReady(fixtureTarget.id()));
+      targetDisconnect.get().run();
+      assertEventually(
+          () ->
+              daemonServer.isReady(fixtureTarget.id())
+                  && daemonServer
+                      .routeGeneration(fixtureTarget.id())
+                      .filter(generation -> !targetGeneration.equals(generation))
+                      .isPresent(),
+          "target did not reconnect on a new READY route");
+      assertEquals(
+          targetInstance,
+          jdbc.queryForObject(
+              "select daemon_instance_id from environment_connection where environment_id = ?",
+              UUID.class,
+              fixtureTarget.id().value()));
       awaitReceiptReply(
           receiptReplies,
           revokedId,
@@ -581,6 +692,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(operationId, UUID.fromString(operationId).toString());
       assertEquals("COMPLETE", receipt.path("status").asText());
       assertEquals(List.of(new CopyOpen(operationId, "upload")), List.copyOf(opens));
+      awaitReceiptReply(
+          receiptReplies,
+          operationId,
+          outcome -> outcome.hasCopy() && outcome.getCopy().name().equals("PENDING"));
       ReceiptReply copyReceipt =
           awaitReceiptReply(
               receiptReplies,
@@ -651,6 +766,19 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                 .replace(
                     finished,
                     finished + "\n\t\tif copyFaultBeforeResult(grant, stream, status) { return }"));
+    Path controlFile = transport.resolve("env_operation_receipt.go");
+    String controlSource = Files.readString(controlFile);
+    String controlOutcome = "EnvOperationReceipt_Copy{Copy: outcome}";
+    assertEquals(
+        1,
+        controlSource.split(Pattern.quote(controlOutcome), -1).length - 1,
+        "control receipt hook anchor changed");
+    Path controlReplacement =
+        Files.writeString(
+            temp.resolve("env_operation_receipt.go"),
+            controlSource.replace(
+                controlOutcome,
+                "EnvOperationReceipt_Copy{Copy: copyFaultControlOutcome(operation.OperationId, outcome)}"));
     Path injector = temp.resolve("copy_fault.go");
     try (var resource = getClass().getResourceAsStream("environment/copy_fault.go.txt")) {
       assertNotNull(resource);
@@ -664,6 +792,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                 "Replace",
                 Map.of(
                     sourceFile.toString(), replacement.toString(),
+                    controlFile.toString(), controlReplacement.toString(),
                     transport.resolve("copy_fault.go").toString(), injector.toString()))));
     return DaemonBinary.build(repo, temp.resolve("fault-target").resolve(executable), overlay);
   }

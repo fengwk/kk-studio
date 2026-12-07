@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 	"github.com/flynn/noise"
 )
@@ -83,6 +84,9 @@ func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, o
 	}
 	fresh, err := relocate(ctx, ticket.TicketRef)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if fresh.TargetEnvironmentID != ticket.TargetEnvironmentID || fresh.TicketRef == ticket.TicketRef {
@@ -217,7 +221,15 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 		return
 	}
 	defer inner.Close()
-	innerCtx, cancel := context.WithCancel(ctx)
+	var innerCtx context.Context
+	var cancel context.CancelFunc
+	if request.CopyGrant != nil {
+		// Keep the original admission deadline across replacement tickets. The
+		// carrier cannot admit or finish a copy after its fixed execution window.
+		innerCtx, cancel = context.WithDeadline(ctx, time.UnixMilli(request.ExpiresAt).Add(temp.CopyOperationTimeout))
+	} else {
+		innerCtx, cancel = context.WithCancel(ctx)
+	}
 	defer cancel()
 	for {
 		innerStream, err := inner.AcceptStream(innerCtx)

@@ -117,6 +117,9 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 	if tickets.ReadTicket != nil {
 		read, openErr := open(admission, tickets.ReadTicket, copy.from)
 		if openErr != nil {
+			if upload != nil {
+				_ = upload.Close()
+			}
 			noteEnvNotStarted(ctx, id, call)
 			return result(temp.CopyFailed)
 		}
@@ -128,6 +131,9 @@ func runDaemonCopy(ctx context.Context, core *daemonruntime.Runtime, identity ex
 		source, size, digest, err = transport.OpenLocalCopyRead(ctx, copy.src)
 	}
 	if err != nil {
+		if upload != nil {
+			_ = upload.Close()
+		}
 		noteEnvNotStarted(ctx, id, call)
 		return result(temp.CopyFailed)
 	}

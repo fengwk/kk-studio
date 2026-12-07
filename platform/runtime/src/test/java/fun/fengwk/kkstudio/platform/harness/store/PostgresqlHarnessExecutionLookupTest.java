@@ -310,9 +310,21 @@ class PostgresqlHarnessExecutionLookupTest {
         store.readSnapshot(tx -> tx.exits().find(started).orElseThrow().state()));
     assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
 
+    var exit = execReceipt(ledger.find(started).orElseThrow().key(), ExecOutcome.State.EXITED);
+    var route = target.route();
+    // Even an exact operation key is unusable outside the current route of its original instance.
     ledger.accept(
-        target.route(),
-        execReceipt(ledger.find(started).orElseThrow().key(), ExecOutcome.State.EXITED));
+        new PostgresqlEnvOperationLedger.Route(
+            route.environment(), route.instance(), UUID.randomUUID()),
+        exit);
+    ledger.accept(
+        new PostgresqlEnvOperationLedger.Route(
+            route.environment(), UUID.randomUUID(), route.generation()),
+        exit);
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.readSnapshot(tx -> tx.exits().find(started).orElseThrow().state()));
+    ledger.accept(route, exit);
     assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
     ledger.accept(
         target.route(),

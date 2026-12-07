@@ -190,11 +190,13 @@ func TestOpenRelayRelocation(t *testing.T) {
 		reason    string
 		opens     int
 		success   bool
+		ackFirst  bool
 	}{
-		{"exec relocates", "EXEC", mux.RefusedStream, "TARGET_RELOCATED", 2, true},
-		{"copy refuses twice", "FILE", mux.RefusedStream, "TARGET_RELOCATED", 2, false},
-		{"different refusal", "EXEC", mux.RefusedStream, "relay target unavailable", 1, false},
-		{"different code", "FILE", mux.Unauthorized, "TARGET_RELOCATED", 1, false},
+		{"exec relocates", "EXEC", mux.RefusedStream, "TARGET_RELOCATED", 2, true, false},
+		{"copy refuses twice", "FILE", mux.RefusedStream, "TARGET_RELOCATED", 2, false, false},
+		{"different refusal", "EXEC", mux.RefusedStream, "relay target unavailable", 1, false, false},
+		{"different code", "FILE", mux.Unauthorized, "TARGET_RELOCATED", 1, false, false},
+		{"same refusal after ACK", "EXEC", mux.RefusedStream, "TARGET_RELOCATED", 1, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -252,6 +254,15 @@ func TestOpenRelayRelocation(t *testing.T) {
 							<-inner.Done()
 						}
 						return
+					}
+					if tc.ackFirst {
+						if err := stream.Accept(nil); err != nil {
+							return
+						}
+						// Wait for the inner Noise handshake, proving the source observed ACK.
+						if _, err := io.ReadFull(stream, make([]byte, 1)); err != nil {
+							return
+						}
 					}
 					_ = stream.Reset(tc.code)
 				}

@@ -5,8 +5,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
 
@@ -54,4 +56,17 @@ func copyFaultBeforeResult(grant *copyGrant, stream *mux.Stream, status string) 
 	}
 	_ = stream.Reset(mux.Cancel)
 	return true
+}
+
+var copyFaultProbed sync.Map
+
+// Script one nonterminal answer on the actual authenticated control connection
+// before exposing the completed receipt. The query must not re-enter upload.
+func copyFaultControlOutcome(operation string, outcome protocol.EnvOperationReceipt_CopyOutcome) protocol.EnvOperationReceipt_CopyOutcome {
+	if outcome == protocol.EnvOperationReceipt_COMPLETE {
+		if _, seen := copyFaultProbed.LoadOrStore(operation, true); !seen {
+			return protocol.EnvOperationReceipt_PENDING
+		}
+	}
+	return outcome
 }
