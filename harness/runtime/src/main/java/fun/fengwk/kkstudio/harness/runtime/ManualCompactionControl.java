@@ -65,10 +65,7 @@ final class ManualCompactionControl {
         tx -> {
           ThreadState thread = findThread(tx, threadId);
           requireHead(thread, expectedHead);
-          var prior = priorAgent(tx.entries().loadPath(thread.headEntryId()), threadId);
-          if (prior.isEmpty() || !prior.get().equals(agent.agentId())) {
-            throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread Agent changed");
-          }
+          requireAgent(thread, tx.entries().loadPath(thread.headEntryId()), agent.agentId());
           return null;
         });
   }
@@ -78,7 +75,7 @@ final class ManualCompactionControl {
         tx ->
             switch (plan(tx, command, findThread(tx, command.threadId()))) {
               case Disabled rejected -> ManualCompactionAvailability.disabled(rejected.reason());
-              case Planned ignored -> ManualCompactionAvailability.enabled();
+              case Candidate ignored -> ManualCompactionAvailability.enabled();
             });
   }
 
@@ -88,7 +85,7 @@ final class ManualCompactionControl {
             switch (plan(tx, command, lockThread(tx, command.threadId()))) {
               case Disabled rejected -> throw conflict(
                   HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE, rejected.reason().name());
-              case Planned accepted -> commit(tx, accepted);
+              case Candidate candidate -> resolveAndCommit(tx, candidate);
             });
   }
 
@@ -105,11 +102,7 @@ final class ManualCompactionControl {
     }
     var idle = (CompactThreadCommand.Idle) command;
     requireHead(thread, idle.expectedHeadEntryId());
-    if (priorAgent(path, thread.id())
-        .filter(id -> !id.equals(idle.agent().agentId()))
-        .isPresent()) {
-      throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread Agent changed");
-    }
+    requireAgent(thread, path, idle.agent().agentId());
     boolean stopped = thread.executionControl().isStopped();
     if (tx.threads().listByRoot(thread.rootThreadId()).stream()
             .anyMatch(node -> ExecutionExitLedger.hasUnconfirmed(tx, node.id()))
@@ -122,15 +115,7 @@ final class ManualCompactionControl {
         || !thread.constraints().allowAutoCompaction()) {
       return new Disabled(DisabledReason.THREAD_BUSY);
     }
-    var identity =
-        new TurnIdentity(
-            tx.nextId(),
-            idle.actorId(),
-            idle.agent(),
-            idle.placement(),
-            idle.authorizationSource(),
-            thread.headEntryId());
-    AgentDriver driver = driverRegistry.of(identity);
+    AgentDriver driver = driverRegistry.of(idle.agent().driverId());
     ManualCompaction mode = driver.capabilities().manualCompaction();
     if (unavailableMode(thread, mode)) {
       return new Disabled(DisabledReason.EXECUTION_UNSUPPORTED);
@@ -163,6 +148,20 @@ final class ManualCompactionControl {
     } else {
       compaction = CompactionStart.nativeRequest();
     }
+    return new Candidate(thread, path, idle, driver, mode, preparation, compaction);
+  }
+
+  private CompactThreadResult resolveAndCommit(HarnessStore.Transaction tx, Candidate plan) {
+    ThreadState thread = plan.thread();
+    var idle = plan.intent();
+    var identity =
+        new TurnIdentity(
+            tx.nextId(),
+            idle.actorId(),
+            idle.agent(),
+            idle.placement(),
+            idle.authorizationSource(),
+            thread.headEntryId());
     Entry candidate =
         new Entry(
             tx.nextId(),
@@ -172,39 +171,42 @@ final class ManualCompactionControl {
                 TurnStartReason.COMPACTION,
                 identity.agent().settings(),
                 thread.id(),
-                compaction,
+                plan.compaction(),
                 identity),
             tx.now());
-    var entries = new ArrayList<>(path.entries());
+    var entries = new ArrayList<>(plan.path().entries());
     entries.add(candidate);
     TurnResolution resolution =
-        driver.resolveTurn(
-            ExecutionRootSession.resolve(tx, thread),
-            thread,
-            new EntryPath(entries),
-            preparation,
-            DriverCommits.storageOf(tx, driver.id()));
+        plan.driver()
+            .resolveTurn(
+                ExecutionRootSession.resolve(tx, thread),
+                thread,
+                new EntryPath(entries),
+                plan.preparation(),
+                DriverCommits.storageOf(tx, plan.driver().id()));
     if (resolution instanceof TurnResolution.Rejected) {
-      return new Disabled(DisabledReason.EXECUTION_REJECTED);
+      throw conflict(
+          HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE,
+          DisabledReason.EXECUTION_REJECTED.name());
     }
-    if ((mode == ManualCompaction.IDLE_SUMMARY
+    if ((plan.mode() == ManualCompaction.IDLE_SUMMARY
             && !(resolution instanceof TurnResolution.Compaction))
-        || (mode == ManualCompaction.IDLE_NATIVE
+        || (plan.mode() == ManualCompaction.IDLE_NATIVE
             && !(resolution instanceof TurnResolution.Accepted))) {
-      throw new IllegalStateException("Driver returned an invalid resolution for " + mode);
+      throw new IllegalStateException("Driver returned an invalid resolution for " + plan.mode());
     }
-    return new Planned(thread, candidate, driver, preparation, resolution);
+    return commit(tx, plan, candidate, resolution);
   }
 
-  private CompactThreadResult commit(HarnessStore.Transaction tx, Planned plan) {
+  private CompactThreadResult commit(
+      HarnessStore.Transaction tx, Candidate plan, Entry entry, TurnResolution resolution) {
     ThreadState thread = plan.thread();
-    Entry entry = plan.entry();
     TurnStartPayload start = (TurnStartPayload) entry.payload();
     CompactionStart compaction = start.compaction();
     TurnResolution.Accepted accepted = null;
     Integer contextWindow;
     Integer maxOutputTokens;
-    if (plan.resolution() instanceof TurnResolution.Compaction summary) {
+    if (resolution instanceof TurnResolution.Compaction summary) {
       var resolved = summary.resolution();
       compaction =
           CompactionChildSpawn.start(
@@ -212,7 +214,7 @@ final class ManualCompactionControl {
       contextWindow = resolved.contextWindow();
       maxOutputTokens = resolved.maxOutputTokens();
     } else {
-      accepted = (TurnResolution.Accepted) plan.resolution();
+      accepted = (TurnResolution.Accepted) resolution;
       if (accepted.systemChange() != null || accepted.injectedContext() != null) {
         throw new IllegalStateException(
             "Native compaction cannot replace the conversation context");
@@ -258,6 +260,12 @@ final class ManualCompactionControl {
     }
   }
 
+  private static void requireAgent(ThreadState thread, EntryPath path, UUID agentId) {
+    if (priorAgent(path, thread.id()).filter(agentId::equals).isEmpty()) {
+      throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread Agent changed");
+    }
+  }
+
   private static ThreadState lockThread(HarnessStore.Transaction tx, UUID threadId) {
     ThreadTreeLocks.lockForThread(tx, threadId);
     ThreadState thread = findThread(tx, threadId);
@@ -276,15 +284,17 @@ final class ManualCompactionControl {
     return DomainException.conflict(reason.name(), message);
   }
 
-  private sealed interface Decision permits Disabled, Planned {}
+  private sealed interface Decision permits Disabled, Candidate {}
 
   private record Disabled(DisabledReason reason) implements Decision {}
 
-  private record Planned(
+  private record Candidate(
       ThreadState thread,
-      Entry entry,
+      EntryPath path,
+      CompactThreadCommand.Idle intent,
       AgentDriver driver,
+      ManualCompaction mode,
       CompactionPreparation preparation,
-      TurnResolution resolution)
+      CompactionStart compaction)
       implements Decision {}
 }

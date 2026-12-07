@@ -316,10 +316,18 @@ public final class DatabaseTurnResolver implements TurnResolver {
       requireReasoningSupport(member);
     }
     EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() != null);
+    // A different Actor/Agent snapshot (or a model group) cannot replay private SYSTEM history.
     SystemContext inherited =
         requestPath
             .systemContext()
-            .orElseGet(() -> new SystemContext(Map.of(), List.of(), List.of()));
+            .orElseGet(
+                () ->
+                    new SystemContext(
+                        Map.of(
+                            "summary",
+                            "Summarize the conversation according to the supplied summary instructions."),
+                        List.of(),
+                        List.of()));
     String systemInstruction = inherited.systemInstruction();
     long estimatedInputTokens =
         requestTokenEstimator.estimateRequestTokens(requestPath, List.of(systemInstruction));

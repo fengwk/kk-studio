@@ -85,6 +85,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -273,7 +274,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
 
       chatSpaces.removeMember(actorId, space.id(), member.id());
 
-      TurnEndPayload revokedEnd = compactionEnd(threadId);
+      TurnEndPayload revokedEnd = compactionEnd(threadId).orElseThrow();
       assertEquals(TurnEndOutcome.STOPPED, revokedEnd.outcome());
       assertEquals(TurnEndReason.ACCESS_REVOKED, revokedEnd.reason());
       assertEquals(ThreadExecutionControl.STOPPED, threadStateControl(threadId));
@@ -311,7 +312,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 2, "second manual source turn");
     dispatcher.stop();
     dispatcher = null;
-    runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
 
     UUID expectedHead = threadHead(threadId);
     String priorAgentVersion = priorAgentVersion(threadId);
@@ -340,8 +340,8 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         receipt.path("childThreadId").asText());
 
     startDispatcher(null);
-    await(() -> completedCompaction(threadId), "manual summary child completion");
-    TurnEndPayload parentEnd = compactionEnd(threadId);
+    await(() -> compactionEnd(threadId).isPresent(), "manual summary child settlement");
+    TurnEndPayload parentEnd = compactionEnd(threadId).orElseThrow();
     assertEquals(TurnEndOutcome.COMPLETED, parentEnd.outcome());
     assertEquals(0, HOST_CAPABILITY_CALLS.get(), "Builtin compaction must not perform host I/O");
     assertTrue(
@@ -558,28 +558,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .orElseThrow());
   }
 
-  private boolean completedCompaction(UUID threadId) {
-    return store.readSnapshot(
-        tx ->
-            tx
-                .entries()
-                .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
-                .entries()
-                .stream()
-                .filter(entry -> entry.payload() instanceof TurnEndPayload)
-                .map(entry -> (TurnEndPayload) entry.payload())
-                .anyMatch(
-                    end ->
-                        tx.entries()
-                                .find(end.turnStartEntryId())
-                                .map(Entry::payload)
-                                .filter(TurnStartPayload.class::isInstance)
-                                .map(TurnStartPayload.class::cast)
-                                .filter(start -> start.reason() == TurnStartReason.COMPACTION)
-                                .isPresent()
-                            && end.outcome() == TurnEndOutcome.COMPLETED));
-  }
-
   private boolean completedBranchInput(UUID childId) {
     return store.readSnapshot(
         tx ->
@@ -692,7 +670,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
                 .entries()
                 .stream()
-                .filter(entry -> entry.payload() instanceof TurnEndPayload)
+                .filter(
+                    entry ->
+                        entry.payload() instanceof TurnEndPayload end
+                            && tx.entries().find(end.turnStartEntryId()).orElseThrow().payload()
+                                instanceof TurnStartPayload start
+                            && start.reason() == TurnStartReason.INPUT
+                            && end.outcome() == TurnEndOutcome.COMPLETED)
                 .count());
   }
 
@@ -710,7 +694,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .orElseThrow());
   }
 
-  private TurnEndPayload compactionEnd(UUID threadId) {
+  private Optional<TurnEndPayload> compactionEnd(UUID threadId) {
     return store.readSnapshot(
         tx ->
             tx
@@ -726,8 +710,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                       return start.payload() instanceof TurnStartPayload payload
                           && payload.reason() == TurnStartReason.COMPACTION;
                     })
-                .findFirst()
-                .orElseThrow());
+                .findFirst());
   }
 
   private UUID threadHead(UUID threadId) {
