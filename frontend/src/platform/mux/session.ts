@@ -301,14 +301,21 @@ export class MuxSession {
     if (options.profile === 'noise') {
       this.phase = 'handshake'
       this.phaseDeadline = this.clock.now() + NEGOTIATION_TIMEOUT
-      this.handshake = new NoiseHandshake(options)
       if (options.initiator) {
         // Snapshot the opaque auth payload before the asynchronous handshake.
         this.validateOutgoing(frame(FrameType.AUTH, 0, options.auth))
         this.authPayload = options.auth.slice()
-        this.enqueue({ bytes: encodeRecord(this.handshake.writeMessage()) })
       } else {
         this.authenticate = options.authenticate
+      }
+      this.handshake = new NoiseHandshake(options)
+      if (options.initiator) {
+        try {
+          this.enqueue({ bytes: encodeRecord(this.handshake.writeMessage()) })
+        } catch (error) {
+          this.handshake.clear()
+          throw error
+        }
       }
     } else {
       this.phase = 'ready'
@@ -839,6 +846,8 @@ export class MuxSession {
     this.stopTimer?.()
     this.control.length = 0
     this.credits.clear()
+    this.handshake?.clear()
+    this.noise?.clear()
     this.handshake = undefined
     this.noise = undefined
     this.authPayload = undefined

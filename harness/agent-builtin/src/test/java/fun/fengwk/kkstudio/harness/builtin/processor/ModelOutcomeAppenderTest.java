@@ -65,7 +65,7 @@ class ModelOutcomeAppenderTest {
   }
 
   private static String appendedEffort(ModelInvocation invocation) {
-    BuiltinStore.PrivateModels tx = mock(BuiltinStore.PrivateModels.class);
+    BuiltinStore tx = mock(BuiltinStore.class);
     DriverCommit commit = mock(DriverCommit.class);
     when(commit.now()).thenReturn(NOW);
     when(commit.nextId()).thenReturn(id(5), id(6));

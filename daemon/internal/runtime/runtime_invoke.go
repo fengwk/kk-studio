@@ -89,7 +89,7 @@ func (r *Runtime) admitInvoke(id string, e *protocol.Envelope) (CapabilityCall, 
 		return CapabilityCall{}, nil, false, r.rejectCall(id, "arguments must be a JSON object")
 	}
 	identity := request.GetExecution()
-	call := CapabilityCall{InvocationID: id, CapabilityID: capabilityID, Arguments: arguments, TimeoutMillis: request.GetTimeoutMillis(), MaxOutputBytes: budget, ImageInputTier: tier, Execution: ExecutionIdentity{ExecutionID: identity.GetExecutionId(), TurnID: identity.GetTurnId()}}
+	call := CapabilityCall{InvocationID: id, CapabilityID: capabilityID, Arguments: arguments, TimeoutMillis: request.GetTimeoutMillis(), MaxOutputBytes: budget, ImageInputTier: tier, Execution: ExecutionIdentity{ExecutionID: identity.GetExecutionId(), TurnID: identity.GetTurnId(), CWD: identity.GetCwd()}}
 	if f := request.ExpectedFile; f != nil {
 		call.ExpectedFile = &ExpectedFile{Path: f.GetPath(), SHA256: f.GetSha256()}
 	}

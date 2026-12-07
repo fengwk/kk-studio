@@ -75,7 +75,7 @@ describe('ThreadPane session blob URL resolution', () => {
       title: THREAD_ID,
       timeline,
       events: [],
-      runtimeLabels: { environmentName: null, contextWindow: undefined },
+      contextWindow: undefined,
       branchUsage: null,
       working: false,
       entries: [],
@@ -98,7 +98,7 @@ describe('ThreadPane session blob URL resolution', () => {
       <QueryClientProvider client={client}>
         <ThreadPane
           projection={projection}
-          environments={[]}
+          environment={null}
           activity={{}}
           views={{ initialConversationScrollTop: null }}
         />

@@ -86,7 +86,7 @@ public final class ModelOutcomeAppender {
    * 非 compaction turn 的 terminal Model：追加 ASSISTANT 结果（+TURN_END 或 Tool siblings）并维护 Invocation 行。
    */
   public Applied appendModel(
-      BuiltinStore.PrivateModels tx,
+      BuiltinStore tx,
       DriverCommit commit,
       EntryPath path,
       ModelInvocation model,
@@ -139,7 +139,7 @@ public final class ModelOutcomeAppender {
 
   /** 关闭 turn：追加 TURN_END，链接结果 Entry 后删除临时 invocation 行。 */
   private Applied closeTurn(
-      BuiltinStore.PrivateModels tx,
+      BuiltinStore tx,
       DriverCommit commit,
       ModelInvocation model,
       Entry resultEntry,
@@ -172,7 +172,7 @@ public final class ModelOutcomeAppender {
 
   /** active Tool phase：attach resultEntryId 并保留 parent，插入全部 sibling。 */
   private Applied enterToolPhase(
-      BuiltinStore.PrivateModels tx,
+      BuiltinStore tx,
       DriverCommit commit,
       ModelInvocation model,
       Entry resultEntry,

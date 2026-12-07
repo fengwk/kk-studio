@@ -362,21 +362,22 @@ describe('ApplicationEventConnection', () => {
     expect(harness.channels).toHaveLength(1)
   })
 
-  it('expires the session on unauthorized JSON errors and close code 4001', () => {
+  it('expires the session and does not reconnect when the carrier closes with 4001', () => {
+    vi.useFakeTimers()
+    const { connection, harness } = openConnection()
     const expired = vi.fn()
     sessionExpiry.addEventListener('expired', expired)
-    const jsonUnauthorized = openConnection()
-    jsonUnauthorized.connection.connect()
-    const jsonChannel = jsonUnauthorized.harness.openLatest()
-    jsonChannel.emitServer({ type: 'error', code: 'NOT_AUTHENTICATED', message: 'Login required' })
-    expect(jsonUnauthorized.connection.getStatus()).toBe('stopped')
+    try {
+      connection.connect()
+      readyLatest(harness).closeWith(4001)
 
-    const closeUnauthorized = openConnection()
-    closeUnauthorized.connection.connect()
-    closeUnauthorized.harness.openLatest().closeWith(4001)
-    expect(closeUnauthorized.connection.getStatus()).toBe('stopped')
-    expect(expired).toHaveBeenCalledTimes(2)
-    sessionExpiry.removeEventListener('expired', expired)
+      expect(connection.getStatus()).toBe('stopped')
+      expect(expired).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(60_000)
+      expect(harness.channels).toHaveLength(1)
+    } finally {
+      sessionExpiry.removeEventListener('expired', expired)
+    }
   })
 
   it('backs off normally on close code 1013 and network disconnects', () => {

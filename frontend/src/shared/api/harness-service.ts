@@ -128,19 +128,15 @@ export const harnessService = {
 
   setThreadYolo: (
     threadId: string,
-    data: HarnessThreadYoloUpdateDTO & { turnId: string },
+    data: HarnessThreadYoloUpdateDTO,
   ): Promise<HarnessThreadDTO> =>
-    (request as unknown as (route: string, args: { path: { threadId: string }; body: typeof data }) => Promise<HarnessThreadDTO>)(
-      'PUT /api/harness/threads/{threadId}/yolo', { path: { threadId }, body: data },
-    ),
+    request('PUT /api/harness/threads/{threadId}/yolo', { path: { threadId }, body: data }),
 
   stopThread: (
     threadId: string,
-    data: HarnessThreadStopDTO & { turnId: string },
+    data: HarnessThreadStopDTO,
   ): Promise<HarnessThreadStopResultDTO> =>
-    (request as unknown as (route: string, args: { path: { threadId: string }; body: typeof data }) => Promise<HarnessThreadStopResultDTO>)(
-      'POST /api/harness/threads/{threadId}/stop', { path: { threadId }, body: data },
-    ),
+    request('POST /api/harness/threads/{threadId}/stop', { path: { threadId }, body: data }),
 
   /**
    * 显式放弃等待一个未确认退出事实。服务端按 `(threadId, executionId, expectedVersion)`
@@ -159,11 +155,9 @@ export const harnessService = {
   decideApproval: (
     threadId: string,
     toolInvocationId: string,
-    data: HarnessToolApprovalDTO & { turnId: string },
+    data: HarnessToolApprovalDTO,
   ): Promise<ToolInvocationDTO> =>
-    (request as unknown as (route: string, args: { path: { threadId: string; toolInvocationId: string }; body: typeof data }) => Promise<ToolInvocationDTO>)(
-      'PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval', {
-        path: { threadId, toolInvocationId }, body: data,
-      },
-    ),
+    request('PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval', {
+      path: { threadId, toolInvocationId }, body: data,
+    }),
 }

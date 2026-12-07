@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
@@ -20,9 +19,10 @@ import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptInput;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.CollaborationContext;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
 import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -76,31 +76,29 @@ public final class DatabaseAgentTurnContextResolver {
     List<SubagentBinding> subagentBindings = frozenSubagents(effectiveParameters);
 
     TurnIdentity.Placement placement = identity.placement();
-    var frozen = BuiltinHostPreparation.from(effectiveParameters);
+    var frozen = TurnPreparation.builtinContext(effectiveParameters);
     if (placement != null
         && (frozen == null
             || !EnvironmentId.of(placement.environmentId())
-                .equals(frozen.environment().environmentId()))) {
+                .equals(frozen.collaboration().environment().environmentId()))) {
       throw rejection("frozen host context is unavailable for the selected Environment");
     }
     CurrentEnvironmentContext environment =
-        frozen == null ? CurrentEnvironmentContext.none() : frozen.environment();
+        frozen == null ? CurrentEnvironmentContext.none() : frozen.collaboration().environment();
+    CollaborationContext collaboration =
+        frozen == null
+            ? CollaborationContext.internal(rootSessionId, threadId)
+            : forPlanThread(frozen.collaboration(), threadId);
+    HostAgentContext hostContext = frozen == null ? HostAgentContext.EMPTY : frozen.hostContext();
     PlannedTools tools = planTools(agentConfig, environment);
-    var source = HarnessJson.STRICT.readTree(identity.authorizationSource());
     Map<String, String> systemSections =
         promptComposer.composeSections(
             new AgentPromptInput(
                 agent.systemPrompt(),
-                environment,
                 tools.bindings().stream().map(binding -> binding.descriptor().name()).toList(),
                 subagentBindings,
-                nullableUuid(source, "spaceId"),
-                rootSessionId,
-                threadId,
-                placement == null ? null : placement.cwd(),
-                frozen == null ? null : frozen.architecture(),
-                frozen == null ? List.of() : frozen.pluginNames(),
-                frozen == null ? HostAgentContext.EMPTY : frozen.hostContext()));
+                collaboration,
+                hostContext));
     return new AgentTurnContext(
         agent,
         agentConfig,
@@ -110,6 +108,22 @@ public final class DatabaseAgentTurnContextResolver {
         tools.candidates(),
         String.join("\n\n", systemSections.values()),
         systemSections);
+  }
+
+  private static CollaborationContext forPlanThread(CollaborationContext frozen, UUID threadId) {
+    if (frozen.threadId().equals(threadId)) {
+      return frozen;
+    }
+    return new CollaborationContext(
+        frozen.spaceId(),
+        frozen.spaceTitle(),
+        frozen.sessionId(),
+        threadId,
+        frozen.environment(),
+        frozen.architecture(),
+        frozen.cwd(),
+        frozen.mcpServerNames(),
+        frozen.pluginNames());
   }
 
   private PlannedTools planTools(

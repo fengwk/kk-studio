@@ -60,7 +60,7 @@ export function safeIdeError(error: unknown): string {
 
 /**
  * 把结构化失败映射到恢复状态。STALE/OUTCOME_UNKNOWN 先进入 reconciling，
- * 由纯读权威快照决定下一动作；任何分支都不做定时重试或抢占。
+ * 由纯读权威快照决定下一动作。只有明确被拒绝的 RESUME 可由 claim controller 定时重试。
  */
 export function failureStatus(error: unknown): {
   status: IdeViewStatus
@@ -86,7 +86,7 @@ export function failureStatus(error: unknown): {
     case 'IDE_CAPACITY_EXCEEDED':
       return { status: 'error', message: safeIdeError(error) || 'IDE_CAPACITY_EXCEEDED' }
     case 'VIEW_IN_USE':
-      return { status: 'error', message: 'VIEW_IN_USE' }
+      return { status: 'waiting-release' }
     default:
       if (isUnknownIdeFailure(error)) {
         return { status: 'reconciling' }

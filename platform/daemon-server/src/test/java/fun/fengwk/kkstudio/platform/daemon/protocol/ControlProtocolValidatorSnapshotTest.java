@@ -295,29 +295,14 @@ class ControlProtocolValidatorSnapshotTest {
   }
 
   @Test
-  void rejectsSettingsWithoutBudgetsAndNonPositiveBudgets() {
-    assertThrows(
-        ControlProtocolException.class,
+  void acceptsEmptySettings() {
+    assertDoesNotThrow(
         () ->
             ControlProtocolCodec.encodeBinary(
                 Envelope.newBuilder()
                     .setMessageType(MessageType.SETTINGS)
                     .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
                     .setSettings(Settings.getDefaultInstance())
-                    .build()));
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                Envelope.newBuilder()
-                    .setMessageType(MessageType.SETTINGS)
-                    .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
-                    .setSettings(
-                        Settings.newBuilder()
-                            .setResourceBudgets(
-                                ResourceBudgets.newBuilder()
-                                    .setTemporaryResourceTtlSeconds(0)
-                                    .setTemporaryResourceCleanupIntervalSeconds(60)))
                     .build()));
   }
 

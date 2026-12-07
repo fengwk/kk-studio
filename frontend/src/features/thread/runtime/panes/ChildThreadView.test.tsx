@@ -105,7 +105,7 @@ function createMockProjection(snapshot: HarnessThreadSnapshotDTO): ThreadProject
     title: snapshot.thread.name,
     timeline: buildThreadTimeline(snapshot.entries, snapshot.queuedCommands, snapshot.toolInvocations),
     events: [],
-    runtimeLabels: { environmentName: null, contextWindow: undefined },
+    contextWindow: undefined,
     branchUsage: null,
     working: snapshot.thread.status !== 'IDLE',
     entries: snapshot.entries,
@@ -172,7 +172,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       <ThreadView
         threadId={CHILD_THREAD_ID}
         projection={projection}
-        environments={[]}
+        environment={null}
         onParent={vi.fn()}
       />,
       { wrapper },
@@ -213,7 +213,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     vi.mocked(harnessService.abandonExecution).mockResolvedValue(snapshot)
     const renderSnapshot = (data: HarnessThreadSnapshotDTO) => (
       <ThreadView threadId={CHILD_THREAD_ID} projection={createMockProjection(data)}
-        environments={[]} onParent={vi.fn()} />
+        environment={null} onParent={vi.fn()} />
     )
     const { rerender } = render(renderSnapshot(snapshot), { wrapper })
     const abandonButton = screen.getByRole('button', { name: /放弃等待.*LOCAL_TURN/ })
@@ -251,7 +251,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     }
     render(
       <ThreadView threadId={CHILD_THREAD_ID} projection={createMockProjection(snapshot)}
-        environments={[]} onParent={vi.fn()} />,
+        environment={null} onParent={vi.fn()} />,
       { wrapper: makeWrapper('another-actor') },
     )
 
@@ -326,7 +326,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     )
     render(
       <ThreadView threadId={CHILD_THREAD_ID} projection={createMockProjection(snapshot)}
-        environments={[]} onParent={vi.fn()} />,
+        environment={null} onParent={vi.fn()} />,
       { wrapper },
     )
     fireEvent.click(screen.getByRole('button', { name: /放弃等待.*LOCAL_TURN/ }))
@@ -347,7 +347,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       <ThreadView
         threadId={CHILD_THREAD_ID}
         projection={projection}
-        environments={[]}
+        environment={null}
         onParent={vi.fn()}
       />,
       { wrapper },
@@ -368,7 +368,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       <ThreadView
         threadId={CHILD_THREAD_ID}
         projection={initialProjection}
-        environments={[]}
+        environment={null}
         onParent={vi.fn()}
       />,
       { wrapper },
@@ -419,7 +419,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       <ThreadView
         threadId={CHILD_THREAD_ID}
         projection={appliedProjection}
-        environments={[]}
+        environment={null}
         onParent={vi.fn()}
       />,
     )
@@ -458,7 +458,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       <ThreadView
         threadId={CHILD_THREAD_ID}
         projection={projection}
-        environments={[]}
+        environment={null}
         onParent={vi.fn()}
       />,
       { wrapper },
@@ -501,10 +501,11 @@ describe('子线程只读环境展示', () => {
     return createMockProjection(mockChildSnapshot())
   }
 
-  it('当前 branch contract 未提供 environment binding，显示未选择状态' , () => {
+  // 没有会话放置时，子线程在两种语言下都明确显示未选择。
+  it('shows the unplaced state in both locales', () => {
     const projection = childProjection()
     render(
-      <ThreadView threadId={CHILD_THREAD_ID} projection={projection} environments={[]}
+      <ThreadView threadId={CHILD_THREAD_ID} projection={projection} environment={null}
         onParent={vi.fn()} />,
       { wrapper },
     )
@@ -522,7 +523,7 @@ describe('子线程只读环境展示', () => {
       <ThreadView
         threadId={CHILD_THREAD_ID}
         projection={childProjection()}
-        environments={[]}
+        environment={null}
         onParent={vi.fn()}
       />,
       { wrapper },
@@ -536,7 +537,7 @@ describe('子线程只读环境展示', () => {
     snapshot.thread.parentThreadId = null
     const projection = createMockProjection(snapshot)
     render(
-      <ThreadView threadId={CHILD_THREAD_ID} projection={projection} environments={[]}
+      <ThreadView threadId={CHILD_THREAD_ID} projection={projection} environment={null}
         onParent={vi.fn()} />,
       { wrapper },
     )

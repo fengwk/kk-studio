@@ -261,7 +261,7 @@ func (s *Service) start(ctx context.Context, route Route, out *p.LocalTurnResult
 		out.ErrorCode = "AUTHORIZATION_EXPIRED"
 		return out
 	}
-	handle, revoke, err := executionipc.IssueForCall(context.Background(), s.registry, executionipc.Identity{ExecutionID: auth.ExecutionId, TurnID: out.TurnId}, ops...)
+	handle, revoke, err := executionipc.IssueForCall(context.Background(), s.registry, executionipc.Identity{ExecutionID: auth.ExecutionId, TurnID: out.TurnId, CWD: plan.GetCwd()}, ops...)
 	if err != nil {
 		out.ErrorCode = "INVALID_OPERATIONS"
 		return out

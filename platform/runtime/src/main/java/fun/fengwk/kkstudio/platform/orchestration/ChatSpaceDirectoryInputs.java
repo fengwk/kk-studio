@@ -13,7 +13,7 @@ import java.util.UUID;
 public class ChatSpaceDirectoryInputs {
   public record User(UUID id, String username) {}
 
-  public record Environment(UUID id, String name, UUID ownerId, boolean online) {}
+  public record Environment(UUID id, String name, UUID ownerId) {}
 
   private final JdbcClient jdbc;
 
@@ -30,9 +30,7 @@ public class ChatSpaceDirectoryInputs {
 
   private static final String AVAILABLE_ENVIRONMENTS =
       """
-      select e.id, e.name, e.owner_user_id as owner_id, exists (
-        select 1 from environment_connection c where c.environment_id = e.id
-          and c.status = 'READY' and c.lease_until > statement_timestamp()) as online
+      select e.id, e.name, e.owner_user_id as owner_id
       from environment e join studio_user u on u.id = e.owner_user_id
       where e.archived_at is null and u.disabled_at is null
       """;

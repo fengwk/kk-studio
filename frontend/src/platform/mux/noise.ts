@@ -37,7 +37,11 @@ function requireKeyLength(key: Uint8Array, name: string): void {
 
 function deriveKeys(chainingKey: Uint8Array, input: Uint8Array): [Uint8Array, Uint8Array] {
   const output = hkdf(sha256, input, chainingKey, EMPTY, 64);
-  return [output.slice(0, 32), output.slice(32)];
+  try {
+    return [output.slice(0, 32), output.slice(32)];
+  } finally {
+    output.fill(0);
+  }
 }
 
 function nonceBytes(nonce: bigint): Uint8Array {
@@ -49,11 +53,19 @@ function nonceBytes(nonce: bigint): Uint8Array {
 export class NoiseTransport {
   private sendNonce = 0n;
   private receiveNonce = 0n;
+  private readonly sendKey: Uint8Array;
+  private readonly receiveKey: Uint8Array;
 
-  constructor(
-    private readonly sendKey: Uint8Array,
-    private readonly receiveKey: Uint8Array,
-  ) {}
+  constructor(sendKey: Uint8Array, receiveKey: Uint8Array) {
+    this.sendKey = new Uint8Array(sendKey);
+    this.receiveKey = new Uint8Array(receiveKey);
+  }
+
+  clear(): void {
+    this.sendKey.fill(0);
+    this.receiveKey.fill(0);
+    this.sendNonce = this.receiveNonce = MAX_NONCE;
+  }
 
   encrypt(plaintext: Uint8Array): Uint8Array {
     if (this.sendNonce >= MAX_NONCE) {
@@ -96,9 +108,11 @@ export class NoiseHandshake {
       requireKeyLength(options.remoteStaticPublicKey, 'remoteStaticPublicKey');
     }
     this.initiator = options.initiator;
-    this.staticPrivateKey = options.staticPrivateKey.slice();
+    this.staticPrivateKey = new Uint8Array(options.staticPrivateKey);
     this.staticPublicKey = x25519.getPublicKey(this.staticPrivateKey);
-    this.ephemeralPrivateKey = (ephemeralPrivateKey ?? crypto.getRandomValues(new Uint8Array(32))).slice();
+    this.ephemeralPrivateKey = ephemeralPrivateKey === undefined
+      ? crypto.getRandomValues(new Uint8Array(32))
+      : new Uint8Array(ephemeralPrivateKey);
     this.chainingKey = PROTOCOL_NAME.length <= 32 ? this.padProtocolName(PROTOCOL_NAME) : sha256(PROTOCOL_NAME);
     this.hash = this.chainingKey.slice();
     this.mixHash(prologue);
@@ -177,10 +191,21 @@ export class NoiseHandshake {
       throw new Error('Noise handshake is not complete');
     }
     const [first, second] = deriveKeys(this.chainingKey, EMPTY);
-    this.stage = 'split';
-    return this.initiator
+    const transport = this.initiator
       ? new NoiseTransport(first, second)
       : new NoiseTransport(second, first);
+    first.fill(0);
+    second.fill(0);
+    this.clear();
+    return transport;
+  }
+
+  clear(): void {
+    this.staticPrivateKey.fill(0);
+    this.ephemeralPrivateKey.fill(0);
+    this.chainingKey.fill(0);
+    this.cipherKey?.fill(0);
+    this.stage = 'split';
   }
 
   private padProtocolName(name: Uint8Array): Uint8Array {
@@ -194,10 +219,16 @@ export class NoiseHandshake {
   }
 
   private mixKey(input: Uint8Array): void {
-    const [chainingKey, cipherKey] = deriveKeys(this.chainingKey, input);
-    this.chainingKey = chainingKey;
-    this.cipherKey = cipherKey;
-    this.cipherNonce = 0n;
+    try {
+      const [chainingKey, cipherKey] = deriveKeys(this.chainingKey, input);
+      this.chainingKey.fill(0);
+      this.cipherKey?.fill(0);
+      this.chainingKey = chainingKey;
+      this.cipherKey = cipherKey;
+      this.cipherNonce = 0n;
+    } finally {
+      input.fill(0);
+    }
   }
 
   private encryptAndHash(plaintext: Uint8Array): Uint8Array {

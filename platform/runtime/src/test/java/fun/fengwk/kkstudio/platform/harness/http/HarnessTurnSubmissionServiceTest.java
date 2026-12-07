@@ -10,7 +10,6 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -28,8 +27,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
@@ -39,6 +37,7 @@ import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -50,12 +49,15 @@ class HarnessTurnSubmissionServiceTest {
   private static final UUID KEY = UUID.randomUUID();
   private static final UUID HEAD = UUID.randomUUID();
   private static final UUID AGENT_ID = UUID.randomUUID();
+  private static final UUID SESSION_ID = UUID.randomUUID();
 
   private HarnessTurnAuthorization authorization;
   private SessionInitialSettings settings;
   private HarnessCommandAcceptanceOrchestrator acceptance;
-  private BuiltinHostPreparation host;
+  private TurnPreparation turnPreparation;
   private TurnStartProbe probe;
+  private TurnPreparation.Selection selection;
+  private TurnPreparation.Prepared prepared;
   private HarnessTurnSubmissionService service;
   private TurnIdentity.AgentSnapshot snapshot;
   private AtomicInteger authorizationLocks;
@@ -72,7 +74,9 @@ class HarnessTurnSubmissionServiceTest {
     authorization = mock(HarnessTurnAuthorization.class);
     settings = mock(SessionInitialSettings.class);
     acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
-    host = mock(BuiltinHostPreparation.class);
+    turnPreparation = mock(TurnPreparation.class);
+    selection = mock(TurnPreparation.Selection.class);
+    prepared = mock(TurnPreparation.Prepared.class);
     probe = mock(TurnStartProbe.class);
     when(probe.replayOrCheckHead(THREAD, KEY, HEAD)).thenReturn(false);
     snapshot = snapshot("v1", "{}");
@@ -95,35 +99,43 @@ class HarnessTurnSubmissionServiceTest {
               return grant;
             });
     when(settings.resolve(AGENT_ID, ACTOR, null)).thenReturn(snapshot);
-    when(host.prepare(any(), eq(null)))
+    when(turnPreparation.select(
+            eq(TurnPreparation.Purpose.MESSAGE),
+            eq(ACTOR),
+            eq(new TurnPreparation.Target(SESSION_ID, THREAD)),
+            eq("grant"),
+            eq(null),
+            any()))
         .thenAnswer(
             call -> {
-              // The first authorization transaction has committed before any host access.
+              assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+              return selection;
+            });
+    when(turnPreparation.prepare(selection))
+        .thenAnswer(
+            call -> {
+              // The first authorization transaction has committed before host preparation.
               assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
               assertFalse(authorizationLockHeld.get());
               assertEquals(1, authorizationLocks.get());
-              return call.getArgument(0);
+              return prepared;
             });
+    when(turnPreparation.freeze(prepared, selection)).thenReturn(snapshot);
     when(acceptance.submitTurn(any(), any(), any()))
         .thenReturn(new TurnReceipt(UUID.randomUUID(), THREAD, 1, UUID.randomUUID()));
 
+    HarnessRuntime runtime = mock(HarnessRuntime.class);
+    when(runtime.findThreadSessionId(THREAD)).thenReturn(Optional.of(SESSION_ID));
     service =
         new HarnessTurnSubmissionService(
-            mock(HarnessRuntime.class),
+            runtime,
             authorization,
             settings,
             acceptance,
             mock(ModelImageCountLimitResolver.class),
             transactions,
-            host,
-            localTurns(),
+            turnPreparation,
             probe);
-  }
-
-  private static LocalTurnPreparation localTurns() {
-    LocalTurnPreparation preparation = mock(LocalTurnPreparation.class);
-    when(preparation.prepare(any(), any())).thenAnswer(call -> call.getArgument(0));
-    return preparation;
   }
 
   @Test
@@ -131,7 +143,8 @@ class HarnessTurnSubmissionServiceTest {
     var receipt = service.submit(ACTOR, submission());
 
     assertEquals(1, receipt.commandSequence());
-    verify(host).prepare(snapshot, null);
+    verify(turnPreparation).prepare(selection);
+    verify(turnPreparation).freeze(prepared, selection);
     assertEquals(2, authorizationLocks.get());
     verify(acceptance).submitTurn(any(), any(), any());
   }
@@ -139,8 +152,8 @@ class HarnessTurnSubmissionServiceTest {
   @Test
   void hostOfflineStopsSubmissionAfterTheFirstTransaction() {
     doThrow(DomainException.unavailable("AGENT_CONTEXT_UNAVAILABLE", "offline"))
-        .when(host)
-        .prepare(any(), eq(null));
+        .when(turnPreparation)
+        .prepare(selection);
 
     DomainException error =
         assertThrows(DomainException.class, () -> service.submit(ACTOR, submission()));
@@ -158,21 +171,41 @@ class HarnessTurnSubmissionServiceTest {
 
     assertEquals(1, receipt.commandSequence());
     verify(probe).replayOrCheckHead(THREAD, KEY, HEAD);
-    verifyNoInteractions(host);
+    verify(turnPreparation)
+        .select(
+            TurnPreparation.Purpose.MESSAGE,
+            ACTOR,
+            new TurnPreparation.Target(SESSION_ID, THREAD),
+            "grant",
+            null,
+            snapshot);
+    verify(turnPreparation, never()).prepare(any());
+    verify(turnPreparation, never()).freeze(any(), any());
     verify(acceptance).submitTurn(any(), any(), any());
   }
 
   @Test
   void changedAgentConfigurationStopsSubmissionAfterHostPreparation() {
     var changed = snapshot("v2", "{\"changed\":true}");
+    var current = mock(TurnPreparation.Selection.class);
     when(settings.resolve(AGENT_ID, ACTOR, null)).thenReturn(snapshot, changed);
+    when(turnPreparation.select(
+            eq(TurnPreparation.Purpose.MESSAGE),
+            eq(ACTOR),
+            eq(new TurnPreparation.Target(SESSION_ID, THREAD)),
+            eq("grant"),
+            eq(null),
+            eq(changed)))
+        .thenReturn(current);
+    when(turnPreparation.freeze(prepared, current))
+        .thenThrow(DomainException.conflict("TURN_SELECTION_CHANGED", "changed"));
 
     DomainException error =
         assertThrows(DomainException.class, () -> service.submit(ACTOR, submission()));
 
     assertEquals("TURN_SELECTION_CHANGED", error.reason());
     assertEquals(2, authorizationLocks.get());
-    verify(host).prepare(snapshot, null);
+    verify(turnPreparation).prepare(selection);
     verify(acceptance, never()).submitTurn(any(), any(), any());
   }
 

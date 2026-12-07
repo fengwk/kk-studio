@@ -18,10 +18,13 @@ import (
 )
 
 const (
-	Quota            int64 = 2 << 30
-	TTL                    = 72 * time.Hour
-	CleanupInterval        = 30 * time.Minute
-	copyOutcomeLimit       = 4096
+	Quota int64 = 2 << 30
+	ttl         = 72 * time.Hour
+	// tombstoneTTL retains upload deletion receipts long enough for delayed
+	// retries and acknowledgements, while bounding manifest growth to one week.
+	tombstoneTTL     = 7 * 24 * time.Hour
+	CleanupInterval  = 30 * time.Minute
+	copyOutcomeLimit = 4096
 )
 
 var (
@@ -51,7 +54,7 @@ type entry struct {
 	Receipt   *Receipt // durable intent before linking; durable receipt after linking
 	Published bool
 	Upload    *Upload
-	Removed   bool // Upload tombstone: never reuse the operation after eviction.
+	RemovedAt time.Time // Non-zero marks an upload tombstone and starts its bounded retention window.
 	charge    int64
 	writing   bool
 	holds     int
@@ -74,7 +77,7 @@ func Open(dataDir, environment string) (*Manager, error) {
 	if !filepath.IsAbs(dataDir) || !uuid.Canonical(environment) {
 		return nil, errors.New("temp: absolute data directory and canonical Environment ID are required")
 	}
-	m := &Manager{environment: environment, manifest: filepath.Join(dataDir, "temp-manifest"), now: time.Now,
+	m := &Manager{environment: environment, manifest: filepath.Join(dataDir, "temp-manifest-v2"), now: time.Now,
 		entries: make(map[string]*entry), byPath: make(map[string]*entry), uploads: make(map[string]*entry), copyOutcomes: make(map[string]copyReceipt)}
 	if err := m.load(); err != nil {
 		return nil, err
@@ -157,7 +160,7 @@ func (m *Manager) path(e *entry) string { return filepath.Join(e.CWD, m.relative
 func (m *Manager) Lookup(id string) (Receipt, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if e := m.entries[id]; e != nil && e.Published && !e.Removed {
+	if e := m.entries[id]; e != nil && e.Published && e.RemovedAt.IsZero() {
 		return *e.Receipt, true
 	}
 	return Receipt{}, false
@@ -221,7 +224,7 @@ func (m *Manager) available(e *entry, read bool) (*os.Root, os.FileInfo, error) 
 	if read && !m.now().Before(e.Receipt.ExpiresAt) {
 		return nil, nil, ErrExpired
 	}
-	if e.Removed {
+	if !e.RemovedAt.IsZero() {
 		return nil, nil, ErrRemoved
 	}
 	root, err := m.openEntry(e)
@@ -285,8 +288,15 @@ func (m *Manager) makeSpace(needed int64) error {
 func (m *Manager) sweep(needed int64) error {
 	var candidates []*entry
 	var err error
+	now := m.now()
 	for _, e := range m.entries {
-		if e.Removed || e.writing || e.holds != 0 {
+		if !e.RemovedAt.IsZero() {
+			if !now.Before(e.RemovedAt.Add(tombstoneTTL)) {
+				err = errors.Join(err, m.forget(e))
+			}
+			continue
+		}
+		if e.writing || e.holds != 0 {
 			continue
 		}
 		if reconcileErr := m.reconcile(e); reconcileErr != nil {
@@ -295,7 +305,6 @@ func (m *Manager) sweep(needed int64) error {
 		}
 		candidates = append(candidates, e)
 	}
-	now := m.now()
 	sort.Slice(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
 		if a.Published != b.Published {

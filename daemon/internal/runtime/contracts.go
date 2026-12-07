@@ -31,6 +31,7 @@ type CapabilityCall struct {
 type ExecutionIdentity struct {
 	ExecutionID string
 	TurnID      string
+	CWD         string
 }
 
 type ImageInputTier string
@@ -72,11 +73,6 @@ type CapabilityResult struct {
 // ResourceUploader converts binary result contents to server-managed resource references.
 type ResourceUploader interface {
 	Upload(ctx context.Context, invocationID string, content ResultContent) (ResultContent, error)
-}
-
-// TemporaryResourceSweeper removes expired daemon-managed temporary resources.
-type TemporaryResourceSweeper interface {
-	Sweep(ttl time.Duration) (int, error)
 }
 
 // ResourceUploadError carries an explicit cleanup fact across the uploader boundary. Cause is

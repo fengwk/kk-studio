@@ -3,7 +3,7 @@ import { ApiError } from '@/shared/api/client'
 import { failureStatus, ideFailureReason, isUnknownIdeFailure } from '@/features/environment/ide/ide-failure'
 
 describe('IDE structured failure classification', () => {
-  it('uses explicit wait-and-retry handling for an active IDE binding', () => {
+  it('routes an in-use IDE view to waiting-release for explicit retry or replacement', () => {
     const viewInUse = new ApiError(
       'generic conflict',
       409,
@@ -12,7 +12,7 @@ describe('IDE structured failure classification', () => {
       'VIEW_IN_USE',
     )
 
-    expect(failureStatus(viewInUse)).toEqual({ status: 'error', message: 'VIEW_IN_USE' })
+    expect(failureStatus(viewInUse)).toEqual({ status: 'waiting-release' })
   })
 
   it('distinguishes unknown outcomes from unavailable control and ordinary unavailable/conflict failures', () => {

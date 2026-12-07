@@ -348,13 +348,11 @@ func (r *testUpdateRunner) HandleUpdate(_ context.Context, _ update.Command, _ c
 func newUpdateTestRuntime(t *testing.T, connection *testConnection, runner update.Runner) *Runtime {
 	t.Helper()
 	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env",
-		DaemonVersion: "1.0.0",
-		Connections:   fixedConnectionFactory{connection: connection},
-		Update:        runner,
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
+		EnvironmentID:     "env",
+		DaemonVersion:     "1.0.0",
+		Connections:       fixedConnectionFactory{connection: connection},
+		Update:            runner,
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)

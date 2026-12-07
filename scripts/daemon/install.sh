@@ -74,7 +74,7 @@ The release must be named explicitly by --version; no mutable "latest" release i
 
 Fixed layout (0700 directories, 0600 files):
   ~/.kk-studio/environments/<environment-id>/{daemon.lock,install.lock,
-  lib/,ide/,skills/,.work/,last-operation.json}
+  lib/,ide/,.work/,last-operation.json}
 
 Service logs on Linux: journalctl --user -u kk-cli-<environment-id>.service
 Service logs on macOS: daemon.stdout.log and daemon.stderr.log in the environment directory.
@@ -90,7 +90,7 @@ After publication there is no automatic rollback; rerun the installer to repair 
 last-operation.json holds at most one bounded diagnostic record without secrets.
 
 Uninstall stops and removes only this card's service and program; configuration, credentials,
-skills and other user data remain by default. Pass --delete-card-data to explicitly remove
+other user data remain by default. Pass --delete-card-data to explicitly remove
 this card's data while retaining the operation-lock files and bounded diagnostic record. It does
 not delete the Studio card.
 
@@ -161,7 +161,7 @@ check_managed_paths() {
   check_private_directory "$INSTALL_ROOT"
   check_private_directory "$INSTALL_ROOT/environments"
   check_private_directory "$ENV_ROOT"
-  for path in "$INSTALLED_LIB" "$ENV_ROOT/ide" "$ENV_ROOT/skills" "$WORK_DIR"; do
+  for path in "$INSTALLED_LIB" "$ENV_ROOT/ide" "$WORK_DIR"; do
     check_private_directory "$path"
   done
   for path in "$LAST_OPERATION" "$STDOUT_LOG" "$STDERR_LOG"; do

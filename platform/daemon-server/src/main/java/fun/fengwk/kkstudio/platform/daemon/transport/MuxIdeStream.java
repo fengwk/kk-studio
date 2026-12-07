@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
 
+import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -23,10 +24,12 @@ public final class MuxIdeStream implements EnvironmentIdeStream.Exchange {
   private static final Executor VIRTUAL_EXECUTOR = command -> Thread.ofVirtual().start(command);
 
   private final MuxStream stream;
+  private final DataInputStream input;
   private final boolean websocket;
 
   private MuxIdeStream(MuxStream stream, boolean websocket) {
     this.stream = stream;
+    this.input = new DataInputStream(new BufferedInputStream(stream.input()));
     this.websocket = websocket;
   }
 
@@ -43,7 +46,6 @@ public final class MuxIdeStream implements EnvironmentIdeStream.Exchange {
     if (stream.awaitAcknowledgment().length != 0) {
       throw new IOException("IDE OPEN_ACK must be empty");
     }
-    DataInputStream input = new DataInputStream(stream.input());
     int length = input.readInt();
     if (length < 1 || length > MAX_METADATA_BYTES) {
       throw new IOException("Invalid IDE response metadata length");
@@ -64,7 +66,7 @@ public final class MuxIdeStream implements EnvironmentIdeStream.Exchange {
 
   /** Remaining bytes after {@link #readResponse()}; FIN is EOF, while RST is an error. */
   public InputStream input() {
-    return stream.input();
+    return input;
   }
 
   /** Raw request body or WebSocket bytes; closing only this output sends FIN. */

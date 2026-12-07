@@ -50,6 +50,7 @@ export function useIdeCloseCommands({
     }
     if (
       view.status === 'detached'
+      || view.status === 'waiting-release'
       || view.status === 'gone'
       || ((view.status === 'waiting-ready' || view.status === 'error')
         && view.daemonInstanceId == null
@@ -79,6 +80,15 @@ export function useIdeCloseCommands({
         claimId: view.claimId,
         bindingEpoch: view.bindingEpoch,
       })
+      const afterUsage = viewsRef.current[viewId]
+      if (
+        afterUsage == null
+        || afterUsage.attempt !== view.attempt
+        || !afterUsage.closeInFlight
+        || !isSameBinding(afterUsage, view)
+      ) {
+        return { ok: false, requiresForceConfirmation: false, message: 'binding-changed' }
+      }
       const body: EnvironmentIdeCloseViewDTO = {
         browserSessionId: sessionRef.current.browserSessionId,
         bindingEpoch: view.bindingEpoch,
@@ -87,7 +97,7 @@ export function useIdeCloseCommands({
       }
       await closeIdeView(view.environmentId, view.viewId, body)
       const current = viewsRef.current[viewId]
-      if (!isSameBinding(current, view)) {
+      if (current?.attempt !== view.attempt || !isSameBinding(current, view)) {
         return { ok: false, requiresForceConfirmation: false, message: 'binding-changed' }
       }
       const next = { ...viewsRef.current }
@@ -99,7 +109,7 @@ export function useIdeCloseCommands({
       return { ok: true, requiresForceConfirmation: false }
     } catch (error) {
       const current = viewsRef.current[viewId]
-      if (!isSameBinding(current, view)) {
+      if (current?.attempt !== view.attempt || !isSameBinding(current, view)) {
         return { ok: false, requiresForceConfirmation: false, message: 'binding-changed' }
       }
       const reason = ideFailureReason(error)

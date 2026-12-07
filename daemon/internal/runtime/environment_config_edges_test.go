@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,16 +29,37 @@ func TestEnvironmentConfigConstructorAndSubmitEdges(t *testing.T) {
 	if result, err := manager.Submit(context.Background(), 2, nil); err != nil || result.Kind != ConfigFailed || result.Field != "config" {
 		t.Fatalf("nil configuration result = %+v, %v", result, err)
 	}
-	if result, err := manager.Submit(context.Background(), 0, configurationOf(initial)); err != nil || result.Kind != ConfigFatal || result.Message != "Studio configuration version is older than the daemon cache" {
+	if result, err := manager.Submit(context.Background(), 0, initial.ConfigurationSnapshot()); err != nil || result.Kind != ConfigFatal || result.Message != "Studio configuration version is older than the daemon cache" {
 		t.Fatalf("old bootstrap version = %+v, %v", result, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := manager.Submit(ctx, 1, configurationOf(initial)); !errors.Is(err, context.Canceled) {
+	if _, err := manager.Submit(ctx, 1, initial.ConfigurationSnapshot()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled submission error = %v", err)
 	}
 	close(preparer.release)
 	manager.Close()
+}
+
+// Rejects an unresolved cached Bash executable before online resource preparation.
+func TestEnvironmentConfigRejectsUnresolvedBashBeforePreparing(t *testing.T) {
+	initial := initialRuntimeConfig()
+	wire := initial.ConfigurationSnapshot()
+	wire.BashExecutable = stringPtr(filepath.Join(t.TempDir(), "missing-bash"))
+	var prepareCalls atomic.Int32
+	manager := newTestEnvironmentConfigRuntime(t, initial, func(context.Context, config.DaemonConfig, *config.DaemonConfig) (PreparedConfiguration, error) {
+		prepareCalls.Add(1)
+		return &testPreparedConfiguration{}, nil
+	}, &testCacheWriter{})
+	defer manager.Close()
+
+	result, err := manager.Submit(context.Background(), 2, wire)
+	if err != nil || result.Kind != ConfigFailed || result.Code != "VALIDATION_FAILED" || result.Field != "bashExecutable" {
+		t.Fatalf("unresolved Bash result = %+v, %v", result, err)
+	}
+	if prepareCalls.Load() != 0 {
+		t.Fatalf("resource preparation calls = %d, want 0", prepareCalls.Load())
+	}
 }
 
 // Verifies candidate failure reports, retirement, and cleanup convergence.
@@ -121,7 +143,7 @@ func TestEnvironmentConfigPublishAndRetireFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := manager.Submit(context.Background(), 1, configurationOf(initial))
+	result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot())
 	if err != nil || result.Kind != ConfigFatal || result.Message != "prepared environment resources could not be published" {
 		t.Fatalf("publish failure = %+v, %v", result, err)
 	}
@@ -149,7 +171,7 @@ func TestEnvironmentConfigReportsStatusRevisionExhaustion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := manager.Submit(context.Background(), 1, configurationOf(initial))
+	result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot())
 	if err != nil || result.Kind != ConfigFatal || result.Message != "runtime status could not be updated" {
 		t.Fatalf("status overflow result = %+v, %v", result, err)
 	}
@@ -164,7 +186,7 @@ func TestEnvironmentConfigPreparationReceivesPreviousSnapshot(t *testing.T) {
 	initial := initialRuntimeConfig()
 	preparer := &testConfigurationPreparer{}
 	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare, &testCacheWriter{})
-	if result, err := manager.Submit(context.Background(), 1, configurationOf(initial)); err != nil || result.Kind != ConfigApplied {
+	if result, err := manager.Submit(context.Background(), 1, initial.ConfigurationSnapshot()); err != nil || result.Kind != ConfigApplied {
 		t.Fatalf("initial configuration = %+v, %v", result, err)
 	}
 	changed := changedConfiguration(initial, "http://next.example:8080")

@@ -432,11 +432,33 @@ class DaemonConfigCodecTest {
     assertNull(config.getMcpServers().get("server").getHeaders());
   }
 
+  @Test
+  void acceptsLocalAgentConcurrencyAtProtocolBounds() {
+    assertEquals(
+        1,
+        DaemonConfigCodec.read("{\"localAgent\":{\"maxConcurrentSessions\":1}}")
+            .getLocalAgent()
+            .getMaxConcurrentSessions());
+    assertEquals(
+        128,
+        DaemonConfigCodec.read("{\"localAgent\":{\"maxConcurrentSessions\":128}}")
+            .getLocalAgent()
+            .getMaxConcurrentSessions());
+
+    DaemonConfigDTO config = basic();
+    DaemonLocalAgentConfiguration localAgent = new DaemonLocalAgentConfiguration();
+    localAgent.setMaxConcurrentSessions(129);
+    config.setLocalAgent(localAgent);
+    assertSafe(
+        () -> DaemonConfigCodec.validate(config), "daemonConfig.localAgent.maxConcurrentSessions");
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
         "{\"builtinAgentsMdPath\":\"relative.md\"}",
         "{\"localAgent\":{\"maxConcurrentSessions\":0}}",
+        "{\"localAgent\":{\"maxConcurrentSessions\":129}}",
         "{\"localAgent\":{\"maxConcurrentSessions\":4294967297}}",
         "{\"mcpServers\":{\"x\":{\"type\":\"http\",\"url\":\"https://host/api?token=value\"}}}",
         "{\"mcpServers\":{\"x\":{\"type\":\"http\"}}}",

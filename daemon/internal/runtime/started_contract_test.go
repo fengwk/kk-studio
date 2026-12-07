@@ -1,10 +1,8 @@
 package runtime
 
 import (
-	"context"
 	"testing"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
@@ -13,11 +11,9 @@ func TestRuntimeStartedFramesFollowReplayContract(t *testing.T) {
 	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: environmentID,
-		Connections:   fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentID:     environmentID,
+		Connections:       fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, environmentID),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +22,7 @@ func TestRuntimeStartedFramesFollowReplayContract(t *testing.T) {
 	defer runtime.dropConnection(active)
 	settings := &protocol.Envelope{
 		MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr(environmentID),
-		Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}},
+		Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}},
 	}
 	if err := runtime.handleSettings(settings); err != nil {
 		t.Fatal(err)

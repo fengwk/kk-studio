@@ -19,7 +19,7 @@ import (
 func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 	binary := buildCLIForTest(t)
 	registry := new(executionipc.Registry)
-	identity := executionipc.Identity{ExecutionID: "execution-1", TurnID: "turn-1"}
+	identity := executionipc.Identity{ExecutionID: "execution-1", TurnID: "turn-1", CWD: t.TempDir()}
 	handle, err := registry.Issue(identity, executionipc.EnvList)
 	if err != nil {
 		t.Fatal(err)

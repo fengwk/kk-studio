@@ -2,28 +2,22 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupProgress;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
+import fun.fengwk.kkstudio.harness.runtime.DriverWorkCommits;
 import fun.fengwk.kkstudio.harness.runtime.retry.InvocationRetryDecision;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
-import fun.fengwk.kkstudio.harness.spi.work.ClaimedExecutionSupport;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
-import fun.fengwk.kkstudio.harness.spi.work.Work;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -34,56 +28,52 @@ import java.util.UUID;
  */
 final class ModelClaimPreparer {
 
-  private final HarnessStore store;
-  private final BuiltinStore builtinStore;
+  private final DriverWorkCommits commits;
   private final ModelProcessorConfig config;
-  private final ClaimedExecutionSupport<ModelExecution> executions;
 
-  ModelClaimPreparer(
-      HarnessStore store,
-      BuiltinStore builtinStore,
-      ModelProcessorConfig config,
-      ClaimedExecutionSupport<ModelExecution> executions) {
-    this.store = Objects.requireNonNull(store, "store");
-    this.builtinStore = Objects.requireNonNull(builtinStore, "builtinStore");
+  ModelClaimPreparer(DriverWorkCommits commits, ModelProcessorConfig config) {
+    this.commits = Objects.requireNonNull(commits, "commits");
     this.config = Objects.requireNonNull(config, "config");
-    this.executions = Objects.requireNonNull(executions, "executions");
   }
 
   Result inTransaction(ClaimedWork claim, ProcessorLeaseConfig leaseConfig) {
-    return store.transaction(
-        core -> prepareLocked(builtinStore.in(core), claim, core.now(), leaseConfig));
+    return commits.transaction(
+        claim,
+        core ->
+            prepareLocked(
+                core, core.privateStorage(BuiltinStore.class), claim, core.now(), leaseConfig));
   }
 
   /** 在事务内按 own Thread -&gt; Model -&gt; Work 锁序锁定并校验状态，不取树锁/祖先锁，依据 durable status 路由准备结果。 */
   private Result prepareLocked(
-      BuiltinStore.Transaction tx,
+      DriverWorkCommits.Commit tx,
+      BuiltinStore builtin,
       ClaimedWork claim,
       Instant now,
       ProcessorLeaseConfig leaseConfig) {
     UUID invocationId = claim.target().id();
-    ModelInvocation peek = tx.findModelInvocation(invocationId).orElse(null);
+    ModelInvocation peek = builtin.findModelInvocation(invocationId).orElse(null);
     if (peek == null) {
       return new Result.Lost();
     }
-    ThreadState thread = tx.threads().lock(peek.threadId()).orElse(null);
+    ThreadState thread = tx.lockThread(peek.threadId()).orElse(null);
     if (thread == null) {
       return new Result.Lost();
     }
-    ModelInvocation model = tx.lockModelInvocation(invocationId).orElse(null);
+    ModelInvocation model = builtin.lockModelInvocation(invocationId).orElse(null);
     if (model == null) {
       return new Result.Lost();
     }
     return switch (model.status()) {
-      case READY -> prepareReady(tx, claim, thread, model, now, leaseConfig);
-      case RUNNING -> recoverRunning(tx, claim, thread, model, now);
-      case SUCCEEDED, FAILED, CANCELLED, UNKNOWN -> cleanupTerminal(tx, claim, thread, model, now);
+      case READY -> prepareReady(tx, builtin, thread, model, now, leaseConfig);
+      case RUNNING -> recoverRunning(tx, builtin, model, now);
+      case SUCCEEDED, FAILED, CANCELLED, UNKNOWN -> cleanupTerminal(tx, model);
     };
   }
 
   private Result prepareReady(
-      BuiltinStore.Transaction tx,
-      ClaimedWork claim,
+      DriverWorkCommits.Commit tx,
+      BuiltinStore builtin,
       ThreadState thread,
       ModelInvocation model,
       Instant now,
@@ -97,27 +87,24 @@ final class ModelClaimPreparer {
       }
       memberIndex = firstAvailableMember(tx, group, progress.memberIndex());
       if (memberIndex >= group.members().size()) {
-        return terminateWithoutAvailableMember(tx, claim, thread, model, group, now);
+        return terminateWithoutAvailableMember(tx, builtin, model, group, now);
       }
     }
-    Optional<Work> claimed = tx.work().lockClaimed(claim);
-    if (claimed.isEmpty()) {
+    if (!tx.lockClaim()) {
       return new Result.Lost();
     }
     // 运行前确保 lease 有完整 margin：剩余不足以撑到首次 heartbeat 时立即 renew。
-    executions.ensureLeaseMargin(tx, claim, leaseConfig);
+    tx.renew(leaseConfig.leaseDuration());
     requireTurnStart(tx, model);
     // 摘要特有的完整性校验只属于「本线程当前直接持有 SETTLE_OWNER_TURN 票据」的执行；约束只读本行执行语义，绝不据此推断用途，
     // 否则普通子代理继承 allowAutoCompaction=false 时会被误当成摘要 Agent。票据查询只读本线程，不回溯父历史或祖先。
-    boolean ownerSettledSummary =
-        tx.joins().loadIncomplete(thread.id()).stream()
-            .anyMatch(join -> join.delivery() == JoinDelivery.SETTLE_OWNER_TURN);
+    boolean ownerSettledSummary = tx.isOwnerSettledJoin();
     if (group != null && memberIndex != progress.memberIndex()) {
       // 跳过冷却成员：新游标在运行前落库，执行身份与审计都来自该成员。
       progress =
           new ModelGroupProgress(progress.groupName(), progress.groupVersion(), memberIndex, 0);
-      tx.updateModelInvocation(model.withGroupProgress(progress, now));
-      tx.threads().update(thread.touchVersion(now));
+      builtin.updateModelInvocation(model.withGroupProgress(progress, now));
+      tx.touchThread();
     }
     return new Result.Dispatched(
         thread.id(),
@@ -131,33 +118,28 @@ final class ModelClaimPreparer {
 
   /** 全部成员都在冷却：不伪装成上游调用错误，也不进入普通重试预算，直接以 NO_AVAILABLE_MODEL 终止。 */
   private Result terminateWithoutAvailableMember(
-      BuiltinStore.Transaction tx,
-      ClaimedWork claim,
-      ThreadState thread,
+      DriverWorkCommits.Commit tx,
+      BuiltinStore builtin,
       ModelInvocation model,
       ModelGroupExecution group,
       Instant now) {
-    // THREAD Work 先于 MODEL Work 加锁。
-    tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
-    if (tx.work().lockClaimed(claim).isEmpty()) {
-      throw new ClaimLostSignal();
-    }
-    tx.updateModelInvocation(
+    // THREAD Work 先于 MODEL Work 加锁；失权时回滚该唤醒。
+    tx.lockClaimForCompletion(true);
+    builtin.updateModelInvocation(
         model.fail(
             new ModelInvocationError(
                 ProviderErrorKind.NO_AVAILABLE_MODEL,
                 "no available model in group: " + group.groupName()),
             now));
-    tx.threads().update(thread.touchVersion(now));
-    tx.work().complete(claim);
+    tx.touchThread();
+    tx.complete();
     return new Result.Terminated();
   }
 
   /** ModelInvocation 必须挂在真实 TURN_START 上：拒绝引用缺失或类型错误的 turn start。 */
-  private static void requireTurnStart(BuiltinStore.Transaction tx, ModelInvocation model) {
+  private static void requireTurnStart(DriverWorkCommits.Commit tx, ModelInvocation model) {
     Entry turnStart =
-        tx.entries()
-            .find(model.turnStartEntryId())
+        tx.findEntry(model.turnStartEntryId())
             .orElseThrow(
                 () ->
                     new IllegalStateException(
@@ -173,10 +155,11 @@ final class ModelClaimPreparer {
 
   /** 从 {@code fromIndex} 起第一个当前不在冷却的成员下标；全部冷却时返回成员数。 */
   private int firstAvailableMember(
-      BuiltinStore.Transaction tx, ModelGroupExecution group, int fromIndex) {
+      DriverWorkCommits.Commit tx, ModelGroupExecution group, int fromIndex) {
+    ModelGroupCooldowns cooldowns = tx.privateStorage(ModelGroupCooldowns.class);
     int index = fromIndex;
     while (index < group.members().size()
-        && tx.isModelGroupMemberCooling(
+        && cooldowns.isCooling(
             group.groupName(),
             group.groupVersion(),
             group.members().get(index).model().modelName(),
@@ -194,11 +177,7 @@ final class ModelClaimPreparer {
    * THREAD。 绝不重放 Provider，也不新建恢复专用预算或重置计数。
    */
   private Result recoverRunning(
-      BuiltinStore.Transaction tx,
-      ClaimedWork claim,
-      ThreadState thread,
-      ModelInvocation model,
-      Instant now) {
+      DriverWorkCommits.Commit tx, BuiltinStore builtin, ModelInvocation model, Instant now) {
     ModelGroupExecution group = model.requestSpec().groupExecution();
     ModelGroupProgress groupProgress = model.groupProgress();
     if (group != null
@@ -217,15 +196,14 @@ final class ModelClaimPreparer {
     InvocationRetryDecision decision =
         InvocationRetryDecision.decide(config.retryPolicyProvider().get(), true, budgetAttempt);
     if (decision.retry()) {
-      return recoverAsReady(tx, claim, thread, model, group, groupProgress, error, now, decision);
+      return recoverAsReady(tx, builtin, model, group, groupProgress, error, now, decision);
     }
-    return recoverAsTerminal(tx, claim, thread, model, group, error, now);
+    return recoverAsTerminal(tx, builtin, model, group, error, now);
   }
 
   private Result recoverAsReady(
-      BuiltinStore.Transaction tx,
-      ClaimedWork claim,
-      ThreadState thread,
+      DriverWorkCommits.Commit tx,
+      BuiltinStore builtin,
       ModelInvocation model,
       ModelGroupExecution group,
       ModelGroupProgress groupProgress,
@@ -239,56 +217,41 @@ final class ModelClaimPreparer {
     if (group != null) {
       retried = retried.withGroupProgress(groupProgress.retryCurrent(), now);
     }
-    tx.updateModelInvocation(retried);
-    tx.threads().update(thread.touchVersion(now));
-    if (tx.work().lockClaimed(claim).isEmpty()) {
-      throw new ClaimLostSignal();
+    if (!tx.lockClaim()) {
+      return new Result.Lost();
     }
-    tx.work().reschedule(claim, decision.delay());
+    builtin.updateModelInvocation(retried);
+    tx.touchThread();
+    tx.reschedule(decision.delay());
     return new Result.Retry();
   }
 
   /** 预算耗尽：如实终止并唤醒 THREAD，不通过无限重试伪装持续推进。 */
   private Result recoverAsTerminal(
-      BuiltinStore.Transaction tx,
-      ClaimedWork claim,
-      ThreadState thread,
+      DriverWorkCommits.Commit tx,
+      BuiltinStore builtin,
       ModelInvocation model,
       ModelGroupExecution group,
       ModelInvocationError error,
       Instant now) {
-    tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
-    if (tx.work().lockClaimed(claim).isEmpty()) {
-      throw new ClaimLostSignal();
-    }
+    tx.lockClaimForCompletion(true);
     // 组的恢复失败同样计入当前成员的失败审计；仍停留在原成员，且不冻结、不降级。
-    tx.updateModelInvocation(
+    builtin.updateModelInvocation(
         group == null
             ? model.fail(error, now)
             : model.failAfterAttempt(
                 error,
                 ModelAttemptFailures.fromCheckpoint(model, model.attempt(), error, now, now),
                 now));
-    tx.threads().update(thread.touchVersion(now));
-    tx.work().complete(claim);
+    tx.touchThread();
+    tx.complete();
     return new Result.Terminated();
   }
 
   /** terminal 行：resultEntryId 仍 null 时确保 THREAD Work 请求，然后 complete MODEL Work；不重复 bump version。 */
-  private static Result cleanupTerminal(
-      BuiltinStore.Transaction tx,
-      ClaimedWork claim,
-      ThreadState thread,
-      ModelInvocation model,
-      Instant now) {
-    if (model.resultEntryId() == null) {
-      // requestWork 同时 upsert 并锁定 THREAD Work；即使原行不存在，也能建立正确锁序。
-      tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
-    }
-    if (tx.work().lockClaimed(claim).isEmpty()) {
-      throw new ClaimLostSignal();
-    }
-    tx.work().complete(claim);
+  private static Result cleanupTerminal(DriverWorkCommits.Commit tx, ModelInvocation model) {
+    tx.lockClaimForCompletion(model.resultEntryId() == null);
+    tx.complete();
     return new Result.Terminated();
   }
 

@@ -22,13 +22,17 @@ const (
 	execPath    = "/v1/exec"
 	maxRequest  = 1 << 20
 	maxResponse = 4 << 20
+
+	// AuthorityGracePeriod is shared by local MCP execution and control authority tracking.
+	AuthorityGracePeriod = 15 * time.Second
 )
 
 var (
-	ErrExecutionRequired = errors.New("run this command inside an Agent execution with a valid execution handle")
-	ErrForbidden         = errors.New("this operation is not permitted in the current Agent execution")
-	ErrUnavailable       = errors.New("this operation is not available yet")
-	ErrInvalidArguments  = errors.New("invalid execution command arguments")
+	ErrExecutionRequired    = errors.New("run this command inside an Agent execution with a valid execution handle")
+	ErrForbidden            = errors.New("this operation is not permitted in the current Agent execution")
+	ErrUnavailable          = errors.New("this operation is not available yet")
+	ErrInvalidArguments     = errors.New("invalid execution command arguments")
+	ErrAuthorityUnavailable = errors.New("MCP authorization unavailable: Daemon has not reached READY or the Studio reconnect grace has expired")
 )
 
 type Request struct {
@@ -254,6 +258,8 @@ func dispatch(registry *Registry, handler Handler, execHandler ExecHandler, w ht
 	switch {
 	case grant.ctx.Err() != nil:
 		w.WriteHeader(http.StatusUnauthorized)
+	case errors.Is(err, ErrAuthorityUnavailable):
+		w.WriteHeader(http.StatusServiceUnavailable)
 	case errors.Is(err, ErrUnavailable):
 		w.WriteHeader(http.StatusNotImplemented)
 	case errors.Is(err, ErrInvalidArguments):
@@ -303,6 +309,8 @@ func Call(ctx context.Context, addr, handle string, request Request) (json.RawMe
 		return nil, ErrInvalidArguments
 	case http.StatusNotImplemented:
 		return nil, ErrUnavailable
+	case http.StatusServiceUnavailable:
+		return nil, ErrAuthorityUnavailable
 	default:
 		return nil, errors.New("local execution request failed")
 	}

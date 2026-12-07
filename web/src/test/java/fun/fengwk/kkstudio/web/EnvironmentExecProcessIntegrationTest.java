@@ -1129,7 +1129,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         cwd,
         ADMIN_ID);
     return new Seed(
-        sessionId, threadId, invocationId, turnId, parentExecutionId, remoteId, ownerLease);
+        sessionId, threadId, invocationId, turnId, parentExecutionId, remoteId, ownerLease, cwd);
   }
 
   private void claimToolWork(Seed seed, UUID environment) {
@@ -1208,7 +1208,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Seed seed,
       String command)
       throws Exception {
-    var execution = new Execution(seed.remoteId(), seed.turnId());
+    var execution = new Execution(seed.remoteId(), seed.turnId(), seed.cwd());
     var request =
         new EnvironmentCapabilityExecutionRequest(
             EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
@@ -1264,7 +1264,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                         "workdir",
                         workdir.toAbsolutePath().toString()))),
             Duration.ofSeconds(90),
-            new Execution(seed.remoteId(), seed.turnId()));
+            new Execution(seed.remoteId(), seed.turnId(), seed.cwd()));
     var done = new CompletableFuture<CapabilityOutcome>();
     daemonServer.invoke(
         environment,
@@ -1312,7 +1312,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             + shellQuote(sourceFile.toAbsolutePath().toString())
             + " "
             + shellQuote(targetFile.toAbsolutePath().toString());
-    var execution = new Execution(seed.remoteId(), seed.turnId());
+    var execution = new Execution(seed.remoteId(), seed.turnId(), seed.cwd());
     var request =
         new EnvironmentCapabilityExecutionRequest(
             EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
@@ -1531,7 +1531,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       UUID turnId,
       UUID parentExecutionId,
       UUID remoteId,
-      UUID ownerLease) {}
+      UUID ownerLease,
+      String cwd) {}
 
   private record DaemonProcess(Process process) implements AutoCloseable {
     @Override

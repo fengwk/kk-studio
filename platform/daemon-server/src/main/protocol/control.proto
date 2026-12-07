@@ -30,7 +30,8 @@ enum MessageType {
   RESOURCE_UPLOAD_REQUEST = 15;
   RESOURCE_UPLOAD_TICKET = 16;
   RESOURCE_UPLOAD_COMMIT = 17;
-  TEMPORARY_RESOURCE_POLICY = 18;
+  reserved 18;
+  reserved "TEMPORARY_RESOURCE_POLICY";
   UPDATE = 19;
   UPDATE_RESULT = 20;
   IDE_COMMAND = 21;
@@ -167,7 +168,6 @@ message Envelope {
     ResourceUploadRequest resource_upload_request = 18;
     ResourceUploadTicket resource_upload_ticket = 19;
     ResourceUploadCommit resource_upload_commit = 20;
-    TemporaryResourcePolicy temporary_resource_policy = 21;
     Update update = 22;
     UpdateResult update_result = 23;
     IdeCommand ide_command = 24;
@@ -186,8 +186,8 @@ message Envelope {
     EnvOperationReceiptQuery env_operation_receipt_query = 120;
     EnvOperationReceiptResult env_operation_receipt_result = 121;
   }
-  reserved 28, 29;
-  reserved "resource_download_request", "resource_download_ticket";
+  reserved 21, 28, 29;
+  reserved "temporary_resource_policy", "resource_download_request", "resource_download_ticket";
 }
 
 // Local control is environment scoped. request_id identifies one interaction;
@@ -328,16 +328,8 @@ message LocalTurnExit {
 }
 
 message Settings {
-  ResourceBudgets resource_budgets = 1;
-  reserved 2, 3, 4;
-  reserved "display_name", "proxy_url", "no_proxy_hosts";
-}
-
-message ResourceBudgets {
-  reserved 1;
-  reserved "max_resource_bytes";
-  optional int64 temporary_resource_ttl_seconds = 2;
-  optional int64 temporary_resource_cleanup_interval_seconds = 3;
+  reserved 1, 2, 3, 4;
+  reserved "resource_budgets", "display_name", "proxy_url", "no_proxy_hosts";
 }
 
 // 一张 Environment 卡片当前的完整 Daemon 配置；每次下发都是完整快照而非增量。
@@ -462,6 +454,7 @@ message Invoke {
 message ExecutionIdentity {
   string execution_id = 1;
   string turn_id = 2;
+  string cwd = 3;
 }
 
 // Envelope invocation_id correlates calls and results, independently of the execution ID.
@@ -595,11 +588,6 @@ message PresignedPut {
 message ResourceUploadCommit {
   optional string transfer_id = 1;
   optional string upload_id = 2;
-}
-
-message TemporaryResourcePolicy {
-  optional int64 temporary_resource_ttl_seconds = 1;
-  optional int64 temporary_resource_cleanup_interval_seconds = 2;
 }
 
 message Update {

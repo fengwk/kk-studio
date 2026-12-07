@@ -25,8 +25,7 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
-import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
@@ -49,12 +48,6 @@ class HarnessAcceptanceProblemWireTest {
   private HarnessCommandAcceptanceOrchestrator acceptance;
   private MockMvc mvc;
 
-  private static LocalTurnPreparation localTurns() {
-    LocalTurnPreparation preparation = mock(LocalTurnPreparation.class);
-    when(preparation.prepare(any(), any())).thenAnswer(call -> call.getArgument(0));
-    return preparation;
-  }
-
   @BeforeEach
   void setUp() {
     runtime = mock(HarnessRuntime.class);
@@ -70,8 +63,7 @@ class HarnessAcceptanceProblemWireTest {
             acceptance,
             mock(ModelImageCountLimitResolver.class),
             transactions,
-            mock(BuiltinHostPreparation.class),
-            localTurns(),
+            mock(TurnPreparation.class),
             mock(TurnStartProbe.class));
     mvc =
         MockMvcBuilders.standaloneSetup(new HarnessTurnController(service))

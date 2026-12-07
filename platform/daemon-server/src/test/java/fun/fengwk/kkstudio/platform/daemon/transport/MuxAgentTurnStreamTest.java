@@ -11,9 +11,11 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.function.Executable;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.mux.Frame;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
+import fun.fengwk.kkstudio.mux.Records;
 import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnAck;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
@@ -25,6 +27,9 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -61,6 +66,43 @@ class MuxAgentTurnStreamTest {
       AgentTurnAck ack = readAck(opened.peer());
       assertEquals(second.getCursor(), ack.getCommittedCursor());
       assertEquals(-1, opened.peer().input().read());
+    }
+  }
+
+  @Test
+  void buffersAllEventsFromOneDataFrameBeforeReturningFirstEvent() throws Exception {
+    // A raw peer keeps both messages in one DATA frame; the first read must credit its whole
+    // buffer.
+    InetAddress loopback = InetAddress.getLoopbackAddress();
+    try (ServerSocket listener = new ServerSocket(0, 1, loopback);
+        Socket clientSocket = new Socket(loopback, listener.getLocalPort());
+        Socket peer = listener.accept();
+        MuxSession session = MuxSession.plaintext(MuxTestPair.carrier(clientSocket), true)) {
+      peer.setSoTimeout(5000);
+      FutureTask<AgentTurnSubscription> openTask = openAsync(session, openAt(0));
+      Frame open = readFrame(peer);
+      assertEquals(Frame.Type.OPEN, open.type());
+      Records.write(
+          peer.getOutputStream(),
+          new Frame(Frame.Type.OPEN_ACK, 0, 0, open.streamId(), new byte[0]).encode());
+      AgentTurnSubscription client = openTask.get(2, TimeUnit.SECONDS);
+
+      byte[] messages = framedMessages(event(1), event(2));
+      Records.write(
+          peer.getOutputStream(),
+          new Frame(Frame.Type.DATA, 0, 1, open.streamId(), messages).encode());
+
+      assertEquals(1, client.readEvent().getCursor());
+      Frame update;
+      do {
+        update = readFrame(peer);
+        assertEquals(Frame.Type.WINDOW_UPDATE, update.type());
+        assertTrue(
+            update.streamId() == 0 || update.streamId() == open.streamId(),
+            "only connection and AgentTurn stream credit should be returned");
+      } while (update.streamId() != open.streamId());
+      assertEquals(messages.length, ByteBuffer.wrap(update.payload()).getInt());
+      assertEquals(2, client.readEvent().getCursor());
     }
   }
 
@@ -157,7 +199,8 @@ class MuxAgentTurnStreamTest {
     assertRejectedEvent(event(1).toBuilder().setStreamEpoch("wrong-epoch").build(), 0);
   }
 
-  // Framing and protobuf failures have distinct checked-I/O messages, including truncated payloads.
+  // Framing and protobuf failures have distinct checked-I/O messages, including truncated
+  // payloads.
   @Test
   void rejectsMalformedAndTruncatedEventFrames() throws Exception {
     assertRejectedFrame(ByteBuffer.allocate(4).putInt(0).array(), "Invalid AgentTurnEvent length");
@@ -258,12 +301,18 @@ class MuxAgentTurnStreamTest {
   }
 
   private static void writeMessage(MuxStream stream, AgentTurnEvent event) throws IOException {
-    byte[] bytes = event.toByteArray();
-    ByteArrayOutputStream framed = new ByteArrayOutputStream(Integer.BYTES + bytes.length);
+    stream.output().write(framedMessages(event));
+  }
+
+  private static byte[] framedMessages(AgentTurnEvent... events) throws IOException {
+    ByteArrayOutputStream framed = new ByteArrayOutputStream();
     DataOutputStream output = new DataOutputStream(framed);
-    output.writeInt(bytes.length);
-    output.write(bytes);
-    stream.output().write(framed.toByteArray());
+    for (AgentTurnEvent event : events) {
+      byte[] bytes = event.toByteArray();
+      output.writeInt(bytes.length);
+      output.write(bytes);
+    }
+    return framed.toByteArray();
   }
 
   private static AgentTurnEvent event(long cursor) {
@@ -292,4 +341,12 @@ class MuxAgentTurnStreamTest {
   }
 
   private record Opened(AgentTurnSubscription client, MuxStream peer) {}
+
+  private static Frame readFrame(Socket peer) throws IOException {
+    byte[] record = Records.read(peer.getInputStream());
+    if (record == null) {
+      throw new EOFException("Mux session closed before sending a frame");
+    }
+    return Frame.decode(record);
+  }
 }

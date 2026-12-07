@@ -4,11 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -23,11 +30,21 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
+import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
+import fun.fengwk.kkstudio.harness.contributor.api.Tool;
+import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -35,6 +52,8 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.spi.ToolGateway;
+import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -44,17 +63,32 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
+import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceipt;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecOutcome;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
+import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
+import fun.fengwk.kkstudio.platform.harness.tool.gateway.HarnessToolGatewayConfiguration;
+import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
+import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionAction;
+import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
+import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionRule;
+import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
+import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettingsProvider;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
+import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** PostgreSQL coverage for live host command sources and their independent remote receipts. */
 class PostgresqlHarnessExecutionLookupTest {
@@ -91,6 +125,103 @@ class PostgresqlHarnessExecutionLookupTest {
           return null;
         });
     assertTrue(runtime.findActiveExecution(seed.remoteId()).isEmpty());
+  }
+
+  @Test
+  void productionGatewayUsesActiveTurnCwdInsteadOfExplicitShellWorkdir() throws Exception {
+    Seed seed = seedRunningShell();
+    HarnessCatalog catalog = gatewayCatalog();
+    var shell = catalog.findTool("shell").orElseThrow();
+    var binding =
+        new ToolBinding(
+            shell.definition(),
+            new ContributorBinding(shell.id().contributorId().value(), shell.id().localName()),
+            EnvironmentSupport.REQUIRED,
+            ENVIRONMENT,
+            "test-env");
+    String requestedWorkdir = "/different/process-workdir";
+    var request =
+        new ToolInvocationRequest(
+            new ToolCall(
+                "gateway-shell-call",
+                "shell",
+                "{\"command\":\"pwd\",\"workdir\":\"" + requestedWorkdir + "\"}"),
+            binding);
+    var scope =
+        new ToolGateway.ExecutionScope(
+            seed.threadId(),
+            seed.sessionId(),
+            seed.rootThreadId(),
+            seed.sessionId(),
+            seed.assistantEntryId(),
+            TurnMediaCapabilities.NONE,
+            seed.turnId(),
+            seed.turnStartId(),
+            ImageInputTier.P1080);
+    var observer = mock(ToolGateway.RemoteExecutionObserver.class);
+    when(observer.tryStart(any(UUID.class), any(EnvironmentId.class))).thenReturn(true);
+    var capturedRequest = new AtomicReference<EnvironmentCapabilityExecutionRequest>();
+    var transport = mock(EnvironmentCapabilityTransport.class);
+    var handle = mock(EnvironmentCapabilityExecutionHandle.class);
+    when(handle.terminalDeliveryGrace()).thenReturn(Duration.ZERO);
+    when(transport.invoke(
+            any(EnvironmentId.class),
+            any(EnvironmentCapabilityExecutionRequest.class),
+            any(EnvironmentCapabilityExecutionListener.class)))
+        .thenAnswer(
+            invocation -> {
+              EnvironmentCapabilityExecutionRequest sent = invocation.getArgument(1);
+              capturedRequest.set(sent);
+              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(2);
+              listener.onComplete(
+                  new EnvironmentCapabilityResult(
+                      sent.call().id(), List.of(new TextResultContent("ok")), false, "{}"));
+              return handle;
+            });
+    ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
+    when(runtimes.getIfAvailable()).thenReturn(runtime);
+    ToolSettings settings =
+        new ToolSettings(Map.of("*", List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+    var gateway =
+        new HarnessToolGatewayConfiguration()
+            .toolExecutionGateway(
+                TestRuntimeToolCatalogSource.of(catalog),
+                transport,
+                new PermissionEvaluator(new BashSurfaceAnalyzer()),
+                (ToolSettingsProvider) () -> settings,
+                mock(StorageUploadService.class),
+                new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+                new ConcurrencyAdmission(1),
+                Clock.systemUTC(),
+                runtimes);
+    ToolGateway.Run run =
+        ((ToolGateway.Admitted)
+                gateway.admit(
+                    new ToolGateway.Execution(
+                        seed.invocationId(),
+                        scope,
+                        1,
+                        request,
+                        ToolApproval.notRequired(),
+                        observer)))
+            .run();
+
+    try {
+      run.execute(ignored -> {});
+    } finally {
+      run.close();
+    }
+
+    var sent = capturedRequest.get();
+    assertNotNull(sent);
+    assertEquals("/workspace", sent.execution().cwd());
+    assertEquals(
+        requestedWorkdir,
+        JsonMapper.builder()
+            .build()
+            .readTree(sent.call().argumentsJson())
+            .path("workdir")
+            .asString());
   }
 
   @Test
@@ -487,6 +618,21 @@ class PostgresqlHarnessExecutionLookupTest {
 
   private record LocalSeed(UUID id, UUID threadId, UUID startId, TurnIdentity identity) {}
 
+  private static HarnessCatalog gatewayCatalog() {
+    Tool task = mock(Tool.class, CALLS_REAL_METHODS);
+    when(task.descriptor())
+        .thenReturn(
+            new ToolDescriptor(
+                "task",
+                "task",
+                "task",
+                new InputSchema("arguments", Map.of(), Set.of(), false),
+                ToolSideEffect.READ_ONLY,
+                Duration.ofMinutes(1)));
+    return HarnessCatalog.from(
+        List.of(new BuiltinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), task)));
+  }
+
   private Seed seedRunningShell() {
     return seedRunningShell(false);
   }
@@ -649,7 +795,9 @@ class PostgresqlHarnessExecutionLookupTest {
               invocationId,
               parentExecutionId,
               remoteId,
-              identity);
+              identity,
+              turnStartId,
+              assistantId);
         });
   }
 
@@ -662,5 +810,7 @@ class PostgresqlHarnessExecutionLookupTest {
       UUID invocationId,
       UUID parentExecutionId,
       UUID remoteId,
-      TurnIdentity identity) {}
+      TurnIdentity identity,
+      UUID turnStartId,
+      UUID assistantEntryId) {}
 }

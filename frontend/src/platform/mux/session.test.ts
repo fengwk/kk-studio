@@ -417,6 +417,41 @@ const noiseClient = {
 } as const
 const noiseServer = { profile: 'noise', initiator: false, staticPrivateKey: responderKey } as const
 
+function expectCleared(keys: Uint8Array[]) {
+  for (const key of keys) expect(key.every(byte => byte === 0)).toBe(true)
+}
+
+function transportKeys(session: MuxSession) {
+  const noise = session['noise']!
+  return [noise['sendKey'], noise['receiveKey']]
+}
+
+it('wipes handshake keys if the initiator cannot write its first Noise message', () => {
+  const clear = vi.spyOn(NoiseHandshake.prototype, 'clear')
+  try {
+    // A low-order pinned public key makes X25519 fail after the handshake takes ownership.
+    expect(() => endpoint({ ...noiseClient, remoteStaticPublicKey: new Uint8Array(32) })).toThrow()
+    expect(clear).toHaveBeenCalledOnce()
+    const handshake = clear.mock.contexts[0] as NoiseHandshake
+    expectCleared([handshake['staticPrivateKey'], handshake['ephemeralPrivateKey'], handshake['chainingKey']])
+  } finally {
+    clear.mockRestore()
+  }
+})
+
+it('wipes transport keys after the final encrypted GOAWAY on a normal drain', async () => {
+  const client = endpoint(noiseClient, value => server.session.receive(value))
+  const server = endpoint({ ...noiseServer, authenticate: () => bytes(18) }, value => client.session.receive(value))
+  await client.session.ready
+  const keys = transportKeys(server.session)
+  expect(keys.every(key => key.some(byte => byte !== 0))).toBe(true)
+  server.session.goAway()
+  expect(await server.session.closed).toMatchObject({ code: ErrorCode.NO_ERROR })
+  expectCleared(keys)
+  client.session.close()
+  expect(await client.session.closed).toMatchObject({ code: ErrorCode.NO_ERROR })
+})
+
 it('negotiates Noise without subtle and sends the largest legal encrypted record after AUTH_ACK', async () => {
   vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
   const authenticate = vi.fn(() => bytes(18))
@@ -441,11 +476,13 @@ it('negotiates Noise without subtle and sends the largest legal encrypted record
 
   const damaged = client.sent[2].slice(0, 64)
   new DataView(damaged.buffer).setUint16(0, damaged.length - 2)
-  // A record with an invalid tag closes the carrier without a protocol response.
+  // An invalid tag closes the carrier and wipes the transport keys without a protocol response.
+  const keys = transportKeys(server.session)
   server.sent.length = 0
   server.session.receive(damaged)
   expect(await server.session.closed).toMatchObject({ code: ErrorCode.PROTOCOL_ERROR })
   expect(server.sent).toHaveLength(0)
+  expectCleared(keys)
 })
 
 it('rejects a peer OPEN before AUTH_ACK and a valid IK message carrying a handshake payload', async () => {
@@ -480,6 +517,10 @@ it('sends UNAUTHORIZED for a rejected AUTH and expires a stalled authentication 
   const silent = endpoint({ ...noiseClient, clock })
   await finishMicrotasks()
   expect(pendingAuth).toHaveBeenCalledOnce()
+  const authKeys = [...transportKeys(stalled.session), ...transportKeys(stalledClient.session)]
+  const handshake = silent.session['handshake']!
+  const handshakeKeys = [handshake['staticPrivateKey'], handshake['ephemeralPrivateKey'],
+    handshake['chainingKey'], handshake['cipherKey']!]
   const counts = [stalled.sent.length, stalledClient.sent.length, silent.sent.length]
   clock.advance(9_999)
   expect(stalled.close).not.toHaveBeenCalled()
@@ -489,4 +530,6 @@ it('sends UNAUTHORIZED for a rejected AUTH and expires a stalled authentication 
   await expect(stalledClient.session.ready).rejects.toMatchObject({ code: ErrorCode.TIMEOUT })
   await expect(silent.session.ready).rejects.toMatchObject({ code: ErrorCode.TIMEOUT })
   expect([stalled.sent.length, stalledClient.sent.length, silent.sent.length]).toEqual(counts)
+  expectCleared([...authKeys, ...handshakeKeys])
+  expect(initiatorKey).toEqual(new Uint8Array(32).fill(1))
 })

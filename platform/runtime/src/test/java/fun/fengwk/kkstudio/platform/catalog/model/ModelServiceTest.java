@@ -9,12 +9,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
-import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -26,7 +26,6 @@ class ModelServiceTest extends PostgresSpringTestSupport {
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ModelRepository models;
-  private final GroupCooldownRepository cooldowns = new GroupCooldownRepository();
 
   @Autowired private HarnessStore harnessStore;
 
@@ -65,11 +64,16 @@ class ModelServiceTest extends PostgresSpringTestSupport {
             .map(ModelGroupMemberDTO::getModelName)
             .toList());
 
-    Instant deadline = Instant.now().plusSeconds(60);
+    String groupIdentity = new FrozenModelIdentity(owner, group.id()).encode();
+    String memberIdentity = new FrozenModelIdentity(owner, first.id()).encode();
     harnessStore.transaction(
         tx -> {
-          cooldowns.freeze(owner, postgres(tx), group.id(), 0, first.id(), "fast", deadline);
-          assertTrue(cooldowns.isCooling(owner, postgres(tx), group.id(), 0, first.id(), "fast"));
+          var cooldowns = tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);
+          cooldowns
+              .lock(groupIdentity, 0, memberIdentity, "fast")
+              .orElseThrow()
+              .freeze(tx.now().plusSeconds(60));
+          assertTrue(cooldowns.isCooling(groupIdentity, 0, memberIdentity, "fast"));
           return null;
         });
 
@@ -82,15 +86,12 @@ class ModelServiceTest extends PostgresSpringTestSupport {
             0));
     harnessStore.transaction(
         tx -> {
-          assertFalse(cooldowns.isCooling(owner, postgres(tx), group.id(), 1, first.id(), "fast"));
-          cooldowns.freeze(owner, postgres(tx), group.id(), 0, first.id(), "fast", deadline);
-          assertFalse(cooldowns.isCooling(owner, postgres(tx), group.id(), 1, first.id(), "fast"));
+          var cooldowns = tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);
+          assertFalse(cooldowns.isCooling(groupIdentity, 1, memberIdentity, "fast"));
+          assertTrue(cooldowns.lock(groupIdentity, 0, memberIdentity, "fast").isEmpty());
+          assertFalse(cooldowns.isCooling(groupIdentity, 1, memberIdentity, "fast"));
           return null;
         });
-  }
-
-  private static PostgresqlHarnessTransaction postgres(HarnessStore.Transaction tx) {
-    return (PostgresqlHarnessTransaction) tx;
   }
 
   private UUID createOwner() {

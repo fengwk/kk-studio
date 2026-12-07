@@ -145,6 +145,7 @@ class PluginCliDaemonPeerInteropTest {
                 List.of(new TextResultContent("other-owner-result")), false, "{}"));
 
     UUID sessionId = UUID.fromString("88888888-8888-4888-8888-888888888888");
+    String cwd = workdir.toRealPath().toString();
     var admittedExecution =
         new ExecutionLookup.Execution(
             TURN_ID,
@@ -153,7 +154,7 @@ class PluginCliDaemonPeerInteropTest {
             UUID.randomUUID(),
             UUID.randomUUID(),
             ENVIRONMENT.value(),
-            "/tmp");
+            cwd);
     byte[] uploadContent = "uploaded input\n".getBytes(StandardCharsets.UTF_8);
     byte[] downloadContent = "downloaded artifact\n".getBytes(StandardCharsets.UTF_8);
     var uploadedContent = new AtomicReference<byte[]>();
@@ -292,7 +293,7 @@ class PluginCliDaemonPeerInteropTest {
                   new EnvironmentCapabilityCall(EXECUTION_ID.toString(), arguments),
                   Duration.ofSeconds(30),
                   null,
-                  new EnvironmentCapabilityExecutionRequest.Execution(EXECUTION_ID, TURN_ID));
+                  new EnvironmentCapabilityExecutionRequest.Execution(EXECUTION_ID, TURN_ID, cwd));
           var listenerResult = new RecordingResult();
           server.invoke(ENVIRONMENT, executionRequest, listenerResult);
           while (listenerResult.completed.get() == null && listenerResult.error.get() == null) {
@@ -310,7 +311,11 @@ class PluginCliDaemonPeerInteropTest {
           Matcher tempPath =
               Pattern.compile("(/[^\\s\\\"']*plugin-download[^\\s\\\"']*)").matcher(output);
           assertTrue(tempPath.find(), output);
-          assertArrayEquals(downloadContent, Files.readAllBytes(Path.of(tempPath.group(1))));
+          Path downloaded = Path.of(tempPath.group(1));
+          assertTrue(
+              downloaded.startsWith(
+                  Path.of(cwd, ".kk-studio", "temp", ENVIRONMENT.value().toString())));
+          assertArrayEquals(downloadContent, Files.readAllBytes(downloaded));
           var request = ArgumentCaptor.forClass(PluginTool.Request.class);
           verify(ownedTool).execute(request.capture());
           var requestArguments = json.readTree(request.getValue().argumentsJson());
@@ -360,7 +365,7 @@ class PluginCliDaemonPeerInteropTest {
         mock(DaemonResourceTicketService.class),
         () ->
             new EnvironmentServerSettings(
-                Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.P720, 259200, 1800),
+                Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.P720),
         Runnable::run,
         (environmentId, invocationId) -> false,
         Clock.systemUTC(),

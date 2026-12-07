@@ -15,7 +15,7 @@ import (
 
 func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, executionipc.EnvExec)
+	handle, err := registry.Issue(executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}, executionipc.EnvExec)
 	if err != nil {
 		t.Fatal(err)
 	}

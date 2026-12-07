@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/update"
 	"google.golang.org/protobuf/proto"
@@ -16,9 +15,7 @@ func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 		HeartbeatInterval: 5 * time.Millisecond,
 	})
 	if err != nil {
@@ -29,7 +26,7 @@ func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 	if err := runtime.sendStarted("call", false); err == nil {
 		t.Fatal("STARTED was sent before the environment was bound")
 	}
-	settings := &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
+	settings := &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
 	if err := runtime.handleSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -80,9 +77,7 @@ func TestRuntimeHandlesInFlightCancelAndRecoverBeforeReady(t *testing.T) {
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)

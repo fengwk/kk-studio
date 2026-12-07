@@ -6,8 +6,9 @@ import org.eclipse.jetty.websocket.api.StatusCode;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxStream;
 
-import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.concurrent.ScheduledExecutorService;
@@ -125,7 +126,7 @@ final class EventStreamSender {
 
   private void sendLoop() {
     try {
-      DataOutputStream output = new DataOutputStream(stream.output());
+      OutputStream output = stream.output();
       while (true) {
         Event event;
         synchronized (this) {
@@ -179,7 +180,7 @@ final class EventStreamSender {
     }
   }
 
-  private void write(DataOutputStream output, byte[] payload) throws IOException {
+  private void write(OutputStream output, byte[] payload) throws IOException {
     // A timeout resets the stream (and unblocks both directions), not the WebSocket carrier.
     var timeout =
         scheduler.schedule(
@@ -187,8 +188,12 @@ final class EventStreamSender {
             settings.sendTimeoutMillis(),
             TimeUnit.MILLISECONDS);
     try {
-      output.writeInt(payload.length);
-      output.write(payload);
+      byte[] frame =
+          ByteBuffer.allocate(Math.addExact(Integer.BYTES, payload.length))
+              .putInt(payload.length)
+              .put(payload)
+              .array();
+      output.write(frame);
     } finally {
       timeout.cancel(false);
     }

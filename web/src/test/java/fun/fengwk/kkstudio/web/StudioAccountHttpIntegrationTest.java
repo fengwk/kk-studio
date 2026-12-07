@@ -186,8 +186,11 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
                   .with(origin())
                   .cookie(login.getResponse().getCookie("studio_session")))
           .andExpect(status().isNoContent());
+      // Login invalidation closes the WebSocket, not just the events stream that detects it.
       socket.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
-      assertEquals("NOT_AUTHENTICATED", mapper.readTree(socket.nextText()).path("code").asText());
+      assertEquals(
+          new MuxWebSocketTestClient.SocketClose(4001, "NOT_AUTHENTICATED"),
+          socket.awaitSocketClose(10, TimeUnit.SECONDS));
       assertTrue(
           socket.awaitEventsEnd(10, TimeUnit.SECONDS),
           "login invalidation must end the event stream");

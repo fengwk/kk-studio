@@ -94,7 +94,7 @@ class DaemonWebSocketEndpointTest {
     EnvironmentUpdateListener updateListener = (environmentId, result) -> {};
     DaemonResourceTicketService ticketService = mock(DaemonResourceTicketService.class);
     EnvironmentServerSettings settings =
-        new EnvironmentServerSettings(Duration.ofSeconds(30), 1024, ImageInputTier.P720, 3600, 60);
+        new EnvironmentServerSettings(Duration.ofSeconds(30), 1024, ImageInputTier.P720);
     Executor configExecutor = Runnable::run;
     ExecutionExitReceiptLookup receiptLookup = (environmentId, remoteExecutionId) -> false;
     sessions =

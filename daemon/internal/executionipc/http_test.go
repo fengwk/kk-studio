@@ -13,14 +13,15 @@ import (
 func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 	registry := new(Registry)
 	allowed := []Operation{SpaceInspect}
-	firstIdentity := Identity{ExecutionID: "execution-one", TurnID: "turn-one"}
+	firstIdentity := Identity{ExecutionID: "execution-one", TurnID: "turn-one", CWD: testCWD(t)}
 	firstHandle, err := registry.Issue(firstIdentity, allowed...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Mutating the caller's slice must not alter the grant's authorization snapshot.
 	allowed[0] = SessionExport
-	secondHandle, err := registry.Issue(Identity{ExecutionID: "execution-two", TurnID: "turn-two"}, SpaceInspect)
+	secondIdentity := Identity{ExecutionID: "execution-two", TurnID: "turn-two", CWD: testCWD(t)}
+	secondHandle, err := registry.Issue(secondIdentity, SpaceInspect)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,6 @@ func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 	if _, err := Call(context.Background(), server.Addr(), firstHandle, Request{Operation: SessionExport}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("operation outside copied authorization set error = %v, want ErrForbidden", err)
 	}
-	secondIdentity := Identity{ExecutionID: "execution-two", TurnID: "turn-two"}
 	if _, err := Call(context.Background(), server.Addr(), secondHandle, request); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestFileReferencesAreLimitedToPluginCalls(t *testing.T) {
 
 func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T) {
 	registry := new(Registry)
-	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn"}, SpaceInspect)
+	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}, SpaceInspect)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T)
 
 func TestRevokeCancelsInFlightHandler(t *testing.T) {
 	registry := new(Registry)
-	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn"}, SpaceInspect)
+	handle, err := registry.Issue(Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}, SpaceInspect)
 	if err != nil {
 		t.Fatal(err)
 	}

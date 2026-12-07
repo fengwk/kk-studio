@@ -9,7 +9,7 @@ import (
 func TestIssueForCallRevokesOnCancellation(t *testing.T) {
 	registry := new(Registry)
 	ctx, cancel := context.WithCancel(context.Background())
-	handle, revoke, err := IssueForCall(ctx, registry, Identity{ExecutionID: "execution", TurnID: "turn"}, EnvList)
+	handle, revoke, err := IssueForCall(ctx, registry, Identity{ExecutionID: "execution", TurnID: "turn", CWD: testCWD(t)}, EnvList)
 	if err != nil {
 		t.Fatal(err)
 	}

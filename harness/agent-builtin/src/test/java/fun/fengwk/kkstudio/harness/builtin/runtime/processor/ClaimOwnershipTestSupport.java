@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.lang.reflect.InvocationTargetException;
@@ -21,7 +20,7 @@ public final class ClaimOwnershipTestSupport {
     return (HarnessStore)
         Proxy.newProxyInstance(
             HarnessStore.class.getClassLoader(),
-            new Class<?>[] {HarnessStore.class, BuiltinStore.class},
+            new Class<?>[] {HarnessStore.class},
             (proxy, method, args) -> {
               Object result;
               try {
