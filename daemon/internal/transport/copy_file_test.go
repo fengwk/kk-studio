@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestCopyGrantScopeAndLocalPublish(t *testing.T) {
@@ -27,7 +29,6 @@ func TestCopyGrantScopeAndLocalPublish(t *testing.T) {
 	for _, tc := range []copyGrant{
 		{ExecutionID: grant.ExecutionID, TurnID: grant.TurnID, OperationID: grant.OperationID, Mode: "upload"},
 		{ExecutionID: grant.ExecutionID, TurnID: grant.TurnID, OperationID: "not-an-id", Mode: "read", Path: grant.Path},
-		{ExecutionID: grant.ExecutionID, TurnID: grant.TurnID, OperationID: grant.OperationID, Mode: "status", Path: grant.Path},
 		{ExecutionID: grant.ExecutionID, TurnID: grant.TurnID, OperationID: grant.OperationID, Mode: "other", Path: grant.Path},
 	} {
 		if tc.valid() {
@@ -56,28 +57,67 @@ func TestCopyGrantScopeAndLocalPublish(t *testing.T) {
 	path := filepath.Join(dir, "output.bin")
 	content := []byte("verified copy bytes")
 	digest := sha256.Sum256(content)
-	if got := PublishLocalCopy(context.Background(), path, bytesReader(content), int64(len(content)), hex.EncodeToString(digest[:])); got != temp.CopyComplete {
+	connection := &ControlConnection{temporary: manager}
+	authorized := 0
+	publish := func(id, destination string, bytes []byte, size int64, sha string) string {
+		return connection.PublishLocalCopy(context.Background(), grant.ExecutionID, grant.TurnID, id, destination,
+			bytesReader(bytes), size, sha, func(context.Context) error {
+				authorized++
+				return nil
+			})
+	}
+	localID := uuid.New()
+	if got := publish(localID, path, content, int64(len(content)), hex.EncodeToString(digest[:])); got != temp.CopyComplete {
 		t.Fatalf("publish status = %q", got)
 	}
-	if got := PublishLocalCopy(context.Background(), path, bytesReader([]byte("replacement")), int64(len("replacement")), hex.EncodeToString(sha256Bytes([]byte("replacement")))); got != temp.CopyDestinationExists {
-		t.Fatalf("existing destination status = %q", got)
+	if got := manager.CopyStatus(grant.ExecutionID, grant.TurnID, localID); got != temp.CopyComplete {
+		t.Fatalf("local publication receipt = %q", got)
+	}
+	duplicatePath := filepath.Join(dir, "duplicate.bin")
+	if got := publish(localID, duplicatePath, []byte("replacement"), int64(len("replacement")), hex.EncodeToString(sha256Bytes([]byte("replacement")))); got != temp.CopyComplete {
+		t.Fatalf("duplicate operation receipt = %q, want original result", got)
+	}
+	if _, err := os.Stat(duplicatePath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("duplicate operation published bytes: %v", err)
 	}
 	actual, err := os.ReadFile(path)
 	if err != nil || string(actual) != string(content) {
 		t.Fatalf("existing destination changed: %q, %v", actual, err)
 	}
-	if got := PublishLocalCopy(context.Background(), filepath.Join(dir, "size.bin"), bytesReader(content), int64(len(content)+1), hex.EncodeToString(digest[:])); got != temp.CopySizeMismatch {
+	if authorized != 1 {
+		t.Fatalf("local publication authorization calls = %d, want one", authorized)
+	}
+	if got := publish(uuid.New(), filepath.Join(dir, "size.bin"), content, int64(len(content)+1), hex.EncodeToString(digest[:])); got != temp.CopySizeMismatch {
 		t.Fatalf("size mismatch status = %q", got)
 	}
-	if got := PublishLocalCopy(context.Background(), filepath.Join(dir, "digest.bin"), bytesReader(content), int64(len(content)), hex.EncodeToString(sha256Bytes([]byte("wrong")))); got != temp.CopyDigestMismatch {
+	if got := publish(uuid.New(), filepath.Join(dir, "digest.bin"), content, int64(len(content)), hex.EncodeToString(sha256Bytes([]byte("wrong")))); got != temp.CopyDigestMismatch {
 		t.Fatalf("digest mismatch status = %q", got)
+	}
+	// Cancellation at the final publication gate must clean the verified staging file
+	// and record a definitive failure without creating the destination.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cancelID := uuid.New()
+	cancelPath := filepath.Join(dir, "cancelled.bin")
+	got := connection.PublishLocalCopy(ctx, grant.ExecutionID, grant.TurnID, cancelID, cancelPath,
+		bytesReader(content), int64(len(content)), hex.EncodeToString(digest[:]), func(context.Context) error {
+			cancel()
+			return nil
+		})
+	if got != temp.CopyFailed || manager.CopyStatus(grant.ExecutionID, grant.TurnID, cancelID) != temp.CopyFailed {
+		t.Fatalf("cancelled publication result = %q", got)
+	}
+	for _, file := range []string{cancelPath, cancelPath + ".part"} {
+		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("cancelled publication left %s: %v", file, err)
+		}
 	}
 	if _, err := os.Stat(path + ".part"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("staging file remains: %v", err)
 	}
 }
 
-func TestCopyUploadLostReceiptIsReconciledByQuery(t *testing.T) {
+func TestCopyUploadLostReceiptIsReconciledByReadyControlReceipt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	left, right := net.Pipe()
@@ -93,12 +133,11 @@ func TestCopyUploadLostReceiptIsReconciledByQuery(t *testing.T) {
 	content := []byte("receipt is intentionally lost")
 	digest := sha256.Sum256(content)
 
-	statusGrant := &copyGrant{ExecutionID: grant.ExecutionID, TurnID: grant.TurnID, OperationID: grant.OperationID, Mode: "status"}
 	readGrant := &copyGrant{ExecutionID: grant.ExecutionID, TurnID: grant.TurnID, OperationID: grant.OperationID, Mode: "read", Path: path}
 	apiUploadContent := []byte("upload helper round trip")
 	apiUploadDigest := sha256.Sum256(apiUploadContent)
 	apiUploadGrant := &copyGrant{ExecutionID: uuid.New(), TurnID: uuid.New(), OperationID: uuid.New(), Mode: "upload", Path: filepath.Join(t.TempDir(), "api-upload.bin")}
-	var writeOpens, statusOpens atomic.Int32
+	var writeOpens atomic.Int32
 	go func() {
 		for {
 			incoming, err := daemon.AcceptStream(ctx)
@@ -107,21 +146,14 @@ func TestCopyUploadLostReceiptIsReconciledByQuery(t *testing.T) {
 			}
 			var request copyFileOpen
 			if decodeCopyOpen(incoming.Params(), &request) {
-				if request.OperationID == grant.OperationID {
-					switch request.Mode {
-					case "upload":
-						writeOpens.Add(1)
-					case "status":
-						statusOpens.Add(1)
-					}
+				if request.OperationID == grant.OperationID && request.Mode == "upload" {
+					writeOpens.Add(1)
 				}
 				if request.OperationID == apiUploadGrant.OperationID {
 					go serveCopyFile(ctx, incoming, apiUploadGrant, manager)
 					continue
 				}
 				switch request.Mode {
-				case "status":
-					go serveCopyFile(ctx, incoming, statusGrant, manager)
 				case "read":
 					go serveCopyFile(ctx, incoming, readGrant, manager)
 				default:
@@ -170,15 +202,15 @@ func TestCopyUploadLostReceiptIsReconciledByQuery(t *testing.T) {
 	}
 	_ = stream.Reset(mux.Cancel) // Simulate loss after durable terminal result and before receipt delivery.
 
-	status, err := QueryCopy(ctx, client, grant.OperationID)
+	if got := queryCopyReceipt(t, ctx, manager, grant); got != protocol.EnvOperationReceipt_COMPLETE {
+		t.Fatalf("READY control copy receipt = %s, want COMPLETE", got)
+	}
+	status, err := UploadCopy(ctx, client, grant.OperationID, bytesReader(content), int64(len(content)), hex.EncodeToString(digest[:]))
 	if err != nil || status != temp.CopyComplete {
-		t.Fatalf("query status = %q, %v", status, err)
+		t.Fatalf("duplicate upload result = %q, %v", status, err)
 	}
-	if got := writeOpens.Load(); got != 1 {
-		t.Fatalf("write OPEN count after receipt loss = %d, want 1", got)
-	}
-	if got := statusOpens.Load(); got != 1 {
-		t.Fatalf("status-only OPEN count after receipt loss = %d, want 1", got)
+	if got := writeOpens.Load(); got != 2 {
+		t.Fatalf("upload OPEN count including duplicate = %d, want 2", got)
 	}
 	actual, err := os.ReadFile(path)
 	if err != nil || string(actual) != string(content) {
@@ -213,4 +245,73 @@ func (r *byteReader) Read(p []byte) (int, error) {
 	n := copy(p, r.data)
 	r.data = r.data[n:]
 	return n, nil
+}
+
+// Uses the production READY control receipt path, independent of the copy carrier.
+func queryCopyReceipt(t *testing.T, ctx context.Context, manager *temp.Manager, grant *copyGrant) protocol.EnvOperationReceipt_CopyOutcome {
+	t.Helper()
+	left, right := net.Pipe()
+	daemon, studio := relayTestOuter(t, ctx, left, right)
+	defer daemon.Close()
+	defer studio.Close()
+	control, err := daemon.OpenStream(ctx, "control", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := studio.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.Accept(nil); err != nil {
+		t.Fatal(err)
+	}
+	environment := uuid.New()
+	connection := &ControlConnection{control: control, session: daemon, ready: make(chan struct{}),
+		environmentID: environment, temporary: manager}
+	if err := connection.Send(ctx, &protocol.Envelope{
+		MessageType: protocol.MessageType_READY, EnvironmentId: &environment,
+		Payload: &protocol.Envelope_Ready{Ready: &protocol.Ready{
+			DaemonVersion: proto.String("1.3.6"), HostInfo: &protocol.HostInfo{
+				OperatingSystem: protocol.OperatingSystem_LINUX, Architecture: protocol.Architecture_AMD64,
+				TimeZone: proto.String("UTC"), UserName: proto.String("fixture"),
+				HomeDirectory: proto.String("/var/empty"), TempDirectory: proto.String("/tmp"),
+			}, RuntimeStatus: &protocol.RuntimeSnapshot{Revision: proto.Int64(1), Status: &protocol.RuntimeBody{
+				DaemonVersion: proto.String("1.3.6"), Configuration: &protocol.ConfigurationStatus{AppliedVersion: proto.Int64(1)},
+			}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := protocol.ReadFrame(peer); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = connection.Receive(ctx) }()
+	key := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, OperationId: grant.OperationID,
+		SourceExecutionId: grant.ExecutionID, TurnId: grant.TurnID}
+	query := &protocol.EnvOperationReceiptQuery{RequestId: uuid.New(), Operations: []*protocol.EnvOperationKey{key}}
+	encoded, err := protocol.MarshalEnvelope(&protocol.Envelope{
+		MessageType: protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY, EnvironmentId: &environment,
+		Payload: &protocol.Envelope_EnvOperationReceiptQuery{EnvOperationReceiptQuery: query},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := protocol.WriteFrame(peer, encoded); err != nil {
+		t.Fatal(err)
+	}
+	stop := context.AfterFunc(ctx, func() { _ = studio.Close() })
+	defer stop()
+	encoded, err = protocol.ReadFrame(peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := protocol.UnmarshalEnvelope(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := envelope.GetEnvOperationReceiptResult()
+	if result.GetRequestId() != query.RequestId || len(result.GetReceipts()) != 1 || !proto.Equal(result.Receipts[0].GetOperation(), key) {
+		t.Fatalf("unexpected control receipt: %v", result)
+	}
+	return result.Receipts[0].GetCopy()
 }

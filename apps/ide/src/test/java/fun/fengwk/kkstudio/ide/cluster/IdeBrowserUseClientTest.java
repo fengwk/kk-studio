@@ -70,7 +70,7 @@ class IdeBrowserUseClientTest {
 
   @Test
   void localNodeReadsOnlyTheLocalRegistry() {
-    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry();
+    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     long generation = registry.register(new ConnectionIdentity(LOCAL_NODE, CONNECTION), USER);
     registry.accept(IDENTITY_LOCAL, generation, usage(1, boundView(5L)));
     ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
@@ -94,7 +94,7 @@ class IdeBrowserUseClientTest {
                   .contains("\"userId\":\"" + USER + "\""));
           respond(exchange, 200, "{\"matched\":true}");
         });
-    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry();
+    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
     when(nodes.liveInternalOrigin(REMOTE_NODE)).thenReturn(Optional.of(origin()));
     IdeBrowserUseClient client = client(registry, nodes, authentication(REMOTE_NODE));
@@ -119,7 +119,7 @@ class IdeBrowserUseClientTest {
               exchange.getRequestURI().toString());
           respond(exchange, 200, payload);
         });
-    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry();
+    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
     when(nodes.liveInternalOrigin(REMOTE_NODE)).thenReturn(Optional.of(origin()));
     IdeBrowserUseClient client = client(registry, nodes, authentication(REMOTE_NODE));
@@ -136,7 +136,7 @@ class IdeBrowserUseClientTest {
 
   @Test
   void noLiveOriginFailsWithoutAnyAttempt() {
-    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry();
+    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
     when(nodes.liveInternalOrigin(REMOTE_NODE)).thenReturn(Optional.empty());
     IdeBrowserUseClient client = client(registry, nodes, authentication(LOCAL_NODE));
@@ -155,7 +155,7 @@ class IdeBrowserUseClientTest {
           requests.incrementAndGet();
           respond(exchange, 503, "{\"code\":\"unavailable\",\"detail\":\"busy\"}");
         });
-    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry();
+    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
     when(nodes.liveInternalOrigin(REMOTE_NODE)).thenReturn(Optional.of(origin()));
     IdeBrowserUseClient client = client(registry, nodes, authentication(REMOTE_NODE));
@@ -180,7 +180,7 @@ class IdeBrowserUseClientTest {
                   + DOCUMENT
                   + "\",\"revision\":\"7\",\"views\":[]}");
         });
-    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry();
+    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
     when(nodes.liveInternalOrigin(REMOTE_NODE)).thenReturn(Optional.of(origin()));
     IdeBrowserUseClient client = client(registry, nodes, authentication(REMOTE_NODE));
@@ -195,7 +195,7 @@ class IdeBrowserUseClientTest {
           verifyAuth("GET", exchange);
           respond(exchange, 404, "{\"code\":\"not_found\"}");
         });
-    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry();
+    IdeBrowserUseRegistry registry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
     when(nodes.liveInternalOrigin(REMOTE_NODE)).thenReturn(Optional.of(origin()));
     IdeBrowserUseClient client = client(registry, nodes, authentication(REMOTE_NODE));
@@ -206,7 +206,7 @@ class IdeBrowserUseClientTest {
   /** 同节点 admission 必须与本地登记共享一次性许可，不发内部 HTTP。 */
   @Test
   void localAdmissionUsesTheSameRegistry() {
-    var registry = new IdeBrowserUseRegistry();
+    var registry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     var nodes = mock(ClusterNodeRegistry.class);
     var intent = new IdeOpenIntent.Create(" /exact ");
     registry.accept(
@@ -283,7 +283,11 @@ class IdeBrowserUseClientTest {
         });
     var nodes = mock(ClusterNodeRegistry.class);
     when(nodes.liveInternalOrigin(REMOTE_NODE)).thenReturn(Optional.of(origin()));
-    var client = client(new IdeBrowserUseRegistry(), nodes, authentication(LOCAL_NODE));
+    var client =
+        client(
+            new IdeBrowserUseRegistry((environmentId, identity) -> {}),
+            nodes,
+            authentication(LOCAL_NODE));
     assertEquals(new Result(Decision.REPLAY, LOCAL_NODE), client.claimOpenIntent(request));
     assertEquals(
         "STALE_BINDING",

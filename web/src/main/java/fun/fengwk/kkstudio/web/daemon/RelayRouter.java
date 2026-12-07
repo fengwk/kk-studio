@@ -189,6 +189,7 @@ public final class RelayRouter {
     if (grant.expiresAt() > clock.millis()
         && authenticated.getAsBoolean()
         && grants.hasReplacement(grant.target())) {
+      grants.markRelocated(grant);
       stream.reset(MuxException.REFUSED_STREAM, TARGET_RELOCATED);
       return true;
     }

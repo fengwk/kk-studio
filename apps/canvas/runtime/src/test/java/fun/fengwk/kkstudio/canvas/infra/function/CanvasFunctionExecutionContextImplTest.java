@@ -48,6 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 class CanvasFunctionExecutionContextImplTest {
 
   private static final UUID CANVAS = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID SPACE = UUID.fromString("00000000-0000-0000-0000-000000000008");
   private static final UUID NODE = UUID.fromString("00000000-0000-0000-0000-000000000002");
   private static final UUID SOURCE_NODE = UUID.fromString("00000000-0000-0000-0000-000000000003");
   private static final UUID RESOURCE = UUID.fromString("00000000-0000-0000-0000-000000000004");
@@ -93,6 +94,7 @@ class CanvasFunctionExecutionContextImplTest {
     frozen =
         new CanvasFunctionFrozenRun(
             CANVAS,
+            SPACE,
             NODE,
             "output",
             REQUEST,
@@ -211,6 +213,7 @@ class CanvasFunctionExecutionContextImplTest {
     frozen =
         new CanvasFunctionFrozenRun(
             CANVAS,
+            SPACE,
             NODE,
             "output",
             REQUEST,
@@ -257,6 +260,7 @@ class CanvasFunctionExecutionContextImplTest {
     CanvasFunctionFrozenRun next =
         new CanvasFunctionFrozenRun(
             frozen.canvasId(),
+            frozen.spaceId(),
             frozen.nodeId(),
             frozen.nodeName(),
             frozen.requestId(),
@@ -317,6 +321,7 @@ class CanvasFunctionExecutionContextImplTest {
     CanvasFunctionFrozenRun updated =
         new CanvasFunctionFrozenRun(
             frozen.canvasId(),
+            frozen.spaceId(),
             frozen.nodeId(),
             frozen.nodeName(),
             frozen.requestId(),
@@ -334,6 +339,7 @@ class CanvasFunctionExecutionContextImplTest {
     CanvasFunctionFrozenRun differentRun =
         new CanvasFunctionFrozenRun(
             frozen.canvasId(),
+            frozen.spaceId(),
             frozen.nodeId(),
             frozen.nodeName(),
             UUID.randomUUID(),

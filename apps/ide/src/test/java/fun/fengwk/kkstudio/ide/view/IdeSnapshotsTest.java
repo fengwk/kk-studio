@@ -255,7 +255,9 @@ class IdeSnapshotsTest {
         directory,
         workspacePath,
         IdeViewState.OPEN,
-        false);
+        false,
+        false,
+        null);
   }
 
   private static final class StubTransport extends IdeCommandTransport {

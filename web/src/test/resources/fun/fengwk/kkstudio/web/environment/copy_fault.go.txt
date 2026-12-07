@@ -5,8 +5,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
 
@@ -34,8 +36,8 @@ func (r *corruptCopyReader) Read(p []byte) (int, error) {
 }
 
 // Between recording the operation outcome and sending the first result,
-// record the publication and reset only the upload stream. A later status
-// stream runs unmodified and must find the target's original outcome.
+// record the publication and reset only the upload stream. Studio must recover
+// the lost response by querying this target's control receipt, never uploading again.
 func copyFaultBeforeResult(grant *copyGrant, stream *mux.Stream, status string) bool {
 	if filepath.Base(grant.Path) != "lost-receipt.bin" || status != temp.CopyComplete {
 		return false
@@ -54,4 +56,17 @@ func copyFaultBeforeResult(grant *copyGrant, stream *mux.Stream, status string) 
 	}
 	_ = stream.Reset(mux.Cancel)
 	return true
+}
+
+var copyFaultProbed sync.Map
+
+// Script one nonterminal answer on the actual authenticated control connection
+// before exposing the completed receipt. The query must not re-enter upload.
+func copyFaultControlOutcome(operation string, outcome protocol.EnvOperationReceipt_CopyOutcome) protocol.EnvOperationReceipt_CopyOutcome {
+	if outcome == protocol.EnvOperationReceipt_COMPLETE {
+		if _, seen := copyFaultProbed.LoadOrStore(operation, true); !seen {
+			return protocol.EnvOperationReceipt_PENDING
+		}
+	}
+	return outcome
 }

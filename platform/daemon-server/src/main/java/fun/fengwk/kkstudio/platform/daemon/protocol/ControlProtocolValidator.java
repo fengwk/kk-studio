@@ -101,6 +101,8 @@ public final class ControlProtocolValidator {
           MessageType.TEMP_PUBLICATION,
           MessageType.TEMP_PUBLICATION_RESULT,
           MessageType.RELAY_RTC_SIGNAL,
+          MessageType.ENV_OPERATION_RECEIPT_QUERY,
+          MessageType.ENV_OPERATION_RECEIPT_RESULT,
           MessageType.ERROR);
 
   private static final Set<MessageType> INVOCATION =
@@ -137,6 +139,8 @@ public final class ControlProtocolValidator {
           MessageType.TEMP_PUBLICATION,
           MessageType.TEMP_PUBLICATION_RESULT,
           MessageType.RELAY_RTC_SIGNAL,
+          MessageType.ENV_OPERATION_RECEIPT_QUERY,
+          MessageType.ENV_OPERATION_RECEIPT_RESULT,
           MessageType.LOCAL_TURN_CONTROL,
           MessageType.LOCAL_TURN_RESULT);
 
@@ -179,6 +183,8 @@ public final class ControlProtocolValidator {
           RESOURCE_UPLOAD_COMMIT -> ControlProtocolTransferChecks.validatePayload(
           envelope, messageType);
       case TEMP_PUBLICATION, TEMP_PUBLICATION_RESULT -> TempPublicationChecks.validate(envelope);
+      case ENV_OPERATION_RECEIPT_QUERY, ENV_OPERATION_RECEIPT_RESULT -> EnvOperationReceiptChecks
+          .validate(envelope);
       case RELAY_RTC_SIGNAL -> {
         requirePayload(envelope, Envelope.PayloadCase.RELAY_RTC_SIGNAL, "RELAY_RTC_SIGNAL");
         var signal = envelope.getRelayRtcSignal();

@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 跨实例远端退出对账器。
@@ -32,6 +33,16 @@ import java.util.concurrent.RejectedExecutionException;
 @Slf4j
 public final class RemoteExitReconciler {
 
+  /** Platform-owned env operations are not capability invocations. */
+  public interface EnvironmentOperations {
+    boolean includes(UUID operationId);
+
+    /** A null target scans only due operations on this node; READY wakes a single target. */
+    void reconcile(EnvironmentId readyTarget);
+  }
+
+  private final EnvironmentOperations envOperations;
+  private final AtomicBoolean sweeping = new AtomicBoolean();
   private final HarnessStore store;
   private final EnvironmentCapabilityTransport transport;
   private final ExecutionExitConfirmer exitConfirmer;
@@ -42,6 +53,16 @@ public final class RemoteExitReconciler {
       EnvironmentCapabilityTransport transport,
       ExecutionExitConfirmer exitConfirmer,
       Executor executor) {
+    this(store, transport, exitConfirmer, executor, null);
+  }
+
+  public RemoteExitReconciler(
+      HarnessStore store,
+      EnvironmentCapabilityTransport transport,
+      ExecutionExitConfirmer exitConfirmer,
+      Executor executor,
+      EnvironmentOperations envOperations) {
+    this.envOperations = envOperations;
     this.store = Objects.requireNonNull(store, "store");
     this.transport = Objects.requireNonNull(transport, "transport");
     this.exitConfirmer = Objects.requireNonNull(exitConfirmer, "exitConfirmer");
@@ -56,12 +77,46 @@ public final class RemoteExitReconciler {
   public void onEnvironmentReady(EnvironmentId environmentId) {
     Objects.requireNonNull(environmentId, "environmentId");
     try {
-      executor.execute(() -> reconcile(environmentId));
+      executor.execute(
+          () -> {
+            reconcileEnvironmentOperations(environmentId);
+            reconcile(environmentId);
+          });
     } catch (RejectedExecutionException error) {
       log.warn(
           "remote exit reconciliation rejected: environmentId={}, reason={}",
           environmentId,
           error.getMessage());
+    }
+  }
+
+  public void sweepEnvironmentOperations() {
+    if (!sweeping.compareAndSet(false, true)) {
+      return;
+    }
+    try {
+      executor.execute(
+          () -> {
+            try {
+              reconcileEnvironmentOperations(null);
+            } finally {
+              sweeping.set(false);
+            }
+          });
+    } catch (RejectedExecutionException error) {
+      sweeping.set(false);
+      log.warn("env operation exit sweep rejected");
+    }
+  }
+
+  private void reconcileEnvironmentOperations(EnvironmentId ready) {
+    if (envOperations != null) {
+      try {
+        envOperations.reconcile(ready);
+      } catch (RuntimeException failure) {
+        log.warn(
+            "env operation exit reconciliation failed: {}", failure.getClass().getSimpleName());
+      }
     }
   }
 
@@ -79,6 +134,9 @@ public final class RemoteExitReconciler {
                 List<ExecutionExitFact> attachable = new ArrayList<>();
                 Map<UUID, Boolean> runningByInvocationId = new HashMap<>();
                 for (ExecutionExitFact fact : unconfirmed) {
+                  if (envOperations != null && envOperations.includes(fact.executionId())) {
+                    continue;
+                  }
                   // 父执行为 DRIVER 的远端事实留给对应 Driver 自己恢复，此处只处理父执行为 TOOL 的 REMOTE 事实。
                   boolean isToolParent =
                       tx.exits()

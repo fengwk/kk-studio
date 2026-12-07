@@ -28,39 +28,41 @@ const (
 type MessageType int32
 
 const (
-	MessageType_MESSAGE_TYPE_UNSPECIFIED MessageType = 0
-	MessageType_SETTINGS                 MessageType = 1
-	MessageType_READY                    MessageType = 2
-	MessageType_HEARTBEAT                MessageType = 3
-	MessageType_RUNTIME_STATUS           MessageType = 4
-	MessageType_INVOKE                   MessageType = 5
-	MessageType_STARTED                  MessageType = 6
-	MessageType_PROGRESS                 MessageType = 7
-	MessageType_COMPLETED                MessageType = 8
-	MessageType_FAILED                   MessageType = 9
-	MessageType_CANCEL                   MessageType = 10
-	MessageType_CANCELLED                MessageType = 11
-	MessageType_RECOVER                  MessageType = 12
-	MessageType_RECOVER_NOT_FOUND        MessageType = 13
-	MessageType_EXECUTION_EXITED         MessageType = 14
-	MessageType_RESOURCE_UPLOAD_REQUEST  MessageType = 15
-	MessageType_RESOURCE_UPLOAD_TICKET   MessageType = 16
-	MessageType_RESOURCE_UPLOAD_COMMIT   MessageType = 17
-	MessageType_UPDATE                   MessageType = 19
-	MessageType_UPDATE_RESULT            MessageType = 20
-	MessageType_IDE_COMMAND              MessageType = 21
-	MessageType_IDE_RESULT               MessageType = 22
-	MessageType_IDE_LEASE                MessageType = 23
-	MessageType_ERROR                    MessageType = 24
-	MessageType_ENVIRONMENT_CONFIG       MessageType = 27
-	MessageType_EXECUTION_EXIT_ACK       MessageType = 28
-	MessageType_EXECUTION_CALL           MessageType = 40
-	MessageType_EXECUTION_RESULT         MessageType = 41
-	MessageType_TEMP_PUBLICATION         MessageType = 50
-	MessageType_TEMP_PUBLICATION_RESULT  MessageType = 51
-	MessageType_LOCAL_TURN_CONTROL       MessageType = 70
-	MessageType_LOCAL_TURN_RESULT        MessageType = 71
-	MessageType_RELAY_RTC_SIGNAL         MessageType = 100
+	MessageType_MESSAGE_TYPE_UNSPECIFIED     MessageType = 0
+	MessageType_SETTINGS                     MessageType = 1
+	MessageType_READY                        MessageType = 2
+	MessageType_HEARTBEAT                    MessageType = 3
+	MessageType_RUNTIME_STATUS               MessageType = 4
+	MessageType_INVOKE                       MessageType = 5
+	MessageType_STARTED                      MessageType = 6
+	MessageType_PROGRESS                     MessageType = 7
+	MessageType_COMPLETED                    MessageType = 8
+	MessageType_FAILED                       MessageType = 9
+	MessageType_CANCEL                       MessageType = 10
+	MessageType_CANCELLED                    MessageType = 11
+	MessageType_RECOVER                      MessageType = 12
+	MessageType_RECOVER_NOT_FOUND            MessageType = 13
+	MessageType_EXECUTION_EXITED             MessageType = 14
+	MessageType_RESOURCE_UPLOAD_REQUEST      MessageType = 15
+	MessageType_RESOURCE_UPLOAD_TICKET       MessageType = 16
+	MessageType_RESOURCE_UPLOAD_COMMIT       MessageType = 17
+	MessageType_UPDATE                       MessageType = 19
+	MessageType_UPDATE_RESULT                MessageType = 20
+	MessageType_IDE_COMMAND                  MessageType = 21
+	MessageType_IDE_RESULT                   MessageType = 22
+	MessageType_IDE_LEASE                    MessageType = 23
+	MessageType_ERROR                        MessageType = 24
+	MessageType_ENVIRONMENT_CONFIG           MessageType = 27
+	MessageType_EXECUTION_EXIT_ACK           MessageType = 28
+	MessageType_EXECUTION_CALL               MessageType = 40
+	MessageType_EXECUTION_RESULT             MessageType = 41
+	MessageType_TEMP_PUBLICATION             MessageType = 50
+	MessageType_TEMP_PUBLICATION_RESULT      MessageType = 51
+	MessageType_LOCAL_TURN_CONTROL           MessageType = 70
+	MessageType_LOCAL_TURN_RESULT            MessageType = 71
+	MessageType_RELAY_RTC_SIGNAL             MessageType = 100
+	MessageType_ENV_OPERATION_RECEIPT_QUERY  MessageType = 120
+	MessageType_ENV_OPERATION_RECEIPT_RESULT MessageType = 121
 )
 
 // Enum value maps for MessageType.
@@ -99,41 +101,45 @@ var (
 		70:  "LOCAL_TURN_CONTROL",
 		71:  "LOCAL_TURN_RESULT",
 		100: "RELAY_RTC_SIGNAL",
+		120: "ENV_OPERATION_RECEIPT_QUERY",
+		121: "ENV_OPERATION_RECEIPT_RESULT",
 	}
 	MessageType_value = map[string]int32{
-		"MESSAGE_TYPE_UNSPECIFIED": 0,
-		"SETTINGS":                 1,
-		"READY":                    2,
-		"HEARTBEAT":                3,
-		"RUNTIME_STATUS":           4,
-		"INVOKE":                   5,
-		"STARTED":                  6,
-		"PROGRESS":                 7,
-		"COMPLETED":                8,
-		"FAILED":                   9,
-		"CANCEL":                   10,
-		"CANCELLED":                11,
-		"RECOVER":                  12,
-		"RECOVER_NOT_FOUND":        13,
-		"EXECUTION_EXITED":         14,
-		"RESOURCE_UPLOAD_REQUEST":  15,
-		"RESOURCE_UPLOAD_TICKET":   16,
-		"RESOURCE_UPLOAD_COMMIT":   17,
-		"UPDATE":                   19,
-		"UPDATE_RESULT":            20,
-		"IDE_COMMAND":              21,
-		"IDE_RESULT":               22,
-		"IDE_LEASE":                23,
-		"ERROR":                    24,
-		"ENVIRONMENT_CONFIG":       27,
-		"EXECUTION_EXIT_ACK":       28,
-		"EXECUTION_CALL":           40,
-		"EXECUTION_RESULT":         41,
-		"TEMP_PUBLICATION":         50,
-		"TEMP_PUBLICATION_RESULT":  51,
-		"LOCAL_TURN_CONTROL":       70,
-		"LOCAL_TURN_RESULT":        71,
-		"RELAY_RTC_SIGNAL":         100,
+		"MESSAGE_TYPE_UNSPECIFIED":     0,
+		"SETTINGS":                     1,
+		"READY":                        2,
+		"HEARTBEAT":                    3,
+		"RUNTIME_STATUS":               4,
+		"INVOKE":                       5,
+		"STARTED":                      6,
+		"PROGRESS":                     7,
+		"COMPLETED":                    8,
+		"FAILED":                       9,
+		"CANCEL":                       10,
+		"CANCELLED":                    11,
+		"RECOVER":                      12,
+		"RECOVER_NOT_FOUND":            13,
+		"EXECUTION_EXITED":             14,
+		"RESOURCE_UPLOAD_REQUEST":      15,
+		"RESOURCE_UPLOAD_TICKET":       16,
+		"RESOURCE_UPLOAD_COMMIT":       17,
+		"UPDATE":                       19,
+		"UPDATE_RESULT":                20,
+		"IDE_COMMAND":                  21,
+		"IDE_RESULT":                   22,
+		"IDE_LEASE":                    23,
+		"ERROR":                        24,
+		"ENVIRONMENT_CONFIG":           27,
+		"EXECUTION_EXIT_ACK":           28,
+		"EXECUTION_CALL":               40,
+		"EXECUTION_RESULT":             41,
+		"TEMP_PUBLICATION":             50,
+		"TEMP_PUBLICATION_RESULT":      51,
+		"LOCAL_TURN_CONTROL":           70,
+		"LOCAL_TURN_RESULT":            71,
+		"RELAY_RTC_SIGNAL":             100,
+		"ENV_OPERATION_RECEIPT_QUERY":  120,
+		"ENV_OPERATION_RECEIPT_RESULT": 121,
 	}
 )
 
@@ -435,19 +441,23 @@ const (
 	IdeAction_LIST_VIEWS             IdeAction = 6
 	IdeAction_COLLAPSE_MOBILE        IdeAction = 8
 	IdeAction_OPEN_ATTACHMENT        IdeAction = 9
+	IdeAction_RELEASE_CONNECTION     IdeAction = 10
+	IdeAction_REVOKE_VIEW_ACCESS     IdeAction = 11
 )
 
 // Enum value maps for IdeAction.
 var (
 	IdeAction_name = map[int32]string{
-		0: "IDE_ACTION_UNSPECIFIED",
-		1: "OPEN_VIEW",
-		2: "CHANGE_DIRECTORY",
-		3: "FOCUS_TERMINAL",
-		4: "CLOSE_VIEW",
-		6: "LIST_VIEWS",
-		8: "COLLAPSE_MOBILE",
-		9: "OPEN_ATTACHMENT",
+		0:  "IDE_ACTION_UNSPECIFIED",
+		1:  "OPEN_VIEW",
+		2:  "CHANGE_DIRECTORY",
+		3:  "FOCUS_TERMINAL",
+		4:  "CLOSE_VIEW",
+		6:  "LIST_VIEWS",
+		8:  "COLLAPSE_MOBILE",
+		9:  "OPEN_ATTACHMENT",
+		10: "RELEASE_CONNECTION",
+		11: "REVOKE_VIEW_ACCESS",
 	}
 	IdeAction_value = map[string]int32{
 		"IDE_ACTION_UNSPECIFIED": 0,
@@ -458,6 +468,8 @@ var (
 		"LIST_VIEWS":             6,
 		"COLLAPSE_MOBILE":        8,
 		"OPEN_ATTACHMENT":        9,
+		"RELEASE_CONNECTION":     10,
+		"REVOKE_VIEW_ACCESS":     11,
 	}
 )
 
@@ -809,6 +821,119 @@ func (ExecutionErrorCode) EnumDescriptor() ([]byte, []int) {
 	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{12}
 }
 
+type EnvOperationKey_Kind int32
+
+const (
+	EnvOperationKey_KIND_UNSPECIFIED EnvOperationKey_Kind = 0
+	EnvOperationKey_EXEC             EnvOperationKey_Kind = 1
+	EnvOperationKey_COPY             EnvOperationKey_Kind = 2
+)
+
+// Enum value maps for EnvOperationKey_Kind.
+var (
+	EnvOperationKey_Kind_name = map[int32]string{
+		0: "KIND_UNSPECIFIED",
+		1: "EXEC",
+		2: "COPY",
+	}
+	EnvOperationKey_Kind_value = map[string]int32{
+		"KIND_UNSPECIFIED": 0,
+		"EXEC":             1,
+		"COPY":             2,
+	}
+)
+
+func (x EnvOperationKey_Kind) Enum() *EnvOperationKey_Kind {
+	p := new(EnvOperationKey_Kind)
+	*p = x
+	return p
+}
+
+func (x EnvOperationKey_Kind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EnvOperationKey_Kind) Descriptor() protoreflect.EnumDescriptor {
+	return file_platform_daemon_server_src_main_protocol_control_proto_enumTypes[13].Descriptor()
+}
+
+func (EnvOperationKey_Kind) Type() protoreflect.EnumType {
+	return &file_platform_daemon_server_src_main_protocol_control_proto_enumTypes[13]
+}
+
+func (x EnvOperationKey_Kind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EnvOperationKey_Kind.Descriptor instead.
+func (EnvOperationKey_Kind) EnumDescriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{82, 0}
+}
+
+type EnvOperationReceipt_CopyOutcome int32
+
+const (
+	EnvOperationReceipt_COPY_OUTCOME_UNSPECIFIED EnvOperationReceipt_CopyOutcome = 0
+	EnvOperationReceipt_PENDING                  EnvOperationReceipt_CopyOutcome = 1
+	EnvOperationReceipt_UNKNOWN                  EnvOperationReceipt_CopyOutcome = 2
+	EnvOperationReceipt_COMPLETE                 EnvOperationReceipt_CopyOutcome = 3
+	EnvOperationReceipt_DESTINATION_EXISTS       EnvOperationReceipt_CopyOutcome = 4
+	EnvOperationReceipt_SIZE_MISMATCH            EnvOperationReceipt_CopyOutcome = 5
+	EnvOperationReceipt_DIGEST_MISMATCH          EnvOperationReceipt_CopyOutcome = 6
+	EnvOperationReceipt_FAILED                   EnvOperationReceipt_CopyOutcome = 7
+)
+
+// Enum value maps for EnvOperationReceipt_CopyOutcome.
+var (
+	EnvOperationReceipt_CopyOutcome_name = map[int32]string{
+		0: "COPY_OUTCOME_UNSPECIFIED",
+		1: "PENDING",
+		2: "UNKNOWN",
+		3: "COMPLETE",
+		4: "DESTINATION_EXISTS",
+		5: "SIZE_MISMATCH",
+		6: "DIGEST_MISMATCH",
+		7: "FAILED",
+	}
+	EnvOperationReceipt_CopyOutcome_value = map[string]int32{
+		"COPY_OUTCOME_UNSPECIFIED": 0,
+		"PENDING":                  1,
+		"UNKNOWN":                  2,
+		"COMPLETE":                 3,
+		"DESTINATION_EXISTS":       4,
+		"SIZE_MISMATCH":            5,
+		"DIGEST_MISMATCH":          6,
+		"FAILED":                   7,
+	}
+)
+
+func (x EnvOperationReceipt_CopyOutcome) Enum() *EnvOperationReceipt_CopyOutcome {
+	p := new(EnvOperationReceipt_CopyOutcome)
+	*p = x
+	return p
+}
+
+func (x EnvOperationReceipt_CopyOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EnvOperationReceipt_CopyOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_platform_daemon_server_src_main_protocol_control_proto_enumTypes[14].Descriptor()
+}
+
+func (EnvOperationReceipt_CopyOutcome) Type() protoreflect.EnumType {
+	return &file_platform_daemon_server_src_main_protocol_control_proto_enumTypes[14]
+}
+
+func (x EnvOperationReceipt_CopyOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EnvOperationReceipt_CopyOutcome.Descriptor instead.
+func (EnvOperationReceipt_CopyOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{84, 0}
+}
+
 type ExecOutcome_State int32
 
 const (
@@ -816,6 +941,8 @@ const (
 	ExecOutcome_RUNNING           ExecOutcome_State = 1
 	ExecOutcome_EXITED            ExecOutcome_State = 2
 	ExecOutcome_UNKNOWN           ExecOutcome_State = 3
+	ExecOutcome_NOT_STARTED       ExecOutcome_State = 4
+	ExecOutcome_TERMINATED        ExecOutcome_State = 5
 )
 
 // Enum value maps for ExecOutcome_State.
@@ -825,12 +952,16 @@ var (
 		1: "RUNNING",
 		2: "EXITED",
 		3: "UNKNOWN",
+		4: "NOT_STARTED",
+		5: "TERMINATED",
 	}
 	ExecOutcome_State_value = map[string]int32{
 		"STATE_UNSPECIFIED": 0,
 		"RUNNING":           1,
 		"EXITED":            2,
 		"UNKNOWN":           3,
+		"NOT_STARTED":       4,
+		"TERMINATED":        5,
 	}
 )
 
@@ -845,11 +976,11 @@ func (x ExecOutcome_State) String() string {
 }
 
 func (ExecOutcome_State) Descriptor() protoreflect.EnumDescriptor {
-	return file_platform_daemon_server_src_main_protocol_control_proto_enumTypes[13].Descriptor()
+	return file_platform_daemon_server_src_main_protocol_control_proto_enumTypes[15].Descriptor()
 }
 
 func (ExecOutcome_State) Type() protoreflect.EnumType {
-	return &file_platform_daemon_server_src_main_protocol_control_proto_enumTypes[13]
+	return &file_platform_daemon_server_src_main_protocol_control_proto_enumTypes[15]
 }
 
 func (x ExecOutcome_State) Number() protoreflect.EnumNumber {
@@ -858,7 +989,7 @@ func (x ExecOutcome_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ExecOutcome_State.Descriptor instead.
 func (ExecOutcome_State) EnumDescriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{82, 0}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{85, 0}
 }
 
 // Bound to the authenticated Environment connection, not a capability invocation.
@@ -1162,6 +1293,8 @@ type Envelope struct {
 	//	*Envelope_LocalTurnControl
 	//	*Envelope_LocalTurnResult
 	//	*Envelope_RelayRtcSignal
+	//	*Envelope_EnvOperationReceiptQuery
+	//	*Envelope_EnvOperationReceiptResult
 	Payload       isEnvelope_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1513,6 +1646,24 @@ func (x *Envelope) GetRelayRtcSignal() *RelayRtcSignal {
 	return nil
 }
 
+func (x *Envelope) GetEnvOperationReceiptQuery() *EnvOperationReceiptQuery {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_EnvOperationReceiptQuery); ok {
+			return x.EnvOperationReceiptQuery
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetEnvOperationReceiptResult() *EnvOperationReceiptResult {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_EnvOperationReceiptResult); ok {
+			return x.EnvOperationReceiptResult
+		}
+	}
+	return nil
+}
+
 type isEnvelope_Payload interface {
 	isEnvelope_Payload()
 }
@@ -1645,6 +1796,14 @@ type Envelope_RelayRtcSignal struct {
 	RelayRtcSignal *RelayRtcSignal `protobuf:"bytes,100,opt,name=relay_rtc_signal,json=relayRtcSignal,proto3,oneof"`
 }
 
+type Envelope_EnvOperationReceiptQuery struct {
+	EnvOperationReceiptQuery *EnvOperationReceiptQuery `protobuf:"bytes,120,opt,name=env_operation_receipt_query,json=envOperationReceiptQuery,proto3,oneof"`
+}
+
+type Envelope_EnvOperationReceiptResult struct {
+	EnvOperationReceiptResult *EnvOperationReceiptResult `protobuf:"bytes,121,opt,name=env_operation_receipt_result,json=envOperationReceiptResult,proto3,oneof"`
+}
+
 func (*Envelope_Settings) isEnvelope_Payload() {}
 
 func (*Envelope_Ready) isEnvelope_Payload() {}
@@ -1708,6 +1867,10 @@ func (*Envelope_LocalTurnControl) isEnvelope_Payload() {}
 func (*Envelope_LocalTurnResult) isEnvelope_Payload() {}
 
 func (*Envelope_RelayRtcSignal) isEnvelope_Payload() {}
+
+func (*Envelope_EnvOperationReceiptQuery) isEnvelope_Payload() {}
+
+func (*Envelope_EnvOperationReceiptResult) isEnvelope_Payload() {}
 
 // Local control is environment scoped. request_id identifies one interaction;
 // execution_id and the original authorization identify the execution, not the Worker.
@@ -5691,8 +5854,10 @@ type IdeCommand struct {
 	ExpectedDaemonInstanceId *string `protobuf:"bytes,12,opt,name=expected_daemon_instance_id,json=expectedDaemonInstanceId,proto3,oneof" json:"expected_daemon_instance_id,omitempty"`
 	AttachmentId             *string `protobuf:"bytes,13,opt,name=attachment_id,json=attachmentId,proto3,oneof" json:"attachment_id,omitempty"`
 	AttachmentText           *string `protobuf:"bytes,14,opt,name=attachment_text,json=attachmentText,proto3,oneof" json:"attachment_text,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Studio-authorized scope of OPEN_VIEW; absent means personal use.
+	ChatSpaceId   *string `protobuf:"bytes,15,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IdeCommand) Reset() {
@@ -5819,6 +5984,13 @@ func (x *IdeCommand) GetAttachmentId() string {
 func (x *IdeCommand) GetAttachmentText() string {
 	if x != nil && x.AttachmentText != nil {
 		return *x.AttachmentText
+	}
+	return ""
+}
+
+func (x *IdeCommand) GetChatSpaceId() string {
+	if x != nil && x.ChatSpaceId != nil {
+		return *x.ChatSpaceId
 	}
 	return ""
 }
@@ -5976,7 +6148,9 @@ type IdeViewSummary struct {
 	WorkspacePath    *string                `protobuf:"bytes,8,opt,name=workspace_path,json=workspacePath,proto3,oneof" json:"workspace_path,omitempty"`
 	State            IdeViewState           `protobuf:"varint,9,opt,name=state,proto3,enum=kkstudio.environment.control.IdeViewState" json:"state,omitempty"`
 	// Lease expiry kept the view because draft recovery could not be guaranteed. Absent means false.
-	ReleaseDeferred *bool `protobuf:"varint,10,opt,name=release_deferred,json=releaseDeferred,proto3,oneof" json:"release_deferred,omitempty"`
+	ReleaseDeferred *bool   `protobuf:"varint,10,opt,name=release_deferred,json=releaseDeferred,proto3,oneof" json:"release_deferred,omitempty"`
+	BindingReleased *bool   `protobuf:"varint,11,opt,name=binding_released,json=bindingReleased,proto3,oneof" json:"binding_released,omitempty"`
+	ChatSpaceId     *string `protobuf:"bytes,12,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -6079,6 +6253,20 @@ func (x *IdeViewSummary) GetReleaseDeferred() bool {
 		return *x.ReleaseDeferred
 	}
 	return false
+}
+
+func (x *IdeViewSummary) GetBindingReleased() bool {
+	if x != nil && x.BindingReleased != nil {
+		return *x.BindingReleased
+	}
+	return false
+}
+
+func (x *IdeViewSummary) GetChatSpaceId() string {
+	if x != nil && x.ChatSpaceId != nil {
+		return *x.ChatSpaceId
+	}
+	return ""
 }
 
 type IdeLease struct {
@@ -6567,7 +6755,6 @@ type ExecOpen struct {
 	// Types that are valid to be assigned to Request:
 	//
 	//	*ExecOpen_Start
-	//	*ExecOpen_Status
 	Request       isExecOpen_Request `protobuf_oneof:"request"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6626,15 +6813,6 @@ func (x *ExecOpen) GetStart() *ExecStart {
 	return nil
 }
 
-func (x *ExecOpen) GetStatus() *ExecStatusQuery {
-	if x != nil {
-		if x, ok := x.Request.(*ExecOpen_Status); ok {
-			return x.Status
-		}
-	}
-	return nil
-}
-
 type isExecOpen_Request interface {
 	isExecOpen_Request()
 }
@@ -6643,13 +6821,7 @@ type ExecOpen_Start struct {
 	Start *ExecStart `protobuf:"bytes,2,opt,name=start,proto3,oneof"`
 }
 
-type ExecOpen_Status struct {
-	Status *ExecStatusQuery `protobuf:"bytes,3,opt,name=status,proto3,oneof"`
-}
-
 func (*ExecOpen_Start) isExecOpen_Request() {}
-
-func (*ExecOpen_Status) isExecOpen_Request() {}
 
 type ExecStart struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -6711,42 +6883,6 @@ func (x *ExecStart) GetStdin() []byte {
 	return nil
 }
 
-type ExecStatusQuery struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ExecStatusQuery) Reset() {
-	*x = ExecStatusQuery{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[79]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ExecStatusQuery) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ExecStatusQuery) ProtoMessage() {}
-
-func (x *ExecStatusQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[79]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ExecStatusQuery.ProtoReflect.Descriptor instead.
-func (*ExecStatusQuery) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{79}
-}
-
 type ExecRenew struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -6755,7 +6891,7 @@ type ExecRenew struct {
 
 func (x *ExecRenew) Reset() {
 	*x = ExecRenew{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[80]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6767,7 +6903,7 @@ func (x *ExecRenew) String() string {
 func (*ExecRenew) ProtoMessage() {}
 
 func (x *ExecRenew) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[80]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6780,7 +6916,7 @@ func (x *ExecRenew) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecRenew.ProtoReflect.Descriptor instead.
 func (*ExecRenew) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{80}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{79}
 }
 
 type ExecPacket struct {
@@ -6798,7 +6934,7 @@ type ExecPacket struct {
 
 func (x *ExecPacket) Reset() {
 	*x = ExecPacket{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[81]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6810,7 +6946,7 @@ func (x *ExecPacket) String() string {
 func (*ExecPacket) ProtoMessage() {}
 
 func (x *ExecPacket) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[81]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6823,7 +6959,7 @@ func (x *ExecPacket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecPacket.ProtoReflect.Descriptor instead.
 func (*ExecPacket) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{81}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ExecPacket) GetBody() isExecPacket_Body {
@@ -6897,20 +7033,281 @@ func (*ExecPacket_Stderr) isExecPacket_Body() {}
 
 func (*ExecPacket_Outcome) isExecPacket_Body() {}
 
+// Read-only query on the original publisher's/runner's READY control connection.
+type EnvOperationReceiptQuery struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Operations    []*EnvOperationKey     `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EnvOperationReceiptQuery) Reset() {
+	*x = EnvOperationReceiptQuery{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[81]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnvOperationReceiptQuery) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnvOperationReceiptQuery) ProtoMessage() {}
+
+func (x *EnvOperationReceiptQuery) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[81]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnvOperationReceiptQuery.ProtoReflect.Descriptor instead.
+func (*EnvOperationReceiptQuery) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{81}
+}
+
+func (x *EnvOperationReceiptQuery) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *EnvOperationReceiptQuery) GetOperations() []*EnvOperationKey {
+	if x != nil {
+		return x.Operations
+	}
+	return nil
+}
+
+type EnvOperationKey struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Kind              EnvOperationKey_Kind   `protobuf:"varint,1,opt,name=kind,proto3,enum=kkstudio.environment.control.EnvOperationKey_Kind" json:"kind,omitempty"`
+	OperationId       string                 `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	SourceExecutionId string                 `protobuf:"bytes,3,opt,name=source_execution_id,json=sourceExecutionId,proto3" json:"source_execution_id,omitempty"`
+	TurnId            string                 `protobuf:"bytes,4,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *EnvOperationKey) Reset() {
+	*x = EnvOperationKey{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[82]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnvOperationKey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnvOperationKey) ProtoMessage() {}
+
+func (x *EnvOperationKey) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[82]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnvOperationKey.ProtoReflect.Descriptor instead.
+func (*EnvOperationKey) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{82}
+}
+
+func (x *EnvOperationKey) GetKind() EnvOperationKey_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return EnvOperationKey_KIND_UNSPECIFIED
+}
+
+func (x *EnvOperationKey) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *EnvOperationKey) GetSourceExecutionId() string {
+	if x != nil {
+		return x.SourceExecutionId
+	}
+	return ""
+}
+
+func (x *EnvOperationKey) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
+type EnvOperationReceiptResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Receipts      []*EnvOperationReceipt `protobuf:"bytes,2,rep,name=receipts,proto3" json:"receipts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EnvOperationReceiptResult) Reset() {
+	*x = EnvOperationReceiptResult{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[83]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnvOperationReceiptResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnvOperationReceiptResult) ProtoMessage() {}
+
+func (x *EnvOperationReceiptResult) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[83]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnvOperationReceiptResult.ProtoReflect.Descriptor instead.
+func (*EnvOperationReceiptResult) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{83}
+}
+
+func (x *EnvOperationReceiptResult) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *EnvOperationReceiptResult) GetReceipts() []*EnvOperationReceipt {
+	if x != nil {
+		return x.Receipts
+	}
+	return nil
+}
+
+type EnvOperationReceipt struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Operation *EnvOperationKey       `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	// Types that are valid to be assigned to Outcome:
+	//
+	//	*EnvOperationReceipt_Exec
+	//	*EnvOperationReceipt_Copy
+	Outcome       isEnvOperationReceipt_Outcome `protobuf_oneof:"outcome"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EnvOperationReceipt) Reset() {
+	*x = EnvOperationReceipt{}
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnvOperationReceipt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnvOperationReceipt) ProtoMessage() {}
+
+func (x *EnvOperationReceipt) ProtoReflect() protoreflect.Message {
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnvOperationReceipt.ProtoReflect.Descriptor instead.
+func (*EnvOperationReceipt) Descriptor() ([]byte, []int) {
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{84}
+}
+
+func (x *EnvOperationReceipt) GetOperation() *EnvOperationKey {
+	if x != nil {
+		return x.Operation
+	}
+	return nil
+}
+
+func (x *EnvOperationReceipt) GetOutcome() isEnvOperationReceipt_Outcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return nil
+}
+
+func (x *EnvOperationReceipt) GetExec() *ExecOutcome {
+	if x != nil {
+		if x, ok := x.Outcome.(*EnvOperationReceipt_Exec); ok {
+			return x.Exec
+		}
+	}
+	return nil
+}
+
+func (x *EnvOperationReceipt) GetCopy() EnvOperationReceipt_CopyOutcome {
+	if x != nil {
+		if x, ok := x.Outcome.(*EnvOperationReceipt_Copy); ok {
+			return x.Copy
+		}
+	}
+	return EnvOperationReceipt_COPY_OUTCOME_UNSPECIFIED
+}
+
+type isEnvOperationReceipt_Outcome interface {
+	isEnvOperationReceipt_Outcome()
+}
+
+type EnvOperationReceipt_Exec struct {
+	Exec *ExecOutcome `protobuf:"bytes,2,opt,name=exec,proto3,oneof"`
+}
+
+type EnvOperationReceipt_Copy struct {
+	Copy EnvOperationReceipt_CopyOutcome `protobuf:"varint,3,opt,name=copy,proto3,enum=kkstudio.environment.control.EnvOperationReceipt_CopyOutcome,oneof"`
+}
+
+func (*EnvOperationReceipt_Exec) isEnvOperationReceipt_Outcome() {}
+
+func (*EnvOperationReceipt_Copy) isEnvOperationReceipt_Outcome() {}
+
 type ExecOutcome struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	State ExecOutcome_State      `protobuf:"varint,1,opt,name=state,proto3,enum=kkstudio.environment.control.ExecOutcome_State" json:"state,omitempty"`
 	// Present only when native supervision obtained the actual exit code.
-	ExitCode *uint32 `protobuf:"varint,2,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
-	// Independent of code availability: the scope is proven gone (or never started).
-	ExitConfirmed bool `protobuf:"varint,3,opt,name=exit_confirmed,json=exitConfirmed,proto3" json:"exit_confirmed,omitempty"`
+	ExitCode      *uint32 `protobuf:"varint,2,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ExecOutcome) Reset() {
 	*x = ExecOutcome{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[82]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6922,7 +7319,7 @@ func (x *ExecOutcome) String() string {
 func (*ExecOutcome) ProtoMessage() {}
 
 func (x *ExecOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[82]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6935,7 +7332,7 @@ func (x *ExecOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecOutcome.ProtoReflect.Descriptor instead.
 func (*ExecOutcome) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{82}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *ExecOutcome) GetState() ExecOutcome_State {
@@ -6950,13 +7347,6 @@ func (x *ExecOutcome) GetExitCode() uint32 {
 		return *x.ExitCode
 	}
 	return 0
-}
-
-func (x *ExecOutcome) GetExitConfirmed() bool {
-	if x != nil {
-		return x.ExitConfirmed
-	}
-	return false
 }
 
 var File_platform_daemon_server_src_main_protocol_control_proto protoreflect.FileDescriptor
@@ -6992,7 +7382,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"ticket_ref\x18\x01 \x01(\tR\tticketRef\x12\x16\n" +
 	"\x05offer\x18\x02 \x01(\tH\x00R\x05offer\x12\x18\n" +
 	"\x06answer\x18\x03 \x01(\tH\x00R\x06answerB\r\n" +
-	"\vdescription\"\x84\x17\n" +
+	"\vdescription\"\xf9\x18\n" +
 	"\bEnvelope\x12L\n" +
 	"\fmessage_type\x18\x01 \x01(\x0e2).kkstudio.environment.control.MessageTypeR\vmessageType\x12*\n" +
 	"\x0eenvironment_id\x18\x02 \x01(\tH\x01R\renvironmentId\x88\x01\x01\x12(\n" +
@@ -7031,7 +7421,9 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x17temp_publication_result\x183 \x01(\v23.kkstudio.environment.control.TempPublicationResultH\x00R\x15tempPublicationResult\x12^\n" +
 	"\x12local_turn_control\x18F \x01(\v2..kkstudio.environment.control.LocalTurnControlH\x00R\x10localTurnControl\x12[\n" +
 	"\x11local_turn_result\x18G \x01(\v2-.kkstudio.environment.control.LocalTurnResultH\x00R\x0flocalTurnResult\x12X\n" +
-	"\x10relay_rtc_signal\x18d \x01(\v2,.kkstudio.environment.control.RelayRtcSignalH\x00R\x0erelayRtcSignalB\t\n" +
+	"\x10relay_rtc_signal\x18d \x01(\v2,.kkstudio.environment.control.RelayRtcSignalH\x00R\x0erelayRtcSignal\x12w\n" +
+	"\x1benv_operation_receipt_query\x18x \x01(\v26.kkstudio.environment.control.EnvOperationReceiptQueryH\x00R\x18envOperationReceiptQuery\x12z\n" +
+	"\x1cenv_operation_receipt_result\x18y \x01(\v27.kkstudio.environment.control.EnvOperationReceiptResultH\x00R\x19envOperationReceiptResultB\t\n" +
 	"\apayloadB\x11\n" +
 	"\x0f_environment_idB\x10\n" +
 	"\x0e_invocation_idJ\x04\b\x15\x10\x16J\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x19temporary_resource_policyR\x19resource_download_requestR\x18resource_download_ticket\"\xa6\x05\n" +
@@ -7398,7 +7790,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\amessage\x18\x03 \x01(\tH\x01R\amessage\x88\x01\x01B\x0f\n" +
 	"\r_operation_idB\n" +
 	"\n" +
-	"\b_message\"\xf4\x06\n" +
+	"\b_message\"\xaf\a\n" +
 	"\n" +
 	"IdeCommand\x12?\n" +
 	"\x06action\x18\x01 \x01(\x0e2'.kkstudio.environment.control.IdeActionR\x06action\x12\x1c\n" +
@@ -7416,7 +7808,8 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x1bexpected_daemon_instance_id\x18\f \x01(\tH\tR\x18expectedDaemonInstanceId\x88\x01\x01\x12(\n" +
 	"\rattachment_id\x18\r \x01(\tH\n" +
 	"R\fattachmentId\x88\x01\x01\x12,\n" +
-	"\x0fattachment_text\x18\x0e \x01(\tH\vR\x0eattachmentText\x88\x01\x01B\n" +
+	"\x0fattachment_text\x18\x0e \x01(\tH\vR\x0eattachmentText\x88\x01\x01\x12'\n" +
+	"\rchat_space_id\x18\x0f \x01(\tH\fR\vchatSpaceId\x88\x01\x01B\n" +
 	"\n" +
 	"\b_view_idB\x15\n" +
 	"\x13_browser_session_idB\x10\n" +
@@ -7431,7 +7824,8 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x17_expected_binding_epochB\x1e\n" +
 	"\x1c_expected_daemon_instance_idB\x10\n" +
 	"\x0e_attachment_idB\x12\n" +
-	"\x10_attachment_text\"\xc3\x05\n" +
+	"\x10_attachment_textB\x10\n" +
+	"\x0e_chat_space_id\"\xc3\x05\n" +
 	"\tIdeResult\x12\x13\n" +
 	"\x02ok\x18\x01 \x01(\bH\x00R\x02ok\x88\x01\x01\x12\x17\n" +
 	"\x04code\x18\x02 \x01(\tH\x01R\x04code\x88\x01\x01\x12\x1d\n" +
@@ -7462,7 +7856,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\n" +
 	"_directoryB\x11\n" +
 	"\x0f_workspace_pathB\v\n" +
-	"\t_revisionJ\x04\b\r\x10\x0eR\x11directory_listing\"\xdb\x04\n" +
+	"\t_revisionJ\x04\b\r\x10\x0eR\x11directory_listing\"\xdb\x05\n" +
 	"\x0eIdeViewSummary\x12\x1c\n" +
 	"\aview_id\x18\x01 \x01(\tH\x00R\x06viewId\x88\x01\x01\x121\n" +
 	"\x12browser_session_id\x18\x02 \x01(\tH\x01R\x10browserSessionId\x88\x01\x01\x12'\n" +
@@ -7474,7 +7868,10 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x0eworkspace_path\x18\b \x01(\tH\aR\rworkspacePath\x88\x01\x01\x12@\n" +
 	"\x05state\x18\t \x01(\x0e2*.kkstudio.environment.control.IdeViewStateR\x05state\x12.\n" +
 	"\x10release_deferred\x18\n" +
-	" \x01(\bH\bR\x0freleaseDeferred\x88\x01\x01B\n" +
+	" \x01(\bH\bR\x0freleaseDeferred\x88\x01\x01\x12.\n" +
+	"\x10binding_released\x18\v \x01(\bH\tR\x0fbindingReleased\x88\x01\x01\x12'\n" +
+	"\rchat_space_id\x18\f \x01(\tH\n" +
+	"R\vchatSpaceId\x88\x01\x01B\n" +
 	"\n" +
 	"\b_view_idB\x15\n" +
 	"\x13_browser_session_idB\x10\n" +
@@ -7485,7 +7882,9 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\n" +
 	"_directoryB\x11\n" +
 	"\x0f_workspace_pathB\x13\n" +
-	"\x11_release_deferred\"z\n" +
+	"\x11_release_deferredB\x13\n" +
+	"\x11_binding_releasedB\x10\n" +
+	"\x0e_chat_space_id\"z\n" +
 	"\bIdeLease\x12\x19\n" +
 	"\x05round\x18\x01 \x01(\x03H\x00R\x05round\x88\x01\x01\x12I\n" +
 	"\bbindings\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeLeaseBindingR\bbindingsB\b\n" +
@@ -7524,17 +7923,15 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x11IdeStreamResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\rR\x06status\x12G\n" +
 	"\aheaders\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheaders\x12-\n" +
-	"\x12websocket_accepted\x18\x03 \x01(\bR\x11websocketAccepted\"\xc2\x01\n" +
+	"\x12websocket_accepted\x18\x03 \x01(\bR\x11websocketAccepted\"\x87\x01\n" +
 	"\bExecOpen\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12?\n" +
-	"\x05start\x18\x02 \x01(\v2'.kkstudio.environment.control.ExecStartH\x00R\x05start\x12G\n" +
-	"\x06status\x18\x03 \x01(\v2-.kkstudio.environment.control.ExecStatusQueryH\x00R\x06statusB\t\n" +
-	"\arequest\"O\n" +
+	"\x05start\x18\x02 \x01(\v2'.kkstudio.environment.control.ExecStartH\x00R\x05startB\t\n" +
+	"\arequestJ\x04\b\x03\x10\x04R\x06status\"O\n" +
 	"\tExecStart\x12\x18\n" +
 	"\aworkdir\x18\x01 \x01(\tR\aworkdir\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\x12\x14\n" +
-	"\x05stdin\x18\x03 \x01(\fR\x05stdin\"\x11\n" +
-	"\x0fExecStatusQuery\"\v\n" +
+	"\x05stdin\x18\x03 \x01(\fR\x05stdin\"\v\n" +
 	"\tExecRenew\"\xd0\x01\n" +
 	"\n" +
 	"ExecPacket\x12?\n" +
@@ -7542,19 +7939,55 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x06stdout\x18\x02 \x01(\fH\x00R\x06stdout\x12\x18\n" +
 	"\x06stderr\x18\x03 \x01(\fH\x00R\x06stderr\x12E\n" +
 	"\aoutcome\x18\x04 \x01(\v2).kkstudio.environment.control.ExecOutcomeH\x00R\aoutcomeB\x06\n" +
-	"\x04body\"\xf1\x01\n" +
+	"\x04body\"\x88\x01\n" +
+	"\x18EnvOperationReceiptQuery\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12M\n" +
+	"\n" +
+	"operations\x18\x02 \x03(\v2-.kkstudio.environment.control.EnvOperationKeyR\n" +
+	"operations\"\xf7\x01\n" +
+	"\x0fEnvOperationKey\x12F\n" +
+	"\x04kind\x18\x01 \x01(\x0e22.kkstudio.environment.control.EnvOperationKey.KindR\x04kind\x12!\n" +
+	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12.\n" +
+	"\x13source_execution_id\x18\x03 \x01(\tR\x11sourceExecutionId\x12\x17\n" +
+	"\aturn_id\x18\x04 \x01(\tR\x06turnId\"0\n" +
+	"\x04Kind\x12\x14\n" +
+	"\x10KIND_UNSPECIFIED\x10\x00\x12\b\n" +
+	"\x04EXEC\x10\x01\x12\b\n" +
+	"\x04COPY\x10\x02\"\x89\x01\n" +
+	"\x19EnvOperationReceiptResult\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12M\n" +
+	"\breceipts\x18\x02 \x03(\v21.kkstudio.environment.control.EnvOperationReceiptR\breceipts\"\xa5\x03\n" +
+	"\x13EnvOperationReceipt\x12K\n" +
+	"\toperation\x18\x01 \x01(\v2-.kkstudio.environment.control.EnvOperationKeyR\toperation\x12?\n" +
+	"\x04exec\x18\x02 \x01(\v2).kkstudio.environment.control.ExecOutcomeH\x00R\x04exec\x12S\n" +
+	"\x04copy\x18\x03 \x01(\x0e2=.kkstudio.environment.control.EnvOperationReceipt.CopyOutcomeH\x00R\x04copy\"\x9f\x01\n" +
+	"\vCopyOutcome\x12\x1c\n" +
+	"\x18COPY_OUTCOME_UNSPECIFIED\x10\x00\x12\v\n" +
+	"\aPENDING\x10\x01\x12\v\n" +
+	"\aUNKNOWN\x10\x02\x12\f\n" +
+	"\bCOMPLETE\x10\x03\x12\x16\n" +
+	"\x12DESTINATION_EXISTS\x10\x04\x12\x11\n" +
+	"\rSIZE_MISMATCH\x10\x05\x12\x13\n" +
+	"\x0fDIGEST_MISMATCH\x10\x06\x12\n" +
+	"\n" +
+	"\x06FAILED\x10\aB\t\n" +
+	"\aoutcome\"\x81\x02\n" +
 	"\vExecOutcome\x12E\n" +
 	"\x05state\x18\x01 \x01(\x0e2/.kkstudio.environment.control.ExecOutcome.StateR\x05state\x12 \n" +
-	"\texit_code\x18\x02 \x01(\rH\x00R\bexitCode\x88\x01\x01\x12%\n" +
-	"\x0eexit_confirmed\x18\x03 \x01(\bR\rexitConfirmed\"D\n" +
+	"\texit_code\x18\x02 \x01(\rH\x00R\bexitCode\x88\x01\x01\"e\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aRUNNING\x10\x01\x12\n" +
 	"\n" +
 	"\x06EXITED\x10\x02\x12\v\n" +
-	"\aUNKNOWN\x10\x03B\f\n" +
+	"\aUNKNOWN\x10\x03\x12\x0f\n" +
+	"\vNOT_STARTED\x10\x04\x12\x0e\n" +
 	"\n" +
-	"_exit_code*\xe1\x05\n" +
+	"TERMINATED\x10\x05B\f\n" +
+	"\n" +
+	"_exit_codeJ\x04\b\x03\x10\x04R\x0eexit_confirmed*\xa4\x06\n" +
 	"\vMessageType\x12\x1c\n" +
 	"\x18MESSAGE_TYPE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bSETTINGS\x10\x01\x12\t\n" +
@@ -7594,7 +8027,9 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x17TEMP_PUBLICATION_RESULT\x103\x12\x16\n" +
 	"\x12LOCAL_TURN_CONTROL\x10F\x12\x15\n" +
 	"\x11LOCAL_TURN_RESULT\x10G\x12\x14\n" +
-	"\x10RELAY_RTC_SIGNAL\x10d\"\x04\b\x12\x10\x12\"\x04\b\x19\x10\x19\"\x04\b\x1a\x10\x1a*\x19TEMPORARY_RESOURCE_POLICY*\x19RESOURCE_DOWNLOAD_REQUEST*\x18RESOURCE_DOWNLOAD_TICKET*U\n" +
+	"\x10RELAY_RTC_SIGNAL\x10d\x12\x1f\n" +
+	"\x1bENV_OPERATION_RECEIPT_QUERY\x10x\x12 \n" +
+	"\x1cENV_OPERATION_RECEIPT_RESULT\x10y\"\x04\b\x12\x10\x12\"\x04\b\x19\x10\x19\"\x04\b\x1a\x10\x1a*\x19TEMPORARY_RESOURCE_POLICY*\x19RESOURCE_DOWNLOAD_REQUEST*\x18RESOURCE_DOWNLOAD_TICKET*U\n" +
 	"\x0eImageInputTier\x12 \n" +
 	"\x1cIMAGE_INPUT_TIER_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04P720\x10\x01\x12\t\n" +
@@ -7619,7 +8054,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x18UPDATE_PHASE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fUPDATE_ACCEPTED\x10\x01\x12\x13\n" +
 	"\x0fUPDATE_PREPARED\x10\x02\x12\x11\n" +
-	"\rUPDATE_FAILED\x10\x03*\xd5\x01\n" +
+	"\rUPDATE_FAILED\x10\x03*\x85\x02\n" +
 	"\tIdeAction\x12\x1a\n" +
 	"\x16IDE_ACTION_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tOPEN_VIEW\x10\x01\x12\x14\n" +
@@ -7630,7 +8065,10 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\n" +
 	"LIST_VIEWS\x10\x06\x12\x13\n" +
 	"\x0fCOLLAPSE_MOBILE\x10\b\x12\x13\n" +
-	"\x0fOPEN_ATTACHMENT\x10\t\"\x04\b\x05\x10\x05\"\x04\b\a\x10\a*\vDETACH_VIEW*\x10LIST_DIRECTORIES*D\n" +
+	"\x0fOPEN_ATTACHMENT\x10\t\x12\x16\n" +
+	"\x12RELEASE_CONNECTION\x10\n" +
+	"\x12\x16\n" +
+	"\x12REVOKE_VIEW_ACCESS\x10\v\"\x04\b\x05\x10\x05\"\x04\b\a\x10\a*\vDETACH_VIEW*\x10LIST_DIRECTORIES*D\n" +
 	"\vIdeOpenMode\x12\x1d\n" +
 	"\x19IDE_OPEN_MODE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
@@ -7680,215 +8118,227 @@ func file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP() [
 	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescData
 }
 
-var file_platform_daemon_server_src_main_protocol_control_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
-var file_platform_daemon_server_src_main_protocol_control_proto_msgTypes = make([]protoimpl.MessageInfo, 86)
+var file_platform_daemon_server_src_main_protocol_control_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
+var file_platform_daemon_server_src_main_protocol_control_proto_msgTypes = make([]protoimpl.MessageInfo, 89)
 var file_platform_daemon_server_src_main_protocol_control_proto_goTypes = []any{
-	(MessageType)(0),                 // 0: kkstudio.environment.control.MessageType
-	(ImageInputTier)(0),              // 1: kkstudio.environment.control.ImageInputTier
-	(OperatingSystem)(0),             // 2: kkstudio.environment.control.OperatingSystem
-	(Architecture)(0),                // 3: kkstudio.environment.control.Architecture
-	(TicketState)(0),                 // 4: kkstudio.environment.control.TicketState
-	(UpdatePhase)(0),                 // 5: kkstudio.environment.control.UpdatePhase
-	(IdeAction)(0),                   // 6: kkstudio.environment.control.IdeAction
-	(IdeOpenMode)(0),                 // 7: kkstudio.environment.control.IdeOpenMode
-	(IdeViewState)(0),                // 8: kkstudio.environment.control.IdeViewState
-	(LocalTurnState)(0),              // 9: kkstudio.environment.control.LocalTurnState
-	(LocalTurnHistory)(0),            // 10: kkstudio.environment.control.LocalTurnHistory
-	(PluginTransferPhase)(0),         // 11: kkstudio.environment.control.PluginTransferPhase
-	(ExecutionErrorCode)(0),          // 12: kkstudio.environment.control.ExecutionErrorCode
-	(ExecOutcome_State)(0),           // 13: kkstudio.environment.control.ExecOutcome.State
-	(*TempPublication)(nil),          // 14: kkstudio.environment.control.TempPublication
-	(*TempPublicationResult)(nil),    // 15: kkstudio.environment.control.TempPublicationResult
-	(*RelayRtcSignal)(nil),           // 16: kkstudio.environment.control.RelayRtcSignal
-	(*Envelope)(nil),                 // 17: kkstudio.environment.control.Envelope
-	(*LocalTurnControl)(nil),         // 18: kkstudio.environment.control.LocalTurnControl
-	(*LocalRuntimeProbe)(nil),        // 19: kkstudio.environment.control.LocalRuntimeProbe
-	(*LocalRuntimeCapability)(nil),   // 20: kkstudio.environment.control.LocalRuntimeCapability
-	(*LocalTurnPlan)(nil),            // 21: kkstudio.environment.control.LocalTurnPlan
-	(*LocalLaunchAuthorization)(nil), // 22: kkstudio.environment.control.LocalLaunchAuthorization
-	(*LocalTurnStart)(nil),           // 23: kkstudio.environment.control.LocalTurnStart
-	(*LocalTurnAttach)(nil),          // 24: kkstudio.environment.control.LocalTurnAttach
-	(*LocalTurnAbort)(nil),           // 25: kkstudio.environment.control.LocalTurnAbort
-	(*LocalTurnAnswer)(nil),          // 26: kkstudio.environment.control.LocalTurnAnswer
-	(*LocalTurnSteer)(nil),           // 27: kkstudio.environment.control.LocalTurnSteer
-	(*LocalNativeCommand)(nil),       // 28: kkstudio.environment.control.LocalNativeCommand
-	(*LocalTurnResult)(nil),          // 29: kkstudio.environment.control.LocalTurnResult
-	(*AgentTurnOpen)(nil),            // 30: kkstudio.environment.control.AgentTurnOpen
-	(*AgentTurnAck)(nil),             // 31: kkstudio.environment.control.AgentTurnAck
-	(*AgentTurnEvent)(nil),           // 32: kkstudio.environment.control.AgentTurnEvent
-	(*LocalTurnTerminal)(nil),        // 33: kkstudio.environment.control.LocalTurnTerminal
-	(*LocalTurnExit)(nil),            // 34: kkstudio.environment.control.LocalTurnExit
-	(*Settings)(nil),                 // 35: kkstudio.environment.control.Settings
-	(*EnvironmentConfig)(nil),        // 36: kkstudio.environment.control.EnvironmentConfig
-	(*DaemonConfiguration)(nil),      // 37: kkstudio.environment.control.DaemonConfiguration
-	(*McpServer)(nil),                // 38: kkstudio.environment.control.McpServer
-	(*McpStdio)(nil),                 // 39: kkstudio.environment.control.McpStdio
-	(*McpHttp)(nil),                  // 40: kkstudio.environment.control.McpHttp
-	(*LocalAgentConfiguration)(nil),  // 41: kkstudio.environment.control.LocalAgentConfiguration
-	(*LspConfiguration)(nil),         // 42: kkstudio.environment.control.LspConfiguration
-	(*LspServer)(nil),                // 43: kkstudio.environment.control.LspServer
-	(*Ready)(nil),                    // 44: kkstudio.environment.control.Ready
-	(*HostInfo)(nil),                 // 45: kkstudio.environment.control.HostInfo
-	(*Heartbeat)(nil),                // 46: kkstudio.environment.control.Heartbeat
-	(*RuntimeStatus)(nil),            // 47: kkstudio.environment.control.RuntimeStatus
-	(*RuntimeSnapshot)(nil),          // 48: kkstudio.environment.control.RuntimeSnapshot
-	(*RuntimeBody)(nil),              // 49: kkstudio.environment.control.RuntimeBody
-	(*ConfigurationStatus)(nil),      // 50: kkstudio.environment.control.ConfigurationStatus
-	(*ConfigurationError)(nil),       // 51: kkstudio.environment.control.ConfigurationError
-	(*UpdateProgress)(nil),           // 52: kkstudio.environment.control.UpdateProgress
-	(*Invoke)(nil),                   // 53: kkstudio.environment.control.Invoke
-	(*ExecutionIdentity)(nil),        // 54: kkstudio.environment.control.ExecutionIdentity
-	(*ExecutionCall)(nil),            // 55: kkstudio.environment.control.ExecutionCall
-	(*PluginTransfer)(nil),           // 56: kkstudio.environment.control.PluginTransfer
-	(*ExecutionResult)(nil),          // 57: kkstudio.environment.control.ExecutionResult
-	(*ExpectedFile)(nil),             // 58: kkstudio.environment.control.ExpectedFile
-	(*Started)(nil),                  // 59: kkstudio.environment.control.Started
-	(*Progress)(nil),                 // 60: kkstudio.environment.control.Progress
-	(*Completed)(nil),                // 61: kkstudio.environment.control.Completed
-	(*CapabilityResult)(nil),         // 62: kkstudio.environment.control.CapabilityResult
-	(*Content)(nil),                  // 63: kkstudio.environment.control.Content
-	(*TextContent)(nil),              // 64: kkstudio.environment.control.TextContent
-	(*JsonContent)(nil),              // 65: kkstudio.environment.control.JsonContent
-	(*ResourceContent)(nil),          // 66: kkstudio.environment.control.ResourceContent
-	(*Failed)(nil),                   // 67: kkstudio.environment.control.Failed
-	(*Cancel)(nil),                   // 68: kkstudio.environment.control.Cancel
-	(*Cancelled)(nil),                // 69: kkstudio.environment.control.Cancelled
-	(*Recover)(nil),                  // 70: kkstudio.environment.control.Recover
-	(*RecoverNotFound)(nil),          // 71: kkstudio.environment.control.RecoverNotFound
-	(*ExecutionExited)(nil),          // 72: kkstudio.environment.control.ExecutionExited
-	(*ExecutionExitAck)(nil),         // 73: kkstudio.environment.control.ExecutionExitAck
-	(*ResourceUploadRequest)(nil),    // 74: kkstudio.environment.control.ResourceUploadRequest
-	(*ResourceUploadTicket)(nil),     // 75: kkstudio.environment.control.ResourceUploadTicket
-	(*PresignedPut)(nil),             // 76: kkstudio.environment.control.PresignedPut
-	(*ResourceUploadCommit)(nil),     // 77: kkstudio.environment.control.ResourceUploadCommit
-	(*Update)(nil),                   // 78: kkstudio.environment.control.Update
-	(*UpdateResult)(nil),             // 79: kkstudio.environment.control.UpdateResult
-	(*IdeCommand)(nil),               // 80: kkstudio.environment.control.IdeCommand
-	(*IdeResult)(nil),                // 81: kkstudio.environment.control.IdeResult
-	(*IdeViewSummary)(nil),           // 82: kkstudio.environment.control.IdeViewSummary
-	(*IdeLease)(nil),                 // 83: kkstudio.environment.control.IdeLease
-	(*IdeLeaseBinding)(nil),          // 84: kkstudio.environment.control.IdeLeaseBinding
-	(*Error)(nil),                    // 85: kkstudio.environment.control.Error
-	(*Register)(nil),                 // 86: kkstudio.environment.control.Register
-	(*RegisterAck)(nil),              // 87: kkstudio.environment.control.RegisterAck
-	(*IdeStreamOpen)(nil),            // 88: kkstudio.environment.control.IdeStreamOpen
-	(*IdeStreamHeader)(nil),          // 89: kkstudio.environment.control.IdeStreamHeader
-	(*IdeStreamResponse)(nil),        // 90: kkstudio.environment.control.IdeStreamResponse
-	(*ExecOpen)(nil),                 // 91: kkstudio.environment.control.ExecOpen
-	(*ExecStart)(nil),                // 92: kkstudio.environment.control.ExecStart
-	(*ExecStatusQuery)(nil),          // 93: kkstudio.environment.control.ExecStatusQuery
-	(*ExecRenew)(nil),                // 94: kkstudio.environment.control.ExecRenew
-	(*ExecPacket)(nil),               // 95: kkstudio.environment.control.ExecPacket
-	(*ExecOutcome)(nil),              // 96: kkstudio.environment.control.ExecOutcome
-	nil,                              // 97: kkstudio.environment.control.McpStdio.EnvEntry
-	nil,                              // 98: kkstudio.environment.control.McpHttp.HeadersEntry
-	nil,                              // 99: kkstudio.environment.control.PresignedPut.HeadersEntry
+	(MessageType)(0),                     // 0: kkstudio.environment.control.MessageType
+	(ImageInputTier)(0),                  // 1: kkstudio.environment.control.ImageInputTier
+	(OperatingSystem)(0),                 // 2: kkstudio.environment.control.OperatingSystem
+	(Architecture)(0),                    // 3: kkstudio.environment.control.Architecture
+	(TicketState)(0),                     // 4: kkstudio.environment.control.TicketState
+	(UpdatePhase)(0),                     // 5: kkstudio.environment.control.UpdatePhase
+	(IdeAction)(0),                       // 6: kkstudio.environment.control.IdeAction
+	(IdeOpenMode)(0),                     // 7: kkstudio.environment.control.IdeOpenMode
+	(IdeViewState)(0),                    // 8: kkstudio.environment.control.IdeViewState
+	(LocalTurnState)(0),                  // 9: kkstudio.environment.control.LocalTurnState
+	(LocalTurnHistory)(0),                // 10: kkstudio.environment.control.LocalTurnHistory
+	(PluginTransferPhase)(0),             // 11: kkstudio.environment.control.PluginTransferPhase
+	(ExecutionErrorCode)(0),              // 12: kkstudio.environment.control.ExecutionErrorCode
+	(EnvOperationKey_Kind)(0),            // 13: kkstudio.environment.control.EnvOperationKey.Kind
+	(EnvOperationReceipt_CopyOutcome)(0), // 14: kkstudio.environment.control.EnvOperationReceipt.CopyOutcome
+	(ExecOutcome_State)(0),               // 15: kkstudio.environment.control.ExecOutcome.State
+	(*TempPublication)(nil),              // 16: kkstudio.environment.control.TempPublication
+	(*TempPublicationResult)(nil),        // 17: kkstudio.environment.control.TempPublicationResult
+	(*RelayRtcSignal)(nil),               // 18: kkstudio.environment.control.RelayRtcSignal
+	(*Envelope)(nil),                     // 19: kkstudio.environment.control.Envelope
+	(*LocalTurnControl)(nil),             // 20: kkstudio.environment.control.LocalTurnControl
+	(*LocalRuntimeProbe)(nil),            // 21: kkstudio.environment.control.LocalRuntimeProbe
+	(*LocalRuntimeCapability)(nil),       // 22: kkstudio.environment.control.LocalRuntimeCapability
+	(*LocalTurnPlan)(nil),                // 23: kkstudio.environment.control.LocalTurnPlan
+	(*LocalLaunchAuthorization)(nil),     // 24: kkstudio.environment.control.LocalLaunchAuthorization
+	(*LocalTurnStart)(nil),               // 25: kkstudio.environment.control.LocalTurnStart
+	(*LocalTurnAttach)(nil),              // 26: kkstudio.environment.control.LocalTurnAttach
+	(*LocalTurnAbort)(nil),               // 27: kkstudio.environment.control.LocalTurnAbort
+	(*LocalTurnAnswer)(nil),              // 28: kkstudio.environment.control.LocalTurnAnswer
+	(*LocalTurnSteer)(nil),               // 29: kkstudio.environment.control.LocalTurnSteer
+	(*LocalNativeCommand)(nil),           // 30: kkstudio.environment.control.LocalNativeCommand
+	(*LocalTurnResult)(nil),              // 31: kkstudio.environment.control.LocalTurnResult
+	(*AgentTurnOpen)(nil),                // 32: kkstudio.environment.control.AgentTurnOpen
+	(*AgentTurnAck)(nil),                 // 33: kkstudio.environment.control.AgentTurnAck
+	(*AgentTurnEvent)(nil),               // 34: kkstudio.environment.control.AgentTurnEvent
+	(*LocalTurnTerminal)(nil),            // 35: kkstudio.environment.control.LocalTurnTerminal
+	(*LocalTurnExit)(nil),                // 36: kkstudio.environment.control.LocalTurnExit
+	(*Settings)(nil),                     // 37: kkstudio.environment.control.Settings
+	(*EnvironmentConfig)(nil),            // 38: kkstudio.environment.control.EnvironmentConfig
+	(*DaemonConfiguration)(nil),          // 39: kkstudio.environment.control.DaemonConfiguration
+	(*McpServer)(nil),                    // 40: kkstudio.environment.control.McpServer
+	(*McpStdio)(nil),                     // 41: kkstudio.environment.control.McpStdio
+	(*McpHttp)(nil),                      // 42: kkstudio.environment.control.McpHttp
+	(*LocalAgentConfiguration)(nil),      // 43: kkstudio.environment.control.LocalAgentConfiguration
+	(*LspConfiguration)(nil),             // 44: kkstudio.environment.control.LspConfiguration
+	(*LspServer)(nil),                    // 45: kkstudio.environment.control.LspServer
+	(*Ready)(nil),                        // 46: kkstudio.environment.control.Ready
+	(*HostInfo)(nil),                     // 47: kkstudio.environment.control.HostInfo
+	(*Heartbeat)(nil),                    // 48: kkstudio.environment.control.Heartbeat
+	(*RuntimeStatus)(nil),                // 49: kkstudio.environment.control.RuntimeStatus
+	(*RuntimeSnapshot)(nil),              // 50: kkstudio.environment.control.RuntimeSnapshot
+	(*RuntimeBody)(nil),                  // 51: kkstudio.environment.control.RuntimeBody
+	(*ConfigurationStatus)(nil),          // 52: kkstudio.environment.control.ConfigurationStatus
+	(*ConfigurationError)(nil),           // 53: kkstudio.environment.control.ConfigurationError
+	(*UpdateProgress)(nil),               // 54: kkstudio.environment.control.UpdateProgress
+	(*Invoke)(nil),                       // 55: kkstudio.environment.control.Invoke
+	(*ExecutionIdentity)(nil),            // 56: kkstudio.environment.control.ExecutionIdentity
+	(*ExecutionCall)(nil),                // 57: kkstudio.environment.control.ExecutionCall
+	(*PluginTransfer)(nil),               // 58: kkstudio.environment.control.PluginTransfer
+	(*ExecutionResult)(nil),              // 59: kkstudio.environment.control.ExecutionResult
+	(*ExpectedFile)(nil),                 // 60: kkstudio.environment.control.ExpectedFile
+	(*Started)(nil),                      // 61: kkstudio.environment.control.Started
+	(*Progress)(nil),                     // 62: kkstudio.environment.control.Progress
+	(*Completed)(nil),                    // 63: kkstudio.environment.control.Completed
+	(*CapabilityResult)(nil),             // 64: kkstudio.environment.control.CapabilityResult
+	(*Content)(nil),                      // 65: kkstudio.environment.control.Content
+	(*TextContent)(nil),                  // 66: kkstudio.environment.control.TextContent
+	(*JsonContent)(nil),                  // 67: kkstudio.environment.control.JsonContent
+	(*ResourceContent)(nil),              // 68: kkstudio.environment.control.ResourceContent
+	(*Failed)(nil),                       // 69: kkstudio.environment.control.Failed
+	(*Cancel)(nil),                       // 70: kkstudio.environment.control.Cancel
+	(*Cancelled)(nil),                    // 71: kkstudio.environment.control.Cancelled
+	(*Recover)(nil),                      // 72: kkstudio.environment.control.Recover
+	(*RecoverNotFound)(nil),              // 73: kkstudio.environment.control.RecoverNotFound
+	(*ExecutionExited)(nil),              // 74: kkstudio.environment.control.ExecutionExited
+	(*ExecutionExitAck)(nil),             // 75: kkstudio.environment.control.ExecutionExitAck
+	(*ResourceUploadRequest)(nil),        // 76: kkstudio.environment.control.ResourceUploadRequest
+	(*ResourceUploadTicket)(nil),         // 77: kkstudio.environment.control.ResourceUploadTicket
+	(*PresignedPut)(nil),                 // 78: kkstudio.environment.control.PresignedPut
+	(*ResourceUploadCommit)(nil),         // 79: kkstudio.environment.control.ResourceUploadCommit
+	(*Update)(nil),                       // 80: kkstudio.environment.control.Update
+	(*UpdateResult)(nil),                 // 81: kkstudio.environment.control.UpdateResult
+	(*IdeCommand)(nil),                   // 82: kkstudio.environment.control.IdeCommand
+	(*IdeResult)(nil),                    // 83: kkstudio.environment.control.IdeResult
+	(*IdeViewSummary)(nil),               // 84: kkstudio.environment.control.IdeViewSummary
+	(*IdeLease)(nil),                     // 85: kkstudio.environment.control.IdeLease
+	(*IdeLeaseBinding)(nil),              // 86: kkstudio.environment.control.IdeLeaseBinding
+	(*Error)(nil),                        // 87: kkstudio.environment.control.Error
+	(*Register)(nil),                     // 88: kkstudio.environment.control.Register
+	(*RegisterAck)(nil),                  // 89: kkstudio.environment.control.RegisterAck
+	(*IdeStreamOpen)(nil),                // 90: kkstudio.environment.control.IdeStreamOpen
+	(*IdeStreamHeader)(nil),              // 91: kkstudio.environment.control.IdeStreamHeader
+	(*IdeStreamResponse)(nil),            // 92: kkstudio.environment.control.IdeStreamResponse
+	(*ExecOpen)(nil),                     // 93: kkstudio.environment.control.ExecOpen
+	(*ExecStart)(nil),                    // 94: kkstudio.environment.control.ExecStart
+	(*ExecRenew)(nil),                    // 95: kkstudio.environment.control.ExecRenew
+	(*ExecPacket)(nil),                   // 96: kkstudio.environment.control.ExecPacket
+	(*EnvOperationReceiptQuery)(nil),     // 97: kkstudio.environment.control.EnvOperationReceiptQuery
+	(*EnvOperationKey)(nil),              // 98: kkstudio.environment.control.EnvOperationKey
+	(*EnvOperationReceiptResult)(nil),    // 99: kkstudio.environment.control.EnvOperationReceiptResult
+	(*EnvOperationReceipt)(nil),          // 100: kkstudio.environment.control.EnvOperationReceipt
+	(*ExecOutcome)(nil),                  // 101: kkstudio.environment.control.ExecOutcome
+	nil,                                  // 102: kkstudio.environment.control.McpStdio.EnvEntry
+	nil,                                  // 103: kkstudio.environment.control.McpHttp.HeadersEntry
+	nil,                                  // 104: kkstudio.environment.control.PresignedPut.HeadersEntry
 }
 var file_platform_daemon_server_src_main_protocol_control_proto_depIdxs = []int32{
-	0,  // 0: kkstudio.environment.control.Envelope.message_type:type_name -> kkstudio.environment.control.MessageType
-	35, // 1: kkstudio.environment.control.Envelope.settings:type_name -> kkstudio.environment.control.Settings
-	44, // 2: kkstudio.environment.control.Envelope.ready:type_name -> kkstudio.environment.control.Ready
-	46, // 3: kkstudio.environment.control.Envelope.heartbeat:type_name -> kkstudio.environment.control.Heartbeat
-	47, // 4: kkstudio.environment.control.Envelope.runtime_status:type_name -> kkstudio.environment.control.RuntimeStatus
-	53, // 5: kkstudio.environment.control.Envelope.invoke:type_name -> kkstudio.environment.control.Invoke
-	59, // 6: kkstudio.environment.control.Envelope.started:type_name -> kkstudio.environment.control.Started
-	60, // 7: kkstudio.environment.control.Envelope.progress:type_name -> kkstudio.environment.control.Progress
-	61, // 8: kkstudio.environment.control.Envelope.completed:type_name -> kkstudio.environment.control.Completed
-	67, // 9: kkstudio.environment.control.Envelope.failed:type_name -> kkstudio.environment.control.Failed
-	68, // 10: kkstudio.environment.control.Envelope.cancel:type_name -> kkstudio.environment.control.Cancel
-	69, // 11: kkstudio.environment.control.Envelope.cancelled:type_name -> kkstudio.environment.control.Cancelled
-	70, // 12: kkstudio.environment.control.Envelope.recover:type_name -> kkstudio.environment.control.Recover
-	71, // 13: kkstudio.environment.control.Envelope.recover_not_found:type_name -> kkstudio.environment.control.RecoverNotFound
-	72, // 14: kkstudio.environment.control.Envelope.execution_exited:type_name -> kkstudio.environment.control.ExecutionExited
-	74, // 15: kkstudio.environment.control.Envelope.resource_upload_request:type_name -> kkstudio.environment.control.ResourceUploadRequest
-	75, // 16: kkstudio.environment.control.Envelope.resource_upload_ticket:type_name -> kkstudio.environment.control.ResourceUploadTicket
-	77, // 17: kkstudio.environment.control.Envelope.resource_upload_commit:type_name -> kkstudio.environment.control.ResourceUploadCommit
-	78, // 18: kkstudio.environment.control.Envelope.update:type_name -> kkstudio.environment.control.Update
-	79, // 19: kkstudio.environment.control.Envelope.update_result:type_name -> kkstudio.environment.control.UpdateResult
-	80, // 20: kkstudio.environment.control.Envelope.ide_command:type_name -> kkstudio.environment.control.IdeCommand
-	81, // 21: kkstudio.environment.control.Envelope.ide_result:type_name -> kkstudio.environment.control.IdeResult
-	83, // 22: kkstudio.environment.control.Envelope.ide_lease:type_name -> kkstudio.environment.control.IdeLease
-	85, // 23: kkstudio.environment.control.Envelope.error:type_name -> kkstudio.environment.control.Error
-	36, // 24: kkstudio.environment.control.Envelope.environment_config:type_name -> kkstudio.environment.control.EnvironmentConfig
-	73, // 25: kkstudio.environment.control.Envelope.execution_exit_ack:type_name -> kkstudio.environment.control.ExecutionExitAck
-	55, // 26: kkstudio.environment.control.Envelope.execution_call:type_name -> kkstudio.environment.control.ExecutionCall
-	57, // 27: kkstudio.environment.control.Envelope.execution_result:type_name -> kkstudio.environment.control.ExecutionResult
-	14, // 28: kkstudio.environment.control.Envelope.temp_publication:type_name -> kkstudio.environment.control.TempPublication
-	15, // 29: kkstudio.environment.control.Envelope.temp_publication_result:type_name -> kkstudio.environment.control.TempPublicationResult
-	18, // 30: kkstudio.environment.control.Envelope.local_turn_control:type_name -> kkstudio.environment.control.LocalTurnControl
-	29, // 31: kkstudio.environment.control.Envelope.local_turn_result:type_name -> kkstudio.environment.control.LocalTurnResult
-	16, // 32: kkstudio.environment.control.Envelope.relay_rtc_signal:type_name -> kkstudio.environment.control.RelayRtcSignal
-	19, // 33: kkstudio.environment.control.LocalTurnControl.probe:type_name -> kkstudio.environment.control.LocalRuntimeProbe
-	23, // 34: kkstudio.environment.control.LocalTurnControl.start:type_name -> kkstudio.environment.control.LocalTurnStart
-	24, // 35: kkstudio.environment.control.LocalTurnControl.attach:type_name -> kkstudio.environment.control.LocalTurnAttach
-	25, // 36: kkstudio.environment.control.LocalTurnControl.abort:type_name -> kkstudio.environment.control.LocalTurnAbort
-	26, // 37: kkstudio.environment.control.LocalTurnControl.answer:type_name -> kkstudio.environment.control.LocalTurnAnswer
-	27, // 38: kkstudio.environment.control.LocalTurnControl.steer:type_name -> kkstudio.environment.control.LocalTurnSteer
-	23, // 39: kkstudio.environment.control.LocalTurnControl.compact:type_name -> kkstudio.environment.control.LocalTurnStart
-	28, // 40: kkstudio.environment.control.LocalTurnControl.native_command:type_name -> kkstudio.environment.control.LocalNativeCommand
-	21, // 41: kkstudio.environment.control.LocalTurnStart.plan:type_name -> kkstudio.environment.control.LocalTurnPlan
-	22, // 42: kkstudio.environment.control.LocalTurnStart.authorization:type_name -> kkstudio.environment.control.LocalLaunchAuthorization
-	22, // 43: kkstudio.environment.control.LocalTurnAttach.authorization:type_name -> kkstudio.environment.control.LocalLaunchAuthorization
-	9,  // 44: kkstudio.environment.control.LocalTurnResult.state:type_name -> kkstudio.environment.control.LocalTurnState
-	10, // 45: kkstudio.environment.control.LocalTurnResult.history:type_name -> kkstudio.environment.control.LocalTurnHistory
-	20, // 46: kkstudio.environment.control.LocalTurnResult.capabilities:type_name -> kkstudio.environment.control.LocalRuntimeCapability
-	33, // 47: kkstudio.environment.control.LocalTurnResult.terminal:type_name -> kkstudio.environment.control.LocalTurnTerminal
-	34, // 48: kkstudio.environment.control.LocalTurnResult.exit:type_name -> kkstudio.environment.control.LocalTurnExit
-	33, // 49: kkstudio.environment.control.AgentTurnEvent.terminal:type_name -> kkstudio.environment.control.LocalTurnTerminal
-	34, // 50: kkstudio.environment.control.AgentTurnEvent.exit:type_name -> kkstudio.environment.control.LocalTurnExit
-	37, // 51: kkstudio.environment.control.EnvironmentConfig.config:type_name -> kkstudio.environment.control.DaemonConfiguration
-	42, // 52: kkstudio.environment.control.DaemonConfiguration.lsp:type_name -> kkstudio.environment.control.LspConfiguration
-	41, // 53: kkstudio.environment.control.DaemonConfiguration.local_agent:type_name -> kkstudio.environment.control.LocalAgentConfiguration
-	38, // 54: kkstudio.environment.control.DaemonConfiguration.mcp_servers:type_name -> kkstudio.environment.control.McpServer
-	39, // 55: kkstudio.environment.control.McpServer.stdio:type_name -> kkstudio.environment.control.McpStdio
-	40, // 56: kkstudio.environment.control.McpServer.http:type_name -> kkstudio.environment.control.McpHttp
-	97, // 57: kkstudio.environment.control.McpStdio.env:type_name -> kkstudio.environment.control.McpStdio.EnvEntry
-	98, // 58: kkstudio.environment.control.McpHttp.headers:type_name -> kkstudio.environment.control.McpHttp.HeadersEntry
-	43, // 59: kkstudio.environment.control.LspConfiguration.servers:type_name -> kkstudio.environment.control.LspServer
-	45, // 60: kkstudio.environment.control.Ready.host_info:type_name -> kkstudio.environment.control.HostInfo
-	48, // 61: kkstudio.environment.control.Ready.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
-	2,  // 62: kkstudio.environment.control.HostInfo.operating_system:type_name -> kkstudio.environment.control.OperatingSystem
-	3,  // 63: kkstudio.environment.control.HostInfo.architecture:type_name -> kkstudio.environment.control.Architecture
-	48, // 64: kkstudio.environment.control.Heartbeat.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
-	48, // 65: kkstudio.environment.control.RuntimeStatus.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
-	49, // 66: kkstudio.environment.control.RuntimeSnapshot.status:type_name -> kkstudio.environment.control.RuntimeBody
-	52, // 67: kkstudio.environment.control.RuntimeBody.update:type_name -> kkstudio.environment.control.UpdateProgress
-	50, // 68: kkstudio.environment.control.RuntimeBody.configuration:type_name -> kkstudio.environment.control.ConfigurationStatus
-	51, // 69: kkstudio.environment.control.ConfigurationStatus.error:type_name -> kkstudio.environment.control.ConfigurationError
-	58, // 70: kkstudio.environment.control.Invoke.expected_file:type_name -> kkstudio.environment.control.ExpectedFile
-	1,  // 71: kkstudio.environment.control.Invoke.image_input_tier:type_name -> kkstudio.environment.control.ImageInputTier
-	54, // 72: kkstudio.environment.control.Invoke.execution:type_name -> kkstudio.environment.control.ExecutionIdentity
-	54, // 73: kkstudio.environment.control.ExecutionCall.execution:type_name -> kkstudio.environment.control.ExecutionIdentity
-	56, // 74: kkstudio.environment.control.ExecutionCall.plugin_transfer:type_name -> kkstudio.environment.control.PluginTransfer
-	11, // 75: kkstudio.environment.control.PluginTransfer.phase:type_name -> kkstudio.environment.control.PluginTransferPhase
-	12, // 76: kkstudio.environment.control.ExecutionResult.error_code:type_name -> kkstudio.environment.control.ExecutionErrorCode
-	62, // 77: kkstudio.environment.control.Progress.result:type_name -> kkstudio.environment.control.CapabilityResult
-	62, // 78: kkstudio.environment.control.Completed.result:type_name -> kkstudio.environment.control.CapabilityResult
-	63, // 79: kkstudio.environment.control.CapabilityResult.contents:type_name -> kkstudio.environment.control.Content
-	64, // 80: kkstudio.environment.control.Content.text:type_name -> kkstudio.environment.control.TextContent
-	65, // 81: kkstudio.environment.control.Content.json:type_name -> kkstudio.environment.control.JsonContent
-	66, // 82: kkstudio.environment.control.Content.resource:type_name -> kkstudio.environment.control.ResourceContent
-	4,  // 83: kkstudio.environment.control.ResourceUploadTicket.state:type_name -> kkstudio.environment.control.TicketState
-	76, // 84: kkstudio.environment.control.ResourceUploadTicket.presigned_put:type_name -> kkstudio.environment.control.PresignedPut
-	99, // 85: kkstudio.environment.control.PresignedPut.headers:type_name -> kkstudio.environment.control.PresignedPut.HeadersEntry
-	5,  // 86: kkstudio.environment.control.UpdateResult.phase:type_name -> kkstudio.environment.control.UpdatePhase
-	6,  // 87: kkstudio.environment.control.IdeCommand.action:type_name -> kkstudio.environment.control.IdeAction
-	7,  // 88: kkstudio.environment.control.IdeCommand.mode:type_name -> kkstudio.environment.control.IdeOpenMode
-	82, // 89: kkstudio.environment.control.IdeResult.views:type_name -> kkstudio.environment.control.IdeViewSummary
-	8,  // 90: kkstudio.environment.control.IdeViewSummary.state:type_name -> kkstudio.environment.control.IdeViewState
-	84, // 91: kkstudio.environment.control.IdeLease.bindings:type_name -> kkstudio.environment.control.IdeLeaseBinding
-	89, // 92: kkstudio.environment.control.IdeStreamOpen.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
-	89, // 93: kkstudio.environment.control.IdeStreamResponse.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
-	92, // 94: kkstudio.environment.control.ExecOpen.start:type_name -> kkstudio.environment.control.ExecStart
-	93, // 95: kkstudio.environment.control.ExecOpen.status:type_name -> kkstudio.environment.control.ExecStatusQuery
-	94, // 96: kkstudio.environment.control.ExecPacket.renew:type_name -> kkstudio.environment.control.ExecRenew
-	96, // 97: kkstudio.environment.control.ExecPacket.outcome:type_name -> kkstudio.environment.control.ExecOutcome
-	13, // 98: kkstudio.environment.control.ExecOutcome.state:type_name -> kkstudio.environment.control.ExecOutcome.State
-	99, // [99:99] is the sub-list for method output_type
-	99, // [99:99] is the sub-list for method input_type
-	99, // [99:99] is the sub-list for extension type_name
-	99, // [99:99] is the sub-list for extension extendee
-	0,  // [0:99] is the sub-list for field type_name
+	0,   // 0: kkstudio.environment.control.Envelope.message_type:type_name -> kkstudio.environment.control.MessageType
+	37,  // 1: kkstudio.environment.control.Envelope.settings:type_name -> kkstudio.environment.control.Settings
+	46,  // 2: kkstudio.environment.control.Envelope.ready:type_name -> kkstudio.environment.control.Ready
+	48,  // 3: kkstudio.environment.control.Envelope.heartbeat:type_name -> kkstudio.environment.control.Heartbeat
+	49,  // 4: kkstudio.environment.control.Envelope.runtime_status:type_name -> kkstudio.environment.control.RuntimeStatus
+	55,  // 5: kkstudio.environment.control.Envelope.invoke:type_name -> kkstudio.environment.control.Invoke
+	61,  // 6: kkstudio.environment.control.Envelope.started:type_name -> kkstudio.environment.control.Started
+	62,  // 7: kkstudio.environment.control.Envelope.progress:type_name -> kkstudio.environment.control.Progress
+	63,  // 8: kkstudio.environment.control.Envelope.completed:type_name -> kkstudio.environment.control.Completed
+	69,  // 9: kkstudio.environment.control.Envelope.failed:type_name -> kkstudio.environment.control.Failed
+	70,  // 10: kkstudio.environment.control.Envelope.cancel:type_name -> kkstudio.environment.control.Cancel
+	71,  // 11: kkstudio.environment.control.Envelope.cancelled:type_name -> kkstudio.environment.control.Cancelled
+	72,  // 12: kkstudio.environment.control.Envelope.recover:type_name -> kkstudio.environment.control.Recover
+	73,  // 13: kkstudio.environment.control.Envelope.recover_not_found:type_name -> kkstudio.environment.control.RecoverNotFound
+	74,  // 14: kkstudio.environment.control.Envelope.execution_exited:type_name -> kkstudio.environment.control.ExecutionExited
+	76,  // 15: kkstudio.environment.control.Envelope.resource_upload_request:type_name -> kkstudio.environment.control.ResourceUploadRequest
+	77,  // 16: kkstudio.environment.control.Envelope.resource_upload_ticket:type_name -> kkstudio.environment.control.ResourceUploadTicket
+	79,  // 17: kkstudio.environment.control.Envelope.resource_upload_commit:type_name -> kkstudio.environment.control.ResourceUploadCommit
+	80,  // 18: kkstudio.environment.control.Envelope.update:type_name -> kkstudio.environment.control.Update
+	81,  // 19: kkstudio.environment.control.Envelope.update_result:type_name -> kkstudio.environment.control.UpdateResult
+	82,  // 20: kkstudio.environment.control.Envelope.ide_command:type_name -> kkstudio.environment.control.IdeCommand
+	83,  // 21: kkstudio.environment.control.Envelope.ide_result:type_name -> kkstudio.environment.control.IdeResult
+	85,  // 22: kkstudio.environment.control.Envelope.ide_lease:type_name -> kkstudio.environment.control.IdeLease
+	87,  // 23: kkstudio.environment.control.Envelope.error:type_name -> kkstudio.environment.control.Error
+	38,  // 24: kkstudio.environment.control.Envelope.environment_config:type_name -> kkstudio.environment.control.EnvironmentConfig
+	75,  // 25: kkstudio.environment.control.Envelope.execution_exit_ack:type_name -> kkstudio.environment.control.ExecutionExitAck
+	57,  // 26: kkstudio.environment.control.Envelope.execution_call:type_name -> kkstudio.environment.control.ExecutionCall
+	59,  // 27: kkstudio.environment.control.Envelope.execution_result:type_name -> kkstudio.environment.control.ExecutionResult
+	16,  // 28: kkstudio.environment.control.Envelope.temp_publication:type_name -> kkstudio.environment.control.TempPublication
+	17,  // 29: kkstudio.environment.control.Envelope.temp_publication_result:type_name -> kkstudio.environment.control.TempPublicationResult
+	20,  // 30: kkstudio.environment.control.Envelope.local_turn_control:type_name -> kkstudio.environment.control.LocalTurnControl
+	31,  // 31: kkstudio.environment.control.Envelope.local_turn_result:type_name -> kkstudio.environment.control.LocalTurnResult
+	18,  // 32: kkstudio.environment.control.Envelope.relay_rtc_signal:type_name -> kkstudio.environment.control.RelayRtcSignal
+	97,  // 33: kkstudio.environment.control.Envelope.env_operation_receipt_query:type_name -> kkstudio.environment.control.EnvOperationReceiptQuery
+	99,  // 34: kkstudio.environment.control.Envelope.env_operation_receipt_result:type_name -> kkstudio.environment.control.EnvOperationReceiptResult
+	21,  // 35: kkstudio.environment.control.LocalTurnControl.probe:type_name -> kkstudio.environment.control.LocalRuntimeProbe
+	25,  // 36: kkstudio.environment.control.LocalTurnControl.start:type_name -> kkstudio.environment.control.LocalTurnStart
+	26,  // 37: kkstudio.environment.control.LocalTurnControl.attach:type_name -> kkstudio.environment.control.LocalTurnAttach
+	27,  // 38: kkstudio.environment.control.LocalTurnControl.abort:type_name -> kkstudio.environment.control.LocalTurnAbort
+	28,  // 39: kkstudio.environment.control.LocalTurnControl.answer:type_name -> kkstudio.environment.control.LocalTurnAnswer
+	29,  // 40: kkstudio.environment.control.LocalTurnControl.steer:type_name -> kkstudio.environment.control.LocalTurnSteer
+	25,  // 41: kkstudio.environment.control.LocalTurnControl.compact:type_name -> kkstudio.environment.control.LocalTurnStart
+	30,  // 42: kkstudio.environment.control.LocalTurnControl.native_command:type_name -> kkstudio.environment.control.LocalNativeCommand
+	23,  // 43: kkstudio.environment.control.LocalTurnStart.plan:type_name -> kkstudio.environment.control.LocalTurnPlan
+	24,  // 44: kkstudio.environment.control.LocalTurnStart.authorization:type_name -> kkstudio.environment.control.LocalLaunchAuthorization
+	24,  // 45: kkstudio.environment.control.LocalTurnAttach.authorization:type_name -> kkstudio.environment.control.LocalLaunchAuthorization
+	9,   // 46: kkstudio.environment.control.LocalTurnResult.state:type_name -> kkstudio.environment.control.LocalTurnState
+	10,  // 47: kkstudio.environment.control.LocalTurnResult.history:type_name -> kkstudio.environment.control.LocalTurnHistory
+	22,  // 48: kkstudio.environment.control.LocalTurnResult.capabilities:type_name -> kkstudio.environment.control.LocalRuntimeCapability
+	35,  // 49: kkstudio.environment.control.LocalTurnResult.terminal:type_name -> kkstudio.environment.control.LocalTurnTerminal
+	36,  // 50: kkstudio.environment.control.LocalTurnResult.exit:type_name -> kkstudio.environment.control.LocalTurnExit
+	35,  // 51: kkstudio.environment.control.AgentTurnEvent.terminal:type_name -> kkstudio.environment.control.LocalTurnTerminal
+	36,  // 52: kkstudio.environment.control.AgentTurnEvent.exit:type_name -> kkstudio.environment.control.LocalTurnExit
+	39,  // 53: kkstudio.environment.control.EnvironmentConfig.config:type_name -> kkstudio.environment.control.DaemonConfiguration
+	44,  // 54: kkstudio.environment.control.DaemonConfiguration.lsp:type_name -> kkstudio.environment.control.LspConfiguration
+	43,  // 55: kkstudio.environment.control.DaemonConfiguration.local_agent:type_name -> kkstudio.environment.control.LocalAgentConfiguration
+	40,  // 56: kkstudio.environment.control.DaemonConfiguration.mcp_servers:type_name -> kkstudio.environment.control.McpServer
+	41,  // 57: kkstudio.environment.control.McpServer.stdio:type_name -> kkstudio.environment.control.McpStdio
+	42,  // 58: kkstudio.environment.control.McpServer.http:type_name -> kkstudio.environment.control.McpHttp
+	102, // 59: kkstudio.environment.control.McpStdio.env:type_name -> kkstudio.environment.control.McpStdio.EnvEntry
+	103, // 60: kkstudio.environment.control.McpHttp.headers:type_name -> kkstudio.environment.control.McpHttp.HeadersEntry
+	45,  // 61: kkstudio.environment.control.LspConfiguration.servers:type_name -> kkstudio.environment.control.LspServer
+	47,  // 62: kkstudio.environment.control.Ready.host_info:type_name -> kkstudio.environment.control.HostInfo
+	50,  // 63: kkstudio.environment.control.Ready.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
+	2,   // 64: kkstudio.environment.control.HostInfo.operating_system:type_name -> kkstudio.environment.control.OperatingSystem
+	3,   // 65: kkstudio.environment.control.HostInfo.architecture:type_name -> kkstudio.environment.control.Architecture
+	50,  // 66: kkstudio.environment.control.Heartbeat.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
+	50,  // 67: kkstudio.environment.control.RuntimeStatus.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
+	51,  // 68: kkstudio.environment.control.RuntimeSnapshot.status:type_name -> kkstudio.environment.control.RuntimeBody
+	54,  // 69: kkstudio.environment.control.RuntimeBody.update:type_name -> kkstudio.environment.control.UpdateProgress
+	52,  // 70: kkstudio.environment.control.RuntimeBody.configuration:type_name -> kkstudio.environment.control.ConfigurationStatus
+	53,  // 71: kkstudio.environment.control.ConfigurationStatus.error:type_name -> kkstudio.environment.control.ConfigurationError
+	60,  // 72: kkstudio.environment.control.Invoke.expected_file:type_name -> kkstudio.environment.control.ExpectedFile
+	1,   // 73: kkstudio.environment.control.Invoke.image_input_tier:type_name -> kkstudio.environment.control.ImageInputTier
+	56,  // 74: kkstudio.environment.control.Invoke.execution:type_name -> kkstudio.environment.control.ExecutionIdentity
+	56,  // 75: kkstudio.environment.control.ExecutionCall.execution:type_name -> kkstudio.environment.control.ExecutionIdentity
+	58,  // 76: kkstudio.environment.control.ExecutionCall.plugin_transfer:type_name -> kkstudio.environment.control.PluginTransfer
+	11,  // 77: kkstudio.environment.control.PluginTransfer.phase:type_name -> kkstudio.environment.control.PluginTransferPhase
+	12,  // 78: kkstudio.environment.control.ExecutionResult.error_code:type_name -> kkstudio.environment.control.ExecutionErrorCode
+	64,  // 79: kkstudio.environment.control.Progress.result:type_name -> kkstudio.environment.control.CapabilityResult
+	64,  // 80: kkstudio.environment.control.Completed.result:type_name -> kkstudio.environment.control.CapabilityResult
+	65,  // 81: kkstudio.environment.control.CapabilityResult.contents:type_name -> kkstudio.environment.control.Content
+	66,  // 82: kkstudio.environment.control.Content.text:type_name -> kkstudio.environment.control.TextContent
+	67,  // 83: kkstudio.environment.control.Content.json:type_name -> kkstudio.environment.control.JsonContent
+	68,  // 84: kkstudio.environment.control.Content.resource:type_name -> kkstudio.environment.control.ResourceContent
+	4,   // 85: kkstudio.environment.control.ResourceUploadTicket.state:type_name -> kkstudio.environment.control.TicketState
+	78,  // 86: kkstudio.environment.control.ResourceUploadTicket.presigned_put:type_name -> kkstudio.environment.control.PresignedPut
+	104, // 87: kkstudio.environment.control.PresignedPut.headers:type_name -> kkstudio.environment.control.PresignedPut.HeadersEntry
+	5,   // 88: kkstudio.environment.control.UpdateResult.phase:type_name -> kkstudio.environment.control.UpdatePhase
+	6,   // 89: kkstudio.environment.control.IdeCommand.action:type_name -> kkstudio.environment.control.IdeAction
+	7,   // 90: kkstudio.environment.control.IdeCommand.mode:type_name -> kkstudio.environment.control.IdeOpenMode
+	84,  // 91: kkstudio.environment.control.IdeResult.views:type_name -> kkstudio.environment.control.IdeViewSummary
+	8,   // 92: kkstudio.environment.control.IdeViewSummary.state:type_name -> kkstudio.environment.control.IdeViewState
+	86,  // 93: kkstudio.environment.control.IdeLease.bindings:type_name -> kkstudio.environment.control.IdeLeaseBinding
+	91,  // 94: kkstudio.environment.control.IdeStreamOpen.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
+	91,  // 95: kkstudio.environment.control.IdeStreamResponse.headers:type_name -> kkstudio.environment.control.IdeStreamHeader
+	94,  // 96: kkstudio.environment.control.ExecOpen.start:type_name -> kkstudio.environment.control.ExecStart
+	95,  // 97: kkstudio.environment.control.ExecPacket.renew:type_name -> kkstudio.environment.control.ExecRenew
+	101, // 98: kkstudio.environment.control.ExecPacket.outcome:type_name -> kkstudio.environment.control.ExecOutcome
+	98,  // 99: kkstudio.environment.control.EnvOperationReceiptQuery.operations:type_name -> kkstudio.environment.control.EnvOperationKey
+	13,  // 100: kkstudio.environment.control.EnvOperationKey.kind:type_name -> kkstudio.environment.control.EnvOperationKey.Kind
+	100, // 101: kkstudio.environment.control.EnvOperationReceiptResult.receipts:type_name -> kkstudio.environment.control.EnvOperationReceipt
+	98,  // 102: kkstudio.environment.control.EnvOperationReceipt.operation:type_name -> kkstudio.environment.control.EnvOperationKey
+	101, // 103: kkstudio.environment.control.EnvOperationReceipt.exec:type_name -> kkstudio.environment.control.ExecOutcome
+	14,  // 104: kkstudio.environment.control.EnvOperationReceipt.copy:type_name -> kkstudio.environment.control.EnvOperationReceipt.CopyOutcome
+	15,  // 105: kkstudio.environment.control.ExecOutcome.state:type_name -> kkstudio.environment.control.ExecOutcome.State
+	106, // [106:106] is the sub-list for method output_type
+	106, // [106:106] is the sub-list for method input_type
+	106, // [106:106] is the sub-list for extension type_name
+	106, // [106:106] is the sub-list for extension extendee
+	0,   // [0:106] is the sub-list for field type_name
 }
 
 func init() { file_platform_daemon_server_src_main_protocol_control_proto_init() }
@@ -7935,6 +8385,8 @@ func file_platform_daemon_server_src_main_protocol_control_proto_init() {
 		(*Envelope_LocalTurnControl)(nil),
 		(*Envelope_LocalTurnResult)(nil),
 		(*Envelope_RelayRtcSignal)(nil),
+		(*Envelope_EnvOperationReceiptQuery)(nil),
+		(*Envelope_EnvOperationReceiptResult)(nil),
 	}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[4].OneofWrappers = []any{
 		(*LocalTurnControl_Probe)(nil),
@@ -8002,22 +8454,25 @@ func file_platform_daemon_server_src_main_protocol_control_proto_init() {
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[74].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[77].OneofWrappers = []any{
 		(*ExecOpen_Start)(nil),
-		(*ExecOpen_Status)(nil),
 	}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[81].OneofWrappers = []any{
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[80].OneofWrappers = []any{
 		(*ExecPacket_Renew)(nil),
 		(*ExecPacket_Stdout)(nil),
 		(*ExecPacket_Stderr)(nil),
 		(*ExecPacket_Outcome)(nil),
 	}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[82].OneofWrappers = []any{}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[84].OneofWrappers = []any{
+		(*EnvOperationReceipt_Exec)(nil),
+		(*EnvOperationReceipt_Copy)(nil),
+	}
+	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[85].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_platform_daemon_server_src_main_protocol_control_proto_rawDesc), len(file_platform_daemon_server_src_main_protocol_control_proto_rawDesc)),
-			NumEnums:      14,
-			NumMessages:   86,
+			NumEnums:      16,
+			NumMessages:   89,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

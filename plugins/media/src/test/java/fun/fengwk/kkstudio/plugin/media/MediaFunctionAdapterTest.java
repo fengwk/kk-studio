@@ -614,6 +614,7 @@ class MediaFunctionAdapterTest {
     return new CanvasFunctionFrozenRun(
         UUID.randomUUID(),
         UUID.randomUUID(),
+        UUID.randomUUID(),
         "CropNode",
         UUID.randomUUID(),
         new CanvasFunctionBinding(definition),

@@ -282,7 +282,10 @@ function buildBatchFor(
   draft: BranchDraft,
 ): (parts: ComposerPart[]) => CommandBatchPlan | null {
   return (parts) =>
-    buildMessageBatchPlan({ thread: currentThread, effectiveBase: base, draft, parts, agentId: 'assistant-id' })
+    buildMessageBatchPlan({
+      thread: currentThread, draft, parts, agentId: 'assistant-id',
+      modelOverride: draft === base ? undefined : { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
+    })
 }
 
 /** 可控 promise：用于确定性地让回执合并晚于重绑或用户编辑完成。 */
@@ -484,7 +487,7 @@ describe('useAgentThreadController', () => {
     expect(batchArg).toMatchObject({
       expectedHeadEntryId: 'h1',
       agentId: 'assistant-id',
-      modelOverride: { modelName: 'MiniMax', variant: 'thinking' },
+      modelOverride: { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
       contents: [{ type: 'TEXT', text: 'hello world' }],
     })
     // 既有 Thread 的写入不携带产品 owner 或 target。
@@ -570,8 +573,8 @@ describe('useAgentThreadController', () => {
     const base = branchDraftFromThread(currentThread)
     const plan = buildMessageBatchPlan({
       thread: currentThread,
-      effectiveBase: base,
-      draft: { ...base, execution: createBuiltinExecution('MiniMax', 'thinking') },
+      draft: base,
+      modelOverride: { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
       parts: [createTextPart('hello')],
       createCommandId: () => 'turn-idempotency',
       agentId: 'assistant-id',
@@ -579,7 +582,7 @@ describe('useAgentThreadController', () => {
     expect(plan.turnRequest).toEqual({
       expectedHeadEntryId: 'h1',
       agentId: 'assistant-id',
-      modelOverride: { modelName: 'MiniMax', variant: 'thinking' },
+      modelOverride: { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
       contents: [{ type: 'TEXT', text: 'hello' }],
     })
     expect(plan.idempotencyKey).toBe('turn-idempotency')
@@ -661,29 +664,22 @@ describe('useAgentThreadController', () => {
     expect(secondBatch).toBe(firstBatch)
   })
 
-  it('replays the exact batch even when the queued SET_* projection mutates the effective base', async () => {
-    // 场景：base=A，draft=B 因不确定的网络错误失败；下一次 snapshot 中
-    // 排队的 SET_* 命令将 base 投影为 B。期间用户并未改动，因此重试必须
-    // 复用原始 batch（保持相同 command id），而不是新建一个仅含 USER_MESSAGE 的 batch。
+  it('replays the exact batch after the one-turn override moves out of the composer draft', async () => {
     const currentThread = threadFixture()
-    const baseA = branchDraftFromThread(currentThread)
-    const draftB = { ...baseA, execution: createBuiltinExecution('MiniMax', 'thinking') }
-    let projectionApplied = false
+    const draft = branchDraftFromThread(currentThread)
+    let overrideStaged = false
     const buildBatch = (parts: ComposerPart[]) =>
       buildMessageBatchPlan({
-        // 投影之后 effectiveBase 等于 draft：粗略的 {content,base,draft}
-        // 身份判定无法匹配；不可变意图层面的身份仍需命中。
         thread: currentThread,
-        effectiveBase: projectionApplied ? draftB : baseA,
-        draft: draftB,
+        draft,
         parts,
         agentId: 'assistant-id',
+        modelOverride: overrideStaged ? undefined : { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
       })
     vi.mocked(harnessService.sendThreadTurn)
-      .mockRejectedValueOnce(new Error('queue full'))
       .mockImplementationOnce(async () => {
-        projectionApplied = true
-        return acceptedResponse(currentThread)
+        overrideStaged = true
+        throw new Error('unknown outcome')
       })
 
     const { result } = renderHook(
@@ -704,7 +700,7 @@ describe('useAgentThreadController', () => {
     await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
     const firstRequest = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]
     expect(firstRequest).toMatchObject({
-      modelOverride: { modelName: 'MiniMax', variant: 'thinking' },
+      modelOverride: { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
       contents: [{ type: 'TEXT', text: 'retry me' }],
     })
 
@@ -1699,7 +1695,6 @@ describe('useAgentThreadController', () => {
     const base = branchDraftFromThread(currentThread)
     const messagePlan = buildMessageBatchPlan({
       thread: currentThread,
-      effectiveBase: base,
       draft: base,
       parts: [createTextPart('hello')],
       createCommandId: () => 'message-id',

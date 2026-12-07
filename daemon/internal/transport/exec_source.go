@@ -35,24 +35,13 @@ func ValidateExecStart(operationID string, start *protocol.ExecStart) error {
 }
 
 // StartExec sends one start over a session authenticated with a Studio exec start
-// grant. An error is not exit evidence. Obtain a status grant and query the same
-// operation ID; never call StartExec again to recover a result.
+// grant. An error is not exit evidence; never call StartExec again to recover a result.
 func StartExec(ctx context.Context, session *mux.Session, operationID string, start *protocol.ExecStart, stdout, stderr io.Writer) (*protocol.ExecOutcome, error) {
 	if start == nil || stdout == nil || stderr == nil {
 		return nil, errExecWire
 	}
 	open := &protocol.ExecOpen{OperationId: operationID, Request: &protocol.ExecOpen_Start{Start: start}}
-	return exchangeExec(ctx, session, open, stdout, stderr)
-}
 
-// QueryExec fetches a snapshot using a separately authorized status session. It
-// never sends argv, takes over the process, or renews the original lease.
-func QueryExec(ctx context.Context, session *mux.Session, operationID string) (*protocol.ExecOutcome, error) {
-	open := &protocol.ExecOpen{OperationId: operationID, Request: &protocol.ExecOpen_Status{Status: &protocol.ExecStatusQuery{}}}
-	return exchangeExec(ctx, session, open, nil, nil)
-}
-
-func exchangeExec(ctx context.Context, session *mux.Session, open *protocol.ExecOpen, stdout, stderr io.Writer) (*protocol.ExecOutcome, error) {
 	if !uuid.Canonical(open.OperationId) || proto.Size(open) > execMaxOpen {
 		return nil, errExecWire
 	}
@@ -79,14 +68,8 @@ func exchangeExec(ctx context.Context, session *mux.Session, open *protocol.Exec
 	if len(ack) != 0 {
 		return nil, errExecWire
 	}
-	isStart := open.GetStart() != nil
-	stopRenew := func() {}
-	if isStart {
-		stopRenew = renewExec(ctx, stream)
-		defer stopRenew()
-	} else if err := stream.CloseWrite(); err != nil {
-		return nil, err
-	}
+	stopRenew := renewExec(ctx, stream)
+	defer stopRenew()
 	for {
 		packet, err := readExecPacket(stream)
 		if err != nil {
@@ -94,27 +77,19 @@ func exchangeExec(ctx context.Context, session *mux.Session, open *protocol.Exec
 		}
 		switch body := packet.Body.(type) {
 		case *protocol.ExecPacket_Stdout:
-			if !isStart {
-				return nil, errExecWire
-			}
 			if err := writeExecOutput(stdout, body.Stdout); err != nil {
 				return nil, err
 			}
 		case *protocol.ExecPacket_Stderr:
-			if !isStart {
-				return nil, errExecWire
-			}
 			if err := writeExecOutput(stderr, body.Stderr); err != nil {
 				return nil, err
 			}
 		case *protocol.ExecPacket_Outcome:
-			if !validExecOutcome(body.Outcome) || (isStart && body.Outcome.State == protocol.ExecOutcome_RUNNING) {
+			if !protocol.ValidExecOutcome(body.Outcome) || body.Outcome.State == protocol.ExecOutcome_RUNNING {
 				return nil, errExecWire
 			}
-			if isStart {
-				stopRenew()
-				_ = stream.CloseWrite()
-			}
+			stopRenew()
+			_ = stream.CloseWrite()
 			// Preserve a validated receipt even if delivery of the trailing FIN fails.
 			completed = true
 			return body.Outcome, nil

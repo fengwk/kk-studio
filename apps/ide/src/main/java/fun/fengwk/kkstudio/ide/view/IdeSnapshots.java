@@ -11,6 +11,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -48,6 +50,14 @@ final class IdeSnapshots {
   /** 已接受快照中该实例的视图；没有缓存时为空，不触发读取。 */
   Optional<IdeViewSnapshotStore.View> cachedView(DaemonConnectionIdentity identity, UUID viewId) {
     return store.snapshot(identity).flatMap(snapshot -> snapshot.find(viewId));
+  }
+
+  List<Map.Entry<DaemonConnectionIdentity, IdeViewSnapshotStore.View>> cachedBindings() {
+    return store.cachedSnapshots().stream()
+        .flatMap(
+            snapshot ->
+                snapshot.views().stream().map(view -> Map.entry(snapshot.daemonIdentity(), view)))
+        .toList();
   }
 
   /** 读取 Daemon 当前完整快照并只接受合法 revision；纯读，不创建、不续租、不发票据。 */
@@ -117,6 +127,7 @@ final class IdeSnapshots {
         && actual.connectionId().equals(expected.connectionId())
         && actual.claimId().equals(expected.claimId())
         && actual.bindingEpoch() == expected.bindingEpoch()
+        && Objects.equals(actual.chatSpaceId(), expected.chatSpaceId())
         && actual.workspacePath().equals(expected.workspacePath());
   }
 
@@ -153,6 +164,7 @@ final class IdeSnapshots {
       Optional<IdeViewSnapshotStore.View> replacement = current.find(old.viewId());
       if (replacement.isEmpty()
           || replacement.get().bindingEpoch() != old.bindingEpoch()
+          || replacement.get().bindingReleased()
           || !replacement.get().workspacePath().equals(old.workspacePath())) {
         bootstrapTickets.revoke(identity, old.viewId().toString(), old.bindingEpoch());
       }

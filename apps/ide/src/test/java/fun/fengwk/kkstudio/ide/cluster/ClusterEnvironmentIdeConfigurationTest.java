@@ -14,6 +14,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.EnvironmentIdeConfiguration;
@@ -48,6 +49,7 @@ class ClusterEnvironmentIdeConfigurationTest {
           PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
       context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(mock(DataSource.class)));
       context.registerBean(IdeCommandTransport.class, () -> mock(IdeCommandTransport.class));
+      context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
       context.registerBean(ChatSpaceAccess.class, () -> mock(ChatSpaceAccess.class));
       context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
       context.registerBean(StorageBlobRepository.class, () -> mock(StorageBlobRepository.class));

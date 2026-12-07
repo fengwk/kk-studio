@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
@@ -79,8 +80,15 @@ public class EnvironmentIdeConfiguration {
       IdeViewService ideViewService,
       IdeCommandTransport ideCommandTransport,
       IdeBrowserUseAccess browserUse,
+      ChatSpaceAccess chatSpaceAccess,
+      NotificationBus notifications,
       @Qualifier("ideLeaseExecutor") ExecutorService ideLeaseExecutor) {
     return new IdeLeaseCoordinator(
-        ideViewService, ideCommandTransport, browserUse, ideLeaseExecutor);
+        ideViewService,
+        ideCommandTransport,
+        browserUse,
+        chatSpaceAccess,
+        notifications,
+        ideLeaseExecutor);
   }
 }

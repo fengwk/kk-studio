@@ -23,6 +23,7 @@ export enum ErrorCode {
   UNSUPPORTED_STREAM_TYPE = 8,
   TOO_MANY_STREAMS = 9,
   TIMEOUT = 10,
+  UNAVAILABLE = 11,
 }
 
 export interface Frame {

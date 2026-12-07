@@ -19,6 +19,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -305,7 +306,8 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
               environmentRegistry.ownerNodeId(),
               Clock.systemUTC(),
               transactionManager,
-              failingNotifier);
+              failingNotifier,
+              new StudioUserLock(JdbcClient.create(jdbcTemplate)));
 
       // READY 围栏写成功但发布失败 -> 整个短事务回滚，状态与保留 metadata 都不得推进。
       assertThrows(

@@ -30,10 +30,8 @@ const (
 
 // execGrant is trusted metadata from the relay authority, not inner OPEN data.
 // The authority must keep startBefore fixed for the same operation across tickets.
-// A query grant has no startBefore and must never admit a start.
 type execGrant struct {
 	executionID, turnID, operationID, workdir string
-	statusOnly                                bool
 	startBefore                               time.Time
 }
 
@@ -66,27 +64,21 @@ func (t *ExecTarget) serve(ctx context.Context, stream *mux.Stream, grant execGr
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	if !uuid.Canonical(grant.executionID) || !uuid.Canonical(grant.turnID) || !uuid.Canonical(grant.operationID) || open.OperationId != grant.operationID ||
-		grant.statusOnly != (open.GetStatus() != nil) {
+	if !uuid.Canonical(grant.executionID) || !uuid.Canonical(grant.turnID) || !uuid.Canonical(grant.operationID) || open.OperationId != grant.operationID {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
-	key := execKey{grant.executionID, grant.turnID, grant.operationID}
-	switch request := open.Request.(type) {
-	case *protocol.ExecOpen_Status:
-		if request.Status == nil || len(request.Status.ProtoReflect().GetUnknown()) != 0 {
-			_ = stream.Reset(mux.RefusedStream)
-			return
-		}
-		t.serveStatus(stream, key)
-	case *protocol.ExecOpen_Start:
-		start := request.Start
-		if !validExecStart(start) || start.Workdir != grant.workdir || t.processes == nil || !t.reserve(key, grant.startBefore) {
-			_ = stream.Reset(mux.RefusedStream)
-			return
-		}
-		t.serveStart(stream, key, start, grant.startBefore)
+	start, ok := open.Request.(*protocol.ExecOpen_Start)
+	if !ok || !validExecStart(start.Start) || start.Start.Workdir != grant.workdir || t.processes == nil {
+		_ = stream.Reset(mux.RefusedStream)
+		return
 	}
+	key := execKey{grant.executionID, grant.turnID, grant.operationID}
+	if !t.reserve(key, grant.startBefore) {
+		_ = stream.Reset(mux.RefusedStream)
+		return
+	}
+	t.serveStart(stream, key, start.Start, grant.startBefore)
 }
 
 func validExecStart(start *protocol.ExecStart) bool {
@@ -142,20 +134,6 @@ func (t *ExecTarget) status(key execKey) *protocol.ExecOutcome {
 	return receipt.result
 }
 
-func (t *ExecTarget) serveStatus(stream *mux.Stream, key execKey) {
-	_ = execWriteBounded(stream, func() error {
-		if err := stream.Accept(nil); err != nil {
-			return err
-		}
-		// A status query sends no DATA and must close its request side.
-		var extra [1]byte
-		if _, err := io.ReadFull(stream, extra[:]); err != io.EOF {
-			return errExecWire
-		}
-		return finishExec(stream, t.status(key))
-	})
-}
-
 func (t *ExecTarget) serveStart(stream *mux.Stream, key execKey, start *protocol.ExecStart, startBefore time.Time) {
 	run, cancel := context.WithTimeout(stream.Context(), t.hardLimit)
 	defer cancel()
@@ -165,7 +143,7 @@ func (t *ExecTarget) serveStart(stream *mux.Stream, key execKey, start *protocol
 	ackValid := resetAck() && ack.Err() == nil
 	stopAck()
 	if ackErr != nil || !ackValid {
-		t.record(key, &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN, ExitConfirmed: true})
+		t.record(key, &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED})
 		_ = stream.Reset(mux.Cancel)
 		return
 	}
@@ -227,8 +205,7 @@ func watchExecLease(ctx context.Context, cancel context.CancelFunc, stream *mux.
 func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream *mux.Stream, start *protocol.ExecStart) *protocol.ExecOutcome {
 	unknown := &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	if ctx.Err() != nil {
-		unknown.ExitConfirmed = true
-		return unknown
+		return &protocol.ExecOutcome{State: protocol.ExecOutcome_NOT_STARTED}
 	}
 	process, err := t.processes.Start(ctx, native.ProcessSpec{
 		Executable: start.Argv[0], Args: start.Argv[1:], Directory: start.Workdir,
@@ -236,8 +213,10 @@ func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream 
 		TrackDetachedDescendants: true,
 	})
 	if err != nil {
-		unknown.ExitConfirmed = !errors.Is(err, native.ErrScopeNotConverged)
-		return unknown
+		if errors.Is(err, native.ErrScopeNotConverged) {
+			return unknown
+		}
+		return &protocol.ExecOutcome{State: protocol.ExecOutcome_TERMINATED}
 	}
 
 	var readers sync.WaitGroup
@@ -286,18 +265,19 @@ func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream 
 	select {
 	case <-pipesDone:
 		if exit, err := process.Wait(ctx); err == nil {
-			unknown.ExitConfirmed = true
 			if exit.Code != nil && *exit.Code >= 0 && uint64(*exit.Code) <= uint64(^uint32(0)) {
 				code := uint32(*exit.Code)
-				return &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED, ExitCode: &code, ExitConfirmed: true}
+				return &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED, ExitCode: &code}
 			}
-			return unknown
+			return &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}
 		}
 	case <-ctx.Done():
 	}
 	cleanup, stop := context.WithTimeout(context.Background(), execCleanupLimit)
 	defer stop()
-	unknown.ExitConfirmed = process.Terminate(cleanup, 0) == nil
+	if process.Terminate(cleanup, 0) == nil {
+		unknown = &protocol.ExecOutcome{State: protocol.ExecOutcome_TERMINATED}
+	}
 	// Even if convergence failed, do not leave pipe consumers behind.
 	cancel()
 	_ = process.Stdin().Close()

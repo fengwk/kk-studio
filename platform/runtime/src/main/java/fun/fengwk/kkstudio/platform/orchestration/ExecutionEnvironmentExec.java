@@ -9,12 +9,13 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
-import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvExecLedger;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger.Registration;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
@@ -24,10 +25,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Authorizes remote Environment exec operations and records their lifecycle in the exit ledger. */
+/** Authorizes new exec scopes; only the target host can prove exit of an admitted scope. */
 @Component
 final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
-  private final PostgresqlEnvExecLedger ledger;
+  private final PostgresqlEnvOperationLedger ledger;
   private final RelayGrants grants;
   private final ObjectMapper json;
   private final ChatSpaceAccess access;
@@ -36,7 +37,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
   private final TransactionTemplate transactions;
 
   ExecutionEnvironmentExec(
-      PostgresqlEnvExecLedger ledger,
+      PostgresqlEnvOperationLedger ledger,
       RelayGrants grants,
       ObjectMapper json,
       ChatSpaceAccess access,
@@ -59,140 +60,97 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
 
   @Override
   public ExecutionResult execute(Execution execution, List<String> args) {
-    return invalid();
+    return ExecutionOperations.invalid();
   }
 
   @Override
   public ExecutionResult execute(
-      Execution execution, UUID executionId, List<String> args, String invocationId) {
+      Execution execution, UUID source, List<String> args, String invocationId) {
     if (args.isEmpty()) {
-      return invalid();
+      return ExecutionOperations.invalid();
     }
     return switch (args.getFirst()) {
-      case "start" -> start(execution, executionId, args);
-      case "status" -> status(execution, executionId, args);
-      default -> invalid();
+      case "start" -> start(execution, source, args);
+      case "status" -> status(execution, source, args);
+      case "relocate" -> args.size() == 2
+          ? ExecutionOperations.ticket(json, grants.relocate(source, args.get(1), Operation.EXEC))
+          : ExecutionOperations.invalid();
+      default -> ExecutionOperations.invalid();
     };
   }
 
   @Override
-  public ExecutionResult receipt(EnvironmentId source, UUID sourceExecutionId, List<String> args) {
-    if (args.size() != 2
-        || !("exit".equals(args.getFirst()) || "not-started".equals(args.getFirst()))) {
-      return invalid();
-    }
-    UUID operationId = parseId(args.get(1));
-    if (operationId == null) {
-      return invalid();
-    }
-    boolean confirmed =
-        "exit".equals(args.getFirst())
-            ? ledger.confirmExit(source.value(), sourceExecutionId, operationId)
-            : ledger.confirmNotStarted(source.value(), sourceExecutionId, operationId);
-    return confirmed
+  public ExecutionResult receipt(
+      EnvironmentId environment, UUID source, UUID turn, List<String> args) {
+    UUID id = ExecutionOperations.operationId(args);
+    return id != null && ledger.notStarted(id, Kind.EXEC, source, environment.value(), turn)
         ? ExecutionOperations.success(json, Map.of("confirmed", true))
-        : ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+        : ExecutionOperations.forbidden();
   }
 
-  private ExecutionResult start(Execution execution, UUID executionId, List<String> args) {
+  private ExecutionResult start(Execution execution, UUID source, List<String> args) {
     if (args.size() != 4) {
-      return invalid();
+      return ExecutionOperations.invalid();
     }
-    UUID operationId = parseId(args.get(1));
-    UUID targetId = parseId(args.get(2));
+    UUID id = ExecutionOperations.parseId(args.get(1));
+    UUID target = ExecutionOperations.parseId(args.get(2));
     String workdir = args.get(3);
-    if (operationId == null || targetId == null) {
-      return invalid();
+    if (id == null || target == null) {
+      return ExecutionOperations.invalid();
     }
-    if (targetId.equals(execution.environment())
-        || !access.canUseEnv(execution.actor(), targetId, execution.space())) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    if (target.equals(execution.environment())
+        || !access.canUseEnv(execution.actor(), target, execution.space())) {
+      return ExecutionOperations.forbidden();
     }
-    var target = registry.find(EnvironmentId.of(targetId)).orElse(null);
-    if (target == null || !target.isReady(clock.instant(), null)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
+    var metadata = registry.find(EnvironmentId.of(target)).orElse(null);
+    var host = grants.readyDaemon(target);
+    if (host == null || metadata == null || !metadata.isReady(clock.instant(), null)) {
+      return ExecutionOperations.unavailable();
     }
     try {
-      // Do not rewrite the input: OPEN must match the exact workdir on the ticket.
       DaemonWorkdirSyntax.requireAbsolute(
-          workdir, target.readyMetadata().hostInfo().operatingSystem());
+          workdir, metadata.readyMetadata().hostInfo().operatingSystem());
     } catch (IllegalArgumentException invalid) {
-      return invalid();
+      return ExecutionOperations.invalid();
     }
-    if (!register(execution, executionId, operationId, targetId)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    ExecScope scope =
-        new ExecScope(
-            executionId, execution.turnId(), operationId, workdir, false, clock.millis() + 25_000L);
-    Issued issued = grants.issueDaemon(executionId, targetId, scope);
-    if (issued == null) {
-      ledger.confirmNotStarted(execution.environment(), executionId, operationId);
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
-    }
-    return ExecutionOperations.success(json, ticketResult(issued));
-  }
-
-  private boolean register(Execution execution, UUID executionId, UUID operationId, UUID targetId) {
-    return Boolean.TRUE.equals(
-        transactions.execute(
-            status -> {
-              try {
+    try {
+      if (!Boolean.TRUE.equals(
+          transactions.execute(
+              tx -> {
                 access.lockUse(
                     execution.actor(),
                     execution.space(),
-                    List.of(new Asset(AssetKind.ENVIRONMENT, targetId)),
+                    List.of(new Asset(AssetKind.ENVIRONMENT, target)),
                     false);
-              } catch (DomainException denied) {
-                status.setRollbackOnly();
-                return false;
-              }
-              return ledger.registerOperation(
-                  executionId, execution.environment(), operationId, targetId);
-            }));
+                return ledger.register(
+                    new Registration(
+                        id, source, execution.environment(), execution.turnId(), host, null));
+              }))) {
+        return ExecutionOperations.forbidden();
+      }
+    } catch (DomainException denied) {
+      return ExecutionOperations.forbidden();
+    }
+    var scope = new ExecScope(source, execution.turnId(), id, workdir, clock.millis() + 25_000L);
+    var issued = grants.issueDaemon(source, target, scope);
+    if (issued == null) {
+      ledger.notStarted(id, Kind.EXEC, source, execution.environment(), execution.turnId());
+    }
+    return ExecutionOperations.ticket(json, issued);
   }
 
-  private ExecutionResult status(Execution execution, UUID executionId, List<String> args) {
-    if (args.size() != 3) {
-      return invalid();
+  private ExecutionResult status(Execution execution, UUID source, List<String> args) {
+    UUID id = ExecutionOperations.operationId(args);
+    if (id == null) {
+      return ExecutionOperations.invalid();
     }
-    UUID operationId = parseId(args.get(1));
-    UUID targetId = parseId(args.get(2));
-    if (operationId == null || targetId == null || targetId.equals(execution.environment())) {
-      return invalid();
-    }
-    boolean registered =
-        ledger.isRegistered(operationId, executionId, execution.environment(), targetId);
-    if (!registered) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    ExecScope scope = new ExecScope(executionId, execution.turnId(), operationId, "", true, 0L);
-    Issued issued = grants.issueDaemon(executionId, targetId, scope);
-    return issued == null
-        ? ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE)
-        : ExecutionOperations.success(json, ticketResult(issued));
-  }
-
-  private static Map<String, String> ticketResult(Issued issued) {
-    return Map.of(
-        "ticketRef", issued.ticketRef(),
-        "ticket", issued.ticket(),
-        "targetEnvironmentId", issued.target().environmentId().toString(),
-        "targetInstanceId", issued.target().instanceId().toString(),
-        "targetGeneration", issued.target().generation().toString(),
-        "targetPublicKey", issued.target().publicKey());
-  }
-
-  private static UUID parseId(String text) {
-    try {
-      UUID id = UUID.fromString(text);
-      return id.toString().equals(text) ? id : null;
-    } catch (IllegalArgumentException | NullPointerException invalid) {
-      return null;
-    }
-  }
-
-  private static ExecutionResult invalid() {
-    return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+    return ledger
+        .visible(id)
+        .filter(
+            op ->
+                op.matches(Kind.EXEC, source, execution.environment(), execution.turnId())
+                    && access.canUseEnv(execution.actor(), op.host(), execution.space()))
+        .map(op -> ExecutionOperations.outcome(json, op))
+        .orElseGet(ExecutionOperations::forbidden);
   }
 }

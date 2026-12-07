@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.ide.view;
 
-import org.jspecify.annotations.Nullable;
-
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
@@ -96,7 +94,7 @@ final class IdeBindings {
     if (!view.browserSessionId().equals(browserSessionId)) {
       throw IdeProtocol.viewOwnedByOther();
     }
-    if (view.bindingEpoch() != bindingEpoch) {
+    if (view.bindingEpoch() != bindingEpoch || view.bindingReleased()) {
       throw IdeProtocol.staleBinding("IDE view binding has been replaced");
     }
     requireIntent(
@@ -132,35 +130,15 @@ final class IdeBindings {
 
   synchronized void bindUser(
       UUID userId, DaemonConnectionIdentity identity, UUID viewId, long epoch) {
-    bindUser(userId, identity, viewId, epoch, null, false);
-  }
 
-  synchronized void bindUser(
-      UUID userId,
-      DaemonConnectionIdentity identity,
-      UUID viewId,
-      long epoch,
-      @Nullable UUID chatSpaceId,
-      boolean scopeKnown) {
     Objects.requireNonNull(userId, "userId");
     UserBindingKey key = new UserBindingKey(identity, viewId);
     UserBinding previous = userBindings.get(key);
     if (previous != null && !previous.userId().equals(userId)) {
       throw notFound();
     }
-    if (previous != null && previous.epoch() == epoch) {
-      if (previous.scopeKnown()
-          && scopeKnown
-          && !Objects.equals(previous.chatSpaceId(), chatSpaceId)) {
-        throw notFound();
-      }
-      if (!previous.scopeKnown() && scopeKnown) {
-        userBindings.put(key, new UserBinding(userId, epoch, chatSpaceId, true));
-      }
-      return;
-    }
     if (previous == null || epoch > previous.epoch()) {
-      userBindings.put(key, new UserBinding(userId, epoch, chatSpaceId, scopeKnown));
+      userBindings.put(key, new UserBinding(userId, epoch));
     }
   }
 
@@ -182,12 +160,9 @@ final class IdeBindings {
 
   /** 只在权威快照已确认此次开窗的绑定后建立归属，不预先认领同名 view。 */
   synchronized void confirmOpenUser(
-      UUID userId,
-      DaemonConnectionIdentity identity,
-      IdeViewSnapshotStore.View view,
-      UUID chatSpaceId) {
+      UUID userId, DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
     requireCurrentOpenView(identity, view);
-    bindUser(userId, identity, view.viewId(), view.bindingEpoch(), chatSpaceId, true);
+    bindUser(userId, identity, view.viewId(), view.bindingEpoch());
   }
 
   void requireCurrentOpenView(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
@@ -252,39 +227,10 @@ final class IdeBindings {
     return binding == null || binding.epoch() != epoch ? null : binding.userId();
   }
 
-  synchronized @Nullable AuthorizationScope authorizationScope(
-      DaemonConnectionIdentity identity, UUID viewId, long epoch) {
-    UserBinding binding = userBindings.get(new UserBindingKey(identity, viewId));
-    if (binding == null || binding.epoch() != epoch || !binding.scopeKnown()) {
-      return null;
+  static void requireSameScope(IdeViewSnapshotStore.View view, UUID chatSpaceId) {
+    if (!Objects.equals(view.chatSpaceId(), chatSpaceId)) {
+      throw IdeProtocol.staleBinding("IDE view authorization scope has changed");
     }
-    return new AuthorizationScope(binding.chatSpaceId());
-  }
-
-  synchronized void requireSameScope(
-      UUID userId,
-      DaemonConnectionIdentity identity,
-      UUID viewId,
-      long epoch,
-      @Nullable UUID chatSpaceId) {
-    UserBinding binding = userBindings.get(new UserBindingKey(identity, viewId));
-    if (binding == null || !binding.userId().equals(userId) || binding.epoch() != epoch) {
-      if (chatSpaceId != null) {
-        throw IdeProtocol.staleBinding("IDE view authorization scope is unknown or has changed");
-      }
-      return;
-    }
-    if (binding.scopeKnown()) {
-      if (!Objects.equals(binding.chatSpaceId(), chatSpaceId)) {
-        throw IdeProtocol.staleBinding("IDE view authorization scope is unknown or has changed");
-      }
-      return;
-    }
-    if (chatSpaceId != null) {
-      throw IdeProtocol.staleBinding("IDE view authorization scope is unknown or has changed");
-    }
-    userBindings.put(
-        new UserBindingKey(identity, viewId), new UserBinding(userId, epoch, null, true));
   }
 
   synchronized int trackedUserBindingCount() {
@@ -328,10 +274,7 @@ final class IdeBindings {
     }
   }
 
-  private record UserBinding(
-      UUID userId, long epoch, @Nullable UUID chatSpaceId, boolean scopeKnown) {}
-
-  record AuthorizationScope(@Nullable UUID chatSpaceId) {}
+  private record UserBinding(UUID userId, long epoch) {}
 
   /** 一条已确认的 owner 绑定：READY 实例与权威快照中的视图。 */
   record Binding(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {}

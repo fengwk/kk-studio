@@ -102,7 +102,6 @@ final class ManualCompactionControl {
     }
     var idle = (CompactThreadCommand.Idle) command;
     requireHead(thread, idle.expectedHeadEntryId());
-    requireAgent(thread, path, idle.agent().agentId());
     boolean stopped = thread.executionControl().isStopped();
     if (tx.threads().listByRoot(thread.rootThreadId()).stream()
             .anyMatch(node -> ExecutionExitLedger.hasUnconfirmed(tx, node.id()))
@@ -115,6 +114,7 @@ final class ManualCompactionControl {
         || !thread.constraints().allowAutoCompaction()) {
       return new Disabled(DisabledReason.THREAD_BUSY);
     }
+    requireAgent(thread, path, idle.agent().agentId());
     AgentDriver driver = driverRegistry.of(idle.agent().driverId());
     ManualCompaction mode = driver.capabilities().manualCompaction();
     if (unavailableMode(thread, mode)) {

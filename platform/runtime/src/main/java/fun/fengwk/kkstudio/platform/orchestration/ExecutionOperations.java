@@ -8,7 +8,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 
 import java.util.HashMap;
@@ -54,7 +56,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
 
     /** Handles only receipt messages from an authenticated source daemon, without active lookup. */
     default ExecutionResult receipt(
-        EnvironmentId source, UUID sourceExecutionId, List<String> args) {
+        EnvironmentId source, UUID sourceExecutionId, UUID turnId, List<String> args) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
   }
@@ -96,7 +98,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
     var args = call.getArgsList();
     if (("env.exec".equals(call.getOperation()) || "env.cp".equals(call.getOperation()))
         && isReceipt(args)) {
-      return operation.receipt(source, executionId, args);
+      return operation.receipt(source, executionId, turnId, args);
     }
     var execution =
         executions
@@ -118,8 +120,61 @@ public class ExecutionOperations implements ExecutionCallHandler {
   }
 
   private static boolean isReceipt(List<String> args) {
-    return args.size() == 2
-        && ("exit".equals(args.getFirst()) || "not-started".equals(args.getFirst()));
+    return args.size() == 2 && "not-started".equals(args.getFirst());
+  }
+
+  static UUID operationId(List<String> args) {
+    return args.size() == 2 ? parseId(args.get(1)) : null;
+  }
+
+  static UUID parseId(String text) {
+    try {
+      UUID id = UUID.fromString(text);
+      return id.toString().equals(text) ? id : null;
+    } catch (IllegalArgumentException invalid) {
+      return null;
+    }
+  }
+
+  static ExecutionResult invalid() {
+    return failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+  }
+
+  static ExecutionResult forbidden() {
+    return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+  }
+
+  static ExecutionResult unavailable() {
+    return failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
+  }
+
+  static Map<String, String> ticketResult(Issued issued) {
+    return Map.of(
+        "ticketRef",
+        issued.ticketRef(),
+        "ticket",
+        issued.ticket(),
+        "targetEnvironmentId",
+        issued.target().environmentId().toString(),
+        "targetInstanceId",
+        issued.target().instanceId().toString(),
+        "targetGeneration",
+        issued.target().generation().toString(),
+        "targetPublicKey",
+        issued.target().publicKey());
+  }
+
+  static ExecutionResult ticket(ObjectMapper json, Issued issued) {
+    return issued == null ? unavailable() : success(json, ticketResult(issued));
+  }
+
+  static ExecutionResult outcome(ObjectMapper json, PostgresqlEnvOperationLedger.Operation op) {
+    String state = op.outcome() == null ? "PENDING" : op.outcome();
+    return success(
+        json,
+        op.exitCode() == null
+            ? Map.of("status", state)
+            : Map.of("status", state, "exitCode", op.exitCode()));
   }
 
   public static ExecutionResult failure(ExecutionErrorCode code) {

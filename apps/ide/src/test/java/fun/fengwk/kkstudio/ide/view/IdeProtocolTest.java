@@ -163,6 +163,8 @@ class IdeProtocolTest {
         "/dir",
         "/ws",
         state,
-        false);
+        false,
+        false,
+        null);
   }
 }

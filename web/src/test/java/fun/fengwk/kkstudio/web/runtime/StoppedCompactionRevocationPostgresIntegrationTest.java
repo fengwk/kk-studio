@@ -339,6 +339,18 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         parentStart.compaction().childThreadId().toString(),
         receipt.path("childThreadId").asText());
 
+    var beforeActiveRejection = persistedFacts(threadId);
+    mvc.perform(
+            post("/api/harness/threads/{threadId}/compact", threadId)
+                .cookie(memberCookie)
+                .header("Origin", ORIGIN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    mapper.writeValueAsString(Map.of("turnId", parentStart.identity().turnId()))))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.reason").value("MANUAL_COMPACTION_UNAVAILABLE"));
+    assertEquals(beforeActiveRejection, persistedFacts(threadId));
+
     startDispatcher(null);
     await(() -> compactionEnd(threadId).isPresent(), "manual summary child settlement");
     TurnEndPayload parentEnd = compactionEnd(threadId).orElseThrow();
@@ -603,6 +615,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
           (select count(*) from harness_entry) as entries,
           (select count(*) from harness_thread) as threads,
           (select count(*) from harness_thread_join) as joins,
+          (select count(*) from harness_thread_command) as commands,
           (select count(*) from durable_work) as work
         from harness_thread where id = ?
         """,

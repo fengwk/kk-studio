@@ -27,6 +27,8 @@ import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentAgentTurnStreams
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClient;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClients;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExpectedFile;
@@ -44,12 +46,14 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadFactory;
@@ -357,6 +361,38 @@ public final class EnvironmentDaemonServer
     return sessionOf(session.environmentId()) == session;
   }
 
+  /** Close local pending/open routes whose database lease token has been fenced. */
+  public void revokeInvalidRoutes(Iterable<EnvironmentId> environmentIds) {
+    for (EnvironmentId environmentId : environmentIds) {
+      revokeInvalidRoute(environmentId);
+    }
+  }
+
+  /** LISTEN resync: recheck all local active and pending route tokens. */
+  public void resyncInvalidRoutes() {
+    var current = new HashSet<EnvironmentId>();
+    synchronized (inventory) {
+      current.addAll(sessions.keySet());
+    }
+    current.addAll(admissions.keySet());
+    revokeInvalidRoutes(current);
+  }
+
+  private void revokeInvalidRoute(EnvironmentId environmentId) {
+    synchronized (admissionLock(environmentId)) {
+      AdmissionState state = admissions.get(environmentId);
+      PendingAdmission pending = state == null ? null : state.pending;
+      if (pending != null && !leaseStore.hasActiveLeaseToken(environmentId, pending.leaseToken())) {
+        state.pending = null;
+        pending.closeTransport().run();
+      }
+      DaemonConnectionSession session = sessionOf(environmentId);
+      if (session != null && !leaseStore.hasActiveLeaseToken(environmentId, session.leaseToken())) {
+        session.close();
+      }
+    }
+  }
+
   /** Close both pending and opened connections after the card is archived. */
   public void environmentArchived(EnvironmentId environmentId) {
     synchronized (admissionLock(environmentId)) {
@@ -438,6 +474,21 @@ public final class EnvironmentDaemonServer
       return Optional.of(session.ide());
     }
     return Optional.empty();
+  }
+
+  /** Read-only exchange on the exact local READY route selected by the reconciler. */
+  public Optional<CompletableFuture<EnvOperationReceiptResult>> queryEnvOperationReceipts(
+      EnvironmentId environmentId,
+      UUID daemonInstance,
+      UUID routeGeneration,
+      EnvOperationReceiptQuery query) {
+    DaemonConnectionSession session = sessionOf(environmentId);
+    if (session == null
+        || !session.daemonInstanceId().equals(daemonInstance.toString())
+        || !session.routeGeneration().equals(routeGeneration)) {
+      return Optional.empty();
+    }
+    return session.queryEnvOperationReceipts(query);
   }
 
   /** Resolves a local-turn client bound to the current READY identity and route generation. */

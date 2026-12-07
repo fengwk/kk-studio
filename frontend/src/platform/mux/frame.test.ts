@@ -82,6 +82,10 @@ function expectProtocolError(action: () => unknown): void {
 }
 
 describe('mux wire frame codec', () => {
+  it('assigns UNAVAILABLE the interoperable wire code 11', () => {
+    expect(ErrorCode.UNAVAILABLE).toBe(11)
+  })
+
   it('matches every valid golden record byte-for-byte and decodes its frame', () => {
     for (const golden of fixtures.frames) {
       const frame = frameFromGolden(golden)

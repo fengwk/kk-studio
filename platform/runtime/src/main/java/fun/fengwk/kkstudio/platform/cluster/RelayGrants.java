@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserFileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
@@ -17,7 +18,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Source;
-import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvExecLedger;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
@@ -32,11 +33,12 @@ import java.util.UUID;
 @Slf4j
 public final class RelayGrants {
   private final JdbcClient jdbc;
+  private final Clock clock;
   private final ChatSpaceAccess access;
   private final ExecutionLookup executions;
   private final RelayTickets tickets;
   private final TempRelayAuthorization temp;
-  private final PostgresqlEnvExecLedger execLedger;
+  private final PostgresqlEnvOperationLedger operationLedger;
 
   public RelayGrants(
       JdbcClient jdbc,
@@ -44,13 +46,14 @@ public final class RelayGrants {
       ExecutionLookup executions,
       Clock clock,
       TempRelayAuthorization temp,
-      PostgresqlEnvExecLedger execLedger) {
+      PostgresqlEnvOperationLedger operationLedger) {
     this.jdbc = jdbc;
+    this.clock = clock;
     this.access = access;
     this.executions = executions;
     this.tickets = new RelayTickets(clock);
     this.temp = temp;
-    this.execLedger = execLedger;
+    this.operationLedger = operationLedger;
   }
 
   public Issued issueBrowser(
@@ -117,13 +120,11 @@ public final class RelayGrants {
         || !source.environmentId().equals(execution.environment())
         || !source.equals(readyDaemon(source.environmentId()))
         || source.environmentId().equals(targetId)
-        || !access.canUseEnv(execution.actor(), targetId, execution.space())
-        || !execLedger.isRegistered(
-            scope.operationId(), executionId, execution.environment(), targetId)) {
+        || !access.canUseEnv(execution.actor(), targetId, execution.space())) {
       return null;
     }
     Daemon target = readyDaemon(targetId);
-    if (target == null) {
+    if (target == null || !execRegistered(scope, source.environmentId(), target)) {
       return null;
     }
     Issued issued =
@@ -149,7 +150,9 @@ public final class RelayGrants {
     }
     Daemon source = readyDaemon(execution.environment());
     Daemon target = readyDaemon(targetId);
-    if (source == null || target == null) {
+    if (source == null
+        || target == null
+        || !copyRegistered(scope, execution.environment(), target)) {
       return null;
     }
     Issued issued =
@@ -184,8 +187,55 @@ public final class RelayGrants {
                 active ->
                     active.actor().equals(actor)
                         && active.space().equals(space)
-                        && active.turnId().equals(scope.turnId()))
+                        && active.turnId().equals(scope.turnId())
+                        && copyRegistered(scope, active.environment(), target))
             .isPresent();
+  }
+
+  public void markRelocated(Grant grant) {
+    tickets.markRelocated(grant);
+  }
+
+  public Issued relocate(UUID executionId, String reference, Operation operation) {
+    var execution = executions.find(executionId).orElse(null);
+    if (execution == null) {
+      return null;
+    }
+    Daemon source = readyDaemon(execution.environment());
+    if (source == null) {
+      return null;
+    }
+    Grant previous =
+        tickets.takeRelocated(reference, new DaemonSource(source, executionId), operation);
+    if (previous == null
+        || !execution.actor().equals(previous.userId())
+        || !execution.space().equals(previous.spaceId())) {
+      return null;
+    }
+    Daemon target = readyDaemon(previous.target().environmentId());
+    if (target == null
+        || !access.canUseEnv(execution.actor(), target.environmentId(), execution.space())) {
+      return null;
+    }
+    ExecScope exec = previous.execScope();
+    CopyScope copy = previous.copyScope();
+    if (exec != null) {
+      if (!exec.turnId().equals(execution.turnId())
+          || exec.startBefore() <= clock.millis()
+          || !execRegistered(exec, source.environmentId(), previous.target())
+          || !operationLedger.relocate(exec.operationId(), previous.target(), target)) {
+        return null;
+      }
+    } else if (copy == null
+        || !copy.turnId().equals(execution.turnId())
+        || readyDaemon(copy.otherEndpointId()) == null
+        || !access.canUseEnv(execution.actor(), copy.otherEndpointId(), execution.space())
+        || !copyRegistered(copy, source.environmentId(), previous.target())
+        || (copy.mode().equals("upload")
+            && !operationLedger.relocate(copy.operationId(), previous.target(), target))) {
+      return null;
+    }
+    return tickets.replace(previous, target);
   }
 
   public Grant reserve(String reference, UUID target, Source source) {
@@ -219,11 +269,7 @@ public final class RelayGrants {
                           && active.environment().equals(daemon.daemon().environmentId()))
               .isPresent()
           && isCurrent(daemon.daemon())
-          && execLedger.isRegistered(
-              scope.operationId(),
-              daemon.executionId(),
-              daemon.daemon().environmentId(),
-              grant.target().environmentId());
+          && execRegistered(scope, daemon.daemon().environmentId(), grant.target());
     }
     try {
       FileIntent file = grant.file();
@@ -268,7 +314,35 @@ public final class RelayGrants {
     return current != null && !daemon.equals(current);
   }
 
-  private Daemon readyDaemon(UUID environment) {
+  private boolean execRegistered(ExecScope scope, UUID source, Daemon target) {
+    return operationLedger
+        .authorized(scope.operationId())
+        .filter(
+            op ->
+                op.matches(Kind.EXEC, scope.executionId(), source, scope.turnId())
+                    && op.host().equals(target.environmentId())
+                    && op.instance().equals(target.instanceId()))
+        .isPresent();
+  }
+
+  private boolean copyRegistered(CopyScope scope, UUID source, Daemon target) {
+    return operationLedger
+        .authorized(scope.operationId())
+        .filter(op -> op.matches(Kind.COPY, scope.executionId(), source, scope.turnId()))
+        .filter(
+            op ->
+                switch (scope.mode()) {
+                  case "read" -> op.copyFrom().equals(target.environmentId())
+                      && op.host().equals(scope.otherEndpointId());
+                  case "upload" -> op.host().equals(target.environmentId())
+                      && op.instance().equals(target.instanceId())
+                      && op.copyFrom().equals(scope.otherEndpointId());
+                  default -> false;
+                })
+        .isPresent();
+  }
+
+  public Daemon readyDaemon(UUID environment) {
     return jdbc.sql(
             """
         select daemon_instance_id, route_generation, daemon_public_key

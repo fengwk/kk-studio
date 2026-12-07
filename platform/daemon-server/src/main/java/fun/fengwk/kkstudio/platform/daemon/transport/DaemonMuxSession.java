@@ -69,7 +69,11 @@ public final class DaemonMuxSession {
               ? new DaemonAdmission.Rejected()
               : sessions.admit(registration, mux::close);
       if (!(result instanceof DaemonAdmission.Admitted accepted)) {
-        mux.rejectAuthentication();
+        if (result instanceof DaemonAdmission.RetryLater) {
+          mux.rejectAuthentication(MuxException.UNAVAILABLE);
+        } else {
+          mux.rejectAuthentication();
+        }
         // The Mux writer owns closing the carrier after dispatching the rejection.
         writerOwnsClose = true;
         return;

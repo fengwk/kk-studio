@@ -49,6 +49,8 @@ enum MessageType {
   LOCAL_TURN_CONTROL = 70;
   LOCAL_TURN_RESULT = 71;
   RELAY_RTC_SIGNAL = 100;
+  ENV_OPERATION_RECEIPT_QUERY = 120;
+  ENV_OPERATION_RECEIPT_RESULT = 121;
 }
 
 enum ImageInputTier {
@@ -99,6 +101,8 @@ enum IdeAction {
   reserved "LIST_DIRECTORIES";
   COLLAPSE_MOBILE = 8;
   OPEN_ATTACHMENT = 9;
+  RELEASE_CONNECTION = 10;
+  REVOKE_VIEW_ACCESS = 11;
 }
 
 enum IdeOpenMode {
@@ -181,6 +185,8 @@ message Envelope {
     LocalTurnControl local_turn_control = 70;
     LocalTurnResult local_turn_result = 71;
     RelayRtcSignal relay_rtc_signal = 100;
+    EnvOperationReceiptQuery env_operation_receipt_query = 120;
+    EnvOperationReceiptResult env_operation_receipt_result = 121;
   }
   reserved 21, 28, 29;
   reserved "temporary_resource_policy", "resource_download_request", "resource_download_ticket";
@@ -616,6 +622,8 @@ message IdeCommand {
   optional string expected_daemon_instance_id = 12;
   optional string attachment_id = 13;
   optional string attachment_text = 14;
+  // Studio-authorized scope of OPEN_VIEW; absent means personal use.
+  optional string chat_space_id = 15;
 }
 
 message IdeResult {
@@ -649,6 +657,8 @@ message IdeViewSummary {
   IdeViewState state = 9;
   // Lease expiry kept the view because draft recovery could not be guaranteed. Absent means false.
   optional bool release_deferred = 10;
+  optional bool binding_released = 11;
+  optional string chat_space_id = 12;
 }
 
 message IdeLease {
@@ -710,8 +720,9 @@ message ExecOpen {
   string operation_id = 1;
   oneof request {
     ExecStart start = 2;
-    ExecStatusQuery status = 3;
   }
+  reserved 3;
+  reserved "status";
 }
 
 message ExecStart {
@@ -720,7 +731,6 @@ message ExecStart {
   bytes stdin = 3;
 }
 
-message ExecStatusQuery {}
 message ExecRenew {}
 
 message ExecPacket {
@@ -732,16 +742,59 @@ message ExecPacket {
   }
 }
 
+// Read-only query on the original publisher's/runner's READY control connection.
+message EnvOperationReceiptQuery {
+  string request_id = 1;
+  repeated EnvOperationKey operations = 2;
+}
+
+message EnvOperationKey {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    EXEC = 1;
+    COPY = 2;
+  }
+  Kind kind = 1;
+  string operation_id = 2;
+  string source_execution_id = 3;
+  string turn_id = 4;
+}
+
+message EnvOperationReceiptResult {
+  string request_id = 1;
+  repeated EnvOperationReceipt receipts = 2;
+}
+
+message EnvOperationReceipt {
+  enum CopyOutcome {
+    COPY_OUTCOME_UNSPECIFIED = 0;
+    PENDING = 1;
+    UNKNOWN = 2;
+    COMPLETE = 3;
+    DESTINATION_EXISTS = 4;
+    SIZE_MISMATCH = 5;
+    DIGEST_MISMATCH = 6;
+    FAILED = 7;
+  }
+  EnvOperationKey operation = 1;
+  oneof outcome {
+    ExecOutcome exec = 2;
+    CopyOutcome copy = 3;
+  }
+}
+
 message ExecOutcome {
   enum State {
     STATE_UNSPECIFIED = 0;
     RUNNING = 1;
     EXITED = 2;
     UNKNOWN = 3;
+    NOT_STARTED = 4;
+    TERMINATED = 5;
   }
   State state = 1;
   // Present only when native supervision obtained the actual exit code.
   optional uint32 exit_code = 2;
-  // Independent of code availability: the scope is proven gone (or never started).
-  bool exit_confirmed = 3;
+  reserved 3;
+  reserved "exit_confirmed";
 }

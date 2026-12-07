@@ -13,12 +13,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
-import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvExecLedger;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
@@ -59,12 +60,22 @@ class RelayGrantsTest {
     Execution execution = execution();
     ExecutionLookup lookup =
         executionId -> executionId.equals(EXECUTION) ? Optional.of(execution) : Optional.empty();
-    var ledger = mock(PostgresqlEnvExecLedger.class);
+    var ledger = mock(PostgresqlEnvOperationLedger.class);
     RelayGrants grants = grants(jdbc, access, lookup, ledger);
 
     ExecScope scope = scope(execution);
-    when(ledger.isRegistered(scope.operationId(), EXECUTION, SOURCE_ENV, TARGET_ENV))
-        .thenReturn(true);
+    var key =
+        EnvOperationKey.newBuilder()
+            .setKind(EnvOperationKey.Kind.EXEC)
+            .setOperationId(scope.operationId().toString())
+            .setSourceExecutionId(EXECUTION.toString())
+            .setTurnId(execution.turnId().toString())
+            .build();
+    when(ledger.authorized(scope.operationId()))
+        .thenReturn(
+            Optional.of(
+                new PostgresqlEnvOperationLedger.Operation(
+                    key, SOURCE_ENV, null, TARGET_ENV, INSTANCE, null, null)));
     Issued issued = grants.issueDaemon(EXECUTION, source, TARGET_ENV, scope);
 
     assertNotNull(issued);
@@ -76,8 +87,7 @@ class RelayGrantsTest {
     assertEquals(scope, grant.execScope());
     assertEquals(target, issued.target());
     assertTrue(grants.allowed(grant));
-    when(ledger.isRegistered(scope.operationId(), EXECUTION, SOURCE_ENV, TARGET_ENV))
-        .thenReturn(false);
+    when(ledger.authorized(scope.operationId())).thenReturn(Optional.empty());
     // Current access and the source handle can stay valid; this old relay must still be denied.
     assertFalse(grants.allowed(grant));
     assertNull(grants.issueDaemon(EXECUTION, source, TARGET_ENV, scope));
@@ -88,7 +98,7 @@ class RelayGrantsTest {
     JdbcClient jdbc = mock(JdbcClient.class);
     ChatSpaceAccess access = mock(ChatSpaceAccess.class);
     RelayGrants grants =
-        grants(jdbc, access, id -> Optional.empty(), mock(PostgresqlEnvExecLedger.class));
+        grants(jdbc, access, id -> Optional.empty(), mock(PostgresqlEnvOperationLedger.class));
 
     assertNull(
         grants.issueDaemon(
@@ -105,7 +115,7 @@ class RelayGrantsTest {
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
     Execution execution = execution();
     ExecutionLookup lookup = executionId -> Optional.of(execution);
-    RelayGrants grants = grants(jdbc, access, lookup, mock(PostgresqlEnvExecLedger.class));
+    RelayGrants grants = grants(jdbc, access, lookup, mock(PostgresqlEnvOperationLedger.class));
 
     assertNull(grants.issueDaemon(EXECUTION, stale, TARGET_ENV, scope(execution)));
   }
@@ -114,7 +124,7 @@ class RelayGrantsTest {
       JdbcClient jdbc,
       ChatSpaceAccess access,
       ExecutionLookup lookup,
-      PostgresqlEnvExecLedger ledger) {
+      PostgresqlEnvOperationLedger ledger) {
     return new RelayGrants(
         jdbc,
         access,
@@ -147,7 +157,7 @@ class RelayGrantsTest {
   }
 
   private static ExecScope scope(Execution execution) {
-    return new ExecScope(EXECUTION, execution.turnId(), UUID.randomUUID(), "/work", false, 1L);
+    return new ExecScope(EXECUTION, execution.turnId(), UUID.randomUUID(), "/work", 1L);
   }
 
   private static Daemon daemon(UUID environment, UUID generation) {

@@ -359,6 +359,7 @@ install、plugin、composer-editor、compaction、subagent-tree、mutation-revie
 [`vite.browser.config.ts`](../../frontend/vite.browser.config.ts) 把真实组件与全部 harness 以多页模式预构建到
 `reports/browser-site/`，Playwright 通过 `preview:browser` 在 loopback 5174 端口提供静态页面；harness 只使用离线
 fixture，不访问 Backend、数据库或真实模型。用例中的应用事件 WebSocket fixture 通过明文 Mux `events` 流模拟服务端，验证真实浏览器 Mux 客户端与应用事件 JSON 定界。
+[`chat-space-thread-route.pw.ts`](../../frontend/browser-tests/chat-space-thread-route.pw.ts) 从生产 ChatSpace 入口验证已有 Thread 的发送：自有 Builtin 可覆盖 Model/Variant 或 ModelGroup，自有 Local 可单独覆盖 model 或 effort，共享 Agent 不发送覆盖。
 
 ```bash
 npm --prefix frontend run test:browser
@@ -556,7 +557,7 @@ Backend 只连接本次 Compose 项目创建的数据库 `kk_studio_e2e_matrix` 
 
 `DAEMON_ENV_NAME` 与 UUID 对应同一张已绑定卡片；否则 `daemon.ready` 与 Tool case 无法对上。CLI 的 `--card-root` 跟在 selector 后。
 
-`--ui` 运行已注册的 Playwright UI case，包括环境管理页及需要显式开关的 Canvas/真实模型流程。UI case 的实际入口、ID 与执行条件以 [`ui-smoke.mjs`](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [`composer-matrix.mjs`](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs) 为准；API 矩阵的 `--list` / `--docs` 不包含 UI inventory。运行前应核对 UI fixtures 与当前 ChatSpace/Session API 一致，避免把旧 Workspace API fixture 当作有效覆盖。
+`--ui` 运行已注册的 Playwright UI case，包括环境管理页及需要显式开关的 Canvas/真实模型流程。[ChatSpace 契约矩阵](../../scripts/dev/verify/e2e/ui/chat-space-contracts.mjs) 中，`ui.chat-space.composer.settings_controls_batch` 验证 Builtin Model/Variant 以 `{type: 'BUILTIN', modelName, variant}` 随 Start 提交，并在实际回合与 Provider 请求中生效；忙时 Append 另行验证不携带覆盖。UI case 的实际入口、ID 与执行条件以 [`ui-smoke.mjs`](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [`composer-matrix.mjs`](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs) 为准；API 矩阵的 `--list` / `--docs` 不包含 UI inventory。运行前应核对 UI fixtures 与当前 ChatSpace/Session API 一致，避免把旧 Workspace API fixture 当作有效覆盖。
 
 ### 真实 Provider 与付费边界
 

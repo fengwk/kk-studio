@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecOutcome;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecPacket;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecRenew;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStart;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStatusQuery;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -37,19 +36,12 @@ class ExecWireGoldenTest {
                         .addAllArgv(List.of("echo", "x y"))
                         .setStdin(bytes))
                 .build(),
-            ExecOpen.newBuilder()
-                .setOperationId(operationId)
-                .setStatus(ExecStatusQuery.getDefaultInstance())
-                .build(),
             ExecPacket.newBuilder().setRenew(ExecRenew.getDefaultInstance()).build(),
             ExecPacket.newBuilder().setStdout(bytes).build(),
             ExecPacket.newBuilder().setStderr(ByteString.copyFromUtf8("err")).build(),
             ExecPacket.newBuilder()
                 .setOutcome(
-                    ExecOutcome.newBuilder()
-                        .setState(ExecOutcome.State.EXITED)
-                        .setExitCode(7)
-                        .setExitConfirmed(true))
+                    ExecOutcome.newBuilder().setState(ExecOutcome.State.EXITED).setExitCode(7))
                 .build());
     var lines = Files.readAllLines(Path.of("src/main/protocol/golden/exec/wire.hex"));
     assertEquals(vectors.size(), lines.size());

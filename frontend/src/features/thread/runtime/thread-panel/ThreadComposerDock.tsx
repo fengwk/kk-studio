@@ -164,6 +164,7 @@ function ThreadComposerDockControls({
         <ThreadComposerControls
           settings={settings}
           menu={((controlMenu === 'model' || controlMenu === 'variant') && settings.showModel === false)
+            || (controlMenu === 'local-model' && !settings.localModel)
             || (controlMenu === 'permission' && settings.showPermission === false) ? null : controlMenu}
           disabled={disabled}
           onMenuChange={onMenuChange}

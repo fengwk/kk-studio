@@ -51,7 +51,7 @@ class IdeBrowserUseAccessTest {
 
   @BeforeEach
   void setUp() {
-    registry = new IdeBrowserUseRegistry();
+    registry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     nodes = mock(ClusterNodeRegistry.class);
     IdeBrowserUseClient client =
         new IdeBrowserUseClient(

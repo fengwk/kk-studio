@@ -11,6 +11,7 @@ import org.springframework.util.StringUtils;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.dto.StudioAccountDTO;
 import fun.fengwk.kkstudio.platform.account.dto.StudioUserDTO;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRevocation;
 import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 
 import java.nio.charset.StandardCharsets;
@@ -33,6 +34,7 @@ public class StudioAccountService {
   private final StudioAccountRepository repository;
   private final List<AccountScheduleSuspension> scheduleSuspensions;
   private final ProductAccessRevocation revocation;
+  private final EnvironmentOwnerRevocation environmentOwnerRevocation;
   private final PasswordHasher passwords = new PasswordHasher();
   private final SecureRandom random = new SecureRandom();
   private final String dummyPasswordHash = passwords.encode("dummy-password");
@@ -41,16 +43,18 @@ public class StudioAccountService {
   public StudioAccountService(
       StudioAccountRepository repository,
       List<AccountScheduleSuspension> scheduleSuspensions,
-      @Nullable ProductAccessRevocation revocation) {
+      @Nullable ProductAccessRevocation revocation,
+      EnvironmentOwnerRevocation environmentOwnerRevocation) {
     this.repository = repository;
     this.scheduleSuspensions = List.copyOf(scheduleSuspensions);
     this.revocation = revocation;
+    this.environmentOwnerRevocation = environmentOwnerRevocation;
   }
 
   /** Constructor for isolated account tests which intentionally omit ChatSpace. */
   public StudioAccountService(
       StudioAccountRepository repository, List<AccountScheduleSuspension> scheduleSuspensions) {
-    this(repository, scheduleSuspensions, null);
+    this(repository, scheduleSuspensions, null, null);
   }
 
   @Transactional
@@ -221,13 +225,22 @@ public class StudioAccountService {
           }
         };
     boolean disabling = old.enabled() && Boolean.FALSE.equals(enabled);
-    if (disabling && revocation != null) {
-      revocation.disableAccount(id, accountWrite);
-    } else {
-      accountWrite.run();
-      if (disabling) {
+    if (disabling) {
+      Runnable disableWrite =
+          () -> {
+            accountWrite.run();
+            if (environmentOwnerRevocation != null) {
+              environmentOwnerRevocation.disable(id);
+            }
+          };
+      if (revocation != null) {
+        revocation.disableAccount(id, disableWrite);
+      } else {
+        disableWrite.run();
         scheduleSuspensions.forEach(suspension -> suspension.suspend(id));
       }
+    } else {
+      accountWrite.run();
     }
     return view(repository.byId(id).orElseThrow());
   }

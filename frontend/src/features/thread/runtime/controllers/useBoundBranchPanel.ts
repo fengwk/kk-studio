@@ -18,8 +18,7 @@ import {
 } from '@/features/thread/runtime/controllers/useAgentThreadController'
 import { request } from '@/shared/api/client'
 import { agentService } from '@/shared/api/agent-service'
-import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
-import { harnessService } from '@/shared/api/harness-service'
+import { harnessService, type HarnessThreadTurnRequest } from '@/shared/api/harness-service'
 import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import { translate, useI18n } from '@/shared/i18n'
 import { compareDecimalVersions } from '@/features/thread/runtime/controllers/bound-branch-settings-overlay'
@@ -27,7 +26,7 @@ import {
   presentConflict,
   type ConflictPresentation,
 } from '@/shared/conflict/conflict-presenter'
-import type { HarnessThreadDTO } from '@/shared/api/generated/contracts'
+import type { HarnessModelOverrideDTO, HarnessThreadDTO } from '@/shared/api/generated/contracts'
 
 /**
  * 面板本地 branch draft：从持久化的 Thread snapshot 初始化，面板本地编辑，
@@ -42,6 +41,7 @@ interface BoundBranchState {
   base: BranchDraft
   draft: BranchDraft
   selectedAgentId?: string
+  modelOverride?: HarnessModelOverrideDTO
 }
 
 /** 请求失败时把原始错误映射为可读 message（与 controller 同风格）。 */
@@ -57,7 +57,7 @@ function errorMessage(error: unknown): string {
  * - branch base/draft 从 snapshot 初始化、thread 重绑重置，以及 queued SET_*
  *   pending projection 出的 effectiveBase；
   * - 通过 `buildMessageBatchPlan` 构建原子 thread command batch；
- * - agent/model 的 draft-local 编辑（agent 选择冻结其余选中值）；
+ * - Agent 和一次性开轮覆盖仅在本地编辑；覆盖随持久化发送请求移交，不写 Agent 配置；
  * - YOLO 走单字段策略控制面：写请求串行并合并快速连点（latest wins），
  *   重绑时以 generation 使旧 Thread 的迟到响应/错误整体失效。
  *
@@ -194,10 +194,27 @@ export function useBoundBranchPanel({
     ? agents.find(({ id }) => id === boundBranchState.selectedAgentId)
     : matchingAgents.length === 1 ? matchingAgents[0] : undefined
   const selectedAgentId = selectedAgent?.id
+  const overrideType = selectedAgent?.owned && selectedAgent.driver === 'builtin' ? 'BUILTIN'
+    : selectedAgent?.owned && selectedAgent.driver === 'local' ? 'LOCAL' : undefined
+  const overrideDraft = boundBranchState?.modelOverride
+  const modelOverride = overrideDraft?.type === overrideType ? overrideDraft : undefined
+
+  const clearModelOverride = useCallback((override: HarnessModelOverrideDTO) => {
+    setBranchState(current => current?.threadId === threadId && current.modelOverride === override
+      ? { ...current, modelOverride: undefined } : current)
+  }, [threadId])
+
+  useEffect(() => {
+    if (overrideDraft && !modelOverride) clearModelOverride(overrideDraft)
+  }, [overrideDraft, modelOverride, clearModelOverride])
+
+  function onMessageStaged(request: HarnessThreadTurnRequest) {
+    if (!('turnId' in request) && overrideDraft) clearModelOverride(overrideDraft)
+  }
 
   const buildBatch = useCallback(
     (parts: ComposerPart[]): CommandBatchPlan | null => {
-      if (boundThread == null || boundBranchState == null || effectiveBase == null) {
+      if (boundThread == null || boundBranchState == null) {
         return null
       }
       const activeTurnId = activeTurnIdRef.current
@@ -205,27 +222,27 @@ export function useBoundBranchPanel({
       if (!selectedAgentId && !activeTurnId) return null
       return buildMessageBatchPlan({
         thread: boundThread,
-        effectiveBase,
         draft: boundBranchState.draft,
         parts,
         agentId: selectedAgentId,
         activeTurnId,
-        explicitAgent: boundBranchState.selectedAgentId != null,
+        modelOverride,
       })
     },
-    [selectedAgentId, boundBranchState, boundThread, effectiveBase],
+    [selectedAgentId, boundBranchState, boundThread, modelOverride],
   )
   const controller = useAgentThreadController(
     projection,
     initialParts,
     buildBatch,
+    onMessageStaged,
   )
 
   const dirty =
     boundBranchState != null
     && boundThread != null
     && effectiveBase != null
-    && !branchDraftsEqual(effectiveBase, boundBranchState.draft)
+    && (modelOverride != null || !branchDraftsEqual(effectiveBase, boundBranchState.draft))
 
   // 待生效：仍有 SET_* 命令排队（服务器已回读或本地 overlay 尚未回读）。
   const settingsPending = queuedForProjection.some((command) =>
@@ -398,11 +415,23 @@ export function useBoundBranchPanel({
   }
 
   function selectModel(model: { modelName: string; variant?: string | null }) {
-    const current = draftRef.current
-    if (current == null) {
-      return
-    }
-    applyDraft({ ...current, execution: createBuiltinExecution(model) })
+    editModelOverride('BUILTIN', () => ({ type: 'BUILTIN', ...model }))
+  }
+
+  function editLocalOverride(field: 'model' | 'effort', value: string) {
+    editModelOverride('LOCAL', current => {
+      const next = { ...(current?.type === 'LOCAL' ? current : undefined), [field]: value }
+      return next.model || next.effort ? { ...next, type: 'LOCAL' } : undefined
+    })
+  }
+
+  function editModelOverride(
+    type: HarnessModelOverrideDTO['type'],
+    edit: (current: HarnessModelOverrideDTO | undefined) => HarnessModelOverrideDTO | undefined,
+  ) {
+    if (!selectedAgentId || overrideType !== type) return
+    setBranchState(current => current?.threadId === threadId
+      ? { ...current, selectedAgentId, modelOverride: edit(current.modelOverride) } : current)
   }
 
   /**
@@ -441,13 +470,15 @@ export function useBoundBranchPanel({
     },
     setYoloEnabled,
     selectModel,
+    modelOverride,
+    editLocalOverride,
     selectAgent: (agentId: string) => {
       const agent = agents.find(({ id }) => id === agentId)
       if (!agent || !boundBranchState || agentId === selectedAgentId) return
-      const draft = { ...boundBranchState.draft, agentName: agent.name, execution: { driver: agent.driver, settings: {} } }
+      const draft = { ...boundBranchState.draft, agentName: agent.name }
       draftRef.current = draft
       setBranchState((current) => current?.threadId === threadId
-        ? { ...current, draft, selectedAgentId: agent.id } : current)
+        ? { ...current, draft, selectedAgentId: agent.id, modelOverride: undefined } : current)
     },
     selectedAgent,
     agentOptionsLoaded: agentIdentities.isSuccess && (spaceId == null || sharedAgents.isSuccess),

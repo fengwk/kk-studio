@@ -15,9 +15,17 @@ const (
 	ideLeaseRoundTTL       = 15 * time.Second
 )
 
+type ideConnectionKey struct {
+	eventNodeID  string
+	connectionID string
+}
+
 type ideCommandCall struct {
 	connection *activeConnection
 	cancel     context.CancelFunc
+	bindingKey ideConnectionKey
+	openDone   chan struct{}
+	waitFor    []chan struct{}
 }
 
 func (r *Runtime) acceptIDECommand(ctx context.Context, invocationID string, command *protocol.IdeCommand) error {
@@ -57,6 +65,19 @@ func (r *Runtime) acceptIDECommand(ctx context.Context, invocationID string, com
 		commandCtx, commandCancel = context.WithTimeout(ctx, r.options.IDECommandTimeout)
 	}
 	call := &ideCommandCall{connection: active, cancel: commandCancel}
+	if command.GetAction() == protocol.IdeAction_OPEN_VIEW {
+		call.bindingKey = ideConnectionKey{eventNodeID: command.GetEventNodeId(), connectionID: command.GetConnectionId()}
+		call.openDone = make(chan struct{})
+		if r.ideOpenIngress[call.bindingKey] == nil {
+			r.ideOpenIngress[call.bindingKey] = make(map[chan struct{}]struct{})
+		}
+		r.ideOpenIngress[call.bindingKey][call.openDone] = struct{}{}
+	} else if command.GetAction() == protocol.IdeAction_RELEASE_CONNECTION {
+		key := ideConnectionKey{eventNodeID: command.GetEventNodeId(), connectionID: command.GetConnectionId()}
+		for pending := range r.ideOpenIngress[key] {
+			call.waitFor = append(call.waitFor, pending)
+		}
+	}
 	r.ideCommands[invocationID] = call
 	r.ideCommandCount.Add(1)
 	r.ideWG.Add(1)
@@ -73,10 +94,27 @@ func (r *Runtime) runIDECommand(ctx context.Context, invocationID string, comman
 	defer r.ideWG.Done()
 	defer cancel()
 	defer r.ideCommandCount.Add(-1)
-	result := r.options.IDE.HandleCommand(ctx, command)
+	var result *protocol.IdeResult
+	waitTimedOut := false
+	for _, pending := range call.waitFor {
+		select {
+		case <-pending:
+		case <-ctx.Done():
+			waitTimedOut = true
+		}
+		if waitTimedOut {
+			break
+		}
+	}
+	if waitTimedOut {
+		result = failedIDEResult("BUSY", "IDE command timed out waiting for an earlier binding operation")
+	} else {
+		result = r.options.IDE.HandleCommand(ctx, command)
+	}
 	if result == nil {
 		result = failedIDEResult("UNAVAILABLE", "IDE command failed")
 	}
+	r.finishIDEIngress(call)
 	r.ideMu.Lock()
 	current := r.ideCommands[invocationID] == call
 	if current {
@@ -86,6 +124,20 @@ func (r *Runtime) runIDECommand(ctx context.Context, invocationID string, comman
 	if current {
 		_ = r.sendIDEResultFor(call.connection, invocationID, result)
 	}
+}
+
+func (r *Runtime) finishIDEIngress(call *ideCommandCall) {
+	if call.openDone == nil {
+		return
+	}
+	r.ideMu.Lock()
+	pending := r.ideOpenIngress[call.bindingKey]
+	delete(pending, call.openDone)
+	if len(pending) == 0 {
+		delete(r.ideOpenIngress, call.bindingKey)
+	}
+	close(call.openDone)
+	r.ideMu.Unlock()
 }
 
 func (r *Runtime) updateIsHeld() bool {

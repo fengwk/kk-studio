@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 
@@ -72,6 +73,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @Autowired private ObjectMapper mapper;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private EnvironmentService environments;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
   @MockitoBean private EnvironmentDaemonServer capabilityTransport;
@@ -238,6 +240,57 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     }
   }
 
+  /**
+   * Keep the existing-session contract covered at the production boundary: an actual accepted turn
+   * opened by a different actor is stopped when its owner unshares the environment.
+   */
+  @Test
+  void unsharingEnvironmentStopsOpenSessionTurn() throws Exception {
+    Scenario scenario = createScenario();
+    ThreadState before = threadState(scenario.threadId());
+    UUID administratorId = WebAccountTestFixture.adminUserId(jdbc);
+
+    chatSpaceShares.unshare(
+        administratorId, scenario.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_environment where chat_space_id = ? and environment_id = ?",
+            Integer.class,
+            scenario.spaceId(),
+            ENVIRONMENT_ID));
+    ThreadState after = threadState(scenario.threadId());
+    assertRevocationStoppedTurn(before, after);
+  }
+
+  // The accepted turn uses another user's environment, archived through the real product API.
+  @Test
+  void archivingEnvironmentStopsAcceptedSessionTurn() throws Exception {
+    Scenario scenario = createScenario();
+    ThreadState before = threadState(scenario.threadId());
+    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+    EnvironmentId id = EnvironmentId.of(ENVIRONMENT_ID);
+
+    environments.archive(owner, id, environments.get(owner, id).getVersion());
+
+    assertRevocationStoppedTurn(before, threadState(scenario.threadId()));
+  }
+
+  // The actor remains enabled; the frozen authorization used the disabled owner's assets.
+  @Test
+  void disablingAssetOwnerStopsAnotherActorsAcceptedSessionTurn() throws Exception {
+    Scenario scenario = createScenario();
+    ThreadState before = threadState(scenario.threadId());
+    accounts.create("revocation-backup-admin", PASSWORD, StudioRole.ADMIN);
+    UUID owner = WebAccountTestFixture.adminUserId(jdbc);
+
+    accounts.update(owner, null, null, null, false);
+
+    assertRevocationStoppedTurn(before, threadState(scenario.threadId()));
+    assertTrue(accounts.summaries(List.of(scenario.memberId())).getFirst().enabled());
+  }
+
   private Scenario createScenario() throws Exception {
     String username = "thread-revoke-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, PASSWORD, StudioRole.USER);
@@ -309,6 +362,16 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         turnResponse.getResponse().getContentAsString());
     JsonNode turn = json(turnResponse);
     UUID turnId = UUID.fromString(turn.path("turnId").asText());
+    // The revocation key must be the space through which the HTTP turn was actually accepted.
+    assertEquals(
+        space.id(),
+        jdbc.queryForObject(
+            """
+            select ((payload #>> '{identity,authorizationSource}')::jsonb ->> 'spaceId')::uuid
+            from harness_thread_command where thread_id = ? and command_type = 'USER_MESSAGE'
+            """,
+            UUID.class,
+            threadId));
     return new Scenario(space.id(), member.id(), memberCookie, threadId, turnId);
   }
 
