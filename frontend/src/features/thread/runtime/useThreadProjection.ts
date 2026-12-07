@@ -80,7 +80,7 @@ export function useThreadProjection(threadId: string) {
     [entries, generationFailures, activeAssistantOutput, realtime.modelStream, realtime.toolStreams, toolInvocations],
   )
   const working = !unavailable && isThreadWorking(thread, timeline)
-  const runtimeLabels = resolveRuntimeLabels(thread, models)
+  const contextWindow = resolveContextWindow(thread, models)
   const bodyRef = useRef<HTMLDivElement>(null)
   // 根判定：执行根是 parentThreadId 为 null 的 Thread；未加载完成前为 null，控制区不暴露。
   const isRoot = thread == null ? null : thread.parentThreadId == null
@@ -100,7 +100,7 @@ export function useThreadProjection(threadId: string) {
     title: thread?.threadId || translate('ai.chat.chatLabel'),
     timeline,
     events,
-    runtimeLabels,
+    contextWindow,
     branchUsage,
     working,
     entries,
@@ -119,17 +119,12 @@ export function useThreadProjection(threadId: string) {
   }
 }
 
-function resolveRuntimeLabels(
+function resolveContextWindow(
   thread: ReturnType<typeof useAgentThreadQueries>['thread'],
   models: ModelDTO[],
 ) {
   const settings = thread?.branchSettings
   const builtinModel = getBuiltinModelSelection(settings?.execution)
   const model = builtinModel ? models.find((item) => item.name === builtinModel.modelName) : undefined
-  const contextWindow = extractContextWindow(model)
-  const environmentName = null
-  return {
-    environmentName,
-    contextWindow,
-  }
+  return extractContextWindow(model)
 }

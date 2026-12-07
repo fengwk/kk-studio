@@ -1,5 +1,10 @@
 package config
 
+import (
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"google.golang.org/protobuf/proto"
+)
+
 // DaemonConfig is the immutable applied daemon configuration snapshot shared with capabilities.
 type DaemonConfig struct {
 	EnvironmentID         string
@@ -14,6 +19,12 @@ type DaemonConfig struct {
 	ProxyURL                        *string
 	DistributionDir                 string
 	LocalAgentMaxConcurrentSessions int
+	configuration                   *protocol.DaemonConfiguration
+}
+
+// ConfigurationSnapshot returns the canonical configuration without MCP, or nil for a fresh card.
+func (c DaemonConfig) ConfigurationSnapshot() *protocol.DaemonConfiguration {
+	return proto.CloneOf(c.configuration)
 }
 
 // LSPServerConfig contains one configured language server and its discovery rules.

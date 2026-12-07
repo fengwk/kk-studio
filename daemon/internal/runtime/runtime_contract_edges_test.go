@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"google.golang.org/protobuf/proto"
 )
@@ -236,9 +235,7 @@ func TestRuntimeReplaysTerminalCompletedWhileDisconnected(t *testing.T) {
 	r, err := NewRuntime(RuntimeOptions{
 		EnvironmentID: "env", DaemonVersion: "1.0.0", Connections: factory,
 		InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 10 * time.Millisecond,
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 		Capabilities: map[string]CapabilityExecutor{"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 			close(started)
 			<-release
@@ -476,9 +473,7 @@ func TestRuntimeStatusProgressSnapshotsAcrossHeartbeatAndReconnect(t *testing.T)
 		EnvironmentID: "env", DaemonVersion: "1.0.0", Connections: factory,
 		InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 10 * time.Millisecond,
 		HeartbeatInterval: time.Millisecond,
-		ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-		},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -47,6 +47,9 @@ public final class ControlProtocolValidator {
   /** Daemon 配置中代理与 MCP URL 的字符上限。 */
   public static final int MAX_CONFIG_URL_CHARS = 2048;
 
+  /** LocalAgent 可同时运行的会话数上限。 */
+  public static final int MAX_LOCAL_AGENT_CONCURRENT_SESSIONS = 128;
+
   /** 卡片 Daemon 配置中 {@code bashExecutable} 的字符上限。 */
   public static final int MAX_BASH_EXECUTABLE_CHARS = 4096;
 
@@ -87,7 +90,6 @@ public final class ControlProtocolValidator {
           MessageType.RESOURCE_UPLOAD_REQUEST,
           MessageType.RESOURCE_UPLOAD_TICKET,
           MessageType.RESOURCE_UPLOAD_COMMIT,
-          MessageType.TEMPORARY_RESOURCE_POLICY,
           MessageType.UPDATE,
           MessageType.UPDATE_RESULT,
           MessageType.IDE_COMMAND,
@@ -128,7 +130,6 @@ public final class ControlProtocolValidator {
           MessageType.READY,
           MessageType.HEARTBEAT,
           MessageType.RUNTIME_STATUS,
-          MessageType.TEMPORARY_RESOURCE_POLICY,
           MessageType.UPDATE,
           MessageType.UPDATE_RESULT,
           MessageType.IDE_LEASE,
@@ -175,8 +176,7 @@ public final class ControlProtocolValidator {
           EXECUTION_EXIT_ACK -> validateInvocationPayload(envelope, messageType);
       case RESOURCE_UPLOAD_REQUEST,
           RESOURCE_UPLOAD_TICKET,
-          RESOURCE_UPLOAD_COMMIT,
-          TEMPORARY_RESOURCE_POLICY -> ControlProtocolTransferChecks.validatePayload(
+          RESOURCE_UPLOAD_COMMIT -> ControlProtocolTransferChecks.validatePayload(
           envelope, messageType);
       case TEMP_PUBLICATION, TEMP_PUBLICATION_RESULT -> TempPublicationChecks.validate(envelope);
       case RELAY_RTC_SIGNAL -> {
@@ -209,10 +209,7 @@ public final class ControlProtocolValidator {
   /** Daemon 自述类消息：settings、ready、heartbeat、runtimeStatus 与环境配置。 */
   private static void validateHostPayload(Envelope envelope, MessageType messageType) {
     switch (messageType) {
-      case SETTINGS -> {
-        requirePayload(envelope, Envelope.PayloadCase.SETTINGS, "SETTINGS");
-        validateSettings(envelope.getSettings());
-      }
+      case SETTINGS -> requirePayload(envelope, Envelope.PayloadCase.SETTINGS, "SETTINGS");
       case READY -> {
         requirePayload(envelope, Envelope.PayloadCase.READY, "READY");
         validateReady(envelope.getReady());
@@ -444,21 +441,6 @@ public final class ControlProtocolValidator {
     }
   }
 
-  private static void validateSettings(Settings settings) {
-    if (!settings.hasResourceBudgets()) {
-      throw new ControlProtocolException("settings.resourceBudgets is required");
-    }
-    ResourceBudgets budgets = settings.getResourceBudgets();
-    requirePositive(
-        budgets.hasTemporaryResourceTtlSeconds(),
-        budgets.getTemporaryResourceTtlSeconds(),
-        "settings.resourceBudgets.temporaryResourceTtlSeconds");
-    requirePositive(
-        budgets.hasTemporaryResourceCleanupIntervalSeconds(),
-        budgets.getTemporaryResourceCleanupIntervalSeconds(),
-        "settings.resourceBudgets.temporaryResourceCleanupIntervalSeconds");
-  }
-
   private static void validateEnvironmentConfig(EnvironmentConfig environmentConfig) {
     requireInt64(
         environmentConfig.hasVersion(),
@@ -488,9 +470,12 @@ public final class ControlProtocolValidator {
     }
     if (config.hasLocalAgent() && config.getLocalAgent().hasMaxConcurrentSessions()) {
       int maxConcurrentSessions = config.getLocalAgent().getMaxConcurrentSessions();
-      if (maxConcurrentSessions < 1 || maxConcurrentSessions > 128) {
+      if (maxConcurrentSessions < 1
+          || maxConcurrentSessions > MAX_LOCAL_AGENT_CONCURRENT_SESSIONS) {
         throw new ControlProtocolException(
-            path + ".localAgent.maxConcurrentSessions must be in 1..128");
+            path
+                + ".localAgent.maxConcurrentSessions must be in 1.."
+                + MAX_LOCAL_AGENT_CONCURRENT_SESSIONS);
       }
     }
     validateMcpServers(config.getMcpServersList(), path + ".mcpServers");

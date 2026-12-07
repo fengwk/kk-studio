@@ -12,7 +12,7 @@ import (
 func validateMessage(e *Envelope) error {
 	switch x := e.Payload.(type) {
 	case *Envelope_Settings:
-		return validateSettings(x.Settings)
+		return nil
 	case *Envelope_EnvironmentConfig:
 		return validateEnvironmentConfig(x.EnvironmentConfig)
 	case *Envelope_Ready:
@@ -67,8 +67,6 @@ func validateMessage(e *Envelope) error {
 			return err
 		}
 		return uuid(x.ResourceUploadCommit.GetUploadId(), "resourceUploadCommit.uploadId")
-	case *Envelope_TemporaryResourcePolicy:
-		return validateTemporaryResourcePolicy(x.TemporaryResourcePolicy)
 	case *Envelope_Update:
 		if err := uuid(x.Update.GetOperationId(), "update.operationId"); err != nil {
 			return err
@@ -94,20 +92,6 @@ func validateMessage(e *Envelope) error {
 		}
 	case *Envelope_Error:
 		return requireString(x.Error.Message, "error.message", true, 4096)
-	}
-	return nil
-}
-
-func validateSettings(s *Settings) error {
-	b := s.ResourceBudgets
-	if b == nil {
-		return invalid("settings.resourceBudgets is required")
-	}
-	if b.TemporaryResourceTtlSeconds == nil || b.GetTemporaryResourceTtlSeconds() <= 0 {
-		return invalid("settings.resourceBudgets.temporaryResourceTtlSeconds must be positive")
-	}
-	if b.TemporaryResourceCleanupIntervalSeconds == nil || b.GetTemporaryResourceCleanupIntervalSeconds() <= 0 {
-		return invalid("settings.resourceBudgets.temporaryResourceCleanupIntervalSeconds must be positive")
 	}
 	return nil
 }
@@ -225,16 +209,6 @@ func validateExecutionResult(v *ExecutionResult) error {
 		}
 	default:
 		return invalid("executionResult.outcome is invalid")
-	}
-	return nil
-}
-
-func validateTemporaryResourcePolicy(v *TemporaryResourcePolicy) error {
-	if v.TemporaryResourceTtlSeconds == nil || v.GetTemporaryResourceTtlSeconds() <= 0 {
-		return invalid("temporaryResourcePolicy.temporaryResourceTtlSeconds must be positive")
-	}
-	if v.TemporaryResourceCleanupIntervalSeconds == nil || v.GetTemporaryResourceCleanupIntervalSeconds() <= 0 {
-		return invalid("temporaryResourcePolicy.temporaryResourceCleanupIntervalSeconds must be positive")
 	}
 	return nil
 }

@@ -454,16 +454,16 @@ export const canvasCatalog = {
     'zh-CN': '提交核查',
   },
   'canvas.generation.resolution.resume': {
-    'en-US': 'Resume run',
-    'zh-CN': '继续运行',
+    'en-US': 'Query original task (run actor only)',
+    'zh-CN': '查询原任务（仅原发起人）',
   },
   'canvas.generation.resolution.failed': {
     'en-US': 'Mark as failed',
     'zh-CN': '标记失败',
   },
   'canvas.generation.resolution.cancelled': {
-    'en-US': 'Cancel run',
-    'zh-CN': '取消运行',
+    'en-US': 'Abandon this run',
+    'zh-CN': '放弃本次运行',
   },
   'canvas.generation.jsonConfiguration': {
     'en-US': 'Full JSON configuration',

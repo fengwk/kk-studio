@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
@@ -14,14 +13,12 @@ import (
 // The INVOKE boundary carries the Studio-authorized cwd into the capability call.
 func TestAdmitInvokeCarriesExecutionCWD(t *testing.T) {
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env",
-		Connections:   fixedConnectionFactory{connection: newTestConnection()},
+		EnvironmentID:     "env",
+		Connections:       fixedConnectionFactory{connection: newTestConnection()},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 		Capabilities: map[string]CapabilityExecutor{"process.exec": func(context.Context, CapabilityCall, CapabilityContext) (CapabilityResult, error) {
 			return CapabilityResult{}, nil
 		}},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -44,11 +41,9 @@ func TestAdmitInvokeCarriesExecutionCWD(t *testing.T) {
 func TestForwardExecutionCorrelatesStudioResult(t *testing.T) {
 	connection := newTestConnection()
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env",
-		Connections:   fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentID:     "env",
+		Connections:       fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -106,11 +101,9 @@ func TestForwardExecutionCorrelatesStudioResult(t *testing.T) {
 func TestForwardExecutionStopsOnDisconnect(t *testing.T) {
 	connection := newTestConnection()
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env",
-		Connections:   fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentID:     "env",
+		Connections:       fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)

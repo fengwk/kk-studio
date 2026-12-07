@@ -25,8 +25,8 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
-	"github.com/fengwk/kk-studio/daemon/internal/transport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/proto"
 )
 
 // Exercises the production attachment path through a Local turn. The bridge is a shell fixture,
@@ -39,7 +39,10 @@ func TestLocalExecutionToolsMaterializeUnderFrozenTurnCWD(t *testing.T) {
 	cli := buildCLIForTest(t)
 	cliDir := filepath.Dir(cli)
 
-	cardDir := t.TempDir()
+	cardDir := filepath.Join(t.TempDir(), "card")
+	if err := native.EnsurePrivateDirectory(cardDir); err != nil {
+		t.Fatal(err)
+	}
 	frozenCWD := t.TempDir()
 	differentCWD := t.TempDir()
 	outputFile := filepath.Join(t.TempDir(), "cli-output")
@@ -85,6 +88,10 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 	if err != nil {
 		t.Fatal(err)
 	}
+	initial, err := config.LoadCardConfig(cardDir, t.TempDir(), environmentID, "https://studio.example", "studio-test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
 	registry := new(executionipc.Registry)
 	forwarder := new(executionForwarder)
 	ipc, err := executionipc.Listen(registry, forwarder.call)
@@ -115,9 +122,46 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 		localTurns.Wait()
 	}()
 
+	var cleanupErr error
+	defer func() {
+		if cleanupErr != nil {
+			t.Error(cleanupErr)
+		}
+	}()
+	networks, closeNetworks, err := startNetworks(initial, &cleanupErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeNetworks()
+	load := func(ctx context.Context, bash string) ([]string, error) {
+		return loadLoginEnvironment(ctx, supervisor, bash)
+	}
+	facade, closeLSP, err := startLanguageServers(ctx, &initial, supervisor, load, &cleanupErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLSP()
+	mcpServers := hostmcp.New(ctx)
+	defer mcpServers.Close()
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, mcpServers.Publish)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer environmentConfig.Close()
+
 	control := newLocalCwdRuntimeConnection()
-	control.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: localCwdString(environmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
-	control.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: localCwdString(environmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: localCwdInt64(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}}
+	control.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: proto.String(environmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	snapshot := &protocol.DaemonConfiguration{
+		LocalAgent: &protocol.LocalAgentConfiguration{MaxConcurrentSessions: proto.Uint32(8)},
+		Lsp:        &protocol.LspConfiguration{},
+		McpServers: []*protocol.McpServer{{Id: "workspace", Transport: &protocol.McpServer_Http{
+			Http: &protocol.McpHttp{Url: server.URL},
+		}}},
+	}
+	control.in <- &protocol.Envelope{
+		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.String(environmentID),
+		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: proto.Int64(1), Config: snapshot}},
+	}
 	hostInfo, err := daemonruntime.DetectHostInfo()
 	if err != nil {
 		t.Fatal(err)
@@ -127,21 +171,16 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 		Connections: connectionFactory(func(context.Context, daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
 			return control, nil
 		}), Processes: supervisor,
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{EnvironmentID: environmentID, DataDir: cardDir}, nil
-		},
+		EnvironmentConfig: environmentConfig, Status: environmentConfig.StatusTracker(),
 		ExecutionRegistry: registry, ExecutionIPCAddress: ipc.Addr(), CLIExecutable: cli,
 		ReportError: func(err error) { t.Errorf("runtime: %v", err) },
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	mcpServers := hostmcp.New(ctx)
-	defer mcpServers.Close()
-	mcpServers.Publish([]*protocol.McpServer{{Id: "workspace", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	// Production's shared helper uses this exact attachment path and wraps it with daemon copy/exec.
 	production := productionRuntime{executionForwarder: forwarder}
-	production.attachExecutionTools(runtimeCore, localCwdNetworks(t), mcpServers, storage, environmentID)
+	production.attachExecutionTools(runtimeCore, networks, mcpServers, storage, environmentID)
 	runtimeDone := make(chan error, 1)
 	go func() { runtimeDone <- runtimeCore.Run(ctx) }()
 	waitForLocalCwd(t, ctx, func() bool { return runtimeCore.AuthorityStatus().Ready })
@@ -207,24 +246,6 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 	if err := <-runtimeDone; err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("runtime shutdown: %v", err)
 	}
-}
-
-func localCwdString(value string) *string { return &value }
-func localCwdInt64(value int64) *int64    { return &value }
-
-func localCwdNetworks(t *testing.T) *networkRuntimeStore {
-	t.Helper()
-	policy, err := transport.NewProxyPolicy("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
-	t.Cleanup(func() {
-		if err := store.close(); err != nil {
-			t.Error(err)
-		}
-	})
-	return store
 }
 
 func waitForLocalCwd(t *testing.T, ctx context.Context, predicate func() bool) {

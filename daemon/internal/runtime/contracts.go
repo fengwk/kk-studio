@@ -75,11 +75,6 @@ type ResourceUploader interface {
 	Upload(ctx context.Context, invocationID string, content ResultContent) (ResultContent, error)
 }
 
-// TemporaryResourceSweeper removes expired daemon-managed temporary resources.
-type TemporaryResourceSweeper interface {
-	Sweep(ttl time.Duration) (int, error)
-}
-
 // ResourceUploadError carries an explicit cleanup fact across the uploader boundary. Cause is
 // retained for local inspection but is deliberately excluded from Error to avoid leaking tickets.
 type ResourceUploadError struct {

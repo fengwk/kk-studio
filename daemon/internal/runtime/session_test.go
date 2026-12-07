@@ -87,33 +87,53 @@ func (c *testConnection) sent(t protocol.MessageType) bool {
 	return false
 }
 
-// (ADAPT) rejects SETTINGS missing the current ResourceBudgets contract.
-func TestRuntimeSettingsRequireResourceBudgets(t *testing.T) {
+// Accepts an empty SETTINGS handshake and binds the environment.
+func TestRuntimeSettingsAcceptEmptyHandshake(t *testing.T) {
 	c := newTestConnection()
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: fixedConnectionFactory{connection: c}, ApplyConfig: func(_ context.Context, _ int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		return config.DaemonConfig{}, nil
-	}})
+	options := runtimeOptionsForTest()
+	options.Connections = fixedConnectionFactory{connection: c}
+	r, err := NewRuntime(options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.handleSettings(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}); err == nil {
-		t.Fatal("expected missing resource budget rejection")
+	if err := r.handleSettings(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.bound {
+		t.Fatal("empty SETTINGS did not bind the environment")
 	}
 }
 
 // Does not send READY until the first environment snapshot has finished applying.
 func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 	c := newTestConnection()
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
-	configMessage := &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}}
-	c.in <- configMessage
-	c.in <- configMessage
+	initial := freshRuntimeConfigForTest(t, "env")
+	status := NewStatusTracker()
 	started, release := make(chan struct{}), make(chan struct{})
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", DaemonVersion: "1.0.0", Connections: fixedConnectionFactory{connection: c}, ApplyConfig: func(_ context.Context, v int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		close(started)
-		<-release
-		return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: v}, nil
-	}})
+	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
+		Initial: initial,
+		Cache:   &testCacheWriter{},
+		Prepare: func(ctx context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (PreparedConfiguration, error) {
+			close(started)
+			select {
+			case <-release:
+				return &testPreparedConfiguration{config: candidate}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+		Status: status,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	wire := initialRuntimeConfig().ConfigurationSnapshot()
+	configMessage := &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: wire}}}
+	c.in <- configMessage
+	c.in <- configMessage
+	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", DaemonVersion: "1.0.0", Connections: fixedConnectionFactory{connection: c}, EnvironmentConfig: manager, Status: status})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,9 +188,9 @@ func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	status := r.AuthorityStatus()
-	if status.Ready || status.DisconnectedAt.IsZero() {
-		t.Fatalf("authority status after READY connection closed = %+v", status)
+	authority := r.AuthorityStatus()
+	if authority.Ready || authority.DisconnectedAt.IsZero() {
+		t.Fatalf("authority status after READY connection closed = %+v", authority)
 	}
 }
 
@@ -188,9 +208,7 @@ func TestRuntimeAuthorityEpochAcrossReconnectGrace(t *testing.T) {
 			first, second := newTestConnection(), newTestConnection()
 			queueHandshake(first)
 			factory := &sequenceConnectionFactory{connections: []Connection{first, second}}
-			r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 2 * time.Millisecond, ApplyConfig: func(_ context.Context, version int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-				return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: version}, nil
-			}})
+			r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 2 * time.Millisecond, EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env")})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -249,13 +267,13 @@ func waitAuthorityStatus(t *testing.T, r *Runtime, predicate func(AuthorityStatu
 // Rejects inbound envelopes that declare a different bound environment.
 func TestRuntimeRejectsOtherEnvironmentScope(t *testing.T) {
 	c := newTestConnection()
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: fixedConnectionFactory{connection: c}, ApplyConfig: func(_ context.Context, _ int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		return config.DaemonConfig{}, nil
-	}})
+	options := runtimeOptionsForTest()
+	options.Connections = fixedConnectionFactory{connection: c}
+	r, err := NewRuntime(options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.handleSettings(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}); err != nil {
+	if err := r.handleSettings(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}); err != nil {
 		t.Fatal(err)
 	}
 	err = r.handle(context.Background(), &protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT, EnvironmentId: stringPtr("another-env"), Payload: &protocol.Envelope_Heartbeat{Heartbeat: &protocol.Heartbeat{}}})
@@ -267,12 +285,14 @@ func TestRuntimeRejectsOtherEnvironmentScope(t *testing.T) {
 // Dispatches a valid INVOKE and sends STARTED before its terminal result.
 func TestRuntimeExecutesInvocation(t *testing.T) {
 	c := newTestConnection()
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{ResourceBudgets: &protocol.ResourceBudgets{}}}}
-	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{Lsp: &protocol.LspConfiguration{}}}}}
+	options := runtimeOptionsForTest()
+	options.Connections = fixedConnectionFactory{connection: c}
+	options.DaemonVersion = "1.0.0"
+	initial := options.EnvironmentConfig.Current()
+	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ConfigurationSnapshot()}}}
 	c.in <- &protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: stringPtr("env"), InvocationId: stringPtr("123e4567-e89b-42d3-a456-426614174000"), Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{"ok":true}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}}
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", DaemonVersion: "1.0.0", Connections: fixedConnectionFactory{connection: c}, ApplyConfig: func(_ context.Context, v int64, _ *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-		return config.DaemonConfig{EnvironmentID: "env", ConfigVersion: v}, nil
-	}, Capabilities: map[string]CapabilityExecutor{"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
+	options.Capabilities = map[string]CapabilityExecutor{"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 		if !json.Valid(call.Arguments) {
 			t.Fatal("arguments were not JSON")
 		}
@@ -283,7 +303,8 @@ func TestRuntimeExecutesInvocation(t *testing.T) {
 			t.Fatalf("max output bytes = %d, want 1024", call.MaxOutputBytes)
 		}
 		return CapabilityResult{CallID: call.InvocationID, Details: json.RawMessage(`{"ok":true}`)}, nil
-	}}})
+	}}
+	r, err := NewRuntime(options)
 	if err != nil {
 		t.Fatal(err)
 	}

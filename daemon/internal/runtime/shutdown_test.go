@@ -7,9 +7,6 @@ import (
 	"net"
 	"strings"
 	"testing"
-
-	"github.com/fengwk/kk-studio/daemon/internal/config"
-	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
 
 type failingShutdownWriter struct {
@@ -87,11 +84,9 @@ func TestRuntimeShutdownTreatsAlreadyClosedConnectionAsSuccess(t *testing.T) {
 	base := newTestConnection()
 	connection := &closeErrorConnection{Connection: base, err: net.ErrClosed}
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env",
-		Connections:   fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentID:     "env",
+		Connections:       fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -114,11 +109,9 @@ func TestRuntimePublishesConnectionCloseFailureAfterShutdown(t *testing.T) {
 	closeErr := errors.New("private transport detail")
 	connection := &closeErrorConnection{Connection: base, err: closeErr}
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env",
-		Connections:   fixedConnectionFactory{connection: connection},
-		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
-			return config.DaemonConfig{}, nil
-		},
+		EnvironmentID:     "env",
+		Connections:       fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
 	})
 	if err != nil {
 		t.Fatal(err)

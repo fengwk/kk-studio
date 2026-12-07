@@ -70,6 +70,14 @@ function addRelease(fixture, version) {
 }
 
 describe('install.sh on Linux', () => {
+  it('prints the fixed card layout', { skip: process.platform === 'win32' }, () =>
+    withTempDir((tmp) => {
+      const fixture = new InstallFixture(tmp)
+      const result = fixture.run(['help'])
+      assert.equal(result.status, 0, result.stderr)
+      assert.match(result.stdout, /^  lib\/,ide\/,\.work\/,last-operation\.json\}$/m)
+    }))
+
   it('installs a real daemon build and runs its --version command', { skip: process.platform === 'win32' }, () =>
     withInstall(({ fixture, install }) => {
       const daemonDir = path.join(process.cwd(), 'daemon')
@@ -435,16 +443,12 @@ exec "${realMv}" "$@"
     withInstall(({ fixture, install, uninstall }) => {
       assert.equal(install().status, 0)
       const root = envRoot(fixture)
-      mkdirSync(path.join(root, 'skills/skill-a'), { recursive: true, mode: 0o700 })
-      chmodSync(path.join(root, 'skills'), 0o700)
-      writeFileSync(path.join(root, 'skills/skill-a/SKILL.md'), 'user data')
       const result = uninstall()
       assert.equal(result.status, 0, result.stderr)
       assert.ok(!existsSync(path.join(root, 'lib')))
       assert.ok(!existsSync(unitPath(fixture)))
       assert.ok(existsSync(path.join(root, 'daemon.json')))
       assert.ok(existsSync(path.join(root, 'daemon.token')))
-      assert.ok(existsSync(path.join(root, 'skills/skill-a/SKILL.md')))
       assert.equal(lastOperation(fixture).type, 'uninstall')
       assert.equal(lastOperation(fixture).result, 'succeeded')
       // 再次卸载保持成功且不虚构错误。
@@ -466,7 +470,6 @@ exec "${realMv}" "$@"
       assert.ok(!existsSync(path.join(root, 'daemon.json')))
       assert.ok(!existsSync(path.join(root, 'daemon.token')))
       assert.ok(!existsSync(path.join(root, 'ide')))
-      assert.ok(!existsSync(path.join(root, 'skills')))
       assert.ok(!existsSync(path.join(root, 'lib')))
       assert.ok(existsSync(path.join(root, 'install.lock')))
       assert.ok(existsSync(path.join(root, 'last-operation.json')))

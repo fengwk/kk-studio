@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net"
 	"os"
 	"testing"
@@ -248,6 +249,40 @@ func (c *noiseTestConn) Read(p []byte) (int, error)  { return c.reader.Read(p) }
 func (c *noiseTestConn) Write(p []byte) (int, error) { return c.writes.Write(p) }
 func (c *noiseTestConn) Close() error                { return nil }
 
+// Retain aliases to the real suite's outputs without changing cryptographic behavior.
+type observedNoiseSuite struct {
+	noise.CipherSuite
+	outputs [][]byte
+}
+
+func (s *observedNoiseSuite) GenerateKeypair(random io.Reader) (noise.DHKey, error) {
+	key, err := s.CipherSuite.GenerateKeypair(random)
+	s.outputs = append(s.outputs, key.Private)
+	return key, err
+}
+
+func (s *observedNoiseSuite) DH(privateKey, publicKey []byte) ([]byte, error) {
+	secret, err := s.CipherSuite.DH(privateKey, publicKey)
+	s.outputs = append(s.outputs, secret)
+	return secret, err
+}
+
+func assertNoiseHandshakeSecretsCleared(t *testing.T, observed *observedNoiseSuite, want int) {
+	t.Helper()
+	if len(observed.outputs) != want {
+		t.Fatalf("tracked %d Noise secret buffers, want %d", len(observed.outputs), want)
+	}
+	for i, secret := range observed.outputs {
+		if len(secret) == 0 {
+			t.Fatalf("tracked secret %d is empty", i)
+		}
+		if !bytes.Equal(secret, make([]byte, len(secret))) {
+			t.Fatalf("tracked secret %d was not zeroed", i)
+		}
+	}
+}
+
+// Exercise the production suite hooks through a real IK exchange and verify every owned DH output is wiped.
 func TestNoiseHandshakeRoundTrip(t *testing.T) {
 	initKey, err := noise.DH25519.GenerateKeypair(bytes.NewReader(bytes.Repeat([]byte{0x31}, 32)))
 	if err != nil {
@@ -257,6 +292,10 @@ func TestNoiseHandshakeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	initPrivate := append([]byte(nil), initKey.Private...)
+	respPrivate := append([]byte(nil), respKey.Private...)
+	initObserved := &observedNoiseSuite{CipherSuite: muxNoiseSuite}
+	respObserved := &observedNoiseSuite{CipherSuite: muxNoiseSuite}
 	client, server := net.Pipe()
 	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
 	_ = server.SetDeadline(time.Now().Add(3 * time.Second))
@@ -268,14 +307,16 @@ func TestNoiseHandshakeRoundTrip(t *testing.T) {
 		err        error
 	}, 1)
 	go func() {
-		send, recv, peer, err := noiseHandshake(server, false, NoiseConfig{StaticKey: respKey, PeerStatic: initKey.Public})
+		suite := &noiseHandshakeSuite{CipherSuite: respObserved}
+		send, recv, peer, err := suite.handshake(server, false, NoiseConfig{StaticKey: respKey, PeerStatic: initKey.Public})
 		results <- struct {
 			send, recv *noise.CipherState
 			peer       []byte
 			err        error
 		}{send, recv, peer, err}
 	}()
-	clientSend, clientRecv, peerStatic, err := noiseHandshake(client, true, NoiseConfig{StaticKey: initKey, PeerStatic: respKey.Public})
+	suite := &noiseHandshakeSuite{CipherSuite: initObserved}
+	clientSend, clientRecv, peerStatic, err := suite.handshake(client, true, NoiseConfig{StaticKey: initKey, PeerStatic: respKey.Public})
 	serverResult := <-results
 	if err != nil {
 		t.Fatalf("initiator handshake: %v; responder: %v", err, serverResult.err)
@@ -283,6 +324,11 @@ func TestNoiseHandshakeRoundTrip(t *testing.T) {
 	if serverResult.err != nil {
 		t.Fatal(serverResult.err)
 	}
+	if !bytes.Equal(initKey.Private, initPrivate) || !bytes.Equal(respKey.Private, respPrivate) {
+		t.Fatal("handshake changed caller-owned static private key")
+	}
+	assertNoiseHandshakeSecretsCleared(t, initObserved, 6)
+	assertNoiseHandshakeSecretsCleared(t, respObserved, 6)
 	if !bytes.Equal(peerStatic, respKey.Public) || !bytes.Equal(serverResult.peer, initKey.Public) {
 		t.Fatal("handshake returned incorrect peer static key")
 	}
