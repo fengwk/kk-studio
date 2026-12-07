@@ -45,7 +45,7 @@ type Service struct {
 	records         map[string]*record
 	live            map[string]*liveTurn
 	starting        map[string]bool
-	tempHolds       map[string]map[string]map[string]func()
+	tempHolds       map[string]map[string][]func()
 	changed         chan struct{}
 	failed          error
 	closing         bool
@@ -59,8 +59,9 @@ type Service struct {
 const bodyBackpressureGrace = 2 * time.Second
 
 type liveTurn struct {
-	ready  chan struct{}
-	revoke func()
+	ready     chan struct{}
+	revoke    func()
+	preparing map[string][32]byte // STEER reservations before any dispatch intent is persisted
 }
 
 func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, registry *executionipc.Registry, temporaryResources *temp.Manager, limit func() int) (*Service, error) {
@@ -71,7 +72,7 @@ func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, reg
 		return nil, err
 	}
 	clock := time.Now()
-	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*record), live: make(map[string]*liveTurn), starting: make(map[string]bool), tempHolds: make(map[string]map[string]map[string]func()), changed: make(chan struct{}), now: func() time.Time { return clock.Add(time.Since(clock)) }, stopped: make(chan struct{}), swept: make(chan struct{})}
+	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*record), live: make(map[string]*liveTurn), starting: make(map[string]bool), tempHolds: make(map[string]map[string][]func()), changed: make(chan struct{}), now: func() time.Time { return clock.Add(time.Since(clock)) }, stopped: make(chan struct{}), swept: make(chan struct{})}
 	if err := s.load(); err != nil {
 		return nil, err
 	}
@@ -379,6 +380,15 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		}
 	}
 
+	var launchPlan Plan
+	var held inputs
+	var prepareErr error
+	if probeErr == nil {
+		launchPlan, held, prepareErr = s.resolvePlanInputs(plan)
+	}
+	releases := held.releases()
+	defer func() { releaseAll(releases) }()
+
 	finalize := func(gateAllows bool) *p.LocalTurnResult {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -415,6 +425,9 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		if active >= s.limit() || len(s.records) >= journalRecords {
 			return reject("CAPACITY")
 		}
+		if prepareErr != nil {
+			return reject("HANDOFF_UNAVAILABLE")
+		}
 		ops := make([]executionipc.Operation, len(plan.AllowedOperations))
 		for i, op := range plan.AllowedOperations {
 			ops[i] = executionipc.Operation(op)
@@ -423,7 +436,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		if err != nil {
 			return reject("INVALID_OPERATIONS")
 		}
-		r := &record{Authorization: proto.CloneOf(auth), Cwd: plan.Cwd, Digest: frozen, Plan: proto.CloneOf(plan), State: accepted, Requests: make(map[string]receipt), Expires: s.admissionNow().Add(journalWindow)}
+		r := &record{Authorization: proto.CloneOf(auth), Cwd: plan.Cwd, Digest: frozen, HeldTempEntries: held.keys(), State: accepted, Requests: make(map[string]receipt), Expires: s.admissionNow().Add(journalWindow)}
 		if !s.save(id, r) {
 			revoke()
 			out.State = unknown
@@ -432,9 +445,11 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		}
 		live := &liveTurn{ready: make(chan struct{}), revoke: revoke}
 		s.records[id], s.live[id] = r, live
+		s.installHolds(id, "start", releases)
+		releases = nil
 		s.snapshot(out, r)
 		// The operation belongs to this daemon, not the requesting connection.
-		s.work.Go(func() { s.launch(id, r, compact, handle, live) })
+		s.work.Go(func() { s.launch(id, r, launchPlan, compact, handle, live) })
 		return out
 	}
 	if gate != nil {
@@ -443,32 +458,9 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 	return finalize(allowLaunch)
 }
 
-func (s *Service) launch(id string, r *record, compact bool, handle string, live *liveTurn) {
+func (s *Service) launch(id string, r *record, plan Plan, compact bool, handle string, live *liveTurn) {
 	revoke := live.revoke
-	plan, holds, heldRefs := s.resolvePlanInputs(r.Plan)
-	s.mu.Lock()
-	if s.records[id] == r && s.live[id] == live {
-		r.HeldTempEntries = cloneTempReferences(heldRefs)
-		r.TempHoldsRecorded = true
-		s.mergeHoldsLocked(id, "start", holds)
-		if !s.save(id, r) {
-			s.releaseOwnerLocked(id, "start")
-			s.mu.Unlock()
-			revoke()
-			s.observe(id, r, Event{Type: "error", Code: "journal_unavailable"})
-			s.finish(id, r, nil)
-			return
-		}
-	} else {
-		for _, release := range holds {
-			release()
-		}
-	}
-	s.mu.Unlock()
 	plan.TurnID, plan.IPCAddr, plan.ExecutionHandle = id, s.ipc, handle
-	if plan.FreshSessionInput != "" {
-		plan.FreshSessionInput = plan.FreshSessionInput + "\n\n" + plan.Input
-	}
 	observe := func(e Event) {
 		if terminalEvent(e.Type) {
 			revoke()
@@ -488,15 +480,6 @@ func (s *Service) launch(id string, r *record, compact bool, handle string, live
 		s.observe(id, r, Event{Type: "error", Code: "admission_failed"})
 		// StartTurn errors occur before a process scope exists; persist that evidence
 		// and release the concurrency slot without fabricating a process exit.
-		s.mu.Lock()
-		r.State = notStarted
-		r.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE
-		r.Plan = nil
-		r.HeldTempEntries = nil
-		r.TempHoldsRecorded = true
-		s.releaseHoldsLocked(id)
-		s.save(id, r)
-		s.mu.Unlock()
 		s.finish(id, r, nil)
 		return
 	}
@@ -621,28 +604,25 @@ func (s *Service) finish(id string, r *record, scope *ScopeExit) {
 		}
 		if scope.Confirmed {
 			r.State = exited
-			r.Plan = nil
-			r.HeldTempEntries = nil
+			r.clearHolds()
 		}
-		s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_Exit{Exit: r.Exit}})
-		if scope.Confirmed {
+		if s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_Exit{Exit: r.Exit}}) && scope.Confirmed {
 			s.releaseHoldsLocked(id)
 		}
-	} else {
-		if r.NoStartEvidence == p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE {
-			r.Plan = nil
-			r.HeldTempEntries = nil
-			r.TempHoldsRecorded = true
-			s.releaseHoldsLocked(id)
-		}
-		s.save(id, r)
+		return
+	}
+	// The host definitively failed before creating a scope.
+	r.State = notStarted
+	r.NoStartEvidence = p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE
+	r.clearHolds()
+	if s.save(id, r) {
+		s.releaseHoldsLocked(id)
 	}
 }
 
-func (s *Service) append(id string, r *record, e *p.AgentTurnEvent) {
+func (s *Service) append(id string, r *record, e *p.AgentTurnEvent) bool {
 	if r.Epoch == "" {
-		s.save(id, r)
-		return
+		return s.save(id, r)
 	}
 	r.Last++
 	e.TurnId, e.StreamEpoch, e.Cursor = id, r.Epoch, r.Last
@@ -650,14 +630,14 @@ func (s *Service) append(id string, r *record, e *p.AgentTurnEvent) {
 	if err != nil {
 		s.failed = err
 		s.notify()
-		return
+		return false
 	}
 	r.Events = append(r.Events, data)
 	r.BodyBytes += len(data)
 	for r.BodyBytes > bodyBudget {
 		r.trim(r.Floor + 1)
 	}
-	s.save(id, r)
+	return s.save(id, r)
 }
 
 func runtimeName(name string) bool {
@@ -699,9 +679,8 @@ func (s *Service) probe(ctx context.Context, probe *p.LocalRuntimeProbe, out *p.
 }
 
 func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnControl, out *p.LocalTurnResult) *p.LocalTurnResult {
-	var execution, pending, question string
-	var steerInput string
-	var steerRefs []*p.LocalTempReference
+	var execution, question, steerInput string
+	steer := q.GetSteer()
 	var invoke func(context.Context) (ControlResult, error)
 	r := s.records[q.TurnId]
 	switch action := q.Action.(type) {
@@ -710,9 +689,9 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		invoke = func(ctx context.Context) (ControlResult, error) { return s.host.Abort(ctx, q.TurnId) }
 	case *p.LocalTurnControl_Answer:
 		a := action.Answer
-		execution, pending, question = a.GetExecutionId(), a.GetAnswerJson(), a.GetQuestionId()
+		execution, question = a.GetExecutionId(), a.GetQuestionId()
 		var answer QuestionAnswer
-		if len(pending) > 16<<10 || json.Unmarshal([]byte(pending), &answer) != nil || answer.Kind == "" {
+		if len(a.GetAnswerJson()) > 16<<10 || json.Unmarshal([]byte(a.GetAnswerJson()), &answer) != nil || answer.Kind == "" {
 			out.ErrorCode = "INVALID_ANSWER"
 			return out
 		}
@@ -721,9 +700,8 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		}
 	case *p.LocalTurnControl_Steer:
 		a := action.Steer
-		execution, pending, steerInput = a.GetExecutionId(), a.GetInput(), a.GetInput()
-		steerRefs = cloneTempReferences(a.GetTempEntries())
-		if strings.TrimSpace(pending) == "" || len(pending) > 16<<10 {
+		execution, steerInput = a.GetExecutionId(), a.GetInput()
+		if strings.TrimSpace(steerInput) == "" || len(steerInput) > 16<<10 {
 			out.ErrorCode = "INVALID_INPUT"
 			return out
 		}
@@ -758,6 +736,15 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		return out
 	}
 	live := s.live[q.TurnId]
+	if live != nil {
+		if digest, ok := live.preparing[q.RequestId]; ok {
+			out.ErrorCode = "DELIVERY_PENDING"
+			if digest != hash {
+				out.ErrorCode = "REQUEST_CONFLICT"
+			}
+			return out
+		}
+	}
 	if q.GetReceiptOnly() {
 		if live == nil || r.Terminal != nil {
 			out.ErrorCode = "NOT_ACTIVE"
@@ -770,7 +757,7 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 		out.ErrorCode = "NOT_ACTIVE"
 		return out
 	}
-	if q.GetSteer() != nil && route.Instance != r.Authorization.DaemonInstanceId {
+	if steer != nil && route.Instance != r.Authorization.DaemonInstanceId {
 		// Reconciliation may read an old receipt above; this route cannot deliver new input.
 		out.ErrorCode = "UNKNOWN_EXECUTION"
 		return out
@@ -791,58 +778,66 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 	if q.GetAbort() != nil {
 		requestLimit++
 	} // Reserve a slot for stop.
-	if len(r.Requests) >= requestLimit {
+	if len(r.Requests)+len(live.preparing) >= requestLimit {
 		out.ErrorCode = "CAPACITY"
 		return out
 	}
-	// A pending record is never retried, including after a crash or timeout.
-	r.Requests[q.RequestId] = receipt{Digest: hash, Pending: pending, Question: question, Error: "DELIVERY_UNKNOWN", TempEntries: steerRefs, inFlight: q.GetSteer() != nil}
+	var resolved inputs
+	var releases []func()
+	owner := "steer:" + q.RequestId
+	if steer != nil && len(steer.GetTempEntries()) != 0 {
+		if live.preparing == nil {
+			live.preparing = make(map[string][32]byte)
+		}
+		live.preparing[q.RequestId] = hash
+		cwd := r.Cwd
+		s.mu.Unlock()
+		resolved = s.resolveReferences(cwd, steer.GetTempEntries())
+		steerInput = appendReferenceBlock(steerInput, "Attachments", steer.GetTempEntries(), resolved)
+		releases = resolved.releases()
+		defer func() { releaseAll(releases) }()
+		s.mu.Lock()
+		delete(live.preparing, q.RequestId)
+		s.snapshot(out, r)
+		if s.failed != nil {
+			out.ErrorCode = "JOURNAL_UNAVAILABLE"
+			return out
+		}
+		if s.records[q.TurnId] != r {
+			out.ErrorCode = "NOT_ACTIVE"
+			return out
+		}
+		var rejection string
+		switch {
+		case s.live[q.TurnId] != live || r.Terminal != nil:
+			rejection = "NOT_ACTIVE"
+		case len(steerInput) > 16<<10:
+			rejection = "INVALID_INPUT"
+		}
+		if rejection != "" {
+			r.Requests[q.RequestId] = receipt{Digest: hash, Error: rejection}
+			if !s.save(q.TurnId, r) {
+				out.ErrorCode = "JOURNAL_UNAVAILABLE"
+				return out
+			}
+			out.ErrorCode = rejection
+			return out
+		}
+	}
+	// A durable dispatch intent records only pins acquired for this input.
+	// Once committed it is never dispatched again, including after a crash.
+	r.Requests[q.RequestId] = receipt{Digest: hash, Question: question, Error: "DELIVERY_UNKNOWN", HeldTempEntries: resolved.keys(), inFlight: true}
 	if !s.save(q.TurnId, r) {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return out
 	}
+	s.installHolds(q.TurnId, owner, releases)
+	releases = nil
 	if q.GetAbort() != nil {
 		live.revoke()
 	}
 	s.mu.Unlock()
-	if q.GetSteer() != nil && len(steerRefs) != 0 {
-		resolved := s.resolveReferences(r.Cwd, steerRefs)
-		steerInput = appendReferenceBlock(pending, "Attachments", steerRefs, resolved)
-		s.mu.Lock()
-		if s.records[q.TurnId] != r || s.live[q.TurnId] != live || r.Terminal != nil {
-			for _, release := range resolved.holds {
-				release()
-			}
-			update := receipt{Digest: hash, Error: "NOT_ACTIVE", TempEntries: steerRefs}
-			r.Requests[q.RequestId] = update
-			s.snapshot(out, r)
-			s.save(q.TurnId, r)
-			out.ErrorCode = update.Error
-			return out
-		}
-		if len(steerInput) > 16<<10 {
-			for _, release := range resolved.holds {
-				release()
-			}
-			update := receipt{Digest: hash, Error: "INVALID_INPUT", TempEntries: steerRefs}
-			r.Requests[q.RequestId] = update
-			s.snapshot(out, r)
-			s.save(q.TurnId, r)
-			out.ErrorCode = update.Error
-			return out
-		}
-		s.mergeHoldsLocked(q.TurnId, "steer:"+q.RequestId, resolved.holds)
-		request := r.Requests[q.RequestId]
-		request.Pending = steerInput
-		r.Requests[q.RequestId] = request
-		if !s.save(q.TurnId, r) {
-			out.ErrorCode = "JOURNAL_UNAVAILABLE"
-			s.snapshot(out, r)
-			return out
-		}
-		s.mu.Unlock()
-	}
-	if q.GetSteer() != nil {
+	if steer != nil {
 		// Once admitted, disconnecting the RPC must not prevent recording its native result.
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), startupBudget)
@@ -852,41 +847,71 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 	var err error
 	select {
 	case <-ctx.Done():
-		err = ctx.Err()
+		// This request never reached the host.
+		result = ControlResult{Kind: "rejected"}
 	case <-live.ready:
 		result, err = invoke(ctx)
 	}
+	class, code := classifyControlResult(result, err)
 	s.mu.Lock()
-	update := receipt{Digest: hash, Question: question, Error: "DELIVERY_UNKNOWN", TempEntries: steerRefs}
-	if errors.Is(err, ErrUnsupported) {
-		update.Error = "UNSUPPORTED_CAPABILITY"
-		update.Question = ""
-	} else if q.GetSteer() != nil && errors.Is(err, ErrNotActive) {
-		update.Error = "NOT_ACTIVE"
-	}
-	if q.GetSteer() != nil && (errors.Is(err, ErrNotActive) || errors.Is(err, ErrUnsupported) || err == nil && (result.Kind == "rejected" || result.Kind == "unsupported")) {
-		s.releaseOwnerLocked(q.TurnId, "steer:"+q.RequestId)
-	}
-	if err == nil {
-		b, _ := json.Marshal(result)
-		if len(b) <= 4096 {
-			update.Result, update.Error = string(b), ""
-		}
-		if question != "" && r.Question == question {
-			switch result.Kind {
-			case "answered", "declined":
-				r.Question = ""
-			case "rejected", "unsupported":
-				update.Question = ""
-			}
-		}
-	}
-	r.Requests[q.RequestId] = update
 	s.snapshot(out, r)
-	if s.records[q.TurnId] != r || !s.save(q.TurnId, r) {
+	if s.records[q.TurnId] != r {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return out
 	}
+	update := r.Requests[q.RequestId] // A concurrent confirmed exit may have cleared its pins.
+	update.inFlight, update.Error = false, code
+	if code == "" {
+		// The kind is still authoritative when detail exceeds the receipt budget.
+		b, _ := json.Marshal(result)
+		if len(b) > 4096 {
+			b, _ = json.Marshal(ControlResult{Kind: result.Kind})
+		}
+		update.Result = string(b)
+	}
+	switch class {
+	case controlAccepted:
+		if question != "" && r.Question == question {
+			r.Question = ""
+		}
+	case controlRejected:
+		update.Question = ""
+		update.HeldTempEntries = nil
+	}
+	r.Requests[q.RequestId] = update
+	if !s.save(q.TurnId, r) {
+		out.ErrorCode = "JOURNAL_UNAVAILABLE"
+		return out
+	}
+	if class == controlRejected && steer != nil {
+		s.releaseOwnerLocked(q.TurnId, owner)
+	}
+	s.snapshot(out, r)
 	out.ErrorCode, out.ControlReceiptJson = update.Error, update.Result
 	return out
+}
+
+type controlDisposition uint8
+
+const (
+	controlUnknown controlDisposition = iota
+	controlAccepted
+	controlRejected
+)
+
+func classifyControlResult(result ControlResult, err error) (controlDisposition, string) {
+	switch {
+	case errors.Is(err, ErrNotActive):
+		return controlRejected, "NOT_ACTIVE"
+	case errors.Is(err, ErrUnsupported):
+		return controlRejected, "UNSUPPORTED_CAPABILITY"
+	case err == nil:
+		switch result.Kind {
+		case "accepted", "answered", "declined":
+			return controlAccepted, ""
+		case "rejected", "unsupported":
+			return controlRejected, ""
+		}
+	}
+	return controlUnknown, "DELIVERY_UNKNOWN"
 }

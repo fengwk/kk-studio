@@ -113,7 +113,7 @@ func (m *Manager) reserve(cwd, name string, size int64, upload *Upload) (*Writer
 			}
 		}
 	}
-	cwd, err := filepath.EvalSymlinks(filepath.Clean(cwd))
+	cwd, err := resolveWorkspace(cwd)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -170,16 +170,7 @@ func (m *Manager) Lookup(id string) (Receipt, bool) {
 func (m *Manager) AcquireRead(id string) (release func(), err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.acquire(m.entries[id], true)
-}
-
-// HoldExecution pins a published entry for the lifetime of an execution scope.
-// Unlike a new read, an execution hold may protect an already-expired entry
-// that has not been removed. The caller releases only after execution exits.
-func (m *Manager) HoldExecution(id string) (release func(), err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.acquire(m.entries[id], false)
+	return m.acquire(m.entries[id])
 }
 
 // AcquirePath pins a known published file for a path-based host read. It returns
@@ -195,7 +186,7 @@ func (m *Manager) AcquirePath(path string) (func(), error) {
 		}
 		return func() {}, nil
 	}
-	return m.acquire(e, true)
+	return m.acquire(e)
 }
 
 // WorkspaceForPath reports the original cwd for a managed output path.
@@ -208,8 +199,8 @@ func (m *Manager) WorkspaceForPath(path string) (string, bool) {
 	return "", false
 }
 
-func (m *Manager) acquire(e *entry, read bool) (func(), error) {
-	root, _, err := m.available(e, read)
+func (m *Manager) acquire(e *entry) (func(), error) {
+	root, _, err := m.available(e)
 	if err != nil {
 		return nil, err
 	}
@@ -217,11 +208,11 @@ func (m *Manager) acquire(e *entry, read bool) (func(), error) {
 	return m.hold(e), nil
 }
 
-func (m *Manager) available(e *entry, read bool) (*os.Root, os.FileInfo, error) {
+func (m *Manager) available(e *entry) (*os.Root, os.FileInfo, error) {
 	if e == nil || !e.Published {
 		return nil, nil, ErrNotPublished
 	}
-	if read && !m.now().Before(e.Receipt.ExpiresAt) {
+	if !m.now().Before(e.Receipt.ExpiresAt) {
 		return nil, nil, ErrExpired
 	}
 	if !e.RemovedAt.IsZero() {

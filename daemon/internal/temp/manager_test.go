@@ -311,6 +311,11 @@ func TestReservationAcrossCwdAndOnlyManifestEntriesAreCleared(t *testing.T) {
 func TestReadExecutionAndWriterHoldsProtectSweep(t *testing.T) {
 	m, _, cwd := newTestManager(t)
 	r := publishTest(t, m, cwd, "held", []byte("x"))
+	input, err := m.AcquireExecutionInput(cwd, r.EntryID, "held")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.Release()
 	releaseRead, err := m.AcquireRead(r.EntryID)
 	if err != nil {
 		t.Fatal(err)
@@ -327,9 +332,12 @@ func TestReadExecutionAndWriterHoldsProtectSweep(t *testing.T) {
 	}
 	releaseRead()
 
-	releaseExecution, err := m.HoldExecution(r.EntryID)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := m.AcquireExecutionInput(cwd, r.EntryID, "held"); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired input acquisition error = %v", err)
+	}
+	releaseExecution, ok := m.RestoreExecutionHold(input.Entry)
+	if !ok {
+		t.Fatal("could not restore execution hold")
 	}
 	if err := m.Sweep(); err != nil {
 		t.Fatal(err)

@@ -12,7 +12,11 @@ Agent-turn 流的 ACK 表示 Studio 已提交这一事件对应的 Entry、状�
 
 Local 原生输入仅包含文本和文件路径引用，不构造或自动追加原生图片输入。已接纳用户消息中的 Temp 引用必须与宿主发布回执、空间、Environment/cwd 和有效期相符；路径和文件名取自该权威回执，不接受浏览器自报路径。正式附件先验证当前 Session 的 `session_blob_ref` 持有关系与 Blob 可用性，再将字节流式发布到目标 Environment 的受管 Temp，计划只携带 Temp entry ID 和文件名。附件不可用时在输入中列为 unavailable；忙时 steer 附件同样先授权/物化，再作为路径引用。
 
-Daemon 按冻结 cwd 校验 Temp manifest 和工作区，将可用条目解析为绝对路径并放进原生输入；普通附件不可用不会伪造路径。`history.md` 与相关 handoff Temp 条目也按计划传递。Daemon 对 START 及已送达或结果未明的 steer 建立执行持有；持有贯穿逻辑终态、Abort、断线，直到确认受管进程范围退出。明确未创建执行范围或 steer 确定未投递时释放相应持有。Daemon 重启时从 journal 中未确认退出的计划/steer 引用恢复持有；确认退出或记录裁剪后可释放。Temp 的普通到期时间不会抢删执行持有的文件。
+Temp 的消费权属于消费它的 Session：Local 仅物化 `consumedBySessionId` 与当前执行 Session 完全相同的回执。Fork 会复制历史引用，但不会转移回执消费权；因此 Fork 历史里仍可见原 Temp 引用，Fork 的输入却将它列为 unavailable。源 Session 仍可继续使用自己的回执。
+
+Daemon 对冻结的逻辑 cwd 使用统一工作区解析：将 cwd 解析为规范真实 workspace，用它校验 Temp manifest 并生成附件绝对路径；传给原生 runtime 的 cwd、会话身份和执行计划始终保持原冻结逻辑路径，不会被真实路径替换。普通附件不可用时标记 unavailable，不伪造路径。直接启动新原生会话且需要交接历史时，`history.md` 是必需输入；无法取得有效 handoff 时启动明确以 `DEFINITIVE_REJECTION` / `HANDOFF_UNAVAILABLE` 拒绝，不调用宿主，也不伪造进程退出。原生会话恢复时，handoff 是可选 fresh fallback：只有在 prompt 尚未投递且 fallback 已合法准备时才可用；缺失时不发送 fresh prompt，仍按现行原生恢复约定尝试恢复。
+
+Daemon 对 START 实际取得的 Temp pin，以及 steer 实际取得且仍需保留的 pin 持有到受管进程范围确认退出。START 持有与接受证据同次持久化；steer 在派发前将持有与待对账回执同次持久化。确定拒绝或未投递的 steer 清除该请求持有；接受或投递结果未知时保留。逻辑终态、Abort 或断线不代表退出或释放。Temp 普通到期不会抢删执行持有的文件；确认退出或执行记录到期裁剪后释放。重启时严格读取 journal，恢复只用其中的 manifest 身份（entry ID、文件名、规范 workspace）核对 Temp manifest，不读取文件、不解析/访问用户工作区。缺失或身份不匹配的 manifest 条目会警告并逐项剔除；工作区后来移动、文件被删除但条目仍在 manifest 中，不阻止恢复，该 pin 仍可能计数并受持有保护，直到确认退出或记录到期。journal 损坏、读取/校验或持久化失败是致命错误；不会通过重发 prompt、假造退出或忽略错误来恢复。
 
 ## 运行时能力与忙时输入
 
@@ -22,7 +26,7 @@ Bridge 探测和打开会话使用同一 SemVer 解析及版本门槛。构建�
 
 忙时追加先进入持久队列。已确认支持 steer 的当前会话可按队列顺序接收文本与已授权的附件路径；收到接受回执后，Studio 将输入记入当前回合并原子消费队列命令。已知未投递时保留命令，待进程退出后作为后续回合输入。丢失 RPC 回执时以同一执行和命令序号对账 Daemon journal，不重复调用原生 CLI；若最终无法确认投递，记录未知结果，不自动作为下一回合输入重送。
 
-Bridge 透传 OAR 的控制结果。调用 OAR 前，bridge 只在明确未投递时报告 `rejected`（`not_active` 或 `unsupported`）；`abort`、`answerQuestion` 或 `steer` 调用抛异常时报告 `kind: "unknown"`、`code: "operation_failed"`，因为命令可能已送达原生 CLI。Daemon 将此结果记为 `DELIVERY_UNKNOWN`；投递未知时只对账、不重发，原生问题仍保留占用，不能用新请求 ID 重答。
+Bridge 透传 OAR 的控制结果。调用 OAR 前，bridge 只在明确未投递时报告 `rejected`（`not_active` 或 `unsupported`）；`abort`、`answerQuestion` 或 `steer` 调用抛异常时报告 `kind: "unknown"`、`code: "operation_failed"`，因为命令可能已送达原生 CLI。Daemon 对 STEER、ANSWER 与 ABORT 控制结果统一分类：`accepted`、`answered`、`declined` 表示已接受；`rejected`、`unsupported` 表示确定未接受，清除题目占用及该请求的 Temp 持有；`unknown`、缺失或无法识别的 kind 一律作为 `DELIVERY_UNKNOWN`，保留题目占用和已取得的持有，拒绝同题的新 request ID。投递未知时只对账、不重发，也不触发重派。
 
 ## 手动原生压缩
 

@@ -321,9 +321,13 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 			return errors.New("invalid bridge frame")
 		}
 		if frame.Type == "result" {
+			if frame.ID == 0 {
+				return errors.New("invalid bridge control result ID")
+			}
 			var outcome ControlResult
-			if err := json.Unmarshal(frame.Outcome, &outcome); err != nil || outcome.Kind == "" || frame.ID == 0 {
-				return errors.New("invalid bridge control result")
+			if err := json.Unmarshal(frame.Outcome, &outcome); err != nil {
+				// A correlated frame without a usable outcome is not proof of delivery.
+				outcome = ControlResult{}
 			}
 			t.mu.Lock()
 			if waiter := t.pending[frame.ID]; waiter != nil {

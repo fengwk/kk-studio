@@ -115,7 +115,7 @@ Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/) 与 [`i
 
 命令与检索的较大输出写入宿主 [Temp](../../daemon/internal/temp/)，结果保留有界预览和 `details.textOutput.path`，可用 `read` 分页或 `grep` 检索。文件位于 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/`，带执行授权的 shell 使用冻结的会话 cwd，直接调用 `process.exec` 时使用其工作目录，检索使用搜索目录（单个文件则使用其所在目录）。首次创建 `.kk-studio/temp` 时独占创建内容为 `*` 的 `.gitignore`，不改已有文件；工作目录不可写时无法保存完整输出，结果仍提供预览。
 
-Temp 只在 Environment 卡片数据目录的 `temp-manifest-v2/` 保存清单；文件内容保存在各自工作区的受管条目目录。清单使 Daemon 重启后仍能查询发布回执并继续清理。每张 Environment 跨工作目录合计 2 GiB，包含在途预留和 `.part` 中的字节。写入先预留，再校验实际大小和 SHA-256，以不覆盖的方式原子发布；回执记录条目 ID、相对路径、大小、摘要与发布和到期时刻。条目发布 72 小时后不再接受新读取租约。Daemon 启动时及每 30 分钟独立清理，不扫描工作目录；配额不足时，先清理过期条目，再按发布时间从早到晚回收。活跃写入、读取租约和执行持有不会被回收；没有可回收空间则拒绝写入。
+Temp 只在 Environment 卡片数据目录的 `temp-manifest-v2/` 保存清单；文件内容保存在各自工作区的受管条目目录。清单使 Daemon 重启后仍能查询发布回执并继续清理。每张 Environment 跨工作目录合计 2 GiB，包含在途预留和 `.part` 中的字节。写入先预留，再校验实际大小和 SHA-256，以不覆盖的方式原子发布；回执记录条目 ID、相对路径、大小、摘要与发布和到期时刻。条目发布 72 小时后不再接受新读取租约。Daemon 启动时及每 30 分钟独立清理，不扫描工作目录；配额不足时，先清理过期条目，再按发布时间从早到晚回收。活跃写入、读取租约和执行持有不会被回收；没有可回收空间则拒绝写入。Local 使用冻结逻辑 cwd 解析规范真实 workspace，并据此校验 Temp manifest、附件与 handoff；原生 runtime 的 cwd 始终保持冻结逻辑值。
 
 受管上传在同一 Temp 清单中按授权方提供的操作键对账。操作键绑定上传者和放置，不是浏览器声明的文件 ID。失败关闭写入即释放预留；已确认发布后，重放只能取得同一条目的结果。清理文件后保留操作墓碑，以便延迟重试和回执对账；这 7 天内阻止旧操作再次发布，到期后由下一次清理移除墓碑。墓碑不占文件配额。读取端按受管条目 ID 从清单打开文件并持有租约，不接受调用者指定路径。
 
@@ -123,17 +123,17 @@ Temp 只在 Environment 卡片数据目录的 `temp-manifest-v2/` 保存清单�
 
 ### LocalAgent
 
-[`LocalRuntimeHost`](../../daemon/internal/localagent/) 为每个回合启动一个单独监管的 Node 24 [bridge](../../daemon/localagent-bridge/README.md)。bridge 通过 OAR 按原生会话 ID 恢复历史，不会在恢复失败时改开新会话。Daemon 为受管回合签发临时 IPC 句柄。逻辑终态使句柄失效；只有原生监管层能独立确认进程范围退出。中断被接受、Daemon 失联和重启都不构成退出证明。
+[`LocalRuntimeHost`](../../daemon/internal/localagent/) 为每个回合启动一个单独监管的 Node 24 [bridge](../../daemon/localagent-bridge/README.md)。bridge 通过 OAR 按原生会话 ID 恢复历史；只有在首次投递 prompt 前恢复失败且已准备好 handoff 时，才可改开新会话。Daemon 为受管回合签发临时 IPC 句柄。逻辑终态使句柄失效；只有原生监管层能独立确认进程范围退出。中断被接受、Daemon 失联和重启都不构成退出证明。
 
-Studio 在当前 READY owner 节点使用 `EnvironmentLocalTurnClients`。`control` 上传冻结计划与原始启动授权，用同一执行身份对账，重连不更新原授权。Daemon 先持久接受再启动进程；同一已接受计划只返回状态。Studio 在原路由记录 START offer 后不会重发：即使随后的 ATTACH 空查也不是未启动证据，Worker 通过 `ATTACH(seal_if_unstarted)` 请求 Daemon 持久封存迟到 START 后取得证明。结果以 `no_start_evidence` 明确区分 `DEFINITIVE_REJECTION`（原路由明确拒绝）、`SEALED`（持久禁止该授权之后启动）和 `PRE_PROCESS_FAILURE`（已接受但启动前失败且没有创建进程范围）。普通空查仅能在原实例/路由、授权启动窗口内用于首次 START；换路由空查、过期记录或不确定结果都不证明未启动。ATTACH 对账先于订阅；记录不确定或无法确认时不重发原输入。
+Studio 在当前 READY owner 节点使用 `EnvironmentLocalTurnClients`。`control` 上传冻结计划与原始启动授权，用同一执行身份对账，重连不更新原授权。Daemon 先持久接受再启动进程；同一已接受计划只返回状态。Studio 在原路由记录 START offer 后不会重发：即使随后的 ATTACH 空查也不是未启动证据，Worker 通过 `ATTACH(seal_if_unstarted)` 请求 Daemon 持久封存迟到 START 后取得证明。结果以 `no_start_evidence` 明确区分 `DEFINITIVE_REJECTION`（原路由明确拒绝，包括直接启动缺少必需 handoff 的 `HANDOFF_UNAVAILABLE`）、`SEALED`（持久禁止该授权之后启动）和 `PRE_PROCESS_FAILURE`（已接受但宿主确知未创建进程范围）。缺少必需 handoff 在调用宿主前明确拒绝；原生恢复的 fresh fallback 只有在 prompt 尚未投递且 fallback 已准备有效时才可选用。普通空查仅能在原实例/路由、授权启动窗口内用于首次 START；换路由空查、过期记录或不确定结果都不证明未启动。ATTACH 对账先于订阅；记录不确定或无法确认时不重发原输入。
 
 Studio 打开 `agent-turn` 流时传回合、执行、epoch 和已提交 cursor。连接断开不停止原进程；同源、连续的正文才可补发。客户端读到事件不产生 ACK；调用方提交 Entry 与 cursor 后显式确认。Daemon 收到 ACK 才推进确认游标。逻辑终态和带确认标志的退出回执是独立事件；正文缺口时状态回执仍可对账，缺口本身不能作为游标或退出证据。
 
-卡片数据目录的 `local-turns/<turnId>.json` 是 owner-only、逐回合原子写入的 journal。最多保留 128 条记录，未 ACK 事件正文预算 1 MiB，单记录硬上限 4 MiB；Daemon 会先等待读取方 ACK 释放空间，超过有限等待仍无进展时才裁剪旧正文并显式报告缺口。终态与退出事实独立于可回放正文保存。非活跃记录保留 24 小时；悬而未决的旧记录过期不代表退出。并发上限默认 4，可由控制配置快照 `localAgent.maxConcurrentSessions` 指定（1–128）。
+卡片数据目录的 `local-turns/<turnId>.json` 是 owner-only、逐回合原子写入的 journal。最多保留 128 条记录，未 ACK 事件正文预算 1 MiB，单记录硬上限 4 MiB；Daemon 会先等待读取方 ACK 释放空间，超过有限等待仍无进展时才裁剪旧正文并显式报告缺口。终态与退出事实独立于可回放正文保存。非活跃记录保留 24 小时；悬而未决的旧记录过期不代表退出。journal 严格解码与校验，不迁移旧格式；损坏、读取或持久化失败是启动错误，不重发 prompt，也不伪造退出。并发上限默认 4，可由控制配置快照 `localAgent.maxConcurrentSessions` 指定（1–128）。
 
-Local 计划中的 Temp entry ID/文件名由 Daemon 对照本机 Temp manifest 与冻结 cwd 验证，生成宿主绝对路径供原生输入使用；无效或不可用的普通附件列为 unavailable。bridge 在进入 journal 前将工具输出投影为至多 4 KiB 文本（图片以 `[image omitted]` 占位并计数，其他块只计数），不存图片 base64。Studio 的 Local 投影最多记录 512 次工具调用元数据，输入预览限 1 KiB，工具输出文本预览总预算 256 KiB；超限只缩减/省略工具细节，不裁剪助手文本或文本推理，也不因该投影限额制造 `HISTORY_GAP`。
+Local 计划中的 Temp entry ID/文件名由 Daemon 对照本机 Temp manifest 与规范 workspace 验证，生成宿主绝对路径供原生输入使用；无效或不可用的普通附件列为 unavailable。恢复只按 journal 保存的 manifest 身份（entry ID、文件名、规范 workspace）核对清单，不读取文件或解析 cwd；manifest 条目缺失或身份不符时发出警告并逐项 prune。文件已删除或工作区已移动但条目仍在 manifest 中，不阻止恢复，该 pin 仍可能计数并受持有保护，直到确认退出或记录到期。bridge 在进入 journal 前将工具输出投影为至多 4 KiB 文本（图片以 `[image omitted]` 占位并计数，其他块只计数），不存图片 base64。Studio 的 Local 投影最多记录 512 次工具调用元数据，输入预览限 1 KiB，工具输出文本预览总预算 256 KiB；超限只缩减/省略工具细节，不裁剪助手文本或文本推理，也不因该投影限额制造 `HISTORY_GAP`。
 
-START 依赖和已送达或结果未明的 steer 附件由 `temp.HoldExecution` 持有到受管范围确认退出，而不是到逻辑终态或连接断开。Daemon journal 保存已持有的 Temp 引用；启动恢复时，对尚未确认退出的 START/steer 重新建立持有。确认退出或记录清理后释放；普通 Temp 到期和配额清理不会回收被执行持有的条目。
+START 实际取得的 Temp pin，以及已接受或结果未知的 STEER 请求实际取得的 pin，持有到受管范围确认退出，而不是到逻辑终态、Abort 或连接断开。START 持有与接受证据同次持久化；STEER 则在派发前将持有与待对账回执同次持久化。确定拒绝或未投递时清除对应请求的持有，结果未知则保留必要持有。Daemon 对 STEER、ANSWER、ABORT 统一分类：`accepted`、`answered`、`declined` 为已接受；`rejected`、`unsupported` 为确定未接受并清除题目占用及该请求持有；`unknown`、缺失或未知 kind 均为 `DELIVERY_UNKNOWN`，保留题目占用及已取得的持有，并拒绝同题新 request ID。确认退出或记录清理后释放；普通 Temp 到期和配额清理不会回收被执行持有的条目。
 
 macOS 的原生 helper 每 200 ms 通过 sysctl 对受管根采样，以 PID 与启动时间登记已观察的后代，包括改变 session 或进程组的进程。回收需确认原 session（含其进程组）和所有已登记后代均已退出。如果脱离原 session 的后代在首次被采样前已脱离受管进程树（例如在两次采样之间完成双重 fork），helper 可能无法观察到它，退出回执不覆盖这类进程。Linux 使用 subreaper 收养，Windows 使用 Job Object。
 

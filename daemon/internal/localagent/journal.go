@@ -1,8 +1,10 @@
 package localagent
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	p "github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
 
 // Capacity is reserved for identity and receipts. Only event bodies can be
@@ -25,33 +28,30 @@ const (
 )
 
 type receipt struct {
-	Digest      [32]byte
-	Pending     string                  `json:",omitempty"`
-	Question    string                  `json:",omitempty"`
-	Result      string                  `json:",omitempty"`
-	Error       string                  `json:",omitempty"`
-	TempEntries []*p.LocalTempReference `json:",omitempty"`
-	inFlight    bool                    // only in this process; after restart persisted pending means unknown
+	Digest          [32]byte
+	Question        string                `json:",omitempty"`
+	Result          string                `json:",omitempty"`
+	Error           string                `json:",omitempty"`
+	HeldTempEntries []temp.ExecutionEntry `json:",omitempty"`
+	inFlight        bool                  // process-local; a persisted dispatch intent means unknown after restart
 }
 
 type record struct {
-	Authorization     *p.LocalLaunchAuthorization
-	Cwd               string
-	HeldTempEntries   []*p.LocalTempReference `json:",omitempty"`
-	TempHoldsRecorded bool                    `json:",omitempty"`
-	Digest            [32]byte
-	Plan              *p.LocalTurnPlan `json:",omitempty"`
-	State             p.LocalTurnState
-	NoStartEvidence   p.LocalNoStartEvidence `json:",omitempty"`
-	Epoch             string
-	Ack, Last, Floor  uint64
-	Events            [][]byte // protobuf AgentTurnEvent; JSON encodes each as base64
-	BodyBytes         int
-	Requests          map[string]receipt
-	Question          string
-	Terminal          *p.LocalTurnTerminal
-	Exit              *p.LocalTurnExit
-	Expires           time.Time
+	Authorization    *p.LocalLaunchAuthorization
+	Cwd              string
+	HeldTempEntries  []temp.ExecutionEntry `json:",omitempty"`
+	Digest           [32]byte
+	State            p.LocalTurnState
+	NoStartEvidence  p.LocalNoStartEvidence `json:",omitempty"`
+	Epoch            string
+	Ack, Last, Floor uint64
+	Events           [][]byte // protobuf AgentTurnEvent; JSON encodes each as base64
+	BodyBytes        int
+	Requests         map[string]receipt
+	Question         string
+	Terminal         *p.LocalTurnTerminal
+	Exit             *p.LocalTurnExit
+	Expires          time.Time
 }
 
 func (s *Service) file(id string) string { return filepath.Join(s.dir, id+".json") }
@@ -82,12 +82,9 @@ func (s *Service) load() error {
 		if err != nil {
 			return err
 		}
-		r := new(record)
-		if len(body) > recordBudget || json.Unmarshal(body, r) != nil || r.Authorization == nil || r.Expires.IsZero() || r.Requests == nil || r.Ack > r.Floor || r.Floor > r.Last || uint64(len(r.Events)) != r.Last-r.Floor {
-			return errors.New("invalid local turn journal record")
-		}
-		if r.Cwd == "" && r.Plan != nil {
-			r.Cwd = r.Plan.Cwd
+		r, err := decodeRecord(body)
+		if err != nil {
+			return fmt.Errorf("local turn journal %s: %w", f, err)
 		}
 		s.records[id] = r
 	}
@@ -96,6 +93,68 @@ func (s *Service) load() error {
 		return s.failed
 	}
 	return s.recoverHolds()
+}
+
+func decodeRecord(body []byte) (*record, error) {
+	if len(body) > recordBudget {
+		return nil, errors.New("record exceeds budget")
+	}
+	r := new(record)
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.DisallowUnknownFields()
+	if err := d.Decode(r); err != nil {
+		return nil, err
+	}
+	if err := d.Decode(new(json.RawMessage)); err != io.EOF {
+		return nil, errors.New("unexpected data after record")
+	}
+	if r.Authorization == nil || r.Expires.IsZero() || r.Requests == nil || r.Ack > r.Floor || r.Floor > r.Last || uint64(len(r.Events)) != r.Last-r.Floor || !r.validHolds() {
+		return nil, errors.New("invalid record")
+	}
+	return r, nil
+}
+
+func validKeys(keys []temp.ExecutionEntry) bool {
+	seen := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		if !key.Valid() || seen[key.EntryID] {
+			return false
+		}
+		seen[key.EntryID] = true
+	}
+	return true
+}
+
+func (r *record) hasHolds() bool {
+	if len(r.HeldTempEntries) != 0 {
+		return true
+	}
+	for _, req := range r.Requests {
+		if len(req.HeldTempEntries) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *record) validHolds() bool {
+	if r.hasHolds() && (!filepath.IsAbs(r.Cwd) || strings.ContainsRune(r.Cwd, 0) || r.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED || r.Exit.GetConfirmed()) {
+		return false
+	}
+	for _, req := range r.Requests {
+		if !validKeys(req.HeldTempEntries) || (len(req.HeldTempEntries) != 0 && (req.Question != "" || (req.Error != "" && req.Error != "DELIVERY_UNKNOWN"))) {
+			return false
+		}
+	}
+	return validKeys(r.HeldTempEntries)
+}
+
+func (r *record) clearHolds() {
+	r.HeldTempEntries = nil
+	for id, req := range r.Requests {
+		req.HeldTempEntries = nil
+		r.Requests[id] = req
+	}
 }
 
 // Called under the service lock. Once persistence is uncertain, further
@@ -112,7 +171,7 @@ func (s *Service) save(id string, r *record) bool {
 		err = native.WritePrivateFile(s.file(id), body)
 	}
 	if err != nil {
-		s.failed = err
+		s.failed = fmt.Errorf("save local turn journal %s: %w", s.file(id), err)
 		s.notify()
 		return false
 	}
