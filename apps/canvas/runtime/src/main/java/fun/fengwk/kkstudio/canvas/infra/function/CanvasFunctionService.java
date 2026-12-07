@@ -71,7 +71,16 @@ public class CanvasFunctionService {
     Objects.requireNonNull(nodeId, "nodeId");
     CanvasFunctionRun result =
         transactions.resolve(canvasId, nodeId, requestId, resolution, verification, principal);
-    if (result.status() == CanvasFunctionRunStatus.CANCELLED) {
+    log.info(
+        "Canvas Function Run resolved canvasId={} nodeId={} requestId={} actorId={} resolverId={} resolution={}",
+        canvasId,
+        nodeId,
+        result.requestId(),
+        result.actorUserId(),
+        principal.userId(),
+        resolution);
+    if (result.status() == CanvasFunctionRunStatus.CANCELLED
+        && result.actorUserId().equals(principal.userId())) {
       bestEffortAdapterCancel(result);
     }
     return result;
