@@ -19,6 +19,11 @@ import (
 
 const inheritedPipePendingWindow = 50 * time.Millisecond
 
+// pipeTestStartupTimeout bounds the launches of the test binary (helper, parent, descendant).
+// Hosted macOS Intel runners have needed more than 5 s for them. It only gates preconditions: a
+// descendant that never starts still fails, and the pending and release checks keep their own bounds.
+const pipeTestStartupTimeout = 30 * time.Second
+
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -60,10 +65,10 @@ func TestNativeSupervisorWaitsForInheritedPipes(t *testing.T) {
 	}
 	defer cleanup()
 
-	if err := waitForPipeTestFile(ready, 5*time.Second); err != nil {
+	if err := waitForPipeTestFile(ready, pipeTestStartupTimeout); err != nil {
 		t.Fatal(err)
 	}
-	if err := waitForPipeTestFile(parentExited, 5*time.Second); err != nil {
+	if err := waitForPipeTestFile(parentExited, pipeTestStartupTimeout); err != nil {
 		t.Fatal(err)
 	}
 
@@ -127,10 +132,10 @@ func TestNativeSupervisorWaitReturnsDirectChildExitAfterPipeDrain(t *testing.T) 
 		defer cancel()
 		_ = supervisor.Close(ctx)
 	})
-	if err := waitForPipeTestFile(filepath.Join(directory, "descendant-ready"), 5*time.Second); err != nil {
+	if err := waitForPipeTestFile(filepath.Join(directory, "descendant-ready"), pipeTestStartupTimeout); err != nil {
 		t.Fatal(err)
 	}
-	if err := waitForPipeTestFile(filepath.Join(directory, "parent-exited"), 5*time.Second); err != nil {
+	if err := waitForPipeTestFile(filepath.Join(directory, "parent-exited"), pipeTestStartupTimeout); err != nil {
 		t.Fatal(err)
 	}
 
@@ -192,7 +197,7 @@ func runPipeParent(directory string) int {
 	if err := command.Start(); err != nil {
 		return 3
 	}
-	if err := waitForPipeTestFile(filepath.Join(directory, "descendant-ready"), 5*time.Second); err != nil {
+	if err := waitForPipeTestFile(filepath.Join(directory, "descendant-ready"), pipeTestStartupTimeout); err != nil {
 		return 4
 	}
 	if err := os.WriteFile(filepath.Join(directory, "parent-exited"), []byte("exit"), 0600); err != nil {
