@@ -64,10 +64,12 @@ test('sample statistics distinguish attempted request rate from successful throu
 
 test('measurement rates use elapsed time after inflight workers settle', async () => {
   // Intent: an inflight request beyond the configured window must lower RPS rather than be hidden.
-  const configuredDurationMs = 1
+  // The window must outlast scheduling delays before the first deadline check: with 1 ms a loaded CI
+  // runner passed the deadline first and started no request at all.
+  const configuredDurationMs = 100
   const phase = await runPhase({
     operation: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      await new Promise((resolve) => setTimeout(resolve, 250))
     },
     concurrency: 1,
     durationMs: configuredDurationMs,
