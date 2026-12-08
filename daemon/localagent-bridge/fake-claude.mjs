@@ -123,7 +123,12 @@ if (process.argv[2] === '--version') {
         continue;
       }
       if (message.message.content[0].text.startsWith('fixture steer')) {
-        assertNativeAttachment('steer', message, message.message.content[0].text);
+        // The production chain tests attachment materialization; Mux tests plain STEER replay.
+        if (production) {
+          assertNativeAttachment('steer', message, message.message.content[0].text);
+        } else {
+          assert.deepEqual(message.message.content, [{ type: 'text', text: 'fixture steer' }]);
+        }
         appendFileSync('fixture-steers', `${sessionId}\n`);
         continue;
       }
