@@ -70,6 +70,9 @@ jobs:
         if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
         with:
           go-version-file: daemon/go.mod
+      - name: Use the Azure Ubuntu mirror
+        if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
+        uses: ./.github/actions/ubuntu-mirror
       - name: Set up PostgreSQL client tools for repository script tests
         if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
         uses: ./.github/actions/postgres-client
@@ -99,6 +102,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Use the Azure Ubuntu mirror
+        uses: ./.github/actions/ubuntu-mirror
       - name: Set up PostgreSQL client tools
         uses: ./.github/actions/postgres-client
       - name: Start installing storage media tools
@@ -217,6 +222,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Use the Azure Ubuntu mirror
+        uses: ./.github/actions/ubuntu-mirror
       - name: Set up PostgreSQL client tools
         uses: ./.github/actions/postgres-client
       - name: Check Java sources and package the distribution JAR
@@ -339,6 +346,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
+      - name: Use the Azure Ubuntu mirror
+        uses: ./.github/actions/ubuntu-mirror
       - name: Install browser binaries
         working-directory: frontend
         run: npx --no-install playwright install --with-deps chromium

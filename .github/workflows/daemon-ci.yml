@@ -51,6 +51,8 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: daemon/go.mod
+      - name: Use the Azure Ubuntu mirror
+        uses: ./.github/actions/ubuntu-mirror
       - name: Set up PostgreSQL client tools
         uses: ./.github/actions/postgres-client
       - name: Run repository script tests
@@ -131,6 +133,9 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: daemon/go.mod
+      - name: Use the Azure Ubuntu mirror
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        uses: ./.github/actions/ubuntu-mirror
       - name: Install ripgrep for search parity tests
         if: runner.os == 'Linux'
         run: sudo apt-get install -y ripgrep

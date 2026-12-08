@@ -1,0 +1,13 @@
+name: Use the Azure Ubuntu mirror
+description: Replace the regional EC2 Ubuntu archive of AWS-hosted runners with the Azure archive
+runs:
+  using: composite
+  steps:
+    - name: Use the Azure Ubuntu mirror
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Hosted runners on AWS list their regional EC2 archive first, and it has served apt at ~35 kB/s.
+        # Runners on Azure list azure.archive.ubuntu.com there; the fallbacks and the ports archive stay as they are.
+        sudo sed -i -E 's#^http://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/#http://azure.archive.ubuntu.com/ubuntu/#' \
+          /etc/apt/apt-mirrors.txt

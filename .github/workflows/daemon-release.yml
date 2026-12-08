@@ -154,6 +154,9 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/dev/verify/repository/check-version-alignment.mjs
+      - name: Use the Azure Ubuntu mirror
+        if: github.event_name == 'workflow_dispatch'
+        uses: ./.github/actions/ubuntu-mirror
       - name: Set up PostgreSQL client tools
         if: github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/postgres-client
@@ -220,6 +223,9 @@ jobs:
         with:
           name: daemon-release-archives
           path: daemon/release
+      - name: Use the Azure Ubuntu mirror
+        if: matrix.platform == 'linux-amd64'
+        uses: ./.github/actions/ubuntu-mirror
       # code-server 的 MSAL native broker (microsoft-authentication/dist/msal-node-runtime.node)
       # 链接 libmsalruntime.so，后者需要 WebKitGTK/libsecret 等宿主库；headless runner 默认缺少这些库。
       # 这些只是本烟测宿主的依赖，不是 Daemon 启动的通用要求，因此只在 linux-amd64 安装，

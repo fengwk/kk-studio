@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -156,6 +156,53 @@ test('Java shards overlap media installation with compilation and gate tests on 
   const killed = installThenWait('kill -KILL "$BASHPID"')
   assert.equal(killed.status, 1, killed.stderr)
   assert.equal(killed.stderr, 'Storage media installer exited without a status\nfake apt log\n')
+})
+
+test('jobs that use apt switch the regional EC2 Ubuntu archive to the Azure archive first', () => {
+  // Hosted runners on AWS list us-west-2.ec2.archive.ubuntu.com first; it served apt at ~35 kB/s, so a
+  // 67 MB install took over 30 minutes. Runners on Azure list azure.archive.ubuntu.com and stay unchanged,
+  // as does the arm64 ports archive.
+  const action = readFileSync(`${root}/.github/actions/ubuntu-mirror/action.yml`, 'utf8')
+  const run = action.match(/run: \|\n((?: {8}[^\n]*\n)+)/)?.[1]
+  assert.ok(run)
+  const list = (first) => [first, 'https://archive.ubuntu.com/ubuntu/', 'https://security.ubuntu.com/ubuntu/']
+    .map((uri, index) => `${uri}\tpriority:${index + 1}\n`).join('')
+  const azure = list('http://azure.archive.ubuntu.com/ubuntu/')
+  const ports = 'http://us-west-2.ec2.ports.ubuntu.com/ubuntu-ports/\tpriority:1\n'
+  for (const [before, after] of [[list('http://us-west-2.ec2.archive.ubuntu.com/ubuntu/'), azure], [azure, azure], [ports, ports]]) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'kk-studio-ubuntu-mirror-'))
+    try {
+      const mirrors = path.join(dir, 'apt-mirrors.txt')
+      writeFileSync(mirrors, before)
+      // The sudo stub edits the temporary list in place of /etc/apt/apt-mirrors.txt.
+      const stub = 'sudo() { "${@:1:$#-1}" "$MIRRORS"; }\n'
+      const result = spawnSync('bash', ['-c', stub + run], { encoding: 'utf8', env: { ...process.env, MIRRORS: mirrors } })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(readFileSync(mirrors, 'utf8'), after)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  const jobs = (workflow) => {
+    const body = workflow.split('\njobs:\n')[1]
+    const starts = [...body.matchAll(/^  ([\w-]+):\n/gm)]
+    return starts.map((match, index) => [match[1], body.slice(match.index, starts[index + 1]?.index)])
+  }
+  const checked = []
+  for (const [name, workflow] of [['docker-publish', docker], ['daemon-ci', daemonCi], ['daemon-release', release]]) {
+    for (const [id, job] of jobs(workflow)) {
+      const firstApt = job.search(/uses: \.\/\.github\/actions\/postgres-client|apt-get |playwright install --with-deps/)
+      if (firstApt === -1) continue
+      const mirror = job.indexOf('uses: ./.github/actions/ubuntu-mirror')
+      assert.ok(mirror !== -1 && mirror < firstApt, `${name} ${id}`)
+      checked.push(`${name} ${id}`)
+    }
+  }
+  assert.deepEqual(checked, [
+    'docker-publish preflight', 'docker-publish java_shard', 'docker-publish validate', 'docker-publish frontend_browser',
+    'daemon-ci quality', 'daemon-ci test', 'daemon-release stage', 'daemon-release smoke_archives',
+  ])
 })
 
 test('the frontend quality gate and both Playwright shards run independently with separate diagnostics', () => {
