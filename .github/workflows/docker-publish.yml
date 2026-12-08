@@ -110,31 +110,24 @@ jobs:
         uses: ./.github/actions/ubuntu-mirror
       - name: Set up PostgreSQL client tools
         uses: ./.github/actions/postgres-client
-      - name: Resolve storage media packages
-        id: media-packages
-        # 键只取 apt 解析出的包文件名、大小与摘要：镜像不同不换键，版本变化即换新键。
-        run: |
-          set -euo pipefail
-          read -ra packages <<<"$STORAGE_MEDIA_PACKAGES"
-          files=$(apt-get install --print-uris -qq --no-install-recommends "${packages[@]}" | awk '{print $2, $3, $4}')
-          printf 'key=storage-media-debs-%s\n' "$(sha256sum <<<"$files" | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Restore storage media packages
-        # Ubuntu 镜像下载包文件有时只有约 50 kB/s；命中缓存时安装不再下载。
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: media-debs
+        # 命中缓存时安装不再从 Ubuntu 镜像下载包文件；键的语义见 apt-package-cache。
+        uses: ./.github/actions/apt-package-cache
         with:
-          path: ${{ runner.temp }}/storage-media-debs/*.deb
-          key: ${{ steps.media-packages.outputs.key }}
+          name: storage-media-debs
+          packages: ${{ env.STORAGE_MEDIA_PACKAGES }}
       - name: Start installing storage media tools
         # PostgreSQL 客户端也用 apt，须先完成；后台安装不占用当前步骤的输入输出。
+        env:
+          DEBS: ${{ steps.media-debs.outputs.archives }}
         run: |
           set -euo pipefail
           install="$RUNNER_TEMP/storage-media-install"
-          debs="$RUNNER_TEMP/storage-media-debs"
           read -ra packages <<<"$STORAGE_MEDIA_PACKAGES"
-          mkdir -p "$debs/partial"
           (
             status=0
-            sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$debs" "${packages[@]}" || status=$?
+            sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$DEBS" "${packages[@]}" || status=$?
             printf '%s\n' "$status" > "$install.status.tmp"
             mv "$install.status.tmp" "$install.status"
           ) </dev/null > "$install.log" 2>&1 &
@@ -399,6 +392,138 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           overwrite: true
+
+  # Daemon 发行归档在 main 门禁中构建并逐平台烟测；tag 发布只核对并原样发布同一提交的这份 artifact，
+  # 不再重新构建。依赖 preflight 的版本与敏感数据检查，也使单次 run 开始时同时运行的 job 不超过 20 个。
+  daemon_release_stage:
+    name: stage daemon release
+    needs: preflight
+    if: github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.stage.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node 24.21
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: daemon/go.mod
+          # 发行构建使用 -trimpath，不与 Daemon CI test 写入的 Linux x64 缓存共用编译结果，因此不读写缓存。
+          cache: false
+      - name: Stage release assets
+        id: stage
+        # 版本取自根 POM，tag 与仓库各处版本是否一致由 check-version-alignment 判定；
+        # 各平台使用独立的临时目录和输出目录，因此可以并发构建和校验。
+        env:
+          GO_BIN: go
+          RELEASE_PLATFORMS: linux-amd64 linux-arm64 macos-amd64 macos-arm64 windows-amd64
+        run: |
+          set -euo pipefail
+          version="$(node -e "const m = /<artifactId>kk-studio-parent<\/artifactId>\s*<version>([^<]+)<\/version>/.exec(require('node:fs').readFileSync('pom.xml', 'utf8')); if (!m) throw new Error('root POM version not found'); process.stdout.write(m[1])")"
+          tag="v${version}"
+          RELEASE_TAG="${tag}" node scripts/dev/verify/repository/check-version-alignment.mjs
+          pids=()
+          for platform in ${RELEASE_PLATFORMS}; do
+            (
+              scripts/daemon/prepare-release.sh "${tag}" "${platform%-*}" "${platform#*-}" &&
+                cd "daemon/release/${platform}" &&
+                sha256sum --check "kk-cli-${tag}-${platform}.tar.gz.sha256"
+            ) &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "${pid}" || failed=1
+          done
+          if [ "${failed}" -ne 0 ]; then
+            exit 1
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+      - name: Upload staged release archives
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          # daemon-release 按 tag 提交的 SHA 从本 run 下载；保留 30 天，覆盖合入 main 后再打 tag 的间隔。
+          name: daemon-release-${{ github.sha }}
+          path: daemon/release
+          retention-days: 30
+          if-no-files-found: error
+
+  daemon_release_smoke:
+    name: smoke daemon archive (${{ matrix.platform }})
+    needs: daemon_release_stage
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-amd64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+          - os: macos-15
+            platform: macos-arm64
+          - os: macos-15-intel
+            platform: macos-amd64
+          - os: windows-latest
+            platform: windows-amd64
+    runs-on: ${{ matrix.os }}
+    env:
+      # code-server 的 MSAL native broker (microsoft-authentication/dist/msal-node-runtime.node)
+      # 链接 libmsalruntime.so，后者需要 WebKitGTK/libsecret 等宿主库；headless runner 默认缺少这些库。
+      # 这些只是本烟测宿主的依赖，不是 Daemon 启动的通用要求，因此只在 linux-amd64 安装，
+      # 且不因此缩小 .node 加载断言。
+      NATIVE_BROKER_PACKAGES: libwebkit2gtk-4.1-0 libsecret-1-0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download staged archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: daemon-release-${{ github.sha }}
+          path: daemon/release
+      - name: Use the Azure Ubuntu mirror
+        if: matrix.platform == 'linux-amd64'
+        uses: ./.github/actions/ubuntu-mirror
+      - name: Update the Ubuntu package index
+        if: matrix.platform == 'linux-amd64'
+        run: sudo apt-get update
+      - name: Restore native broker host library packages
+        id: broker-debs
+        if: matrix.platform == 'linux-amd64'
+        uses: ./.github/actions/apt-package-cache
+        with:
+          name: native-broker-debs
+          packages: ${{ env.NATIVE_BROKER_PACKAGES }}
+      - name: Install Linux native broker host libraries
+        if: matrix.platform == 'linux-amd64'
+        env:
+          DEBS: ${{ steps.broker-debs.outputs.archives }}
+        run: |
+          set -euo pipefail
+          read -ra packages <<<"$NATIVE_BROKER_PACKAGES"
+          sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$DEBS" "${packages[@]}"
+      - name: Smoke-test this host archive
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          RELEASE_TAG: ${{ needs.daemon_release_stage.outputs.tag }}
+        run: |
+          set -euo pipefail
+          archive="daemon/release/${PLATFORM}/kk-cli-${RELEASE_TAG}-${PLATFORM}.tar.gz"
+          test -f "${archive}"
+          case "${PLATFORM}" in
+            windows-*)
+              powershell -NoProfile -NonInteractive -File scripts/daemon/smoke-archive.ps1 "${archive}"
+              ;;
+            *)
+              scripts/daemon/smoke-archive.sh "${archive}"
+              ;;
+          esac
 
   publish:
     name: build and push image

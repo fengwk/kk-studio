@@ -154,7 +154,8 @@ LAN 模式要求 Chromium 报告 `window.isSecureContext === false` 且无 Web L
 ### CI 验证与镜像发布
 
 `docker-publish` 每次触发都执行版本、文档、敏感数据与能力 Schema 同步检查。`main` push 的 preflight 还运行仓库脚本测试，
-并与八个 Java 测试分片、发行包门禁、前端检查和两个浏览器分片、Daemon 五平台矩阵并行。发布等待所有门禁通过；单次 `main` run 最多同时运行 20 个 job。
+并与八个 Java 测试分片、发行包门禁、前端检查和两个浏览器分片、Daemon 五平台矩阵并行；preflight 通过后还构建 Daemon 发行归档并在五个平台烟测。
+发布等待所有门禁通过；单次 `main` run 开始时最多同时运行 20 个 job。
 目标为 `main` 或 `dev` 的普通 `pull_request` 不按路径过滤，同样运行 preflight、Java 测试分片和发行包门禁。
 PR 会上传分片执行数据供覆盖率合并，但不会暂存或上传发布 artifact、使用镜像仓库凭据或发布镜像。
 独立前端门禁和可复用 Daemon CI 不在这条 PR 路径上运行；Daemon 工作流自身的 PR 触发规则不变。
@@ -171,7 +172,7 @@ gh workflow run docker-publish.yml --ref dev -f validate_only=true
 但整个镜像发布 job 会被跳过；它与发布使用独立并发组，不会取消同分支正在进行的镜像发布。
 Java 分片用 JDK 21 执行 Maven `test`。分片器按类的历史耗时均衡分配，只排除已分配给其他分片的测试类；未发现的测试仍按 Surefire 默认规则运行。
 分片先安装 PostgreSQL 17 客户端，再后台安装 FFmpeg 和探针所需的开发库，同时用 Maven `test-compile` 编译主代码和测试代码。
-这些包文件由 `actions/cache` 缓存，键取自 apt 解析出的文件名、大小和摘要：命中时安装不再从 Ubuntu 镜像下载，任一包版本变化则换用新键。
+这些包文件由 [`apt-package-cache`](../../.github/actions/apt-package-cache/action.yml) 缓存，键取自 apt 解析出的文件名、大小和摘要：命中时安装不再从 Ubuntu 镜像下载，任一包版本变化则换用新键；Linux 归档烟测安装宿主库时也使用它。
 安装成功并构建 `kk-studio-heif-probe` 后才执行测试；等待安装不另设时限，镜像较慢时分片只会变慢。安装失败或安装进程未报告结果就退出时，会输出安装日志并阻断该分片；安装成功时，等待步骤以折叠分组显示安装日志和耗时。上传测试由 Studio 探测真实图片尺寸。
 各工作流中使用 apt 的 Linux x64 任务先运行 [`ubuntu-mirror`](../../.github/actions/ubuntu-mirror/action.yml)：AWS 托管 runner 默认的区域 EC2 Ubuntu 源下载缓慢，该步骤把它换成 Azure runner 使用的 `azure.archive.ubuntu.com`，其余备用源和 arm64 的 ports 源保持不变。
 发行包门禁执行 Java 静态检查，并用 `-Pdistribution -DskipTests package` 只构建一次带内嵌 React 产物的 Fat JAR。
@@ -215,7 +216,8 @@ TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行
 生成的归档在隔离环境通过 CLI 烟测，归档内运行时通过 Chromium 的启动像素、主题偏好与 T4 就绪信号探针。
 其余四个平台没有由这次检查验证原生启动；这些结果不等于 Studio 全链路验收或生产发布。
 
-[daemon-release](../../.github/workflows/daemon-release.yml) 在各自的目录并行构建五平台归档并分别校验 SHA256，全部成功后才进入原生烟测。正式发布以[同一提交的 `main` 镜像发布](deployment.md#发布产物与凭据边界)作为前置门禁；手动候选模式直接运行仓库脚本测试与当前树敏感数据检查，再暂存和烟测，不打 tag 或发布。两种模式均检查 tag 与版本对齐、扫描完整 Git 历史。原生烟测用 `kk-cli --version`、归档文件名、运行时清单与 IDE 扩展版本交叉核对，并用包内 Node 验证 Node 版本、许可证摘要与 bridge。
+[docker-publish](../../.github/workflows/docker-publish.yml) 的 `stage daemon release` 在 `main` push 与 `validate_only` 运行中以根 POM 版本作为 tag，校验版本对齐后在各自的目录并行构建五平台归档并分别校验 SHA256，上传为保留 30 天的 `daemon-release-<commit-sha>` artifact；`smoke daemon archive` 随后在五个宿主平台原生烟测。归档构建与烟测不阻塞镜像发布，但任一失败都会使该 run 失败。
+tag 推送后，[daemon-release](../../.github/workflows/daemon-release.yml) 不重新构建：它以[同一提交的 `main` 镜像发布](deployment.md#发布产物与凭据边界)所在的整体成功 run 作为前置门禁，检查 tag 与版本对齐、扫描完整 Git 历史，再从那次 run 下载归档，核对 SHA256 以及元数据中的 tag、提交与归档摘要；只有具写权限的 publish job 再次下载、校验并创建 Release。手动运行该工作流时只做同样的核对，不打 tag 或发布。原生烟测用 `kk-cli --version`、归档文件名、运行时清单与 IDE 扩展版本交叉核对，并用包内 Node 验证 Node 版本、许可证摘要与 bridge。
 归档保留 IDE 工作区搜索和快速打开所需的 `@vscode/ripgrep-universal`。烟测用归档自带的 Node 从
 `runtime/code-server/lib/vscode` 解析并加载该包，确认 `rgPath` 指向归档内 code-server 运行时中的文件，并执行
 `--version`。Windows 使用 `windows-latest` runner 默认的 Windows PowerShell 运行

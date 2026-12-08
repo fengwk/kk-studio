@@ -2,7 +2,8 @@
 #
 # 推送 `v*` tag 时发布 Environment Daemon 的多平台可运行发行归档及其校验和、确定性元数据
 # 与法律文件。tag 必须落在 `main` 的历史上，且同一提交的 `main` push 必须已通过
-# docker-publish（包含仓库质量门禁、Daemon CI 和镜像发布）。
+# docker-publish：那次 run 已构建这些归档并在五个平台上烟测，本工作流只核对并原样发布它们，
+# 不重新构建。
 #
 # 上传只使用 workflow 自带的 `github.token`（`contents: write`），不使用 PAT，也不读取
 # 任何其它 secret；发布物本身不含凭证。资产集合由 `scripts/daemon/prepare-release.sh`
@@ -13,12 +14,11 @@ on:
   push:
     tags:
       - 'v*'
-  # 手动触发只做候选验收：完整跑 stage 与五平台归档烟测，但 publish job 永不执行，
-  # 因此可以在正式打 tag 之前用真实归档验收宿主环境。
+  # 手动触发只做发布前核对：对 main 上已验证的提交执行与正式发布相同的核对，但 publish job 永不执行。
   workflow_dispatch:
     inputs:
       tag:
-        description: 待验收版本标识（例如 v1.2.3）；只暂存与烟测，不创建标签或发布。
+        description: 待核对版本标识（例如 v1.2.3）；只核对 main 上同一提交已验证的发行归档，不创建标签或发布。
         type: string
         required: true
 
@@ -33,35 +33,34 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: '1.27.4'
-  GO_BIN: go
-  POSTGRES_VERSION: '17'
-  # push tag 用真实 tag，workflow_dispatch 用输入 tag 做候选验收。资产名、版本门禁与
+  # push tag 用真实 tag，workflow_dispatch 用输入 tag 做发布前核对。资产名、版本门禁与
   # Release 命令都只通过它取值，input 绝不直接拼进 shell。
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-  # 每个平台在 daemon/release/<os>-<arch> 下产出一套资产；工作流的资产校验与上传只读这些目录。
+  # 每个平台在 daemon/release/<os>-<arch> 下有一套资产；工作流的资产校验与上传只读这些目录。
   RELEASE_ROOT: daemon/release
-  # 官方 Daemon 发行归档覆盖的平台矩阵（windows 只支持 amd64）。
+  # 官方 Daemon 发行归档覆盖的平台矩阵（windows 只支持 amd64），与 docker-publish 的暂存平台一致。
   RELEASE_PLATFORMS: linux-amd64 linux-arm64 macos-amd64 macos-arm64 windows-amd64
 
 jobs:
-  stage:
-    name: build and stage daemon release
+  verify:
+    name: verify daemon release
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
+    outputs:
+      commit: ${{ steps.tag.outputs.commit }}
+      run_id: ${{ steps.validated.outputs.run_id }}
     steps:
-      # 全量历史：父提交必须可达，否则无法判定 tag 是否落在 main 上。
+      # 全量历史：父提交必须可达，否则无法判定 tag 是否落在 main 上，也无法扫描历史。
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      # tag 名会进入资产文件名，因此只接受只含安全字符的版本 tag。提交约束分事件：
-      # tag push 必须在 origin/main 上（正式发布）；手动 dry run 的候选 HEAD 必须包含
-      # origin/main，但绝不发布。其它事件一律拒绝。
-      - name: Require a safe release tag on an approved commit
+      # tag 名会进入资产文件名，因此只接受只含安全字符的版本 tag。两种触发方式都只核对已在
+      # origin/main 上的提交：只有 main push 的 docker-publish 会构建并烟测发行归档。
+      - name: Require a safe release tag on a main commit
         id: tag
         run: |
           set -euo pipefail
@@ -70,35 +69,24 @@ jobs:
             echo "unsupported release tag (expected ^v[0-9A-Za-z._+-]{1,64}$): ${tag}" >&2
             exit 1
           fi
-          commit=$(git rev-parse --verify 'HEAD^{commit}')
-          git show-ref --verify --quiet refs/remotes/origin/main
           case "${GITHUB_EVENT_NAME}" in
-            push)
-              # 正式发布：tag 提交必须在 main 上，未合入 main 的 tag 不能发布。
-              if ! git merge-base --is-ancestor "${commit}" refs/remotes/origin/main; then
-                echo "release tag ${tag} (${commit}) is not an ancestor of origin/main" >&2
-                exit 1
-              fi
-              ;;
-            workflow_dispatch)
-              # 候选验收：不发布，但候选提交必须包含当前的 origin/main。
-              if ! git merge-base --is-ancestor refs/remotes/origin/main "${commit}"; then
-                echo "manual release dry run (${commit}) does not contain origin/main" >&2
-                exit 1
-              fi
-              ;;
+            push | workflow_dispatch) ;;
             *)
               echo "unsupported release event: ${GITHUB_EVENT_NAME}" >&2
               exit 1
               ;;
           esac
-          source_date_epoch=$(git show -s --format=%ct "${commit}")
+          commit=$(git rev-parse --verify 'HEAD^{commit}')
+          git show-ref --verify --quiet refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "${commit}" refs/remotes/origin/main; then
+            echo "release tag ${tag} (${commit}) is not an ancestor of origin/main" >&2
+            exit 1
+          fi
           echo "commit=${commit}" >>"${GITHUB_OUTPUT}"
-          echo "source_date_epoch=${source_date_epoch}" >>"${GITHUB_OUTPUT}"
 
-      # 按实际检出的提交查找已成功发布镜像的 main push，不能用其它提交或手动验收替代。
+      # 按实际检出的提交查找已成功的 main push，不能用其它提交或手动验证替代；发行归档只从这次 run 下载。
       - name: Require successful main Docker publish
-        if: github.event_name == 'push'
+        id: validated
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ steps.tag.outputs.commit }}
@@ -118,6 +106,7 @@ jobs:
               --jq '.jobs[] | select(.name == "build and push image" and .conclusion == "success") | .id') || reject
             if [[ -n "${published}" ]]; then
               echo "release commit ${RELEASE_COMMIT} was validated by docker-publish ${run}"
+              echo "run_id=${run%%/*}" >>"${GITHUB_OUTPUT}"
               exit 0
             fi
           done <<<"${runs}"
@@ -127,18 +116,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24.21.0'
-      - name: Set up Go 1.27.4
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          # 发行构建使用 -trimpath，main 上的 Go 缓存不含这些编译结果；tag 作用域的缓存也无法被
-          # 后续发布复用，因此不读写缓存。
-          cache: false
-
-      # 手动候选没有同一提交的 Docker 发布作为凭据，仍直接运行候选检查。
-      - name: Scan for sensitive data
-        if: github.event_name == 'workflow_dispatch'
-        run: node scripts/dev/verify/repository/check-sensitive-data.mjs
 
       # tag 事件中 actions/checkout 会把发布 tag 改写成指向提交的轻量 tag；先从 origin 恢复全部
       # 原始 tag，远端 ref 核对才一致，附注 tag 的消息也在扫描范围内。上一个发布 tag 作为基线：
@@ -157,124 +134,62 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/dev/verify/repository/check-version-alignment.mjs
-      - name: Use the Azure Ubuntu mirror
-        if: github.event_name == 'workflow_dispatch'
-        uses: ./.github/actions/ubuntu-mirror
-      - name: Set up PostgreSQL client tools
-        if: github.event_name == 'workflow_dispatch'
-        uses: ./.github/actions/postgres-client
-      - name: Run repository script tests
-        if: github.event_name == 'workflow_dispatch'
-        uses: ./.github/actions/repository-script-tests
-        env:
-          GO_BIN: go
-        with:
-          globs: scripts/daemon/tests/*.test.mjs scripts/dev/verify/repository/tests/check-version-alignment.test.mjs scripts/dev/verify/repository/tests/daemon-ci-contract.test.mjs scripts/dev/verify/repository/tests/workflow-action-pins.test.mjs scripts/dev/verify/repository/tests/workflow-validation-gates.test.mjs scripts/dev/verify/reliability/tests/daemon-entrypoint-contracts.test.mjs scripts/dev/verify/supply-chain/tests/supply-chain.test.mjs
 
-      # 各平台使用独立的临时目录和输出目录，因此可以并发构建和校验。
-      - name: Stage release assets
-        run: |
-          set -euo pipefail
-          pids=()
-          for platform in ${RELEASE_PLATFORMS}; do
-            (
-              scripts/daemon/prepare-release.sh "${RELEASE_TAG}" "${platform%-*}" "${platform#*-}" &&
-                cd "${RELEASE_ROOT}/${platform}" &&
-                sha256sum --check "kk-cli-${RELEASE_TAG}-${platform}.tar.gz.sha256"
-            ) &
-            pids+=("$!")
-          done
-          failed=0
-          for pid in "${pids[@]}"; do
-            wait "${pid}" || failed=1
-          done
-          exit "${failed}"
-
-      - name: Upload staged release archives
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: daemon-release-archives
-          path: daemon/release
-          retention-days: 1
-          if-no-files-found: error
-
-  smoke_archives:
-    name: smoke staged archive (${{ matrix.platform }})
-    needs: stage
-    if: ${{ always() && needs.stage.result == 'success' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux-amd64
-          - os: ubuntu-24.04-arm
-            platform: linux-arm64
-          - os: macos-15
-            platform: macos-arm64
-          - os: macos-15-intel
-            platform: macos-amd64
-          - os: windows-latest
-            platform: windows-amd64
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - name: Download staged archives
+      - name: Download the verified release archives
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: daemon-release-archives
-          path: daemon/release
-      - name: Use the Azure Ubuntu mirror
-        if: matrix.platform == 'linux-amd64'
-        uses: ./.github/actions/ubuntu-mirror
-      # code-server 的 MSAL native broker (microsoft-authentication/dist/msal-node-runtime.node)
-      # 链接 libmsalruntime.so，后者需要 WebKitGTK/libsecret 等宿主库；headless runner 默认缺少这些库。
-      # 这些只是本烟测宿主的依赖，不是 Daemon 启动的通用要求，因此只在 linux-amd64 安装，
-      # 且不因此缩小 .node 加载断言。
-      - name: Install Linux native broker host libraries
-        if: matrix.platform == 'linux-amd64'
+          name: daemon-release-${{ steps.tag.outputs.commit }}
+          path: ${{ env.RELEASE_ROOT }}
+          run-id: ${{ steps.validated.outputs.run_id }}
+          github-token: ${{ github.token }}
+      # 归档名、元数据中的 tag 与提交、归档摘要必须全部对应本次发布；其它提交或版本的产物直接失败。
+      - name: Verify the release archives
+        env:
+          RELEASE_COMMIT: ${{ steps.tag.outputs.commit }}
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-0 libsecret-1-0
-      - name: Smoke-test this host archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive="daemon/release/${{ matrix.platform }}/kk-cli-${RELEASE_TAG}-${{ matrix.platform }}.tar.gz"
-          test -f "${archive}"
-          case "${{ matrix.platform }}" in
-            windows-*)
-              powershell -NoProfile -NonInteractive -File scripts/daemon/smoke-archive.ps1 "${archive}"
-              ;;
-            *)
-              scripts/daemon/smoke-archive.sh "${archive}"
-              ;;
-          esac
+          for platform in ${RELEASE_PLATFORMS}; do
+            dir="${RELEASE_ROOT}/${platform}"
+            stem="kk-cli-${RELEASE_TAG}-${platform}"
+            (cd "${dir}" && sha256sum --check --strict "${stem}.tar.gz.sha256")
+            digest=$(sha256sum "${dir}/${stem}.tar.gz" | awk '{ print $1 }')
+            if ! jq -e --arg tag "${RELEASE_TAG}" --arg commit "${RELEASE_COMMIT}" \
+              --arg artifact "${stem}.tar.gz" --arg digest "${digest}" \
+              '.tag == $tag and .commit == $commit and .artifact == $artifact and .artifactSha256 == $digest' \
+              "${dir}/${stem}.json" >/dev/null; then
+              echo "staged ${platform} metadata does not match ${RELEASE_TAG} at ${RELEASE_COMMIT}" >&2
+              exit 1
+            fi
+          done
 
   publish:
     name: publish daemon release
-    # 只有正式 tag push 才发布：workflow_dispatch 的候选验收必须跳过本 job。
+    # 只有正式 tag push 才发布：workflow_dispatch 的发布前核对必须跳过本 job。
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
-    needs:
-      - stage
-      - smoke_archives
+    needs: verify
     runs-on: ubuntu-latest
-    # 唯一需要写 Release 的 job；其它 job 继承工作流默认的只读权限。
+    # 唯一需要写 Release 的 job；它只运行本仓库脚本与固定 SHA 的 action，不构建或安装依赖。
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Download staged archives
+      - name: Download the verified release archives
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: daemon-release-archives
-          path: daemon/release
+          name: daemon-release-${{ needs.verify.outputs.commit }}
+          path: ${{ env.RELEASE_ROOT }}
+          run-id: ${{ needs.verify.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Check the downloaded archive digests
+        run: |
+          set -euo pipefail
+          for platform in ${RELEASE_PLATFORMS}; do
+            (cd "${RELEASE_ROOT}/${platform}" && sha256sum --check --strict "kk-cli-${RELEASE_TAG}-${platform}.tar.gz.sha256")
+          done
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

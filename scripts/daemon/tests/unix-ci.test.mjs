@@ -25,7 +25,7 @@ function releaseStep(job, step) {
 }
 
 test('release tag gate accepts the installer version alphabet and length limit', () => {
-  const script = releaseStep('stage', 'Require a safe release tag on an approved commit')
+  const script = releaseStep('verify', 'Require a safe release tag on a main commit')
   const tag = `v1.2.3+${'a'.repeat(58)}`
   // Isolate tag validation from the separate Git ancestry gate.
   const run = (value) => spawnSync('bash', ['-c', `git() { echo fixture; }\n${script}`], {
@@ -115,15 +115,55 @@ test('daemon CI owns the release script suite and is reusable', () => {
   assert.ok(quality.includes('scripts/dev/verify/supply-chain/tests/supply-chain.test.mjs'))
 })
 
-test('release staging runs the script suite and host smoke includes Windows', () => {
-  const release = workflow('daemon-release.yml')
-  const stage = jobBlock(release, 'stage')
-  assert.ok(stage.includes('Run repository script tests'))
+test('main CI stages the release with the configured Go and smokes every host including Windows', () => {
+  const docker = workflow('docker-publish.yml')
+  const stage = jobBlock(docker, 'daemon_release_stage')
   assert.ok(stage.includes('actions/setup-go'))
   assert.ok(stage.includes('GO_BIN: go'))
-  const smoke = jobBlock(release, 'smoke_archives')
+  assert.ok(stage.includes('scripts/daemon/prepare-release.sh'))
+  const smoke = jobBlock(docker, 'daemon_release_smoke')
   assert.ok(smoke.includes('windows-latest'))
   assert.ok(smoke.includes('smoke-archive.ps1'))
+  // The tag workflow publishes those verified archives; it neither rebuilds nor re-smokes them.
+  const release = workflow('daemon-release.yml')
+  assert.doesNotMatch(release, /prepare-release\.sh "|smoke-archive\.(?:sh|ps1) "|uses: actions\/setup-go/)
+})
+
+test('release verification accepts only the archives staged for this tag and commit', (t) => {
+  const script = releaseStep('verify', 'Verify the release archives')
+  const root = mkdtempSync(path.join(tmpdir(), 'kk-release-verify-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const platform = 'linux-amd64'
+  const tag = 'v1.3.1'
+  const commit = 'a'.repeat(40)
+  const stem = `kk-cli-${tag}-${platform}`
+  const dir = path.join(root, platform)
+  mkdirSync(dir)
+  // The archives now come from the main run of the tagged commit instead of this workflow, so each
+  // download must prove it was staged for exactly this tag and commit and is byte-identical to its digest.
+  const verifyWith = ({ archive = 'archive', metadataTag = tag, metadataCommit = commit } = {}) => {
+    writeFileSync(path.join(dir, `${stem}.tar.gz`), archive)
+    const digest = createHash('sha256').update('archive').digest('hex')
+    writeFileSync(path.join(dir, `${stem}.tar.gz.sha256`), `${digest}  ${stem}.tar.gz\n`)
+    writeFileSync(path.join(dir, `${stem}.json`), JSON.stringify({
+      tag: metadataTag, commit: metadataCommit, artifact: `${stem}.tar.gz`, artifactSha256: digest,
+    }))
+    return spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: { ...process.env, RELEASE_TAG: tag, RELEASE_COMMIT: commit, RELEASE_ROOT: root, RELEASE_PLATFORMS: platform },
+    })
+  }
+  const accepted = verifyWith()
+  assert.equal(accepted.status, 0, accepted.stderr)
+  for (const [variant, diagnostic] of [
+    [{ metadataCommit: 'b'.repeat(40) }, /metadata does not match v1\.3\.1 at a{40}/],
+    [{ metadataTag: 'v1.3.0' }, /metadata does not match/],
+    [{ archive: 'tampered' }, /FAILED/],
+  ]) {
+    const rejected = verifyWith(variant)
+    assert.equal(rejected.status, 1, JSON.stringify(variant))
+    assert.match(rejected.stdout + rejected.stderr, diagnostic)
+  }
 })
 
 test('Docker publishing waits for reusable Daemon CI before publishing', () => {

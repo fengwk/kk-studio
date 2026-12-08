@@ -24,16 +24,14 @@ test('Docker runs Daemon CI; a tag release requires its successful same-commit m
   assert.match(docker, /uses: \.\/\.github\/workflows\/daemon-ci\.yml/)
   assert.match(docker, /^  publish:\n    name: build and push image\n/m)
   assert.doesNotMatch(docker, /^ {2}(quality|test):/m)
-  assert.doesNotMatch(release, /^ {2}(daemon_ci|quality|test):|uses: .*daemon-ci\.yml/m)
-  assert.match(release, /^  stage:\n    name: build and stage daemon release\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n      actions: read\n/m)
-  assert.match(release, /- name: Require successful main Docker publish\n        if: github\.event_name == 'push'\n        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n          RELEASE_COMMIT: \$\{\{ steps\.tag\.outputs\.commit \}\}/)
+  assert.doesNotMatch(release, /^ {2}(daemon_ci|quality|test|stage|smoke_archives):|uses: .*daemon-ci\.yml/m)
+  assert.match(release, /^  verify:\n    name: verify daemon release\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n      actions: read\n/m)
+  // Both events check the same main commit: only its main push run built and smoked the archives.
+  assert.match(release, /- name: Require successful main Docker publish\n        id: validated\n        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n          RELEASE_COMMIT: \$\{\{ steps\.tag\.outputs\.commit \}\}/)
   assert.match(release, /actions\/workflows\/docker-publish\.yml\/runs' \\\n\s+-f branch=main -f event=push -f head_sha="\$\{RELEASE_COMMIT\}" -f status=success/)
   assert.match(release, /actions\/runs\/\$\{run\}\/jobs" \\\n\s+--jq '\.jobs\[\] \| select\(\.name == "build and push image" and \.conclusion == "success"\)/)
-  assert.ok(release.indexOf('Require successful main Docker publish') < release.indexOf('Stage release assets'))
-  assert.doesNotMatch(release, /name: Check documentation layout/)
-  for (const step of ['Scan for sensitive data', 'Set up PostgreSQL client tools', 'Run repository script tests']) {
-    assert.ok(release.includes(`- name: ${step}\n        if: github.event_name == 'workflow_dispatch'\n`), step)
-  }
+  assert.ok(release.indexOf('Require successful main Docker publish') < release.indexOf('Download the verified release archives'))
+  assert.doesNotMatch(release, /name: Check documentation layout|name: Run repository script tests/)
 })
 
 test('release preflight rejects missing publish proof and API errors', () => {
@@ -55,12 +53,21 @@ test('release preflight rejects missing publish proof and API errors', () => {
       *) return 1 ;;
     esac
   }`
-  for (const scenario of ['success', 'no-run', 'no-publish', 'api-error']) {
-    const result = spawnSync('bash', ['-c', `${gh}\n${gate}`], {
-      encoding: 'utf8', env: { ...process.env, RELEASE_COMMIT: commit, scenario },
-    })
-    assert.equal(result.status, scenario === 'success' ? 0 : 1, `${scenario}: ${result.stderr}`)
-    assert.ok((scenario === 'success' ? result.stdout : result.stderr).includes(commit), scenario)
+  const dir = mkdtempSync(path.join(tmpdir(), 'kk-studio-release-gate-'))
+  try {
+    for (const scenario of ['success', 'no-run', 'no-publish', 'api-error']) {
+      const GITHUB_OUTPUT = path.join(dir, `${scenario}.output`)
+      writeFileSync(GITHUB_OUTPUT, '')
+      const result = spawnSync('bash', ['-c', `${gh}\n${gate}`], {
+        encoding: 'utf8', env: { ...process.env, RELEASE_COMMIT: commit, scenario, GITHUB_OUTPUT },
+      })
+      assert.equal(result.status, scenario === 'success' ? 0 : 1, `${scenario}: ${result.stderr}`)
+      assert.ok((scenario === 'success' ? result.stdout : result.stderr).includes(commit), scenario)
+      // The archives are downloaded from exactly the run whose publish job proved this commit.
+      assert.equal(readFileSync(GITHUB_OUTPUT, 'utf8'), scenario === 'success' ? 'run_id=20\n' : '', scenario)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 
@@ -133,7 +140,7 @@ test('Java shards overlap media installation with compilation and gate tests on 
   const installThenWait = (fakeApt) => {
     const RUNNER_TEMP = mkdtempSync(path.join(tmpdir(), 'kk-studio-media-install-'))
     try {
-      const env = { ...process.env, RUNNER_TEMP, STORAGE_MEDIA_PACKAGES: 'ffmpeg pkg-config' }
+      const env = { ...process.env, RUNNER_TEMP, DEBS: RUNNER_TEMP, STORAGE_MEDIA_PACKAGES: 'ffmpeg pkg-config' }
       const options = { encoding: 'utf8', env, timeout: 5000 }
       const launched = spawnSync('bash', ['-c', `sudo() { echo 'fake apt log'; ${fakeApt}; }\n${start}`], options)
       assert.equal(launched.status, 0, launched.stderr)
@@ -164,27 +171,35 @@ test('Java shards overlap media installation with compilation and gate tests on 
   assert.equal(killed.stderr, 'Storage media installer exited without a status\nfake apt log\n')
 })
 
-test('Java shards install the media packages from a cache keyed by the exact package files', () => {
-  // Ubuntu mirrors have served these 67 MB at ~50 kB/s (21 minutes on one Azure runner), so a cached
-  // package set is restored before the install, and apt reads and fills that directory.
+test('apt package files come from a cache keyed by the exact files apt resolves', () => {
+  // Ubuntu mirrors have served the 67 MB media set at ~50 kB/s (21 minutes on one Azure runner), so a
+  // cached package set is restored before each install, and apt reads and fills that directory.
   const shard = dockerJob('java_shard')
   assert.match(shard, /env:\n      STORAGE_MEDIA_PACKAGES: ffmpeg libheif-dev zlib1g-dev pkg-config\n/)
-  assert.match(shard, /Set up PostgreSQL client tools[\s\S]*- name: Resolve storage media packages\n        id: media-packages\n[\s\S]*- name: Restore storage media packages\n(?: {8}#[^\n]*\n)? {8}uses: actions\/cache@[0-9a-f]{40} # v4\n {8}with:\n {10}path: \$\{\{ runner\.temp \}\}\/storage-media-debs\/\*\.deb\n {10}key: \$\{\{ steps\.media-packages\.outputs\.key \}\}\n {6}- name: Start installing storage media tools\n/)
-  assert.match(shard, /sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="\$debs" "\$\{packages\[@\]\}"/)
+  assert.match(shard, /Set up PostgreSQL client tools[\s\S]*- name: Restore storage media packages\n {8}id: media-debs\n(?: {8}#[^\n]*\n)? {8}uses: \.\/\.github\/actions\/apt-package-cache\n {8}with:\n {10}name: storage-media-debs\n {10}packages: \$\{\{ env\.STORAGE_MEDIA_PACKAGES \}\}\n {6}- name: Start installing storage media tools\n/)
+  assert.match(shard, /DEBS: \$\{\{ steps\.media-debs\.outputs\.archives \}\}[\s\S]*sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="\$DEBS" "\$\{packages\[@\]\}"/)
+  // The Linux archive smoke installs its native broker host libraries the same way, after a fresh index.
+  const smoke = dockerJob('daemon_release_smoke')
+  assert.match(smoke, /- name: Update the Ubuntu package index\n[^\n]*\n        run: sudo apt-get update\n      - name: Restore native broker host library packages\n        id: broker-debs\n[^\n]*\n        uses: \.\/\.github\/actions\/apt-package-cache\n        with:\n          name: native-broker-debs\n          packages: \$\{\{ env\.NATIVE_BROKER_PACKAGES \}\}\n/)
+  assert.match(smoke, /DEBS: \$\{\{ steps\.broker-debs\.outputs\.archives \}\}[\s\S]*sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="\$DEBS" "\$\{packages\[@\]\}"/)
 
+  const action = readFileSync(`${root}/.github/actions/apt-package-cache/action.yml`, 'utf8')
+  assert.match(action, /uses: actions\/cache@[0-9a-f]{40} # v4\n {6}with:\n {8}path: \$\{\{ steps\.resolve\.outputs\.archives \}\}\/\*\.deb\n {8}key: \$\{\{ steps\.resolve\.outputs\.key \}\}\n/)
   // The key covers file name, size and digest only, so the serving mirror never splits the cache while
   // any package version change does.
-  const resolve = shard.split('- name: Resolve storage media packages\n')[1]?.match(/run: \|\n((?: {10}[^\n]*\n)+)/)?.[1]
+  const resolve = action.match(/run: \|\n((?: {8}[^\n]*\n)+)/)?.[1]
   assert.ok(resolve)
   const keyFor = (listing) => {
     const dir = mkdtempSync(path.join(tmpdir(), 'kk-studio-media-key-'))
     try {
       const GITHUB_OUTPUT = path.join(dir, 'output')
       const fakeApt = `apt-get() { printf '%s\\n' ${listing.map((line) => `"${line}"`).join(' ')}; }\n`
-      const env = { ...process.env, GITHUB_OUTPUT, STORAGE_MEDIA_PACKAGES: 'ffmpeg pkg-config' }
+      const env = { ...process.env, GITHUB_OUTPUT, RUNNER_TEMP: dir, NAME: 'storage-media-debs', PACKAGES: 'ffmpeg pkg-config' }
       const result = spawnSync('bash', ['-c', fakeApt + resolve], { encoding: 'utf8', env })
       assert.equal(result.status, 0, result.stderr)
-      return readFileSync(GITHUB_OUTPUT, 'utf8').match(/^key=(storage-media-debs-[0-9a-f]{16})\n$/)?.[1]
+      const output = readFileSync(GITHUB_OUTPUT, 'utf8')
+      assert.ok(output.startsWith(`archives=${path.join(dir, 'storage-media-debs')}\n`), output)
+      return output.match(/\nkey=(storage-media-debs-[0-9a-f]{16})\n$/)?.[1]
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -239,7 +254,7 @@ test('jobs that use apt switch the regional EC2 Ubuntu archive to the Azure arch
   }
   assert.deepEqual(checked, [
     'docker-publish preflight', 'docker-publish java_shard', 'docker-publish validate', 'docker-publish frontend_browser',
-    'daemon-ci quality', 'daemon-ci test', 'daemon-release stage', 'daemon-release smoke_archives',
+    'docker-publish daemon_release_smoke', 'daemon-ci quality', 'daemon-ci test',
   ])
 })
 
@@ -257,13 +272,29 @@ test('the frontend quality gate and both Playwright shards run independently wit
   assert.match(browser, /name: frontend-browser-\$\{\{ matrix\.shard \}\}\$\{\{ job\.status == 'failure' && format\('-attempt-\{0\}', github\.run_attempt\) \|\| '' \}\}/)
 })
 
-test('manual release dispatch stages and smokes but does not publish', () => {
+test('main CI stages and smokes the Daemon release; the tag release verifies and publishes that artifact', () => {
+  // Staging moved out of the tag workflow: the tag run used to rebuild all five archives (about 5 minutes)
+  // and smoke them again after main had already validated the same commit.
+  const stage = dockerJob('daemon_release_stage')
+  const smoke = dockerJob('daemon_release_smoke')
+  assert.match(stage, /^    name: stage daemon release\n    needs: preflight\n    if: github\.ref_name == 'main' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.validate_only\)\n/)
+  assert.match(stage, /RELEASE_TAG="\$\{tag\}" node scripts\/dev\/verify\/repository\/check-version-alignment\.mjs/)
+  assert.match(stage, /prepare-release\.sh [^\n]* &&\n\s+cd [^\n]* &&\n\s+sha256sum --check/)
+  assert.match(stage, /wait "\$\{pid\}" \|\| failed=1\n\s+done\n\s+if \[ "\$\{failed\}" -ne 0 \]; then\n\s+exit 1\n\s+fi\n\s+echo "tag=\$\{tag\}" >> "\$\{GITHUB_OUTPUT\}"/)
+  assert.match(stage, /name: daemon-release-\$\{\{ github\.sha \}\}\n\s+path: daemon\/release\n/)
+  assert.match(smoke, /^    name: smoke daemon archive \(\$\{\{ matrix\.platform \}\}\)\n    needs: daemon_release_stage\n/)
+  assert.match(smoke, /name: daemon-release-\$\{\{ github\.sha \}\}\n\s+path: daemon\/release\n/)
+  // Staging, smoke and the release cover the same platforms.
+  const platforms = (text) => text.match(/RELEASE_PLATFORMS: ([^\n]+)\n/)?.[1].split(' ').sort()
+  assert.deepEqual(platforms(stage), platforms(release))
+  assert.deepEqual([...smoke.matchAll(/platform: ([a-z]+-[a-z0-9]+)\n/g)].map(([, platform]) => platform).sort(), platforms(release))
+
   assert.match(release, /workflow_dispatch:/)
-  assert.match(release, /- name: Stage release assets\n        run: \|\n/)
-  assert.match(release, /prepare-release\.sh [^\n]* &&\n\s+cd [^\n]* &&\n\s+sha256sum --check/)
-  assert.match(release, /wait "\$\{pid\}" \|\| failed=1\n\s+done\n\s+exit "\$\{failed\}"/)
-  assert.match(release, /if: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/'\) \}\}/)
-  assert.match(release, /smoke_archives:\n    name: smoke staged archive[^\n]*\n    needs: stage\n    if: \$\{\{ always\(\) && needs\.stage\.result == 'success' \}\}/)
   assert.match(release, /git merge-base --is-ancestor "\$\{commit\}" refs\/remotes\/origin\/main/)
   assert.match(release, /node scripts\/dev\/verify\/repository\/check-version-alignment\.mjs/)
+  for (const [commit, runId] of [['steps.tag.outputs.commit', 'steps.validated.outputs.run_id'], ['needs.verify.outputs.commit', 'needs.verify.outputs.run_id']]) {
+    assert.ok(release.includes(`name: daemon-release-\${{ ${commit} }}\n          path: \${{ env.RELEASE_ROOT }}\n          run-id: \${{ ${runId} }}\n          github-token: \${{ github.token }}\n`), commit)
+  }
+  assert.match(release, /^  publish:\n    name: publish daemon release\n[^\n]*\n    if: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/'\) \}\}\n    needs: verify\n/m)
+  assert.ok(release.indexOf('Check the downloaded archive digests') < release.indexOf('Publish GitHub Release'))
 })

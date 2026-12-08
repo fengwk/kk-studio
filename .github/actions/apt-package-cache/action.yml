@@ -1,0 +1,39 @@
+name: Cache apt package files
+description: Restore the exact .deb files apt resolves for a package set and save them when the key missed
+inputs:
+  name:
+    description: Cache key prefix and directory name under the runner temp directory
+    required: true
+  packages:
+    description: Space-separated packages that the caller installs with --no-install-recommends
+    required: true
+outputs:
+  archives:
+    description: Directory to pass to apt-get as Dir::Cache::Archives
+    value: ${{ steps.resolve.outputs.archives }}
+runs:
+  using: composite
+  steps:
+    - name: Resolve the package files
+      id: resolve
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        set -euo pipefail
+        # Run after apt-get update. The key covers the file name, size and digest apt resolves, so the
+        # serving mirror never splits the cache while any package version change selects a new key.
+        read -ra packages <<<"$PACKAGES"
+        files=$(apt-get install --print-uris -qq --no-install-recommends "${packages[@]}" | awk '{print $2, $3, $4}')
+        archives="$RUNNER_TEMP/$NAME"
+        mkdir -p "$archives/partial"
+        printf 'archives=%s\n' "$archives" >> "$GITHUB_OUTPUT"
+        printf 'key=%s-%s\n' "$NAME" "$(sha256sum <<<"$files" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    - name: Restore the package files
+      # Ubuntu mirrors have served package files at ~50 kB/s. apt reads and fills this directory, and the
+      # post step saves its .deb files when the key missed.
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ steps.resolve.outputs.archives }}/*.deb
+        key: ${{ steps.resolve.outputs.key }}
