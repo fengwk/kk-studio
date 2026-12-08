@@ -430,7 +430,7 @@ environmentSupport       NONE / ROUTED / REQUIRED
 
 [`PromptRenderer`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/prompt/PromptRenderer.java) 从 classpath 读取 UTF-8 Markdown，以 JMustache 编译并缓存模板；变量或条件缺失时失败。双花括号默认执行 XML 转义，三花括号显式插入原文，插入的值不会再次执行。工具 JSON schema 作为资源原样读取，不作为模板执行。Harness 的模板按 system、tools、messages、compaction 分目录；Platform 的消息资源由各模块持有。Agent 用户正文不作为模板执行。
 
-Platform 的 [`AgentPromptComposer`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/AgentPromptComposer.java) 按固定顺序组合角色、协作与环境、`kk-cli`、技能、Subagent 和宿主规则。角色正文为空则省略；协作段列出当前空间、会话、线程以及绑定环境的名称、OS、架构和绝对 `cwd`。`kk-cli` 随 `shell` 注入，列出已安装的 Plugin ID；技能随 `read` 注入且只列宿主找到的选定技能；Subagent 随 `task` 注入且需要非空委派列表；宿主规则按宿主返回顺序附来源路径。具名段落的数字前缀保证 JSONB 重读仍按同一顺序渲染，段间用两个 LF 连接；SYSTEM Entry 持久记录基线和段落变化。
+Platform 的 [`AgentPromptComposer`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/AgentPromptComposer.java) 按固定顺序组合角色、协作与环境、`kk-cli`、技能、Subagent 和宿主规则。角色正文为空则省略；协作段列出当前空间、会话、线程以及绑定环境的名称、OS、架构和绝对 `cwd`。`kk-cli` 随 `shell` 注入，列出 Actor 已配置、提供工具且所需凭据可用的 Plugin ID；技能随 `read` 注入且只列宿主找到的选定技能；Subagent 随 `task` 注入且需要非空委派列表；宿主规则按宿主返回顺序附来源路径。具名段落的数字前缀保证 JSONB 重读仍按同一顺序渲染，段间用两个 LF 连接；SYSTEM Entry 持久记录基线和段落变化。
 
 ## 严格 JSON 契约
 

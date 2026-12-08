@@ -988,6 +988,7 @@ create index idx_harness_exit_revocation_environment on harness_execution_exit (
 comment on index idx_harness_execution_exit_thread is 'Thread 深删按 thread_id 删除执行代次，并服务删除 Thread 时的外键检查';
 comment on index idx_harness_execution_exit_parent is '按父执行代次索引子操作并服务外键检查';
 comment on index idx_harness_execution_exit_unconfirmed_remote is '按 Environment 读取尚未确认退出的 Daemon 受管执行代次';
+comment on index idx_harness_exit_revocation_environment is '撤权时按 Environment 查询尚未标记撤权的未确认或已放弃 REMOTE 执行代次';
 
 create table harness_env_operation_exit (
     operation_id uuid not null,
@@ -1049,6 +1050,7 @@ create index idx_harness_env_operation_exit_copy_from
     where copy_from_environment_id is not null;
 
 comment on index idx_harness_env_operation_exit_due is '按目标实例扫描到期的未确认回执查询';
+comment on index idx_harness_env_operation_exit_copy_from is '撤权时按复制来源 Environment 查询依赖该环境的远程复制操作';
 
 create table session_blob_ref (
     session_id  uuid          not null,
@@ -1118,6 +1120,8 @@ create table provider (
     constraint ck_provider_version_nonneg check (version >= 0)
 );
 
+comment on table provider is '用户拥有的上游模型服务配置；仍被 Model 引用时不可删除';
+
 create table model (
     id              uuid          primary key,
     owner_user_id   uuid          not null references studio_user (id) on delete restrict,
@@ -1171,6 +1175,7 @@ create table model (
 
 create index idx_model_provider on model (provider_id) where provider_id is not null;
 
+comment on table model is '用户拥有的单模型或模型组配置；仍被 Agent 或模型组引用时不可删除';
 comment on column model.name is '所有者内的逻辑模型名；单 Model 与 Model Group 共用同一名称空间';
 comment on column model.kind is 'MODEL 或 GROUP；决定 provider/model/config 与 group_config 的互斥形状';
 comment on column model.model_id is 'MODEL 发往上游 Provider 的真实 wire 模型标识：非空白、无环绕空白、≤256；与逻辑 name 独立且不唯一；GROUP 为 null';
@@ -1191,6 +1196,8 @@ create table model_group_member (
     constraint fk_model_group_member_model foreign key (owner_user_id, member_model_id, member_kind)
         references model (owner_user_id, id, kind) on delete restrict
 );
+
+comment on table model_group_member is '同一所有者下模型组的有序成员及变体；更新时整组替换，删除模型组时级联清除';
 
 create index idx_model_group_member_model on model_group_member (member_model_id);
 
@@ -1226,6 +1233,8 @@ create table agent (
     constraint ck_agent_version_nonneg check (version >= 0)
 );
 
+comment on table agent is '用户拥有的 Agent 配置；归档后保留并可恢复，硬删除要求已归档且不再被引用';
+
 create index idx_agent_model_reference
     on agent (default_model_id) where default_model_id is not null;
 
@@ -1240,6 +1249,8 @@ create table agent_subagent (
         references agent (owner_user_id, id) on delete restrict,
     constraint ck_agent_subagent_not_self check (agent_id <> subagent_id)
 );
+
+comment on table agent_subagent is '同一所有者的 Agent 委派关系；随父 Agent 配置更新而替换，随父 Agent 删除而清除';
 
 create index idx_agent_subagent_subagent on agent_subagent (subagent_id);
 
@@ -1355,6 +1366,8 @@ create table plugin_auth_attempt (
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
     constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64)
 );
+
+comment on table plugin_auth_attempt is '每个用户的每个 Plugin 至多保留一次待完成认证；新尝试覆盖旧尝试，过期不可认领，完成或断连时删除';
 
 -- 4. Driver-private storage
 
@@ -1732,6 +1745,8 @@ create table chat_space_member (
     constraint ck_chat_space_member_role check (role in ('OWNER', 'MEMBER'))
 );
 
+comment on table chat_space_member is 'ChatSpace 中的用户成员及角色；移除成员时级联清除该成员在空间中的分享关系';
+
 create index idx_chat_space_member_user on chat_space_member (user_id, chat_space_id);
 
 create table chat_space_environment (
@@ -1744,6 +1759,8 @@ create table chat_space_environment (
     constraint fk_chat_space_environment_owner_asset foreign key (shared_by_user_id, environment_id)
         references environment (owner_user_id, id) on delete cascade
 );
+
+comment on table chat_space_environment is '空间成员向 ChatSpace 分享自有 Environment 的关系；取消分享、移除成员或资产归档及删除时清除';
 
 create index idx_chat_space_environment_asset
     on chat_space_environment (environment_id, chat_space_id);
@@ -1759,6 +1776,8 @@ create table chat_space_agent (
     constraint fk_chat_space_agent_owner_asset foreign key (shared_by_user_id, agent_id)
         references agent (owner_user_id, id) on delete cascade
 );
+
+comment on table chat_space_agent is '空间成员向 ChatSpace 分享自有 Agent 的关系；取消分享、移除成员或资产归档及删除时清除';
 
 create index idx_chat_space_agent_asset on chat_space_agent (agent_id, chat_space_id);
 create index idx_chat_space_agent_sharer on chat_space_agent (chat_space_id, shared_by_user_id);

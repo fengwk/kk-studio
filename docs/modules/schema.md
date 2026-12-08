@@ -73,6 +73,6 @@ Harness 命令保留序号与幂等键，`submitted_by` 留存账号；纯内部
 | `fixture` | 集成测试显式加载，为同一测试账号提供离线 stub Provider、Model、Agent。 |
 | `canvas-test` | 短化测试栈的上传超时；需要测试账号时同时加载 `disposable`。 |
 
-目录 seed 用稳定 UUID 更新测试数据，不删除已经被引用的资产；不预置空间。`FreshInstallSchemaContractTest` 用隔离 PostgreSQL 17 验证 V1 的完整表清单和约束探针，`PricingSchemaContractTest` 在各自的空 schema 中执行四类 seed。运行方式及共享数据库变更流程见[开发与测试](../operations/development-and-testing.md)。
+目录 seed 用稳定 UUID 更新测试数据，不删除已经被引用的资产；不预置空间。`FreshInstallSchemaContractTest` 用隔离 PostgreSQL 17 验证 V1 的完整表清单、表注释、数据库约束和关键部分索引，`PricingSchemaContractTest` 在各自的空 schema 中执行四类 seed。运行方式及共享数据库变更流程见[开发与测试](../operations/development-and-testing.md)。
 
 上级：[系统设计](../system-design.md)。
