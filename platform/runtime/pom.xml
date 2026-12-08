@@ -185,7 +185,7 @@
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <executions>
                     <execution>
-                        <id>check-critical-class-line-coverage</id>
+                        <id>check-merged-line-coverage</id>
                         <phase>verify</phase>
                         <goals>
                             <goal>check</goal>
@@ -262,18 +262,7 @@
                                         </limit>
                                     </limits>
                                 </rule>
-                            </rules>
-                        </configuration>
-                    </execution>
-                    <execution>
-                        <!-- Plugin 配置、凭据、目录快照与管理面的类级覆盖率门禁。 -->
-                        <id>check-plugin-class-line-coverage</id>
-                        <phase>verify</phase>
-                        <goals>
-                            <goal>check</goal>
-                        </goals>
-                        <configuration>
-                            <rules>
+                                <!-- Plugin 配置、凭据、目录快照与管理面的类级覆盖率门禁。 -->
                                 <rule>
                                     <element>CLASS</element>
                                     <includes>

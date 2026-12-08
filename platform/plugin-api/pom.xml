@@ -36,7 +36,7 @@
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <executions>
                     <execution>
-                        <id>check-plugin-api-class-line-coverage</id>
+                        <id>check-merged-line-coverage</id>
                         <phase>verify</phase>
                         <goals>
                             <goal>check</goal>
