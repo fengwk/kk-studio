@@ -74,6 +74,8 @@
                     <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
                     <!-- 协议源不是下游可复用资源；避免把同目录的生成脚本/fixture 打进 jar。 -->
                     <attachProtoSources>false</attachProtoSources>
+                    <!-- 只在 .proto 比生成代码新时重新生成：每次重写生成源码会让本模块及所有下游模块在后续 Maven 调用中全量重新编译。 -->
+                    <checkStaleness>true</checkStaleness>
                 </configuration>
                 <executions>
                     <execution>
