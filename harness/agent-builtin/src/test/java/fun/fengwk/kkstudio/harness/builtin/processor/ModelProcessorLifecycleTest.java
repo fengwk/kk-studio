@@ -1286,9 +1286,10 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
           tx.work().delete(new WorkTarget(BuiltinWorkType.MODEL, invocationId));
           return null;
         });
-    awaitTrue(run.interrupted::get, Duration.ofSeconds(2));
+    // heartbeat 线程的 abandon() 先中断执行线程、再从 registry 释放；只等 interrupted 会在两步之间读到仍活跃的 execution。
+    awaitTrue(
+        () -> run.interrupted.get() && !processor.hasActiveExecution(), Duration.ofSeconds(2));
 
-    assertFalse(processor.hasActiveExecution());
     assertEquals(ModelInvocationStatus.RUNNING, model(store, invocationId).status());
   }
 
