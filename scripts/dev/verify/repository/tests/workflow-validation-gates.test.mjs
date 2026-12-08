@@ -102,6 +102,10 @@ test('parallel Java gates merge all eight shards before handing the smoke-tested
   assert.match(dockerJob('preflight'), /uses: \.\/\.github\/actions\/repository-script-tests/)
   assert.match(shard, /shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/)
   assert.match(shard, /name: java-shard-\$\{\{ matrix\.shard \}\}/)
+  // The root pom.xml pins the artifact root, so module paths survive when a shard only hits one directory;
+  // a shard without any execution data fails before upload instead of passing an empty artifact along.
+  assert.match(shard, /path: \|\n\s+pom\.xml\n\s+\*\*\/target\/jacoco\.exec\n/)
+  assert.match(shard, /find \. -path '\*\/target\/jacoco\.exec' -size \+0c \| grep -q \./)
   assert.match(shard, /name: java-surefire-shard-\$\{\{ matrix\.shard \}\}-attempt-\$\{\{ github\.run_attempt \}\}/)
   assert.match(shard, /-Dspotless\.check\.skip=true -Dcheckstyle\.skip=true -Djacoco\.haltOnFailure=false/)
   assert.match(validate, /permissions:\n      actions: read\n      contents: read/)

@@ -136,11 +136,18 @@ jobs:
           node scripts/dev/ci/plan-java-shards.mjs "$SHARD" "$excludes"
           env JAVA_HOME="$JAVA_HOME" mvn -B -ntp test "-Dsurefire.excludesFile=$excludes" \
             -Dspotless.check.skip=true -Dcheckstyle.skip=true -Djacoco.haltOnFailure=false
+          find . -path '*/target/jacoco.exec' -size +0c | grep -q . || {
+            echo "shard ${SHARD} produced no JaCoCo execution data" >&2
+            exit 1
+          }
       - name: Upload shard execution data
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: java-shard-${{ matrix.shard }}
-          path: '**/target/jacoco.exec'
+          # 根 pom.xml 把 artifact 根目录固定在仓库根；否则只命中单一目录时会丢失模块路径。
+          path: |
+            pom.xml
+            **/target/jacoco.exec
           retention-days: 1
           if-no-files-found: error
           overwrite: true

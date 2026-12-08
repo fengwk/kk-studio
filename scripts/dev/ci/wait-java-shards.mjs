@@ -18,7 +18,8 @@ function jobsUrl(env) {
 export async function waitForJavaShards({
   env = process.env,
   fetchImpl = fetch,
-  timeoutMs = 20 * 60 * 1000,
+  // Waiting is cheap; the bound only catches shards that never finish, including account-level queueing.
+  timeoutMs = 60 * 60 * 1000,
   intervalMs = 15 * 1000,
   now = Date.now,
   sleep = sleepFor,

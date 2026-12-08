@@ -120,11 +120,12 @@ export function analyzeNativeCoverageGate({ pom, moduleDirectory, expectedClasse
     violations.push('jacoco-maven-plugin must not skip the critical-class check')
   }
 
+  // CI evaluates every module rule against coverage merged from all Java shards through this shared id.
   const execution = executionBlocks(plugin).find((block) =>
-    block.includes('<id>check-critical-class-line-coverage</id>'),
+    block.includes('<id>check-merged-line-coverage</id>'),
   )
   if (!execution) {
-    violations.push('missing verify execution check-critical-class-line-coverage')
+    violations.push('missing verify execution check-merged-line-coverage')
     return violations
   }
   if (tagValue(execution, 'phase') !== 'verify') {
@@ -223,7 +224,7 @@ function createFixture({
     <groupId>org.jacoco</groupId>
     <artifactId>jacoco-maven-plugin</artifactId>
     <executions><execution>
-      <id>check-critical-class-line-coverage</id>
+      <id>check-merged-line-coverage</id>
       <phase>verify</phase>
       <goals><goal>check</goal></goals>
       <configuration><rules><rule>
