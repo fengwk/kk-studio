@@ -4,7 +4,7 @@ Local Agent 的宿主是 Environment 上的 Daemon。Studio 接纳的是 Catalog
 
 ## 对账与结算
 
-`LOCAL_TURN` Work 以稳定 `turnId` 为键，绑定 Environment，只有该环境当前 READY 路由的 owner 节点可领取。一次 Work 租约是写入围栏，不是重新启动的授权。Worker 先以原执行授权和已提交 cursor 发 ATTACH；仅原授权、原实例和原路由匹配，且从未记录 START offer、没有接受/历史/终态/退出事实时，空的 `NOT_STARTED` 才允许第一次 START。启动授权最多发送一次：offer 已记录后不重发 prompt；对账可通过原路由 `ATTACH(seal_if_unstarted)` 取得不可启动证明。启动窗内先写入持久封存记录，日志无余量时不出具证明；启动窗结束后、保留窗内，健康日志无接受记录即可证明迟到 START 不会接纳，不再占用记录。接纳与对账共用不可回退的实例时钟。没有同代明确证明的空查、错误或换路由结果都不证明未启动。结果区分 `DEFINITIVE_REJECTION`、`SEALED` 和 `PRE_PROCESS_FAILURE` 三种 `no_start_evidence`；不确定时保持待对账，不伪造退出。对账发现 epoch 不匹配时不能接续旧流。对提问的回答使用原 `turnId`、问题 ID 与稳定请求 ID。
+`LOCAL_TURN` Work 以稳定 `turnId` 为键，绑定 Environment，只有该环境当前 READY 路由的 owner 节点可领取。一次 Work 租约是写入围栏，不是重新启动的授权。Worker 先以原执行授权和已提交 cursor 发 ATTACH；仅原授权、原实例和原路由匹配，且从未记录 START offer、没有接受/历史/终态/退出事实时，空的 `NOT_STARTED` 才允许第一次 START。启动授权最多发送一次：offer 已记录后不重发 prompt；对账可通过原路由 `ATTACH(seal_if_unstarted)` 取得不可启动证明。启动窗内先写入持久封存记录，日志无余量时不出具证明；启动窗结束后、保留窗内，健康日志无接受记录即可证明迟到 START 不会接纳，不再占用记录。接纳与对账共用 Daemon 的墙上时钟读数，且读数不回退。部署须将 Studio 数据库与 Daemon 的时钟偏差控制在 10 秒以内。授权的 `issuedAt` 最多可领先 Daemon 的读数 10 秒，超出时 START 以 `AUTHORIZATION_EXPIRED` 拒绝。没有同代明确证明的空查、错误或换路由结果都不证明未启动。结果区分 `DEFINITIVE_REJECTION`、`SEALED` 和 `PRE_PROCESS_FAILURE` 三种 `no_start_evidence`；不确定时保持待对账，不伪造退出。对账发现 epoch 不匹配时不能接续旧流。对提问的回答使用原 `turnId`、问题 ID 与稳定请求 ID。
 
 Agent-turn 流的 ACK 表示 Studio 已提交这一事件对应的 Entry、状态和 cursor；ATTACH 和 OPEN 都不代表 ACK。`turn_ended` 是逻辑终态，不能据此确认进程退出。`LOCAL_TURN` 退出账本以 Daemon 受管执行代次为身份，只有独立的正向退出回执才可确认已启动代次退出。Studio Worker 停止或移交不会提供退出证据。
 

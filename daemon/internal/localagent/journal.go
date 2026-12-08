@@ -19,12 +19,15 @@ import (
 // Capacity is reserved for identity and receipts. Only event bodies can be
 // trimmed before expiry; hitting the record limit rejects new admissions.
 const (
-	launchWindow   = 5 * time.Minute
-	journalWindow  = 24 * time.Hour
-	journalRecords = 128
-	bodyBudget     = 1 << 20
-	requestBudget  = 32
-	recordBudget   = 4 << 20
+	launchWindow = 5 * time.Minute
+	// Studio stamps issuedAt from its database clock; deployments keep that
+	// clock and the Daemon clock within 10 seconds of each other.
+	launchClockSkew = 10 * time.Second
+	journalWindow   = 24 * time.Hour
+	journalRecords  = 128
+	bodyBudget      = 1 << 20
+	requestBudget   = 32
+	recordBudget    = 4 << 20
 )
 
 type receipt struct {
