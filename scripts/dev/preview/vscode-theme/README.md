@@ -7,7 +7,7 @@
 - **工作台色源唯一：** 颜色映射源码 [src/kk-studio-dark.tokens.json](src/kk-studio-dark.tokens.json) 仅引用 [frontend/src/styles.css](../../../../frontend/src/styles.css) `:root` 中的语义 token（`var(...)`、`color-mix(in srgb, ...)` 与 `transparent`），不维护第二套色板。
 - **语法高亮继承：** 完整保留本地 vendored VS Code `1.148.0` `Dark Modern` / `Dark+` / `Dark (Visual Studio)` 语法高亮（`semanticHighlighting`、`tokenColors`、`semanticTokenColors`），不重新发明语法配色；`vendor/theme-defaults/` 保留完整来源元数据与 MIT 许可声明，构建与运行产物自包含，不引用本机 VS Code 安装路径。
 - **工作台配色：** 编辑器和终端使用对话区底色，Explorer 和活动栏使用目录侧栏底色，状态栏使用状态行底色，标题栏和标签栏保留面板标题色。新布局的卡片边框使用统一分隔色；滚动条滑块提亮以贴近 KK Studio，保留透明度让下方的错误和搜索标记可见，隐藏概览标尺的分隔线。主题不修改图标、字体、尺寸或布局，只提供普通深色主题。
-- **引擎边界：** 预览 VSIX 的 `engines.vscode` 限定为 `^1.148.0`。受管 `code-server` 使用同一映射，独立从固定发行归档核对 `1.146.0` 颜色注册表及内建语法，见[受管构建与浏览器验证](#受管构建与浏览器验证)。
+- **引擎边界：** 预览 VSIX 的 `engines.vscode` 限定为 `^1.148.0`。受管 `code-server` 使用同一映射，独立从固定发行归档核对 `1.149.0` 颜色注册表及内建语法，见[受管构建与浏览器验证](#受管构建与浏览器验证)。
 - **验证范围：** 构建与检查脚本不安装、不启动 VS Code。底色衔接、分隔线和滚动条外观以本地视觉预览为准。
 
 ## 目录结构
@@ -46,7 +46,7 @@ python3 -B -m unittest scripts/dev/preview/vscode-theme/test_theme.py -v
 
 Daemon 正式发行打包在校验并解包各平台上游运行时后，用 `build_managed.py --staged-runtime` 写入受管主题和启动接线，再生成最终归档。归档 smoke 使用随包 Node 检查主题的原生贡献、主题内容和启动及就绪接线标记，并执行随包 ripgrep。标记检查不启动工作台、不验证 T4 消息是否实际发出；消息行为由下方浏览器探针验证。
 
-`build_managed.py` 使用 `daemon/runtime-manifest.json` 固定的 `4.146.0-kk.3` Linux AMD64 归档，先校验 SHA-256，再离线构建本地派生归档。工作台颜色仍来自同一份映射；任何未注册的映射键都会使构建失败。语法使用归档本身的 `Dark Modern → Dark+ → Dark (Visual Studio)`，不读取桌面预览的 vendor。派生归档添加 `theme-defaults` 声明式贡献，并接线原生启动配置与 HTML 模板。只处理校验通过的固定归档及唯一匹配的原生接线点，不改官方版本或 Daemon manifest，不含运行后 DOM 注入。
+`build_managed.py` 使用 `daemon/runtime-manifest.json` 固定的 `4.149.0-kk.1` Linux AMD64 归档，先校验 SHA-256，再离线构建本地派生归档。工作台颜色仍来自同一份映射；任何未注册的映射键都会使构建失败。语法使用归档本身的 `Dark Modern → Dark+ → Dark (Visual Studio)`，不读取桌面预览的 vendor。派生归档添加 `theme-defaults` 声明式贡献，并接线原生启动配置与 HTML 模板。只处理校验通过的固定归档及唯一匹配的原生接线点，不改官方版本或 Daemon manifest，不含运行后 DOM 注入。
 
 从仓库根目录运行（Python 3.12+）；两次输出在同一工具链下应逐字节一致：
 
@@ -54,7 +54,7 @@ Daemon 正式发行打包在校验并解包各平台上游运行时后，用 `bu
 TOOLS="$PWD/scripts/dev/preview/vscode-theme"
 ROOT=$(mktemp -d)
 ARCHIVE="$ROOT/official.tar.gz"
-curl -fL -o "$ARCHIVE" 'https://github.com/fengwk/code-server/releases/download/v4.146.0-kk.3/code-server-4.146.0-kk.3-linux-amd64.tar.gz'
+curl -fL -o "$ARCHIVE" 'https://github.com/fengwk/code-server/releases/download/v4.149.0-kk.1/code-server-4.149.0-kk.1-linux-amd64.tar.gz'
 python3 -B "$TOOLS/build_managed.py" --archive "$ARCHIVE" --output "$ROOT/a"
 python3 -B "$TOOLS/build_managed.py" --archive "$ARCHIVE" --output "$ROOT/b"
 cmp "$ROOT/a/"*tar.gz "$ROOT/b/"*tar.gz

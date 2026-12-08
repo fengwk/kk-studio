@@ -1,4 +1,4 @@
-"""Native startup palette seams in the checksum-pinned VS Code 1.146 web runtime."""
+"""Native startup palette seams in the checksum-pinned VS Code 1.149 web runtime."""
 
 import json
 import re
@@ -11,7 +11,7 @@ WORKBENCH_HTML = Path("out/vs/code/browser/workbench/workbench.html")
 WORKBENCH = WORKBENCH_HTML.with_suffix(".js")
 READY_MESSAGE_TYPE = "kk-studio.ide.workbench-ready"
 
-# Keys of managedInitialColorThemeColors in v4.146.0-kk.3:patches/managed-workbench.diff.
+# Keys of managedInitialColorThemeColors in v4.149.0-kk.1:patches/managed-workbench.diff.
 STARTUP_COLOR_IDS = (
     "editor.background",
     "editor.foreground",
@@ -36,7 +36,7 @@ def emit_workbench_ready(workbench: str) -> str:
     startup = "this.renderWorkbench(e,u,n,r),this.createWorkbenchLayout(),this.layout(),this.restore(i)"
     return replace_once(
         workbench, startup,
-        startup + ';const kkView=t.get(It).studioManagedView;'
+        startup + ';const kkView=t.get(xt).studioManagedView;'
         'if(kkView&&typeof kkView.bindingEpoch==="string"&&/^[1-9][0-9]*$/.test(kkView.bindingEpoch)'
         '&&window.parent!==window){void this.editorGroupService.whenReady.then(()=>{'
         f'window.parent.postMessage({{type:"{READY_MESSAGE_TYPE}",viewId:kkView.viewId,'
@@ -51,20 +51,20 @@ def apply_managed_startup(app: Path, theme: dict) -> dict[Path, bytes]:
 
     server = (app / SERVER_MAIN).read_text(encoding="utf-8")
     # _handleRoot starts with the validated managed-route flag and its private relative base.
-    original = re.search(r'\btse=(\{"editor\.background":[^}]+\})(?=,nse=)', server)
+    original = re.search(r'\baue=(\{"editor\.background":[^}]+\})(?=,lue=)', server)
     if original is None or tuple(json.loads(original[1])) != STARTUP_COLOR_IDS:
         raise ThemeCompileError("Pinned managed WebClientServer palette not found")
     server = replace_once(server, original[1], json.dumps(palette, separators=(",", ":")))
     server = replace_once(
-        server, 'configurationDefaults:i?{"workbench.colorTheme":"Dark Modern"}:void 0',
-        'configurationDefaults:i?{"workbench.colorTheme":' + json.dumps(theme["name"]) + '}:void 0',
+        server, 'configurationDefaults:o?{"workbench.colorTheme":"Dark Modern"}:void 0',
+        'configurationDefaults:o?{"workbench.colorTheme":' + json.dumps(theme["name"]) + '}:void 0',
     )
     # Only managed responses get a rule; it stops matching at native renderWorkbench().
     server = replace_once(
-        server, "WORKBENCH_WEB_CONFIGURATION:h(oe),WORKBENCH_AUTH_SESSION:",
-        'WORKBENCH_MANAGED_STARTUP_STYLE:i?'
-        '`html:not(:has(.monaco-workbench)){background-color:${tse["editor.background"]}}`:"",'
-        'WORKBENCH_WEB_CONFIGURATION:h(oe),WORKBENCH_AUTH_SESSION:',
+        server, "WORKBENCH_WEB_CONFIGURATION:g(ne),WORKBENCH_AUTH_SESSION:",
+        'WORKBENCH_MANAGED_STARTUP_STYLE:o?'
+        '`html:not(:has(.monaco-workbench)){background-color:${aue["editor.background"]}}`:"",'
+        'WORKBENCH_WEB_CONFIGURATION:g(ne),WORKBENCH_AUTH_SESSION:',
     )
     html = replace_once(
         (app / WORKBENCH_HTML).read_text(encoding="utf-8"), "\t<head>\n",
@@ -74,9 +74,9 @@ def apply_managed_startup(app: Path, theme: dict) -> dict[Path, bytes]:
     # continue through the native cache / preferred scheme path rather than getting a KK seed.
     workbench = replace_once(
         (app / WORKBENCH).read_text(encoding="utf-8"),
-        "if(!b){let W=r.options?.initialColorTheme;",
-        'if(!b&&(!r.options?.productConfiguration?.studioManagedView||'
-        'y===r.options.configurationDefaults?.["workbench.colorTheme"])){let W=r.options?.initialColorTheme;',
+        "if(!S){let U=r.options?.initialColorTheme;",
+        'if(!S&&(!r.options?.productConfiguration?.studioManagedView||'
+        'I===r.options.configurationDefaults?.["workbench.colorTheme"])){let U=r.options?.initialColorTheme;',
     )
     return {path: text.encode("utf-8") for path, text in (
         (SERVER_MAIN, server), (WORKBENCH_HTML, html), (WORKBENCH, emit_workbench_ready(workbench)),

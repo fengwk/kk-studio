@@ -28,8 +28,8 @@ from theme_compiler import (
     theme_root_dir,
 )
 
-RUNTIME_VERSION = "4.146.0-kk.3"
-VSCODE_VERSION = "1.146.0"
+RUNTIME_VERSION = "4.149.0-kk.1"
+VSCODE_VERSION = "1.149.0"
 PLATFORM = "linux-amd64"
 ARCHIVE_ROOT = f"code-server-{RUNTIME_VERSION}-{PLATFORM}"
 DERIVED_ARCHIVE = f"{ARCHIVE_ROOT}-kk-theme-local.tar.gz"
@@ -49,11 +49,11 @@ def file_sha256(path: Path) -> str:
 
 
 def registered_color_ids(app: Path) -> set[str]:
-    # This symbol belongs to the pinned 1.146 web bundle, not the desktop preview bundle.
+    # This symbol belongs to the pinned 1.149 web bundle, not the desktop preview bundle.
     js = (app / WORKBENCH).read_text(encoding="utf-8")
-    if "function de(s,o,e,t,i){return pbt.registerColor(s,o,e,t,i)}" not in js:
-        raise ThemeCompileError("Pinned 1.146 web color registry helper not found")
-    ids = set(re.findall(r'\bde\("([^"]+)"', js))
+    if "function ye(s,o,e,t,i){return VHt.registerColor(s,o,e,t,i)}" not in js:
+        raise ThemeCompileError("Pinned 1.149 web color registry helper not found")
+    ids = set(re.findall(r'\bye\("([^"]+)"', js))
     for path in (app / "extensions").glob("*/package.json"):
         ids.update(color["id"] for color in read_json(path).get("contributes", {}).get("colors", []))
     return ids
@@ -71,7 +71,7 @@ def derive_payload(runtime: Path, repo_root: Path) -> tuple[dict[Path, bytes], d
     registry = registered_color_ids(app)
     unknown = sorted(colors.keys() - registry)
     if unknown:
-        raise ThemeCompileError(f"Unregistered 1.146 workbench colors: {', '.join(unknown)}")
+        raise ThemeCompileError(f"Unregistered 1.149 workbench colors: {', '.join(unknown)}")
 
     name = mapping["name"]
     if (runtime / THEME_PATH).exists() or any(name in (t.get("id"), t["label"]) for t in themes):
