@@ -181,7 +181,7 @@ control protocol code 与提交产物一致。非 PR 的 Java 门禁通过后上
 无论门禁是否成功，`frontend-diagnostics` artifact 都保留覆盖率与布局诊断产物 7 天。
 Unix 脚本回归在完整 repository 测试中以系统 Bash 运行；macOS 安装与归档契约由其矩阵的系统 Bash（macOS 为 3.2）
 步骤覆盖，不以 Homebrew Bash 的结果替代系统自带版本。
-Daemon 的持续集成由 [daemon-ci.yml](../../.github/workflows/daemon-ci.yml) 负责，检查 Go 格式、vet、staticcheck、测试与目标平台构建；其平台清单和命令以 [`daemon/README.md`](../../daemon/README.md) 为准。扩展宿主测试使用 Node 内置 `node:test`。发行归档和发布门禁属于发布流程，详见 [Daemon 安装与运行](environment-daemon.md)。
+Daemon 的持续集成由 [daemon-ci.yml](../../.github/workflows/daemon-ci.yml) 负责，检查 Go 格式、vet、staticcheck、测试与目标平台构建；其平台清单和命令以 [`daemon/README.md`](../../daemon/README.md) 为准。扩展宿主测试使用 Node 内置 `node:test`。非 `main` 分支的 push 以及各分支的 PR 按路径触发独立 Daemon CI；`main` push 由 `docker-publish` 调用，tag push 则复用同一提交的 `main` 发布结果。
 
 数据库维护脚本的集成测试使用独立的 PostgreSQL 17 容器。CI 显式安装 17 版客户端并将其
 bin 目录置于 PATH 首位，不依赖 runner 默认版本。本地运行 [scripts/ops/tests](../../scripts/ops/tests) 时，
@@ -207,7 +207,7 @@ TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行
 生成的归档在隔离环境通过 CLI 烟测，归档内运行时通过 Chromium 的启动像素、主题偏好与 T4 就绪信号探针。
 其余四个平台没有由这次检查验证原生启动；这些结果不等于 Studio 全链路验收或生产发布。
 
-`daemon-release` 的手动候选模式构建并校验五平台归档及其 SHA256，不打 tag 或发布。原生烟测用 `kk-cli --version`、归档文件名、运行时清单与 IDE 扩展版本交叉核对，并用包内 Node 验证 Node 版本、许可证摘要与 bridge。
+[daemon-release](../../.github/workflows/daemon-release.yml) 在各自的目录并行构建五平台归档并分别校验 SHA256，全部成功后才进入原生烟测。正式发布以[同一提交的 `main` 镜像发布](deployment.md#发布产物与凭据边界)作为前置门禁；手动候选模式直接运行仓库脚本测试与当前树敏感数据检查，再暂存和烟测，不打 tag 或发布。两种模式均检查 tag 与版本对齐、扫描完整 Git 历史。原生烟测用 `kk-cli --version`、归档文件名、运行时清单与 IDE 扩展版本交叉核对，并用包内 Node 验证 Node 版本、许可证摘要与 bridge。
 归档保留 IDE 工作区搜索和快速打开所需的 `@vscode/ripgrep-universal`。烟测用归档自带的 Node 从
 `runtime/code-server/lib/vscode` 解析并加载该包，确认 `rgPath` 指向归档内 code-server 运行时中的文件，并执行
 `--version`。Windows 使用 `windows-latest` runner 默认的 Windows PowerShell 运行

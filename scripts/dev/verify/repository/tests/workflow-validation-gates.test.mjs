@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { repositoryRoot } from '../../../lib/repo-root.mjs'
@@ -16,10 +17,47 @@ test('daemon CI is reusable and compiles all six supported static targets', () =
   }
 })
 
-test('release and Docker gates reuse Daemon CI', () => {
-  for (const workflow of [release, docker]) {
-    assert.match(workflow, /uses: \.\/\.github\/workflows\/daemon-ci\.yml/)
-    assert.doesNotMatch(workflow, /^ {2}(quality|test):/m)
+test('Docker runs Daemon CI; a tag release requires its successful same-commit main publish', () => {
+  assert.match(docker, /uses: \.\/\.github\/workflows\/daemon-ci\.yml/)
+  assert.match(docker, /^  publish:\n    name: build and push image\n/m)
+  assert.doesNotMatch(docker, /^ {2}(quality|test):/m)
+  assert.doesNotMatch(release, /^ {2}(daemon_ci|quality|test):|uses: .*daemon-ci\.yml/m)
+  assert.match(release, /^  stage:\n    name: build and stage daemon release\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n      actions: read\n/m)
+  assert.match(release, /- name: Require successful main Docker publish\n        if: github\.event_name == 'push'\n        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n          RELEASE_COMMIT: \$\{\{ steps\.tag\.outputs\.commit \}\}/)
+  assert.match(release, /actions\/workflows\/docker-publish\.yml\/runs' \\\n\s+-f branch=main -f event=push -f head_sha="\$\{RELEASE_COMMIT\}" -f status=success/)
+  assert.match(release, /actions\/runs\/\$\{run\}\/jobs" \\\n\s+--jq '\.jobs\[\] \| select\(\.name == "build and push image" and \.conclusion == "success"\)/)
+  assert.ok(release.indexOf('Require successful main Docker publish') < release.indexOf('Stage release assets'))
+  assert.doesNotMatch(release, /name: Check documentation layout/)
+  for (const step of ['Scan for sensitive data', 'Set up PostgreSQL client tools', 'Run repository script tests']) {
+    assert.ok(release.includes(`- name: ${step}\n        if: github.event_name == 'workflow_dispatch'\n`), step)
+  }
+})
+
+test('release preflight rejects missing publish proof and API errors', () => {
+  const gate = release.match(/- name: Require successful main Docker publish\n[\s\S]*?        run: \|\n((?: {10}[^\n]*\n)+)/)?.[1]
+  assert.ok(gate)
+  const commit = '1'.repeat(40)
+  // Model gh's filtered output: only the second attempt endpoint can yield a successful publish job.
+  const gh = `gh() {
+    case "$*" in
+      *docker-publish.yml/runs*)
+        case "$scenario" in
+          api-error) return 1 ;;
+          no-run) return 0 ;;
+          *) printf '%s\\n' 10/attempts/2 20/attempts/1 ;;
+        esac ;;
+      *actions/runs/10/attempts/2/jobs*) return 0 ;;
+      *actions/runs/20/attempts/1/jobs*)
+        if [[ "$scenario" == success ]]; then echo 100; fi ;;
+      *) return 1 ;;
+    esac
+  }`
+  for (const scenario of ['success', 'no-run', 'no-publish', 'api-error']) {
+    const result = spawnSync('bash', ['-c', `${gh}\n${gate}`], {
+      encoding: 'utf8', env: { ...process.env, RELEASE_COMMIT: commit, scenario },
+    })
+    assert.equal(result.status, scenario === 'success' ? 0 : 1, `${scenario}: ${result.stderr}`)
+    assert.ok((scenario === 'success' ? result.stdout : result.stderr).includes(commit), scenario)
   }
 })
 
@@ -51,10 +89,11 @@ test('Docker pull requests reuse Java gates without entering the publish path', 
 
 test('manual release dispatch stages and smokes but does not publish', () => {
   assert.match(release, /workflow_dispatch:/)
-  assert.match(release, /daemon_ci:\n    name: Daemon CI\n    if: github\.event_name == 'push'/)
-  assert.match(release, /stage:\n    name: build and stage daemon release\n    needs:\n      - daemon_ci\n    if: \$\{\{ always\(\) && \(github\.event_name == 'workflow_dispatch' \|\| needs\.daemon_ci\.result == 'success'\) \}\}/)
-  assert.match(release, /daemon\/release/)
+  assert.match(release, /- name: Stage release assets\n        run: \|\n/)
+  assert.match(release, /prepare-release\.sh [^\n]* &&\n\s+cd [^\n]* &&\n\s+sha256sum --check/)
+  assert.match(release, /wait "\$\{pid\}" \|\| failed=1\n\s+done\n\s+exit "\$\{failed\}"/)
   assert.match(release, /if: \$\{\{ github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/'\) \}\}/)
   assert.match(release, /smoke_archives:\n    name: smoke staged archive[^\n]*\n    needs: stage\n    if: \$\{\{ always\(\) && needs\.stage\.result == 'success' \}\}/)
-  assert.match(release, /name: Check documentation layout\n        if: github\.event_name != 'workflow_dispatch'/)
+  assert.match(release, /git merge-base --is-ancestor "\$\{commit\}" refs\/remotes\/origin\/main/)
+  assert.match(release, /node scripts\/dev\/verify\/repository\/check-version-alignment\.mjs/)
 })

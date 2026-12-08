@@ -3,6 +3,7 @@ name: daemon-ci
 on:
   workflow_call:
   push:
+    branches-ignore: [main]
     paths:
       - 'daemon/**'
       - 'scripts/daemon/**'

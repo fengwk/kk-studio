@@ -1,8 +1,8 @@
 # kk-studio Daemon GitHub Release.
 #
 # 推送 `v*` tag 时发布 Environment Daemon 的多平台可运行发行归档及其校验和、确定性元数据
-# 与法律文件。发布前必须通过仓库质量门禁与 Daemon CI，且 tag 必须落在 `main` 的历史上，
-# 确保发布物对应已经合入主分支、可精确追溯的提交。
+# 与法律文件。tag 必须落在 `main` 的历史上，且同一提交的 `main` push 必须已通过
+# docker-publish（包含仓库质量门禁、Daemon CI 和镜像发布）。
 #
 # 上传只使用 workflow 自带的 `github.token`（`contents: write`），不使用 PAT，也不读取
 # 任何其它 secret；发布物本身不含凭证。资产集合由 `scripts/daemon/prepare-release.sh`
@@ -45,33 +45,18 @@ env:
   RELEASE_PLATFORMS: linux-amd64 linux-arm64 macos-amd64 macos-arm64 windows-amd64
 
 jobs:
-  # Formal tag releases and Docker builds share the Daemon CI gates. Manual dispatch remains
-  # a focused archive candidate: its script tests, staging and host smoke run without publishing.
-  daemon_ci:
-    name: Daemon CI
-    if: github.event_name == 'push'
-    uses: ./.github/workflows/daemon-ci.yml
-
   stage:
     name: build and stage daemon release
-    needs:
-      - daemon_ci
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.daemon_ci.result == 'success') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       # 全量历史：父提交必须可达，否则无法判定 tag 是否落在 main 上。
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up Node 24
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24.21.0'
-      - name: Set up Go 1.27.4
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
 
       # tag 名会进入资产文件名，因此只接受只含安全字符的版本 tag。提交约束分事件：
       # tag push 必须在 origin/main 上（正式发布）；手动 dry run 的候选 HEAD 必须包含
@@ -111,9 +96,47 @@ jobs:
           echo "commit=${commit}" >>"${GITHUB_OUTPUT}"
           echo "source_date_epoch=${source_date_epoch}" >>"${GITHUB_OUTPUT}"
 
-      # 通过门禁的提交才可能进入构建与发布步骤；任一门禁失败都会终止 workflow。
+      # 按实际检出的提交查找已成功发布镜像的 main push，不能用其它提交或手动验收替代。
+      - name: Require successful main Docker publish
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ steps.tag.outputs.commit }}
+        run: |
+          set -euo pipefail
+          reject() {
+            echo "release commit ${RELEASE_COMMIT} requires a successful docker-publish push on main with a successful build and push image job" >&2
+            exit 1
+          }
+          runs=$(gh api --paginate -X GET 'repos/{owner}/{repo}/actions/workflows/docker-publish.yml/runs' \
+            -f branch=main -f event=push -f head_sha="${RELEASE_COMMIT}" -f status=success \
+            --jq '.workflow_runs[] | "\(.id)/attempts/\(.run_attempt)"') || reject
+          # Bind the publish job check to the same successful run attempt.
+          while IFS= read -r run; do
+            [[ -n "${run}" ]] || continue
+            published=$(gh api --paginate "repos/{owner}/{repo}/actions/runs/${run}/jobs" \
+              --jq '.jobs[] | select(.name == "build and push image" and .conclusion == "success") | .id') || reject
+            if [[ -n "${published}" ]]; then
+              echo "release commit ${RELEASE_COMMIT} was validated by docker-publish ${run}"
+              exit 0
+            fi
+          done <<<"${runs}"
+          reject
+
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.21.0'
+      - name: Set up Go 1.27.4
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      # 手动候选没有同一提交的 Docker 发布作为凭据，仍直接运行候选检查。
       - name: Scan for sensitive data
+        if: github.event_name == 'workflow_dispatch'
         run: node scripts/dev/verify/repository/check-sensitive-data.mjs
+
       # tag 事件中 actions/checkout 会把发布 tag 改写成指向提交的轻量 tag；先从 origin 恢复全部
       # 原始 tag，远端 ref 核对才一致，附注 tag 的消息也在扫描范围内。上一个发布 tag 作为基线：
       # 它可达的历史已随该次发布通过门禁或人工复核，本次只对之后新出现的高置信度命中失败。
@@ -125,9 +148,6 @@ jobs:
           previous=$(git describe --tags --abbrev=0 --match 'v*' 'HEAD^')
           node scripts/dev/verify/repository/check-sensitive-history.mjs \
             --remote-pr --fail-on-high --baseline "${previous}" --json "${RUNNER_TEMP}/sensitive-history.json"
-      - name: Check documentation layout
-        if: github.event_name != 'workflow_dispatch'
-        run: node scripts/dev/verify/repository/check.mjs
       # 版本对齐以仓库里的真实文件为准：根 POM 的 <version>、kk-studio.version 属性、daemon 包
       # 版本与发布 tag 必须完全一致。这里不写死任何版本号，因此改版本时不需要修改本工作流。
       - name: Verify the repository version alignment
@@ -135,23 +155,34 @@ jobs:
           set -euo pipefail
           node scripts/dev/verify/repository/check-version-alignment.mjs
       - name: Set up PostgreSQL client tools
+        if: github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/postgres-client
       - name: Run repository script tests
+        if: github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/repository-script-tests
         env:
           GO_BIN: go
         with:
           globs: scripts/daemon/tests/*.test.mjs scripts/dev/verify/repository/tests/check-version-alignment.test.mjs scripts/dev/verify/repository/tests/daemon-ci-contract.test.mjs scripts/dev/verify/repository/tests/workflow-action-pins.test.mjs scripts/dev/verify/repository/tests/workflow-validation-gates.test.mjs scripts/dev/verify/reliability/tests/daemon-entrypoint-contracts.test.mjs scripts/dev/verify/supply-chain/tests/supply-chain.test.mjs
 
-      # Daemon CI owns compilation and tests; release staging compiles each supported archive target.
-      # 唯一资产暂存实现：按平台矩阵产出归档，每个平台写进 daemon/release/<os>-<arch>。
+      # 各平台使用独立的临时目录和输出目录，因此可以并发构建和校验。
       - name: Stage release assets
         run: |
           set -euo pipefail
+          pids=()
           for platform in ${RELEASE_PLATFORMS}; do
-            scripts/daemon/prepare-release.sh "${RELEASE_TAG}" "${platform%-*}" "${platform#*-}"
-            (cd "${RELEASE_ROOT}/${platform}" && sha256sum --check "kk-cli-${RELEASE_TAG}-${platform}.tar.gz.sha256")
+            (
+              scripts/daemon/prepare-release.sh "${RELEASE_TAG}" "${platform%-*}" "${platform#*-}" &&
+                cd "${RELEASE_ROOT}/${platform}" &&
+                sha256sum --check "kk-cli-${RELEASE_TAG}-${platform}.tar.gz.sha256"
+            ) &
+            pids+=("$!")
           done
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "${pid}" || failed=1
+          done
+          exit "${failed}"
 
       - name: Upload staged release archives
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

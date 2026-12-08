@@ -58,6 +58,8 @@ func TestScaleContextWaitsForSlot(t *testing.T) {
 	<-scalingSlots
 }
 
+// Resizing cases exceed the long edge for 2:1 images (or the short edge for squares),
+// preserving the aspect ratio that determines the exact output dimensions.
 func TestTierBoxesAndNoUpscale(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -65,22 +67,19 @@ func TestTierBoxesAndNoUpscale(t *testing.T) {
 		w, h         int
 		wantW, wantH int
 	}{
-		{"landscape720", P720, 2000, 1000, 1280, 640},
-		{"portrait720", P720, 1000, 2000, 640, 1280},
-		{"square720", P720, 2000, 2000, 720, 720},
-		{"landscape1080", P1080, 4000, 2000, 1920, 960},
-		{"portrait1080", P1080, 2000, 4000, 960, 1920},
-		{"square1080", P1080, 4000, 4000, 1080, 1080},
+		{"landscape720", P720, 1282, 641, 1280, 640},
+		{"portrait720", P720, 641, 1282, 640, 1280},
+		{"square720", P720, 721, 721, 720, 720},
+		{"landscape1080", P1080, 1922, 961, 1920, 960},
+		{"portrait1080", P1080, 961, 1922, 960, 1920},
+		{"square1080", P1080, 1081, 1081, 1080, 1080},
 		{"edgeNoUpscale", P720, 1280, 720, 1280, 720},
 		{"smallNoUpscale", P1080, 300, 200, 300, 200},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var source bytes.Buffer
-			if err := png.Encode(&source, patternImage(tc.w, tc.h, false)); err != nil {
-				t.Fatal(err)
-			}
-			result, err := ScaleContext(context.Background(), "image/png", source.Bytes(), tc.tier, 0)
+			source := geometryPNG(t, tc.w, tc.h)
+			result, err := ScaleContext(context.Background(), "image/png", source, tc.tier, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,7 +90,7 @@ func TestTierBoxesAndNoUpscale(t *testing.T) {
 			if cfg.Width != tc.wantW || cfg.Height != tc.wantH {
 				t.Fatalf("got %dx%d, want %dx%d", cfg.Width, cfg.Height, tc.wantW, tc.wantH)
 			}
-			if tc.w <= tc.wantW && tc.h <= tc.wantH && !bytes.Equal(source.Bytes(), result.Bytes) {
+			if tc.w <= tc.wantW && tc.h <= tc.wantH && !bytes.Equal(source, result.Bytes) {
 				t.Fatal("image within tier box was not passed through byte-for-byte")
 			}
 		})
@@ -99,25 +98,23 @@ func TestTierBoxesAndNoUpscale(t *testing.T) {
 }
 
 func TestScaleContextAppliesOutputLimitToScaledAndOriginalOutput(t *testing.T) {
-	var source bytes.Buffer
-	if err := png.Encode(&source, patternImage(2000, 1000, false)); err != nil {
-		t.Fatal(err)
-	}
-	wantResized, err := ScaleContext(context.Background(), "image/png", source.Bytes(), P720, 0)
+	// A 721px square still exceeds P720's short edge and takes the resize path.
+	source := geometryPNG(t, 721, 721)
+	wantResized, err := ScaleContext(context.Background(), "image/png", source, P720, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = ScaleContext(context.Background(), "image/png", source.Bytes(), P720, 1)
+	_, err = ScaleContext(context.Background(), "image/png", source, P720, 1)
 	wantError := fmt.Sprintf("image output exceeds output size limit of 1 bytes (%d bytes)", len(wantResized.Bytes))
 	if err == nil || err.Error() != wantError {
 		t.Fatalf("oversized resized image error=%v want=%q", err, wantError)
 	}
-	original, err := ScaleContext(context.Background(), "image/png", source.Bytes(), Original, 1)
+	original, err := ScaleContext(context.Background(), "image/png", source, Original, 1)
 	if err == nil || !strings.Contains(err.Error(), "output size limit") {
 		t.Fatalf("ORIGINAL exceeding its output budget was not rejected: result=%#v err=%v", original, err)
 	}
-	original, err = ScaleContext(context.Background(), "image/png", source.Bytes(), Original, int64(source.Len()))
-	if err != nil || original.Resized || !bytes.Equal(original.Bytes, source.Bytes()) {
+	original, err = ScaleContext(context.Background(), "image/png", source, Original, int64(len(source)))
+	if err != nil || original.Resized || !bytes.Equal(original.Bytes, source) {
 		t.Fatalf("ORIGINAL within its output budget must pass through byte-for-byte: result=%#v err=%v", original, err)
 	}
 }
@@ -168,7 +165,7 @@ func TestScaleReadsEXIFOrientationAndResizesDimensions(t *testing.T) {
 			t.Fatal(err)
 		}
 		if orientation >= 5 {
-			if cfg.Width != 720 || cfg.Height != 1080 { // displayed source is 1000x1500, bounded to 720x1280
+			if cfg.Width != 720 || cfg.Height != 1080 { // displayed source is 724x1086, bounded to 720x1280
 				t.Fatalf("orientation %d output %dx%d", orientation, cfg.Width, cfg.Height)
 			}
 		} else if cfg.Width != 1080 || cfg.Height != 720 {
@@ -254,7 +251,8 @@ func TestDeclaredPixelBudgetRejectedBeforeDecodeAllocation(t *testing.T) {
 }
 
 func TestJPEGQualityFormatAndPNGAlpha(t *testing.T) {
-	photo := patternImage(1600, 1000, false)
+	// 8:5 with a short edge above 720 keeps the JPEG resize at 1152x720.
+	photo := patternImage(1160, 725, false)
 	var jpegBytes bytes.Buffer
 	if err := jpeg.Encode(&jpegBytes, photo, &jpeg.Options{Quality: 88}); err != nil {
 		t.Fatal(err)
@@ -279,7 +277,7 @@ func TestJPEGQualityFormatAndPNGAlpha(t *testing.T) {
 	if len(result.Bytes) <= quality50.Len() {
 		t.Fatalf("quality-92 result size=%d want larger than quality-50 size=%d", len(result.Bytes), quality50.Len())
 	}
-	alpha := patternImage(1600, 1000, true)
+	alpha := patternImage(1160, 725, true)
 	var pngBytes bytes.Buffer
 	if err := png.Encode(&pngBytes, alpha); err != nil {
 		t.Fatal(err)
@@ -308,9 +306,9 @@ func TestMultiFrameGIFCanPassThroughButCannotBeResized(t *testing.T) {
 	}
 }
 
-// A static GIF is decoded and resized to the PNG output format.
+// A static GIF with an 8:5 aspect ratio and a short edge above 720 is resized to 1152x720 PNG.
 func TestStaticGIFResizesToPNG(t *testing.T) {
-	frame := image.NewPaletted(image.Rect(0, 0, 1600, 1000), color.Palette{color.Black, color.White})
+	frame := image.NewPaletted(image.Rect(0, 0, 1160, 725), color.Palette{color.Black, color.White})
 	frame.SetColorIndex(0, 0, 1)
 	var source bytes.Buffer
 	if err := gif.Encode(&source, frame, nil); err != nil {
@@ -354,6 +352,20 @@ func TestWebPOriginalPassThrough(t *testing.T) {
 	}
 }
 
+// Geometry and byte-budget assertions need a valid PNG, not expensive high-entropy pixels.
+// Use non-default source compression so an accidental re-encode cannot pass byte equality.
+func geometryPNG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	img := image.NewGray(image.Rect(0, 0, width, height))
+	img.SetGray(width/2, height/2, color.Gray{Y: 255})
+	var out bytes.Buffer
+	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
+	if err := encoder.Encode(&out, img); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
 func tinyPNG(t *testing.T) []byte {
 	t.Helper()
 	var out bytes.Buffer
@@ -374,15 +386,17 @@ func pngWithDeclaredDimensions(t *testing.T, width, height uint32) []byte {
 
 func makeJPEGQuadrants(t *testing.T, orientation int) []byte {
 	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, 1500, 1000))
+	// Keep the 3:2 ratio and exceed the 720px short edge in all orientations.
+	const width, height = 1086, 724
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	colors := []color.RGBA{{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}, {255, 255, 0, 255}}
-	for y := 0; y < 1000; y++ {
-		for x := 0; x < 1500; x++ {
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
 			index := 0
-			if y >= 500 {
+			if y >= height/2 {
 				index += 2
 			}
-			if x >= 750 {
+			if x >= width/2 {
 				index++
 			}
 			img.SetRGBA(x, y, colors[index])
@@ -457,7 +471,8 @@ func animatedGIFHeader() []byte {
 
 func animatedGIF(t *testing.T) []byte {
 	t.Helper()
-	frame := image.NewPaletted(image.Rect(0, 0, 1600, 1000), color.Palette{color.Black, color.White})
+	// Exceed the P720 short edge so accepting a resize would differ from pass-through.
+	frame := image.NewPaletted(image.Rect(0, 0, 721, 721), color.Palette{color.Black, color.White})
 	anim := &gif.GIF{Image: []*image.Paletted{frame, frame}, Delay: []int{1, 1}}
 	var out bytes.Buffer
 	if err := gif.EncodeAll(&out, anim); err != nil {

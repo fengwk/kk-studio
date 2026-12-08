@@ -549,6 +549,8 @@ Frontend 与五平台 Daemon 门禁，再发布 `<namespace>/kk-studio:main`。J
 镜像摘要：基础镜像按 tag 解析，运行阶段执行 `apt-get upgrade`，因此同一次提交在不同日期构建
 可能得到不同镜像。Docker Hub 凭据只来自 Actions secrets，不作为 build arg 或 image layer。
 
+发布 Daemon 前，先在 Actions 确认目标提交的 `main` push 对应的 `docker-publish` 已成功，且 `build and push image` job 成功；手动验收、`dev` 构建或其他提交的成功记录不能替代。然后在该提交推送与仓库版本一致的 `v<version>` tag。[daemon-release](../../.github/workflows/daemon-release.yml) 按 tag 提交查验该记录，并检查 tag 位于 `main` 历史、版本对齐及完整 Git 历史；五平台归档的 SHA256 和各平台原生烟测都通过后才创建 GitHub Release。最后确认 Release 附有五平台归档与校验文件。
+
 外部 Compose 和 Gateway 配置只引用环境变量名。真实 database、S3、Provider、Gateway、registration credential 不进入本仓库、Docker build context、image layer、日志或报告。Daemon 的注册 token 保存在当前用户私有卡片目录中，不写入命令行或环境变量。本机 preview 的配置文件同样留在仓库之外、只有 owner 可读，脚本只把它当作数据面输入，不打印其中的值。共享数据库维护流程（产品导出配置、重建空库、当前 Schema 初始化与产品导入）见
 [开发与测试](development-and-testing.md#共享数据库重建)。
 
