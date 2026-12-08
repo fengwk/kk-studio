@@ -70,6 +70,8 @@ jobs:
         if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
         with:
           go-version-file: daemon/go.mod
+          # Linux x64 的 Go 缓存只由 Daemon CI 的 test 写入，见 daemon-ci.yml。
+          cache: false
       - name: Use the Azure Ubuntu mirror
         if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
         uses: ./.github/actions/ubuntu-mirror
@@ -150,6 +152,8 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: daemon/go.mod
+          # 集成测试会编译 kk-cli 与 Go 对端：读取 Daemon CI test 写入的同键编译缓存。
+          cache-dependency-path: daemon/go.sum
       - name: Compile Java sources and tests while the media tools install
         run: |
           env JAVA_HOME="$JAVA_HOME" mvn -B -ntp test-compile \

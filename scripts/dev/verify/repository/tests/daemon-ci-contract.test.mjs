@@ -24,8 +24,8 @@ const smoke = readFileSync(path.join(root, 'scripts/daemon/smoke-archive.sh'), '
 test('daemon CI builds all six static targets and is reusable by Docker publishing', () => {
   assert.match(daemonCi, /workflow_call:/)
   assert.match(daemonCi, /POSTGRES_VERSION: '17'/)
-  assert.match(daemonCi, /go test -json \.\/\.\.\./)
-  assert.match(daemonCi, /go test -race \.\/\.\.\./)
+  assert.match(daemonCi, /go test -count=1 -json \.\/\.\.\./)
+  assert.match(daemonCi, /go test -count=1 -race \.\/\.\.\./)
   assert.doesNotMatch(daemonCi, /go test -p\s+1/)
   assert.match(daemonCi, /Install ripgrep for search parity tests[\s\S]*?if: runner\.os == 'Linux'[\s\S]*?sudo apt-get install -y ripgrep/)
   assert.match(daemonCi, /CGO_ENABLED=0 go build/)
@@ -33,6 +33,34 @@ test('daemon CI builds all six static targets and is reusable by Docker publishi
     assert.ok(daemonCi.includes(target), `missing cross-compile target ${target}`)
   }
   assert.match(docker, /uses: \.\/\.github\/workflows\/daemon-ci\.yml/)
+})
+
+test('Go build caches restore where they shorten the gates and never replace test execution', () => {
+  // setup-go keys one cache per OS/arch and only the first job to finish saves it. Without an explicit
+  // daemon/go.sum it found no dependency file and cached nothing, so every job compiled from scratch;
+  // a job that finishes early must not save a partial Linux x64 cache either.
+  const blocks = [daemonCi, docker, release].flatMap((workflow) =>
+    [...workflow.matchAll(/uses: actions\/setup-go@[^\n]*\n((?: {8}[^\n]*\n)*)/g)].map((match) => match[1]))
+  assert.ok(blocks.length >= 7)
+  for (const block of blocks) {
+    const cached = /^ {10}cache-dependency-path: daemon\/go\.sum$/m.test(block)
+    assert.notEqual(cached, /^ {10}cache: false$/m.test(block), block)
+  }
+  const cachedJobs = [
+    daemonCi.split('\n  test:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0],
+    docker.split('\n  java_shard:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0],
+  ]
+  for (const job of cachedJobs) {
+    assert.match(job, /cache-dependency-path: daemon\/go\.sum/)
+  }
+  assert.equal(blocks.filter((block) => block.includes('cache-dependency-path')).length, cachedJobs.length)
+
+  // A restored cache may hold results from an older commit; every executed go test must run again.
+  const executed = [...daemonCi.matchAll(/\bgo test\b[^\n]*/g)].map(([command]) => command).filter((command) => !/ -c\b/.test(command))
+  assert.equal(executed.length, 3)
+  for (const command of executed) {
+    assert.match(command, /^go test -count=1 /)
+  }
 })
 
 test('Daemon CI checkouts do not persist runner credentials', () => {

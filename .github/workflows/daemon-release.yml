@@ -131,6 +131,9 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ env.GO_VERSION }}
+          # 发行构建使用 -trimpath，main 上的 Go 缓存不含这些编译结果；tag 作用域的缓存也无法被
+          # 后续发布复用，因此不读写缓存。
+          cache: false
 
       # 手动候选没有同一提交的 Docker 发布作为凭据，仍直接运行候选检查。
       - name: Scan for sensitive data

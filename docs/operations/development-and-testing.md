@@ -189,6 +189,7 @@ V1 与当前基线不同的已有数据库必须在 Flyway 校验阶段拒绝，
 Unix 脚本回归在完整 repository 测试中以系统 Bash 运行；macOS 安装与归档契约由其矩阵的系统 Bash（macOS 为 3.2）
 步骤覆盖，不以 Homebrew Bash 的结果替代系统自带版本。
 Daemon 的持续集成由 [daemon-ci.yml](../../.github/workflows/daemon-ci.yml) 负责，检查 Go 格式、vet、staticcheck、测试与目标平台构建；其平台清单和命令以 [`daemon/README.md`](../../daemon/README.md) 为准。扩展宿主测试使用 Node 内置 `node:test`。非 `main` 分支的 push 以及各分支的 PR 按路径触发独立 Daemon CI；`main` push 由 `docker-publish` 调用，tag push 则复用同一提交的 `main` 发布结果。
+Go 编译缓存以 `daemon/go.sum` 为键，每个平台由 Daemon CI 的 test job 写入；Java 分片读取同一个 Linux x64 缓存来编译 kk-cli 与 Go 对端，其余 job 不读写缓存，避免先结束的 job 写入不完整的缓存。所有执行测试的 `go test` 都带 `-count=1`：缓存只节省编译时间，每次 CI 仍实际运行全部 Go 测试。
 
 数据库维护脚本的集成测试使用独立的 PostgreSQL 17 容器。CI 显式安装 17 版客户端并将其
 bin 目录置于 PATH 首位，不依赖 runner 默认版本。本地运行 [scripts/ops/tests](../../scripts/ops/tests) 时，
