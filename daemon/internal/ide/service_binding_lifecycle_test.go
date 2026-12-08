@@ -401,18 +401,24 @@ func TestRevokeViewAccessSafelyClosesAndIsolatesOnMissingProof(t *testing.T) {
 		ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999"),
 	}
 	result := f.service.HandleCommand(context.Background(), command)
-	if !result.GetOk() {
-		t.Fatalf("revoke reply = %v", result)
-	}
-	if calls, modes := f.closeCalls(); calls != 1 || modes[0] != ManagedViewCloseExpired {
-		t.Fatalf("revoke cleanup calls=%d modes=%v", calls, modes)
-	}
-	if view := f.service.GetViewState(opened.GetViewId()); view != nil {
-		t.Fatalf("revoked view remains: %v", view)
-	}
-	backup, err := ReadRecoveryBackup(f.cfg, opened.GetViewId(), defaultRecoveryQuota)
-	if err != nil || backup == nil || !backup.Complete || len(backup.Documents) != 1 {
-		t.Fatalf("revoke recovery backup=%#v err=%v", backup, err)
+	wantCloseCalls := 0
+	if !recoveryDirectorySyncSupported {
+		requireRevokeDeferredForDurability(t, f, opened, result)
+	} else {
+		wantCloseCalls = 1
+		if !result.GetOk() {
+			t.Fatalf("revoke reply = %v", result)
+		}
+		if calls, modes := f.closeCalls(); calls != 1 || modes[0] != ManagedViewCloseExpired {
+			t.Fatalf("revoke cleanup calls=%d modes=%v", calls, modes)
+		}
+		if view := f.service.GetViewState(opened.GetViewId()); view != nil {
+			t.Fatalf("revoked view remains: %v", view)
+		}
+		backup, err := ReadRecoveryBackup(f.cfg, opened.GetViewId(), defaultRecoveryQuota)
+		if err != nil || backup == nil || !backup.Complete || len(backup.Documents) != 1 {
+			t.Fatalf("revoke recovery backup=%#v err=%v", backup, err)
+		}
 	}
 
 	blocked := f.openSibling(root)
@@ -429,8 +435,8 @@ func TestRevokeViewAccessSafelyClosesAndIsolatesOnMissingProof(t *testing.T) {
 	if state.GetState() != protocol.IdeViewState_CLOSING || !state.GetBindingReleased() {
 		t.Fatalf("failed revoke did not retain an isolated CLOSING view: %v", state)
 	}
-	if calls, _ := f.closeCalls(); calls != 1 {
-		t.Fatalf("revocation without proof attempted host cleanup: calls=%d", calls)
+	if calls, _ := f.closeCalls(); calls != wantCloseCalls {
+		t.Fatalf("revocation without proof attempted host cleanup: calls=%d want %d", calls, wantCloseCalls)
 	}
 	resume := openCommandForTest(root, blocked.GetViewId(), "ffffffff-ffff-4fff-8fff-ffffffffffff")
 	resume.Mode = protocol.IdeOpenMode_RESUME
@@ -537,11 +543,35 @@ func TestRevokeFencesBindingBeforeViewLock(t *testing.T) {
 	unlock = func() {}
 	select {
 	case got := <-revoked:
-		if !got.GetOk() || s.GetViewState(viewID) != nil {
+		if !recoveryDirectorySyncSupported {
+			requireRevokeDeferredForDurability(t, f, opened, got)
+		} else if !got.GetOk() || s.GetViewState(viewID) != nil {
 			t.Fatalf("revocation could not finish safe cleanup: %v", got)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("revocation did not finish after releasing the stream and view lock")
+	}
+}
+
+// Without durable recovery, revocation still fences access but must preserve the dirty view.
+func requireRevokeDeferredForDurability(t *testing.T, f *expiryFixture, opened, result *protocol.IdeResult) {
+	t.Helper()
+	if result.GetOk() || result.GetCode() != "UNAVAILABLE" || result.GetMessage() != "recovery backup durability is not supported on this platform" {
+		t.Fatalf("revoke reply did not report unavailable recovery durability: %v", result)
+	}
+	viewID, epoch := opened.GetViewId(), opened.GetBindingEpoch()
+	if state := f.service.GetViewState(viewID); state.GetState() != protocol.IdeViewState_CLOSING || !state.GetBindingReleased() || state.GetBindingEpoch() != epoch {
+		t.Fatalf("revoke did not retain an isolated CLOSING view: %v", state)
+	}
+	upstream, err := f.service.ResolveView(context.Background(), testViewRequest(viewID, epoch))
+	if err == nil {
+		upstream.Release()
+	}
+	if FailureCode(err) != "VIEW_GONE" {
+		t.Fatalf("resolve revoked epoch = %v; want VIEW_GONE", err)
+	}
+	if calls, modes := f.closeCalls(); calls != 0 {
+		t.Fatalf("revoke attempted host cleanup without durable recovery: calls=%d modes=%v", calls, modes)
 	}
 }
 

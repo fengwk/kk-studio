@@ -25,7 +25,11 @@ type startTestHost struct {
 
 func (h *startTestHost) Probe(ctx context.Context, runtime string) (ProbeResult, error) {
 	if h.probeStarted != nil {
-		h.probeStarted <- struct{}{}
+		select {
+		case h.probeStarted <- struct{}{}:
+		case <-ctx.Done():
+			return ProbeResult{}, ctx.Err()
+		}
 		select {
 		case <-h.probeRelease:
 		case <-ctx.Done():
@@ -41,7 +45,11 @@ func (h *startTestHost) Probe(ctx context.Context, runtime string) (ProbeResult,
 func (h *startTestHost) StartTurn(ctx context.Context, _ Plan, _ func(Event)) (*Turn, error) {
 	h.startCount.Add(1)
 	if h.startCalled != nil {
-		h.startCalled <- struct{}{}
+		select {
+		case h.startCalled <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	if h.startRelease != nil {
 		select {
@@ -80,12 +88,23 @@ func startTestService(t *testing.T, host LocalRuntimeHost, limit int) *Service {
 	return s
 }
 
-func startRequest(turn string, route Route, issued time.Time, nativeAgent bool) *p.LocalTurnControl {
-	plan := &p.LocalTurnPlan{Runtime: "claude", Cwd: "/tmp", Input: "request"}
+func startRequest(turn, cwd string, route Route, issued time.Time, nativeAgent bool) *p.LocalTurnControl {
+	plan := &p.LocalTurnPlan{Runtime: "claude", Cwd: cwd, Input: "request"}
 	if nativeAgent {
 		plan.NativeAgent = "agent"
 	}
 	return &p.LocalTurnControl{TurnId: turn, RequestId: uuid.New(), Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: &p.LocalLaunchAuthorization{ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: issued.UnixMilli()}}}}
+}
+
+func awaitStartProbe(t *testing.T, host *startTestHost, result <-chan *p.LocalTurnResult) {
+	t.Helper()
+	select {
+	case <-host.probeStarted:
+	case got := <-result:
+		t.Fatalf("START returned before reaching the controlled probe: %v", got)
+	case <-time.After(fakeHostWait):
+		t.Fatal("timed out waiting for the START probe")
+	}
 }
 
 func awaitNoStartEvidence(t *testing.T, s *Service, route Route, q *p.LocalTurnControl, evidence p.LocalNoStartEvidence) *p.LocalTurnResult {
@@ -107,36 +126,30 @@ func awaitNoStartEvidence(t *testing.T, s *Service, route Route, q *p.LocalTurnC
 // A blocked capability probe must not retain the service lock needed to admit
 // or settle another turn.
 func TestStartProbeDoesNotBlockOtherTurns(t *testing.T) {
+	cwd := t.TempDir()
 	host := &startTestHost{probeStarted: make(chan struct{}, 1), probeRelease: make(chan struct{}), startCalled: make(chan struct{}, 2)}
 	s := startTestService(t, host, 2)
+	releaseProbe := sync.OnceFunc(func() { close(host.probeRelease) })
+	defer releaseProbe()
 	route := Route{uuid.New(), uuid.New()}
-	probeStart := startRequest(uuid.New(), route, time.Now(), true)
+	probeStart := startRequest(uuid.New(), cwd, route, time.Now(), true)
 	result := make(chan *p.LocalTurnResult, 1)
 	go func() { result <- s.Control(t.Context(), route, probeStart, true) }()
-	<-host.probeStarted
+	awaitStartProbe(t, host, result)
 
-	plainStart := startRequest(uuid.New(), route, time.Now(), false)
+	plainStart := startRequest(uuid.New(), cwd, route, time.Now(), false)
 	second := make(chan *p.LocalTurnResult, 1)
 	go func() { second <- s.Control(t.Context(), route, plainStart, true) }()
-	select {
-	case got := <-second:
-		if got.State != accepted {
-			close(host.probeRelease)
-			t.Fatalf("second turn did not progress during probe: %v", got)
-		}
-	case <-time.After(time.Second):
-		close(host.probeRelease)
-		t.Fatal("second turn admission blocked on an unrelated probe")
+	if got := awaitFakeHostValue(t, second, "second turn admission during the blocked probe"); got.State != accepted {
+		t.Fatalf("second turn did not progress during probe: %v", got)
 	}
-	func() {
-		defer close(host.probeRelease)
-		// The second turn's terminal observation must likewise be journaled during the probe.
-		proof := awaitNoStartEvidence(t, s, route, plainStart, p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE)
-		if proof.Terminal == nil {
-			t.Fatalf("second turn lost its terminal notification: %v", proof)
-		}
-	}()
-	if got := <-result; got.State != accepted {
+	// The second turn's terminal observation must likewise be journaled during the probe.
+	proof := awaitNoStartEvidence(t, s, route, plainStart, p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE)
+	if proof.Terminal == nil {
+		t.Fatalf("second turn lost its terminal notification: %v", proof)
+	}
+	releaseProbe()
+	if got := awaitFakeHostValue(t, result, "probed turn admission"); got.State != accepted {
 		t.Fatalf("probed turn: %v", got)
 	}
 }
@@ -147,17 +160,17 @@ func TestSealWinsRaceWithBlockedStartProbe(t *testing.T) {
 	host := &startTestHost{probeStarted: make(chan struct{}, 1), probeRelease: make(chan struct{}), startCalled: make(chan struct{}, 1)}
 	s := startTestService(t, host, 1)
 	route := Route{uuid.New(), uuid.New()}
-	q := startRequest(uuid.New(), route, time.Now(), true)
+	q := startRequest(uuid.New(), t.TempDir(), route, time.Now(), true)
 	result := make(chan *p.LocalTurnResult, 1)
 	go func() { result <- s.Control(t.Context(), route, q, true) }()
-	<-host.probeStarted
+	awaitStartProbe(t, host, result)
 
 	attach := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
 	if got := s.Control(t.Context(), route, attach, true); got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_SEALED || got.State != notStarted {
 		t.Fatalf("seal result: %v", got)
 	}
 	close(host.probeRelease)
-	if got := <-result; got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_SEALED || got.State != notStarted {
+	if got := awaitFakeHostValue(t, result, "sealed START reply"); got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_SEALED || got.State != notStarted {
 		t.Fatalf("delayed START escaped seal: %v", got)
 	}
 	if got := host.startCount.Load(); got != 0 {
@@ -170,7 +183,7 @@ func TestAdmissionGateRecheckedAfterProbe(t *testing.T) {
 	host := &startTestHost{probeStarted: make(chan struct{}, 1), probeRelease: make(chan struct{}), startCalled: make(chan struct{}, 1)}
 	s := startTestService(t, host, 1)
 	route := Route{uuid.New(), uuid.New()}
-	q := startRequest(uuid.New(), route, time.Now(), true)
+	q := startRequest(uuid.New(), t.TempDir(), route, time.Now(), true)
 	gateReached := make(chan struct{})
 	result := make(chan *p.LocalTurnResult, 1)
 	gate := func(admit func(bool) *p.LocalTurnResult) *p.LocalTurnResult {
@@ -178,14 +191,14 @@ func TestAdmissionGateRecheckedAfterProbe(t *testing.T) {
 		return admit(false)
 	}
 	go func() { result <- s.ControlWithAdmission(t.Context(), route, q, true, gate) }()
-	<-host.probeStarted
+	awaitStartProbe(t, host, result)
 	select {
 	case <-gateReached:
 		t.Fatal("final admission gate ran while probe remained blocked")
 	default:
 	}
 	close(host.probeRelease)
-	got := <-result
+	got := awaitFakeHostValue(t, result, "START reply after rechecking admission")
 	if got.ErrorCode != "ADMISSION_PAUSED" || got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION || host.startCount.Load() != 0 {
 		t.Fatalf("pause was not enforced at final admission: %v", got)
 	}
@@ -194,23 +207,24 @@ func TestAdmissionGateRecheckedAfterProbe(t *testing.T) {
 // Pre-process host failures are durable no-start evidence and release the only
 // concurrent execution slot without inventing a process exit receipt.
 func TestPreProcessFailureReleasesConcurrentSlot(t *testing.T) {
+	cwd := t.TempDir()
 	host := &startTestHost{startCalled: make(chan struct{}, 2)}
 	s := startTestService(t, host, 1)
 	route := Route{uuid.New(), uuid.New()}
-	first := startRequest(uuid.New(), route, time.Now(), false)
+	first := startRequest(uuid.New(), cwd, route, time.Now(), false)
 	if got := s.Control(t.Context(), route, first, true); got.State != accepted {
 		t.Fatalf("first admission: %v", got)
 	}
-	<-host.startCalled
+	awaitFakeHostValue(t, host.startCalled, "host to start the first turn")
 	proof := awaitNoStartEvidence(t, s, route, first, p.LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE)
 	if proof.Exit != nil || proof.Terminal == nil || proof.State != notStarted {
 		t.Fatalf("pre-process receipt fabricated an exit or lost its error: %v", proof)
 	}
-	second := startRequest(uuid.New(), route, time.Now(), false)
+	second := startRequest(uuid.New(), cwd, route, time.Now(), false)
 	if got := s.Control(t.Context(), route, second, true); got.State != accepted {
 		t.Fatalf("pre-process failure retained concurrency slot: %v", got)
 	}
-	<-host.startCalled
+	awaitFakeHostValue(t, host.startCalled, "host to start the second turn")
 }
 
 // Full capacity cannot prove absence within the launch window. After that window,
@@ -245,20 +259,14 @@ func TestSealExpiredOfferWithFullJournalRejectsLateStartAfterClockRollback(t *te
 		s.mu.Unlock()
 	}
 	route := Route{uuid.New(), uuid.New()}
-	q := startRequest(uuid.New(), route, issued, true)
+	q := startRequest(uuid.New(), t.TempDir(), route, issued, true)
 	a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
 	if got := s.Control(t.Context(), route, a, false); got.GetErrorCode() != "CAPACITY" || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
 		t.Fatalf("in-window full journal did not require a tombstone: %v", got)
 	}
 	inFlight := make(chan *p.LocalTurnResult, 1)
 	go func() { inFlight <- s.Control(t.Context(), route, q, true) }()
-	select {
-	case <-host.probeStarted:
-	case got := <-inFlight:
-		t.Fatalf("START never reached the controlled probe: %v", got)
-	case <-time.After(time.Second):
-		t.Fatal("START probe did not begin")
-	}
+	awaitStartProbe(t, host, inFlight)
 	setClock(issued.Add(launchWindow))
 	for _, foreign := range []Route{{uuid.New(), route.Generation}, {route.Instance, uuid.New()}} {
 		if got := s.Control(t.Context(), foreign, a, false); got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
@@ -278,7 +286,7 @@ func TestSealExpiredOfferWithFullJournalRejectsLateStartAfterClockRollback(t *te
 	s.Control(t.Context(), route, a, false)
 	setClock(issued.Add(time.Second))
 	releaseProbe()
-	if got := <-inFlight; got.GetErrorCode() != "AUTHORIZATION_EXPIRED" || got.GetState() != notStarted {
+	if got := awaitFakeHostValue(t, inFlight, "START reply after the age-based seal"); got.GetErrorCode() != "AUTHORIZATION_EXPIRED" || got.GetState() != notStarted {
 		t.Fatalf("in-flight START escaped its age-based seal: %v", got)
 	}
 	if got := s.Control(t.Context(), route, q, true); got.GetState() != notStarted || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION || host.startCount.Load() != 0 {
@@ -287,6 +295,7 @@ func TestSealExpiredOfferWithFullJournalRejectsLateStartAfterClockRollback(t *te
 }
 
 func TestSealDoesNotInferAbsenceAfterRetentionOrWithFailedJournal(t *testing.T) {
+	cwd := t.TempDir()
 	s := startTestService(t, nil, 1)
 	route := Route{uuid.New(), uuid.New()}
 	now := time.Now().Truncate(time.Millisecond)
@@ -294,7 +303,7 @@ func TestSealDoesNotInferAbsenceAfterRetentionOrWithFailedJournal(t *testing.T) 
 	s.now = func() time.Time { return now }
 	s.mu.Unlock()
 	attach := func(issued time.Time) *p.LocalTurnResult {
-		q := startRequest(uuid.New(), route, issued, false)
+		q := startRequest(uuid.New(), cwd, route, issued, false)
 		a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
 		return s.Control(t.Context(), route, a, false)
 	}
@@ -312,14 +321,15 @@ func TestSealDoesNotInferAbsenceAfterRetentionOrWithFailedJournal(t *testing.T) 
 // Only a matching original route can turn a deterministic rejection/expiry
 // into evidence; a moved route cannot infer absence.
 func TestStartRejectionProofIsRouteScoped(t *testing.T) {
+	cwd := t.TempDir()
 	s := startTestService(t, &startTestHost{}, 1)
 	route := Route{uuid.New(), uuid.New()}
-	q := startRequest(uuid.New(), route, time.Now().Add(-launchWindow-time.Second), false)
+	q := startRequest(uuid.New(), cwd, route, time.Now().Add(-launchWindow-time.Second), false)
 	if got := s.Control(t.Context(), route, q, true); got.ErrorCode != "AUTHORIZATION_EXPIRED" || got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION {
 		t.Fatalf("original route expiry proof: %v", got)
 	}
 	other := Route{uuid.New(), uuid.New()}
-	moved := startRequest(uuid.New(), route, time.Now().Add(-launchWindow-time.Second), false)
+	moved := startRequest(uuid.New(), cwd, route, time.Now().Add(-launchWindow-time.Second), false)
 	moved.TurnId = uuid.New()
 	if got := s.Control(t.Context(), other, moved, true); got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
 		t.Fatalf("different route produced no-start evidence: %v", got)

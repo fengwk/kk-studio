@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ import (
 func writeRawCardCache(t *testing.T, dataDir, origin, publicKey, document string) string {
 	t.Helper()
 	path := cardCachePath(dataDir, origin, publicKey)
-	if err := os.WriteFile(path, []byte(document), 0600); err != nil {
+	if err := native.WritePrivateFile(path, []byte(document)); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -20,10 +21,7 @@ func writeRawCardCache(t *testing.T, dataDir, origin, publicKey, document string
 
 func loadTestCard(t *testing.T, document string) (DaemonConfig, error) {
 	t.Helper()
-	dataDir := t.TempDir()
-	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
-		t.Fatal(err)
-	}
+	dataDir := privateCardData(t)
 	origin, key := "https://studio.example", "card-key"
 	writeRawCardCache(t, dataDir, origin, key, document)
 	return LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, key)
@@ -48,7 +46,8 @@ func TestLoadConfigurationCachePreservesOrderedDeclarations(t *testing.T) {
 func TestLoadConfigurationCacheAllowsUnavailableBash(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	configured := filepath.Join(t.TempDir(), "missing-bash")
-	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"bashExecutable":"` + configured + `"}}`
+	pathJSON, _ := json.Marshal(configured)
+	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"bashExecutable":` + string(pathJSON) + `}}`
 	got, err := loadTestCard(t, document)
 	if err != nil {
 		t.Fatal(err)
@@ -72,30 +71,38 @@ func TestLoadConfigurationCacheIsReadOnly(t *testing.T) {
 // Rejects duplicate envelope keys and malformed or obsolete snapshot shapes.
 func TestLoadConfigurationCacheRejectsInvalidDocuments(t *testing.T) {
 	base := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"lsp":{"servers":[{"id":"x","command":["x"],"extensions":[".x"]}]}}}`
-	cases := []string{
-		`[]`,
-		strings.Replace(base, `"version":"0"`, `"version":"01"`, 1),
-		strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"INVALID"`, 1),
-		strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"123e4567-e89b-42d3-a456-426614174001"`, 1),
-		strings.Replace(base, `"configuration":`, `"daemonConfig":`, 1),
-		strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000",`, `"environmentId":"123e4567-e89b-42d3-a456-426614174000","environmentId":"123e4567-e89b-42d3-a456-426614174000",`, 1),
-		strings.Replace(base, `"servers":[`, `"servers":{`, 1),
-		strings.Replace(base, `"command":["x"]`, `"command":"x"`, 1),
-		strings.Replace(base, `"extensions":[".x"]`, `"extensions":["x"]`, 1),
-		strings.Replace(base, `"extensions":[".x"]`, `"extensions":null`, 1),
+	const (
+		invalidCache      = "configuration cache is invalid"
+		wrongEnvironment  = "configuration cache belongs to a different environment"
+		invalidSnapshot   = "cached configuration snapshot is invalid"
+		invalidExtensions = "lsp.servers.x.extensions is invalid"
+	)
+	cases := []struct{ name, document, want string }{
+		{"non-object envelope", `[]`, invalidCache},
+		{"non-canonical version", strings.Replace(base, `"version":"0"`, `"version":"01"`, 1), "configuration cache version is invalid"},
+		{"invalid environment", strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"INVALID"`, 1), wrongEnvironment},
+		{"different environment", strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"123e4567-e89b-42d3-a456-426614174001"`, 1), wrongEnvironment},
+		{"obsolete envelope", strings.Replace(base, `"configuration":`, `"daemonConfig":`, 1), invalidCache},
+		{"duplicate environment", strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000",`, `"environmentId":"123e4567-e89b-42d3-a456-426614174000","environmentId":"123e4567-e89b-42d3-a456-426614174000",`, 1), invalidCache},
+		{"non-array servers", strings.Replace(base, `"servers":[{"id":"x","command":["x"],"extensions":[".x"]}]`, `"servers":{}`, 1), invalidSnapshot},
+		{"non-array command", strings.Replace(base, `"command":["x"]`, `"command":"x"`, 1), invalidSnapshot},
+		{"invalid extension", strings.Replace(base, `"extensions":[".x"]`, `"extensions":["x"]`, 1), invalidExtensions},
+		{"null extensions", strings.Replace(base, `"extensions":[".x"]`, `"extensions":null`, 1), "lsp.servers.x is invalid"},
 	}
-	for index, document := range cases {
-		if _, err := loadTestCard(t, document); err == nil {
-			t.Errorf("case %d accepted invalid configuration cache", index)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := loadTestCard(t, tc.document); err == nil || err.Error() != tc.want {
+				t.Fatalf("load invalid configuration cache: %v; want %q", err, tc.want)
+			}
+		})
 	}
 }
 
 // Configuration diagnostics must not echo environment identifiers or configuration values.
 func TestLoadConfigurationCacheDiagnosticDoesNotEchoSecret(t *testing.T) {
 	_, err := loadTestCard(t, `{"environmentId":"secret-url-token","version":"0","configuration":{}}`)
-	if err == nil || strings.Contains(err.Error(), "secret-url-token") {
-		t.Fatalf("unsafe diagnostic: %v", err)
+	if err == nil || err.Error() != "configuration cache belongs to a different environment" {
+		t.Fatal("wrong diagnostic for a cache with an invalid environment identifier")
 	}
 }
 

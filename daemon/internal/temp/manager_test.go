@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -368,23 +370,26 @@ func TestReadExecutionAndWriterHoldsProtectSweep(t *testing.T) {
 	}
 }
 
-func TestReadOnlyAndSymlinkEscape(t *testing.T) {
-	m, _, cwd := newTestManager(t)
+func TestReserveRejectsReadOnlyCwd(t *testing.T) {
+	m, _, _ := newTestManager(t)
 	readonly := t.TempDir()
 	if err := os.Chmod(readonly, 0500); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Reserve(readonly, "no", 1); err == nil {
-		t.Fatal("Reserve succeeded in read-only cwd")
+	t.Cleanup(func() {
+		if err := os.Chmod(readonly, 0700); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := m.Reserve(readonly, "no", 1); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("Reserve in read-only cwd = %v; want a permission error", err)
 	}
-	if err := os.Chmod(readonly, 0700); err != nil {
-		t.Fatal(err)
-	}
+}
 
+func TestReserveRejectsSymlinkEscape(t *testing.T) {
+	m, _, cwd := newTestManager(t)
 	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(cwd, ".kk-studio")); err != nil {
-		t.Fatal(err)
-	}
+	symlinkForTest(t, outside, filepath.Join(cwd, ".kk-studio"))
 	if _, err := m.Reserve(cwd, "escape", 1); err == nil {
 		t.Fatal("Reserve followed symlink escape")
 	}
@@ -406,9 +411,7 @@ func TestSweepDoesNotFollowReplacedEntryDirectory(t *testing.T) {
 	if err := os.WriteFile(file, []byte("outside"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, dir); err != nil {
-		t.Fatal(err)
-	}
+	symlinkForTest(t, outside, dir)
 	m.now = func() time.Time { return r.ExpiresAt }
 	if err := m.Sweep(); err == nil {
 		t.Fatal("cleanup did not report the replaced directory")
@@ -418,6 +421,17 @@ func TestSweepDoesNotFollowReplacedEntryDirectory(t *testing.T) {
 	}
 	if _, ok := m.Lookup(r.EntryID); !ok {
 		t.Fatal("unsafe entry was dropped from the manifest")
+	}
+}
+
+func symlinkForTest(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		const privilegeNotHeld = syscall.Errno(1314) // Windows ERROR_PRIVILEGE_NOT_HELD.
+		if runtime.GOOS == "windows" && (errors.Is(err, os.ErrPermission) || errors.Is(err, privilegeNotHeld)) {
+			t.Skipf("symlink creation requires additional privileges: %v", err)
+		}
+		t.Fatal(err)
 	}
 }
 

@@ -126,7 +126,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 		t.Fatalf("steer still in flight: %v", got)
 	}
 	writeFrame(t, bridge.toHost, map[string]any{"type": "result", "id": cmd.ID, "outcome": ControlResult{Kind: "accepted"}})
-	gotSteer := <-steerReply
+	gotSteer := awaitFakeHostValue(t, steerReply, "STEER receipt")
 	query = proto.CloneOf(steer)
 	query.ReceiptOnly = true
 	if got := call(query); gotSteer.ErrorCode != "" || got.ControlReceiptJson != gotSteer.ControlReceiptJson || got.ControlReceiptJson == "" {
@@ -172,7 +172,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 		t.Fatalf("interrupt: %v, %v", cmd, err)
 	}
 	writeFrame(t, bridge.toHost, map[string]any{"type": "result", "id": cmd.ID, "outcome": ControlResult{Kind: "accepted"}})
-	if got := <-result; got.ErrorCode != "" || got.Terminal != nil || got.Exit != nil {
+	if got := awaitFakeHostValue(t, result, "ABORT receipt"); got.ErrorCode != "" || got.Terminal != nil || got.Exit != nil {
 		t.Fatalf("abort receipt: %v", got)
 	}
 	if got := call(abort); got.ControlReceiptJson == "" {

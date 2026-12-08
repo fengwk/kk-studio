@@ -15,6 +15,19 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 )
 
+const fakeHostWait = 5 * time.Second
+
+func awaitFakeHostValue[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case value := <-ch:
+		return value
+	case <-time.After(fakeHostWait):
+		t.Fatalf("timed out waiting for %s", what)
+		panic("unreachable")
+	}
+}
+
 func awaitSignal(t *testing.T, ctx context.Context, signal <-chan struct{}) {
 	t.Helper()
 	select {
@@ -153,7 +166,7 @@ func TestTurnLifecycle(t *testing.T) {
 		t.Fatal("incorrect answer command")
 	}
 	writeFrame(t, bridge.toHost, map[string]any{"type": "result", "id": answer.ID, "outcome": ControlResult{Kind: "answered"}})
-	if err := <-answered; err != nil {
+	if err := awaitFakeHostValue(t, answered, "answer reply"); err != nil {
 		t.Fatal(err)
 	}
 	aborted := make(chan error, 1)
@@ -166,7 +179,7 @@ func TestTurnLifecycle(t *testing.T) {
 	}()
 	abort := read("abort")
 	writeFrame(t, bridge.toHost, map[string]any{"type": "result", "id": abort.ID, "outcome": ControlResult{Kind: "accepted"}})
-	if err := <-aborted; err != nil {
+	if err := awaitFakeHostValue(t, aborted, "abort reply"); err != nil {
 		t.Fatal(err)
 	}
 	if !turn.HandleValid(plan.ExecutionHandle) || turn.Snapshot().Scope != nil {

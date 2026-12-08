@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -63,7 +64,8 @@ func TestResolveExecutableBranches(t *testing.T) {
 // Cached settings are applied over the current distribution and need no token sidecar.
 func TestLoadConfigurationCacheOptionalFieldsAndDistribution(t *testing.T) {
 	bash := writeExecutableFixture(t, "bash")
-	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"9","configuration":{"bashExecutable":"` + bash + `","proxyUrl":"http://proxy.example:8080","lsp":{"servers":[{"id":"go","command":["gopls"],"extensions":[".go"],"rootMarkers":["go.mod"],"firstMatchMarkers":["go.work"]}]}}}`
+	pathJSON, _ := json.Marshal(bash)
+	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"9","configuration":{"bashExecutable":` + string(pathJSON) + `,"proxyUrl":"http://proxy.example:8080","lsp":{"servers":[{"id":"go","command":["gopls"],"extensions":[".go"],"rootMarkers":["go.mod"],"firstMatchMarkers":["go.work"]}]}}}`
 	got, err := loadTestCard(t, document)
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +86,7 @@ func TestLoadConfigurationCacheRejectsOversizedConfig(t *testing.T) {
 	if err := os.Truncate(path, maxConfigBytes+1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, key); err == nil {
-		t.Fatalf("accepted oversized configuration at %s", path)
+	if _, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, key); err == nil || err.Error() != "configuration cache is invalid" {
+		t.Fatalf("load oversized configuration: %v; want invalid cache diagnostic", err)
 	}
 }
