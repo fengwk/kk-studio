@@ -44,12 +44,14 @@ test('test intent: push validation stays main-only and credentials stay in secre
   const pushOrManual =
     "github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)"
   const jobCondition = (id) =>
-    WORKFLOW.match(new RegExp(`^  ${id}:\\n    name: [^\\n]+\\n    needs: preflight\\n    if: ([^\\n]+)$`, 'm'))?.[1]
+    WORKFLOW.match(new RegExp(`^  ${id}:\\n    name: [^\\n]+\\n    if: ([^\\n]+)$`, 'm'))?.[1]
   assert.equal(jobCondition('daemon_ci'), pushOrManual)
   assert.equal(jobCondition('validate_frontend'), pushOrManual)
   assert.equal(jobCondition('validate'), `github.event_name == 'pull_request' || ${pushOrManual}`)
+  assert.equal(jobCondition('java_shard'), jobCondition('validate'))
   assert.ok(WORKFLOW.includes("needs.preflight.result == 'success'"))
   assert.ok(WORKFLOW.includes("needs.validate.result == 'skipped'"))
+  assert.ok(WORKFLOW.includes("needs.java_shard.result == 'skipped'"))
   assert.ok(WORKFLOW.includes("needs.validate_frontend.result == 'skipped'"))
   assert.ok(WORKFLOW.includes('!cancelled()'))
   assert.ok(WORKFLOW.includes('password: ${{ secrets.DOCKERHUB_TOKEN }}'))

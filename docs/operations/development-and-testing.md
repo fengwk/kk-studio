@@ -153,12 +153,13 @@ LAN 模式要求 Chromium 报告 `window.isSecureContext === false` 且无 Web L
 
 ### CI 验证与镜像发布
 
-`docker-publish` 每次触发先执行版本、文档、敏感数据与能力 Schema 同步检查。
-目标为 `main` 或 `dev` 的普通 `pull_request` 不按路径过滤，复用现有 Java 门禁（Maven `verify`、合并覆盖率与启动烟测）。
-PR 仍在 runner 上构建供烟测的 JAR，但不暂存或上传发布 artifact，不使用镜像仓库凭据，也不执行镜像发布。
-该 PR 路径不新增独立前端门禁或可复用 Daemon CI 的运行；Daemon 工作流自身的 PR 触发规则不变。
+`docker-publish` 每次触发都执行版本、文档、敏感数据与能力 Schema 同步检查。`main` push 的 preflight 还运行仓库脚本测试，
+并与八个 Java 测试分片、发行包门禁、前端门禁和 Daemon 五平台矩阵并行。发布等待所有门禁通过；单次 `main` run 峰值为 18 个并行 job。
+目标为 `main` 或 `dev` 的普通 `pull_request` 不按路径过滤，同样运行 preflight、Java 测试分片和发行包门禁。
+PR 会上传分片执行数据供覆盖率合并，但不会暂存或上传发布 artifact、使用镜像仓库凭据或发布镜像。
+独立前端门禁和可复用 Daemon CI 不在这条 PR 路径上运行；Daemon 工作流自身的 PR 触发规则不变。
 
-`main` push 随后并行运行 Java 仓库门禁、前端门禁与 Daemon 五平台矩阵；`dev` push 默认只以源码构建发布，
+`dev` push 通过基础 preflight 后默认只以源码构建发布，
 不会执行这些重门禁，因此不能把 dev 镜像构建成功当作测试通过。需要在合入 main 前运行完整 CI 时，
 先把待验证提交推送到目标分支，再显式运行不发布模式：
 
@@ -168,12 +169,15 @@ gh workflow run docker-publish.yml --ref dev -f validate_only=true
 
 该模式运行同一套 preflight、Java、前端、脚本、文档和敏感数据检查，以及 Daemon 五平台矩阵，
 但整个镜像发布 job 会被跳过；它与发布使用独立并发组，不会取消同分支正在进行的镜像发布。
-启动测试使用可丢弃 PostgreSQL 17 与私有 MinIO，验证当前空库能通过正常生产入口启动并提供健康检查与模型目录 API。
-Java 门禁安装 FFmpeg 和 libheif 开发依赖，编译 `kk-studio-heif-probe` 并加入 PATH；上传测试由 Studio 探测真实图片尺寸。
-V1 与当前基线不同的已有数据库必须在 Flyway 校验阶段拒绝，且表数据、迁移历史与结构均保持不变。Java 门禁使用 JDK 21；本地执行同一 Maven 目标时用
-`env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -Pdistribution verify`。该目标启动完整仓库测试与覆盖率，并在同次 reactor 中只打包一次带内嵌
-React 产物的发行 Fat JAR；其后的必需步骤先用同一 JAR 验证生产入口启动，并单独校验生成的
-control protocol code 与提交产物一致。非 PR 的 Java 门禁通过后上传仅含 `app.jar` 及版本/提交/SHA256 清单的 `kk-studio-app-<commit-sha>` artifact。
+Java 分片用 JDK 21 执行 Maven `test`。分片器按类的历史耗时均衡分配，只排除已分配给其他分片的测试类；未发现的测试仍按 Surefire 默认规则运行。
+分片提供 PostgreSQL 17 客户端、FFmpeg 和 `kk-studio-heif-probe`，上传测试由 Studio 探测真实图片尺寸。
+发行包门禁执行 Java 静态检查，并用 `-Pdistribution -DskipTests package` 只构建一次带内嵌 React 产物的 Fat JAR。
+启动烟测使用同一个 JAR、可丢弃 PostgreSQL 17 与私有 MinIO，验证当前空库能通过正常生产入口启动并提供健康检查与模型目录 API。
+V1 与当前基线不同的已有数据库必须在 Flyway 校验阶段拒绝，且表数据、迁移历史与结构均保持不变。
+
+发行包门禁等待当前尝试的全部八个分片成功后，按模块合并 JaCoCo 执行数据，再检查各模块的覆盖率规则和 ChatSpace 跨模块覆盖率。
+有测试的模块缺少执行数据会阻断门禁。重试 Java 门禁时请启动新的 workflow run；只重跑失败的 job 无法从同一次尝试取得所有分片的数据。
+非 PR 的 Java 门禁通过后上传仅含 `app.jar` 及版本/提交/SHA256 清单的 `kk-studio-app-<commit-sha>` artifact。
 `main` publish 只下载同 run、同 SHA 的该 artifact，
 校验版本、提交与文件摘要后选择 `deploy/local/Dockerfile` 的 `verified-artifact` 阶段构建镜像，
 仅用独立 `heif-probe-src` context 提供同一提交的探针 C 源文件，不重新构建应用 JAR；`dev` 仍从源码 context 使用默认 `source` 阶段。

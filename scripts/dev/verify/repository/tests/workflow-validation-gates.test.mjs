@@ -7,6 +7,7 @@ const root = repositoryRoot()
 const daemonCi = readFileSync(`${root}/.github/workflows/daemon-ci.yml`, 'utf8')
 const release = readFileSync(`${root}/.github/workflows/daemon-release.yml`, 'utf8')
 const docker = readFileSync(`${root}/.github/workflows/docker-publish.yml`, 'utf8')
+const dockerJob = (id) => docker.split(`\n  ${id}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0]
 
 test('daemon CI is reusable and compiles all six supported static targets', () => {
   assert.match(daemonCi, /workflow_call:/)
@@ -24,9 +25,10 @@ test('release and Docker gates reuse Daemon CI', () => {
 })
 
 test('Java integration tests build their own daemon with the configured Go toolchain', () => {
-  assert.match(docker, /uses: actions\/setup-go@/)
-  assert.match(docker, /go-version-file: daemon\/go\.mod/)
-  assert.match(docker, /mvn -B -ntp -Pdistribution verify/)
+  const shard = dockerJob('java_shard')
+  assert.match(shard, /uses: actions\/setup-go@/)
+  assert.match(shard, /go-version-file: daemon\/go\.mod/)
+  assert.match(shard, /mvn -B -ntp test "-Dsurefire\.excludesFile=\$excludes"/)
   assert.doesNotMatch(docker, /-Ddaemon\.bin/)
 })
 
@@ -39,14 +41,38 @@ test('Docker pull requests reuse Java gates without entering the publish path', 
   assert.doesNotMatch(nonPublish, /\bsecrets\s*(?:\.|\[|:\s*inherit\b)|docker\/(?:login|build-push)-action@/)
   assert.doesNotMatch(nonPublish, /uses: actions\/checkout@[^\n]+\n(?!        with:\n          persist-credentials: false\n)/)
 
-  const validate = nonPublish.split('\n  validate:\n')[1]?.split(/\n  [\w-]+:\n/)[0]
-  assert.match(validate, /needs: preflight\n    if: github\.event_name == 'pull_request' \|\| github\.ref_name == 'main' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.validate_only\)\n/)
-  assert.match(validate, /mvn -B -ntp -Pdistribution verify/)
+  const validate = dockerJob('validate')
+  for (const job of [validate, dockerJob('java_shard')]) {
+    assert.match(job, /if: github\.event_name == 'pull_request' \|\| github\.ref_name == 'main' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.validate_only\)\n/)
+  }
+  assert.match(validate, /mvn -B -ntp -Pdistribution -DskipTests package/)
   assert.match(validate, /jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage/)
   assert.match(validate, /-Dtest=WebApplicationStartupSubprocessTest/)
   assert.match(validate, /name: Stage the verified distribution artifact\n        if: github\.event_name != 'pull_request'\n/)
   assert.match(validate, /name: Upload the verified distribution artifact\n        if: github\.event_name != 'pull_request'\n        uses: actions\/upload-artifact@/)
   assert.match(publish, /if: >-\n      \$\{\{\n        always\(\)\n        && !cancelled\(\)\n        && \(github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'\)\n/)
+})
+
+test('parallel Java gates merge all eight shards before handing the smoke-tested JAR to publish', () => {
+  // Keep the scheduling and failure gates explicit: publishing never races test or coverage completion.
+  const shard = dockerJob('java_shard')
+  const validate = dockerJob('validate')
+  const publish = dockerJob('publish')
+  for (const id of ['java_shard', 'validate', 'validate_frontend', 'daemon_ci']) {
+    assert.doesNotMatch(dockerJob(id), /^    needs:/m)
+  }
+  assert.match(dockerJob('preflight'), /uses: \.\/\.github\/actions\/repository-script-tests/)
+  assert.match(shard, /shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/)
+  assert.match(shard, /name: java-shard-\$\{\{ matrix\.shard \}\}/)
+  assert.match(shard, /name: java-surefire-shard-\$\{\{ matrix\.shard \}\}-attempt-\$\{\{ github\.run_attempt \}\}/)
+  assert.match(shard, /-Dspotless\.check\.skip=true -Dcheckstyle\.skip=true -Djacoco\.haltOnFailure=false/)
+  assert.match(validate, /permissions:\n      actions: read\n      contents: read/)
+  assert.match(validate, /-Dtest=WebApplicationStartupSubprocessTest[^\n]*\n[^\n]*-Djacoco\.skip=true/)
+  assert.match(validate, /wait-java-shards\.mjs[\s\S]*pattern: java-shard-\*[\s\S]*merge-java-coverage\.mjs[\s\S]*jacoco:check@check-merged-line-coverage[\s\S]*jacoco:check@check-chat-space-merged-coverage[\s\S]*Upload the verified distribution artifact/)
+  assert.doesNotMatch(validate, /jacoco:check@[^\n]*-Djacoco\.haltOnFailure=false/)
+  assert.match(publish, /name: build and push image/)
+  assert.match(publish, /needs:\n      - preflight\n      - validate\n      - java_shard\n      - validate_frontend\n      - daemon_ci/)
+  assert.match(publish, /github\.ref_name == 'main'[\s\S]*needs\.java_shard\.result == 'success'[\s\S]*github\.ref_name != 'main'[\s\S]*needs\.java_shard\.result == 'skipped'/)
 })
 
 test('manual release dispatch stages and smokes but does not publish', () => {
