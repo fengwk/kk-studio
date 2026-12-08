@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"testing"
 )
@@ -9,7 +10,8 @@ import (
 func TestLoadConfigurationCacheOptionalLSPAndUnavailableBash(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	configured := filepath.Join(t.TempDir(), "missing-bash")
-	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"bashExecutable":"` + configured + `"}}`
+	pathJSON, _ := json.Marshal(configured)
+	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"bashExecutable":` + string(pathJSON) + `}}`
 	got, err := loadTestCard(t, document)
 	if err != nil {
 		t.Fatal(err)

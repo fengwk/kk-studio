@@ -98,8 +98,7 @@ func (r *dependencyRuntime) run(cwd string, refs []*p.LocalTempReference, handof
 	stop := context.AfterFunc(r.ctx, closeBridge)
 	r.t.Cleanup(func() { stop(); closeBridge() })
 	r.supervisor.process = bridge
-	start := startRequest(uuid.New(), r.route, time.Now(), false)
-	start.GetStart().Plan.Cwd = cwd
+	start := startRequest(uuid.New(), cwd, r.route, time.Now(), false)
 	start.GetStart().Plan.TempEntries = refs
 	start.GetStart().Plan.HandoffFile = handoff
 	if got := r.service.Control(r.ctx, r.route, start, true); got.State != accepted {
@@ -422,8 +421,7 @@ func TestSymlinkWorkspaceForStartSteerAndHandoff(t *testing.T) {
 func TestUnavailableHandoffRejectsDirectButNotResume(t *testing.T) {
 	cwd := t.TempDir()
 	runtime := newDependencyRuntime(t, dependencyManager(t, t.TempDir()))
-	q := startRequest(uuid.New(), runtime.route, time.Now(), false)
-	q.GetStart().Plan.Cwd = cwd
+	q := startRequest(uuid.New(), cwd, runtime.route, time.Now(), false)
 	q.GetStart().Plan.HandoffFile = filepath.Join(cwd, ".kk-studio", "temp", dependencyTestEnvironment, uuid.New(), "history.md")
 	got := runtime.service.Control(runtime.ctx, runtime.route, q, true)
 	if got.State != notStarted || got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION || got.ErrorCode != "HANDOFF_UNAVAILABLE" || got.Exit != nil {
