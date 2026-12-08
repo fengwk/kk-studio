@@ -196,7 +196,7 @@ TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行
 验证 SHA256 校验、文件替换、显式版本与归档版本匹配、按卡片 UUID 管理安装、受管身份判定、覆盖安装替换，以及默认保留、按需删除本机卡片数据的卸载流程。安装器不构建 Daemon；发行版以唯一可执行文件 `kk-cli` 为载荷，安装后绑定卡片并由 `kk-cli daemon start <name|uuid>` 启动。
 
 [scripts/daemon/prepare-release.sh](../../scripts/daemon/prepare-release.sh) 根据[运行时清单](../../daemon/runtime-manifest.json)
-选择固定的 code-server `4.146.0-kk.2` 上游资产：Linux AMD64/ARM64、macOS AMD64/ARM64、Windows AMD64。
+选择固定的 code-server `4.146.0-kk.3` 上游资产：Linux AMD64/ARM64、macOS AMD64/ARM64、Windows AMD64。
 脚本校验上游 SHA256 并解包，再用 Python 3.11+ 标准库向暂存运行时写入受管主题、启动配色与工作台就绪信号；
 校验或接线不匹配即失败。用 Node 24 和 `npm ci --ignore-scripts` 从锁文件构建生产 bridge，打包到
 `runtime/localagent/bridge.mjs`，包含上游 license/notice。归档复用 `runtime/code-server/lib/node`

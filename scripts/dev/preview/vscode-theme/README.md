@@ -46,7 +46,7 @@ python3 -B -m unittest scripts/dev/preview/vscode-theme/test_theme.py -v
 
 Daemon 正式发行打包在校验并解包各平台上游运行时后，用 `build_managed.py --staged-runtime` 写入受管主题和启动接线，再生成最终归档。归档 smoke 使用随包 Node 检查主题的原生贡献、主题内容和启动及就绪接线标记，并执行随包 ripgrep。标记检查不启动工作台、不验证 T4 消息是否实际发出；消息行为由下方浏览器探针验证。
 
-`build_managed.py` 使用 `daemon/runtime-manifest.json` 固定的 `4.146.0-kk.2` Linux AMD64 归档，先校验 SHA-256，再离线构建本地派生归档。工作台颜色仍来自同一份映射；任何未注册的映射键都会使构建失败。语法使用归档本身的 `Dark Modern → Dark+ → Dark (Visual Studio)`，不读取桌面预览的 vendor。派生归档添加 `theme-defaults` 声明式贡献，并接线原生启动配置与 HTML 模板。只处理校验通过的固定归档及唯一匹配的原生接线点，不改官方版本或 Daemon manifest，不含运行后 DOM 注入。
+`build_managed.py` 使用 `daemon/runtime-manifest.json` 固定的 `4.146.0-kk.3` Linux AMD64 归档，先校验 SHA-256，再离线构建本地派生归档。工作台颜色仍来自同一份映射；任何未注册的映射键都会使构建失败。语法使用归档本身的 `Dark Modern → Dark+ → Dark (Visual Studio)`，不读取桌面预览的 vendor。派生归档添加 `theme-defaults` 声明式贡献，并接线原生启动配置与 HTML 模板。只处理校验通过的固定归档及唯一匹配的原生接线点，不改官方版本或 Daemon manifest，不含运行后 DOM 注入。
 
 从仓库根目录运行（Python 3.12+）；两次输出在同一工具链下应逐字节一致：
 
@@ -54,7 +54,7 @@ Daemon 正式发行打包在校验并解包各平台上游运行时后，用 `bu
 TOOLS="$PWD/scripts/dev/preview/vscode-theme"
 ROOT=$(mktemp -d)
 ARCHIVE="$ROOT/official.tar.gz"
-curl -fL -o "$ARCHIVE" 'https://github.com/fengwk/code-server/releases/download/v4.146.0-kk.2/code-server-4.146.0-kk.2-linux-amd64.tar.gz'
+curl -fL -o "$ARCHIVE" 'https://github.com/fengwk/code-server/releases/download/v4.146.0-kk.3/code-server-4.146.0-kk.3-linux-amd64.tar.gz'
 python3 -B "$TOOLS/build_managed.py" --archive "$ARCHIVE" --output "$ROOT/a"
 python3 -B "$TOOLS/build_managed.py" --archive "$ARCHIVE" --output "$ROOT/b"
 cmp "$ROOT/a/"*tar.gz "$ROOT/b/"*tar.gz
