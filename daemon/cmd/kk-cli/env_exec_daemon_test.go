@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -257,11 +258,13 @@ func serveExecTestOutcome(ctx context.Context, conn net.Conn, state protocol.Exe
 	if err != nil {
 		return err
 	}
-	if err := writeExecTestPacket(stream, packet); err != nil {
+	// The source closes the carrier as soon as it reads the terminal packet. That close
+	// can end the session before this write observes its own completion, so a write
+	// failure caused by the source's EOF is expected; the CLI assertion proves delivery.
+	if err := writeExecTestPacket(stream, packet); err != nil && (!errors.Is(err, io.EOF) || !errors.Is(session.Err(), io.EOF)) {
 		return err
 	}
-	// The source closes the carrier as soon as it reads the terminal packet;
-	// a trailing FIN would race that close and is not needed to deliver the outcome.
+	// A trailing FIN would race the same close and is not needed to deliver the outcome.
 	select {
 	case <-session.Done():
 		return nil
