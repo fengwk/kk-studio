@@ -154,7 +154,7 @@ LAN 模式要求 Chromium 报告 `window.isSecureContext === false` 且无 Web L
 ### CI 验证与镜像发布
 
 `docker-publish` 每次触发都执行版本、文档、敏感数据与能力 Schema 同步检查。`main` push 的 preflight 还运行仓库脚本测试，
-并与八个 Java 测试分片、发行包门禁、前端门禁和 Daemon 五平台矩阵并行。发布等待所有门禁通过；单次 `main` run 峰值为 18 个并行 job。
+并与八个 Java 测试分片、发行包门禁、前端检查和两个浏览器分片、Daemon 五平台矩阵并行。发布等待所有门禁通过；单次 `main` run 最多同时运行 20 个 job。
 目标为 `main` 或 `dev` 的普通 `pull_request` 不按路径过滤，同样运行 preflight、Java 测试分片和发行包门禁。
 PR 会上传分片执行数据供覆盖率合并，但不会暂存或上传发布 artifact、使用镜像仓库凭据或发布镜像。
 独立前端门禁和可复用 Daemon CI 不在这条 PR 路径上运行；Daemon 工作流自身的 PR 触发规则不变。
@@ -170,7 +170,8 @@ gh workflow run docker-publish.yml --ref dev -f validate_only=true
 该模式运行同一套 preflight、Java、前端、脚本、文档和敏感数据检查，以及 Daemon 五平台矩阵，
 但整个镜像发布 job 会被跳过；它与发布使用独立并发组，不会取消同分支正在进行的镜像发布。
 Java 分片用 JDK 21 执行 Maven `test`。分片器按类的历史耗时均衡分配，只排除已分配给其他分片的测试类；未发现的测试仍按 Surefire 默认规则运行。
-分片提供 PostgreSQL 17 客户端、FFmpeg 和 `kk-studio-heif-probe`，上传测试由 Studio 探测真实图片尺寸。
+分片先安装 PostgreSQL 17 客户端，再后台安装 FFmpeg 和探针所需的开发库，同时用 Maven `test-compile` 编译主代码和测试代码。
+安装成功并构建 `kk-studio-heif-probe` 后才执行测试；安装失败会输出安装日志并阻断该分片。上传测试由 Studio 探测真实图片尺寸。
 发行包门禁执行 Java 静态检查，并用 `-Pdistribution -DskipTests package` 只构建一次带内嵌 React 产物的 Fat JAR。
 启动烟测使用同一个 JAR、可丢弃 PostgreSQL 17 与私有 MinIO，验证当前空库能通过正常生产入口启动并提供健康检查与模型目录 API。
 V1 与当前基线不同的已有数据库必须在 Flyway 校验阶段拒绝，且表数据、迁移历史与结构均保持不变。
@@ -181,8 +182,8 @@ V1 与当前基线不同的已有数据库必须在 Flyway 校验阶段拒绝，
 `main` publish 只下载同 run、同 SHA 的该 artifact，
 校验版本、提交与文件摘要后选择 `deploy/local/Dockerfile` 的 `verified-artifact` 阶段构建镜像，
 仅用独立 `heif-probe-src` context 提供同一提交的探针 C 源文件，不重新构建应用 JAR；`dev` 仍从源码 context 使用默认 `source` 阶段。
-前端必须通过 lint、测试与浏览器基座严格类型检查、覆盖率、生产构建与 Chromium 离线布局回归；任一失败均阻断发布。
-无论门禁是否成功，`frontend-diagnostics` artifact 都保留覆盖率与布局诊断产物 7 天。
+`validate frontend` 执行 lint、测试与浏览器基座严格类型检查、覆盖率和生产构建。两个独立的 Playwright 分片并行运行 Chromium 浏览器套件；任一门禁失败均阻断发布。
+覆盖率报告保存在 `frontend-diagnostics`，浏览器诊断按分片保存在 `frontend-browser-<shard>`，失败时的 artifact 名称另带 `-attempt-<run-attempt>`。这些产物保留 7 天。
 Unix 脚本回归在完整 repository 测试中以系统 Bash 运行；macOS 安装与归档契约由其矩阵的系统 Bash（macOS 为 3.2）
 步骤覆盖，不以 Homebrew Bash 的结果替代系统自带版本。
 Daemon 的持续集成由 [daemon-ci.yml](../../.github/workflows/daemon-ci.yml) 负责，检查 Go 格式、vet、staticcheck、测试与目标平台构建；其平台清单和命令以 [`daemon/README.md`](../../daemon/README.md) 为准。扩展宿主测试使用 Node 内置 `node:test`。非 `main` 分支的 push 以及各分支的 PR 按路径触发独立 Daemon CI；`main` push 由 `docker-publish` 调用，tag push 则复用同一提交的 `main` 发布结果。

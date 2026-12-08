@@ -99,6 +99,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Set up PostgreSQL client tools
+        uses: ./.github/actions/postgres-client
+      - name: Start installing storage media tools
+        # PostgreSQL 客户端也用 apt，须先完成；后台安装不占用当前步骤的输入输出。
+        run: |
+          set -euo pipefail
+          install="$RUNNER_TEMP/storage-media-install"
+          (
+            status=0
+            sudo apt-get install --yes --no-install-recommends ffmpeg libheif-dev zlib1g-dev pkg-config || status=$?
+            printf '%s\n' "$status" > "$install.status.tmp"
+            mv "$install.status.tmp" "$install.status"
+          ) </dev/null > "$install.log" 2>&1 &
       - name: Set up JDK 21
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
@@ -112,12 +125,31 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: daemon/go.mod
-      - name: Set up PostgreSQL client tools
-        uses: ./.github/actions/postgres-client
-      - name: Install storage media tools for Java tests
+      - name: Compile Java sources and tests while the media tools install
+        run: |
+          env JAVA_HOME="$JAVA_HOME" mvn -B -ntp test-compile \
+            -Dspotless.check.skip=true -Dcheckstyle.skip=true -Djacoco.haltOnFailure=false
+      - name: Wait for storage media tools
         run: |
           set -euo pipefail
-          sudo apt-get install --yes --no-install-recommends ffmpeg libheif-dev zlib1g-dev pkg-config
+          install="$RUNNER_TEMP/storage-media-install"
+          deadline=$((SECONDS + 600))
+          until [[ -f "$install.status" ]]; do
+            if (( SECONDS >= deadline )); then
+              echo 'Timed out waiting for storage media tools' >&2
+              cat "$install.log" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          status=$(<"$install.status")
+          if [[ "$status" != 0 ]]; then
+            cat "$install.log" >&2
+            exit "$status"
+          fi
+      - name: Build and check the storage media probe
+        run: |
+          set -euo pipefail
           probe_bin="$RUNNER_TEMP/storage-media-bin"
           mkdir -p "$probe_bin"
           heif_flags="$(pkg-config --cflags --libs libheif)"
@@ -275,18 +307,47 @@ jobs:
         run: npm --prefix frontend run coverage
       - name: Build frontend
         run: npm --prefix frontend run build
-      - name: Install browser binaries
-        working-directory: frontend
-        run: npx --no-install playwright install --with-deps chromium
-      - name: Test frontend browser suites
-        run: npm --prefix frontend run test:browser
-      - name: Upload frontend diagnostics
+      - name: Upload frontend coverage diagnostics
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: frontend-diagnostics
+          path: frontend/coverage/
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
+
+  frontend_browser:
+    name: frontend browser shard ${{ matrix.shard }}/2
+    if: github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node 24.21
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+      - name: Install browser binaries
+        working-directory: frontend
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Test frontend browser shard
+        run: npm --prefix frontend run test:browser -- --shard=${{ matrix.shard }}/2
+      - name: Upload frontend browser diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: frontend-browser-${{ matrix.shard }}${{ job.status == 'failure' && format('-attempt-{0}', github.run_attempt) || '' }}
           path: |
-            frontend/coverage/
             reports/browser-site/
             reports/layout/
             reports/pane/
@@ -295,9 +356,11 @@ jobs:
             reports/composer-editor/
             reports/compaction/
             reports/subagent-tree/
+            reports/mutation-review/
             reports/tool-card/
           retention-days: 7
           if-no-files-found: ignore
+          overwrite: true
 
   publish:
     name: build and push image
@@ -306,6 +369,7 @@ jobs:
       - validate
       - java_shard
       - validate_frontend
+      - frontend_browser
       - daemon_ci
     # `main` 必须 preflight、Java、前端与五平台 Daemon 矩阵全部成功才发布；其他分支的
     # 重门禁按设计为 skipped，preflight 仍必须成功。失败、取消或混合状态绝不能被
@@ -322,11 +386,13 @@ jobs:
             && needs.validate.result == 'success'
             && needs.java_shard.result == 'success'
             && needs.validate_frontend.result == 'success'
+            && needs.frontend_browser.result == 'success'
             && needs.daemon_ci.result == 'success')
           || (github.ref_name != 'main'
               && needs.validate.result == 'skipped'
               && needs.java_shard.result == 'skipped'
               && needs.validate_frontend.result == 'skipped'
+              && needs.frontend_browser.result == 'skipped'
               && needs.daemon_ci.result == 'skipped')
         )
       }}

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import { repositoryRoot } from '../../../lib/repo-root.mjs'
 
@@ -96,7 +98,7 @@ test('parallel Java gates merge all eight shards before handing the smoke-tested
   const shard = dockerJob('java_shard')
   const validate = dockerJob('validate')
   const publish = dockerJob('publish')
-  for (const id of ['java_shard', 'validate', 'validate_frontend', 'daemon_ci']) {
+  for (const id of ['java_shard', 'validate', 'validate_frontend', 'frontend_browser', 'daemon_ci']) {
     assert.doesNotMatch(dockerJob(id), /^    needs:/m)
   }
   assert.match(dockerJob('preflight'), /uses: \.\/\.github\/actions\/repository-script-tests/)
@@ -113,8 +115,49 @@ test('parallel Java gates merge all eight shards before handing the smoke-tested
   assert.match(validate, /wait-java-shards\.mjs[\s\S]*pattern: java-shard-\*[\s\S]*merge-java-coverage\.mjs[\s\S]*jacoco:check@check-merged-line-coverage[\s\S]*jacoco:check@check-chat-space-merged-coverage[\s\S]*Upload the verified distribution artifact/)
   assert.doesNotMatch(validate, /jacoco:check@[^\n]*-Djacoco\.haltOnFailure=false/)
   assert.match(publish, /name: build and push image/)
-  assert.match(publish, /needs:\n      - preflight\n      - validate\n      - java_shard\n      - validate_frontend\n      - daemon_ci/)
+  assert.match(publish, /needs:\n      - preflight\n      - validate\n      - java_shard\n      - validate_frontend\n      - frontend_browser\n      - daemon_ci/)
   assert.match(publish, /github\.ref_name == 'main'[\s\S]*needs\.java_shard\.result == 'success'[\s\S]*github\.ref_name != 'main'[\s\S]*needs\.java_shard\.result == 'skipped'/)
+})
+
+test('Java shards overlap media installation with compilation and gate tests on the install status', () => {
+  const shard = dockerJob('java_shard')
+  assert.match(shard, /Set up PostgreSQL client tools[\s\S]*Start installing storage media tools[\s\S]*mvn -B -ntp test-compile[\s\S]*Wait for storage media tools[\s\S]*Build and check the storage media probe[\s\S]*\$GITHUB_PATH[\s\S]*mvn -B -ntp test /)
+  const skipFlags = '-Dspotless.check.skip=true -Dcheckstyle.skip=true -Djacoco.haltOnFailure=false'
+  assert.match(shard, new RegExp(`test-compile [^\\n]*\\n +${skipFlags.replaceAll('.', '\\.')}`))
+
+  // Separate Bash invocations model Actions steps; sudo is stubbed so this never runs apt.
+  const script = (name) => shard.split(`- name: ${name}\n`)[1]?.match(/run: \|\n((?: {10}[^\n]*\n)+)/)?.[1]
+  const start = script('Start installing storage media tools')
+  const wait = script('Wait for storage media tools')
+  assert.ok(start && wait)
+  for (const code of [0, 23]) {
+    const RUNNER_TEMP = mkdtempSync(path.join(tmpdir(), 'kk-studio-media-install-'))
+    try {
+      const options = { encoding: 'utf8', env: { ...process.env, RUNNER_TEMP }, timeout: 5000 }
+      const launched = spawnSync('bash', ['-c', `sudo() { echo 'fake apt log'; return ${code}; }\n${start}`], options)
+      assert.equal(launched.status, 0, launched.stderr)
+      assert.equal(launched.stdout, '')
+      const waited = spawnSync('bash', ['-c', wait], options)
+      assert.equal(waited.status, code, waited.stderr)
+      assert.equal(waited.stderr, code === 0 ? '' : 'fake apt log\n')
+    } finally {
+      rmSync(RUNNER_TEMP, { recursive: true, force: true })
+    }
+  }
+})
+
+test('the frontend quality gate and both Playwright shards run independently with separate diagnostics', () => {
+  const quality = dockerJob('validate_frontend')
+  const browser = dockerJob('frontend_browser')
+  for (const script of ['lint', 'typecheck:test', 'coverage', 'build']) {
+    assert.ok(quality.includes(`run: npm --prefix frontend run ${script}\n`), script)
+  }
+  assert.doesNotMatch(quality, /test:browser|playwright install/)
+  assert.match(quality, /path: frontend\/coverage\//)
+  assert.match(browser, /fail-fast: false\n      matrix:\n        shard: \[1, 2\]/)
+  assert.match(browser, /npm --prefix frontend ci[\s\S]*playwright install --with-deps chromium[\s\S]*npm --prefix frontend run test:browser -- --shard=\$\{\{ matrix\.shard \}\}\/2\n/)
+  assert.match(browser, /Upload frontend browser diagnostics\n        if: \$\{\{ always\(\) \}\}/)
+  assert.match(browser, /name: frontend-browser-\$\{\{ matrix\.shard \}\}\$\{\{ job\.status == 'failure' && format\('-attempt-\{0\}', github\.run_attempt\) \|\| '' \}\}/)
 })
 
 test('manual release dispatch stages and smokes but does not publish', () => {
