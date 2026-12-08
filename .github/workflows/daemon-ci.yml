@@ -108,7 +108,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+      - name: Restore the Maven repository
+        # 与 docker-publish 的 Java job 同一缓存键；pom.xml 变化时按前缀恢复最近的缓存，避免全量下载。
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.m2/repository
+          key: setup-java-${{ runner.os }}-x64-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: setup-java-${{ runner.os }}-x64-maven-
       - name: Verify Java and Go Mux registration and IDE interoperability
         env:
           MAVEN_OPTS: -Xmx2g

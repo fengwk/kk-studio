@@ -12,6 +12,21 @@ const release = readFileSync(`${root}/.github/workflows/daemon-release.yml`, 'ut
 const docker = readFileSync(`${root}/.github/workflows/docker-publish.yml`, 'utf8')
 const dockerJob = (id) => docker.split(`\n  ${id}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0]
 
+test('Java jobs fall back to the newest Maven repository cache when any pom.xml changes', () => {
+  // setup-java's own cache only hits the exact hash of every pom.xml, so each version bump started all Java jobs
+  // with an empty repository at once and Maven Central answered with 429.
+  const key = "key: setup-java-${{ runner.os }}-x64-maven-${{ hashFiles('**/pom.xml') }}\n"
+  const fallback = 'restore-keys: setup-java-${{ runner.os }}-x64-maven-\n'
+  for (const [name, workflow] of [['docker-publish', docker], ['daemon-ci', daemonCi]]) {
+    assert.doesNotMatch(workflow, /cache: maven/u, name)
+    const javaJobs = workflow.split(/\n {2}(?=[\w-]+:\n)/u).filter((job) => job.includes('actions/setup-java@'))
+    assert.ok(javaJobs.length > 0, name)
+    for (const job of javaJobs) {
+      assert.ok(job.includes('path: ~/.m2/repository\n') && job.includes(key) && job.includes(fallback), `${name} ${job.split('\n')[0]}`)
+    }
+  }
+})
+
 test('daemon CI is reusable and compiles all six supported static targets', () => {
   assert.match(daemonCi, /workflow_call:/)
   assert.match(daemonCi, /CGO_ENABLED=0 go build/)
