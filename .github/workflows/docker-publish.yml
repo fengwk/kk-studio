@@ -98,6 +98,8 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-latest
+    env:
+      STORAGE_MEDIA_PACKAGES: ffmpeg libheif-dev zlib1g-dev pkg-config
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -106,14 +108,31 @@ jobs:
         uses: ./.github/actions/ubuntu-mirror
       - name: Set up PostgreSQL client tools
         uses: ./.github/actions/postgres-client
+      - name: Resolve storage media packages
+        id: media-packages
+        # 键只取 apt 解析出的包文件名、大小与摘要：镜像不同不换键，版本变化即换新键。
+        run: |
+          set -euo pipefail
+          read -ra packages <<<"$STORAGE_MEDIA_PACKAGES"
+          files=$(apt-get install --print-uris -qq --no-install-recommends "${packages[@]}" | awk '{print $2, $3, $4}')
+          printf 'key=storage-media-debs-%s\n' "$(sha256sum <<<"$files" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Restore storage media packages
+        # Ubuntu 镜像下载包文件有时只有约 50 kB/s；命中缓存时安装不再下载。
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/storage-media-debs/*.deb
+          key: ${{ steps.media-packages.outputs.key }}
       - name: Start installing storage media tools
         # PostgreSQL 客户端也用 apt，须先完成；后台安装不占用当前步骤的输入输出。
         run: |
           set -euo pipefail
           install="$RUNNER_TEMP/storage-media-install"
+          debs="$RUNNER_TEMP/storage-media-debs"
+          read -ra packages <<<"$STORAGE_MEDIA_PACKAGES"
+          mkdir -p "$debs/partial"
           (
             status=0
-            sudo apt-get install --yes --no-install-recommends ffmpeg libheif-dev zlib1g-dev pkg-config || status=$?
+            sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$debs" "${packages[@]}" || status=$?
             printf '%s\n' "$status" > "$install.status.tmp"
             mv "$install.status.tmp" "$install.status"
           ) </dev/null > "$install.log" 2>&1 &

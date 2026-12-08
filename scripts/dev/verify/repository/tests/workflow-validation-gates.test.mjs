@@ -133,7 +133,8 @@ test('Java shards overlap media installation with compilation and gate tests on 
   const installThenWait = (fakeApt) => {
     const RUNNER_TEMP = mkdtempSync(path.join(tmpdir(), 'kk-studio-media-install-'))
     try {
-      const options = { encoding: 'utf8', env: { ...process.env, RUNNER_TEMP }, timeout: 5000 }
+      const env = { ...process.env, RUNNER_TEMP, STORAGE_MEDIA_PACKAGES: 'ffmpeg pkg-config' }
+      const options = { encoding: 'utf8', env, timeout: 5000 }
       const launched = spawnSync('bash', ['-c', `sudo() { echo 'fake apt log'; ${fakeApt}; }\n${start}`], options)
       assert.equal(launched.status, 0, launched.stderr)
       assert.equal(launched.stdout, '')
@@ -161,6 +162,38 @@ test('Java shards overlap media installation with compilation and gate tests on 
   const killed = installThenWait('kill -KILL "$BASHPID"')
   assert.equal(killed.status, 1, killed.stderr)
   assert.equal(killed.stderr, 'Storage media installer exited without a status\nfake apt log\n')
+})
+
+test('Java shards install the media packages from a cache keyed by the exact package files', () => {
+  // Ubuntu mirrors have served these 67 MB at ~50 kB/s (21 minutes on one Azure runner), so a cached
+  // package set is restored before the install, and apt reads and fills that directory.
+  const shard = dockerJob('java_shard')
+  assert.match(shard, /env:\n      STORAGE_MEDIA_PACKAGES: ffmpeg libheif-dev zlib1g-dev pkg-config\n/)
+  assert.match(shard, /Set up PostgreSQL client tools[\s\S]*- name: Resolve storage media packages\n        id: media-packages\n[\s\S]*- name: Restore storage media packages\n(?: {8}#[^\n]*\n)? {8}uses: actions\/cache@[0-9a-f]{40} # v4\n {8}with:\n {10}path: \$\{\{ runner\.temp \}\}\/storage-media-debs\/\*\.deb\n {10}key: \$\{\{ steps\.media-packages\.outputs\.key \}\}\n {6}- name: Start installing storage media tools\n/)
+  assert.match(shard, /sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="\$debs" "\$\{packages\[@\]\}"/)
+
+  // The key covers file name, size and digest only, so the serving mirror never splits the cache while
+  // any package version change does.
+  const resolve = shard.split('- name: Resolve storage media packages\n')[1]?.match(/run: \|\n((?: {10}[^\n]*\n)+)/)?.[1]
+  assert.ok(resolve)
+  const keyFor = (listing) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'kk-studio-media-key-'))
+    try {
+      const GITHUB_OUTPUT = path.join(dir, 'output')
+      const fakeApt = `apt-get() { printf '%s\\n' ${listing.map((line) => `"${line}"`).join(' ')}; }\n`
+      const env = { ...process.env, GITHUB_OUTPUT, STORAGE_MEDIA_PACKAGES: 'ffmpeg pkg-config' }
+      const result = spawnSync('bash', ['-c', fakeApt + resolve], { encoding: 'utf8', env })
+      assert.equal(result.status, 0, result.stderr)
+      return readFileSync(GITHUB_OUTPUT, 'utf8').match(/^key=(storage-media-debs-[0-9a-f]{16})\n$/)?.[1]
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const file = (host, version) => `'http://${host}/ubuntu/pool/universe/f/ffmpeg/ffmpeg_${version}_amd64.deb' ffmpeg_${version}_amd64.deb 1938 SHA256:${version === '8.0.1' ? 'aa' : 'bb'}`
+  const azure = keyFor([file('azure.archive.ubuntu.com', '8.0.1')])
+  assert.ok(azure)
+  assert.equal(keyFor([file('archive.ubuntu.com', '8.0.1')]), azure)
+  assert.notEqual(keyFor([file('azure.archive.ubuntu.com', '8.0.2')]), azure)
 })
 
 test('jobs that use apt switch the regional EC2 Ubuntu archive to the Azure archive first', () => {
