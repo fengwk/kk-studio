@@ -1302,10 +1302,11 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         return null;
       }
       if (current == null) {
+        // 先撤销订阅与使用证明再以 4001 关闭：客户端看到 NOT_AUTHENTICATED 时已不持有证明。
         try {
-          loginRequired.run();
-        } finally {
           close();
+        } finally {
+          loginRequired.run();
         }
       }
       return current;
