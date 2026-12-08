@@ -134,6 +134,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   private UUID environmentId;
   private HarnessWorkDispatcher dispatcher;
   private final List<ExecutorService> executors = new ArrayList<>();
+  private List<ExecutorService> dispatcherExecutors = List.of();
 
   @BeforeEach
   void setUp() {
@@ -224,8 +225,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     UUID staleHead = threadHead(threadId);
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second production turn");
-    dispatcher.stop();
-    dispatcher = null;
+    stopDispatcherAndAwaitWork();
 
     runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
     assertEquals(ThreadExecutionControl.STOPPED, threadStateControl(threadId));
@@ -334,8 +334,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 1, "first manual source turn");
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second manual source turn");
-    dispatcher.stop();
-    dispatcher = null;
+    stopDispatcherAndAwaitWork();
 
     UUID expectedHead = threadHead(threadId);
     String priorAgentVersion = priorAgentVersion(threadId);
@@ -421,8 +420,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 1, "interleaving source turn");
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second interleaving source turn");
-    dispatcher.stop();
-    dispatcher = null;
+    stopDispatcherAndAwaitWork();
     runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
     UUID selectedHead = threadHead(threadId);
 
@@ -458,8 +456,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
       startDispatcher(null);
       submitTurn(threadId, "permitted concurrent owner turn");
       await(() -> closedInputTurns(threadId) == 3, "third concurrent input completion");
-      dispatcher.stop();
-      dispatcher = null;
+      stopDispatcherAndAwaitWork();
       var afterPermittedTurn = persistedFacts(threadId);
       UUID permittedHead = threadHead(threadId);
       assertNotEquals(selectedHead, permittedHead);
@@ -511,8 +508,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     await(() -> closedInputTurns(threadId) == 1, "first revocation source turn");
     submitTurn(threadId, "word ".repeat(8_000));
     await(() -> closedInputTurns(threadId) == 2, "second revocation source turn");
-    dispatcher.stop();
-    dispatcher = null;
+    stopDispatcherAndAwaitWork();
     runtime.stop(new StopCommand(threadId, UUID.randomUUID(), threadVersion(threadId)));
     UUID selectedHead = threadHead(threadId);
 
@@ -681,6 +677,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     executors.add(drain);
     executors.add(workers);
     executors.add(poll);
+    dispatcherExecutors = List.of(drain, workers, poll);
     dispatcher =
         new HarnessWorkDispatcher(
             UUID.randomUUID(),
@@ -697,6 +694,26 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 BuiltinWorkType.MODEL,
                 modelProcessor::process));
     dispatcher.start();
+  }
+
+  /**
+   * {@link HarnessWorkDispatcher#stop()} does not wait for tasks it already accepted. Reads of the
+   * thread version, head or facts must follow their final writes, so this also waits for the
+   * dispatcher's drain, worker and poll executors to finish; otherwise a worker that still closes
+   * the last turn moves the version between the read and a stop that expects it.
+   */
+  private void stopDispatcherAndAwaitWork() throws InterruptedException {
+    dispatcher.stop();
+    dispatcher = null;
+    for (ExecutorService executor : dispatcherExecutors) {
+      executor.shutdown();
+    }
+    for (ExecutorService executor : dispatcherExecutors) {
+      assertTrue(
+          executor.awaitTermination(AWAIT_SECONDS, TimeUnit.SECONDS),
+          "stopped dispatcher work did not finish");
+    }
+    dispatcherExecutors = List.of();
   }
 
   private long closedInputTurns(UUID threadId) {
