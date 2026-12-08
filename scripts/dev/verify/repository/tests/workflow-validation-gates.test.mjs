@@ -43,7 +43,10 @@ test('Docker runs Daemon CI; a tag release requires its successful same-commit m
   assert.match(release, /^  verify:\n    name: verify daemon release\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n      actions: read\n/m)
   // Both events check the same main commit: only its main push run built and smoked the archives.
   assert.match(release, /- name: Require successful main Docker publish\n        id: validated\n        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n          RELEASE_COMMIT: \$\{\{ steps\.tag\.outputs\.commit \}\}/)
-  assert.match(release, /actions\/workflows\/docker-publish\.yml\/runs' \\\n\s+-f branch=main -f event=push -f head_sha="\$\{RELEASE_COMMIT\}" -f status=success/)
+  // Only branch, event and commit go to the server: GitHub serves its status filter from an index that can keep a
+  // finished run as in_progress, which made the dry run for an already validated commit fail.
+  assert.match(release, /actions\/workflows\/docker-publish\.yml\/runs' \\\n\s+-f branch=main -f event=push -f head_sha="\$\{RELEASE_COMMIT\}" \\\n\s+--jq '\.workflow_runs\[\] \| select\(\.status == "completed" and \.conclusion == "success"\)/)
+  assert.doesNotMatch(release, /-f status=/)
   assert.match(release, /actions\/runs\/\$\{run\}\/jobs" \\\n\s+--jq '\.jobs\[\] \| select\(\.name == "build and push image" and \.conclusion == "success"\)/)
   assert.ok(release.indexOf('Require successful main Docker publish') < release.indexOf('Download the verified release archives'))
   assert.doesNotMatch(release, /name: Check documentation layout|name: Run repository script tests/)
@@ -53,18 +56,34 @@ test('release preflight rejects missing publish proof and API errors', () => {
   const gate = release.match(/- name: Require successful main Docker publish\n[\s\S]*?        run: \|\n((?: {10}[^\n]*\n)+)/)?.[1]
   assert.ok(gate)
   const commit = '1'.repeat(40)
-  // Model gh's filtered output: only the second attempt endpoint can yield a successful publish job.
+  // The runs endpoint applies the step's own --jq filter to the commit's main push runs. The unfinished run 30
+  // and the failed run 40 come first and list a publish job, so only the run-level status check keeps them out;
+  // of the successful runs only the second attempt endpoint of run 20 yields a successful publish job.
+  const runs = JSON.stringify({
+    workflow_runs: [
+      { id: 30, run_attempt: 1, status: 'in_progress', conclusion: null },
+      { id: 40, run_attempt: 1, status: 'completed', conclusion: 'failure' },
+      { id: 10, run_attempt: 2, status: 'completed', conclusion: 'success' },
+      { id: 20, run_attempt: 1, status: 'completed', conclusion: 'success' },
+    ],
+  })
   const gh = `gh() {
+    local filter='' previous=''
+    for arg in "$@"; do
+      if [[ "$previous" == --jq ]]; then filter=$arg; fi
+      previous=$arg
+    done
     case "$*" in
       *docker-publish.yml/runs*)
         case "$scenario" in
           api-error) return 1 ;;
-          no-run) return 0 ;;
-          *) printf '%s\\n' 10/attempts/2 20/attempts/1 ;;
+          no-run) jq -r "$filter" <<<'{"workflow_runs":[]}' ;;
+          *) jq -r "$filter" <<<"$runs" ;;
         esac ;;
       *actions/runs/10/attempts/2/jobs*) return 0 ;;
       *actions/runs/20/attempts/1/jobs*)
         if [[ "$scenario" == success ]]; then echo 100; fi ;;
+      *actions/runs/30/attempts/1/jobs* | *actions/runs/40/attempts/1/jobs*) echo 999 ;;
       *) return 1 ;;
     esac
   }`
@@ -74,7 +93,7 @@ test('release preflight rejects missing publish proof and API errors', () => {
       const GITHUB_OUTPUT = path.join(dir, `${scenario}.output`)
       writeFileSync(GITHUB_OUTPUT, '')
       const result = spawnSync('bash', ['-c', `${gh}\n${gate}`], {
-        encoding: 'utf8', env: { ...process.env, RELEASE_COMMIT: commit, scenario, GITHUB_OUTPUT },
+        encoding: 'utf8', env: { ...process.env, RELEASE_COMMIT: commit, scenario, GITHUB_OUTPUT, runs },
       })
       assert.equal(result.status, scenario === 'success' ? 0 : 1, `${scenario}: ${result.stderr}`)
       assert.ok((scenario === 'success' ? result.stdout : result.stderr).includes(commit), scenario)

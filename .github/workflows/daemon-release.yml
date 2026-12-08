@@ -85,6 +85,8 @@ jobs:
           echo "commit=${commit}" >>"${GITHUB_OUTPUT}"
 
       # 按实际检出的提交查找已成功的 main push，不能用其它提交或手动验证替代；发行归档只从这次 run 下载。
+      # 服务端只按不变的分支、事件和提交筛选，run 是否成功从返回的 run 本身读取：GitHub 的 status
+      # 筛选走索引，索引可能把已结束的 run 长期记作 in_progress，导致已验证的提交无法发布。
       - name: Require successful main Docker publish
         id: validated
         env:
@@ -97,8 +99,8 @@ jobs:
             exit 1
           }
           runs=$(gh api --paginate -X GET 'repos/{owner}/{repo}/actions/workflows/docker-publish.yml/runs' \
-            -f branch=main -f event=push -f head_sha="${RELEASE_COMMIT}" -f status=success \
-            --jq '.workflow_runs[] | "\(.id)/attempts/\(.run_attempt)"') || reject
+            -f branch=main -f event=push -f head_sha="${RELEASE_COMMIT}" \
+            --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | "\(.id)/attempts/\(.run_attempt)"') || reject
           # Bind the publish job check to the same successful run attempt.
           while IFS= read -r run; do
             [[ -n "${run}" ]] || continue
