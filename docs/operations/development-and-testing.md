@@ -134,7 +134,14 @@ Studio → Daemon → code-server 的真实链路入口是
 
 验证受管视图到期后的本机草稿恢复时，按上述真实链路命令追加 `-Dkk-studio.it.ide.lease-expiry=true`，并用 `-Dtest=IdeProductionChainAcceptanceTest#preservesDirtyTextForLocalRecoveryWhenLeaseReclaimsView` 定向运行。该用例使用 Daemon 的真实 10 分钟租约：保留有未保存文本的 Chromium 工作台，撤回使用证明，检查到期回收留下完整的本机草稿、宿主原文件不变，且旧入口与原视图的重新绑定请求均被拒绝。
 
-测量 Studio 界面的冷开、第二个新窗和原空间窗格恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。
+`-Dkk-studio.it.ide.studio-ui=true` 测量 Studio 界面的冷开、第二个新窗和原空间窗格恢复，需要真实 SPA。在隔离工作树的仓库根目录构建发行版并将 SPA 复制到测试类路径，避免测试用的 `index.html` 遮蔽发行版入口：
+
+```sh
+env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am -Pdistribution -DskipTests package
+cp -a web/target/classes/static/. web/target/test-classes/static/
+```
+
+按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。验收后清理复制的文件，再运行依赖测试资源的用例。
 
 驱动通过真实界面打开两个 IDE 窗口，再切到共享同一 Environment 的另一 ChatSpace；原视图在 `IDE Windows` 中不提供 `Resume`。返回原 ChatSpace 后，两块窗格恢复原视图并获得新 epoch；此时从清单恢复已有窗格只聚焦，不另发 PUT。空间往返保持同一 Document 和 `/ws/client` 连接，usage revision 单调递增。
 

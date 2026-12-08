@@ -3102,12 +3102,21 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           continue;
         }
         if ("failure".equals(type)) {
+          String detail = safeLabel(frame.path("detail").asText());
+          String stagingHint =
+              "StudioSpaNotStaged".equals(detail)
+                  ? ": Build the Studio SPA with the distribution profile, then run "
+                      + "`cp -a web/target/classes/static/. web/target/test-classes/static/` "
+                      + "from the repository root"
+                  : "";
           throw new AssertionError(
               "browser driver failed at "
                   + safeLabel(frame.path("stage").asText())
                   + " ("
-                  + safeLabel(frame.path("detail").asText())
-                  + "); see "
+                  + detail
+                  + ")"
+                  + stagingHint
+                  + "; see "
                   + stderrLog);
         }
         assertEquals(expected, type, "unexpected browser driver event at " + stage);

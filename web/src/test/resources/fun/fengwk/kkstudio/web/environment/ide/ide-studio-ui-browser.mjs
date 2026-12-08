@@ -277,6 +277,9 @@ async function observe(context, config, lines) {
 
   at('studio-workspace')
   await page.goto(`${baseUrl}/spaces/${workspaceId}`)
+  // The test-classpath fallback fixture also returns HTTP 200, but has no Studio entrypoint.
+  check(await page.evaluate(() => document.querySelector('script[type="module"][src^="/assets/"]') != null),
+    'StudioSpaNotStaged')
   if (lanHttp) {
     at('verify-insecure-studio-origin')
     lanContext = await page.evaluate(() => ({
