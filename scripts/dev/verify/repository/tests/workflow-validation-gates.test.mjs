@@ -128,9 +128,9 @@ test('parallel Java gates merge all eight shards before handing the smoke-tested
 
 test('Java shards overlap media installation with compilation and gate tests on the install status', () => {
   const shard = dockerJob('java_shard')
-  assert.match(shard, /Set up PostgreSQL client tools[\s\S]*Start installing storage media tools[\s\S]*mvn -B -ntp test-compile[\s\S]*Wait for storage media tools[\s\S]*Build and check the storage media probe[\s\S]*\$GITHUB_PATH[\s\S]*mvn -B -ntp test /)
+  assert.match(shard, /Set up PostgreSQL client tools[\s\S]*Start installing storage media tools[\s\S]*mvn -B -ntp process-test-classes[\s\S]*Wait for storage media tools[\s\S]*Build and check the storage media probe[\s\S]*\$GITHUB_PATH[\s\S]*mvn -B -ntp test /)
   const skipFlags = '-Dspotless.check.skip=true -Dcheckstyle.skip=true -Djacoco.haltOnFailure=false'
-  assert.match(shard, new RegExp(`test-compile [^\\n]*\\n +${skipFlags.replaceAll('.', '\\.')}`))
+  assert.match(shard, new RegExp(`process-test-classes [^\\n]*\\n +${skipFlags.replaceAll('.', '\\.')}`))
 
   // Separate Bash invocations model Actions steps; sudo is stubbed so this never runs apt.
   const script = (name) => shard.split(`- name: ${name}\n`)[1]?.match(/run: \|\n((?: {10}[^\n]*\n)+)/)?.[1]

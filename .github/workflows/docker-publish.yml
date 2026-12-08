@@ -148,8 +148,9 @@ jobs:
           # 集成测试会编译 kk-cli 与 Go 对端：读取 Daemon CI test 写入的同键编译缓存。
           cache-dependency-path: daemon/go.sum
       - name: Compile Java sources and tests while the media tools install
+        # 执行到 process-test-classes：下游测试依赖的 test-jar 在此打出，后续 test 的 classpath 与本步一致，不会再重新编译。
         run: |
-          env JAVA_HOME="$JAVA_HOME" mvn -B -ntp test-compile \
+          env JAVA_HOME="$JAVA_HOME" mvn -B -ntp process-test-classes \
             -Dspotless.check.skip=true -Dcheckstyle.skip=true -Djacoco.haltOnFailure=false
       - name: Wait for storage media tools
         # 不另设时限：镜像慢只会拖慢分片；安装进程没写结果就退出时立即失败。

@@ -178,7 +178,8 @@ gh run view <run-id> --log > run-<run-id>.log   # 每个 run 各执行一次
 node scripts/dev/ci/plan-java-shards.mjs --generate-durations scripts/dev/ci/java-test-durations.json run-*.log
 ```
 
-分片先安装 PostgreSQL 17 客户端，再后台安装 FFmpeg 和探针所需的开发库，同时用 Maven `test-compile` 编译主代码和测试代码。
+分片先安装 PostgreSQL 17 客户端，再后台安装 FFmpeg 和探针所需的开发库，同时用 Maven `process-test-classes` 编译主代码和测试代码，并打出下游测试依赖的 test-jar。
+之后的 `test` 沿用这些编译结果；控制协议的 Java 代码也只在 `control.proto` 变化时重新生成，所以第二次 Maven 调用不会重新编译。
 这些包文件由 [`apt-package-cache`](../../.github/actions/apt-package-cache/action.yml) 缓存，键取自 apt 解析出的文件名、大小和摘要：命中时安装不再从 Ubuntu 镜像下载，任一包版本变化则换用新键；Linux 归档烟测安装宿主库时也使用它。
 安装成功并构建 `kk-studio-heif-probe` 后才执行测试；等待安装不另设时限，镜像较慢时分片只会变慢。安装失败或安装进程未报告结果就退出时，会输出安装日志并阻断该分片；安装成功时，等待步骤以折叠分组显示安装日志和耗时。上传测试由 Studio 探测真实图片尺寸。
 各工作流中使用 apt 的 Linux x64 任务先运行 [`ubuntu-mirror`](../../.github/actions/ubuntu-mirror/action.yml)：AWS 托管 runner 默认的区域 EC2 Ubuntu 源下载缓慢，该步骤把它换成 Azure runner 使用的 `azure.archive.ubuntu.com`，其余备用源和 arm64 的 ports 源保持不变。
