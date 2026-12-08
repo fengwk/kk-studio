@@ -227,6 +227,90 @@ func TestPreProcessFailureReleasesConcurrentSlot(t *testing.T) {
 	awaitFakeHostValue(t, host.startCalled, "host to start the second turn")
 }
 
+// A small positive Studio clock offset still permits reconciliation and launch.
+func TestStartWithinLaunchClockSkew(t *testing.T) {
+	host := &startTestHost{}
+	s := startTestService(t, host, 1)
+	now := time.Now().Truncate(time.Millisecond)
+	s.mu.Lock()
+	s.now = func() time.Time { return now }
+	s.mu.Unlock()
+	route := Route{uuid.New(), uuid.New()}
+	q := startRequest(uuid.New(), t.TempDir(), route, now.Add(5*time.Second), false)
+	a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization()}}}
+	if got := s.Control(t.Context(), route, a, false); got.GetState() != notStarted || got.GetErrorCode() != "" || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
+		t.Errorf("ATTACH within clock skew: %v", got)
+	}
+	if got := s.Control(t.Context(), route, q, true); got.GetState() != accepted || got.GetErrorCode() != "" {
+		t.Errorf("START within clock skew: %v", got)
+	}
+	s.StopAdmission()
+	s.Wait()
+	if got := host.startCount.Load(); got != 1 {
+		t.Errorf("host called %d times, want 1", got)
+	}
+}
+
+// Without a record, a far-future authorization is not evidence of absence.
+// START must explicitly reject it and leave proof for a later ATTACH.
+func TestStartBeyondLaunchClockSkew(t *testing.T) {
+	host := &startTestHost{}
+	s := startTestService(t, host, 1)
+	now := time.Now().Truncate(time.Millisecond)
+	s.mu.Lock()
+	s.now = func() time.Time { return now }
+	s.mu.Unlock()
+	route := Route{uuid.New(), uuid.New()}
+	q := startRequest(uuid.New(), t.TempDir(), route, now.Add(11*time.Second), false)
+	proof := p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION
+	if got := s.Control(t.Context(), route, q, true); got.GetErrorCode() != "AUTHORIZATION_EXPIRED" || got.GetState() != notStarted || got.GetNoStartEvidence() != proof {
+		t.Errorf("START beyond clock skew: %v", got)
+	}
+	a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization()}}}
+	if got := s.Control(t.Context(), route, a, false); got.GetState() != notStarted || got.GetNoStartEvidence() != proof {
+		t.Errorf("ATTACH after definitive rejection: %v", got)
+	}
+	s.StopAdmission()
+	s.Wait()
+	if got := host.startCount.Load(); got != 0 {
+		t.Errorf("rejected START called the host %d times", got)
+	}
+}
+
+// Sealing a fresh, slightly future authorization requires a durable tombstone;
+// sealing outside the skew budget cannot infer absence or write a record.
+func TestSealLaunchClockSkew(t *testing.T) {
+	s := startTestService(t, nil, 1)
+	now := time.Now().Truncate(time.Millisecond)
+	s.mu.Lock()
+	s.now = func() time.Time { return now }
+	s.mu.Unlock()
+	route := Route{uuid.New(), uuid.New()}
+	cwd := t.TempDir()
+	attach := func(offset time.Duration) (*p.LocalTurnResult, string) {
+		q := startRequest(uuid.New(), cwd, route, now.Add(offset), false)
+		a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
+		return s.Control(t.Context(), route, a, false), s.file(q.TurnId)
+	}
+	got, file := attach(5 * time.Second)
+	proof := p.LocalNoStartEvidence_LOCAL_NO_START_SEALED
+	if got.GetState() != notStarted || got.GetErrorCode() != "" || got.GetNoStartEvidence() != proof {
+		t.Errorf("seal within clock skew: %v", got)
+	}
+	if body, err := os.ReadFile(file); err != nil {
+		t.Errorf("read seal tombstone: %v", err)
+	} else if r, err := decodeRecord(body); err != nil || r.State != notStarted || r.NoStartEvidence != proof {
+		t.Errorf("invalid seal tombstone: %v, %v", r, err)
+	}
+	got, file = attach(11 * time.Second)
+	if got.GetState() != unknown || got.GetErrorCode() != "" || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
+		t.Errorf("seal beyond clock skew: %v", got)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("seal beyond clock skew wrote a tombstone: %v", err)
+	}
+}
+
 // Full capacity cannot prove absence within the launch window. After that window,
 // a healthy original route can seal by age without retaining another record.
 func TestSealExpiredOfferWithFullJournalRejectsLateStartAfterClockRollback(t *testing.T) {

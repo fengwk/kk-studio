@@ -71,8 +71,7 @@ func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, reg
 	if err := native.EnsurePrivateDirectory(dir); err != nil {
 		return nil, err
 	}
-	clock := time.Now()
-	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*record), live: make(map[string]*liveTurn), starting: make(map[string]bool), tempHolds: make(map[string]map[string][]func()), changed: make(chan struct{}), now: func() time.Time { return clock.Add(time.Since(clock)) }, stopped: make(chan struct{}), swept: make(chan struct{})}
+	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*record), live: make(map[string]*liveTurn), starting: make(map[string]bool), tempHolds: make(map[string]map[string][]func()), changed: make(chan struct{}), now: time.Now, stopped: make(chan struct{}), swept: make(chan struct{})}
 	if err := s.load(); err != nil {
 		return nil, err
 	}
@@ -112,7 +111,7 @@ func (s *Service) StopAdmission() {
 // Wait must be called after shutting down the process supervisor.
 func (s *Service) Wait() { <-s.swept; s.work.Wait() }
 
-// Pruning and authorization decisions share this nondecreasing clock under mu.
+// Pruning and authorization decisions share this nondecreasing wall clock under mu.
 // Once this instance proves an offer too old to admit, no START can become fresh.
 func (s *Service) admissionNow() time.Time {
 	s.admissionMillis = max(s.admissionMillis, s.now().UnixMilli())
@@ -211,7 +210,7 @@ func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchA
 		return r
 	}
 	age := s.authorizationAge(auth)
-	if auth.DaemonInstanceId != route.Instance || auth.RouteGeneration != route.Generation || age < 0 || age >= journalWindow {
+	if auth.DaemonInstanceId != route.Instance || auth.RouteGeneration != route.Generation || age < -launchClockSkew || age >= journalWindow {
 		if age >= journalWindow && auth.DaemonInstanceId == route.Instance && auth.RouteGeneration == route.Generation {
 			out.History = expired
 		}
@@ -256,7 +255,7 @@ func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLa
 	switch {
 	case age >= journalWindow:
 		out.History = expired
-	case age >= 0 && age < launchWindow && auth.DaemonInstanceId == route.Instance && auth.RouteGeneration == route.Generation:
+	case age >= -launchClockSkew && age < launchWindow && auth.DaemonInstanceId == route.Instance && auth.RouteGeneration == route.Generation:
 		out.State = notStarted
 	}
 	return nil
@@ -328,7 +327,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 	}
 	if out.ErrorCode == "" && matchesRoute && auth.GetIssuedAtMillis() > 0 {
 		age := s.authorizationAge(auth)
-		if age >= launchWindow && age < journalWindow {
+		if age < -launchClockSkew || (age >= launchWindow && age < journalWindow) {
 			result := reject("AUTHORIZATION_EXPIRED")
 			s.mu.Unlock()
 			return result
@@ -349,7 +348,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		return out
 	}
 	age := s.authorizationAge(auth)
-	if age < 0 || age >= launchWindow {
+	if age < -launchClockSkew || age >= launchWindow {
 		result := reject("AUTHORIZATION_EXPIRED")
 		s.mu.Unlock()
 		return result
@@ -407,7 +406,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 			return out
 		}
 		age = s.authorizationAge(auth)
-		if age < 0 || age >= launchWindow {
+		if age < -launchClockSkew || age >= launchWindow {
 			return reject("AUTHORIZATION_EXPIRED")
 		}
 		if s.closing || ctx.Err() != nil || !allowLaunch || !gateAllows {
