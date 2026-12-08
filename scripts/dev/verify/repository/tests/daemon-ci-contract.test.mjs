@@ -21,7 +21,7 @@ const install = readFileSync(path.join(root, 'scripts/daemon/install.sh'), 'utf8
 const windowsInstall = readFileSync(path.join(root, 'scripts/daemon/install.ps1'), 'utf8')
 const smoke = readFileSync(path.join(root, 'scripts/daemon/smoke-archive.sh'), 'utf8')
 
-test('daemon CI builds all six static targets and is reusable by release and Docker workflows', () => {
+test('daemon CI builds all six static targets and is reusable by Docker publishing', () => {
   assert.match(daemonCi, /workflow_call:/)
   assert.match(daemonCi, /POSTGRES_VERSION: '17'/)
   assert.match(daemonCi, /go test -json \.\/\.\.\./)
@@ -32,7 +32,6 @@ test('daemon CI builds all six static targets and is reusable by release and Doc
   for (const target of ['linux/amd64', 'linux/arm64', 'darwin/amd64', 'darwin/arm64', 'windows/amd64', 'windows/arm64']) {
     assert.ok(daemonCi.includes(target), `missing cross-compile target ${target}`)
   }
-  assert.match(release, /uses: \.\/\.github\/workflows\/daemon-ci\.yml/)
   assert.match(docker, /uses: \.\/\.github\/workflows\/daemon-ci\.yml/)
 })
 
@@ -44,11 +43,17 @@ test('Daemon CI checkouts do not persist runner credentials', () => {
   }
 })
 
-test('Daemon CI watches its script suites, overlay inputs and local actions for both push and pull requests', () => {
+test('standalone Daemon CI watches non-main branch pushes and PRs, but not tag pushes', () => {
+  const push = daemonCi.split('\n  push:\n')[1]?.split('\n  pull_request:\n')[0]
+  assert.match(push, /^    branches-ignore: \[main\]$/m)
+  assert.doesNotMatch(push, /^    tags(?:-ignore)?:/m)
   for (const event of ['push', 'pull_request']) {
-    const paths = daemonCi.match(new RegExp(`^  ${event}:\\n    paths:\\n((?:      - [^\\n]+\\n)+)`, 'm'))?.[1]
+    const trigger = daemonCi.split(`\n  ${event}:\n`)[1]?.split(/\n(?: {2}\S|\S)/)[0]
+    const paths = trigger?.match(/^    paths:\n((?:      - [^\n]+\n?)+)/m)?.[1].split('\n')
     assert.ok(paths, `missing paths for ${event}`)
     for (const dependency of [
+      'daemon/**',
+      'scripts/daemon/**',
       'scripts/dev/lib/**',
       'scripts/dev/preview/vscode-theme/**',
       'frontend/src/styles.css',
@@ -56,7 +61,7 @@ test('Daemon CI watches its script suites, overlay inputs and local actions for 
       'scripts/dev/verify/supply-chain/**',
       '.github/actions/**',
     ]) {
-      assert.ok(paths.includes(`- '${dependency}'\n`), `${event} must watch ${dependency}`)
+      assert.ok(paths.includes(`      - '${dependency}'`), `${event} must watch ${dependency}`)
     }
   }
 })
