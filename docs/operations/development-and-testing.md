@@ -171,7 +171,7 @@ gh workflow run docker-publish.yml --ref dev -f validate_only=true
 但整个镜像发布 job 会被跳过；它与发布使用独立并发组，不会取消同分支正在进行的镜像发布。
 Java 分片用 JDK 21 执行 Maven `test`。分片器按类的历史耗时均衡分配，只排除已分配给其他分片的测试类；未发现的测试仍按 Surefire 默认规则运行。
 分片先安装 PostgreSQL 17 客户端，再后台安装 FFmpeg 和探针所需的开发库，同时用 Maven `test-compile` 编译主代码和测试代码。
-安装成功并构建 `kk-studio-heif-probe` 后才执行测试；等待安装不另设时限，镜像较慢时分片只会变慢。安装失败或安装进程未报告结果就退出时，会输出安装日志并阻断该分片。上传测试由 Studio 探测真实图片尺寸。
+安装成功并构建 `kk-studio-heif-probe` 后才执行测试；等待安装不另设时限，镜像较慢时分片只会变慢。安装失败或安装进程未报告结果就退出时，会输出安装日志并阻断该分片；安装成功时，等待步骤以折叠分组显示安装日志和耗时。上传测试由 Studio 探测真实图片尺寸。
 各工作流中使用 apt 的 Linux x64 任务先运行 [`ubuntu-mirror`](../../.github/actions/ubuntu-mirror/action.yml)：AWS 托管 runner 默认的区域 EC2 Ubuntu 源下载缓慢，该步骤把它换成 Azure runner 使用的 `azure.archive.ubuntu.com`，其余备用源和 arm64 的 ports 源保持不变。
 发行包门禁执行 Java 静态检查，并用 `-Pdistribution -DskipTests package` 只构建一次带内嵌 React 产物的 Fat JAR。
 启动烟测使用同一个 JAR、可丢弃 PostgreSQL 17 与私有 MinIO，验证当前空库能通过正常生产入口启动并提供健康检查与模型目录 API。

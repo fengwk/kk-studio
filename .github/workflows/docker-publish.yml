@@ -154,6 +154,10 @@ jobs:
             cat "$install.log" >&2
             exit "$status"
           fi
+          seconds=$(( $(stat -c %Y "$install.status") - $(stat -c %Y "$install.pid") ))
+          echo "::group::Storage media install log (${seconds} s)"
+          cat "$install.log"
+          echo '::endgroup::'
       - name: Build and check the storage media probe
         run: |
           set -euo pipefail

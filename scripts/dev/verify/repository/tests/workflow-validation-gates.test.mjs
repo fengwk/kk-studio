@@ -146,6 +146,11 @@ test('Java shards overlap media installation with compilation and gate tests on 
     const waited = installThenWait(`return ${code}`)
     assert.equal(waited.status, code, waited.stderr)
     assert.equal(waited.stderr, code === 0 ? '' : 'fake apt log\n')
+    // A successful install still shows its apt log and duration, so a slow download, lock wait or
+    // package setup is visible in the job log instead of only as a long wait.
+    if (code === 0) {
+      assert.match(waited.stdout, /^::group::Storage media install log \(\d+ s\)\nfake apt log\n::endgroup::\n$/)
+    }
   }
 
   // A slow apt mirror only delays the shard, so the wait follows a live installer to its status without a limit of
