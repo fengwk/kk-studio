@@ -130,20 +130,32 @@ test('Java shards overlap media installation with compilation and gate tests on 
   const start = script('Start installing storage media tools')
   const wait = script('Wait for storage media tools')
   assert.ok(start && wait)
-  for (const code of [0, 23]) {
+  const installThenWait = (fakeApt) => {
     const RUNNER_TEMP = mkdtempSync(path.join(tmpdir(), 'kk-studio-media-install-'))
     try {
       const options = { encoding: 'utf8', env: { ...process.env, RUNNER_TEMP }, timeout: 5000 }
-      const launched = spawnSync('bash', ['-c', `sudo() { echo 'fake apt log'; return ${code}; }\n${start}`], options)
+      const launched = spawnSync('bash', ['-c', `sudo() { echo 'fake apt log'; ${fakeApt}; }\n${start}`], options)
       assert.equal(launched.status, 0, launched.stderr)
       assert.equal(launched.stdout, '')
-      const waited = spawnSync('bash', ['-c', wait], options)
-      assert.equal(waited.status, code, waited.stderr)
-      assert.equal(waited.stderr, code === 0 ? '' : 'fake apt log\n')
+      return spawnSync('bash', ['-c', wait], options)
     } finally {
       rmSync(RUNNER_TEMP, { recursive: true, force: true })
     }
   }
+  for (const code of [0, 23]) {
+    const waited = installThenWait(`return ${code}`)
+    assert.equal(waited.status, code, waited.stderr)
+    assert.equal(waited.stderr, code === 0 ? '' : 'fake apt log\n')
+  }
+
+  // A slow apt mirror only delays the shard, so the wait follows a live installer to its status without a limit of
+  // its own. The former fixed 600 s limit failed a healthy shard whose mirror ran at 35 kB/s, and an installer that
+  // died without a status stayed undetected until that limit expired (beyond this test's 5 s timeout).
+  const slow = installThenWait('sleep 1; return 0')
+  assert.equal(slow.status, 0, slow.stderr)
+  const killed = installThenWait('kill -KILL "$BASHPID"')
+  assert.equal(killed.status, 1, killed.stderr)
+  assert.equal(killed.stderr, 'Storage media installer exited without a status\nfake apt log\n')
 })
 
 test('the frontend quality gate and both Playwright shards run independently with separate diagnostics', () => {
