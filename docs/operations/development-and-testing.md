@@ -170,7 +170,14 @@ gh workflow run docker-publish.yml --ref dev -f validate_only=true
 
 该模式运行同一套 preflight、Java、前端、脚本、文档和敏感数据检查，以及 Daemon 五平台矩阵，
 但整个镜像发布 job 会被跳过；它与发布使用独立并发组，不会取消同分支正在进行的镜像发布。
-Java 分片用 JDK 21 执行 Maven `test`。分片器按类的历史耗时均衡分配，只排除已分配给其他分片的测试类；未发现的测试仍按 Surefire 默认规则运行。
+Java 分片用 JDK 21 执行 Maven `test`。分片器按 [`java-test-durations.json`](../../scripts/dev/ci/java-test-durations.json) 中各测试类在 CI 分片里的平均耗时均衡分配，只排除已分配给其他分片的测试类；没有耗时记录的新测试类按中位数估算，未发现的测试仍按 Surefire 默认规则运行。
+测试类大量增减或分片耗时明显失衡时，取最近几次成功的完整运行重新生成耗时数据。生成器只统计八个 Java 分片 job 中 Surefire 报告的类耗时，每份日志都必须包含全部分片；发行包门禁用 JAR 复跑的启动测试不计入：
+
+```bash
+gh run view <run-id> --log > run-<run-id>.log   # 每个 run 各执行一次
+node scripts/dev/ci/plan-java-shards.mjs --generate-durations scripts/dev/ci/java-test-durations.json run-*.log
+```
+
 分片先安装 PostgreSQL 17 客户端，再后台安装 FFmpeg 和探针所需的开发库，同时用 Maven `test-compile` 编译主代码和测试代码。
 这些包文件由 [`apt-package-cache`](../../.github/actions/apt-package-cache/action.yml) 缓存，键取自 apt 解析出的文件名、大小和摘要：命中时安装不再从 Ubuntu 镜像下载，任一包版本变化则换用新键；Linux 归档烟测安装宿主库时也使用它。
 安装成功并构建 `kk-studio-heif-probe` 后才执行测试；等待安装不另设时限，镜像较慢时分片只会变慢。安装失败或安装进程未报告结果就退出时，会输出安装日志并阻断该分片；安装成功时，等待步骤以折叠分组显示安装日志和耗时。上传测试由 Studio 探测真实图片尺寸。

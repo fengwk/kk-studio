@@ -2,11 +2,14 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { SHARD_JOB_NAMES } from './wait-java-shards.mjs'
+
 const SCRIPT = fileURLToPath(import.meta.url)
 const DURATION_FILE = path.join(path.dirname(SCRIPT), 'java-test-durations.json')
 const SHARD_COUNT = 8
 const SUREFIRE_INCLUDES = [/^Test/u, /Test$/u, /Tests$/u, /TestCase$/u]
 const IGNORED_DIRECTORIES = new Set(['.git', '.workspace', 'node_modules', 'target'])
+const CLASS_SUMMARY = /Tests run: \d+, Failures: \d+, Errors: \d+, Skipped: \d+, Time elapsed: ([\d,]+(?:\.\d+)?) s\b.* -- in ([\w.$]+)$/u
 
 function compareText(left, right) {
   return left < right ? -1 : left > right ? 1 : 0
@@ -123,34 +126,51 @@ export function excludesForShard(shards, shardNumber) {
   return ['**/*$*', ...new Set(classes.map(({ className }) => `${className.replaceAll('.', '/')}.java`).sort())]
 }
 
-function generateDurationData(inputFile, outputFile) {
-  const records = readFileSync(inputFile, 'utf8').split(/\r?\n/u).filter(Boolean)
-  const durations = Object.create(null)
-  for (const [index, record] of records.entries()) {
-    const match = record.match(/^\s*([\d.]+)\s+\d+\s+([\w.$]+)\s*$/u)
-    if (!match) {
-      throw new Error(`invalid measured duration record at ${inputFile}:${index + 1}`)
+/**
+ * Average each class's Surefire time over `gh run view <run-id> --log` outputs of complete CI runs, so the plan
+ * matches CI runners rather than a developer machine. Only the Java shard jobs count: the release gate re-runs a
+ * startup test against the distribution JAR.
+ */
+function generateDurationData(outputFile, runLogs) {
+  const samples = new Map()
+  for (const runLog of runLogs) {
+    const shardJobs = new Set()
+    for (const line of readFileSync(runLog, 'utf8').split(/\r?\n/u)) {
+      // gh prefixes every line with "<job name>\t<step name>\t".
+      const [job, , ...text] = line.split('\t')
+      if (!SHARD_JOB_NAMES.includes(job)) {
+        continue
+      }
+      shardJobs.add(job)
+      const match = text.join('\t').trimEnd().match(CLASS_SUMMARY)
+      if (match) {
+        const times = samples.get(match[2]) ?? []
+        times.push(Number(match[1].replaceAll(',', '')))
+        samples.set(match[2], times)
+      }
     }
-    const seconds = Number(match[1])
-    const className = match[2]
-    if (!Number.isFinite(seconds) || seconds < 0) {
-      throw new Error(`invalid measured duration at ${inputFile}:${index + 1}`)
+    if (shardJobs.size !== SHARD_JOB_NAMES.length) {
+      throw new Error(`${runLog} must contain the logs of all ${SHARD_JOB_NAMES.length} Java shard jobs`)
     }
-    // Keep its first Surefire measurement; the trailing duplicate is the separate distribution-JAR smoke execution.
-    if (!(className in durations)) {
-      durations[className] = seconds
-    }
+  }
+  const durations = {}
+  for (const [className, times] of [...samples].sort(([left], [right]) => compareText(left, right))) {
+    const mean = times.reduce((sum, seconds) => sum + seconds, 0) / times.length
+    durations[className] = Math.round(mean * 1000) / 1000
   }
   writeFileSync(outputFile, `${JSON.stringify(durations, null, 2)}\n`)
 }
 
 function main(args) {
-  if (args[0] === '--generate-durations' && args.length === 3) {
-    generateDurationData(path.resolve(args[1]), path.resolve(args[2]))
+  if (args[0] === '--generate-durations' && args.length >= 3) {
+    generateDurationData(path.resolve(args[1]), args.slice(2).map((runLog) => path.resolve(runLog)))
     return
   }
   if (args.length !== 2 || !/^[1-8]$/u.test(args[0])) {
-    throw new Error('usage: node scripts/dev/ci/plan-java-shards.mjs <shard-number-1-to-8> <excludes-output>')
+    throw new Error([
+      'usage: node scripts/dev/ci/plan-java-shards.mjs <shard-number-1-to-8> <excludes-output>',
+      '       node scripts/dev/ci/plan-java-shards.mjs --generate-durations <durations-output> <gh-run-log>...',
+    ].join('\n'))
   }
   const shardNumber = Number(args[0])
   const root = process.cwd()

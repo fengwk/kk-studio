@@ -82,23 +82,37 @@ test('classes with the same qualified name stay together under a reactor-wide ex
   assert.deepEqual(excludesForShard(shards, 2), ['**/*$*', 'example/SharedTest.java'])
 })
 
-test('duration generation keeps the first measured class time and writes JSON', () => {
+test('duration generation averages class times from the Java shard jobs of complete CI run logs', () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'kk-studio-java-shard-durations-'))
-  const input = path.join(directory, 'class-times.txt')
   const output = path.join(directory, 'durations.json')
-  try {
-    writeFileSync(input, [
-      '1.250 2 example.FirstTest',
-      '2.000 2 example.FirstTest',
-      '0.000 1 example.FastTest',
+  // `gh run view --log` prefixes each line with the job and step names.
+  const line = (job, text) => `${job}\tUNKNOWN STEP\t2026-01-01T00:00:00.0000000Z ${text}`
+  const summary = (seconds, className) =>
+    `[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: ${seconds} s -- in ${className}`
+  const runLog = (name, slowSeconds) => {
+    const file = path.join(directory, name)
+    writeFileSync(file, [
+      ...Array.from({ length: 8 }, (_, index) => line(`java shard ${index + 1}/8`, '[INFO] Scanning for projects...')),
+      line('java shard 2/8', summary(slowSeconds, 'example.SlowTest')),
+      line('java shard 5/8', summary('0.004', 'example.FastTest')),
+      // The release gate re-runs a startup test against the distribution JAR; that is not a shard measurement.
+      line('validate repository', summary('99.000', 'example.SlowTest')),
       '',
     ].join('\n'))
-    const result = spawnSync(process.execPath, [SCRIPT, '--generate-durations', input, output], { encoding: 'utf8' })
+    return file
+  }
+  try {
+    const runs = [runLog('first.log', '1,000.5'), runLog('second.log', '999.5')]
+    const result = spawnSync(process.execPath, [SCRIPT, '--generate-durations', output, ...runs], { encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
-    assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), {
-      'example.FirstTest': 1.25,
-      'example.FastTest': 0,
-    })
+    assert.equal(readFileSync(output, 'utf8'), `${JSON.stringify({ 'example.FastTest': 0.004, 'example.SlowTest': 1000 }, null, 2)}\n`)
+
+    // A single job's log or another workflow's log would silently drop most classes.
+    const partial = path.join(directory, 'partial.log')
+    writeFileSync(partial, `${line('java shard 1/8', summary('1.000', 'example.SlowTest'))}\n`)
+    const rejected = spawnSync(process.execPath, [SCRIPT, '--generate-durations', output, runs[0], partial], { encoding: 'utf8' })
+    assert.equal(rejected.status, 1)
+    assert.match(rejected.stderr, /partial\.log must contain the logs of all 8 Java shard jobs/u)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
