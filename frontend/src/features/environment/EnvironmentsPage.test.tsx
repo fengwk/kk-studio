@@ -26,6 +26,7 @@ vi.mock('@/features/environment/environment-service', () => ({
     getEnvironmentRuntime: vi.fn(),
     startEnvironmentUpdate: vi.fn(),
     createEnvironment: vi.fn(),
+    createBindCode: vi.fn(),
     updateEnvironment: vi.fn(),
     archiveEnvironment: vi.fn(),
     deleteEnvironment: vi.fn(),
@@ -212,12 +213,12 @@ describe('EnvironmentsPage', () => {
     expect(await screen.findAllByText('状态不可用，等待 Daemon 重连')).toHaveLength(5)
     expect(screen.queryByText('无进行中的更新')).toBeNull()
 
-    // 已有版本记录仍可从卡片进入覆盖安装，且会先提示执行中断。
+    // 有过安装记录但当前离线，不提示执行中断。
     await userEvent.setup().click(within(await cardFor('offline-known')).getByRole('button', {
       name: '安装 / 覆盖 offline-known',
     }))
     const install = await screen.findByRole('dialog', { name: '安装 / 覆盖' })
-    expect(within(install).getByText(/覆盖安装会中断当前工具调用/u)).toBeVisible()
+    expect(within(install).queryByText(/重新安装会中断/u)).not.toBeInTheDocument()
   })
 
   it('shows empty state when no environments configured', async () => {
@@ -312,19 +313,24 @@ describe('EnvironmentsPage', () => {
   })
 
   it('updates the open install dialog after a registry change event', async () => {
-    const fresh = environment({ id: 'env-1', name: 'fresh-box', status: 'OFFLINE', lastSeenAt: null, ready: false })
+    const user = userEvent.setup()
+    const fresh = environment({ id: 'env-1', name: 'fresh-box', version: '7', status: 'OFFLINE', lastSeenAt: null, ready: false })
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([fresh])
+    vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'fresh-code', expiresAt: Date.now() + 1_800_000 })
     const { sockets } = renderPage()
-    await userEvent.click(await screen.findByRole('button', { name: '安装 / 覆盖 fresh-box' }))
+    await user.click(await screen.findByRole('button', { name: '安装 / 覆盖 fresh-box' }))
     const dialog = screen.getByRole('dialog', { name: '安装 / 覆盖' })
-    expect(within(dialog).getByRole('status')).toHaveTextContent('正在等待 Daemon 连接…')
+    expect(within(dialog).getByRole('status')).toHaveTextContent('正在等待连接…')
 
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      { ...fresh, status: 'READY', ready: true, lastSeenAt: Date.now() },
+      { ...fresh, version: '8', status: 'READY', ready: true, lastSeenAt: Date.now() },
     ])
     const socket = sockets.openLatest()
     act(() => socket.emitServer({ type: 'event', resource: { kind: 'environments' }, name: 'changed', data: {} }))
     await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('已连接'))
+    expect(within(dialog).getByText('重新安装会中断这台电脑上正在执行的工具调用。')).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: '复制安装命令' }))
+    expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('env-1', '8')
   })
 
   it('creates a full card, then opens the install command without showing credentials', async () => {
@@ -360,6 +366,7 @@ describe('EnvironmentsPage', () => {
     expect(screen.queryByRole('dialog', { name: '新建环境' })).toBeNull()
     expect(screen.queryByText('secret-token-12345')).not.toBeInTheDocument()
     expect(clipboard.writeText).not.toHaveBeenCalled()
+    expect(environmentService.createBindCode).not.toHaveBeenCalled()
     expect(JSON.stringify(queryClient.getMutationCache().getAll().map(mutation => mutation.state.data))).not.toContain('secret-token-12345')
   })
 

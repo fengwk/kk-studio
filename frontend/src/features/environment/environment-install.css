@@ -9,51 +9,44 @@
   overflow-wrap: anywhere;
 }
 
-.environment-install-modal input::placeholder,
-.environment-install-modal textarea::placeholder {
-  color: var(--fg-muted);
-  opacity: 1;
-}
-
-.environment-install-modal .form-group textarea {
-  width: 100%;
-  min-width: 0;
-  height: 220px;
-  min-height: 160px;
-  box-sizing: border-box;
-  font-family: var(--mono);
-  font-weight: 400;
-  resize: vertical;
-}
-
 .environment-install-modal .field-help {
   margin: 0;
   font-size: var(--font-size-xs);
   line-height: 1.5;
   color: var(--fg-muted);
-  word-break: break-word;
-}
-
-.environment-install-modal .install-notice-detail {
-  margin-bottom: 16px;
+  overflow-wrap: anywhere;
 }
 
 .environment-install-modal .install-origin-warning {
   color: var(--warning);
 }
 
-.environment-install-modal .install-credential-note {
-  margin-top: 16px;
-}
-
-.environment-install-modal .bind-code-details p {
-  margin: 0;
-}
-
-.environment-install-modal .bind-code-details {
+.install-connection {
   display: grid;
+  gap: var(--space-1);
+}
+
+.install-command {
+  display: flex;
+  align-items: flex-start;
   gap: var(--space-2);
-  justify-items: start;
+}
+
+.install-command textarea {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--touch-target);
+  field-sizing: content;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  resize: none;
 }
 
 @media (max-width: 420px), (max-height: 500px) {

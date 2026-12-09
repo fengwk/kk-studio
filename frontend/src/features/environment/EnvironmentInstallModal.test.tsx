@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '@/shared/i18n'
@@ -20,8 +20,8 @@ vi.mock('@/shared/lib/clipboard', () => ({ copyTextToClipboard: vi.fn() }))
 
 const card = testEnvironment({ id: 'env-1', name: 'box', version: '7', status: 'OFFLINE', ready: false })
 const copyInstall = () => screen.getByRole('button', { name: '复制安装命令' })
-const issueBindCode = () => screen.getByRole('button', { name: '签发绑定码' })
 const copyUninstall = () => screen.getByRole('button', { name: '复制卸载命令' })
+const commandLabel = '安装命令'
 
 function open(options: { uninstall?: boolean; environment?: typeof card } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -31,7 +31,7 @@ function open(options: { uninstall?: boolean; environment?: typeof card } = {}) 
       <EnvironmentInstallModal environment={options.environment ?? card} uninstall={options.uninstall} onClose={close} />
     </QueryClientProvider>,
   )
-  return { ...view, close }
+  return { ...view, close, queryClient }
 }
 
 function installCommandUrl(os: 'linux' | 'macos' | 'windows', origin = window.location.origin) {
@@ -40,45 +40,118 @@ function installCommandUrl(os: 'linux' | 'macos' | 'windows', origin = window.lo
   })}`
 }
 
+function expectedInstallCommand(os: 'linux' | 'macos', code: string, origin = window.location.origin) {
+  return `(set -o pipefail; curl -fsSL $'${installCommandUrl(os, origin)}' | KK_STUDIO_BIND_CODE=$'${code}' bash)`
+}
+
 describe('EnvironmentInstallModal', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'bind-secret', expiresAt: Date.now() + 300_000 })
+    vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'bind-secret', expiresAt: Date.now() + 1_800_000 })
     vi.mocked(environmentService.getEnvironment).mockResolvedValue(card)
     vi.mocked(copyTextToClipboard).mockResolvedValue(true)
   })
 
-  it('copies a credential-free installer command without issuing a bind code', async () => {
-    const user = userEvent.setup()
+  it('opens without issuing a code or showing an install command', () => {
     open()
-    await chooseSelectOption(user, '操作系统', 'macOS')
-    await user.click(copyInstall())
-    expect(vi.mocked(copyTextToClipboard).mock.calls[0]![0]).toBe(
-      `(set -o pipefail; curl -fsSL $'${installCommandUrl('macos')}' | bash)`,
-    )
-    expect(vi.mocked(copyTextToClipboard).mock.calls[0]![0]).not.toContain('code=')
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('button', { name: '复制安装命令' })).toBeEnabled()
+    expect(within(dialog).getByRole('status')).toHaveTextContent('正在等待连接')
+    expect(within(dialog).queryByRole('textbox', { name: commandLabel })).toBeNull()
     expect(environmentService.createBindCode).not.toHaveBeenCalled()
+    expect(copyTextToClipboard).not.toHaveBeenCalled()
   })
 
-  // The install-to-bind flow and uninstall must all work from the same Studio-host terminal.
+  it('keeps the install action pending until a fresh code is issued', async () => {
+    let resolveCode!: (value: { code: string; expiresAt: number }) => void
+    vi.mocked(environmentService.createBindCode).mockReturnValueOnce(new Promise((resolve) => { resolveCode = resolve }))
+    const user = userEvent.setup()
+    open()
+    await user.click(copyInstall())
+    expect(environmentService.createBindCode).toHaveBeenCalledWith('env-1', '7')
+    expect(copyInstall()).toBeDisabled()
+    expect(screen.getByRole('button', { name: '操作系统' })).toBeDisabled()
+    expect(copyTextToClipboard).not.toHaveBeenCalled()
+    await act(async () => { resolveCode({ code: 'fresh-code', expiresAt: Date.now() + 1_800_000 }) })
+    expect(await screen.findByRole('textbox', { name: commandLabel })).toHaveValue(
+      expectedInstallCommand('linux', 'fresh-code'),
+    )
+    expect(copyInstall()).toBeEnabled()
+  })
+
+  it('does not write to the clipboard if the dialog unmounts during issuance', async () => {
+    let resolveCode!: (value: { code: string; expiresAt: number }) => void
+    vi.mocked(environmentService.createBindCode).mockReturnValueOnce(new Promise((resolve) => { resolveCode = resolve }))
+    const user = userEvent.setup()
+    const { unmount } = open()
+    await user.click(copyInstall())
+    expect(environmentService.createBindCode).toHaveBeenCalledTimes(1)
+    unmount()
+    await act(async () => { resolveCode({ code: 'fresh-code', expiresAt: Date.now() + 1_800_000 }) })
+    expect(copyTextToClipboard).not.toHaveBeenCalled()
+  })
+
+  it('copies the command containing the newly issued code', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.click(copyInstall())
+    const command = expectedInstallCommand('linux', 'bind-secret')
+    expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('env-1', '7')
+    expect(vi.mocked(copyTextToClipboard)).toHaveBeenCalledExactlyOnceWith(command, { shouldFallback: expect.any(Function) })
+    expect(await screen.findByText('安装命令已复制，30 分钟内有效。')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(command)
+    await user.click(screen.getByRole('button', { name: '关闭通知' }))
+    expect(screen.queryByText('安装命令已复制，30 分钟内有效。')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(command)
+  })
+
+  it('keeps the command available for inline retry when automatic copying fails', async () => {
+    vi.mocked(copyTextToClipboard).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const user = userEvent.setup()
+    open()
+    await user.click(copyInstall())
+    const command = expectedInstallCommand('linux', 'bind-secret')
+    expect(await screen.findByRole('alert')).toHaveTextContent('请使用命令旁的复制按钮。')
+    expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(command)
+    await user.click(screen.getByRole('button', { name: '复制命令' }))
+    expect(vi.mocked(copyTextToClipboard).mock.calls.map(([value]) => value)).toEqual([command, command])
+    expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('env-1', '7')
+  })
+
+  it('replaces the command with a newly issued code on another main click', async () => {
+    vi.mocked(environmentService.createBindCode)
+      .mockResolvedValueOnce({ code: 'first-code', expiresAt: Date.now() + 1_800_000 })
+      .mockResolvedValueOnce({ code: 'second-code', expiresAt: Date.now() + 1_800_000 })
+    const user = userEvent.setup()
+    open()
+    await user.click(copyInstall())
+    expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(expectedInstallCommand('linux', 'first-code'))
+    await user.click(copyInstall())
+    expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(expectedInstallCommand('linux', 'second-code'))
+    expect(environmentService.createBindCode).toHaveBeenNthCalledWith(1, 'env-1', '7')
+    expect(environmentService.createBindCode).toHaveBeenNthCalledWith(2, 'env-1', '7')
+    expect(vi.mocked(copyTextToClipboard).mock.calls.map(([value]) => value)).toEqual([
+      expectedInstallCommand('linux', 'first-code'), expectedInstallCommand('linux', 'second-code'),
+    ])
+  })
+
+  // Install and uninstall commands both target the Studio host on LAN HTTP.
   it.each([
     {
       locale: 'en-US',
       os: 'Operating system',
-      https: 'For other hosts, open Studio over HTTPS',
-      install: 'Copy installation command for Studio host',
-      bind: 'Copy bind command for Studio host',
+      https: 'To connect another computer, open Studio over HTTPS',
+      install: 'Copy install command',
       uninstall: 'Copy uninstall command for Studio host',
     },
     {
       locale: 'zh-CN',
       os: '操作系统',
-      https: '如需在其他主机上运行，请通过 HTTPS 打开 Studio',
-      install: '复制用于 Studio 主机的安装命令',
-      bind: '复制用于 Studio 主机的绑定命令',
+      https: '要连接其他电脑，请通过 HTTPS 打开 Studio',
+      install: '复制安装命令',
       uninstall: '复制用于 Studio 主机的卸载命令',
     },
-  ] as const)('copies all commands for the Studio host on untrusted HTTP ($locale)', async (copy) => {
+  ] as const)('uses Studio-host commands on untrusted HTTP ($locale)', async (copy) => {
     setLocale(copy.locale)
     const realWindow = window
     vi.stubGlobal('window', new Proxy(realWindow, {
@@ -96,82 +169,77 @@ describe('EnvironmentInstallModal', () => {
       const installView = open()
       const dialog = screen.getByRole('dialog')
       expect(within(dialog).getByRole('alert')).toHaveTextContent(copy.https)
-      const bindCommand = `kk-cli daemon bind --studio ${origin} --env env-1`
-      expect(dialog).toHaveTextContent(bindCommand)
       expect(dialog).not.toHaveTextContent('untrusted.example')
       await chooseSelectOption(user, copy.os, 'macOS')
       await user.click(within(dialog).getByRole('button', { name: copy.install }))
-      await user.click(within(dialog).getByRole('button', { name: copy.bind }))
       installView.unmount()
 
       open({ uninstall: true })
-      expect(screen.getByRole('alert')).toHaveTextContent(copy.https)
+      expect(screen.getByRole('alert')).toHaveTextContent('HTTPS')
       await chooseSelectOption(user, copy.os, 'Linux')
       await user.click(screen.getByRole('button', { name: copy.uninstall }))
       const uninstallUrl = `${origin}${url('GET /api/platform/environments/{environmentId}/uninstall-script', {
         path: { environmentId: 'env-1' }, query: { os: 'linux' },
       })}`
       expect(vi.mocked(copyTextToClipboard).mock.calls).toEqual([
-        [`(set -o pipefail; curl -fsSL $'${installCommandUrl('macos', origin)}' | bash)`],
-        [bindCommand],
-        [`(set -o pipefail; curl -fsSL $'${uninstallUrl}' | bash)`],
+        [expectedInstallCommand('macos', 'bind-secret', origin), { shouldFallback: expect.any(Function) }],
+        [`(set -o pipefail; curl -fsSL $'${uninstallUrl}' | bash)`, { shouldFallback: expect.any(Function) }],
       ])
-      expect(environmentService.createBindCode).not.toHaveBeenCalled()
+      expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('env-1', '7')
     } finally {
       vi.unstubAllGlobals()
       setLocale('zh-CN')
     }
   })
 
-  it('issues and displays a one-time code separately from the bind command', async () => {
-    const user = userEvent.setup()
-    open()
-    await user.click(issueBindCode())
-    expect(environmentService.createBindCode).toHaveBeenCalledWith('env-1', '7')
-    const dialog = screen.getByRole('dialog')
-    expect(await within(dialog).findByText('bind-secret')).toBeInTheDocument()
-    expect(dialog).toHaveTextContent('kk-cli daemon bind --studio')
-    expect(dialog).toHaveTextContent('--env env-1')
-    expect(vi.mocked(copyTextToClipboard)).not.toHaveBeenCalled()
-    await user.click(within(dialog).getByRole('button', { name: '复制绑定命令' }))
-    expect(vi.mocked(copyTextToClipboard).mock.calls[0]![0]).toBe(
-      `kk-cli daemon bind --studio ${window.location.origin} --env env-1`,
-    )
-    expect(await screen.findByText('绑定命令已复制。')).toBeInTheDocument()
-  })
-
-  // The code is ephemeral: the clock removes it without affecting the credential-free command.
-  it('counts down and removes the expired code', async () => {
-    vi.useFakeTimers()
-    try {
-      vi.mocked(environmentService.createBindCode).mockResolvedValueOnce({ code: 'one-time', expiresAt: Date.now() + 2000 })
-      open()
-      await act(async () => { fireEvent.click(issueBindCode()) })
-      expect(screen.getByRole('timer')).toHaveTextContent('2 秒后过期')
-      await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-      expect(screen.getByRole('timer')).toHaveTextContent('1 秒后过期')
-      await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-      expect(screen.queryByText('one-time')).not.toBeInTheDocument()
-      expect(screen.getByText('绑定码已过期，请签发新码。')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '复制绑定命令' })).toBeInTheDocument()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('refreshes the expected version after a bind-code conflict', async () => {
+  it('refreshes the expected version after a conflict and then follows live changes', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.createBindCode).mockRejectedValueOnce(
       new ApiError('conflict', 409, 'version_conflict', undefined, undefined, 'environment changed'),
     )
-    open()
-    await user.click(issueBindCode())
+    const { rerender, queryClient, close } = open()
+    await user.click(copyInstall())
     const conflict = await screen.findByRole('alertdialog', { name: '数据已发生变化' })
     vi.mocked(environmentService.getEnvironment).mockResolvedValue({ ...card, version: '12' })
     await user.click(within(conflict).getByRole('button', { name: '刷新' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    await user.click(issueBindCode())
+    await user.click(copyInstall())
     expect(environmentService.createBindCode).toHaveBeenLastCalledWith('env-1', '12')
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <EnvironmentInstallModal environment={{ ...card, version: '13' }} onClose={close} />
+      </QueryClientProvider>,
+    )
+    await user.click(copyInstall())
+    expect(environmentService.createBindCode).toHaveBeenLastCalledWith('env-1', '13')
+  })
+
+  it('lets the user try again when issuance fails without copying a command', async () => {
+    vi.mocked(environmentService.createBindCode).mockRejectedValueOnce(new Error('请求失败'))
+    const user = userEvent.setup()
+    open()
+    await user.click(copyInstall())
+    expect(await screen.findByRole('alert')).toHaveTextContent('请求失败')
+    expect(screen.queryByRole('textbox', { name: commandLabel })).not.toBeInTheDocument()
+    expect(copyTextToClipboard).not.toHaveBeenCalled()
+    expect(copyInstall()).toBeEnabled()
+  })
+
+  it('reports a failed conflict refresh without leaving the install dialog blocked', async () => {
+    vi.mocked(environmentService.createBindCode).mockRejectedValueOnce(
+      new ApiError('conflict', 409, 'version_conflict', undefined, undefined, 'environment changed'),
+    )
+    vi.mocked(environmentService.getEnvironment).mockRejectedValueOnce(new Error('刷新失败'))
+    const user = userEvent.setup()
+    open()
+    await user.click(copyInstall())
+    const conflict = await screen.findByRole('alertdialog', { name: '数据已发生变化' })
+    await user.click(within(conflict).getByRole('button', { name: '刷新' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('刷新失败')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(copyInstall()).toBeEnabled()
+    expect(copyTextToClipboard).not.toHaveBeenCalled()
   })
 
   it('copies an uninstall command without credentials or API calls', async () => {
@@ -183,13 +251,22 @@ describe('EnvironmentInstallModal', () => {
     expect(vi.mocked(copyTextToClipboard).mock.calls[0]![0]).not.toContain('code=')
   })
 
-  it('keeps the bind workflow and labels localized', () => {
+  it('keeps the uninstall clipboard error instead of offering an install copy button', async () => {
+    vi.mocked(copyTextToClipboard).mockResolvedValueOnce(false)
+    const user = userEvent.setup()
+    open({ uninstall: true })
+    await user.click(copyUninstall())
+    expect(await screen.findByRole('alert')).toHaveTextContent('复制失败，请检查剪贴板权限后重试。')
+    expect(screen.queryByRole('textbox', { name: commandLabel })).not.toBeInTheDocument()
+  })
+
+  it('keeps install labels localized', () => {
     setLocale('en-US')
     try {
       open()
       const dialog = screen.getByRole('dialog', { name: 'Install / Overwrite' })
-      expect(within(dialog).getByRole('button', { name: 'Issue bind code' })).toBeInTheDocument()
-      expect(dialog).toHaveTextContent('Install the daemon first, then issue a one-time bind code')
+      expect(within(dialog).getByRole('button', { name: 'Copy install command' })).toBeInTheDocument()
+      expect(dialog).toHaveTextContent('Run the install command in a terminal on the computer you want to connect.')
     } finally {
       setLocale('zh-CN')
     }

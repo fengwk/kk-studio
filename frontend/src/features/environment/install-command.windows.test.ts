@@ -20,13 +20,14 @@ it.skipIf(process.platform !== 'win32').each(['powershell.exe', 'pwsh.exe'])(
     const recordPath = join(dir, 'record.json')
     const scriptPath = join(dir, 'command.ps1')
     const environmentId = "env/汉字'\"$`$(New-Item NEVER)"
-    const install = generateInstallCommand(origin, environmentId, 'windows')
+    const bindCode = "code-'’\"$`$(Get-Date)"
+    const install = generateInstallCommand(origin, environmentId, 'windows', bindCode)
     const uninstall = generateUninstallCommand(origin, environmentId, 'windows')
     function run(command: string, mode: 'ok' | 'download' | 'script') {
       rmSync(recordPath, { force: true })
       const payload = mode === 'script'
         ? "throw 'remote failed'"
-        : "$data = @{ url = $script:downloadUrl; marker = '执行-汉字'; token = 'private-synthetic-token' }; [IO.File]::WriteAllText($env:RECORD, ($data | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))"
+        : "$data = @{ url = $script:downloadUrl; marker = '执行-汉字'; bindCode = $env:KK_STUDIO_BIND_CODE }; [IO.File]::WriteAllText($env:RECORD, ($data | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))"
       const download = mode === 'download'
         ? "throw 'download failed'"
         : `$script:downloadUrl = $Uri; $content = @'
@@ -38,9 +39,12 @@ ${payload}
         `\ufefffunction Invoke-WebRequest { param([switch]$UseBasicParsing, $Uri) ${download} }
 $ErrorActionPreference = 'Continue'
 $script = 'outer'
-Set-PSDebug -Trace 2
+try {
 ${command}
-if ($ErrorActionPreference -ne 'Continue' -or $script -ne 'outer') { throw 'caller scope changed' }
+} finally {
+  if ($ErrorActionPreference -ne 'Continue' -or $script -ne 'outer') { throw 'caller scope changed' }
+  if (Test-Path Env:KK_STUDIO_BIND_CODE) { throw 'binding code leaked' }
+}
 `,
       )
       return spawnSync(
@@ -54,14 +58,14 @@ if ($ErrorActionPreference -ne 'Continue' -or $script -ne 'outer') { throw 'call
       expect(downloaded.status).toBe(0)
       const record = JSON.parse(readFileSync(recordPath, 'utf8'))
       expect(record.marker).toBe('执行-汉字')
-      expect(record.token).toBe('private-synthetic-token')
+      expect(record.bindCode).toBe(bindCode)
       expect(record.url).toBe(
         `${origin}${url('GET /api/platform/environments/{environmentId}/install-script' as never, {
           path: { environmentId },
           query: { os: 'windows' },
         } as never)}`,
       )
-      expect(downloaded.stdout + downloaded.stderr).not.toContain('private-synthetic-token')
+      expect(downloaded.stdout + downloaded.stderr).not.toContain(bindCode)
       expect(existsSync(join(dir, 'NEVER'))).toBe(false)
 
       const scriptFailed = run(install, 'script')
@@ -70,6 +74,7 @@ if ($ErrorActionPreference -ne 'Continue' -or $script -ne 'outer') { throw 'call
 
       const downloadFailed = run(install, 'download')
       expect(downloadFailed.status).not.toBe(0)
+      expect(downloadFailed.stderr).toContain('download failed')
       expect(existsSync(recordPath)).toBe(false)
 
       const removed = run(uninstall, 'ok')
