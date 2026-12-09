@@ -3,7 +3,7 @@ import test from 'node:test'
 import { problemError } from './fixtures/problem.mjs'
 
 import {
-  assertExpiresNearFiveMinutes,
+  assertExpiresNearThirtyMinutes,
   assertUninstallScript,
 } from '../cases/environment-install-config.mjs'
 import {
@@ -135,14 +135,16 @@ test('environment install-script case is a free L1 case using bind-codes and OS-
   assert.equal(caseDef.level, 'L1')
   assert.deepEqual(Array.from(caseDef.requires), [])
   assert.match(caseDef.docs, /bind-codes/)
-  assert.match(caseDef.docs, /kk-cli daemon bind --studio/)
+  assert.match(caseDef.docs, /30 分钟有效/)
+  assert.match(caseDef.docs, /官方版本化安装器包装脚本/)
+  assert.match(caseDef.docs, /Studio origin/)
   assert.match(caseDef.docs, /POST \/api\/daemon\/bind/)
   assert.match(caseDef.docs, /BIND_CODE_INVALID/)
   assert.match(caseDef.docs, /uninstall-script/)
   assert.doesNotMatch(caseDef.docs, /install-codes|rotate-token/)
 })
 
-test('environment install case verifies binding codes and credential-free OS scripts without executing or recording secrets', async () => {
+test('environment install case verifies binding codes and official OS installer scripts without executing or recording secrets', async () => {
   // Test intent: model the new install flow while ensuring bind codes never enter script downloads or artifacts.
   let version = '0'
   let savedConfig
@@ -183,7 +185,7 @@ test('environment install case verifies binding codes and credential-free OS scr
         if (body.expectedVersion !== version) throw problemError(409, 'version_conflict', 'version conflict', path)
         pendingCode = `synthetic-bind-code-${++issueCount}`
         return {
-          json: { code: pendingCode, expiresAt: Date.now() + 300_000 },
+          json: { code: pendingCode, expiresAt: Date.now() + 1_800_000 },
           headers: new Headers({ 'cache-control': 'no-store' }),
         }
       }
@@ -192,10 +194,13 @@ test('environment install case verifies binding codes and credential-free OS scr
         const url = new URL(path, 'http://matrix.local')
         const os = url.searchParams.get('os')
         if (!os || !['linux', 'windows', 'macos'].includes(os)) throw problemError(400, 'validation', 'invalid os', path)
-        return {
-          json: `kk-cli daemon bind --studio ${new URL(ctx.baseUrl).origin} --env ${ENVIRONMENT_ID}\n`,
-          headers: scriptHeaders(),
-        }
+        const origin = new URL(ctx.baseUrl).origin
+        const release = '3.0.3'
+        const installer = `https://raw.githubusercontent.com/fengwk/kk-studio/v${release}/scripts/daemon/install.${os === 'windows' ? 'ps1' : 'sh'}`
+        const json = os === 'windows'
+          ? `Invoke-WebRequest -UseBasicParsing -Uri '${installer}' -OutFile $installer\n& powershell -NoProfile -ExecutionPolicy Bypass -File $installer -Command install -EnvironmentId '${ENVIRONMENT_ID}' -Version '${release}' -Studio '${origin}'\n`
+          : `curl -q -fsSL '${installer}' -o "$stage/install.sh"\nbash "$stage/install.sh" install --env '${ENVIRONMENT_ID}' --version '${release}' --studio '${origin}'\n`
+        return { json, headers: scriptHeaders() }
       }
       if (method === 'GET' && path.startsWith(`${environmentPath}/uninstall-script`)) {
         const url = new URL(path, 'http://matrix.local')
@@ -272,15 +277,15 @@ test('uninstall script assertion checks card identity and excludes secrets', () 
   assert.throws(() => assertUninstallScript(`uninstall ${ENVIRONMENT_ID} synthetic-bind-code`, { ...options, operatingSystem: 'linux' }), /secrets/)
 })
 
-test('bind code expiry wire value is a five-minute epoch-millisecond integer', () => {
+test('bind code expiry wire value is a thirty-minute epoch-millisecond integer', () => {
   // Test intent: use the real wire unit (epoch milliseconds), not seconds or arbitrary dates.
   const issuedAtMs = 1_700_000_000_000
-  assert.doesNotThrow(() => assertExpiresNearFiveMinutes(issuedAtMs + 300_000, issuedAtMs))
-  assert.doesNotThrow(() => assertExpiresNearFiveMinutes(issuedAtMs + 270_000, issuedAtMs))
-  assert.doesNotThrow(() => assertExpiresNearFiveMinutes(issuedAtMs + 330_000, issuedAtMs))
-  assert.throws(() => assertExpiresNearFiveMinutes(issuedAtMs / 1000 + 300, issuedAtMs), /expire about five minutes/)
-  assert.throws(() => assertExpiresNearFiveMinutes(issuedAtMs + 300_000.5, issuedAtMs), /invalid epoch-millisecond/)
+  assert.doesNotThrow(() => assertExpiresNearThirtyMinutes(issuedAtMs + 1_800_000, issuedAtMs))
+  assert.doesNotThrow(() => assertExpiresNearThirtyMinutes(issuedAtMs + 1_770_000, issuedAtMs))
+  assert.doesNotThrow(() => assertExpiresNearThirtyMinutes(issuedAtMs + 1_830_000, issuedAtMs))
+  assert.throws(() => assertExpiresNearThirtyMinutes(issuedAtMs / 1000 + 1800, issuedAtMs), /expire about thirty minutes/)
+  assert.throws(() => assertExpiresNearThirtyMinutes(issuedAtMs + 1_800_000.5, issuedAtMs), /invalid epoch-millisecond/)
   for (const invalid of [undefined, null, 'not-a-time', -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-    assert.throws(() => assertExpiresNearFiveMinutes(invalid, issuedAtMs), /invalid epoch-millisecond/)
+    assert.throws(() => assertExpiresNearThirtyMinutes(invalid, issuedAtMs), /invalid epoch-millisecond/)
   }
 })
