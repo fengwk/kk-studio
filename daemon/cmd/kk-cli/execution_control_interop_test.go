@@ -83,7 +83,7 @@ func TestExecutionControlPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeLSP()
-	mcpServers := hostmcp.New(ctx)
+	mcpServers := hostmcp.New(ctx, networks)
 	defer mcpServers.Close()
 	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "interop-cwd", Version: "1"}, nil)
 	mcpServer.AddTool(&mcp.Tool{Name: "outputs", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {

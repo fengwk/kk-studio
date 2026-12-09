@@ -326,9 +326,9 @@ Daemon 自身环境。启动语言服务器时，采样到的变量覆盖 Daemon
 代理是**卡片级**配置：`daemonConfig.proxyUrl` 只作用于该 Daemon 自身的请求，不共享给 Backend，
 也不共享给同用户的其它卡片。
 
-- Daemon 的 S3 上传、在线更新下载与控制 WS/WSS 都使用当前已应用的卡片代理；
-  `null` 表示明确直连，即使宿主存在 `HTTP_PROXY`、`NODE_USE_ENV_PROXY` 或全局 dispatcher 也不
-  改变。
+- Daemon 的 S3 上传、在线更新下载、控制 WS/WSS 和 HTTP MCP 请求都使用当前已应用的卡片代理；
+  `null` 表示明确直连，不继承宿主代理。切换代理后，新发起的 HTTP MCP 请求立即使用新策略，
+  已开始的响应可在原连接上读完。
 - 代理地址仅接受无认证的 `http://host:port`；不支持 SOCKS、代理认证、TLS 到代理、绕过列表或自动
   系统代理探测。控制连接与普通请求使用同一条策略，没有隐式直连回退。
 - Bash、LSP、code-server 与 IDE 终端等用户进程保留真实继承或调用方显式配置的环境，**不注入卡片

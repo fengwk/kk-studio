@@ -141,7 +141,7 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 		t.Fatal(err)
 	}
 	defer closeLSP()
-	mcpServers := hostmcp.New(ctx)
+	mcpServers := hostmcp.New(ctx, networks)
 	defer mcpServers.Close()
 	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, mcpServers.Publish)
 	if err != nil {

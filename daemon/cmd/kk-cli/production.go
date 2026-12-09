@@ -98,7 +98,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupIDE()
-	mcpServers := hostmcp.New(ctx)
+	mcpServers := hostmcp.New(ctx, networks)
 	defer mcpServers.Close()
 	environmentConfig, err := startEnvironmentConfig(initial, lspFacade, networks, loadLogin, mcpServers.Publish)
 	if err != nil {
