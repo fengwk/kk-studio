@@ -150,10 +150,25 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        id: shard-go
         with:
           go-version-file: daemon/go.mod
-          # 集成测试会编译 kk-cli 与 Go 对端：读取 Daemon CI test 写入的同键编译缓存。
-          cache-dependency-path: daemon/go.sum
+          cache: false
+      - name: Locate the Go cache
+        id: go-cache
+        run: |
+          set -euo pipefail
+          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+          echo "arch=$(node -p 'process.arch')" >> "$GITHUB_OUTPUT"
+          mod=$(go env GOMODCACHE)
+          build=$(go env GOCACHE)
+          printf 'paths<<EOF\n%s\n%s\nEOF\n' "$mod" "$build" >> "$GITHUB_OUTPUT"
+      - name: Restore the Go cache written by Daemon CI
+        # setup-go v7 的 Linux key 使用 ImageOS、Node 架构和已安装的 Go 版本。路径顺序也参与 cache version。
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go-cache.outputs.paths }}
+          key: setup-go-${{ runner.os }}-${{ steps.go-cache.outputs.arch }}-${{ steps.go-cache.outputs.image }}-go-${{ steps.shard-go.outputs.go-version }}-${{ hashFiles('daemon/go.sum') }}
       - name: Compile Java sources and tests while the media tools install
         # 执行到 process-test-classes：下游测试依赖的 test-jar 在此打出，后续 test 的 classpath 与本步一致，不会再重新编译。
         run: |

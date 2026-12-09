@@ -251,8 +251,17 @@ jobs:
             done
           done
 
-          if release=$(gh release view "${RELEASE_TAG}" --json isDraft,assets 2>/dev/null); then
-            draft=$(jq -r '.isDraft | if type == "boolean" then . else error("missing release draft state") end' <<<"${release}")
+          # 具备 contents: write 的令牌能列出草稿和已发布 Release；只有完整查询无匹配才允许创建。
+          # gh release view 的 not-found 可能掩盖其草稿或已发布查询之一的失败。
+          release=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' |
+            jq -cs --arg tag "${RELEASE_TAG}" '
+              if length == 0 or any(.[]; type != "array") then error("missing release list")
+              elif any(.[][]; (.tag_name | type) != "string") then error("missing release tag")
+              else [.[][] | select(.tag_name == $tag)] |
+                if length > 1 then error("multiple releases for the tag") else .[0] end
+              end')
+          if [ "${release}" != "null" ]; then
+            draft=$(jq -r '.draft | if type == "boolean" then . else error("missing release draft state") end' <<<"${release}")
             remote_count=$(jq -e '.assets | if type == "array" then length else error("missing release assets") end' <<<"${release}")
             matched=0
             pending=()

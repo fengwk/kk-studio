@@ -179,7 +179,7 @@ node scripts/dev/ci/plan-java-shards.mjs --generate-durations scripts/dev/ci/jav
 ```
 
 分片先安装 PostgreSQL 17 客户端，再后台安装 FFmpeg 和探针所需的开发库，同时用 Maven `process-test-classes` 编译主代码和测试代码，并打出下游测试依赖的 test-jar。
-之后的 `test` 沿用这些编译结果；控制协议的 Java 代码也只在 `control.proto` 变化时重新生成，所以第二次 Maven 调用不会重新编译。
+之后的 `test` 沿用这些编译结果；控制协议的 Java 代码在 `.proto` 更新、源文件集合变化或 protoc 版本变化时重新生成，输入不变时跳过生成。
 这些包文件由 [`apt-package-cache`](../../.github/actions/apt-package-cache/action.yml) 缓存，键取自 apt 解析出的文件名、大小和摘要：命中时安装不再从 Ubuntu 镜像下载，任一包版本变化则换用新键；Linux 归档烟测安装宿主库时也使用它。
 安装成功并构建 `kk-studio-heif-probe` 后才执行测试；等待安装不另设时限，镜像较慢时分片只会变慢。安装失败或安装进程未报告结果就退出时，会输出安装日志并阻断该分片；安装成功时，等待步骤以折叠分组显示安装日志和耗时。上传测试由 Studio 探测真实图片尺寸。
 各工作流中使用 apt 的 Linux x64 任务先运行 [`ubuntu-mirror`](../../.github/actions/ubuntu-mirror/action.yml)：AWS 托管 runner 默认的区域 EC2 Ubuntu 源下载缓慢，该步骤把它换成 Azure runner 使用的 `azure.archive.ubuntu.com`，其余备用源和 arm64 的 ports 源保持不变。
@@ -187,8 +187,8 @@ node scripts/dev/ci/plan-java-shards.mjs --generate-durations scripts/dev/ci/jav
 启动烟测使用同一个 JAR、可丢弃 PostgreSQL 17 与私有 MinIO，验证当前空库能通过正常生产入口启动并提供健康检查与模型目录 API。
 V1 与当前基线不同的已有数据库必须在 Flyway 校验阶段拒绝，且表数据、迁移历史与结构均保持不变。
 
-发行包门禁等待当前尝试的全部八个分片成功后，按模块合并 JaCoCo 执行数据，再检查各模块的覆盖率规则和 ChatSpace 跨模块覆盖率。
-有测试的模块缺少执行数据会阻断门禁。重试 Java 门禁时请启动新的 workflow run；只重跑失败的 job 无法从同一次尝试取得所有分片的数据。
+发行包门禁查询当前 attempt 的 job 列表，等全部八个分片报告成功后，从同一个 workflow run 下载分片产物，按模块合并 JaCoCo 执行数据，再检查各模块的规则和 ChatSpace 跨模块覆盖率。
+GitHub 的 attempt 列表可能包含同 run、同提交中未重跑的成功分片；固定名称的覆盖率产物不按 attempt 区分，也不校验 attempt 来源。有测试的模块缺少执行数据会阻断门禁。需要重新执行所有分片并获取独立产物时，请启动新的 workflow run。
 非 PR 的 Java 门禁通过后上传仅含 `app.jar` 及版本/提交/SHA256 清单的 `kk-studio-app-<commit-sha>` artifact。
 `main` publish 只下载同 run、同 SHA 的该 artifact，
 校验版本、提交与文件摘要后选择 `deploy/local/Dockerfile` 的 `verified-artifact` 阶段构建镜像，
@@ -199,7 +199,7 @@ Unix 脚本回归在完整 repository 测试中以系统 Bash 运行；macOS 安
 步骤覆盖，不以 Homebrew Bash 的结果替代系统自带版本。
 Daemon 的持续集成由 [daemon-ci.yml](../../.github/workflows/daemon-ci.yml) 负责，检查 Go 格式、vet、staticcheck、测试与目标平台构建；其平台清单和命令以 [`daemon/README.md`](../../daemon/README.md) 为准。扩展宿主测试使用 Node 内置 `node:test`。非 `main` 分支的 push 以及各分支的 PR 按路径触发独立 Daemon CI；`main` push 由 `docker-publish` 调用，tag push 则复用同一提交的 `main` 发布结果。
 Java job 的 Maven 依赖缓存沿用 setup-java 的键，即全部 `pom.xml` 的摘要；任一 `pom.xml` 变化（包括升级版本）时按键前缀恢复最近一次缓存，只下载变化的依赖，避免所有 Java job 同时全量下载而被 Maven Central 限流。回退恢复会把旧版本依赖带入新缓存；缓存明显变大时，删除 `setup-java-Linux-x64-maven-` 前缀的全部缓存，下一次运行会全量下载一次并重新积累。
-Go 编译缓存以 `daemon/go.sum` 为键，每个平台由 Daemon CI 的 test job 写入；Java 分片读取同一个 Linux x64 缓存来编译 kk-cli 与 Go 对端，其余 job 不读写缓存，避免先结束的 job 写入不完整的缓存。所有执行测试的 `go test` 都带 `-count=1`：缓存只节省编译时间，每次 CI 仍实际运行全部 Go 测试。
+Go 缓存键包含平台、架构、Linux runner 镜像、Go 版本与 `daemon/go.sum` 摘要，每个平台由 Daemon CI 的 test job 写入。Java 分片只恢复同一个 Linux x64 缓存来编译 kk-cli 与 Go 对端，其余 job 不读写此缓存。所有执行测试的 `go test` 都带 `-count=1`：缓存只节省编译时间，每次 CI 仍实际运行全部 Go 测试。
 
 数据库维护脚本的集成测试使用独立的 PostgreSQL 17 容器。CI 显式安装 17 版客户端并将其
 bin 目录置于 PATH 首位，不依赖 runner 默认版本。本地运行 [scripts/ops/tests](../../scripts/ops/tests) 时，
@@ -344,7 +344,7 @@ Harness 的公共内核与 Builtin Driver 分属 [`harness/runtime`](../../harne
 
 ### Fat JAR
 
-根 POM 的 reactor 当前是 [`common`](../../common)、[`schema`](../../schema)、
+根 POM 的 reactor 当前是 [`common`](../../common)、[`mux`](../../mux)、[`schema`](../../schema)、
 [`work`](../../work)、[`harness`](../../harness)、[`platform`](../../platform)、[`apps`](../../apps)、
 [`plugins`](../../plugins)、[`web`](../../web)。需要可运行产物时：
 

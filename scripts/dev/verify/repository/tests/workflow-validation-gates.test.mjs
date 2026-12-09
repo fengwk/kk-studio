@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -102,6 +103,63 @@ test('release preflight rejects missing publish proof and API errors', () => {
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('release creates only after a complete lookup confirms the tag is absent', () => {
+  // The old release view branch treated every query failure as absence and called create.
+  const publish = release.split('- name: Publish GitHub Release\n')[1]?.split('        run: |\n')[1]
+  assert.ok(publish)
+  const RELEASE_TAG = 'v1.2.3'
+  const RELEASE_PLATFORMS = 'linux-amd64'
+  const files = ['LICENSE', 'THIRD_PARTY_NOTICES', ...['.tar.gz', '.tar.gz.sha256', '.json']
+    .map((suffix) => `kk-cli-${RELEASE_TAG}-${RELEASE_PLATFORMS}${suffix}`)]
+  const content = 'staged asset'
+  const digest = `sha256:${createHash('sha256').update(content).digest('hex')}`
+  const assets = files.map((name) => ({ name, digest }))
+  const RELEASE_ROOT = mkdtempSync(path.join(tmpdir(), 'kk-release-publish-'))
+  const gh = `gh() {
+    case "$*" in
+      'api --paginate repos/{owner}/{repo}/releases?per_page=100')
+        printf '%s\\n' "$page1"
+        if [[ -n "$error" ]]; then
+          echo "$error" >&2
+          return 1
+        fi
+        printf '%s\\n' "$page2" ;;
+      'release view '*) echo "$error" >&2; return 1 ;;
+      'release create '*|'release edit '*|'release upload '*) printf '%s\\n' "$1 $2" ;;
+      *) echo "unexpected gh command: $*" >&2; return 2 ;;
+    esac
+  }`
+  try {
+    const platform = path.join(RELEASE_ROOT, RELEASE_PLATFORMS)
+    mkdirSync(platform)
+    for (const file of files) writeFileSync(path.join(platform, file), content)
+    for (const error of ['gh: Forbidden (HTTP 403)', 'gh: Not Found (HTTP 404)', 'gh: HTTP 502', 'connection reset']) {
+      const result = spawnSync('bash', ['-c', `${gh}\n${publish}`], {
+        encoding: 'utf8', env: { ...process.env, RELEASE_ROOT, RELEASE_TAG, RELEASE_PLATFORMS, page1: '[]', error },
+      })
+      assert.equal(result.status, 1)
+      assert.equal(result.stderr, `${error}\n`)
+      assert.equal(result.stdout, '')
+    }
+    for (const [matches, expected] of [
+      [[], 'release create\nrelease edit\n'],
+      [[{ tag_name: RELEASE_TAG, draft: true, assets: assets.slice(0, 1) }], 'release upload\nrelease edit\n'],
+      [[{ tag_name: RELEASE_TAG, draft: false, assets }], 'published release already has the staged assets\n'],
+    ]) {
+      const result = spawnSync('bash', ['-c', `${gh}\n${publish}`], {
+        encoding: 'utf8', env: {
+          ...process.env, RELEASE_ROOT, RELEASE_TAG, RELEASE_PLATFORMS,
+          page1: '[{"tag_name":"v1.2.2"}]', page2: JSON.stringify(matches), error: '',
+        },
+      })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stdout, expected)
+    }
+  } finally {
+    rmSync(RELEASE_ROOT, { recursive: true, force: true })
   }
 })
 

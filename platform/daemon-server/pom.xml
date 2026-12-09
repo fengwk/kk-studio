@@ -13,6 +13,12 @@
 
     <artifactId>kk-studio-platform-daemon-server</artifactId>
 
+    <properties>
+        <daemon.proto.source>${project.basedir}/src/main/protocol</daemon.proto.source>
+        <daemon.proto.output>${project.build.directory}/generated-sources/protobuf/java</daemon.proto.output>
+        <daemon.proto.inputs>${project.build.directory}/daemon-protoc-inputs</daemon.proto.inputs>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>fun.fengwk.kk-studio</groupId>
@@ -70,11 +76,12 @@
                 <groupId>org.xolstice.maven.plugins</groupId>
                 <artifactId>protobuf-maven-plugin</artifactId>
                 <configuration>
-                    <protoSourceRoot>${project.basedir}/src/main/protocol</protoSourceRoot>
+                    <protoSourceRoot>${daemon.proto.source}</protoSourceRoot>
+                    <outputDirectory>${daemon.proto.output}</outputDirectory>
                     <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
                     <!-- 协议源不是下游可复用资源；避免把同目录的生成脚本/fixture 打进 jar。 -->
                     <attachProtoSources>false</attachProtoSources>
-                    <!-- 只在 .proto 比生成代码新时重新生成：每次重写生成源码会让本模块及所有下游模块在后续 Maven 调用中全量重新编译。 -->
+                    <!-- 时间戳处理 .proto 内容更新；下方另检查生成器和源文件集合。 -->
                     <checkStaleness>true</checkStaleness>
                 </configuration>
                 <executions>
@@ -82,6 +89,46 @@
                         <goals>
                             <goal>compile</goal>
                         </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>invalidate-daemon-protobuf</id>
+                        <phase>initialize</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <target xmlns:unless="ant:unless">
+                                <mkdir dir="${project.build.directory}"/>
+                                <pathconvert property="proto.files" pathsep="${line.separator}" setonempty="true">
+                                    <sort>
+                                        <fileset dir="${daemon.proto.source}" includes="**/*.proto"
+                                                 erroronmissingdir="false"/>
+                                    </sort>
+                                </pathconvert>
+                                <echo file="${daemon.proto.inputs}.next">${protobuf.version}:${os.detected.classifier}${line.separator}${proto.files}</echo>
+                                <condition property="proto.inputs.unchanged">
+                                    <filesmatch file1="${daemon.proto.inputs}" file2="${daemon.proto.inputs}.next"/>
+                                </condition>
+                                <delete file="${daemon.proto.inputs}" unless:set="proto.inputs.unchanged"/>
+                                <delete dir="${daemon.proto.output}" unless:set="proto.inputs.unchanged"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>remember-daemon-protobuf-inputs</id>
+                        <phase>generate-sources</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <!-- 与 protobuf:compile 同一阶段，按声明顺序只在生成成功后记录输入。 -->
+                            <target>
+                                <move file="${daemon.proto.inputs}.next" tofile="${daemon.proto.inputs}" overwrite="true"/>
+                            </target>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

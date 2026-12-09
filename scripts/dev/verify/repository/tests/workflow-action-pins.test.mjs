@@ -30,6 +30,7 @@ const PINNED_ACTIONS = new Map([
   ['actions/upload-artifact', { sha: 'ea165f8d65b6e75b540449e92b4886f43607fa02', version: 'v4' }],
   ['actions/download-artifact', { sha: 'd3f86a106a0bac45b974a628896c90dbdf5c8093', version: 'v4' }],
   ['actions/cache', { sha: '0057852bfaa89a56745cba8c7296529d2fc39830', version: 'v4' }],
+  ['actions/cache/restore', { sha: '0057852bfaa89a56745cba8c7296529d2fc39830', version: 'v4' }],
   ['docker/setup-buildx-action', { sha: '8d2750c68a42422c14e847fe6c8ac0403b4cbd6f', version: 'v3' }],
   ['docker/login-action', { sha: 'c94ce9fb468520275223c153574b00df6fe4bcc9', version: 'v3' }],
   ['docker/build-push-action', { sha: '10e90e3645eae34f1e60eeb005ba3a3d33f178e8', version: 'v6' }],

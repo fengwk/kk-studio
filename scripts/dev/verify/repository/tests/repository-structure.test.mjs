@@ -48,6 +48,29 @@ function createRepositoryMirror() {
   return mirrorRoot
 }
 
+test('Daemon operations links to the current IDE reclamation heading', () => {
+  // File existence alone passed while the link still pointed to a removed heading.
+  const operations = readFileSync(path.join(REPOSITORY_ROOT, 'docs/operations/environment-daemon.md'), 'utf8')
+  const ide = readFileSync(path.join(REPOSITORY_ROOT, 'docs/modules/ide.md'), 'utf8')
+  const fragment = operations.match(/\]\(\.\.\/modules\/ide\.md#([^)]*)\)/u)?.[1]
+  const headings = [...ide.matchAll(/^#{1,6} (\S+)$/gmu)].map(([, heading]) => heading)
+  assert.ok(headings.includes(fragment), `IDE heading not found: ${fragment}`)
+})
+
+test('documented reactor and Daemon golden counts match the repository', () => {
+  // The old docs omitted mux and counted only 28 of the golden .bin files.
+  const pom = readFileSync(path.join(REPOSITORY_ROOT, 'pom.xml'), 'utf8')
+  const dev = readFileSync(path.join(REPOSITORY_ROOT, 'docs/operations/development-and-testing.md'), 'utf8')
+  const reactor = dev.split('根 POM 的 reactor 当前是 ')[1]?.split('。')[0]
+  assert.ok(reactor)
+  for (const [, module] of pom.matchAll(/<module>([^<]+)<\/module>/gu)) {
+    assert.ok(reactor.includes(`(../../${module})`), `undocumented root reactor module: ${module}`)
+  }
+  const readme = readFileSync(path.join(REPOSITORY_ROOT, 'daemon/README.md'), 'utf8')
+  const golden = readdirSync(path.join(REPOSITORY_ROOT, 'platform/daemon-server/src/main/protocol/golden'), { recursive: true })
+  assert.equal(Number(readme.match(/all (\d+) binary fixtures/u)?.[1]), golden.filter((file) => file.endsWith('.bin')).length)
+})
+
 test('docs check fails when unexpected harness module directory is introduced', () => {
   // Test intent: ensure normal validation via the repository check immediately fails
   // if an unexpected harness module directory is introduced, without mutating the repository.

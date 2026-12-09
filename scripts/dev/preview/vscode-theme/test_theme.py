@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -15,7 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 from build import build_to_output  # noqa: E402
 from build_managed import build_managed  # noqa: E402
-from managed_startup import replace_once  # noqa: E402
+from managed_startup import (  # noqa: E402
+    SERVER_MAIN,
+    STARTUP_COLOR_IDS,
+    WORKBENCH,
+    WORKBENCH_HTML,
+    apply_managed_startup,
+    replace_once,
+)
 from theme_compiler import (  # noqa: E402
     ThemeCompileError,
     compile_theme,
@@ -88,6 +96,45 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
                 with self.assertRaisesRegex(ThemeCompileError, "must occur exactly once"):
                     replace_once(text, "seam", "patch")
         self.assertEqual(replace_once("before seam after", "seam", "patch"), "before patch after")
+
+    def test_managed_patch_binds_the_minified_symbols_it_uses(self) -> None:
+        # Renaming I, t or xt leaves the old insertion points intact but breaks the injected JS.
+        theme = (
+            "let S=XV.fromStorageData(this.storageService),y=S?.settingsId,I=this.settings.colorTheme;"
+            "S&&I!==S.settingsId&&(S=void 0);let w=I===Yd.COLOR_THEME_LIGHT?f6n:I===Yd.COLOR_THEME_DARK?g6n:void 0;"
+            "if(!S){let U=r.options?.initialColorTheme;"
+        )
+        startup = (
+            'var xt=fe("productService"),D5n="vscode://schemas/vscode-product";'
+            "startup(){try{this._register(lHn(175));let e=this.initServices(this.serviceCollection);"
+            "return e.invokeFunction(t=>{let i=t.get(jo),n=t.get(Ie),r=t.get(q),a=t.get(Yi),c=t.get(Xe),l=t.get(Ft),u=t.get(Fe);"
+            "t.get(Yr).setDefaultCodeBlockRenderer(e.createInstance(Kve)),"
+            "Qqn((h,g)=>e.createInstance(BI,h,{instantHover:g},{})),SKn(c),this.initLayout(t),"
+            "Ce.as(Hn.Workbench).start(t),Ce.as(nr.EditorFactory).start(t),this._register(e.createInstance(mOt)),"
+            "this.registerListeners(i,n,r,a,l),this.renderWorkbench(e,u,n,r),this.createWorkbenchLayout(),"
+            "this.layout(),this.restore(i)}),e}"
+        )
+        with tempfile.TemporaryDirectory(prefix="kk-managed-seams-") as tmp:
+            app = Path(tmp)
+            colors = dict.fromkeys(STARTUP_COLOR_IDS, "#101412")
+            bundle = app / WORKBENCH
+            bundle.parent.mkdir(parents=True)
+            (app / SERVER_MAIN).write_text(
+                f'aue={json.dumps(colors)},lue=1;'
+                'configurationDefaults:o?{"workbench.colorTheme":"Dark Modern"}:void 0;'
+                'WORKBENCH_WEB_CONFIGURATION:g(ne),WORKBENCH_AUTH_SESSION:',
+                encoding="utf-8",
+            )
+            (app / WORKBENCH_HTML).write_text("\t<head>\n", encoding="utf-8")
+            palette = {"name": "Test Theme", "colors": colors}
+            bundle.write_text(theme + startup, encoding="utf-8")
+            patched = apply_managed_startup(app, palette)[WORKBENCH]
+            self.assertIn(b'I===r.options.configurationDefaults', patched)
+            self.assertIn(b't.get(xt).studioManagedView', patched)
+            for symbol in ("I", "t", "xt"):
+                with self.subTest(symbol=symbol), self.assertRaises(ThemeCompileError):
+                    bundle.write_text(re.sub(rf"\b{symbol}\b", "renamed", theme + startup), encoding="utf-8")
+                    apply_managed_startup(app, palette)
 
     def test_manifest_gate_rejects_executable_keys_and_wildcard_engine(self) -> None:
         # Test intent: declarative manifest validation fails closed on executable keys or wildcard engines.
