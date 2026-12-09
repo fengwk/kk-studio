@@ -69,12 +69,14 @@ public class ModelCatalogService {
       try {
         load.future().join();
       } catch (CompletionException failure) {
-        // 预期的刷新异常已写入目录状态；异常完成代表后台任务未能正常收敛。
+        // RuntimeException 已写入目录状态，只记录未收敛的后台任务。
         Throwable cause = failure.getCause();
-        log.warn(
-            "model catalog load {} ended unexpectedly: {}",
-            load.generation(),
-            (cause == null ? failure : cause).getClass().getSimpleName());
+        if (!(cause instanceof RuntimeException)) {
+          log.warn(
+              "model catalog load {} ended unexpectedly: {}",
+              load.generation(),
+              (cause == null ? failure : cause).getClass().getSimpleName());
+        }
       }
     }
     synchronized (lock) {
@@ -121,6 +123,7 @@ public class ModelCatalogService {
                   }
                   state.loading = false;
                 }
+                throw error;
               }
             });
     state.load = future;
