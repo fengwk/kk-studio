@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.mux.MuxTransport;
@@ -42,9 +43,11 @@ public final class RelayNodeClient {
   private final ClusterInternalAuthentication authentication;
   private final HttpClient client;
 
-  public RelayNodeClient(ClusterInternalAuthentication authentication) {
+  public RelayNodeClient(
+      ClusterInternalAuthentication authentication,
+      @Qualifier("clusterInternalHttpClient") HttpClient client) {
     this.authentication = Objects.requireNonNull(authentication, "authentication");
-    this.client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
+    this.client = Objects.requireNonNull(client, "client");
   }
 
   /**
@@ -291,14 +294,17 @@ public final class RelayNodeClient {
                 throw new InterruptedIOException("Interrupted waiting for relay bytes");
               }
             }
-            if (closed) {
+            // A remote close/error preserves the already received chunk; local close discards it.
+            if (pending == null) {
               return -1;
             }
             int count = Math.min(length, pending.remaining());
             pending.get(bytes, offset, count);
             if (!pending.hasRemaining()) {
               pending = null;
-              socket.request(1);
+              if (!closed) {
+                socket.request(1);
+              }
             }
             return count;
           }
@@ -382,11 +388,11 @@ public final class RelayNodeClient {
     private void closeSocket(int status, String reason) {
       WebSocket current;
       synchronized (this) {
+        pending = null;
         if (closed) {
           return;
         }
         closed = true;
-        pending = null;
         notifyAll();
         if (writing != null) {
           writing.completeExceptionally(new IOException("Relay WebSocket closed"));

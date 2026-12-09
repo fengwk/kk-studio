@@ -8,10 +8,10 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 import java.util.ArrayDeque;
 
 /**
- * 一个本地订阅：激活前缓冲信号，激活后按到达顺序投递，关闭后丢弃全部缓冲。
+ * 本地订阅在激活前按入队顺序缓冲信号。激活时取出缓冲，锁外调用 sink；实时投递也在锁外调用 sink。
  *
- * <p>{@link #deliver} 的 Canvas revision 过滤在锁外完成（cursor 不可变），其余判断与缓冲都在本订阅的锁内；{@link #markClosed()} 由
- * hub 在资源状态锁内调用，因此关闭与投递之间不存在半可见状态。
+ * <p>调用方负责串行化激活与 sink 的入队操作，避免实时信号插入缓冲批次，并在同一锁下检查订阅是否仍有效。 {@link ClientWebSocketHandler} 使用连接的
+ * closeLock；{@link #markClosed()} 只丢弃尚未取出的缓冲， 不会取消已经离开订阅锁的投递。
  */
 final class ApplicationEventLocalSubscription implements Subscription {
 

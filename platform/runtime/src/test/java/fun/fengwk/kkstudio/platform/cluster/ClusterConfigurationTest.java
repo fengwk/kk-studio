@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.cluster;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -19,7 +20,11 @@ import org.springframework.transaction.PlatformTransactionManager;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeConfiguration;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 
+import java.net.Proxy;
+import java.net.URI;
+import java.net.http.HttpClient;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -39,7 +44,11 @@ class ClusterConfigurationTest {
 
       assertNotNull(context.getBean(ClusterNodeRegistry.class));
       assertNotNull(context.getBean(ClusterInternalAuthentication.class));
-      assertNotNull(context.getBean("clusterInternalHttpClient"));
+      HttpClient client = context.getBean("clusterInternalHttpClient", HttpClient.class);
+      // Previously the selector was absent, so routing inherited the JVM default proxy.
+      assertEquals(
+          List.of(Proxy.NO_PROXY),
+          client.proxy().orElseThrow().select(URI.create("https://cluster-node.example")));
       assertNotNull(context.getBean(ClusterNodeLifecycle.class));
       assertNotNull(context.getBean(RealtimeSubscriptionService.class));
     }

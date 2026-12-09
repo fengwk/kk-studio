@@ -37,6 +37,7 @@ public class ClusterConfiguration {
       ClusterProperties properties, ObjectProvider<SslBundles> sslBundles) {
     HttpClient.Builder builder =
         HttpClient.newBuilder()
+            .proxy(HttpClient.Builder.NO_PROXY)
             .connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER);
     String bundleName = properties.getSslBundle();

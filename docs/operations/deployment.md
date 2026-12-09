@@ -507,8 +507,9 @@ scheme 时应用启动失败，错误信息指出该配置项与 `https` 要求�
    指向该 bundle；此时 App 监听端口只接受 HTTPS。
 2. 代理终结 TLS：每个节点的代理在本机终结 TLS，再通过专用本地链路转发到该节点的 App；不要让解密后的流量跨节点或暴露 App 的明文端口。`internal-url` 指向代理的 HTTPS origin。代理需要支持 WebSocket Upgrade，并保留内部请求的方法、路径、查询和认证头。
 
-发起方向（本节点调用其他节点）的信任由 `kk-studio.cluster.ssl-bundle` 决定：设置时节点间 HTTP 客户端与 IDE
-WebSocket 转发共用该 bundle 的 SSLContext（通常是包含集群 CA 的信任材料，PEM 形式为
+节点间 HTTP 与 IDE、Relay WebSocket 转发直接连接目标节点的 `internal-url`，不使用 JVM 默认代理或后端代理设置。
+发起方向（本节点调用其他节点）的信任由 `kk-studio.cluster.ssl-bundle` 决定：设置时这些客户端共用该 bundle 的
+SSLContext（通常是包含集群 CA 的信任材料，PEM 形式为
 `spring.ssl.bundle.pem.<name>.truststore.certificate`），留空时使用 JVM 默认信任库，指定的 bundle 名不存在时
 启动失败。该 bundle 可与 `server.ssl.bundle` 同名也可不同名：`server.ssl` 只影响本节点监听端口，
 `kk-studio.cluster.ssl-bundle` 只影响本节点发起的内部请求，两个方向必须各自可用；证书不受信或主机名不匹配时
