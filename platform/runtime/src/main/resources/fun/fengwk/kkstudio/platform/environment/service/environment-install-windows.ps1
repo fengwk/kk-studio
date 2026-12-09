@@ -15,16 +15,10 @@ $stage = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
 try {
   New-Item -ItemType Directory -Path $stage | Out-Null
   Set-KkPrivateAcl -Path $stage -Directory
-%s
   $installer = Join-Path $stage 'install.ps1'
   Invoke-WebRequest -UseBasicParsing -Uri %s -OutFile $installer
   & powershell -NoProfile -ExecutionPolicy Bypass -File $installer %s
   if ($LASTEXITCODE -ne 0) { throw 'Installer failed' }
-%s
-}
-catch {
-  # Fixed message avoids surfacing an exception that could echo generated local bootstrap data.
-  throw 'Daemon command failed; review installer output and host prerequisites.'
 }
 finally {
   if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }

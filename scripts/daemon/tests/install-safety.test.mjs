@@ -97,6 +97,47 @@ describe('install.sh safety', () => {
       assert.equal(existsSync(path.join(fixture.state, 'active')), false)
     }))
 
+  it('resumes a running service when reinstall binding fails with an invalid code', () =>
+    withInstall(({ fixture, install, configFile, tokenFile }) => {
+      assert.equal(install().status, 0)
+      const active = path.join(fixture.state, 'active')
+      assert.ok(existsSync(active), 'the original service must be running before reinstall')
+      const files = [configFile, tokenFile, path.join(envRoot(fixture), 'lib/kk-cli'), unitPath(fixture)]
+      const before = files.map(bytes)
+      const commandsPath = path.join(fixture.state, 'commands')
+      if (fixture.hostOs === 'Linux') {
+        writeFileSync(commandsPath, '')
+      }
+
+      const result = install({ FAKE_BIND_FAIL: 'invalid' })
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /安装命令已失效/)
+      assert.ok(existsSync(active), 'the original service must be active again after failed binding')
+      assert.match(result.stderr, /现有程序、配置和服务未改动，已重新启动原服务。/)
+      files.forEach((file, index) => assert.deepEqual(bytes(file), before[index], file))
+      if (fixture.hostOs === 'Linux') {
+        const commands = readFileSync(commandsPath, 'utf8').split('\n')
+        const serviceName = `kk-cli-${ENVIRONMENT_ID}.service`
+        const stop = commands.indexOf(`--user stop ${serviceName}`)
+        const start = commands.indexOf(`--user start ${serviceName}`)
+        assert.ok(stop >= 0 && start > stop, 'systemctl must stop and then start the original service')
+      }
+    }))
+
+  it('keeps an installed but stopped service inactive when reinstall binding fails with an invalid code', () =>
+    withInstall(({ fixture, install }) => {
+      assert.equal(install().status, 0)
+      const active = path.join(fixture.state, 'active')
+      rmSync(active)
+      assert.ok(existsSync(unitPath(fixture)))
+
+      const result = install({ FAKE_BIND_FAIL: 'invalid' })
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /安装命令已失效/)
+      assert.doesNotMatch(result.stderr, /已重新启动原服务/)
+      assert.ok(!existsSync(active), 'a previously stopped service must not be started')
+    }))
+
   it('defers origin trust to kk-cli and reports its failure with a redacted detail line', () =>
     withInstall(({ fixture, install }) => {
       const secret = 'maliciously-emitted-bind-secret'

@@ -72,6 +72,8 @@ $script:HelperProcess = $null
 $script:HelperHeld = $false
 $script:Published = $false
 $script:StopAttempted = $false
+$script:TaskResumed = $false
+$script:TaskResumeFailure = $null
 $script:CleanupFailed = $false
 $script:WorkOwned = $false
 # 成功文案由命令填入、由 Invoke-Main 在清理与诊断记录都成功后输出。
@@ -102,9 +104,10 @@ The release archive bundles kk-cli and the code-server runtime.
 
 Installation operations are serialized by a kernel lock (install.lock) held by a separate
 temporary helper copy: no PID guessing, stale lock directory or loaded library is reused. A busy
-card is reported, not waited on. There is no backup, no historical program directory, no
-operation log history and no automatic rollback: a failure after publication can leave the
-service unavailable and is recovered by running install again. .work is the only staging area
+card is reported, not waited on. If binding fails during reinstall, the installer tries to restart
+only the service it stopped. Failures after successful binding do not restart the original service.
+There is no backup, historical program directory or operation log history. After publication there
+is no automatic rollback; rerun the installer to repair the service. .work is the only staging area
 and last-operation.json holds at most one bounded diagnostic record without secrets.
 
 The task executes kk-cli.exe daemon start <UUID> --runtime-dir <absolute distribution directory>.
@@ -727,6 +730,19 @@ function Stop-DaemonTaskIfRunning {
     }
 }
 
+function Resume-StoppedDaemonTask {
+    if (-not $script:StopAttempted) {
+        return
+    }
+    try {
+        Start-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -ErrorAction Stop
+        $script:TaskResumed = $true
+    }
+    catch {
+        $script:TaskResumeFailure = $_.Exception.Message
+    }
+}
+
 function Start-AndVerifyDaemonTask {
     $task = Get-RequiredManagedTask
     Start-ScheduledTask -TaskName $script:TaskName -TaskPath "\"
@@ -1298,7 +1314,13 @@ function Invoke-InstallCommon {
 
     if ($Operation -eq "install" -and $existingCard) {
         $script:PhaseCode = "bind"
-        Invoke-DaemonBind -StagedLib $stagedLib
+        try {
+            Invoke-DaemonBind -StagedLib $stagedLib
+        }
+        catch {
+            Resume-StoppedDaemonTask
+            throw
+        }
     }
     $script:PhaseCode = "validate"
     Invoke-DaemonCheck -StagedLib $stagedLib
@@ -1490,8 +1512,14 @@ function Invoke-Main {
             if ($script:Published) {
                 $failure += "`n受管程序或服务已开始替换；未自动回滚、未保留备份目录。"
             }
+            elseif ($script:TaskResumed) {
+                $failure += "`n现有程序、配置和服务未改动，已重新启动原服务。"
+            }
             elseif ($script:StopAttempted) {
                 $failure += "`n受管程序尚未替换；已尝试停止服务，请检查服务状态。"
+                if (-not [string]::IsNullOrEmpty($script:TaskResumeFailure)) {
+                    $failure += "`n原服务未能重新启动：$($script:TaskResumeFailure)"
+                }
             }
         }
     }

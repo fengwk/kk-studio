@@ -53,6 +53,8 @@ PHASE='1/7 检查环境与输入'
 PHASE_CODE=input
 FAILURE_REASON=
 STOP_ATTEMPTED=false
+SERVICE_WAS_RUNNING=false
+SERVICE_RESUMED=false
 PROGRAM_PUBLISH_ATTEMPTED=false
 HELPER_PID=
 HELPER_FIFO=
@@ -77,6 +79,8 @@ of the same user never share a service, a program directory or an operation lock
 
 install binds the card to --studio before installing the program and service. It reads
 KK_STUDIO_BIND_CODE once from the environment and passes it to kk-cli only through standard input.
+If binding fails during reinstall, the installer tries to restart the original service if it was
+running before the installer stopped it. Failures after successful binding do not restart it.
 update validates the existing card with `kk-cli daemon check` without rebinding it.
 The release must be named explicitly by --version; no mutable "latest" release is resolved.
 
@@ -309,6 +313,8 @@ cleanup() {
       printf '下一步：修正恢复目录或其父目录的问题后，重新执行 bash install.sh update --env %s --version <version>；不要删除 .work。\n' "$ENV_ID" >&2
     elif [ "$published" = true ]; then
       echo "新程序已发布；未自动回滚，请检查服务状态。" >&2
+    elif [ "$SERVICE_RESUMED" = true ]; then
+      echo "现有程序、配置和服务未改动，已重新启动原服务。" >&2
     elif [ "$STOP_ATTEMPTED" = true ]; then
       echo "受管程序尚未替换；已尝试停止服务，请检查服务状态。" >&2
     elif [ "$CARD_BOUND" = true ]; then
@@ -465,12 +471,14 @@ run_daemon_bind() {
   fi
   if [[ $output == *BIND_CODE_INVALID* ]]; then
     unset BIND_CODE
+    resume_stopped_service
     fail "安装命令已失效（已使用、已过期或已被新复制的命令取代），请在 Studio 中重新复制安装命令后运行。"
   fi
   detail=${output%%$'\n'*}
   detail=${detail//[[:cntrl:]]/}
   detail=${detail//"$BIND_CODE"/[已脱敏]}
   unset BIND_CODE
+  resume_stopped_service
   fail "无法与 Studio 完成连接。请确认这台电脑可以访问 ${STUDIO} 后重新运行安装命令。详细信息：${detail:-未提供错误详情。}"
 }
 extract_release() {
@@ -558,9 +566,13 @@ stop_service_and_wait() {
   if [ -e "$SERVICE_PATH" ] || { [ "$HOST_OS" = Darwin ] && launchd_loaded; }; then
     STOP_ATTEMPTED=true
     if [ "$HOST_OS" = Linux ]; then
+      if systemctl --user is-active --quiet "$SERVICE_NAME" >/dev/null 2>&1; then
+        SERVICE_WAS_RUNNING=true
+      fi
       systemctl --user stop "$SERVICE_NAME" >/dev/null 2>&1 ||
         fail "systemd 未能停止服务；程序和配置尚未替换。"
     else
+      if launchd_loaded; then SERVICE_WAS_RUNNING=true; fi
       launchctl bootout "$LAUNCHD_TARGET" >/dev/null 2>&1 ||
         fail "无法停止服务，未替换或删除任何文件。"
     fi
@@ -573,6 +585,15 @@ stop_service_and_wait() {
     76) fail "服务停止后仍持有运行锁，未替换或删除任何受管文件。" ;;
     *) fail "无法确认服务已释放运行锁，未替换或删除任何受管文件。" ;;
   esac
+}
+resume_stopped_service() {
+  [ "$SERVICE_WAS_RUNNING" = true ] || return 0
+  if [ "$HOST_OS" = Linux ]; then
+    systemctl --user start "$SERVICE_NAME" >/dev/null 2>&1 || return 0
+  else
+    launchctl bootstrap "$LAUNCHD_DOMAIN" "$SERVICE_PATH" >/dev/null 2>&1 || return 0
+  fi
+  SERVICE_RESUMED=true
 }
 xml_escape() {
   local value=$1 index=0 character

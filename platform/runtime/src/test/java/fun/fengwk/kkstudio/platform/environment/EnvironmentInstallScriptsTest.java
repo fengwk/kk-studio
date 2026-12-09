@@ -37,6 +37,7 @@ class EnvironmentInstallScriptsTest {
                   + "' --version '3.0.0' --studio '"
                   + ORIGIN
                   + "'\n"));
+      assertNoEmptyLines(script);
       assertNoBindInstructionsOrCredentials(script);
     }
   }
@@ -56,6 +57,10 @@ class EnvironmentInstallScriptsTest {
                 + "' -Version '3.0.0' -Studio '"
                 + ORIGIN
                 + "'\n"));
+    assertFalse(script.contains("catch"));
+    assertTrue(script.contains("finally {"));
+    assertTrue(script.contains("if ($LASTEXITCODE -ne 0) { throw 'Installer failed' }"));
+    assertNoEmptyLines(script);
     assertNoBindInstructionsOrCredentials(script);
   }
 
@@ -104,6 +109,9 @@ class EnvironmentInstallScriptsTest {
     assertTrue(
         windows.contains("-File $installer -Command uninstall -EnvironmentId '" + ENV_ID + "'\n"));
     assertTrue(windows.contains("/v3.0.0/scripts/daemon/install.ps1"));
+    assertNoEmptyLines(unix);
+    assertNoEmptyLines(windows);
+    assertFalse(windows.contains("catch"));
     assertNoBindInstructionsOrCredentials(unix);
     assertNoBindInstructionsOrCredentials(windows);
   }
@@ -132,6 +140,10 @@ class EnvironmentInstallScriptsTest {
         DomainException.class,
         () ->
             EnvironmentInstallScripts.install(ENV_ID, ORIGIN, DaemonOperatingSystem.WSL, RELEASE));
+  }
+
+  private static void assertNoEmptyLines(String script) {
+    assertFalse(script.contains("\n\n"));
   }
 
   private static void assertNoBindInstructionsOrCredentials(String script) {

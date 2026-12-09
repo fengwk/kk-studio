@@ -62,6 +62,8 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
       'no mutable "latest" release',
       'no backup',
       'no automatic rollback',
+      'If binding fails during reinstall, the installer tries to restart\nonly the service it stopped',
+      'After publication there\nis no automatic rollback',
       '[-DeleteCardData]',
       'Pass -DeleteCardData to explicitly remove',
       'Task Scheduler does not capture daemon stdout/stderr',
@@ -373,6 +375,32 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       functionBody('Invoke-InstallCommon'),
       /foreach \(\$directory in @\(\$script:InstallRoot, \$script:EnvironmentsRoot, \$script:EnvironmentRoot\)\) \{/,
     )
+  })
+
+  it('resumes a stopped existing-card task only when binding fails before publication', () => {
+    const install = functionBody('Invoke-InstallCommon')
+    const existingCardBind = install.slice(
+      install.indexOf('if ($Operation -eq "install" -and $existingCard) {'),
+      install.indexOf('$script:PhaseCode = "validate"'),
+    )
+    assert.match(existingCardBind,
+      /try\s*\{\s*Invoke-DaemonBind -StagedLib \$stagedLib\s*\}\s*catch\s*\{\s*Resume-StoppedDaemonTask\s+throw\s*\}/)
+
+    const resume = functionBody('Resume-StoppedDaemonTask')
+    assertIncludesAll(resume, [
+      'Start-ScheduledTask -TaskName $script:TaskName -TaskPath "\\" -ErrorAction Stop',
+      '$script:TaskResumed = $true',
+      '$script:TaskResumeFailure = $_.Exception.Message',
+    ])
+    assert.match(resume, /^\s*if \(-not \$script:StopAttempted\)\s*\{\s*return\s*\}\s*try\s*\{\s*Start-ScheduledTask\b/)
+    assertInOrder(resume, 'try {', 'Start-ScheduledTask', 'catch {', '$script:TaskResumeFailure = $_.Exception.Message')
+
+    const main = functionBody('Invoke-Main')
+    assertInOrder(main, 'if ($script:Published) {', 'elseif ($script:TaskResumed) {', 'elseif ($script:StopAttempted) {')
+    assertIncludesAll(main, [
+      '现有程序、配置和服务未改动，已重新启动原服务。',
+      '原服务未能重新启动：$($script:TaskResumeFailure)',
+    ])
   })
 
   it('holds install.lock from a separate helper copy and waits for daemon.lock', () => {
