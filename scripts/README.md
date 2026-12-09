@@ -11,14 +11,9 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 | Linux / macOS | [daemon/install.sh](daemon/install.sh) | Bash、curl、SHA-256 工具（Daemon 作为独立可执行文件发行，无需宿主安装 Go、Node 或 JDK；code-server 另带 Node 运行时）；Linux 需 `systemctl --user`，macOS 需当前用户 GUI 登录域 |
 | Windows 10/11 | [daemon/install.ps1](daemon/install.ps1) | PowerShell 5.1/7、ScheduledTasks、可用的 Bash（Daemon 作为独立可执行文件发行，无需宿主安装 Go、Node 或 JDK；code-server 另带 Node 运行时）；当前用户交互登录期间运行 AtLogOn 计划任务，不是 Windows Service |
 
-正常入口是 Studio 的 Web 安装弹窗：先安装经过校验的发行版唯一可执行文件 `kk-cli`，再在目标主机运行 `kk-cli daemon bind --studio <origin> --env <uuid>` 私密输入绑定码，创建本地卡片。安装器不接收或写入卡片与注册凭据；绑定流程负责写入私有卡片。
+从 Studio 的安装弹窗复制命令，在目标主机运行即可绑定卡片、安装对应的官方发行版并启动受管服务。安装器按卡片 UUID 提供 `install` / `update` / `status` / `uninstall`，以及 `help`。安装和更新都使用明确的发行版本并校验归档 SHA256；`install` 还需要 Studio origin 和环境变量 `KK_STUDIO_BIND_CODE`，安装器只通过 stdin 把绑定码交给 `kk-cli daemon bind`。`update` 保留现有绑定。详情与三平台排错见 [Environment Daemon 安装与运行](../docs/operations/environment-daemon.md)。
 
-Standalone service installer 继续管理发行版与服务，提供 `install` / `update` / `status` / `uninstall` / `help`，并以已绑定卡片 UUID 为作用域。发行版本由 `--version` 显式指定，不解析可变的 latest release；安装与更新复用现有发行归档与 SHA 校验流程，OS 服务调用 `kk-cli daemon start <uuid>`。详情与三平台排错见
-[Environment Daemon 安装与运行](../docs/operations/environment-daemon.md)。
-
-从 checkout 运行安装脚本只属于开发/CI fixture，用来验证脚本契约，**不是用户安装路径**；安装器
-从不构建，发行归档由发布流程独立生成。Fixture 会替代网络与服务管理命令，不注册真实
-systemd/launchd 服务，测试入口见
+发行归档由发布流程构建。验证安装器契约时，开发/CI fixture 替代网络与服务管理命令，不注册真实 systemd/launchd 服务，测试入口见
 [开发与测试](../docs/operations/development-and-testing.md#daemon-安装与发行归档回归)。
 
 ## 日常开发

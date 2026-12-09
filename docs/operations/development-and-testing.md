@@ -211,7 +211,7 @@ bin 目录置于 PATH 首位，不依赖 runner 默认版本。本地运行 [scr
 在仓库根运行 `node --test scripts/daemon/tests/*.test.mjs`，覆盖 Unix/Windows 安装器契约、受管更新、
 下载校验、发布打包和归档验收。Unix PTY 用例需要宿主 `python3`：它只用标准库 `pty` 让安装器在真实
 TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行时不依赖 Python。Fixtures 替代网络与服务管理命令，
-验证 SHA256 校验、文件替换、显式版本与归档版本匹配、按卡片 UUID 管理安装、受管身份判定、覆盖安装替换，以及默认保留、按需删除本机卡片数据的卸载流程。安装器不构建 Daemon；发行版以唯一可执行文件 `kk-cli` 为载荷，安装后绑定卡片并由 `kk-cli daemon start <name|uuid>` 启动。
+验证 SHA256 校验、发行版本匹配、受管身份判定、首次绑定与重装的锁顺序、绑定码经 stdin 传给 CLI、更新保留绑定，以及卸载时保留或按需删除卡片数据。
 
 [scripts/daemon/prepare-release.sh](../../scripts/daemon/prepare-release.sh) 根据[运行时清单](../../daemon/runtime-manifest.json)
 选择固定的 code-server `4.149.0-kk.2` 上游资产：Linux AMD64/ARM64、macOS AMD64/ARM64、Windows AMD64。
@@ -242,14 +242,13 @@ KK_LOCALAGENT_TEST_BINARY=/staging/localagent.test scripts/daemon/smoke-candidat
 ```
 
 两个归档来自不同候选构建、使用同一版本，且各有相邻的 `.sha256`。`--help` 列出 Docker、工具镜像和 Z0
-可信 HTTPS 测试栈的前置条件。该路径只替换固定发行 URL 和 `systemctl` 为临时测试桩，不替换 `kk-cli`；检查实际绑定、
-READY、安装后的包内 Node/bridge 与 A1 假 CLI、更新后的二进制或资源及卸载保留行为。它不测试真实模型、Studio 在线更新的远端发布编排或原生服务管理器。
+可信 HTTPS 测试栈的前置条件。Z0 栈绑定卡片后，smoke 停止原 Daemon，通过 [stack-bind.mjs](../../scripts/dev/verify/e2e/lib/stack-bind.mjs) 为该卡片签发新绑定码，在容器内以 `KK_STUDIO_BIND_CODE` 传给 `install.sh install --studio https://daemon-ingress:8443`（另传卡片 UUID 和候选版本）。发行下载与 `systemctl` 使用临时测试桩，安装器仍调用包内真实 `kk-cli`。
+
+smoke 等待 READY，使用受管程序的绝对路径检查版本，再用安装后的 Node/bridge 运行 A1 集成测试。更新到第二个候选归档后，检查变更文件的 SHA256 与重新 READY；卸载后检查 `lib/` 已移除且 `daemon.json`、`daemon.token` 内容未变。此路径不测试真实模型、Studio 在线更新的远端发布编排或原生服务管理器。
+
 Windows 安装器与受管更新的源码契约由上述 Node 测试覆盖；它们不注册真实 ScheduledTasks。
 
-`npm --prefix frontend run test:install:windows` 是 Windows 上的手动入口，验证一行下载命令的 UTF-8、
-失败传播与调用方作用域隔离；当前 CI 不调用它。后端 `EnvironmentInstallScriptsTest` 只断言生成脚本的
-文本契约（owner-only 暂存、凭据字节与失败清理），不在 PowerShell 中执行这些脚本，也不注册任务或访问网络，
-因此不覆盖真实受管安装。
+`npm --prefix frontend run test:install:windows` 是 Windows 上的手动入口，验证一行安装命令的 UTF-8、失败传播、绑定码的环境变量传递与清理；当前 CI 不调用它。后端 `EnvironmentInstallScriptsTest` 断言包装脚本的文本契约，包括私有暂存、按版本调用安装器、非回环 HTTP 拒绝脚本及响应不含凭据。该测试不执行包装脚本或注册任务。
 
 依赖真实 Windows 安全主体与 ScheduledTasks cmdlet 的安装夹具只能在 Windows 宿主上手动运行。
 `daemon-ci` 的 `windows-latest` job 跑 Go 测试；Daemon 发布的 Windows 门禁是上述归档 smoke，
@@ -548,7 +547,7 @@ API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选�
 
 单跑 G2a：`./scripts/dev/verify/e2e/run.sh --ui --only ui.chat-space.g2a_shared_send`。两个独立浏览器会话在生产 `/spaces/:id` 路由验证：成员不能使用未共享的资产，共享后可通过 Builtin 调用同机模型 mock，移出成员后收到失权提示且空间 API 返回 404。验证 Docker 内非安全上下文时，在与 Studio 模型请求共享回环地址的网络命名空间中运行 `ui-smoke.mjs`，将 `--base-url` 和 `--backend-url` 都指向应用的非回环 HTTP 地址，并在同一免费单用例上加 `--insecure-g2a-attachment <普通本地文件>`。该模式断言 `window.isSecureContext === false`，且首条消息提交真实上传的 Temp 回执。
 
-默认 L1 case inventory、前置条件及契约以矩阵 `--list` / `--docs` 输出为准；退役旧空间管理和 Session 路由的专用 case 已从活动矩阵移除。保留的通用 API case 仍检查 Environment 绑定码、Harness/Canvas、附件、事件和错误响应等独立契约。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
+默认 L1 case inventory、前置条件及契约以矩阵 `--list` / `--docs` 输出为准；`environment.bind_code_install_scripts` 检查 Environment 绑定码的签发、30 分钟有效期、替换与单次兑换，以及安装、卸载脚本的响应内容；不在目标主机执行安装。通用 API case 还检查 Harness/Canvas、附件、事件与错误响应等独立契约。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
 
 L1 `catalog.internal_tools_hidden` 核对 Agent 可选工具目录包含 `task`，不包含内部 `compact` 或独立插件工具。Catalog seed 与 CRUD 同时校验资源 UUID、扁平 Agent 字段及 UUID 引用。
 L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系统设置，核对无已知模型上限时使用系统档位和数量预算，并检查必需的 mux STUN 设置 section；它不调用真实 Provider。真实图片识别属于 L2。
@@ -583,7 +582,7 @@ Backend 只连接本次 Compose 项目创建的数据库 `kk_studio_e2e_matrix` 
 `E2E_WORK_DIR` 默认 `runtime/e2e`；工具 case 的任务工作目录默认是其下的 `environment`（fixture
 路径与 Tool 调用的 `workdir` 都由它派生，不是 Daemon 配置），可由 `DAEMON_ENV_ROOT` 覆盖。
 
-宿主单实例在使用 `--with-tools`、`--real` 或 `--ui` 时启动 Daemon；真实模型和浏览器用例需要 READY Environment 来创建 Session，但不会因此启用额外的 Tool case。每次 E2E run 使用独立 `DAEMON_CARD_HOME`（默认位于 `$E2E_WORK_DIR` 下）与原生卡片根；如果对应 UUID 卡片尚不存在，脚本先通过绑定码 helper 签发一次性码，再经 stdin 交给 `kk-cli daemon bind`，然后运行 `kk-cli daemon start <UUID> --card-root <card-root>` 并等待 READY。此宿主单实例流程使用本机 E2E Studio URL；distributed/reliability 栈则在容器内创建 named-volume 卡片并通过栈内 HTTPS 绑定。
+宿主单实例在使用 `--with-tools`、`--real` 或 `--ui` 时启动 Daemon；真实模型和浏览器用例需要 READY Environment 来创建 Session，但不会因此启用额外的 Tool case。测试启动器构建本轮使用的 Daemon 可执行文件，并使用独立的 `DAEMON_CARD_HOME`（默认位于 `$E2E_WORK_DIR` 下）。若卡片尚不存在，测试启动器先通过 helper 签发一次性码，经 stdin 交给测试程序的 `daemon bind`；随后直接调用该程序的 `daemon start <UUID> --card-root <card-root>` 并等待 READY。此宿主单实例流程使用本机 E2E Studio URL；distributed/reliability 栈则在容器内创建 named-volume 卡片并通过栈内 HTTPS 绑定。
 
 | 变量 | 默认 | 作用 |
 | --- | --- | --- |
@@ -949,9 +948,7 @@ install -m 600 scripts/dev/shared-preview.env.example ~/.config/kk-studio/shared
 缺配置或不一致时在启动前失败。`SPRING_PROFILES_ACTIVE` 不是 `prod`、Flyway 没有关闭、或进程
 试图承担 Harness worker，都会直接报错，不会让本机进程成为第二个迁移执行者或第二个 worker。
 
-Environment Daemon 不属于服务端 App 容器。需要在某台主机上执行文件、命令与检索时，先在卡片中保存
-`daemonConfig`，再通过安装弹窗选择 OS、复制命令并执行；`kk-cli daemon bind --studio <origin> --env <uuid>` 将连接 origin 写入本地绑定卡片，宿主 Daemon 只连接该 origin 的
-`wss://<studio-origin>/ws/daemon?environmentId=<UUID>`，query 中的环境 ID 仅作只读路由提示。Studio 地址变更需停止 Daemon 并重新绑定；代理编辑应用后会主动重连。
+要让预览环境使用宿主工具，从该 Studio 的 Environment 卡片复制安装命令并在目标主机运行，再确认「已连接」。安装器绑定当前 Studio origin 并启动受管服务；Daemon 只连接该 origin 的 `/ws/daemon?environmentId=<UUID>`，query 中的环境 ID 仅作只读路由提示。若 Studio 地址变更，按[更换 Studio 地址](environment-daemon.md#重装与更换-studio-地址)重新安装。
 
 ### 共享数据库重建
 

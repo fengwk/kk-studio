@@ -83,7 +83,7 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | Settings | `/api/platform/settings` | 聚合 GET/CAS PUT、编辑 schema |
 | User Config Sync | `GET /api/me/config-sync`、`POST /api/me/config-sync/{export,check-import,import}` | 当前登录用户自己的配置 inventory、选择导出、导入检查与确认导入；响应禁止缓存 |
 | Admin system-settings sync | `POST /api/platform/config-sync/system-settings/{export,import}` | 管理员单独导出或导入系统设置；响应禁止缓存 |
-| Environment | `/api/platform/environments`、`/{id}/runtime`、`/{id}/bind-codes`、`/{id}/install-script`、`/{id}/uninstall-script`、`/{id}/archive`、`/{id}/update-daemon`、`/{id}/events` | User 所有的环境卡片、整体替换（`note` + `daemonConfig`）、按 owner 授权的运行快照、一次性绑定码签发、仅按 OS 生成不含凭据的安装/卸载脚本、归档；绑定兑换由 `/api/daemon/bind` 处理 |
+| Environment | `/api/platform/environments`、`/{id}/runtime`、`/{id}/bind-codes`、`/{id}/install-script`、`/{id}/uninstall-script`、`/{id}/archive`、`/{id}/update-daemon`、`/{id}/events` | User 所有的环境卡片、整体替换（`note` + `daemonConfig`）、按 owner 授权的运行快照、安装命令使用 owner 签发的 30 分钟一次性绑定码；按卡片 UUID 和 OS 返回无需 Cookie 的安装/卸载包装脚本，响应不含凭据；归档由 owner 发起，绑定兑换由 `POST /api/daemon/bind` 处理 |
 | Environment IDE | `GET /api/ide/environments/{id}/views`、`PUT /api/ide/environments/{id}/views/{viewId}`、`/ide/{environmentId}/{viewId}/` | 窗口清单、开窗与绑定；同源 bootstrap 和 HTTP/WebSocket 数据面；关闭、目录等动作见 [IDE 管理 API](ide.md#管理-api) |
 | Environment Daemon | `/ws/daemon` | Daemon 准入裁决与 WebSocket 升级端点，承载控制与数据传输 |
 

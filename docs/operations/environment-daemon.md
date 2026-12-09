@@ -5,14 +5,13 @@ Environment 卡片就是一套独立安装**：私有卡片数据、状态与配
 canonical UUID 限定，同一用户的多个卡片互不共享、互不影响。Daemon 只做本机安装与运行，
 **不执行任何远程主机操作**。
 
-在 Studio 保存卡片配置后，在主机安装官方发行归档中的唯一可执行文件 `kk-cli`，再运行绑定命令建立本地私有卡片。
-安装文件只负责部署 `kk-cli` 与运行时分发，不接收卡片配置或 token 文件；绑定码单独通过私密提示兑换。
+从 Studio 复制一条安装命令，在目标主机运行即可下载官方发行版、绑定卡片并启动受管服务。
 Studio 保存的可编辑配置由运行中的 Daemon 通过控制连接接收，无需重新安装。目标主机无需 Go、Node 或 JDK，
 也无需克隆仓库、Git 或编译工具；发行归档另含 code-server 及其 Node 运行时，供 IDE 使用。
 
 ## 跨协议版本升级
 
-`3.0.0` 使用控制协议 6，与 `2.0.0` 的协议 5 不可混用。旧 Daemon 在注册时被拒绝，不能依赖 Studio 在线更新。先在旧部署结束 Local 回合并确认退出，保存必要的 Temp 附件和 IDE 草稿，再按[空库重建与恢复](deployment.md#空库重建与恢复)准备新 Studio。在目标宿主使用与新 Studio 同版本的发行包和本机安装器。空库中的 Environment 必须使用新的 Environment UUID 重新绑定，以使用新的卡片数据目录；旧 `local-turns` journal 不会导入、迁移或兼容。相同 UUID 的重绑会复用原卡片数据，不是跨格式升级路径。确认 `kk-cli --version`、卡片 `READY` 与实际工具调用后再切换用户入口。
+`3.0.0` 使用控制协议 6，与 `2.0.0` 的协议 5 不可混用。旧 Daemon 在注册时被拒绝，不能依赖 Studio 在线更新。先在旧部署结束 Local 回合并确认退出，保存必要的 Temp 附件和 IDE 草稿，再按[空库重建与恢复](deployment.md#空库重建与恢复)准备新 Studio。在目标主机运行从新 Studio 的 Environment 卡片复制的安装命令。空库中的 Environment 必须使用新的 Environment UUID 重新绑定，以使用新的卡片数据目录；旧 `local-turns` journal 不会导入、迁移或兼容。相同 UUID 的重绑会复用原卡片数据，不是跨格式升级路径。用[受管程序](#固定布局与文件)的 `--version` 确认版本，再检查卡片 `READY` 与实际工具调用后切换用户入口。
 
 旧 Local 执行计划不能在新版恢复。若运行记录报 `LOCAL_PLAN_INCOMPATIBLE`，新版不会重发旧输入，也不会把不兼容视为进程已退出。
 
@@ -20,13 +19,13 @@ Studio 保存的可编辑配置由运行中的 Daemon 通过控制连接接收�
 
 ## 同一台机器接入多套 Studio
 
-同一环境供多个 Workspace 使用时，不需要为每个空间安装 Daemon。需要同时连接两套**独立部署**的 Studio 时，在两边分别新建环境卡片，确认 UUID 不同，在目标设备分别安装运行时并为各卡片执行绑定命令。每张卡片只连接绑定时指定的 Studio origin，并有自己的凭据与 OS 服务；该 origin 不属于可编辑的 `daemonConfig`。更换连接目标需停止 Daemon，再为目标环境签发绑定码并运行 `kk-cli daemon bind --studio <new-origin> --env <uuid>`；这会切换该卡片的唯一连接目标，不会增加并行连接。
+同一环境供多个 Workspace 使用时，不需要为每个空间安装 Daemon。需要同时连接两套**独立部署**的 Studio 时，在两边分别新建环境卡片，确认 UUID 不同，在目标设备分别执行两张卡片的安装命令。每张卡片有自己的凭据与 OS 服务，只连接绑定时指定的 Studio 地址。若要切换同一卡片的连接目标，见[更换 Studio 地址](#重装与更换-studio-地址)。
 
 本地路径只按当前 OS 用户和卡片 UUID 区分，不含 Studio 地址。如果第二套 Studio 是从第一套数据库克隆的，不要在同一个 OS 账号下用克隆出的同 UUID 卡片做第二套安装；这会命中第一套的目录和服务。不同卡片也不隔离 OS 权限，两套 Studio 不应接触彼此文件或本地 CLI 凭据时，分别使用隔离的 OS 账号或容器。
 
 ## 前置条件与平台
 
-主机需要 **Bash** 与对应平台的服务管理工具。安装器与 Daemon 都不自动安装语言服务器或包管理器；
+主机需要 **Bash** 与对应平台的服务管理工具，并须能访问 Studio 和 GitHub（下载安装器及发行归档）。安装器与 Daemon 都不自动安装语言服务器或包管理器；
 LSP client 已内嵌在 Daemon 发行中。只有可信的用户与 Agent 才应取得 Environment 的宿主权限；
 Studio 对外入口的 TLS 与访问控制见[部署与运行](deployment.md)。
 
@@ -44,48 +43,43 @@ stdout/stderr。
 
 ## 在 Web 中配置、安装并绑定卡片
 
-Environment 卡片属于创建它的 User；只有卡片所有者可以读取和修改，管理员不获得额外访问权限。
+Environment 卡片由创建者管理。要连接另一台电脑，请通过 HTTPS 打开 Studio；同一台电脑可使用 localhost。先按[平台要求](#前置条件与平台)准备目标电脑。
 
-1. 用自己的账号打开设置中的 [Environment](http://localhost:8080/settings/environments)，创建卡片并填写配置：名称创建后不可变；备注仅用于卡片展示与提示词；Bash、LSP 与代理按需配置。Studio 连接 origin 由绑定命令确定，不在卡片配置中编辑。保存卡片不代表宿主已连接。
-2. 在卡片的安装弹窗中选择目标 OS 并执行二进制安装命令。安装下载并验证 `kk-cli`，不创建服务、卡片配置或 token。
-3. 单独签发 **5 分钟有效**的一次性绑定码，在目标主机运行绑定命令。绑定码在私密提示中输入，不回显。通过可验证 Studio 身份的 HTTPS 或可信本机执行；后续 Noise 握手不能保护首次普通 HTTP 兑换。
-4. 需要由 OS 服务托管时，在已绑定卡片上运行 standalone service installer 的 `install`，用 UUID 与发行版本作为参数；否则可在前台直接运行 `kk-cli daemon start <uuid>`。服务上线后在 Studio 的 Environment 页面确认 `READY`。
+1. 在 Studio 的设置 → Environment 创建卡片，按需填写 Bash、LSP 或代理配置并保存。
+2. 打开卡片的安装弹窗，选择目标系统，点击「复制安装命令」。
+3. 在要连接的电脑上打开 Bash（Linux/macOS）或 PowerShell（Windows），粘贴并运行。安装完成后回到 Studio，等卡片显示「已连接」即可使用。
 
-```sh
-kk-cli daemon bind --studio https://studio.example.com --env <environment-uuid>
-```
-
-绑定码由 `POST /api/platform/environments/{environmentId}/bind-codes` 签发，请求为 `{expectedVersion}`，响应为 `{code, expiresAt}`；Studio 只保存绑定码 SHA-256 摘要。安装指引来自 `GET /api/platform/environments/{environmentId}/install-script?os=linux`（OS 可为 `linux`、`macos` 或 `windows`），不包含绑定码、配置或注册 token。脚本下载不需要 Cookie，只按目标 OS 生成指引。若通过非回环 HTTP 地址请求指引，安装脚本会给出可用的 localhost 绑定提示；从另一台主机连接时，请通过 HTTPS 打开 Studio 并使用 HTTPS origin。
-
-`kk-cli daemon bind` 使用 `POST /api/daemon/bind` 兑换绑定码。绑定码只能使用一次；成功重绑会使此前注册凭据失效。若卡片已有 Daemon 正运行，绑定会被拒绝；先停止对应服务再绑定。过期、错误及重复使用均返回 `401 {"code":"BIND_CODE_INVALID"}`。请勿分享绑定码或临时凭据。
-
-配置弹窗与安装弹窗相互独立：保存配置不签发绑定码，也不复制命令。保存发生版本冲突时提示刷新卡片版本后重试，保留当前草稿。绑定码签发失败时刷新卡片版本后重新生成；复制失败可重新生成绑定码与命令，已保存的配置不受影响。卡片“卸载”按钮生成只针对该卡片的卸载命令，不读取或保存配置，也不需要 code 或 token。
-
-若外部入口要求浏览器登录，需允许目标主机访问 `/api/platform/environments/{environmentId}/install-script` 与 `/api/platform/environments/{environmentId}/uninstall-script`。两个 GET 脚本只接收 `os` 查询参数；签发绑定码的 POST 与其它管理 API 仍须受入口访问控制保护。
+请在 30 分钟内运行命令，不要分享它。剪贴板复制失败时，可用只读命令框旁的按钮复制同一条命令。若命令已失效，再点「复制安装命令」生成新命令；这会使上一次生成的命令失效。
 
 ## 安装器契约
 
-稳定命令契约（Advanced/排错时可直接调用）：
+Studio 的安装命令请求与卡片和目标 OS 对应的包装脚本。通过 HTTPS 或回环 HTTP 打开 Studio 时，命令使用页面 origin；通过非回环 HTTP 打开时，弹窗生成指向 `http://localhost:<port>` 的命令（默认端口省略），仅能在 Studio 主机上使用。
+
+脚本 GET 根据请求 origin 生成响应。对 HTTPS 或回环 HTTP，包装脚本在私有临时目录下载 `https://raw.githubusercontent.com/fengwk/kk-studio/v<version>/scripts/daemon/install.sh`（Windows 为 `install.ps1`），其中 `<version>` 是当前 Studio 指定的 Daemon 发行版本，并以卡片 UUID、发行版本和 Studio origin 调用 `install`。直接以非回环 HTTP 请求时，返回的安装脚本只提示通过 HTTPS 打开 Studio 后重新复制命令，并以失败退出，不下载安装器。
+
+Linux/macOS 命令用启用 `pipefail` 的 Bash 子 shell 将 `curl -fsSL` 的响应交给 Bash 执行，并以 `KK_STUDIO_BIND_CODE` 传入绑定码；Windows 命令在 PowerShell 脚本块中设置同名环境变量，下载并执行响应，在 `finally` 中移除变量。绑定码随进程环境传入官方安装器，不进入 URL 或脚本响应。若入口另有浏览器登录门禁，允许目标主机直接访问安装和卸载脚本 GET 以及兑换码的 `POST /api/daemon/bind`；签发码的 POST 与其它管理 API 仍需鉴权。
+
+排错或维护时可直接调用对应版本的官方安装器（`install` 还需在进程环境中提供一次性绑定码）：
 
 ```text
 # Unix
-bash install.sh install --env <UUID> --version <version>
+bash install.sh install --env <UUID> --version <version> --studio <origin>
 bash install.sh update --env <UUID> --version <version>
 bash install.sh status --env <UUID>
 bash install.sh uninstall --env <UUID> [--delete-card-data]
 bash install.sh help
 
 # Windows（PS 5.1 与 PS7 参数一致）
-powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 install -Env <UUID> -Version <version>
+powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 install -Env <UUID> -Version <version> -Studio <origin>
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 update -Env <UUID> -Version <version>
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 status -Env <UUID>
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 uninstall -Env <UUID> [-DeleteCardData]
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 help
 ```
 
-`--env` / `-Env` 对 `install`、`update`、`status`、`uninstall` 均必填，值为已绑定卡片的 canonical UUID。`--version` / `-Version` 对 `install` 与 `update` 必填，值为不带 `v` 前缀的发行版本；安装器**不解析 `latest`**，也不会下载可变的 main 分支安装器。`install`、`update`、`status`、`uninstall` 与 `help` 管理发行版及服务，未知或重复选项直接失败。Standalone service installer 按已绑定卡片 UUID 定位实例。二进制安装先部署经过校验的 `kk-cli` 与发行资源，再由用户执行 `kk-cli daemon bind` 完成卡片绑定；安装器不接收卡片或注册凭据文件。
+`--env` / `-EnvironmentId`（别名 `-Env`）对 `install`、`update`、`status`、`uninstall` 均必填，值为卡片的 canonical UUID。`--version` / `-Version` 对 `install` 与 `update` 必填，取不带 `v` 前缀的明确发行版本。`--studio` / `-Studio` 只用于 `install`，且为必填项。安装器校验地址形状，HTTPS 或回环 HTTP 的信任检查由 `kk-cli` 在绑定时执行。
 
-`kk-cli daemon check <name|uuid>` 只读验证已绑定卡片的元数据、凭据与配置缓存，不启动服务或修改文件，也不要求停止正在运行的服务。安装器也在替换前运行此预检；预检失败时现有程序与服务不变。安装器按已绑定 Environment UUID 选择目标；卡片元数据与 token 保留在私有卡片存储中，安装器不接收或写入配置与凭据文件。
+官方安装器启动时读取 `KK_STUDIO_BIND_CODE` 并从进程环境中移除，只通过 stdin 将绑定码交给暂存的 `kk-cli daemon bind --studio <origin> --env <uuid>`。绑定码不进入 `kk-cli` 的参数、环境或诊断记录；卡片元数据与注册凭据由该子命令写入私有卡片存储。
 
 `DAEMON_VERIFY_TIMEOUT_SECONDS`
 （默认 30）与 `DAEMON_VERIFY_STABLE_SECONDS`（默认 3）可覆盖启动与稳定性验证窗口，均须十进制
@@ -93,16 +87,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 help
 
 ### 执行流程与预检
 
-安装器沿用现有运行时发行版、安装锁、服务停止与更新流程；它按已绑定卡片 UUID 管理目标，不接收配置文件或 token 文件 envelope。绑定与重绑由用户通过 `kk-cli daemon bind --studio <origin> --env <uuid>` 执行，与发行版安装/更新分开。
+安装器先检查平台、卡片 UUID 和受管服务归属，再下载发行归档，校验 SHA256、所需文件与 `kk-cli` 版本。同名非受管服务不会被覆盖。归档包含 `kk-cli`、受管 code-server 及其 Node 24、LocalAgent bridge、IDE 扩展、运行时清单与法律文件。code-server 在[打包时](development-and-testing.md#daemon-安装与发行归档回归)从经校验的固定上游资产派生。
 
-1. 检查系统服务管理器、卡片 UUID 与受管服务归属。发现 `~/.kk-studio/daemon.json` 或 `~/.kk-studio/daemon.token` 等旧全局安装基线时拒绝操作，保留原文件供人工处理；同名非受管服务也不会被覆盖。
-2. 下载并按发行版 SHA256 校验完整归档，检查清单与 `kk-cli` 版本。归档包含 `kk-cli`、受管 code-server 及其 Node 24、LocalAgent bridge、IDE 扩展、运行时清单与法律文件；下载与解包使用安装操作的暂存区。
-3. 取得该卡片的安装操作锁，停止受管服务并确认 Daemon 已退出，再替换发行目录与服务定义。服务按 UUID 启动 `kk-cli daemon start <uuid>`。
-4. `install` / `update` 后启动服务并验证本机进程；配置、凭据及用户数据保留在卡片目录。Unix 安装器将 `~/.local/bin/kk-cli` 链接到受管发行目录，Windows 将程序目录加入当前用户 PATH。
+- **首次安装（卡片目录不存在）：** 校验归档后先绑定，由绑定创建卡片目录；然后取得 `install.lock` 并暂存程序，确认运行锁可用后检查卡片。
+- **重装（卡片目录已存在）：** 先取得 `install.lock` 并暂存程序，停止受管服务并确认 `daemon.lock` 释放后再绑定，随后检查卡片。兑换成功即替换 Studio 侧注册凭据，旧凭据失效。
+- **更新（含 Studio 在线更新）：** 保留现有绑定。用新版程序在取安装锁前检查一次卡片，停止服务并确认运行锁释放后再检查一次。
 
-发行归档中的 code-server 已在[打包时](development-and-testing.md#daemon-安装与发行归档回归)从经校验的固定上游资产派生；安装器不在宿主重新应用主题或下载上游包。具体恢复与失败处理沿用安装器的当前版本行为，操作命令以安装器 `help` 为准。
+预检使用 `daemon check`，只读验证已绑定卡片的元数据、凭据与配置缓存。预检通过后才发布程序和服务定义、启动并验证本机服务。重装在停止服务后失败时，需要排除故障并重新复制安装命令，安装器不会撤销已经完成的重新绑定或自动重启旧服务。
 
-Unix 新程序未能发布时，安装器将旧程序放回 `lib/`，不改配置、凭据和服务定义，也不自动重启已停止的服务。
+Unix 发布新程序目录失败时，安装器尝试将旧程序放回 `lib/`；恢复程序目录不会回滚绑定或重启服务。
 若恢复失败，安装器报告 `.work/previous-lib` 的位置并保留该目录；强制终止时可能没有新诊断记录。
 遇到 `lib/` 缺失且 `.work/previous-lib` 存在时，不要删除 `.work/`：先解决报出的权限或文件系统问题，
 再用 `bash install.sh update --env <UUID> --version <version>` 重试同一卡片。安装器在锁内
@@ -132,19 +125,19 @@ Linux 启动前清除本卡片受管服务的旧失败计数，避免上一次�
 | 注册 token | `daemon.token`（0600） | `daemon.token`（owner-only ACL） |
 | 运行锁 | `daemon.lock`（内核独占建议锁） | `daemon.lock` |
 | 安装操作锁 | `install.lock`（内核锁，由独立 helper 持有） | `install.lock` |
-| 程序发行目录 | `lib/`（Daemon 可执行文件与 `ide-extension/`） | `lib\` |
+| 受管程序 | `lib/kk-cli` | `lib\kk-cli.exe` |
 | IDE 数据与恢复 | `ide/` | `ide\` |
 | 操作暂存 | `.work/`（持锁修改，发布中断可保留待恢复程序） | `.work\` |
 | 最近一次操作诊断 | `last-operation.json`（≤4 KiB） | `last-operation.json` |
 | 日志 | Linux 走 journal；macOS `daemon.stdout.log` / `daemon.stderr.log` | Task Scheduler 不捕获 stdout/stderr |
 
-每个卡片的数据、状态与配置默认目录相互隔离；`--card-root` 可选择替代卡片存储根。更新、卸载或修复卡片 A 不影响卡片 B 的服务与状态。
+手动执行 CLI 时使用 `~/.kk-studio/environments/<uuid>/lib/kk-cli`（Windows 为 `%USERPROFILE%\.kk-studio\environments\<uuid>\lib\kk-cli.exe`）。命令示例中的 `<uuid>` 用该卡片的实际 UUID 替换。更新、卸载或修复卡片 A 不影响卡片 B 的服务与状态。
 
 默认卡片存储根为 `~/.kk-studio/environments/`（Windows 为 `%USERPROFILE%\.kk-studio\environments\`），每张卡片使用 canonical Environment UUID 作为目录名。`kk-cli daemon bind`、`start` 与 `check` 的 `--card-root <absolute-dir>` 可选择替代根；显式根目录及其父目录都必须是当前用户私有目录。每卡片目录为 `0700`，元数据与 token 文件为 `0600`；Windows 使用仅当前用户可访问的 ACL。卡片元数据 `daemon.json` 保存 `studioOrigin`、`environmentId`、`environmentName` 与 `studioPublicKey`；注册 token 单独保存在 `daemon.token`。
 
 Studio 是 Bash、LSP、代理、MCP 与 LocalAgent 并发设置的唯一来源；它们不是 `daemon start` 的命令行或环境变量配置项。空的 `SETTINGS` 握手绑定连接的 Environment。Daemon 通过 `ENVIRONMENT_CONFIG` 接收完整配置，并在卡片目录中以 `configuration-<issuer hash>.json` 私有缓存已接受快照。缓存内容是规范化的协议 `DaemonConfiguration`，不含 `mcp_servers`，因此 MCP 设置与凭据不写入该缓存。issuer hash 由绑定的 Studio origin 与公钥确定；更换 issuer 不读取旧 issuer 的配置缓存。Daemon 重启时以缓存代理建立连接，再校验同版本快照并接收 MCP 设置。`kk-cli daemon check` 与 `daemon start` 共用配置缓存加载与校验：损坏、权限不符或属于其他 Environment 的当前 issuer 缓存会报错。预检发现未完成的重新绑定时会报错，不恢复凭据；若重新绑定已中断，可用 `daemon start` 在加锁后恢复。Daemon Temp 策略固定为每张 Environment 2 GiB、发布后 72 小时保留、每 30 分钟清理。Local 以冻结逻辑 cwd 解析规范真实 workspace，用于 Temp manifest、附件与 handoff 校验；传给原生 runtime 的 cwd 始终保持原冻结逻辑值。执行持有恢复仅核对 journal 中的 manifest 身份（entry ID、文件名、规范 workspace），不访问用户工作区文件。manifest 条目缺失或身份不符时警告并逐项 prune；文件已删除或工作区已移动但条目仍在 manifest 时，不阻止恢复，该持有仍可能计数并受保护，直到退出确认或记录到期。
 
-卡片实例锁 `daemon.lock` 在整个 Daemon 生命周期持有；OS 服务与 `kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 使用同一入口，选项都跟在 selector 后。状态与配置默认目录按卡片隔离。运行时发行目录包含唯一可执行文件 `kk-cli`、`ide-extension/` 与受管 code-server 运行时。Standalone service installer 以已绑定 UUID 管理服务、程序发行目录与更新。
+卡片实例锁 `daemon.lock` 在整个 Daemon 生命周期持有；OS 服务与 `kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 使用同一入口，选项都跟在 selector 后。状态与配置默认目录按卡片隔离。运行时发行目录包含唯一可执行文件 `kk-cli`、`ide-extension/` 与受管 code-server 运行时。安装器按卡片 UUID 管理服务与程序发行目录。
 
 ## 卡片配置字段与校验
 
@@ -172,10 +165,10 @@ Studio 保存的完整卡片配置：
 }
 ```
 
-服务端、安装脚本、本地 JSON 与控制协议使用同一份严格配置契约，未知字段、错误类型与越界值都会被
+服务端、Daemon 的配置缓存与控制协议使用严格的配置契约，未知字段、错误类型与越界值都会被
 拒绝，错误只报告字段路径与规则、不回显输入值：
 
-- Studio origin 由 `kk-cli daemon bind --studio <origin> --env <uuid>` 写入本地绑定卡片，是该 Daemon 唯一的连接 origin；它不属于 `daemonConfig`，配置同步也不携带它。Daemon 由绑定 origin 派生连接入口 `ws(s)://<authority>/ws/daemon?environmentId=<UUID>`；query 中的环境 ID只是只读路由提示，不携带认证 header。Daemon 使用卡片固定的 Studio Noise IK 公钥，在加密 Mux `AUTH` 中发送 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`；接受注册的 `AUTH_ACK` 携带新生成的 route generation UUID。随后单条 WebSocket 连接承载一个 Protobuf `control` 流和 IDE Mux 流，资源预签名 PUT 仍由 Daemon 直接请求对象存储。
+- Studio origin 由安装器调用的 `kk-cli daemon bind` 写入本地绑定卡片，是该 Daemon 唯一的连接 origin；它不属于 `daemonConfig`，配置同步也不携带它。Daemon 由绑定 origin 派生连接入口 `ws(s)://<authority>/ws/daemon?environmentId=<UUID>`；query 中的环境 ID只是只读路由提示，不携带认证 header。Daemon 使用卡片固定的 Studio Noise IK 公钥，在加密 Mux `AUTH` 中发送 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`；接受注册的 `AUTH_ACK` 携带新生成的 route generation UUID。随后单条 WebSocket 连接承载一个 Protobuf `control` 流和 IDE Mux 流，资源预签名 PUT 仍由 Daemon 直接请求对象存储。
 - `bashExecutable` 可选；空值保存为 `null`，表示使用宿主 PATH 中的 `bash`。非空值必须单行：不能是空白、
   含控制字符、带首尾空白或超过 4096 字符；Daemon 应用配置时确认它能解析为可执行文件，解析失败上报 `VALIDATION_FAILED`。
   Daemon 只用自身 PATH 解析这个 Bash；命令仍每次以该 Bash 的非交互登录 shell（`bash -lc`）执行。
@@ -194,29 +187,27 @@ Studio 保存的完整卡片配置：
   `http://host:port`，拒绝 userinfo、query、fragment 和非根 path，规范化后至多 2048 字符。
 - `localAgent.maxConcurrentSessions` 可选；必须是 1–128 的整数，未设置时 Daemon 使用默认值 4。Studio 表单、持久化校验与 Daemon 协议校验采用相同范围。
   LocalAgent 探测、启动和压缩均由 OAR 查找本机 CLI，使用在已应用的 Bash 登录 `PATH` 前加上 `kk-cli` 所在目录得到的查找路径。
-  将 CLI 目录加入 Daemon 运行用户的 Bash 登录配置后，重新保存卡片或重启 Daemon 即可刷新后续操作的查找路径，无需修改 Daemon 服务的 `PATH`。
+  若需让 OAR 找到其他本机 CLI，将那些工具的目录加入 Daemon 运行用户的 Bash 登录配置，再重新保存卡片或重启 Daemon。
 - 卡片能保存的配置一定能下发：卡片校验与控制协议出站校验使用同一组字段上限，且都拒绝不成对的代理项；整份配置还需装进一条
   `ENVIRONMENT_CONFIG`（消息上限 16 MiB，并按成帧长度计入出站队列预算），超出显式拒绝保存。万一下发仍被协议拒绝，
   控制连接只记录字段路径与规则后重连，日志不回显配置值。
 - `note` 是卡片备注，最多 512 字符，trim 后单行、不含控制字符；空值保存为 `null`。
 - 目标 OS 是生成安装命令的参数，不是卡片运行配置；实际 OS 与架构来自 READY。
 
-安装 UI 不读取长期 token，只请求一次性绑定码：
+安装弹窗用当前卡片版本签发一次性绑定码，不读取注册 token。配置保存与签发是独立请求；签发遇到版本冲突时，可在弹窗中刷新卡片版本后重新复制安装命令。
 
 | 入口 | 契约 |
 | --- | --- |
 | `PUT /api/platform/environments/{id}` | `{expectedVersion, note, daemonConfig}` 整体替换可编辑属性；无 `name` 字段。每次显式保存都会推进版本，即使内容相同；版本不匹配返回冲突 |
 | `POST /api/platform/environments/{id}/bind-codes` | `{expectedVersion}`；返回 `{code, expiresAt}`，不改变环境版本或配置 |
 | `POST /api/daemon/bind` | `{environmentId, bindCode}`；一次性兑换并签发新的 Daemon 凭据，失败统一为 `401 BIND_CODE_INVALID` |
-| `GET /api/platform/environments/{id}/install-script?os=...` | 只按 OS 返回不含凭据的 UTF-8 纯文本指引，打印 `kk-cli daemon bind --studio <origin> --env <uuid>` |
-| `GET /api/platform/environments/{id}/uninstall-script?os=...` | 返回只定位本卡片的卸载脚本，不含配置或凭据 |
+| `GET /api/platform/environments/{id}/install-script?os=...` | 无需 Cookie；对可信 origin 返回安装包装脚本，不含绑定码、配置或注册凭据 |
+| `GET /api/platform/environments/{id}/uninstall-script?os=...` | 无需 Cookie；返回只定位本卡片的卸载脚本，不含配置或凭据 |
 | `POST /api/platform/environments/{id}/archive` | `{expectedVersion}`；归档卡片并返回 `archivedAt` |
 | `GET /api/platform/environments/{id}/runtime` | 返回当前 owner 的运行快照；CONNECTING 期间也可读取已上报的配置错误 |
 | `GET /api/platform/environments/{id}/events` | 最近 200 条以内的连接与运行事件 |
 
-脚本响应与绑定码响应均禁止缓存，并阻止浏览器按附件内容嗅探。绑定码是 256 bit 安全随机值，服务端只保存
-SHA-256 摘要与数据库时间下的 5 分钟有效期。每个环境最多保留一张待兑换绑定码，新签发立即替换旧码；
-过期、篡改、错环境或已兑换的绑定码均不可使用。安装脚本只显示绑定命令，不签发或泄露绑定码、配置和 token。
+脚本与绑定码响应均禁止缓存；脚本以 UTF-8 纯文本返回，带 `X-Content-Type-Options: nosniff`。两个脚本 GET 的 `os` 可为 `linux`、`macos` 或 `windows`，生成脚本时不读取卡片。绑定码是 256 bit 安全随机值，服务端只保存 SHA-256 摘要与按数据库时间计算的 30 分钟截止时间。每张卡片最多保留一个待兑换码，新签发立即替换旧码；过期、错误、错环境或已兑换的码均不可使用。成功兑换推进卡片版本并替换注册凭据。
 归档在同一事务中作废 token 与绑定码并删除共享关联；事务提交后断开连接并发布 `environment_archived`
 （payload 为裸 Environment UUID）。普通 Environment 写入继续通过 `environment_changed` 发布裸 UUID。
 
@@ -251,9 +242,9 @@ environments:
 Daemon CLI 提供固定 TypeScript profile（仅已验证的 Linux/amd64），安装材料与 IDE、Environment 的运行会话分离。先确认可用版本并选用当前用户可写的绝对目录：
 
 ```bash
-/path/to/kk-cli --lsp-profiles
-/path/to/kk-cli --install-lsp typescript-language-server-4.3.4_typescript-5.8.3 "$HOME/.local/share/kk-studio/lsp"
-/path/to/kk-cli --lsp-config typescript-language-server-4.3.4_typescript-5.8.3 "$HOME/.local/share/kk-studio/lsp"
+"$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" --lsp-profiles
+"$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" --install-lsp typescript-language-server-4.3.4_typescript-5.8.3 "$HOME/.local/share/kk-studio/lsp"
+"$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" --lsp-config typescript-language-server-4.3.4_typescript-5.8.3 "$HOME/.local/share/kk-studio/lsp"
 ```
 
 安装需要 Node.js 18+、npm 和网络访问；包版本来自随 Daemon 固定的 lockfile，npm 不运行安装脚本。
@@ -337,15 +328,14 @@ Daemon 自身环境。启动语言服务器时，采样到的变量覆盖 Daemon
   代理**。`withLoopbackResponse` 是 code-server/IDE bridge 的专用直连通道。
 - 人工安装/覆盖使用的下载命令继承执行时的宿主代理环境；在线更新的独立作业只构造本次下载所需的
   大小写代理变量，值为当前卡片代理，`null` 时显式直连，不改 `process.env` 或通用进程监督器。
-- 修改并保存 `proxyUrl` 后，Daemon 完成快照切换即按新代理主动重连；旧连接上已受理的执行继续收敛。更换 Studio 地址不是配置编辑：停止 Daemon 后重新签发绑定码，并运行 `kk-cli daemon bind --studio <new-origin> --env <uuid>`。代理或地址错误可能使执行端失联，此时只能恢复原网络可达性后接收修正，或按上述方式修正代理/重新绑定；没有隐式直连回退、自动恢复旧配置或额外救援连接。
+- 修改并保存 `proxyUrl` 后，Daemon 完成快照切换即按新代理主动重连；旧连接上已受理的执行继续收敛。若代理配置导致 Daemon 失联，先在 Studio 保存正确配置，再恢复原网络路径，让 Daemon 重新连接并接收修正。若 Studio 地址本身变更，按[更换 Studio 地址](#重装与更换-studio-地址)操作。
 
 Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 → 网络**（`backendNetwork`）
 单独治理，和卡片代理互不覆盖。透明 VPN/TUN 的底层路由由宿主网络栈决定。
 
 ## 验证与 READY
 
-安装器默认最多等待 30 秒，再检查运行状态持续保持 3 秒。它验证的是服务或任务存活，**不是 gateway
-注册成功**，也不代表最新配置已经应用。Linux/macOS 用 `status` 或系统命令检查主机侧状态：
+安装器默认最多等待 30 秒，再检查运行状态持续保持 3 秒。终端提示「安装完成，服务已启动」表示本机服务或任务存活；能否使用仍以 Studio 显示「已连接」为准。用 `status` 或系统命令检查主机侧状态：
 
 | 平台 | 主机侧检查 | 日志 |
 | --- | --- | --- |
@@ -361,7 +351,7 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
 失败，连接保持 CONNECTING，Daemon 仍可通过同一连接上报配置错误并等待修正；未 READY 时不接受能力
 调用或 IDE 命令。同一连接重复收到 SETTINGS 不改变 READY 状态；已应用配置的同版本内容仍不可漂移。
 
-若 Studio 在注册时永久拒绝（`UNAUTHORIZED`），Daemon 即使此前已达到 READY 也会停止。`kk-cli daemon start` 在 stderr 说明原因与处置，并以状态 `0` 退出；服务停止且不会自动重启。请核对卡片绑定与 Daemon 协议版本，重新绑定或升级后手动启动服务。注册暂不可用（`UNAVAILABLE`）时，Daemon 保留原凭据，在当前进程内按退避重连。
+若 Studio 在注册时永久拒绝（`UNAUTHORIZED`），Daemon 即使此前已达到 READY 也会停止。`kk-cli daemon start` 在 stderr 说明原因与处置，并以状态 `0` 退出；服务停止且不会自动重启。请核对 Studio 地址与 Daemon 协议版本，按需[重装](#重装与更换-studio-地址)或[手动更新](#手动更新)，安装器会启动服务。注册暂不可用（`UNAVAILABLE`）时，Daemon 保留原凭据，在当前进程内按退避重连。
 
 运行状态快照中的每次内容变化都会推进 revision，Studio 对同 revision 的快照要求内容完全一致。确定在派发前拒绝的调用会先记录调用身份，再发送可重放的 FAILED 与真实未启动的 EXECUTION_EXITED 证明。Studio 仅在 listener 成功接受该退出事实后发送 `EXECUTION_EXIT_ACK`；ACK 确认的是退出事实已可靠接收，不表示工具结果已被消费。Daemon 只有终态、真实退出事实和 ACK 均已持久记录后才回收调用记录；未 ACK 的退出事实会在 READY 后重放。Studio 重启或本地跟踪淘汰后，仅当持久账本存在同环境、REMOTE 且状态为 REMOTE_ACKNOWLEDGED 的退出凭证时才补发 ACK；没有该凭证的未知调用不会被确认，已登记的不同 Daemon 代次也不能绕过实例围栏。调用记录上限为 1024 项，未确认记录不会被驱逐，容量耗尽时新调用暂不准入，待事实确认并回收后恢复。READY 前收到 RECOVER 时 Daemon 返回连接级错误并关闭连接，调用方可在重连 READY 后重新恢复；真正未知的调用仍以不确定结果处理，不会伪造未执行证明。
 
@@ -398,12 +388,15 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
 
 **编辑 Daemon 设置不需要重装。** 在卡片配置中修改 Bash、LSP 或代理后保存，Studio 推进版本并
 通知当前 owner；Daemon 读取完整快照、准备新网络/LSP generation、原子写入本地缓存并同步切换运行
-快照。代理更新应用后会主动重连；Studio origin 不在卡片配置内，切换地址需停止 Daemon 并重新绑定。配置身份按 URL、后缀大小写与 marker 分隔符的规范化值比较，命令文本、声明顺序与重复项仍参与身份判定；
+快照。代理更新应用后会主动重连。配置身份按 URL、后缀大小写与 marker 分隔符的规范化值比较，命令文本、声明顺序与重复项仍参与身份判定；
 缓存回读与 READY 重发采用相同规则，已接受版本不能改写实质内容。仅版本推进而内容相同的保存只更新确认版本，
 不重建客户端或 LSP。配置错误时已有可用快照继续运行，新版本报错并等待下一次保存或重连。
 
-重新绑定会立即使旧令牌的下次握手失效。需要在 Studio 为该环境签发新绑定码，并在目标主机执行
-`kk-cli daemon bind --studio <origin> --env <uuid>`；Daemon 连接准入前读取本地注册凭据。
+### 重装与更换 Studio 地址
+
+要修复安装或轮换凭据，在同一张卡片上重新复制安装命令，并在原主机上用原 OS 账号运行。重装会中断正在执行的工具调用，请先等待这些调用结束。安装器会停止服务、重新绑定并启动服务；卡片 UUID 不变时保留本机用户数据，绑定成功后旧注册凭据失效。
+
+Studio 地址变更时，通过新地址打开同一套 Studio，从该卡片复制安装命令，在原主机上运行，然后在新地址确认「已连接」。Daemon 只连接绑定时写入的 Studio origin；修改 `daemonConfig` 不会切换地址。若要同时连接两套独立的 Studio，请[分别安装不同的卡片](#同一台机器接入多套-studio)。
 
 ### 受管在线更新
 
@@ -448,13 +441,15 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
 
 自动到期只在能取回备份时才回收 dirty 视图（规则见 [IDE 回收与撤权](../modules/ide.md#回收与撤权)），因此 Daemon 提供本地命令来查看、取回和归档已持久化的草稿。不读取卡片配置与 token，也不向终端打印草稿文本。`list` 与 `export` 不改变恢复记录；只有离线 `archive` 可以释放配额。导出和归档仅支持 Linux/macOS，副本权限为 0600；Windows 可以列出记录，但不自动回收 dirty 视图，而是延迟清理并保留现场。
 
-`--data-dir` 指向该卡片的绝对状态目录，恢复记录位于 `ide/recovery/<viewId>.json`，其前一代记录位于 `ide/recovery/.<viewId>.prior`：
+`--data-dir` 指向该卡片的绝对状态目录，恢复记录位于 `ide/recovery/<viewId>.json`，其前一代记录位于 `ide/recovery/.<viewId>.prior`。Linux/macOS 示例：
 
 ```bash
-/path/to/kk-cli ide-recovery list --data-dir <absolute-data-dir>
-/path/to/kk-cli ide-recovery export <viewId> <new-absolute-output-json> --data-dir <absolute-data-dir>
-/path/to/kk-cli ide-recovery export <viewId>.prior <new-absolute-output-json> --data-dir <absolute-data-dir>
+"$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" ide-recovery list --data-dir '<absolute-data-dir>'
+"$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" ide-recovery export '<viewId>' '<new-absolute-output-json>' --data-dir '<absolute-data-dir>'
+"$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" ide-recovery export '<viewId>.prior' '<new-absolute-output-json>' --data-dir '<absolute-data-dir>'
 ```
+
+Windows 可在 PowerShell 用 `& "$env:USERPROFILE\.kk-studio\environments\<uuid>\lib\kk-cli.exe" ide-recovery list --data-dir '<absolute-data-dir>'` 列出记录。
 
 `list` 输出 JSON，只含每个记录的 `viewId`、`createdAt`、`complete`、普通文件的 `bytes`（磁盘上 JSON 的字节数）与去敏的 `problem`；同一视图的 prior 记录额外带 `prior: true`，并与对应的 canonical 记录相邻排列。读取或校验失败的记录以带 `problem` 的条目出现，不让整个列表失败。`export` 先用同一读取器校验记录，再写入一个必须不存在的绝对路径文件，从不覆盖已有文件、不写入恢复目录内部，失败时不留下残片；输出行报告 `complete` 或 `incomplete`，以及导出的是 canonical 还是 prior 记录。
 
@@ -467,14 +462,14 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
 先保存仍打开的视图中的修改，并停止 Daemon（见[前台诊断](#前台诊断)）。在恢复目录之外准备一个由自己控制的目录，指定一个尚不存在的绝对路径：
 
 ```bash
-/path/to/kk-cli ide-recovery archive '<viewId>[.prior]' <new-absolute-output-json> --data-dir <absolute-data-dir>
+"$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" ide-recovery archive '<viewId>[.prior]' '<new-absolute-output-json>' --data-dir '<absolute-data-dir>'
 ```
 
 使用 `<viewId>` 选择 canonical，或用 `<viewId>.prior` 选择 prior；即使 canonical 不存在，也可以单独归档 prior。`archive` 使用 Daemon 的数据目录锁，服务仍在运行或已有归档在执行时会拒绝操作。它先校验记录、写入私有副本并同步文件和目标父目录，成功后才移除指定源记录，不会替你选择、合并或批量清理。目标冲突或复制失败不会删除源；如果提示副本已保留但源清理失败，请保留该副本，并用 `list` 确认源是否仍在。确认剩余记录符合预期后再启动 Daemon。
 
 ## 卸载与数据保留
 
-`uninstall` 停止服务并移除本卡片的受管服务定义、程序发行目录和对应 PATH 入口。**默认保留**绑定文件、`ide/`、日志与其它用户数据；Studio 生成的卸载命令采用此模式。在 Linux 上，服务退出并释放运行锁后，安装器先禁用自动启动，再删除定义和程序；禁用失败时可以修正后重试。
+在 Studio 的卡片管理弹窗打开「卸载」，选择目标系统并复制卸载命令，在安装环境的主机上用原 OS 账号运行。命令会停止服务并移除本卡片的受管服务定义与程序，**默认保留**绑定文件、`ide/`、日志与其它用户数据。要恢复使用，在同一张卡片上重新复制并运行安装命令。在 Linux 上，服务退出并释放运行锁后，安装器先禁用自动启动，再删除定义和程序；禁用失败时可以修正后重试。
 
 如确认不再需要本机卡片数据，在卸载时显式传入 `--delete-card-data`（Unix）或 `-DeleteCardData`（Windows）。安装器只清理该 UUID 的卡片目录，保留锁文件和 `last-operation.json`；此操作需要现有的受管程序来取得操作锁，不会清理其他卡片。
 
@@ -496,46 +491,50 @@ Unix 若只剩 `.work/previous-lib` 而 `lib/` 缺失，先按上文重试更新
 
 | 动作 / 参数 | Unix | Windows | 说明 |
 | --- | --- | --- | --- |
-| install | `install` | `install` | 使用已绑定卡片 UUID 与显式发行版本 |
+| install | `install` | `install` | 需要卡片 UUID、发行版本、Studio origin 与一次性绑定码；安装并绑定该卡片 |
 | update | `update` | `update` | 必填卡片 UUID 与目标版本；不接收配置或 token |
 | status | `status` | `status` | 只读；退出码 0/1/3 见上 |
 | uninstall | `uninstall` | `uninstall` | 移除受管服务与发行目录，保留私有卡片和用户数据 |
 | help | `help` | `help` | 输出用法 |
 
-安装器按卡片 UUID 选择目标；`status` 只读。绑定信息由 `kk-cli daemon bind` 写入卡片，安装器不接收单独的配置或 token 文件。
+若需在运行中的主机上只读检查卡片元数据、凭据和配置缓存，使用受管程序：
+
+```bash
+"$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" daemon check '<uuid>'
+```
+
+Windows PowerShell 用 `& "$env:USERPROFILE\.kk-studio\environments\<uuid>\lib\kk-cli.exe" daemon check '<uuid>'`。
 
 | 现象 | 处理 |
 | --- | --- |
-| 绑定失败 | 绑定码已过期、被替换、使用过或不匹配；回到 Studio 为当前 Environment 所有者重新签发绑定码 |
-| 卡片未找到或 selector 重名 | 使用该卡片 UUID 作为 `kk-cli daemon start` 或安装器的目标；名称重名时不要用名称 selector |
-| 卡片绑定信息无效 | 确认目标 Environment UUID 与 Studio origin 后，重新签发绑定码并执行绑定；正在运行的卡片须先停止 |
+| 安装命令已失效 | 命令已使用、已过期、已被新命令替换或绑定码不匹配；回到 Studio 为该卡片重新复制完整安装命令 |
+| 无法与 Studio 完成连接 | 按终端中的错误检查目标主机能否访问 Studio，确认 HTTPS 证书受信；修正后重新复制并运行安装命令 |
+| 卡片未找到或 selector 重名 | 确认 OS 账号和卡片 UUID；手动执行 `daemon start` 或 `daemon check` 时用 UUID 定位卡片 |
+| 卡片绑定信息无效 | 在正确的 Studio 地址打开该卡片，重新复制并运行安装命令 |
 | GitHub 下载或 SHA 校验失败 | 检查网络、宿主代理与 release 是否含成对资产；不要跳过校验，现有受管安装保持不动 |
 | `unmanaged unit` / `unmanaged plist` / `unmanaged Scheduled Task` | 按[管理身份与冲突处理](#管理身份与冲突处理)确认归属，检查、导出、停止并移开非受管定义；不要伪造所有权标记 |
 | `该环境的另一个安装操作正在执行` | 同一卡片已有 install/update/uninstall 持锁；等待其结束，不要删除锁文件 |
 | `服务停止后仍持有运行锁` | 目标进程未在窗口内退出；检查进程与日志后重试，不放宽检查、不强行删锁 |
 | 卡片文件权限失败 | Unix 确认卡片目录与文件属主权限；Windows 检查当前用户 ACL。不要手工放宽私有卡片权限 |
 | `服务启动失败` / `start-limit-hit` | 查看服务状态与本次启动日志，先处理退出原因；重新运行安装器会清除旧失败计数，无需放宽启动限流 |
-| 服务存活但未 READY | 核对绑定的 Studio origin、token、网络与代理；Linux 看 journal，macOS 看卡片日志，Windows 用前台复现 |
+| 服务存活但未 READY | 核对 Studio 地址、网络与代理，按需检查卡片绑定；Linux 看 journal，macOS 看卡片日志，Windows 用前台复现 |
 | 配置状态显示“应用失败” | 按错误中的字段与规则修正卡片配置后重新保存；恢复网络可达性不能替代配置修正 |
 | LSP 显示未安装或查询失败 | 检查卡片 `lsp` JSON、登录环境中的程序路径（改登录配置后重新保存卡片或重启 Daemon）、服务器依赖与项目根；read header 的 supported 只证明配置/程序发现，不证明服务器能初始化 |
 | WebSocket close code 1010 | 终止浏览器侧 WebSocket（`/ws/client` 与 IDE 视图）的代理层启用 `permessage-deflate`（Daemon 与 Studio 之间的 WSS 不协商压缩扩展） |
 
-Unix 安装失败先按输出的阶段和下一步处理。服务状态和日志可能含敏感信息，分享前请去除 token、安装
-code 与带凭据的 URL；不要开启 shell 调试回显。
+安装失败先看终端报错和卡片目录中的 `last-operation.json`（若已写入）。分享服务状态或日志前请去除凭据与带凭据的 URL；运行安装命令时请关闭 shell 调试回显。
 
 ### 前台诊断
 
 先停止受管服务，避免实例锁冲突，再以前台方式运行同一 Daemon 入口；`Ctrl-C` 结束：
 
-```sh
-kk-cli daemon start <name|uuid>
-# 使用替代卡片根时
-kk-cli daemon start <name|uuid> --card-root <path>
-# 指定非默认运行时发行目录时，runtime-dir 跟在 selector 后
-kk-cli daemon start <name|uuid> --runtime-dir <path>
+```bash
+"$HOME/.kk-studio/environments/<uuid>/lib/kk-cli" daemon start '<uuid>'
 ```
 
-`kk-cli --help` 显示顶层命令；`kk-cli daemon --help` 列出 `bind`、`start` 与 `check` 用法。`--card-root <absolute-dir>` 可用于这三个 daemon 子命令，`--runtime-dir <absolute-dir>` 仅用于 `start`，且须跟在 name/UUID selector 后。Studio 同步代理、Bash 与 LSP 配置，不提供 `daemon start` 的配置选项或环境变量覆盖。LSP 安装辅助命令与 `ide-recovery list|export|archive` 是顶层 helper（见[可选 LSP](#可选-lsp)与[本地 IDE 草稿恢复](#本地-ide-草稿恢复)）。心跳、重连与最大退避没有公开开关；工具执行超时由调用方提供。
+Windows PowerShell 用 `& "$env:USERPROFILE\.kk-studio\environments\<uuid>\lib\kk-cli.exe" daemon start '<uuid>'`。
+
+用[受管程序](#固定布局与文件)的 `--help` 查看顶层命令，`daemon --help` 列出 `bind`、`start` 与 `check` 用法。`--card-root <absolute-dir>` 可用于这三个 daemon 子命令，`--runtime-dir <absolute-dir>` 仅用于 `start`，且须跟在 name/UUID selector 后。Studio 同步代理、Bash 与 LSP 配置，不提供 `daemon start` 的配置选项或环境变量覆盖。LSP 安装辅助命令与 `ide-recovery list|export|archive` 是顶层 helper（见[可选 LSP](#可选-lsp)与[本地 IDE 草稿恢复](#本地-ide-草稿恢复)）。心跳、重连与最大退避没有公开开关；工具执行超时由调用方提供。
 
 Agent 执行期间，`kk-cli mcp call` 可在 Daemon 与 Studio 失联后的 15 秒授权宽限内调用宿主工具；因授权过期在发送前被拒时，CLI 报告未执行。若调用已发出后断连而无法确认结果，CLI 报告未知且不自动重试。`kk-cli env exec` 若收到目标已终止的确认但没有退出码，会报告已终止并附操作 ID。命令与授权细节见 [Daemon 模块](../modules/daemon.md#kk-cli-卡片与执行期入口)。
 
