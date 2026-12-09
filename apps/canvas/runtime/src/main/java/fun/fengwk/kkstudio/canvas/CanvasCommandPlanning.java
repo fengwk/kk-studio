@@ -42,6 +42,7 @@ final class CanvasCommandPlanning {
   private final List<CanvasConflict> conflicts = new ArrayList<>();
   private final Set<UUID> touchedNodes = new LinkedHashSet<>();
   private final Set<UUID> removedNodes = new LinkedHashSet<>();
+  private final Set<UUID> clearedRuns = new LinkedHashSet<>();
   private final Set<UUID> touchedGroups = new LinkedHashSet<>();
   private final Set<UUID> removedGroups = new LinkedHashSet<>();
 
@@ -151,6 +152,10 @@ final class CanvasCommandPlanning {
       return;
     }
     node.function = command.function();
+    if (node.function == null && node.run != null) {
+      node.run = null;
+      clearedRuns.add(node.id);
+    }
     touchedNodes.add(node.id);
     mutations.add(updateNode(node));
   }
@@ -197,8 +202,8 @@ final class CanvasCommandPlanning {
     // 顺序固定：先释放本节点资源槽位，再释放 Run pin（无 owner 且无 pin 的历史资源随之回收），
     // 最后删除 Run 行与节点行，满足 pin→run→resource→node 的外键限制。
     discardResources(node, node.resourceIds);
-    mutations.add(new ReleaseNodePins(node.id));
-    mutations.add(new DeleteFunctionRun(node.id));
+    clearedRuns.remove(node.id);
+    removeRun(node.id);
     mutations.add(new DeleteNode(node.id));
     nodes.remove(node.id);
     removedNodes.add(node.id);
@@ -400,7 +405,16 @@ final class CanvasCommandPlanning {
   }
 
   CanvasCommandPlan toPlan() {
+    // 槽位规划仍使用批开始时的 pin 集合，必须等同批资源解除挂接后再释放 pin 并回收历史行。
+    for (UUID nodeId : clearedRuns) {
+      removeRun(nodeId);
+    }
     return new CanvasCommandPlan(mutations, nodePatches(), groupPatches(), conflicts);
+  }
+
+  private void removeRun(UUID nodeId) {
+    mutations.add(new ReleaseNodePins(nodeId));
+    mutations.add(new DeleteFunctionRun(nodeId));
   }
 
   private List<CanvasNodePatch> nodePatches() {
@@ -493,7 +507,7 @@ final class CanvasCommandPlanning {
   private static final class NodeState {
 
     private final UUID id;
-    private final CanvasFunctionRun run;
+    private CanvasFunctionRun run;
     private String name;
     private CanvasTransform transform;
     private UUID groupId;
