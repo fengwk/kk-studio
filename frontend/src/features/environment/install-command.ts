@@ -48,7 +48,8 @@ function nonblankText(value: unknown, field: string): string {
 
 /** bash `$'...'` 与 PowerShell 单引号，都把已编码 URL 当作字面量。 */
 const sh = (value: string) => `$'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`
-const ps = (value: string) => `'${value.replaceAll("'", "''")}'`
+// PowerShell also treats typographic single quotes as string delimiters.
+const ps = (value: string) => `'${value.replaceAll(/['\u2018-\u201b]/g, '$&$&')}'`
 
 /** 严格 origin：无 userinfo、path、query、fragment。 */
 function downloadOrigin(value: string): string {
@@ -89,15 +90,18 @@ function windowsCommand(url: string): string {
   return `& { Set-PSDebug -Off; $ErrorActionPreference='Stop'; $script = (Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri ${quoted}).Content; if ([string]::IsNullOrEmpty($script)) { throw 'Empty installer' }; & ([scriptblock]::Create($script)) }`
 }
 
-/**
- * 安装命令仅下载安装脚本；绑定凭据由单独的绑定码流程提供。
- */
+/** 安装命令只通过环境变量向下载脚本传递绑定码，不把它放入 URL。 */
 export function generateInstallCommand(
   origin: string,
   environmentId: string,
   os: InstallOperatingSystem,
+  bindCode: string,
 ): string {
   nonblankText(environmentId, 'environmentId')
+  nonblankText(bindCode, 'bindCode')
+  if (/\s/.test(bindCode)) {
+    fail('bindCode')
+  }
   if (!isInstallOperatingSystem(os)) fail('operatingSystem')
   const downloadUrl = scriptUrl(
     origin,
@@ -106,13 +110,11 @@ export function generateInstallCommand(
       query: { os },
     }),
   )
-  return os === 'windows' ? windowsCommand(downloadUrl) : unixCommand(downloadUrl)
-}
-
-/** Bind command carries only the Studio origin and environment UUID. */
-export function generateBindCommand(origin: string, environmentId: string): string {
-  nonblankText(environmentId, 'environmentId')
-  return `kk-cli daemon bind --studio ${downloadOrigin(origin)} --env ${environmentId}`
+  if (os === 'windows') {
+    const quoted = ps(downloadUrl)
+    return `& { Set-PSDebug -Off; $ErrorActionPreference='Stop'; $env:KK_STUDIO_BIND_CODE=${ps(bindCode)}; try { $script = (Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri ${quoted}).Content; if ([string]::IsNullOrEmpty($script)) { throw 'Empty installer' }; & ([scriptblock]::Create($script)) } finally { Remove-Item Env:KK_STUDIO_BIND_CODE -ErrorAction SilentlyContinue } }`
+  }
+  return `(set -o pipefail; curl -fsSL ${sh(downloadUrl)} | KK_STUDIO_BIND_CODE=${sh(bindCode)} bash)`
 }
 
 /** 卸载命令只定位当前卡片与目标 OS；不读取、不携带任何凭据。 */

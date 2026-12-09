@@ -359,7 +359,7 @@ export const environmentCatalog = {
     'zh-CN': '卸载环境',
   },
   'ai.environment.install.copyInstall': {
-    'en-US': "Copy installation command",
+    'en-US': "Copy install command",
     'zh-CN': "复制安装命令",
   },
   'ai.environment.install.copyUninstall': {
@@ -367,80 +367,56 @@ export const environmentCatalog = {
     'zh-CN': "复制卸载命令",
   },
   'ai.environment.install.notice': {
-    'en-US': 'Choose the target operating system, copy the command and run it in a terminal on the target host.',
-    'zh-CN': '选择目标操作系统，复制命令后，在目标主机的终端执行。',
+    'en-US': 'Run the install command in a terminal on the computer you want to connect.',
+    'zh-CN': '在要连接的电脑上打开终端，运行安装命令。',
   },
-  'ai.environment.install.noticeDetail': {
-    'en-US': 'The command downloads the matching official installer and starts this environment service. No JRE or Node installation is required; make sure Bash is available. Overwriting interrupts tool calls in progress; local configuration and data are kept.',
-    'zh-CN': '命令会下载配套的官方安装器并启动该环境的服务。无需预装 JRE 或 Node；请确保 Bash 可用。覆盖安装会中断当前工具调用；本地配置和数据保留。',
+  'ai.environment.install.reinstallWarning': {
+    'en-US': 'Reinstalling will interrupt tool calls in progress on this computer.',
+    'zh-CN': '重新安装会中断这台电脑上正在执行的工具调用。',
   },
   'ai.environment.install.notConnectedYet': {
     'en-US': 'Not connected yet',
     'zh-CN': '尚未连接',
   },
   'ai.environment.install.waitingForConnection': {
-    'en-US': 'Waiting for the Daemon to connect…',
-    'zh-CN': '正在等待 Daemon 连接…',
+    'en-US': 'Waiting for connection…',
+    'zh-CN': '正在等待连接…',
   },
   'ai.environment.install.connected': {
     'en-US': 'Connected',
     'zh-CN': '已连接',
   },
   'ai.environment.install.untrustedOrigin': {
+    'en-US': 'Run this command on the computer running Studio. To connect another computer, open Studio over HTTPS and copy the command there.',
+    'zh-CN': '请在运行 Studio 的电脑上使用此命令。要连接其他电脑，请通过 HTTPS 打开 Studio 后复制命令。',
+  },
+  'ai.environment.install.untrustedUninstallOrigin': {
     'en-US': 'Run these localhost commands on the Studio host. For other hosts, open Studio over HTTPS and copy the commands there.',
     'zh-CN': '请在 Studio 主机上运行这些 localhost 命令。如需在其他主机上运行，请通过 HTTPS 打开 Studio 后复制命令。',
-  },
-  'ai.environment.install.copyStudioHostInstall': {
-    'en-US': 'Copy installation command for Studio host',
-    'zh-CN': '复制用于 Studio 主机的安装命令',
   },
   'ai.environment.install.copyStudioHostUninstall': {
     'en-US': 'Copy uninstall command for Studio host',
     'zh-CN': '复制用于 Studio 主机的卸载命令',
   },
-  'ai.environment.install.copyStudioHostBindCommand': {
-    'en-US': 'Copy bind command for Studio host',
-    'zh-CN': '复制用于 Studio 主机的绑定命令',
+  'ai.environment.install.commandLabel': {
+    'en-US': 'Install command',
+    'zh-CN': '安装命令',
   },
-  'ai.environment.install.credentialNote': {
-    'en-US': 'Install the daemon first, then issue a one-time bind code and enter it when the host prompts you. Use trusted HTTPS or a trusted local Studio connection.',
-    'zh-CN': '请先安装 Daemon，再签发一次性绑定码并在主机提示时输入。请使用可信的 HTTPS 或本机 Studio 连接。',
+  'ai.environment.install.copyCommand': {
+    'en-US': 'Copy command',
+    'zh-CN': '复制命令',
   },
-  'ai.environment.install.issueBindCode': {
-    'en-US': 'Issue bind code',
-    'zh-CN': '签发绑定码',
-  },
-  'ai.environment.install.bindCodeLabel': {
-    'en-US': 'One-time bind code',
-    'zh-CN': '一次性绑定码',
-  },
-  'ai.environment.install.bindCommandLabel': {
-    'en-US': 'Run after installing kk-cli',
-    'zh-CN': '安装 kk-cli 后执行',
-  },
-  'ai.environment.install.copyBindCommand': {
-    'en-US': 'Copy bind command',
-    'zh-CN': '复制绑定命令',
-  },
-  'ai.environment.install.bindCommandCopied': {
-    'en-US': 'Bind command copied.',
-    'zh-CN': '绑定命令已复制。',
-  },
-  'ai.environment.install.bindCodeCountdown': {
-    'en-US': 'Expires in {{seconds}} s. Visible only in this dialog.',
-    'zh-CN': '{{seconds}} 秒后过期。仅在此弹窗显示。',
-  },
-  'ai.environment.install.bindCodeExpired': {
-    'en-US': 'Code expired. Issue a new code to bind.',
-    'zh-CN': '绑定码已过期，请签发新码。',
+  'ai.environment.install.useInlineCopy': {
+    'en-US': 'Use the copy button next to the command.',
+    'zh-CN': '请使用命令旁的复制按钮。',
   },
   'ai.environment.install.uninstallNotice': {
     'en-US': 'Run the command on the host where this environment is installed. The service and program for this environment are removed, while local configuration, credentials and data are kept. The environment card in Studio is not deleted.',
     'zh-CN': '在安装该环境的主机上执行命令。该环境的服务与程序会被移除，本地配置、凭据和数据保留；Studio 中的环境卡片不会删除。',
   },
   'ai.environment.install.installCopied': {
-    'en-US': 'Installation command copied.',
-    'zh-CN': '安装命令已复制。',
+    'en-US': "Install command copied. It's valid for 30 minutes.",
+    'zh-CN': '安装命令已复制，30 分钟内有效。',
   },
   'ai.environment.install.uninstallCopied': {
     'en-US': 'Uninstall command copied.',

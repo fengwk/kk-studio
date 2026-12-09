@@ -69,6 +69,15 @@ async function expectNoHorizontalOverflow(page: Page, width: number): Promise<vo
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
 }
 
+/** The labelled command block must wrap long commands instead of widening the modal or page. */
+async function expectCommandWrap(command: Locator): Promise<void> {
+  const { clientWidth, scrollWidth } = await command.evaluate(element => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }))
+  expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1)
+}
+
 /**
  * 搜索占位文案必须完整可读：用输入框自身的字体真实排版后，宽度要放进可用内容区，
  * 否则提示会被截断成省略号。
@@ -120,7 +129,7 @@ async function pickManageAction(page: Page, name: string, label: string) {
   await expect(dialog).toHaveCount(0)
 }
 
-test('LAN HTTP offers all Studio-host commands and updates the live connection status', async ({ page, context, baseURL }, testInfo) => {
+test('LAN HTTP issues and copies one install command, shows live connection status, and keeps uninstall unchanged', async ({ page, context, baseURL }, testInfo) => {
   const origin = 'http://192.0.2.10:8080'
   await page.setViewportSize({ width: 390, height: 844 })
   // Replay the local harness at a non-loopback origin without depending on the machine’s LAN address.
@@ -130,10 +139,15 @@ test('LAN HTTP offers all Studio-host commands and updates the live connection s
   })
   const card = testEnvironment({ id: 'env-new', name: 'fresh-box', status: 'OFFLINE', ready: false, lastSeenAt: null })
   let connected = false
+  const bindCodeCalls: string[] = []
   await page.route(`${origin}/api/platform/environments**`, async route => {
     const { pathname } = new URL(route.request().url())
     if (pathname.endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
     if (pathname.endsWith('/events')) return route.fulfill({ json: [] })
+    if (pathname.endsWith('/bind-codes')) {
+      bindCodeCalls.push(route.request().method())
+      return route.fulfill({ json: { code: 'browser-install-code', expiresAt: Date.now() + 30 * 60_000 } satisfies EnvironmentBindCodeDTO })
+    }
     return route.fulfill({ json: [connected ? { ...card, status: 'READY', ready: true, lastSeenAt: Date.now() } : card] })
   })
   let notifyConnected: (() => void) | undefined
@@ -154,29 +168,33 @@ test('LAN HTTP offers all Studio-host commands and updates the live connection s
   await expect(statusBadge(page, card.name)).toHaveText('Not connected yet')
   await page.getByRole('button', { name: `Install / Overwrite ${card.name}` }).click()
   const dialog = page.getByRole('dialog', { name: 'Install / Overwrite' })
-  const httpsWarning = 'For other hosts, open Studio over HTTPS'
+  const httpsWarning = 'HTTPS'
   await expect(dialog.getByRole('alert')).toContainText(httpsWarning)
-  const studioHost = 'http://localhost:8080'
-  const command = `kk-cli daemon bind --studio ${studioHost} --env env-new`
-  await expect(dialog.getByText(command, { exact: true })).toBeVisible()
-  await expect(dialog).not.toContainText(origin)
-  await expect(dialog.getByRole('status')).toHaveText('Waiting for the Daemon to connect…')
+  await expect(dialog.getByRole('status')).toContainText('Waiting')
+  await expect(dialog.getByRole('group', { name: 'Install command' })).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('environment-install-lan-http.png') })
+
   await dialog.getByRole('button', { name: 'Operating system' }).click()
   await page.getByRole('option', { name: 'Linux', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Copy installation command for Studio host', exact: true }).click()
-  await expect(page.locator('html')).toHaveAttribute('data-copied-command',
-    `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/env-new/install-script?os=linux' | bash)`)
-  await expect(page.locator('.ui-toast[role="status"]')).toContainText('Installation command copied.')
-  await dialog.getByRole('button', { name: 'Copy bind command for Studio host', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Copy install command', exact: true }).click()
+  const commandGroup = dialog.getByRole('group', { name: 'Install command' })
+  const commandBlock = commandGroup.getByRole('textbox', { name: 'Install command' })
+  await expect(commandBlock).toBeVisible()
+  await expect(commandBlock).toHaveAttribute('readonly', '')
+  const studioHost = 'http://localhost:8080'
+  const command = `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/env-new/install-script?os=linux' | KK_STUDIO_BIND_CODE=$'browser-install-code' bash)`
+  await expect(commandBlock).toHaveValue(command)
   await expect(page.locator('html')).toHaveAttribute('data-copied-command', command)
-  await expect(page.locator('.ui-toast[role="status"]')).toContainText('Bind command copied.')
+  await expect(page.locator('.ui-toast[role="status"]')).toContainText('30 minutes')
+  expect(bindCodeCalls).toEqual(['POST'])
 
   await expect.poll(() => Boolean(notifyConnected)).toBe(true)
   connected = true
   notifyConnected?.()
-  await expect(dialog.getByRole('status')).toHaveText('Connected')
+  await expect(dialog.getByRole('status').filter({ hasText: /^Connected$/ })).toBeVisible()
+  await expect(dialog.getByText(/reinstall/i)).toBeVisible()
   await expectNoHorizontalOverflow(page, 390)
+  await page.screenshot({ path: testInfo.outputPath('install-connected-lan-http.png') })
   await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
 
   await page.getByRole('button', { name: `Manage ${card.name}`, exact: true }).click()
@@ -188,9 +206,9 @@ test('LAN HTTP offers all Studio-host commands and updates the live connection s
   await uninstall.getByRole('button', { name: 'Operating system' }).click()
   await page.getByRole('option', { name: 'Linux', exact: true }).click()
   await uninstall.getByRole('button', { name: 'Copy uninstall command for Studio host', exact: true }).click()
+  await expect(page.locator('.ui-toast[role="status"]')).toContainText('Uninstall command copied.')
   await expect(page.locator('html')).toHaveAttribute('data-copied-command',
     `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/env-new/uninstall-script?os=linux' | bash)`)
-  await expect(page.locator('.ui-toast[role="status"]')).toContainText('Uninstall command copied.')
   await expectNoHorizontalOverflow(page, 390)
 })
 
@@ -239,7 +257,7 @@ async function api(page: Page) {
     if (path.endsWith('/bind-codes')) {
       expect(request.postDataJSON()).toEqual({ expectedVersion: card.version })
       return route.fulfill({
-        json: { code: 'browser-install-code', expiresAt: Date.now() + 300_000 } satisfies EnvironmentBindCodeDTO,
+        json: { code: 'browser-install-code', expiresAt: Date.now() + 30 * 60_000 } satisfies EnvironmentBindCodeDTO,
       })
     }
     if (method === 'POST') {
@@ -367,29 +385,33 @@ for (const width of [1440, 390, 320]) {
     const beforeInstall = mock.calls.length
     await card.getByRole('button', { name: '安装 / 覆盖 host-one', exact: true }).click()
     const install = page.getByRole('dialog', { name: '安装 / 覆盖' })
-    await expect(install.getByRole('status')).toBeVisible()
+    await expect(install.getByRole('status')).toContainText('等待')
     await expect(install.getByRole('textbox', { name: 'Studio 地址' })).toHaveCount(0)
     await expect(install.getByRole('textbox', { name: 'Bash 可执行文件' })).toHaveCount(0)
+    await expect(install.getByRole('group', { name: '安装命令' })).toHaveCount(0)
     await install.getByRole('button', { name: '操作系统' }).click()
     await page.getByRole('option', { name: 'macOS', exact: true }).click()
-    await install.getByRole('button', { name: '复制安装命令' }).click()
-    await expect(page.locator('.ui-toast[role="status"]')).toContainText('安装命令已复制')
+    await install.getByRole('button', { name: '复制安装命令', exact: true }).click()
+    const commandGroup = install.getByRole('group', { name: '安装命令' })
+    const commandBlock = commandGroup.getByRole('textbox', { name: '安装命令' })
+    await expect(commandBlock).toHaveAttribute('readonly', '')
+    await expect(page.locator('.ui-toast[role="status"]')).toContainText('30 分钟')
     await expect(page.locator('.ui-toast[role="status"]')).toHaveCSS('opacity', '1')
-    const command = await page.evaluate(() => navigator.clipboard.readText())
+    const command = await commandBlock.inputValue()
     const pageOrigin = new URL(page.url()).origin
     const installUrl = `${pageOrigin}${url(
       'GET /api/platform/environments/{environmentId}/install-script',
       { path: { environmentId: 'env-1' }, query: { os: 'macos' } },
     )}`
-    expect(command).toBe(`(set -o pipefail; curl -fsSL $'${installUrl}' | bash)`)
+    expect(command).toBe(`(set -o pipefail; curl -fsSL $'${installUrl}' | KK_STUDIO_BIND_CODE=$'browser-install-code' bash)`)
     expect(command).not.toContain(token)
-    await install.getByRole('button', { name: '签发绑定码' }).click()
-    await expect(install).toContainText('browser-install-code')
-    await expect(install).toContainText(`kk-cli daemon bind --studio ${new URL(page.url()).origin} --env env-1`)
-    await expect(install).not.toContainText('untrusted')
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command)
+    await expectCommandWrap(commandBlock)
+    await expectNoHorizontalOverflow(page, width)
     expect(mock.calls.slice(beforeInstall).filter(call => !call.endsWith('/events'))).toEqual([
       'POST /api/platform/environments/env-1/bind-codes',
     ])
+    await page.screenshot({ path: testInfo.outputPath(`install-${width}.png`) })
     expect(await page.locator('body').innerText()).not.toContain(token)
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(token)
     await install.getByRole('button', { name: '关闭', exact: true }).last().click()
@@ -467,6 +489,48 @@ for (const width of [1280, 390]) {
     await expectNoHorizontalOverflow(page, width)
   })
 }
+
+test('a failed automatic copy leaves the Windows command available for keyboard copying', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 844 })
+  const mock = await api(page)
+  await page.addInitScript(() => {
+    const clipboard = navigator.clipboard
+    const writeText = clipboard.writeText.bind(clipboard)
+    let firstCopy = true
+    clipboard.writeText = async (text) => {
+      if (firstCopy) {
+        firstCopy = false
+        throw new DOMException('Clipboard access denied', 'NotAllowedError')
+      }
+      await writeText(text)
+    }
+    document.execCommand = () => false
+  })
+  await page.goto(`${HARNESS_URL}?locale=en-US`)
+  await page.getByRole('button', { name: 'Install / Overwrite host-one', exact: true }).click()
+  const install = page.getByRole('dialog', { name: 'Install / Overwrite' })
+  const os = install.getByRole('button', { name: 'Operating system' })
+  await os.click()
+  await page.getByRole('option', { name: 'Windows', exact: true }).click()
+  await install.getByRole('button', { name: 'Copy install command', exact: true }).click()
+  const commandGroup = install.getByRole('group', { name: 'Install command' })
+  const commandBlock = commandGroup.getByRole('textbox', { name: 'Install command' })
+  await expect(install.getByRole('alert')).toHaveText('Use the copy button next to the command.')
+  await expectCommandWrap(commandBlock)
+  await expectNoHorizontalOverflow(page, 320)
+  const command = await commandBlock.inputValue()
+  expect(command).toContain("$env:KK_STUDIO_BIND_CODE='browser-install-code'")
+  expect(command).toContain('/api/platform/environments/env-1/install-script?os=windows')
+  await page.screenshot({ path: testInfo.outputPath('install-windows-copy-fallback-320.png') })
+  await os.focus()
+  await page.keyboard.press('Tab')
+  await expect(commandBlock).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(commandGroup.getByRole('button', { name: 'Copy command' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command)
+  expect(mock.calls.filter(call => call === 'POST /api/platform/environments/env-1/bind-codes')).toHaveLength(1)
+})
 
 test('shows event history and config details directly in management', async ({
   page,
