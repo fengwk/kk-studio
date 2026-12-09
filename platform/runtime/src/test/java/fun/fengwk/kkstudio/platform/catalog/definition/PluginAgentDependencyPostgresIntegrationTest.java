@@ -3,18 +3,22 @@ package fun.fengwk.kkstudio.platform.catalog.definition;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -59,6 +63,8 @@ class PluginAgentDependencyPostgresIntegrationTest {
   private static final UUID MODEL_ID = UUID.fromString("20000000-0000-0000-0000-000000000001");
   private static final String PLUGIN_ID = "configsync.dep.plugin";
   private static final UUID AGENT_ID = UUID.fromString("30000000-0000-0000-0000-000000000001");
+  private static final UUID HIGH_SIGNED_AGENT_ID =
+      UUID.fromString("80000000-0000-0000-0000-000000000001");
   private static final String AGENT_NAME = "declared-agent";
   private static final String VALUES_DECLARING = "{\"agentId\":\"" + AGENT_ID + "\"}";
   private static final String VALUES_MISSING =
@@ -146,6 +152,49 @@ class PluginAgentDependencyPostgresIntegrationTest {
 
     assertEquals(VALUES_DECLARING, currentValues());
     verify(notificationBus).publish("plugin_changed", OWNER_USER_ID.toString());
+  }
+
+  @Test
+  void locksMultipleAgentsInPostgresUuidOrder() {
+    insertAgent(OWNER_USER_ID);
+    jdbcClient
+        .sql(
+            "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt,"
+                + " config) values (:id, :owner, 'high-signed-agent', 'builtin', :model, 'test',"
+                + " '{\"tools\":[],\"skills\":[]}'::jsonb)")
+        .param("id", HIGH_SIGNED_AGENT_ID)
+        .param("owner", OWNER_USER_ID)
+        .param("model", MODEL_ID)
+        .update();
+
+    AgentRepository agentRepository = spy(new AgentRepository(jdbcClient));
+    PluginAgentDependencies dependencies =
+        new PluginAgentDependencies(
+            new PluginRegistry(List.of(new DeclaringPlugin())),
+            configurationRepository,
+            agentRepository);
+    List<UUID> postgresOrder =
+        jdbcClient
+            .sql("select id from agent where owner_user_id = :owner order by id")
+            .param("owner", OWNER_USER_ID)
+            .query(UUID.class)
+            .list();
+
+    assertEquals(List.of(AGENT_ID, HIGH_SIGNED_AGENT_ID), postgresOrder);
+    // Java's natural UUID order is signed, so the old TreeSet would lock these in reverse order.
+    new TransactionTemplate(new DataSourceTransactionManager(dataSource))
+        .executeWithoutResult(
+            status ->
+                dependencies.requireDeclaredAgents(
+                    OWNER_USER_ID,
+                    List.of(
+                        new PluginAgentDependencies.Declaration(
+                            PLUGIN_ID, 1L, "{\"agentId\":\"" + HIGH_SIGNED_AGENT_ID + "\"}"),
+                        new PluginAgentDependencies.Declaration(PLUGIN_ID, 1L, VALUES_DECLARING))));
+
+    InOrder lockOrder = inOrder(agentRepository);
+    lockOrder.verify(agentRepository).getByIdForUpdate(OWNER_USER_ID, AGENT_ID);
+    lockOrder.verify(agentRepository).getByIdForUpdate(OWNER_USER_ID, HIGH_SIGNED_AGENT_ID);
   }
 
   @Test

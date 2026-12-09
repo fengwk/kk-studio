@@ -21,11 +21,6 @@ import java.util.UUID;
 @Repository
 public class PluginCredentialRepository {
 
-  private static final String COLUMNS =
-      "owner_user_id, generation, plugin_id, payload_json, region, expires_at, next_refresh_at,"
-          + " status, last_refreshed_at, last_refresh_error, refresh_lease_token,"
-          + " refresh_lease_until, version";
-
   private static final RowMapper<PluginCredentialRow> ROW_MAPPER =
       (rs, row) ->
           new PluginCredentialRow(
@@ -51,9 +46,11 @@ public class PluginCredentialRepository {
 
   public Optional<PluginCredentialRow> find(UUID ownerUserId, String pluginId) {
     return jdbc.sql(
-            "select "
-                + COLUMNS
-                + " from plugin_credential where owner_user_id = :ownerUserId and plugin_id = :pluginId")
+            """
+            select credential.* from plugin_credential credential
+            join studio_user u on u.id = credential.owner_user_id and u.disabled_at is null
+            where credential.owner_user_id = :ownerUserId and credential.plugin_id = :pluginId
+            """)
         .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
         .query(ROW_MAPPER)
@@ -63,13 +60,15 @@ public class PluginCredentialRepository {
   /** 一条语句取得该所有者的配置和凭据，不能组合两个不同提交时刻的数据。 */
   public Optional<ConfiguredCredential> findConfigured(UUID ownerUserId, String pluginId) {
     return jdbc.sql(
-            "select credential.*, configuration.values_json, configuration.version as config_version"
-                + " from plugin_credential credential"
-                + " join plugin_configuration configuration"
-                + " on configuration.owner_user_id = credential.owner_user_id"
-                + " and configuration.plugin_id = credential.plugin_id"
-                + " where credential.owner_user_id = :ownerUserId"
-                + " and credential.plugin_id = :pluginId")
+            """
+            select credential.*, configuration.values_json, configuration.version as config_version
+            from plugin_credential credential
+            join studio_user u on u.id = credential.owner_user_id and u.disabled_at is null
+            join plugin_configuration configuration
+              on configuration.owner_user_id = credential.owner_user_id
+             and configuration.plugin_id = credential.plugin_id
+            where credential.owner_user_id = :ownerUserId and credential.plugin_id = :pluginId
+            """)
         .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
         .query(
@@ -181,6 +180,9 @@ public class PluginCredentialRepository {
                   select 1 from plugin_configuration configuration
                   where configuration.owner_user_id = credential.owner_user_id
                     and configuration.plugin_id = credential.plugin_id)
+              and exists (
+                  select 1 from studio_user u
+                  where u.id = credential.owner_user_id and u.disabled_at is null)
               and credential.refresh_lease_token is not null
               and credential.refresh_lease_until <= statement_timestamp()
             """)
@@ -197,6 +199,7 @@ public class PluginCredentialRepository {
             with claimable as (
                 select credential.owner_user_id, credential.plugin_id
                 from plugin_credential credential
+                join studio_user u on u.id = credential.owner_user_id and u.disabled_at is null
                 join plugin_configuration configuration
                   on configuration.owner_user_id = credential.owner_user_id
                  and configuration.plugin_id = credential.plugin_id
@@ -225,6 +228,7 @@ public class PluginCredentialRepository {
         .optional();
   }
 
+  // Both finalizers lock the enabled owner through the CAS so disablement cannot race the write.
   public boolean finalizeSuccess(
       PluginCredentialRow claimed,
       String payloadJson,
@@ -243,6 +247,9 @@ public class PluginCredentialRepository {
                 where owner_user_id = :ownerUserId and plugin_id = :pluginId
                   and generation = :generation and refresh_lease_token = :leaseToken
                   and version = :version
+                  and exists (
+                      select 1 from studio_user u
+                      where u.id = :ownerUserId and u.disabled_at is null for share)
                 """)
             .param("payloadJson", payloadJson)
             .param("region", region)
@@ -273,6 +280,9 @@ public class PluginCredentialRepository {
                 where owner_user_id = :ownerUserId and plugin_id = :pluginId
                   and generation = :generation and refresh_lease_token = :leaseToken
                   and version = :version
+                  and exists (
+                      select 1 from studio_user u
+                      where u.id = :ownerUserId and u.disabled_at is null for share)
                 """)
             .param("status", status.name())
             .param("nextRefreshAt", toOffsetDateTime(nextRefreshAt))
@@ -286,7 +296,7 @@ public class PluginCredentialRepository {
         == 1;
   }
 
-  /** 刷新器发出请求前确认租约仍属于自己且未过期。 */
+  /** 刷新器发出请求前确认所有者仍启用，且租约仍属于自己并未过期。 */
   public boolean ownsUnexpiredLease(PluginCredentialRow claimed) {
     return jdbc.sql(
                 """
@@ -294,6 +304,9 @@ public class PluginCredentialRepository {
                 where owner_user_id = :ownerUserId and plugin_id = :pluginId
                   and generation = :generation and refresh_lease_token = :leaseToken
                   and version = :version and refresh_lease_until > statement_timestamp()
+                  and exists (
+                      select 1 from studio_user u
+                      where u.id = :ownerUserId and u.disabled_at is null)
                 """)
             .param("ownerUserId", claimed.ownerUserId())
             .param("pluginId", claimed.pluginId())
@@ -305,12 +318,13 @@ public class PluginCredentialRepository {
         == 1L;
   }
 
-  /** 所有者已安装 Plugin 的最早下一次刷新时刻，用于调度下一次扫描。 */
+  /** 已启用所有者的已安装 Plugin 的最早下一次刷新时刻，用于调度下一次扫描。 */
   public Optional<Instant> earliestRefreshAt(List<String> pluginIds) {
     return jdbc
         .sql(
             """
             select min(credential.next_refresh_at) from plugin_credential credential
+            join studio_user u on u.id = credential.owner_user_id and u.disabled_at is null
             join plugin_configuration configuration
               on configuration.owner_user_id = credential.owner_user_id
              and configuration.plugin_id = credential.plugin_id

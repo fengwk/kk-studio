@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
@@ -177,7 +178,7 @@ public class PluginAgentDependencies {
   /** Parses every declaration before taking any Agent lock, then locks the merged ID set stably. */
   public void requireDeclaredAgents(UUID ownerUserId, List<Declaration> declarations) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
-    TreeSet<UUID> required = new TreeSet<>();
+    TreeSet<UUID> required = new TreeSet<>(UuidOrder.COMPARATOR);
     for (Declaration declaration : declarations) {
       required.addAll(
           declaredAgentIds(

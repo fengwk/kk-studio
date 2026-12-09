@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -90,55 +89,22 @@ public class ProviderService {
     ensureExpectedVersion(provider, expected);
     String credential = applyCredential(updateDTO.getCredential(), provider.credential());
     Mutation mutation = mutation(updateDTO, provider.providerType());
-    validateRetainedModels(ownerUserId, provider, mutation, Set.of());
+    validateRetainedModels(ownerUserId, provider, mutation);
     return persistUpdate(ownerUserId, applyEdits(provider, mutation, credential), expected);
   }
 
-  /**
-   * 按名称的配置导入 upsert：同名已存在时以文件事实整体覆盖，不存在时创建。
-   *
-   * <p>凭据与更新同一套字段语义：文件中的 null 表示无凭据，非空值覆盖现有凭据。{@code providerType}
-   * 只在创建时设置；同名但类型不同直接拒绝，避免把既有模型接到另一协议上。
-   */
-  @Transactional
-  public ProviderDTO importProvider(
-      UUID ownerUserId, ProviderCreateDTO spec, Set<String> plannedModels) {
-    if (spec == null) {
-      throw DomainException.validation(RESOURCE, RESOURCE + " body must not be null");
-    }
-    String name = requireName(spec.getName());
-    Provider existing = repository.getByNameForUpdate(ownerUserId, name);
-    if (existing == null) {
-      return insertProvider(
-          ownerUserId, mutation(spec, null), importCredential(spec.getCredential()));
-    }
-    if (existing.providerType() != spec.getProviderType()) {
-      throw typeConflict(name, existing.providerType(), spec.getProviderType());
-    }
-    long expected = existing.version();
-    Mutation mutation = mutation(spec, existing.providerType());
-    validateRetainedModels(ownerUserId, existing, mutation, plannedModels);
-    return persistUpdate(
-        ownerUserId,
-        applyEdits(existing, mutation, importCredential(spec.getCredential())),
-        expected);
-  }
-
   /** 目标为该 Provider 的单模型写入先获取同一 Provider 行锁；这里无需锁模型。 */
-  private void validateRetainedModels(
-      UUID ownerUserId, Provider current, Mutation mutation, Set<String> plannedModels) {
+  private void validateRetainedModels(UUID ownerUserId, Provider current, Mutation mutation) {
     if (Objects.equals(current.baseUrl(), mutation.baseUrl())) {
       return;
     }
     for (var model : modelRepository.listByProvider(ownerUserId, current.id())) {
-      if (!plannedModels.contains(model.name())) {
-        ModelService.validateVariantCapabilities(
-            current.name(),
-            current.providerType(),
-            mutation.baseUrl(),
-            model.modelId(),
-            modelConfigParser.decode(model.configJson()));
-      }
+      ModelService.validateVariantCapabilities(
+          current.name(),
+          current.providerType(),
+          mutation.baseUrl(),
+          model.modelId(),
+          modelConfigParser.decode(model.configJson()));
     }
   }
 
@@ -263,18 +229,6 @@ public class ProviderService {
     }
     if (update.operation() != SecretUpdate.Operation.SET) {
       throw DomainException.validation(RESOURCE, "credential must use the SET operation on create");
-    }
-    return update.value();
-  }
-
-  /** 配置导入按文件事实写入凭据：null 表示无凭据，SET 即新凭据。 */
-  private static String importCredential(SecretUpdate update) {
-    if (update == null) {
-      return null;
-    }
-    if (update.operation() != SecretUpdate.Operation.SET) {
-      throw DomainException.validation(
-          RESOURCE, "credential must use the SET operation in config imports");
     }
     return update.value();
   }

@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
@@ -37,7 +36,6 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /** Provider 服务的输入规范化、凭据补丁与 CAS 失败映射（仓库为替身，不触库）。 */
@@ -220,86 +218,6 @@ public class ProviderServiceUnitTest {
         () -> service.updateProvider(OWNER, "missing", versioned(update(SecretUpdate.keep()), 0L)));
   }
 
-  // ---- 导入 upsert ----
-
-  /** 导入不存在的 Provider 走创建，复用普通 create 的唯一约束。 */
-  @Test
-  public void importCreatesWhenAbsent() {
-    when(repository.create(any())).thenReturn(true);
-    when(repository.getByName(OWNER, "provider")).thenReturn(existing(null, "{}"));
-
-    ProviderDTO imported =
-        service.importProvider(OWNER, properties(ProviderType.OPENAI, null), Set.of());
-
-    assertEquals("provider", imported.getName());
-    verify(repository).create(any());
-    verify(repository, never()).updateById(any(), anyLong());
-  }
-
-  /** 导入已有 Provider 用读取到的当前版本做 CAS；null/空白凭据按文件事实清空，与普通更新的保留语义相反。 */
-  @Test
-  public void importUpdatesExistingWithReadVersionAndClearsMissingCredential() {
-    Provider current = existing("initial-secret", "{}", null, 3L);
-    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(current);
-    when(repository.getByName(OWNER, "provider")).thenReturn(current);
-    when(repository.updateById(any(), eq(3L))).thenReturn(true);
-
-    service.importProvider(OWNER, properties(ProviderType.OPENAI, "   "), Set.of());
-
-    ArgumentCaptor<Provider> captor = ArgumentCaptor.forClass(Provider.class);
-    verify(repository).updateById(captor.capture(), eq(3L));
-    assertNull(captor.getValue().credential());
-    verify(repository, never()).create(any());
-  }
-
-  /** 导入恢复原始凭据时写入该值。 */
-  @Test
-  public void importRestoresCredential() {
-    Provider current = existing(null, "{}", "http://localhost:8080", 0L);
-    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(current);
-    when(repository.getByName(OWNER, "provider")).thenReturn(current);
-    when(repository.updateById(any(), eq(0L))).thenReturn(true);
-    ProviderCreateDTO props = properties(ProviderType.OPENAI, "restored-secret");
-    props.setBaseUrl("http://localhost:8080");
-
-    service.importProvider(OWNER, props, Set.of());
-
-    ArgumentCaptor<Provider> captor = ArgumentCaptor.forClass(Provider.class);
-    verify(repository).updateById(captor.capture(), eq(0L));
-    assertEquals("restored-secret", captor.getValue().credential());
-  }
-
-  /** 导入 CAS 失败：行已消失为未找到，版本已前进为版本冲突。 */
-  @Test
-  public void importCasFailureMapsToNotFoundOrConflict() {
-    ProviderCreateDTO properties = properties(ProviderType.OPENAI, null);
-    when(repository.updateById(any(), eq(3L))).thenReturn(false);
-
-    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(existing(null, "{}", 3L));
-    assertEquals(
-        DomainErrorCode.NOT_FOUND,
-        assertThrows(
-                DomainException.class, () -> service.importProvider(OWNER, properties, Set.of()))
-            .code());
-
-    when(repository.getByName(OWNER, "provider")).thenReturn(existing(null, "{}", 4L));
-    assertEquals(
-        DomainErrorCode.VERSION_CONFLICT,
-        assertThrows(
-                DomainException.class, () -> service.importProvider(OWNER, properties, Set.of()))
-            .code());
-  }
-
-  /** 导入创建遇到唯一约束竞争时映射为重复业务错误。 */
-  @Test
-  public void importCreateDuplicateKeyThrowsDuplicate() {
-    when(repository.create(any())).thenThrow(new DuplicateKeyException("dup"));
-
-    assertThrows(
-        DomainException.class,
-        () -> service.importProvider(OWNER, properties(ProviderType.OPENAI, null), Set.of()));
-  }
-
   @Test
   public void validateImportAppliesCreationRulesWithoutPersisting() {
     service.validateImport(properties(ProviderType.OPENAI, null));
@@ -310,22 +228,6 @@ public class ProviderServiceUnitTest {
         DomainException.class,
         () -> service.validateImport(propertiesWithName("provider", null, null)));
     verify(repository, never()).create(any());
-  }
-
-  /** 同名不同类型：换协议即新建 Provider，导入必须拒绝，不能把既有模型接到另一协议上。 */
-  @Test
-  public void importRejectsTypeChangeOfExistingProvider() {
-    when(repository.getByNameForUpdate(OWNER, "provider"))
-        .thenReturn(existing(ProviderType.ANTHROPIC, null, "{}"));
-
-    DomainException error =
-        assertThrows(
-            DomainException.class,
-            () -> service.importProvider(OWNER, properties(ProviderType.OPENAI, null), Set.of()));
-
-    assertEquals(DomainErrorCode.CONFLICT, error.code());
-    assertEquals("PROVIDER_TYPE_IMMUTABLE", error.reason());
-    verify(repository, never()).updateById(any(), anyLong());
   }
 
   // ---- 删除 ----
@@ -438,17 +340,12 @@ public class ProviderServiceUnitTest {
   }
 
   private static Provider existing(String credential, String configJson) {
-    return existing(ProviderType.OPENAI, credential, configJson);
-  }
-
-  private static Provider existing(
-      ProviderType providerType, String credential, String configJson) {
     return new Provider(
         UUID.randomUUID(),
         OWNER,
         "provider",
         null,
-        providerType,
+        ProviderType.OPENAI,
         null,
         credential,
         configJson,
