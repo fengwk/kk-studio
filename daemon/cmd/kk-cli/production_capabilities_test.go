@@ -285,12 +285,13 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	load := func(ctx context.Context, bash string) ([]string, error) {
 		return loadLoginEnvironment(ctx, supervisor, bash)
 	}
-	facade, closeLSP, err := startLanguageServers(context.Background(), &initial, supervisor, load, &cleanupErr)
+	var loginPath localAgentPath
+	facade, closeLSP, err := startLanguageServers(context.Background(), &initial, supervisor, load, &loginPath, &cleanupErr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(closeLSP)
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, nil)
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

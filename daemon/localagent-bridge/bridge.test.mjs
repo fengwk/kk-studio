@@ -180,12 +180,15 @@ test('a long native turn clips raw payloads, streams whole records and disposes 
 });
 
 test('probe and native open agree on questions at and above the stable floor', { timeout: 20000 }, async t => {
-  // Use the same fake --version for both entry points, then open via OAR.
-  const cli = await fakeCLI(t, 'claude');
+  // Only OAR's executable override can find this fixture. The old bare-name
+  // probe missed it even when native open could launch it.
+  const cli = await fakeCLI(t, 'pinned-claude');
   for (const [version, answer] of [['2.1.274-rc.1', false], ['2.1.274+local.1', true], ['2.1.275-rc.1+local', true]]) {
     const env = { ...cli.env, KK_FIXTURE_VERSION: `${version} (Claude Code)` };
     const { stdout } = await execute(process.execPath, [main, '--probe', 'claude'], { env, cwd: cli.cwd });
     const probe = JSON.parse(stdout);
+    assert.equal(probe.installed, true, version);
+    assert.equal(probe.version, env.KK_FIXTURE_VERSION, version);
     assert.equal(probe.supported, true, version);
     assert.equal(probe.capabilities.answer, answer, version);
     const frames = await run(t, undefined,
@@ -208,6 +211,8 @@ test('probe applies version floors within the OpenCode major and requires a stab
     const { stdout } = await execute(process.execPath, [main, '--probe', runtime],
       { cwd: cli.cwd, env: { ...cli.env, KK_FIXTURE_VERSION: version } });
     const probe = JSON.parse(stdout);
+    assert.equal(probe.installed, true, version);
+    assert.equal(probe.version, supported ? version : version.split(' v').at(-1), version);
     assert.equal(probe.supported, supported, version);
     assert.equal(probe.capabilities.steer, steer, version);
   }

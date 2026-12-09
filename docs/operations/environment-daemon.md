@@ -193,6 +193,8 @@ Studio 保存的完整卡片配置：
 - `proxyUrl` 可选；`null` 表示该 Daemon 的自身请求明确直连。非空只接受无认证的
   `http://host:port`，拒绝 userinfo、query、fragment 和非根 path，规范化后至多 2048 字符。
 - `localAgent.maxConcurrentSessions` 可选；必须是 1–128 的整数，未设置时 Daemon 使用默认值 4。Studio 表单、持久化校验与 Daemon 协议校验采用相同范围。
+  LocalAgent 探测、启动和压缩均由 OAR 查找本机 CLI，使用在已应用的 Bash 登录 `PATH` 前加上 `kk-cli` 所在目录得到的查找路径。
+  将 CLI 目录加入 Daemon 运行用户的 Bash 登录配置后，重新保存卡片或重启 Daemon 即可刷新后续操作的查找路径，无需修改 Daemon 服务的 `PATH`。
 - 卡片能保存的配置一定能下发：卡片校验与控制协议出站校验使用同一组字段上限，且都拒绝不成对的代理项；整份配置还需装进一条
   `ENVIRONMENT_CONFIG`（消息上限 16 MiB，并按成帧长度计入出站队列预算），超出显式拒绝保存。万一下发仍被协议拒绝，
   控制连接只记录字段路径与规则后重连，日志不回显配置值。

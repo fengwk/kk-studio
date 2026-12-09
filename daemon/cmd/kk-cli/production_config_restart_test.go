@@ -75,13 +75,14 @@ func TestProductionConfigurationRestartReachesReady(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer closeNetworks()
-		facade, closeLSP, err := startLanguageServers(ctx, &initial, processes, load, &cleanupErr)
+		var loginPath localAgentPath
+		facade, closeLSP, err := startLanguageServers(ctx, &initial, processes, load, &loginPath, &cleanupErr)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer closeLSP()
 		mcp := hostmcp.New(ctx)
-		manager, err := startEnvironmentConfig(initial, facade, networks, load, mcp.Publish)
+		manager, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, mcp.Publish)
 		if err != nil {
 			t.Fatal(err)
 		}

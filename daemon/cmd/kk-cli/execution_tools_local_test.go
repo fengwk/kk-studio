@@ -104,7 +104,8 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err := localagent.New(supervisor, "/bin/bash", bridge, cliDir)
+	var loginPath localAgentPath
+	host, err := localagent.New(supervisor, "/bin/bash", bridge, cliDir, loginPath.load)
 	if err != nil {
 		_ = supervisor.Close(context.Background())
 		t.Fatal(err)
@@ -136,14 +137,14 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 	load := func(ctx context.Context, bash string) ([]string, error) {
 		return loadLoginEnvironment(ctx, supervisor, bash)
 	}
-	facade, closeLSP, err := startLanguageServers(ctx, &initial, supervisor, load, &cleanupErr)
+	facade, closeLSP, err := startLanguageServers(ctx, &initial, supervisor, load, &loginPath, &cleanupErr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeLSP()
 	mcpServers := hostmcp.New(ctx)
 	defer mcpServers.Close()
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, mcpServers.Publish)
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, mcpServers.Publish)
 	if err != nil {
 		t.Fatal(err)
 	}

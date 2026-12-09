@@ -81,21 +81,38 @@ type host struct {
 	node      string
 	bundle    string
 	cliDir    string
+	loginPath func() string
 	mu        sync.Mutex
 	turns     map[string]*Turn
 }
 
 // New uses the Daemon's process supervisor; its owner is responsible for closing it.
 // Node, bundle and the directory containing kk-cli must be absolute paths.
-func New(processes native.Supervisor, node, bundle, cliDir string) (LocalRuntimeHost, error) {
+// loginPath returns the currently applied Bash login PATH for each new bridge.
+func New(processes native.Supervisor, node, bundle, cliDir string, loginPath func() string) (LocalRuntimeHost, error) {
 	if processes == nil || !filepath.IsAbs(node) || !filepath.IsAbs(bundle) || !filepath.IsAbs(cliDir) {
 		return nil, errors.New("local host requires a supervisor and absolute Node, bundle and kk-cli directory paths")
 	}
-	return &host{processes: processes, node: node, bundle: bundle, cliDir: cliDir, turns: make(map[string]*Turn)}, nil
+	if loginPath == nil {
+		return nil, errors.New("local host requires a login PATH source")
+	}
+	return &host{processes: processes, node: node, bundle: bundle, cliDir: cliDir, loginPath: loginPath, turns: make(map[string]*Turn)}, nil
 }
 
 func (h *host) spec(args ...string) native.ProcessSpec {
-	return native.ProcessSpec{Executable: h.node, Args: append([]string{h.bundle}, args...)}
+	path := h.cliDir
+	if loginPath := h.loginPath(); loginPath != "" {
+		path += string(os.PathListSeparator) + loginPath
+	}
+	// Discover from the same cwd for every operation. The adapter gets the
+	// authorized session cwd separately in the plan.
+	return native.ProcessSpec{
+		Executable:               h.node,
+		Args:                     append([]string{h.bundle}, args...),
+		Directory:                filepath.Dir(h.bundle),
+		Env:                      []string{"PATH=" + path},
+		TrackDetachedDescendants: true, // OAR can start an owned process group even during installation checks.
+	}
 }
 
 func (h *host) Probe(ctx context.Context, runtime string) (ProbeResult, error) {
@@ -135,7 +152,7 @@ func (h *host) Probe(ctx context.Context, runtime string) (ProbeResult, error) {
 		return ProbeResult{}, err
 	}
 	if exit.Status.Code == nil || *exit.Status.Code != 0 {
-		return ProbeResult{}, errors.New("local CLI version probe did not complete successfully")
+		return ProbeResult{}, errors.New("local CLI installation probe did not complete successfully")
 	}
 	var probe ProbeResult
 	if err := json.Unmarshal(response.data, &probe); err != nil || probe.Runtime != runtime {
@@ -171,13 +188,7 @@ func (h *host) start(ctx context.Context, operation string, plan Plan, observe f
 	}
 
 	spec := h.spec()
-	spec.Directory = plan.Cwd
-	spec.TrackDetachedDescendants = true
-	path := h.cliDir
-	if inherited := os.Getenv("PATH"); inherited != "" {
-		path += string(os.PathListSeparator) + inherited
-	}
-	spec.Env = []string{"PATH=" + path, "KK_IPC_ADDR=" + plan.IPCAddr, "KK_EXECUTION_HANDLE=" + plan.ExecutionHandle}
+	spec.Env = append(spec.Env, "KK_IPC_ADDR="+plan.IPCAddr, "KK_EXECUTION_HANDLE="+plan.ExecutionHandle)
 	process, err := h.processes.Start(ctx, spec)
 	if err != nil {
 		turn.end(Event{Type: "error", StreamEpoch: turn.StreamEpoch(), Code: "launch_failed", Message: "could not launch the local bridge"})
