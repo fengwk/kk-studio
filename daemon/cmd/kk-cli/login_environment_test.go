@@ -149,6 +149,21 @@ func TestLoginEnvironmentTimeoutTerminatesTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Darwin reparents the killed child to launchd. A zombie still answers signal 0;
+	// allow only that state to wait for reaping, never a live descendant.
+	if runtime.GOOS == "darwin" {
+		deadline := time.Now().Add(time.Second)
+		for child.Signal(syscall.Signal(0)) == nil && time.Now().Before(deadline) {
+			state, err := exec.Command("/bin/ps", "-p", strconv.Itoa(pid), "-o", "state=").Output()
+			if err != nil {
+				break // It may have disappeared; the final PID check must still pass.
+			}
+			if !strings.HasPrefix(strings.TrimSpace(string(state)), "Z") {
+				t.Fatalf("profile descendant %d is still live: state=%q", pid, state)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
 	if err := child.Signal(syscall.Signal(0)); !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.ESRCH) {
 		t.Fatalf("profile descendant did not exit: %v", err)
 	}

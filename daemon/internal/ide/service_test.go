@@ -1105,26 +1105,14 @@ func TestResumeGenerationChangeDuringRegistration(t *testing.T) {
 
 // Verifies resume reconciles lost management results from the authoritative registry.
 func TestResumeRegistrationReconciliation(t *testing.T) {
-	root := t.TempDir()
-	bridge, err := NewBridge()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer bridge.Close(context.Background())
-	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer service.Close(context.Background())
-	opened := service.HandleCommand(context.Background(), openCommandForTest(root, "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))
-	if !opened.GetOk() {
-		t.Fatalf("open reply=%v", opened)
-	}
+	f := newExpiryFixture(t)
+	opened, root := f.openRoot()
+	manager, service := f.manager, f.service
 	manager.mu.Lock()
 	manager.registerMode = "after-error"
 	manager.mu.Unlock()
-	expireBindingAuthorityForResume(t, service, opened.GetViewId())
+	// Observe each registration outcome before the independent expiry callback runs.
+	f.clock.advanceTime(viewLeaseDuration)
 	newBinding := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	newBinding.Mode = protocol.IdeOpenMode_RESUME
 	newBinding.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
@@ -1136,17 +1124,18 @@ func TestResumeRegistrationReconciliation(t *testing.T) {
 	manager.registerMode = "before-error"
 	manager.listError = false
 	manager.mu.Unlock()
-	expireBindingAuthorityForResume(t, service, opened.GetViewId())
+	f.clock.advanceTime(viewLeaseDuration)
 	oldStillBound := openCommandForTest(root, opened.GetViewId(), "ffffffff-ffff-4fff-8fff-ffffffffffff")
 	oldStillBound.Mode = protocol.IdeOpenMode_RESUME
 	oldStillBound.ExpectedBindingEpoch = int64Pointer(adopted.GetBindingEpoch())
-	if result := service.HandleCommand(context.Background(), oldStillBound); result.GetOk() || result.GetCode() != "CLEANUP_FAILED" || service.GetViewState(opened.GetViewId()).GetState() != protocol.IdeViewState_OPEN {
-		t.Fatalf("old registry epoch was not retained: result=%v state=%v", result, service.GetViewState(opened.GetViewId()))
+	result := service.HandleCommand(context.Background(), oldStillBound)
+	state := service.GetViewState(opened.GetViewId())
+	if result.GetOk() || result.GetCode() != "CLEANUP_FAILED" || state.GetState() != protocol.IdeViewState_OPEN || state.GetBindingEpoch() != adopted.GetBindingEpoch() {
+		t.Fatalf("old registry epoch was not retained: result=%v state=%v", result, state)
 	}
 	manager.mu.Lock()
 	manager.listError = true
 	manager.mu.Unlock()
-	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	unproven := openCommandForTest(root, opened.GetViewId(), "99999999-9999-4999-8999-999999999998")
 	unproven.Mode = protocol.IdeOpenMode_RESUME
 	unproven.ExpectedBindingEpoch = int64Pointer(adopted.GetBindingEpoch())
