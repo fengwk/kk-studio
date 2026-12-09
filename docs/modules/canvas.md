@@ -99,7 +99,7 @@ HTTP 的 BLOB 输入使用 READY 上传的 `uploadId`，而 Canvas 领域资源�
 
 持久化适配使用 `JdbcClient`：[`PostgresqlCanvasStore`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql/PostgresqlCanvasStore.java) 聚合 document、node、group 与幂等记账的行操作，[`CanvasCommandService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql/CanvasCommandService.java) 执行上面的写协议，资源与 pin 由各自的 Repository 写入。`canvas_*` 的外键全部 RESTRICT，删除顺序由代码显式保证，不依赖 cascade。
 
-工作区通过 [`CanvasDocuments`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasDocuments.java) 创建、改名、深删除画布及批量读取标题，不访问 Canvas 的持久化类。文档修改加入工作区的目录写事务；画布归属由工作区维护。节点和分组写入仍走画布命令协议。
+工作区通过 Canvas PostgreSQL 适配包中的 [`CanvasDocuments`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql/CanvasDocuments.java) 创建、改名、深删除画布及批量读取标题，不直接访问 Canvas 的 Store 或 Repository。文档修改加入工作区的目录写事务；画布归属由工作区维护。节点和分组写入仍走画布命令协议。
 
 深删除先锁文档并核对 revision，再按节点 → Run → Work 的顺序加锁。版本不符返回 `409`，`code` 为 `version_conflict`；若有 `READY`、`RUNNING` 或 `UNKNOWN` Run，则返回冲突原因 `EXECUTION_NOT_SETTLED`，不删除任何行，也不重新提交任务。删除释放 pin、清理 Run 和 Work、删除资源边及节点（引用随节点参数删除），最后删除组、命令回执与文档。每条 Blob 资源边只释放一次引用，文件对象仍由 Storage 异步回收；任一步失败均回滚。
 

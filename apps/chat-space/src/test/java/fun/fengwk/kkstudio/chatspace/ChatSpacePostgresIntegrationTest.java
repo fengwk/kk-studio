@@ -38,12 +38,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.canvas.CanvasDocuments;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
 import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobReleaser;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandDedupJdbcStore;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocumentJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocuments;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionResourcePinJdbcStore;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunJdbcStore;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasGroupJdbcStore;

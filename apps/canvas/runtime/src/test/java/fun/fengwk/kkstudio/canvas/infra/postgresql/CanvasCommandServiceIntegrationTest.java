@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.canvas.CanvasCommandResult.Accepted;
 import fun.fengwk.kkstudio.canvas.CanvasCommandResult.Conflicted;
 import fun.fengwk.kkstudio.canvas.CanvasConflict;
 import fun.fengwk.kkstudio.canvas.CanvasDocument;
-import fun.fengwk.kkstudio.canvas.CanvasDocuments;
 import fun.fengwk.kkstudio.canvas.CanvasFunction;
 import fun.fengwk.kkstudio.canvas.CanvasGroupPatch;
 import fun.fengwk.kkstudio.canvas.CanvasNodePatch;
