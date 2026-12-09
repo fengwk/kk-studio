@@ -194,13 +194,25 @@ class EnvironmentControllerTest {
 
   @Test
   void shellCanDownloadStatelessScriptsWithoutACookie() throws Exception {
-
+    String origin = "https://studio.example.test:8443";
     mockMvc
         .perform(
-            get("/api/platform/environments/" + ENV_ID + "/install-script").param("os", "linux"))
+            get(origin + "/api/platform/environments/" + ENV_ID + "/install-script")
+                .param("os", "linux"))
         .andExpect(status().isOk())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
-        .andExpect(content().string(containsString("kk-cli daemon bind")))
+        .andExpect(content().string(containsString("/v3.0.0/scripts/daemon/install.sh")))
+        .andExpect(
+            content()
+                .string(
+                    containsString(
+                        "install --env '"
+                            + ENV_ID
+                            + "' --version '3.0.0' --studio '"
+                            + origin
+                            + "'")))
+        .andExpect(content().string(not(containsString("kk-cli daemon bind"))))
+        .andExpect(content().string(not(containsString("KK_STUDIO_BIND_CODE"))))
         .andExpect(content().string(not(containsString("registrationToken"))));
     mockMvc
         .perform(

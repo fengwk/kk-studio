@@ -133,10 +133,10 @@ function instantMillis(value) {
   return value
 }
 
-export function assertExpiresNearFiveMinutes(expiresAt, issuedAtMs) {
+export function assertExpiresNearThirtyMinutes(expiresAt, issuedAtMs) {
   const expiresMs = instantMillis(expiresAt)
-  const delta = Math.abs(expiresMs - (issuedAtMs + 5 * 60 * 1000))
-  assert(delta <= 30 * 1000, `bind code must expire about five minutes after issue, deltaMs=${delta}`)
+  const delta = Math.abs(expiresMs - (issuedAtMs + 30 * 60 * 1000))
+  assert(delta <= 30 * 1000, `bind code must expire about thirty minutes after issue, deltaMs=${delta}`)
 }
 
 export function assertUninstallScript(script, { environmentId, secrets, operatingSystem }) {
@@ -171,7 +171,7 @@ registerCase({
   id: 'environment.bind_code_install_scripts',
   level: 'L1',
   title: 'Environment 绑定码签发与按 OS 安装指引',
-  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 5 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version，不返回注册令牌）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS，返回 UTF-8 纯文本安装指引并打印 kk-cli daemon bind --studio <origin> --env <uuid>，不包含绑定码、配置或凭据；非回环 HTTP 请求使用可用的 localhost 绑定提示，远程主机需经 HTTPS 获取指引；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
+  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 30 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version，不返回注册令牌）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS；HTTPS 或回环 origin 返回 UTF-8 纯文本官方版本化安装器包装脚本，包含环境 UUID、版本及 Studio origin，不包含绑定码或凭据；非回环 HTTP origin 不可信，脚本不下载内容而只输出“当前 Studio 地址不是 HTTPS，不能用来连接其他电脑。请通过 HTTPS 打开 Studio 后重新复制安装命令。”；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
   async run(ctx) {
     const name = `e2e-bind-code-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
@@ -182,7 +182,9 @@ registerCase({
     assert(!Object.hasOwn(created, 'registrationToken'), 'environment create must not return a registration token')
     const version = String(created.version)
     const environmentPath = `/api/platform/environments/${encodeURIComponent(environmentId)}`
-    const origin = new URL(ctx.baseUrl).origin
+    const { origin, protocol, hostname } = new URL(ctx.baseUrl)
+    const loopback = /^(?:localhost|127(?:\.\d+){3}|\[::1\]|\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\])$/.test(hostname)
+    const trustedOrigin = protocol === 'https:' || (protocol === 'http:' && loopback)
 
     try {
       const issuedAt = Date.now()
@@ -193,7 +195,7 @@ registerCase({
       )
       assertNoStore(bindHeaders, 'bind code')
       assert(issued && typeof issued.code === 'string' && issued.code.length > 0, 'bind code must be non-empty text')
-      assertExpiresNearFiveMinutes(issued.expiresAt, issuedAt)
+      assertExpiresNearThirtyMinutes(issued.expiresAt, issuedAt)
       assert(!Object.hasOwn(issued, 'registrationToken'), 'bind code response must not include a registration token')
 
       const { json: staleDetail } = await ctx.call('GET', environmentPath)
@@ -210,9 +212,25 @@ registerCase({
         assert(typeof script === 'string' && script.length > 0, 'install script must be non-empty text')
         assertPlainText(headers, 'install script')
         assertNoStore(headers, 'install script')
-        assert(script.includes('kk-cli daemon bind --studio') && script.includes(origin) && script.includes(`--env`) && script.includes(environmentId), 'install script must print the kk-cli bind command')
-        assert(!script.includes(issued.code), 'install script must not contain the bind code')
-        assert(!script.includes('daemonToken') && !script.includes('registrationToken'), 'install script must not contain credentials')
+        assert(!script.includes(issued.code), 'install script must not contain the issued bind code')
+        if (!trustedOrigin) {
+          const message = '当前 Studio 地址不是 HTTPS，不能用来连接其他电脑。请通过 HTTPS 打开 Studio 后重新复制安装命令。'
+          const rejection = operatingSystem === 'windows'
+            ? `throw '${message}'\n`
+            : `printf '%s\\n' '${message}' >&2\nexit 1\n`
+          assert(script === rejection, 'untrusted origin must fail with only the HTTPS warning')
+          continue
+        }
+        const installerPath = operatingSystem === 'windows' ? 'ps1' : 'sh'
+        const versionMatch = script.match(/https:\/\/raw\.githubusercontent\.com\/fengwk\/kk-studio\/v([^/]+)\/scripts\/daemon\/install\.(sh|ps1)/)
+        assert(versionMatch && versionMatch[2] === installerPath, 'install script must download the official OS-specific versioned installer')
+        if (operatingSystem === 'windows') {
+          assert(script.includes(`-Command install -EnvironmentId '${environmentId}' -Version '${versionMatch[1]}' -Studio '${origin}'`), 'Windows script must invoke install with the Environment UUID, version and Studio origin')
+        } else {
+          assert(script.includes(`install --env '${environmentId}' --version '${versionMatch[1]}' --studio '${origin}'`), 'Unix script must invoke install with the Environment UUID, version and Studio origin')
+        }
+        assert(!/daemonToken|registrationToken|KK_STUDIO_BIND_CODE/.test(script), 'install script must not contain credentials or read the bind code')
+        assert(!script.includes('kk-cli daemon bind'), 'install script must not print the legacy bind command')
         assert(!script.includes('daemonConfig'), 'install script must not contain saved configuration')
       }
 
@@ -225,7 +243,7 @@ registerCase({
       )
       assertNoStore(secondHeaders, 'replacement bind code')
       assert(typeof secondCode.code === 'string' && secondCode.code.length > 0 && secondCode.code !== issued.code, 'reissue must replace the pending code')
-      assertExpiresNearFiveMinutes(secondCode.expiresAt, Date.now())
+      assertExpiresNearThirtyMinutes(secondCode.expiresAt, Date.now())
       await expectProblem(
         () => ctx.callAnonymous('POST', '/api/daemon/bind', { environmentId, bindCode: issued.code }),
         { status: 401, code: 'BIND_CODE_INVALID' },

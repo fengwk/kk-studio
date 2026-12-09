@@ -151,7 +151,7 @@ public class EnvironmentRepository {
     return jdbc.sql(
             """
         update environment set bind_code_hash = :hash,
-          bind_code_expires_at = statement_timestamp() + interval '5 minutes'
+          bind_code_expires_at = statement_timestamp() + interval '30 minutes'
         where id = :id and owner_user_id = :owner and archived_at is null
         returning bind_code_expires_at
         """)

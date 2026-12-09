@@ -80,7 +80,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     EnvironmentBindCodeDTO expired = service.issueBindCode(owner, id, created.getVersion());
     assertThat(
             jdbc.sql(
-                    "select cast(:expiresAt as timestamptz) > statement_timestamp() + interval '4 minutes'")
+                    "select cast(:expiresAt as timestamptz) > statement_timestamp() + interval '29 minutes'")
                 .param("expiresAt", Timestamp.from(expired.getExpiresAt()))
                 .query(Boolean.class)
                 .single())

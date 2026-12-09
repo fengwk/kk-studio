@@ -17,25 +17,23 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Renders checksum-verified binary-only installation and per-card uninstall scripts. */
+/** Renders per-Environment wrappers for the official Daemon installer. */
 public final class EnvironmentInstallScripts {
-  static final String INSTALLER_BASE =
+  private static final String INSTALLER_BASE =
       "https://raw.githubusercontent.com/fengwk/kk-studio/v%s/scripts/daemon";
-  static final String RELEASE_BASE = "https://github.com/fengwk/kk-studio/releases/download/v%s";
+  private static final String HTTPS_REQUIRED =
+      "当前 Studio 地址不是 HTTPS，不能用来连接其他电脑。请通过 HTTPS 打开 Studio 后重新复制安装命令。";
 
   private static final Pattern RELEASE_VERSION = Pattern.compile("[0-9A-Za-z._+-]{1,64}");
   private static final Set<DaemonOperatingSystem> INSTALLABLE =
       Set.of(
           DaemonOperatingSystem.LINUX, DaemonOperatingSystem.MACOS, DaemonOperatingSystem.WINDOWS);
-  private static final String UNIX_UNINSTALL = load("environment-install-unix.sh");
-  private static final String WINDOWS_UNINSTALL = load("environment-install-windows.ps1");
-  private static final String UNIX_BINARY_INSTALL = load("environment-binary-install-unix.sh");
-  private static final String WINDOWS_BINARY_INSTALL =
-      load("environment-binary-install-windows.ps1");
+  private static final String UNIX_WRAPPER = load("environment-install-unix.sh");
+  private static final String WINDOWS_WRAPPER = load("environment-install-windows.ps1");
 
   private EnvironmentInstallScripts() {}
 
-  /** Install the CLI distribution without binding; binding remains an explicit CLI action. */
+  /** Install and connect the selected Environment using the official installer. */
   public static String install(
       UUID environmentId,
       String studioOrigin,
@@ -46,19 +44,27 @@ public final class EnvironmentInstallScripts {
     String origin = studioOrigin(studioOrigin);
     requireInstallableOperatingSystem(operatingSystem);
 
-    String operatingSystemName =
-        operatingSystem == DaemonOperatingSystem.WINDOWS
-            ? "windows"
-            : operatingSystem == DaemonOperatingSystem.MACOS ? "macos" : "linux";
     boolean windows = operatingSystem == DaemonOperatingSystem.WINDOWS;
-    String template = windows ? WINDOWS_BINARY_INSTALL : UNIX_BINARY_INSTALL;
-    return template
-        .replace("@@VERSION@@", windows ? ps(version) : sh(version))
-        .replace("@@RELEASE_OS@@", operatingSystemName)
-        .replace("@@BIND_COMMAND@@", bindCommand(origin, environmentId, windows))
-        .replace(
-            "@@RELEASE_BASE@@",
-            windows ? ps(RELEASE_BASE.formatted(version)) : sh(RELEASE_BASE.formatted(version)));
+    if (!isTrustedStudioOrigin(URI.create(origin))) {
+      return windows
+          ? "throw " + ps(HTTPS_REQUIRED) + "\n"
+          : "printf '%s\\n' " + sh(HTTPS_REQUIRED) + " >&2\nexit 1\n";
+    }
+    String action =
+        windows
+            ? "-Command install -EnvironmentId "
+                + ps(environmentId.toString())
+                + " -Version "
+                + ps(version)
+                + " -Studio "
+                + ps(origin)
+            : "install --env "
+                + sh(environmentId.toString())
+                + " --version "
+                + sh(version)
+                + " --studio "
+                + sh(origin);
+    return renderWrapper(windows, version, action);
   }
 
   /** Uninstall affects only the selected Environment service and retains the established script. */
@@ -72,37 +78,14 @@ public final class EnvironmentInstallScripts {
         windows
             ? "-Command uninstall -EnvironmentId " + ps(environmentId.toString())
             : "uninstall --env " + sh(environmentId.toString());
-    if (windows) {
-      return WINDOWS_UNINSTALL.formatted(
-          "", ps(INSTALLER_BASE.formatted(version) + "/install.ps1"), action, "");
-    }
-    return UNIX_UNINSTALL.formatted(
-        "", sh(INSTALLER_BASE.formatted(version) + "/install.sh"), action, "");
+    return renderWrapper(windows, version, action);
   }
 
-  private static String bindCommand(String origin, UUID id, boolean windows) {
-    URI uri = URI.create(origin);
-    boolean trusted = isTrustedStudioOrigin(uri);
-    String bindOrigin =
-        trusted ? origin : "http://localhost" + (uri.getPort() == -1 ? "" : ":" + uri.getPort());
-    String command =
-        "Next: run kk-cli daemon bind --studio "
-            + (windows ? ps(bindOrigin) : sh(bindOrigin))
-            + " --env "
-            + (windows ? ps(id.toString()) : sh(id.toString()));
-    if (trusted) {
-      return printLine(command, windows);
-    }
-    String lineBreak = windows ? "\n  " : "\n";
-    return String.join(
-        lineBreak,
-        printLine("First binding requires HTTPS or the Studio host's loopback address.", windows),
-        printLine(command, windows),
-        printLine("For other hosts, use your Studio HTTPS origin.", windows));
-  }
-
-  private static String printLine(String text, boolean windows) {
-    return windows ? "Write-Host \"" + text + "\"" : "printf '%s\\n' " + sh(text);
+  private static String renderWrapper(boolean windows, String version, String action) {
+    String base = INSTALLER_BASE.formatted(version);
+    return windows
+        ? WINDOWS_WRAPPER.formatted("", ps(base + "/install.ps1"), action, "")
+        : UNIX_WRAPPER.formatted("", sh(base + "/install.sh"), action, "");
   }
 
   private static boolean isTrustedStudioOrigin(URI uri) {

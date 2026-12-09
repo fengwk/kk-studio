@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.environment;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -9,64 +10,57 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 
+import java.util.Locale;
 import java.util.UUID;
 
-/**
- * Generated installers fetch and verify the CLI distribution, then leave binding as an explicit
- * action.
- */
+/** The stateless wrappers delegate installation and uninstallation to versioned installers. */
 class EnvironmentInstallScriptsTest {
   private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final String ORIGIN = "https://studio.example.test";
   private static final String RELEASE = "3.0.0";
+  private static final String HTTPS_REQUIRED =
+      "当前 Studio 地址不是 HTTPS，不能用来连接其他电脑。请通过 HTTPS 打开 Studio 后重新复制安装命令。";
 
   @Test
-  void unixInstallerVerifiesReleaseAndInstallsOnlyBinaryIntoUserPath() {
-    String command =
-        EnvironmentInstallScripts.install(ENV_ID, ORIGIN, DaemonOperatingSystem.LINUX, RELEASE);
+  void unixWrapperDownloadsAndRunsTheVersionedInstaller() {
+    for (DaemonOperatingSystem os :
+        new DaemonOperatingSystem[] {DaemonOperatingSystem.LINUX, DaemonOperatingSystem.MACOS}) {
+      String script = EnvironmentInstallScripts.install(ENV_ID, ORIGIN, os, RELEASE);
 
-    assertTrue(command.contains("releases/download/v3.0.0"));
-    assertTrue(command.contains("$RELEASE_BASE/$ASSET.sha256"));
-    assertTrue(command.contains("sha256sum"));
-    assertTrue(command.contains("shasum -a 256"));
-    assertTrue(command.contains("tar -xzf \"$stage/release.tar.gz\" -C \"$install_tmp\""));
-    assertTrue(command.contains("$HOME/.local/bin"));
-    assertTrue(command.contains("$HOME/.local/lib/kk-cli"));
-    assertTrue(command.contains("$bin_dir/kk-cli"));
-    assertTrue(command.contains("ln -s \"$install_dir/kk-cli\""));
-    assertTrue(command.contains("kk-cli $VERSION"));
-    assertTrue(command.contains("Next: run kk-cli daemon bind --studio"));
-    assertTrue(command.contains(ORIGIN));
-    assertTrue(command.contains(ENV_ID.toString()));
-    assertFalse(command.contains("install.sh"));
-    assertFalse(command.contains("daemon.json"));
-    assertFalse(command.contains("daemon.token"));
-    assertFalse(command.contains("systemctl"));
-    assertFalse(command.contains("launchctl"));
+      assertTrue(
+          script.contains(
+              "curl -q -fsSL 'https://raw.githubusercontent.com/fengwk/kk-studio/v3.0.0/scripts/daemon/install.sh' -o \"$stage/install.sh\""));
+      assertTrue(
+          script.contains(
+              "bash \"$stage/install.sh\" install --env '"
+                  + ENV_ID
+                  + "' --version '3.0.0' --studio '"
+                  + ORIGIN
+                  + "'\n"));
+      assertNoBindInstructionsOrCredentials(script);
+    }
   }
 
   @Test
-  void windowsInstallerVerifiesReleaseAndAddsBinaryDirectoryToUserPath() {
-    String command =
+  void windowsWrapperDownloadsAndRunsTheVersionedInstaller() {
+    String script =
         EnvironmentInstallScripts.install(ENV_ID, ORIGIN, DaemonOperatingSystem.WINDOWS, RELEASE);
 
-    assertTrue(command.contains("Get-FileHash -LiteralPath $archive -Algorithm SHA256"));
-    assertTrue(command.contains("kk-cli-v$version-windows-amd64.tar.gz"));
-    assertTrue(command.contains("kk-cli.exe"));
-    assertTrue(command.contains("Programs\\kk-cli"));
-    assertTrue(command.contains("runtime\\code-server\\out\\node\\entry.js"));
-    assertTrue(command.contains("SetEnvironmentVariable('Path'"));
-    assertTrue(command.contains("kk-cli daemon bind --studio"));
-    assertTrue(command.contains(ORIGIN));
-    assertTrue(command.contains(ENV_ID.toString()));
-    assertFalse(command.contains("install.ps1"));
-    assertFalse(command.contains("daemon.json"));
-    assertFalse(command.contains("daemon.token"));
-    assertFalse(command.contains("Register-ScheduledTask"));
+    assertTrue(
+        script.contains(
+            "Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/fengwk/kk-studio/v3.0.0/scripts/daemon/install.ps1' -OutFile $installer"));
+    assertTrue(
+        script.contains(
+            "-File $installer -Command install -EnvironmentId '"
+                + ENV_ID
+                + "' -Version '3.0.0' -Studio '"
+                + ORIGIN
+                + "'\n"));
+    assertNoBindInstructionsOrCredentials(script);
   }
 
   @Test
-  void trustedLoopbackHttpOriginsKeepTheDirectBindingGuidance() {
+  void trustedLoopbackHttpOriginsArePassedToTheOfficialInstaller() {
     for (String origin :
         new String[] {
           "http://LOCALHOST:3000", "http://127.4.5.6", "http://[::1]", "http://[::ffff:127.0.0.1]"
@@ -76,58 +70,42 @@ class EnvironmentInstallScriptsTest {
       String windows =
           EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.WINDOWS, RELEASE);
 
-      assertTrue(unix.contains("Next: run kk-cli daemon bind --studio"));
-      assertTrue(unix.contains(origin));
-      assertFalse(unix.contains("First binding requires HTTPS"));
-      assertTrue(windows.contains("Next: run kk-cli daemon bind --studio"));
-      assertTrue(windows.contains(origin));
-      assertFalse(windows.contains("First binding requires HTTPS"));
+      assertTrue(unix.contains("--studio '" + origin + "'"));
+      assertTrue(windows.contains("-Studio '" + origin + "'"));
     }
   }
 
   @Test
-  void untrustedHttpOriginsGuideBothInstallersToSameHostLoopback() {
-    String origin = "http://studio.example.test:3000";
+  void untrustedHttpMakesUnixPrintToStderrAndExitWithoutDownloading() {
     String unix =
-        EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.LINUX, RELEASE);
-    String windows =
-        EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.WINDOWS, RELEASE);
+        EnvironmentInstallScripts.install(
+            ENV_ID, "http://studio.example.test:3000", DaemonOperatingSystem.LINUX, RELEASE);
 
-    assertTrue(unix.contains("First binding requires HTTPS or the Studio host"));
-    assertTrue(
-        unix.contains(
-            "--studio '\\''http://localhost:3000'\\'' --env '\\''" + ENV_ID + "'\\'''\n"));
-    assertTrue(unix.contains("For other hosts, use your Studio HTTPS origin."));
-    assertTrue(
-        windows.contains("First binding requires HTTPS or the Studio host's loopback address."));
-    assertTrue(windows.contains("--studio 'http://localhost:3000' --env '" + ENV_ID + "'\"\n"));
-    assertTrue(windows.contains("For other hosts, use your Studio HTTPS origin."));
-    assertFalse(unix.contains(origin));
-    assertFalse(windows.contains("--studio '" + origin + "'"));
+    assertEquals("printf '%s\\n' '" + HTTPS_REQUIRED + "' >&2\nexit 1\n", unix);
   }
 
   @Test
-  void untrustedHttpWithoutPortUsesBareLocalhostFallback() {
-    String origin = "http://studio.example.test";
-    String unix =
-        EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.LINUX, RELEASE);
+  void untrustedHttpMakesWindowsThrowWithoutDownloadingOrExitingTheShell() {
     String windows =
-        EnvironmentInstallScripts.install(ENV_ID, origin, DaemonOperatingSystem.WINDOWS, RELEASE);
+        EnvironmentInstallScripts.install(
+            ENV_ID, "http://192.0.2.1", DaemonOperatingSystem.WINDOWS, RELEASE);
 
-    assertTrue(unix.contains("http://localhost"));
-    assertTrue(windows.contains("--studio 'http://localhost'"));
-    assertFalse(unix.contains("http://localhost:"));
-    assertFalse(windows.contains("http://localhost:"));
+    assertEquals("throw '" + HTTPS_REQUIRED + "'\n", windows);
   }
 
   @Test
   void uninstallKeepsTheExistingPerCardInstallerFlow() {
-    String command =
-        EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.LINUX, RELEASE);
+    String unix = EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.LINUX, RELEASE);
+    String windows =
+        EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.WINDOWS, RELEASE);
 
-    assertTrue(command.contains("uninstall --env '" + ENV_ID + "'"));
-    assertTrue(command.contains("/v3.0.0/scripts/daemon/install.sh"));
-    assertFalse(command.contains("kk-cli daemon bind"));
+    assertTrue(unix.contains("bash \"$stage/install.sh\" uninstall --env '" + ENV_ID + "'\n"));
+    assertTrue(unix.contains("/v3.0.0/scripts/daemon/install.sh"));
+    assertTrue(
+        windows.contains("-File $installer -Command uninstall -EnvironmentId '" + ENV_ID + "'\n"));
+    assertTrue(windows.contains("/v3.0.0/scripts/daemon/install.ps1"));
+    assertNoBindInstructionsOrCredentials(unix);
+    assertNoBindInstructionsOrCredentials(windows);
   }
 
   @Test
@@ -154,5 +132,13 @@ class EnvironmentInstallScriptsTest {
         DomainException.class,
         () ->
             EnvironmentInstallScripts.install(ENV_ID, ORIGIN, DaemonOperatingSystem.WSL, RELEASE));
+  }
+
+  private static void assertNoBindInstructionsOrCredentials(String script) {
+    String lowerCase = script.toLowerCase(Locale.ROOT);
+    assertFalse(lowerCase.contains("kk-cli daemon bind"));
+    assertFalse(lowerCase.contains("bind_code"));
+    assertFalse(lowerCase.contains("bindcode"));
+    assertFalse(lowerCase.contains("token"));
   }
 }
