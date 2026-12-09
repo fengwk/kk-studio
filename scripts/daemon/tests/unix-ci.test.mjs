@@ -63,23 +63,38 @@ test('release reruns verify GitHub digests before making any writes', { skip: pr
   })
   const [first, ...rest] = assets
   // Stub only gh; execute the YAML shell with real files, jq, and sha256sum. No remote call is possible.
+  // The release list is served as two pages so the tag lookup must read every page.
   const gh = `exec 3>&1
   gh() {
-    if [ "$*" = "release view $RELEASE_TAG --json isDraft,assets" ]; then
+    if [ "$*" = "api --paginate repos/{owner}/{repo}/releases?per_page=100" ]; then
       echo view >&3
-      printf '%s\\n' "$FIXTURE_RELEASE"
+      [ -n "$FIXTURE_LIST_FAILS" ] && return 1
+      printf '%s\\n' "$FIXTURE_PAGE_1" "$FIXTURE_PAGE_2"
     else
       printf '%s\\n' "$*" >&3
     fi
   }
   `
-  const run = (isDraft, remoteAssets) => spawnSync('bash', ['-c', `${gh}${script}`], {
+  const other = { tag_name: 'v0.0.1', draft: false, assets: [] }
+  const run = (isDraft, remoteAssets, { listFails = false } = {}) => spawnSync('bash', ['-c', `${gh}${script}`], {
     encoding: 'utf8',
     env: {
       ...process.env, RELEASE_TAG: tag, RELEASE_ROOT: stage, RELEASE_PLATFORMS: platform,
-      FIXTURE_RELEASE: JSON.stringify({ isDraft, assets: remoteAssets }),
+      FIXTURE_PAGE_1: JSON.stringify([other]),
+      FIXTURE_PAGE_2: JSON.stringify(remoteAssets ? [{ tag_name: tag, draft: isDraft, assets: remoteAssets }] : []),
+      FIXTURE_LIST_FAILS: listFails ? '1' : '',
     },
   })
+
+  // Only a complete list without the tag creates the release.
+  const absent = run(false, null)
+  assert.equal(absent.status, 0, absent.stderr)
+  assert.match(absent.stdout, new RegExp(`^view\\nrelease create ${tag.replace(/[.+]/g, '\\$&')} --draft`))
+
+  // The former `gh release view` treated any query error as "absent" and created a release.
+  const failedQuery = run(false, assets, { listFails: true })
+  assert.notEqual(failedQuery.status, 0)
+  assert.equal(failedQuery.stdout, 'view\n')
   const published = run(false, assets)
   assert.equal(published.status, 0, published.stderr)
   assert.equal(published.stdout, 'view\npublished release already has the staged assets\n')
