@@ -300,7 +300,7 @@ async function readSuccess<T>(response: Response, config: FetchRequestConfig): P
     return undefined as T
   }
 
-  const contentType = response.headers.get('content-type') ?? ''
+  const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
   const responseType = config.responseType
 
   if (responseType === 'blob') {
@@ -312,9 +312,19 @@ async function readSuccess<T>(response: Response, config: FetchRequestConfig): P
     return (text.length === 0 ? undefined : text) as T
   }
 
-  const isJson = contentType.includes('application/json') || contentType.includes('+json')
-  if (isJson || (!contentType && !responseType)) {
+  const isJson = contentType === 'application/json' || contentType.endsWith('+json')
+  const unexpectedContentType = () => new ApiError(
+    'Expected a JSON response', response.status, 'unexpected_content_type',
+  )
+  if (responseType === 'json' && contentType && !isJson) {
+    throw unexpectedContentType()
+  }
+  if (isJson || !contentType) {
     const rawText = await response.text()
+    // A bodyless success can omit Content-Type; a nonempty JSON response cannot.
+    if (responseType === 'json' && !isJson && rawText.length > 0) {
+      throw unexpectedContentType()
+    }
     if (rawText.trim().length === 0) {
       return undefined as T
     }
@@ -365,6 +375,6 @@ export function request<R extends keyof ApiRoutes>(
     timeoutMs: options?.timeoutMs,
     jsonParser: options?.jsonParser,
     idempotencyKey: options?.idempotencyKey,
-    responseType: API_RESPONSE_TYPES[route],
+    responseType: API_RESPONSE_TYPES[route] ?? 'json',
   })
 }

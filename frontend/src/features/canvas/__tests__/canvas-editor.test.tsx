@@ -161,6 +161,7 @@ function renderEditor(options: {
     commandPending: options.commandPending ?? false,
     conflictKind: null,
     conflictMessage: null,
+    snapshotRefreshFailed: false,
     textEditor: null,
   }
   const query: EditorQueryState = {

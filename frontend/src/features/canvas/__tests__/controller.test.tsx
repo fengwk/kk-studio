@@ -1999,6 +1999,30 @@ describe('useCanvasController real snapshot runtime', () => {
     expect(result.current.state.drafts[NODE_NOTE]).toBeUndefined()
   })
 
+  it('keeps a rejected text draft in conflict when the snapshot refresh fails', async () => {
+    const { result } = renderHook(() => useCanvasController(CANVAS_ID, 0, USER_ID), { wrapper: Wrapper })
+    await waitFor(() => expect(result.current.snapshot?.document.id).toBe(CANVAS_ID))
+    const remoteNode = snapshot(1).nodes[0] as CanvasResourceNodeDTO
+    act(() => result.current.nodeCallbacks.editTextNode(result.current.snapshot?.nodes[0] as never))
+    act(() => result.current.setTextEditorDraft({ name: 'Conflict Note', markdown: 'local text' }))
+    vi.mocked(postCanvasCommands).mockRejectedValueOnce(new ApiError('Conflict', 409, 'conflict', {
+      conflicts: [{ type: 'STALE_NODE', nodeId: NODE_NOTE, group: 'RESOURCES', current: remoteNode }],
+    }))
+    vi.mocked(getCanvas).mockRejectedValueOnce(new ApiError('offline', undefined, 'network_error'))
+
+    await act(async () => { result.current.saveTextEditor() })
+
+    // 旧实现让 GET 错误覆盖已确认的 409，既不标记终态，也不标记草稿冲突。
+    await waitFor(() => expect(result.current.state.conflictKind).toBe('terminal'))
+    expect(result.current.state.snapshotRefreshFailed).toBe(true)
+    expect(result.current.state.drafts[NODE_NOTE]).toMatchObject({
+      text: { name: 'Conflict Note', markdown: 'local text' },
+      conflict: { kind: 'STALE_NODE', remoteValue: remoteNode },
+    })
+    expect(await loadCanvasOperations(CANVAS_ID, { userId: USER_ID, viewSlot: 0 })).toEqual([])
+    expect(postCanvasCommands).toHaveBeenCalledTimes(1)
+  })
+
   it('dismisses a conflicted draft and clears conflictMessage', async () => {
     const { result } = renderHook(() => useCanvasController(CANVAS_ID, 0, USER_ID), { wrapper: Wrapper })
     await waitFor(() => expect(result.current.snapshot?.document.id).toBe(CANVAS_ID))

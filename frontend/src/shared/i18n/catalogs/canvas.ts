@@ -118,8 +118,12 @@ export const canvasCatalog = {
     'zh-CN': '节点被其他节点引用，请先解除引用。',
   },
   'canvas.conflict.serverUpdated': {
-    'en-US': 'The canvas changed elsewhere. Review the latest content and try again.',
-    'zh-CN': '画布已在其他位置更新，请检查最新内容后重试。',
+    'en-US': 'The canvas changed elsewhere. Review the conflict before retrying.',
+    'zh-CN': '画布已在其他位置更新，请检查冲突后重试。',
+  },
+  'canvas.conflict.snapshotRefreshFailed': {
+    'en-US': 'Could not load the latest canvas. Reload the page to refresh it.',
+    'zh-CN': '未能加载最新画布，请重新加载页面。',
   },
   'canvas.conflict.queueBlocked': {
     'en-US': 'Unconfirmed operations are blocking the queue. Check the connection and retry.',
