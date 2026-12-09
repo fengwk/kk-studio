@@ -323,6 +323,74 @@ class PluginPersistencePostgresIntegrationTest {
     assertEquals("{\"token\":\"new\"}", after.payloadJson());
   }
 
+  @Test
+  void disabledOwnerDoesNotRefreshAndKeepsCredential() {
+    Instant now = Instant.now();
+    credentials.upsertConnected(
+        OWNER_1, PLUGIN, "{\"token\":\"old\"}", "CN", now.plusSeconds(3600), now.minusSeconds(5));
+    PluginCredentialRow original = credentials.find(OWNER_1, PLUGIN).orElseThrow();
+    PluginCredentialRefresher refresher = mock(PluginCredentialRefresher.class);
+    when(refresher.refresh(any()))
+        .thenReturn(
+            new PluginCredentialMaterial(
+                "CN", now.plusSeconds(7200), now.plusSeconds(3600), "{\"token\":\"new\"}"));
+    PluginCredentialRefreshService refresh =
+        refreshService(refresher, Clock.fixed(now, ZoneOffset.UTC));
+
+    disableOwner(OWNER_1);
+
+    // The old claim query would send a refresh for this due credential despite disablement.
+    int finalized = refresh.refreshOnce();
+    verify(refresher, never()).refresh(any());
+    assertEquals(0, finalized);
+    assertTrue(refresh.earliestRefreshAt().isEmpty());
+    assertTrue(credentials.find(OWNER_1, PLUGIN).isEmpty());
+    assertTrue(credentials.findConfigured(OWNER_1, PLUGIN).isEmpty());
+
+    jdbc.sql("update studio_user set disabled_at = null where id = ?").params(OWNER_1).update();
+    assertEquals(original, credentials.find(OWNER_1, PLUGIN).orElseThrow());
+    assertEquals(Optional.of(original.nextRefreshAt()), refresh.earliestRefreshAt());
+  }
+
+  @Test
+  void disablingOwnerRevokesAlreadyClaimedRefresh() {
+    Instant now = Instant.now();
+    credentials.upsertConnected(
+        OWNER_1, PLUGIN, "{\"token\":\"old\"}", "CN", now.plusSeconds(3600), now.minusSeconds(5));
+    PluginCredentialRow claimed =
+        credentials.claimDue(List.of(PLUGIN), LEASE, lease("disable")).orElseThrow();
+
+    disableOwner(OWNER_1);
+
+    // The old lease checks accepted a matching lease even after its owner was disabled.
+    assertFalse(credentials.ownsUnexpiredLease(claimed));
+    assertFalse(
+        credentials.finalizeSuccess(
+            claimed,
+            "{\"token\":\"new\"}",
+            "CN",
+            now.plusSeconds(7200),
+            now.plusSeconds(3600),
+            now));
+    assertFalse(
+        credentials.finalizeFailure(
+            claimed, PluginCredentialStatus.REAUTH_REQUIRED, claimed.nextRefreshAt(), "rejected"));
+
+    jdbc.sql(
+            "update plugin_credential set refresh_lease_until = statement_timestamp()"
+                + " - interval '1 second' where owner_user_id = ? and plugin_id = ?")
+        .params(OWNER_1, PLUGIN)
+        .update();
+    assertTrue(credentials.earliestRefreshAt(List.of(PLUGIN)).isEmpty());
+    assertEquals(0, credentials.markExpiredLeasesUncertain(List.of(PLUGIN), "lost"));
+  }
+
+  private void disableOwner(UUID ownerUserId) {
+    jdbc.sql("update studio_user set disabled_at = statement_timestamp() where id = ?")
+        .params(ownerUserId)
+        .update();
+  }
+
   /** 生产刷新服务把确定拒绝与未知结果分别收敛为不可解析状态。 */
   @ParameterizedTest
   @EnumSource(RefreshFailure.class)

@@ -47,7 +47,7 @@ class EnvironmentRepositoryIntegrationTest {
     owner = insertOwner("environment-owner");
   }
 
-  /** Name, registration-hash and id reads return authoritative data scoped to the inserted row. */
+  /** Registration-hash, id and owner-scoped reads return authoritative rows. */
   @Test
   void readPathsReturnAuthoritativeRows() {
     UUID alpha = insert("alpha", "token-alpha");
@@ -56,15 +56,11 @@ class EnvironmentRepositoryIntegrationTest {
     assertThat(repository.getById(alpha).getName()).isEqualTo("alpha");
     assertThat(repository.getById(alpha).getDaemonConfig().getProxyUrl())
         .isEqualTo("http://127.0.0.1:7890");
-    assertThat(repository.getByName("beta").getId()).isEqualTo(beta);
     assertThat(
             repository.getByRegistrationTokenHash(RegistrationTokens.hash("token-alpha")).getId())
         .isEqualTo(alpha);
     assertThat(repository.findOwned(owner, beta, true).getName()).isEqualTo("beta");
     assertThat(repository.findOwned(UUID.randomUUID(), alpha, false)).isNull();
-    assertThat(repository.listAll())
-        .extracting(Environment::getName)
-        .containsExactly("alpha", "beta");
   }
 
   /** Owner lists order by updated_at descending, then id for deterministic ties. */

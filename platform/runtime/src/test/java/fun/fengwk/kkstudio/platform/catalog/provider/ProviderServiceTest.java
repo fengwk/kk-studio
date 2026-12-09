@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.util.Arrays;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -99,7 +98,7 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
     assertThrows(DomainException.class, () -> providerService.deleteProvider(OWNER, name, 0L));
   }
 
-  /** 普通 PUT 和导入写入都不能让一个仍保留的模型配置失效。 */
+  /** 普通 PUT 不能让一个仍保留的模型配置失效。 */
   @Test
   void rejectsEndpointChangeThatInvalidatesStoredModel() {
     String name = "provider-cache-" + System.nanoTime();
@@ -127,10 +126,6 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
             DomainException.class, () -> providerService.updateProvider(OWNER, name, change));
     assertTrue(error.getMessage().contains("LONG"));
     assertFalse(error.getMessage().contains(proxy));
-    spec.setBaseUrl(proxy);
-    spec.setCredential(null);
-    assertThrows(
-        DomainException.class, () -> providerService.importProvider(OWNER, spec, Set.of()));
     Provider unchanged = providerRepository.getByName(OWNER, name);
     assertEquals(original, unchanged.baseUrl());
     assertEquals(created.getVersion(), unchanged.version());

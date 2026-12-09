@@ -40,34 +40,12 @@ public class EnvironmentRepository {
         .list();
   }
 
-  /** The configuration export contains no MCP credentials. */
-  public List<Environment> listAll() {
-    return jdbc.sql(SELECT + "where archived_at is null order by name, id")
-        .query(
-            (rs, rowNum) -> {
-              Environment environment = mapRow(rs, rowNum);
-              environment.setDaemonConfig(DaemonConfigCodec.redact(environment.getDaemonConfig()));
-              return environment;
-            })
-        .list();
-  }
-
   public Environment getById(UUID id) {
     return jdbc.sql(SELECT + "where id = :id")
         .param("id", id)
         .query(ROW_MAPPER)
         .optional()
         .orElse(null);
-  }
-
-  /** Legacy internal consumers cannot resolve ambiguous names. */
-  public Environment getByName(String name) {
-    List<Environment> matches =
-        jdbc.sql(SELECT + "where name = :name and archived_at is null limit 2")
-            .param("name", name)
-            .query(ROW_MAPPER)
-            .list();
-    return matches.size() == 1 ? matches.getFirst() : null;
   }
 
   public Environment getByRegistrationTokenHash(String hash) {

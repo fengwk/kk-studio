@@ -130,8 +130,6 @@ import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
-import fun.fengwk.kkstudio.platform.environment.Environment;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
@@ -185,12 +183,6 @@ class DatabaseTurnResolverTest {
       EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
   private static final EnvironmentId ENV_MISSING =
       EnvironmentId.parse("33333333-3333-3333-3333-333333333333");
-
-  /** Branch settings 冻结的 Environment name：resolver 只按它查库解析，绝不读 Agent definition。 */
-  private static final String ENV_A_NAME = "env-a";
-
-  private static final String ENV_B_NAME = "env-b";
-  private static final String ENV_MISSING_NAME = "env-missing";
 
   @Test
   void resolvesExactBranchModelReferencesWithoutFallback() {
@@ -2349,7 +2341,6 @@ class DatabaseTurnResolverTest {
     private final ModelRuntimeConfigParser modelConfigParser = mock(ModelRuntimeConfigParser.class);
     private final ModelGroupConfigCodec groupConfigCodec = mock(ModelGroupConfigCodec.class);
     private final EnvironmentRegistry environmentRegistry = mock(EnvironmentRegistry.class);
-    private final EnvironmentRepository environmentRepository = mock(EnvironmentRepository.class);
     private String frozenModelOverride;
     private Agent agent;
     private String frozenAgentOverride;
@@ -2447,10 +2438,6 @@ class DatabaseTurnResolverTest {
               .configJson("agent-config")
               .build();
       when(agents.getByName(OWNER_ID, "assistant")).thenReturn(agent);
-
-      // 默认 branch 选择 ENV_A_NAME：解析为内部路由身份 ENV_A。
-      bindEnvironment(ENV_A_NAME, ENV_A);
-      bindEnvironment(ENV_B_NAME, ENV_B);
 
       editProvider(
           Provider.builder()
@@ -2566,14 +2553,6 @@ class DatabaseTurnResolverTest {
                 return TokenEstimator.estimateRequestTokens(path, systemMessages);
               },
               new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT));
-    }
-
-    /** 把 branch 可见的不可变 Environment name 注册为内部路由身份。 */
-    private void bindEnvironment(String name, EnvironmentId environmentId) {
-      Environment environment = new Environment();
-      environment.setId(environmentId.value());
-      environment.setName(name);
-      when(environmentRepository.getByName(name)).thenReturn(environment);
     }
 
     /** Provider 为不可变记录：整体替换并重新绑定仓库桩。 */
@@ -2816,34 +2795,6 @@ class DatabaseTurnResolverTest {
               UUID.randomUUID(),
               LiveEnvironmentStatus.CONNECTING,
               null,
-              List.of(),
-              NOW,
-              NOW.plusSeconds(60));
-      when(environmentRegistry.find(environmentId)).thenReturn(Optional.of(env));
-    }
-
-    /** CONNECTING 但保留最近一次 READY 宿主 metadata：证明断线后环境块仍按保留事实渲染。 */
-    private void connectingEnvironmentWithRetainedMetadata(EnvironmentId environmentId) {
-      Environment selected = new Environment();
-      selected.setId(environmentId.value());
-      selected.setName(ENV_A_NAME);
-      selected.setNote("Retained note");
-      when(environmentRepository.getByName(ENV_A_NAME)).thenReturn(selected);
-      EnvironmentConnection env =
-          new EnvironmentConnection(
-              environmentId,
-              UUID.randomUUID(),
-              UUID.randomUUID(),
-              LiveEnvironmentStatus.CONNECTING,
-              new DaemonReadyMetadata(
-                  "1.0.9",
-                  new DaemonHostInfo(
-                      DaemonOperatingSystem.WSL,
-                      "UTC",
-                      "dev-user",
-                      "/home/dev",
-                      "/tmp/kk-studio",
-                      "amd64")),
               List.of(),
               NOW,
               NOW.plusSeconds(60));

@@ -234,12 +234,9 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     }
   }
 
-  /**
-   * MCP secrets persist for daemon configuration but are absent from cards and configuration
-   * export.
-   */
+  /** MCP secrets persist for daemon configuration but are absent from cards and reads. */
   @Test
-  void mcpSecretsPersistButAreNeverReturnedOrExported() {
+  void mcpSecretsPersistButAreNeverReturned() {
     UUID owner = createOwner("secret-owner");
     EnvironmentCreateDTO request = create("secret-env");
     DaemonMcpServerConfiguration server = new DaemonMcpServerConfiguration();
@@ -260,13 +257,6 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     assertThat(persisted).contains("secret-value");
     assertThat(card.getDaemonConfig().getMcpServers().get("server").getEnv()).isNull();
     assertThat(read.getDaemonConfig().getMcpServers().get("server").getEnv()).isNull();
-    assertThat(repository.listAll())
-        .singleElement()
-        .satisfies(
-            environment ->
-                assertThat(environment.getDaemonConfig().getMcpServers().get("server").getEnv())
-                    .isNull());
-    assertThat(repository.listAll().toString()).doesNotContain("secret-value");
   }
 
   private UUID createOwner(String username) {
