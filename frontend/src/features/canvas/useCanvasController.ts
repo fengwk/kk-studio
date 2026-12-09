@@ -208,7 +208,7 @@ export function useCanvasController(canvasId: string, viewSlot: number, userId: 
 
   const { setViewport, setSelection, completeInitialFit, initialFitPending } = useCanvasEditorViewState(viewKey, setState)
   const dismissConflictMessage = useCallback(() => {
-    setState((current) => ({ ...current, conflictKind: null, conflictMessage: null }))
+    setState((current) => ({ ...current, conflictKind: null, conflictMessage: null, snapshotRefreshFailed: false }))
   }, [])
 
   const textEditor = useCanvasTextEditor({

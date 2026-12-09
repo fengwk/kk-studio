@@ -23,15 +23,14 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 export class CanvasCommandConflictError extends Error {
-  readonly snapshot: CanvasSnapshotDTO
-  readonly cause: ApiError
   readonly conflicts: CanvasConflictDTO[]
 
-  constructor(snapshot: CanvasSnapshotDTO, cause: ApiError) {
-    super('Canvas changed on the server. The latest snapshot was loaded; review and retry your action.')
+  constructor(
+    readonly cause: ApiError,
+    readonly snapshotRefreshFailure?: { cause: unknown },
+  ) {
+    super('Canvas command was rejected because the canvas changed on the server.')
     this.name = 'CanvasCommandConflictError'
-    this.snapshot = snapshot
-    this.cause = cause
     this.conflicts = Array.isArray(cause.errors?.conflicts)
       ? (cause.errors.conflicts as CanvasConflictDTO[])
       : []
@@ -75,6 +74,7 @@ export interface CanvasCommandRecoveryResult {
   replayed: number
   conflicted: number
   failed: number
+  snapshotRefreshFailure?: CanvasCommandConflictError['snapshotRefreshFailure']
   /** 重放成功且需要按 generation 精准清除的草稿范围 */
   ackedDrafts: CanvasDraftAck[]
 }
@@ -269,9 +269,12 @@ export class CanvasCommandQueue {
       if (isCanvasConflict(error)) {
         // 语义冲突是终态：清除该操作，绝不盲重放；草稿与远端内容都保留，交由 UI 明确解决。
         await this.settle(operation, { clearAcks: false })
-        const latest = await this.refetch(this.canvasId, { signal })
-        const authoritative = this.replaceSnapshot(latest)
-        throw new CanvasCommandConflictError(authoritative, error)
+        try {
+          this.replaceSnapshot(await this.refetch(this.canvasId, { signal }))
+        } catch (cause) {
+          throw new CanvasCommandConflictError(error, { cause })
+        }
+        throw new CanvasCommandConflictError(error)
       }
       if (isTerminalClientError(error)) {
         await this.settle(operation, { clearAcks: false })
@@ -335,6 +338,7 @@ export class CanvasCommandQueue {
         if (error instanceof CanvasCommandConflictError) {
           // 409 语义冲突终态：send 内部已 settle(operation)
           result.conflicted += 1
+          result.snapshotRefreshFailure = error.snapshotRefreshFailure
           continue
         }
         if (isTerminalClientError(error)) {

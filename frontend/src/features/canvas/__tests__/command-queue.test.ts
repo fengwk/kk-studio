@@ -883,6 +883,32 @@ describe('CanvasCommandQueue', () => {
     expect(queue.isBlocked()).toBe(false)
   })
 
+  it('records a replayed 409 separately from a failed snapshot refresh without retrying the rejection', async () => {
+    const store = createFakeOperationStore()
+    const offline = new ApiError('offline', undefined, 'network_error')
+    const apply = vi.fn()
+      .mockRejectedValueOnce(offline)
+      .mockRejectedValueOnce(new ApiError('stale', 409, 'conflict'))
+    const queue = new CanvasCommandQueue(CANVAS_ID, {
+      viewSlot: 0,
+      userId: USER_ID,
+      initialSnapshot: snapshot(1),
+      apply,
+      refetch: vi.fn().mockRejectedValue(offline),
+      operationStore: store.store,
+    })
+    await expect(queue.enqueue([deleteCommand()])).rejects.toBeInstanceOf(CanvasQueueBlockedError)
+
+    // 旧实现把 GET 错误当作重放结果未知，错误地把队列再次标为受阻。
+    await expect(queue.recover()).resolves.toMatchObject({
+      conflicted: 1, failed: 0, snapshotRefreshFailure: { cause: offline },
+    })
+    expect(queue.isBlocked()).toBe(false)
+    expect(store.saved.size).toBe(0)
+    await queue.recover()
+    expect(apply).toHaveBeenCalledTimes(2)
+  })
+
   it('blocked未知态下新的enqueue直接拒绝且保持草稿，不写入store不造重复key', async () => {
     // 意图：验证队列受阻后，新的 enqueue 绝不会写入 operation store 或生成新 key，保持草稿不被 ACK；
     // 同时之前在队列受阻前已入队的 B 必须完好持久保留在 store 中。

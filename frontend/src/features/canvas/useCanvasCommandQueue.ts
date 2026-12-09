@@ -10,6 +10,7 @@ import {
   CanvasCommandConflictError,
   CanvasCommandQueue,
   CanvasQueueBlockedError,
+  type CanvasCommandRecoveryResult,
 } from '@/features/canvas/command-queue'
 import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -54,6 +55,21 @@ export function useCanvasCommandQueue({
   const { t } = useI18n()
   const pendingCommandCountRef = useRef(0)
 
+  const reportRecoveryResult = useCallback((result: CanvasCommandRecoveryResult) => {
+    const conflictMessage = result.conflicted > 0
+      ? t('canvas.conflict.replayConflict')
+      : result.failed > 0 ? t('canvas.conflict.replayFailed') : null
+    if (result.snapshotRefreshFailure) {
+      console.error('[canvas] Snapshot refresh after conflict failed:', result.snapshotRefreshFailure.cause)
+    }
+    setState((current) => ({
+      ...current,
+      conflictKind: result.failed > 0 ? 'recoverable' : result.conflicted > 0 ? 'terminal' : null,
+      conflictMessage,
+      snapshotRefreshFailed: Boolean(result.snapshotRefreshFailure),
+    }))
+  }, [setState, t])
+
   useEffect(() => {
     if (!snapshot) {
       return
@@ -95,18 +111,8 @@ export function useCanvasCommandQueue({
         if (queueRef.current !== queue) {
           return
         }
-        if (result.conflicted > 0) {
-          setState((current) => ({
-            ...current,
-            conflictKind: 'recoverable',
-            conflictMessage: t('canvas.conflict.replayConflict'),
-          }))
-        } else if (result.failed > 0) {
-          setState((current) => ({
-            ...current,
-            conflictKind: 'recoverable',
-            conflictMessage: t('canvas.conflict.replayFailed'),
-          }))
+        if (result.conflicted > 0 || result.failed > 0) {
+          reportRecoveryResult(result)
         }
       })
       .catch(() => {
@@ -119,7 +125,7 @@ export function useCanvasCommandQueue({
           conflictMessage: t('canvas.conflict.recoveryFailed'),
         }))
       })
-  }, [ackDurableDraftsForScope, canvasEpochRef, canvasId, queryClient, queueCanvasIdRef, queueRef, setState, snapshot, t, userId, viewSlot])
+  }, [ackDurableDraftsForScope, canvasEpochRef, canvasId, queryClient, queueCanvasIdRef, queueRef, reportRecoveryResult, setState, snapshot, t, userId, viewSlot])
 
   // 应用事件 WebSocket 订阅：更高 revision 直接刷新权威 Snapshot
   const refreshCanvasSnapshot = useCallback(() => {
@@ -139,7 +145,13 @@ export function useCanvasCommandQueue({
       throw new Error('Canvas snapshot is not ready')
     }
     pendingCommandCountRef.current += 1
-    setState((current) => ({ ...current, commandPending: true, conflictKind: null, conflictMessage: null }))
+    setState((current) => ({
+      ...current,
+      commandPending: true,
+      conflictKind: null,
+      conflictMessage: null,
+      snapshotRefreshFailed: false,
+    }))
     try {
       return await queue.enqueue(commands, ack && ack.length > 0 ? { ack } : undefined)
     } catch (error) {
@@ -147,6 +159,9 @@ export function useCanvasCommandQueue({
         throw error
       }
       if (error instanceof CanvasCommandConflictError) {
+        if (error.snapshotRefreshFailure) {
+          console.error('[canvas] Snapshot refresh after conflict failed:', error.snapshotRefreshFailure.cause)
+        }
         setState((current) => {
           const nextDrafts = markConflicts(current.drafts, error.conflicts)
           draftsRef.current = nextDrafts
@@ -156,6 +171,7 @@ export function useCanvasCommandQueue({
             drafts: nextDrafts,
             conflictKind: 'terminal',
             conflictMessage: t('canvas.conflict.serverUpdated'),
+            snapshotRefreshFailed: Boolean(error.snapshotRefreshFailure),
             toast: t('canvas.toast.serverUpdated'),
           }
         })
@@ -195,14 +211,7 @@ export function useCanvasCommandQueue({
       if (result.ackedDrafts.length > 0) {
         applyDraftAcks(result.ackedDrafts)
       }
-      const conflictMessage = result.conflicted > 0
-        ? t('canvas.conflict.replayConflict')
-        : result.failed > 0 ? t('canvas.conflict.replayFailed') : null
-      setState((current) => ({
-        ...current,
-        conflictKind: conflictMessage ? 'recoverable' : null,
-        conflictMessage,
-      }))
+      reportRecoveryResult(result)
       return result
     } catch (error) {
       if (queueRef.current !== queue) {
@@ -217,7 +226,7 @@ export function useCanvasCommandQueue({
       }))
       throw error
     }
-  }, [applyDraftAcks, queueRef, setState, t])
+  }, [applyDraftAcks, queueRef, reportRecoveryResult, setState, t])
 
   return { executeCommands, retryRecovery }
 }

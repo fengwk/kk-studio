@@ -23,6 +23,7 @@ function createFakeController(overrides?: Partial<CanvasController>): CanvasCont
       draftPersistPending: false,
       conflictKind: null,
       conflictMessage: null,
+      snapshotRefreshFailed: false,
       textEditor: null,
     },
     snapshot: null,
@@ -164,6 +165,25 @@ describe('CanvasOverlays localized text', () => {
 
     expect(screen.getByText('节点「故事板」已在远端被删除，本地保留未保存草稿')).toBeInTheDocument()
     expect(screen.getByText('节点在远端已被修改，请对比后决定。')).toBeInTheDocument()
+  })
+
+  // 旧横幅在有冲突草稿时只显示草稿提示，无法同时说明快照读取失败。
+  it('shows the snapshot warning alongside the draft conflict without offering queue recovery', () => {
+    setLocale('zh-CN')
+    const base = createFakeController()
+    renderOverlays(createFakeController({
+      state: {
+        ...base.state,
+        conflictKind: 'terminal',
+        conflictMessage: '画布已在其他位置更新，请检查冲突后重试。',
+        snapshotRefreshFailed: true,
+        drafts: { stale: { generation: 1, updatedAt: 1, conflict: { kind: 'STALE_NODE' } } },
+      },
+    }))
+
+    expect(screen.getByText('节点在远端已被修改，请对比后决定。')).toBeVisible()
+    expect(screen.getByText('未能加载最新画布，请重新加载页面。')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^重试$/ })).not.toBeInTheDocument()
   })
 
   it('keeps every overlay hint in English for the English locale', async () => {

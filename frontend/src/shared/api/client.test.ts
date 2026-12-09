@@ -107,10 +107,28 @@ describe('HTTP client', () => {
     expect(isNotFoundError(null)).toBe(false)
   })
 
+  // 旧实现把代理返回的 HTML 或其他非 JSON 成功体当作 DTO，直到调用方使用时才出错。
+  it.each([
+    ['text/html; charset=UTF-8', '<html>Proxy response</html>'],
+    ['application/octet-stream', 'bytes'],
+    ['text/plain; note=application/json', '[]'],
+    [null, '[]'],
+  ])('rejects a JSON route success with content type %s', async (contentType, body) => {
+    const headers = new Headers()
+    if (contentType) headers.set('Content-Type', contentType)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new TextEncoder().encode(body), { headers })))
+
+    const error = await request('GET /api/canvas/functions', {}).catch((cause: unknown) => cause)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 200, code: 'unexpected_content_type' })
+  })
+
   // 解析器接受原始文本，下载与脚本通过媒体类型区分。
   it('handles custom JSON, text and binary responses', async () => {
     vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce(new Response('{"n":1}', { headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response('{"n":1}', {
+        headers: { 'Content-Type': 'Application/Vnd.Canvas+JSON; charset=UTF-8' },
+      }))
       .mockResolvedValueOnce(new Response('script', { headers: { 'Content-Type': 'application/octet-stream' } }))
       .mockResolvedValueOnce(new Response('bytes', { headers: { 'Content-Type': 'text/plain' } })))
     const parser = vi.fn(() => ['parsed'])
@@ -129,6 +147,7 @@ describe('HTTP client', () => {
   it('handles empty and malformed HTTP bodies', async () => {
     const transport = vi.fn()
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
       .mockResolvedValueOnce(new Response('', { headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response('', { headers: { 'Content-Type': 'text/plain' } }))
       .mockResolvedValueOnce(new Response('', { headers: { 'Content-Type': 'application/octet-stream' } }))
@@ -137,6 +156,9 @@ describe('HTTP client', () => {
       }))
     vi.stubGlobal('fetch', transport)
     await expect(request('GET /api/canvas/functions', {})).resolves.toBeUndefined()
+    await expect(request('DELETE /api/platform/models/{*name}', {
+      path: { name: 'a' }, query: { expectedVersion: '1' },
+    })).resolves.toBeUndefined()
     await expect(request('GET /api/canvas/functions', {})).resolves.toBeUndefined()
     await expect(request('GET /api/platform/environments/{environmentId}/uninstall-script' as never, {
       path: { environmentId: 'env-1' }, query: { os: 'linux' },

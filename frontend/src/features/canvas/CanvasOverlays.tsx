@@ -42,6 +42,8 @@ export function CanvasOverlays() {
   ))
 
   const canRetryRecovery = Boolean(state.conflictMessage) && state.conflictKind === 'recoverable'
+  const conflictMessage = conflictedEntries.length === 0 || canRetryRecovery ? state.conflictMessage : null
+  const refreshMessage = state.snapshotRefreshFailed ? t('canvas.conflict.snapshotRefreshFailed') : null
 
   return (
     <>
@@ -93,9 +95,9 @@ export function CanvasOverlays() {
             </div>
           )
         })}
-        {state.conflictMessage && conflictedEntries.length === 0 ? (
+        {(state.conflictMessage && conflictedEntries.length === 0) || state.snapshotRefreshFailed ? (
           <div className="canvas-conflict-banner" role="alert">
-            <span className="canvas-conflict-message">{state.conflictMessage}</span>
+            <span className="canvas-conflict-message">{[conflictMessage, refreshMessage].filter(Boolean).join(' ')}</span>
             <div className="canvas-conflict-actions">
               {canRetryRecovery ? (
                 <Button

@@ -43,6 +43,7 @@ export interface CanvasLocalState {
   /** 当前冲突横幅的结构化分类：recoverable 可原地重试恢复，terminal 只能就地处理冲突草稿。 */
   conflictKind: CanvasConflictKind | null
   conflictMessage: string | null
+  snapshotRefreshFailed: boolean
   textEditor: CanvasTextEditorState | null
 }
 
