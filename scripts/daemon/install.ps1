@@ -21,11 +21,18 @@ param(
     [Alias("Env")][string] $EnvironmentId,
     [AllowEmptyString()]
     [string] $Version,
+    [AllowEmptyString()]
+    [string] $Studio,
     [switch] $DeleteCardData
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+$script:BindCode = $null
+if (Test-Path Env:KK_STUDIO_BIND_CODE) {
+    $script:BindCode = [string] $env:KK_STUDIO_BIND_CODE
+    Remove-Item Env:KK_STUDIO_BIND_CODE
+}
 
 $script:InvocationParameters = @{}
 foreach ($key in $PSBoundParameters.Keys) {
@@ -33,7 +40,7 @@ foreach ($key in $PSBoundParameters.Keys) {
 }
 
 $script:ManagedBy = "scripts/daemon/install.ps1"
-$script:InstallParameterNames = @("EnvironmentId", "Version")
+$script:InstallParameterNames = @("EnvironmentId", "Version", "Studio")
 $script:UpdateParameterNames = @("EnvironmentId", "Version")
 $script:EnvironmentIdPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 $script:VersionPattern = "^[0-9A-Za-z._+-]{1,64}$"
@@ -47,10 +54,10 @@ $script:InstalledLib = $null
 $script:InstalledDaemon = $null
 $script:WorkDirectory = $null
 $script:LastOperation = $null
-$script:PathEntryMarker = $null
 $script:CurrentSid = $null
 $script:TargetEnvironmentId = $null
 $script:TargetVersion = $null
+$script:StudioOrigin = $null
 $script:TaskName = $null
 $script:TaskDescription = $null
 $script:DownloadedArchive = $null
@@ -71,7 +78,7 @@ $script:WorkOwned = $false
 $script:SuccessOutput = $null
 function Write-Usage {
     @'
-Usage: .\install.ps1 install -Env <UUID> -Version <version>
+Usage: .\install.ps1 install -Env <UUID> -Version <version> -Studio <origin>
        .\install.ps1 update -Env <UUID> -Version <version>
        .\install.ps1 status -Env <UUID>
        .\install.ps1 uninstall -Env <UUID> [-DeleteCardData]
@@ -80,8 +87,9 @@ Usage: .\install.ps1 install -Env <UUID> -Version <version>
 One Studio card is one installation. The canonical -EnvironmentId UUID scopes the task, the
 program directory and the operation lock; two cards of the same user stay independent.
 
-install and update replace only the program and task definition after `kk-cli daemon check <UUID>`
-validates the already-bound card. The installer never accepts or writes card configuration or credentials.
+install binds this card to -Studio using KK_STUDIO_BIND_CODE before installing the program and task.
+update replaces only the program and task definition after `kk-cli daemon check <UUID>` validates the card.
+The binding code is read once from the environment and passed to kk-cli only through standard input.
 The official release must be named explicitly by -Version; no mutable "latest" release is resolved.
 
 Fixed layout under %USERPROFILE%\.kk-studio\environments\<environment-id>:
@@ -467,7 +475,6 @@ function Initialize-HostContext {
     $script:InstalledDaemon = Join-Path $script:InstalledLib "kk-cli.exe"
     $script:WorkDirectory = Join-Path $script:EnvironmentRoot ".work"
     $script:LastOperation = Join-Path $script:EnvironmentRoot "last-operation.json"
-    $script:PathEntryMarker = Join-Path $script:EnvironmentRoot ".kk-cli-path-entry"
     Assert-ScheduledTasksAvailable
 }
 
@@ -524,14 +531,8 @@ function Assert-ManagedLayout {
         Assert-NoReparseAncestors -Path $directory
         if (Test-Path -LiteralPath $directory) { Assert-PrivateDirectory -Path $directory }
     }
-    foreach ($file in @($script:LastOperation, $script:PathEntryMarker)) {
-        if (Test-Path -LiteralPath $file) {
-            $null = Assert-PrivateFile -Path $file -ExpectedOwnerSid $script:CurrentSid
-            if ($file -eq $script:PathEntryMarker -and
-                [IO.File]::ReadAllText($file) -cne $script:InstalledLib) {
-                Throw-Failure "refusing to remove a user PATH entry not owned by this card"
-            }
-        }
+    if (Test-Path -LiteralPath $script:LastOperation) {
+        $null = Assert-PrivateFile -Path $script:LastOperation -ExpectedOwnerSid $script:CurrentSid
     }
 }
 
@@ -772,6 +773,106 @@ function Invoke-DaemonCheck {
     if ($result.ExitCode -ne 0) {
         Throw-Failure "kk-cli daemon check $($script:TargetEnvironmentId) failed; the existing service and program are unchanged."
     }
+}
+
+function Assert-InstallBindingInputs {
+    if ([string]::IsNullOrEmpty($script:BindCode)) {
+        Throw-Failure "缺少安装凭据。请在 Studio 中复制完整的安装命令后重新运行。"
+    }
+    if ($script:BindCode -match '[\x00-\x1F\x7F]' -or [Text.Encoding]::UTF8.GetByteCount($script:BindCode) -gt 4096) {
+        Throw-Failure "安装凭据格式无效。请在 Studio 中复制完整的安装命令后重新运行。"
+    }
+    Assert-RequiredValue -Value $Studio -Name "-Studio"
+    $uri = $null
+    # Check the original spelling too: Uri normalizes paths and legacy numeric hosts.
+    if ($Studio -notmatch '\Ahttps?://(?<host>[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.?|\[[a-f0-9:.]+\])(?::[0-9]+)?/?\z' -or
+        -not [Uri]::TryCreate($Studio, [UriKind]::Absolute, [ref] $uri) -or
+        $uri.Port -eq 0) {
+        Throw-Failure "-Studio 必须是 HTTPS origin，或回环地址的 HTTP origin。"
+    }
+    $originHost = $Matches.host
+    if ($uri.Scheme -eq "http" -and $originHost -ine "localhost") {
+        $address = $null
+        if (-not [Net.IPAddress]::TryParse($originHost.Trim('[', ']'), [ref] $address) -or
+            ($uri.HostNameType -eq [UriHostNameType]::IPv4 -and $originHost -cne $address.ToString())) {
+            Throw-Failure "-Studio 使用 HTTP 时必须指定回环地址。"
+        }
+        if ($address.IsIPv4MappedToIPv6) { $address = $address.MapToIPv4() }
+        if (-not [Net.IPAddress]::IsLoopback($address)) {
+            Throw-Failure "-Studio 使用 HTTP 时必须指定回环地址。"
+        }
+    }
+    $script:StudioOrigin = $Studio
+}
+
+function Invoke-DaemonBind {
+    param([Parameter(Mandatory = $true)][string] $StagedLib)
+    $bindCode = $script:BindCode
+    $daemon = Join-Path $StagedLib "kk-cli.exe"
+    $startInfo = [Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = $daemon
+    $startInfo.Arguments = ConvertTo-WindowsCommandLine -Arguments @(
+        "daemon", "bind", "--studio", $script:StudioOrigin,
+        "--env", $script:TargetEnvironmentId)
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $startInfo.StandardErrorEncoding = [Text.Encoding]::UTF8
+    [void] $startInfo.EnvironmentVariables.Remove("KK_STUDIO_BIND_CODE")
+    $process = [Diagnostics.Process]::new()
+    $process.StartInfo = $startInfo
+    try {
+        if (-not $process.Start()) {
+            Throw-Failure "无法启动 kk-cli 绑定环境。请检查下载的安装程序后重试。"
+        }
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        # Bypass the console encoding and write one UTF-8 line without a BOM.
+        $inputStream = $process.StandardInput.BaseStream
+        $line = [Text.Encoding]::UTF8.GetBytes("$bindCode`n")
+        $inputFailed = $false
+        try {
+            $inputStream.Write($line, 0, $line.Length)
+        }
+        catch [IO.IOException] {
+            # kk-cli can reject the card before reading stdin. Preserve its diagnostic.
+            $inputFailed = $true
+        }
+        finally {
+            $inputStream.Close()
+        }
+        $process.WaitForExit()
+        $stdoutText = $stdout.GetAwaiter().GetResult()
+        $stderrText = $stderr.GetAwaiter().GetResult()
+        $exitCode = $process.ExitCode
+    }
+    finally {
+        $script:BindCode = $null
+        $process.Dispose()
+    }
+    if ($exitCode -eq 0) {
+        if ($inputFailed) {
+            Throw-Failure "无法向 kk-cli 传入安装凭据。请在 Studio 中复制新的安装命令后重试。"
+        }
+        return
+    }
+    $errorText = if ([string]::IsNullOrEmpty($stderrText)) { $stdoutText } else { $stderrText }
+    $invalidBindingCode = $errorText -match "BIND_CODE_INVALID"
+    $errorLine = ($errorText -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1)
+    if (-not [string]::IsNullOrEmpty($errorLine)) {
+        $errorLine = ($errorLine -replace '[\x00-\x1F\x7F]', '').Replace($bindCode, "[已脱敏]")
+    }
+    $bindCode = $null
+    if ($invalidBindingCode) {
+        Throw-Failure "安装命令已失效（已使用、已过期或已被新复制的命令取代），请在 Studio 中重新复制安装命令后运行。"
+    }
+    if ([string]::IsNullOrEmpty($errorLine)) {
+        $errorLine = "kk-cli 未提供错误详情。"
+    }
+    Throw-Failure "绑定环境失败。请检查 Studio 地址与网络；若服务正在运行，请先停止该环境后重试，并确认安装命令仍有效。kk-cli 错误：$errorLine（退出码 $exitCode）。"
 }
 
 function Get-ManagedProxyArguments {
@@ -1128,37 +1229,6 @@ function Stop-DaemonTaskAndWait {
     Invoke-LockWait -HelperRoot $HelperRoot
 }
 
-function Add-InstalledProgramToUserPath {
-    $existing = [Environment]::GetEnvironmentVariable("Path", "User")
-    $paths = @()
-    if (-not [string]::IsNullOrEmpty($existing)) { $paths = @($existing -split ";") }
-    $matchingPaths = @($paths | Where-Object { $_.TrimEnd("\") -ieq $script:InstalledLib.TrimEnd("\") })
-    if ($matchingPaths.Count -eq 0) {
-        $stream = [IO.File]::Open($script:PathEntryMarker, [IO.FileMode]::CreateNew)
-        $stream.Dispose()
-        Set-Acl -LiteralPath $script:PathEntryMarker -AclObject (New-PrivateAcl)
-        [IO.File]::WriteAllText($script:PathEntryMarker, $script:InstalledLib, [Text.UTF8Encoding]::new($false))
-        $paths += $script:InstalledLib
-        [Environment]::SetEnvironmentVariable("Path", ($paths -join ";"), "User")
-    }
-}
-
-function Remove-InstalledProgramFromUserPath {
-    if (-not (Test-Path -LiteralPath $script:PathEntryMarker -PathType Leaf)) { return }
-    $null = Assert-PrivateFile -Path $script:PathEntryMarker -ExpectedOwnerSid $script:CurrentSid
-    if ([IO.File]::ReadAllText($script:PathEntryMarker) -cne $script:InstalledLib) {
-        Throw-Failure "refusing to remove a user PATH entry not owned by this card"
-    }
-    $existing = [Environment]::GetEnvironmentVariable("Path", "User")
-    if (-not [string]::IsNullOrEmpty($existing)) {
-        $paths = @($existing -split ";" | Where-Object {
-            $_.TrimEnd("\") -ine $script:InstalledLib.TrimEnd("\")
-        })
-        [Environment]::SetEnvironmentVariable("Path", ($paths -join ";"), "User")
-    }
-    Remove-Item -LiteralPath $script:PathEntryMarker -Force
-}
-
 function Remove-CardDataItem {
     param([Parameter(Mandatory = $true)][IO.FileSystemInfo] $Item)
     if ($Item.PSIsContainer) {
@@ -1204,6 +1274,7 @@ function Invoke-InstallCommon {
     if ($null -ne $existing) { Assert-ManagedTask -Task $existing }
     Assert-ManagedLayout -HasTask ($null -ne $existing)
 
+    $existingCard = Test-Path -LiteralPath $script:EnvironmentRoot -PathType Container
     $script:Phase = "2/7 解析版本"
     $script:PhaseCode = "version"
     Get-ReleaseArchive
@@ -1212,7 +1283,13 @@ function Invoke-InstallCommon {
     Assert-DownloadedArchive
     $script:Phase = "4/7 校验归档与绑定卡片"
     $script:PhaseCode = "verify"
-    Invoke-DaemonCheck -StagedLib $script:StagedLib
+    if ($Operation -eq "update") {
+        Invoke-DaemonCheck -StagedLib $script:StagedLib
+    }
+    elseif (-not $existingCard) {
+        $script:PhaseCode = "bind"
+        Invoke-DaemonBind -StagedLib $script:StagedLib
+    }
     $helperRoot = New-ManagementCopy -SourceRoot $script:StagedLib
     $definition = New-DaemonScheduledTaskDefinition `
         -DaemonExecutable $script:InstalledDaemon -DaemonArguments (New-DaemonArgumentList) `
@@ -1239,10 +1316,14 @@ function Invoke-InstallCommon {
     $script:Phase = "6/7 暂存并停止发布启动"
     $script:PhaseCode = "stage"
     $stagedLib = Stage-WorkProgram
-    # Verify the bound card and staged program before stopping the existing task.
+    # Updates verify before stopping; existing-card installs bind only after the run lock releases.
     $script:PhaseCode = "stop"
     Stop-DaemonTaskAndWait -HelperRoot $helperRoot
 
+    if ($Operation -eq "install" -and $existingCard) {
+        $script:PhaseCode = "bind"
+        Invoke-DaemonBind -StagedLib $stagedLib
+    }
     $script:PhaseCode = "validate"
     Invoke-DaemonCheck -StagedLib $stagedLib
 
@@ -1251,7 +1332,6 @@ function Invoke-InstallCommon {
     $existing = Find-DaemonTask
     if ($null -ne $existing) { Assert-ManagedTask -Task $existing }
     Register-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -InputObject $definition -Force | Out-Null
-    Add-InstalledProgramToUserPath
     $script:Phase = "7/7 稳定性验证"
     $script:PhaseCode = "start"
     Start-AndVerifyDaemonTask
@@ -1260,11 +1340,10 @@ function Invoke-InstallCommon {
 
 function Invoke-Install {
     Assert-OptionSet -ForCommand "install" -Allowed $script:InstallParameterNames
+    Assert-InstallBindingInputs
     Invoke-InstallCommon -Operation "install"
     $script:SuccessOutput = @(
-        "KK Studio 环境安装完成，服务已启动。"
-        ""
-        "请返回 Studio，确认环境状态为 READY。"
+        "安装完成，服务已启动。回到 Studio，环境显示「已连接」后即可使用。"
     )
     return 0
 }
@@ -1362,7 +1441,6 @@ function Invoke-Uninstall {
         Unregister-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -Confirm:$false
     }
     Remove-Item -LiteralPath $script:InstalledLib -Recurse -Force
-    Remove-InstalledProgramFromUserPath
     $script:PhaseCode = "done"
     if ($DeleteCardData) {
         $script:SuccessOutput = @(

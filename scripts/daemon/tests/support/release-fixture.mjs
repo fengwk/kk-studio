@@ -48,6 +48,9 @@ const args = process.argv.slice(2)
 if (process.env.FAKE_CURL_LOG) {
   fs.appendFileSync(process.env.FAKE_CURL_LOG, JSON.stringify(args) + '\\n')
 }
+if (process.env.FAKE_SERVICE_STATE) {
+  fs.appendFileSync(path.join(process.env.FAKE_SERVICE_STATE, 'child-env'), ('KK_STUDIO_BIND_CODE' in process.env ? 'present' : 'absent') + '\\n')
+}
 let url = null
 let output = null
 let writeOut = false
@@ -149,11 +152,30 @@ exit 0
     const work = mkdtempSync(path.join(this.root, 'archive-src-'))
     try {
       const fakeDaemon = `#!/bin/sh
+if [ "\${KK_STUDIO_BIND_CODE+x}" = x ]; then printf 'present\\n' >> "$FAKE_SERVICE_STATE/child-env"; else printf 'absent\\n' >> "$FAKE_SERVICE_STATE/child-env"; fi
 case "$1" in
   --version) printf 'kk-cli %s\\n' "\${FAKE_DAEMON_VERSION:-${version}}" ;;
   daemon)
     case "$2" in
+      bind)
+        printf '%s\\n' "bind $*" >> "$FAKE_SERVICE_STATE/events"
+        printf '%s\\n' "$*" >> "$FAKE_SERVICE_STATE/daemon-argv.txt"
+        [ "$#" -eq 6 ] && [ "$3" = --studio ] && [ "$5" = --env ] || exit 2
+        bind_root="$HOME/.kk-studio/environments/$6"
+        if [ -d "$bind_root" ]; then
+          [ -f "$bind_root/daemon.json" ] && [ ! -L "$bind_root/daemon.json" ] &&
+            [ -f "$bind_root/daemon.token" ] && [ ! -L "$bind_root/daemon.token" ] || exit 2
+        fi
+        IFS= read -r bind_code || exit 2
+        [ -n "$bind_code" ] || exit 2
+        [ "$FAKE_BIND_FAIL" = invalid ] && { printf '%s\\n' 'BIND_CODE_INVALID: ask Studio for a new binding code' >&2; exit 1; }
+        if [ "$FAKE_BIND_FAIL" = malicious ]; then printf 'BIND_FAILED: rejected code %s\\n' "$bind_code" >&2; exit 1; fi
+        mkdir -p "$bind_root" || exit 1
+        printf '{"environmentId":"%s","bound":true}\\n' "$6" > "$bind_root/daemon.json" &&
+          printf 'fixture-bound-credential\\n' > "$bind_root/daemon.token"
+        ;;
       check)
+        printf '%s\\n' "check $*" >> "$FAKE_SERVICE_STATE/events"
         [ "$#" -eq 3 ] || exit 2
         printf '%s\\n' "$3" >> "$FAKE_SERVICE_STATE/checks"
         [ "$FAKE_CHECK_FAIL" = 1 ] && exit 1
@@ -166,9 +188,13 @@ case "$1" in
   install-lock)
     case "$2" in
       hold)
+        printf '%s\\n' 'lock hold' >> "$FAKE_SERVICE_STATE/events"
         if [ "$FAKE_DAEMON_BUSY" = 1 ]; then exit 75; fi
         printf 'locked\\n'; cat >/dev/null ;;
-      wait) [ "$FAKE_DAEMON_LOCKED" = 1 ] && exit 76; exit 0 ;;
+      wait)
+        [ "$FAKE_DAEMON_LOCKED" = 1 ] && exit 76
+        printf '%s\\n' 'runtime lock released' >> "$FAKE_SERVICE_STATE/events"
+        exit 0 ;;
       *) exit 2 ;;
     esac ;;
   *) exit 1 ;;
@@ -227,8 +253,9 @@ esac
       DAEMON_VERIFY_TIMEOUT_SECONDS: '1',
       DAEMON_VERIFY_STABLE_SECONDS: '0',
       TMPDIR: path.join(this.root, 'tmp'),
-      ...extraEnv,
     }
+    delete env.KK_STUDIO_BIND_CODE
+    Object.assign(env, extraEnv)
     if (stderrTTY) {
       // stdin is /dev/null while stderr is a real PTY, even on a noninteractive macOS runner.
       return asResult(spawnSync('python3', [PTY_RUN, SYSTEM_BASH, this.script, ...args], {
@@ -292,6 +319,7 @@ case "$*" in
     exit $?
     ;;
   *"stop"*)
+    printf '%s\n' 'stop' >> "$state/events"
     rm -f "$state/active"
     exit 0
     ;;

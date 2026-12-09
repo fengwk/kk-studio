@@ -284,7 +284,7 @@ docker run --detach --init --name "$RUNNER" --network "$network" \
   --mount "type=bind,source=$A1_TEST,target=/a1.test,readonly" \
   --mount "type=bind,source=$WORK/ca,target=/run/kk-studio-ca,readonly" \
   --tmpfs /tmp:rw,exec,nosuid,size=2g \
-  --env HOME=/workspace --env PATH=/candidate-shims:/workspace/.local/bin:/usr/local/bin:/usr/bin:/bin \
+  --env HOME=/workspace --env PATH=/candidate-shims:/usr/local/bin:/usr/bin:/bin \
   --env SSL_CERT_FILE=/run/kk-studio-ca/ca.crt --env SSL_CERT_DIR=/run/kk-studio-ca \
   --entrypoint /bin/bash z0-distributed-stack-daemon:entrypoint -c 'sleep infinity' >/dev/null
 RUNNER_STARTED=true
@@ -319,14 +319,19 @@ wait_not_ready() {
 }
 
 card_dir="/workspace/.kk-studio/environments/$daemon_id"
-config_before=$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.json" | cut -d' ' -f1)
-token_before=$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.token" | cut -d' ' -f1)
 wait_not_ready
 
 printf '\n==> installer install using candidate A and the real packaged kk-cli\n'
-docker exec --user 10001:10001 "$RUNNER" /source/scripts/daemon/install.sh install --env "$daemon_id" --version "$VERSION"
+node "$REPO_ROOT/scripts/dev/verify/e2e/lib/stack-bind.mjs" code "http://127.0.0.1:$RELIABILITY_APP_PORT" "$daemon_id" \
+  | docker exec -i --user 10001:10001 "$RUNNER" /bin/bash -c '
+    IFS= read -r KK_STUDIO_BIND_CODE || exit 1
+    export KK_STUDIO_BIND_CODE
+    exec /source/scripts/daemon/install.sh install --env "$1" --version "$2" --studio https://daemon-ingress:8443
+  ' _ "$daemon_id" "$VERSION"
 wait_ready
-[ "$(docker exec --user 10001:10001 "$RUNNER" kk-cli --version)" = "kk-cli $VERSION" ] || fail 'kk-cli is not on PATH'
+[ "$(docker exec --user 10001:10001 "$RUNNER" "$card_dir/lib/kk-cli" --version)" = "kk-cli $VERSION" ] || fail 'installed kk-cli version does not match candidate'
+config_before=$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.json" | cut -d' ' -f1)
+token_before=$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.token" | cut -d' ' -f1)
 # Execute A1 only after READY, using Node and bridge from the installed lib.
 installed_node="$card_dir/lib/runtime/code-server/lib/node"
 installed_bridge="$card_dir/lib/runtime/localagent/bridge.mjs"
@@ -353,5 +358,4 @@ docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/instal
 [ "$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.json" | cut -d' ' -f1)" = "$config_before" ] || fail 'uninstall changed bound card configuration'
 [ "$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.token" | cut -d' ' -f1)" = "$token_before" ] || fail 'uninstall changed bound card credential'
 docker exec "$RUNNER" test ! -e "$card_dir/lib" || fail 'uninstall left the managed program directory'
-docker exec "$RUNNER" test ! -L /workspace/.local/bin/kk-cli || fail 'uninstall left the managed PATH link'
 printf '\nCandidate smoke completed: version=%s, archives verified and installed member %s changed.\n' "$VERSION" "$DISTINCT_MEMBER"
