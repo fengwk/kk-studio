@@ -75,7 +75,7 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
       '[ValidateSet("install", "update", "status", "uninstall", "help")]',
       '[string] $EnvironmentId',
       '$script:EnvironmentIdPattern = "^[0-9a-f]{8}-',
-      '$script:InstallParameterNames = @("EnvironmentId", "Version")',
+      '$script:InstallParameterNames = @("EnvironmentId", "Version", "Studio")',
       '$script:UpdateParameterNames = @("EnvironmentId", "Version")',
     ])
     assertIncludesAll(functionBody('Assert-EnvironmentId'), [
@@ -90,6 +90,44 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
     ])
     // No mutable latest release may be resolved.
     assert.ok(!scriptText().includes('releases/latest'))
+  })
+
+  it('preflights installation binding inputs and delivers the credential only over stdin', () => {
+    const text = scriptText()
+    assertInOrder(text, '$script:BindCode = $null', '$script:BindCode = [string] $env:KK_STUDIO_BIND_CODE', 'Remove-Item Env:KK_STUDIO_BIND_CODE')
+    const validation = functionBody('Assert-InstallBindingInputs')
+    assertIncludesAll(validation, [
+      '缺少安装凭据。请在 Studio 中复制完整的安装命令后重新运行。',
+      '[Text.Encoding]::UTF8.GetByteCount($script:BindCode) -gt 4096',
+      String.raw`$Studio -cnotmatch '\Ahttps?://[^/?#@\s\p{Cc}]+/?\z'`,
+      '-Studio 必须是 Studio 的地址，例如 https://studio.example.com。',
+      '$script:StudioOrigin = $Studio',
+    ])
+    assertIncludesNone(validation, ['[Uri]', '[Net.IPAddress]'])
+    assertInOrder(functionBody('Invoke-Install'), 'Assert-OptionSet', 'Assert-InstallBindingInputs', 'Invoke-InstallCommon')
+    const bind = functionBody('Invoke-DaemonBind')
+    assertIncludesAll(bind, [
+      '"daemon", "bind", "--studio", $script:StudioOrigin',
+      '"--env", $script:TargetEnvironmentId',
+      'RedirectStandardInput = $true',
+      'EnvironmentVariables.Remove("KK_STUDIO_BIND_CODE")',
+      'StandardInput.BaseStream',
+      '$inputStream.Write($line, 0, $line.Length)',
+      'catch [IO.IOException]',
+      '$inputStream.Close()',
+      '$process.StandardOutput.ReadToEndAsync()',
+      '$process.StandardError.ReadToEndAsync()',
+      '$process.ExitCode',
+      '.Replace($bindCode, "[已脱敏]")',
+      'BIND_CODE_INVALID',
+      '无法与 Studio 完成连接。请确认这台电脑可以访问 $($script:StudioOrigin) 后重新运行安装命令。详细信息：$errorLine',
+    ])
+    const argumentsBuilder = bind.slice(bind.indexOf('$startInfo.Arguments ='), bind.indexOf('$startInfo.UseShellExecute'))
+    assertIncludesNone(argumentsBuilder, ['$bindCode', '$script:BindCode', '"--code"'])
+    assertIncludesNone(bind, ['Write-Host', 'Write-Output', '$inputFailed', '（退出码'])
+    assertIncludesNone(functionBody('Write-LastOperation'), ['BindCode', 'StudioOrigin', 'daemon bind'])
+    assertIncludesAll(functionBody('Assert-OptionSet'), ['$Allowed -notcontains $name'])
+    assert.ok(text.includes('$script:UpdateParameterNames = @("EnvironmentId", "Version")'))
   })
 
   it('needs no user JRE or Node to execute the daemon', () => {
@@ -119,7 +157,6 @@ describe('Windows installer security: card isolation, credentials and task owner
       '未自动回滚，未知文件未变更',
       'Assert-PrivateDirectory',
       '$script:LastOperation',
-      '$script:PathEntryMarker',
     ])
     assertIncludesNone(body, ['Remove-Item', 'Move-Item', 'Set-Acl'])
   })
@@ -147,23 +184,14 @@ describe('Windows installer security: card isolation, credentials and task owner
     assert.ok(!body.includes('Get-ScheduledTask -TaskName'))
   })
 
-  it('adds and removes only the per-card PATH entry this installer recorded', () => {
-    const add = functionBody('Add-InstalledProgramToUserPath')
-    assertIncludesAll(add, [
+  it('does not create or remove PATH entries or a per-card PATH marker', () => {
+    assertIncludesNone(scriptText(), [
+      'PathEntryMarker',
+      '.kk-cli-path-entry',
+      'Add-InstalledProgramToUserPath',
+      'Remove-InstalledProgramFromUserPath',
       'GetEnvironmentVariable("Path", "User")',
-      '$script:InstalledLib',
-      '$script:PathEntryMarker',
-      '[IO.FileMode]::CreateNew',
-      'New-PrivateAcl',
-      'SetEnvironmentVariable("Path", ($paths -join ";"), "User")',
-    ])
-    const remove = functionBody('Remove-InstalledProgramFromUserPath')
-    assertIncludesAll(remove, [
-      '$script:PathEntryMarker',
-      'Assert-PrivateFile',
-      'refusing to remove a user PATH entry not owned by this card',
-      '$_.TrimEnd',
-      'Remove-Item -LiteralPath $script:PathEntryMarker -Force',
+      'SetEnvironmentVariable("Path",',
     ])
   })
 
@@ -312,15 +340,19 @@ describe('Windows installer security: card isolation, credentials and task owner
 })
 
 describe('Windows installer lifecycle: validation and lock ownership precede every destructive transition', () => {
-  it('checks the bound card before task transitions and publishes only after the card run lock releases', () => {
+  it('binds fresh and existing cards at their required points and publishes only after the run lock releases', () => {
+    const install = functionBody('Invoke-InstallCommon')
     assertInOrder(
-      functionBody('Invoke-InstallCommon'),
+      install,
       'Initialize-HostContext',
       'Assert-Version -Value $Version',
       'Assert-ManagedLayout',
       'Get-ReleaseArchive',
       'Assert-DownloadedArchive',
+      'if ($Operation -eq "update")',
       'Invoke-DaemonCheck -StagedLib $script:StagedLib',
+      'elseif (-not $existingCard)',
+      'Invoke-DaemonBind -StagedLib $script:StagedLib',
       'New-ManagementCopy',
       'New-DaemonScheduledTaskDefinition',
       'New-PrivateDirectory -Path $directory',
@@ -329,12 +361,14 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'Stage-WorkProgram',
       '$script:PhaseCode = "stop"',
       'Stop-DaemonTaskAndWait',
+      'if ($Operation -eq "install" -and $existingCard)',
+      'Invoke-DaemonBind -StagedLib $stagedLib',
       'Invoke-DaemonCheck -StagedLib $stagedLib',
       'Publish-Program',
       'Register-ScheduledTask',
-      'Add-InstalledProgramToUserPath',
       'Start-AndVerifyDaemonTask',
     )
+    assert.equal((install.match(/Invoke-DaemonCheck/g) ?? []).length, 2)
     assert.match(
       functionBody('Invoke-InstallCommon'),
       /foreach \(\$directory in @\(\$script:InstallRoot, \$script:EnvironmentsRoot, \$script:EnvironmentRoot\)\) \{/,
@@ -439,7 +473,7 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     assertIncludesNone(body, ['$args', '$Command'])
   })
 
-  it('uninstall takes the helper copy, stops and unregisters before removing the program and owned PATH entry', () => {
+  it('uninstall takes the helper copy, stops and unregisters before removing the program', () => {
     assertInOrder(
       functionBody('Invoke-Uninstall'),
       'New-ManagementCopy -SourceRoot $script:InstalledLib',
@@ -447,7 +481,6 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'Stop-DaemonTaskAndWait',
       'Unregister-ScheduledTask',
       'Remove-Item -LiteralPath $script:InstalledLib -Recurse -Force',
-      'Remove-InstalledProgramFromUserPath',
       '配置、凭据、技能与用户数据已保留。',
     )
     // An absent task reports success without deleting anything.
@@ -469,7 +502,7 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     assert.ok(!body.includes('SilentlyContinue'))
   })
 
-  it('downloads an explicit official release and checks the bound card before task transitions', () => {
+  it('downloads an explicit official release and validates the card using the staged binary', () => {
     assertIncludesAll(functionBody('Get-ReleaseArchive'), [
       '$asset = "kk-cli-$tag-windows-amd64.tar.gz"',
       'https://github.com/fengwk/kk-studio/releases/download/$tag',
@@ -482,9 +515,6 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       '@("daemon", "check", $script:TargetEnvironmentId)',
       '$result.ExitCode -ne 0',
     ])
-    const install = functionBody('Invoke-InstallCommon')
-    assert.ok(install.indexOf('Invoke-DaemonCheck -StagedLib $script:StagedLib') < install.indexOf('Stop-DaemonTaskAndWait'))
-    assert.ok(install.indexOf('Stop-DaemonTaskAndWait') < install.indexOf('Invoke-DaemonCheck -StagedLib $stagedLib'))
   })
 })
 

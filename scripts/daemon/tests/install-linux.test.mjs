@@ -2,14 +2,14 @@
  * Contract tests for `scripts/daemon/install.sh` on Linux (systemd): per-card UUID layout, install
  * and update semantics, service ownership, status, uninstall and cleanup.
  *
- * The fixture shims curl/uname/service managers and provides a fake kk-cli for the read-only card
- * check and lock helper. The installer still performs its real ownership/permission checks, SHA256
+ * The fixture shims curl/uname/service managers and provides a fake kk-cli for card binding,
+ * validation and the lock helper. The installer still performs its real permission checks, SHA256
  * verification, archive validation, helper ordering and atomic publication from `.work`; no real
  * service is registered.
  */
 
 import assert from 'node:assert/strict'
-import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 import { spawnSync } from 'node:child_process'
@@ -23,6 +23,7 @@ import {
   writeExecutable,
 } from './support/release-fixture.mjs'
 import { writeTarGz } from './support/tar.mjs'
+import { assertInOrder } from './support/source-order.mjs'
 
 const mode = (file) => statSync(file).mode & 0o777
 const text = (file) => readFileSync(file, 'utf8')
@@ -45,8 +46,8 @@ function withInstall(body) {
       tokenFile: path.join(root, 'daemon.token'),
       install: (extraEnv = {}, overrides = {}) => fixture.run([
         'install', '--env', overrides.environmentId ?? ENVIRONMENT_ID,
-        '--version', overrides.version ?? '1.1.1',
-      ], { extraEnv }),
+        '--version', overrides.version ?? '1.1.1', '--studio', 'https://studio.example.com',
+      ], { extraEnv: { KK_STUDIO_BIND_CODE: 'binding-code-for-tests', ...extraEnv } }),
       update: (extraEnv = {}, overrides = {}) => fixture.run([
         'update', '--env', overrides.environmentId ?? ENVIRONMENT_ID,
         '--version', overrides.version ?? '1.2.0',
@@ -70,6 +71,55 @@ function addRelease(fixture, version) {
 }
 
 describe('install.sh on Linux', () => {
+  it('binds a fresh card before acquiring the install lock, then checks the card', { skip: process.platform === 'win32' }, () =>
+    withTempDir((tmp) => {
+      const fixture = new InstallFixture(tmp)
+      const result = fixture.run([
+        'install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'http://[::1]:8080',
+      ], { extraEnv: { KK_STUDIO_BIND_CODE: 'fresh-binding-code-for-tests' } })
+      assert.equal(result.status, 0)
+      const events = text(path.join(fixture.state, 'events'))
+      assertInOrder(events, 'bind daemon bind --studio http://[::1]:8080 --env', 'lock hold', 'check daemon check')
+      assert.equal(events.match(/check daemon check/g)?.length, 1)
+      assert.ok(existsSync(path.join(fixture.envRoot, 'daemon.json')))
+      assert.ok(existsSync(path.join(fixture.envRoot, 'daemon.token')))
+      assert.ok(!existsSync(path.join(fixture.home, '.local')))
+    }))
+
+  it('stops and releases an existing card before rebinding and checking it', { skip: process.platform === 'win32' }, () =>
+    withInstall(({ fixture, install, configFile, tokenFile }) => {
+      assert.equal(install().status, 0)
+      fixture.bindCard()
+      const previousConfig = bytes(configFile)
+      const previousToken = bytes(tokenFile)
+      writeFileSync(path.join(fixture.state, 'events'), '')
+      const result = install()
+      assert.equal(result.status, 0)
+      const events = text(path.join(fixture.state, 'events'))
+      assertInOrder(
+        events,
+        'lock hold',
+        'stop',
+        'runtime lock released',
+        'bind daemon bind --studio https://studio.example.com --env',
+        'check daemon check',
+      )
+      assert.equal(events.match(/check daemon check/g)?.length, 1)
+      assert.ok(!bytes(configFile).equals(previousConfig))
+      assert.ok(!bytes(tokenFile).equals(previousToken))
+    }))
+
+  it('keeps update checks before locking and again after stopping without rebinding', () =>
+    withInstall(({ fixture, install, update }) => {
+      assert.equal(install().status, 0)
+      addRelease(fixture, '1.2.0')
+      writeFileSync(path.join(fixture.state, 'events'), '')
+      assert.equal(update().status, 0)
+      const events = text(path.join(fixture.state, 'events'))
+      assertInOrder(events, 'check daemon check', 'lock hold', 'stop', 'runtime lock released', 'check daemon check')
+      assert.equal(events.includes('bind daemon bind'), false)
+    }))
+
   it('prints the fixed card layout', { skip: process.platform === 'win32' }, () =>
     withTempDir((tmp) => {
       const fixture = new InstallFixture(tmp)
@@ -78,34 +128,38 @@ describe('install.sh on Linux', () => {
       assert.match(result.stdout, /^  lib\/,ide\/,\.work\/,last-operation\.json\}$/m)
     }))
 
-  it('installs a real daemon build and runs its --version command', { skip: process.platform === 'win32' }, () =>
-    withInstall(({ fixture, install }) => {
+  it('updates to a real daemon build and runs its --version command', { skip: process.platform === 'win32' }, () =>
+    withInstall(({ fixture, install, update }) => {
+      assert.equal(install().status, 0)
+      // Supply a valid card for the real CLI without making a network request.
+      fixture.bindCard()
       const daemonDir = path.join(process.cwd(), 'daemon')
       const binary = path.join(fixture.root, 'actual-kk-cli')
       const go = process.env.GO_BIN ?? '/usr/local/opt/go/bin/go'
       const build = spawnSync(go, [
         'build', '-trimpath', '-ldflags',
-        '-X github.com/fengwk/kk-studio/daemon/internal/config.DaemonVersion=1.1.1',
+        '-X github.com/fengwk/kk-studio/daemon/internal/config.DaemonVersion=1.2.0',
         '-o', binary, './cmd/kk-cli',
       ], { cwd: daemonDir, encoding: 'utf8', env: { ...process.env, CGO_ENABLED: '0' } })
       assert.equal(build.status, 0, build.stderr)
-      const archive = path.join(fixture.httpDir, fixture.asset)
-      fixture.buildArchive(archive, null, '1.1.1', binary)
-      writeFileSync(`${archive}.sha256`, `${sha256Of(archive)}  ${fixture.asset}\n`)
+      const asset = `kk-cli-v1.2.0-${fixture.releaseOs}-${fixture.releaseArch}.tar.gz`
+      const archive = path.join(fixture.httpDir, asset)
+      fixture.buildArchive(archive, null, '1.2.0', binary)
+      writeFileSync(`${archive}.sha256`, `${sha256Of(archive)}  ${asset}\n`)
 
-      const result = install()
+      const result = update()
       assert.equal(result.status, 0, result.stderr)
       const installedDaemon = path.join(envRoot(fixture), 'lib/kk-cli')
       const version = spawnSync(installedDaemon, ['--version'], { encoding: 'utf8' })
       assert.equal(version.status, 0, version.stderr)
-      assert.equal(version.stdout.trim(), 'kk-cli 1.1.1')
+      assert.equal(version.stdout.trim(), 'kk-cli 1.2.0')
     }))
 
   it('installs one card into its UUID layout without backups and cleans its staging area', () =>
     withInstall(({ fixture, install }) => {
       const result = install()
       assert.equal(result.status, 0, result.stderr)
-      assert.ok(result.stdout.includes('READY'))
+      assert.match(result.stdout, /安装完成，服务已启动。回到 Studio，环境显示「已连接」后即可使用。/)
       const root = envRoot(fixture)
       assert.ok(existsSync(path.join(root, 'lib/kk-cli')))
       accessSync(path.join(root, 'lib/kk-cli'), constants.X_OK)
@@ -139,8 +193,8 @@ describe('install.sh on Linux', () => {
       assert.equal(install().status, 0)
       fixture.bindCard(SECOND_ENVIRONMENT_ID)
       const second = fixture.run([
-        'install', '--env', SECOND_ENVIRONMENT_ID, '--version', '1.1.1',
-      ])
+        'install', '--env', SECOND_ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com',
+      ], { extraEnv: { KK_STUDIO_BIND_CODE: 'second-binding-code-for-tests' } })
       assert.equal(second.status, 0, second.stderr)
       const firstRoot = path.join(fixture.installRoot, 'environments', ENVIRONMENT_ID)
       const secondRoot = path.join(fixture.installRoot, 'environments', SECOND_ENVIRONMENT_ID)
@@ -181,18 +235,6 @@ describe('install.sh on Linux', () => {
       writeFileSync(path.join(fixture.state, 'commands'), '')
       assert.equal(install({ KK_STUDIO_UPDATE_OPERATION_ID: 'not-a-uuid' }).status, 0)
       assert.notEqual(lastOperation(fixture).operationId, 'not-a-uuid')
-    }))
-
-  it('reinstalls without overwriting bound-card metadata or credentials', () =>
-    withInstall(({ fixture, install }) => {
-      assert.equal(install().status, 0)
-      const root = envRoot(fixture)
-      const metadata = bytes(path.join(root, 'daemon.json'))
-      const token = bytes(path.join(root, 'daemon.token'))
-      const result = install()
-      assert.equal(result.status, 0, result.stderr)
-      assert.deepEqual(bytes(path.join(root, 'daemon.json')), metadata)
-      assert.deepEqual(bytes(path.join(root, 'daemon.token')), token)
     }))
 
   it('fails with a non-zero status when the bounded result record cannot be written', () =>
@@ -347,12 +389,12 @@ exec "${realMv}" "$@"
     withInstall(({ fixture }) => {
       const log = path.join(fixture.state, 'update-curl')
       for (const args of [
-        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--config-file', '/tmp/daemon.json'],
-        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--token-file', '/tmp/daemon.token'],
+        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com', '--config-file', '/tmp/daemon.json'],
+        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com', '--token-file', '/tmp/daemon.token'],
         ['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0', '--config-file', '/tmp/daemon.json'],
         ['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0', '--token-file', '/tmp/daemon.token'],
       ]) {
-        const result = fixture.run(args, { extraEnv: { FAKE_CURL_LOG: log } })
+        const result = fixture.run(args, { extraEnv: { FAKE_CURL_LOG: log, KK_STUDIO_BIND_CODE: 'validation-code' } })
         assert.notEqual(result.status, 0, JSON.stringify(args))
         assert.match(result.stderr, /unknown option/)
       }
@@ -384,18 +426,6 @@ exec "${realMv}" "$@"
       assert.equal(lastOperation(fixture).result, 'succeeded')
     }))
 
-  it('rejects an unbound UUID without touching the installed card', () =>
-    withInstall(({ fixture, install }) => {
-      assert.equal(install().status, 0)
-      const root = envRoot(fixture)
-      const before = bytes(path.join(root, 'daemon.json'))
-      const result = install({}, { environmentId: SECOND_ENVIRONMENT_ID })
-      assert.notEqual(result.status, 0)
-      assert.match(result.stderr, /daemon check/)
-      assert.deepEqual(bytes(path.join(root, 'daemon.json')), before)
-      assert.ok(existsSync(path.join(fixture.state, 'active')))
-    }))
-
   it('cleans a previous .work residue only after taking the operation lock', () =>
     withInstall(({ fixture, install }) => {
       const root = envRoot(fixture)
@@ -424,6 +454,7 @@ exec "${realMv}" "$@"
       const result = install({ FAKE_DAEMON_LOCKED: '1' })
       assert.notEqual(result.status, 0)
       assert.match(result.stderr, /\[6\/7 停止发布启动\].*运行锁/)
+      assert.ok(!existsSync(path.join(fixture.state, 'daemon-argv.txt')), 'must not bind while the run lock is held')
       assert.ok(!existsSync(path.join(envRoot(fixture), 'lib')))
       assert.ok(!existsSync(path.join(fixture.state, 'active')))
     }))
@@ -439,12 +470,17 @@ exec "${realMv}" "$@"
       assert.equal(status().status, 1)
     }))
 
-  it('uninstall removes only the owned service and program', () =>
+  it('uninstall removes only the owned service and program without touching user PATH links', () =>
     withInstall(({ fixture, install, uninstall }) => {
       assert.equal(install().status, 0)
       const root = envRoot(fixture)
+      const link = path.join(fixture.home, '.local/bin/kk-cli')
+      const target = path.join(root, 'lib/kk-cli')
+      mkdirSync(path.dirname(link), { recursive: true })
+      symlinkSync(target, link)
       const result = uninstall()
       assert.equal(result.status, 0, result.stderr)
+      assert.equal(readlinkSync(link), target)
       assert.ok(!existsSync(path.join(root, 'lib')))
       assert.ok(!existsSync(unitPath(fixture)))
       assert.ok(existsSync(path.join(root, 'daemon.json')))
@@ -474,7 +510,6 @@ exec "${realMv}" "$@"
       assert.ok(existsSync(path.join(root, 'install.lock')))
       assert.ok(existsSync(path.join(root, 'last-operation.json')))
       assert.equal(lastOperation(fixture).result, 'succeeded')
-      assert.ok(!existsSync(path.join(fixture.home, '.local/bin/kk-cli')))
       assert.ok(!existsSync(unitPath(fixture)))
     }))
 
@@ -571,12 +606,14 @@ exec "${realMv}" "$@"
     withInstall(({ fixture, status, uninstall }) => {
       const log = path.join(fixture.state, 'invalid-curl')
       for (const args of [
-        ['install', '--env', ENVIRONMENT_ID, '--env', ENVIRONMENT_ID, '--version', '1.1.1'],
-        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--unknown-option', 'x'],
-        ['install', '--env', 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA', '--version', '1.1.1'],
-        ['install', '--env', '../bad', '--version', '1.1.1'],
-        ['install', '--env', ENVIRONMENT_ID, '--version', '../bad'],
-        ['install', '--env', ENVIRONMENT_ID, '--version', ''],
+        ['install', '--env', ENVIRONMENT_ID, '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com'],
+        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com', '--unknown-option', 'x'],
+        ['install', '--env', 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA', '--version', '1.1.1', '--studio', 'https://studio.example.com'],
+        ['install', '--env', '../bad', '--version', '1.1.1', '--studio', 'https://studio.example.com'],
+        ['install', '--env', ENVIRONMENT_ID, '--version', '../bad', '--studio', 'https://studio.example.com'],
+        ['install', '--env', ENVIRONMENT_ID, '--version', '', '--studio', 'https://studio.example.com'],
+        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com', '--bind-code', 'obsolete'],
+        ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1'],
         ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--config-file', '/tmp/daemon.json'],
         ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--token-file', '/tmp/daemon.token'],
         ['update', '--env', ENVIRONMENT_ID],
@@ -584,7 +621,7 @@ exec "${realMv}" "$@"
         ['status', '--env', ENVIRONMENT_ID, '--version', '1'],
         ['uninstall', '--env', ENVIRONMENT_ID, '--version', '1'],
       ]) {
-        const result = fixture.run(args, { extraEnv: { FAKE_CURL_LOG: log } })
+        const result = fixture.run(args, { extraEnv: { FAKE_CURL_LOG: log, KK_STUDIO_BIND_CODE: 'validation-code' } })
         assert.notEqual(result.status, 0, JSON.stringify(args))
       }
       assert.equal(existsSync(log), false)

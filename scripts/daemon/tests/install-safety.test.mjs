@@ -14,6 +14,7 @@ import {
   ENVIRONMENT_ID,
   InstallFixture,
   SECOND_ENVIRONMENT_ID,
+  sha256Of,
   withTempDir,
   writeExecutable,
 } from './support/release-fixture.mjs'
@@ -38,9 +39,9 @@ function withInstall(body) {
       configFile: path.join(root, 'daemon.json'),
       tokenFile: path.join(root, 'daemon.token'),
     }
-    context.install = (extraEnv = {}) => fixture.run([
-      'install', '--env', ENVIRONMENT_ID, '--version', '1.1.1',
-    ], { extraEnv })
+    context.install = (extraEnv = {}, studio = 'https://studio.example.com') => fixture.run([
+      'install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', studio,
+    ], { extraEnv: { KK_STUDIO_BIND_CODE: 'binding-code-for-tests', ...extraEnv } })
     context.update = (extraEnv = {}) => fixture.run([
       'update', '--env', ENVIRONMENT_ID, '--version', '1.2.0',
     ], { extraEnv })
@@ -49,47 +50,115 @@ function withInstall(body) {
 }
 
 describe('install.sh safety', () => {
-  it('rejects bound-card files mutated during the download before publication', () =>
-    withInstall((context) => {
-      const { fixture, install } = context
+  it('validates required binding input and Studio address shape before network or artifact creation', () =>
+    withTempDir((tmp) => {
+      const fixture = new InstallFixture(tmp)
+      const baseArgs = ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1']
+      const invalidStudio = /--studio 必须是 Studio 的地址，例如 https:\/\/studio\.example\.com。/
+      for (const [args, extraEnv, expected] of [
+        [[...baseArgs, '--studio', 'https://studio.example.com'], {}, /缺少安装凭据/],
+        [[...baseArgs, '--studio', 'https://studio.example.com'], { KK_STUDIO_BIND_CODE: '' }, /缺少安装凭据/],
+        [[...baseArgs], { KK_STUDIO_BIND_CODE: 'validation-code' }, invalidStudio],
+        ...['', 'https:///', 'file:///tmp/studio', 'https://studio.example.com/app/..',
+          'https://user@studio.example.com', 'https://studio .example.com',
+          'https://studio.example.com?x=1', 'https://studio.example.com#fragment', 'https://studio\u001b.example.com',
+        ].map((studio) => [[...baseArgs, '--studio', studio], { KK_STUDIO_BIND_CODE: 'validation-code' }, invalidStudio]),
+        [['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0', '--studio', 'https://studio.example.com'], {}, /studio/i],
+      ]) {
+        const result = fixture.run(args, { extraEnv: { FAKE_CURL_LOG: path.join(fixture.state, 'curl-log'), ...extraEnv } })
+        assert.notEqual(result.status, 0)
+        assert.equal(expected.test(result.stderr), true)
+      }
+      assert.equal(existsSync(path.join(fixture.state, 'curl-log')), false)
+      assert.equal(existsSync(fixture.installRoot), false)
+    }))
+
+  it('passes the binding code only on stdin, not argv, child environment, output or diagnostics', () =>
+    withInstall(({ fixture, install }) => {
+      const secret = 'secret-bind-code-stdin-only'
+      const result = install({ KK_STUDIO_BIND_CODE: secret })
+      assert.equal(result.status, 0)
+      const argv = readFileSync(path.join(fixture.state, 'daemon-argv.txt'), 'utf8')
+      const childEnv = readFileSync(path.join(fixture.state, 'child-env'), 'utf8')
+      const output = `${result.stdout}${result.stderr}`
+      const diagnostic = readFileSync(path.join(envRoot(fixture), 'last-operation.json'), 'utf8')
+      assert.equal(argv.includes(secret), false)
+      assert.equal(childEnv.includes('present'), false)
+      assert.equal(output.includes(secret), false)
+      assert.equal(diagnostic.includes(secret), false)
+    }))
+
+  it('maps an invalid binding code to the reinstall-command guidance', () =>
+    withInstall(({ fixture, install }) => {
+      const result = install({ KK_STUDIO_BIND_CODE: 'invalid-bind-code-for-tests', FAKE_BIND_FAIL: 'invalid' })
+      assert.notEqual(result.status, 0)
+      assert.equal(result.stderr.includes('安装命令已失效（已使用、已过期或已被新复制的命令取代），请在 Studio 中重新复制安装命令后运行。'), true)
+      assert.equal(`${result.stdout}${result.stderr}`.includes('invalid-bind-code-for-tests'), false)
+      assert.equal(existsSync(path.join(fixture.state, 'active')), false)
+    }))
+
+  it('defers origin trust to kk-cli and reports its failure with a redacted detail line', () =>
+    withInstall(({ fixture, install }) => {
+      const secret = 'maliciously-emitted-bind-secret'
+      const studio = 'http://studio.example.com/'
+      const result = install({ KK_STUDIO_BIND_CODE: secret, FAKE_BIND_FAIL: 'malicious' }, studio)
+      assert.notEqual(result.status, 0)
+      const output = `${result.stdout}${result.stderr}`
+      const message = `无法与 Studio 完成连接。请确认这台电脑可以访问 ${studio} 后重新运行安装命令。详细信息：BIND_FAILED: rejected code [已脱敏]`
+      assert.equal(output.includes(secret), false)
+      assert.ok(result.stderr.split('\n').some((line) => line.endsWith(message)), 'report the requested origin and redacted kk-cli error')
+      const diagnostic = readFileSync(path.join(envRoot(fixture), 'last-operation.json'), 'utf8')
+      assert.equal(diagnostic.includes(secret), false)
+    }))
+
+  it('update rejects bound-card files mutated during the download before stopping the service', () =>
+    withInstall(({ fixture, install, update, configFile, tokenFile }) => {
       assert.equal(install().status, 0)
       const root = envRoot(fixture)
-      const before = {
-        config: bytes(context.configFile),
-        token: bytes(context.tokenFile),
-        program: bytes(path.join(root, 'lib/kk-cli')),
-      }
+      const before = [configFile, tokenFile].map(bytes)
+      const program = path.join(root, 'lib/kk-cli')
+      const installed = bytes(program)
+      const asset = `kk-cli-v1.2.0-${fixture.releaseOs}-${fixture.releaseArch}.tar.gz`
+      const archive = path.join(fixture.httpDir, asset)
+      fixture.buildArchive(archive, null, '1.2.0')
+      writeFileSync(`${archive}.sha256`, `${sha256Of(archive)}  ${asset}\n`)
       const real = path.join(fixture.bindir, 'curl.real')
       renameSync(path.join(fixture.bindir, 'curl'), real)
       for (const [label, mutation] of [
-        ['metadata symlink', () => `rm -f "${context.configFile}"; ln -s "${context.tokenFile}" "${context.configFile}"`],
-        ['missing token', () => `rm -f "${context.tokenFile}"`],
+        ['metadata symlink', `rm -f "${configFile}"; ln -s "${tokenFile}" "${configFile}"`],
+        ['missing token', `rm -f "${tokenFile}"`],
       ]) {
-        rmSync(context.configFile, { force: true })
-        rmSync(context.tokenFile, { force: true })
-        writeFileSync(context.configFile, before.config, { mode: 0o600 })
-        writeFileSync(context.tokenFile, before.token, { mode: 0o600 })
-        writeExecutable(
-          path.join(fixture.bindir, 'curl'),
+        for (const [index, file] of [configFile, tokenFile].entries()) {
+          rmSync(file, { force: true })
+          writeFileSync(file, before[index], { mode: 0o600 })
+        }
+        writeExecutable(path.join(fixture.bindir, 'curl'),
           '#!/bin/sh\n' +
-            `"${real}" "$@"\n` +
-            'status=$?\n' +
-            `if [ "$status" -eq 0 ]; then case "$*" in *.tar.gz*) ${mutation()} ;; esac; fi\n` +
-            'exit "$status"\n',
-        )
-        const result = install()
+          `"${real}" "$@" || exit $?\n` +
+          `case "$*" in *.tar.gz) ${mutation} ;; esac\n`)
+        const result = update()
         assert.notEqual(result.status, 0, `${label}: ${result.stdout}`)
         assert.match(result.stderr, /daemon check/, label)
-        assert.ok(!result.stderr.includes('daemon-token-for-tests'), label)
-        assert.ok(before.program.equals(bytes(path.join(root, 'lib/kk-cli'))), label)
+        assert.ok(!result.stderr.includes('fixture-bound-credential'), label)
+        assert.ok(installed.equals(bytes(program)), label)
         assert.ok(existsSync(path.join(fixture.state, 'active')), 'the running service must stay untouched')
         assert.ok(!existsSync(path.join(root, '.work')), 'no staging may precede card verification')
         assert.ok(!existsSync(path.join(fixture.installRoot, 'backups')), 'no backup directory exists')
       }
-      rmSync(context.configFile, { force: true })
-      rmSync(context.tokenFile, { force: true })
-      writeFileSync(context.configFile, before.config, { mode: 0o600 })
-      writeFileSync(context.tokenFile, before.token, { mode: 0o600 })
+    }))
+
+  it('does not publish a program when the post-bind card check fails', () =>
+    withInstall(({ fixture, install }) => {
+      assert.equal(install().status, 0)
+      const root = envRoot(fixture)
+      const program = path.join(root, 'lib/kk-cli')
+      const before = bytes(program)
+      const result = install({ FAKE_CHECK_FAIL: '1' })
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /daemon check/)
+      assert.ok(before.equals(bytes(program)))
+      assert.ok(!existsSync(path.join(fixture.state, 'active')))
+      assert.ok(!existsSync(path.join(fixture.installRoot, 'backups')))
     }))
 
   it('a failed reinstall keeps the running installation unchanged', () =>

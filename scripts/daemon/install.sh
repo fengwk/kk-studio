@@ -3,6 +3,11 @@
 # One installation is one Studio card: every managed path and OS service is scoped by its
 # canonical environment UUID. Bash 3.2 / GNU and BSD utilities. Card semantics are validated by
 # the downloaded kk-cli daemon check command.
+# Keep the credential out of tracing and out of every child environment.
+set +xva
+unset BIND_CODE
+BIND_CODE=${KK_STUDIO_BIND_CODE:-}
+unset KK_STUDIO_BIND_CODE
 set -euo pipefail
 umask 077
 
@@ -19,6 +24,8 @@ ACTION_LABEL=安装
 ENV_ID=
 DELETE_CARD_DATA=false
 VERSION=
+STUDIO=
+CARD_BOUND=false
 VERSION_JSON=null
 SEEN_OPTIONS=
 HOST_OS=
@@ -58,7 +65,7 @@ VERIFY_STABLE_SECONDS=${DAEMON_VERIFY_STABLE_SECONDS:-3}
 
 usage() {
   cat <<'EOF'
-Usage: bash install.sh install --env <UUID> --version <version>
+Usage: bash install.sh install --env <UUID> --version <version> --studio <origin>
        bash install.sh update --env <UUID> --version <version>
        bash install.sh status --env <UUID>
        bash install.sh uninstall --env <UUID> [--delete-card-data]
@@ -68,8 +75,9 @@ Installs, updates, inspects or removes the official Environment Daemon of exactl
 card. The canonical --env UUID scopes the installation directory and the OS service; two cards
 of the same user never share a service, a program directory or an operation lock.
 
-install and update replace only the program and service definition after `kk-cli daemon check`
-validates the already-bound card. No card configuration or credentials are accepted or written.
+install binds the card to --studio before installing the program and service. It reads
+KK_STUDIO_BIND_CODE once from the environment and passes it to kk-cli only through standard input.
+update validates the existing card with `kk-cli daemon check` without rebinding it.
 The release must be named explicitly by --version; no mutable "latest" release is resolved.
 
 Fixed layout (0700 directories, 0600 files):
@@ -303,6 +311,8 @@ cleanup() {
       echo "新程序已发布；未自动回滚，请检查服务状态。" >&2
     elif [ "$STOP_ATTEMPTED" = true ]; then
       echo "受管程序尚未替换；已尝试停止服务，请检查服务状态。" >&2
+    elif [ "$CARD_BOUND" = true ]; then
+      echo "卡片已绑定，受管程序尚未替换。" >&2
     else
       echo "现有程序、配置和服务未改动。" >&2
     fi
@@ -443,7 +453,25 @@ download_daemon() {
 run_daemon_check() {
   local binary=$1
   "$binary" daemon check "$ENV_ID" >"$BOOTSTRAP_DIR/preflight.log" 2>&1 ||
-    fail "kk-cli daemon check $ENV_ID failed; the existing service and program are unchanged."
+    fail "kk-cli daemon check $ENV_ID failed; check the card configuration and rerun the command."
+}
+run_daemon_bind() {
+  local output detail
+  PHASE_CODE=bind
+  if output=$(builtin printf '%s\n' "$BIND_CODE" | "$STAGED_BINARY" daemon bind --studio "$STUDIO" --env "$ENV_ID" 2>&1); then
+    unset BIND_CODE
+    CARD_BOUND=true
+    return
+  fi
+  if [[ $output == *BIND_CODE_INVALID* ]]; then
+    unset BIND_CODE
+    fail "安装命令已失效（已使用、已过期或已被新复制的命令取代），请在 Studio 中重新复制安装命令后运行。"
+  fi
+  detail=${output%%$'\n'*}
+  detail=${detail//[[:cntrl:]]/}
+  detail=${detail//"$BIND_CODE"/[已脱敏]}
+  unset BIND_CODE
+  fail "无法与 Studio 完成连接。请确认这台电脑可以访问 ${STUDIO} 后重新运行安装命令。详细信息：${detail:-未提供错误详情。}"
 }
 extract_release() {
   local paths path version_output
@@ -566,28 +594,6 @@ escape_exec_argument() {
   value=${value//\$/$dollar_escape}
   printf '"%s"' "$value"
 }
-check_path_directory() {
-  local path=$1
-  [ ! -L "$path" ] || fail "symbolic link PATH directory is unsafe: $path"
-  [ -d "$path" ] || fail "must be a PATH directory: $path"
-  check_metadata "$path" 8#022
-}
-install_path_link() {
-  local directory="$HOME/.local/bin" link="$HOME/.local/bin/kk-cli" target="$INSTALLED_LIB/kk-cli"
-  if [ -e "$HOME/.local" ] || [ -L "$HOME/.local" ]; then check_path_directory "$HOME/.local"; fi
-  mkdir -p "$directory" || fail "无法创建用户 PATH 目录。"
-  check_path_directory "$HOME/.local"
-  check_path_directory "$directory"
-  if [ -L "$link" ]; then
-    [ "$(readlink "$link")" = "$target" ] || return 0
-  elif [ -e "$link" ]; then
-    return 0
-  fi
-  if ! ln -s "$target" "$link" 2>/dev/null; then
-    if [ -L "$link" ] || [ -e "$link" ]; then return 0; fi
-    fail "无法创建 kk-cli PATH 链接。"
-  fi
-}
 stage_service() {
   local daemon_binary="$INSTALLED_LIB/kk-cli"
   local arguments=("$daemon_binary" daemon start "$ENV_ID" --runtime-dir "$INSTALLED_LIB") argument line=
@@ -702,27 +708,36 @@ start_and_verify() {
   fail "服务启动失败：服务启动后没有保持运行。"
 }
 
-cmd_install_arguments() {
-  local option value
+cmd_install_or_update_arguments() {
+  local option value LC_ALL=C studio_shape='^https?://[^/?#@[:space:][:cntrl:]]+/?$'
   while [ $# -gt 0 ]; do
     option=$1
-    case "$option" in --env | --version) ;; *) fail "unknown option (value not echoed)" ;; esac
+    case "$option" in
+      --env | --version) ;;
+      --studio) [ "$ACTION" = install ] || fail "--studio is only allowed for install" ;;
+      *) fail "unknown option (value not echoed)" ;;
+    esac
     case "$SEEN_OPTIONS" in *"|$option|"*) fail "duplicate option: $option" ;; esac
     SEEN_OPTIONS="$SEEN_OPTIONS|$option|"
     [ $# -ge 2 ] || fail "missing value for $option"
     value=$2
-    [ -n "$value" ] || fail "missing value for $option"
+    [ -n "$value" ] || [ "$option" = --studio ] || fail "missing value for $option"
     case "$option" in
       --env) validate_environment_id_value "$value" ;;
       --version) VERSION=$value ;;
+      --studio) STUDIO=$value ;;
     esac
     shift 2
   done
-  [ -n "$ENV_ID" ] && [ -n "$VERSION" ] || fail "install requires --env and --version"
+  [ -n "$ENV_ID" ] && [ -n "$VERSION" ] || fail "$ACTION requires --env and --version"
   validate_version
-}
-cmd_update_arguments() {
-  cmd_install_arguments "$@"
+  if [ "$ACTION" = install ]; then
+    [ -n "$BIND_CODE" ] || fail "缺少安装凭据。请在 Studio 中复制完整的安装命令后重新运行。"
+    if [[ $BIND_CODE == *[[:cntrl:]]* ]] || [ "${#BIND_CODE}" -gt 4096 ]; then
+      fail "安装凭据格式无效。请在 Studio 中复制完整的安装命令后重新运行。"
+    fi
+    [[ $STUDIO =~ $studio_shape ]] || fail "--studio 必须是 Studio 的地址，例如 https://studio.example.com。"
+  fi
 }
 cmd_uninstall_arguments() {
   local option
@@ -754,7 +769,7 @@ check_existing_program() {
   fi
 }
 cmd_install_or_update() {
-  local operation=$1 staged_service
+  local operation=$1 staged_service existing_card=false
   ACTION_LABEL=安装
   if [ "$operation" = update ]; then ACTION_LABEL=更新; fi
   stage '1/7 检查环境与输入' input
@@ -765,12 +780,17 @@ cmd_install_or_update() {
   fi
   check_existing_program
   check_managed_paths
+  if [ -d "$ENV_ROOT" ]; then existing_card=true; fi
   stage '2/7 解析版本' version
   resolve_release_platform
   download_daemon
   extract_release
-  # Check is read-only and does not acquire the daemon run lock. It must succeed before service changes.
-  run_daemon_check "$STAGED_BINARY"
+  if [ "$operation" = update ]; then
+    run_daemon_check "$STAGED_BINARY"
+  elif [ "$existing_card" = false ]; then
+    # The binding command creates the card directory; the install-lock helper needs it.
+    run_daemon_bind
+  fi
   prepare_management_copy "$BOOTSTRAP_DIR/extract"
   stage_service
   hold_install_lock '5/7 取得操作锁'
@@ -793,6 +813,9 @@ cmd_install_or_update() {
   stage_publish_file "$BOOTSTRAP_DIR/service" "${SERVICE_PATH%/*}" service 0644
   staged_service=$STAGED_FILE
   stop_service_and_wait '6/7 停止发布启动'
+  if [ "$operation" = install ] && [ "$existing_card" = true ]; then
+    run_daemon_bind
+  fi
   PHASE_CODE=validate
   run_daemon_check "$STAGED_BINARY"
   PHASE_CODE=publish
@@ -803,13 +826,10 @@ cmd_install_or_update() {
     : >>"$STDERR_LOG"
     chmod 0600 "$STDOUT_LOG" "$STDERR_LOG"
   fi
-  install_path_link
   start_and_verify
   PHASE_CODE=done
   if [ "$operation" = install ]; then
-    SUCCESS_OUTPUT="KK Studio 环境安装完成：程序已验证并启动。
-
-请返回 Studio，确认环境状态为 READY。"
+    SUCCESS_OUTPUT="安装完成，服务已启动。回到 Studio，环境显示「已连接」后即可使用。"
   else
     SUCCESS_OUTPUT="KK Studio 环境更新完成：程序/服务定义已替换；卡片数据未改动。
 
@@ -872,11 +892,6 @@ cmd_uninstall() {
     RECOVERY_REQUIRED=true
     fail "找不到当前安装程序；请先恢复程序再卸载。"
   fi
-  if [ -L "$HOME/.local/bin/kk-cli" ] &&
-    [ "$(readlink "$HOME/.local/bin/kk-cli")" = "$INSTALLED_LIB/kk-cli" ]; then
-    check_path_directory "$HOME/.local"
-    check_path_directory "$HOME/.local/bin"
-  fi
   # 只有配置/数据而没有服务定义或程序时无事可做；服务已被移除但 lib 仍残留时仍要完成清理。
   if [ "$has_service" = false ] && [ ! -d "$INSTALLED_LIB" ]; then
     if [ "$DELETE_CARD_DATA" = true ]; then
@@ -909,12 +924,6 @@ cmd_uninstall() {
   rm -f "$SERVICE_PATH" || fail "无法移除受管服务定义。"
   rm -rf "$INSTALLED_LIB" || fail "无法移除受管程序目录。"
   if [ "$DELETE_CARD_DATA" = true ]; then remove_card_data; fi
-  if [ -L "$HOME/.local/bin/kk-cli" ] &&
-    [ "$(readlink "$HOME/.local/bin/kk-cli")" = "$INSTALLED_LIB/kk-cli" ]; then
-    check_path_directory "$HOME/.local"
-    check_path_directory "$HOME/.local/bin"
-    rm -f "$HOME/.local/bin/kk-cli" || fail "无法移除本卡片的 PATH 链接。"
-  fi
   if [ "$HOST_OS" = Linux ]; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
   PHASE_CODE=done
   if [ "$DELETE_CARD_DATA" = true ]; then
@@ -952,12 +961,9 @@ main() {
   VERIFY_TIMEOUT_SECONDS=$((10#$VERIFY_TIMEOUT_SECONDS))
   VERIFY_STABLE_SECONDS=$((10#$VERIFY_STABLE_SECONDS))
   case "$action" in
-    install)
-      ACTION=install
-      cmd_install_arguments "$@" ;;
-    update)
-      ACTION=update
-      cmd_update_arguments "$@" ;;
+    install | update)
+      ACTION=$action
+      cmd_install_or_update_arguments "$@" ;;
     status)
       [ $# -eq 2 ] && [ "$1" = --env ] || fail "$action requires exactly --env <UUID>"
       validate_environment_id_value "$2"
