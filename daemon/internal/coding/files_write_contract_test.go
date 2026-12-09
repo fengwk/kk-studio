@@ -93,7 +93,7 @@ func TestWriteCreatesNewFileExclusively(t *testing.T) {
 	if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeInPlace(path, []byte("clobber"), false); !errors.Is(err, os.ErrExist) {
+	if err := writeInPlace(path, []byte("clobber"), nil); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("exclusive create error=%v", err)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "keep" {

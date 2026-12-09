@@ -42,9 +42,13 @@ func TestWriteInPlaceReportsSyncFailure(t *testing.T) {
 	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	checked, err := mutationLstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	injected := errors.New("injected fsync failure")
 	calls := 0
-	err := writeInPlaceWithSync(path, []byte("new"), true, func(file *os.File) error {
+	err = writeInPlaceWithSync(path, []byte("new"), checked, func(file *os.File) error {
 		calls++
 		if syncErr := file.Sync(); syncErr != nil {
 			return syncErr

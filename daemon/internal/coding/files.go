@@ -5,9 +5,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/fengwk/kk-studio/daemon/internal/coding/keylock"
 	"github.com/fengwk/kk-studio/daemon/internal/textcodec"
@@ -55,28 +57,18 @@ func PreviewWrite(path, content string) (WriteReview, error) {
 	}
 	unlock := lockPath(resolved)
 	defer unlock()
-	exists, err := rejectNonRegularTarget(resolved)
+	source, _, err := openWriteTarget(resolved, nil)
 	if err != nil {
 		return WriteReview{}, err
 	}
-	pending, err := planWrite(resolved, content, nil, exists)
+	if source != nil {
+		defer source.Close()
+	}
+	pending, err := planWrite(resolved, content, nil, source)
 	if err != nil {
 		return WriteReview{}, err
 	}
 	return pending.review, nil
-}
-
-// rejectNonRegularTarget refuses a symbolic link or anything that is not a regular file, and
-// reports whether the target exists.
-func rejectNonRegularTarget(path string) (bool, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, rejectNonRegularInfo(path, info)
 }
 
 // rejectNonRegularInfo refuses an existing target that write and preview cannot replace.
@@ -102,13 +94,14 @@ type pendingWrite struct {
 
 // planWrite validates content against the current file and prepares the review and bytes of a
 // write. Nothing is modified here.
-func planWrite(path, content string, expected *ExpectedFile, exists bool) (pendingWrite, error) {
+func planWrite(path, content string, expected *ExpectedFile, source *os.File) (pendingWrite, error) {
+	exists := source != nil
 	var original, decoded []byte
 	var existing *textcodec.Encoding
 	replacements := 0
 	if exists {
 		var err error
-		if original, err = os.ReadFile(path); err != nil {
+		if original, err = io.ReadAll(source); err != nil {
 			return pendingWrite{}, err
 		}
 		if expected != nil && expected.SHA256 != sha256Hex(original) {
@@ -159,43 +152,66 @@ func Write(path, content string, expected *ExpectedFile) (WriteReview, error) {
 	}
 	unlock := lockPath(resolved)
 	defer unlock()
-	exists, err := existingTarget(resolved, expected)
+	source, checked, err := openWriteTarget(resolved, expected)
 	if err != nil {
 		return WriteReview{}, err
 	}
-	pending, err := planWrite(resolved, content, expected, exists)
+	if source != nil {
+		defer source.Close() // Keep the checked file alive so its identity cannot be reused.
+	}
+	pending, err := planWrite(resolved, content, expected, source)
 	if err != nil {
 		return WriteReview{}, err
 	}
 	if err = os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
 		return WriteReview{}, err
 	}
-	if err = writeInPlace(resolved, pending.bytes, exists); err != nil {
-		code, message := classifyFileSystemError(err)
-		return WriteReview{}, failRun(message, code)
+	if err = writeInPlace(resolved, pending.bytes, checked); err != nil {
+		return WriteReview{}, err
 	}
 	return pending.review, nil
 }
 
-// existingTarget stats the write target and applies the rejections that do not need its content.
-func existingTarget(path string, expected *ExpectedFile) (bool, error) {
-	info, statErr := os.Lstat(path)
-	exists := statErr == nil
-	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-		return false, statErr
+// openWriteTarget returns the checked source of an existing write, or nils for a new file.
+func openWriteTarget(path string, expected *ExpectedFile) (*os.File, os.FileInfo, error) {
+	info, err := mutationLstat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, nil, err
 	}
-	if expected != nil && expected.Path != path {
-		return false, rejectInput(staleWriteReviewMessage)
+	if expected != nil && (expected.Path != path || (info == nil && expected.SHA256 != "")) {
+		return nil, nil, rejectInput(staleWriteReviewMessage)
 	}
-	if expected != nil && !exists && expected.SHA256 != "" {
-		return false, rejectInput(staleWriteReviewMessage)
+	if info == nil {
+		return nil, nil, nil
 	}
-	if exists {
-		if err := rejectNonRegularInfo(path, info); err != nil {
-			return false, err
+	if err := rejectNonRegularInfo(path, info); err != nil {
+		return nil, nil, err
+	}
+	file, err := openCheckedFile(path, os.O_RDONLY, info)
+	if err != nil {
+		return nil, nil, err
+	}
+	return file, info, nil
+}
+
+// openCheckedFile opens an existing file without truncating or following its last component.
+// Only a handle to the same regular file that was checked may be read from or written to.
+func openCheckedFile(path string, flags int, checked os.FileInfo) (*os.File, error) {
+	file, err := os.OpenFile(path, flags|mutationOpenFlags, 0)
+	if err != nil {
+		if errors.Is(err, syscall.ELOOP) {
+			return nil, rejectInput(staleWriteReviewMessage)
 		}
+		return nil, err
 	}
-	return exists, nil
+	actual, err := file.Stat()
+	if err == nil && (!actual.Mode().IsRegular() || !os.SameFile(checked, actual)) {
+		err = rejectInput(staleWriteReviewMessage)
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
 }
 
 func resolveWritePath(path string) (string, error) {
@@ -245,31 +261,36 @@ func resolveExistingParent(path string) (string, error) {
 // links, and a new file is created exclusively with 0644 (the umask applies). The file is synced;
 // a new file also syncs its parent directory. The write is not crash-atomic: a failed write leaves
 // the truncated or partial file behind and is reported as such.
-func writeInPlace(path string, data []byte, exists bool) error {
-	return writeInPlaceWithSync(path, data, exists, func(file *os.File) error { return file.Sync() })
+func writeInPlace(path string, data []byte, checked os.FileInfo) error {
+	return writeInPlaceWithSync(path, data, checked, (*os.File).Sync)
 }
 
-func writeInPlaceWithSync(path string, data []byte, exists bool, syncFile func(*os.File) error) error {
-	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
-	if exists {
-		flags = os.O_WRONLY | os.O_TRUNC
+func writeInPlaceWithSync(path string, data []byte, checked os.FileInfo, syncFile func(*os.File) error) error {
+	var file *os.File
+	var err error
+	if checked == nil {
+		file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	} else {
+		file, err = openCheckedFile(path, os.O_WRONLY, checked)
 	}
-	file, err := os.OpenFile(path, flags, 0o644)
 	if err != nil {
 		return err
 	}
+	if checked != nil {
+		if err = file.Truncate(0); err != nil {
+			return errors.Join(err, file.Close())
+		}
+	}
 	if _, err = file.Write(data); err != nil {
-		file.Close()
-		return err
+		return errors.Join(err, file.Close())
 	}
 	if err = syncFile(file); err != nil {
-		file.Close()
-		return err
+		return errors.Join(err, file.Close())
 	}
 	if err = file.Close(); err != nil {
 		return err
 	}
-	if exists {
+	if checked != nil {
 		return nil
 	}
 	return syncParentDirectory(filepath.Dir(path))
