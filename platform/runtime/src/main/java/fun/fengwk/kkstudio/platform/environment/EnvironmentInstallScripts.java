@@ -64,7 +64,7 @@ public final class EnvironmentInstallScripts {
                 + sh(version)
                 + " --studio "
                 + sh(origin);
-    return renderWrapper(installerUrl(windows, version), action);
+    return renderWrapper(windows, version, action);
   }
 
   /** Uninstall affects only the selected Environment service and retains the established script. */
@@ -78,17 +78,14 @@ public final class EnvironmentInstallScripts {
         windows
             ? "-Command uninstall -EnvironmentId " + ps(environmentId.toString())
             : "uninstall --env " + sh(environmentId.toString());
-    return renderWrapper(installerUrl(windows, version), action);
+    return renderWrapper(windows, version, action);
   }
 
-  private static String installerUrl(boolean windows, String version) {
-    return INSTALLER_BASE.formatted(version) + (windows ? "/install.ps1" : "/install.sh");
-  }
-
-  private static String renderWrapper(String installerUrl, String action) {
-    return installerUrl.endsWith("/install.ps1")
-        ? WINDOWS_WRAPPER.formatted(ps(installerUrl), action)
-        : UNIX_WRAPPER.formatted(sh(installerUrl), action);
+  private static String renderWrapper(boolean windows, String version, String action) {
+    String base = INSTALLER_BASE.formatted(version);
+    return windows
+        ? WINDOWS_WRAPPER.formatted(ps(base + "/install.ps1"), action)
+        : UNIX_WRAPPER.formatted(sh(base + "/install.sh"), action);
   }
 
   private static boolean isTrustedStudioOrigin(URI uri) {
