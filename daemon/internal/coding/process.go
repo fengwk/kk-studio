@@ -55,6 +55,7 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 		return errorResult(call.InvocationID, failServiceUnavailable("temporary output storage is unavailable")), nil
 	}
 	outputCWD := workdir // Direct capability calls have no frozen session placement.
+	var outputSecret []byte
 	spec := processSpec(capability.Config.BashExecutable, command, workdir)
 	if capability.Execution.ExecutionID != "" || capability.Execution.TurnID != "" {
 		if capability.Execution.ExecutionID == "" || capability.Execution.TurnID == "" || capability.ExecutionRegistry == nil || capability.ExecutionIPCAddress == "" || capability.CLIExecutable == "" {
@@ -69,6 +70,7 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 			return errorResult(call.InvocationID, failServiceUnavailable("execution CLI forwarding is unavailable")), nil
 		}
 		defer revoke()
+		outputSecret = []byte(handle)
 		outputCWD = capability.Execution.CWD
 		env, envErr := executionipc.Environment(capability.ExecutionIPCAddress, handle, capability.CLIExecutable, "")
 		if envErr != nil {
@@ -90,13 +92,13 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 	}
 	executionExited = false
 	run := &processRun{ctx: ctx, process: process, capture: capture, terminate: terminateOnce(process)}
-	run.collect(call, capability.Progress)
+	run.collect(call, capability.Progress, outputSecret)
 	executionExited = run.exited()
+	if run.scopeFailed() {
+		return errorResult(call.InvocationID, failRun("the process scope did not converge; processes may still be running", "FAILED")), nil
+	}
 	if run.readErr != nil && ctx.Err() == nil {
 		return streamFailureResult(capture), nil
-	}
-	if run.terminationErr != nil {
-		return errorResult(call.InvocationID, failRun("the process scope did not converge; processes may still be running", "FAILED")), nil
 	}
 	if run.waitErr != nil && ctx.Err() == nil {
 		return errorResult(call.InvocationID, failRun(run.waitErr.Error(), "FAILED")), nil
@@ -119,7 +121,6 @@ type processRun struct {
 	process   native.ManagedProcess
 	capture   *outputCapture
 	terminate func() error
-	exitedAt  atomic.Bool
 	// readErr joins the stream failures that were not caused by the wait itself.
 	readErr        error
 	terminationErr error
@@ -127,8 +128,8 @@ type processRun struct {
 	exit           native.ProcessExit
 }
 
-// collect reads both output streams until the process exits, then flushes the last progress.
-func (r *processRun) collect(call runtime.CapabilityCall, progress runtime.Progress) {
+// collect drains both output streams after a proven exit, or seals output on scope failure.
+func (r *processRun) collect(call runtime.CapabilityCall, progress runtime.Progress, outputSecret []byte) {
 	_ = r.process.Stdin().Close()
 	emitter := &processEmitter{callID: call.InvocationID, progress: progress, stopped: func() bool { return r.ctx.Err() != nil }, lastFlush: time.Now()}
 	stopProgress := make(chan struct{})
@@ -151,23 +152,44 @@ func (r *processRun) collect(call runtime.CapabilityCall, progress runtime.Progr
 	}
 	defer func() { close(stopProgress); progressWait.Wait() }()
 	readErrors := make(chan error, 2)
-	var truncationReported atomic.Bool
+	var outputMu sync.Mutex
+	var outputStopped atomic.Bool
+	var truncationReported bool
+	emit := func(data []byte) {
+		r.capture.Write(data)
+		emitter.Write(data)
+		if !truncationReported && r.capture.IsCaptureTruncated() {
+			truncationReported = true
+			emitter.Snapshot(r.capture.CaptureTruncatedTailPreview())
+		}
+	}
+	// Redact each stream before merging (another stream may interleave two reads)
+	// and check the merged output too, before it reaches either sink.
+	merged := outputRedactor{secret: outputSecret}
+	emitMerged := func(data []byte) { merged.write(data, emit) }
 	var readers sync.WaitGroup
+	var closeStreams []func()
 	for _, stream := range []io.ReadCloser{r.process.Stdout(), r.process.Stderr()} {
-		readers.Add(1)
-		go func(stream io.ReadCloser) {
-			defer readers.Done()
-			defer stream.Close()
+		closeStream := sync.OnceFunc(func() { _ = stream.Close() })
+		closeStreams = append(closeStreams, closeStream)
+		readers.Go(func() {
+			defer closeStream()
+			redactor := outputRedactor{secret: outputSecret}
 			buffer := make([]byte, streamBufferBytes)
-			for {
+			for !outputStopped.Load() {
 				n, readErr := stream.Read(buffer)
-				if n > 0 {
-					r.capture.Write(buffer[:n])
-					emitter.Write(buffer[:n])
-					if r.capture.IsCaptureTruncated() && truncationReported.CompareAndSwap(false, true) {
-						emitter.Snapshot(r.capture.CaptureTruncatedTailPreview())
-					}
+				outputMu.Lock()
+				if outputStopped.Load() {
+					outputMu.Unlock()
+					return
 				}
+				if n > 0 {
+					redactor.write(buffer[:n], emitMerged)
+				}
+				if readErr != nil {
+					redactor.flush(emitMerged)
+				}
+				outputMu.Unlock()
 				if readErr != nil {
 					if !errors.Is(readErr, io.EOF) {
 						readErrors <- readErr
@@ -176,24 +198,37 @@ func (r *processRun) collect(call runtime.CapabilityCall, progress runtime.Progr
 					return
 				}
 			}
-		}(stream)
+		})
 	}
 	r.exit, r.waitErr = r.process.Wait(r.ctx)
 	r.terminationErr = r.terminate()
-	readers.Wait()
-	emitter.Flush()
-	if r.terminationErr == nil && (r.waitErr == nil || r.ctx.Err() != nil) {
-		r.exitedAt.Store(true)
+	if r.scopeFailed() {
+		// Seal the sinks after any in-flight publication, then close without
+		// joining: a surviving writer can block both Read and Close.
+		outputMu.Lock()
+		outputStopped.Store(true)
+		outputMu.Unlock()
+		for _, closeStream := range closeStreams {
+			go closeStream()
+		}
+		return
 	}
-	r.readErr = joinStreamErrors(readErrors, r.waitErr, r.terminationErr)
+	readers.Wait()
+	merged.flush(emit)
+	emitter.Flush()
+	r.readErr = joinStreamErrors(readErrors, r.waitErr)
+}
+
+func (r *processRun) scopeFailed() bool {
+	return r.terminationErr != nil || errors.Is(r.waitErr, native.ErrScopeNotConverged)
 }
 
 // joinStreamErrors keeps the stream failures that no normal wait explains.
-func joinStreamErrors(readErrors chan error, waitErr, terminationErr error) error {
+func joinStreamErrors(readErrors chan error, waitErr error) error {
 	var joined error
 	for len(readErrors) > 0 {
 		streamErr := <-readErrors
-		streamClosedByWait := errors.Is(streamErr, os.ErrClosed) && waitErr == nil && terminationErr == nil
+		streamClosedByWait := errors.Is(streamErr, os.ErrClosed) && waitErr == nil
 		if !streamClosedByWait {
 			joined = errors.Join(joined, streamErr)
 		}
@@ -202,7 +237,9 @@ func joinStreamErrors(readErrors chan error, waitErr, terminationErr error) erro
 }
 
 // exited reports whether no process of the scope survives.
-func (r *processRun) exited() bool { return r.exitedAt.Load() }
+func (r *processRun) exited() bool {
+	return !r.scopeFailed() && (r.waitErr == nil || r.ctx.Err() != nil)
+}
 
 // terminateOnce returns a terminate function that runs the scope termination at most once.
 func terminateOnce(process native.ManagedProcess) func() error {

@@ -1,6 +1,7 @@
 package coding
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"hash"
@@ -20,6 +21,45 @@ const (
 	previewTailBytes     = 8 * 1024
 	defaultCaptureBudget = 1 << 30
 )
+
+// outputRedactor replaces one exact value before bytes reach an output sink.
+// Only a suffix that could start a match is withheld between writes.
+type outputRedactor struct {
+	secret  []byte
+	pending []byte
+}
+
+func (r *outputRedactor) write(data []byte, emit func([]byte)) {
+	if len(r.secret) == 0 {
+		emit(data)
+		return
+	}
+	if len(r.pending) > 0 {
+		data = append(r.pending, data...)
+		r.pending = nil
+	}
+	if bytes.Contains(data, r.secret) {
+		// The brackets cannot be part of a base64url execution handle.
+		data = bytes.ReplaceAll(data, r.secret, []byte("[REDACTED]"))
+	}
+	for n := min(len(data), len(r.secret)-1); n > 0; n-- {
+		if bytes.HasSuffix(data, r.secret[:n]) {
+			r.pending = bytes.Clone(data[len(data)-n:])
+			data = data[:len(data)-n]
+			break
+		}
+	}
+	if len(data) > 0 {
+		emit(data)
+	}
+}
+
+func (r *outputRedactor) flush(emit func([]byte)) {
+	if len(r.pending) > 0 {
+		emit(r.pending)
+		r.pending = nil
+	}
+}
 
 // outputCapture owns the Studio preview and streams non-inline text into Temp.
 type outputCapture struct {

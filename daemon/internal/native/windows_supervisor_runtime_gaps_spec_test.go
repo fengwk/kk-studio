@@ -79,7 +79,12 @@ func startTerminatedWindowsFixture(t *testing.T) windows.Handle {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = windows.CloseHandle(handle) })
+	transferred := false
+	defer func() {
+		if !transferred {
+			_ = windows.CloseHandle(handle)
+		}
+	}()
 	if err := windows.TerminateProcess(handle, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -89,24 +94,18 @@ func startTerminatedWindowsFixture(t *testing.T) windows.Handle {
 	if err := cmd.Wait(); err == nil {
 		t.Fatal("terminated fixture exited successfully")
 	}
+	transferred = true
 	return handle
 }
 
-// TestWindowsSupervisor_WaitSettlesAndClosesManagedPipes verifies valid cleanup and exit evidence settles resources.
-func TestWindowsSupervisor_WaitSettlesAndClosesManagedPipes(t *testing.T) {
+// Valid cleanup and exit evidence settles resources. Previously Wait removed
+// the process from supervision without closing its last Job handle.
+func TestWindowsSupervisor_WaitSettlesAndClosesManagedResources(t *testing.T) {
 	dir := stateTestDir(t)
-	job, err := createWindowsJob(jobNameFor(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer windows.CloseHandle(job)
-	helper := startTerminatedWindowsFixture(t)
+	jobName := jobNameFor(dir)
 	process := &windowsProcess{
 		supervisor:  &windowsSupervisor{processes: make(map[int]*windowsProcess)},
 		pid:         123,
-		helper:      helper,
-		job:         job,
-		owner:       nil,
 		stateDir:    dir,
 		done:        make(chan struct{}),
 		waitFailure: make(chan struct{}),
@@ -115,6 +114,20 @@ func TestWindowsSupervisor_WaitSettlesAndClosesManagedPipes(t *testing.T) {
 		stdout:      &windowsManagedPipe{file: createCoverageTempFile(t)},
 		stderr:      &windowsManagedPipe{file: createCoverageTempFile(t)},
 	}
+	t.Cleanup(func() {
+		if process.job != 0 {
+			_ = windows.CloseHandle(process.job)
+		}
+		if process.helper != 0 {
+			_ = windows.CloseHandle(process.helper)
+		}
+	})
+	job, err := createWindowsJob(jobName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	process.job = job
+	process.helper = startTerminatedWindowsFixture(t)
 	process.supervisor.processes[process.pid] = process
 	if err := publishText(dir, cleanupFile, "true"); err != nil {
 		t.Fatal(err)
@@ -129,6 +142,18 @@ func TestWindowsSupervisor_WaitSettlesAndClosesManagedPipes(t *testing.T) {
 	}
 	if !process.settled || process.stdin != nil || process.stdout != nil || process.stderr != nil {
 		t.Fatalf("settlement/managed pipes = %t/%v/%v/%v", process.settled, process.stdin, process.stdout, process.stderr)
+	}
+	if handle, err := openWindowsJob(jobName); !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+		if err == nil {
+			_ = windows.CloseHandle(handle)
+		}
+		t.Fatalf("reopen Job after successful Wait = %v, want not found", err)
+	}
+	if process.job != 0 {
+		t.Fatal("settled process retained its Job handle")
+	}
+	if err := process.Terminate(context.Background(), 0); err != nil {
+		t.Fatalf("Terminate after successful Wait = %v", err)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("state directory after successful Wait = %v", err)

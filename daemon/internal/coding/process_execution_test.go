@@ -76,3 +76,78 @@ func TestProcessExecutionInjectsScopedCLIGrant(t *testing.T) {
 		t.Fatal("invocation grant remained usable after process.exec returned")
 	}
 }
+
+// Previously the raw chunks went straight to progress and capture, exposing the
+// issued handle there and in both inline and spilled previews.
+func TestProcessExecutionRedactsHandleAcrossReadChunks(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		filler string
+	}{
+		{name: "inline"},
+		{name: "spilled", filler: strings.Repeat("ordinary output\n", inlineOutputLines)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workdir := t.TempDir()
+			var handle, want, prefix, suffix string
+			supervisor := startSupervisor{start: func(_ context.Context, spec native.ProcessSpec) (native.ManagedProcess, error) {
+				for _, entry := range spec.Env {
+					if value, ok := strings.CutPrefix(entry, executionipc.HandleEnv+"="); ok {
+						handle = value
+					}
+				}
+				if len(handle) < 6 {
+					t.Fatal("execution handle missing from process environment")
+				}
+				prefix = "before [REDACTED]\n"
+				suffix = "\nafter [REDACTED] near match " + handle[:5]
+				want = prefix + tc.filler + suffix
+				stream := io.NopCloser(io.MultiReader(
+					strings.NewReader("before "+handle[:5]),
+					strings.NewReader(handle[5:]+"\n"+tc.filler+"\nafter "+handle[:7]),
+					strings.NewReader(handle[7:]+" near match "+handle[:5]),
+				))
+				process := &fakeProcess{
+					stdout: stream, stderr: io.NopCloser(strings.NewReader("")),
+					wait: func(context.Context) (native.ProcessExit, error) { return testProcessExit(0), nil },
+				}
+				if tc.filler != "" {
+					process.stdout, process.stderr = process.stderr, process.stdout
+				}
+				return process, nil
+			}}
+			var progress strings.Builder
+			provider := testProvider(t)
+			result, err := provider.executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "redact"}, runtime.CapabilityContext{
+				Processes: supervisor,
+				Progress: func(r runtime.CapabilityResult) error {
+					progress.WriteString(r.Contents[0].Text)
+					return nil
+				},
+				Execution: runtime.ExecutionIdentity{ExecutionID: "execution", TurnID: "turn", CWD: workdir}, ExecutionRegistry: new(executionipc.Registry),
+				ExecutionIPCAddress: "127.0.0.1:1", CLIExecutable: filepath.Join(workdir, "kk-cli"),
+			}, "true", workdir)
+			if err != nil || result.Error {
+				t.Fatal("shell execution failed")
+			}
+			if progress.String() != want {
+				t.Error("progress did not redact only the full handle")
+			}
+			preview := result.Contents[0].Text
+			if strings.Contains(preview, handle) || !strings.HasPrefix(preview, prefix) || !strings.Contains(preview, suffix) {
+				t.Error("preview did not redact the handle or preserve surrounding output")
+			}
+			if tc.filler != "" {
+				var details struct {
+					TextOutput struct{ Path string }
+				}
+				if json.Unmarshal(result.Details, &details) != nil || details.TextOutput.Path == "" {
+					t.Fatal("shell output did not spill")
+				}
+				if readManagedText(t, provider, workdir, details.TextOutput.Path) != want {
+					t.Error("temp capture did not redact only the full handle")
+				}
+			}
+		})
+	}
+}

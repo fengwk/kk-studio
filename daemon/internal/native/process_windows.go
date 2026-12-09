@@ -182,7 +182,7 @@ func (p *windowsProcess) Wait(ctx context.Context) (ProcessExit, error) {
 	_, helperErr := p.helperStatus()
 	p.waitErr = errors.Join(p.waitErr, helperErr)
 	p.settled = true
-	p.closeErr = p.closeResources()
+	p.closeErr = errors.Join(p.releaseJobHandle(nativeWindowsProcessTerminationAPI{}), p.closeResources())
 	if p.closeErr == nil {
 		p.closeErr = removeStateDir(p.stateDir)
 	}
@@ -231,7 +231,7 @@ func (p *windowsProcess) Terminate(ctx context.Context, _ time.Duration) error {
 	}
 	resourceErrors := p.closeOwnerPipe()
 	converged, convergenceErrors := p.convergeJobScope(api)
-	resourceErrors = append(resourceErrors, p.releaseJobHandle(api)...)
+	resourceErrors = append(resourceErrors, p.releaseJobHandle(api))
 	convergenceErrors = append(convergenceErrors, p.awaitHelperExitWithKill(api, converged)...)
 	if !converged || p.helperStillAlive() {
 		if len(convergenceErrors) == 0 {
@@ -287,15 +287,16 @@ func (p *windowsProcess) convergeJobScope(api windowsProcessTerminationAPI) (boo
 	return converged, failures
 }
 
-func (p *windowsProcess) releaseJobHandle(api windowsProcessTerminationAPI) []error {
-	var failures []error
-	if p.job != 0 {
-		if err := api.CloseHandle(p.job); err != nil {
-			failures = append(failures, fmt.Errorf("cannot close process scope job: %w", err))
-		}
-		p.job = 0
+func (p *windowsProcess) releaseJobHandle(api windowsProcessTerminationAPI) error {
+	if p.job == 0 {
+		return nil
 	}
-	return failures
+	job := p.job
+	p.job = 0
+	if err := api.CloseHandle(job); err != nil {
+		return fmt.Errorf("cannot close process scope job: %w", err)
+	}
+	return nil
 }
 
 func (p *windowsProcess) awaitHelperExitWithKill(api windowsProcessTerminationAPI, converged bool) []error {
@@ -403,10 +404,7 @@ func (p *windowsProcess) cleanupFailedStart(cause error) error {
 		if err := awaitWindowsJobEmpty(ctx, p.job, windowsDrainBudget); err != nil {
 			proofErrors = append(proofErrors, err)
 		}
-		if err := windows.CloseHandle(p.job); err != nil {
-			resourceErrors = append(resourceErrors, err)
-		}
-		p.job = 0
+		resourceErrors = append(resourceErrors, p.releaseJobHandle(nativeWindowsProcessTerminationAPI{}))
 	}
 	if p.helperStillAlive() {
 		if p.helper != 0 {
@@ -420,7 +418,7 @@ func (p *windowsProcess) cleanupFailedStart(cause error) error {
 		resourceErrors = append(resourceErrors, err)
 	}
 	if len(proofErrors) > 0 {
-		return &ProcessScopeNotConvergedError{Cause: errors.Join(append([]error{cause}, proofErrors...)...)}
+		return &ProcessScopeNotConvergedError{Cause: errors.Join(cause, errors.Join(proofErrors...), errors.Join(resourceErrors...))}
 	}
 	if err := removeStateDir(p.stateDir); err != nil {
 		resourceErrors = append(resourceErrors, err)

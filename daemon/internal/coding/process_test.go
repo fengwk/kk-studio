@@ -786,6 +786,54 @@ func TestProcessConvergenceFailureDoesNotConfirmExecutionExit(t *testing.T) {
 	}
 }
 
+type synchronousPipeReader struct {
+	*io.PipeReader
+	writerExited <-chan struct{}
+}
+
+func (r synchronousPipeReader) Close() error {
+	<-r.writerExited // Model a Close that cannot cancel a pending synchronous read.
+	return r.PipeReader.Close()
+}
+
+// Previously collect waited for EOF even after a scope failure, so a surviving
+// writer could keep the shell call from reporting non-convergence indefinitely.
+func TestProcessConvergenceFailureDoesNotWaitForPipeEOF(t *testing.T) {
+	reader, writer := io.Pipe()
+	writerExited := make(chan struct{})
+	defer func() {
+		_ = writer.Close()
+		close(writerExited)
+	}()
+	scopeErr := &native.ProcessScopeNotConvergedError{Cause: errors.New("scope still active")}
+	process := &fakeProcess{
+		stdout: synchronousPipeReader{reader, writerExited},
+		stderr: io.NopCloser(strings.NewReader("")),
+		wait: func(context.Context) (native.ProcessExit, error) {
+			_, _ = writer.Write([]byte("prefix")) // Ensure the reader has started.
+			return native.ProcessExit{}, scopeErr
+		},
+		terminateErr: scopeErr,
+	}
+	provider, workdir := testProvider(t), t.TempDir()
+	confirmed := 0
+	done := make(chan runtime.CapabilityResult, 1)
+	go func() {
+		result, _ := provider.executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "unclosed-output"}, runtime.CapabilityContext{
+			Processes: fakeSupervisor{process}, ConfirmExecutionExit: func() { confirmed++ },
+		}, "true", workdir)
+		done <- result
+	}()
+	select {
+	case result := <-done:
+		if !result.Error || !strings.Contains(result.Contents[0].Text, "process scope did not converge; processes may still be running") || confirmed != 0 {
+			t.Fatalf("result=%#v confirmations=%d", result, confirmed)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("shell did not return while the pipe writer was still open")
+	}
+}
+
 func TestProcessReadErrorPreservesCapturedPrefix(t *testing.T) {
 	dataDir := t.TempDir()
 	process := &fakeProcess{
