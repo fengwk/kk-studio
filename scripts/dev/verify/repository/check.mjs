@@ -1070,6 +1070,13 @@ function checkTableOwnership() {
         ) {
           continue
         }
+        // 插件凭据刷新只读账号启用状态，停用账号的凭据保留但不再续期。
+        if (
+          table === 'studio_user' && readOnly &&
+          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/persistence/PluginCredentialRepository.java'
+        ) {
+          continue
+        }
         // 远端订阅只有在所属节点的租约也有效时才参与投递。
         if (
           table === 'cluster_node' &&
