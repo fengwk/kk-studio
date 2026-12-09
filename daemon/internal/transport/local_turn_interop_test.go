@@ -50,7 +50,7 @@ func TestLocalTurnMuxInteropPeer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err := localagent.New(processes, node, filepath.Join(bridgeDir, "dist", "bridge.mjs"), cwd)
+	host, err := localagent.New(processes, node, filepath.Join(bridgeDir, "dist", "bridge.mjs"), cwd, func() string { return os.Getenv("PATH") })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -47,18 +47,28 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 	load := func(ctx context.Context, bash string) ([]string, error) {
 		return loadLoginEnvironment(ctx, processes, bash)
 	}
-	prepare := prepareProductionEnvironment(facade, nil, load)
+	var loginPath localAgentPath
+	prepare := prepareProductionEnvironment(facade, nil, load, &loginPath)
 	candidate := config.DaemonConfig{BashExecutable: &bash, LSP: []config.LSPServerConfig{{ID: "fixture", Command: []string{tool}, Extensions: []string{".fixture"}}}}
 	previous := candidate // Same proxy policy: no network resources are needed by this test.
 	prepared, err := prepare(context.Background(), candidate, &previous)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if loginPath.load() != "" {
+		t.Fatal("configuration preparation already exposed the candidate PATH")
+	}
 	if _, err := prepared.Publish(); err != nil {
 		t.Fatal(err)
 	}
 	if !facade.Support("example.fixture").Available {
 		t.Fatal("Bash found the login-only tool but LSP did not")
+	}
+	// A tool exposed by the real login profile also reaches LocalAgent, which
+	// previously did not consume the sampled PATH at all.
+	appliedPath := loginPath.load()
+	if !strings.HasPrefix(appliedPath, bin+string(os.PathListSeparator)) {
+		t.Fatal("published LocalAgent PATH omits the login-only directory")
 	}
 	// A later application cannot substitute the daemon PATH when login startup no longer finds the tool.
 	t.Setenv("PATH", bin)
@@ -68,7 +78,7 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 	if !errors.As(err, &validation) || validation.Field != "lsp.servers.fixture.command" {
 		t.Fatalf("missing login executable: %v", err)
 	}
-	if !facade.Support("example.fixture").Available {
+	if !facade.Support("example.fixture").Available || loginPath.load() != appliedPath {
 		t.Fatal("failed application changed the current generation")
 	}
 }

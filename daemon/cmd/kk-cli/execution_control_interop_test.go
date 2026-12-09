@@ -78,7 +78,8 @@ func TestExecutionControlPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeNetworks()
-	facade, closeLSP, err := startLanguageServers(ctx, &initial, processes, load, &cleanupErr)
+	var loginPath localAgentPath
+	facade, closeLSP, err := startLanguageServers(ctx, &initial, processes, load, &loginPath, &cleanupErr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +95,7 @@ func TestExecutionControlPeer(t *testing.T) {
 	})
 	mcpHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil))
 	defer mcpHTTP.Close()
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, func(servers []*protocol.McpServer) {
+	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, func(servers []*protocol.McpServer) {
 		published := append([]*protocol.McpServer(nil), servers...)
 		mcpServers.Publish(append(published, &protocol.McpServer{Id: "local", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: mcpHTTP.URL}}}))
 	})

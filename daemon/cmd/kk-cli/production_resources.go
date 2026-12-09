@@ -125,13 +125,14 @@ func prepareLoginEnvironment(ctx context.Context, candidate *config.DaemonConfig
 	return environment, nil
 }
 
-func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader) runtime.ConfigurationPreparer {
+func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath) runtime.ConfigurationPreparer {
 	return func(ctx context.Context, candidate config.DaemonConfig, previous *config.DaemonConfig) (runtime.PreparedConfiguration, error) {
 		environment, err := prepareLoginEnvironment(ctx, &candidate, load)
 		if err != nil {
 			return nil, err
 		}
-		resolver := lsp.NewExecutableResolver(lsp.ResolverOptionsForEnvironment(environment))
+		options := lsp.ResolverOptionsForEnvironment(environment)
+		resolver := lsp.NewExecutableResolver(options)
 		for _, server := range candidate.LSP {
 			if len(server.Command) == 0 {
 				return nil, &config.EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "lsp.servers." + server.ID + ".command"}
@@ -146,7 +147,10 @@ func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntim
 		}
 		networkChanged := previous == nil || !sameProxy(previous.ProxyURL, candidate.ProxyURL)
 		lspChanged := previous == nil || !reflect.DeepEqual(previous.BashExecutable, candidate.BashExecutable) || previous.LoginEnvironmentDigest != candidate.LoginEnvironmentDigest || !reflect.DeepEqual(previous.LSP, candidate.LSP)
-		prepared := &preparedEnvironment{config: candidate, networks: networks}
+		prepared := &preparedEnvironment{
+			config: candidate, networks: networks,
+			publishLoginPath: func() { loginPath.publish(options.Path) },
+		}
 		if networkChanged {
 			prepared.network = transport.NewNetworkRuntime(policy)
 		}

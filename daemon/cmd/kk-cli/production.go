@@ -85,7 +85,8 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	loadLogin := func(ctx context.Context, bash string) ([]string, error) {
 		return loadLoginEnvironment(ctx, processes, bash)
 	}
-	lspFacade, cleanupLSP, err := startLanguageServers(ctx, &initial, processes, loadLogin, &runErr)
+	var loginPath localAgentPath
+	lspFacade, cleanupLSP, err := startLanguageServers(ctx, &initial, processes, loadLogin, &loginPath, &runErr)
 	if err != nil {
 		if errors.Is(err, context.Canceled) && !errors.Is(err, errLoginEnvironmentCleanup) {
 			return nil
@@ -100,11 +101,11 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	defer cleanupIDE()
 	mcpServers := hostmcp.New(ctx)
 	defer mcpServers.Close()
-	environmentConfig, err := startEnvironmentConfig(initial, lspFacade, networks, loadLogin, mcpServers.Publish)
+	environmentConfig, err := startEnvironmentConfig(initial, lspFacade, networks, loadLogin, &loginPath, mcpServers.Publish)
 	if err != nil {
 		return err
 	}
-	localTurns, err = r.startLocalTurns(cleanupCtx, initial, processes, temporaryResources, environmentConfig.Current)
+	localTurns, err = r.startLocalTurns(cleanupCtx, initial, processes, temporaryResources, environmentConfig.Current, &loginPath)
 	if err != nil {
 		return productionFailure("local turn journal is unavailable", err)
 	}
@@ -169,7 +170,7 @@ func startNetworks(initial config.DaemonConfig, runErr *error) (*networkRuntimeS
 	}, nil
 }
 
-func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, runErr *error) (*lsp.Facade, func(), error) {
+func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error) (*lsp.Facade, func(), error) {
 	environment, err := prepareLoginEnvironment(ctx, initial, load)
 	servers := initial.LSP
 	if err != nil {
@@ -191,6 +192,7 @@ func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, pro
 	if err := initialLSP.Publish(); err != nil {
 		return nil, nil, productionFailure("initial language-server configuration could not be published", err)
 	}
+	loginPath.publish(lsp.ResolverOptionsForEnvironment(environment).Path)
 	return lspFacade, func() {
 		recordCleanupFailure(runErr, "language-server shutdown failed", lspFacade.Close())
 	}, nil
@@ -215,12 +217,12 @@ func startIDEService(initial config.DaemonConfig, processes native.Supervisor, t
 	}, nil
 }
 
-func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, publishMCP func([]*protocol.McpServer)) (*daemonruntime.EnvironmentConfigRuntime, error) {
+func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, publishMCP func([]*protocol.McpServer)) (*daemonruntime.EnvironmentConfigRuntime, error) {
 	status := daemonruntime.NewStatusTracker()
 	environmentConfig, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{
 		Initial:    initial,
 		Status:     status,
-		Prepare:    prepareProductionEnvironment(lspFacade, networks, load),
+		Prepare:    prepareProductionEnvironment(lspFacade, networks, load, loginPath),
 		PublishMCP: publishMCP,
 		Report:     func(err error) { slog.Error("environment configuration could not be applied", "error", err) },
 	})
@@ -341,10 +343,11 @@ func (f connectionFactory) Connect(ctx context.Context, observer daemonruntime.C
 }
 
 type preparedEnvironment struct {
-	config   config.DaemonConfig
-	network  *transport.NetworkRuntime
-	networks *networkRuntimeStore
-	lsp      *lsp.PreparedGeneration
+	config           config.DaemonConfig
+	network          *transport.NetworkRuntime
+	networks         *networkRuntimeStore
+	lsp              *lsp.PreparedGeneration
+	publishLoginPath func()
 }
 
 func (p *preparedEnvironment) Config() config.DaemonConfig { return p.config }
@@ -361,6 +364,9 @@ func (p *preparedEnvironment) Publish() (func() error, error) {
 		if err := p.lsp.Publish(); err != nil {
 			return nil, errors.Join(err, cleanupCandidate(cleanup))
 		}
+	}
+	if p.publishLoginPath != nil {
+		p.publishLoginPath()
 	}
 	return cleanup, nil
 }

@@ -28,7 +28,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	defer stop()
 	supervisor := &fakeSupervisor{process: bridge}
 	cwd := t.TempDir()
-	host, err := New(supervisor, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd)
+	host, err := New(supervisor, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 func TestJournalTrimKeepsReconciliation(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	host, err := New(&fakeSupervisor{}, filepath.Join(dir, "node"), filepath.Join(dir, "bridge.mjs"), dir)
+	host, err := New(&fakeSupervisor{}, filepath.Join(dir, "node"), filepath.Join(dir, "bridge.mjs"), dir, func() string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}

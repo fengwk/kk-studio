@@ -1,4 +1,4 @@
-import spawn from 'cross-spawn';
+import { resolve } from 'node:path';
 import { claudeRuntime } from '@botiverse/oar/runtimes/claude';
 import { codexRuntime } from '@botiverse/oar/runtimes/codex';
 import { opencodeRuntime } from '@botiverse/oar/runtimes/opencode';
@@ -7,11 +7,11 @@ import { antigravityRuntime } from '@botiverse/oar/runtimes/antigravity';
 import { atLeast, parseVersion } from './version.mjs';
 
 const runtimes = new Map([
-  ['claude', { runtime: claudeRuntime, command: 'claude', questionsSince: '2.1.274', nativeAgent: true }],
-  ['codex', { runtime: codexRuntime, command: 'codex', questionsSince: '0.107.0' }],
-  ['opencode', { runtime: opencodeRuntime, command: 'opencode' }],
-  ['pi', { runtime: createPiRuntime({ execution: 'subprocess', command: 'pi' }), command: 'pi', stableOnly: true }],
-  ['antigravity', { runtime: antigravityRuntime, command: 'agy', stableOnly: true }],
+  ['claude', { runtime: claudeRuntime, questionsSince: '2.1.274', nativeAgent: true }],
+  ['codex', { runtime: codexRuntime, questionsSince: '0.107.0' }],
+  ['opencode', { runtime: opencodeRuntime }],
+  ['pi', { runtime: createPiRuntime({ execution: 'subprocess', command: 'pi' }), stableOnly: true }],
+  ['antigravity', { runtime: antigravityRuntime, stableOnly: true }],
 ]);
 
 function adapter(id) {
@@ -37,39 +37,24 @@ function cliVersion(banner) {
 
 const supportsQuestions = (version, floor) => Boolean(floor && atLeast(version, floor));
 
-function versionOnly(command) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, ['--version'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    let output = '';
-    let tooLong = false;
-    child.stdout.setEncoding('utf8').on('data', chunk => {
-      if (tooLong) return;
-      output += chunk;
-      if (output.length > 4096) {
-        tooLong = true;
-        child.kill('SIGKILL');
-      }
-    });
-    const timer = setTimeout(() => child.kill('SIGKILL'), 8000);
-    child.on('error', error => {
-      if (error.code === 'ENOENT') resolve(null);
-      else reject(new Error('cannot execute the CLI version probe'));
-    });
-    child.on('close', code => {
-      clearTimeout(timer);
-      if (code !== 0 || tooLong) reject(new Error('CLI version probe failed'));
-      else resolve(output.trim());
-    });
-  });
+function discover(runtime) {
+  // Installation checks get the same bridge environment for every operation;
+  // only the opened native session needs the turn's IPC credentials.
+  return runtime.installation({ env: { KK_IPC_ADDR: null, KK_EXECUTION_HANDLE: null } });
 }
 
 export async function probe(id) {
   const selected = adapter(id);
-  const { runtime, command, questionsSince, nativeAgent } = selected;
-  const version = await versionOnly(command);
-  if (version === null) return { runtime: id, installed: false };
+  const { runtime, questionsSince, nativeAgent } = selected;
+  const installation = await discover(runtime);
+  if (installation.kind === 'not_found') return { runtime: id, installed: false };
+  if (installation.kind === 'unsupported') {
+    return { runtime: id, installed: installation.via === 'executable', supported: false, version: installation.installedVersion,
+      capabilities: { answer: false, steer: 'unsupported', compact: false, nativeAgent: false, piExtensions: false } };
+  }
+  const { version } = installation;
   const semver = cliVersion(version);
-  const declaration = runtime.sessionCapabilities({ kind: 'available', via: 'executable', command, version });
+  const declaration = runtime.sessionCapabilities(installation);
   const supported = supportsVersion(id, selected, semver);
   return {
     runtime: id, installed: true, version, supported,
@@ -89,7 +74,7 @@ export async function open(plan) {
   const selected = adapter(plan.runtime);
   const { runtime, questionsSince, nativeAgent } = selected;
   if (plan.nativeAgent && !nativeAgent) throw new Error('nativeAgent is not supported by this runtime');
-  const installation = await runtime.installation();
+  const installation = await discover(runtime);
   if (installation.kind !== 'available') throw new Error(`CLI installation is ${installation.kind}`);
   const version = cliVersion(installation.version);
   if (!supportsVersion(plan.runtime, selected, version)) throw new Error('CLI version is unsupported');
@@ -97,7 +82,9 @@ export async function open(plan) {
   if (plan.nativeAgent && launchArgs.some(arg => arg === '--agent' || arg.startsWith('--agent='))) {
     throw new Error('launchArgs cannot override nativeAgent');
   }
-  return runtime.withPlacement('isolated').session(installation, {
+  // Relative PATH entries resolve in the bridge, not the native session's cwd.
+  const target = installation.via === 'executable' ? { ...installation, command: resolve(installation.command) } : installation;
+  return runtime.withPlacement('isolated').session(target, {
     cwd: plan.cwd,
     resume: plan.nativeSessionId,
     model: plan.model,

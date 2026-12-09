@@ -28,17 +28,21 @@ func TestNodeBridgeIntegration(t *testing.T) {
 		t.Skip("build the bridge and set KK_LOCALAGENT_TEST_NODE to the absolute path to Node 24")
 	}
 	cwd := t.TempDir()
-	copyFile := func(source, name string, mode os.FileMode) string {
+	bridgeDir := t.TempDir()
+	loginBin := filepath.Join(bridgeDir, "login-bin")
+	if err := os.Mkdir(loginBin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	copyFile := func(source, name string, mode os.FileMode) {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join("../../localagent-bridge", source))
 		if err != nil {
 			t.Fatalf("build the bridge first: %v", err)
 		}
-		path := filepath.Join(cwd, name)
+		path := filepath.Join(loginBin, name)
 		if err := os.WriteFile(path, data, mode); err != nil {
 			t.Fatal(err)
 		}
-		return path
 	}
 	bundleSource := os.Getenv("KK_LOCALAGENT_TEST_BUNDLE")
 	if bundleSource == "" {
@@ -48,15 +52,17 @@ func TestNodeBridgeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read bridge bundle %s: %v", bundleSource, err)
 	}
-	bundle := filepath.Join(cwd, "bridge.mjs")
+	bundle := filepath.Join(bridgeDir, "bridge.mjs")
 	if err := os.WriteFile(bundle, bundleData, 0600); err != nil {
 		t.Fatal(err)
 	}
-	fake := copyFile("fake-claude.mjs", "claude", 0700)
-	t.Setenv("OAR_CLAUDE_BIN", fake)
+	copyFile("fake-claude.mjs", "claude", 0700)
+	t.Setenv("OAR_CLAUDE_BIN", "")
 	t.Setenv("HOME", cwd)
 	t.Setenv("TMPDIR", cwd)
-	t.Setenv("PATH", cwd+":"+filepath.Dir(node)+":/usr/bin:/bin")
+	daemonPath := filepath.Dir(node)
+	t.Setenv("PATH", daemonPath)
+	loginPath := daemonPath
 	supervisor, err := native.NewSupervisor()
 	if err != nil {
 		t.Fatal(err)
@@ -68,15 +74,23 @@ func TestNodeBridgeIntegration(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	host, err := New(supervisor, node, bundle, cwd)
+	host, err := New(supervisor, node, bundle, cwd, func() string { return loginPath })
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	probe, err := host.Probe(ctx, "claude")
-	if err != nil || !probe.Installed || !probe.Capabilities.Answer || !probe.Capabilities.NativeAgent {
-		t.Fatalf("expected version-only probe for fixture: %+v, %v", probe, err)
+	if err != nil || probe.Installed {
+		t.Fatalf("daemon PATH should not find the fixture: %+v, %v", probe, err)
+	}
+	// The old host used the daemon PATH for both operations and could not find
+	// a CLI added only by the login profile. A relative entry also distinguishes
+	// the shared bridge cwd from the native session's workspace.
+	loginPath = "login-bin:" + daemonPath
+	probe, err = host.Probe(ctx, "claude")
+	if err != nil || !probe.Installed || !probe.Supported || probe.Version != "2.1.330 (Claude Code)" || !probe.Capabilities.Answer || !probe.Capabilities.NativeAgent {
+		t.Fatalf("login PATH should find the supported fixture: %+v, %v", probe, err)
 	}
 
 	questions := make(chan string, 1)

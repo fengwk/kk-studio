@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
+import { basename } from 'node:path';
 import { createInterface } from 'node:readline';
 
 function writePrivateFile(file, contents) {
@@ -49,7 +50,9 @@ function assertNativeFile(label, filename, path, expected, managedResource) {
   appendFileSync('fixture-native-attachments', `${label}:${filename}:${expected.trimEnd()}\n`);
 }
 
-if (process.argv[2] === '--version') {
+if (basename(process.argv[1]) === 'opencode' && process.argv[2] === '--help') {
+  console.log('OpenCode command line interface');
+} else if (process.argv[2] === '--version') {
   const probes = process.env.KK_FIXTURE_CLAUDE_PROBES;
   if (probes) appendFileSync(probes, 'probe\n');
   console.log(process.env.KK_FIXTURE_VERSION ?? '2.1.330 (Claude Code)');

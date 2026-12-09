@@ -42,7 +42,8 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 		return []string{"PATH=" + filepath.Dir(executable)}, nil
 	}
 	var runErr error
-	facade, cleanupLSP, err := startLanguageServers(ctx, &initial, nil, load, &runErr)
+	var loginPath localAgentPath
+	facade, cleanupLSP, err := startLanguageServers(ctx, &initial, nil, load, &loginPath, &runErr)
 	if err != nil {
 		t.Fatalf("startup did not tolerate a failed login sample: %v", err)
 	}
@@ -60,7 +61,7 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanupNetworks()
-	manager, err := startEnvironmentConfig(initial, facade, networks, load, nil)
+	manager, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,12 +74,16 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 	if err != nil || result.Kind != daemonruntime.ConfigFailed || result.Code != "VALIDATION_FAILED" {
 		t.Fatalf("failed sample was not reported as a configuration failure: %v, %v", result.Kind, err)
 	}
-	if facade.Support("test.sampled").Available {
-		t.Fatal("failed application enabled LSP")
+	if facade.Support("test.sampled").Available || loginPath.load() != "" {
+		t.Fatal("failed application enabled LSP or published a LocalAgent PATH")
 	}
 	result, err = manager.Submit(ctx, 2, snapshot)
 	if err != nil || result.Kind != daemonruntime.ConfigApplied || !facade.Support("test.sampled").Available {
 		t.Fatalf("successful re-sample did not enable LSP through the sampled PATH: %v, %v", result.Kind, err)
+	}
+	// LocalAgent previously used the daemon's empty PATH even after a successful resample.
+	if loginPath.load() != filepath.Dir(executable) {
+		t.Fatal("successful re-sample did not publish PATH for LocalAgent")
 	}
 }
 
@@ -105,7 +110,7 @@ func TestProductionEnvironmentPreparationUsesResourceDeltas(t *testing.T) {
 			t.Errorf("close network store: %v", err)
 		}
 	}()
-	prepare := prepareProductionEnvironment(facade, networks, load)
+	prepare := prepareProductionEnvironment(facade, networks, load, new(localAgentPath))
 
 	prepared, err := prepare(context.Background(), candidate, &previous)
 	if err != nil {

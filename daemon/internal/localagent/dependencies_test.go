@@ -77,7 +77,7 @@ func newDependencyRuntime(t *testing.T, manager *temp.Manager) *dependencyRuntim
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	supervisor := new(fakeSupervisor)
 	cwd := t.TempDir()
-	host, err := New(supervisor, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd)
+	host, err := New(supervisor, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -409,8 +409,8 @@ func TestSymlinkWorkspaceForStartSteerAndHandoff(t *testing.T) {
 	for _, base := range []string{logical, actual} {
 		tr := runtime.run(logical, []*p.LocalTempReference{entry}, filepath.Join(base, historyReceipt.RelativePath), true)
 		attachment := strconv.Quote(filepath.Join(actual, entryReceipt.RelativePath))
-		if !strings.Contains(tr.plan.Input, attachment) || !strings.Contains(tr.plan.Input, strconv.Quote(filepath.Join(actual, historyReceipt.RelativePath))) || runtime.supervisor.specs[len(runtime.supervisor.specs)-1].Directory != logical {
-			t.Fatalf("START paths or process directory incorrect: %+v", tr.plan)
+		if !strings.Contains(tr.plan.Input, attachment) || !strings.Contains(tr.plan.Input, strconv.Quote(filepath.Join(actual, historyReceipt.RelativePath))) || tr.plan.Cwd != logical {
+			t.Fatalf("START attachment paths or native session directory incorrect: %+v", tr.plan)
 		}
 		if got, cmd := tr.receipt("steer", tr.steer(entry), "accepted"); got.ErrorCode != "" || !strings.Contains(cmd.Input, attachment) {
 			t.Fatalf("symlink STEER: %v / %s", got, cmd.Input)

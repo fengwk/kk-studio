@@ -86,7 +86,7 @@ func (p *fakeBridge) Terminate(context.Context, time.Duration) error { return p.
 func startFake(t *testing.T, plan Plan, p *fakeBridge) (LocalRuntimeHost, *fakeSupervisor, *Turn) {
 	t.Helper()
 	s := &fakeSupervisor{process: p}
-	h, err := New(s, filepath.Join(plan.Cwd, "node"), filepath.Join(plan.Cwd, "bridge.mjs"), plan.Cwd)
+	h, err := New(s, filepath.Join(plan.Cwd, "node"), filepath.Join(plan.Cwd, "bridge.mjs"), plan.Cwd, func() string { return "login-bin" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,10 +125,7 @@ func TestTurnLifecycle(t *testing.T) {
 		t.Fatalf("changed plan: %v", err)
 	}
 	spec := supervisor.specs[0]
-	path := "PATH=" + plan.Cwd
-	if inherited := os.Getenv("PATH"); inherited != "" {
-		path += string(os.PathListSeparator) + inherited
-	}
+	path := "PATH=" + plan.Cwd + string(os.PathListSeparator) + "login-bin"
 	if spec.Directory != plan.Cwd || !spec.TrackDetachedDescendants ||
 		!reflect.DeepEqual(spec.Env, []string{path, "KK_IPC_ADDR=" + plan.IPCAddr, "KK_EXECUTION_HANDLE=" + plan.ExecutionHandle}) {
 		t.Fatal("bridge did not receive the turn environment or descendant tracking")
