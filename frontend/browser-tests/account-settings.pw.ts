@@ -66,7 +66,7 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
     }
     if (path === `/api/platform/environments/${environments[0]?.id}/bind-codes`) {
       expect(req.postDataJSON()).toEqual({ expectedVersion: '1' })
-      return route.fulfill({ json: { code: 'mock-code', expiresAt: Date.now() + 300_000 } })
+      return route.fulfill({ json: { code: 'mock-code', expiresAt: Date.now() + 1_800_000 } })
     }
     if (path === '/api/users' && req.method() === 'GET') return route.fulfill({ json: users })
     if (path.startsWith('/api/users')) {
@@ -190,11 +190,10 @@ for (const width of [1440, 390]) {
     await capture('environment-mcp')
     await dialog.getByRole('button', { name: '放弃此项更改' }).click()
     await dialog.getByRole('button', { name: '创建', exact: true }).click()
-    await dialog.getByRole('button', { name: '签发绑定码' }).click()
-    await expect(dialog.getByText('mock-code', { exact: true })).toBeVisible()
-    await expect(dialog.getByRole('timer')).toContainText('秒后过期')
-    await expect(dialog.getByRole('button', { name: '复制绑定命令' })).toBeVisible()
-    await capture('environment-bind')
+    // Creating the card opens its install dialog; copying issues the code into one command.
+    await dialog.getByRole('button', { name: '复制安装命令', exact: true }).click()
+    await expect(dialog.getByRole('textbox', { name: '安装命令' })).toHaveValue(/ \| KK_STUDIO_BIND_CODE=\$'mock-code' bash\)$/)
+    await capture('environment-install')
   })
 }
 
