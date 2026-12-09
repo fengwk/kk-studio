@@ -18,9 +18,9 @@ import java.util.UUID;
  *       瞬态引用，交由统一的 ToolResult finalizer 与 Storage maintenance 完成校验、owner 转移或回收。
  * </ul>
  *
- * <p>实现必须固定禁用自动 redirect、要求每一跳都是 HTTPS、拒绝解析到私有网络的地址，并受 response/time/size budget 约束；媒体类型由声明族与实现自己的
- * MIME 嗅探共同校验，任何不满足约束的输入或输出都以 {@link PluginResourceUnavailableException} 终结，绝不以占位引用、本地路径或第三方临时 URL
- * 伪装成功。
+ * <p>实现必须固定禁用自动 redirect、要求每一跳都是 HTTPS、按 Backend 目的地策略校验全部 DNS 答案（私网地址仅在管理员显式放行时允许），并受
+ * response/time/size budget 约束；媒体类型由声明族与实现自己的 MIME 嗅探共同校验，任何不满足约束的输入或输出都以 {@link
+ * PluginResourceUnavailableException} 终结，绝不以占位引用、本地路径或第三方临时 URL 伪装成功。
  *
  * <p>当前部署没有绑定实现时，依赖媒体的 Tool 必须在发送请求前就确定性失败，不得消费额度后再失败。
  */
