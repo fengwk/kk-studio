@@ -52,9 +52,11 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -201,30 +203,19 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       String token,
       StudioPrincipal principal,
       ApplicationEventSettings settings) {
-    var browser = new BrowserSource(principal.userId(), UUID.randomUUID());
-    Runnable loginRequired = () -> carrier.close(LOGIN_REQUIRED_CLOSE_CODE, LOGIN_REQUIRED_REASON);
-    BooleanSupplier authenticated =
-        () -> {
-          if (authenticate(accounts, token, browser.userId()) != null) {
-            return true;
-          }
-          loginRequired.run();
-          return false;
-        };
+    var browser = new BrowserConnection(carrier, token, principal);
     try (MuxSession mux = MuxSession.plaintext(carrier, false)) {
       while (true) {
         MuxStream stream = mux.accept();
         if (stream.name().equals("relay")) {
-          Thread.startVirtualThread(() -> relays.serve(browser, stream, authenticated));
+          Thread.startVirtualThread(
+              () -> relays.serve(browser.source, stream, browser::authenticated));
         } else if (!stream.name().equals("events")) {
           stream.reset(MuxException.UNSUPPORTED_STREAM_TYPE, "Unsupported stream type");
         } else if (stream.parameters().length != 0) {
           stream.reset(MuxException.PROTOCOL_ERROR, "events does not take parameters");
         } else {
-          Thread.startVirtualThread(
-              () ->
-                  serveEvents(
-                      stream, token, principal, settings, browser, authenticated, loginRequired));
+          Thread.startVirtualThread(() -> serveEvents(stream, settings, browser));
         }
       }
     } catch (IOException ended) {
@@ -236,21 +227,18 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   }
 
   private void serveEvents(
-      MuxStream stream,
-      String token,
-      StudioPrincipal principal,
-      ApplicationEventSettings settings,
-      BrowserSource browser,
-      BooleanSupplier authenticated,
-      Runnable loginRequired) {
+      MuxStream stream, ApplicationEventSettings settings, BrowserConnection browser) {
     var sender = new EventStreamSender(stream, settings, sendScheduler, Thread.currentThread());
     ConnectionState state = null;
     try {
-      if (!authenticated.getAsBoolean()) {
+      if (!browser.authenticated()) {
         return;
       }
       stream.acknowledge(new byte[0]);
-      state = openEvents(token, principal, settings, sender, loginRequired);
+      state = browser.openEvents(settings, sender);
+      if (state == null) {
+        return;
+      }
       sender.start();
       DataInputStream input = new DataInputStream(new BufferedInputStream(stream.input()));
       while (!state.isClosed()) {
@@ -275,10 +263,10 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
         state.handle(
             json,
-            request -> issueRelay(browser, authenticated, request, sender),
+            request -> issueRelay(browser, request, sender),
             offer ->
                 relays.offerRtc(
-                    browser,
+                    browser.source,
                     offer.ticketRef(),
                     offer.offer(),
                     answer -> sender.enqueue(codec.relayRtcAnswer(offer.ticketRef(), answer))));
@@ -297,8 +285,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       }
     } finally {
       if (state != null) {
-        connections.remove(state.identity.connectionId(), state);
-        state.close();
+        browser.closeEvents(state);
       }
       // A terminal application error, if queued, is written before FIN by the sender.
       sender.finish();
@@ -306,17 +293,14 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   }
 
   private void issueRelay(
-      BrowserSource browser,
-      BooleanSupplier authenticated,
-      RelayTicketFrame request,
-      EventStreamSender sender) {
+      BrowserConnection browser, RelayTicketFrame request, EventStreamSender sender) {
     Issued issued = null;
     String status = "DENIED";
     try {
-      if (authenticated.getAsBoolean()) {
+      if (browser.authenticated()) {
         issued =
             relays.issueBrowser(
-                browser,
+                browser.source,
                 request.chatSpaceId(),
                 request.environmentId(),
                 request.publicKey(),
@@ -345,12 +329,76 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
   }
 
+  /** Owns auth revocation for all events streams on one physical browser connection. */
+  private final class BrowserConnection {
+    private final ClientWebSocketTransport carrier;
+    private final String token;
+    private final StudioPrincipal principal;
+    private final BrowserSource source;
+    private final Set<ConnectionState> events = new HashSet<>();
+    private volatile boolean revoked;
+
+    BrowserConnection(ClientWebSocketTransport carrier, String token, StudioPrincipal principal) {
+      this.carrier = carrier;
+      this.token = token;
+      this.principal = principal;
+      this.source = new BrowserSource(principal.userId(), UUID.randomUUID());
+    }
+
+    boolean authenticated() {
+      if (revoked) {
+        return false;
+      }
+      if (authenticate(accounts, token, source.userId()) == null) {
+        loginRequired();
+      }
+      return !revoked;
+    }
+
+    synchronized ConnectionState openEvents(
+        ApplicationEventSettings settings, EventStreamSender sender) {
+      if (revoked) {
+        return null;
+      }
+      ConnectionState state =
+          ClientWebSocketHandler.this.openEvents(
+              token, principal, settings, sender, ignored -> loginRequired());
+      events.add(state);
+      return state;
+    }
+
+    void closeEvents(ConnectionState state) {
+      state.close();
+      synchronized (this) {
+        events.remove(state);
+      }
+      connections.remove(state.identity.connectionId(), state);
+    }
+
+    private void loginRequired() {
+      List<ConnectionState> active;
+      synchronized (this) {
+        if (revoked) {
+          return;
+        }
+        revoked = true;
+        active = List.copyOf(events);
+      }
+      // Revoke the stream state (including IDE proof) before sending 4001 on the carrier.
+      try {
+        active.forEach(ConnectionState::close);
+      } finally {
+        carrier.close(LOGIN_REQUIRED_CLOSE_CODE, LOGIN_REQUIRED_REASON);
+      }
+    }
+  }
+
   ConnectionState openEvents(
       String token,
       StudioPrincipal principal,
       ApplicationEventSettings settings,
       EventStreamSender sender,
-      Runnable loginRequired) {
+      Consumer<ConnectionState> loginRequired) {
     ConnectionIdentity identity = new ConnectionIdentity(eventNodeId, UUID.randomUUID());
     long generation = browserUseRegistry.register(identity, principal.userId());
     ConnectionState state =
@@ -515,7 +563,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         new HashMap<>();
     private final Map<ResourceKey, ThreadTreeEventPublisher.State> threadTreeStates =
         new HashMap<>();
-    private final Runnable loginRequired;
+    private final Consumer<ConnectionState> loginRequired;
     private final AtomicLong accessRevision;
     private final AtomicBoolean tickRunning = new AtomicBoolean();
     private final AtomicBoolean accessReviewRunning = new AtomicBoolean();
@@ -550,7 +598,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
         ThreadTreeEventPublisher threadTreePublisher,
         Executor chatSpaceTreeExecutor,
-        Runnable loginRequired,
+        Consumer<ConnectionState> loginRequired,
         AtomicLong accessRevision,
         long nowNanos) {
       this.hub = hub;
@@ -821,6 +869,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             if (initialSignal != null) {
               enqueueSignal(resource, subscription, initialSignal);
             }
+            // Keep the buffered batch ahead of live deliveries through deliverSignal.
             handle.activate();
           }
           return true;
@@ -1302,12 +1351,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         return null;
       }
       if (current == null) {
-        // 先撤销订阅与使用证明再以 4001 关闭：客户端看到 NOT_AUTHENTICATED 时已不持有证明。
-        try {
-          close();
-        } finally {
-          loginRequired.run();
-        }
+        loginRequired.accept(this);
       }
       return current;
     }

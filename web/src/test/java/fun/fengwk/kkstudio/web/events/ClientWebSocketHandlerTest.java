@@ -17,9 +17,16 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.eclipse.jetty.websocket.api.Callback;
+import org.eclipse.jetty.websocket.api.Session;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.web.socket.BinaryMessage;
+import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -32,9 +39,13 @@ import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.mux.MuxSession;
+import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
@@ -53,6 +64,9 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -60,12 +74,15 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -118,6 +135,7 @@ class ClientWebSocketHandlerTest {
   private SentRecorder recorder;
   private AtomicLong nowNanos;
   private StudioAccountService accounts;
+  private RelayRouter relays;
   private ScheduledExecutorService heartbeatScheduler;
   private ScheduledExecutorService snapshotScheduler;
   private HarnessThreadService treeThreadService;
@@ -215,6 +233,7 @@ class ClientWebSocketHandlerTest {
     when(chatSpaceAccess.isMember(any(), any())).thenReturn(true);
     when(chatSpaceAccess.visiblePlacement(any(), any(), any()))
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
+    relays = mock(RelayRouter.class);
     handler =
         new ClientWebSocketHandler(
             hub,
@@ -229,7 +248,7 @@ class ClientWebSocketHandlerTest {
             accounts,
             chatSpaceAccess,
             harnessVisibility,
-            mock(RelayRouter.class),
+            relays,
             null,
             threadTreePublisher,
             Runnable::run,
@@ -255,7 +274,10 @@ class ClientWebSocketHandlerTest {
             TEST_SEND_TIMEOUT_MILLIS,
             TEST_HEARTBEAT_INTERVAL_MILLIS),
         sentRecorder.sender,
-        () -> sentRecorder.loginRequired = true);
+        state -> {
+          state.close();
+          sentRecorder.loginRequired = true;
+        });
   }
 
   private void handleMessage(Object ignoredSession, String payload) {
@@ -264,6 +286,213 @@ class ClientWebSocketHandlerTest {
 
   private static String textMessage(String payload) {
     return payload;
+  }
+
+  private enum RelayAuthCheck {
+    TICKET,
+    RTC_OFFER,
+    ACTIVE_RELAY
+  }
+
+  @ParameterizedTest
+  @EnumSource(RelayAuthCheck.class)
+  @Timeout(15)
+  void relayAuthFailureRevokesAllEventsStateBeforeClosingCarrier(RelayAuthCheck check)
+      throws Exception {
+    var released = new AtomicBoolean();
+    when(threadSnapshotSource.subscribe(any(), any()))
+        .thenReturn(subscribed(0L, () -> released.set(true)));
+    var identities = new ArrayList<ConnectionIdentity>();
+    var stateAtClose = new CompletableFuture<Boolean>();
+    var relayAuth = new CompletableFuture<BooleanSupplier>();
+    doAnswer(
+            invocation -> {
+              relayAuth.complete(invocation.getArgument(2));
+              return null;
+            })
+        .when(relays)
+        .serve(any(), any(), any());
+    doAnswer(
+            invocation -> {
+              // A matching active RTC relay uses the auth predicate provided to serve().
+              relayAuth.get(5, TimeUnit.SECONDS).getAsBoolean();
+              return null;
+            })
+        .when(relays)
+        .offerRtc(any(), any(), any(), any());
+
+    var session = mock(NativeWebSocketSession.class);
+    var serverSocket = mock(Session.class);
+    var clientSocket = mock(Session.class);
+    var client = new ClientWebSocketTransport(clientSocket, TEST_SEND_TIMEOUT_MILLIS);
+    when(session.getId()).thenReturn("browser");
+    when(session.getNativeSession()).thenReturn(serverSocket);
+    when(session.getAttributes())
+        .thenReturn(
+            Map.of(
+                StudioAccountHandshakeInterceptor.TOKEN_ATTRIBUTE,
+                "test-session",
+                StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
+                new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN)));
+    doAnswer(
+            invocation -> {
+              handler.handleBinaryMessage(
+                  session, new BinaryMessage(invocation.<ByteBuffer>getArgument(0)));
+              invocation.<Callback>getArgument(1).succeed();
+              return null;
+            })
+        .when(clientSocket)
+        .sendBinary(any(), any());
+    doAnswer(
+            invocation -> {
+              client.receive(invocation.getArgument(0));
+              invocation.<Callback>getArgument(1).succeed();
+              return null;
+            })
+        .when(serverSocket)
+        .sendBinary(any(), any());
+    doAnswer(
+            invocation -> {
+              // Observe at the close call itself: previously cleanup waited for the events-loop
+              // finally.
+              stateAtClose.complete(
+                  released.get()
+                      && identities.stream()
+                          .noneMatch(identity -> browserUseRegistry.usage(identity).isPresent()));
+              return null;
+            })
+        .when(serverSocket)
+        .close(eq(4001), eq("NOT_AUTHENTICATED"), any());
+
+    handler.afterConnectionEstablished(session);
+    try (var mux = MuxSession.plaintext(client, true)) {
+      MuxStream events = mux.open("events", 1, new byte[0]);
+      MuxStream sibling = mux.open("events", 1, new byte[0]);
+      for (MuxStream stream : List.of(events, sibling)) {
+        stream.awaitAcknowledgment();
+        var input = new DataInputStream(stream.input());
+        JsonNode connected = readEvent(input);
+        var identity =
+            new ConnectionIdentity(
+                EVENT_NODE, UUID.fromString(connected.path("connectionId").asText()));
+        identities.add(identity);
+        sendEvent(stream, subscribeFrame(THREAD));
+        assertEquals("subscribed", readEvent(input).path("type").asText());
+        sendEvent(stream, ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L));
+        assertEquals("ide-use-accepted", readEvent(input).path("type").asText());
+        assertTrue(browserUseRegistry.usage(identity).isPresent());
+      }
+      if (check != RelayAuthCheck.TICKET) {
+        mux.open("relay", 1, new byte[0]);
+        assertTrue(relayAuth.get(5, TimeUnit.SECONDS).getAsBoolean());
+      }
+      when(accounts.authenticate("test-session")).thenReturn(Optional.empty());
+      String key = RelayTickets.encode(new byte[32]);
+      switch (check) {
+        case TICKET -> sendEvent(
+            events,
+            """
+            {"type":"relay-ticket","mode":"read","requestId":"%s","chatSpaceId":"%s",
+             "publicKey":"%s","receiptId":"%s"}
+            """
+                .formatted(THREAD, BASE, key, BASE));
+        case RTC_OFFER -> sendEvent(
+            events,
+            """
+            {"type":"relay-rtc-offer","ticketRef":"%s","offer":"sdp"}
+            """
+                .formatted(key));
+        case ACTIVE_RELAY -> assertFalse(relayAuth.get(5, TimeUnit.SECONDS).getAsBoolean());
+      }
+      assertTrue(stateAtClose.get(5, TimeUnit.SECONDS), "4001 preceded revocation");
+    } finally {
+      handler.shutdown();
+    }
+  }
+
+  private static void sendEvent(MuxStream stream, String json) throws IOException {
+    byte[] payload = json.getBytes(StandardCharsets.UTF_8);
+    stream
+        .output()
+        .write(
+            ByteBuffer.allocate(Integer.BYTES + payload.length)
+                .putInt(payload.length)
+                .put(payload)
+                .array());
+  }
+
+  private static JsonNode readEvent(DataInputStream input) throws IOException {
+    return JsonMapper.builder().build().readTree(input.readNBytes(input.readInt()));
+  }
+
+  @Test
+  void activationEnqueuesBufferedSignalsBeforeConcurrentLiveDelivery() throws Exception {
+    hub = spy(hub);
+    var local = new CompletableFuture<ApplicationEventLocalSubscription>();
+    doAnswer(
+            invocation -> {
+              var handle = (ApplicationEventLocalSubscription) invocation.callRealMethod();
+              handle.deliver(new Signal.Version("4"));
+              handle.deliver(new Signal.Version("5"));
+              local.complete(handle);
+              return handle;
+            })
+        .when(hub)
+        .subscribe(eq(CANVAS_KEY), any(), nullable(UUID.class));
+    rebuildHandler(DEFAULT_SENDER_CAPACITY);
+    connection = openEvents();
+    var codec = testCodec();
+    String first = codec.event(CANVAS_KEY, new Signal.Version("4"));
+    String second = codec.event(CANVAS_KEY, new Signal.Version("5"));
+    String live = codec.event(CANVAS_KEY, new Signal.Version("6"));
+    var draining = new CountDownLatch(1);
+    var resume = new CountDownLatch(1);
+    doAnswer(
+            invocation -> {
+              draining.countDown();
+              assertTrue(resume.await(5, TimeUnit.SECONDS));
+              return recorder.enqueue(first, invocation.getArgument(1));
+            })
+        .when(sender)
+        .enqueue(eq(first), any(BooleanSupplier.class));
+
+    try (var worker = Executors.newVirtualThreadPerTaskExecutor()) {
+      Future<?> subscribe =
+          worker.submit(
+              () ->
+                  connection.handle(
+                      """
+          {"type":"subscribe","resource":{"kind":"canvas","id":"%s"}}
+          """
+                          .formatted(CANVAS_KEY.id())));
+      assertTrue(draining.await(5, TimeUnit.SECONDS));
+      var liveDelivery =
+          new FutureTask<Void>(
+              () -> {
+                local.get().deliver(new Signal.Version("6"));
+                return null;
+              });
+      Thread producer = Thread.ofPlatform().start(liveDelivery);
+      try {
+        // Without the caller lock, the live signal would enter the queue mid-drain.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+        while (producer.getState() != Thread.State.BLOCKED
+            && !liveDelivery.isDone()
+            && System.nanoTime() < deadline) {
+          Thread.sleep(1);
+        }
+        assertEquals(Thread.State.BLOCKED, producer.getState());
+      } finally {
+        resume.countDown();
+      }
+      subscribe.get(5, TimeUnit.SECONDS);
+      liveDelivery.get(5, TimeUnit.SECONDS);
+    }
+    recorder.complete(0);
+    recorder.complete(1);
+    recorder.complete(2);
+    assertTrue(recorder.sent.getFirst().contains("subscribed"));
+    assertEquals(List.of(first, second, live), recorder.sent.subList(1, 4));
   }
 
   // An expired LoginSession closes the carrier without waiting for an events terminal frame.

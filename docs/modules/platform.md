@@ -638,7 +638,8 @@ HMAC 不保护请求正文的完整性或机密性：正文不参与签名，HMA
 （主机名与 SNI 校验），HMAC 继续承担节点身份与防重放，两者不能互相替代。未配置 `internal-url` 与 `secret` 的节点
 保持单节点模式，不发起内部请求，也不需要证书配置。
 
-节点间 HTTP 客户端与 IDE WebSocket 转发共用 `kk-studio.cluster.ssl-bundle` 指定的 Spring Boot SSL bundle 的
+节点间 HTTP 与 IDE、Relay WebSocket 转发共用同一个直连客户端，不继承 JVM 默认代理或后端代理设置。
+客户端使用 `kk-studio.cluster.ssl-bundle` 指定的 Spring Boot SSL bundle 的
 SSLContext；留空时使用 JVM 默认信任库，指定的 bundle 名不存在时启动失败。短请求由 `ClusterHttpTransport` 统一执行受信目标请求；IDE 数据面流式转发仍由网关直接使用 `ClusterInternalAuthentication`，不经该短请求 transport 或元数据客户端。节点自身如何提供 https
 （`server.ssl.bundle` 或外部 TLS 终结代理）、证书与信任材料如何配置，见
 [部署与运行](../operations/deployment.md#多节点内部-tls)。
