@@ -308,7 +308,7 @@ export JAVA_HOME=/usr/local/opt/jdk21
 
 `node-a-db`、`node-b-db`、`daemon-a`、`daemon-b`、`daemon-c` 都是 `internal: true`，没有任何网络同时包含 App-A 与 App-B。App 的普通 HTTP API 只绑定 loopback（默认 app-a `18082`、app-b `18083`；PostgreSQL `15433`、MinIO `19001`、mock `18090`）；独立 TLS ingress 也只绑定 loopback，HTTPS 默认端口为 `18482` 与 `18483`。`daemon-ingress` 在隔离网络间转发 HTTPS，不建立 App-A 到 App-B 的通用网络路径。两个 App 共享同一 PostgreSQL database 与 MinIO bucket；Daemon 的卡片与工作区位于各自独立的 named volume，应用退出确认目录也使用 named volume。
 
-启动器先启动两个 App 与 TLS ingress 并等待 health，再初始化私有 workspace。共享绑定助手通过 App 查找已有的 `distributed-a`、`distributed-b`、`distributed-c` 环境，为各自签发一次性绑定码，并通过标准输入交给容器内真实 `kk-cli daemon bind`；绑定码不作为命令参数或环境变量传递，也不打印 REST 响应或绑定码。A 经 app-a 的 `https://daemon-ingress:8441` 绑定，B 经 app-b 的 `https://daemon-ingress:8442` 绑定，C 经 app-a 的 `https://daemon-ingress:8443` 绑定。随后启动三个 Daemon 并等待环境 READY。`--skip-build` 跳过 App/Daemon 镜像构建；MinIO client 镜像仅在本机缺失时构建。`down --volumes` 同时清除本栈临时 TLS 文件。
+启动器先启动两个 App 与 TLS ingress 并等待 health，再初始化私有 workspace。共享绑定助手通过 App 查找或创建 `distributed-a`、`distributed-b`、`distributed-c` 环境，为各自签发一次性绑定码，并通过标准输入交给 Daemon 镜像内的真实 `kk-cli daemon bind`；绑定码不作为命令参数或环境变量传递，也不打印 REST 响应或绑定码。A 经 app-a 的 `https://daemon-ingress:8441` 绑定，B 经 app-b 的 `https://daemon-ingress:8442` 绑定，C 经 app-a 的 `https://daemon-ingress:8443` 绑定。随后启动三个 Daemon 并等待环境 READY。`--skip-build` 跳过 App/Daemon 镜像构建；MinIO client 镜像仅在本机缺失时构建。`down --volumes` 同时清除本栈临时 TLS 文件。
 
 两节点配置 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT=10s`、`KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION=10s`、`SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s` 与 `stop_grace_period: 120s`。受控故障注入命令包括 `disconnect-db-a` / `reconnect-db-a`、`stop-app-a` / `stop-app-b`、`start-app-a` / `start-app-b`、`kill-app-a` / `kill-app-b` 与 `restart-daemon-c`。内部节点路由通过独立的 TLS 监听端口转发签名请求，不发布到宿主机；租约代次用于区分接管前后的路由。
 
@@ -328,7 +328,7 @@ export JAVA_HOME=/usr/local/opt/jdk21
 ./scripts/dev/verify/reliability/stack.sh down --volumes
 ```
 
-`stack.sh up` 在容器内准备 named `/workspace` volume，通过真实 `kk-cli daemon bind` 绑定 Studio 中的 Environment，再启动 Daemon 并等待 App health 与 Environment READY。绑定码通过 stdin 交给 CLI，不作为命令参数或环境变量传递，不打印 REST 响应或绑定码。默认不读取或同步 Provider 凭据；只有显式给出 `--sync-minimax` 且提供 `TEST_MINIMAX_*` 凭据时才同步 MiniMax。`--skip-build` 跳过 App/Daemon 镜像构建。`down --volumes` 删除该 Compose project 的数据卷并清理临时 TLS 文件，完成整个隔离栈的清理；不用于清理其它项目。
+`stack.sh up` 在容器内准备 named `/workspace` volume，用 Daemon 镜像内的真实 `kk-cli daemon bind` 绑定 Studio 中的 Environment，再启动 Daemon 并等待 App health 与 Environment READY。绑定码通过 stdin 交给 CLI，不作为命令参数或环境变量传递，不打印 REST 响应或绑定码。默认不读取或同步 Provider 凭据；只有显式给出 `--sync-minimax` 且提供 `TEST_MINIMAX_*` 凭据时才同步 MiniMax。`--skip-build` 跳过 App/Daemon 镜像构建。`down --volumes` 删除该 Compose project 的数据卷并清理临时 TLS 文件，完成整个隔离栈的清理；不用于清理其它项目。
 
 `inspect` 检查栈声明的隔离、服务状态、named workspace volume 与 Environment READY。它不是对所有容器内运行时行为、所有 OS 服务集成或完整生产链路的验收。可靠性栈的用例与定向 smoke 只覆盖各自明示范围。
 
@@ -532,9 +532,7 @@ SSLContext（通常是包含集群 CA 的信任材料，PEM 形式为
 `127.0.0.1:18080`，Vite/HMR 默认监听 `127.0.0.1:5173`；配置文件的权限要求、键白名单与失败
 边界见[开发与测试](development-and-testing.md#本机-preview-的外部数据面)。
 
-Environment Daemon 不属于服务端 App 容器：需要主机能力时，先在 Studio 保存该卡片的
-`daemonConfig`，再到目标主机通过安装弹窗选择 OS、复制命令并执行；`kk-cli daemon bind --studio <origin> --env <uuid>` 将 Studio origin 写入本地绑定卡片，Daemon 只连接该绑定 origin，对应 WebSocket 路径为 `wss://<studio-origin>/ws/daemon`。更换 Studio 地址需停止 Daemon 并重新绑定；代理配置更新会使 Daemon 主动重连。安装机制、卡片配置字段、注册
-token 文件、更新与卸载见 [Environment Daemon 安装与运行](environment-daemon.md)。
+Environment Daemon 安装在提供工具能力的目标主机。通过 HTTPS 打开 Studio，在 Environment 卡片的安装弹窗选择目标 OS，复制命令并在目标主机运行；回到 Studio 确认「已连接」。安装器将 Studio origin 绑定到本地卡片，Daemon 使用该 origin 的 `/ws/daemon` 建立连接。地址变更后，从新地址复制同一卡片的安装命令并在原主机运行。入口鉴权、更新和卸载见 [Environment Daemon 安装与运行](environment-daemon.md)。
 
 ### 发布产物与凭据边界
 

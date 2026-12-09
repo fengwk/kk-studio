@@ -588,7 +588,7 @@ READY 更新 `ready_metadata`：Daemon 上报的 `daemonVersion`（生产进程�
 HOME、临时目录），断线保留最后已接受的 metadata；`daemonVersion` 与 Environment 的 CAS 配置版本是两个不同事实。
 连接状态与运维事件按 owner/lease fence 写回；事件窗口有界并去敏。
 
-每张卡片的可编辑属性是 `note` 与 `daemonConfig`。绑定的 Studio origin 不属于 `daemonConfig`；Daemon 只连接该 origin，更换地址需停止 Daemon 并通过 `kk-cli daemon bind --studio <new-origin> --env <uuid>` 重新绑定。配置包括 Bash、LSP、代理、
+每张卡片的可编辑属性是 `note` 与 `daemonConfig`。绑定的 Studio origin 不属于 `daemonConfig`；Daemon 只连接该 origin；从新地址复制并运行安装命令即可重新绑定同一卡片。配置包括 Bash、LSP、代理、
 `builtinAgentsMdPath`、`mcpServers` 及 `localAgent.maxConcurrentSessions`（默认 4，允许范围 1–128）。代理变更生效时，Daemon 会重连绑定的 origin。MCP 的环境变量和请求头通过
 `mcpSecretPatch` 的 `SecretUpdate`（`KEEP` / `SET` / `CLEAR`）写入，秘密值不进入普通读取、导出或诊断。本人设置响应在每个 MCP server 的 `secretConfigured` 中按 `env.<name>` 或 `headers.<name>` 返回布尔状态；清除的键不保留，导出不带状态。
 `environment.daemon_config` 是配置权威，`version` 既是 CAS 版本也是配置快照版本；
@@ -599,10 +599,8 @@ HOME、临时目录），断线保留最后已接受的 metadata；`daemonVersio
 
 ### 一次性绑定码与安装指引
 
-Environment 所有者通过 `POST /api/platform/environments/{id}/bind-codes` 使用 `expectedVersion` 签发
-五分钟有效的一次性绑定码。数据库只保存 SHA-256 摘要和截止时间；重签使旧码失效，签发不推进配置版本。
-`GET /api/platform/environments/{id}/install-script?os=...` 仅按目标 OS 返回安装指引，指引打印
-`kk-cli daemon bind --studio <origin> --env <uuid>`，不接收或包含绑定码、配置与注册凭据。通过非回环 HTTP 地址请求指引时，指引提供可用的 localhost origin 提示；从另一台主机连接需通过 HTTPS 打开 Studio。
+Environment 所有者复制安装命令时，通过 `POST /api/platform/environments/{id}/bind-codes` 使用 `expectedVersion` 签发 30 分钟有效的一次性绑定码。数据库只保存 SHA-256 摘要和截止时间；每张卡片仅保留一个待兑换码，签发不推进配置版本。
+`GET /api/platform/environments/{id}/install-script?os=...` 无需 Cookie，不读取卡片。对 HTTPS 或回环 HTTP 请求，返回按目标 OS 下载并执行当前 Studio 指定版本安装器的包装脚本，以卡片 UUID、发行版本和请求 origin 调用 `install`。绑定码由前端生成的命令经 `KK_STUDIO_BIND_CODE` 传递，不在脚本请求或响应中。非回环 HTTP 请求得到的脚本只提示通过 HTTPS 打开 Studio 后重新复制命令，并以失败退出。
 
 `POST /api/daemon/bind` 在单一事务中校验并消费绑定码、写入新的注册令牌摘要；不使用 Cookie 认证，所有失败
 均返回 `401 {"code":"BIND_CODE_INVALID"}`。新建但尚未绑定的 Environment 没有注册令牌摘要，其 Daemon 注册令牌（包括 NULL/空摘要情形）按永久无效凭据拒绝，不创建或占用路由。`POST /api/platform/environments/{id}/archive` 在事务中作废令牌与绑定码并

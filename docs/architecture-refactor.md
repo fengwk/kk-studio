@@ -434,13 +434,13 @@ ComfyUI H3 等插件通过 `PluginPromptTasks` 调用 Agent 改写提示词。�
 
 ### 7.1 形态与安装
 
-`kk-cli` 是宿主上唯一的 Go 可执行文件（零 CGO），同时承担常驻 Daemon 与执行期短命令。每张 Environment 卡片的数据目录为 `~/.kk-studio/environments/<environmentId>/`（0700），同一主机可装多张卡片。安装器同时把 `kk-cli` 链接到用户 PATH（如 `~/.local/bin/kk-cli`）。在线更新、卸载、OS 服务托管沿用现有安装器流程。
+`kk-cli` 是 Daemon 发行版的 Go 可执行文件（零 CGO），同时承担常驻 Daemon 与执行期短命令。同一主机可装多张卡片；每张卡片有独立的 OS 服务和受管程序 `~/.kk-studio/environments/<uuid>/lib/kk-cli`（Windows 为 `%USERPROFILE%\.kk-studio\environments\<uuid>\lib\kk-cli.exe`）。Environment 所有者从 Studio 复制安装命令，在目标主机执行，安装器完成绑定、发行版部署与服务启动。
 
 ### 7.2 绑定
 
-1. Environment 所有者在 Studio 签发 5 分钟一次性绑定码，库中只存 SHA-256 摘要与截止时间。
-2. 目标主机运行 `kk-cli daemon bind --studio <origin> --env <uuid>`，在不回显的提示中输入绑定码。一次性兑换长期 `daemon.token` 并锚定 Studio Noise 公钥，必须走验证服务端身份的 HTTPS、受信本机或明确的可信带外渠道；后续 Noise 不能保护首次普通 LAN HTTP POST。token 写入 0600 文件，不进入 URL、命令行或日志。
-3. 日常运行 `kk-cli daemon start <name|uuid>`，OS 服务托管同一命令。
+复制安装命令时签发 30 分钟有效的一次性绑定码，库中只存 SHA-256 摘要与截止时间。命令通过 `KK_STUDIO_BIND_CODE` 将绑定码交给安装器，后者将码从环境中移除，只经 stdin 交给暂存的 `kk-cli daemon bind`。绑定通过验证服务端身份的 HTTPS 或受信回环 HTTP 兑换 `daemon.token`，并锚定 Studio Noise 公钥与连接 origin。token 写入本地私有文件，不进入 URL、命令行或日志。
+
+重装先停止已有受管服务再重新绑定，兑换成功即作废旧注册凭据。受管更新只替换程序和服务定义，保留绑定。具体锁顺序与故障处理见[安装器契约](operations/environment-daemon.md#安装器契约)。
 
 ### 7.3 执行句柄
 
@@ -565,7 +565,7 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 
 浏览器 → Studio 同源网关 `/ide/<environmentId>/<viewId>/...` → Daemon 所在节点 → `MuxStream(ide)` → Daemon → 本机 code-server。保留网关认证、bootstrap 票据与 Cookie；所有部署模式使用这一个 HTTP/WS 数据面。授权除视图外须实时验证环境使用资格（§4.2、§5.5）。
 
-持有环境路由的一端按用户＋view 原子裁决活动文档连接及 `binding epoch`；请求和在途流必须属于当前绑定，旧 epoch 不可接管。当前物理连接凭精确的旧 epoch 恢复自身窗口并生成新 epoch；其他连接在原授权有效期内收到 409 `VIEW_IN_USE`。刷新换连接只在旧绑定已权威释放或失效后重新绑定；复制、重叠刷新或恢复遇冲突时创建新视图身份或明确等待，不能凭旧标签沉默接管。BroadcastChannel 只在新文档启动时识别复制的标签页，不裁决互斥；不依赖 Web Locks。视图冻结打开时的 Chat Space 作用域，Studio 续期和撤权均按该作用域复核。前端权限复核期间只遮罩并禁止交互，不因切标签卸载 iframe；确定失权后卸载，保护流到期未获确认即停。受管视图租约到期回收后，未保存的草稿留在宿主，由宿主操作者用 `kk-cli ide-recovery export` 取回，不自动回放到新视图。
+持有环境路由的一端按用户＋view 原子裁决活动文档连接及 `binding epoch`；请求和在途流必须属于当前绑定，旧 epoch 不可接管。当前物理连接凭精确的旧 epoch 恢复自身窗口并生成新 epoch；其他连接在原授权有效期内收到 409 `VIEW_IN_USE`。刷新换连接只在旧绑定已权威释放或失效后重新绑定；复制、重叠刷新或恢复遇冲突时创建新视图身份或明确等待，不能凭旧标签沉默接管。BroadcastChannel 只在新文档启动时识别复制的标签页，不裁决互斥；不依赖 Web Locks。视图冻结打开时的 Chat Space 作用域，Studio 续期和撤权均按该作用域复核。前端权限复核期间只遮罩并禁止交互，不因切标签卸载 iframe；确定失权后卸载，保护流到期未获确认即停。受管视图租约到期回收后，未保存的草稿留在宿主，由宿主操作者用[受管程序的 `ide-recovery export`](operations/environment-daemon.md#本地-ide-草稿恢复) 取回，不自动回放到新视图。
 
 ### 8.7 订阅
 

@@ -90,23 +90,17 @@ Catalog 将连接信息、模型能力和 Agent 行为分开管理：
 
 ## 让 Agent 使用本机工具
 
-1. 在 [Environment](http://localhost:8080/settings/environments) 页面创建 Environment，并在创建弹窗里填写卡片配置：
-   Studio 地址（HTTP(S) origin，不含路径、查询与凭据）、可选的 Bash 可执行文件、备注、LSP servers
-   与 Daemon 代理。之后用卡片上的**“编辑配置”**与**“保存配置”**修改；在线 Daemon 会热更新，
-   无需重装。
-2. 目标主机准备 **Bash**（发行归档自带冻结的运行时，无需宿主安装 Node 或 JDK）。Linux 使用 `systemctl --user`，macOS 使用当前用户图形
-   登录域的 LaunchAgent，Windows 10/11 使用当前用户交互登录期间运行的 AtLogOn 计划任务。
-3. 创建后打开的弹窗或卡片上的**“安装 / 覆盖”**只选择目标操作系统（默认按当前浏览器平台预选），
-   点击**“复制安装命令”**。命令携带 5 分钟内有效的一次性安装码，到目标主机执行后才会下载含凭据的
-   脚本并部署；请勿分享该命令。
-4. Studio 的 Environment 页面显示 `READY` 后，为 Agent 选择需要的 Tools 或 Agent Skills，并在工作区
+要连接另一台电脑，请通过 HTTPS 打开 Studio。同机试用可使用本机地址。
+
+1. 在设置的 Environment 页面创建卡片，按需填写备注、Bash、LSP 和代理配置。在线 Daemon 会应用保存后的配置，无需重装。
+2. 打开卡片的安装弹窗，选择目标操作系统，点击**“复制安装命令”**。
+3. 在目标电脑的 Bash（Linux/macOS）或 PowerShell（Windows）中粘贴并运行。请在 30 分钟内使用命令，不要分享。
+4. Studio 的 Environment 显示「已连接」后，为 Agent 选择需要的 Tools 或 Agent Skills，并在工作区
    的 Thread 设置中选择这个 Environment。Environment 不绑定在 Agent 定义上。
 
 每张 Environment 卡片在主机上是一套独立安装，安装根固定为 `~/.kk-studio/environments/<environmentId>`
 （Windows 为 `%USERPROFILE%\.kk-studio\environments\<environmentId>`），同一用户的其它卡片不受影响。
-覆盖安装会替换该卡片的配置、token 与程序并重启服务，但保留数据。卸载只移除受管服务与程序，保留本地
-配置、token 和数据，也不删除 Studio 中的 Environment。LSP 的安装材料与 Environment 运行会话分离；可用 Daemon CLI
-安装已验证的 TypeScript 服务器并生成卡片配置，其他服务器继续使用主机上已有的安装。卡片配置会随配置同步一起导出/导入。
+重装会重新绑定并重启服务，保留本机用户数据。Studio 生成的卸载命令移除受管服务与程序，保留本地配置、凭据和数据，也不删除 Studio 中的卡片。LSP 可使用主机上已有的语言服务器，也可用[受管 CLI 安装 TypeScript 服务器](docs/operations/environment-daemon.md#可选-lsp)。卡片配置可以通过配置同步导出和导入。
 
 Daemon 直接继承启动用户的主机权限，没有文件系统沙箱。三平台的前置条件、卡片配置字段、
 LSP 示例、参数、卸载与前台调试见
