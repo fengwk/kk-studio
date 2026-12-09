@@ -249,6 +249,7 @@ esac
       FAKE_TAG: RELEASE_TAG,
       FAKE_HTTP_DIR: this.httpDir,
       FAKE_SERVICE_STATE: this.state,
+      FAKE_CARD_WORK: path.join(this.installRoot, 'environments', args[args.indexOf('--env') + 1] ?? '', '.work'),
       FAKE_KICKSTART_PID: String(process.pid),
       DAEMON_VERIFY_TIMEOUT_SECONDS: '1',
       DAEMON_VERIFY_STABLE_SECONDS: '0',
@@ -280,6 +281,9 @@ esac
   }
 }
 
+// A manager start normally runs a daemon that sends READY; a disconnected fixture never confirms.
+const CONFIRM_INSTALL = 'if [ "$FAKE_WITHHOLD_READY" != 1 ] && [ -f "$FAKE_CARD_WORK/awaiting-ready" ]; then mv "$FAKE_CARD_WORK/awaiting-ready" "$FAKE_CARD_WORK/ready" || exit 1; fi'
+
 const SYSTEMCTL_SHIM = String.raw`#!/bin/sh
 state="$FAKE_SERVICE_STATE"
 printf '%s\n' "$*" >> "$state/commands"
@@ -305,6 +309,7 @@ case "$*" in
     [ -f "$state/start-limit" ] && exit 1
     [ "$FAKE_START_FAIL" = 1 ] && exit 1
     : > "$state/active"
+    ${CONFIRM_INSTALL}
     exit 0
     ;;
   "--user enable "* | "--user disable "*)
@@ -352,6 +357,7 @@ case "$1" in
       exit 1
     fi
     : > "$state/active"
+    ${CONFIRM_INSTALL}
     exit 0
     ;;
   kickstart)

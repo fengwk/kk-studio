@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -82,6 +83,7 @@ func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 	defer studio.Close()
 
 	dataDir := t.TempDir()
+	receipt := armTestInstall(t, dataDir)
 	initial := config.DaemonConfig{EnvironmentID: environment, ConfigVersion: -1, DataDir: dataDir, ConfigPath: filepath.Join(dataDir, "configuration.json")}
 	configuration, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{
 		Initial: initial,
@@ -108,6 +110,9 @@ func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 		}
 	default:
 		t.Fatal("Studio never received the initial READY")
+	}
+	if _, err := os.Stat(receipt); err != nil {
+		t.Fatalf("READY did not confirm the pending installation: %v", err)
 	}
 	if got := attempts.Load(); !errors.Is(err, daemonruntime.ErrRegistrationRejected) || got != 2 {
 		t.Fatalf("runtime exit = %v, attempts = %d; want permanent registration rejection on attempt 2", err, got)
@@ -156,6 +161,7 @@ func TestDaemonStartStopsWithoutFailureOnRegistrationRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	receipt := armTestInstall(t, filepath.Join(root, environment))
 	command := exec.CommandContext(ctx, binary, "daemon", "start", environment, "--card-root", root)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
@@ -163,11 +169,27 @@ func TestDaemonStartStopsWithoutFailureOnRegistrationRejection(t *testing.T) {
 	if got := attempts.Load(); err != nil || got != 1 {
 		t.Errorf("daemon start = %v, attempts = %d; want exit 0 without retry, stderr = %q", err, got, stderr.String())
 	}
+	if _, err := os.Stat(receipt); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rejected registration must not confirm an install: %v", err)
+	}
 	for _, want := range []string{"Studio rejected registration", "rebind the card", "upgrade kk-cli"} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Errorf("stderr = %q; want %q", stderr.String(), want)
 		}
 	}
+}
+
+// The installer arms this receipt only after the previous instance has stopped.
+func armTestInstall(t *testing.T, dir string) string {
+	t.Helper()
+	work := filepath.Join(dir, ".work")
+	if err := os.Mkdir(work, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "awaiting-ready"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(work, "ready")
 }
 
 func studioWaitForDaemonReady(ctx context.Context, session *mux.Session, environment string) error {

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/capability"
@@ -279,6 +281,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		EnvironmentID: initial.EnvironmentID,
 		DaemonVersion: config.DaemonVersion,
 		Connections:   connections,
+		OnReadySent:   sync.OnceFunc(func() { confirmPendingInstall(initial.DataDir) }),
 		Capabilities:  capabilities,
 		Processes:     assembly.processes,
 		FileChanged: func(path string) {
@@ -301,6 +304,19 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		return nil, nil, productionFailure("daemon runtime could not be initialized", err)
 	}
 	return core, resourceControl, nil
+}
+
+// The install lock owner arms its private staging directory after the old process exits.
+// A normal start has no pending receipt; it does not create files or directories.
+func confirmPendingInstall(dataDir string) {
+	root, err := os.OpenRoot(dataDir)
+	if err == nil {
+		defer root.Close()
+		err = root.Rename(".work/awaiting-ready", ".work/ready")
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Error("could not confirm Environment installation", "error", err)
+	}
 }
 
 // productionCapabilities is the single registration point for daemon capabilities. The

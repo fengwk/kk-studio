@@ -314,7 +314,7 @@ cleanup() {
     elif [ "$published" = true ]; then
       echo "新程序已发布；未自动回滚，请检查服务状态。" >&2
     elif [ "$SERVICE_RESUMED" = true ]; then
-      echo "现有程序、配置和服务未改动，已重新启动原服务。" >&2
+      echo "已请求重新启动原服务，请在 Studio 确认连接状态。" >&2
     elif [ "$STOP_ATTEMPTED" = true ]; then
       echo "受管程序尚未替换；已尝试停止服务，请检查服务状态。" >&2
     elif [ "$CARD_BOUND" = true ]; then
@@ -589,11 +589,13 @@ stop_service_and_wait() {
 resume_stopped_service() {
   [ "$SERVICE_WAS_RUNNING" = true ] || return 0
   if [ "$HOST_OS" = Linux ]; then
-    systemctl --user start "$SERVICE_NAME" >/dev/null 2>&1 || return 0
-  else
-    launchctl bootstrap "$LAUNCHD_DOMAIN" "$SERVICE_PATH" >/dev/null 2>&1 || return 0
+    if systemctl --user start "$SERVICE_NAME" >/dev/null 2>&1; then SERVICE_RESUMED=true; fi
+  elif launchctl bootstrap "$LAUNCHD_DOMAIN" "$SERVICE_PATH" >/dev/null 2>&1; then
+    SERVICE_RESUMED=true
   fi
-  SERVICE_RESUMED=true
+  if [ "$SERVICE_RESUMED" = false ]; then
+    echo "原服务未能重新启动，请修正问题后重新运行安装命令。" >&2
+  fi
 }
 xml_escape() {
   local value=$1 index=0 character
@@ -715,7 +717,7 @@ start_and_verify() {
       case "$pid" in '' | *[!0-9]*) fail "服务启动失败：LaunchAgent 没有报告数字进程号。" ;; esac
       if kill -0 "$pid" 2>/dev/null; then active=true; fi
     fi
-    if [ "$active" = true ]; then
+    if [ "$active" = true ] && { [ "$ACTION" != install ] || [ -f "$WORK_DIR/ready" ]; }; then
       for ((stable = 0; stable < VERIFY_STABLE_SECONDS; stable++)); do
         sleep 1
         if [ "$HOST_OS" = Linux ]; then
@@ -726,6 +728,9 @@ start_and_verify() {
     fi
     if (( attempt < VERIFY_TIMEOUT_SECONDS )); then sleep 1; fi
   done
+  if [ "$ACTION" = install ] && [ "$active" = true ]; then
+    fail "尚未确认连接到 Studio。请检查目标电脑到 Studio 的网络和环境配置。"
+  fi
   fail "服务启动失败：服务启动后没有保持运行。"
 }
 
@@ -839,6 +844,9 @@ cmd_install_or_update() {
   fi
   PHASE_CODE=validate
   run_daemon_check "$STAGED_BINARY"
+  if [ "$operation" = install ]; then
+    : > "$WORK_DIR/awaiting-ready" || fail "无法准备本次安装的连接确认。"
+  fi
   PHASE_CODE=publish
   publish_program
   mv -f "$staged_service" "$SERVICE_PATH" || fail "无法发布受管服务定义。"
@@ -850,7 +858,7 @@ cmd_install_or_update() {
   start_and_verify
   PHASE_CODE=done
   if [ "$operation" = install ]; then
-    SUCCESS_OUTPUT="安装完成，服务已启动。回到 Studio，环境显示「已连接」后即可使用。"
+    SUCCESS_OUTPUT="安装完成，环境已连接到 Studio。"
   else
     SUCCESS_OUTPUT="KK Studio 环境更新完成：程序/服务定义已替换；卡片数据未改动。
 

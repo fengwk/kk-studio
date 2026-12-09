@@ -88,6 +88,19 @@ describe('install.sh safety', () => {
       assert.equal(diagnostic.includes(secret), false)
     }))
 
+  it('rejects a running but unregistered service even with an old install receipt', () =>
+    withInstall(({ fixture, install }) => {
+      const work = path.join(fixture.envRoot, '.work')
+      mkdirSync(work, { mode: 0o700 })
+      writeFileSync(path.join(work, 'ready'), '')
+      const result = install({ FAKE_WITHHOLD_READY: '1', DAEMON_VERIFY_TIMEOUT_SECONDS: '1' })
+      assert.ok(existsSync(path.join(fixture.state, 'active')), 'a running process is not proof of registration')
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /尚未确认连接到 Studio/)
+      assert.doesNotMatch(result.stdout, /安装完成/)
+      assert.equal(JSON.parse(bytes(path.join(fixture.envRoot, 'last-operation.json'))).result, 'failed')
+    }))
+
   it('maps an invalid binding code to the reinstall-command guidance', () =>
     withInstall(({ fixture, install }) => {
       const result = install({ KK_STUDIO_BIND_CODE: 'invalid-bind-code-for-tests', FAKE_BIND_FAIL: 'invalid' })
@@ -113,7 +126,7 @@ describe('install.sh safety', () => {
       assert.notEqual(result.status, 0)
       assert.match(result.stderr, /安装命令已失效/)
       assert.ok(existsSync(active), 'the original service must be active again after failed binding')
-      assert.match(result.stderr, /现有程序、配置和服务未改动，已重新启动原服务。/)
+      assert.match(result.stderr, /已请求重新启动原服务，请在 Studio 确认连接状态。/)
       files.forEach((file, index) => assert.deepEqual(bytes(file), before[index], file))
       if (fixture.hostOs === 'Linux') {
         const commands = readFileSync(commandsPath, 'utf8').split('\n')
@@ -122,6 +135,19 @@ describe('install.sh safety', () => {
         const start = commands.indexOf(`--user start ${serviceName}`)
         assert.ok(stop >= 0 && start > stop, 'systemctl must stop and then start the original service')
       }
+    }))
+
+  it('reports both binding rejection and a failed attempt to restart the original service', () =>
+    withInstall(({ fixture, install }) => {
+      assert.equal(install().status, 0)
+      const result = install({
+        FAKE_BIND_FAIL: 'invalid',
+        FAKE_MANAGER_FAIL: fixture.hostOs === 'Linux' ? 'start' : 'bootstrap',
+      })
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /安装命令已失效/)
+      assert.match(result.stderr, /原服务未能重新启动/)
+      assert.ok(!existsSync(path.join(fixture.state, 'active')))
     }))
 
   it('keeps an installed but stopped service inactive when reinstall binding fails with an invalid code', () =>
@@ -134,7 +160,7 @@ describe('install.sh safety', () => {
       const result = install({ FAKE_BIND_FAIL: 'invalid' })
       assert.notEqual(result.status, 0)
       assert.match(result.stderr, /安装命令已失效/)
-      assert.doesNotMatch(result.stderr, /已重新启动原服务/)
+      assert.doesNotMatch(result.stderr, /已请求重新启动原服务/)
       assert.ok(!existsSync(active), 'a previously stopped service must not be started')
     }))
 

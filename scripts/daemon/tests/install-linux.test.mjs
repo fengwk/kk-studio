@@ -159,7 +159,7 @@ describe('install.sh on Linux', () => {
     withInstall(({ fixture, install }) => {
       const result = install()
       assert.equal(result.status, 0, result.stderr)
-      assert.match(result.stdout, /安装完成，服务已启动。回到 Studio，环境显示「已连接」后即可使用。/)
+      assert.match(result.stdout, /安装完成，环境已连接到 Studio。/)
       const root = envRoot(fixture)
       assert.ok(existsSync(path.join(root, 'lib/kk-cli')))
       accessSync(path.join(root, 'lib/kk-cli'), constants.X_OK)

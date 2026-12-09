@@ -367,8 +367,8 @@ export const environmentCatalog = {
     'zh-CN': "复制卸载命令",
   },
   'ai.environment.install.notice': {
-    'en-US': 'Run the install command in a terminal on the computer you want to connect.',
-    'zh-CN': '在要连接的电脑上打开终端，运行安装命令。',
+    'en-US': 'Run the install command in a terminal on the computer you want to connect. Keep this command private.',
+    'zh-CN': '在要连接的电脑上打开终端，运行安装命令。请勿分享这条命令。',
   },
   'ai.environment.install.reinstallWarning': {
     'en-US': 'Reinstalling will interrupt tool calls in progress on this computer.',

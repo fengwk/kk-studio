@@ -366,9 +366,20 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'if ($Operation -eq "install" -and $existingCard)',
       'Invoke-DaemonBind -StagedLib $stagedLib',
       'Invoke-DaemonCheck -StagedLib $stagedLib',
+      'if ($Operation -eq "install")',
+      'Join-Path $script:WorkDirectory "awaiting-ready"',
       'Publish-Program',
       'Register-ScheduledTask',
-      'Start-AndVerifyDaemonTask',
+      'Start-AndVerifyDaemonTask -WaitForReady:($Operation -eq "install")',
+    )
+    assertInOrder(
+      functionBody('Start-AndVerifyDaemonTask'),
+      'Join-Path $script:WorkDirectory "ready"',
+      'Start-ScheduledTask',
+      'if ($running -and (-not $WaitForReady -or (Test-Path -LiteralPath $receipt -PathType Leaf)))',
+      'return',
+      'if ($WaitForReady -and $running)',
+      '尚未确认连接到 Studio',
     )
     assert.equal((install.match(/Invoke-DaemonCheck/g) ?? []).length, 2)
     assert.match(
@@ -398,7 +409,7 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     const main = functionBody('Invoke-Main')
     assertInOrder(main, 'if ($script:Published) {', 'elseif ($script:TaskResumed) {', 'elseif ($script:StopAttempted) {')
     assertIncludesAll(main, [
-      '现有程序、配置和服务未改动，已重新启动原服务。',
+      '已请求重新启动原服务，请在 Studio 确认连接状态。',
       '原服务未能重新启动：$($script:TaskResumeFailure)',
     ])
   })

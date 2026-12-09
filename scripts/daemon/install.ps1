@@ -744,11 +744,14 @@ function Resume-StoppedDaemonTask {
 }
 
 function Start-AndVerifyDaemonTask {
+    param([switch] $WaitForReady)
+    $receipt = Join-Path $script:WorkDirectory "ready"
     $task = Get-RequiredManagedTask
     Start-ScheduledTask -TaskName $script:TaskName -TaskPath "\"
     for ($attempt = 0; $attempt -le $script:VerifyTimeoutSeconds; $attempt++) {
         $task = Get-RequiredManagedTask
-        if ($null -ne $task -and [string] $task.State -eq "Running") {
+        $running = $null -ne $task -and [string] $task.State -eq "Running"
+        if ($running -and (-not $WaitForReady -or (Test-Path -LiteralPath $receipt -PathType Leaf))) {
             for ($stable = 0; $stable -lt $script:VerifyStableSeconds; $stable++) {
                 Start-Sleep -Seconds 1
                 $task = Find-DaemonTask
@@ -764,6 +767,9 @@ function Start-AndVerifyDaemonTask {
         if ($attempt -lt $script:VerifyTimeoutSeconds) {
             Start-Sleep -Seconds 1
         }
+    }
+    if ($WaitForReady -and $running) {
+        Throw-Failure "尚未确认连接到 Studio。请检查目标电脑到 Studio 的网络和环境配置。"
     }
     Throw-Failure "服务启动失败：$($script:TaskName) 启动后未进入 Running。"
 }
@@ -1324,6 +1330,9 @@ function Invoke-InstallCommon {
     }
     $script:PhaseCode = "validate"
     Invoke-DaemonCheck -StagedLib $stagedLib
+    if ($Operation -eq "install") {
+        [IO.File]::WriteAllBytes((Join-Path $script:WorkDirectory "awaiting-ready"), [byte[]] @())
+    }
 
     $script:PhaseCode = "publish"
     Publish-Program -StagedLib $stagedLib
@@ -1332,7 +1341,7 @@ function Invoke-InstallCommon {
     Register-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -InputObject $definition -Force | Out-Null
     $script:Phase = "7/7 稳定性验证"
     $script:PhaseCode = "start"
-    Start-AndVerifyDaemonTask
+    Start-AndVerifyDaemonTask -WaitForReady:($Operation -eq "install")
     $script:PhaseCode = "done"
 }
 
@@ -1341,7 +1350,7 @@ function Invoke-Install {
     Assert-InstallBindingInputs
     Invoke-InstallCommon -Operation "install"
     $script:SuccessOutput = @(
-        "安装完成，服务已启动。回到 Studio，环境显示「已连接」后即可使用。"
+        "安装完成，环境已连接到 Studio。"
     )
     return 0
 }
@@ -1513,7 +1522,7 @@ function Invoke-Main {
                 $failure += "`n受管程序或服务已开始替换；未自动回滚、未保留备份目录。"
             }
             elseif ($script:TaskResumed) {
-                $failure += "`n现有程序、配置和服务未改动，已重新启动原服务。"
+                $failure += "`n已请求重新启动原服务，请在 Studio 确认连接状态。"
             }
             elseif ($script:StopAttempted) {
                 $failure += "`n受管程序尚未替换；已尝试停止服务，请检查服务状态。"

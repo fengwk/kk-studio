@@ -55,6 +55,7 @@ describe('EnvironmentInstallModal', () => {
   it('opens without issuing a code or showing an install command', () => {
     open()
     const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('请勿分享这条命令。')
     expect(within(dialog).getByRole('button', { name: '复制安装命令' })).toBeEnabled()
     expect(within(dialog).getByRole('status')).toHaveTextContent('正在等待连接')
     expect(within(dialog).queryByRole('textbox', { name: commandLabel })).toBeNull()
@@ -266,7 +267,7 @@ describe('EnvironmentInstallModal', () => {
       open()
       const dialog = screen.getByRole('dialog', { name: 'Install / Overwrite' })
       expect(within(dialog).getByRole('button', { name: 'Copy install command' })).toBeInTheDocument()
-      expect(dialog).toHaveTextContent('Run the install command in a terminal on the computer you want to connect.')
+      expect(dialog).toHaveTextContent('Run the install command in a terminal on the computer you want to connect. Keep this command private.')
     } finally {
       setLocale('zh-CN')
     }

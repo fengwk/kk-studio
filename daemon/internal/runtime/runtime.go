@@ -28,6 +28,7 @@ type RuntimeOptions struct {
 	EnvironmentID            string
 	DaemonVersion            string
 	Connections              ConnectionFactory
+	OnReadySent              func() // called only after a READY frame is written on the authenticated connection
 	InitialReconnectDelay    time.Duration
 	MaxReconnectDelay        time.Duration
 	Capabilities             map[string]CapabilityExecutor
