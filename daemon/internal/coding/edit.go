@@ -67,12 +67,13 @@ type editSource struct {
 // editTarget is the locked, reviewed state of one file before any edit is applied.
 type editTarget struct {
 	path         string
+	checked      os.FileInfo
 	original     []byte
 	hash         string
 	decoded      []byte
 	existing     textcodec.Encoding
 	replacements int
-	unlockTarget func()
+	closeTarget  func()
 }
 
 // EditReview is the approval review of an edit.
@@ -98,7 +99,7 @@ func editFile(ctx context.Context, call runtime.CapabilityCall, capability runti
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil
 	}
-	defer target.unlockTarget()
+	defer target.closeTarget()
 	decoded := string(target.decoded)
 	source := newEditSource(decoded)
 	replacements, err := planEdits(target.path, source, args.Edits)
@@ -135,9 +136,8 @@ func editFile(ctx context.Context, call runtime.CapabilityCall, capability runti
 	if preview {
 		return runtime.CapabilityResult{CallID: call.InvocationID, Details: []byte(`{}`), Contents: []runtime.ResultContent{{Type: "json", JSON: mustJSON(review)}}}, nil
 	}
-	if err = writeInPlace(target.path, encoded, true); err != nil {
-		code, message := classifyFileSystemError(err)
-		return errorResult(call.InvocationID, failRun(message, code)), nil
+	if err = writeInPlace(target.path, encoded, target.checked); err != nil {
+		return errorResult(call.InvocationID, err), nil
 	}
 	if capability.FileChanged != nil {
 		capability.FileChanged(target.path)
@@ -146,51 +146,59 @@ func editFile(ctx context.Context, call runtime.CapabilityCall, capability runti
 	return completed, nil
 }
 
-// openEditTarget locks and reads the edit target and refuses a file that changed since the review it
-// was planned against. The lock is released before returning an error, so a partial read can not
-// keep it.
+// openEditTarget locks and reads the edit target and refuses a file that changed since the review.
+// It keeps the read handle open so the checked identity cannot be reused before commit.
 func openEditTarget(rawPath string, expected *runtime.ExpectedFile) (*editTarget, error) {
 	path, err := filepath.EvalSymlinks(rawPath)
 	if err != nil {
 		return nil, err
 	}
 	unlock := lockPath(path)
-	if err = editableFileInfo(path); err != nil {
+	checked, err := editableFileInfo(path)
+	if err != nil {
 		unlock()
 		return nil, err
 	}
-	original, err := os.ReadFile(path)
+	file, err := openCheckedFile(path, os.O_RDONLY, checked)
 	if err != nil {
 		unlock()
+		return nil, err
+	}
+	closeTarget := func() {
+		file.Close()
+		unlock()
+	}
+	original, err := io.ReadAll(file)
+	if err != nil {
+		closeTarget()
 		return nil, err
 	}
 	hash := sha256Hex(original)
 	if expected != nil && (expected.Path != path || expected.SHA256 != hash) {
-		unlock()
+		closeTarget()
 		return nil, rejectInput(staleWriteReviewMessage)
 	}
 	decoded, existing, replacements, err := textcodec.Decode(path, original)
 	if err != nil {
-		unlock()
+		closeTarget()
 		return nil, codecError(path, err, codecEdit)
 	}
-	return &editTarget{path: path, original: original, hash: hash, decoded: decoded, existing: existing, replacements: replacements, unlockTarget: unlock}, nil
+	return &editTarget{path: path, checked: checked, original: original, hash: hash, decoded: decoded, existing: existing, replacements: replacements, closeTarget: closeTarget}, nil
 }
 
 // editableFileInfo stats the edit target and refuses anything but a regular file.
-func editableFileInfo(path string) error {
-	info, err := os.Lstat(path)
+func editableFileInfo(path string) (os.FileInfo, error) {
+	info, err := mutationLstat(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if info.IsDir() {
-		return rejectInput(fmt.Sprintf("path must be a file: %s", path))
+		return nil, rejectInput(fmt.Sprintf("path must be a file: %s", path))
 	}
-	// os.Lstat reports a symbolic link as a link, never as a regular file, so one check covers both.
 	if !info.Mode().IsRegular() {
-		return rejectInput(fmt.Sprintf("path is not a regular file: %s", path))
+		return nil, rejectInput(fmt.Sprintf("path is not a regular file: %s", path))
 	}
-	return nil
+	return info, nil
 }
 
 // editReview renders the numbered diff an approval shows and the completed result that carries it.

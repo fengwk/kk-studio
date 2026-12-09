@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 
@@ -384,6 +385,69 @@ func (ctx *cancelOnNthErrContext) Err() error {
 		return context.Canceled
 	}
 	return nil
+}
+
+// The last context check lets us replace the reviewed path without racing a goroutine. The old
+// O_TRUNC reopen followed the symlink or truncated the replacement before checking its identity.
+func TestEditRejectsTargetSwapAfterReview(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("renaming an open Go file requires Unix file sharing semantics")
+	}
+	for _, kind := range []string{"regular file", "symlink"} {
+		t.Run(kind, func(t *testing.T) {
+			path := writeEditFile(t, "target.txt", "original")
+			dir := filepath.Dir(path)
+			original := filepath.Join(dir, "original.txt")
+			replacement := filepath.Join(dir, "replacement.txt")
+			if err := os.WriteFile(replacement, []byte("sentinel"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args, err := json.Marshal(editArgs(path, replace("original", "updated")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := &beforeEditCommitContext{Context: t.Context(), beforeCommit: func() {
+				if err := os.Rename(path, original); err != nil {
+					t.Fatal(err)
+				}
+				if kind == "symlink" {
+					if err := os.Symlink(replacement, path); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.Rename(replacement, path); err != nil {
+					t.Fatal(err)
+				}
+			}}
+			changed := false
+			result, err := editCapability(ctx, runtime.CapabilityCall{InvocationID: "swapped", Arguments: args}, runtime.CapabilityContext{FileChanged: func(string) { changed = true }})
+			if ctx.errChecks != 2 {
+				t.Fatalf("edit did not reach the commit checkpoint: result=%#v err=%v", result, err)
+			}
+			if got := readEditFile(t, path); got != "sentinel" {
+				t.Errorf("replacement was written: %q", got)
+			}
+			if got := readEditFile(t, original); got != "original" {
+				t.Errorf("moved original was written: %q", got)
+			}
+			if err != nil || !result.Error || changed {
+				t.Fatalf("result=%#v err=%v fileChanged=%v", result, err, changed)
+			}
+		})
+	}
+}
+
+type beforeEditCommitContext struct {
+	context.Context
+	errChecks    int
+	beforeCommit func()
+}
+
+func (ctx *beforeEditCommitContext) Err() error {
+	ctx.errChecks++
+	if ctx.errChecks == 2 {
+		ctx.beforeCommit()
+	}
+	return ctx.Context.Err()
 }
 
 // Mixed CRLF, LF and CR preserve every untouched byte and use the span's line break for new lines.
