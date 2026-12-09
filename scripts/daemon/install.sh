@@ -471,7 +471,7 @@ run_daemon_bind() {
   detail=${detail//[[:cntrl:]]/}
   detail=${detail//"$BIND_CODE"/[已脱敏]}
   unset BIND_CODE
-  fail "绑定环境失败。请检查 Studio 地址与网络；若服务正在运行，请先停止该环境后重试，并确认安装命令仍有效。kk-cli 错误：${detail:-未提供错误详情。}"
+  fail "无法与 Studio 完成连接。请确认这台电脑可以访问 ${STUDIO} 后重新运行安装命令。详细信息：${detail:-未提供错误详情。}"
 }
 extract_release() {
   local paths path version_output
@@ -708,82 +708,8 @@ start_and_verify() {
   fail "服务启动失败：服务启动后没有保持运行。"
 }
 
-parse_ipv4() {
-  local octet decimal='(0|[1-9][0-9]{0,2})' pattern
-  pattern="^$decimal\.$decimal\.$decimal\.$decimal$"
-  [[ $1 =~ $pattern ]] || return 1
-  for octet in "${BASH_REMATCH[@]:1}"; do
-    (( octet <= 255 )) || return 1
-  done
-}
-valid_studio_origin() {
-  local origin=${1%/} scheme authority host port loopback=false tail fields zeros count
-  local dns='^[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*\.?$'
-  local ipv6='^\[([0-9a-fA-F:.]+)\](:([0-9]+))?$'
-  local host_port='^([^:]+)(:([0-9]+))?$'
-  local hex_group='[0-9a-fA-F]{1,4}'
-  local hex_groups="^${hex_group}(:${hex_group})*$"
-  local ipv6_loopback='^(0{1,4}:){7}0*1$'
-  local mapped_loopback='^(0{1,4}:){5}[fF]{4}:7[fF][0-9a-fA-F]{2}:[0-9a-fA-F]{1,4}$'
-  case ${origin%%://*} in
-    [Hh][Tt][Tt][Pp][Ss]) scheme=https ;;
-    [Hh][Tt][Tt][Pp]) scheme=http ;;
-    *) return 1 ;;
-  esac
-  authority=${origin#*://}
-  if [[ $authority =~ $ipv6 ]]; then
-    host=${BASH_REMATCH[1]} port=${BASH_REMATCH[3]}
-    [[ $host != :[!:]* && $host != *[!:]: ]] || return 1
-    tail=${host##*:}
-    if [[ $tail == *.* ]]; then
-      parse_ipv4 "$tail" || return 1
-      printf -v tail '%x:%x' "$((BASH_REMATCH[1] * 256 + BASH_REMATCH[2]))" "$((BASH_REMATCH[3] * 256 + BASH_REMATCH[4]))"
-      host=${host%:*}:$tail
-    fi
-    # Expand the single compressed run so the same checks also cover mapped IPv4.
-    if [[ $host == *::* ]]; then
-      fields=${host/::/:}
-      fields=${fields#:}
-      fields=${fields%:}
-      if [ -n "$fields" ]; then
-        [[ $host != *:::* && ${host#*::} != *::* && $fields =~ $hex_groups ]] || return 1
-        zeros=${fields//[^:]/}
-        count=$((7 - ${#zeros}))
-        (( count >= 2 )) || return 1
-      else
-        [ "$host" = :: ] || return 1
-        count=8
-      fi
-      printf -v zeros '%*s' "$count" ''
-      zeros=${zeros// /:0}
-      host=${host/::/$zeros:}
-      host=${host#:}
-      host=${host%:}
-    fi
-    [[ $host =~ $hex_groups ]] || return 1
-    fields=${host//[^:]/}
-    [ "${#fields}" -eq 7 ] || return 1
-    if [[ $host =~ $ipv6_loopback || $host =~ $mapped_loopback ]]; then
-      loopback=true
-    fi
-  elif [[ $authority =~ $host_port ]]; then
-    host=${BASH_REMATCH[1]} port=${BASH_REMATCH[3]}
-    [[ $host =~ $dns ]] || return 1
-    if [[ $host =~ ^[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]$ ]] || { [[ $host == 127.* ]] && parse_ipv4 "$host"; }; then
-      loopback=true
-    fi
-  else
-    return 1
-  fi
-  if [ -n "$port" ]; then
-    # Remove leading zeros before bounded decimal arithmetic.
-    port=${port#"${port%%[!0]*}"}
-    [ -n "$port" ] && [ "${#port}" -le 5 ] && (( 10#$port <= 65535 )) || return 1
-  fi
-  [[ $scheme = https || $loopback = true ]]
-}
 cmd_install_or_update_arguments() {
-  local option value LC_ALL=C
+  local option value LC_ALL=C studio_shape='^https?://[^/?#@[:space:][:cntrl:]]+/?$'
   while [ $# -gt 0 ]; do
     option=$1
     case "$option" in
@@ -795,7 +721,7 @@ cmd_install_or_update_arguments() {
     SEEN_OPTIONS="$SEEN_OPTIONS|$option|"
     [ $# -ge 2 ] || fail "missing value for $option"
     value=$2
-    [ -n "$value" ] || fail "missing value for $option"
+    [ -n "$value" ] || [ "$option" = --studio ] || fail "missing value for $option"
     case "$option" in
       --env) validate_environment_id_value "$value" ;;
       --version) VERSION=$value ;;
@@ -810,7 +736,7 @@ cmd_install_or_update_arguments() {
     if [[ $BIND_CODE == *[[:cntrl:]]* ]] || [ "${#BIND_CODE}" -gt 4096 ]; then
       fail "安装凭据格式无效。请在 Studio 中复制完整的安装命令后重新运行。"
     fi
-    valid_studio_origin "$STUDIO" || fail "--studio 必须是 HTTPS origin，或回环地址的 HTTP origin。"
+    [[ $STUDIO =~ $studio_shape ]] || fail "--studio 必须是 Studio 的地址，例如 https://studio.example.com。"
   fi
 }
 cmd_uninstall_arguments() {

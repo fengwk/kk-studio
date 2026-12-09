@@ -782,25 +782,8 @@ function Assert-InstallBindingInputs {
     if ($script:BindCode -match '[\x00-\x1F\x7F]' -or [Text.Encoding]::UTF8.GetByteCount($script:BindCode) -gt 4096) {
         Throw-Failure "安装凭据格式无效。请在 Studio 中复制完整的安装命令后重新运行。"
     }
-    Assert-RequiredValue -Value $Studio -Name "-Studio"
-    $uri = $null
-    # Check the original spelling too: Uri normalizes paths and legacy numeric hosts.
-    if ($Studio -notmatch '\Ahttps?://(?<host>[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.?|\[[a-f0-9:.]+\])(?::[0-9]+)?/?\z' -or
-        -not [Uri]::TryCreate($Studio, [UriKind]::Absolute, [ref] $uri) -or
-        $uri.Port -eq 0) {
-        Throw-Failure "-Studio 必须是 HTTPS origin，或回环地址的 HTTP origin。"
-    }
-    $originHost = $Matches.host
-    if ($uri.Scheme -eq "http" -and $originHost -ine "localhost") {
-        $address = $null
-        if (-not [Net.IPAddress]::TryParse($originHost.Trim('[', ']'), [ref] $address) -or
-            ($uri.HostNameType -eq [UriHostNameType]::IPv4 -and $originHost -cne $address.ToString())) {
-            Throw-Failure "-Studio 使用 HTTP 时必须指定回环地址。"
-        }
-        if ($address.IsIPv4MappedToIPv6) { $address = $address.MapToIPv4() }
-        if (-not [Net.IPAddress]::IsLoopback($address)) {
-            Throw-Failure "-Studio 使用 HTTP 时必须指定回环地址。"
-        }
+    if ($Studio -cnotmatch '\Ahttps?://[^/?#@\s\p{Cc}]+/?\z') {
+        Throw-Failure "-Studio 必须是 Studio 的地址，例如 https://studio.example.com。"
     }
     $script:StudioOrigin = $Studio
 }
@@ -833,13 +816,11 @@ function Invoke-DaemonBind {
         # Bypass the console encoding and write one UTF-8 line without a BOM.
         $inputStream = $process.StandardInput.BaseStream
         $line = [Text.Encoding]::UTF8.GetBytes("$bindCode`n")
-        $inputFailed = $false
         try {
             $inputStream.Write($line, 0, $line.Length)
         }
         catch [IO.IOException] {
             # kk-cli can reject the card before reading stdin. Preserve its diagnostic.
-            $inputFailed = $true
         }
         finally {
             $inputStream.Close()
@@ -853,12 +834,7 @@ function Invoke-DaemonBind {
         $script:BindCode = $null
         $process.Dispose()
     }
-    if ($exitCode -eq 0) {
-        if ($inputFailed) {
-            Throw-Failure "无法向 kk-cli 传入安装凭据。请在 Studio 中复制新的安装命令后重试。"
-        }
-        return
-    }
+    if ($exitCode -eq 0) { return }
     $errorText = if ([string]::IsNullOrEmpty($stderrText)) { $stdoutText } else { $stderrText }
     $invalidBindingCode = $errorText -match "BIND_CODE_INVALID"
     $errorLine = ($errorText -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1)
@@ -872,7 +848,7 @@ function Invoke-DaemonBind {
     if ([string]::IsNullOrEmpty($errorLine)) {
         $errorLine = "kk-cli 未提供错误详情。"
     }
-    Throw-Failure "绑定环境失败。请检查 Studio 地址与网络；若服务正在运行，请先停止该环境后重试，并确认安装命令仍有效。kk-cli 错误：$errorLine（退出码 $exitCode）。"
+    Throw-Failure "无法与 Studio 完成连接。请确认这台电脑可以访问 $($script:StudioOrigin) 后重新运行安装命令。详细信息：$errorLine"
 }
 
 function Get-ManagedProxyArguments {

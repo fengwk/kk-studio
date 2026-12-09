@@ -99,10 +99,11 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
     assertIncludesAll(validation, [
       '缺少安装凭据。请在 Studio 中复制完整的安装命令后重新运行。',
       '[Text.Encoding]::UTF8.GetByteCount($script:BindCode) -gt 4096',
-      '[Uri]::TryCreate($Studio, [UriKind]::Absolute, [ref] $uri)',
-      '[Net.IPAddress]::IsLoopback($address)',
+      String.raw`$Studio -cnotmatch '\Ahttps?://[^/?#@\s\p{Cc}]+/?\z'`,
+      '-Studio 必须是 Studio 的地址，例如 https://studio.example.com。',
       '$script:StudioOrigin = $Studio',
     ])
+    assertIncludesNone(validation, ['[Uri]', '[Net.IPAddress]'])
     assertInOrder(functionBody('Invoke-Install'), 'Assert-OptionSet', 'Assert-InstallBindingInputs', 'Invoke-InstallCommon')
     const bind = functionBody('Invoke-DaemonBind')
     assertIncludesAll(bind, [
@@ -112,17 +113,18 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
       'EnvironmentVariables.Remove("KK_STUDIO_BIND_CODE")',
       'StandardInput.BaseStream',
       '$inputStream.Write($line, 0, $line.Length)',
+      'catch [IO.IOException]',
       '$inputStream.Close()',
       '$process.StandardOutput.ReadToEndAsync()',
       '$process.StandardError.ReadToEndAsync()',
       '$process.ExitCode',
       '.Replace($bindCode, "[已脱敏]")',
       'BIND_CODE_INVALID',
-      '（退出码 $exitCode）',
+      '无法与 Studio 完成连接。请确认这台电脑可以访问 $($script:StudioOrigin) 后重新运行安装命令。详细信息：$errorLine',
     ])
     const argumentsBuilder = bind.slice(bind.indexOf('$startInfo.Arguments ='), bind.indexOf('$startInfo.UseShellExecute'))
     assertIncludesNone(argumentsBuilder, ['$bindCode', '$script:BindCode', '"--code"'])
-    assertIncludesNone(bind, ['Write-Host', 'Write-Output'])
+    assertIncludesNone(bind, ['Write-Host', 'Write-Output', '$inputFailed', '（退出码'])
     assertIncludesNone(functionBody('Write-LastOperation'), ['BindCode', 'StudioOrigin', 'daemon bind'])
     assertIncludesAll(functionBody('Assert-OptionSet'), ['$Allowed -notcontains $name'])
     assert.ok(text.includes('$script:UpdateParameterNames = @("EnvironmentId", "Version")'))

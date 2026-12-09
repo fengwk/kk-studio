@@ -158,7 +158,7 @@ describe('install.sh on Linux', () => {
   it('installs one card into its UUID layout without backups and cleans its staging area', () =>
     withInstall(({ fixture, install }) => {
       const result = install()
-      assert.equal(result.status, 0)
+      assert.equal(result.status, 0, result.stderr)
       assert.match(result.stdout, /安装完成，服务已启动。回到 Studio，环境显示「已连接」后即可使用。/)
       const root = envRoot(fixture)
       assert.ok(existsSync(path.join(root, 'lib/kk-cli')))
@@ -195,7 +195,7 @@ describe('install.sh on Linux', () => {
       const second = fixture.run([
         'install', '--env', SECOND_ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com',
       ], { extraEnv: { KK_STUDIO_BIND_CODE: 'second-binding-code-for-tests' } })
-      assert.equal(second.status, 0)
+      assert.equal(second.status, 0, second.stderr)
       const firstRoot = path.join(fixture.installRoot, 'environments', ENVIRONMENT_ID)
       const secondRoot = path.join(fixture.installRoot, 'environments', SECOND_ENVIRONMENT_ID)
       assert.ok(existsSync(path.join(firstRoot, 'lib/kk-cli')))
@@ -432,7 +432,7 @@ exec "${realMv}" "$@"
       mkdirSync(path.join(root, '.work'), { recursive: true, mode: 0o700 })
       writeFileSync(path.join(root, '.work/residue'), 'stale')
       const result = install()
-      assert.equal(result.status, 0)
+      assert.equal(result.status, 0, result.stderr)
       assert.ok(!existsSync(path.join(root, '.work')))
     }))
 
@@ -502,7 +502,7 @@ exec "${realMv}" "$@"
       writeFileSync(path.join(root, 'daemon.lock'), '')
       writeFileSync(path.join(root, 'install.lock'), '')
       const result = uninstall(ENVIRONMENT_ID, true)
-      assert.equal(result.status, 0)
+      assert.equal(result.status, 0, result.stderr)
       assert.ok(!existsSync(path.join(root, 'daemon.json')))
       assert.ok(!existsSync(path.join(root, 'daemon.token')))
       assert.ok(!existsSync(path.join(root, 'ide')))

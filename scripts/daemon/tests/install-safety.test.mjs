@@ -39,8 +39,8 @@ function withInstall(body) {
       configFile: path.join(root, 'daemon.json'),
       tokenFile: path.join(root, 'daemon.token'),
     }
-    context.install = (extraEnv = {}) => fixture.run([
-      'install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com',
+    context.install = (extraEnv = {}, studio = 'https://studio.example.com') => fixture.run([
+      'install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', studio,
     ], { extraEnv: { KK_STUDIO_BIND_CODE: 'binding-code-for-tests', ...extraEnv } })
     context.update = (extraEnv = {}) => fixture.run([
       'update', '--env', ENVIRONMENT_ID, '--version', '1.2.0',
@@ -50,20 +50,19 @@ function withInstall(body) {
 }
 
 describe('install.sh safety', () => {
-  it('validates required binding input and Studio origin before network or artifact creation', () =>
+  it('validates required binding input and Studio address shape before network or artifact creation', () =>
     withTempDir((tmp) => {
       const fixture = new InstallFixture(tmp)
       const baseArgs = ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1']
+      const invalidStudio = /--studio 必须是 Studio 的地址，例如 https:\/\/studio\.example\.com。/
       for (const [args, extraEnv, expected] of [
         [[...baseArgs, '--studio', 'https://studio.example.com'], {}, /缺少安装凭据/],
         [[...baseArgs, '--studio', 'https://studio.example.com'], { KK_STUDIO_BIND_CODE: '' }, /缺少安装凭据/],
-        [[...baseArgs], { KK_STUDIO_BIND_CODE: 'validation-code' }, /studio/i],
-        [[...baseArgs, '--studio', 'file:///tmp/studio'], { KK_STUDIO_BIND_CODE: 'validation-code' }, /studio/i],
-        [[...baseArgs, '--studio', 'http://studio.example.com'], { KK_STUDIO_BIND_CODE: 'validation-code' }, /studio/i],
-        [[...baseArgs, '--studio', 'https://studio.example.com:65536'], { KK_STUDIO_BIND_CODE: 'validation-code' }, /studio/i],
-        [[...baseArgs, '--studio', 'https://studio.example.com/app/..'], { KK_STUDIO_BIND_CODE: 'validation-code' }, /studio/i],
-        [[...baseArgs, '--studio', 'https://[:1::]'], { KK_STUDIO_BIND_CODE: 'validation-code' }, /studio/i],
-        [[...baseArgs, '--studio', 'http://[2001:db8::1]'], { KK_STUDIO_BIND_CODE: 'validation-code' }, /studio/i],
+        [[...baseArgs], { KK_STUDIO_BIND_CODE: 'validation-code' }, invalidStudio],
+        ...['', 'https:///', 'file:///tmp/studio', 'https://studio.example.com/app/..',
+          'https://user@studio.example.com', 'https://studio .example.com',
+          'https://studio.example.com?x=1', 'https://studio.example.com#fragment', 'https://studio\u001b.example.com',
+        ].map((studio) => [[...baseArgs, '--studio', studio], { KK_STUDIO_BIND_CODE: 'validation-code' }, invalidStudio]),
         [['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0', '--studio', 'https://studio.example.com'], {}, /studio/i],
       ]) {
         const result = fixture.run(args, { extraEnv: { FAKE_CURL_LOG: path.join(fixture.state, 'curl-log'), ...extraEnv } })
@@ -98,15 +97,16 @@ describe('install.sh safety', () => {
       assert.equal(existsSync(path.join(fixture.state, 'active')), false)
     }))
 
-  it('sanitizes a malicious bind diagnostic while retaining actionable Chinese guidance', () =>
+  it('defers origin trust to kk-cli and reports its failure with a redacted detail line', () =>
     withInstall(({ fixture, install }) => {
       const secret = 'maliciously-emitted-bind-secret'
-      const result = install({ KK_STUDIO_BIND_CODE: secret, FAKE_BIND_FAIL: 'malicious' })
+      const studio = 'http://studio.example.com/'
+      const result = install({ KK_STUDIO_BIND_CODE: secret, FAKE_BIND_FAIL: 'malicious' }, studio)
       assert.notEqual(result.status, 0)
       const output = `${result.stdout}${result.stderr}`
+      const message = `无法与 Studio 完成连接。请确认这台电脑可以访问 ${studio} 后重新运行安装命令。详细信息：BIND_FAILED: rejected code [已脱敏]`
       assert.equal(output.includes(secret), false)
-      assert.equal(output.includes('BIND_FAILED'), true)
-      assert.equal(/请[\s\S]*(重新|检查|修正|重试)/.test(output), true)
+      assert.ok(result.stderr.split('\n').some((line) => line.endsWith(message)), 'report the requested origin and redacted kk-cli error')
       const diagnostic = readFileSync(path.join(envRoot(fixture), 'last-operation.json'), 'utf8')
       assert.equal(diagnostic.includes(secret), false)
     }))
@@ -137,7 +137,7 @@ describe('install.sh safety', () => {
           `"${real}" "$@" || exit $?\n` +
           `case "$*" in *.tar.gz) ${mutation} ;; esac\n`)
         const result = update()
-        assert.notEqual(result.status, 0, label)
+        assert.notEqual(result.status, 0, `${label}: ${result.stdout}`)
         assert.match(result.stderr, /daemon check/, label)
         assert.ok(!result.stderr.includes('fixture-bound-credential'), label)
         assert.ok(installed.equals(bytes(program)), label)
@@ -211,7 +211,7 @@ describe('install.sh safety', () => {
       // non-zero status without treating the adjacent punctuation as part of the variable name.
       for (const extraEnv of [{}, { LC_ALL: 'C', LANG: 'C' }]) {
         const result = install(extraEnv)
-        assert.notEqual(result.status, 0)
+        assert.notEqual(result.status, 0, `${result.stdout}\n${result.stderr}`)
         for (const expected of ['belongs to another user', unit, '不要伪造所有权标记']) {
           assert.ok(result.stderr.includes(expected), expected)
         }
@@ -247,7 +247,7 @@ describe('install.sh safety', () => {
           ]
       writeFileSync(unit, lines.join('\n') + '\n')
       const result = install()
-      assert.notEqual(result.status, 0)
+      assert.notEqual(result.status, 0, `${result.stdout}\n${result.stderr}`)
       assert.match(result.stderr, /does not run this environment program/)
       assert.ok(existsSync(unit))
       assert.ok(!existsSync(path.join(envRoot(fixture), 'lib')))
@@ -259,7 +259,7 @@ describe('install.sh safety', () => {
       mkdirSync(path.join(root, 'lib'), { recursive: true, mode: 0o700 })
       writeFileSync(path.join(root, 'lib/unknown'), 'unknown')
       const result = install()
-      assert.notEqual(result.status, 0)
+      assert.notEqual(result.status, 0, `${result.stdout}\n${result.stderr}`)
       assert.match(result.stderr, /program directory exists without the owned service/)
       assert.ok(existsSync(path.join(root, 'lib/unknown')))
       assert.ok(!existsSync(path.join(fixture.state, 'active')))
@@ -277,7 +277,7 @@ describe('install.sh safety', () => {
       for (const link of [lib, path.join(work, 'previous-lib')]) {
         symlinkSync(external, link)
         const result = install()
-        assert.equal(result.status, 1)
+        assert.equal(result.status, 1, result.stderr)
         assert.ok(result.stderr.includes(`symbolic link directory is unsafe: ${link}`), result.stderr)
         assert.ok(existsSync(path.join(external, 'kk-cli')))
         assert.ok(existsSync(link))
