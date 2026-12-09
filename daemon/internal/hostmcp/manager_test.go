@@ -14,6 +14,7 @@ import (
 
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/fengwk/kk-studio/daemon/internal/transport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -47,7 +48,7 @@ func TestMCPStdioServer(t *testing.T) {
 }
 
 func TestManagerStdioDiscoveryCoercionAndSessionReuse(t *testing.T) {
-	manager := New(context.Background())
+	manager := newTestManager(t)
 	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
 	manager.Publish([]*protocol.McpServer{{
@@ -116,7 +117,7 @@ func TestManagerStreamableHTTPDiscoveryAndCall(t *testing.T) {
 		}
 		return textResult("http:" + input["name"].(string)), nil
 	})
-	manager := New(context.Background())
+	manager := newTestManager(t)
 	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
 	manager.Publish([]*protocol.McpServer{{Id: "remote", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
@@ -150,7 +151,7 @@ func TestPublishKeepsInFlightCallOnItsConfiguration(t *testing.T) {
 	newServer := newMCPHTTPServer(t, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return textResult("new configuration"), nil
 	})
-	manager := New(context.Background())
+	manager := newTestManager(t)
 	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
 	settings := func(url string) []*protocol.McpServer {
@@ -183,6 +184,17 @@ func TestPublishKeepsInFlightCallOnItsConfiguration(t *testing.T) {
 	if got := firstText(t, <-oldResult); got != "old configuration" {
 		t.Fatalf("in-flight call used %q, want old configuration", got)
 	}
+}
+
+func newTestManager(t *testing.T) *Manager {
+	t.Helper()
+	policy, err := transport.NewProxyPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := policy.HTTPClient()
+	t.Cleanup(client.CloseIdleConnections)
+	return New(context.Background(), client.Transport)
 }
 
 func newMCPHTTPServer(t *testing.T, handler mcp.ToolHandler) *httptest.Server {
@@ -226,7 +238,7 @@ func TestManagerDoesNotReplayProtocolErrorFromToolCall(t *testing.T) {
 		calls.Add(1)
 		return nil, errors.New("indeterminate tool failure")
 	})
-	manager := New(context.Background())
+	manager := newTestManager(t)
 	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
 	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})

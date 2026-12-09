@@ -81,7 +81,8 @@ func TestProductionConfigurationRestartReachesReady(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer closeLSP()
-		mcp := hostmcp.New(ctx)
+		mcp := hostmcp.New(ctx, networks)
+		defer mcp.Close()
 		manager, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, mcp.Publish)
 		if err != nil {
 			t.Fatal(err)

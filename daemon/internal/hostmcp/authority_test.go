@@ -107,7 +107,7 @@ func (c *fakeAuthorityClock) advance(d time.Duration) {
 }
 
 func TestHandleRequiresConfiguredAuthority(t *testing.T) {
-	manager := New(context.Background())
+	manager := newTestManager(t)
 	t.Cleanup(manager.Close)
 	if _, err := manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPList}); !errors.Is(err, executionipc.ErrAuthorityUnavailable) {
 		t.Fatalf("unguarded MCP dispatch error = %v", err)
@@ -115,7 +115,7 @@ func TestHandleRequiresConfiguredAuthority(t *testing.T) {
 }
 
 func TestHandleRejectsDisconnectedOrExpiredAuthority(t *testing.T) {
-	manager := New(context.Background())
+	manager := newTestManager(t)
 	t.Cleanup(manager.Close)
 	clock := newFakeAuthorityClock(time.Unix(100, 0))
 	manager.clock = clock
@@ -137,7 +137,7 @@ func TestHandleAllowsNewCallWithinGrace(t *testing.T) {
 	server := newMCPHTTPServer(t, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return textResult("within grace"), nil
 	})
-	manager := New(context.Background())
+	manager := newTestManager(t)
 	t.Cleanup(manager.Close)
 	clock := newFakeAuthorityClock(time.Unix(150, 0))
 	manager.clock = clock
@@ -167,7 +167,7 @@ func TestHandleReconnectsWithinGrace(t *testing.T) {
 			return nil, ctx.Err()
 		}
 	})
-	manager := New(context.Background())
+	manager := newTestManager(t)
 	t.Cleanup(manager.Close)
 	clock := newFakeAuthorityClock(time.Unix(200, 0))
 	manager.clock = clock
@@ -220,7 +220,7 @@ func TestHandleCancelsInFlightCallWhenLateReconnectCrossesEpoch(t *testing.T) {
 		close(canceled)
 		return nil, ctx.Err()
 	})
-	manager := New(context.Background())
+	manager := newTestManager(t)
 	t.Cleanup(manager.Close)
 	clock := newFakeAuthorityClock(time.Unix(400, 0))
 	manager.clock = clock
@@ -278,7 +278,7 @@ func TestHandleCancelsInFlightCallAtDeadline(t *testing.T) {
 		close(canceled)
 		return nil, ctx.Err()
 	})
-	manager := New(context.Background())
+	manager := newTestManager(t)
 	t.Cleanup(manager.Close)
 	clock := newFakeAuthorityClock(time.Unix(300, 0))
 	manager.clock = clock

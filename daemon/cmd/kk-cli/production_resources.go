@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"reflect"
 	"strings"
 	"sync"
@@ -57,6 +59,51 @@ func (s *networkRuntimeStore) acquire() (*transport.NetworkRuntime, func(), erro
 		})
 	}, nil
 }
+
+// RoundTrip adapts the scoped NetworkRuntime API to the MCP client's streaming HTTP API.
+// Each exchange takes the current network lease and holds it until its response body closes.
+func (s *networkRuntimeStore) RoundTrip(req *http.Request) (*http.Response, error) {
+	network, release, err := s.acquire()
+	if err != nil {
+		if req.Body != nil {
+			err = errors.Join(err, req.Body.Close())
+		}
+		return nil, err
+	}
+	ready := make(chan *http.Response)
+	finished := make(chan error, 1)
+	go func() {
+		defer close(ready)
+		err := network.WithResponse(req.Context(), req, func(resp *http.Response) error {
+			closed := make(chan struct{})
+			// Leave the original body on resp for WithResponse to close.
+			out := *resp
+			out.Body = &leasedResponseBody{
+				Reader: resp.Body,
+				close: sync.OnceValue(func() error {
+					close(closed)
+					return <-finished
+				}),
+			}
+			ready <- &out
+			<-closed
+			return nil
+		})
+		release()
+		finished <- err
+	}()
+	if resp := <-ready; resp != nil {
+		return resp, nil
+	}
+	return nil, <-finished
+}
+
+type leasedResponseBody struct {
+	io.Reader
+	close func() error
+}
+
+func (b *leasedResponseBody) Close() error { return b.close() }
 
 func (s *networkRuntimeStore) publish(next *transport.NetworkRuntime) (func() error, error) {
 	s.mu.Lock()

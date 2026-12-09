@@ -2,15 +2,24 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/hostmcp"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	runtimeapi "github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"github.com/fengwk/kk-studio/daemon/internal/transport"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Verifies production uploads use the currently applied proxy, including removal.
@@ -75,6 +84,149 @@ func TestDynamicResourceUploaderUsesCurrentProxy(t *testing.T) {
 	if firstRequests != 1 || secondRequests != 1 || directRequests != 1 {
 		t.Fatalf("requests: first proxy=%d second proxy=%d direct=%d, want 1 each", firstRequests, secondRequests, directRequests)
 	}
+}
+
+// The former http.DefaultTransport delegated this first (direct) call to HTTP_PROXY.
+// A fresh process isolates net/http's once-cached environment from other tests.
+func TestHostMCPUsesCurrentCardProxy(t *testing.T) {
+	const child = "KK_HOST_MCP_PROXY_TEST"
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if os.Getenv(child) != "1" {
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestHostMCPUsesCurrentCardProxy$")
+		cmd.Env = append(os.Environ(), child+"=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("MCP proxy test subprocess: %v\n%s", err, output)
+		}
+		return
+	}
+
+	var directRequests, cardRequests, envRequests atomic.Int32
+	server := mcp.NewServer(&mcp.Implementation{Name: "proxy-test", Version: "1"}, nil)
+	server.AddTool(&mcp.Tool{Name: "echo", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "connected"}}}, nil
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
+	listen := func(proxy bool, counter *atomic.Int32) string {
+		peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			counter.Add(1)
+			if req.URL.IsAbs() != proxy {
+				t.Errorf("absolute request target = %v, want %v", req.URL.IsAbs(), proxy)
+			}
+			// The proxy and direct paths reach the same stateful MCP endpoint.
+			req.Host = "localhost"
+			handler.ServeHTTP(w, req)
+		}))
+		t.Cleanup(peer.Close)
+		return peer.URL
+	}
+	endpoint, err := url.Parse(listen(false, &directRequests))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the connection local while avoiding net/http's literal localhost bypass.
+	endpoint.Host = net.JoinHostPort("LOCALHOST", endpoint.Port())
+	cardProxy := listen(true, &cardRequests)
+	envProxy := listen(true, &envRequests)
+	t.Setenv("HTTP_PROXY", envProxy)
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
+	t.Setenv("REQUEST_METHOD", "")
+	if proxy, err := http.ProxyFromEnvironment(&http.Request{URL: endpoint}); err != nil || proxy == nil || proxy.String() != envProxy {
+		t.Fatalf("fixture must select the environment proxy, got %v, %v", proxy, err)
+	}
+
+	networks := networkStoreForTest(t, "")
+	manager := hostmcp.New(ctx, networks)
+	t.Cleanup(manager.Close)
+	manager.SetAuthority(func() hostmcp.AuthorityStatus { return hostmcp.AuthorityStatus{Ready: true, Epoch: 1} })
+	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: endpoint.String()}}}})
+	for _, proxy := range []string{"", cardProxy, ""} {
+		cleanup, err := networks.publish(networkForTest(t, proxy))
+		if err != nil {
+			t.Fatal(err)
+		}
+		directBefore, cardBefore := directRequests.Load(), cardRequests.Load()
+		result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+		var decoded struct {
+			Contents []struct{ Text string }
+		}
+		if err != nil || json.Unmarshal(result, &decoded) != nil || len(decoded.Contents) != 1 || decoded.Contents[0].Text != "connected" {
+			t.Fatalf("MCP call with card proxy %q = %s, %v", proxy, result, err)
+		}
+		if err := cleanup(); err != nil {
+			t.Fatal(err)
+		}
+		direct, card, env := directRequests.Load()-directBefore, cardRequests.Load()-cardBefore, envRequests.Load()
+		if env != 0 || (direct > 0) != (proxy == "") || (card > 0) != (proxy != "") {
+			t.Fatalf("card proxy %q: requests direct=%d, card=%d, environment=%d", proxy, direct, card, env)
+		}
+	}
+}
+
+func TestMCPNetworkLeaseFollowsResponseBody(t *testing.T) {
+	resume := make(chan struct{})
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		_, _ = io.WriteString(w, "first")
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+			return
+		}
+		select {
+		case <-resume:
+			_, _ = io.WriteString(w, "second")
+		case <-req.Context().Done():
+		}
+	}))
+	t.Cleanup(peer.Close)
+	networks := networkStoreForTest(t, "")
+	previous := networks.current
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, peer.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := networks.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	cleanup, err := networks.publish(networkForTest(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-previous.drained:
+		t.Fatal("old network drained before the streaming body closed")
+	default:
+	}
+	close(resume)
+	if got, err := io.ReadAll(resp.Body); err != nil || string(got) != "firstsecond" {
+		t.Fatalf("stream across network switch = %q, %v", got, err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-previous.drained:
+	case <-ctx.Done():
+		t.Fatal("old network lease not released on body close")
+	}
+	if err := cleanup(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func networkStoreForTest(t *testing.T, proxyURL string) *networkRuntimeStore {
+	t.Helper()
+	networks := newNetworkRuntimeStore(networkForTest(t, proxyURL))
+	t.Cleanup(func() {
+		if err := networks.close(); err != nil {
+			t.Errorf("close network runtime: %v", err)
+		}
+	})
+	return networks
 }
 
 func networkForTest(t *testing.T, proxyURL string) *transport.NetworkRuntime {

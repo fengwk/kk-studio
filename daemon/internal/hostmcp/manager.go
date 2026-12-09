@@ -18,14 +18,15 @@ import (
 const requestTimeout = 2 * time.Minute
 
 type Manager struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	mu        sync.Mutex
-	current   *generation
-	retired   sync.WaitGroup
-	closed    bool
-	clock     authorityClock
-	authority func() AuthorityStatus
+	httpTransport http.RoundTripper
+	ctx           context.Context
+	cancel        context.CancelFunc
+	mu            sync.Mutex
+	current       *generation
+	retired       sync.WaitGroup
+	closed        bool
+	clock         authorityClock
+	authority     func() AuthorityStatus
 }
 
 type generation struct {
@@ -34,15 +35,16 @@ type generation struct {
 }
 
 type server struct {
-	config  *protocol.McpServer
-	gate    chan struct{}
-	session *mcp.ClientSession
-	done    chan struct{}
+	config        *protocol.McpServer
+	httpTransport http.RoundTripper
+	gate          chan struct{}
+	session       *mcp.ClientSession
+	done          chan struct{}
 }
 
-func New(ctx context.Context) *Manager {
+func New(ctx context.Context, httpTransport http.RoundTripper) *Manager {
 	ctx, cancel := context.WithCancel(ctx)
-	return &Manager{ctx: ctx, cancel: cancel, clock: realAuthorityClock{}}
+	return &Manager{ctx: ctx, cancel: cancel, clock: realAuthorityClock{}, httpTransport: httpTransport}
 }
 
 // SetAuthority installs the current Studio control status observed by future and in-flight MCP calls.
@@ -63,7 +65,7 @@ func (m *Manager) Publish(settings []*protocol.McpServer) {
 	m.retireLocked()
 	g := &generation{servers: make(map[string]*server, len(settings))}
 	for _, config := range settings {
-		g.servers[config.GetId()] = &server{config: config, gate: make(chan struct{}, 1)}
+		g.servers[config.GetId()] = &server{config: config, gate: make(chan struct{}, 1), httpTransport: m.httpTransport}
 	}
 	m.current = g
 }
@@ -138,7 +140,7 @@ func (s *server) connect(ctx context.Context) (*mcp.ClientSession, error) {
 		transport = &mcp.StreamableClientTransport{
 			Endpoint: settings.Url, MaxRetries: -1, DisableStandaloneSSE: true,
 			HTTPClient: &http.Client{
-				Transport: configuredHeaders{headers: settings.Headers},
+				Transport: configuredHeaders{headers: settings.Headers, next: s.httpTransport},
 				CheckRedirect: func(*http.Request, []*http.Request) error {
 					return http.ErrUseLastResponse
 				},
@@ -184,7 +186,10 @@ func (c stdioConnection) Write(ctx context.Context, message jsonrpc.Message) err
 	return c.Connection.Write(ctx, message)
 }
 
-type configuredHeaders struct{ headers map[string]string }
+type configuredHeaders struct {
+	headers map[string]string
+	next    http.RoundTripper
+}
 
 func (h configuredHeaders) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
@@ -198,5 +203,5 @@ func (h configuredHeaders) RoundTrip(req *http.Request) (*http.Response, error) 
 	// automatic idempotent retry path after an indeterminate write.
 	req.Header.Del("Idempotency-Key")
 	req.Header.Del("X-Idempotency-Key")
-	return http.DefaultTransport.RoundTrip(req)
+	return h.next.RoundTrip(req)
 }
