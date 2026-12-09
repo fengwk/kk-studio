@@ -29,7 +29,7 @@
 ## 如何解读依赖图
 
 - **Platform**：以生产 Java `import` 为边、按 `platform/runtime` 的 17 个一级子包聚合，有 9 个子包互相可达、8 对直接双向导入。九个子包包括 Catalog、Harness、Environment、Cluster、Interaction、Settings、Orchestration、Plugin Host 和 Storage。图里既有组冷却仓储这种实现依赖，也有[声明一个 Bean](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/server/EnvironmentServerConfiguration.java)形成的装配边。这个图不是 Maven 依赖环，也不表示 Spring 无法启动。
-- **Web 和产品模块**：[浏览器事件通道](modules/web.md)是 Web 的职责；[Environment 路由服务](../web/src/main/java/fun/fengwk/kkstudio/web/environment/cluster/EnvironmentRuntimeRoutingService.java)选择用什么租约读状态或更新，才是值得单独审视的平台规则。ChatSpace 对 Canvas 生命周期的依赖是[明确的产品接口](modules/canvas.md#持久化与读模型)；不一致之处是 [CanvasDocuments](../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasDocuments.java)在[声明无 Spring/JDBC 的领域包](../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/package-info.java)中直接依赖事务注解和持久化实现。
+- **Web 和产品模块**：[浏览器事件通道](modules/web.md)是 Web 的职责；[Environment 路由服务](../web/src/main/java/fun/fengwk/kkstudio/web/environment/cluster/EnvironmentRuntimeRoutingService.java)选择用什么租约读状态或更新，才是值得单独审视的平台规则。ChatSpace 通过 [CanvasDocuments](../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql/CanvasDocuments.java) 管理画布生命周期。该服务在 Canvas PostgreSQL 适配包中编排事务，[Canvas 领域包](../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/package-info.java)不依赖 Spring 或 JDBC。
 - **前端**：生产 TS/TSX 的静态文件导入图含类型时有 5 组环，按项目 TypeScript 选项转译、只计保留的静态导入时是 0 组。例如[面板控制器](../frontend/src/features/thread/runtime/controllers/useBoundThreadPanelViews.tsx)从 Pane 导入的是类型，不构成浏览器初始化循环。[普通 PR](../.github/workflows/docker-publish.yml)会编译前端，但默认不执行 ESLint；构建成功不能替代分层规则检查。
 
 库表中的所有权、使用资格和执行身份是另一组边界，见 [Schema：所有权、共享和放置](modules/schema.md#所有权共享和放置)与 [ChatSpace](modules/chat-space.md)。

@@ -1,11 +1,11 @@
-package fun.fengwk.kkstudio.canvas;
+package fun.fengwk.kkstudio.canvas.infra.postgresql;
 
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceLifecycle;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
+import fun.fengwk.kkstudio.canvas.CanvasDocument;
+import fun.fengwk.kkstudio.canvas.CanvasGroup;
+import fun.fengwk.kkstudio.canvas.CanvasResource;
+import fun.fengwk.kkstudio.canvas.NodeRecord;
 import fun.fengwk.kkstudio.common.error.DomainException;
 
 import java.util.Collection;

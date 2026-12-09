@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.canvas.CanvasCommandResult.Accepted;
 import fun.fengwk.kkstudio.canvas.CanvasCommandResult.Conflicted;
 import fun.fengwk.kkstudio.canvas.CanvasConflict;
 import fun.fengwk.kkstudio.canvas.CanvasDocument;
-import fun.fengwk.kkstudio.canvas.CanvasDocuments;
 import fun.fengwk.kkstudio.canvas.CanvasFunction;
 import fun.fengwk.kkstudio.canvas.CanvasGroupPatch;
 import fun.fengwk.kkstudio.canvas.CanvasNodePatch;
@@ -366,6 +365,69 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
             Integer.class,
             node.nodeId,
             requestId));
+  }
+
+  @Test
+  void clearingFunctionRemovesSettledRunPinsAndWork() {
+    UUID canvasId = canvasDocuments.create(UUID.randomUUID(), "canvas").id();
+    NodeFixture source = addTextNode(canvasId, "input");
+    NodeFixture node = addTextNode(canvasId, "output");
+    CanvasFunction function = function();
+    canvasStore.updateNode(node.record(function));
+    addPinnedRun(canvasId, node.nodeId, source.resourceId);
+    jdbc.update(
+        "insert into durable_work (target_type, target_id, available_at, wake_version)"
+            + " values ('CANVAS_RUN', ?, current_timestamp, 1)",
+        node.nodeId);
+
+    // 旧规划把终态 Run 留在无 Function 的节点 patch 中，投影校验因此拒绝整批。
+    Accepted accepted =
+        assertInstanceOf(
+            Accepted.class,
+            apply(
+                canvasId,
+                List.of(
+                    new CanvasCommand.SetNodeFunction(node.nodeId, function, null),
+                    new CanvasCommand.SetNodeResources(
+                        source.nodeId,
+                        List.of(source.resourceId),
+                        List.of(new CanvasResourceInput.Text("text", "replacement"))))));
+
+    CanvasResourceNode patchedNode =
+        accepted.patch().nodes().stream()
+            .map(patch -> assertInstanceOf(CanvasNodePatch.Upsert.class, patch).node())
+            .filter(patched -> patched.id().equals(node.nodeId))
+            .findFirst()
+            .orElseThrow();
+    assertNull(patchedNode.function());
+    assertNull(patchedNode.run());
+    assertEquals(
+        List.of(node.resourceId),
+        patchedNode.resources().stream().map(CanvasResource::id).toList());
+    CanvasSnapshot snapshot = findSnapshot(canvasId);
+    assertEquals(1L, accepted.patch().revision());
+    assertEquals(accepted.patch().revision(), snapshot.document().revision());
+    assertTrue(snapshot.nodes().contains(patchedNode));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from canvas_function_run where node_id = ?",
+            Integer.class,
+            node.nodeId));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from canvas_function_resource_pin where node_id = ?",
+            Integer.class,
+            node.nodeId));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+            Integer.class,
+            node.nodeId));
+    // 同批换槽后已无 owner 的输入资源也要随最后一个 pin 回收。
+    assertTrue(resourceRepository.findById(canvasId, source.resourceId).isEmpty());
   }
 
   /** 删除被引用节点必须先显式解除引用；同一原子批内解除后可删除，并清理 Run 行与 pin。 */
