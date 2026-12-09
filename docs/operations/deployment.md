@@ -386,9 +386,9 @@ Canvas Function runtime 变量也只在启动期读取。
 - Plugin 凭据与 Provider 密钥以明文保存在数据库中，需用数据库访问控制和加密备份保护。
   日常 API 返回脱敏投影。个人 Config Sync 文件不含 Provider 凭据或 Environment 注册令牌摘要；需要在目标实例另行配置。系统设置由管理员独立导出，目标实例的出站设置保留本地配置。Plugin 秘密在目标环境单独录入。
 - Plugin 资源端口只在需要时接受外部内容：会话资源下载以调用方的 Harness Thread 归属授权，
-  远端媒体暂存只允许公网 HTTPS 目标（私网/保留/环回等地址一律拒绝，因此节点必须能对目标
-  主机做正向解析）、受默认 `256MiB` 与 `1GiB` 硬上限的字节预算约束，并在成功后立即删除
-  临时文件。放宽 `KK_STUDIO_PLUGINS_RESOURCE_MAX_BYTES`、把目标指向内网或让
+  远端媒体暂存只使用 HTTPS，不自动跟随重定向，且按下文的 Backend 目的地策略校验全部 DNS 答案。
+  默认只允许公网目标；私网目标需要管理员显式放行。暂存受默认 `256MiB` 与 `1GiB` 硬上限的字节预算约束，
+  并在成功后立即删除临时文件。放宽 `KK_STUDIO_PLUGINS_RESOURCE_MAX_BYTES`、放行私网目标或让
   `KK_STUDIO_PLUGINS_RESOURCE_TEMP_DIRECTORY` 落到共享卷都会直接扩大该端口的暴露面，
   应作为部署变更评审。
 

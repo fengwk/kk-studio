@@ -46,14 +46,21 @@ test('Go build caches restore where they shorten the gates and never replace tes
     const cached = /^ {10}cache-dependency-path: daemon\/go\.sum$/m.test(block)
     assert.notEqual(cached, /^ {10}cache: false$/m.test(block), block)
   }
-  const cachedJobs = [
-    daemonCi.split('\n  test:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0],
-    docker.split('\n  java_shard:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0],
-  ]
-  for (const job of cachedJobs) {
-    assert.match(job, /cache-dependency-path: daemon\/go\.sum/)
-  }
-  assert.equal(blocks.filter((block) => block.includes('cache-dependency-path')).length, cachedJobs.length)
+  const daemonTest = daemonCi.split('\n  test:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0]
+  assert.match(daemonTest, /cache-dependency-path: daemon\/go\.sum/)
+  assert.equal(blocks.filter((block) => block.includes('cache-dependency-path')).length, 1)
+
+  // Previously setup-go registered its post-job cache writer on every shard.
+  const shard = docker.split('\n  java_shard:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0]
+  const goPin = shard.match(/uses: actions\/setup-go@([a-f0-9]{40})[^\n]*\n        id: shard-go\n        with:\n          go-version-file: daemon\/go\.mod\n          cache: false\n/)?.[1]
+  assert.ok(goPin)
+  assert.ok(daemonTest.includes(`uses: actions/setup-go@${goPin}`))
+  const restore = shard.split('- name: Restore the Go cache written by Daemon CI\n')[1]?.split('      - name: ')[0]
+  assert.match(restore, /uses: actions\/cache\/restore@[a-f0-9]{40} /)
+  assert.ok(restore.includes('path: ${{ steps.go-cache.outputs.paths }}\n'))
+  assert.ok(restore.includes("key: setup-go-${{ runner.os }}-${{ steps.go-cache.outputs.arch }}-${{ steps.go-cache.outputs.image }}-go-${{ steps.shard-go.outputs.go-version }}-${{ hashFiles('daemon/go.sum') }}\n"))
+  assert.doesNotMatch(restore, /restore-keys:/)
+  assert.match(shard, /image=\$ImageOS[\s\S]*arch=\$\(node -p 'process\.arch'\)[\s\S]*mod=\$\(go env GOMODCACHE\)[\s\S]*build=\$\(go env GOCACHE\)[\s\S]*"\$mod" "\$build"/)
 
   // A restored cache may hold results from an older commit; every executed go test must run again.
   const executed = [...daemonCi.matchAll(/\bgo test\b[^\n]*/g)].map(([command]) => command).filter((command) => !/ -c\b/.test(command))

@@ -26,9 +26,11 @@ harness 只提供执行引擎与能力契约，平台实现持久化与宿主适
 | L3 平台 | [`platform/plugin-api`](../platform/plugin-api/pom.xml) | 插件 SPI：身份、配置、凭据、资源、独立 PluginTool 与按类型返回的产品贡献 |
 | L2 harness | [`harness/runtime`](../harness/runtime/pom.xml) | Agent 内核：公开的命令、查询与订阅，SPI 端口，工具与贡献契约，内置工具，提示词渲染，Thread 与 Tool 处理器，执行退出账本 |
 | L2 harness | [`harness/agent-builtin`](../harness/agent-builtin/pom.xml) | 内置 Driver 的回合执行、请求冻结、流式与重试、模型组与自动压缩；只声明存储端口，不含 SQL |
+| L2 harness | [`harness/agent-local`](../harness/agent-local/pom.xml) | Local Agent Driver 的冻结计划与回合协议驱动 |
 | L2 harness | [`harness/environment`](../harness/environment/pom.xml) | `EnvironmentId`、能力目录与能力调用端口 |
 | L2 harness | [`harness/model`](../harness/model/pom.xml) | 模型契约与四协议 Provider 实现 |
 | L1 共享 | [`common`](../common/pom.xml) | 值契约：领域错误、严格 JSON、URI 编码、资源引用、结果内容、输入 Schema、Work 状态 |
+| L1 共享 | [`mux`](../mux/pom.xml) | Java 端的 Mux 定界、加密、流生命周期与流控 |
 | L1 共享 | [`work`](../work/pom.xml) | `durable_work` 的 claim、租约 SQL 与有界调度骨架 |
 | L1 共享 | [`schema`](../schema/pom.xml) | 唯一的 [`V1__schema.sql`](../schema/src/main/resources/db/migration/V1__schema.sql)，按归属模块分段 |
 | 宿主 | [`daemon`](../daemon/README.md) | Environment Daemon：文件、进程、LSP 与 IDE 服务；代理来自所属卡片；扩展宿主代码位于 `daemon/ide-extension/` |
@@ -37,7 +39,7 @@ harness 只提供执行引擎与能力契约，平台实现持久化与宿主适
 依赖只能向下，模块依赖由 [`check.mjs`](../scripts/dev/verify/repository/check.mjs) 守护：
 
 1. 产品依赖平台与 harness（`canvas-spi` 只依赖 `common`），平台依赖 harness；`harness/runtime` 只依赖 `common`、
-   `harness/environment` 与 `harness/model`，`harness/agent-builtin` 依赖 `common`、runtime 与 model。平台从不依赖产品；除 `chat-space` 具名依赖 `canvas-runtime` 编排空间内画布生命周期外，产品之间互不依赖；harness
+   `harness/environment` 与 `harness/model`，`harness/agent-builtin` 依赖 `common`、runtime 与 model，`harness/agent-local` 依赖 `common` 与 runtime。平台从不依赖产品；除 `chat-space` 具名依赖 `canvas-runtime` 编排空间内画布生命周期外，产品之间互不依赖；harness
    不含 SQL、JDBC 或平台概念。
 2. 上层使用 harness 只有两种方式：开放接口 `HarnessRuntime` 的命令、查询与变更订阅；harness 定义、上层实现的
    SPI（网关、`HarnessStore`、`AgentDriver`、`HarnessContributor`）。
@@ -69,12 +71,12 @@ L4  │ chat-space│  │  ide  │  │ canvas-runtime │   │ plugins: comf
     ┌────────────────────────┐    ┌────────────────────┐          ┌─────────────────────┐
 L3  │ platform-daemon-server │◀───│  platform-runtime  │─────────▶│ platform-plugin-api │
     └────────────┬───────────┘    └──────────┬─────────┘          └──────────┬──────────┘
-                 │                           │                               │
-                 │                           ▼                               │
-                 │               ┌───────────────────────┐                   │
-                 │               │ harness-agent-builtin │                   │
-                 │               └───────────┬───────────┘                   │
-                 │                           │                               │
+                 │                    ┌──────┴───────────┐                   │
+                 │                    ▼                  ▼                   │
+                 │        ┌───────────────────────┐ ┌─────────────────────┐  │
+                 │        │ harness-agent-builtin │ │ harness-agent-local │  │
+                 │        └───────────┬───────────┘ └──────────┬──────────┘  │
+                 │                    └──────┬─────────────────┘             │
                  │                           ▼                               │
                  │                  ┌─────────────────┐                      │
 L2               │                  │ harness-runtime │◀─────────────────────┘
@@ -85,12 +87,14 @@ L2               │                  │ harness-runtime │◀─────�
       │ harness-environment │◀──────────┘ │ harness-model │
       └──────────┬──────────┘             └───────────────┘
                  ▼
-            ┌────────┐    ┌──────┐    ┌────────┐
-L1          │ common │◀───│ work │    │ schema │
-            └────────┘    └──────┘    └────────┘
+            ┌────────┐    ┌──────┐    ┌────────┐    ┌─────┐
+L1          │ common │◀───│ work │    │ schema │    │ mux │
+            └────────┘    └──────┘    └────────┘    └──┬──┘
+                 ▲                                    │
+                 └────────────────────────────────────┘
 ```
 
-图中只画不能由其他路径推出的主干依赖。没有画出的边：`chat-space` 具名依赖 `canvas-runtime`（编排空间内画布创建与删除）与 `work`；`platform-runtime` 与 `canvas-runtime` 依赖 `work`；`harness-model`、`canvas-spi` 与多数模块直接依赖 `common`（含共享严格 JSON 原语）；`web` 以 runtime 范围依赖四个插件与 `schema`。插件中只有 `minimax-mavis` 不依赖 `canvas-spi`。测试只复用下层模块的测试夹具（test-jar）与 `schema`。
+图中只画不能由其他路径推出的主干依赖。没有画出的边：`chat-space` 具名依赖 `canvas-runtime`（编排空间内画布创建与删除）与 `work`；`platform-runtime` 与 `canvas-runtime` 依赖 `work`；`web`、`platform-runtime` 与 `platform-daemon-server` 依赖 `mux`；`harness-model`、`canvas-spi` 与多数模块直接依赖 `common`（含共享严格 JSON 原语）；`web` 以 runtime 范围依赖四个插件与 `schema`。插件中只有 `minimax-mavis` 不依赖 `canvas-spi`。测试只复用下层模块的测试夹具（test-jar）与 `schema`。
 
 Maven 之外的连接：
 

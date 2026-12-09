@@ -829,8 +829,8 @@ function isWithin(relativePath, root) {
   return relativePath === normalized || relativePath.startsWith(`${normalized}/`)
 }
 
-function mainJavaFiles() {
-  return mainJavaRoots.flatMap((root) =>
+function mainJavaFiles(roots = mainJavaRoots) {
+  return roots.flatMap((root) =>
     walkFiles(path.join(repositoryRoot, root))
       .filter((filePath) => filePath.endsWith('.java'))
       .map((filePath) => relativeFromRoot(filePath))
@@ -1020,7 +1020,7 @@ function checkTableOwnership() {
     }
   }
 
-  for (const relativePath of mainJavaFiles()) {
+  for (const relativePath of mainJavaFiles([...mainJavaRoots, 'work'])) {
     const source = read(relativePath)
     const modulePath = modulePathFor(relativePath)
     const dependsOnWork =
@@ -1035,6 +1035,13 @@ function checkTableOwnership() {
         }
         const readOnly = operation === 'from' || operation === 'join'
         if (table === 'durable_work' && readOnly && dependsOnWork) {
+          continue
+        }
+        // Claim 的环境亲和性只检查当前节点的 READY 路由租约。
+        if (
+          table === 'environment_connection' && operation === 'from' &&
+          relativePath === 'work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java'
+        ) {
           continue
         }
         // ChatSpace 准入只读账号启用状态，不访问认证凭据。

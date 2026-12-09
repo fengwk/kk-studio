@@ -14,7 +14,7 @@ function jobsUrl(env) {
   return new URL(`${api}/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100`)
 }
 
-/** Poll only the current attempt so a rerun never uses coverage from successful older jobs. */
+/** Poll the current attempt's job list, which may include successful jobs reused from earlier attempts of this run. */
 export async function waitForJavaShards({
   env = process.env,
   fetchImpl = fetch,
@@ -39,7 +39,7 @@ export async function waitForJavaShards({
       throw new Error(`GitHub API returned HTTP ${response.status} while listing Java shard jobs`)
     }
     const { jobs, total_count: totalCount } = await response.json()
-    // The workflow fits on one page (fewer than 20 jobs, including publish).
+    // Require a complete job list; this request is intentionally limited to one 100-job page.
     if (!Array.isArray(jobs) || totalCount > 100) {
       throw new Error('GitHub API did not return a complete list of jobs for the current attempt')
     }

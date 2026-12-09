@@ -207,6 +207,32 @@ class ChatWorkRead {
   }
 })
 
+test('work SQL allows only the store affinity read of environment_connection', () => {
+  // The old scan skipped work entirely, so none of these cross-table violations were reported.
+  const dir = 'work/src/main/java/fun/fengwk/kkstudio/work'
+  const root = createRoot({
+    'schema/src/main/resources/db/migration/V1__schema.sql': `${schema}\ncreate table environment_connection (id uuid);`,
+    [`${dir}/DurableWorkStore.java`]: `class DurableWorkStore {
+  String affinity = "select 1 from environment_connection ec where ec.environment_id = durable_work.required_environment_id";
+  String write = "delete from environment_connection where id = ?";
+  String unrelated = "select 1 from harness_thread";
+}`,
+    [`${dir}/OtherStore.java`]: `class OtherStore {
+  String read = "select 1 from environment_connection";
+}`,
+  })
+  try {
+    const messages = diagnostics(root).filter((message) => message.startsWith(dir))
+    assert.deepEqual(messages.map((message) => message.slice(dir.length + 1).split(' is owned by')[0]).sort(), [
+      'DurableWorkStore.java:3: environment_connection',
+      'DurableWorkStore.java:4: harness_thread',
+      'OtherStore.java:2: environment_connection',
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('architecture guard rejects Redis configuration', () => {
   // Test intent: Redis configuration remains outside the platform composition.
   const root = createRoot({
