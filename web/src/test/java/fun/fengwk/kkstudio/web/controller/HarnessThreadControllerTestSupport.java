@@ -52,6 +52,7 @@ abstract class HarnessThreadControllerTestSupport {
   protected ModelRequestDebugService modelRequestDebugService;
   protected InteractionService interactionService;
   protected UsageCostProjectionService usageCostProjectionService;
+  protected HarnessThreadService threadService;
   protected EnvironmentService environmentService;
   protected HarnessVisibility visibility;
   protected HarnessTurnAuthorization turnAuthorization;
@@ -76,21 +77,21 @@ abstract class HarnessThreadControllerTestSupport {
     transactionManager = mock(PlatformTransactionManager.class);
     when(transactionManager.getTransaction(any()))
         .thenAnswer(call -> new SimpleTransactionStatus());
-    when(usageCostProjectionService.project(any())).thenReturn(Map.of());
+    when(usageCostProjectionService.project(any(), any())).thenReturn(Map.of());
+    threadService =
+        new HarnessThreadService(
+            runtime,
+            usageCostProjectionService,
+            new EnvironmentWaitProjectionService(runtime, environmentService),
+            mock(HarnessThreadTreeActorQuery.class),
+            visibility,
+            turnAuthorization,
+            mock(CatalogAgentSnapshotAdapter.class),
+            mock(HarnessTurnSubmissionService.class),
+            mock(LocalRuntimeCapabilityProjection.class),
+            transactionManager);
     HarnessThreadController controller =
-        new HarnessThreadController(
-            new HarnessThreadService(
-                runtime,
-                usageCostProjectionService,
-                new EnvironmentWaitProjectionService(runtime, environmentService),
-                mock(HarnessThreadTreeActorQuery.class),
-                visibility,
-                turnAuthorization,
-                mock(CatalogAgentSnapshotAdapter.class),
-                mock(HarnessTurnSubmissionService.class),
-                mock(LocalRuntimeCapabilityProjection.class),
-                transactionManager),
-            interactionService);
+        new HarnessThreadController(threadService, interactionService);
     mockMvc =
         MockMvcBuilders.standaloneSetup(
                 controller,

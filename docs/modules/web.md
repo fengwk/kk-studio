@@ -114,7 +114,7 @@ Thread 控制面按认证、资源权限与请求格式收紧，不按 Thread �
 `unconfirmedExecutions` 列出该 Thread 尚未确认退出的执行摘要：`executionId`、`kind`、`registeredAt`、关联的 `turnId`、原 `actorId` 与放弃操作所需的 `expectedVersion`。回合与 Actor 来自退出账本关联的 `TURN_START` 冻结身份；无冻结身份时两者均为 null。`expectedVersion` 是目标 Thread 的当前版本（十进制字符串），不是授权。WS `snapshot` 使用同一摘要；登记、确认、放弃或撤权标记均可触发快照刷新，无需推进 Thread version。确认与放弃后，该代次从列表移除。
 可选的 `afterEntryId`（canonical UUID，否则 400）请求增量历史：游标是当前 head 的祖先时，`baseEntryId` 等于游标，
 `entries` 只含游标之后的 Entry（游标即 head 时为空）；游标未知、位于其它分支或 Session 时返回完整历史，`baseEntryId` 为 null。
-无论完整还是增量，Thread、队列、当前输出、工具与退出事实都是同一事务的完整当前值，`usageCost` 只投影本次返回的 Entry。
+无论完整还是增量，Thread、队列、当前输出、工具与退出事实都是同一事务的完整当前值，`usageCost` 只投影本次返回的 Entry；增量从某个回合内开始且不含新的 `TURN_START` 时，按该回合的冻结身份计价。
 Snapshot 不携带手动压缩可用性：`GET /api/harness/threads/{threadId}/compaction-availability` 按需返回 `available` 与可空的
 `disabledReason`，复用提交时的执行资格、状态和 Driver 规划判断。它只是提示；`POST /api/harness/threads/{threadId}/compact`
 以 `expectedHeadEntryId` 校验空闲 head，或以 `turnId` 指定当前 Actor 的活跃执行（当前 Driver 均不支持活跃手动压缩）。未获准的请求不写历史。`THREAD_STOPPED` 表示执行退出或子任务仍未收敛；收敛后可进行 Builtin 摘要维护，不恢复父 Thread。

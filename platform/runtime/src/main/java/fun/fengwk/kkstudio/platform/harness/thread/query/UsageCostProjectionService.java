@@ -9,6 +9,8 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
+import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -21,6 +23,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,12 +49,30 @@ public class UsageCostProjectionService {
   }
 
   /**
-   * Returns immutable {@code entryId -> cost} projections; entries without a trusted model are
-   * omitted. Entries are judged only within a turn whose frozen identity is in the slice: the
-   * driver decides whether usage must name a Catalog model, so a slice that starts after its
-   * TURN_START neither prices nor validates the entries of that turn.
+   * Projects costs for entries in the slice. An incremental slice with no TURN_START uses the open
+   * turn at the head or the turn referenced by its TURN_END, if available. Otherwise only
+   * TURN_START entries in the slice supply turn identity.
    */
-  public Map<UUID, HarnessUsageCostDTO> project(List<Entry> entries) {
+  public Map<UUID, HarnessUsageCostDTO> project(EntrySlice slice, EntryCurrentState state) {
+    List<Entry> entries = slice.entries();
+    if (slice.baseEntryId() != null && !entries.isEmpty()) {
+      Entry turnStart = state.openTurnStart().orElse(state.referencedTurnStartEntry());
+      if (turnStart != null
+          && entries.stream().noneMatch(entry -> entry.payload() instanceof TurnStartPayload)) {
+        List<Entry> contextualEntries = new ArrayList<>(entries.size() + 1);
+        contextualEntries.add(turnStart);
+        contextualEntries.addAll(entries);
+        return project(contextualEntries);
+      }
+    }
+    return project(entries);
+  }
+
+  /**
+   * Returns an immutable map of priced entries. Entries without a frozen turn identity and Local
+   * turns are neither priced nor validated; builtin metadata must name the actual model.
+   */
+  Map<UUID, HarnessUsageCostDTO> project(List<Entry> entries) {
     Objects.requireNonNull(entries, "entries");
     Map<ModelIdentity, ModelPricing> pricingByModel = new HashMap<>();
     Map<ModelIdentity, Model> modelsByIdentity = new HashMap<>();

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.controller;
 
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -38,6 +40,8 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -103,7 +107,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
     HarnessUsageCostDTO cost = new HarnessUsageCostDTO();
     cost.setCurrency("USD");
     cost.setAmount("0.500000000000");
-    when(usageCostProjectionService.project(any())).thenReturn(Map.of(id(4), cost));
+    when(usageCostProjectionService.project(any(), any())).thenReturn(Map.of(id(4), cost));
 
     mockMvc
         .perform(get("/api/harness/threads/" + idText(1)))
@@ -114,7 +118,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$.entries[3].usageCost.amount").value("0.500000000000"));
 
     // 一次快照只投影一次，绝不逐消息请求。
-    verify(usageCostProjectionService, times(1)).project(any());
+    verify(usageCostProjectionService, times(1)).project(any(), any());
   }
 
   /** sidecar 一次批量回填所有调用；默认 HTTP mapper 的 ISO Instant 语义不需字段专属转换。 */
@@ -315,7 +319,8 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
     HarnessUsageCostDTO cost = new HarnessUsageCostDTO();
     cost.setCurrency("USD");
     cost.setAmount("0.420000000000");
-    when(usageCostProjectionService.project(List.of(entry2))).thenReturn(Map.of(newEntryId, cost));
+    when(usageCostProjectionService.project(deltaSlice, current))
+        .thenReturn(Map.of(newEntryId, cost));
 
     mockMvc
         .perform(get("/api/harness/threads/" + idText(1) + "?afterEntryId=" + cursorId))
@@ -325,8 +330,106 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$.entries[0].entryId").value(newEntryId.toString()))
         .andExpect(jsonPath("$.entries[0].usageCost.currency").value("USD"))
         .andExpect(jsonPath("$.entries[0].usageCost.amount").value("0.420000000000"));
-    verify(usageCostProjectionService).project(List.of(entry2));
+    verify(usageCostProjectionService).project(deltaSlice, current);
     verify(usageCostProjectionService, never())
-        .project(argThat((List<Entry> list) -> list.contains(root) || list.contains(entry1)));
+        .project(
+            argThat(slice -> slice.entries().contains(root) || slice.entries().contains(entry1)),
+            any());
+  }
+
+  @Test
+  void getSnapshotsProjectsEachSliceAndMergesCostsAcrossResponses() {
+    UUID threadId = id(1);
+    UUID cursorId = id(3);
+    UUID newEntryId = id(8);
+    var entries =
+        new ArrayList<>(
+            HarnessRuntimeTestFixtures.completedTurnSnapshot(threadId).entrySlice().entries());
+    Entry start =
+        new Entry(
+            id(6),
+            id(1),
+            entries.getLast().id(),
+            new TurnStartPayload(
+                TurnStartReason.INPUT, HarnessRuntimeTestFixtures.settings(), threadId),
+            HarnessRuntimeTestFixtures.NOW);
+    Entry user =
+        new Entry(
+            id(7),
+            id(1),
+            start.id(),
+            HarnessRuntimeTestFixtures.userMessageEntry().payload(),
+            HarnessRuntimeTestFixtures.NOW);
+    Entry assistant =
+        new Entry(
+            newEntryId,
+            id(1),
+            user.id(),
+            HarnessRuntimeTestFixtures.plainAssistantEntry().payload(),
+            HarnessRuntimeTestFixtures.NOW);
+    entries.addAll(List.of(start, user, assistant));
+    EntryPath fullPath = new EntryPath(entries);
+    EntryCurrentState deltaState =
+        new EntryCurrentState(
+            assistant, assistant, start, null, HarnessRuntimeTestFixtures.settings());
+    EntrySlice deltaSlice = new EntrySlice(cursorId, entries.subList(3, entries.size()));
+    EntryCurrentState fullState = EntryCurrentState.from(fullPath);
+    EntrySlice fullSlice = new EntrySlice(null, fullPath.entries());
+    ThreadSnapshot deltaSnapshot =
+        HarnessRuntimeTestFixtures.snapshot(
+            HarnessRuntimeTestFixtures.activeThread(threadId, newEntryId),
+            deltaState,
+            deltaSlice,
+            List.of(),
+            null,
+            List.of(),
+            ThreadLiveState.IDLE_OR_HISTORICAL,
+            List.of(),
+            0,
+            false,
+            List.of(),
+            false);
+    ThreadSnapshot fullSnapshot =
+        HarnessRuntimeTestFixtures.snapshot(
+            HarnessRuntimeTestFixtures.activeThread(threadId, newEntryId),
+            fullState,
+            fullSlice,
+            List.of(),
+            null,
+            List.of(),
+            ThreadLiveState.IDLE_OR_HISTORICAL,
+            List.of(),
+            0,
+            false,
+            List.of(),
+            false);
+    List<UUID> cursors = Arrays.asList(cursorId, null);
+    when(runtime.getThreadSnapshots(threadId, cursors))
+        .thenReturn(List.of(deltaSnapshot, fullSnapshot));
+
+    HarnessUsageCostDTO deltaCost = usageCost("0.420000000000");
+    HarnessUsageCostDTO fullCost = usageCost("0.580000000000");
+    when(usageCostProjectionService.project(deltaSlice, deltaState))
+        .thenReturn(Map.of(newEntryId, deltaCost));
+    when(usageCostProjectionService.project(fullSlice, fullState))
+        .thenReturn(Map.of(id(4), fullCost));
+
+    var snapshots = threadService.getSnapshots(threadId, cursors);
+
+    assertEquals(2, snapshots.size());
+    assertEquals(fullCost, snapshots.get(0).getEntries().getFirst().getUsageCost());
+    assertEquals(deltaCost, snapshots.get(0).getEntries().getLast().getUsageCost());
+    assertEquals(fullCost, snapshots.get(1).getEntries().get(3).getUsageCost());
+    assertEquals(deltaCost, snapshots.get(1).getEntries().getLast().getUsageCost());
+    verify(usageCostProjectionService, times(1)).project(deltaSlice, deltaState);
+    verify(usageCostProjectionService, times(1)).project(fullSlice, fullState);
+    verifyNoMoreInteractions(usageCostProjectionService);
+  }
+
+  private static HarnessUsageCostDTO usageCost(String amount) {
+    HarnessUsageCostDTO cost = new HarnessUsageCostDTO();
+    cost.setCurrency("USD");
+    cost.setAmount(amount);
+    return cost;
   }
 }

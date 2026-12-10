@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
@@ -36,7 +35,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -210,7 +209,7 @@ public class HarnessThreadService {
    * 同一读取事务内按输入顺序投影多份快照；结果与游标列表等长，每份仅 Entry 切片不同。
    *
    * <p>游标列表必须非 null，但允许其中元素为 null：null 返回完整历史，祖先游标返回其后增量，head 游标返回空增量，未知或非祖先游标回退为完整历史。空列表返回空列表。
-   * 费用与环境等待投影在读取事务外执行，不构成该事务快照一致性的一部分。
+   * 读取事务外按各快照的切片与 Entry 状态投影费用并合并结果，同时投影环境等待；两者均不构成该事务快照一致性的一部分。
    */
   public List<HarnessThreadSnapshotDTO> getSnapshots(UUID threadId, List<UUID> afterEntryIds) {
     List<SnapshotWithLocal> snapshots =
@@ -228,14 +227,12 @@ public class HarnessThreadService {
     if (snapshots.isEmpty()) {
       return List.of();
     }
-    Map<UUID, Entry> entries = new LinkedHashMap<>();
+    Map<UUID, HarnessUsageCostDTO> usageCosts = new HashMap<>();
     for (var captured : snapshots) {
-      for (var entry : captured.snapshot().entrySlice().entries()) {
-        entries.putIfAbsent(entry.id(), entry);
-      }
+      var snapshot = captured.snapshot();
+      usageCosts.putAll(
+          usageCostProjectionService.project(snapshot.entrySlice(), snapshot.entryState()));
     }
-    Map<UUID, HarnessUsageCostDTO> usageCosts =
-        usageCostProjectionService.project(new ArrayList<>(entries.values()));
     List<HarnessThreadSnapshotDTO> responses = new ArrayList<>(snapshots.size());
     for (var captured : snapshots) {
       var dto = HarnessRuntimeResponseMapper.toSnapshotDto(captured.snapshot(), usageCosts);
@@ -370,7 +367,7 @@ public class HarnessThreadService {
 
   private HarnessThreadSnapshotDTO snapshotResponse(ThreadSnapshot snapshot) {
     Map<UUID, HarnessUsageCostDTO> usageCosts =
-        usageCostProjectionService.project(snapshot.entrySlice().entries());
+        usageCostProjectionService.project(snapshot.entrySlice(), snapshot.entryState());
     HarnessThreadSnapshotDTO dto = HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, usageCosts);
     environmentWaitProjectionService.project(List.of(dto));
     return dto;

@@ -21,11 +21,15 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
+import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -74,6 +78,7 @@ class UsageCostProjectionServiceTest {
   private static final UUID TURN_A_ID = new UUID(0L, 3L);
   private static final UUID USER_A_ID = new UUID(0L, 4L);
   private static final UUID ASSISTANT_A_ID = new UUID(0L, 5L);
+  private static final UUID TURN_END_A_ID = new UUID(0L, 9L);
   private static final UUID TURN_B_ID = new UUID(0L, 6L);
   private static final UUID USER_B_ID = new UUID(0L, 7L);
   private static final UUID ASSISTANT_B_ID = new UUID(0L, 8L);
@@ -418,7 +423,7 @@ class UsageCostProjectionServiceTest {
     verifyNoInteractions(modelRepository);
   }
 
-  /** Local CLI 的用量不带 Catalog 型号：本地 Turn 不计价。增量切片从 TURN_START 之后开始时无法得知驱动，也必须跳过而不是把整次读取 当作数据损坏。 */
+  /** Local 用量不带 Catalog 型号；无论切片是否包含回合起点，都不计价也不校验型号。 */
   @Test
   void neitherPricesNorRejectsLocalUsageWithOrWithoutItsTurnStart() {
     Entry localTurn =
@@ -450,6 +455,9 @@ class UsageCostProjectionServiceTest {
     assertTrue(service.project(List.of(localTurn, user, assistant)).isEmpty());
     assertTrue(service.project(List.of(user, assistant)).isEmpty());
     assertTrue(service.project(List.of(assistant)).isEmpty());
+    EntryCurrentState state =
+        new EntryCurrentState(assistant, assistant, localTurn, null, LOCAL_SETTINGS);
+    assertTrue(service.project(new EntrySlice(USER_A_ID, List.of(assistant)), state).isEmpty());
     verifyNoInteractions(modelRepository);
   }
 
@@ -524,6 +532,73 @@ class UsageCostProjectionServiceTest {
                 assistant));
 
     assertEquals("2", costs.get(assistant.id()).getAmount());
+  }
+
+  /** 实时增量在回合中途开始：用 head 处未关闭回合的冻结身份计价，结果与完整读取一致。 */
+  @Test
+  void pricesIncrementalAssistantUsingOpenTurn() {
+    stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
+    BranchSettings settings = settings("provider-a", "model-a");
+    Entry start = turnStart(TURN_A_ID, ROOT_ID, settings);
+    Entry assistant = assistant(ASSISTANT_A_ID, USER_A_ID, MODEL_A, oneMillionInputTokens());
+    EntrySlice full =
+        new EntrySlice(null, List.of(root(settings), start, user(USER_A_ID, TURN_A_ID), assistant));
+    EntrySlice delta = new EntrySlice(USER_A_ID, List.of(assistant));
+
+    EntryCurrentState state = new EntryCurrentState(assistant, assistant, start, null, settings);
+    Map<UUID, HarnessUsageCostDTO> fullCosts = service.project(full, state);
+    assertEquals("1", fullCosts.get(ASSISTANT_A_ID).getAmount());
+    assertEquals(fullCosts, service.project(delta, state));
+  }
+
+  /** 增量以该回合的 TURN_END 结束：用 TURN_END 引用的回合身份计价。 */
+  @Test
+  void pricesIncrementalAssistantUsingTurnReferencedByEnd() {
+    stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
+    Entry assistant = assistant(ASSISTANT_A_ID, USER_A_ID, MODEL_A, oneMillionInputTokens());
+    Entry end = turnEnd(TURN_END_A_ID, ASSISTANT_A_ID, TURN_A_ID);
+    BranchSettings settings = settings("provider-a", "model-a");
+    Entry start = turnStart(TURN_A_ID, ROOT_ID, settings);
+    EntryCurrentState state = new EntryCurrentState(end, end, null, start, settings);
+    EntrySlice delta = new EntrySlice(USER_A_ID, List.of(assistant, end));
+    HarnessUsageCostDTO expected = new HarnessUsageCostDTO();
+    expected.setCurrency("USD");
+    expected.setAmount("1");
+
+    assertEquals(Map.of(ASSISTANT_A_ID, expected), service.project(delta, state));
+  }
+
+  /** 增量跨入新回合时，新回合身份不能用于更早回合的 Entry；更早回合缺少身份，保持未计价。 */
+  @Test
+  void doesNotApplyAnOpenTurnToEarlierEntriesInTheSlice() {
+    stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
+    BranchSettings settings = settings("provider-a", "model-a");
+    Entry assistantA = assistant(ASSISTANT_A_ID, USER_A_ID, MODEL_A, oneMillionInputTokens());
+    Entry endA = turnEnd(TURN_END_A_ID, ASSISTANT_A_ID, TURN_A_ID);
+    Entry startB = turnStart(TURN_B_ID, TURN_END_A_ID, settings);
+    Entry assistantB = assistant(ASSISTANT_B_ID, USER_B_ID, MODEL_A, oneMillionInputTokens());
+    EntrySlice delta =
+        new EntrySlice(
+            USER_A_ID, List.of(assistantA, endA, startB, user(USER_B_ID, TURN_B_ID), assistantB));
+    EntryCurrentState state = new EntryCurrentState(assistantB, assistantB, startB, null, settings);
+
+    Map<UUID, HarnessUsageCostDTO> costs = service.project(delta, state);
+    assertEquals(1, costs.size());
+    assertFalse(costs.containsKey(ASSISTANT_A_ID));
+    assertEquals("1", costs.get(ASSISTANT_B_ID).getAmount());
+  }
+
+  private static ModelUsage oneMillionInputTokens() {
+    return new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L);
+  }
+
+  private static Entry turnEnd(UUID id, UUID parentEntryId, UUID turnStartId) {
+    return new Entry(
+        id,
+        SESSION_ID,
+        parentEntryId,
+        new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null, null),
+        NOW);
   }
 
   private static Entry assistantWithPricing(UUID id, UUID parentEntryId, ModelUsage usage) {
