@@ -190,8 +190,9 @@ describe('AI resource cards', () => {
     const { rerender } = render(
       <AgentResourceCard
         agent={agent({
-          tools: [], skills: [], subagentIds: ['helper', 'writer', 'architect'],
+          tools: [], skills: [], subagentIds: ['id1', 'id2', 'id3'],
         })}
+        agentNames={new Map([['id1', 'helper'], ['id2', 'writer'], ['id3', 'architect']])}
         models={[]}
         onEdit={() => undefined}
         onDelete={() => undefined}

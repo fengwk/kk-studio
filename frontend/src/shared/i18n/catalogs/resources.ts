@@ -2,6 +2,12 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 
 /** 资源目录：Agent、模型、Provider 与工具。 */
 export const resourcesCatalog = {
+  'ai.catalog.emptyProvider': { 'en-US': 'Connect your first provider', 'zh-CN': '连接第一个提供商' },
+  'ai.catalog.emptyProviderHint': { 'en-US': 'Add the API endpoint and credentials your models will use.', 'zh-CN': '配置模型服务的 API 地址和凭据，供模型调用使用。' },
+  'ai.catalog.emptyModel': { 'en-US': 'Add your first model', 'zh-CN': '添加第一个模型' },
+  'ai.catalog.emptyModelHint': { 'en-US': 'Choose a provider and define a model for your agents.', 'zh-CN': '选择提供商，配置 Agent 可以使用的模型。' },
+  'ai.catalog.emptyAgent': { 'en-US': 'Create your first agent', 'zh-CN': '创建第一个 Agent' },
+  'ai.catalog.emptyAgentHint': { 'en-US': 'Configure a built-in or local agent to use in your chat sessions.', 'zh-CN': '配置内置或本地 Agent，然后在会话中使用。' },
   'ai.catalog.resourceType.agent': {
     'en-US': 'Agent',
     'zh-CN': 'Agent',
@@ -26,25 +32,13 @@ export const resourcesCatalog = {
     'en-US': 'Create',
     'zh-CN': '创建',
   },
-  'ai.catalog.createAgentDescription': {
-    'en-US': 'Combine Model, tools, skills, and policy',
-    'zh-CN': '组合模型、工具、技能与策略',
-  },
   'ai.catalog.createModel': {
     'en-US': 'New Model',
     'zh-CN': '新建模型',
   },
-  'ai.catalog.createModelDescription': {
-    'en-US': 'Define model information and variants',
-    'zh-CN': '定义模型信息与模型预设',
-  },
   'ai.catalog.createProvider': {
     'en-US': 'New Provider',
     'zh-CN': '新建提供商',
-  },
-  'ai.catalog.createProviderDescription': {
-    'en-US': 'Configure provider and credentials',
-    'zh-CN': '配置提供商与凭据',
   },
   // 编辑弹窗标题指向具体对象，按 docs/modules/frontend.md「动作或对象：名称」书写。
   'ai.catalog.editProviderTitle': {
@@ -607,6 +601,11 @@ export const resourcesCatalog = {
   // 「子 Agent」是不可拆分的术语，用不换行空格粘连。
   'ai.catalog.section.capabilities': { 'en-US': 'Tools, skills and subagents', 'zh-CN': '工具 / 技能 / 子\u00A0Agent' },
   'ai.catalog.form.agentTools': { 'en-US': 'Tools', 'zh-CN': '工具' },
+  'ai.catalog.form.skillNamesHint': {
+    'en-US': 'One skill name per line. Skills are loaded from the selected host and working directory, not added as tools. Leave blank to use none.',
+    'zh-CN': '每行一个技能名，从所选环境和工作目录加载，不作为工具添加。留空表示不使用技能。',
+  },
+  'ai.catalog.form.capabilityDetails': { 'en-US': 'Usage details', 'zh-CN': '使用说明' },
   'ai.catalog.form.agentSkills': { 'en-US': 'Skills', 'zh-CN': '技能' },
   'ai.catalog.form.agentSubagents': { 'en-US': 'Subagents', 'zh-CN': '子 Agent' },
   'ai.catalog.form.searchTools': { 'en-US': 'Search tools', 'zh-CN': '搜索工具' },
@@ -766,7 +765,7 @@ export const resourcesCatalog = {
   'ai.catalog.form.promptCacheOptionTtl': { 'en-US': '{{seconds}} seconds', 'zh-CN': '{{seconds}} 秒' },
   'ai.catalog.form.promptCacheOptionWriteMultiplier': { 'en-US': 'write ×{{multiplier}}', 'zh-CN': '写入 ×{{multiplier}}' },
   'ai.catalog.form.promptCacheProviderManaged': { 'en-US': 'Automatic (managed by provider)', 'zh-CN': '自动（由提供商管理）' },
-  'ai.catalog.form.promptCacheUnmanaged': { 'en-US': 'Determined by endpoint · Studio does not configure it', 'zh-CN': '由端点决定 · Studio 不配置' },
+  'ai.catalog.form.noCacheOverride': { 'en-US': 'None', 'zh-CN': '无' },
   'ai.catalog.form.promptCacheUnsupported': { 'en-US': 'Prompt caching is not supported', 'zh-CN': '不支持提示缓存' },
   'ai.catalog.form.promptCachePending': { 'en-US': 'Select a provider and enter a model ID to check prompt caching', 'zh-CN': '选择提供商并填写模型 ID 后查看提示缓存能力' },
   'ai.catalog.form.deleteVariant': {

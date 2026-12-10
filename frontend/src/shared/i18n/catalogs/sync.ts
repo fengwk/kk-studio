@@ -6,6 +6,10 @@ export const syncCatalog = {
     'en-US': 'Sync',
     'zh-CN': '同步',
   },
+  'settings.sync.scopeHint': {
+    'en-US': 'Transfer personal configuration as YAML. Credentials stay on this instance.',
+    'zh-CN': '通过 YAML 迁移个人配置。凭据保留在当前实例，不随配置导出。',
+  },
   'settings.sync.import': {
     'en-US': 'Import',
     'zh-CN': '导入',

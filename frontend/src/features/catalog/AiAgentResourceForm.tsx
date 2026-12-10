@@ -20,6 +20,7 @@ import { useI18n } from '@/shared/i18n'
 import type { AgentDTO, ModelDTO, ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
 import { LOCAL_RUNTIMES } from '@/features/catalog/ai-agent-draft-codec'
 import { variantOptionsFromModel } from '@/shared/lib/model-variant-options'
+import './catalog-form-layout.css'
 import './capability-picker.css'
 
 function toggleValue(items: string[], value: string): string[] {
@@ -104,19 +105,34 @@ export function AgentForm({
   return (
     <>
       <CatalogEditorSection name="basics">
-        <div className={`form-group${fieldErrors.name ? ' is-error' : ''}`}>
-          <FieldLabel required htmlFor={nameId}>{t('ai.catalog.form.name')}</FieldLabel>
-          <TextInput
-            id={nameId}
-            invalid={Boolean(fieldErrors.name)}
-            aria-describedby={nameErrorId}
-            value={draft.name}
-            onChange={(event) => onChange({ ...draft, name: event.target.value })}
-            placeholder="default-assistant"
-            readOnly={mode === 'edit'}
-            required
-          />
-          {fieldErrors.name ? <FieldError id={nameErrorId}>{fieldErrors.name}</FieldError> : null}
+        <div className="form-grid-2">
+          <div className={`form-group${fieldErrors.name ? ' is-error' : ''}`}>
+            <FieldLabel required htmlFor={nameId}>{t('ai.catalog.form.name')}</FieldLabel>
+            <TextInput
+              id={nameId}
+              invalid={Boolean(fieldErrors.name)}
+              aria-describedby={nameErrorId}
+              value={draft.name}
+              onChange={(event) => onChange({ ...draft, name: event.target.value })}
+              placeholder="default-assistant"
+              readOnly={mode === 'edit'}
+              required
+            />
+            {fieldErrors.name ? <FieldError id={nameErrorId}>{fieldErrors.name}</FieldError> : null}
+          </div>
+          <div className="form-group">
+            <FieldLabel required htmlFor={driverId}>{t('ai.catalog.form.agentDriver')}</FieldLabel>
+            <Select
+              id={driverId}
+              value={draft.driver}
+              options={[
+                { value: 'builtin', label: t('ai.catalog.form.agentDriverBuiltin') },
+                { value: 'local', label: t('ai.catalog.form.agentDriverLocal') },
+              ]}
+              onChange={(driver) => changeDriver(driver as 'builtin' | 'local')}
+              required
+            />
+          </div>
         </div>
         <div className="form-group">
           <FieldLabel htmlFor={descriptionId}>{t('ai.catalog.form.description')}</FieldLabel>
@@ -128,51 +144,40 @@ export function AgentForm({
             rows={2}
           />
         </div>
-        <div className="form-group">
-          <FieldLabel required htmlFor={driverId}>{t('ai.catalog.form.agentDriver')}</FieldLabel>
-          <Select
-            id={driverId}
-            value={draft.driver}
-            options={[
-              { value: 'builtin', label: t('ai.catalog.form.agentDriverBuiltin') },
-              { value: 'local', label: t('ai.catalog.form.agentDriverLocal') },
-            ]}
-            onChange={(driver) => changeDriver(driver as 'builtin' | 'local')}
-            required
-          />
-        </div>
       </CatalogEditorSection>
 
       {isBuiltin ? (
         <>
           <CatalogEditorSection name="execution">
-            <div className={`form-group${fieldErrors.defaultModelId ? ' is-error' : ''}`}>
-              <FieldLabel htmlFor={modelId}>{t('ai.catalog.form.defaultModel')}</FieldLabel>
-              <Select
-                id={modelId}
-                value={draft.defaultModelId}
-                options={[{ value: '', label: t('ai.catalog.form.noDefaultModel') }, ...modelOptions]}
-                placeholder={t('ai.catalog.form.defaultModel')}
-                onChange={(defaultModelId) => onChange({ ...draft, defaultModelId, variant: '' })}
-                aria-invalid={Boolean(fieldErrors.defaultModelId) || modelUnavailable}
-                aria-describedby={joinDescribedBy(modelUnavailable ? 'agent-model-identity-status' : undefined, modelErrorId)}
-              />
-              {modelUnavailable ? <span id="agent-model-identity-status" className="inline-hint" role="status">{t('ai.catalog.form.unavailableIdentityHint')}</span> : null}
-              {fieldErrors.defaultModelId ? <FieldError id={modelErrorId}>{fieldErrors.defaultModelId}</FieldError> : null}
-              {models.length === 0 ? <span className="inline-hint" role="status">{t('ai.catalog.form.needModel')}</span> : null}
-            </div>
-            <div className={`form-group${fieldErrors.variant ? ' is-error' : ''}`}>
-              <FieldLabel htmlFor={variantId}>{t('ai.catalog.form.defaultVariantOverride')}</FieldLabel>
-              <Select
-                id={variantId}
-                aria-invalid={Boolean(fieldErrors.variant)}
-                aria-describedby={variantErrorId}
-                value={draft.variant}
-                disabled={variantOptions.length === 0}
-                options={[{ value: '', label: t('ai.catalog.form.useModelDefault') }, ...variantOptions]}
-                onChange={(variant) => onChange({ ...draft, variant })}
-              />
-              {fieldErrors.variant ? <FieldError id={variantErrorId}>{fieldErrors.variant}</FieldError> : null}
+            <div className="form-grid-2">
+              <div className={`form-group${fieldErrors.defaultModelId ? ' is-error' : ''}`}>
+                <FieldLabel htmlFor={modelId}>{t('ai.catalog.form.defaultModel')}</FieldLabel>
+                <Select
+                  id={modelId}
+                  value={draft.defaultModelId}
+                  options={[{ value: '', label: t('ai.catalog.form.noDefaultModel') }, ...modelOptions]}
+                  placeholder={t('ai.catalog.form.defaultModel')}
+                  onChange={(defaultModelId) => onChange({ ...draft, defaultModelId, variant: '' })}
+                  aria-invalid={Boolean(fieldErrors.defaultModelId) || modelUnavailable}
+                  aria-describedby={joinDescribedBy(modelUnavailable ? 'agent-model-identity-status' : undefined, modelErrorId)}
+                />
+                {modelUnavailable ? <span id="agent-model-identity-status" className="inline-hint" role="status">{t('ai.catalog.form.unavailableIdentityHint')}</span> : null}
+                {fieldErrors.defaultModelId ? <FieldError id={modelErrorId}>{fieldErrors.defaultModelId}</FieldError> : null}
+                {models.length === 0 ? <span className="inline-hint" role="status">{t('ai.catalog.form.needModel')}</span> : null}
+              </div>
+              <div className={`form-group${fieldErrors.variant ? ' is-error' : ''}`}>
+                <FieldLabel htmlFor={variantId}>{t('ai.catalog.form.defaultVariantOverride')}</FieldLabel>
+                <Select
+                  id={variantId}
+                  aria-invalid={Boolean(fieldErrors.variant)}
+                  aria-describedby={variantErrorId}
+                  value={draft.variant}
+                  disabled={variantOptions.length === 0}
+                  options={[{ value: '', label: t('ai.catalog.form.useModelDefault') }, ...variantOptions]}
+                  onChange={(variant) => onChange({ ...draft, variant })}
+                />
+                {fieldErrors.variant ? <FieldError id={variantErrorId}>{fieldErrors.variant}</FieldError> : null}
+              </div>
             </div>
           </CatalogEditorSection>
           <CatalogEditorSection name="prompt">
@@ -202,11 +207,12 @@ export function AgentForm({
               <TextArea
                 id={skillsId}
                 invalid={Boolean(fieldErrors.skills)}
-                aria-describedby={skillsErrorId}
+                aria-describedby={joinDescribedBy(skillsId + '-hint', skillsErrorId)}
                 value={draft.skills.join('\n')}
                 onChange={(event) => onChange({ ...draft, skills: event.target.value === '' ? [] : event.target.value.split('\n') })}
                 rows={3}
               />
+              <p className="inline-hint" id={skillsId + '-hint'}>{t('ai.catalog.form.skillNamesHint')}</p>
               {fieldErrors.skills ? <FieldError id={skillsErrorId}>{fieldErrors.skills}</FieldError> : null}
             </div>
             <CapabilitySelectionPanel

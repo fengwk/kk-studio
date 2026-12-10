@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type FormEventHandler } from 'react'
+import { Bot, Boxes, Cable } from 'lucide-react'
 import { Button } from '@/shared/ui/controls/Button'
 import { Tabs } from '@/shared/ui/controls/Tabs'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
@@ -48,7 +49,7 @@ function revealError(target: HTMLElement | null): void {
     target.tabIndex = -1
   }
   target.focus({ preventScroll: true })
-  target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  target.scrollIntoView({ block: 'nearest' })
 }
 
 export function ResourceEditorModal(props: ResourceEditorModalProps) {
@@ -122,6 +123,7 @@ function OpenResourceEditorModal({
   }, [fieldErrors, formError, modal])
 
   const title = resourceTitle(modal)
+  const Icon = modal.kind === 'provider' ? Cable : modal.kind === 'agent' ? Bot : Boxes
   const hasSections = modal.kind === 'agent' || (modal.kind === 'model' && modal.resourceKind !== 'GROUP')
   const body = (
     <div ref={bodyRef} className="modal-body">
@@ -179,6 +181,7 @@ function OpenResourceEditorModal({
         hasSections ? 'catalog-editor-card' : '',
       ].filter(Boolean).join(' ')}
       title={title}
+      headerIcon={<Icon aria-hidden="true" />}
       pending={pending}
       onClose={requestClose}
     >

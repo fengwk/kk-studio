@@ -91,6 +91,8 @@ export function ModelForm({
   }, [modelCapabilities, draft, onChange])
   const defaultVariant = selectedDefaultVariant(draft)
   const nameId = useId()
+  const providerId = useId()
+  const defaultVariantId = useId()
   const modelIdFieldId = useId()
   const providerNameErrorId = useFieldErrorId(fieldErrors.providerName)
   const nameErrorId = useFieldErrorId(fieldErrors.name)
@@ -111,8 +113,8 @@ export function ModelForm({
     <>
       <CatalogEditorSection name="basics">
         <div className={`form-group${fieldErrors.providerName ? ' is-error' : ''}`}>
-          <FieldLabel required>{t('ai.catalog.form.provider')}</FieldLabel>
-          <Select
+          <FieldLabel htmlFor={providerId} required>{t('ai.catalog.form.provider')}</FieldLabel>
+          <Select id={providerId}
             aria-label={t('ai.catalog.form.provider')}
             aria-describedby={joinDescribedBy(
               provider.unavailable ? 'model-provider-identity-status' : undefined,
@@ -140,44 +142,46 @@ export function ModelForm({
           ) : null}
         </div>
 
-        <div className={`form-group${fieldErrors.name ? ' is-error' : ''}`}>
-          <FieldLabel required htmlFor={nameId}>{t('ai.catalog.form.name')}</FieldLabel>
-          <TextInput
-            id={nameId}
-            aria-label={t('ai.catalog.form.name')}
-            invalid={Boolean(fieldErrors.name)}
-            aria-describedby={nameErrorId}
-            value={draft.name}
-            onChange={(event) => onChange({ ...draft, name: event.target.value })}
-            placeholder="MiniMax-M2.7"
-            required
-          />
-          {fieldErrors.name ? <FieldError id={nameErrorId}>{fieldErrors.name}</FieldError> : null}
-        </div>
-
-        <div className={`form-group${fieldErrors.modelId ? ' is-error' : ''}`}>
-          <FieldLabel required htmlFor={modelIdFieldId}>{t('ai.catalog.form.modelId')}</FieldLabel>
-          <TextInput
-            id={modelIdFieldId}
-            aria-label={t('ai.catalog.form.modelId')}
-            invalid={Boolean(fieldErrors.modelId)}
-            aria-describedby={modelIdErrorId}
-            value={draft.modelId}
-            onChange={(event) => setModelId(event.target.value)}
-            placeholder="minimax-m2.7"
-            list={mode === 'create' ? 'model-remote-ids' : undefined}
-            required
-          />
-          {mode === 'create' ? (
-            <RemoteModelIdPicker
-              listId="model-remote-ids"
-              providerName={draft.providerName}
-              load={loadRemoteModelIds}
+        <div className="form-grid-2">
+          <div className={`form-group${fieldErrors.name ? ' is-error' : ''}`}>
+            <FieldLabel required htmlFor={nameId}>{t('ai.catalog.form.name')}</FieldLabel>
+            <TextInput
+              id={nameId}
+              aria-label={t('ai.catalog.form.name')}
+              invalid={Boolean(fieldErrors.name)}
+              aria-describedby={nameErrorId}
+              value={draft.name}
+              onChange={(event) => onChange({ ...draft, name: event.target.value })}
+              placeholder="MiniMax-M2.7"
+              required
             />
-          ) : null}
-          {fieldErrors.modelId ? (
-            <FieldError id={modelIdErrorId}>{fieldErrors.modelId}</FieldError>
-          ) : null}
+            {fieldErrors.name ? <FieldError id={nameErrorId}>{fieldErrors.name}</FieldError> : null}
+          </div>
+
+          <div className={`form-group${fieldErrors.modelId ? ' is-error' : ''}`}>
+            <FieldLabel required htmlFor={modelIdFieldId}>{t('ai.catalog.form.modelId')}</FieldLabel>
+            <TextInput
+              id={modelIdFieldId}
+              aria-label={t('ai.catalog.form.modelId')}
+              invalid={Boolean(fieldErrors.modelId)}
+              aria-describedby={modelIdErrorId}
+              value={draft.modelId}
+              onChange={(event) => setModelId(event.target.value)}
+              placeholder="minimax-m2.7"
+              list={mode === 'create' ? 'model-remote-ids' : undefined}
+              required
+            />
+            {mode === 'create' ? (
+              <RemoteModelIdPicker
+                listId="model-remote-ids"
+                providerName={draft.providerName}
+                load={loadRemoteModelIds}
+              />
+            ) : null}
+            {fieldErrors.modelId ? (
+              <FieldError id={modelIdErrorId}>{fieldErrors.modelId}</FieldError>
+            ) : null}
+          </div>
         </div>
 
         <label className="form-group">
@@ -220,8 +224,8 @@ export function ModelForm({
 
       <CatalogEditorSection name="presets">
         <div className={`form-group${fieldErrors.defaultVariant ? ' is-error' : ''}`}>
-          <FieldLabel required>{t('ai.catalog.form.defaultVariant')}</FieldLabel>
-          <Select
+          <FieldLabel htmlFor={defaultVariantId} required>{t('ai.catalog.form.defaultVariant')}</FieldLabel>
+          <Select id={defaultVariantId}
             aria-label={t('ai.catalog.form.defaultVariant')}
             aria-describedby={defaultVariantErrorId}
             aria-invalid={Boolean(fieldErrors.defaultVariant)}

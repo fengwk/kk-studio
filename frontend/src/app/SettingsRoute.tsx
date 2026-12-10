@@ -1,9 +1,11 @@
-import { ArrowLeft } from 'lucide-react'
+import {
+  ArrowLeft, Bot, Boxes, Cable, Cpu, Database, FolderSync, Globe, Info, Monitor, Network,
+  PanelsTopLeft, Plug, Settings2, ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
+} from 'lucide-react'
+import { PageHeading } from '@/shared/ui/layout/PageHeading'
 import { version } from '../../package.json'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
-import { AgentsPage } from '@/features/catalog/AgentsPage'
-import { ModelsPage } from '@/features/catalog/ModelsPage'
-import { ProvidersPage } from '@/features/catalog/ProvidersPage'
+import { CatalogPage } from '@/features/catalog/CatalogPage'
 import { EnvironmentsPage } from '@/features/environment/EnvironmentsPage'
 import { PluginsTab } from '@/features/extensions/PluginsTab'
 import { UsersPage } from '@/features/account/UsersPage'
@@ -20,16 +22,20 @@ import { requireTranslationKey, useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Select } from '@/shared/ui/controls/Select'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { useUnsavedChangesConfirmation } from '@/shared/ui/overlays/useUnsavedChangesConfirmation'
 import '@/shared/ui/layout/list-row.css'
 import '@/features/settings/settings.css'
 import './SettingsRoute.css'
 
-const catalog = [
-  ['models', 'settings.sections.models', ModelsPage],
-  ['providers', 'settings.sections.providers', ProvidersPage],
-] as const
+const sectionIcons: Readonly<Record<string, LucideIcon>> = {
+  preferences: PanelsTopLeft, agents: Bot, models: Boxes, providers: Cable, environments: Monitor,
+  plugins: Plug, sync: FolderSync, general: Info, users: Users, aiRuntime: Cpu, tool: ShieldCheck,
+  environment: SlidersHorizontal, backendNetwork: Globe, storageMedia: Database, mux: Network, advanced: Settings2,
+}
+
+const catalogSections = ['agents', 'models', 'providers'] as const
 
 export function SettingsRoute({ reloadPage = () => window.location.reload() }: { reloadPage?: () => void } = {}) {
   const { section = 'preferences' } = useParams()
@@ -47,8 +53,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   const groups = [
     { title: t('settings.groups.interface'), options: [{ value: 'preferences', label: t('settings.sections.preferences') }] },
     { title: t('settings.groups.personal'), options: [
-      { value: 'agents', label: t('settings.sections.agents') },
-      ...catalog.map(([value, key]) => ({ value, label: t(key) })),
+      ...catalogSections.map(value => ({ value, label: t(`settings.sections.${value}`) })),
       { value: 'environments', label: t('settings.sections.environments') },
       { value: 'plugins', label: t('settings.tabs.plugins') },
       { value: 'sync', label: t('settings.tabs.sync') },
@@ -62,23 +67,23 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
     ] : []),
   ]
   const options = groups.flatMap((group) => group.options)
-  const valid = options.some((option) => option.value === section)
+  const current = options.find((option) => option.value === section)
   const error = editor.loadError ?? editor.schemaError
-  if (!valid && (!admin || (!editor.loading && !error))) {
+  if (!current && (!admin || (!editor.loading && !error))) {
     return <Navigate to="/settings/preferences" state={location.state} replace />
   }
   const back = <IconButton className="settings-back" label={t('settings.back')} onClick={requestClose}><ArrowLeft aria-hidden="true" /></IconButton>
   const category = t('settings.categories')
   const selected = serverSections.find((item) => item.key === section)
-  const CatalogPage = section === 'agents' ? AgentsPage
-    : section === 'environments' ? EnvironmentsPage
-      : catalog.find(([value]) => value === section)?.[2]
+  const scope = catalogSections.find(value => value === section)
+  const hasResourceHeading = scope !== undefined || section === 'environments'
   let content
   if (section === 'preferences') content = <div className="settings-section-stack">
     <PersonalSetupGuide />
     <GeneralTab />
   </div>
-  else if (CatalogPage) content = <CatalogPage><OverlayHost /></CatalogPage>
+  else if (scope) content = <CatalogPage scope={scope}><OverlayHost /></CatalogPage>
+  else if (section === 'environments') content = <EnvironmentsPage />
   else if (section === 'users') content = <UsersPage />
   else if (section === 'plugins') content = <PluginsTab />
   else if (section === 'sync') content = <SyncTab />
@@ -88,7 +93,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
     <dl><div><dt>{t('settings.about.version')}</dt><dd>{version}</dd></div>
       <div><dt>{t('settings.about.deploymentAddress')}</dt><dd>{window.location.origin}</dd></div></dl>
   </section>
-  else if (!editor.draft || !selected) content = <StateBlock title={t('settings.loading')} />
+  else if (!editor.draft || !selected) content = <LoadingIndicator label={t('settings.loading')} />
   else content = <div className="settings-section-stack">
     <SettingsToolbar editor={editor} />
     <fieldset className="settings-editor-fields" disabled={editor.saving}>
@@ -98,19 +103,26 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
 
   return <main className="settings-route">
     <nav className="settings-route-nav" aria-label={category}>
-      {back}
+      <div className="settings-nav-title">{back}<strong>{t('chatSpace.settings')}</strong></div>
       {groups.map((group) => <div key={group.title}>
         <h2>{group.title}</h2>
-        {group.options.map(({ value, label }) => <Link to={`/settings/${value}`} state={location.state} replace key={value} aria-current={value === section ? 'page' : undefined} className="ui-list-row" data-ui-focus="row"><span className="ui-list-row-label">{label}</span></Link>)}
+        {group.options.map(({ value, label }) => {
+          const Icon = sectionIcons[value] ?? Settings2
+          return <Link to={`/settings/${value}`} state={location.state} replace key={value} aria-current={value === section ? 'page' : undefined}
+            className="ui-list-row" data-ui-focus="row"><Icon aria-hidden="true" /><span className="ui-list-row-label">{label}</span></Link>
+        })}
       </div>)}
     </nav>
     <div className="settings-route-mobile">
       {back}
       <Select touch aria-label={category} value={section} options={options} onChange={(value) => navigate(`/settings/${value}`, { state: location.state, replace: true })} />
     </div>
-    <section className="settings-route-content" aria-label={t('settings.content')}>
-      {section === 'preferences' && admin && error && <div className="settings-error-state"><StateBlock title={error} tone="danger" /><Button onClick={editor.retryLoad}>{t('settings.retry')}</Button></div>}
-      {content}
+    <section key={section} className="settings-route-content" aria-label={t('settings.content')}>
+      <div className="settings-page-frame" data-inventory={(hasResourceHeading || section === 'plugins' || section === 'users') || undefined}>
+        {!hasResourceHeading && current && <PageHeading title={current.label} />}
+        {section === 'preferences' && admin && error && <div className="settings-error-state"><StateBlock title={error} tone="danger" /><Button onClick={editor.retryLoad}>{t('settings.retry')}</Button></div>}
+        {content}
+      </div>
     </section>
     {confirmation}
     <ConflictPresenter className="modal-touch-target" conflict={editor.conflict} onRefresh={reloadPage} onClose={editor.dismissConflict} />

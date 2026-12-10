@@ -1,3 +1,4 @@
+import { Download, Upload } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type ChangeEvent } from 'react'
 import { useI18n } from '@/shared/i18n'
@@ -8,6 +9,7 @@ import { SyncExportModal } from '@/features/settings/sync/SyncExportModal'
 import { SyncImportModal } from '@/features/settings/sync/SyncImportModal'
 import '../settings.css'
 import { Button } from '@/shared/ui/controls/Button'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import type { ConfigSyncImportCheckDTO } from '@/shared/api/generated/contracts'
 
@@ -109,7 +111,8 @@ export function SyncTab() {
   }
 
   return (
-    <div className="settings-sync">
+    <div className="settings-card settings-sync">
+      <p className="settings-hint">{t('settings.sync.scopeHint')}</p>
       {fileError ? (
         <div className="settings-error-banner" role="alert">
           {fileError}
@@ -123,14 +126,14 @@ export function SyncTab() {
 
       <div className="settings-sync-actions">
         <Button variant="secondary" onClick={openFilePicker} disabled={busy}>
-          {t('settings.sync.import')}
+          <Upload aria-hidden="true" size={16} />{t('settings.sync.import')}
         </Button>
         <Button
           variant="primary"
           onClick={openExport}
           disabled={!canExport}
         >
-          {t('settings.sync.export')}
+          <Download aria-hidden="true" size={16} />{t('settings.sync.export')}
         </Button>
         <input
           ref={fileInputRef}
@@ -145,7 +148,7 @@ export function SyncTab() {
       </div>
 
       {inventoryQuery.isLoading ? (
-        <StateBlock title={t('settings.sync.loading')} />
+        <LoadingIndicator label={t('settings.sync.loading')} />
       ) : null}
       {inventoryQuery.isError ? (
         <div className="settings-error-state">

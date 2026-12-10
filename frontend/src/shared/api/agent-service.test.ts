@@ -25,19 +25,20 @@ describe('agentService', () => {
   })
 
   it('maps global resource lists to catalog routes', async () => {
-    await agentService.listProviders()
-    await agentService.listModels()
-    await agentService.listAgents()
+    const signal = new AbortController().signal
+    await agentService.listProviders(signal)
+    await agentService.listModels(signal)
+    await agentService.listAgents(signal)
     await agentService.listTools()
 
-    expect(catalogRequest).toHaveBeenNthCalledWith(1, 'GET /api/platform/providers', {})
+    expect(catalogRequest).toHaveBeenNthCalledWith(1, 'GET /api/platform/providers', {}, { signal })
     expect(catalogRequest).toHaveBeenNthCalledWith(
       2,
       'GET /api/platform/models',
       {},
-      { jsonParser: parseJsonPreservingPathEqualsNumbers },
+      { signal, jsonParser: parseJsonPreservingPathEqualsNumbers },
     )
-    expect(catalogRequest).toHaveBeenNthCalledWith(3, 'GET /api/platform/agents', {})
+    expect(catalogRequest).toHaveBeenNthCalledWith(3, 'GET /api/platform/agents', {}, { signal })
     expect(catalogRequest).toHaveBeenNthCalledWith(4, 'GET /api/platform/tools', {})
   })
 

@@ -13,7 +13,6 @@ import './catalog-form-layout.css'
 
 const cacheStateMessage = {
   PROVIDER_MANAGED: 'ai.catalog.form.promptCacheProviderManaged',
-  UNMANAGED: 'ai.catalog.form.promptCacheUnmanaged',
   UNSUPPORTED: 'ai.catalog.form.promptCacheUnsupported',
 } as const
 
@@ -48,7 +47,7 @@ export function VariantListEditor({
       ? t('ai.catalog.form.modelCapabilitiesUnavailable')
       : !cacheState
         ? t('ai.catalog.form.promptCachePending')
-        : cacheState === 'CONFIGURABLE' ? null : t(cacheStateMessage[cacheState])
+        : cacheState === 'CONFIGURABLE' || cacheState === 'UNMANAGED' ? null : t(cacheStateMessage[cacheState])
   const defaultRetention = resolvedCapabilities?.defaultPromptCacheRetention
   const capabilityOptions = resolvedCapabilities?.promptCacheOptions ?? []
   const retentionOptions: SelectOption[] = capabilityOptions.map((option) => ({
@@ -156,6 +155,7 @@ export function VariantListEditor({
                     <Select
                       aria-label={`${t('ai.catalog.form.promptCacheRetentionAria')} ${index + 1}`}
                       value={currentRetention}
+                      required
                       options={options}
                       placeholder={t('ai.catalog.form.promptCacheRetentionSelect')}
                       disabled={capabilityOptions.length === 0}
@@ -165,6 +165,15 @@ export function VariantListEditor({
                       }}
                     />
                   </label>
+                ) : cacheState === 'UNMANAGED' ? (
+                  <fieldset className="form-group endpoint-retention">
+                    <legend className="field-label">{t('ai.catalog.form.promptCacheRetention')}</legend>
+                    <label>
+                      <input type="radio" name={`retention-${variant.draftId}`} value="NONE" checked={currentRetention === 'NONE'}
+                        onChange={() => updateVariant(index, { promptCacheRetention: 'NONE' })} />
+                      {t('ai.catalog.form.noCacheOverride')}
+                    </label>
+                  </fieldset>
                 ) : (
                   <div className="form-group">
                     <FieldLabel>{t('ai.catalog.form.promptCacheRetention')}</FieldLabel>

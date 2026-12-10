@@ -9,7 +9,6 @@ import { setLocale } from '@/shared/i18n'
 
 // 四种后端缓存状态的说明文案，以及尚未选定 Provider/模型时的提示。
 const PROVIDER_MANAGED_TEXT = 'Automatic (managed by provider)'
-const UNMANAGED_TEXT = 'Determined by endpoint · Studio does not configure it'
 const UNSUPPORTED_TEXT = 'Prompt caching is not supported'
 const UNKNOWN_TEXT = 'Select a provider and enter a model ID to check prompt caching'
 const API_ERROR = 'Capabilities lookup failed: 502 Bad Gateway'
@@ -110,12 +109,16 @@ describe('VariantListEditor model cache state', () => {
     expect(screen.queryByRole('button', { name: 'Prompt Cache Retention 3' })).not.toBeInTheDocument()
   })
 
-  it('explains endpoint-determined caching without offering a select', () => {
+  it('shows the single Studio override choice for an unmanaged endpoint without hiding an old incompatible value', async () => {
     setLocale('en-US')
-    render(<Editor modelCapabilities={capabilities('UNMANAGED')} />)
-
-    expect(screen.getByText(UNMANAGED_TEXT)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Prompt Cache Retention 1' })).not.toBeInTheDocument()
+    const user = userEvent.setup()
+    render(<Editor modelCapabilities={capabilities('UNMANAGED', [], 'NONE')} initialRetentions={['NONE', 'SHORT']} />)
+    const [current, old] = screen.getAllByRole('radio', { name: 'None' })
+    expect(current).toBeChecked()
+    expect(old).not.toBeChecked()
+    await user.click(old!)
+    expect(old).toBeChecked()
+    expect(current).toBeChecked()
   })
 
   it('explains unsupported caching without offering a select', () => {

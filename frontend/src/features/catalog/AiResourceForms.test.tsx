@@ -401,9 +401,13 @@ describe('AiResourceForms', () => {
     // ProviderUpdateDTO 没有 providerType：编辑模式只读显示，创建后不可改协议。
     expect(screen.getByLabelText('提供商类型')).toHaveValue('openai')
     expect(screen.getByLabelText('提供商类型')).toHaveAttribute('readonly')
-    const labels = Array.from(container.querySelectorAll('.field-label')).map((label) => label.textContent)
-    expect(labels[0]).toBe('名称 *')
-    expect(labels[1]).toBe('API Key')
+    const name = screen.getByRole('textbox', { name: '名称' })
+    const credential = screen.getByLabelText('API Key', { exact: true })
+    const labels = Array.from(container.querySelectorAll<HTMLLabelElement>('label.field-label'))
+    expect(labels.find(label => label.control === name)?.querySelector('.field-required')).toHaveAttribute('aria-hidden', 'true')
+    expect(name).toBeRequired()
+    expect(credential).not.toBeRequired()
+    expect(labels.find(label => label.control === credential)).toHaveTextContent('API Key')
     // 没有已配置密钥时没有可清除的对象。
     expect(screen.queryByLabelText('清除已保存的凭据')).not.toBeInTheDocument()
   })

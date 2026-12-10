@@ -38,6 +38,7 @@ export function ModelLimitFields({
           <FieldLabel required htmlFor={contextWindowId}>{t('ai.catalog.form.contextWindow')}</FieldLabel>
           <NumberInput
             id={contextWindowId}
+            required
             value={draft.contextWindow}
             min={1}
             placeholder="128000"
@@ -70,6 +71,7 @@ export function ModelLimitFields({
           <FieldLabel required htmlFor={maxOutputTokensId} help={t('ai.catalog.form.maxOutputLimitHint')}>{t('ai.catalog.form.maxOutputTokens')}</FieldLabel>
           <NumberInput
             id={maxOutputTokensId}
+            required
             value={draft.maxOutputTokens}
             min={1}
             placeholder="8192"

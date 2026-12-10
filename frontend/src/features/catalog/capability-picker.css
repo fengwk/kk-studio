@@ -42,6 +42,10 @@
   gap: 8px;
 }
 
+.capability-choice { min-width: 0; display: grid; }
+.capability-details { color: var(--fg-muted); font-size: var(--font-size-xs); }
+.capability-details summary { width: fit-content; padding: var(--space-1) var(--space-2); cursor: pointer; }
+.capability-details p { margin: 0; padding: var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .capability-group-heading {
   margin: 4px 0 0;
   color: var(--fg-muted);

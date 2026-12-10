@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   useCatalogPageController,
   type CatalogPageScope,
 } from '@/features/catalog/useCatalogPageController'
 import { agentService } from '@/shared/api/agent-service'
+import { ResourceEditorDialog } from '@/app/ai-console/ai-extension'
+import { CatalogPage } from './CatalogPage'
+import { queryKeys } from '@/shared/lib/query-keys'
 import { ApiError } from '@/shared/api/client'
 import { environmentService } from '@/features/environment/environment-service'
 import type {
@@ -96,6 +99,61 @@ describe('useCatalogPageController', () => {
       })
     },
   )
+
+  it.each([
+    ['agents', 'Agent', '新建 Agent'],
+    ['models', '模型', '新建模型'],
+    ['providers', '提供商', '新建提供商'],
+  ] as const)('uses the %s page inventory for its heading, search and editor', async (scope, title, action) => {
+    render(<CatalogPage scope={scope}><ResourceEditorDialog /></CatalogPage>, { wrapper: queryWrapper(new QueryClient(queryClientOptions)) })
+    expect(await screen.findByRole('heading', { level: 1, name: title + ' 1' })).toBeVisible()
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索资源...' }), { target: { value: 'not-in-this-inventory' } })
+    expect(await screen.findByText('没有匹配的资源。')).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title + ' 1')
+    fireEvent.click(screen.getByRole('button', { name: action }))
+    expect(await screen.findByRole('dialog', { name: '创建 ' + title })).toBeVisible()
+  })
+
+  it('distinguishes an unread catalog from a cached empty list during a temporary outage', async () => {
+    const client = new QueryClient(queryClientOptions)
+    const read = vi.mocked(agentService.listAgents)
+    const outage = new ApiError('Service unavailable', 503)
+    read.mockRejectedValueOnce(outage).mockResolvedValueOnce([])
+    render(<CatalogPage scope="agents" />, { wrapper: queryWrapper(client) })
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '新建 Agent' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByRole('button', { name: '新建 Agent' })).toBeVisible()
+    read.mockRejectedValueOnce(outage)
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.agents.list, exact: true }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.getByRole('button', { name: '新建 Agent' })).toBeVisible()
+  })
+
+  it('keeps a loaded Agent visible alongside the error when the primary list fails to refresh', async () => {
+    const client = new QueryClient(queryClientOptions)
+    render(<CatalogPage scope="agents" />, { wrapper: queryWrapper(client) })
+    const card = await screen.findByRole('heading', { name: agent().name })
+    vi.mocked(agentService.listAgents).mockRejectedValueOnce(new ApiError('refresh failed', 503))
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.agents.list, exact: true }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(card).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleName('Agent 1')
+
+    vi.mocked(agentService.listAgents).mockRejectedValueOnce(new ApiError('access denied', 403))
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.agents.list, exact: true }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: agent().name })).toBeNull())
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleName('Agent')
+    // A later outage is not new evidence of access. Only a successful read can restore inventory.
+    vi.mocked(agentService.listAgents).mockRejectedValueOnce(new ApiError('still unavailable', 503))
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.agents.list, exact: true }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('服务暂时异常，请稍后重试'))
+    expect(screen.queryByRole('heading', { name: agent().name })).toBeNull()
+    expect(screen.queryByRole('button', { name: '新建 Agent' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByRole('heading', { name: agent().name })).toBeVisible()
+  })
 
   // 页面级失败只能来自当前作用域的主列表：附属目录失败由能力面板就地降级，不能吞掉已读到的 Agent。
   it('keeps the primary list usable when only the capability directories fail', async () => {

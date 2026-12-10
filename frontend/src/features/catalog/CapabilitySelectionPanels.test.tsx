@@ -51,6 +51,17 @@ describe('CapabilitySelectionPanel', () => {
     expect(screen.getByRole('checkbox', { name: /read/ })).toBeChecked()
   })
 
+  it('keeps long instructions behind a disclosure independent of the checkbox', async () => {
+    const user = userEvent.setup()
+    const { onToggle } = renderPanel({ options: [{ value: 'read', name: 'read', description: 'Read files\n\nFull usage example' }] })
+    const details = screen.getByText('使用说明').closest('details')
+    expect(details).not.toHaveAttribute('open')
+    await user.click(screen.getByText('使用说明'))
+    expect(details).toHaveAttribute('open')
+    expect(screen.getByText('Full usage example')).toBeVisible()
+    expect(onToggle).not.toHaveBeenCalled()
+  })
+
   // 搜索只缩小可见候选；分组标题和已选值都留在用户可观察状态中。
   it('narrows candidates by search while keeping group identity and selection', async () => {
     const user = userEvent.setup()

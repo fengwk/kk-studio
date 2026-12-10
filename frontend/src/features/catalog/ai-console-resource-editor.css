@@ -21,11 +21,13 @@
 }
 
 .catalog-editor-section-heading {
-  margin: 0;
-  color: var(--fg);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  display: flex; align-items: center; gap: var(--space-2); margin: 0;
+  color: var(--fg); font-size: var(--font-size-md); font-weight: 650;
 }
+.catalog-editor-section-heading::before {
+  content: ''; width: var(--space-1); height: 1em; border-radius: var(--radius-xs); background: var(--accent);
+}
+.catalog-editor-content .inline-hint { margin: 0; color: var(--fg-muted); font-weight: 400; line-height: var(--line-height-body); }
 
 /* 页签栏固定，正文在 tabpanel 内滚动。 */
 .model-kind-tabs,

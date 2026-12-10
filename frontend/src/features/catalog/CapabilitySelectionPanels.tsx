@@ -82,31 +82,40 @@ export function CapabilitySelectionPanel({
           {[...groups].map(([group, items]) => (
             <section className="capability-group" key={group} aria-label={group || undefined}>
               {group ? <h4 className="capability-group-heading">{group}</h4> : null}
-              {items.map((option) => {
-                const checked = checkedValues.has(option.value)
-                const missing = status === 'ready' && option.missing
-                const stateClass = missing ? ' is-offline is-missing' : option.offline && !option.missing ? ' is-offline' : ''
-                return (
-                  <Checkbox
-                    key={option.value}
-                    className={`capability-option capability-option-detailed${checked ? ' is-selected' : ''}${stateClass}`}
-                    checked={checked}
-                    onChange={() => onToggle(option.value)}
-                  >
-                    <span className="capability-option-body">
-                      <span className="capability-option-heading">
-                        <code className="capability-name">{option.name}</code>
-                        {missing ? <span className="capability-option-status">{t('ai.catalog.form.unavailable')}</span> : null}
-                        {option.offline && !option.missing ? <span className="capability-option-status">{t('ai.catalog.form.offline')}</span> : null}
-                      </span>
-                      {option.description ? <span className="capability-option-description">{option.description}</span> : null}
-                    </span>
-                  </Checkbox>
-                )
-              })}
+              {items.map(option => <CapabilityChoice key={option.value} option={option}
+                checked={checkedValues.has(option.value)} ready={status === 'ready'} onToggle={onToggle} />)}
             </section>
           ))}
         </div>
     </fieldset>
   )
+}
+
+/** Keep the choice and its documentation separate so reading more never changes selection. */
+function CapabilityChoice({ option, checked, ready, onToggle }: {
+  option: CapabilityOption; checked: boolean; ready: boolean; onToggle: (value: string) => void
+}) {
+  const { t } = useI18n()
+  const missing = ready && option.missing
+  const stateClass = missing ? ' is-offline is-missing' : option.offline && !option.missing ? ' is-offline' : ''
+  const description = option.description?.trim() ?? ''
+  const [first = '', ...lines] = description.split('\n')
+  const summary = first.length > 160 ? first.slice(0, 160) + '…' : first
+  const details = first.length > 160 ? description : lines.join('\n').trim()
+  return <div className="capability-choice">
+    <Checkbox className={`capability-option capability-option-detailed${checked ? ' is-selected' : ''}${stateClass}`}
+      checked={checked} onChange={() => onToggle(option.value)}>
+      <span className="capability-option-body">
+        <span className="capability-option-heading">
+          <code className="capability-name">{option.name}</code>
+          {missing && <span className="capability-option-status">{t('ai.catalog.form.unavailable')}</span>}
+          {option.offline && !option.missing && <span className="capability-option-status">{t('ai.catalog.form.offline')}</span>}
+        </span>
+        {summary && <span className="capability-option-description">{summary}</span>}
+      </span>
+    </Checkbox>
+    {details && <details className="capability-details">
+      <summary>{t('ai.catalog.form.capabilityDetails')}</summary><p>{details}</p>
+    </details>}
+  </div>
 }

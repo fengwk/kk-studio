@@ -28,8 +28,8 @@ type CatalogRequester = <R extends keyof ApiRoutes>(
 
 function createAgentService(catalogRequest: CatalogRequester = request) {
   return {
-    listProviders: (): Promise<ProviderDTO[]> =>
-      catalogRequest('GET /api/platform/providers', {}),
+    listProviders: (signal?: AbortSignal): Promise<ProviderDTO[]> =>
+      catalogRequest('GET /api/platform/providers', {}, { signal }),
 
     createProvider: (data: ProviderCreateDTO): Promise<ProviderDTO> =>
       catalogRequest('POST /api/platform/providers', { body: data }),
@@ -48,9 +48,9 @@ function createAgentService(catalogRequest: CatalogRequester = request) {
         path: { name: providerName },
       }),
 
-    listModels: (): Promise<ModelDTO[]> =>
+    listModels: (signal?: AbortSignal): Promise<ModelDTO[]> =>
       catalogRequest('GET /api/platform/models', {}, {
-        jsonParser: parseJsonPreservingPathEqualsNumbers,
+        signal, jsonParser: parseJsonPreservingPathEqualsNumbers,
       }),
 
     createModel: (data: ModelCreateDTO): Promise<ModelDTO> =>
@@ -91,7 +91,8 @@ function createAgentService(catalogRequest: CatalogRequester = request) {
         jsonParser: parseJsonPreservingPathEqualsNumbers,
       }),
 
-    listAgents: (): Promise<AgentDTO[]> => catalogRequest('GET /api/platform/agents', {}),
+    listAgents: (signal?: AbortSignal): Promise<AgentDTO[]> =>
+      catalogRequest('GET /api/platform/agents', {}, { signal }),
 
     listTools: (): Promise<ToolCatalogEntryDTO[]> =>
       catalogRequest('GET /api/platform/tools', {}),

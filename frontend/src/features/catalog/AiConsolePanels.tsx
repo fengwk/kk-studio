@@ -1,13 +1,15 @@
+import { Bot, Boxes, Cable } from 'lucide-react'
+import { CatalogEmptyState } from './CatalogEmptyState'
 import { AgentResourceCard } from '@/features/catalog/AiAgentResourceCard'
 import { ModelResourceCard } from '@/features/catalog/AiModelResourceCard'
 import { ProviderResourceCard } from '@/features/catalog/AiProviderResourceCard'
 import { ResourceGrid } from '@/shared/ui/cards/ResourceGrid'
-import { CreateCard } from '@/shared/ui/feedback/CreateCard'
 import { useI18n } from '@/shared/i18n'
 import type { AgentDTO, ModelDTO, ProviderDTO } from '@/shared/api/generated/contracts'
 
 export function AgentsPanel({
   agents,
+  agentNames,
   models = [],
   deletePending,
   restorePending,
@@ -17,6 +19,7 @@ export function AgentsPanel({
   onDelete,
 }: {
   agents: AgentDTO[]
+  agentNames?: ReadonlyMap<string, string>
   models?: ModelDTO[]
   deletePending: boolean
   restorePending: boolean
@@ -26,17 +29,15 @@ export function AgentsPanel({
   onDelete: (agent: AgentDTO) => void
 }) {
   const { t } = useI18n()
+  if (agents.length === 0) return <CatalogEmptyState icon={Bot} title={t('ai.catalog.emptyAgent')}
+    description={t('ai.catalog.emptyAgentHint')} action={t('ai.catalog.createAgent')} onCreate={onCreate} />
   return (
     <ResourceGrid>
-      <CreateCard
-        title={t('ai.catalog.createAgent')}
-        subtitle={t('ai.catalog.createAgentDescription')}
-        onClick={onCreate}
-      />
       {agents.map((agent) => (
         <AgentResourceCard
           key={agent.id}
           agent={agent}
+          agentNames={agentNames}
           models={models}
           onEdit={() => onEdit(agent)}
           onDelete={() => onDelete(agent)}
@@ -63,13 +64,10 @@ export function ModelsPanel({
   onDelete: (model: ModelDTO) => void
 }) {
   const { t } = useI18n()
+  if (models.length === 0) return <CatalogEmptyState icon={Boxes} title={t('ai.catalog.emptyModel')}
+    description={t('ai.catalog.emptyModelHint')} action={t('ai.catalog.createModel')} onCreate={onCreate} />
   return (
     <ResourceGrid>
-      <CreateCard
-        title={t('ai.catalog.createModel')}
-        subtitle={t('ai.catalog.createModelDescription')}
-        onClick={onCreate}
-      />
       {models.map((model) => (
         <ModelResourceCard
           key={model.name}
@@ -97,13 +95,10 @@ export function ProvidersPanel({
   onDelete: (provider: ProviderDTO) => void
 }) {
   const { t } = useI18n()
+  if (providers.length === 0) return <CatalogEmptyState icon={Cable} title={t('ai.catalog.emptyProvider')}
+    description={t('ai.catalog.emptyProviderHint')} action={t('ai.catalog.createProvider')} onCreate={onCreate} />
   return (
     <ResourceGrid>
-      <CreateCard
-        title={t('ai.catalog.createProvider')}
-        subtitle={t('ai.catalog.createProviderDescription')}
-        onClick={onCreate}
-      />
       {providers.map((provider) => (
         <ProviderResourceCard
           key={provider.name}

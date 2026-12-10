@@ -60,6 +60,12 @@
   border-top: 0;
 }
 
+.endpoint-retention { margin: 0; padding: 0; min-inline-size: 0; border: 0; }
+.endpoint-retention > label {
+  display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-h); width: fit-content;
+  padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--surface-raised); cursor: pointer;
+}
+.endpoint-retention input { margin: 0; accent-color: var(--accent); }
 .editor-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -75,11 +81,12 @@
 
 .form-grid-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-3);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 640px) {
   .form-grid-2 {
     grid-template-columns: 1fr;
   }

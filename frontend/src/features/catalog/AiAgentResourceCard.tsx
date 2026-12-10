@@ -1,4 +1,6 @@
-import { Archive, ArchiveRestore } from 'lucide-react'
+import { useState } from 'react'
+import { Archive, ArchiveRestore, Share2 } from 'lucide-react'
+import { AgentSpaceSharingDialog } from './AgentSpaceSharingDialog'
 import { Button } from '@/shared/ui/controls/Button'
 import { ResourceCardLayout, type ResourceCardRow } from '@/features/catalog/AiResourceCardLayout'
 import { formatModelLabel } from '@/features/catalog/model-labels'
@@ -19,6 +21,7 @@ function formatEffectiveModel(model: ModelDTO | undefined, modelId: string, vari
 
 export function AgentResourceCard({
   agent,
+  agentNames,
   models = [],
   onEdit,
   onDelete,
@@ -27,6 +30,7 @@ export function AgentResourceCard({
   restorePending,
 }: {
   agent: AgentDTO
+  agentNames?: ReadonlyMap<string, string>
   models?: ModelDTO[]
   onEdit: () => void
   onDelete: () => void
@@ -35,6 +39,7 @@ export function AgentResourceCard({
   restorePending?: boolean
 }) {
   const { t } = useI18n()
+  const [sharing, setSharing] = useState(false)
   const model = models.find((item) => item.id === agent.defaultModelId)
   const rows: ResourceCardRow[] = [
     [t('ai.catalog.form.agentDriver'), agent.driver],
@@ -45,22 +50,25 @@ export function AgentResourceCard({
   if (agent.model) rows.push([t('ai.catalog.form.agentModel'), agent.model])
   if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })
   if (agent.skills.length) rows.push({ label: t('ai.catalog.form.agentSkills'), tags: agent.skills, limit: 2 })
-  if (agent.subagentIds.length) rows.push({ label: t('ai.catalog.form.agentSubagents'), tags: agent.subagentIds, limit: 2 })
+  if (agent.subagentIds.length) rows.push({ label: t('ai.catalog.form.agentSubagents'), tags: agent.subagentIds.map(id => agentNames?.get(id) ?? id), limit: 2 })
 
-  return (
+  return <>
     <ResourceCardLayout
       icon="agent"
       title={agent.name}
       subtitle={agent.description || agent.systemPrompt || agent.name}
       badge={agent.archived ? t('ai.catalog.card.agentArchived') : undefined}
       rows={rows}
-      extraAction={agent.archived && onRestore && (
-        <Button variant="secondary" size="compact" disabled={restorePending}
+      extraAction={<>
+        {(!agent.archived || agent.sharedSpaceCount > 0) && <Button variant="secondary" size="compact"
+          aria-label={t('chatSpace.agentSharingTitle', { name: agent.name })} onClick={() => setSharing(true)}>
+          <Share2 aria-hidden="true" />{t('chatSpace.agentSharing')}
+        </Button>}
+        {agent.archived && onRestore && <Button variant="secondary" size="compact" disabled={restorePending}
           aria-label={`${t('ai.catalog.action.restore')} ${agent.name}`} onClick={onRestore}>
-          <ArchiveRestore aria-hidden="true" />
-          {t('ai.catalog.action.restore')}
-        </Button>
-      )}
+          <ArchiveRestore aria-hidden="true" />{t('ai.catalog.action.restore')}
+        </Button>}
+      </>}
       onEdit={agent.archived ? undefined : onEdit}
       onDelete={onDelete}
       deletePending={deletePending}
@@ -68,5 +76,6 @@ export function AgentResourceCard({
       deleteIcon={agent.archived ? undefined : Archive}
       deleteAriaLabel={`${t(agent.archived ? 'ai.catalog.action.delete' : 'ai.catalog.action.archive')} ${agent.name}`}
     />
-  )
+    {sharing && <AgentSpaceSharingDialog agent={agent} onClose={() => setSharing(false)} />}
+  </>
 }
