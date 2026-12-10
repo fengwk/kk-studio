@@ -9,7 +9,6 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
-import fun.fengwk.kkstudio.platform.environment.update.PlatformBuildInfo;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -44,7 +43,7 @@ public final class NodeMuxConnections implements AutoCloseable {
   private static final Set<String> TYPES = Set.of("relay", "ide-http", "rpc");
 
   private final UUID local;
-  private final String build;
+  private final String releaseVersion;
   private final ClusterNodeRegistry registry;
   private final ClusterInternalAuthentication auth;
   private final HttpClient http;
@@ -61,7 +60,21 @@ public final class NodeMuxConnections implements AutoCloseable {
       ClusterNodeRegistry registry,
       ClusterInternalAuthentication auth,
       @Qualifier("clusterInternalHttpClient") HttpClient http) {
-    this(local, PlatformBuildInfo.version(), registry, auth, http, Duration.ofSeconds(60));
+    this(local, loadReleaseVersion(), registry, auth, http, Duration.ofSeconds(60));
+  }
+
+  private static String loadReleaseVersion() {
+    try (var resource = NodeMuxConnections.class.getResourceAsStream("release-version.txt")) {
+      if (resource != null) {
+        String version = new String(resource.readAllBytes(), StandardCharsets.UTF_8).strip();
+        if (!version.isEmpty() && !version.equals("${project.version}")) {
+          return version;
+        }
+      }
+    } catch (IOException e) {
+      throw new IllegalStateException("Cannot read Studio release version", e);
+    }
+    throw new IllegalStateException("Missing generated Studio release version");
   }
 
   // Mutable pair state is protected by the manager monitor. Never wait for I/O under it.
@@ -85,16 +98,16 @@ public final class NodeMuxConnections implements AutoCloseable {
 
   public NodeMuxConnections(
       UUID local,
-      String build,
+      String releaseVersion,
       ClusterNodeRegistry registry,
       ClusterInternalAuthentication auth,
       HttpClient http,
       Duration idle) {
     this.local = local;
-    this.build =
+    this.releaseVersion =
         Base64.getUrlEncoder()
             .withoutPadding()
-            .encodeToString(build.getBytes(StandardCharsets.UTF_8));
+            .encodeToString(releaseVersion.getBytes(StandardCharsets.UTF_8));
     this.registry = registry;
     this.auth = auth;
     this.http = http;
@@ -230,10 +243,11 @@ public final class NodeMuxConnections implements AutoCloseable {
   }
 
   /** Authenticates the exact secure upgrade request and reserves the sole incoming carrier. */
-  public Admission admit(String requestPath, Map<String, String> headers) throws IOException {
+  public Admission admit(String host, int port, String requestPath, Map<String, String> headers)
+      throws IOException {
     UUID peer;
     try {
-      if (build.isEmpty() || !requestPath.startsWith(SOURCE)) {
+      if (releaseVersion.isEmpty() || !requestPath.startsWith(SOURCE)) {
         throw new IllegalArgumentException();
       }
       peer = UUID.fromString(requestPath.substring(SOURCE.length(), SOURCE.length() + 36));
@@ -241,10 +255,15 @@ public final class NodeMuxConnections implements AutoCloseable {
       throw new IOException("Invalid cluster Mux request", e);
     }
     if (!path(peer).equals(requestPath)) {
-      throw new IOException("Cluster Mux request path or build mismatch");
+      throw new IOException("Cluster Mux request path or release version mismatch");
     }
     auth.verify("GET", requestPath, headers);
-    URI origin = livePeer(peer);
+    URI localOrigin = liveOrigin(local);
+    int expectedPort = localOrigin.getPort() == -1 ? 443 : localOrigin.getPort();
+    if (!localOrigin.getHost().equalsIgnoreCase(host) || expectedPort != port) {
+      throw new IOException("Cluster Mux request authority does not match the local registration");
+    }
+    URI origin = distinctPeerOrigin(peer);
     synchronized (this) {
       if (closed) {
         throw new IOException("Cluster Mux is closed");
@@ -278,14 +297,18 @@ public final class NodeMuxConnections implements AutoCloseable {
   }
 
   private String path(UUID source) {
-    return SOURCE + source + "&build=" + build;
+    return SOURCE + source + "&version=" + releaseVersion;
   }
 
   private URI livePeer(UUID peer) throws IOException {
-    if (build.isEmpty() || local.equals(peer)) {
-      throw new IOException("Cluster Mux requires a packaged build and a distinct peer");
-    }
     liveOrigin(local);
+    return distinctPeerOrigin(peer);
+  }
+
+  private URI distinctPeerOrigin(UUID peer) throws IOException {
+    if (releaseVersion.isEmpty() || local.equals(peer)) {
+      throw new IOException("Cluster Mux requires a release version and a distinct peer");
+    }
     return liveOrigin(peer);
   }
 

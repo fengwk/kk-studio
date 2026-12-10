@@ -18,7 +18,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.concurrent.CompletableFuture;
 
-/** The internal binary-only WebSocket upgrade, restricted to the actual TLS connector. */
+/** The internal binary-only WebSocket upgrade on the registered HTTPS origin. */
 @Controller
 public final class ClusterMuxWebSocketController {
   private final NodeMuxConnections connections;
@@ -29,8 +29,9 @@ public final class ClusterMuxWebSocketController {
 
   @GetMapping(NodeMuxConnections.PATH)
   public void upgrade(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    // Use the effective request from the existing trusted proxy boundary, not raw headers.
     if (!request.isSecure()
-        || request.getAttribute("jakarta.servlet.request.ssl_session_id") == null
+        || !"https".equals(request.getScheme())
         || !"GET".equals(request.getMethod())
         || !"websocket".equalsIgnoreCase(request.getHeader("Upgrade"))) {
       response.sendError(HttpServletResponse.SC_BAD_REQUEST);
@@ -47,6 +48,8 @@ public final class ClusterMuxWebSocketController {
               try {
                 admission =
                     connections.admit(
+                        request.getServerName(),
+                        request.getServerPort(),
                         ClusterInternalRequests.canonicalPath(request),
                         ClusterInternalRequests.authHeaders(request));
               } catch (IOException | ClusterInternalAuthenticationException denied) {
