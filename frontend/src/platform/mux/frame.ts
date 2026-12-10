@@ -47,6 +47,7 @@ export const FRAME_HEADER_SIZE = 12
 export const RECORD_HEADER_SIZE = 2
 export const MAX_RECORD_BODY_SIZE = 0xffff
 export const MAX_DATA_PAYLOAD_SIZE = 16_384
+export const BATCH_CREDIT_FLAG = 0x01
 const MAX_REASON_SIZE = 256
 const validFrameTypes = new Set<number>([
   FrameType.DATA,
@@ -105,8 +106,9 @@ function validateFrame(frame: Frame): void {
     protocolError('frame exceeds the maximum record body size')
   }
 
-  if ((frame.type !== FrameType.PING && frame.flags !== 0) ||
-      (frame.type === FrameType.PING && frame.flags > 1)) {
+  const allowedFlags = frame.type === FrameType.PING ? 1 :
+    frame.type === FrameType.WINDOW_UPDATE && frame.streamId === 0 ? BATCH_CREDIT_FLAG : 0
+  if (frame.flags > allowedFlags) {
     protocolError('flags are not permitted for this frame')
   }
   if (frame.type !== FrameType.OPEN && frame.type !== FrameType.DATA && frame.priority !== 0) {

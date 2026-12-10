@@ -1,6 +1,6 @@
 import { x25519 } from '@noble/curves/ed25519.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import { decodeFrame, encodeFrame, encodeRecord, ErrorCode, FrameType } from './frame'
+import { decodeFrame, encodeFrame, encodeRecord, ErrorCode, FrameType, MAX_DATA_PAYLOAD_SIZE } from './frame'
 import type { Frame } from './frame'
 import { NoiseHandshake } from './noise'
 import { MuxSession } from './session'
@@ -238,6 +238,9 @@ it('replenishes the active stream only when read, and lets a fast stream bypass 
   let completed = false
   const slowWrite = slow.write(new Uint8Array(262_145)).then(() => { completed = true })
   await fast.write(bytes(4))
+  const beforeFast = client.frames().filter(f => f.type === FrameType.DATA).findIndex(f => f.streamId === fast.id)
+  expect(beforeFast).toBe(8)
+  await finishMicrotasks()
   expect(completed).toBe(false)
   expect(client.frames().filter(f => f.type === FrameType.DATA && f.streamId === slow.id)).toHaveLength(16)
   expect(server.frames().filter(f => f.type === FrameType.WINDOW_UPDATE).every(f => f.streamId === 0)).toBe(true)
@@ -307,6 +310,93 @@ it('sends control before DATA on carrier drain, then schedules priorities and ro
   expect(sender.frames().slice(0, 4).map(f => f.type)).toEqual([FrameType.OPEN, FrameType.OPEN, FrameType.OPEN, FrameType.PING])
   expect(sender.frames()[3]).toMatchObject({ flags: 1, payload })
   expect(sender.frames().slice(4).map(f => f.streamId)).toEqual([first.id, second.id, first.id, second.id, bulk.id])
+})
+
+it('rotates saturated tiers by bytes, splitting a DATA frame at the quantum boundary', async () => {
+  const sender = endpoint({ profile: 'plaintext', initiator: true })
+  const [high, normal, bulk] = [0, 1, 2].map(priority => sender.session.openStream('events', empty, priority))
+  const n = MAX_DATA_PAYLOAD_SIZE
+  await Promise.all([
+    high.write(bytes(7)), high.write(new Uint8Array(9 * n)),
+    normal.write(new Uint8Array(5 * n)), bulk.write(new Uint8Array(2 * n)),
+  ])
+  expect(sender.frames().filter(f => f.type === FrameType.DATA).map(f => [f.streamId, f.payload.length])).toEqual([
+    [high.id, 1], ...Array.from({ length: 7 }, () => [high.id, n]), [high.id, n - 1],
+    ...Array.from({ length: 4 }, () => [normal.id, n]), [bulk.id, n],
+    [high.id, n], [high.id, 1], [normal.id, n], [bulk.id, n],
+  ])
+})
+
+it('shares batch credit across streams and waits for flagged credit even after RST', async () => {
+  const sender = endpoint({ profile: 'plaintext', initiator: true })
+  const first = sender.session.openStream('bulk', empty, 2)
+  const second = sender.session.openStream('bulk', empty, 2)
+  const n = MAX_DATA_PAYLOAD_SIZE
+  const firstWrite = first.write(new Uint8Array(8 * n))
+  const secondWrite = second.write(new Uint8Array(8 * n + 1))
+  await firstWrite
+  await finishMicrotasks()
+  const data = () => sender.frames().filter(f => f.type === FrameType.DATA)
+  expect(data().map(f => f.streamId)).toEqual(Array.from({ length: 8 }, () => [first.id, second.id]).flat())
+  sender.session.receive(record(control(FrameType.RST, first.id, uint32(ErrorCode.CANCEL))))
+  sender.session.receive(record(control(FrameType.WINDOW_UPDATE, 0, uint32(1))))
+  sender.session.receive(record(control(FrameType.WINDOW_UPDATE, second.id, uint32(1))))
+  await finishMicrotasks()
+  expect(data()).toHaveLength(16)
+  sender.session.receive(record({ ...control(FrameType.WINDOW_UPDATE, 0, uint32(1)), flags: 1 }))
+  await secondWrite
+  expect(data().at(-1)).toMatchObject({ streamId: second.id, payload: bytes(0) })
+  sender.session.receive(record({ ...control(FrameType.WINDOW_UPDATE, 0, uint32(16 * n + 1)), flags: 1 }))
+  expect(await sender.session.closed).toMatchObject({ code: ErrorCode.FLOW_CONTROL_ERROR })
+})
+
+it('returns distinct encrypted credit for buffered and discarded DATA and stream credit only after read', async () => {
+  let bulk!: MuxIncomingStream
+  const receiver = endpoint({ ...noiseServer, authenticate: () => bytes(18), onStream(stream) {
+    if (stream.id === 3) stream.reset()
+    else {
+      if (stream.priority === 2) bulk = stream
+      stream.accept()
+    }
+  } })
+  const initiator = new NoiseHandshake(noiseClient)
+  receiver.session.receive(encodeRecord(initiator.writeMessage()))
+  await finishMicrotasks()
+  initiator.readMessage(receiver.sent[0].subarray(2))
+  const noise = initiator.split()
+  const send = (f: Frame) => receiver.session.receive(encodeRecord(noise.encrypt(encodeFrame(f))))
+  const updates = () => receiver.sent.splice(1).map(r => decodeFrame(noise.decrypt(r.subarray(2))))
+    .filter(f => f.type === FrameType.WINDOW_UPDATE)
+  send(control(FrameType.AUTH, 0, bytes(17)))
+  await receiver.session.ready
+  const batch = { ...open(1), priority: 2 }
+  send(batch)
+  send({ ...batch, streamId: 3 })
+  send(open(5))
+  const data = { ...batch, type: FrameType.DATA, payload: bytes(1, 2) }
+  send(data)
+  send({ ...data, streamId: 3, payload: bytes(3) })
+  send({ ...data, streamId: 5, priority: 1 })
+  await bulk.accepted
+  await finishMicrotasks()
+  expect(updates()).toEqual([
+    { ...control(FrameType.WINDOW_UPDATE, 0, uint32(3)), flags: 1 },
+    control(FrameType.WINDOW_UPDATE, 0, uint32(2)),
+  ])
+  expect(await bulk[Symbol.asyncIterator]().next()).toMatchObject({ value: bytes(1, 2) })
+  await finishMicrotasks()
+  expect(updates()).toEqual([control(FrameType.WINDOW_UPDATE, 1, uint32(2))])
+})
+
+it('rejects a peer exceeding batch receive credit even on a retired stream', async () => {
+  const receiver = endpoint({ profile: 'plaintext', initiator: false })
+  const batch = { ...open(1), priority: 2 }
+  receiver.session.receive(record(batch))
+  const data = record({ ...batch, type: FrameType.DATA, payload: new Uint8Array(MAX_DATA_PAYLOAD_SIZE) })
+  for (let i = 0; i < 16; i++) receiver.session.receive(data)
+  expect(receiver.close).not.toHaveBeenCalled()
+  receiver.session.receive(data)
+  expect(await receiver.session.closed).toMatchObject({ code: ErrorCode.FLOW_CONTROL_ERROR })
 })
 
 it('closes instead of growing the control queue while the carrier is stalled', async () => {
