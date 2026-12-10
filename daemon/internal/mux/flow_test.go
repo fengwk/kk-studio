@@ -10,10 +10,12 @@ import (
 
 func flowTestSession() *Session {
 	return &Session{
-		streams:  make(map[uint32]*Stream),
-		updates:  make(map[uint32]*Frame),
-		connSend: initialConnWindow,
-		connRecv: initialConnWindow,
+		streams:   make(map[uint32]*Stream),
+		updates:   make(map[creditKey]*Frame),
+		connSend:  initialConnWindow,
+		connRecv:  initialConnWindow,
+		batchSend: initialBatchWindow,
+		batchRecv: initialBatchWindow,
 	}
 }
 
@@ -198,7 +200,7 @@ func TestFlowControlFramesPrecedeBlockedData(t *testing.T) {
 	if err := s.receive(Frame{Type: Ping, Payload: []byte("pingpong")}); err != nil {
 		t.Fatalf("receive PING: %v", err)
 	}
-	if !s.credit(0, 7) {
+	if !s.credit(0, 0, 7) {
 		t.Fatal("queue connection WINDOW_UPDATE")
 	}
 	reset.Reset(Cancel)
@@ -230,7 +232,9 @@ func TestFlowSlowConsumerDoesNotBlockControls(t *testing.T) {
 	s, raw := rawPeerSession(t, false)
 	ctx, cancel := context.WithTimeout(context.Background(), sessionTestTimeout)
 	defer cancel()
-	if err := raw.write(openFrame(1)); err != nil {
+	open := openFrame(1)
+	open.Priority = 2
+	if err := raw.write(open); err != nil {
 		t.Fatal(err)
 	}
 	st, err := s.AcceptStream(ctx)
@@ -253,7 +257,7 @@ func TestFlowSlowConsumerDoesNotBlockControls(t *testing.T) {
 		if err := raw.write(data); err != nil {
 			t.Fatal(err)
 		}
-		expect(WindowUpdate, 0, 0, encodeUint32(maxDataPayload))
+		expect(WindowUpdate, 1, 0, encodeUint32(maxDataPayload))
 	}
 	ping := []byte("pingpong")
 	if err := raw.write(Frame{Type: Ping, Payload: ping}); err != nil {
@@ -272,7 +276,7 @@ func TestFlowSlowConsumerDoesNotBlockControls(t *testing.T) {
 	if err := raw.write(data); err != nil {
 		t.Fatal(err)
 	}
-	expect(WindowUpdate, 0, 0, encodeUint32(1))
+	expect(WindowUpdate, 1, 0, encodeUint32(1))
 }
 
 func TestFlowDataPriorityAndSameTierFairness(t *testing.T) {

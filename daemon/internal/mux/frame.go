@@ -14,6 +14,8 @@ const (
 	maxDataPayload  = 16384
 	maxOpenNameSize = 32
 	maxReasonSize   = 256
+	batchPriority   = 2
+	batchCredit     = 0x01
 )
 
 // Type identifies a Mux frame.
@@ -81,10 +83,11 @@ func validateFrame(f Frame) error {
 	if f.Type > AuthAck {
 		return protocolError("unknown frame type")
 	}
-	if f.Flags != 0 && (f.Type != Ping || f.Flags != 1) {
+	if f.Flags != 0 && !(f.Type == Ping && f.Flags == 1) &&
+		!(f.Type == WindowUpdate && f.StreamID == 0 && f.Flags == batchCredit) {
 		return protocolError("invalid flags")
 	}
-	if f.Priority > 2 || (f.Type != Open && f.Type != Data && f.Priority != 0) {
+	if f.Priority > batchPriority || (f.Type != Open && f.Type != Data && f.Priority != 0) {
 		return protocolError("invalid priority")
 	}
 	if len(f.Payload)+frameHeaderSize > maxRecordSize {

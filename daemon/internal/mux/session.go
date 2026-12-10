@@ -13,6 +13,7 @@ import (
 const (
 	initialStreamWindow = 262144
 	initialConnWindow   = 1048576
+	initialBatchWindow  = 256 * 1024
 	maxWindow           = 1<<31 - 1
 	maxStreams          = 128
 	maxControls         = 1024
@@ -44,8 +45,10 @@ type Session struct {
 	incoming                          list.List
 	ready                             [3]list.List
 	controls                          list.List
-	updates                           map[uint32]*Frame
+	updates                           map[creditKey]*Frame
 	connSend, connRecv                int64
+	batchSend, batchRecv              int64
+	tier, tierRemaining               int
 	lastLocal, lastPeer, lastAccepted uint32
 	localCount, peerCount             int
 	sentGoAway, receivedGoAway        bool
@@ -65,7 +68,8 @@ func newSession(w wire, clock Clock, initiator bool, peer, ack []byte) *Session 
 		wire: w, clock: clock, initiator: initiator, peerStatic: peer, authAck: ack,
 		done: make(chan struct{}), deadlineChanged: make(chan struct{}, 1),
 		lastRecv: now, lastSend: now, streams: make(map[uint32]*Stream),
-		updates: make(map[uint32]*Frame), connSend: initialConnWindow, connRecv: initialConnWindow,
+		updates: make(map[creditKey]*Frame), connSend: initialConnWindow, connRecv: initialConnWindow,
+		batchSend: initialBatchWindow, batchRecv: initialBatchWindow,
 	}
 	go func() { <-s.done; _ = w.conn.Close() }()
 	go s.readLoop()
@@ -270,17 +274,23 @@ func (s *Session) cancelQueuedOpens(err error) {
 	}
 }
 
-func (s *Session) credit(id uint32, n int) bool {
-	if pending := s.updates[id]; pending != nil {
+type creditKey struct {
+	id    uint32
+	flags uint8
+}
+
+func (s *Session) credit(id uint32, flags uint8, n int) bool {
+	key := creditKey{id, flags}
+	if pending := s.updates[key]; pending != nil {
 		b := pending.Payload
 		binary.BigEndian.PutUint32(b, binary.BigEndian.Uint32(b)+uint32(n))
 		return true
 	}
-	c := &control{Frame: Frame{Type: WindowUpdate, StreamID: id, Payload: encodeUint32(uint32(n))}}
+	c := &control{Frame: Frame{Type: WindowUpdate, StreamID: id, Flags: flags, Payload: encodeUint32(uint32(n))}}
 	if s.queue(c) == nil {
 		return false
 	}
-	s.updates[id] = &c.Frame
+	s.updates[key] = &c.Frame
 	return true
 }
 
@@ -432,7 +442,17 @@ func (s *Session) receive(f Frame) error {
 		return s.receiveOpen(f)
 	case WindowUpdate:
 		if f.StreamID == 0 {
-			return s.addSendCredit(&s.connSend, f.Payload)
+			inc := int64(binary.BigEndian.Uint32(f.Payload))
+			if f.Flags == batchCredit && s.batchSend+inc > initialBatchWindow {
+				return &Error{FlowControlError, "batch send window overflow"}
+			}
+			if err := s.addSendCredit(&s.connSend, inc); err != nil {
+				return err
+			}
+			if f.Flags == batchCredit {
+				s.batchSend += inc
+			}
+			return nil
 		}
 	}
 	st := s.streams[f.StreamID]
@@ -447,15 +467,24 @@ func (s *Session) receive(f Frame) error {
 		if n > s.connRecv {
 			return &Error{FlowControlError, "connection receive window exceeded"}
 		}
+		if st != nil && n > st.recv {
+			return &Error{FlowControlError, "stream receive window exceeded"}
+		}
+		var flags uint8
+		if f.Priority == batchPriority {
+			if n > s.batchRecv {
+				return &Error{FlowControlError, "batch receive window exceeded"}
+			}
+			s.batchRecv -= n
+			flags = batchCredit
+		}
 		s.connRecv -= n
 		if st != nil {
-			if n > st.recv {
-				return &Error{FlowControlError, "stream receive window exceeded"}
-			}
 			st.recv -= n
 			st.buffer.Write(f.Payload)
 		}
-		s.credit(0, int(n))
+		// Late DATA for a retired stream is discarded but still returns credit.
+		s.credit(0, flags, int(n))
 		s.wake()
 		return nil
 	}
@@ -480,13 +509,12 @@ func (s *Session) receive(f Frame) error {
 	case Rst:
 		s.retire(st, decodeError(f.Payload))
 	case WindowUpdate:
-		return s.addSendCredit(&st.send, f.Payload)
+		return s.addSendCredit(&st.send, int64(binary.BigEndian.Uint32(f.Payload)))
 	}
 	return nil
 }
 
-func (s *Session) addSendCredit(window *int64, p []byte) error {
-	inc := int64(binary.BigEndian.Uint32(p))
+func (s *Session) addSendCredit(window *int64, inc int64) error {
 	if *window+inc > maxWindow {
 		return &Error{FlowControlError, "send window overflow"}
 	}
