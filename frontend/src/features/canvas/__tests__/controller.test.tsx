@@ -1074,7 +1074,7 @@ describe('useCanvasController real snapshot runtime', () => {
 
     act(() => {
       result.current.createTextNode()
-      result.current.setTextEditorDraft({ name: '  图片生成  ' })
+      result.current.setTextEditorDraft({ name: '  图像函数  ' })
     })
     act(() => result.current.saveTextEditor())
     await waitFor(() => expect(commands.filter((request) => (
@@ -1094,9 +1094,9 @@ describe('useCanvasController real snapshot runtime', () => {
         : []
     )))
     expect(aliases).toEqual([
-      '图片生成',
-      '图片生成 2',
-      '图片生成 3',
+      '图像函数',
+      '图像函数 2',
+      '图像函数 3',
       'same.heic',
       'same.heic 2',
     ])

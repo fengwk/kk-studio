@@ -28,6 +28,8 @@ import type {
   CanvasTransformDTO,
 } from '@/shared/api/generated/contracts'
 
+import './generation-panel.css'
+
 export interface CanvasGenerationPanelAnchor {
   node: CanvasTransformDTO
   viewport: StoredCanvasViewport
@@ -87,6 +89,13 @@ export function CanvasGenerationPanel({
   }
 
   const active = isRunActive(node)
+  const schema = model?.argsSchema as { properties?: { source?: { type?: string } } } | undefined
+  const hasSource = schema?.properties?.source?.type === 'resourceReference'
+  const sources = hasSource ? snapshot.resourceNodes.filter(item => item.id !== node.id).flatMap(item =>
+    item.resources.flatMap((resource, index) => model?.referencePolicy?.allowedKinds.includes(resource.kind)
+      ? [{ value: item.id + ':' + index, label: item.name + ' / ' + resource.name,
+        reference: { type: 'resource' as const, nodeId: item.id, index } }] : [])) : []
+  const source = draft.config.parameters.source as { nodeId?: string; index?: number } | null
   return (
     <section
       className={`generation-panel ${expanded ? 'expanded' : ''}`}
@@ -99,20 +108,27 @@ export function CanvasGenerationPanel({
     >
       <PanelHeader
         node={node}
-        model={model}
+        selector={model && <ModelSelect draft={draft} model={model} disabled={active} />}
         expanded={expanded}
         onToggleExpanded={() => setExpanded((current) => !current)}
         onClose={() => runtime.setSelection([])}
       />
+      <div className="generation-panel-body">
+      {hasSource && !draft.config.rawArgs && <label className="generation-control">
+        <span>{t(model?.name === 'image.crop' ? 'canvas.generation.inputImage' : 'canvas.generation.source')}</span>
+        <Select aria-label={t(model?.name === 'image.crop' ? 'canvas.generation.inputImage' : 'canvas.generation.source')} disabled={active || sources.length === 0}
+          value={source ? source.nodeId + ':' + source.index : ''} options={sources}
+          onChange={value => { const choice = sources.find(item => item.value === value); if (choice) draft.setSource(choice.reference) }} />
+      </label>}
       {model ? (
         <>
           {draft.config.rawArgs
             ? <RawJsonEditor draft={draft} />
             : <PromptEditor draft={draft} active={active} />}
           <div className="generation-footer">
-            <OutputBadges model={model} />
+            {model.name === 'image.crop' ? <strong>{t('canvas.generation.cropArea')}</strong> : <OutputBadges model={model} />}
             <div className="generation-controls">
-              <ModelSelect draft={draft} model={model} disabled={active} />
+
               {draft.config.rawArgs ? null : (
                 <>
                   <ParameterControls draft={draft} disabled={active} />
@@ -141,6 +157,7 @@ export function CanvasGenerationPanel({
           setLocalPending(null)
         }}
       />
+      </div>
     </section>
   )
 }
@@ -206,13 +223,13 @@ function isRunActive(node: ResourceNode): boolean {
 
 function PanelHeader({
   node,
-  model,
+  selector,
   expanded,
   onToggleExpanded,
   onClose,
 }: {
   node: ResourceNode
-  model: CanvasFunctionDefinitionDTO | null
+  selector: React.ReactNode
   expanded: boolean
   onToggleExpanded: () => void
   onClose: () => void
@@ -222,7 +239,7 @@ function PanelHeader({
     <div className="generation-panel-head">
       <div>
         <span className="generation-node-kicker">{t('canvas.generation.nodeKicker')}</span>
-        <strong>{model?.description || model?.name || node.name}</strong>
+        {selector || <strong>{node.name}</strong>}
         <span className={`generation-node-status ${node.run?.status.toLowerCase() ?? 'ready'}`}>
           {node.run ? t(runStatusKey(node.run.status)) : t('canvas.generation.status.ready')}
         </span>

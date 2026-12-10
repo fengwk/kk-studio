@@ -1,3 +1,4 @@
+import { Images } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import type { ResourceNode } from '@/features/canvas/domain'
 import { referenceAlias } from '@/features/canvas/generation'
@@ -26,7 +27,7 @@ export function CanvasResourceGrid({ node }: { node: ResourceNode }) {
       {node.resources.length === 0 ? (
         <div className="canvas-resource-slot empty">
           <div className="resource-empty">
-            <span aria-hidden="true">✦</span>
+            <Images aria-hidden="true" />
             <p>{node.function ? t('canvas.node.emptyFunction') : t('canvas.node.empty')}</p>
           </div>
         </div>

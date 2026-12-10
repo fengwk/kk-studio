@@ -3,8 +3,9 @@ import { NumberInput } from '@/shared/ui/controls/NumberInput'
 import { Select, type SelectOption } from '@/shared/ui/controls/Select'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
+import { useId } from 'react'
 import { useCanvasRuntime } from '@/features/canvas/CanvasRuntimeContext'
-import { referenceKey, type ReferenceCandidate } from '@/features/canvas/generation'
+import { functionAcceptsPrompt, referenceKey, type ReferenceCandidate } from '@/features/canvas/generation'
 import { CanvasResourceThumbnail } from '@/features/canvas/nodes/resources/CanvasResourceThumbnail'
 import type { useFunctionConfigDraft } from '@/features/canvas/useFunctionConfigDraft'
 import type { CanvasFunctionDefinitionDTO } from '@/shared/api/generated/contracts'
@@ -36,13 +37,14 @@ export function RawJsonEditor({ draft }: { draft: FunctionConfigDraft }) {
 /** 结构化通道：参考资源芯片与提示词；参数在 footer 中与模型选择并列。 */
 export function PromptEditor({ draft, active }: { draft: FunctionConfigDraft; active: boolean }) {
   const { t } = useI18n()
+  const id = useId()
   return (
     <>
       <ReferenceCandidates draft={draft} />
       <AttachedReferences draft={draft} />
-      <span className="generation-prompt-label">{t('canvas.generation.promptLabel')}</span>
-      <div className="prompt-segment-composer" aria-label={t('canvas.generation.composerAria')}>
-        <textarea
+      {(functionAcceptsPrompt(draft.model) || Boolean(draft.config.prompt)) && <><label className="generation-prompt-label" htmlFor={id}>{t('canvas.generation.promptLabel')}</label>
+      <div className="prompt-segment-composer" data-ui-focus="within" aria-label={t('canvas.generation.composerAria')}>
+        <textarea id={id} data-ui-focus="delegate"
           className="generation-prompt-input"
           aria-label={t('canvas.generation.promptLabel')}
           value={draft.config.prompt ?? ''}
@@ -51,7 +53,7 @@ export function PromptEditor({ draft, active }: { draft: FunctionConfigDraft; ac
           onChange={(event) => draft.updatePrompt(event.target.value)}
           rows={2}
         />
-      </div>
+      </div></>}
     </>
   )
 }
@@ -147,12 +149,11 @@ export function ModelSelect({
           label: item.description || item.name,
           reason: item.unavailableReason ?? t('canvas.generation.modelUnavailable'),
         })
-        : (item.description || item.name),
+        : item.name === 'image.crop' ? t('canvas.generation.cropImage') : item.description || item.name,
       disabled: item.available === false,
     }))
   return (
     <div className="generation-control">
-      <span className="sr-only">{t('canvas.generation.modelLabel')}</span>
       <Select
         aria-label={t('canvas.generation.modelLabel')}
         value={draft.modelKey}

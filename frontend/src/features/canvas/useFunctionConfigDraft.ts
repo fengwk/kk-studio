@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   canAddReference,
+  functionAcceptsPrompt,
   createDefaultFunctionConfig,
   extractParametersFromDefinition,
   filterConfigReferences,
@@ -45,6 +46,7 @@ export interface FunctionConfigDraft {
   jsonError: TranslationKey | null
   showJsonArgs: boolean
   changeModel: (nextName: string) => void
+  setSource: (reference: { type: 'resource'; nodeId: string; index: number }) => void
   updatePrompt: (prompt: string) => void
   changeEnumParameter: (parameter: CanvasFunctionParameterDefinition, option: string) => void
   applyNumberParameter: (parameter: CanvasFunctionParameterDefinition, raw: string) => void
@@ -232,7 +234,7 @@ export function useFunctionConfigDraft({
     const defaults = createDefaultFunctionConfig(nextModel)
     const nextCandidates = referenceCandidates(snapshot, node.id, nextModel)
     const nextConfig = filterConfigReferences({
-      prompt: config.prompt,
+      prompt: functionAcceptsPrompt(nextModel) ? config.prompt : undefined,
       references: config.references,
       parameters: defaults.parameters,
     }, nextCandidates, nextModel)
@@ -333,6 +335,7 @@ export function useFunctionConfigDraft({
     jsonError,
     showJsonArgs,
     changeModel,
+    setSource: source => updateConfig({ ...config, parameters: { ...config.parameters, source } }),
     updatePrompt,
     changeEnumParameter,
     applyNumberParameter,

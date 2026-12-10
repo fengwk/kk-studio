@@ -341,7 +341,7 @@ describe('Canvas generic generation panel', () => {
     expect(await screen.findByRole('textbox', { name: '提示词' })).toHaveValue(
       'server replacement',
     )
-    expectSelectValue('模型', 'image-b')
+    expectSelectValue('函数', 'image-b')
     expect(screen.getByLabelText('时长')).toHaveValue('9')
   })
 
@@ -376,7 +376,7 @@ describe('Canvas generic generation panel', () => {
     const user = userEvent.setup()
     const view = renderPanel()
     await user.click(screen.getByRole('button', { name: '插入参考 @single_0' }))
-    await chooseOption(user, '模型', 'Image B')
+    await chooseOption(user, '函数', 'Image B')
     const latest = view.scheduleFunctionConfig.mock.calls.at(-1)?.[2] as CanvasFunctionConfig
     expect(view.scheduleFunctionConfig.mock.calls.at(-1)?.[1]).toBe('image-b')
     expect(latest.parameters).toEqual({ duration: 5 })
@@ -440,7 +440,7 @@ describe('Canvas generic generation panel', () => {
     })
     expect(within(ready.container.querySelector('.generation-panel-head') as HTMLElement)
       .getByText('就绪')).toHaveClass('generation-node-status', 'ready')
-    expect(screen.getByLabelText('模型')).toBeDisabled()
+    expect(screen.getByLabelText('函数')).toBeDisabled()
     ready.unmount()
 
     const running = renderPanel({
@@ -565,7 +565,7 @@ describe('Canvas generic generation panel', () => {
       const view = renderPanel()
       const panel = view.container.querySelector('.generation-panel') as HTMLElement
       expect(panel).not.toHaveAttribute('style')
-      expect(screen.getByLabelText('模型')).toBeInTheDocument()
+      expect(screen.getByLabelText('函数')).toBeInTheDocument()
     } finally {
       ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = original
     }
@@ -603,7 +603,7 @@ describe('Canvas generic generation panel', () => {
       error: null,
       updatedAt: 1786291200000,
     })
-    expect(screen.getByLabelText('模型')).toBeDisabled()
+    expect(screen.getByLabelText('函数')).toBeDisabled()
     expect(screen.getByLabelText('比例')).toBeDisabled()
     expect(view.scheduleFunctionConfig).not.toHaveBeenCalled()
     view.unmount()
@@ -680,17 +680,17 @@ describe('Canvas generic generation panel', () => {
       unavailableReason: 'quota exceeded',
     }]
     const view = renderPanel(null, unavailable)
-    await user.click(screen.getByLabelText('模型'))
+    await user.click(screen.getByLabelText('函数'))
     const option = screen.getByRole('option', { name: 'Image A — quota exceeded' })
     expect(option).toBeDisabled()
     fireEvent.click(option)
     expect(view.scheduleFunctionConfig).not.toHaveBeenCalled()
-    expectSelectValue('模型', 'image-a')
+    expectSelectValue('函数', 'image-a')
   })
 
   it('rejects non-integer and below-min number edits for INTEGER parameters', async () => {
     const view = renderPanel(null, models)
-    changeSelect('模型', 'Image B')
+    changeSelect('函数', 'Image B')
     const numberInput = screen.getByLabelText('时长')
     expect(numberInput).toHaveValue('5')
     const scheduled = view.scheduleFunctionConfig.mock.calls.length

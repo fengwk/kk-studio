@@ -118,10 +118,15 @@ export function createDefaultFunctionConfig(model: CanvasFunctionDefinitionDTO):
     }
   }
   return {
-    prompt: '',
+    prompt: functionAcceptsPrompt(model) ? '' : undefined,
     references: [],
     parameters,
   }
+}
+
+export function functionAcceptsPrompt(model: CanvasFunctionDefinitionDTO | null) {
+  const schema = model?.argsSchema as { properties?: { prompt?: { type?: string } } } | undefined
+  return schema?.properties?.prompt?.type === 'string'
 }
 
 function hasUnsupportedPromptSchema(model?: CanvasFunctionDefinitionDTO | null): boolean {

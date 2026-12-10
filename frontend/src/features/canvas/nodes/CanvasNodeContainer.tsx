@@ -33,11 +33,11 @@ export function CanvasNodeContainer({
   onBodyDoubleClick,
   children,
 }: CanvasNodeContainerProps) {
-  const title = `${typeLabel} | ${name}`
+  const title = typeLabel === name ? name : `${typeLabel} | ${name}`
   return (
     <Element className={['canvas-node-container', className].filter(Boolean).join(' ')}>
       {accessories}
-      <CanvasNodeHeader icon={icon} typeLabel={typeLabel} name={name} />
+      <CanvasNodeHeader icon={icon} typeLabel={typeLabel} name={name} title={title} />
       <div
         className={['canvas-node-body', bodyClassName].filter(Boolean).join(' ')}
         style={bodyStyle}
@@ -54,17 +54,20 @@ function CanvasNodeHeader({
   icon,
   typeLabel,
   name,
+  title,
 }: {
   icon: ReactNode
   typeLabel: string
   name: string
+  title: string
 }) {
-  const title = `${typeLabel} | ${name}`
   return (
     <header className="canvas-node-header" title={title} aria-label={title}>
       <span className="canvas-node-header-icon" aria-hidden="true">{icon}</span>
-      <span className="canvas-node-type">{typeLabel}</span>
-      <span className="canvas-node-header-separator" aria-hidden="true">|</span>
+      {name !== typeLabel && <>
+        <span className="canvas-node-type">{typeLabel}</span>
+        <span className="canvas-node-header-separator" aria-hidden="true">·</span>
+      </>}
       <span className="canvas-node-name">{name}</span>
     </header>
   )

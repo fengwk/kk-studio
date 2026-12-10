@@ -206,7 +206,7 @@ describe('Canvas resource/group node renderers', () => {
       },
     }))
 
-    expect(screen.getByRole('banner', { name: '图片生成 | Generator' })).toBeInTheDocument()
+    expect(screen.getByRole('banner', { name: '图像函数 | Generator' })).toBeInTheDocument()
     expect(screen.getByText('Function 首次成功前暂无资源')).toBeInTheDocument()
     expect(view.container.querySelectorAll('.react-flow__handle')).toHaveLength(2)
     expect(view.container.querySelector('.canvas-node-header')).not.toBeNull()
@@ -224,12 +224,12 @@ describe('Canvas resource/group node renderers', () => {
       function: { name: 'fake-image', args: {} },
       run: null,
     }))
-    expect(screen.getByRole('banner', { name: '图片生成 | Clip maker' })).toBeInTheDocument()
+    expect(screen.getByRole('banner', { name: '图像函数 | Clip maker' })).toBeInTheDocument()
   })
 
   it('renders the generic empty-resource state without a model descriptor', () => {
     renderResourceNode(resourceNode({ resources: [] }))
-    expect(screen.getAllByText('✦')).toHaveLength(1)
+    expect(screen.getByText('暂无资源').parentElement?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     expect(screen.getByText('暂无资源')).toBeInTheDocument()
   })
 
@@ -355,7 +355,7 @@ describe('Canvas resource/group node renderers', () => {
       function: { name: 'fake-image', args: {} },
       run: null,
     }))
-    expect(screen.getByRole('banner', { name: 'Image generation | Generator' })).toBeInTheDocument()
+    expect(screen.getByRole('banner', { name: 'Image function | Generator' })).toBeInTheDocument()
     expect(screen.queryByText('Edit Markdown')).not.toBeInTheDocument()
     functionView.unmount()
 

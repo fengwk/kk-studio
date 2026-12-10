@@ -262,8 +262,8 @@ export const canvasCatalog = {
     'zh-CN': 'Function',
   },
   'canvas.node.type.imageFunction': {
-    'en-US': 'Image generation',
-    'zh-CN': '图片生成',
+    'en-US': 'Image function',
+    'zh-CN': '图像函数',
   },
   'canvas.node.type.videoFunction': {
     'en-US': 'Video generation',
@@ -361,9 +361,13 @@ export const canvasCatalog = {
     'en-US': 'Close panel',
     'zh-CN': '关闭面板',
   },
+  'canvas.generation.cropImage': { 'en-US': 'Crop image', 'zh-CN': '裁剪图片' },
+  'canvas.generation.cropArea': { 'en-US': 'Crop area', 'zh-CN': '裁剪区域' },
+  'canvas.generation.inputImage': { 'en-US': 'Input image', 'zh-CN': '输入图像' },
+  'canvas.generation.source': { 'en-US': 'Input resource', 'zh-CN': '输入资源' },
   'canvas.generation.modelLabel': {
-    'en-US': 'Model',
-    'zh-CN': '模型',
+    'en-US': 'Function',
+    'zh-CN': '函数',
   },
   'canvas.generation.promptLabel': {
     'en-US': 'Prompt',
@@ -710,8 +714,8 @@ export const canvasCatalog = {
     'zh-CN': '文本资源',
   },
   'canvas.add.imageFunction': {
-    'en-US': 'Image generation',
-    'zh-CN': '图片生成',
+    'en-US': 'Image function',
+    'zh-CN': '图像函数',
   },
   'canvas.add.videoFunction': {
     'en-US': 'Video generation',
