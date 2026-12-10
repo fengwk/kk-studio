@@ -315,7 +315,7 @@ def run_checks(vscode_app: Path | None = None) -> dict:
         "editorOverviewRuler.border": "#00000000",
         "input.background": resolved_tokens["--surface-raised"],
         "input.border": "#00000000",
-        "focusBorder": resolved_tokens["--border"],
+        "focusBorder": resolved_tokens["--focus"],
         "list.activeSelectionBackground": resolved_tokens["--accent-soft"],
         "menu.selectionBackground": resolved_tokens["--accent-soft"],
         "tab.selectedBackground": resolved_tokens["--accent-soft"],

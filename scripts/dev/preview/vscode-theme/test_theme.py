@@ -193,7 +193,8 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
 
         self.assertEqual(colors["input.background"], "#202723")
         self.assertEqual(colors["input.border"], "#00000000")
-        self.assertEqual(colors["focusBorder"], "#2b342f")
+        # The workbench focus ring follows Studio's --focus token (moss), not the subtle border.
+        self.assertEqual(colors["focusBorder"], "#7fa38c")
 
         for key in (
             "list.activeSelectionBackground",
