@@ -40,8 +40,14 @@ export function Harness() {
   const bodyRef = useRef<HTMLDivElement>(null)
   const projection = projectThreadTree([
     node('root', null, 'Root'),
-    node('planner', 'root', 'Planner'),
-    node('worker', 'planner', 'Explorer', active ? 'WAITING' : 'IDLE'),
+    {
+      ...node('planner', 'root', 'Planner'),
+      execution: { driver: 'local', settings: { model: 'openai/gpt-6.2-sol', effort: 'max' } },
+    },
+    {
+      ...node('worker', 'planner', 'Explorer', active ? 'WAITING' : 'IDLE'),
+      execution: { driver: 'local', settings: {} },
+    },
     node(
       'deep',
       'worker',

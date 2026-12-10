@@ -60,7 +60,7 @@ export function ThreadTreeRows({ rows, currentThreadId }: {
                   {t('ai.runtime.agentTree.counts', { turns: node.turnCount, tools: node.toolCallCount })}
                 </span>
                 <span className="thread-tree-detail">
-                  {formatExecutionModelLabel(node.execution)}
+                  {formatExecutionModelLabel(node.execution, t('ai.runtime.composer.agentDefault'))}
                 </span>
               </span>
             </>

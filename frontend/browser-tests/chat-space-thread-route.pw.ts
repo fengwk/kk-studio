@@ -631,6 +631,7 @@ test('production Thread compacts an idle shared Local root by head, not as a mes
   await openMainBranch(page)
   const pane = page.locator('.chat-space-thread-view')
   await expect(pane.getByText(/assistant · Local.*Shared/)).toBeVisible()
+  await expect(pane.getByText('Conversation started · Agent: assistant · Model: Agent default', { exact: true })).toBeVisible()
   await pane.getByRole('textbox', { name: 'Send a message to AI' }).fill('/compact')
   const compact = pane.getByRole('option', { name: /^compact\b/i })
   await expect(compact).toBeEnabled()

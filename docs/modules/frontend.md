@@ -214,7 +214,7 @@ Local 使用当前快照与实时增量显示文本和思考。历史消息只�
 手动 `/compact` 只能在空闲执行根启动。Builtin 忙时禁用命令；Local 仅在空闲且快照含冻结的 `localRuntimeCapabilities.compact: true` 时显示并查询。Builtin 生成摘要，Local 压缩可继续的原生会话。两个 Driver 都以当前快照对应的 `GET /compaction-availability` 为准，共享 Agent 也由服务端判断。Local 可用性是只读建议：服务端从当前 head 路径选择最近普通 Local 回合的冻结 Agent 设置（含发送时 model/effort 覆盖），不以当前 Catalog 默认值替代，也不在 GET 探测宿主。可用时 `POST /compact` 只发送当前 `expectedHeadEntryId`；服务端重新探测并校验当前授权、Agent owner/version/driver、runtime 兼容性、同一历史前驱与 head，内核再执行 CAS。权限或 head 已变化、NativeSession 无法按冻结设置恢复时明确拒绝，不改发 `turnId` 或消息，也不静默新建会话。子 Thread 不提供此命令。
 
 模型与变体组合统一使用括号格式，包括输入区底栏及其提示、设置变更记录、执行树和 Agent 卡片；
-变体来自实际选择，不换算为 reasoningEffort。模型引用和单独选择模型的选项都使用全局逻辑
+变体来自实际选择，不换算为 reasoningEffort；Local 对话的起始行、模型变更记录和执行树使用 `model (effort)`，未指定 `model` 时显示「Agent 默认值」，未指定 `effort` 时省略括号。模型引用和单独选择模型的选项都使用全局逻辑
 `modelName`，不拼接 `providerName`；名称本身可以包含斜杠。GROUP 选择不带组级 Variant。
 
 对话按持久 ROOT、SETTINGS 与普通 TURN_START 的设置快照计算 Agent 与模型变更；Environment 与 cwd 来自 ChatSpace 放置及冻结的回合 placement，不属于 `BranchSettings` 的比较字段。

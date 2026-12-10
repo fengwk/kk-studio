@@ -1,4 +1,4 @@
-import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
+import { getBuiltinModelSelection, getLocalModelSelection } from '@/shared/api/contracts/ai-runtime'
 import type { HarnessExecutionSelectionDTO } from '@/shared/api/generated/contracts'
 
 /** 组合逻辑名与 Variant 的展示标签；组没有组级 Variant，不伪造默认值。 */
@@ -14,8 +14,16 @@ export function formatModelLabel(
   return resolved ? `${name} (${resolved})` : name
 }
 
-/** 执行选择的模型标签：只有 Builtin 执行选择携带模型，其它 Driver 显示为未知模型。 */
-export function formatExecutionModelLabel(execution: HarnessExecutionSelectionDTO): string {
-  const model = getBuiltinModelSelection(execution)
-  return formatModelLabel(model?.modelName, model?.variant)
+/** Builtin 显示模型与变体，Local 显示模型（或 Agent 默认值）与 effort，其它 Driver 显示未知模型。 */
+export function formatExecutionModelLabel(
+  execution: HarnessExecutionSelectionDTO,
+  agentDefault: string,
+): string {
+  const builtin = getBuiltinModelSelection(execution)
+  if (builtin) return formatModelLabel(builtin.modelName, builtin.variant)
+
+  const local = getLocalModelSelection(execution)
+  if (local) return formatModelLabel(local.model ?? agentDefault, local.effort)
+
+  return formatModelLabel(null)
 }

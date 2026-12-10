@@ -3,7 +3,7 @@ import type {
   EntryForkMessage,
   EntryNotificationMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
-import { formatModelLabel } from '@/features/catalog'
+import { formatExecutionModelLabel, formatModelLabel } from '@/features/catalog'
 import {
   getBuiltinModelSelection,
   isSameExecution,
@@ -47,16 +47,12 @@ export function projectRootSettings(
   entry: HarnessSessionEntryDTO,
   settings: SettingsSnapshot,
 ): EntryAuditMessage {
-  const builtin = getBuiltinModelSelection(settings.execution)
-  const modelText = builtin
-    ? formatModelLabel(builtin.modelName, builtin.variant)
-    : settings.execution.driver
   return auditEvent(
     entry,
     'root',
     translate('ai.runtime.entry.rootSettings', {
       agent: settings.agentName,
-      model: modelText,
+      model: formatExecutionModelLabel(settings.execution, translate('ai.runtime.composer.agentDefault')),
     }),
     '',
   )
@@ -78,10 +74,12 @@ export function projectSettingsChanges(
     }), ''), id: `entry:${entry.entryId}:agent` })
   }
   if (!isSameExecution(before.execution, after.execution)) {
-    const afterBuiltin = getBuiltinModelSelection(after.execution)
-    if (afterBuiltin) {
+    const agentDefault = translate('ai.runtime.composer.agentDefault')
+    const beforeLabel = formatExecutionModelLabel(before.execution, agentDefault)
+    const afterLabel = formatExecutionModelLabel(after.execution, agentDefault)
+    if (beforeLabel !== afterLabel) {
       changes.push({ ...auditEvent(entry, 'settings_change', translate('ai.runtime.entry.modelChanged', {
-        model: formatModelLabel(afterBuiltin.modelName, afterBuiltin.variant),
+        model: afterLabel,
       }), ''), id: `entry:${entry.entryId}:model` })
     }
   }

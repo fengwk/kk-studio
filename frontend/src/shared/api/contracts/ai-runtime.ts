@@ -68,6 +68,27 @@ export function getBuiltinModelSelection(
   }
 }
 
+export function getLocalModelSelection(
+  execution: unknown,
+): { model: string | null; effort: string | null } | null {
+  if (execution == null || typeof execution !== 'object' || Array.isArray(execution)) {
+    return null
+  }
+  const { driver, settings } = execution as { driver?: unknown; settings?: unknown }
+  if (driver !== 'local' || settings == null || typeof settings !== 'object') {
+    return null
+  }
+  const prototype = Object.getPrototypeOf(settings)
+  if (prototype !== Object.prototype && prototype !== null) {
+    return null
+  }
+  const { model, effort } = settings as { model?: unknown; effort?: unknown }
+  return {
+    model: typeof model === 'string' ? model.trim() || null : null,
+    effort: typeof effort === 'string' ? effort.trim() || null : null,
+  }
+}
+
 export function isSameExecution(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (a == null || b == null || typeof a !== 'object' || typeof b !== 'object') return false

@@ -463,8 +463,36 @@ describe('thread timeline', () => {
       entry('turn', 'TURN_START', { reason: 'INPUT', settings }),
     ], [], [])
 
-    expect(messages[0]).toMatchObject({ kind: 'root', title: '会话开始 · Agent: 123 · 模型: local' })
+    expect(messages[0]).toMatchObject({ kind: 'root', title: '会话开始 · Agent: 123 · 模型: openai/gpt-6.2-sol (max)' })
     expect(messages.some((message) => message.role === 'entry' && message.kind === 'invalid_settings')).toBe(false)
+  })
+
+  it('projects Agent default for a Local ROOT without a model or effort', () => {
+    const { messages } = buildThreadTimeline([
+      entry('root', 'ROOT', { settings: {
+        agentName: '123', execution: { driver: 'local', settings: { runtime: 'claude' } },
+      } }),
+    ], [], [])
+
+    expect(messages).toMatchObject([{ kind: 'root', title: '会话开始 · Agent: 123 · 模型: Agent 默认值' }])
+  })
+
+  it('projects Local model and effort changes without repeating an unchanged label', () => {
+    const localSettings = (settings: Record<string, unknown>): HarnessBranchSettingsDTO => ({
+      agentName: '123', execution: { driver: 'local', settings },
+    })
+    const initial = { model: 'openai/gpt-6.2-sol', effort: 'max' }
+    const { messages } = buildThreadTimeline([
+      entry('root', 'ROOT', { settings: localSettings({ ...initial, runtime: 'claude' }) }),
+      entry('same', 'TURN_START', { reason: 'INPUT', settings: localSettings(initial) }),
+      entry('changed', 'TURN_START', {
+        reason: 'INPUT', settings: localSettings({ model: 'openai/next-model', effort: 'high' }),
+      }),
+    ], [], [])
+
+    expect(messages.filter(message => message.role === 'entry' && message.kind === 'settings_change')).toMatchObject([
+      { id: 'entry:changed:model', title: '模型改为 openai/next-model (high)' },
+    ])
   })
 
   it.each([
