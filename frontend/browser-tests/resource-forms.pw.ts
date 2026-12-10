@@ -80,6 +80,19 @@ test('resource forms preserve native semantics, shared geometry and controlled e
     await expect(password).toHaveCSS('outline-style', 'solid')
     await expect(password).toHaveCSS('outline-width', '1px')
     await expect(password).toHaveCSS('outline-color', await tokenColor(page, '--focus'))
+    // Compare the actual rendered dark field and focus ring, not merely two token names.
+    const contrast = await password.evaluate(input => {
+      const style = getComputedStyle(input)
+      function luminance(color: string) {
+        const rgb = color.match(/[\d.]+/g)!.map(value => Number(value) / 255)
+        const [r, g, b] = rgb.map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+      }
+      const ring = luminance(style.outlineColor)
+      const field = luminance(style.backgroundColor)
+      return (Math.max(ring, field) + 0.05) / (Math.min(ring, field) + 0.05)
+    })
+    expect(contrast).toBeGreaterThanOrEqual(3)
     await expect(model.getByLabel('提供商', { exact: true })).toHaveCSS('cursor', 'not-allowed')
     expect(await page.evaluate(() =>
       document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)

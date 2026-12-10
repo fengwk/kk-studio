@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@/styles.css'
 import { setLocale } from '@/shared/i18n'
-import { ModelsPage } from '@/features/catalog/ModelsPage'
+import { CatalogPage } from '@/features/catalog/CatalogPage'
 import { ResourceEditorDialog } from '@/app/ai-console/ai-extension'
 import {
   ThreadComposerControls,
@@ -28,9 +28,9 @@ const queryClient = new QueryClient({
 function ModelsHarness() {
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <ModelsPage>
+      <CatalogPage scope="models">
         <ResourceEditorDialog />
-      </ModelsPage>
+      </CatalogPage>
     </div>
   )
 }

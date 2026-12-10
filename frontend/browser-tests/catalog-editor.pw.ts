@@ -256,7 +256,7 @@ test('scrolls to and focuses an inline capability error on submit', async ({ pag
   const skills = dialog.getByRole('textbox', { name: '技能', exact: true })
   const skillError = dialog.locator('.field-error').filter({ hasText: message })
   await expect(skills).toHaveAttribute('aria-invalid', 'true')
-  await expect(skills).toHaveAccessibleDescription(message)
+  await expect(skills).toHaveAccessibleDescription(`每行一个技能名，从所选环境和工作目录加载，不作为工具添加。留空表示不使用技能。 ${message}`)
   await expect(skillError).toHaveText(message)
   await expect(skillError).toBeVisible()
   await expect(skillError).toBeInViewport()

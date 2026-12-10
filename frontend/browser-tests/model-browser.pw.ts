@@ -236,7 +236,7 @@ const MODEL_COPY = {
 } as const
 
 test.describe('Model, Model Group and catalog real browser acceptance', () => {
-  test('keeps the model grid/search/single create card; create tabs own independent drafts; edit has no type switch', async ({
+  test('keeps the model grid/search/single create action; create tabs own independent drafts; edit has no type switch', async ({
     page,
   }) => {
     const { calls } = await installFakeCatalogServer(page)
@@ -245,7 +245,7 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
       await page.setViewportSize(viewport)
       await gotoHarness(page)
 
-      await expect(page.locator('.create-card')).toHaveCount(1)
+      await expect(page.getByRole('button', { name: /^(新建模型|New Model)$/ })).toHaveCount(1)
       await expect(page.locator('.resource-card')).toHaveCount(3)
       await expect(page.locator('.resource-grid')).toHaveCount(1)
       await expect(page.getByText('main', { exact: true })).toBeVisible()
@@ -262,7 +262,7 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
         fullPage: true,
       })
 
-      await page.locator('.create-card').click()
+      await page.getByRole('button', { name: /^(新建模型|New Model)$/ }).click()
       let dialog = page.getByRole('dialog')
       await expect(dialog).toHaveAccessibleName('创建 模型')
       await expect(dialog.getByRole('tab', { name: '模型', exact: true })).toHaveAttribute(
@@ -375,7 +375,7 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
     const { createBodies } = await installFakeCatalogServer(page)
     await page.setViewportSize({ width: 1280, height: 900 })
     await gotoHarness(page)
-    await page.locator('.create-card').click()
+    await page.getByRole('button', { name: /^(新建模型|New Model)$/ }).click()
     const dialog = page.getByRole('dialog')
     await selectListOption(page, dialog.getByLabel('提供商', { exact: true }), 'acme')
     await dialog.getByLabel('名称', { exact: true }).fill('auto-cache')
@@ -407,7 +407,7 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
     const { createBodies } = await installFakeCatalogServer(page)
     await page.setViewportSize({ width: 1280, height: 900 })
     await gotoHarness(page)
-    await page.locator('.create-card').click()
+    await page.getByRole('button', { name: /^(新建模型|New Model)$/ }).click()
 
     let dialog = page.getByRole('dialog')
     await selectListOption(page, dialog.getByLabel('提供商', { exact: true }), 'acme')
@@ -711,7 +711,7 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
           mainCard.locator('.resource-card-meta-row').nth(6).locator('.resource-card-tag'),
         ).toHaveText([...copy.presetTags])
 
-        await page.locator('.create-card').click()
+        await page.getByRole('button', { name: /^(新建模型|New Model)$/ }).click()
         const dialog = page.getByRole('dialog')
         await dialog.locator('label.ui-checkbox').filter({ hasText: new RegExp(`^${copy.fields.reasoning.name}$`) }).click()
         for (const field of Object.values(copy.fields)) {

@@ -14,7 +14,7 @@ test.describe('questionnaire card semantics, selection surface and focus ring', 
     const radios = group.getByRole('radio')
     await expect(radios).toHaveCount(3)
 
-    // Tab 进入单选组第一项，验证全局 1px --border 焦点轮廓且无 box-shadow 替代环。
+    // Tab 进入单选组第一项，验证全局 1px --focus 焦点轮廓且无 box-shadow 替代环。
     await page.keyboard.press('Tab')
     await expect(radios.nth(0)).toBeFocused()
     const focusStyles = await radios.nth(0).evaluate((element) => {
@@ -30,7 +30,7 @@ test.describe('questionnaire card semantics, selection surface and focus ring', 
     expect(focusStyles.outlineStyle).toBe('solid')
     expect(focusStyles.outlineWidth).toBe('1px')
     expect(focusStyles.outlineOffset).toBe('1px')
-    expect(focusStyles.outlineColor).toBe(await tokenColor(page, '--border'))
+    expect(focusStyles.outlineColor).toBe(await tokenColor(page, '--focus'))
     expect(focusStyles.boxShadow).toBe('none')
 
     // 方向键移动到第二项并用空格选中，选中态使用柔和底色而非外框描边。

@@ -215,6 +215,10 @@ test('renders the active Local turn and forks a completed turn to another space'
       await route.fulfill({ status: 202, body: '' })
       return
     }
+    if (method === 'POST' && pathname === `/api/chat-spaces/${TARGET_SPACE_ID}/environments/${targetEnvironment.id}/directories`) {
+      await route.fulfill({ json: { path: TARGET_CWD, parent: '/work', roots: ['/'], directories: [], hasMore: false } })
+      return
+    }
     const forkMatch = pathname.match(/^\/api\/chat-spaces\/([^/]+)\/forks$/)
     if (method === 'POST' && forkMatch) {
       const body = request.postDataJSON() as ChatSpaceForksRequest
@@ -270,9 +274,9 @@ test('renders the active Local turn and forks a completed turn to another space'
   await dialog.getByRole('button', { name: 'Target space' }).click()
   await page.getByRole('option', { name: 'Fork destination' }).click()
   await expect(dialog.getByRole('button', { name: 'Environment' })).toContainText('Target environment')
-  await expect(dialog.getByText('Enter an absolute working directory.')).toBeVisible()
+  await expect(dialog.getByRole('combobox', { name: 'Working directory' })).toHaveValue('')
   await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled()
-  await dialog.getByRole('textbox', { name: 'Working directory' }).fill(TARGET_CWD)
+  await dialog.getByRole('combobox', { name: 'Working directory' }).fill(TARGET_CWD + '/')
   await page.setViewportSize({ width: 390, height: 844 })
   await expectNoHorizontalOverflow(page)
   await page.screenshot({ path: testInfo.outputPath('composer-local-fork-narrow.png'), fullPage: true })

@@ -545,7 +545,7 @@ API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片�
 
 API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
 
-单跑 G2a：`./scripts/dev/verify/e2e/run.sh --ui --only ui.chat-space.g2a_shared_send`。两个独立浏览器会话在生产 `/spaces/:id` 路由验证：成员不能使用未共享的资产，共享后可通过 Builtin 调用同机模型 mock，移出成员后收到失权提示且空间 API 返回 404。验证 Docker 内非安全上下文时，在与 Studio 模型请求共享回环地址的网络命名空间中运行 `ui-smoke.mjs`，将 `--base-url` 和 `--backend-url` 都指向应用的非回环 HTTP 地址，并在同一免费单用例上加 `--insecure-g2a-attachment <普通本地文件>`。该模式断言 `window.isSecureContext === false`，且首条消息提交真实上传的 Temp 回执。
+单跑 G2a：`./scripts/dev/verify/e2e/run.sh --ui --only ui.chat-space.g2a_shared_send`。两个独立浏览器会话在生产 `/spaces/:id` 路由验证：成员不能使用未共享的资产；共享后通过宿主目录补全创建空会话，再由 Composer 上传普通文件，首次发送携带 Temp 回执并触发一次同机 Builtin 模型 mock。移出成员后，浏览器收到失权提示且空间 API 返回 404。验证 Docker 内非安全上下文时，在与 Studio 模型请求共享回环地址的网络命名空间中运行 `ui-smoke.mjs`，将 `--base-url` 和 `--backend-url` 都指向应用的非回环 HTTP 地址，并在同一免费单用例上加 `--insecure-g2a-attachment <普通本地文件>`。该模式使用指定文件执行同一上传流程，并断言 `window.isSecureContext === false`。
 
 默认 L1 case inventory、前置条件及契约以矩阵 `--list` / `--docs` 输出为准；`environment.bind_code_install_scripts` 检查 Environment 绑定码的签发、30 分钟有效期、替换与单次兑换，以及安装、卸载脚本的响应内容；不在目标主机执行安装。通用 API case 还检查 Harness/Canvas、附件、事件与错误响应等独立契约。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
 

@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "title": "侧栏与函数工作台",
+  "instances": [
+    {
+      "id": "en-US",
+      "dimensions": {
+        "browser": "Chromium",
+        "locale": "en-US",
+        "viewport": "1440x900"
+      }
+    },
+    {
+      "id": "zh-CN",
+      "dimensions": {
+        "browser": "Chromium",
+        "locale": "zh-CN",
+        "viewport": "390x844"
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "feature": {
+        "id": "workbench",
+        "title": "工作台"
+      },
+      "scenario": {
+        "id": "navigation",
+        "title": "侧栏宽度与计划入口"
+      },
+      "instanceIds": [
+        "en-US",
+        "zh-CN"
+      ],
+      "checkpoints": [
+        {
+          "id": "tabs",
+          "title": "tabs",
+          "expected": "保留四个可操作且有名称的图标，标签随侧栏宽度逐级展开，不重叠。"
+        },
+        {
+          "id": "schedule",
+          "title": "schedule",
+          "expected": "计划创建入口紧凑，打开编辑器后可访问提交操作。"
+        }
+      ]
+    },
+    {
+      "feature": {
+        "id": "workbench",
+        "title": "工作台"
+      },
+      "scenario": {
+        "id": "function",
+        "title": "裁剪与生成表单"
+      },
+      "instanceIds": [
+        "en-US",
+        "zh-CN"
+      ],
+      "checkpoints": [
+        {
+          "id": "crop",
+          "title": "crop",
+          "expected": "裁剪表单显示输入图像和裁剪参数，不要求生成提示词。"
+        },
+        {
+          "id": "prompt",
+          "title": "prompt",
+          "expected": "支持文字提示的生成函数保留提示词输入。"
+        }
+      ]
+    }
+  ],
+  "exclusions": [
+    {
+      "scope": "原生设备及模型执行",
+      "reason": "本次检查浏览器布局和表单，使用本地 fixture。"
+    }
+  ]
+}

@@ -397,7 +397,7 @@ async function stableHost(page: Page) {
 test('a non-admin can see environments and open VS Code without querying the admin list', async ({ page }) => {
   const { adminRequests } = await mockIde(page)
   await openIde(page)
-  const sidebar = page.getByRole('navigation', { name: '环境列表' })
+  const sidebar = page.getByRole('list', { name: '环境列表' })
   for (const name of ['local-node', 'remote-node', 'spare-node']) {
     await expect(sidebar.getByText(name, { exact: true })).toBeVisible()
   }
@@ -537,6 +537,7 @@ test('blocks editor input during membership recheck without reloading the iframe
     await route.fulfill({ json: [space] })
   })
   await page.goto(`/spaces/${space.id}`)
+  await page.getByRole('tab', { name: /^(Environments|环境)$/ }).click()
   await page.getByRole('button', { name: /Open VS Code in local-node|在 local-node 打开 VS Code/ }).click()
   const frame = page.getByTestId('ide-iframe')
   const editor = frame.contentFrame().getByRole('textbox', { name: 'Editor' })

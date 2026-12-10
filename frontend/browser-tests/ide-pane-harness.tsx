@@ -10,6 +10,7 @@ import { usePaneState } from '@/features/chat-space/panes/usePaneState'
 import { bindPane, sameTarget } from '@/features/chat-space/pane-bindings'
 import { isPaneTarget, type PaneOpenTarget, type PaneTarget } from '@/features/chat-space/pane-target'
 import { IdeBrowserSessionProvider } from '@/features/environment/ide/IdeBrowserSessionProvider'
+import { useIdeWorkspace } from '@/features/environment/ide/ide-workspace-context'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
@@ -20,6 +21,7 @@ setLocale('zh-CN')
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
 function PaneHarness() {
+  const { environments } = useIdeWorkspace()
   const [state, setState] = usePaneState('ide-pane-harness', 'ide-pane-space', isPaneTarget)
   const [fullscreen, setFullscreen] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -90,7 +92,7 @@ function PaneHarness() {
   return <IdePaneCloseContext.Provider value={closeContext}>
     <main className="ide-harness">
       <aside className="ide-harness-sidebar">
-        <EnvironmentList open={open} />
+        <EnvironmentList environments={environments} userId="u-harness" open={open} />
       </aside>
       <div className="ide-harness-stage">
         <PaneLayout

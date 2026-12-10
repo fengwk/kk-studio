@@ -223,6 +223,53 @@ test.describe('Theme Loading Polish & ResourceCardSkeleton Browser Verification'
     })
     expect(spinnerAnimation).toBe('none')
 
+    // 整页加载不淡入、外圈不转动，文案立即可见
+    const pageLoading = page.locator('#page-loading-wrap .ui-page-loading')
+    expect(await pageLoading.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
+    expect(await pageLoading.locator('.ui-page-loading-mark').evaluate(
+      (el) => getComputedStyle(el, '::after').animationName,
+    )).toBe('none')
+    await expect(pageLoading).toContainText('正在加载空间…')
+
     await page.screenshot({ path: '../reports/loading-skeleton/reduced-motion.png' })
   })
+
+  // 整页加载占满视口、居中、只向读屏播报一次文案；外圈转动且窄屏不横向溢出。
+  for (const viewport of [VIEWPORTS[0], VIEWPORTS[2]]) {
+    test(`page loading fills the viewport and animates its ring at ${viewport.width}px`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await page.setViewportSize({ width: viewport.width, height: viewport.height })
+      await page.goto(HARNESS_URL)
+
+      const loading = page.locator('#page-loading-wrap .ui-page-loading')
+      await expect(loading).toHaveAttribute('role', 'status')
+      await expect(loading).toHaveAttribute('aria-busy', 'true')
+      await expect(loading).toContainText('正在加载空间…')
+      await expect(loading.locator('.ui-page-loading-mark')).toHaveAttribute('aria-hidden', 'true')
+
+      const box = await loading.boundingBox()
+      expect(box?.height).toBeGreaterThanOrEqual(viewport.height - 1)
+      const mark = await loading.locator('.ui-page-loading-mark').boundingBox()
+      expect(Math.abs((mark!.x + mark!.width / 2) - (box!.x + box!.width / 2))).toBeLessThanOrEqual(1)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+      expect(await loading.evaluate((el) => getComputedStyle(el).animationName)).toBe('ui-loading-reveal')
+      expect(await loading.locator('.ui-page-loading-mark').evaluate(
+        (el) => getComputedStyle(el, '::after').animationName,
+      )).toBe('ui-spin')
+
+      // 区域加载与整页加载共用强调色
+      const regionSpinnerColor = await page.locator('#region-loading-wrap .ui-loading-spinner').evaluate(
+        (el) => getComputedStyle(el).color,
+      )
+      const ringColor = await loading.locator('.ui-page-loading-mark').evaluate(
+        (el) => getComputedStyle(el, '::after').borderTopColor,
+      )
+      expect(regionSpinnerColor).toBe(ringColor)
+
+      await loading.scrollIntoViewIfNeeded()
+      await expect(loading).toHaveCSS('opacity', '1')
+      await loading.screenshot({ path: `../reports/loading-skeleton/page-loading-${viewport.width}.png` })
+    })
+  }
 })

@@ -8,6 +8,8 @@ import { ResourceCard } from '@/shared/ui/cards/ResourceCard'
 import { ResourceCardSkeleton } from '@/shared/ui/cards/ResourceCardSkeleton'
 import { ResourceGrid } from '@/shared/ui/cards/ResourceGrid'
 import { CreateCard } from '@/shared/ui/feedback/CreateCard'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
+import { PageLoading } from '@/shared/ui/feedback/PageLoading'
 import { ResourcePageLayout } from '@/shared/ui/cards/ResourcePageLayout'
 
 /** 与骨架同宽的真实栅格：浏览器断言用它的首行列数作为期望值，而不是写死 6 或某个像素宽度。 */
@@ -103,7 +105,7 @@ export function LoadingSkeletonHarnessApp() {
       <section>
         <h2>资源页面加载、显示和错误状态</h2>
         <div id="console-frame-container" style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)' }}>
-          <ResourcePageLayout
+          <ResourcePageLayout title="模型" total={1} matched={1}
             search=""
             onSearchChange={() => undefined}
             busy={consoleState === 'loading'}
@@ -126,6 +128,20 @@ export function LoadingSkeletonHarnessApp() {
               </ResourceGrid>
             }
           />
+        </div>
+      </section>
+
+      <section style={{ marginBlock: 32 }}>
+        <h2>区域加载</h2>
+        <div id="region-loading-wrap">
+          <LoadingIndicator label="正在加载设置…" />
+        </div>
+      </section>
+
+      <section>
+        <h2>整页加载</h2>
+        <div id="page-loading-wrap">
+          <PageLoading label="正在加载空间…" />
         </div>
       </section>
     </div>

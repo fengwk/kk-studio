@@ -18,7 +18,7 @@ async function expectHeight(locator: Locator, expected: number) {
 async function expectFocusOutline(page: Page, locator: Locator, offset = '1px') {
   await expect(locator).toHaveCSS('outline-width', '1px')
   await expect(locator).toHaveCSS('outline-offset', offset)
-  await expect(locator).toHaveCSS('outline-color', await tokenColor(page, '--border'))
+  await expect(locator).toHaveCSS('outline-color', await tokenColor(page, '--focus'))
   await expect(locator).toHaveCSS('box-shadow', 'none')
 }
 
@@ -144,7 +144,9 @@ test.describe('shared form controls in real form contexts', () => {
     const trigger = page.getByRole('button', { name: '帮助：资源名称' })
     const requiredInput = page.getByRole('textbox', { name: '资源名称' })
     await expect(requiredInput).toHaveAttribute('required', '')
-    await expect(page.getByText('*', { exact: true })).toBeVisible()
+    const marker = page.locator('label', { hasText: '资源名称' }).locator('.field-required')
+    await expect(marker).toBeVisible()
+    expect(await marker.evaluate(el => getComputedStyle(el, '::before').content)).toBe('"*"')
 
     await trigger.hover()
     const tooltip = page.getByRole('tooltip')

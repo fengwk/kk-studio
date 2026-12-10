@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Bot, Box, Download, Pencil, SlidersHorizontal, Trash2 } from 'lucide-react'
 import '@/styles.css'
 import { ResourceCard } from '@/shared/ui/cards/ResourceCard'
+import { ResourcePageLayout } from '@/shared/ui/cards/ResourcePageLayout'
 import { ResourceGrid } from '@/shared/ui/cards/ResourceGrid'
 import { Badge } from '@/shared/ui/data/Badge'
 import { Button } from '@/shared/ui/controls/Button'
@@ -338,14 +339,15 @@ function PanelsHarness() {
       </section>
 
       <section id="section-models-populated" aria-label="模型列表">
-        <h2>模型（有资源卡）</h2>
-        <ModelsPanel
+        <ResourcePageLayout title="模型" total={3} matched={3} busy={false} error={null} mutationError={null}
+          search="" onSearchChange={() => {}} create={{ label: '新建模型', onClick: () => setLastAction('create-model-populated') }}
+          content={<ModelsPanel
           models={[SAMPLE_MODEL, LONG_MODEL, GROUP_MODEL]}
           deletePending={false}
           onCreate={() => setLastAction('create-model-populated')}
           onEdit={() => {}}
           onDelete={() => {}}
-        />
+        />} />
       </section>
 
       <section id="section-providers-empty" aria-label="供应商空列表">
@@ -360,14 +362,15 @@ function PanelsHarness() {
       </section>
 
       <section id="section-providers-populated" aria-label="供应商列表">
-        <h2>供应商（有资源卡）</h2>
-        <ProvidersPanel
+        <ResourcePageLayout title="提供商" total={3} matched={3} busy={false} error={null} mutationError={null}
+          search="" onSearchChange={() => {}} create={{ label: '新建提供商', onClick: () => setLastAction('create-provider-populated') }}
+          content={<ProvidersPanel
           providers={[SAMPLE_PROVIDER, ALT_PROVIDER, THIRD_PROVIDER]}
           deletePending={false}
           onCreate={() => setLastAction('create-provider-populated')}
           onEdit={() => {}}
           onDelete={() => {}}
-        />
+        />} />
       </section>
 
       <section id="section-agents-populated" aria-label="Agent 列表">

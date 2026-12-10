@@ -288,7 +288,9 @@ async function observe(context, config, lines) {
     check(new URL(page.url()).origin === baseUrl && lanContext.secureContext === false
       && lanContext.hasWebLocks === false, 'ExpectedInsecureStudioWithoutWebLocks')
   }
-  const open = page.getByRole('button', { name: /^Open VS Code in / })
+  const environmentsTab = page.getByRole('tab', { name: 'Environments', exact: true })
+  await environmentsTab.click()
+  const open = page.getByRole('tabpanel', { name: 'Environments' }).getByRole('button', { name: /^Open VS Code in / })
   at('cold-open')
   const timing = nextTiming()
   const cold = lanHttp ? Promise.race([
@@ -323,6 +325,7 @@ async function observe(context, config, lines) {
   const inventory = page.getByRole('dialog', { name: 'IDE Windows' })
   const row = inventory.locator(`[data-view-id="${first.viewId}"]`)
   const resume = row.getByRole('button', { name: 'Resume', exact: true })
+  await environmentsTab.click()
   await inventoryTrigger.click()
   await row.getByText('Other tab', { exact: true }).waitFor({ state: 'visible' })
   check(await resume.count() === 0, 'OtherScopeMustNotOfferResume')
@@ -343,6 +346,7 @@ async function observe(context, config, lines) {
   await report(restoredSecond)
 
   at('inventory-in-original-scope')
+  await environmentsTab.click()
   await inventoryTrigger.click()
   await row.getByText('Current tab', { exact: true }).waitFor({ state: 'visible' })
   await resume.click()

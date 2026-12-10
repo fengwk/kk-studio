@@ -2,6 +2,8 @@ import { expect, test, type Page } from './fixture'
 import type { BrowserContext, TestInfo } from '@playwright/test'
 import { routeApplicationEvents } from './application-events-mux'
 
+import { checks, identity, locales } from './workbench-review/checks'
+
 const HARNESS = '/browser-tests/chat-space-collaboration-harness.html'
 const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
 const OWNER_ID = 'f2000000-0000-4000-8000-000000000001'
@@ -29,8 +31,7 @@ type CollaborationState = {
   movedSession: boolean
   emptyDirectory: boolean
   emptyEnvironments: boolean
-  statusFailures: number
-  statusRequests: number
+  analysisCompleted?: boolean
   snapshotReadFailures: number
   shareFailures: number
   subscribers: Array<{ resource: Record<string, string>; send: (frame: unknown) => void }>
@@ -115,17 +116,11 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       return
     }
     if (path === '/api/harness/actor-threads' && method === 'GET') {
-      state.statusRequests++
-      if (state.statusFailures > 0) {
-        state.statusFailures--
-        await route.fulfill({ status: 503, contentType: 'application/problem+json', json: { status: 503, detail: 'Status unavailable' } })
-      } else {
-        await route.fulfill({ json: [
-          { threadId: 'f5000000-0000-4000-8000-000000000001', sessionId: SESSION_ID, name: 'Running analysis', headEntryId: 'f6000000-0000-4000-8000-000000000001', status: 'RUNNING', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, version: '1', updatedAt: 1767225600000 },
+      await route.fulfill({ json: [
+          { threadId: 'f5000000-0000-4000-8000-000000000001', sessionId: SESSION_ID, name: 'Running analysis', headEntryId: 'f6000000-0000-4000-8000-000000000001', status: state.analysisCompleted ? 'COMPLETED' : 'RUNNING', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, version: '1', updatedAt: 1767225600000 },
           { threadId: 'f5000000-0000-4000-8000-000000000002', sessionId: SESSION_ID, name: 'Failed run', headEntryId: 'f6000000-0000-4000-8000-000000000002', status: 'FAILED', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, version: '1', updatedAt: 1767222000000 },
           { threadId: 'f5000000-0000-4000-8000-000000000003', sessionId: SESSION_ID, name: 'Completed run', headEntryId: 'f6000000-0000-4000-8000-000000000003', status: 'COMPLETED', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, version: '1', updatedAt: 1767218400000 },
         ] })
-      }
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/items/${ITEM_ID}/position` && method === 'PUT') {
@@ -134,6 +129,10 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       await route.fulfill({ json: { treeVersion: '2' } })
       notifySubscribers(state, 'chat-space', SPACE_ID)
       publishTreeDelta(state)
+      return
+    }
+    if (path === `/api/chat-spaces/${SPACE_ID}/schedules` && method === 'GET') {
+      await route.fulfill({ json: [] })
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/members` && method === 'GET') {
@@ -186,6 +185,10 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       await route.fulfill({ json: [] })
       return
     }
+    if (method === 'GET' && ['/api/platform/models', '/api/platform/providers', '/api/platform/tools'].includes(path)) {
+      await route.fulfill({ json: [] })
+      return
+    }
     if (path === '/api/platform/agents' && method === 'GET') {
       const agents = account.id === MEMBER_ID
         ? [{ id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', tools: [], skills: [], subagentIds: [], launchArgs: [],
@@ -233,7 +236,7 @@ async function capture(page: Page, testInfo: TestInfo, file: string) {
 
 test('shows the mock Status view on desktop and narrow layouts', async ({ browser }, testInfo) => {
   const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false, emptyDirectory: false, emptyEnvironments: false,
-    statusFailures: 1, statusRequests: 0, snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
+    snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   try {
     await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
@@ -242,37 +245,126 @@ test('shows the mock Status view on desktop and narrow layouts', async ({ browse
     await expect(page.getByRole('button', { name: SPACE_TITLE })).toBeVisible()
     await page.getByRole('tab', { name: 'Status' }).click()
     await expect(page.getByRole('region', { name: 'Status' })).toBeVisible()
-    await expect(page.getByText('Status is unavailable')).toBeVisible()
-    await capture(page, testInfo, 'chat-space-status-retry.png')
-    await page.getByRole('button', { name: 'Retry' }).click()
+    await expect.poll(() => state.subscribers.some(({ resource }) => resource.kind === 'actor-threads')).toBe(true)
     await expect(page.getByRole('button', { name: /Running analysis/ })).toBeVisible()
     await expect(page.getByRole('button', { name: /Failed run/ })).toBeVisible()
     await expect(page.getByRole('button', { name: /Completed run/ })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('chat-space-status-desktop.png'), fullPage: true })
-    await page.getByRole('button', { name: 'Refresh status' }).click()
-    await expect.poll(() => state.statusRequests).toBe(3)
+    const status = page.getByRole('region', { name: 'Status' })
+    await expect(status.getByRole('button', { name: 'Refresh status' })).toHaveCount(0)
+    state.analysisCompleted = true
+    notifySubscribers(state, 'actor-threads')
+    const completeSection = status.locator('section').filter({ has: page.getByRole('heading', { name: 'Completed' }) })
+    await expect(completeSection.getByRole('button', { name: /Running analysis/ })).toBeVisible()
+
+    for (const name of ['Running', 'Failed', 'Completed']) await status.getByRole('button', { name, exact: true }).click()
+    const completed = status.getByRole('button', { name: 'Completed', exact: true })
+    const atBottom = async () => {
+      const panel = (await status.boundingBox())!
+      const bar = (await completed.boundingBox())!
+      expect(Math.abs(panel.y + panel.height - bar.y - bar.height)).toBeLessThanOrEqual(1)
+    }
+    await atBottom()
 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: 'Open sidebar' }).click()
     await expect(page.getByRole('region', { name: 'Status' })).toBeVisible()
+    await atBottom()
+    const waiting = status.getByRole('button', { name: 'Waiting for me', exact: true })
+    await waiting.click()
+    const panelTop = (await status.boundingBox())!.y
+    expect(Math.abs((await waiting.boundingBox())!.y - panelTop)).toBeLessThanOrEqual(1)
+    await waiting.click()
     await page.screenshot({ path: testInfo.outputPath('chat-space-status-narrow.png'), fullPage: true })
   } finally {
     await context.close()
   }
 })
 
+for (const locale of locales) {
+  test('workbench review navigation ' + locale, identity('navigation', locale), async ({ page, context }, info) => {
+    const mobile = locale === 'zh-CN'
+    await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 })
+    await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, {
+      invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false,
+      emptyDirectory: true, emptyEnvironments: true, snapshotReadFailures: 0, shareFailures: 0, subscribers: [],
+    })
+    await page.goto(HARNESS + '?space=' + SPACE_ID + '&locale=' + locale)
+    const review = await checks(page, info, 'navigation')
+    if (mobile) await page.getByRole('button', { name: /打开侧栏|Open sidebar/ }).click()
+    const tabs = page.getByRole('tablist').getByRole('tab')
+    await review.checkpoint('tabs', async () => {
+      await expect(tabs).toHaveCount(4)
+      const resize = page.getByRole('separator')
+      for (const width of mobile ? [0] : [264, 328, 424, 440]) {
+        if (!mobile) {
+          while (Number(await resize.getAttribute('aria-valuenow')) < width) await resize.press('ArrowRight')
+        }
+        const actual = await tabs.first().evaluate(el => el.closest('aside')!.clientWidth)
+        const shown = await tabs.evaluateAll(items => items.filter(item => item.querySelector('span > span')!.clientWidth > 1).length)
+        expect(shown).toBe(actual <= 288 ? 0 : actual <= 432 ? 1 : 4)
+        for (const tab of await tabs.all()) {
+          await expect(tab).toHaveAccessibleName(/.+/)
+          await expect(tab.locator('svg')).toBeVisible()
+          expect(await tab.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+        }
+      }
+    })
+    await page.getByRole('tab', { name: /计划任务|Schedules/ }).click()
+    await review.checkpoint('schedule', async () => {
+      const button = page.getByRole('tabpanel').getByRole('button', { name: /创建计划任务|创建计划|Create schedule/ })
+      expect(await button.evaluate(el => el.clientWidth < el.parentElement!.clientWidth)).toBe(true)
+      await button.click()
+      await expect(page.getByRole('dialog').locator('button[type=submit]')).toBeInViewport()
+    })
+  })
+}
+
 test('shows empty directory and environment guidance', async ({ browser }, testInfo) => {
   const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false, emptyDirectory: true, emptyEnvironments: true,
-    statusFailures: 0, statusRequests: 0, snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
+    snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   try {
     await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
     const page = await context.newPage()
     await page.goto(`${HARNESS}?space=${SPACE_ID}`)
     await expect(page.getByRole('button', { name: SPACE_TITLE })).toBeVisible()
-    await expect(page.getByText('There are no sessions in this space yet')).toBeVisible()
-    await expect(page.locator('.chat-space-tree-empty').getByRole('button', { name: 'New session', exact: true })).toBeVisible()
+    await expect(page.getByText('Empty directory', { exact: true })).toBeVisible()
+    const directory = page.getByRole('tabpanel', { name: 'Directory' })
+    const search = directory.getByRole('searchbox', { name: 'Search directory' })
+    const add = directory.getByRole('button', { name: 'New item' })
+    await expect(search).toBeVisible()
+    await expect(add).toHaveAttribute('aria-expanded', 'false')
     await capture(page, testInfo, 'chat-space-empty-directory.png')
+
+    const resize = page.getByRole('separator', { name: 'Resize sidebar' })
+    for (let i = 0; i < 14; i++) await resize.press('ArrowRight')
+    const sidebarTabs = page.getByRole('tablist', { name: 'Space sidebar' })
+    await expect(sidebarTabs.getByRole('tab')).toHaveCount(4)
+    for (const tab of await sidebarTabs.getByRole('tab').all()) {
+      await expect(tab.locator('svg')).toBeVisible()
+      expect(await tab.locator('.chat-space-tab-label > span').evaluate(label => label.clientWidth)).toBeGreaterThan(1)
+    }
+    await resize.dblclick()
+    for (let i = 0; i < 4; i++) await resize.press('ArrowLeft')
+    await expect(resize).toHaveAttribute('aria-valuenow', '200')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await add.click()
+    await expect(directory.getByRole('menu')).toHaveCSS('animation-name', 'none')
+    await expect(directory.getByRole('menuitem', { name: 'New session' })).toBeFocused()
+    await expect(directory.locator('[role="menuitem"] svg')).toHaveCount(3)
+    const menu = await directory.getByRole('menu').boundingBox()
+    const panel = await directory.boundingBox()
+    expect(menu!.x).toBeGreaterThanOrEqual(panel!.x)
+    expect(menu!.x + menu!.width).toBeLessThanOrEqual(panel!.x + panel!.width)
+    await page.keyboard.press('Escape')
+    await expect(add).toBeFocused()
+    await add.click()
+    await search.click()
+    await expect(directory.getByRole('menu')).toHaveCount(0)
+    const tabs = page.getByRole('tablist', { name: 'Space sidebar' })
+    expect(await tabs.evaluate(el => el.scrollWidth <= el.clientWidth &&
+      new Set(Array.from(el.children, tab => tab.getBoundingClientRect().top)).size === 1)).toBe(true)
 
     await page.getByRole('tab', { name: 'Environments' }).click()
     await expect(page.getByText('No environments in this space')).toBeVisible()
@@ -280,6 +372,34 @@ test('shows empty directory and environment guidance', async ({ browser }, testI
     await expect(page.getByRole('heading', { name: 'Shared agents' })).toBeVisible()
     await expect(page.getByText('No Agents are shared with this space.')).toBeVisible()
     await capture(page, testInfo, 'chat-space-empty-environments.png')
+
+    await page.setViewportSize({ width: 390, height: 620 })
+    await page.getByRole('button', { name: 'Open sidebar' }).click()
+    const close = page.locator('.chat-space-mobile-close')
+    const control = (await close.boundingBox())!
+    const glyph = (await close.locator('svg').boundingBox())!
+    expect(Math.min(control.width, control.height)).toBeGreaterThanOrEqual(44)
+    expect(Math.abs(control.x + control.width / 2 - glyph.x - glyph.width / 2)).toBeLessThan(1)
+    expect(Math.abs(control.y + control.height / 2 - glyph.y - glyph.height / 2)).toBeLessThan(1)
+    await page.getByRole('tab', { name: 'Schedules' }).click()
+    const schedules = page.getByRole('tabpanel', { name: 'Schedules' })
+    await expect(schedules.getByText('No schedules yet')).toBeVisible()
+    const create = schedules.getByRole('button', { name: 'Create schedule' })
+    expect(await create.evaluate(el => el.clientWidth < el.parentElement!.clientWidth)).toBe(true)
+    await create.click()
+    const editor = page.getByRole('dialog', { name: 'Create schedule' })
+    const submit = editor.getByRole('button', { name: 'Create schedule', exact: true })
+    await expect(submit).toBeInViewport()
+    await expect(editor).toHaveCSS('animation-name', 'none')
+    await expect(submit).toHaveCSS('transition-duration', '0s')
+    const body = editor.locator('.modal-body')
+    expect(await body.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true)
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect(submit).toBeInViewport()
+    await expect(editor.getByLabel('Catch-up window (minutes)')).toBeInViewport()
+    await editor.getByRole('button', { name: 'Cancel' }).click()
+    await expect(editor).toHaveCount(0)
+    await expect(schedules).toBeVisible()
   } finally {
     await context.close()
   }
@@ -287,7 +407,7 @@ test('shows empty directory and environment guidance', async ({ browser }, testI
 
 test('invites a member, shares an environment, and enforces member permissions across accounts', async ({ browser }, testInfo) => {
   const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false, emptyDirectory: false, emptyEnvironments: false,
-    statusFailures: 0, statusRequests: 0, snapshotReadFailures: 0, shareFailures: 1, subscribers: [] }
+    snapshotReadFailures: 0, shareFailures: 1, subscribers: [] }
   const ownerContext = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   const memberContext = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   try {
@@ -370,33 +490,29 @@ test('invites a member, shares an environment, and enforces member permissions a
     const sharedEnvironment = memberPage.getByText(OWNER_ENVIRONMENT, { exact: true })
     await expect(sharedEnvironment).toBeVisible()
     await expect(memberPage.getByText('Shared', { exact: true })).toBeVisible()
-    await expect(sharedEnvironment.locator('..').getByText('Ready', { exact: true })).toBeVisible()
+    await expect(memberPage.getByRole('listitem').filter({ has: sharedEnvironment }).getByText('Ready', { exact: true })).toBeVisible()
     await expect(memberPage.getByRole('button', { name: `Actions for ${OWNER_ENVIRONMENT}` })).toHaveCount(0)
 
-    const shareAgentPicker = memberPage.getByRole('dialog', { name: 'Share my Agent' })
-    await memberPage.getByRole('button', { name: 'Share my Agent' }).click()
-    await expect(shareAgentPicker).toBeVisible()
-    await expect(shareAgentPicker.getByRole('button', { name: MEMBER_AGENT, exact: true })).toBeVisible()
-    await capture(memberPage, testInfo, 'desktop-share-agent-picker-member.png')
-    await shareAgentPicker.getByRole('button', { name: MEMBER_AGENT, exact: true }).click()
-
-    const agentConfirmation = memberPage.getByRole('alertdialog', { name: `Share ${MEMBER_AGENT}?` })
-    await expect(agentConfirmation).toBeVisible()
+    await memberPage.getByRole('link', { name: 'Open Agent settings' }).click()
+    const manage = memberPage.getByRole('button', { name: `Sharing: ${MEMBER_AGENT}`, exact: true })
+    await manage.click()
+    const agentConfirmation = memberPage.getByRole('alertdialog', { name: `Sharing: ${MEMBER_AGENT}` })
+    await expect(agentConfirmation.getByRole('button', { name: 'Space', exact: true })).toHaveText(SPACE_TITLE)
     await expect(agentConfirmation.getByRole('button', { name: 'Cancel' })).toBeFocused()
     await expect(agentConfirmation).toHaveAccessibleDescription(/Builtin Agent.*Provider credentials.*quota.*cannot see its system prompt or model settings/)
     await capture(memberPage, testInfo, 'desktop-share-agent-confirmation-member.png')
     expect(state.agentRequests).toEqual([])
     await agentConfirmation.getByRole('button', { name: 'Share', exact: true }).click()
     await expect(agentConfirmation).toBeHidden()
-    await expect(memberPage.getByText(MEMBER_AGENT, { exact: true })).toBeVisible()
     await expect(ownerPage.getByText(MEMBER_AGENT, { exact: true })).toBeVisible()
     await expect(ownerPage.getByRole('button', { name: 'Stop sharing', exact: true })).toHaveCount(0)
     expect(state.agentRequests).toEqual([{ method: 'PUT', path: `/api/chat-spaces/${SPACE_ID}/agents/${MEMBER_AGENT_ID}` }])
-    await capture(memberPage, testInfo, 'desktop-shared-agent-member.png')
-
-    await memberPage.getByRole('button', { name: 'Stop sharing', exact: true }).click()
-    await expect(memberPage.getByText(MEMBER_AGENT, { exact: true })).toHaveCount(0)
+    await manage.click()
+    await agentConfirmation.getByRole('button', { name: 'Stop sharing', exact: true }).click()
+    await expect(agentConfirmation).toBeHidden()
     await expect(ownerPage.getByText(MEMBER_AGENT, { exact: true })).toHaveCount(0)
+    await memberPage.getByRole('button', { name: 'Back', exact: true }).click()
+    await memberPage.getByRole('tab', { name: 'Environments' }).click()
     expect(state.agentRequests).toEqual([
       { method: 'PUT', path: `/api/chat-spaces/${SPACE_ID}/agents/${MEMBER_AGENT_ID}` },
       { method: 'DELETE', path: `/api/chat-spaces/${SPACE_ID}/agents/${MEMBER_AGENT_ID}` },

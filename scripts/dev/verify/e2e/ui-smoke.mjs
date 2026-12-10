@@ -171,26 +171,6 @@ async function requireProviderExecutionBoundary(backendUrl, real) {
   console.log('Provider boundary: free UI mode confirmed every provider is unconfigured')
 }
 
-async function assertLeadingCreateCard(page, action, label, gridSelector = '.resource-grid') {
-  const layout = await action.evaluate((element, selector) => {
-    const grid = element.closest(selector)
-    const bounds = element.getBoundingClientRect()
-    const container = grid?.getBoundingClientRect()
-    return {
-      first: grid?.firstElementChild === element,
-      card: element.classList.contains('create-card'),
-      visible: bounds.width > 0 && bounds.height > 0,
-      contained: container != null
-        && bounds.left >= container.left - 1
-        && bounds.right <= container.right + 1,
-    }
-  }, gridSelector)
-  assert(
-    layout.first && layout.card && layout.visible && layout.contained,
-    `${label} must be the visible leading create card: ${JSON.stringify(layout)}`,
-  )
-}
-
 function listArtifacts(caseDir, reportDir) {
   if (!existsSync(caseDir)) return []
   return readdirSync(caseDir)
@@ -584,7 +564,7 @@ async function main(argv) {
 
   await run(
     'ui.chat-space.smoke',
-    '登录并进入工作区：配置默认 Agent（无隐式环境）、首条消息创建会话、目录与窗格标题同步、设置往返',
+    '登录并进入工作区：打开已指定宿主的空会话、通过 Composer 首次发送、目录与窗格标题同步、设置往返',
     async (caseArt) => {
       const tempProviderName = `e2e-ui-provider-${stamp}`
       const tempModelName = `e2e-ui-model-${stamp}`
@@ -761,9 +741,11 @@ async function main(argv) {
     await signInViaForm()
     await goto('/settings/environments')
     await page.locator('.resource-grid').waitFor({ state: 'visible', timeout: 15_000 })
-    const createButton = page.getByRole('button', { name: /新建环境|New Environment/ })
-    await createButton.waitFor({ state: 'visible', timeout: 15_000 })
-    await assertLeadingCreateCard(page, createButton, 'New Environment')
+    const createAction = { name: /^(?:新建环境|New Environment)$/ }
+    const heading = page.locator('header').filter({ has: page.getByRole('heading', { level: 1 }) })
+    await heading.getByRole('button', createAction).waitFor({ state: 'visible', timeout: 15_000 })
+    assert(await page.locator('.resource-grid').getByRole('button', createAction).count() === 0,
+      'the create action belongs in the page heading, not the environment grid')
 
     const environmentCards = page.locator('.environment-card')
     assert(await environmentCards.count() > 0, 'environments page has no cards')

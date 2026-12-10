@@ -7,7 +7,7 @@ import {
   deleteChatSpaceSession,
   stopThreadForCleanup,
 } from '../lib/harness.mjs'
-import { resolveSessionPlacement, UI_LABELS, waitForComposer } from './chat-space-helpers.mjs'
+import { deleteCatalogResource, resolveSessionPlacement, UI_LABELS, waitForComposer } from './chat-space-helpers.mjs'
 import { waitForSettledAssistantText } from './assertions.mjs'
 
 const LOGIN_LABELS = {
@@ -16,13 +16,12 @@ const LOGIN_LABELS = {
   signIn: /^(?:Sign in|登录)$/,
 }
 const SESSION_LABELS = {
-  dialog: /^(?:New session|新会话)$/,
+  newItem: /^(?:New item|新建目录项)$/,
+  dialog: /^(?:New session|新建会话)$/,
   title: /^(?:Title|标题)$/,
   agent: /^(?:Agent)$/,
   environment: /^(?:Environment|环境)$/,
   cwd: /^(?:Working directory|工作目录)$/,
-  firstMessage: /^(?:First message \(optional\)|首条消息（可选）)$/,
-  attachments: /^(?:Attachments|附件)$/,
   create: /^(?:Create session|创建会话)$/,
   cancel: /^(?:Cancel|取消)$/,
 }
@@ -188,8 +187,9 @@ async function createMockCatalog(apiCtx, mock, state, suffix) {
 }
 
 async function openSessionDialog(page) {
-  // An empty directory also renders a "New session" action; use the directory toolbar's entry.
-  await page.locator('.chat-space-tree-tools').getByRole('button', { name: SESSION_LABELS.dialog }).click()
+  const directory = page.getByRole('tabpanel', { name: /^(?:Directory|目录)$/ })
+  await directory.getByRole('button', { name: SESSION_LABELS.newItem }).click()
+  await directory.getByRole('menuitem', { name: SESSION_LABELS.dialog }).click()
   const dialog = page.getByRole('dialog', { name: SESSION_LABELS.dialog })
   await dialog.waitFor({ state: 'visible', timeout: 15_000 })
   return dialog
@@ -212,8 +212,8 @@ async function chooseOption(dialog, label, assetName) {
  * product API `apiCtx` (`call(method, path, body)`); distinct `credentials.owner` and
  * `credentials.member`; and an already-started host `mockCompletionsServer` exposing `baseUrl('/v1')`.
  * `allowInsecureNonLoopback` explicitly permits HTTP origins outside loopback; by default only HTTPS
- * or loopback HTTP is accepted. Optional `attachmentPath` selects a real file through the production
- * session-dialog uploader (the uploader must complete before session creation is enabled).
+ * or loopback HTTP is accepted. The first Composer send uploads a small text file through the
+ * production Temp transfer. A caller may supply a different ordinary file with `attachmentPath`.
  *
  * Product API setup is limited to a fresh mock Provider/Model/Builtin Agent, space membership, and
  * share/revoke operations. Browser navigation, login, session creation, composer send, and access-loss
@@ -280,9 +280,9 @@ export async function runG2a({
 
     // The newly added member can enter the real session dialog, but owner assets are absent before sharing.
     let dialog = await openSessionDialog(memberPage)
-    await dialog.getByText(/^(?:No Agents are available\.|没有可用的 Agent。)$/).waitFor({ state: 'visible' })
+    await dialog.getByText(/No Agents are available\.|没有可用的 Agent。/).waitFor({ state: 'visible' })
     await dialog.getByRole('link', { name: /^(?:Open Agent settings|打开 Agent 设置)$/ }).waitFor({ state: 'visible' })
-    await dialog.getByText(/^(?:No online environments are available\.|没有可用的在线环境。)$/).waitFor({ state: 'visible' })
+    await dialog.getByText(/No online environments are available\.|没有可用的在线环境。/).waitFor({ state: 'visible' })
     await dialog.getByRole('button', { name: SESSION_LABELS.cancel }).click()
     await dialog.waitFor({ state: 'detached', timeout: 5_000 })
 
@@ -297,21 +297,13 @@ export async function runG2a({
     await waitForPageSurface(memberPage, memberPage.locator('.chat-space-shell'), 'member ChatSpace', memberEvents)
 
     dialog = await openSessionDialog(memberPage)
-    await dialog.getByLabel(SESSION_LABELS.title).fill(`G2a member session ${suffix}`)
+    await dialog.getByRole('textbox', { name: SESSION_LABELS.title }).fill(`G2a member session ${suffix}`)
     await chooseOption(dialog, SESSION_LABELS.agent, agent.name)
     await chooseOption(dialog, SESSION_LABELS.environment, environment.name)
-    await dialog.getByLabel(SESSION_LABELS.cwd).fill(placement.cwd)
+    await dialog.getByRole('combobox', { name: SESSION_LABELS.cwd }).fill(placement.cwd.replace(/\/?$/, '/'))
+    await dialog.getByRole('option', { name: placement.cwd, exact: true }).waitFor({ state: 'visible' })
     const message = `Y5_G2A_MEMBER_UI_MESSAGE_${suffix}`
     const requestCount = mockCompletionsServer.requests.length
-    if (attachmentPath) {
-      await dialog.getByLabel(SESSION_LABELS.firstMessage).fill(message)
-      await dialog.getByLabel(SESSION_LABELS.attachments).setInputFiles(attachmentPath)
-      await dialog.getByText(/^(?:Uploaded|已上传)$/).waitFor({ state: 'visible', timeout: 120_000 })
-      assert(
-        !(await dialog.getByRole('button', { name: SESSION_LABELS.create }).isDisabled()),
-        'production session dialog must not enable create until the attachment upload is complete',
-      )
-    }
 
     const createResponsePromise = memberPage.waitForResponse((response) => {
       const request = response.request()
@@ -322,20 +314,25 @@ export async function runG2a({
     const createResponse = await createResponsePromise
     const created = await createResponse.json()
     assert(createResponse.ok(), `UI session create failed: HTTP ${createResponse.status()} ${JSON.stringify(created)}`)
-    if (attachmentPath) {
-      const sent = createResponse.request().postDataJSON()
-      const attachment = sent.contents.find((item) => item.type === 'TEMP_ATTACHMENT')
-      canonicalUuid(attachment?.receiptId, 'uploaded Temp receiptId')
-    }
+    assert(!Object.hasOwn(createResponse.request().postDataJSON(), 'contents'), 'session creation must not send a message')
     state.sessionId = canonicalUuid(created.sessionId, 'created.sessionId')
     state.threadId = canonicalUuid(created.threadId, 'created.threadId')
 
     const reply = mockCompletionsServer.replyText
-    if (!attachmentPath) {
-      const composer = await waitForComposer(memberPage)
-      await composer.fill(message)
-      await memberPage.getByRole('button', { name: UI_LABELS.sendButton }).click()
-    }
+    const composer = await waitForComposer(memberPage)
+    await composer.fill(message)
+    const dock = memberPage.locator('.thread-dock').filter({ has: composer })
+    await dock.locator('input[type=file]').setInputFiles(attachmentPath ?? {
+      name: 'g2a-note.txt', mimeType: 'text/plain', buffer: Buffer.from('G2a shared session attachment\n'),
+    })
+    await dock.getByRole('list', { name: UI_LABELS.attachmentStrip }).locator('.is-ready').waitFor({ timeout: 120_000 })
+    const sending = memberPage.waitForRequest(request => request.method() === 'POST'
+      && new URL(request.url()).pathname === `/api/harness/threads/${state.threadId}/turns`)
+    await memberPage.getByRole('button', { name: UI_LABELS.sendButton }).click()
+    const turn = (await sending).postDataJSON()
+    const attachments = turn.contents.filter(item => item.type === 'TEMP_ATTACHMENT')
+    assert(attachments.length === 1, 'the first Composer send must include one uploaded Temp receipt')
+    const receiptId = canonicalUuid(attachments[0].receiptId, 'uploaded Temp receiptId')
     const assistant = await waitForSettledAssistantText(memberPage, 60_000)
     assert(assistant.includes(reply), `assistant did not render host-mock reply: ${assistant}`)
     assert(mockCompletionsServer.requests.length === requestCount + 1, 'composer send did not make exactly one host-mock completion request')
@@ -367,7 +364,8 @@ export async function runG2a({
       agentId: agent.id,
       mockRequests: mockCompletionsServer.requests.length - requestCount,
       secureContext,
-      attachmentEnabled: Boolean(attachmentPath),
+      attachmentEnabled: true,
+      receiptId,
       revokedRoute: memberPage.url(),
       revokedApiStatus: deniedApi.status,
     }
@@ -391,11 +389,8 @@ export async function runG2a({
     ]) {
       if (!value?.name || value.version == null) continue
       try {
-        const result = await apiCtx.call(
-          'DELETE',
-          `/api/platform/${kind}/${encodeURIComponent(value.name)}?expectedVersion=${encodeURIComponent(value.version)}`,
-        )
-        assert(result.status === 200 || result.status === 204 || result.status === 404, `delete ${kind} failed: ${JSON.stringify(result)}`)
+        await deleteCatalogResource(apiCtx,
+          `/api/platform/${kind}/${encodeURIComponent(value.name)}?expectedVersion=${encodeURIComponent(value.version)}`)
       } catch (error) {
         cleanupErrors.push(`delete ${kind} ${value.name}: ${error.message}`)
       }

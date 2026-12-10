@@ -295,6 +295,8 @@ test('capture login and user settings at acceptance widths', async ({ page }) =>
       await page.goto(harness)
       await page.getByRole('button', { name: admin.username }).click()
       await page.getByRole('menuitem', { name: '退出登录' }).click()
+      await page.getByRole('alertdialog', { name: '退出登录' }).getByRole('button', { name: '退出登录' }).click()
+      await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible()
       await page.goto(`${harness}#/settings/users`)
     }
     await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible()

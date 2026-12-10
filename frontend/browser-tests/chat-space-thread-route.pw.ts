@@ -301,12 +301,15 @@ async function mockChatSpace(
       return json({ items, nextCursor: null, total: items.length, freshnessAt: null })
     }
 
+    if (path === `/api/chat-spaces/${SPACE_ID}/environments/${ENVIRONMENT_ID}/directories` && method === 'POST') {
+      const dir = request.postDataJSON().path ?? '/work'
+      return json({ path: dir, parent: '/', roots:['/'], directories: dir === '/work' ? ['project'] : [], hasMore:false })
+    }
     if (path === `/api/chat-spaces/${SPACE_ID}/sessions` && method === 'POST') {
       const body = request.postDataJSON() as Record<string, unknown>
-      expect(body).toMatchObject({ title: 'Created from space', environmentId: ENVIRONMENT_ID, agentId: AGENT_ID, cwd: '/work/project',
-        contents: [{ type: 'TEXT', text: CREATED_MESSAGE }] })
+      expect(body).toEqual({ title: 'Created from space', environmentId: ENVIRONMENT_ID, agentId: AGENT_ID, cwd: '/work/project' })
       created = { threadId: NEW_THREAD_ID, sessionId: NEW_SESSION_ID }
-      snapshots.set(NEW_THREAD_ID, { sessionId: NEW_SESSION_ID, text: CREATED_MESSAGE })
+      snapshots.set(NEW_THREAD_ID, { sessionId: NEW_SESSION_ID })
       const item = { ...tree.items[0]!, id: NEW_SESSION_ID, position: 1, harnessSessionId: NEW_SESSION_ID,
         sessionTitle: String(body.title), branches: [{ id: NEW_THREAD_ID, title: 'Main' }] }
       push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
@@ -386,7 +389,7 @@ test('Status opens a cross-space execution root with destination placement and l
   expect(mock.spaceReads).toContain(`/api/chat-spaces/${OTHER_SPACE_ID}/agents`)
   expect(mock.spaceReads).toContain(`/api/chat-spaces/${OTHER_SPACE_ID}/environments`)
   await page.getByRole('tab', { name: 'Environments' }).click()
-  const spaceEnvironment = page.locator('.chat-space-space-row').filter({ hasText: 'Space B environment' })
+  const spaceEnvironment = page.getByRole('tabpanel', { name: 'Environments' }).getByRole('listitem').filter({ hasText: 'Space B environment' })
   await expect(spaceEnvironment).toContainText('Unavailable')
   await page.screenshot({ path: testInfo.outputPath('r4-space-navigation-environments.png'), fullPage: true, animations: 'disabled' })
   await page.getByRole('tab', { name: 'Directory' }).click()
@@ -469,16 +472,25 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
     await expect.poll(() => mock.sentRequests.length).toBe(1)
     expect(mock.sentRequests[0]).toMatchObject({ threadId: THREAD_ID, body: { contents: [{ type: 'TEXT', text: MESSAGE }] } })
 
-    await page.getByRole('button', { name: 'New session', exact: true }).click()
+    await page.getByRole('button', { name: 'New item', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'New session', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'New session' })
     await expect(dialog).toBeVisible()
-    await dialog.getByLabel('Title').fill('Created from space')
-    await dialog.getByLabel('Working directory').fill('/work/project')
-    await dialog.getByLabel('First message (optional)').fill(CREATED_MESSAGE)
+    expect(await dialog.locator('.field-required').first().evaluate(marker => getComputedStyle(marker, '::before').content)).toBe('"*"')
+    await dialog.getByRole('textbox', { name: 'Title' }).fill('Created from space')
+    await dialog.getByLabel('Working directory').click()
+    await dialog.getByRole('combobox', { name: 'Working directory' }).fill('proj')
+    await dialog.getByRole('option', { name: 'project', exact: true }).click()
+    await expect(dialog.getByRole('combobox')).toHaveValue('/work/project/')
+    await expect(dialog.getByRole('option', { name: '/work/project', exact: true })).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(1)
     await dialog.getByRole('button', { name: 'Create session', exact: true }).click()
     await expect.poll(() => mock.getCreated()).toEqual({ threadId: NEW_THREAD_ID, sessionId: NEW_SESSION_ID })
     await page.getByRole('dialog', { name: 'Open in pane' }).getByRole('button', { name: 'A: Main' }).click()
     await expect.poll(() => mock.threadSubscriptions.has(NEW_THREAD_ID)).toBe(true)
+    await expect.poll(() => mock.sentRequests.length).toBe(1)
+    await threadPane.getByRole('textbox').fill(CREATED_MESSAGE)
+    await threadPane.getByRole('button', { name: 'Send message' }).click()
     await expect(page.getByText(CREATED_MESSAGE, { exact: true })).toBeVisible()
     await expect(page.getByRole('treeitem', { name: 'Created from space', exact: true })).toBeVisible()
     await expect(page.locator('.chat-space-thread-view').filter({ visible: true }).first().getByRole('textbox')).toBeVisible()

@@ -1313,7 +1313,7 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       await sliceShot(page, `environment-cards-${locale}-${viewport.width}`)
     })
 
-    test(`environment search sits after the AI navigation and only filters cards in ${locale} at ${viewport.width}px`, async ({
+    test(`environment search shares the page heading and only filters cards in ${locale} at ${viewport.width}px`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport)
@@ -1349,10 +1349,12 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       const cards = page.locator('.environment-card')
       await expect(cards).toHaveCount(2, { timeout: 15000 })
 
-      // 1.3.0 环境设置已进入带左侧分类栏的设置路由，工具栏不再渲染独立子导航，只保留搜索与刷新反馈。
-      await expect(page.locator('.environment-toolbar .subnav')).toHaveCount(0)
-      const toolbarBox = (await page.locator('.environment-toolbar').boundingBox())!
-      const search = page.locator('.environment-toolbar input.ui-search-input')
+      // Search and creation share the page heading; filtering doesn't replace either action.
+      const header = page.locator('.page-heading')
+      await expect(header.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(header.getByRole('button', { name: labels.create, exact: true })).toBeVisible()
+      const toolbarBox = (await header.boundingBox())!
+      const search = header.getByRole('textbox', { name: labels.searchLabel })
       await expect(search).toBeVisible()
       await expect(search).toHaveAttribute('aria-label', labels.searchLabel)
       await expect(search).toHaveAttribute('placeholder', labels.searchPlaceholder)
@@ -1378,7 +1380,7 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       await dialog.getByRole('button', { name: labels.close, exact: true }).last().click()
       await expect(dialog).toHaveCount(0)
 
-      // 无匹配是搜索空态，不是加载失败；新建入口仍留在列表里。
+      // 无匹配是搜索空态，不是加载失败；页头仍可新建。
       await search.fill('no-such-environment')
       await expect(cards).toHaveCount(0)
       await expect(page.locator('.state-block')).toHaveText(labels.noMatch)
@@ -1416,8 +1418,9 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       await page.goto(`${HARNESS_URL}?locale=${locale}`)
       await expect(page.locator('.environment-card')).toHaveCount(1, { timeout: 15000 })
 
-      const search = page.locator('.environment-toolbar input.ui-search-input')
-      const searchBox = page.locator('.environment-toolbar .searchbox')
+      const header = page.locator('.page-heading')
+      const search = header.getByRole('textbox', { name: /.+/ })
+      const searchBox = header.locator('.searchbox')
       await search.fill('alpha')
       await expect(search).toBeFocused()
       // 焦点只在搜索框外框上显现一次，输入框自身的 outline 必须为零。

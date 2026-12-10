@@ -2,6 +2,31 @@ import type { Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from './fixture'
+import { checks, identity, locales } from './workbench-review/checks'
+
+for (const locale of locales) {
+  test('workbench review function ' + locale, identity('function', locale), async ({ page }, info) => {
+    await page.setViewportSize(locale === 'en-US' ? { width: 1440, height: 900 } : { width: 390, height: 844 })
+    const review = await checks(page, info, 'function')
+    const url = '/browser-tests/canvas-generation-harness.html?locale=' + locale
+    await page.goto(url + '&crop')
+    const panel = page.locator('.generation-panel')
+    await review.checkpoint('crop', async () => {
+      await expect(panel.getByText(locale === 'en-US' ? 'Crop image' : '裁剪图片', { exact: true })).toHaveCount(1)
+      await expect(panel.getByRole('textbox', { name: /提示词|^Prompt$/ })).toHaveCount(0)
+      await panel.getByRole('button', { name: /输入图像|Input image/ }).click()
+      await page.getByRole('option', { name: /source.png/ }).click()
+      await expect(page.locator('#scheduled-output')).toContainText('"source"')
+      for (const key of ['x', 'y', 'width', 'height']) await expect(panel.getByLabel(key, { exact: true }).first()).toBeVisible()
+    })
+    await page.goto(url)
+    await review.checkpoint('prompt', async () => {
+      const prompt = panel.getByRole('textbox', { name: /提示词|^Prompt$/ })
+      await prompt.fill('Landscape')
+      await expect(page.locator('#scheduled-output')).toContainText('Landscape')
+    })
+  })
+}
 
 /** 截图路径：显式给 KK_SLICE_SHOTS 时写到该目录，否则走 Playwright 输出目录。 */
 function shotPath(name: string): string {
@@ -164,6 +189,12 @@ test.describe('Canvas Generation Panel Real Browser Layout Regression', () => {
     // 验证面板与输入框在 360px 宽度下不发生水平破框
     const panelBox = (await panel.boundingBox())!
     expect(panelBox.width).toBeLessThanOrEqual(360)
+    const controls = panel.locator('.generation-controls')
+    expect(await controls.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    const model = (await panel.getByLabel('函数', { exact: true }).boundingBox())!
+    const ratio = (await panel.getByLabel('比例').boundingBox())!
+    expect(ratio.y).toBeGreaterThanOrEqual(model.y + model.height)
+    await expect(panel.locator('label.generation-prompt-label')).toBeVisible()
   })
 
   test('Raw JSON mode: displays explicit alert banner, full JSON editor with raw data, and no silent overwrite', async ({

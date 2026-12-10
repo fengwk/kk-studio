@@ -1,24 +1,22 @@
 import { createRoot } from 'react-dom/client'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { AppProviders } from '@/app/providers'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { ChatSpaceRoute } from '@/app/ChatSpaceRoute'
-import { AccountProvider } from '@/features/account/AccountProvider'
+import { SettingsRoute } from '@/app/SettingsRoute'
 import { setLocale } from '@/shared/i18n'
 import '@/styles.css'
 
-setLocale('en-US')
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+setLocale(new URLSearchParams(location.search).get('locale') === 'zh-CN' ? 'zh-CN' : 'en-US')
 const spaceId = new URLSearchParams(location.search).get('space')
 
 createRoot(document.getElementById('root')!).render(
-  <QueryClientProvider client={queryClient}>
+  <AppProviders>
     {spaceId && <MemoryRouter initialEntries={[`/spaces/${spaceId}`]}>
-      <AccountProvider>
-        <Routes>
-          <Route path="/" element={<ChatSpaceRoute />} />
-          <Route path="/spaces/:spaceId" element={<ChatSpaceRoute />} />
-        </Routes>
-      </AccountProvider>
+      <Routes>
+        <Route path="/" element={<ChatSpaceRoute />} />
+        <Route path="/spaces/:spaceId" element={<ChatSpaceRoute />} />
+        <Route path="/settings/:section" element={<SettingsRoute />} />
+      </Routes>
     </MemoryRouter>}
-  </QueryClientProvider>,
+  </AppProviders>,
 )

@@ -80,6 +80,15 @@ const rawArgsNode: ResourceNode = {
   run: null,
 }
 
+if (params.has('crop')) {
+  models[0] = { ...models[0]!, name: 'image.crop', description: 'Crop image', argsSchema: {
+    type: 'object', properties: { source: { type: 'resourceReference' },
+      x: { type: 'integer', minimum: 0 }, y: { type: 'integer', minimum: 0 },
+      width: { type: 'integer', minimum: 1 }, height: { type: 'integer', minimum: 1 } },
+  } }
+  normalNode.function = { name: 'image.crop', args: { x: 0, y: 0, width: 80, height: 60 } }
+}
+
 const snapshot: CanvasSnapshot = {
   document: {
     id: CANVAS_ID,

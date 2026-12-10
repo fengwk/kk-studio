@@ -85,6 +85,29 @@ test('en-US settings categories can be selected without horizontal scrolling at 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(NARROW.width)
 })
 
+test('keeps the last preference reachable without scrolling either navigation layout', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ json: [] }))
+  await page.goto(EN_SETTINGS_URL)
+  const content = page.getByRole('region', { name: 'Settings content' })
+  const lastShortcut = content.locator('.shortcut-row').last()
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 520 })
+    const navigation = width === 390
+      ? page.getByRole('button', { name: 'Settings categories' })
+      : page.getByRole('navigation')
+    await expect(lastShortcut).toBeAttached()
+    const top = (await navigation.boundingBox())!.y
+    const scroll = await content.evaluate(element => {
+      element.scrollTop = element.scrollHeight
+      return { offset: element.scrollTop, overflow: getComputedStyle(element).overflowY }
+    })
+    expect(scroll.overflow).toBe('auto')
+    expect(scroll.offset).toBeGreaterThan(0)
+    await expect(lastShortcut).toBeInViewport({ ratio: 1 })
+    expect((await navigation.boundingBox())!.y).toBe(top)
+  }
+})
+
 /**
  * 插件卡夹具：三枚徽标（版本 / 已生效 / 未连接）同时出现的最宽形态。
  * 文案与徽标数量取自真实 Plugins 页签，名称和 id 是卡片唯一可识别的文本。
