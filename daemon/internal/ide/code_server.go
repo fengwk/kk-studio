@@ -29,14 +29,15 @@ import (
 )
 
 const (
-	startupTimeout       = 30 * time.Second
-	healthRequestTimeout = 2 * time.Second
-	loginRequestTimeout  = 5 * time.Second
-	managementTimeout    = 15 * time.Second
-	managementBodyLimit  = 4 << 20
-	managementBase       = "/__kk/ide/views"
-	bridgeExtensionName  = "kk-studio-ide-bridge"
-	bridgeDigestFile     = ".kk-studio-digest"
+	startupTimeout        = 30 * time.Second
+	healthRequestTimeout  = 2 * time.Second
+	loginRequestTimeout   = 5 * time.Second
+	managementTimeout     = 15 * time.Second
+	managementBodyLimit   = 4 << 20
+	managementBase        = "/__kk/ide/views"
+	managementTokenHeader = "X-KK-Studio-Management-Token"
+	bridgeExtensionName   = "kk-studio-ide-bridge"
+	bridgeDigestFile      = ".kk-studio-digest"
 )
 
 // IDEPaths names the private persistent paths owned by the IDE service.
@@ -396,7 +397,7 @@ func (m *codeServerManager) startArguments(launch CodeServerLaunch, port int) ([
 		}
 		args = append(args, "--session-socket", filepath.Join(ipcDirectory, "session.sock"))
 	}
-	return append(args, "--config", m.paths.ConfigFile, "--bind-addr", fmt.Sprintf("127.0.0.1:%d", port), "--auth", "password", "--user-data-dir", m.paths.UserDataDir, "--extensions-dir", m.paths.ExtensionsDir, "--disable-telemetry", "--disable-update-check", "--disable-workspace-trust", "--disable-getting-started-override"), nil
+	return append(args, "--config", m.paths.ConfigFile, "--bind-addr", fmt.Sprintf("127.0.0.1:%d", port), "--auth", "password", "--user-data-dir", m.paths.UserDataDir, "--extensions-dir", m.paths.ExtensionsDir, "--disable-proxy", "--disable-telemetry", "--disable-update-check", "--disable-workspace-trust", "--disable-getting-started-override"), nil
 }
 
 // ensureIPCDirectory allocates a private session-socket directory if none is owned.
@@ -719,7 +720,7 @@ func (m *codeServerManager) managementRequest(ctx context.Context, method, path 
 	if err != nil {
 		return nil, 0, NewError("managed code-server request failed", "UNAVAILABLE")
 	}
-	req.Header.Set("X-KK-Studio-Management-Token", session.ManagementToken)
+	req.Header.Set(managementTokenHeader, session.ManagementToken)
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

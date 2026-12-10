@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -101,7 +102,11 @@ func TestCodeServerUnexpectedExitRestart(t *testing.T) {
 	}
 	supervisor.mu.Lock()
 	process := supervisor.proc
+	proxyDisabled := slices.Contains(supervisor.specs[0].Args, "--disable-proxy")
 	supervisor.mu.Unlock()
+	if !proxyDisabled {
+		t.Error("managed code-server proxy was not disabled")
+	}
 	if err := process.Terminate(context.Background(), 0); err != nil {
 		t.Fatal(err)
 	}
