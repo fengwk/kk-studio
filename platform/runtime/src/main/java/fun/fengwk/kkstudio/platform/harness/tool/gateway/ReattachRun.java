@@ -54,10 +54,17 @@ final class ReattachRun extends AbstractToolRun {
 
   @Override
   protected ToolGateway.Completion invoke(Consumer<ToolResult> guarded) {
-    progressRef.set(guarded);
     try {
-      EnvironmentCapabilityResult buffered;
-      while ((buffered = bufferedPartials.poll()) != null) {
+      for (; ; ) {
+        EnvironmentCapabilityResult buffered;
+        synchronized (progressRef) {
+          buffered = bufferedPartials.poll();
+          if (buffered == null) {
+            // Publish the live consumer only when no callback can still enqueue for replay.
+            progressRef.set(guarded);
+            break;
+          }
+        }
         guarded.accept(
             RemoteToolExecution.toToolResult(buffered, remoteExecutionId, expectedCallId()));
       }

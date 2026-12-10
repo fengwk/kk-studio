@@ -965,6 +965,7 @@ class ToolExecutionGatewayRunTest {
             request,
             ToolGatewayTestSupport.ENV_A,
             remoteExecutionId,
+            "fs.read",
             Duration.ofSeconds(5),
             remoteExecutions);
 
@@ -976,6 +977,7 @@ class ToolExecutionGatewayRunTest {
         ToolGatewayTestSupport.FakeTransport.AttachRecord attach = transport.attaches.get(0);
         assertEquals(ToolGatewayTestSupport.ENV_A, attach.environmentId());
         assertEquals(remoteExecutionId, attach.remoteExecutionId());
+        assertEquals("fs.read", attach.capability());
 
         attach
             .listener()
@@ -1026,6 +1028,7 @@ class ToolExecutionGatewayRunTest {
             ToolGatewayTestSupport.environmentRequest("call-1", ToolGatewayTestSupport.ENV_A),
             ToolGatewayTestSupport.ENV_A,
             remoteExecutionId,
+            "fs.read",
             Duration.ofSeconds(5),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());
 
@@ -1069,6 +1072,7 @@ class ToolExecutionGatewayRunTest {
             ToolGatewayTestSupport.environmentRequest("call-1", ToolGatewayTestSupport.ENV_A),
             ToolGatewayTestSupport.ENV_A,
             UUID.randomUUID(),
+            "fs.read",
             Duration.ofSeconds(5),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());
 
@@ -1107,6 +1111,7 @@ class ToolExecutionGatewayRunTest {
             request,
             ToolGatewayTestSupport.ENV_A,
             UUID.randomUUID(),
+            "fs.read",
             Duration.ofSeconds(5),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());
 
@@ -1127,6 +1132,7 @@ class ToolExecutionGatewayRunTest {
             request,
             ToolGatewayTestSupport.ENV_A,
             UUID.randomUUID(),
+            "fs.read",
             Duration.ofMillis(50),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());
 
@@ -1158,6 +1164,7 @@ class ToolExecutionGatewayRunTest {
             request,
             ToolGatewayTestSupport.ENV_A,
             UUID.randomUUID(),
+            "fs.read",
             Duration.ofSeconds(10),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());
 
@@ -1188,6 +1195,7 @@ class ToolExecutionGatewayRunTest {
             request,
             ToolGatewayTestSupport.ENV_A,
             UUID.randomUUID(),
+            "fs.read",
             Duration.ofSeconds(10),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());
 

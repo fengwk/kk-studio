@@ -56,9 +56,11 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.UpdateResult;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -615,6 +617,13 @@ final class EnvironmentDaemonServerTestSupport {
       return OTHER_TOKEN.equals(token) ? OTHER_ENVIRONMENT_ID : ENVIRONMENT_ID;
     }
 
+    static Set<String> enabledCapabilities() {
+      var enabled = new HashSet<>(Set.of("file", "exec", "ide", "local-agent", "lsp"));
+      EnvironmentCapabilityCatalog.descriptors()
+          .forEach(descriptor -> enabled.add(descriptor.id().value()));
+      return enabled;
+    }
+
     FakeControlChannel openSession(String connectionId) {
       return openSession(connectionId, INSTANCE_ID, TOKEN);
     }
@@ -649,6 +658,7 @@ final class EnvironmentDaemonServerTestSupport {
       DaemonSession session = server.open(admitted, control, ide);
       session.receive(
           readyEnvelope(environmentId, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+      session.applyCapabilities(control, enabledCapabilities());
       return session;
     }
 
@@ -678,6 +688,7 @@ final class EnvironmentDaemonServerTestSupport {
       sessions.put(channel, session);
       session.receive(
           readyEnvelope(environmentId, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+      session.applyCapabilities(channel, enabledCapabilities());
       return channel;
     }
 
@@ -690,6 +701,9 @@ final class EnvironmentDaemonServerTestSupport {
       DaemonSession session = sessions.get(channel);
       if (session != null) {
         session.receive(envelope);
+        if (envelope.getMessageType() == MessageType.READY && session.isReady()) {
+          session.applyCapabilities(channel, enabledCapabilities());
+        }
       }
     }
 

@@ -134,7 +134,8 @@ public final class RemoteExitReconciler {
                 List<ExecutionExitFact> attachable = new ArrayList<>();
                 Map<UUID, Boolean> runningByInvocationId = new HashMap<>();
                 for (ExecutionExitFact fact : unconfirmed) {
-                  if (envOperations != null && envOperations.includes(fact.executionId())) {
+                  if (fact.capability() == null
+                      || (envOperations != null && envOperations.includes(fact.executionId()))) {
                     continue;
                   }
                   // 父执行为 DRIVER 的远端事实留给对应 Driver 自己恢复，此处只处理父执行为 TOOL 的 REMOTE 事实。
@@ -175,7 +176,8 @@ public final class RemoteExitReconciler {
 
     for (ExecutionExitFact fact : candidates) {
       try {
-        transport.attach(environmentId, fact.executionId(), createExitOnlyListener(fact));
+        transport.attach(
+            environmentId, fact.executionId(), fact.capability(), createExitOnlyListener(fact));
       } catch (IllegalArgumentException error) {
         log.debug(
             "skipping unconfirmed fact because execution is already registered: executionId={}, reason={}",
@@ -183,10 +185,9 @@ public final class RemoteExitReconciler {
             error.getMessage());
       } catch (EnvironmentCapabilityUnavailableException error) {
         log.warn(
-            "stopping reconcile round because capability is unavailable: executionId={}, reason={}",
+            "deferring remote exit because capability is unavailable: executionId={}, reason={}",
             fact.executionId(),
             error.getMessage());
-        break;
       }
     }
   }

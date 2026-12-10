@@ -51,8 +51,7 @@ final class DaemonLocalTurnClient implements EnvironmentLocalTurnClient {
   @Override
   public AgentTurnSubscription subscribe(AgentTurnOpen open) throws IOException {
     Objects.requireNonNull(open, "open");
-    if (!session.isReady()
-        || !session.isCurrent()
+    if (!session.supports("local-agent")
         || !routeIdentity.equals(
             new LocalTurnRouteIdentity(
                 environmentId.value(), session.daemonInstanceId(), session.routeGeneration()))

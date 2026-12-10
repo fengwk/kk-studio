@@ -50,7 +50,7 @@ final class DaemonIdeCoordinator {
     Objects.requireNonNull(command, "command");
 
     UUID leaseToken = session.leaseToken();
-    if (!session.isReady() || leaseToken == null) {
+    if (!session.supports("ide") || leaseToken == null) {
       throw new EnvironmentCapabilityUnavailableException(environmentId + " is not ready for ide");
     }
     boolean holdsReady;
@@ -69,7 +69,7 @@ final class DaemonIdeCoordinator {
     DaemonOfferResult outcome;
     RuntimeException sendFailure = null;
     synchronized (session.stateLock()) {
-      if (!session.isReady() || !leaseToken.equals(session.leaseToken())) {
+      if (!session.supports("ide") || !leaseToken.equals(session.leaseToken())) {
         throw new EnvironmentCapabilityUnavailableException(
             environmentId + " is not ready for ide");
       }
@@ -168,7 +168,7 @@ final class DaemonIdeCoordinator {
     Objects.requireNonNull(ideLease, "ideLease");
 
     UUID leaseToken = session.leaseToken();
-    if (!session.isReady() || leaseToken == null) {
+    if (!session.supports("ide") || leaseToken == null) {
       throw new EnvironmentCapabilityUnavailableException(
           environmentId + " is not ready for IDE_LEASE");
     }
@@ -189,6 +189,10 @@ final class DaemonIdeCoordinator {
     }
     DaemonOfferResult outcome;
     synchronized (session.stateLock()) {
+      if (!session.supports("ide")) {
+        throw new EnvironmentCapabilityUnavailableException(
+            environmentId + " is not ready for IDE_LEASE");
+      }
       Envelope envelope =
           Envelope.newBuilder()
               .setMessageType(MessageType.IDE_LEASE)

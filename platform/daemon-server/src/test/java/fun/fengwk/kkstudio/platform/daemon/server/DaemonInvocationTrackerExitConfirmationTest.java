@@ -70,6 +70,7 @@ class DaemonInvocationTrackerExitConfirmationTest {
     return new ActiveInvocation(
         ENVIRONMENT_ID,
         invocationId,
+        "process.exec",
         new SerialListener(),
         Duration.ZERO,
         daemonInstanceId,

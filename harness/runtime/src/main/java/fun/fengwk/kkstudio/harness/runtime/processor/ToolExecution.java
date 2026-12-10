@@ -191,7 +191,8 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
 
   private final class RemoteExecution implements ToolGateway.RemoteExecutionObserver {
     @Override
-    public boolean tryStart(UUID remoteExecutionId, EnvironmentId environmentId) {
+    public boolean tryStart(
+        UUID remoteExecutionId, EnvironmentId environmentId, String capability) {
       Objects.requireNonNull(remoteExecutionId, "remoteExecutionId");
       Objects.requireNonNull(environmentId, "environmentId");
       if (abandoned.get()) {
@@ -207,16 +208,16 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
                 if (abandoned.get()) {
                   return null;
                 }
-                return ExecutionExitLedger.register(
+                return ExecutionExitLedger.registerCapability(
                     tx,
                     remoteExecutionId,
                     threadId,
                     invocationId,
                     attempt,
                     claim.leaseToken(),
-                    ExecutionExitKind.REMOTE,
                     executionId(),
-                    environmentId);
+                    environmentId,
+                    capability);
               });
       if (remote == null) {
         return false;

@@ -183,7 +183,7 @@ class HarnessRuntimeStopExitContractTest {
           fixture.gateway.queueRun(
               progress -> {
                 ToolGateway.Execution execution = fixture.gateway.executions.get(0);
-                started.set(execution.remoteExecutions().tryStart(remoteId, TEST_ENV));
+                started.set(execution.remoteExecutions().tryStart(remoteId, TEST_ENV, "fs.read"));
                 execution.remoteExecutions().confirmExit(remoteId);
                 execution.remoteExecutions().confirmExit(remoteId);
                 return new ToolGateway.Cancelled(new ToolInvocationError("CANCELLED", "cancelled"));
@@ -261,8 +261,8 @@ class HarnessRuntimeStopExitContractTest {
                 observer.set(remote);
                 starts.set(
                     List.of(
-                        remote.tryStart(acknowledgedRemote, TEST_ENV),
-                        remote.tryStart(notStartedRemote, TEST_ENV)));
+                        remote.tryStart(acknowledgedRemote, TEST_ENV, "fs.read"),
+                        remote.tryStart(notStartedRemote, TEST_ENV, "fs.read")));
                 registered.countDown();
                 while (true) {
                   try {
@@ -428,7 +428,7 @@ class HarnessRuntimeStopExitContractTest {
 
         UUID afterStopRemote = UUID.randomUUID();
         assertFalse(
-            observer.get().tryStart(afterStopRemote, TEST_ENV),
+            observer.get().tryStart(afterStopRemote, TEST_ENV, "fs.read"),
             "Stop already won; no remote may start");
         assertTrue(fixture.store.transaction(tx -> tx.exits().find(afterStopRemote)).isEmpty());
       }
@@ -456,7 +456,7 @@ class HarnessRuntimeStopExitContractTest {
                 ToolGateway.RemoteExecutionObserver remote =
                     fixture.gateway.executions.get(0).remoteExecutions();
                 observer.set(remote);
-                started.set(remote.tryStart(legalRemoteId, TEST_ENV));
+                started.set(remote.tryStart(legalRemoteId, TEST_ENV, "fs.read"));
                 registered.countDown();
                 try {
                   if (!release.await(5, TimeUnit.SECONDS)) {

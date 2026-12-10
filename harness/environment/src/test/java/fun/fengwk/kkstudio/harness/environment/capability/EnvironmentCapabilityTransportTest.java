@@ -95,7 +95,7 @@ class EnvironmentCapabilityTransportTest {
     FakeTransport transport = new FakeTransport(Mode.STREAM);
     RecordingListener listener = new RecordingListener();
     EnvironmentCapabilityExecutionHandle handle =
-        transport.attach(ENVIRONMENT_ID, UUID.randomUUID(), listener);
+        transport.attach(ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", listener);
     assertNotNull(handle);
     assertTrue(transport.invoked);
     assertEquals(List.of("partial-1", "partial-2", "complete"), listener.events);
@@ -103,7 +103,9 @@ class EnvironmentCapabilityTransportTest {
     FakeTransport unavailable = new FakeTransport(Mode.UNAVAILABLE);
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () -> unavailable.attach(ENVIRONMENT_ID, UUID.randomUUID(), new RecordingListener()));
+        () ->
+            unavailable.attach(
+                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
   }
 
   private enum Mode {
@@ -183,6 +185,7 @@ class EnvironmentCapabilityTransportTest {
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
         UUID invocationId,
+        String capability,
         EnvironmentCapabilityExecutionListener listener) {
       assertEquals(ENVIRONMENT_ID, environmentId);
       if (mode == Mode.UNAVAILABLE) {

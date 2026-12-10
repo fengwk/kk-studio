@@ -71,7 +71,7 @@ class ToolExecutionRemoteExitTest {
                 support.clock.advance(Duration.ofSeconds(10));
                 ToolGateway.RemoteExecutionObserver observer = execution.remoteExecutions();
                 assertTrue(
-                    observer.tryStart(remoteId, TEST_ENV),
+                    observer.tryStart(remoteId, TEST_ENV, "fs.read"),
                     "first remote registration must succeed");
                 registered.set(executionFact(support.store, remoteId));
                 ExecutionExitFact local =
@@ -86,7 +86,7 @@ class ToolExecutionRemoteExitTest {
                     "the remote registration must be later than the local TOOL registration");
 
                 assertTrue(
-                    observer.tryStart(remoteId, TEST_ENV),
+                    observer.tryStart(remoteId, TEST_ENV, "fs.read"),
                     "duplicate registration must stay idempotent");
                 repeated.set(executionFact(support.store, remoteId));
 
@@ -143,7 +143,7 @@ class ToolExecutionRemoteExitTest {
               progress -> {
                 support.clock.advance(Duration.ofSeconds(10));
                 ToolGateway.RemoteExecutionObserver observer = execution.remoteExecutions();
-                assertTrue(observer.tryStart(remoteId, TEST_ENV));
+                assertTrue(observer.tryStart(remoteId, TEST_ENV, "fs.read"));
                 registered.set(executionFact(support.store, remoteId));
 
                 // proof 已在 journal 落盘后数据库才短暂不可用：异常向调用方传播，但证据必须保留供重放。
@@ -171,6 +171,8 @@ class ToolExecutionRemoteExitTest {
 
       ExecutionExitFact replayed = executionFact(support.store, remoteId);
       assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, replayed.state());
+      assertEquals("fs.read", replayed.capability());
+      assertEquals("fs.read", journal.proof(remoteId).capability());
       assertTrue(
           journal.loadAll().records().isEmpty(),
           "a successful replay must delete the retained proof");

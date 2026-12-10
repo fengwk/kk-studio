@@ -106,7 +106,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
     CompletableFuture<EnvironmentCapabilityResult> terminal = new CompletableFuture<>();
     EnvironmentCapabilityExecutionListener listener =
         listener(terminal, progress, remoteExecutionId);
-    if (!remoteExecutions.tryStart(remoteExecutionId, environmentId)) {
+    if (!remoteExecutions.tryStart(remoteExecutionId, environmentId, capability.id().value())) {
       throw new EnvironmentCapabilityCancelledException(
           "remote execution was not started because the tool generation is stopped or no"
               + " longer owned");

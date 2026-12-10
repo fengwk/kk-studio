@@ -469,7 +469,7 @@ public final class EnvironmentDaemonServer
     Objects.requireNonNull(environmentId, "environmentId");
     DaemonConnectionSession session = sessionOf(environmentId);
     if (session != null
-        && session.isReady()
+        && session.supports("ide")
         && session.ide() != null
         && leaseStore.holdsReadyLease(environmentId, session.leaseToken())) {
       return Optional.of(session.ide());
@@ -499,8 +499,7 @@ public final class EnvironmentDaemonServer
         EnvironmentId.of(Objects.requireNonNull(environmentUuid, "environmentId"));
     DaemonConnectionSession session = sessionOf(environmentId);
     if (session == null
-        || !session.isReady()
-        || !session.isCurrent()
+        || !session.supports("local-agent")
         || !(session.ide() instanceof EnvironmentAgentTurnStreams)) {
       return Optional.empty();
     }
@@ -523,11 +522,13 @@ public final class EnvironmentDaemonServer
   private ActiveInvocation newActiveInvocation(
       EnvironmentId environmentId,
       UUID invocationId,
+      String capability,
       EnvironmentCapabilityExecutionListener listener,
       DaemonConnectionSession session) {
     return new ActiveInvocation(
         environmentId,
         invocationId,
+        capability,
         listener,
         settings().heartbeatTimeout(),
         session.daemonInstanceId(),
@@ -619,14 +620,14 @@ public final class EnvironmentDaemonServer
     UUID leaseToken = session.leaseToken();
     requireHeldLease(environmentId, leaseToken, descriptor.id().value());
 
-    ActiveInvocation active = newActiveInvocation(environmentId, invocationId, listener, session);
+    ActiveInvocation active =
+        newActiveInvocation(
+            environmentId, invocationId, descriptor.id().value(), listener, session);
 
     DaemonOfferResult outcome;
     RuntimeException sendFailure = null;
     synchronized (session.stateLock()) {
-      if (!session.isReady()
-          || !leaseToken.equals(session.leaseToken())
-          || (expectedDaemonInstanceId != null && !session.isCurrent())) {
+      if (!session.supports(descriptor.id().value()) || !leaseToken.equals(session.leaseToken())) {
         throw unavailable(environmentId, descriptor.id().value());
       }
       if (updateCoordinator.isUpdating(environmentId)) {
@@ -725,11 +726,13 @@ public final class EnvironmentDaemonServer
   public EnvironmentCapabilityExecutionHandle attach(
       EnvironmentId environmentId,
       UUID invocationId,
+      String capability,
       EnvironmentCapabilityExecutionListener listener) {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(listener, "listener");
 
+    EnvironmentCapabilityCatalog.require(new EnvironmentCapabilityId(capability));
     if (draining) {
       throw unavailable(environmentId, "invocation " + invocationId);
     }
@@ -738,12 +741,13 @@ public final class EnvironmentDaemonServer
     UUID leaseToken = session.leaseToken();
     requireHeldLease(environmentId, leaseToken, "invocation " + invocationId);
 
-    ActiveInvocation active = newActiveInvocation(environmentId, invocationId, listener, session);
+    ActiveInvocation active =
+        newActiveInvocation(environmentId, invocationId, capability, listener, session);
 
     DaemonOfferResult outcome = null;
     RuntimeException sendFailure = null;
     synchronized (session.stateLock()) {
-      if (!session.isReady() || !leaseToken.equals(session.leaseToken())) {
+      if (!session.supports(active.capability) || !leaseToken.equals(session.leaseToken())) {
         throw unavailable(environmentId, "invocation " + invocationId);
       }
       invocationTracker.registerAttach(active);

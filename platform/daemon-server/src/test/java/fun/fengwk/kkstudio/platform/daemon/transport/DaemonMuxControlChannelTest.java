@@ -12,7 +12,7 @@ import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeProbe;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Error;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnAnswer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
@@ -88,9 +88,16 @@ class DaemonMuxControlChannelTest {
     // Four near-limit frames exceed Mux's 256 KiB stream window; the fourth write stays blocked.
     try (MuxTestPair pair = MuxTestPair.open();
         var timers = new SignalingTimers(4)) {
-      ControlStreams streams = ControlStreams.open(pair);
+      ControlStreams streams = ControlStreams.open(pair, "capabilities");
       DaemonMuxControlChannel channel =
-          new DaemonMuxControlChannel(pair.client(), streams.local(), timers);
+          new DaemonMuxControlChannel(
+              pair.client(),
+              streams.local(),
+              timers,
+              false,
+              () -> {
+                DaemonMuxCapabilities.reset(streams.local());
+              });
       try {
         Envelope frame = largeAnswerEnvelope(65_534);
         int frameSize = ControlProtocolCodec.encodeFrame(frame).length;
@@ -121,37 +128,37 @@ class DaemonMuxControlChannelTest {
   }
 
   @Test
-  void streamResetDuringFlowControlledWriteClosesTheChannel() throws Exception {
-    // A peer RST makes the blocked write fail and must terminate the entire control session.
+  void streamResetDuringFlowControlledWriteClosesOnlyBusinessChannel() throws Exception {
+    // A peer RST makes the blocked write fail without closing the management carrier.
     try (MuxTestPair pair = MuxTestPair.open();
         var timers = new SignalingTimers(4)) {
-      ControlStreams streams = ControlStreams.open(pair);
+      ControlStreams streams = ControlStreams.open(pair, "capabilities");
+      var terminated = new CountDownLatch(1);
       DaemonMuxControlChannel channel =
-          new DaemonMuxControlChannel(pair.client(), streams.local(), timers);
+          new DaemonMuxControlChannel(
+              pair.client(), streams.local(), timers, false, terminated::countDown);
       try {
         Envelope frame = largeAnswerEnvelope(65_534);
         for (int index = 0; index < 4; index++) {
           assertEquals(DaemonOfferResult.ACCEPTED, channel.offer(frame));
         }
         assertTrue(timers.writeScheduled.await(5, TimeUnit.SECONDS));
-        streams.peer().reset(MuxException.CANCEL, "cancel control stream");
-        assertThrows(IOException.class, pair.peer()::accept);
-        assertEquals(DaemonOfferResult.CLOSED, channel.offer(smallEnvelope("reset")));
+        streams.peer().reset(MuxException.CANCEL, "cancel capabilities stream");
+        assertTrue(terminated.await(5, TimeUnit.SECONDS));
+        assertEquals(DaemonOfferResult.CLOSED, channel.offer(frame));
+        var control = ControlStreams.open(pair);
+        assertEquals("control", control.peer().name());
       } finally {
         channel.close();
       }
     }
   }
 
-  private static Envelope smallEnvelope(String turnId) {
+  private static Envelope smallEnvelope(String message) {
     return Envelope.newBuilder()
-        .setMessageType(MessageType.LOCAL_TURN_CONTROL)
+        .setMessageType(MessageType.ERROR)
         .setEnvironmentId("11111111-2222-3333-4444-555555555555")
-        .setLocalTurnControl(
-            LocalTurnControl.newBuilder()
-                .setTurnId(turnId)
-                .setRequestId("request")
-                .setProbe(LocalRuntimeProbe.newBuilder().addRuntimes("codex")))
+        .setError(Error.newBuilder().setMessage(message))
         .build();
   }
 
@@ -173,7 +180,11 @@ class DaemonMuxControlChannelTest {
 
   private record ControlStreams(MuxStream local, MuxStream peer) {
     static ControlStreams open(MuxTestPair pair) throws IOException {
-      MuxStream local = pair.client().open("control", 0, new byte[0]);
+      return open(pair, "control");
+    }
+
+    static ControlStreams open(MuxTestPair pair, String name) throws IOException {
+      MuxStream local = pair.client().open(name, 0, new byte[0]);
       MuxStream peer = pair.peer().accept();
       peer.acknowledge(new byte[0]);
       local.awaitAcknowledgment();

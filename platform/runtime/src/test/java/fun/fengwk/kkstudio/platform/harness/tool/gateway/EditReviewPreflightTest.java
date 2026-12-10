@@ -66,6 +66,7 @@ class EditReviewPreflightTest {
       public EnvironmentCapabilityExecutionHandle attach(
           EnvironmentId environmentId,
           UUID invocationId,
+          String capability,
           EnvironmentCapabilityExecutionListener listener) {
         throw new UnsupportedOperationException();
       }

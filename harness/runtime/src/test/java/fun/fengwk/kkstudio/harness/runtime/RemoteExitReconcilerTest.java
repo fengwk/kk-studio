@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -52,7 +53,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li>EXECUTION_EXITED 后事实变为 REMOTE_ACKNOWLEDGED，且确认使用库中身份；
  *   <li>NOT_FOUND 时保持 UNCONFIRMED；
  *   <li>IllegalArgumentException 时跳过并继续处理下一条；
- *   <li>Unavailable 时停止本轮；
+ *   <li>Unavailable 时保留该事实，继续处理其它事实；
  *   <li>onEnvironmentReady 不在调用线程上访问 store。
  * </ul>
  */
@@ -214,7 +215,7 @@ class RemoteExitReconcilerTest {
   }
 
   @Test
-  void stopsRoundWhenAttachThrowsUnavailable() {
+  void unavailableAttachDoesNotBlockOtherDurableExits() {
     MultiToolBaseline baseline = seedToolBaseline(store, 2);
     UUID toolId1 = baseline.toolIds().get(0);
     UUID toolId2 = baseline.toolIds().get(1);
@@ -227,18 +228,18 @@ class RemoteExitReconcilerTest {
     succeedTool(store, toolId2);
 
     UUID remoteExecId1 = registerRemoteFact(baseline.threadId(), toolId1);
-    registerRemoteFact(baseline.threadId(), toolId2);
+    UUID remoteExecId2 = registerRemoteFact(baseline.threadId(), toolId2);
 
     transport.throwOnAttach.put(
-        remoteExecId1, new EnvironmentCapabilityUnavailableException("route unavailable"));
+        remoteExecId1,
+        new EnvironmentCapabilityUnavailableException("original capability unavailable"));
 
     RemoteExitReconciler reconciler =
         new RemoteExitReconciler(store, transport, confirmer, Runnable::run);
     reconciler.onEnvironmentReady(ENV_ID);
 
-    assertEquals(1, transport.attachAttempts.size());
-    assertEquals(remoteExecId1, transport.attachAttempts.getFirst());
-    assertTrue(transport.attachedInvocations.isEmpty());
+    assertEquals(List.of(remoteExecId1, remoteExecId2), transport.attachAttempts);
+    assertEquals(Set.of(remoteExecId2), transport.attachedInvocations.keySet());
   }
 
   @Test
@@ -272,16 +273,8 @@ class RemoteExitReconcilerTest {
           ExecutionExitLedger.register(
               tx, toolExecId, threadId, toolId, 1, OWNER_LEASE, ExecutionExitKind.TOOL, null);
           UUID remoteExecId = tx.nextId();
-          ExecutionExitLedger.register(
-              tx,
-              remoteExecId,
-              threadId,
-              toolId,
-              1,
-              OWNER_LEASE,
-              ExecutionExitKind.REMOTE,
-              toolExecId,
-              ENV_ID);
+          ExecutionExitLedger.registerCapability(
+              tx, remoteExecId, threadId, toolId, 1, OWNER_LEASE, toolExecId, ENV_ID, "fs.read");
           return remoteExecId;
         });
   }
@@ -333,7 +326,9 @@ class RemoteExitReconcilerTest {
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
         UUID invocationId,
+        String capability,
         EnvironmentCapabilityExecutionListener listener) {
+      assertEquals("fs.read", capability);
       attachAttempts.add(invocationId);
       RuntimeException failure = throwOnAttach.get(invocationId);
       if (failure != null) {

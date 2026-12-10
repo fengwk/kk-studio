@@ -62,7 +62,8 @@ public final class ExecutionExitLedger {
         parentExecutionId,
         null,
         null,
-        false);
+        false,
+        null);
   }
 
   /** 登记一次尚未退出的本地或远端执行。重复登记相同身份是幂等的。 */
@@ -87,7 +88,8 @@ public final class ExecutionExitLedger {
         parentExecutionId,
         environmentId,
         null,
-        false);
+        false,
+        null);
   }
 
   /**
@@ -117,7 +119,34 @@ public final class ExecutionExitLedger {
         parentExecutionId,
         environmentId,
         turnStartEntryId,
-        true);
+        true,
+        null);
+  }
+
+  /** Persist the exact wire capability before an INVOKE can be sent. */
+  public static ExecutionExitFact registerCapability(
+      HarnessStore.Transaction tx,
+      UUID executionId,
+      UUID threadId,
+      UUID invocationId,
+      int attempt,
+      UUID ownerLeaseToken,
+      UUID parentExecutionId,
+      EnvironmentId environmentId,
+      String capability) {
+    return register(
+        tx,
+        executionId,
+        threadId,
+        invocationId,
+        attempt,
+        ownerLeaseToken,
+        ExecutionExitKind.REMOTE,
+        parentExecutionId,
+        environmentId,
+        null,
+        false,
+        Objects.requireNonNull(capability, "capability"));
   }
 
   private static ExecutionExitFact register(
@@ -131,7 +160,8 @@ public final class ExecutionExitLedger {
       UUID parentExecutionId,
       EnvironmentId environmentId,
       UUID turnStartEntryId,
-      boolean explicitAssociation) {
+      boolean explicitAssociation,
+      String capability) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(threadId, "threadId");
     UUID association = turnStartEntryId;
@@ -177,7 +207,9 @@ public final class ExecutionExitLedger {
                 ExecutionExitState.UNCONFIRMED,
                 now,
                 null,
-                null));
+                null,
+                null,
+                capability));
   }
 
   /**

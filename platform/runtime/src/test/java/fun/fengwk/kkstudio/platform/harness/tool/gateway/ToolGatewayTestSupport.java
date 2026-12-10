@@ -377,7 +377,8 @@ final class ToolGatewayTestSupport {
     volatile Consumer<UUID> tryStartHook = remoteExecutionId -> {};
 
     @Override
-    public boolean tryStart(UUID remoteExecutionId, EnvironmentId environmentId) {
+    public boolean tryStart(
+        UUID remoteExecutionId, EnvironmentId environmentId, String capability) {
       startAttempts.add(remoteExecutionId);
       tryStartHook.accept(remoteExecutionId);
       if (!allowStart) {
@@ -548,6 +549,7 @@ final class ToolGatewayTestSupport {
     record AttachRecord(
         EnvironmentId environmentId,
         UUID remoteExecutionId,
+        String capability,
         EnvironmentCapabilityExecutionListener listener) {}
 
     @Override
@@ -593,8 +595,9 @@ final class ToolGatewayTestSupport {
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
         UUID invocationId,
+        String capability,
         EnvironmentCapabilityExecutionListener listener) {
-      attaches.add(new AttachRecord(environmentId, invocationId, listener));
+      attaches.add(new AttachRecord(environmentId, invocationId, capability, listener));
       switch (action) {
         case THROW_UNAVAILABLE:
           throw new EnvironmentCapabilityUnavailableException("environment offline");

@@ -4,9 +4,11 @@ import com.google.protobuf.InvalidProtocolBufferException;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
@@ -26,7 +28,6 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSession;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSessions;
 
-import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -38,7 +39,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 
-/** A daemon carrier owns one protected registration and one control stream. */
+/**
+ * A daemon carrier owns one protected registration and independent management and business streams.
+ */
 public final class DaemonMuxSession {
   static final int CONTROL_TIMEOUT_SECONDS = 10;
   private static final byte[] EMPTY = new byte[0];
@@ -156,8 +159,10 @@ public final class DaemonMuxSession {
     DaemonConnectionIdentity identity =
         new DaemonConnectionIdentity(admitted.environmentId(), admitted.daemonInstanceId());
     DaemonSession session;
+    var ide = new DaemonMuxIdeStreams(identity, mux);
     try {
-      session = sessions.open(admitted, channel, new DaemonMuxIdeStreams(identity, mux));
+      session = sessions.open(admitted, channel, ide);
+      ide.bind(session);
     } catch (RuntimeException error) {
       channel.close();
       throw error;
@@ -167,6 +172,7 @@ public final class DaemonMuxSession {
             relayIdentity,
             mux,
             session::isReady,
+            session::supports,
             signal ->
                 channel.offer(
                         Envelope.newBuilder()
@@ -176,30 +182,19 @@ public final class DaemonMuxSession {
                             .build())
                     == DaemonOfferResult.ACCEPTED);
     Thread.startVirtualThread(() -> acceptPeerStreams(mux, session, relayIdentity, incoming));
+    boolean capabilitiesStarted = false;
+    MuxStream capabilities = null;
     try {
       for (; ; ) {
-        var envelope = ControlProtocolCodec.readFrame(control.input());
-        if (envelope.getMessageType() == MessageType.TEMP_PUBLICATION) {
-          if (!session.isReady()
-              || !relayIdentity.environmentId().toString().equals(envelope.getEnvironmentId())) {
-            throw new ControlProtocolException("Temp report requires the bound READY route");
-          }
-          var report = envelope.getTempPublication();
-          UUID receipt = registerTemp.apply(relayIdentity, report);
-          var response = TempPublicationResult.newBuilder().setRequestId(report.getRequestId());
-          if (receipt != null) {
-            response.setReceiptId(receipt.toString());
-          }
-          if (channel.offer(
-                  Envelope.newBuilder()
-                      .setEnvironmentId(envelope.getEnvironmentId())
-                      .setMessageType(MessageType.TEMP_PUBLICATION_RESULT)
-                      .setTempPublicationResult(response)
-                      .build())
-              != DaemonOfferResult.ACCEPTED) {
-            throw new IOException("Temp report response could not be queued");
-          }
-        } else if (envelope.getMessageType() == MessageType.RELAY_RTC_SIGNAL) {
+        byte[] body = MuxMessages.read(control.input(), ControlFraming.MAX_MESSAGE_BYTES);
+        if (body == null) {
+          break;
+        }
+        var envelope = ControlProtocolCodec.decodeBinary(body);
+        if (!ControlProtocolCodec.isManagement(envelope.getMessageType())) {
+          throw new ControlProtocolException("Business envelope on control stream");
+        }
+        if (envelope.getMessageType() == MessageType.RELAY_RTC_SIGNAL) {
           if (!session.isReady()
               || !relayIdentity.environmentId().toString().equals(envelope.getEnvironmentId())) {
             throw new ControlProtocolException("RTC signal requires the bound READY route");
@@ -207,9 +202,23 @@ public final class DaemonMuxSession {
           rtcSignal.accept(relayIdentity, envelope.getRelayRtcSignal());
         } else {
           session.receive(envelope);
+          if (envelope.getMessageType() == MessageType.READY
+              && session.isReady()
+              && !capabilitiesStarted) {
+            capabilitiesStarted = true;
+            capabilities =
+                DaemonMuxCapabilities.start(
+                    mux,
+                    timers,
+                    session,
+                    (business, writer) ->
+                        receiveBusiness(session, writer, relayIdentity, registerTemp, business));
+          }
         }
       }
-    } catch (EOFException ignored) {
+      if (capabilities != null) {
+        DaemonMuxCapabilities.reset(capabilities);
+      }
       channel.drain();
       try {
         closed.await();
@@ -220,6 +229,36 @@ public final class DaemonMuxSession {
     } finally {
       unregister.run();
       session.closed();
+    }
+  }
+
+  private static void receiveBusiness(
+      DaemonSession session,
+      DaemonMuxControlChannel channel,
+      Daemon identity,
+      BiFunction<Daemon, TempPublication, UUID> registerTemp,
+      Envelope envelope) {
+    if (envelope.getMessageType() == MessageType.TEMP_PUBLICATION) {
+      if (!identity.environmentId().toString().equals(envelope.getEnvironmentId())) {
+        throw new ControlProtocolException("Temp report requires the bound READY route");
+      }
+      var report = envelope.getTempPublication();
+      UUID receipt = session.supports("file") ? registerTemp.apply(identity, report) : null;
+      var response = TempPublicationResult.newBuilder().setRequestId(report.getRequestId());
+      if (receipt != null) {
+        response.setReceiptId(receipt.toString());
+      }
+      if (channel.offer(
+              Envelope.newBuilder()
+                  .setEnvironmentId(envelope.getEnvironmentId())
+                  .setMessageType(MessageType.TEMP_PUBLICATION_RESULT)
+                  .setTempPublicationResult(response)
+                  .build())
+          != DaemonOfferResult.ACCEPTED) {
+        throw new ControlProtocolException("Temp report response could not be queued");
+      }
+    } else {
+      session.receive(envelope);
     }
   }
 
@@ -260,7 +299,8 @@ public final class DaemonMuxSession {
     try {
       for (; ; ) {
         MuxStream stream = mux.accept();
-        if ("relay".equals(stream.name()) && session.isReady()) {
+        if ("relay".equals(stream.name())
+            && (session.supports("file") || session.supports("exec"))) {
           Thread.startVirtualThread(() -> incoming.serve(identity, stream));
         } else {
           stream.reset(MuxException.REFUSED_STREAM, "stream unavailable");

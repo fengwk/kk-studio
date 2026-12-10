@@ -87,7 +87,7 @@ class ToolProcessorDrainTest {
             progress -> {
               ToolGateway.RemoteExecutionObserver observer =
                   fixture.gateway.executions.getFirst().remoteExecutions();
-              boolean started = observer.tryStart(remoteExecutionId, TEST_ENV);
+              boolean started = observer.tryStart(remoteExecutionId, TEST_ENV, "fs.read");
               if (!started) {
                 return ToolProcessorTestSupport.succeeded("call-1");
               }
@@ -214,7 +214,7 @@ class ToolProcessorDrainTest {
             progress -> {
               ToolGateway.RemoteExecutionObserver observer =
                   fixture.gateway.executions.getFirst().remoteExecutions();
-              observer.tryStart(remoteExecutionId, TEST_ENV);
+              observer.tryStart(remoteExecutionId, TEST_ENV, "fs.read");
               remoteStartedLatch.countDown();
               // 忽略中断，模拟无法在 deadline 内退出的线程
               while (!stopLoop.get()) {
@@ -382,7 +382,12 @@ class ToolProcessorDrainTest {
     FakeRun run1 =
         fixture.gateway.queueRun(
             progress -> {
-              fixture.gateway.executions.get(0).remoteExecutions().tryStart(r1RemoteId, TEST_ENV);
+              fixture
+                  .gateway
+                  .executions
+                  .get(0)
+                  .remoteExecutions()
+                  .tryStart(r1RemoteId, TEST_ENV, "fs.read");
               r1Started.countDown();
               try {
                 Thread.sleep(60_000);
@@ -395,7 +400,12 @@ class ToolProcessorDrainTest {
     FakeRun run2 =
         fixture.gateway.queueRun(
             progress -> {
-              fixture.gateway.executions.get(1).remoteExecutions().tryStart(r2RemoteId, TEST_ENV);
+              fixture
+                  .gateway
+                  .executions
+                  .get(1)
+                  .remoteExecutions()
+                  .tryStart(r2RemoteId, TEST_ENV, "fs.read");
               r2Started.countDown();
               try {
                 Thread.sleep(60_000);

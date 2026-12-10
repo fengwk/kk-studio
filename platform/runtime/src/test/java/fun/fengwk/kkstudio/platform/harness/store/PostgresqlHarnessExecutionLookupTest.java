@@ -159,7 +159,8 @@ class PostgresqlHarnessExecutionLookupTest {
             seed.turnStartId(),
             ImageInputTier.P1080);
     var observer = mock(ToolGateway.RemoteExecutionObserver.class);
-    when(observer.tryStart(any(UUID.class), any(EnvironmentId.class))).thenReturn(true);
+    when(observer.tryStart(any(UUID.class), any(EnvironmentId.class), any(String.class)))
+        .thenReturn(true);
     var capturedRequest = new AtomicReference<EnvironmentCapabilityExecutionRequest>();
     var transport = mock(EnvironmentCapabilityTransport.class);
     var handle = mock(EnvironmentCapabilityExecutionHandle.class);

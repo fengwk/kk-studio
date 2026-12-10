@@ -900,6 +900,7 @@ create table harness_execution_exit (
     kind varchar(16) not null,
     parent_execution_id uuid,
     environment_id uuid,
+    capability varchar(128),
     state varchar(32) not null,
     registered_at timestamptz(3) not null,
     confirmed_at timestamptz(3),
@@ -923,6 +924,9 @@ create table harness_execution_exit (
         or (kind = 'LOCAL_TURN' and parent_execution_id is null and environment_id is not null)
         or (kind = 'REMOTE' and parent_execution_id is not null
             and parent_execution_id <> execution_id and environment_id is not null)
+    ),
+    constraint ck_harness_execution_exit_capability check (
+        capability is null or (kind = 'REMOTE' and capability ~ '^[a-z0-9]+([.-][a-z0-9]+)*$')
     ),
     constraint ck_harness_execution_exit_evidence check (
         case state

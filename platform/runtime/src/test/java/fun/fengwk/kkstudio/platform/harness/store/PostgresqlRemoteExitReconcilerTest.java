@@ -246,16 +246,16 @@ class PostgresqlRemoteExitReconcilerTest {
           ExecutionExitLedger.register(
               tx, toolExecId, threadId, invocationId, 1, OWNER_LEASE, ExecutionExitKind.TOOL, null);
           UUID remoteExecId = tx.nextId();
-          ExecutionExitLedger.register(
+          ExecutionExitLedger.registerCapability(
               tx,
               remoteExecId,
               threadId,
               invocationId,
               1,
               OWNER_LEASE,
-              ExecutionExitKind.REMOTE,
               toolExecId,
-              environmentId);
+              environmentId,
+              "fs.read");
           return remoteExecId;
         });
   }
@@ -295,7 +295,9 @@ class PostgresqlRemoteExitReconcilerTest {
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
         UUID executionId,
+        String capability,
         EnvironmentCapabilityExecutionListener listener) {
+      assertEquals("fs.read", capability);
       attached.put(executionId, listener);
       return new EnvironmentCapabilityExecutionHandle() {
         @Override

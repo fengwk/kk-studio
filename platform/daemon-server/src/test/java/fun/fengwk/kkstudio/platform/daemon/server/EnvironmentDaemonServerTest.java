@@ -102,6 +102,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CountDownLatch;
@@ -125,6 +126,66 @@ import java.util.logging.Logger;
  * 同实例重连以相同 invocationId 重放；不同实例接管与调用方 expire 才产生终态。
  */
 class EnvironmentDaemonServerTest {
+
+  @Test
+  void capabilitySelectionGatesDispatchAndKeepsManagementReadyAfterStreamLoss() {
+    var fixture = new Fixture();
+    var control = fixture.openSession("management");
+    var session = fixture.sessionOf(control);
+    session.receive(readyEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    var request = capabilityRequest(CALL_ONE);
+    assertThrows(
+        EnvironmentCapabilityUnavailableException.class,
+        () -> fixture.server.invoke(ENVIRONMENT_ID, request, new RecordingListener()));
+    var business = new FakeControlChannel("business");
+    assertTrue(session.applyCapabilities(business, Set.of(request.descriptor().id().value())));
+    assertFalse(session.supports("ide"));
+    assertFalse(session.supports("exec"));
+    assertFalse(session.supports("local-agent"));
+    assertThrows(
+        EnvironmentCapabilityUnavailableException.class,
+        () ->
+            fixture.server.attach(
+                ENVIRONMENT_ID, CALL_TWO, "process.exec", new RecordingListener()));
+    fixture.server.attach(
+        ENVIRONMENT_ID, CALL_TWO, request.descriptor().id().value(), new RecordingListener());
+    assertEquals(MessageType.RECOVER, business.lastEnvelope().getMessageType());
+    fixture.server.invoke(ENVIRONMENT_ID, request, new RecordingListener());
+    assertEquals(MessageType.INVOKE, business.lastEnvelope().getMessageType());
+    assertTrue(
+        control.envelopes().stream()
+            .noneMatch(message -> message.getMessageType() == MessageType.INVOKE));
+    session.capabilitiesClosed(business);
+    assertFalse(session.applyCapabilities(business, Set.of(request.descriptor().id().value())));
+    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertThrows(
+        EnvironmentCapabilityUnavailableException.class,
+        () ->
+            fixture.server.invoke(
+                ENVIRONMENT_ID, capabilityRequest(CALL_TWO), new RecordingListener()));
+  }
+
+  @Test
+  void reconnectCannotReplayOrFinalizeAnInvocationForAnUnselectedCapability() {
+    var fixture = new Fixture();
+    var previous = fixture.connectReady("previous");
+    var listener = new RecordingListener();
+    var request = capabilityRequest(CALL_ONE);
+    fixture.server.invoke(ENVIRONMENT_ID, request, listener);
+    fixture.close(previous);
+
+    var current = fixture.openSession("current");
+    var session = fixture.sessionOf(current);
+    session.receive(readyEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+    var business = new FakeControlChannel("business");
+    assertTrue(session.applyCapabilities(business, Set.of("local-agent")));
+    assertEquals(0, business.countOf(MessageType.RECOVER));
+    session.receive(completedEnvelope(CALL_ONE, "not eligible"));
+    assertNull(listener.completed);
+    assertNull(listener.error);
+    assertTrue(session.isReady());
+  }
 
   /** 测试意图：只有 process.exec 执行请求会把执行身份带入 daemon INVOKE；旧式调用仍保持未 scoped。 */
   @Test
@@ -4091,7 +4152,7 @@ class EnvironmentDaemonServerTest {
     RecordingListener listener = new RecordingListener();
 
     EnvironmentCapabilityExecutionHandle handle =
-        fixture.server.attach(ENVIRONMENT_ID, invocationId, listener);
+        fixture.server.attach(ENVIRONMENT_ID, invocationId, "fs.read", listener);
     assertNotNull(handle);
     assertEquals(1, channel.countOf(MessageType.RECOVER));
     assertEquals(0, channel.countOf(MessageType.INVOKE));
@@ -4109,7 +4170,7 @@ class EnvironmentDaemonServerTest {
     RecordingListener oldListener = new RecordingListener();
 
     EnvironmentCapabilityExecutionHandle oldHandle =
-        fixture.server.attach(ENVIRONMENT_ID, invocationId, oldListener);
+        fixture.server.attach(ENVIRONMENT_ID, invocationId, "fs.read", oldListener);
     assertNotNull(oldHandle);
     assertEquals(1, channel.countOf(MessageType.RECOVER));
 
@@ -4117,7 +4178,7 @@ class EnvironmentDaemonServerTest {
 
     RecordingListener newListener = new RecordingListener();
     EnvironmentCapabilityExecutionHandle newHandle =
-        fixture.server.attach(ENVIRONMENT_ID, invocationId, newListener);
+        fixture.server.attach(ENVIRONMENT_ID, invocationId, "fs.read", newListener);
     assertNotNull(newHandle);
     assertEquals(2, channel.countOf(MessageType.RECOVER));
 
@@ -4138,7 +4199,7 @@ class EnvironmentDaemonServerTest {
     UUID invocationId = UUID.randomUUID();
     RecordingListener listener = new RecordingListener();
 
-    fixture.server.attach(ENVIRONMENT_ID, invocationId, listener);
+    fixture.server.attach(ENVIRONMENT_ID, invocationId, "fs.read", listener);
     assertEquals(1, channel.countOf(MessageType.RECOVER));
 
     fixture.receive(channel, recoverNotFoundEnvelope(invocationId));
@@ -4153,7 +4214,7 @@ class EnvironmentDaemonServerTest {
     RecordingListener listener = new RecordingListener();
 
     EnvironmentCapabilityExecutionHandle handle =
-        fixture.server.attach(ENVIRONMENT_ID, invocationId, listener);
+        fixture.server.attach(ENVIRONMENT_ID, invocationId, "fs.read", listener);
     handle.cancel();
     assertEquals(1, channel.countOf(MessageType.CANCEL));
 
@@ -4166,18 +4227,24 @@ class EnvironmentDaemonServerTest {
     Fixture fixture = new Fixture();
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () -> fixture.server.attach(ENVIRONMENT_ID, UUID.randomUUID(), new RecordingListener()));
+        () ->
+            fixture.server.attach(
+                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
 
     FakeControlChannel channel = fixture.openSession("channel-attach-not-ready");
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () -> fixture.server.attach(ENVIRONMENT_ID, UUID.randomUUID(), new RecordingListener()));
+        () ->
+            fixture.server.attach(
+                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
 
     fixture.receiveReady(channel);
     fixture.leaseStore.holdsReadyLease = false;
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () -> fixture.server.attach(ENVIRONMENT_ID, UUID.randomUUID(), new RecordingListener()));
+        () ->
+            fixture.server.attach(
+                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
   }
 
   @Test
@@ -4187,7 +4254,7 @@ class EnvironmentDaemonServerTest {
     UUID invocationId = UUID.randomUUID();
     RecordingListener listener = new RecordingListener();
 
-    fixture.server.attach(ENVIRONMENT_ID, invocationId, listener);
+    fixture.server.attach(ENVIRONMENT_ID, invocationId, "fs.read", listener);
     assertEquals(1, channel1.countOf(MessageType.RECOVER));
     assertEquals(0, channel1.countOf(MessageType.INVOKE));
 
@@ -4209,7 +4276,7 @@ class EnvironmentDaemonServerTest {
     UUID invocationId = UUID.randomUUID();
     RecordingListener listener = new RecordingListener();
 
-    fixture.server.attach(ENVIRONMENT_ID, invocationId, listener);
+    fixture.server.attach(ENVIRONMENT_ID, invocationId, "fs.read", listener);
 
     fixture.close("channel-attach-replace-1");
     fixture.connectReady("channel-attach-replace-2", OTHER_INSTANCE_ID);
@@ -4231,7 +4298,9 @@ class EnvironmentDaemonServerTest {
 
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () -> fixture.server.attach(ENVIRONMENT_ID, UUID.randomUUID(), new RecordingListener()));
+        () ->
+            fixture.server.attach(
+                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
         () ->
@@ -4312,14 +4381,17 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel failedChannel = failed.connectReady("channel-attach-send-failure");
     failedChannel.failNextOffer = true;
 
-    assertNotNull(failed.server.attach(ENVIRONMENT_ID, UUID.randomUUID(), new RecordingListener()));
+    assertNotNull(
+        failed.server.attach(
+            ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
     assertTrue(failedChannel.closed());
 
     Fixture busy = new Fixture();
     FakeControlChannel busyChannel = busy.connectReady("channel-attach-send-busy");
     busyChannel.busyNextOffer = true;
 
-    assertNotNull(busy.server.attach(ENVIRONMENT_ID, UUID.randomUUID(), new RecordingListener()));
+    assertNotNull(
+        busy.server.attach(ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
     assertTrue(busyChannel.closed());
   }
 
@@ -4332,7 +4404,9 @@ class EnvironmentDaemonServerTest {
 
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () -> fixture.server.attach(ENVIRONMENT_ID, UUID.randomUUID(), new RecordingListener()));
+        () ->
+            fixture.server.attach(
+                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
     assertEquals(List.of(MessageType.SETTINGS), channel.messageTypes());
   }
 
