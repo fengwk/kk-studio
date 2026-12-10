@@ -365,9 +365,9 @@ Studio 与每个 Daemon 之间只有一条 WSS 连接，Noise IK 认证后以 Mu
 
 IDE 流以优先级 1 开启，Protobuf 参数头包含 view、binding epoch、method、path、headers、mode 与长度上限；Mux `OPEN_ACK` 只确认流打开，应用响应另行传送真实状态码、响应头与 101 标志，随后是原始 body 或 WebSocket 字节和 FIN。预签名 PUT 仍由 Daemon 直连对象存储；Environment 归档时关闭活动连接。
 
-能力目录由 harness 定义、Daemon 实现，共 12 项：`FS_READ`、`FS_WRITE`、`FS_EDIT`、`FS_EDIT_PREVIEW`、
-`FS_WRITE_PREVIEW`、`PROCESS_EXEC`、`FS_GREP`、`FS_FIND_FILES`、三个 LSP 能力与 `AGENT_CONTEXT`。
-`FS_EDIT_PREVIEW`、`FS_WRITE_PREVIEW` 和 `AGENT_CONTEXT` 只供内部调用，其余 9 项映射为模型工具。
+能力目录由 harness 定义、Daemon 实现，共 13 项：`FS_READ`、`FS_WRITE`、`FS_EDIT`、`FS_EDIT_PREVIEW`、
+`FS_WRITE_PREVIEW`、`PROCESS_EXEC`、`FS_GREP`、`FS_FIND_FILES`、三个 LSP 能力、`AGENT_CONTEXT` 与 `HOST_DIRECTORIES`。
+`FS_EDIT_PREVIEW`、`FS_WRITE_PREVIEW`、`AGENT_CONTEXT` 和 `HOST_DIRECTORIES` 只供内部调用，其余 9 项映射为模型工具。
 每个能力带输入 Schema 与默认超时，需要 `workdir` 的能力只从参数里取目录。
 调用契约区分「发送前一定未执行」（Busy、Unavailable）与「可能已被接受」（SendUncertain，禁止重放），成功启动后
 事件流严格是若干 partial 加一次 terminal，迟到事件静默丢弃。完整协议与租约见

@@ -581,6 +581,7 @@ public final class EnvironmentDaemonServer
     Objects.requireNonNull(request, "request");
     EnvironmentCapabilityId capabilityId = request.descriptor().id();
     if (!EnvironmentCapabilityIds.FS_READ.equals(capabilityId)
+        && !EnvironmentCapabilityIds.HOST_DIRECTORIES.equals(capabilityId)
         && !EnvironmentCapabilityIds.AGENT_CONTEXT.equals(capabilityId)) {
       throw new IllegalArgumentException("capability is not a host preparation query");
     }

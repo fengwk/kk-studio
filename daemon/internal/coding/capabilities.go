@@ -48,6 +48,7 @@ func (p Provider) Capabilities() map[string]runtime.CapabilityExecutor {
 	agentContext := &agentContextReader{}
 	handlers := map[string]runtime.CapabilityExecutor{
 		"agent.context":    agentContext.execute,
+		"host.directories": browseDirectories,
 		"fs.read":          p.readCapability,
 		"fs.write":         writeCapability,
 		"fs.write.preview": previewWriteCapability,

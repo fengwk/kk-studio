@@ -101,7 +101,7 @@ test('heartbeat case rejects heartbeat with unexpected fields after a valid iden
 const ids = [
   'fs.read', 'fs.write', 'fs.edit', 'fs.edit.preview', 'fs.write.preview',
   'process.exec', 'fs.grep', 'fs.find-files', 'lsp.goto-definition', 'lsp.workspace-symbols',
-  'lsp.java-decompile', 'agent.context',
+  'lsp.java-decompile', 'agent.context', 'host.directories',
 ]
 const environment = {
   id: identity.eventNodeId, name: 'fixture', status: 'READY', ready: true,

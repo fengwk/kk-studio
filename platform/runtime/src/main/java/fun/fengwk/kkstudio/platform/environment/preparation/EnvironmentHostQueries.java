@@ -47,6 +47,9 @@ public interface EnvironmentHostQueries {
   /** Probe a logical cwd using the fixed request profile for its caller. */
   boolean directory(HostStamp stamp, String cwd, DirectoryUse use);
 
+  /** Browse only the immediate child directories; never read file contents. */
+  HostDirectoryPage directories(HostStamp stamp, HostDirectoryQuery input);
+
   /** Read selected Builtin skills and rules from the stamped host. */
   HostAgentContext agentContext(
       HostStamp stamp, String cwd, List<String> skillNames, @Nullable String builtinAgentsMdPath);

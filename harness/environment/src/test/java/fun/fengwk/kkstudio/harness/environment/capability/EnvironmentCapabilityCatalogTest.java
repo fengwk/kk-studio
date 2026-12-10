@@ -41,7 +41,8 @@ class EnvironmentCapabilityCatalogTest {
             EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
             EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
             EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE,
-            EnvironmentCapabilityIds.AGENT_CONTEXT);
+            EnvironmentCapabilityIds.AGENT_CONTEXT,
+            EnvironmentCapabilityIds.HOST_DIRECTORIES);
 
     assertEquals(
         List.of(
@@ -56,7 +57,8 @@ class EnvironmentCapabilityCatalogTest {
             "lsp.goto-definition",
             "lsp.workspace-symbols",
             "lsp.java-decompile",
-            "agent.context"),
+            "agent.context",
+            "host.directories"),
         expected.stream().map(EnvironmentCapabilityId::value).toList());
     assertEquals(
         expected,

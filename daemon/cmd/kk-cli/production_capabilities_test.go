@@ -37,7 +37,7 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 		registered[declaration.ID] = true
 	}
 	for _, id := range []string{
-		"agent.context",
+		"agent.context", "host.directories",
 		"fs.read", "fs.write", "fs.write.preview", "fs.edit", "fs.edit.preview", "fs.find-files", "fs.grep",
 		"process.exec", "lsp.goto-definition", "lsp.workspace-symbols", "lsp.java-decompile",
 	} {

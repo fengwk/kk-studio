@@ -18,6 +18,8 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 
 import java.net.URI;
@@ -66,6 +68,18 @@ public final class EnvironmentHostPreparationOwnerClient {
         new DirectoryRequest(cwd, use),
         Boolean.class,
         Duration.ofSeconds(use == DirectoryUse.FORK ? 12 : 17));
+  }
+
+  HostDirectoryPage directories(
+      ClusterOwnerRoute route, EnvironmentId environment, UUID daemon, HostDirectoryQuery input) {
+    return post(
+        route,
+        environment,
+        daemon,
+        "directories",
+        input,
+        HostDirectoryPage.class,
+        Duration.ofSeconds(17));
   }
 
   HostAgentContext agentContext(

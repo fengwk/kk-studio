@@ -32,11 +32,14 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -118,6 +121,40 @@ final class EnvironmentHostPreparationAdapter {
           "Host directory probe returned invalid details", malformed);
     }
     throw EnvironmentHostQueries.unavailable("Host directory probe returned invalid details");
+  }
+
+  HostDirectoryPage directories(HostStamp stamp, HostDirectoryQuery input) {
+    var args = JsonNodeFactory.instance.objectNode();
+    if (input.path() != null) {
+      try {
+        args.put(
+            "path",
+            DaemonWorkdirSyntax.requireAbsolute(input.path(), routes.operatingSystem(stamp)));
+      } catch (IllegalArgumentException invalid) {
+        throw DomainException.validation("path", "Invalid directory path for this Environment");
+      }
+    }
+    if (input.after() != null) {
+      args.put("after", input.after());
+    }
+    var result =
+        invoke(
+            stamp,
+            EnvironmentCapabilityIds.HOST_DIRECTORIES,
+            JsonValues.write(args),
+            Duration.ofSeconds(15),
+            null);
+    if (result.error()) {
+      throw EnvironmentHostQueries.unavailable(
+          "Cannot browse this directory on the selected Environment");
+    }
+    try {
+      return Objects.requireNonNull(
+          HOST_CONTEXT_JSON.readValue(result.detailsJson(), HostDirectoryPage.class));
+    } catch (RuntimeException malformed) {
+      throw EnvironmentHostQueries.unavailable(
+          "Invalid directory listing from the selected Environment", malformed);
+    }
   }
 
   HostAgentContext agentContext(

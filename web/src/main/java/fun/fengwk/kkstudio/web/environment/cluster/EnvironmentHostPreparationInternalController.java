@@ -20,6 +20,8 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterInternalRequests;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 
 import java.io.IOException;
@@ -69,6 +71,19 @@ public class EnvironmentHostPreparationInternalController {
     validateDirectoryRequest(input);
     HostStamp stamp = requireLocal(environment, daemon);
     boolean result = adapter.directory(stamp, input.cwd(), input.use());
+    routes.requireLocal(stamp);
+    return result;
+  }
+
+  @PostMapping("/directories")
+  public HostDirectoryPage directories(
+      @PathVariable String environmentId,
+      @PathVariable String daemonInstanceId,
+      HttpServletRequest request) {
+    authenticate(request);
+    HostDirectoryQuery input = read(request, HostDirectoryQuery.class);
+    HostStamp stamp = requireLocal(canonicalUuid(environmentId), canonicalUuid(daemonInstanceId));
+    HostDirectoryPage result = adapter.directories(stamp, input);
     routes.requireLocal(stamp);
     return result;
   }

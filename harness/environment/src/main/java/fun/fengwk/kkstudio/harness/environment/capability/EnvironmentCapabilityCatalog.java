@@ -62,7 +62,8 @@ public final class EnvironmentCapabilityCatalog {
         descriptor(EnvironmentCapabilityIds.LSP_GOTO_DEFINITION, Duration.ofSeconds(180)),
         descriptor(EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS, Duration.ofSeconds(180)),
         descriptor(EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE, Duration.ofSeconds(180)),
-        descriptor(EnvironmentCapabilityIds.AGENT_CONTEXT, Duration.ofSeconds(15)));
+        descriptor(EnvironmentCapabilityIds.AGENT_CONTEXT, Duration.ofSeconds(15)),
+        descriptor(EnvironmentCapabilityIds.HOST_DIRECTORIES, Duration.ofSeconds(15)));
   }
 
   /** 构造单个 capability descriptor：id、从 classpath 加载的 input schema 与默认执行超时。 */

@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "path": {"type": "string", "minLength": 1, "description": "Absolute host directory. Omit to start at the daemon user's home."},
+    "after": {"type": "string", "minLength": 1, "description": "Exclusive child name from the previous page of this directory."}
+  },
+  "required": [],
+  "additionalProperties": false
+}

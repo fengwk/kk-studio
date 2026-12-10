@@ -206,6 +206,39 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
 
     JsonNode spaces = send(secondClient, request(secondOrigin, "/api/chat-spaces").GET(), 200);
     String spaceId = spaces.get(0).required("id").asString();
+    // The directory picker runs on the same remote host as create, not in the Studio process.
+    Path child = Files.createDirectory(cwd.resolve("project with spaces"));
+    // A blank child cannot be a picker cursor; it must not invalidate the other choices.
+    Files.createDirectory(cwd.resolve("\u2003"));
+    Files.writeString(cwd.resolve("private.txt"), "not directory metadata");
+    var listingRequest =
+        request(
+                secondOrigin,
+                "/api/chat-spaces/" + spaceId + "/environments/" + envId + "/directories")
+            .header("Content-Type", "application/json");
+    var home =
+        send(secondClient, listingRequest.POST(HttpRequest.BodyPublishers.ofString("{}")), 200);
+    assertEquals(
+        fixture.resolve("home").toString().replace('\\', '/'), home.path("path").asString());
+    assertTrue(home.path("directories").toString().contains(".agents"));
+    var listing =
+        send(
+            secondClient,
+            listingRequest.POST(
+                HttpRequest.BodyPublishers.ofString(
+                    JSON.createObjectNode().put("path", cwd.toString()).toString())),
+            200);
+    assertEquals(
+        List.of(child.getFileName().toString()),
+        JSON.convertValue(listing.required("directories"), List.class));
+    send(
+        secondClient,
+        request(
+                secondOrigin,
+                "/api/chat-spaces/" + UUID.randomUUID() + "/environments/" + envId + "/directories")
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString("{}")),
+        404);
     UUID agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = (select id from studio_user where username='kkstudio') and name='default-assistant'",

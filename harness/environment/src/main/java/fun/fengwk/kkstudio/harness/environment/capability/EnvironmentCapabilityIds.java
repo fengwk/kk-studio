@@ -31,5 +31,9 @@ public final class EnvironmentCapabilityIds {
   public static final EnvironmentCapabilityId AGENT_CONTEXT =
       new EnvironmentCapabilityId("agent.context");
 
+  /** Read-only directory selection on the Environment host; not a model tool. */
+  public static final EnvironmentCapabilityId HOST_DIRECTORIES =
+      new EnvironmentCapabilityId("host.directories");
+
   private EnvironmentCapabilityIds() {}
 }

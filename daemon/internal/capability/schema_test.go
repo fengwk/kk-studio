@@ -16,7 +16,7 @@ func TestSchemas_DeclareEveryCapability(t *testing.T) {
 	}
 	want := []string{
 		"agent.context",
-		"fs.edit", "fs.edit.preview", "fs.find-files", "fs.grep", "fs.read", "fs.write", "fs.write.preview",
+		"fs.edit", "fs.edit.preview", "fs.find-files", "fs.grep", "fs.read", "fs.write", "fs.write.preview", "host.directories",
 		"lsp.goto-definition", "lsp.java-decompile", "lsp.workspace-symbols", "process.exec",
 	}
 	if len(schemas) != len(want) {

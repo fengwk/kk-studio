@@ -1876,6 +1876,21 @@ export interface HostAgentContextSkill {
   path: string
 }
 
+/** Java：fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage */
+export interface HostDirectoryPage {
+  path: string
+  parent: string
+  roots: string[]
+  directories: string[]
+  hasMore: boolean
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery */
+export interface HostDirectoryQuery {
+  path?: string | null
+  after?: string | null
+}
+
 /** Java：fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply */
 export interface IdeBrowserUseIntentReply {
   matched: boolean
@@ -3439,6 +3454,11 @@ export interface ApiRoutes {
     path: { spaceId: string }
     body: ChatSpaceCanvasCreateDTO
     response: ChatSpaceCanvasCreatedDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/environments/{environmentId}/directories': {
+    path: { environmentId: string; spaceId: string }
+    body: HostDirectoryQuery
+    response: HostDirectoryPage
   }
   'POST /api/chat-spaces/{spaceId}/forks': {
     path: { spaceId: string }
