@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
@@ -76,6 +77,9 @@ class UsageCostProjectionServiceTest {
   private static final UUID TURN_B_ID = new UUID(0L, 6L);
   private static final UUID USER_B_ID = new UUID(0L, 7L);
   private static final UUID ASSISTANT_B_ID = new UUID(0L, 8L);
+
+  private static final BranchSettings LOCAL_SETTINGS =
+      new BranchSettings("local-agent", new ExecutionSelection("local", "{\"runtime\":\"pi\"}"));
 
   private static final ModelSelection MODEL_A = new ModelSelection("model-a", "default");
   private static final ModelSelection MODEL_B = new ModelSelection("model-b", "default");
@@ -397,17 +401,55 @@ class UsageCostProjectionServiceTest {
     assertTrue(new BigDecimal(amount).signum() > 0, amount);
   }
 
-  /** 成功输出的 metadata 缺少实际执行型号属于数据损坏，必须失败而不是猜测或静默跳过。 */
+  /** 内置 Turn 的成功输出 metadata 缺少实际执行型号属于数据损坏，必须失败而不是猜测或静默跳过。 */
   @Test
   void failsClosedWhenAssistantMetadataHasNoActualModel() {
     List<Entry> entries =
-        List.of(user(USER_A_ID, ROOT_ID), assistantWithoutModel(ASSISTANT_A_ID, USER_A_ID));
+        List.of(
+            turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+            user(USER_A_ID, TURN_A_ID),
+            assistantWithoutModel(ASSISTANT_A_ID, USER_A_ID));
 
     IllegalStateException error =
         assertThrows(IllegalStateException.class, () -> service.project(entries));
     assertEquals(
         "assistant metadata is missing the actual model selection: entry=" + ASSISTANT_A_ID,
         error.getMessage());
+    verifyNoInteractions(modelRepository);
+  }
+
+  /** Local CLI 的用量不带 Catalog 型号：本地 Turn 不计价。增量切片从 TURN_START 之后开始时无法得知驱动，也必须跳过而不是把整次读取 当作数据损坏。 */
+  @Test
+  void neitherPricesNorRejectsLocalUsageWithOrWithoutItsTurnStart() {
+    Entry localTurn =
+        new Entry(
+            TURN_A_ID,
+            SESSION_ID,
+            ROOT_ID,
+            new TurnStartPayload(
+                TurnStartReason.INPUT,
+                LOCAL_SETTINGS,
+                THREAD_ID,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new TurnIdentity(
+                    TURN_A_ID,
+                    OWNER_ID,
+                    new TurnIdentity.AgentSnapshot(
+                        AGENT_ID, OWNER_ID, "1", "local", LOCAL_SETTINGS, "{}"),
+                    null,
+                    "accepted",
+                    ROOT_ID)),
+            NOW);
+    Entry user = user(USER_A_ID, TURN_A_ID);
+    Entry assistant = assistantWithoutModel(ASSISTANT_A_ID, USER_A_ID);
+
+    assertTrue(service.project(List.of(localTurn, user, assistant)).isEmpty());
+    assertTrue(service.project(List.of(user, assistant)).isEmpty());
+    assertTrue(service.project(List.of(assistant)).isEmpty());
     verifyNoInteractions(modelRepository);
   }
 

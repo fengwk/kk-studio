@@ -47,7 +47,9 @@ public class UsageCostProjectionService {
 
   /**
    * Returns immutable {@code entryId -> cost} projections; entries without a trusted model are
-   * omitted.
+   * omitted. Entries are judged only within a turn whose frozen identity is in the slice: the
+   * driver decides whether usage must name a Catalog model, so a slice that starts after its
+   * TURN_START neither prices nor validates the entries of that turn.
    */
   public Map<UUID, HarnessUsageCostDTO> project(List<Entry> entries) {
     Objects.requireNonNull(entries, "entries");
@@ -61,8 +63,13 @@ public class UsageCostProjectionService {
         turnSnapshot = identity == null ? null : identity.agent();
         continue;
       }
+      if (turnSnapshot == null) {
+        // Old or partial history slices without the frozen turn identity cannot safely resolve a
+        // mutable logical model name to a user-owned Catalog resource.
+        continue;
+      }
       // The Local CLI owns its model and billing; there is no trusted Catalog selection.
-      if (turnSnapshot != null && "local".equals(turnSnapshot.driverId())) {
+      if ("local".equals(turnSnapshot.driverId())) {
         continue;
       }
       AssistantMessageMetadata metadata = recordedMetadata(entry);
@@ -72,11 +79,6 @@ public class UsageCostProjectionService {
       if (metadata.model() == null) {
         throw new IllegalStateException(
             "assistant metadata is missing the actual model selection: entry=" + entry.id());
-      }
-      if (turnSnapshot == null) {
-        // Old or partial history slices without the frozen turn identity cannot safely resolve a
-        // mutable logical model name to a user-owned Catalog resource.
-        continue;
       }
       ModelIdentity identity =
           modelIdentity(turnSnapshot, metadata.model().modelName(), modelsByIdentity);
