@@ -16,7 +16,7 @@ import type { EntryEventDialogueMessage, ToolDialogueMessage } from '@/features/
 import { buildThreadTimeline, isThreadWorking } from '@/features/thread/runtime/thread-timeline/thread-timeline'
 import { buildThreadTimeline as buildCompactionTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import { FULL_COMPACTION_SUMMARY } from '@/test-support/resources/compaction-summary'
-import type { HarnessActiveAssistantOutputDTO, HarnessGenerationFailureDTO, HarnessSessionEntryDTO, HarnessThreadCommandDTO, ToolInvocationDTO } from '@/shared/api/generated/contracts'
+import type { HarnessActiveAssistantOutputDTO, HarnessBranchSettingsDTO, HarnessGenerationFailureDTO, HarnessSessionEntryDTO, HarnessThreadCommandDTO, ToolInvocationDTO } from '@/shared/api/generated/contracts'
 import type { ToolInvocationStatus } from '@/shared/api/generated/contracts'
 import type { GenerationStatus } from '@/shared/api/generated/contracts'
 
@@ -344,7 +344,6 @@ describe('compaction summary projection', () => {
       settings: {
         agentName: 'coder',
         execution: createBuiltinExecution('m', 'high'),
-        environmentName: null,
       },
       ownerThreadId: 'thread-1',
       contextWindow: 200000,
@@ -431,7 +430,6 @@ describe('thread timeline', () => {
       [
         entry('1', 'ROOT', { settings: {
           agentName: 'JIJI', execution: createBuiltinExecution('model', 'default'),
-          environmentName: null,
         } }),
         entry('2', 'MESSAGE', messagePayload('USER', [{ type: 'text', text: '检查大纲' }])),
         entry('3', 'MESSAGE', messagePayload('ASSISTANT', [
@@ -444,7 +442,7 @@ describe('thread timeline', () => {
     )
 
     expect(timeline.messages).toMatchObject([
-      { role: 'entry', kind: 'root', title: '会话开始 · Agent: JIJI · 模型: model (default) · 环境: 无', status: 'done' },
+      { role: 'entry', kind: 'root', title: '会话开始 · Agent: JIJI · 模型: model (default)', status: 'done' },
       { role: 'user', text: '检查大纲', status: 'done' },
       { role: 'assistant', text: '结构完整。', thinking: '先梳理结构。', status: 'done' },
     ])
@@ -452,15 +450,41 @@ describe('thread timeline', () => {
     expect(timeline.hasPendingInputs).toBe(false)
   })
 
+  it('projects local-agent ROOT and TURN_START settings from the wire', () => {
+    const settings: HarnessBranchSettingsDTO = {
+      agentName: '123',
+      execution: {
+        driver: 'local',
+        settings: { effort: 'max', model: 'openai/gpt-6.2-sol' },
+      },
+    }
+    const { messages } = buildThreadTimeline([
+      entry('root', 'ROOT', { settings }),
+      entry('turn', 'TURN_START', { reason: 'INPUT', settings }),
+    ], [], [])
+
+    expect(messages[0]).toMatchObject({ kind: 'root', title: '会话开始 · Agent: 123 · 模型: local' })
+    expect(messages.some((message) => message.role === 'entry' && message.kind === 'invalid_settings')).toBe(false)
+  })
+
+  it.each([
+    ['agentName', { execution: createBuiltinExecution('m', 'default') }],
+    ['execution', { agentName: 'coding' }],
+    ['driver', { agentName: 'coding', execution: { settings: {} } }],
+    ['driver settings', { agentName: 'coding', execution: { driver: 'local' } }],
+    ['builtin modelName', { agentName: 'coding', execution: { driver: 'builtin', settings: {} } }],
+  ])('projects an invalid settings event for a snapshot missing %s', (_, settings) => {
+    const { messages } = buildThreadTimeline([entry('root', 'ROOT', { settings })], [], [])
+    expect(messages).toMatchObject([{ kind: 'invalid_settings', title: '配置快照不可解析' }])
+  })
+
   it('projects committed settings snapshots before messages, never compaction settings', () => {
     // 测试意图：配置事件来自持久快照，固定字段顺序且有稳定的复合 ID。
-    const initial = {
+    const initial: HarnessBranchSettingsDTO = {
       agentName: 'coding', execution: createBuiltinExecution('m1', 'default'),
-      environmentName: null,
     }
-    const changed = {
+    const changed: HarnessBranchSettingsDTO = {
       agentName: 'reviewer', execution: createBuiltinExecution('m2', 'high'),
-      environmentName: 'local',
     }
     const entries = [
       entry('root', 'ROOT', { settings: initial }),
@@ -473,45 +497,44 @@ describe('thread timeline', () => {
     ]
     const projected = buildThreadTimeline(entries, [], []).messages
     expect(projected.map(({ id }) => id)).toEqual([
-      'entry:root', 'entry:compact', 'entry:turn:agent', 'entry:turn:model', 'entry:turn:environment',
+      'entry:root', 'entry:compact', 'entry:turn:agent', 'entry:turn:model',
       'failed', 'user',
     ])
-    expect(projected.slice(2, 5).map((message) => message.role === 'entry' ? message.title : '')).toEqual([
-      'Agent 改为 reviewer', '模型改为 m2 (high)', '环境改为 local',
+    expect(projected.slice(2, 4).map((message) => message.role === 'entry' ? message.title : '')).toEqual([
+      'Agent 改为 reviewer', '模型改为 m2 (high)',
     ])
     expect(buildThreadTimeline(entries, [], []).messages).toEqual(projected)
   })
 
   it('clears the diff baseline on malformed snapshots and recovers without invented changes', () => {
     // 测试意图：损坏快照中断差值链；下一完整快照只重建基准，不虚构变更。
-    const settings = {
+    const settings: HarnessBranchSettingsDTO = {
       agentName: 'coding', execution: createBuiltinExecution('m', 'default'),
-      environmentName: 'local',
     }
     const projected = buildThreadTimeline([
       entry('root', 'ROOT', { settings }),
       entry('broken', 'TURN_START', { reason: 'INPUT', settings: { agentName: 'reviewer' } }),
-      entry('recovered', 'TURN_START', { reason: 'CONTINUATION', settings }),
-      entry('detached', 'TURN_START', { reason: 'INPUT', settings: { ...settings, environmentName: null } }),
+      entry('recovered', 'TURN_START', {
+        reason: 'CONTINUATION', settings: { ...settings, agentName: 'reviewer' },
+      }),
+      entry('changed', 'TURN_START', { reason: 'INPUT', settings }),
     ], [], []).messages
     expect(projected.map(({ id }) => id)).toEqual([
-      'entry:root', 'entry:broken', 'entry:detached:environment',
+      'entry:root', 'entry:broken', 'entry:changed:agent',
     ])
     expect(projected[1]).toMatchObject({ kind: 'invalid_settings', title: '配置快照不可解析' })
-    expect(projected[2]).toMatchObject({ title: '环境已解除' })
+    expect(projected[2]).toMatchObject({ kind: 'settings_change', title: 'Agent 改为 coding' })
   })
 
   it('projects SETTINGS at the head once and preserves the preceding turn usage', () => {
     // 安全点变更立即生效，相同 SETTINGS 和下一 TURN_START 不重复展示。
-    const rootSettings = {
+    const rootSettings: HarnessBranchSettingsDTO = {
       agentName: 'JIJI',
       execution: createBuiltinExecution('glm-5.3-flash', 'high'),
-      environmentName: 'linux-env',
     }
-    const realPayloadSettings = {
+    const realPayloadSettings: HarnessBranchSettingsDTO = {
       agentName: 'reviewer',
       execution: createBuiltinExecution('glm-5.3-flash', 'max'),
-      environmentName: null,
     }
     const entries = [
       entry('root-1', 'ROOT', { settings: rootSettings }),
@@ -539,15 +562,13 @@ describe('thread timeline', () => {
       'meta-usage-entry-assistant-1',
       'entry:settings-head:agent',
       'entry:settings-head:model',
-      'entry:settings-head:environment',
     ])
     expect(headMessages.some((m) => m.role === 'entry' && m.kind === 'unknown_entry')).toBe(false)
     const settingsChanges = headMessages.filter((m) => m.role === 'entry' && m.kind === 'settings_change')
-    expect(settingsChanges).toHaveLength(3)
+    expect(settingsChanges).toHaveLength(2)
     expect(settingsChanges.map((m) => (m.role === 'entry' ? m.title : ''))).toEqual([
       'Agent 改为 reviewer',
       '模型改为 glm-5.3-flash (max)',
-      '环境已解除',
     ])
     // 变更的 subjectEntryId 和 createdAt 严格来自该 SETTINGS entry
     for (const change of settingsChanges) {
@@ -576,11 +597,10 @@ describe('thread timeline', () => {
 
     // 确认后续同一个 SETTINGS 快照和同配置 TURN_START 没有重复发射任何 settings_change
     const allChanges = extendedMessages.filter((m) => m.role === 'entry' && m.kind === 'settings_change')
-    expect(allChanges).toHaveLength(3)
+    expect(allChanges).toHaveLength(2)
     expect(allChanges.map((m) => m.id)).toEqual([
       'entry:settings-head:agent',
       'entry:settings-head:model',
-      'entry:settings-head:environment',
     ])
 
     // 真正未知的类型仍保留兜底。
@@ -598,10 +618,9 @@ describe('thread timeline', () => {
   })
 
   it('establishes a SETTINGS baseline without inventing changes and applies it after compaction', () => {
-    const settings = {
+    const settings: HarnessBranchSettingsDTO = {
       agentName: 'JIJI',
       execution: createBuiltinExecution('grok-4.7', 'high'),
-      environmentName: null,
     }
     const messages = buildThreadTimeline([
       entry('baseline', 'SETTINGS', { settings }),
@@ -625,15 +644,13 @@ describe('thread timeline', () => {
   it('handles invalid SETTINGS snapshot by clearing baseline and recovers safely on next valid settings', () => {
     // 测试意图：无效的 SETTINGS 快照产生 invalid_settings 事件并清空 baseline，
     // 下一次有效 SETTINGS 仅重新建立 baseline，绝不伪造虚假变更。
-    const initial = {
+    const initial: HarnessBranchSettingsDTO = {
       agentName: 'initial-agent',
       execution: createBuiltinExecution('m', 'v1'),
-      environmentName: null,
     }
-    const next = {
+    const next: HarnessBranchSettingsDTO = {
       agentName: 'next-agent',
       execution: createBuiltinExecution('m', 'v2'),
-      environmentName: 'env-1',
     }
     const timeline = buildThreadTimeline([
       entry('root-1', 'ROOT', { settings: initial }),
@@ -1212,9 +1229,8 @@ describe('thread timeline', () => {
   })
 
   it('projects control boundaries as no entry rows plus the TURN_END footer meta', () => {
-    const settings = {
+    const settings: HarnessBranchSettingsDTO = {
       agentName: 'JIJI', execution: createBuiltinExecution('model', 'default'),
-      environmentName: null,
     }
     const timeline = buildThreadTimeline(
       [

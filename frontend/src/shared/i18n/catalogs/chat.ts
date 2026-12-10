@@ -958,12 +958,8 @@ export const chatCatalog = {
     'zh-CN': '会话已创建。',
   },
   'ai.runtime.entry.rootSettings': {
-    'en-US': 'Conversation started · Agent: {{agent}} · Model: {{model}} · Environment: {{environment}}',
-    'zh-CN': '会话开始 · Agent: {{agent}} · 模型: {{model}} · 环境: {{environment}}',
-  },
-  'ai.runtime.entry.noEnvironment': {
-    'en-US': 'none',
-    'zh-CN': '无',
+    'en-US': 'Conversation started · Agent: {{agent}} · Model: {{model}}',
+    'zh-CN': '会话开始 · Agent: {{agent}} · 模型: {{model}}',
   },
   'ai.runtime.entry.invalidSettings': {
     'en-US': 'Settings snapshot could not be read',
@@ -980,14 +976,6 @@ export const chatCatalog = {
   'ai.runtime.entry.modelFallback': {
     'en-US': '{{model}} is unavailable; this turn used the agent default model {{fallback}}',
     'zh-CN': '{{model}} 不可用，本轮改用 Agent 默认模型 {{fallback}}',
-  },
-  'ai.runtime.entry.environmentChanged': {
-    'en-US': 'Environment changed to {{environment}}',
-    'zh-CN': '环境改为 {{environment}}',
-  },
-  'ai.runtime.entry.environmentDetached': {
-    'en-US': 'Environment detached',
-    'zh-CN': '环境已解除',
   },
   'ai.runtime.entry.unknownType': {
     'en-US': 'unknown type',

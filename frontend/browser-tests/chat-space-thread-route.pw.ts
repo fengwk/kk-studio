@@ -2,7 +2,10 @@ import { expect, test } from './fixture'
 import type { BrowserContext, Page, TestInfo } from '@playwright/test'
 import { routeApplicationEvents } from './application-events-mux'
 import { decodeServerMessage } from '@/shared/app-events/protocol'
-import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import type {
+  HarnessBranchSettingsDTO,
+  HarnessThreadSnapshotDTO,
+} from '@/shared/api/generated/contracts'
 
 const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
 const OTHER_SPACE_ID = 'f1000000-0000-4000-8000-000000000002'
@@ -39,7 +42,14 @@ const LOCAL_TURN_END_ENTRY_ID = 'fa000000-0000-4000-8000-000000000005'
 const LOCAL_ASSISTANT_TEXT = 'The workspace scan is complete.'
 const LOCAL_USER_TEXT = 'Inspect the workspace and summarize the changes.'
 
-const branchSettings = { agentName: 'assistant', execution: { driver: 'builtin', settings: { modelName: 'Test model' } } }
+const BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+  agentName: 'assistant',
+  execution: { driver: 'builtin', settings: { modelName: 'Test model' } },
+}
+const LOCAL_BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+  agentName: 'assistant',
+  execution: { driver: 'local', settings: { runtime: 'claude' } },
+}
 const tree = {
   treeVersion: '1',
   groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
@@ -97,16 +107,13 @@ function mockThreadSnapshot(
       headEntryId: localTurn ? LOCAL_TURN_END_ENTRY_ID : sentMessage || tempAttachment ? TURN_END_ENTRY_ID : ROOT_ENTRY_ID,
       parentThreadId: null, rootThreadId: threadId, yoloEnabled: false, nextCommandSequence: '1',
       version: threadVersion, status: localTurn && !abandoned ? 'EXIT_PENDING' : 'IDLE',
-      executionControl: localTurn ? 'STOPPED' : 'RUNNABLE', branchSettings: localTurn
-        ? { agentName: 'assistant', execution: { driver: 'local', settings: { runtime: 'claude' } } }
-        : branchSettings,
+      executionControl: localTurn ? 'STOPPED' : 'RUNNABLE',
+      branchSettings: localTurn ? LOCAL_BRANCH_SETTINGS : BRANCH_SETTINGS,
       createdAt: 1, updatedAt: 1,
     },
     baseEntryId: null,
     entries: [{ entryId: ROOT_ENTRY_ID, sessionId, parentEntryId: null, entryType: 'ROOT',
-      payload: { settings: { ...(localTurn
-        ? { agentName: 'assistant', execution: { driver: 'local', settings: { runtime: 'claude' } } }
-        : branchSettings), environmentName: null } }, createdAt: 0, usageCost: null },
+      payload: { settings: localTurn ? LOCAL_BRANCH_SETTINGS : BRANCH_SETTINGS }, createdAt: 0, usageCost: null },
     ...(localTurn ? localEntries : tempAttachment ? tempEntries : messageEntries)],
     queuedCommands: [], activeAssistantOutput: null, generationFailures: [], toolInvocations: [], stopReceipts: [],
     unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, turnId: LOCAL_TURN_ID, actorId,
@@ -116,7 +123,7 @@ function mockThreadSnapshot(
 
 function mockThreadTreeNode(threadId: string) {
   return [{ threadId, headEntryId: ROOT_ENTRY_ID, version: '1', currentActorId: null, kind: 'USER',
-    parentThreadId: null, name: 'assistant', agentName: 'assistant', execution: branchSettings.execution,
+    parentThreadId: null, name: 'assistant', agentName: 'assistant', execution: BRANCH_SETTINGS.execution,
     status: 'IDLE', executionControl: 'RUNNABLE', turnCount: 0, toolCallCount: 0, outcome: null, updatedAt: 1 }]
 }
 
@@ -465,6 +472,7 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
     const threadPane = page.locator('.chat-space-thread-view')
     await expect(threadPane).toBeVisible()
     await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
+    await expect(threadPane.getByText('Conversation started · Agent: assistant · Model: Test model', { exact: true })).toBeVisible()
     const editor = threadPane.getByRole('textbox')
     await editor.fill(MESSAGE)
     await threadPane.getByRole('button', { name: 'Send message' }).click()
@@ -592,7 +600,7 @@ function sharedLocalThread(snapshot: HarnessThreadSnapshotDTO, compact?: boolean
       rootThreadId: THREAD_ID,
       // An existing Local turn is required for frozen native capability evidence.
       headEntryId: LOCAL_TURN_END_ENTRY_ID,
-      branchSettings: { agentName: 'assistant', execution: { driver: 'local', settings: { runtime: 'claude' } } },
+      branchSettings: LOCAL_BRANCH_SETTINGS,
     },
     entries: mockThreadSnapshot(snapshot.thread.threadId, snapshot.thread.sessionId, undefined, true).entries,
     localRuntimeCapabilities: compact === undefined ? undefined

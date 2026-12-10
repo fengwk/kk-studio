@@ -1007,7 +1007,6 @@ describe('Turn usage after TURN_END', () => {
     return entry(id, 'TURN_START', { reason, settings: {
       agentName: 'coding',
       execution: createBuiltinExecution('m', 'default'),
-      environmentName: null,
     } })
   }
 

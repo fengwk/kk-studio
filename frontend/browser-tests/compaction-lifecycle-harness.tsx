@@ -13,7 +13,10 @@ import { useChatTranscriptAutoScroll } from '@/features/thread/runtime/panes/use
 import { setLocale } from '@/shared/i18n'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import type { EntryType } from '@/shared/api/contracts/ai-runtime'
-import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
+import type {
+  HarnessBranchSettingsDTO,
+  HarnessSessionEntryDTO,
+} from '@/shared/api/generated/contracts'
 
 setLocale('zh-CN')
 
@@ -21,6 +24,10 @@ setLocale('zh-CN')
 const RUNNING_CHILD_ID = '00000000-0000-4000-8000-000000000010'
 const RUNNING_CUT_ID = '00000000-0000-4000-8000-000000000011'
 const RETAINED_USER_ID = '00000000-0000-4000-8000-000000000002'
+const BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+  agentName: 'coder',
+  execution: { driver: 'builtin', settings: { modelName: 'gpt', variant: 'high' } },
+}
 
 function entry(
   entryId: string,
@@ -52,11 +59,7 @@ function compactionStart(
 ): HarnessSessionEntryDTO {
   return entry(startEntryId, 'TURN_START', {
     reason: 'COMPACTION',
-    settings: {
-      agentName: 'coder',
-      execution: { driver: 'builtin', settings: { modelName: 'gpt', variant: 'high' } },
-      environmentName: null,
-    },
+    settings: BRANCH_SETTINGS,
     ownerThreadId: 'thread-1',
     contextWindow: 200000,
     maxOutputTokens: 8192,

@@ -6,7 +6,11 @@ import {
 import type { DialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { getLocale, LOCALE_STORAGE_KEY, setLocale } from '@/shared/i18n'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
-import { ENTRY_TYPE_VALUES, type HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
+import {
+  ENTRY_TYPE_VALUES,
+  type HarnessBranchSettingsDTO,
+  type HarnessSessionEntryDTO,
+} from '@/shared/api/generated/contracts'
 
 function projectionContext(): EntryProjectionContext {
   return { pendingTurnSummary: null, lastSettings: null }
@@ -70,10 +74,9 @@ describe('ASSISTANT_ABORTED entry projection', () => {
   })
 })
 
-const settings = {
+const settings: HarnessBranchSettingsDTO = {
   agentName: 'coder',
   execution: createBuiltinExecution('gone', 'default'),
-  environmentName: null,
 }
 
 function turnStart(executedSelection: unknown): HarnessSessionEntryDTO {

@@ -8,7 +8,7 @@ import { eventStatusText } from '@/features/thread/runtime/thread-timeline/threa
 import type {
   RealtimeModelStream,
 } from '@/features/thread/runtime/thread-realtime/model-stream'
-import { ENTRY_TYPE_VALUES, type HarnessActiveAssistantOutputDTO, type HarnessGenerationFailureDTO, type HarnessSessionEntryDTO, type ToolInvocationDTO } from '@/shared/api/generated/contracts'
+import { ENTRY_TYPE_VALUES, type HarnessActiveAssistantOutputDTO, type HarnessBranchSettingsDTO, type HarnessGenerationFailureDTO, type HarnessSessionEntryDTO, type ToolInvocationDTO } from '@/shared/api/generated/contracts'
 import type { GenerationStatus } from '@/shared/api/generated/contracts'
 import { translate } from '@/shared/i18n'
 
@@ -204,8 +204,7 @@ describe('buildThreadEventTimeline', () => {
       entry('settings-1', 'SETTINGS', {
         settings: {
           agentName: 'JIJI',
-          model: { modelName: 'glm-5.3-flash', variant: 'high' },
-          environmentName: null,
+          execution: { driver: 'builtin', settings: { modelName: 'glm-5.3-flash', variant: 'high' } },
         },
         ownerThreadId: 't1',
       }),
@@ -1230,14 +1229,12 @@ describe('buildThreadEventTimeline', () => {
 
   it('recognizes SETTINGS events and preserves valid or malformed payloads for inspection', () => {
     // 已知类型保留原始事实；损坏快照也不冒充未知类型。
-    const validEntry = entry('settings-valid', 'SETTINGS', {
-      settings: {
-        agentName: 'architect',
-        model: { modelName: 'glm-5.3-flash', variant: 'high' },
-        environmentName: 'prod-env',
-      },
-      ownerThreadId: 't-root',
-    })
+    const settings: HarnessBranchSettingsDTO = {
+      agentName: 'architect',
+      execution: { driver: 'builtin', settings: { modelName: 'glm-5.3-flash', variant: 'high' } },
+    }
+    const validPayload = { settings, ownerThreadId: 't-root' }
+    const validEntry = entry('settings-valid', 'SETTINGS', validPayload)
     const invalidEntry = entry('settings-invalid', 'SETTINGS', {
       settings: { invalid: true },
       ownerThreadId: 't-root',
@@ -1251,22 +1248,8 @@ describe('buildThreadEventTimeline', () => {
     expect(validEvent.kind).toBe('SETTINGS')
     expect(validEvent.title).toBe('SETTINGS')
     expect(validEvent.status).toBe('completed')
-    expect(JSON.parse(validEvent.summary)).toEqual({
-      settings: {
-        agentName: 'architect',
-        model: { modelName: 'glm-5.3-flash', variant: 'high' },
-        environmentName: 'prod-env',
-      },
-      ownerThreadId: 't-root',
-    })
-    expect(JSON.parse(validEvent.rawJson!)).toEqual({
-      settings: {
-        agentName: 'architect',
-        model: { modelName: 'glm-5.3-flash', variant: 'high' },
-        environmentName: 'prod-env',
-      },
-      ownerThreadId: 't-root',
-    })
+    expect(JSON.parse(validEvent.summary)).toEqual(validPayload)
+    expect(JSON.parse(validEvent.rawJson!)).toEqual(validPayload)
 
     const invalidEvent = events[1]!
     expect(invalidEvent.id).toBe('entry:settings-invalid')

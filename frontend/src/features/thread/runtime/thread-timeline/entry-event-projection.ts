@@ -10,17 +10,13 @@ import {
 } from '@/shared/api/contracts/ai-runtime'
 import { translate, type TranslationKey } from '@/shared/i18n'
 import type {
-  HarnessExecutionSelectionDTO,
+  HarnessBranchSettingsDTO,
   HarnessSessionEntryDTO,
 } from '@/shared/api/generated/contracts'
 
-export type SettingsSnapshot = {
-  agentName: string
-  execution: HarnessExecutionSelectionDTO
-  environmentName: string | null
-}
+export type SettingsSnapshot = HarnessBranchSettingsDTO
 
-/** 不完整的快照不能参与差值比较；null 环境必须显式出现。 */
+/** 不完整的分支配置快照不能参与差值比较。 */
 export function parseSettingsSnapshot(value: unknown): SettingsSnapshot | null {
   if (value == null || typeof value !== 'object' || Array.isArray(value)) return null
   const settings = value as Record<string, unknown>
@@ -32,8 +28,6 @@ export function parseSettingsSnapshot(value: unknown): SettingsSnapshot | null {
   if (
     !valid(settings.agentName) || !valid(exec.driver)
     || exec.settings == null || typeof exec.settings !== 'object' || Array.isArray(exec.settings)
-    || !Object.hasOwn(settings, 'environmentName')
-    || !(settings.environmentName === null || valid(settings.environmentName))
   ) return null
   const execSettings = exec.settings as Record<string, unknown>
   if (exec.driver === 'builtin') {
@@ -46,7 +40,6 @@ export function parseSettingsSnapshot(value: unknown): SettingsSnapshot | null {
       driver: exec.driver,
       settings: execSettings,
     },
-    environmentName: settings.environmentName,
   }
 }
 
@@ -64,7 +57,6 @@ export function projectRootSettings(
     translate('ai.runtime.entry.rootSettings', {
       agent: settings.agentName,
       model: modelText,
-      environment: settings.environmentName ?? translate('ai.runtime.entry.noEnvironment'),
     }),
     '',
   )
@@ -92,13 +84,6 @@ export function projectSettingsChanges(
         model: formatModelLabel(afterBuiltin.modelName, afterBuiltin.variant),
       }), ''), id: `entry:${entry.entryId}:model` })
     }
-  }
-  if (before.environmentName !== after.environmentName) {
-    changes.push({ ...auditEvent(entry, 'settings_change', after.environmentName === null
-      ? translate('ai.runtime.entry.environmentDetached')
-      : translate('ai.runtime.entry.environmentChanged', {
-        environment: after.environmentName,
-      }), ''), id: `entry:${entry.entryId}:environment` })
   }
   return changes
 }

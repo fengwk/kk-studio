@@ -1,5 +1,6 @@
 import type {
   ChatSpaceDTO,
+  HarnessBranchSettingsDTO,
   HarnessSessionEntryDTO,
   HarnessThreadSnapshotDTO,
   HarnessThreadTreeNodeDTO,
@@ -25,6 +26,11 @@ export const LOCAL_COMPOSER_TURN_START_ID = '00000000-0000-4000-8000-00000000010
 export const LOCAL_COMPOSER_ACTIVE_TURN_START_ID = '00000000-0000-4000-8000-000000000108'
 export const LOCAL_COMPOSER_TURN_END_ID = '00000000-0000-4000-8000-000000000109'
 export const LOCAL_COMPOSER_GENERATION_ID = '00000000-0000-4000-8000-000000000110'
+
+const LOCAL_COMPOSER_BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+  agentName: 'Local Agent',
+  execution: { driver: 'local', settings: {} },
+}
 
 const createdAt = 1767225600000
 
@@ -61,21 +67,14 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
     version: '3',
     status: 'RUNNING',
     executionControl: 'RUNNABLE',
-    branchSettings: {
-      agentName: 'Local Agent',
-      execution: { driver: 'local', settings: {} },
-    },
+    branchSettings: LOCAL_COMPOSER_BRANCH_SETTINGS,
     createdAt,
     updatedAt: createdAt,
   },
   entries: [
     entry(LOCAL_COMPOSER_TURN_START_ID, 'TURN_START', {
       reason: 'INPUT',
-      settings: {
-        agentName: 'Local Agent',
-        execution: { driver: 'local', settings: {} },
-        environmentName: null,
-      },
+      settings: LOCAL_COMPOSER_BRANCH_SETTINGS,
       ownerThreadId: LOCAL_COMPOSER_THREAD_ID,
       contextWindow: 128000,
       maxOutputTokens: 8192,
@@ -104,11 +103,7 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
     }, '00000000-0000-4000-8000-000000000112'),
     entry(LOCAL_COMPOSER_ACTIVE_TURN_START_ID, 'TURN_START', {
       reason: 'INPUT',
-      settings: {
-        agentName: 'Local Agent',
-        execution: { driver: 'local', settings: {} },
-        environmentName: null,
-      },
+      settings: LOCAL_COMPOSER_BRANCH_SETTINGS,
       ownerThreadId: LOCAL_COMPOSER_THREAD_ID,
       contextWindow: 128000,
       maxOutputTokens: 8192,
