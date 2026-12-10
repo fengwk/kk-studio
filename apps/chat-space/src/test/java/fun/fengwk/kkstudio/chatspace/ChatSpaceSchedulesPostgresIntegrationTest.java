@@ -96,6 +96,7 @@ import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
@@ -231,6 +232,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
           return probe;
         });
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
+    // The package scan includes the host directory browser; schedules never browse host folders.
+    context.registerBean(EnvironmentHostQueries.class, () -> mock(EnvironmentHostQueries.class));
     context.registerBean(SessionInitialSettings.class, this::mockSettings);
     context.registerBean(TurnPreparation.class, this::mockTurnPreparation);
     context.registerBean(HarnessCommandAcceptanceOrchestrator.class, this::mockAcceptance);
