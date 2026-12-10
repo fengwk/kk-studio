@@ -198,7 +198,7 @@ test('test intent: readiness fails fast for an exited child and start cleans up'
   })
 
   const start = functionBody(DEV_SCRIPT, 'start_all')
-  assert.ok(start.includes('"$BACKEND_PID_FILE"; then'))
+  assert.match(start, /if ! wait_http\s+"\$BACKEND_URL\/actuator\/health"\s+backend\s+"\$BACKEND_PID_FILE"; then/, 'startup must probe health without a browser session')
   assert.ok(start.includes('if ! wait_http "$FRONTEND_URL/threads" frontend "$FRONTEND_PID_FILE"; then'))
   assert.equal(
     (start.match(/print_logs all >&2\s+stop_all\s+return 1/g) ?? []).length,
