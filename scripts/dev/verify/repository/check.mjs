@@ -46,6 +46,7 @@ const documentPaths = [
   'docs/architecture-boundaries.md',
   'docs/architecture-refactor.md',
   'docs/architecture-refactor-execution.md',
+  'docs/connection-refactor.md',
   'docs/harness.md',
   ...moduleDocuments.map((name) => `docs/modules/${name}`),
   'docs/operations/deployment.md',

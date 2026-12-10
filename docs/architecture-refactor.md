@@ -57,88 +57,52 @@
 
 ```mermaid
 flowchart TD
-    Web["L5 web 组合根"]
+    Web["L5 web<br/>Spring 组合根"]
+    Apps["L4 apps<br/>chat-space、ide<br/>canvas/runtime<br/>canvas/spi"]
+    Plugins["plugins/*<br/>comfyui、media<br/>minimax-mavis、opencli"]
+    Platform["L3 platform<br/>runtime、daemon-server<br/>plugin-api"]
+    Harness["L2 harness<br/>agent-builtin、agent-local<br/>runtime、model<br/>environment"]
+    Base["L1<br/>common、mux、work"]
 
-    ChatSpace["L4 apps/chat-space"]
-    CanvasRt["L4 apps/canvas/runtime"]
-    CanvasSpi["L4 apps/canvas/spi"]
-    Ide["L4 apps/ide"]
-    Plugins["plugins/*"]
-
-    PlatformRt["L3 platform/runtime"]
-    DaemonSrv["L3 platform/daemon-server"]
-    PluginApi["L3 platform/plugin-api"]
-
-    BuiltinDrv["L2 harness/agent-builtin"]
-    LocalDrv["L2 harness/agent-local"]
-    HarnessRt["L2 harness/runtime"]
-    HarnessEnv["L2 harness/environment"]
-    HarnessModel["L2 harness/model"]
-
-    Common["L1 common"]
-    Mux["L1 mux"]
-    Work["L1 work"]
-
-    Web --> ChatSpace
-    Web --> CanvasRt
-    Web --> Ide
-    Web -. runtime .-> Plugins
-
-    ChatSpace --> PlatformRt
-    ChatSpace --> CanvasRt
-    ChatSpace --> HarnessRt
-    ChatSpace --> Work
-    CanvasRt --> CanvasSpi
-    CanvasRt --> PlatformRt
-    CanvasRt --> PluginApi
-    CanvasRt --> Work
-    Ide --> PlatformRt
-    Ide --> DaemonSrv
-    Ide --> Mux
-
-    Plugins --> PluginApi
-    Plugins -. Canvas 插件 .-> CanvasSpi
-
-    PlatformRt --> DaemonSrv
-    PlatformRt --> PluginApi
-    PlatformRt --> BuiltinDrv
-    PlatformRt --> LocalDrv
-    PlatformRt --> Work
-    DaemonSrv --> Mux
-    DaemonSrv --> HarnessEnv
-
-    BuiltinDrv --> HarnessRt
-    BuiltinDrv --> HarnessModel
-    LocalDrv --> HarnessRt
-    HarnessRt --> HarnessEnv
-    HarnessRt --> HarnessModel
-
-    HarnessEnv --> Common
-    HarnessModel --> Common
-    PluginApi --> Common
-    Mux --> Common
-    Work --> Common
+    Web --> Apps --> Platform --> Harness --> Base
+    Web -.->|"运行时加载"| Plugins
+    Plugins -->|"plugin-api"| Platform
+    Plugins -.->|"Canvas 插件用 canvas/spi"| Apps
 ```
 
-### 3.2 模块职责
+图中只画层间方向：上层也可以直接使用更下面的层，同一层内也有依赖。下表列出各模块生产代码直接使用的其他模块，省略 common（除 mux 外，所有模块都使用它）：
 
-新模块用目录名表示（尚不存在）：mux/、harness/agent-local/、apps/chat-space/。
+| 模块 | 直接使用 |
+| --- | --- |
+| web | 全部 apps 与 platform 模块；harness/agent-builtin、harness/runtime、harness/environment；mux、work；运行时加载 plugins/* |
+| apps/chat-space | apps/canvas/runtime；platform/runtime、platform/daemon-server、platform/plugin-api；harness/runtime、harness/environment；work |
+| apps/canvas/runtime | apps/canvas/spi；platform/runtime、platform/plugin-api；work |
+| apps/ide | platform/runtime、platform/daemon-server；harness/environment |
+| plugins/* | platform/plugin-api；comfyui、media、opencli 另用 apps/canvas/spi |
+| platform/runtime | platform/daemon-server、platform/plugin-api；全部 harness 模块；work |
+| platform/daemon-server | harness/environment；mux |
+| harness/agent-builtin、harness/agent-local | harness/runtime、harness/model、harness/environment |
+| harness/runtime | harness/model、harness/environment |
+
+apps/canvas/spi、platform/plugin-api、harness/model、harness/environment 与 work 只使用 common；mux 不使用其他模块。
+
+### 3.2 模块职责
 
 | 模块 | 职责 | 相对现状的变化 |
 | --- | --- | --- |
 | [common](../common/pom.xml) | 领域错误、严格 JSON、URI、`ResourceRef`、`ResultContent`、`InputSchema`、`WorkState`；`NotificationBus` 接口 | 新增 `NotificationBus` 接口 |
-| mux/（新） | `MuxChannel`、`MuxStream`、`MuxTransport` 接口与帧编解码、流控、`NoiseTransport`、跨语言 golden 夹具 | 新增；Go 与 TypeScript 各有一份同协议实现 |
+| [mux](../mux/pom.xml) | `MuxChannel`、`MuxStream`、`MuxTransport` 接口与帧编解码、流控、`NoiseTransport`、跨语言 golden 夹具 | 新增；Go 与 TypeScript 各有一份同协议实现 |
 | [work](../work/pom.xml) | 独占 `durable_work` 队列读写、租约和有界调度；claim 仅保留必需的只读环境路由关联 | 唤醒改为通过 `NotificationBus` 发布 |
 | [schema](../schema/pom.xml) | 唯一 V1 基线（设计目标 50 张表）、seed、契约探针 | 重写 |
 | [harness/environment](../harness/environment/pom.xml) | `EnvironmentId`、宿主能力目录、`EnvironmentCapabilityTransport` | 新增 `agent.context` 能力（§6.2） |
 | [harness/model](../harness/model/pom.xml) | 四种模型协议、SSE、用量与定价 | 不变 |
 | [harness/runtime](../harness/runtime/pom.xml) | 内核状态机、命令与查询、Driver 注册、Work 处理器 | 见 §6.1 |
 | [harness/agent-builtin](../harness/agent-builtin/pom.xml) | `BuiltinAgentDriver` | 适配多 Driver 存储与受限 `DriverCommit` |
-| harness/agent-local/（新） | `LocalAgentDriver`、私有存储端口、宿主执行网关端口、`LOCAL_TURN` Work | 新增 |
+| [harness/agent-local](../harness/agent-local/pom.xml) | `LocalAgentDriver`、私有存储端口、宿主执行网关端口、`LOCAL_TURN` Work | 新增 |
 | [platform/plugin-api](../platform/plugin-api/pom.xml) | 插件 SPI：身份、配置、按 User 隔离的凭据、资源、`PluginTool` 与产品贡献 | 删除 `harnessContributors()`；插件工具改为 `PluginTool` 贡献，不再依赖 harness-runtime |
 | [platform/daemon-server](../platform/daemon-server/pom.xml) | Daemon 接入：`MuxChannel` 端点、控制协议、中转、IDE 与 LocalAgent 的 Daemon 侧调用 | 删除 HTTP/2-over-WebSocket 与 `EnvironmentTunnel` |
 | [platform/runtime](../platform/runtime/pom.xml) | 账号、个人目录（Provider/Model/Agent）、Environment、插件宿主、Storage、通知、集群、Harness 存储与 Driver 适配、配置同步、系统设置 | 资产按 User 所有 |
-| apps/chat-space/ | ChatSpace、成员、共享、目录与排序、会话放置、定时任务；实现平台定义的窄查询和使用资格锁定端口 | 重写 |
+| [apps/chat-space](../apps/chat-space/pom.xml) | ChatSpace、成员、共享、目录与排序、会话放置、定时任务；实现平台定义的窄查询和使用资格锁定端口 | 重写 |
 | [apps/canvas](../apps/canvas/pom.xml) | Canvas 图谱、命令、Function Run | Function Run 记录 Actor，使用 Actor 自己的 Plugin |
 | [apps/ide](../apps/ide/pom.xml) | IDE 视图、快照、同源网关 | 网关到 Daemon 改用 `MuxStream(ide)` |
 | [plugins](../plugins/pom.xml) | comfyui、media、opencli 提供 Canvas 函数；minimax-mavis 提供 `PluginTool` | 不再依赖 harness-runtime |
@@ -349,23 +313,23 @@ Daemon 的 `LocalRuntimeHost` 负责能力探测、开轮、挂接、取消与�
 ```mermaid
 sequenceDiagram
     participant API as Studio API
-    participant H as Harness (LocalAgentDriver)
-    participant W as LOCAL_TURN Worker (owner 节点)
-    participant D as Daemon (LocalRuntimeHost)
+    participant H as Harness<br/>LocalAgentDriver
+    participant W as LOCAL_TURN Worker<br/>owner 节点
+    participant D as Daemon<br/>LocalRuntimeHost
     participant N as 原生 CLI
 
-    API->>H: 接受发送（命令与 Work）；消费后持久化 TURN_START 与 LOCAL_TURN Work
-    W->>W: 按当前 READY 路由领取 Worker 租约
-    W->>D: LOCAL_TURN_START(turnId, 冻结计划, 启动授权)
+    API->>H: 接受发送（命令与 Work）<br/>消费后持久化 TURN_START<br/>与 LOCAL_TURN Work
+    W->>W: 按当前 READY 路由<br/>领取 Worker 租约
+    W->>D: LOCAL_TURN_START<br/>(turnId, 冻结计划, 启动授权)
     D->>D: journal 持久接受并去重
-    D->>N: 本回合受管进程；按原生 ID 恢复或新开历史，投递一次
-    D-->>W: agent-turn（stream epoch, journal cursor）
-    W->>H: Entry 与消费 cursor 同事务提交
+    D->>N: 本回合受管进程<br/>按原生 ID 恢复或新开历史<br/>投递一次
+    D-->>W: agent-turn<br/>（stream epoch, journal cursor）
+    W->>H: Entry 与消费 cursor<br/>同事务提交
     N-->>D: turn_ended
     D-->>W: 逻辑终态，句柄失效
     W->>H: TURN_END（不代表退出）
-    D->>D: 监管回收进程和该代子任务，记录可证实退出
-    D-->>W: 独立退出回执（可晚于 TURN_END）
+    D->>D: 监管回收进程和该代子任务<br/>记录可证实退出
+    D-->>W: 独立退出回执<br/>（可晚于 TURN_END）
     W->>H: 该代退出结算
 ```
 

@@ -28,6 +28,7 @@
 | 理解 Provider、Model、Agent 的用户归属、存储与 HTTP 投影 | [Platform Catalog](modules/catalog.md) |
 | 判断用户拥有或共享什么资源、谁可以使用 | [Schema：所有权、共享和放置](modules/schema.md#所有权共享和放置)与 [ChatSpace](modules/chat-space.md) |
 | 评审 Agent 工作站整体重构（目标设计） | [整体架构重构方案](architecture-refactor.md)、[完整重构执行计划：并行分工、验收与发布](architecture-refactor-execution.md) |
+| 评审 Daemon 分层、Mux 连接与逻辑流、IDE 数据路径和受管升级（目标设计） | [Daemon 分层、统一连接与 IDE 重构方案](connection-refactor.md) |
 | 报告安全漏洞 | [Security Policy](../SECURITY.md) |
 
 ## 按代码区域理解系统
