@@ -88,6 +88,7 @@ type ApplicationEventResourceKind =
   | 'thread'
   | 'canvas'
   | 'thread-tree'
+  | 'actor-threads'
   | 'interactions'
   | 'environments'
   | 'chat-space'
@@ -98,6 +99,7 @@ export type ApplicationEventResource =
   | { kind: 'thread'; id: string }
   | { kind: 'canvas'; id: string }
   | { kind: 'thread-tree'; id: string }
+  | { kind: 'actor-threads' }
   | { kind: 'interactions' }
   | { kind: 'environments' }
   | { kind: 'chat-space'; id: string }
@@ -283,10 +285,10 @@ type ApplicationEventInteractionsChangedEvent = {
   data: { rootThreadId: string }
 }
 
-/** environments 的提示型 changed 事件：data 恒为空对象，权威环境列表由回读决定。 */
-type ApplicationEventEnvironmentsChangedEvent = {
+/** List hints carry neither identifiers nor private data. */
+type ApplicationEventListChangedEvent = {
   type: 'event'
-  resource: ApplicationEventResource & { kind: 'environments' }
+  resource: ApplicationEventResource & { kind: 'environments' | 'actor-threads' }
   name: 'changed'
   data: Record<string, never>
 }
@@ -313,7 +315,7 @@ export type ApplicationEventServerMessage =
   | ApplicationEventChatSpaceTreeSnapshotEvent
   | ApplicationEventTreeDeltaEvent
   | ApplicationEventInteractionsChangedEvent
-  | ApplicationEventEnvironmentsChangedEvent
+  | ApplicationEventListChangedEvent
   | ApplicationEventChatSpaceChangedEvent
   | { type: 'resync'; resource: ApplicationEventResource }
   | SnapshotRefMessage
@@ -591,8 +593,9 @@ function decodeEventData(
       return name === 'delta' ? decodeChatSpaceTreeDelta(parsed, resource) : decodeChatSpaceTreeSnapshotEvent(parsed, resource)
     case 'interactions':
       return decodeInteractionsChangedEvent(parsed, resource)
+    case 'actor-threads':
     case 'environments':
-      return decodeEnvironmentsChangedEvent(parsed, resource)
+      return decodeListChangedEvent(parsed, resource)
     case 'chat-space':
     case 'chat-spaces':
       return isRecord(parsed.data) && hasExactFields(parsed.data, [])
@@ -1039,10 +1042,9 @@ function isThreadTreeNode(value: unknown): value is HarnessThreadTreeNodeDTO {
     && Number.isFinite(value.updatedAt)
 }
 
-/** environments 的提示型事件：data 恒为空对象且绝不携带 cursor。 */
-function decodeEnvironmentsChangedEvent(
+function decodeListChangedEvent(
   parsed: Record<string, unknown>,
-  resource: ApplicationEventResource & { kind: 'environments' },
+  resource: ApplicationEventResource & { kind: 'environments' | 'actor-threads' },
 ): ApplicationEventServerMessage | null {
   if (!hasExactFields(parsed.data, [])) {
     return null
@@ -1073,7 +1075,7 @@ function parseResource(value: unknown): ApplicationEventResource | null {
   if (!isRecord(value) || typeof value.kind !== 'string') {
     return null
   }
-  if (value.kind === 'interactions' || value.kind === 'environments' || value.kind === 'chat-spaces') {
+  if (value.kind === 'actor-threads' || value.kind === 'interactions' || value.kind === 'environments' || value.kind === 'chat-spaces') {
     return hasExactFields(value, ['kind']) ? { kind: value.kind } : null
   }
   if (
@@ -1089,7 +1091,8 @@ function parseResource(value: unknown): ApplicationEventResource | null {
 /** 提示型资源没有持久游标：ack 恒为 '0'，事件绝不携带 cursor。 */
 function isHintResourceKind(kind: ApplicationEventResourceKind): boolean {
   return (
-    kind === 'interactions'
+    kind === 'actor-threads'
+    || kind === 'interactions'
     || kind === 'environments'
     || kind === 'chat-space'
     || kind === 'chat-spaces'

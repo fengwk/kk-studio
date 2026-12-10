@@ -53,6 +53,7 @@ final class ApplicationEventHub implements AutoCloseable {
     CHAT_SPACE,
     CHAT_SPACE_TREE,
     CHAT_SPACES,
+    ACTOR_THREADS,
     INTERACTIONS,
     ENVIRONMENTS
   }
@@ -88,6 +89,7 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.ThreadTreeChanged,
           Signal.ThreadTreeRefreshRequested,
           Signal.ThreadTreeSnapshotFailed,
+          Signal.ActorThreadsChanged,
           Signal.InteractionsChanged,
           Signal.EnvironmentChanged,
           Signal.ChatSpaceChanged,
@@ -121,6 +123,13 @@ final class ApplicationEventHub implements AutoCloseable {
 
     /** 执行树权威快照生成或投递失败；保留客户端旧缓存，不触发自动 resync。 */
     record ThreadTreeSnapshotFailed() implements Signal {}
+
+    /** The root is for send-time authorization only; the client rereads its own status list. */
+    record ActorThreadsChanged(UUID rootThreadId) implements Signal {
+      public ActorThreadsChanged {
+        Objects.requireNonNull(rootThreadId, "rootThreadId");
+      }
+    }
 
     /** 执行根的待处理交互需要回读（全局资源，data 携带真实执行根）。 */
     record InteractionsChanged(UUID rootThreadId) implements Signal {
@@ -528,6 +537,20 @@ final class ApplicationEventHub implements AutoCloseable {
       case CHAT_SPACES -> state.invalidationRelease =
           chatSpaceNotifications.subscribeLists(
               event -> fanout(state, chatSpaceSignal(event, true)));
+      case ACTOR_THREADS -> {
+        HarnessChangeSubscription subscription =
+            harnessChanges
+                .executionTree()
+                .subscribe(
+                    null,
+                    event ->
+                        fanout(
+                            state,
+                            event instanceof HarnessInvalidationChanges.Event.Changed changed
+                                ? new Signal.ActorThreadsChanged(changed.key())
+                                : new Signal.Resync()));
+        state.invalidationRelease = subscription::close;
+      }
       case INTERACTIONS -> {
         HarnessChangeSubscription subscription =
             harnessChanges

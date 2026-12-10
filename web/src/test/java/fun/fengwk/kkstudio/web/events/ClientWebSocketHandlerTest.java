@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import tools.jackson.databind.JsonNode;
@@ -605,10 +606,16 @@ class ClientWebSocketHandlerTest {
     assertEquals(sentBeforeDuplicateSubscribe, recorder.sent.size());
   }
 
-  @Test
-  void queuedInteractionRootHintsAreRecheckedBeforeWriting() throws Exception {
+  @ParameterizedTest
+  @ValueSource(strings = {"interactions", "actor-threads"})
+  void queuedRootHintsAreRecheckedBeforeWriting(String resource) throws Exception {
     HarnessInvalidationChanges source = mock(HarnessInvalidationChanges.class);
-    when(harnessChanges.interactions()).thenReturn(source);
+    boolean interactions = resource.equals("interactions");
+    if (interactions) {
+      when(harnessChanges.interactions()).thenReturn(source);
+    } else {
+      when(harnessChanges.executionTree()).thenReturn(source);
+    }
     Runnable release = mock(Runnable.class);
     AtomicReference<Consumer<HarnessInvalidationChanges.Event>> events = new AtomicReference<>();
     when(source.subscribe(any(), any()))
@@ -620,12 +627,12 @@ class ClientWebSocketHandlerTest {
     recorder.deferAdmissions = true;
     connection = openEvents();
     handleMessage(
-        null, textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}"));
+        null, textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"" + resource + "\"}}"));
 
     UUID oldRoot = UUID.randomUUID();
     UUID newRoot = UUID.randomUUID();
-    when(harnessVisibility.allowsInteractionRoot(any(), eq(oldRoot))).thenReturn(false);
-    when(harnessVisibility.allowsInteractionRoot(any(), eq(newRoot))).thenReturn(true);
+    when(harnessVisibility.canReadExecutionRoot(any(), eq(oldRoot))).thenReturn(false);
+    when(harnessVisibility.canReadExecutionRoot(any(), eq(newRoot))).thenReturn(true);
     events.get().accept(new HarnessInvalidationChanges.Event.Changed(oldRoot));
     events.get().accept(new HarnessInvalidationChanges.Event.Changed(newRoot));
 
@@ -633,10 +640,11 @@ class ClientWebSocketHandlerTest {
     assertTrue(
         recorder.sent.stream().noneMatch(frame -> frame.contains(oldRoot.toString())),
         recorder.sent.toString());
-    assertTrue(
-        recorder.sent.stream().anyMatch(frame -> frame.contains(newRoot.toString())),
-        recorder.sent.toString());
-    verify(harnessVisibility).allowsInteractionRoot(any(), eq(oldRoot));
+    var hints =
+        recorder.sent.stream().filter(frame -> frame.contains("\"type\":\"event\"")).toList();
+    assertEquals(1, hints.size(), "The inaccessible root must not produce even an empty hint");
+    assertEquals(interactions, hints.getFirst().contains(newRoot.toString()));
+    verify(harnessVisibility).canReadExecutionRoot(any(), eq(oldRoot));
     verify(release, never()).run();
   }
 

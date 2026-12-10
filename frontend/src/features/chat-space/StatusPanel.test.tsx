@@ -1,13 +1,24 @@
-import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '@/shared/i18n'
 import type { InteractionDTO } from '@/shared/api/generated/contracts'
+import type { ApplicationEventManager } from '@/shared/app-events/manager'
 import { StatusPanel } from './StatusPanel'
+
+type Listener = Parameters<ApplicationEventManager['subscribe']>[1]
+const listeners = new Map<string, Listener>()
+const events = {
+  subscribe(resource: { kind: string }, listener: Listener) {
+    listeners.set(resource.kind, listener)
+    return () => { listeners.delete(resource.kind) }
+  },
+}
+vi.mock('@/shared/app-events', () => ({ useApplicationEvents: () => events }))
 
 const interactionState = vi.hoisted(() => ({
   items: [] as InteractionDTO[], hasMore: false, isFetchingMore: false,
-  loadMore: vi.fn(), removeItem: vi.fn(),
+  loadMore: vi.fn(), removeItem: vi.fn(), refresh: vi.fn(),
 }))
 vi.mock('@/features/thread/runtime/interactions/useInteractionsController', () => ({
   useInteractionsController: () => ({ ...interactionState }),
@@ -32,6 +43,7 @@ describe('StatusPanel', () => {
     interactionState.items = []
     interactionState.hasMore = false
     interactionState.isFetchingMore = false
+    interactionState.refresh.mockClear()
     interactionState.loadMore.mockClear()
     interactionState.removeItem.mockClear()
   })
@@ -53,6 +65,13 @@ describe('StatusPanel', () => {
     render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={onOpenThread} /></QueryClientProvider>)
 
     const runningRow = await screen.findByRole('button', { name: /running-thread/ })
+    expect(screen.queryByRole('heading', { name: 'Status' })).not.toBeInTheDocument()
+    const runningGroup = screen.getByRole('button', { name: 'Running' })
+    fireEvent.click(runningGroup)
+    expect(runningGroup).toHaveAttribute('aria-expanded', 'false')
+    expect(runningRow).not.toBeVisible()
+    expect(screen.getByRole('button', { name: /failed-thread/ })).toBeVisible()
+    fireEvent.click(runningGroup)
     fireEvent.click(runningRow)
     // Status rows identify the destination space; a child interaction opens its execution root.
     expect(runningRow).toHaveTextContent('Other space')
@@ -71,7 +90,7 @@ describe('StatusPanel', () => {
     query.clear()
   })
 
-  it('offers a retry from the error state and disables refresh while retrying', async () => {
+  it('offers a retry only when the initial status read fails', async () => {
     let resolveRetry!: (response: Response) => void
     const fetchMock = vi.fn<typeof fetch>()
       .mockRejectedValueOnce(new Error('network unavailable'))
@@ -83,49 +102,44 @@ describe('StatusPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Status is unavailable')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
-    expect(screen.getByRole('button', { name: 'Refresh status' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
 
     await act(async () => { resolveRetry(json([])) })
     expect(await screen.findByText('Nothing needs your attention right now.')).toBeInTheDocument()
     query.clear()
   })
 
-  it('refreshes on demand and disables the refresh control while the request is in flight', async () => {
-    let resolveRefresh!: (response: Response) => void
+  it('catches a change during the initial read, then recovers the latest state on reconnect', async () => {
+    let finishInitial!: (response: Response) => void
     const fetchMock = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(json([]))
-      .mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishInitial = resolve }))
+      .mockResolvedValueOnce(json([thread('analysis', 'RUNNING')]))
+      .mockResolvedValueOnce(json([thread('analysis', 'COMPLETED')]))
     vi.stubGlobal('fetch', fetchMock)
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={vi.fn()} /></QueryClientProvider>)
+    const events = listeners.get('actor-threads')!
+    act(() => { events.onEvent?.('changed', {}, undefined) })
+    await act(async () => { finishInitial(json([])) })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Running' })).toHaveTextContent('1'))
+    expect(screen.queryByRole('button', { name: 'Refresh status' })).not.toBeInTheDocument()
 
-    const refresh = screen.getByRole('button', { name: 'Refresh status' })
-    await waitFor(() => expect(refresh).toBeEnabled())
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    fireEvent.click(refresh)
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
-    expect(refresh).toBeDisabled()
-    await act(async () => { resolveRefresh(json([])) })
-    await waitFor(() => expect(refresh).toBeEnabled())
+    act(() => { events.onSubscribed?.('0') })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Completed' })).toHaveTextContent('1'))
+    expect(screen.getByRole('button', { name: 'Running' })).toHaveTextContent('0')
     query.clear()
   })
 
-  it('refetches stale status when refocused and when the panel remounts', async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () => json([]))
-    vi.stubGlobal('fetch', fetchMock)
-    const query = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })
-    const panel = () => <QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={vi.fn()} /></QueryClientProvider>
-    const view = render(panel())
-    await screen.findByText('Nothing needs your attention right now.')
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
-
-    act(() => { focusManager.setFocused(false) })
-    act(() => { focusManager.setFocused(true) })
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
-
-    view.unmount()
-    render(panel())
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+  it('rereads both lists when space access changes, including removal of the last visible row', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json([thread('former-thread', 'RUNNING')]))
+      .mockResolvedValueOnce(json([])))
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={vi.fn()} /></QueryClientProvider>)
+    await screen.findByRole('button', { name: /former-thread/ })
+    act(() => { listeners.get('chat-spaces')!.onEvent?.('changed', {}, undefined) })
+    await waitFor(() => expect(screen.queryByRole('button', { name: /former-thread/ })).not.toBeInTheDocument())
+    expect(interactionState.refresh).toHaveBeenCalledOnce()
     query.clear()
   })
 

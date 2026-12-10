@@ -1256,6 +1256,10 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       return switch (resource.kind()) {
         case THREAD, THREAD_TREE, CANVAS, CHAT_SPACE, CHAT_SPACE_TREE -> new FrameAdmission(
             resource, subscription, null);
+        case ACTOR_THREADS -> new FrameAdmission(
+            resource,
+            subscription,
+            signal instanceof Signal.ActorThreadsChanged changed ? changed.rootThreadId() : null);
         case INTERACTIONS -> signal instanceof Signal.InteractionsChanged changed
             ? new FrameAdmission(resource, subscription, changed.rootThreadId())
             : null;
@@ -1266,13 +1270,13 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private final class FrameAdmission implements BooleanSupplier {
       private final ResourceKey resource;
       private final ActiveSubscription subscription;
-      private final UUID interactionRoot;
+      private final UUID eventRoot;
 
       private FrameAdmission(
-          ResourceKey resource, ActiveSubscription subscription, UUID interactionRoot) {
+          ResourceKey resource, ActiveSubscription subscription, UUID eventRoot) {
         this.resource = resource;
         this.subscription = subscription;
-        this.interactionRoot = interactionRoot;
+        this.eventRoot = eventRoot;
       }
 
       @Override
@@ -1289,8 +1293,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             return false;
           }
           try {
-            if (interactionRoot != null) {
-              if (!harnessVisibility.allowsInteractionRoot(actor, interactionRoot)) {
+            if (eventRoot != null) {
+              if (!harnessVisibility.canReadExecutionRoot(actor, eventRoot)) {
                 return false;
               }
             } else if (!canRead(resource, actor)) {
@@ -1326,7 +1330,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             .isPresent();
         case CHAT_SPACE, CHAT_SPACE_TREE -> chatSpaces.isMember(actor.userId(), resource.id());
         case CHAT_SPACES -> true;
-        case INTERACTIONS, ENVIRONMENTS -> true;
+        case ACTOR_THREADS, INTERACTIONS, ENVIRONMENTS -> true;
       };
     }
 

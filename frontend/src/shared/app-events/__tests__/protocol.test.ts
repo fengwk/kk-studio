@@ -320,7 +320,7 @@ describe('decodeServerMessage', () => {
   })
 
   it('decodes hint-resource subscribed frames with the mandatory zero cursor', () => {
-    for (const resource of [interactionsResource, environmentsResource]) {
+    for (const resource of [interactionsResource, environmentsResource, { kind: 'actor-threads' }]) {
       expect(
         decodeServerMessage(
           JSON.stringify({  type: 'subscribed', resource, cursor: '0' }),

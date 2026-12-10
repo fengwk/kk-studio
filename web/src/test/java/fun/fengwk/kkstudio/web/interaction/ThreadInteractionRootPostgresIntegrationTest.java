@@ -274,6 +274,52 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             .code());
   }
 
+  /** A newly submitted command appears without a pre-existing per-thread subscription. */
+  @Test
+  void actorStatusTracksCommittedCommandsOverTheLoggedInConnection() throws Exception {
+    var login =
+        accounts.login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD);
+    UUID root = UUID.randomUUID();
+    UUID session = UUID.randomUUID();
+    runtime.createSession(
+        session, root, "status", SETTINGS, null, ignored -> {}, AcceptancePreflight.IDENTITY);
+    bindChatSpace(session);
+    var command =
+        new NewThreadCommand(
+            new UserMessageCommandPayload(
+                AgentMessage.user("status"), frozenTurnIdentity(root), null),
+            UUID.randomUUID());
+    try (var client = HttpClient.newHttpClient()) {
+      var request =
+          HttpRequest.newBuilder(
+                  URI.create("http://localhost:" + port + "/api/harness/actor-threads"))
+              .header("Cookie", StudioBrowserSession.COOKIE + "=" + login.token())
+              .build();
+      var initial = client.send(request, HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, initial.statusCode());
+      assertTrue(jsonMapper.readTree(initial.body()).isEmpty());
+      var frames = new InteractionFrames();
+      var socket = subscribeList(client, login.token(), frames, "actor-threads");
+      try {
+        assertEquals("0", frames.next("subscribed").path("cursor").asText());
+        runtime.acceptCommands(
+            new AcceptCommandsCommand(new AcceptCommandsTarget.Thread(root), List.of(command)),
+            AcceptancePreflight.IDENTITY);
+        var event = frames.next("event");
+        assertEquals("actor-threads", event.at("/resource/kind").asText());
+        assertEquals("changed", event.path("name").asText());
+        assertEquals(jsonMapper.createObjectNode(), event.get("data"));
+        var current = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, current.statusCode());
+        var rows = jsonMapper.readTree(current.body());
+        assertEquals(root.toString(), rows.at("/0/threadId").asText());
+        assertEquals("RUNNING", rows.at("/0/status").asText());
+      } finally {
+        socket.abort();
+      }
+    }
+  }
+
   /** HTTP lists and WebSocket hints share user visibility, including archived spaces. */
   @Test
   void interactionListsAndHintsAreIsolatedByUser() throws Exception {
@@ -320,8 +366,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
       var adminFrames = new InteractionFrames();
       var viewerFrames = new InteractionFrames();
-      var adminSocket = subscribeInteractions(client, admin.token(), adminFrames);
-      var viewerSocket = subscribeInteractions(client, viewer.token(), viewerFrames);
+      var adminSocket = subscribeList(client, admin.token(), adminFrames, "interactions");
+      var viewerSocket = subscribeList(client, viewer.token(), viewerFrames, "interactions");
       try {
         adminFrames.next("subscribed");
         viewerFrames.next("subscribed");
@@ -558,8 +604,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     return jsonMapper.readTree(response.body());
   }
 
-  private MuxWebSocketTestClient subscribeInteractions(
-      HttpClient client, String token, InteractionFrames frames) throws Exception {
+  private MuxWebSocketTestClient subscribeList(
+      HttpClient client, String token, InteractionFrames frames, String resource) throws Exception {
     MuxWebSocketTestClient socket =
         MuxWebSocketTestClient.connect(
             client,
@@ -567,7 +613,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             StudioBrowserSession.COOKIE + "=" + token,
             "http://localhost:" + port);
     frames.attach(socket);
-    socket.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
+    socket.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"" + resource + "\"}}");
     return socket;
   }
 

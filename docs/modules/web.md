@@ -236,7 +236,7 @@ attempt fence，不回广播、不回查 head；连接重连不重放追帧提�
 服务端在处理 `subscribe`、`refresh`、`ide-use` 前重新认证。登录失效时以 `4001 NOT_AUTHENTICATED` 关闭整个 WebSocket，释放订阅与 IDE 使用证明，同一承载上的 `relay` 等流也随之结束。复核异常时停止该事件流的投递，不影响其他连接。
 
 事件连接准确注销时，Studio 按该连接实际获准过的 Environment 发布瞬时 `ide_connection_ended` 通知，身份仅包含 `(environmentId, eventNodeId, connectionId)`。当前持有该 Environment READY Daemon 路由的 owner 将 `RELEASE_CONNECTION` 排在该连接已接收的 `OPEN_VIEW` 之后处理；Daemon 原子标记绑定已释放、关闭其旧 epoch 的数据流与 bridge，但保留 view、工作区、code-server 与原租约。此时同用户、同 browserSession、同 `chatSpaceId` 的新连接可用旧 epoch RESUME 并生成新 epoch；其它仍活跃连接仍收到 `VIEW_IN_USE`。通知是瞬时传递，READY 路由不可用或通知漏失时不猜测连接结束，按原租约到期收敛。Mux 对端静默超时与 WebSocket close 共用该连接注销路径。
-按 ID 订阅 `thread`、`canvas`、`thread-tree`、`chat-space` 或 `chat-space-tree`；`interactions`、`environments` 和 `chat-spaces` 不带 `id`。`subscribed.cursor` 按资源定义：Thread 与提示资源为 `"0"`，Canvas revision 与 ChatSpace `treeVersion` 为规范十进制字符串，执行树为 actor 可见完整 DTO 列表的规范 JSON SHA-256 小写 64 位十六进制。`chat-spaces` 绑定当前登录用户，不接受客户端 `userId`，空间变更提示不携带空间 ID、标题或成员名单。
+按 ID 订阅 `thread`、`canvas`、`thread-tree`、`chat-space` 或 `chat-space-tree`；`actor-threads`、`interactions`、`environments` 和 `chat-spaces` 不带 `id`。`subscribed.cursor` 按资源定义：Thread 与提示资源为 `"0"`，Canvas revision 与 ChatSpace `treeVersion` 为规范十进制字符串，执行树为 actor 可见完整 DTO 列表的规范 JSON SHA-256 小写 64 位十六进制。`chat-spaces` 绑定当前登录用户，不接受客户端 `userId`，空间变更提示不携带空间 ID、标题或成员名单。
 
 `chat-space-tree` 的初次订阅发送完整 ChatSpace 树 DTO。重连可带 `afterTreeVersion`（规范十进制）；同一 actor/空间缓存中存在该版本且仍可连续比较时，服务端发送从该版本至当前 `treeVersion` 的合并 delta；未知、淘汰或倒退的基线发 `resync`。增量 `data` 精确为 `{fromCursor,groups,items,removedGroupIds,removedItemIds}`，顶层 `cursor` 是新 `treeVersion`。目录变化提示后，服务端先检查权威 tree version，仅变化时读取当前权威投影并计算增量；通知不作为可靠交付依据。缓存按 actor 与空间隔离、有界，空间成员资格每次读都复核。
 
@@ -244,7 +244,7 @@ attempt fence，不回广播、不回查 head；连接重连不重放追帧提�
 
 客户端可发送严格控制帧 `{type:'refresh',resource:{kind:'thread-tree',id}}`，只允许当前连接已订阅的 Thread 与执行树，不创建订阅；Thread 树 refresh 只对发起请求的订阅发送当前完整 snapshot。类型不支持或未订阅时分别返回 `INVALID_REFRESH_RESOURCE` 或 `RESOURCE_NOT_SUBSCRIBED`；失权时移除订阅并返回资源级 `RESOURCE_NOT_FOUND`。完整树或 delta 超出单帧预算时发不含 version 的 `snapshot-ref`，客户端回读权威 HTTP 树；队列过载仍按 backpressure 结束流。初次投影/投递失败发送资源级 `TREE_SNAPSHOT_FAILED`，不自动重试；后续真实变化、重连或显式 refresh 才再次尝试。ChatSpace tree 使用同类 `snapshot-ref` 回读 `/tree`。
 
-`chat-space`、`chat-spaces` 与 `environments` 仅提供失效提示，`changed` 的 `data` 为空对象；列表提示不携带资源数据或 ID。空间目录数据由 `chat-space-tree` 流提供，Thread 与执行树仍由 Harness 资源提供。订阅先注册上游、读取树基线，sender 先排 `subscribed` ack 后 activate；激活前到达的事件缓冲于 ACK 之后，缓冲溢出折叠为 `resync`。
+`actor-threads` 在执行树变更提交后提示回读个人状态；发送前复核执行根对当前登录账号的可见性，不向浏览器发送根 ID 或状态正文。`actor-threads`、`chat-space`、`chat-spaces` 与 `environments` 仅提供失效提示，`changed` 的 `data` 为空对象；列表提示不携带资源数据或 ID。空间目录数据由 `chat-space-tree` 流提供，Thread 与执行树仍由 Harness 资源提供。订阅先注册上游、读取树基线，sender 先排 `subscribed` ack 后 activate；激活前到达的事件缓冲于 ACK 之后，缓冲溢出折叠为 `resync`。
 
 `chat_space_access` 通知与监听重连立即触发现有订阅的权威权限复核；通知不作为授权凭据。失权时移除对应订阅，作废尚未准入传输的响应与排队推送，并返回资源级 `RESOURCE_NOT_FOUND`。周期复核登录和订阅权限仅作兜底；复核在每条事件流各自的任务中运行，不阻塞共享心跳调度器或通知监听线程。
 受保护帧交给传输前以主库当前登录与资源可见性最终准入；通知到达时尚未完成的准入须以新的权威读取为准。查询失败即停止受保护投递；先前已获准进入传输的数据不能收回。

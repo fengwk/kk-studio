@@ -81,6 +81,7 @@ final class EventFrameCodec {
 
   private static final String THREAD = ResourceKind.THREAD.name().toLowerCase();
   private static final String CANVAS = ResourceKind.CANVAS.name().toLowerCase();
+  private static final String ACTOR_THREADS = "actor-threads";
   private static final String THREAD_TREE = "thread-tree";
   private static final String CHAT_SPACE = "chat-space";
   private static final String CHAT_SPACE_TREE = "chat-space-tree";
@@ -430,6 +431,13 @@ final class EventFrameCodec {
       data.set("nodes", snapshotMapper.valueToTree(delta.delta().nodes()));
       data.set("removedThreadIds", snapshotMapper.valueToTree(delta.delta().removedThreadIds()));
       node.set("data", data);
+    } else if (signal instanceof Signal.ActorThreadsChanged) {
+      if (resource.kind() != ResourceKind.ACTOR_THREADS) {
+        throw new IllegalArgumentException(
+            "actor thread change requires the actor-threads resource");
+      }
+      node.put("name", "changed");
+      node.set("data", NODES.objectNode());
     } else if (signal instanceof Signal.InteractionsChanged interactionsChanged) {
       if (resource.kind() != ResourceKind.INTERACTIONS) {
         throw new IllegalArgumentException(
@@ -621,6 +629,10 @@ final class EventFrameCodec {
     if (CHAT_SPACE_TREE.equals(kindName)) {
       return new ResourceKey(ResourceKind.CHAT_SPACE_TREE, resourceId(node));
     }
+    if (ACTOR_THREADS.equals(kindName)) {
+      JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
+      return new ResourceKey(ResourceKind.ACTOR_THREADS, null);
+    }
     if (INTERACTIONS.equals(kindName)) {
       JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
       return new ResourceKey(ResourceKind.INTERACTIONS, null);
@@ -633,8 +645,7 @@ final class EventFrameCodec {
       JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
       return new ResourceKey(ResourceKind.ENVIRONMENTS, null);
     }
-    throw new IllegalArgumentException(
-        "frame.resource.kind must be thread, canvas, thread-tree, interactions, chat-space, chat-spaces, or environments");
+    throw new IllegalArgumentException("unrecognized frame.resource.kind");
   }
 
   private static UUID resourceId(ObjectNode node) {
@@ -651,6 +662,7 @@ final class EventFrameCodec {
       case CHAT_SPACE -> node.put("kind", CHAT_SPACE);
       case CHAT_SPACE_TREE -> node.put("kind", CHAT_SPACE_TREE);
       case CHAT_SPACES -> node.put("kind", CHAT_SPACES);
+      case ACTOR_THREADS -> node.put("kind", ACTOR_THREADS);
       case INTERACTIONS -> node.put("kind", INTERACTIONS);
       case ENVIRONMENTS -> node.put("kind", ENVIRONMENTS);
     }
@@ -665,6 +677,7 @@ final class EventFrameCodec {
     return kind == ResourceKind.THREAD
         || kind == ResourceKind.CHAT_SPACE
         || kind == ResourceKind.CHAT_SPACES
+        || kind == ResourceKind.ACTOR_THREADS
         || kind == ResourceKind.INTERACTIONS
         || kind == ResourceKind.ENVIRONMENTS;
   }

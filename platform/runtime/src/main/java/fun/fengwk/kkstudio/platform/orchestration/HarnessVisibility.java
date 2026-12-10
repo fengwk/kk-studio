@@ -73,8 +73,8 @@ public class HarnessVisibility {
     return visible;
   }
 
-  /** Only visible execution roots can be named in interaction invalidations. */
-  public boolean allowsInteractionRoot(StudioPrincipal principal, UUID rootThreadId) {
+  /** Root-scoped event hints must pass the same live placement and membership check as reads. */
+  public boolean canReadExecutionRoot(StudioPrincipal principal, UUID rootThreadId) {
     VisibleThread visible = visibleThreads(principal, List.of(rootThreadId)).get(rootThreadId);
     return visible != null && visible.root().rootId().equals(rootThreadId);
   }

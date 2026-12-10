@@ -353,7 +353,7 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     @Bean
     HarnessVisibility harnessVisibility() {
       HarnessVisibility visibility = mock(HarnessVisibility.class);
-      when(visibility.allowsInteractionRoot(any(), any())).thenReturn(true);
+      when(visibility.canReadExecutionRoot(any(), any())).thenReturn(true);
       return visibility;
     }
 
