@@ -458,49 +458,19 @@ func (r *byteReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// Uses the production READY control receipt path, independent of the copy carrier.
+// Queries over the negotiated managed connection, independent of the copy carrier.
 func queryCopyReceipt(t *testing.T, ctx context.Context, manager *temp.Manager, grant *copyGrant) protocol.EnvOperationReceipt_CopyOutcome {
 	t.Helper()
-	left, right := net.Pipe()
-	daemon, studio := relayTestOuter(t, ctx, left, right)
-	defer daemon.Close()
-	defer studio.Close()
-	control, err := daemon.OpenStream(ctx, "control", nil, 0)
-	if err != nil {
+	entries := []*protocol.CapabilityDescriptor{{Name: "file", Version: 1}}
+	connection, studio, control := managedPeer(t, ctx, DialConfig{Temp: manager, Capabilities: entries})
+	defer connection.Close()
+	if err := connection.Send(ctx, readyEnvelope()); err != nil {
 		t.Fatal(err)
 	}
-	peer, err := studio.AcceptStream(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := peer.Accept(nil); err != nil {
-		t.Fatal(err)
-	}
-	environment := uuid.New()
-	connection := &ControlConnection{control: control, session: daemon, ready: make(chan struct{}),
-		environmentID: environment, temporary: manager}
-	if err := connection.Send(ctx, &protocol.Envelope{
-		MessageType: protocol.MessageType_READY, EnvironmentId: &environment,
-		Payload: &protocol.Envelope_Ready{Ready: &protocol.Ready{
-			DaemonVersion: proto.String("1.3.6"), HostInfo: &protocol.HostInfo{
-				OperatingSystem: protocol.OperatingSystem_LINUX, Architecture: protocol.Architecture_AMD64,
-				TimeZone: proto.String("UTC"), UserName: proto.String("fixture"),
-				HomeDirectory: proto.String("/var/empty"), TempDirectory: proto.String("/tmp"),
-			}, RuntimeStatus: &protocol.RuntimeSnapshot{Revision: proto.Int64(1), Status: &protocol.RuntimeBody{
-				DaemonVersion: proto.String("1.3.6"), Configuration: &protocol.ConfigurationStatus{AppliedVersion: proto.Int64(1)},
-			}},
-		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := protocol.ReadFrame(peer); err != nil {
-		t.Fatal(err)
-	}
-	receiveErr := make(chan error, 1)
-	go func() {
-		_, err := connection.Receive(ctx)
-		receiveErr <- err
-	}()
+	readTestEnvelope(t, control)
+	peer := openCatalog(t, ctx, studio, entries)
+	selectCapabilities(t, peer, []string{"file"}, false)
+	environment := productionEnvironmentID
 	key := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, OperationId: grant.OperationID,
 		SourceExecutionId: grant.ExecutionID, TurnId: grant.TurnID}
 	query := &protocol.EnvOperationReceiptQuery{RequestId: uuid.New(), Operations: []*protocol.EnvOperationKey{key}}
@@ -518,12 +488,7 @@ func queryCopyReceipt(t *testing.T, ctx context.Context, manager *temp.Manager, 
 	defer stop()
 	encoded, err = protocol.ReadFrame(peer)
 	if err != nil {
-		select {
-		case receiveErr := <-receiveErr:
-			t.Fatalf("control receive ended before replying: %v (read: %v)", receiveErr, err)
-		default:
-			t.Fatal(err)
-		}
+		t.Fatal(err)
 	}
 	envelope, err := protocol.UnmarshalEnvelope(encoded)
 	if err != nil {

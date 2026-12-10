@@ -300,42 +300,16 @@ func assertExecState(t *testing.T, result *protocol.ExecOutcome, err error, want
 
 func queryExecReceipt(t *testing.T, ctx context.Context, target *ExecTarget, grant execGrant) *protocol.ExecOutcome {
 	t.Helper()
-	left, right := net.Pipe()
-	daemon, studio := relayTestOuter(t, ctx, left, right)
-	defer daemon.Close()
-	defer studio.Close()
-	control, err := daemon.OpenStream(ctx, "control", nil, 0)
-	if err != nil {
+	entries := []*protocol.CapabilityDescriptor{{Name: "exec", Version: 1}}
+	c, studio, control := managedPeer(t, ctx, DialConfig{Exec: target, Capabilities: entries})
+	defer c.Close()
+	if err := c.Send(ctx, readyEnvelope()); err != nil {
 		t.Fatal(err)
 	}
-	peer, err := studio.AcceptStream(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := peer.Accept(nil); err != nil {
-		t.Fatal(err)
-	}
-	environment := uuid.New()
-	c := &ControlConnection{control: control, session: daemon, ready: make(chan struct{}), environmentID: environment, exec: target}
-	const version = "1.3.6"
-	if err := c.Send(ctx, &protocol.Envelope{
-		MessageType: protocol.MessageType_READY, EnvironmentId: &environment,
-		Payload: &protocol.Envelope_Ready{Ready: &protocol.Ready{
-			DaemonVersion: proto.String(version), HostInfo: &protocol.HostInfo{
-				OperatingSystem: protocol.OperatingSystem_LINUX, Architecture: protocol.Architecture_AMD64,
-				TimeZone: proto.String("UTC"), UserName: proto.String("fixture"),
-				HomeDirectory: proto.String("/var/empty"), TempDirectory: proto.String("/tmp"),
-			}, RuntimeStatus: &protocol.RuntimeSnapshot{Revision: proto.Int64(1), Status: &protocol.RuntimeBody{
-				DaemonVersion: proto.String(version), Configuration: &protocol.ConfigurationStatus{AppliedVersion: proto.Int64(1)},
-			}},
-		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := protocol.ReadFrame(peer); err != nil {
-		t.Fatal(err)
-	}
-	go func() { _, _ = c.Receive(ctx) }()
+	readTestEnvelope(t, control)
+	peer := openCatalog(t, ctx, studio, entries)
+	selectCapabilities(t, peer, []string{"exec"}, false)
+	environment := productionEnvironmentID
 	key := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, OperationId: grant.operationID,
 		SourceExecutionId: grant.executionID, TurnId: grant.turnID}
 	request := &protocol.EnvOperationReceiptQuery{RequestId: uuid.New(), Operations: []*protocol.EnvOperationKey{key}}

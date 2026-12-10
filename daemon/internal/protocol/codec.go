@@ -10,7 +10,22 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-const ControlProtocolVersion = 6
+const ControlProtocolVersion = 7
+
+// DecodeCapabilitySelection rejects unexpected handshake variants and unknown fields.
+func DecodeCapabilitySelection(body []byte) (*CapabilitySelection, error) {
+	var message CapabilityHandshake
+	if err := proto.Unmarshal(body, &message); err != nil {
+		return nil, fmt.Errorf("decode capability selection: %w", err)
+	}
+	if err := checkUnknownAt(message.ProtoReflect(), "capability handshake"); err != nil {
+		return nil, err
+	}
+	if message.GetSelection() == nil {
+		return nil, fmt.Errorf("expected capability selection")
+	}
+	return message.GetSelection(), nil
+}
 
 var canonicalUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 

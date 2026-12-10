@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,33 @@ import (
 )
 
 const productionCapabilityTimeout = 10 * time.Second
+
+func TestInstalledCodeServerBuild(t *testing.T) {
+	distribution := t.TempDir()
+	if _, err := installedCodeServerBuild(distribution); err == nil {
+		t.Fatal("an absent code-server runtime must not produce a build")
+	}
+	node := "node"
+	if runtime.GOOS == "windows" {
+		node = "node.exe"
+	}
+	root := filepath.Join(distribution, "runtime", "code-server")
+	for path, body := range map[string]string{
+		filepath.Join("lib", node): "", filepath.Join("out", "node", "entry.js"): "",
+		"package.json": `{"name":"code-server","version":"9.8.7-fixture"}`,
+	} {
+		path = filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := installedCodeServerBuild(distribution); err != nil || got != "9.8.7-fixture" {
+		t.Fatalf("installed code-server build = %q, %v", got, err)
+	}
+}
 
 // TestProductionCapabilitiesConfirmExecutionExit drives every capability registered by the
 // production assembly through the real runtime. A capability that never confirms its
