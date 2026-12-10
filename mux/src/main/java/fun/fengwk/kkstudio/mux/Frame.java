@@ -11,6 +11,7 @@ public record Frame(Type type, int flags, int priority, int streamId, byte[] pay
   public static final int MAX_DATA = 16384;
   static final byte[] EMPTY = new byte[0];
   static final int MAX_NAME = 32;
+  static final int BATCH_CREDIT = 0x01;
 
   /** Declaration order is the wire type code. */
   public enum Type {
@@ -82,9 +83,14 @@ public record Frame(Type type, int flags, int priority, int streamId, byte[] pay
           case PING, GOAWAY, AUTH, AUTH_ACK -> streamId == 0;
           case WINDOW_UPDATE -> true;
         };
+    int allowedFlags =
+        switch (type) {
+          case PING -> 1;
+          case WINDOW_UPDATE -> streamId == 0 ? BATCH_CREDIT : 0;
+          default -> 0;
+        };
     if (!validId
-        || flags < 0
-        || flags > (type == Type.PING ? 1 : 0)
+        || (flags & ~allowedFlags) != 0
         || priority < 0
         || priority > (type == Type.OPEN || type == Type.DATA ? 2 : 0)
         || payload.length > Records.MAX_BODY - HEADER_SIZE) {

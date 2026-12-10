@@ -105,43 +105,50 @@ class SessionWireTest {
   }
 
   @Test
-  void lateDataAfterResetReturnsConnectionCreditOnly() throws Exception {
-    withPeer(
-        (session, peer) -> {
-          peer.send(open(1));
-          MuxStream stream = session.accept();
-          stream.acknowledge(new byte[0]);
-          assertEquals(OPEN_ACK, peer.read().type());
-          peer.send(Frame.control(RST, 1, reason(MuxException.CANCEL)));
-          peer.send(Frame.control(FIN, 1, new byte[0])); // Closed streams ignore non-DATA.
-          peer.send(new Frame(DATA, 0, 1, 1, new byte[] {1, 2, 3}));
-          Frame update = peer.read();
-          assertEquals(WINDOW_UPDATE, update.type());
-          assertEquals(0, update.streamId());
-          assertEquals(3, update.intAt(0));
-        });
+  void resetPreservesQueuedBatchCreditAndLateDataReturnsItExactlyOnce() throws Exception {
+    TestCarrier[] pair = TestCarrier.pair();
+    GateTransport gated = new GateTransport(pair[0]);
+    try (MuxSession session = MuxSession.plaintext(gated, false);
+        RawPeer peer = new RawPeer(pair[1])) {
+      peer.send(open(1, 2));
+      MuxStream stream = session.accept();
+      stream.acknowledge(new byte[0]);
+      assertEquals(OPEN_ACK, peer.read().type());
+      peer.send(open(3));
+      assertEquals(3, session.accept().id());
+      gated.blockNextWrite();
+      peer.send(new Frame(PING, 0, 0, 0, new byte[8]));
+      gated.awaitBlocked();
+      peer.send(new Frame(DATA, 0, 2, 1, new byte[5]));
+      peer.send(new Frame(DATA, 0, 1, 3, new byte[7]));
+      peer.send(Frame.control(RST, 1, reason(MuxException.CANCEL)));
+      peer.send(Frame.control(FIN, 1, new byte[0])); // Closed streams ignore non-DATA.
+      peer.send(new Frame(DATA, 0, 2, 1, new byte[3]));
+      peer.send(new Frame(PING, 0, 0, 0, new byte[8]));
+      peer.send(open(5));
+      assertEquals(5, session.accept().id()); // All preceding frames have been processed.
+      gated.release();
+      assertEquals(PING, peer.read().type());
+      assertCredit(peer.read(), 0, 1, 8);
+      assertCredit(peer.read(), 0, 0, 7);
+      assertEquals(PING, peer.read().type());
+    }
   }
 
   @Test
   void returnsConnectionCreditOnBufferingAndStreamCreditOnApplicationRead() throws Exception {
     withPeer(
         (session, peer) -> {
-          peer.send(open(1));
+          peer.send(open(1, 2));
           MuxStream stream = session.accept();
           stream.acknowledge(new byte[0]);
           assertEquals(OPEN_ACK, peer.read().type());
-          peer.send(new Frame(DATA, 0, 1, 1, new byte[] {4, 5, 6}));
-          Frame connectionUpdate = peer.read();
-          assertEquals(WINDOW_UPDATE, connectionUpdate.type());
-          assertEquals(0, connectionUpdate.streamId());
-          assertEquals(3, connectionUpdate.intAt(0));
+          peer.send(new Frame(DATA, 0, 2, 1, new byte[] {4, 5, 6}));
+          assertCredit(peer.read(), 0, 1, 3);
           byte[] received = new byte[3];
           assertEquals(3, stream.input().read(received));
           assertArrayEquals(new byte[] {4, 5, 6}, received);
-          Frame streamUpdate = peer.read();
-          assertEquals(WINDOW_UPDATE, streamUpdate.type());
-          assertEquals(1, streamUpdate.streamId());
-          assertEquals(3, streamUpdate.intAt(0));
+          assertCredit(peer.read(), 1, 0, 3);
         });
   }
 
@@ -162,6 +169,19 @@ class SessionWireTest {
         });
     assertProtocolFailure(
         peer -> peer.send(windowUpdate(0, Integer.MAX_VALUE)), MuxException.FLOW_CONTROL_ERROR);
+  }
+
+  @Test
+  void rejectsBatchCreditOverflowAndInvalidFlagScope() throws Exception {
+    assertProtocolFailure(
+        peer -> peer.send(new Frame(WINDOW_UPDATE, 1, 0, 0, reason(1))),
+        MuxException.FLOW_CONTROL_ERROR);
+    for (Frame valid : new Frame[] {windowUpdate(1, 1), windowUpdate(0, 1), open(1)}) {
+      byte[] wire = valid.encode();
+      wire[2] = (byte) (valid.type() == WINDOW_UPDATE && valid.streamId() == 0 ? 2 : 1);
+      assertProtocolFailure(
+          peer -> Records.write(peer.carrier.output(), wire), MuxException.PROTOCOL_ERROR);
+    }
   }
 
   @Test
@@ -291,6 +311,82 @@ class SessionWireTest {
   }
 
   @Test
+  void dispatchesByteQuantaAndRotatesAnUnfinishedStreamBehindItsTierPeers() throws Exception {
+    TestCarrier[] pair = TestCarrier.pair();
+    GateTransport gated = new GateTransport(pair[0]);
+    try (MuxSession session = MuxSession.plaintext(gated, false);
+        RawPeer peer = new RawPeer(pair[1])) {
+      gated.blockNextWrite();
+      peer.send(new Frame(PING, 0, 0, 0, new byte[8]));
+      gated.awaitBlocked();
+      byte[] chunk = new byte[Frame.MAX_DATA];
+      for (int id = 1; id <= 33; id += 2) {
+        peer.send(open(id, id <= 19 ? 0 : id <= 29 ? 1 : 2));
+        MuxStream stream = session.accept();
+        stream.acknowledge(new byte[0]);
+        if (id == 1) {
+          stream.output().write(1);
+        } else {
+          stream.output().write(chunk);
+        }
+        if (id == 17) {
+          stream.output().close();
+        }
+      }
+      gated.release();
+      assertEquals(PING, peer.read().type());
+      for (int id = 1; id <= 33; id += 2) {
+        Frame ack = peer.read();
+        assertEquals(OPEN_ACK, ack.type());
+        assertEquals(id, ack.streamId());
+      }
+      assertData(peer.read(), 1, 1);
+      for (int id = 3; id <= 15; id += 2) {
+        assertData(peer.read(), id, chunk.length);
+      }
+      assertData(peer.read(), 17, chunk.length - 1);
+      for (int id = 21; id <= 27; id += 2) {
+        assertData(peer.read(), id, chunk.length);
+      }
+      assertData(peer.read(), 31, chunk.length);
+      assertData(peer.read(), 19, chunk.length);
+      assertData(peer.read(), 17, 1);
+      Frame fin = peer.read();
+      assertEquals(FIN, fin.type());
+      assertEquals(17, fin.streamId());
+      assertData(peer.read(), 29, chunk.length);
+      assertData(peer.read(), 33, chunk.length);
+    }
+  }
+
+  @Test
+  void batchLimitIsSharedAndResetDoesNotRefundInFlightBytes() throws Exception {
+    withPeer(
+        (session, peer) -> {
+          MuxStream first = acceptAndAck(session, peer, 1, 2);
+          MuxStream second = acceptAndAck(session, peer, 3, 2);
+          MuxStream interactive = acceptAndAck(session, peer, 5, 1);
+          byte[] chunk = new byte[Frame.MAX_DATA];
+          for (int i = 0; i < 16; i++) {
+            first.output().write(chunk);
+            assertData(peer.read(), 1, chunk.length);
+          }
+          first.reset(MuxException.CANCEL, "");
+          assertEquals(RST, peer.read().type());
+          peer.send(windowUpdate(0, 2));
+          peer.send(open(7));
+          assertEquals(7, session.accept().id());
+          second.output().write(new byte[2]);
+          interactive.output().write(42);
+          assertData(peer.read(), 5, 1);
+          peer.send(new Frame(WINDOW_UPDATE, 1, 0, 0, reason(1)));
+          assertData(peer.read(), 3, 1);
+          peer.send(new Frame(WINDOW_UPDATE, 1, 0, 0, reason(1)));
+          assertData(peer.read(), 3, 1);
+        });
+  }
+
+  @Test
   void closesWhenControlQueueOverflowsBehindBlockedWriter() throws Exception {
     TestCarrier[] pair = TestCarrier.pair();
     GateTransport gated = new GateTransport(pair[0]);
@@ -312,7 +408,12 @@ class SessionWireTest {
   }
 
   @Test
-  void connectionWindowCannotBeExceededWhileItsCreditsAreQueued() throws Exception {
+  void connectionAndBatchWindowsCannotBeExceededWhileCreditsAreQueued() throws Exception {
+    assertReceiveWindowLimit(1, MuxSession.CONNECTION_WINDOW);
+    assertReceiveWindowLimit(2, 256 * 1024);
+  }
+
+  private static void assertReceiveWindowLimit(int priority, int limit) throws Exception {
     TestCarrier[] pair = TestCarrier.pair();
     GateTransport gated = new GateTransport(pair[0]);
     try (MuxSession session = MuxSession.plaintext(gated, false);
@@ -321,15 +422,16 @@ class SessionWireTest {
       peer.send(new Frame(PING, 0, 0, 0, new byte[8]));
       gated.awaitBlocked();
       byte[] chunk = new byte[Frame.MAX_DATA];
-      for (int id = 1; id <= 9; id += 2) {
-        peer.send(open(id));
+      int overflowId = 1 + 2 * (limit / MuxSession.STREAM_WINDOW);
+      for (int id = 1; id <= overflowId; id += 2) {
+        peer.send(open(id, priority));
         assertEquals(id, session.accept().id());
-        int chunks = id < 9 ? MuxSession.STREAM_WINDOW / chunk.length : 1;
+        int chunks = id < overflowId ? MuxSession.STREAM_WINDOW / chunk.length : 1;
         for (int i = 0; i < chunks; i++) {
-          peer.send(new Frame(DATA, 0, 1, id, chunk));
+          peer.send(new Frame(DATA, 0, priority, id, chunk));
         }
       }
-      // The per-stream windows all fit, but the fifth stream exceeded the connection window.
+      // Each stream fits its own window, but their total exceeds the shared window.
       assertEquals(
           MuxException.FLOW_CONTROL_ERROR,
           assertThrows(MuxException.class, session::accept).code());
@@ -412,8 +514,34 @@ class SessionWireTest {
     }
   }
 
+  private static MuxStream acceptAndAck(MuxSession session, RawPeer peer, int id, int priority)
+      throws IOException {
+    peer.send(open(id, priority));
+    MuxStream stream = session.accept();
+    stream.acknowledge(new byte[0]);
+    assertEquals(OPEN_ACK, peer.read().type());
+    return stream;
+  }
+
   private static Frame open(int id) {
-    return new Frame(OPEN, 0, 1, id, new byte[] {1, 'x'});
+    return open(id, 1);
+  }
+
+  private static Frame open(int id, int priority) {
+    return new Frame(OPEN, 0, priority, id, new byte[] {1, 'x'});
+  }
+
+  private static void assertCredit(Frame frame, int id, int flags, int amount) {
+    assertEquals(WINDOW_UPDATE, frame.type());
+    assertEquals(id, frame.streamId());
+    assertEquals(flags, frame.flags());
+    assertEquals(amount, frame.intAt(0));
+  }
+
+  private static void assertData(Frame frame, int id, int length) {
+    assertEquals(DATA, frame.type());
+    assertEquals(id, frame.streamId());
+    assertEquals(length, frame.body().length);
   }
 
   private static Frame windowUpdate(int id, int increment) {
