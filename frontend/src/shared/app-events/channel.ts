@@ -1,5 +1,5 @@
 import { muxOverWebSocket, openRelay } from '@/platform/mux'
-import type { IssuedRelay, MuxSession, MuxStream } from '@/platform/mux'
+import type { IssuedRelay, MuxSession, MuxStream, OpenedRelay } from '@/platform/mux'
 import { decodeServerMessage, encodeClientMessage } from '@/shared/app-events/protocol'
 import type {
   ApplicationEventClientMessage,
@@ -17,7 +17,7 @@ export interface ApplicationEventChannelHandlers {
 export interface ApplicationEventChannel {
   send(message: ApplicationEventClientMessage): boolean
   /** Opens a ticket over the same physical Mux session as this channel. */
-  openRelay?(issued: IssuedRelay): Promise<MuxSession>
+  openRelay?(issued: IssuedRelay): Promise<OpenedRelay>
   close(): void
 }
 

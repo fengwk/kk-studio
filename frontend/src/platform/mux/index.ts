@@ -6,7 +6,7 @@ export { ErrorCode } from './frame'
 export { MuxError, MuxSession } from './session'
 export type { MuxClock, MuxIncomingStream, MuxSessionOptions, MuxStream, MuxTransport } from './session'
 export { openRelay, relayPublicKey }
-export type { IssuedRelay } from './relay'
+export type { IssuedRelay, OpenedRelay } from './relay'
 
 /** Takes ownership of an open WebSocket used exclusively for Mux records. */
 export function muxOverWebSocket(socket: WebSocket, options: MuxSessionOptions): MuxSession {

@@ -135,7 +135,8 @@ it('opens a priority-1 relay and authenticates nested Noise with the FILE ticket
   await Promise.resolve()
   expect(relayWrite).not.toHaveBeenCalled()
   acknowledgeRelay(new Uint8Array())
-  const inner = await opening
+  const { session: inner, route } = await opening
+  expect(route).toBe('relay')
   sessions.push(inner)
 
   expect(relayWrite).toHaveBeenCalled()

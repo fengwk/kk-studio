@@ -1,3 +1,4 @@
+import { ActiveFileTransfers } from './active-file-transfers'
 import { relayPublicKey } from '@/platform/mux'
 import { openWithRelayRelocation } from '@/platform/mux/relay'
 import type { MuxSession } from '@/platform/mux'
@@ -78,6 +79,7 @@ interface PendingUsage {
 }
 
 interface PendingRelay {
+  spaceId: string
   environmentId: string | undefined
   resolve: (session: MuxSession) => void
   reject: (error: Error) => void
@@ -104,6 +106,7 @@ const RELAY_TICKET_TIMEOUT_MS = 15_000
  *   重放该调用。
  */
 export class ApplicationEventManager {
+  readonly fileTransfers = new ActiveFileTransfers()
   private readonly connection: ApplicationEventConnection
   private readonly subscriptions = new Map<string, SubscriptionEntry>()
   private readonly identityListeners = new Set<
@@ -313,6 +316,7 @@ export class ApplicationEventManager {
       reject = rejectPromise
     })
     const pending: PendingRelay = {
+      spaceId: intent.chatSpaceId,
       environmentId,
       resolve,
       reject,
@@ -470,13 +474,15 @@ export class ApplicationEventManager {
         this.finishRelay(message.requestId, new Error('relay ticket target did not match the request'))
         return
       }
-      void this.connection.openRelay(message.issued).then((session) => {
+      const issued = message.issued
+      void this.connection.openRelay(issued).then(opened => {
         if (this.pendingRelays.get(message.requestId) !== pending) {
-          session.close()
+          opened.session.close()
           return
         }
         this.clearRelay(message.requestId)
-        pending.resolve(session)
+        this.fileTransfers.track(pending.spaceId, issued.target.environmentId, opened)
+        pending.resolve(opened.session)
       }, (error: unknown) => {
         this.finishRelay(message.requestId, asError(error))
       })

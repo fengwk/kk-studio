@@ -48,6 +48,11 @@ function requireText(value: string, name: string): void {
   if (!value || value.trim() !== value) throw new TypeError(`Invalid ${name}`)
 }
 
+export interface OpenedRelay {
+  session: MuxSession
+  route: 'p2p' | 'relay'
+}
+
 export class RelayTargetRelocated extends Error {}
 
 /** Retry only an explicit Studio refusal before carrier acceptance, never inner AUTH or OPEN. */
@@ -65,7 +70,7 @@ export async function openRelay(
   outer: MuxSession,
   issued: IssuedRelay,
   exchangeRtc?: (ref: string, offer: string, signal: AbortSignal) => Promise<string>,
-): Promise<MuxSession> {
+): Promise<OpenedRelay> {
   requireText(issued.ticketRef, 'relay ticket reference')
   requireText(issued.target.environmentId, 'target environment ID')
   const auth = decodeBase64Url(issued.ticket, 'relay ticket')
@@ -135,7 +140,7 @@ export async function openRelay(
   }
   try {
     await inner.ready
-    return inner
+    return { session: inner, route: direct ? 'p2p' : 'relay' }
   } catch (error) {
     inner.close()
     throw error

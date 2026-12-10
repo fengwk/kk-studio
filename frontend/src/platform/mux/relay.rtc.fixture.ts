@@ -63,8 +63,9 @@ export async function probeRtc(intent: TempFileIntent & { mode: 'upload' }, mode
           generation: issued.target.generation,
         })
         if (wrongTicket) issued.ticket = `${issued.ticket[0] === 'A' ? 'B' : 'A'}${issued.ticket.slice(1)}`
-        void channel.openRelay!(issued).then(async session => {
+        void channel.openRelay!(issued).then(async ({ session, route }) => {
           try {
+            if (route !== (mode === 'fallback' ? 'relay' : 'p2p')) throw new Error('Reported route does not match negotiated carrier')
             if (wrongTicket) throw new Error('Wrong ticket authenticated')
             if (mode === 'cut-after-open') {
               const stream = session.openStream('file', new TextEncoder().encode(JSON.stringify({

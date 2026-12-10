@@ -1,4 +1,4 @@
-import type { IssuedRelay, MuxSession } from '@/platform/mux'
+import type { IssuedRelay, OpenedRelay } from '@/platform/mux'
 import type {
   ApplicationEventClientMessage,
   ApplicationEventServerMessage,
@@ -151,7 +151,7 @@ export class ApplicationEventConnection {
     }
   }
 
-  openRelay(issued: IssuedRelay): Promise<MuxSession> {
+  openRelay(issued: IssuedRelay): Promise<OpenedRelay> {
     const channel = this.channel
     if (!this.channelOpen || channel == null || channel.openRelay == null) {
       return Promise.reject(new Error('application event connection cannot open a relay'))

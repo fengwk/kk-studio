@@ -86,8 +86,9 @@ describe('ApplicationEventManager', () => {
 
   it('requests and opens a relay ticket on the active application event channel', async () => {
     const harness = new FakeApplicationEventChannelHarness()
-    const relaySession = { close: vi.fn() } as unknown as MuxSession
-    const openRelay = vi.fn().mockResolvedValue(relaySession)
+    let finish!: () => void
+    const relaySession = { close: vi.fn(), closed: new Promise<void>(resolve => { finish = resolve }) } as unknown as MuxSession
+    const openRelay = vi.fn().mockResolvedValue({ session: relaySession, route: 'p2p' })
     const manager = new ApplicationEventManager({
       url: URL,
       channelFactory: (url, handlers) => {
@@ -113,6 +114,10 @@ describe('ApplicationEventManager', () => {
     channel.emitServer({ type: 'relay-ticket-result', requestId: request.requestId, issued })
     await expect(pending).resolves.toBe(relaySession)
     expect(openRelay).toHaveBeenCalledWith(issued)
+    expect(manager.fileTransfers.snapshot()).toEqual([{ spaceId: VIEW_A, environmentId: ENVIRONMENT_A, route: 'p2p' }])
+    finish()
+    await relaySession.closed
+    expect(manager.fileTransfers.snapshot()).toEqual([])
     manager.disconnect()
   })
 
