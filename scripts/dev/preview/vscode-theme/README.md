@@ -42,36 +42,20 @@ python3 scripts/dev/preview/vscode-theme/check.py --vscode-app /usr/share/code/r
 python3 -B -m unittest scripts/dev/preview/vscode-theme/test_theme.py -v
 ```
 
-## 受管构建与浏览器验证
+## 受管运行时主题暂存
 
-Daemon 正式发行打包在校验并解包各平台上游运行时后，用 `build_managed.py --staged-runtime` 写入受管主题和启动接线，再生成最终归档。归档 smoke 使用随包 Node 检查主题的原生贡献、主题内容和启动及就绪接线标记，并执行随包 ripgrep。标记检查不启动工作台、不验证 T4 消息是否实际发出；消息行为由下方浏览器探针验证。
+Daemon 发行准备先按 `daemon/runtime-manifest.json` 校验各平台 code-server 归档的 SHA-256，再将运行时解包到临时暂存目录。`scripts/daemon/prepare-release.sh` 调用 `build_managed.py --staged-runtime`，将主题颜色映射与该运行时自带的 `Dark Modern` 原生语法合并，写入 `lib/vscode/extensions/theme-defaults/package.json` 和 `themes/kk-studio-dark.json`，之后才打包 Daemon 发行归档。构建证据记录运行时自报版本、主题贡献、语法摘要及唯一两项 staged file 的摘要；已存在同名主题或贡献时拒绝重复应用。
 
-`build_managed.py` 使用 `daemon/runtime-manifest.json` 固定的 `4.149.0-kk.2` Linux AMD64 归档，先校验 SHA-256，再离线构建本地派生归档。工作台颜色仍来自同一份映射；任何未注册的映射键都会使构建失败。语法使用归档本身的 `Dark Modern → Dark+ → Dark (Visual Studio)`，不读取桌面预览的 vendor。派生归档添加 `theme-defaults` 声明式贡献，并接线原生启动配置与 HTML 模板。只处理校验通过的固定归档及唯一匹配的原生接线点，不改官方版本或 Daemon manifest，不含运行后 DOM 注入。
+受管 code-server fork 原生实现启动背景、主题缓存/校验、按有效主题选择的调色板种子以及 `kk-studio.ide.workbench-ready`。主题暂存器不改写 `server-main.js`、`workbench.html` 或工作台 bundle，也不将 fork 的原生行为重新实现为 minified 注入。归档 smoke 用随包 Node 验证主题贡献及 JSON 内容、运行 code-server 的 `--version --json` 并核对运行时清单、执行随包 ripgrep；它不启动 Workbench，不能证明实际呈现、启动种子、用户/工作区主题优先级或 ready 消息行为。
 
-从仓库根目录运行（Python 3.12+）；两次输出在同一工具链下应逐字节一致：
-
-```bash
-TOOLS="$PWD/scripts/dev/preview/vscode-theme"
-ROOT=$(mktemp -d)
-ARCHIVE="$ROOT/official.tar.gz"
-curl -fL -o "$ARCHIVE" 'https://github.com/fengwk/code-server/releases/download/v4.149.0-kk.2/code-server-4.149.0-kk.2-linux-amd64.tar.gz'
-python3 -B "$TOOLS/build_managed.py" --archive "$ARCHIVE" --output "$ROOT/a"
-python3 -B "$TOOLS/build_managed.py" --archive "$ARCHIVE" --output "$ROOT/b"
-cmp "$ROOT/a/"*tar.gz "$ROOT/b/"*tar.gz
-cmp "$ROOT/a/build-evidence.json" "$ROOT/b/build-evidence.json"
-```
-
-浏览器探针需要 Python Playwright、Chromium 和 Linux `unshare`/`ip`。它在只有 loopback 的网络命名空间内重新构建并运行候选，通过真实受管 view 路由访问工作台；工作区、用户配置和浏览器均使用隔离临时目录。输出的 JSON 带归档摘要、启动种子、工作台 JS 放行前的像素、设置隔离和 T4 消息的验证结果：
+用 fixture 验证暂存逻辑和冲突处理：
 
 ```bash
-TMPDIR="$ROOT" unshare -Urn sh -c '
-  ip link set lo up && python3 -B "$1/probe_managed.py" --archive "$2" --chromium /usr/bin/chromium
-' sh "$TOOLS" "$ARCHIVE" > "$ROOT/probe-evidence.json"
+python3 -B -m unittest scripts/dev/preview/vscode-theme/test_theme.py -v
+node --test scripts/daemon/tests/prepare-release.test.mjs scripts/daemon/tests/smoke-archive.test.mjs
 ```
 
-显式工作区主题在同源、同浏览器上下文的不同 view 中交叉重载后分别生效；没有工作区覆盖的 view 仍共用用户级主题偏好。派生包的私有 view 路由用 `x-kk-managed-view: 1` 触发 `server-main.js` 的 KK 主题默认值、同源 `initialColorTheme` 和模板中的不透明背景。该背景只在工作台 DOM 创建前生效，普通请求无该规则，显式其他主题不使用 KK 原生种子。HTML 阶段无法得知尚未加载的用户或工作区偏好，显式浅色也可能先见受管启动底色；原生工作台仍按其选择呈现。探针在工作台模块被暂缓时分别采样受管页及普通页，并验证浅色工作台建立后不再命中启动背景。若产品要求按窗口选择不同主题，需将选择随 view 传入；可用每个 `.code-workspace` 的 `settings.workbench.colorTheme` 做窗口内覆盖，不能将选择写到共享的 `User/settings.json`。
-
-派生包在原生 `Workbench.startup()` 首次布局后等待编辑器组的 `whenReady`，再向同源父窗发出一次 `kk-studio.ide.workbench-ready`。消息带受管路由通过 product configuration 传入的 `viewId` 和十进制 `bindingEpoch` 字符串，不读取浏览器查询参数。T4 不等待扩展激活或 iframe `load`。探针在隐藏的沙箱 iframe 中验证发送窗口、origin、布局时点和绑定身份，并检查普通工作台不发该消息。它不覆盖 Studio 接收端的遮罩时序，也不代替用户目检。
+完成真实运行时验证需使用经授权且 SHA-256 校验通过的实际候选发行资产，分别运行候选平台的发行归档 smoke，并通过 Studio 受管 view 浏览器流确认启动背景、默认与显式主题、ready 消息及终端/文件/Webview 行为。fixture 和静态 smoke 不替代这些候选运行验证。
 
 ## 本地预览与安装方式
 

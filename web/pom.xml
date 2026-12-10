@@ -215,6 +215,26 @@
     <build>
         <plugins>
             <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>stage-managed-runtime-manifest</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <copy file="${project.basedir}/../daemon/runtime-manifest.json"
+                                      tofile="${project.build.outputDirectory}/kk-studio-managed-runtime.json" overwrite="true"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <version>${spring-boot.version}</version>
@@ -270,9 +290,11 @@
           |    以避免 stale 资源；Vite 输出到 web/target/frontend-dist，
           |    maven-resources-plugin 再复制到
           |    ${project.build.outputDirectory}/static（绝不写回 src/main/resources/static）。
-          | 2) package 阶段：spring-boot-maven-plugin repackage 把上述目录打进 BOOT-INF/classes/static。
+          | 2) prepare-package 阶段也校验五个平台的 code-server 归档并暂存共享 IDE 资源，
+          |    放在独立的类路径 ide-static/ 下，仅供 IDE 网关使用。
+          | 3) package 阶段：spring-boot-maven-plugin repackage 把暂存的资源打进 BOOT-INF/classes。
           |
-          | 标准 `mvn test` 或 `mvn package` 不激活该 profile，不会触发 Node 下载与构建。
+          | 标准 `mvn test` 或 `mvn package` 只复制运行时清单，不下载 code-server 归档。
           |-->
         <profile>
             <id>distribution</id>
@@ -317,6 +339,21 @@
                                 <configuration>
                                     <arguments>run build -- --outDir ${project.build.directory}/frontend-dist --emptyOutDir</arguments>
                                     <npmInheritsProxyConfigFromMaven>false</npmInheritsProxyConfigFromMaven>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>stage-managed-ide-static</id>
+                                <phase>prepare-package</phase>
+                                <goals>
+                                    <goal>npm</goal>
+                                </goals>
+                                <configuration>
+                                    <arguments>exec --offline --call "node ../scripts/dev/lib/stage-ide-static.mjs"</arguments>
+                                    <npmInheritsProxyConfigFromMaven>false</npmInheritsProxyConfigFromMaven>
+                                    <environmentVariables>
+                                        <KK_STUDIO_IDE_STATIC_OUTPUT>${project.build.outputDirectory}/ide-static</KK_STUDIO_IDE_STATIC_OUTPUT>
+                                        <NODE_USE_ENV_PROXY>1</NODE_USE_ENV_PROXY>
+                                    </environmentVariables>
                                 </configuration>
                             </execution>
                         </executions>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import path from 'node:path'
 
@@ -20,6 +20,9 @@ const prepare = readFileSync(path.join(root, 'scripts/daemon/prepare-release.sh'
 const install = readFileSync(path.join(root, 'scripts/daemon/install.sh'), 'utf8')
 const windowsInstall = readFileSync(path.join(root, 'scripts/daemon/install.ps1'), 'utf8')
 const smoke = readFileSync(path.join(root, 'scripts/daemon/smoke-archive.sh'), 'utf8')
+const themeStage = readFileSync(path.join(root, 'scripts/dev/preview/vscode-theme/build_managed.py'), 'utf8')
+const themeStartupRewriter = path.join(root, 'scripts/dev/preview/vscode-theme/managed_startup.py')
+const runtimeSmoke = readFileSync(path.join(root, 'scripts/daemon/smoke-runtime.mjs'), 'utf8')
 
 test('daemon CI builds all six static targets and is reusable by Docker publishing', () => {
   assert.match(daemonCi, /workflow_call:/)
@@ -169,4 +172,16 @@ test('archive smoke verifies the Daemon executable and bundled IDE runtime', () 
   assert.match(smoke, /runtime\/code-server\/out\/node\/entry\.js/)
   assert.match(smoke, /ide-extension\/extension\.cjs/)
   assert.match(smoke, /--version/)
+})
+
+test('managed theme stage and archive consumer use only native theme assets', () => {
+  assert.match(prepare, /build_managed\.py[\s\S]*?--staged-runtime/)
+  assert.match(themeStage, /THEME_PATH = DEFAULT_THEMES \/ "themes\/kk-studio-dark\.json"/)
+  assert.match(themeStage, /"stagedFiles"/)
+  assert.doesNotMatch(themeStage, /WORKBENCH_MANAGED_STARTUP_STYLE|server-main\.js|workbench\.html|workbench\.js/)
+  assert.equal(existsSync(themeStartupRewriter), false)
+  assert.match(runtimeSmoke, /KK Studio Dark/)
+  assert.match(runtimeSmoke, /native managed code-server theme content ok/)
+  assert.doesNotMatch(runtimeSmoke, /WORKBENCH_MANAGED_STARTUP_STYLE|managed runtime marker/)
+  assert.match(smoke, /smoke-runtime\.mjs/)
 })

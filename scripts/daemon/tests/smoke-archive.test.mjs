@@ -21,6 +21,13 @@ const EXTENSION_FILES = ['extension.cjs', 'bridge.cjs', 'documents.cjs', 'framin
 const RIPGREP_PACKAGE = 'runtime/code-server/lib/vscode/node_modules/@vscode/ripgrep-universal'
 const RIPGREP_BINARY = `${RIPGREP_PACKAGE}/bin/${process.platform}-${process.arch}/rg`
 const RIPGREP_EXECUTABLE = '#!/bin/sh\n[ "$1" = --version ] || exit 2\necho "ripgrep 99.0.0"\n'
+const CODE_SERVER_VERSION = '0.0.0-fixture'
+const CODE_SERVER_ENTRY = `
+const args = process.argv.slice(2)
+if (args[0] !== '--config' || args[2] !== '--version' || args[3] !== '--json') process.exit(2)
+if (require('node:fs').readFileSync(args[1], 'utf8').trim() !== '{}') process.exit(3)
+console.log(JSON.stringify({ codeServer: '${CODE_SERVER_VERSION}' }))
+`
 
 const THEMES_MANIFEST = 'extensions/theme-defaults/package.json'
 const THEME_FILE = 'extensions/theme-defaults/themes/kk-studio-dark.json'
@@ -34,19 +41,17 @@ const MANAGED_FILES = {
     name: 'KK Studio Dark', type: 'dark', colors: { 'editor.background': '#171719' },
     tokenColors: [{ scope: 'comment', settings: { foreground: '#888888' } }],
   }),
-  'out/server-main.js': 'const WORKBENCH_MANAGED_STARTUP_STYLE = ""',
-  'out/vs/code/browser/workbench/workbench.html': '<style>{{WORKBENCH_MANAGED_STARTUP_STYLE}}</style>',
-  'out/vs/code/browser/workbench/workbench.js': 'const readyType = "kk-studio.ide.workbench-ready"',
 }
 
 function withArchive(body, {
   ripgrep = 'bundled', ripgrepPackage = true, testSuite = false, missingExtensionFile = null, binary = true,
   overlay = {}, manifestVersion = '1.0.0', nodeVersion = process.versions.node, licenseDigest,
+  codeServerVersion = CODE_SERVER_VERSION,
 } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'kk-daemon-smoke-test-'))
   try {
     const members = [
-      { name: 'runtime/code-server/out/node/entry.js', content: '// bundled runtime\n' },
+      { name: 'runtime/code-server/out/node/entry.js', content: CODE_SERVER_ENTRY },
       { name: 'runtime/code-server/lib/vscode/product.json', content: '{}\n' },
       { name: 'runtime/code-server/lib/node', content: `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, mode: 0o755 },
       ...Object.entries({ ...MANAGED_FILES, ...overlay })
@@ -55,7 +60,7 @@ function withArchive(body, {
       ...EXTENSION_FILES.map((name) => ({ name: `ide-extension/${name}`, content: name === 'package.json' ? '{"version":"1.0.0"}' : `// ${name}\n` })),
       { name: 'runtime/localagent/bridge.mjs', content: '// node_modules/@botiverse/oar/LICENSE\n' },
       { name: 'runtime/localagent/LICENSE.node', content: 'Node license\n' },
-      { name: 'runtime-manifest.json', content: JSON.stringify({ daemonVersion: manifestVersion, localAgentNode: {
+      { name: 'runtime-manifest.json', content: JSON.stringify({ daemonVersion: manifestVersion, codeServerVersion, localAgentNode: {
         source: 'code-server', version: nodeVersion,
         licenseSha256: licenseDigest ?? createHash('sha256').update('Node license\n').digest('hex'),
       } }) },
@@ -129,14 +134,15 @@ test('Unix smoke imports staged ripgrep and executes its native binary without h
     const result = run(archive, { NODE_OPTIONS: '--invalid-smoke-test-option', npm_config_arch: 'not-the-host-arch' })
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
     assert.match(result.stdout, /^ripgrep 99\.0\.0$/m)
-    assert.match(result.stdout, /^managed code-server overlay content ok$/m)
+    assert.match(result.stdout, /^native managed code-server theme content ok$/m)
     assert.match(result.stdout, /LocalAgent bundle and Node .* ok/)
     assert.match(result.stdout, /archive smoke ok/)
   })
 })
 
-test('Unix smoke rejects mismatched packaged version, Node and license', { skip: !UNIX_HOST }, () => {
+test('Unix smoke rejects mismatched packaged versions, Node and license', { skip: !UNIX_HOST }, () => {
   for (const [options, error] of [
+    [{ codeServerVersion: '0.0.1-fixture' }, /bundled code-server version does not match/],
     [{ manifestVersion: '0.0.0' }, /must match the kk-cli version/],
     [{ nodeVersion: '0.0.0' }, /does not match the LocalAgent manifest/],
     ...(NATIVE_NODE_24 ? [[{ licenseDigest: '0'.repeat(64) }, /Node license SHA256 mismatch/]] : []),
@@ -166,16 +172,13 @@ test('Unix smoke rejects missing, unstaged or unusable ripgrep', { skip: !UNIX_H
   }
 })
 
-test('Unix smoke rejects absent or incorrect managed contributions and wiring', { skip: !UNIX_HOST }, () => {
+test('Unix smoke rejects absent or incorrect native theme contributions and content', { skip: !UNIX_HOST }, () => {
   // A theme file without the native contribution cannot be selected by the workbench.
   for (const [overlay, diagnostic] of [
     [{ [THEMES_MANIFEST]: themeManifest() }, /expected exactly one native KK Studio Dark contribution/],
     [{ [THEMES_MANIFEST]: themeManifest({ ...MANAGED_THEME, path: './themes/wrong.json' }) }, /expected exactly one native KK Studio Dark contribution/],
     [{ [THEME_FILE]: null }, /ENOENT.*theme-defaults\/themes/],
     [{ [THEME_FILE]: '{}' }, /invalid native KK Studio Dark theme content/],
-    ...Object.keys(MANAGED_FILES).filter((name) => name.startsWith('out/')).map((name) => [
-      { [name]: '// unpatched' }, /missing managed runtime marker/,
-    ]),
   ]) {
     withArchive(({ archive }) => {
       const result = run(archive)
