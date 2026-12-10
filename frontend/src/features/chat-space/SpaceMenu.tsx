@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Archive, ChevronsUpDown, Plus, Users } from 'lucide-react'
+import { Archive, ChevronDown, Plus, Users } from 'lucide-react'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import '@/shared/ui/layout/list-row.css'
@@ -38,7 +38,11 @@ export function SpaceMenu({ current, spaces, select, create, members }: {
   </button>
   return <div className="chat-space-space-menu" ref={host}>
     <button ref={trigger} className="chat-space-space-trigger chat-space-touch" type="button" aria-expanded={open} aria-haspopup="menu"
-      onClick={() => open ? close() : setOpen(true)}><span className="ui-list-row-label" title={current.title}>{current.title}</span><ChevronsUpDown /></button>
+      onClick={() => open ? close() : setOpen(true)}>
+        <img className="chat-space-brand" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={22} height={22} />
+        <span className="ui-list-row-label" title={current.title}>{current.title}</span>
+        <ChevronDown aria-hidden="true" />
+    </button>
     {open && <div className="chat-space-space-popup" role="menu" aria-label={t('chatSpace.spaces')} tabIndex={-1} {...keyboard}>
       {active.map(item)}
       {inactive.length > 0 && <div className="chat-space-menu-actions">

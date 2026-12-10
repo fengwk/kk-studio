@@ -28,6 +28,9 @@ function renderDialog(cwd = '/work/source') {
     if (url.pathname === '/api/chat-spaces') {
       return Response.json([sourceSpace, targetSpace])
     }
+    if (url.pathname === '/api/chat-spaces/source/environments/available/directories') {
+      return Response.json({ path: '/work/fork', parent: '/work', roots: ['/'], directories: [], hasMore: false })
+    }
     const environmentMatch = url.pathname.match(/^\/api\/chat-spaces\/([^/]+)\/environments$/)
     if (environmentMatch) {
       return Response.json(environmentMatch[1] === sourceSpace.id ? [offlineEnvironment, readyEnvironment] : [readyEnvironment])
@@ -69,7 +72,7 @@ describe('ForkSessionDialog', () => {
 
     // The inherited placement cannot be submitted until both fields are valid.
     expect(await screen.findByRole('alert')).toHaveTextContent('The inherited Environment is offline.')
-    expect(screen.getByText('Enter an absolute working directory.')).toBeVisible()
+    expect(screen.getByRole('combobox', { name: 'Working directory' })).toBeDisabled()
     const createButton = screen.getByRole('button', { name: 'Create' })
     expect(createButton).toBeDisabled()
 
@@ -80,7 +83,7 @@ describe('ForkSessionDialog', () => {
     await user.click(screen.getByRole('option', { name: 'Available environment' }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Working directory'), { target: { value: '/work/fork' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Working directory' }), { target: { value: '/work/fork/' } })
     await waitFor(() => expect(createButton).toBeEnabled())
   })
 
@@ -94,7 +97,7 @@ describe('ForkSessionDialog', () => {
     await user.click(targetSpaceSelect)
     await user.click(screen.getByRole('option', { name: 'Target' }))
 
-    expect(await screen.findByText('Enter an absolute working directory.')).toBeVisible()
+    expect(await screen.findByRole('combobox', { name: 'Working directory' })).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
   })
 })

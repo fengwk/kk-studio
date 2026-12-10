@@ -1,0 +1,131 @@
+import { useEffect, useRef, useState } from 'react'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { ArrowUp, Check, Folder, FolderOpen, HardDrive } from 'lucide-react'
+import { useI18n } from '@/shared/i18n'
+import { Button } from '@/shared/ui/controls/Button'
+import { TextInput } from '@/shared/ui/controls/TextInput'
+import { browseHostDirectories } from './chat-space-api'
+import './host-directory.css'
+
+function folderPrefix(input: string) {
+  // Only Windows paths treat a backslash as a separator.
+  const text = /^(?:[A-Za-z]:|\\\\)/.test(input) ? input.replaceAll('\\', '/') : input
+  const last = text.lastIndexOf('/')
+  if (last < 0 || !/^(?:\/|[A-Za-z]:\/)/.test(text)) return { path: undefined, prefix: text }
+  const parent = text.slice(0, last)
+  return { path: /^[A-Za-z]:$/.test(parent) ? parent + '/' : parent || '/', prefix: text.slice(last + 1) }
+}
+
+/** An inline completion field. Only the selected host can confirm a working directory. */
+export function HostDirectoryField({ id, label, spaceId, environmentId, value, onChange, disabled }: {
+  id: string; label: string; spaceId: string; environmentId?: string; value: string; onChange: (path: string) => void; disabled?: boolean
+}) {
+  const { t } = useI18n()
+  const [typed, setDraft] = useState<string>()
+  const draft = typed ?? value
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const field = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  const { path, prefix } = folderPrefix(draft)
+  const editing = !!environmentId && !disabled
+  const visible = open && editing
+  // Suggestions take up real form space. Dismiss after a pointer click, never on pointerdown/blur:
+  // shrinking a centered dialog between press and release would move the submit button out of the hit area.
+  useEffect(() => {
+    if (!visible) return
+    const outside = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Tab') return
+      if (field.current && !event.composedPath().includes(field.current)) setOpen(false)
+    }
+    document.addEventListener('click', outside)
+    document.addEventListener('keyup', outside)
+    return () => { document.removeEventListener('click', outside); document.removeEventListener('keyup', outside) }
+  }, [visible])
+  const listing = useInfiniteQuery({
+    queryKey: ['space-host-directories', spaceId, environmentId, path ?? null],
+    enabled: editing && (open || (typed !== undefined && !!path && !prefix)),
+    initialPageParam: null as { path: string; after: string } | null,
+    queryFn: ({ pageParam, signal }) => browseHostDirectories(spaceId, environmentId!, pageParam ?? { path }, signal),
+    getNextPageParam: page => page.hasMore ? { path: page.path, after: page.directories[page.directories.length - 1]! } : undefined,
+    gcTime: 0, retry: false,
+  })
+  const page = listing.data?.pages[0]
+  const verified = listing.isSuccess && path && !prefix ? page?.path : undefined
+  useEffect(() => {
+    if (editing && typed !== undefined && (verified ?? '') !== value) onChange(verified ?? '')
+  }, [editing, onChange, typed, value, verified])
+
+  const folders = page ? listing.data!.pages.flatMap(part => part.directories)
+    .filter(name => name.toLowerCase().startsWith(prefix.toLowerCase()))
+    .map(name => ({ name, target: page.path.replace(/\/?$/, '/') + name, Icon: Folder })) : []
+  const options = page && !prefix ? [
+    { name: page.path, target: page.path, Icon: FolderOpen },
+    ...(page.parent && page.parent !== page.path ? [{ name: '..', target: page.parent, Icon: ArrowUp }] : []),
+    ...page.roots.filter(root => root !== page.path && root !== page.parent).map(root => ({ name: root, target: root, Icon: HardDrive })),
+    ...folders,
+  ] : folders
+  const uniqueMatch = Boolean(prefix) && options.length === 1 && !listing.hasNextPage
+  const selected = visible && active >= 0 && active < options.length ? active : -1
+  useEffect(() => {
+    if (selected >= 0) list.current?.children[selected]?.scrollIntoView?.({ block: 'nearest' })
+  }, [selected])
+  function update(text: string) {
+    onChange('')
+    setDraft(text)
+    setActive(-1)
+    setOpen(true)
+  }
+  function choose(target: string) {
+    input.current?.focus()
+    const next = target.replace(/\/?$/, '/')
+    if (next !== draft) update(next)
+    else setOpen(false)
+  }
+
+  return <div className="host-folder-field" ref={field}>
+    <div className="host-folder-input">
+      <FolderOpen aria-hidden="true" />
+      <TextInput ref={input} id={id} role="combobox" aria-label={label} required autoComplete="off" spellCheck={false}
+        autoCapitalize="none" aria-autocomplete="list" aria-controls={visible ? id + '-options' : undefined}
+        aria-expanded={visible} aria-activedescendant={selected >= 0 ? id + '-option-' + selected : undefined}
+        disabled={!editing} value={draft} placeholder={t(environmentId ? 'chatSpace.chooseDirectory' : 'chatSpace.directoryNeedsHost')}
+        invalid={editing && !visible && Boolean(typed) && !value && !listing.isFetching}
+        aria-describedby={editing && !visible && typed && !value ? id + '-hint' : undefined}
+        onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={event => update(event.target.value)}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return
+          if (event.key === 'Escape' && visible) {
+            event.preventDefault(); event.stopPropagation(); setOpen(false)
+          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault(); setOpen(true)
+            setActive(event.key === 'ArrowDown' ? Math.min(selected + 1, options.length - 1) : Math.max(selected - 1, 0))
+          } else if (visible && (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey && (selected >= 0 || uniqueMatch)))) {
+            event.preventDefault()
+            const match = selected >= 0 ? options[selected] : options.find(option => option.name === prefix) ?? options[0]
+            if (match) choose(match.target)
+            else if (path && prefix) choose(draft)
+          }
+        }} />
+      {verified && verified === value && <Check className="host-folder-verified" aria-hidden="true" />}
+    </div>
+    {editing && !visible && typed && !value && <p className="host-folder-hint" id={id + '-hint'}>
+      {t(listing.isFetching ? 'ai.common.loadingResources' : listing.isError ? 'chatSpace.directoryFailed' : 'chatSpace.chooseDirectory')}
+    </p>}
+    {visible && <div className="host-folder-completions">
+      <ul ref={list} role="listbox" id={id + '-options'} aria-label={label}>
+        {options.map(({ name, target, Icon }, index) => <li role="option" key={target} id={id + '-option-' + index}
+          aria-selected={selected === index} title={target} onMouseDown={event => event.preventDefault()} onClick={() => choose(target)}>
+          <Icon aria-hidden="true" /><span>{name}</span>
+        </li>)}
+      </ul>
+      {listing.isPending && <p role="status">{t('ai.common.loadingResources')}</p>}
+      {listing.isError ? <div className="host-folder-feedback" role="alert">{t('chatSpace.directoryFailed')}
+        <Button size="compact" variant="secondary" onClick={() => void (listing.isFetchNextPageError ? listing.fetchNextPage() : listing.refetch())}>{t('shared.retry')}</Button>
+      </div> : listing.hasNextPage ? <Button variant="secondary" size="compact" disabled={listing.isFetchingNextPage}
+        onClick={() => void listing.fetchNextPage()}>{t('chatSpace.loadFolders')}</Button>
+        : listing.isSuccess && !folders.length && <p role="status">{t(prefix ? 'chatSpace.noMatches' : 'chatSpace.noSubfolders')}</p>}
+    </div>}
+  </div>
+}

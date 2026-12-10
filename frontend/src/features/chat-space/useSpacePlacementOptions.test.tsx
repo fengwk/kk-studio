@@ -1,0 +1,45 @@
+import type { PropsWithChildren } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { agentService } from '@/shared/api/agent-service'
+import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
+import * as api from './chat-space-api'
+import { useSpacePlacementOptions } from './useSpacePlacementOptions'
+
+function setup() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return renderHook(() => useSpacePlacementOptions('room', 'me'), {
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+it('keeps the known Agent choices when the host list is pending or fails', async () => {
+  let reject!: (reason: Error) => void
+  vi.spyOn(api, 'listChatSpaceEnvironments').mockReturnValue(new Promise<ChatSpaceEnvironmentDTO[]>((_, fail) => { reject = fail }))
+  vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
+  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([{ id: 'shared', name: 'Reviewer', driver: 'builtin' }])
+  const { result } = setup()
+  await waitFor(() => expect(result.current.agents.status).toBe('success'))
+  expect(result.current.agents.options.map(item => item.value)).toEqual(['shared'])
+  expect(result.current.environments).toEqual({ status: 'pending', options: [] })
+  expect(result.current.pending).toBe(true)
+  reject(new Error('Host list unavailable'))
+  await waitFor(() => expect(result.current.environments).toEqual({ status: 'error', options: [] }))
+  expect(result.current.failed).toBe(true)
+  expect(result.current.pending).toBe(false)
+  expect(result.current.agents.status).toBe('success')
+})
+
+it('cancels all three outstanding placement reads when their last observer leaves', () => {
+  const personal = vi.spyOn(agentService, 'listAgents').mockImplementation(() => new Promise(() => {}))
+  const shared = vi.spyOn(api, 'listChatSpaceAgents').mockImplementation(() => new Promise(() => {}))
+  const hosts = vi.spyOn(api, 'listChatSpaceEnvironments').mockImplementation(() => new Promise(() => {}))
+  const { unmount } = setup()
+  const signals = [personal.mock.calls[0]?.[0], shared.mock.calls[0]?.[1], hosts.mock.calls[0]?.[1]]
+  for (const signal of signals) expect(signal?.aborted).toBe(false)
+  unmount()
+  for (const signal of signals) expect(signal?.aborted).toBe(true)
+})

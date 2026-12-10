@@ -1,3 +1,5 @@
+import { FolderOpen, PanelsTopLeft } from 'lucide-react'
+import { Button } from '@/shared/ui/controls/Button'
 import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -121,8 +123,17 @@ export function useChatSpacePanes({
     else run()
   }
 
+  function idePane(environmentId: string, viewId: string) {
+    return paneIds(state.layout).find(id => sameTarget(state.bindings[id], { kind: 'vscode', environmentId, viewId }))
+  }
+
   const open: OpenTarget = (target, anchor) => {
     if (locking.current) return
+    const existing = target.kind === 'vscode' && idePane(target.environmentId, target.viewId)
+    if (existing) {
+      setState(previous => ({ ...previous, focusedPaneId: existing }))
+      return
+    }
     if (canOpenDirectly(state, state.focusedPaneId, hasUnsent)) {
       const paneId = state.focusedPaneId
       setState(previous => bindPane(previous, paneId, target, () => createImplicitEmptyRef.current()))
@@ -188,7 +199,10 @@ export function useChatSpacePanes({
       }
       case 'canvas': return { title: rows.get(target.canvasId)?.name ?? t('pane.canvas'), content: renderers.canvas && <renderers.canvas key={key} {...props} target={target} /> }
       case 'vscode': return { title: titles[id]?.key === key ? titles[id].title : 'VS Code', content: renderers.vscode && <renderers.vscode key={key} {...props} target={target} /> }
-      case 'empty': return { title: t('pane.empty'), content: null }
+      case 'empty': return { title: t('pane.empty'), content: <div className="ws-empty-pane">
+        <PanelsTopLeft aria-hidden="true" /><strong>{t('pane.openItem')}</strong>
+        {focusTree && <Button variant="secondary" onClick={focusTree}><FolderOpen size={16} aria-hidden="true" />{t('pane.browseDirectory')}</Button>}
+      </div> }
     }
   }
 
@@ -196,6 +210,10 @@ export function useChatSpacePanes({
     open,
     busy,
     exitFullscreen,
+    idePaneLocation: (environmentId: string, viewId: string) => {
+      const id = idePane(environmentId, viewId)
+      if (id) return id === state.focusedPaneId ? 'current' as const : 'other' as const
+    },
     focusedBinding: state.bindings[state.focusedPaneId],
     hasUnsentContent: paneIds(state.layout).some(hasUnsent),
     removeView: (viewId: string) => store(previous => {

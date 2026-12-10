@@ -47,12 +47,12 @@ export function PaneHeader({ pane, choices, active, narrow, fullscreen, splitBlo
   const split = (axis: Axis) => { if (!fullscreen && !splitBlocked?.[axis]) onSplit(axis) }
   const splitLabels = { X: t('pane.splitRight'), Y: t('pane.splitDown') }
   const splitItems: MenuItem[] = (['X', 'Y'] as const).map(axis => ({
-    label: splitLabels[axis], disabled: !!splitBlocked?.[axis], onSelect: () => split(axis),
+    icon: axis === 'X' ? <Columns2 /> : <Rows2 />, label: splitLabels[axis], disabled: !!splitBlocked?.[axis], onSelect: () => split(axis),
   }))
   const switchItems: MenuItem[] = choices.map(choice => ({
     label: t('pane.choice', choice), onSelect: () => onSwitch(choice.id),
   }))
-  switchItems.push({ label: t('pane.close'), onSelect: onClose })
+  switchItems.push({ icon: <X />, label: t('pane.close'), onSelect: onClose })
   const title = <span className="ws-pane-title" title={pane.title}>{pane.title}</span>
   const letter = multiple && <span className="ws-pane-letter" aria-hidden="true" data-active={active || undefined}
     draggable={drag} data-pane-grip={drag ? '' : undefined} title={drag ? t('pane.drag', pane) : undefined}

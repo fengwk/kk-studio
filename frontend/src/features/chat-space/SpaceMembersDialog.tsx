@@ -7,6 +7,7 @@ import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { Select } from '@/shared/ui/controls/Select'
 import { Badge } from '@/shared/ui/data/Badge'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
@@ -54,7 +55,7 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
   return <>
     <Dialog title={t('chatSpace.members')} onClose={close} pending={change.pending} className="modal-touch-target">
       <div className="modal-body chat-space-space-fields">
-        {members.isPending && <StateBlock title={t('chatSpace.loading')} />}
+        {members.isPending && <LoadingIndicator label={t('chatSpace.loading')} />}
         {members.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
           action={<Button onClick={() => void members.refetch()}>{t('shared.retry')}</Button>} />}
         {members.isSuccess && <ul className="chat-space-space-list">
@@ -146,7 +147,7 @@ function ArchiveSpaceDialog({ spaceId, pending, enabled, error, close, archive }
       </div> : <p>{t('chatSpace.archiveNoActiveSchedules')}</p>)
         : schedules.isError ? <StateBlock tone="danger" title={t('shared.requestFailed')}
           action={<Button onClick={() => void schedules.refetch()}>{t('shared.retry')}</Button>} />
-        : <StateBlock title={t('chatSpace.loading')} />}
+        : <LoadingIndicator label={t('chatSpace.loading')} />}
       {error && <FieldError role="alert">{error}</FieldError>}
     </div>
     <div className="modal-footer">

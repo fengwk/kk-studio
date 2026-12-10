@@ -23,6 +23,9 @@ export type PaneOpenTarget = Exclude<PaneTarget, { kind: 'canvas' | 'empty' }> |
 
 export type PaneTargetKind = PaneTarget['kind']
 
+/** Where an IDE view is shown: the focused pane, another pane, or no pane of this page. */
+export type IdePaneLocation = (environmentId: string, viewId: string) => 'current' | 'other' | undefined
+
 export function isPaneTarget(value: unknown): value is PaneTarget {
   if (!isRecord(value)) return false
   switch (value.kind) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
+import type { IdePaneLocation } from '@/features/chat-space/pane-target'
 import type { EnvironmentIdeManagedWindowDTO } from '@/shared/api/generated/contracts'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -30,6 +31,7 @@ const CLOSE_ERROR_MESSAGES: Record<string, TranslationKey> = {
 }
 
 export interface IdeViewsDialogProps {
+  paneLocation?: IdePaneLocation
   initialEnvironmentId?: string
   onResumeView: (environmentId: string, viewId: string, anchor: HTMLButtonElement) => void
   onClose: () => void
@@ -48,6 +50,7 @@ function defaultEnvironmentId(
 
 export function IdeViewsDialog({
   initialEnvironmentId,
+  paneLocation,
   onResumeView,
   onClose,
 }: IdeViewsDialogProps) {
@@ -280,6 +283,7 @@ export function IdeViewsDialog({
                   canResume,
                   canNormalClose,
                 }) => {
+                  const pane = paneLocation?.(effectiveEnvironmentId, item.viewId)
                   const rowClosing =
                     Boolean(localView?.closeInFlight) || closingViewId === item.viewId
                   const closeFeedback = localView?.closeError ?? actionErrorByView[item.viewId]
@@ -380,7 +384,7 @@ export function IdeViewsDialog({
                                 {t('ai.ide.retryClaim')}
                               </Button>
                             )}
-                            {canResume && (
+                            {canResume && pane !== 'current' && (
                               <Button
                                 variant="secondary"
                                 size="compact"
@@ -393,7 +397,7 @@ export function IdeViewsDialog({
                                   )
                                 }
                               >
-                                {t('ai.environment.ide.inventory.resume')}
+                                {t(pane === 'other' ? 'ai.environment.ide.inventory.locate' : 'ai.environment.ide.inventory.resume')}
                               </Button>
                             )}
                             {canNormalClose && (

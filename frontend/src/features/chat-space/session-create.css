@@ -1,0 +1,7 @@
+.session-create-dialog { width: min(34rem, 100%); }
+.session-create-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-4); align-items: start; }
+.session-create-field { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
+.session-create-wide { grid-column: 1 / -1; }
+@media (max-width: 480px) {
+  .session-create-fields { grid-template-columns: minmax(0,1fr); }
+}

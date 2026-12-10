@@ -222,11 +222,11 @@ describe('EnvironmentsPage', () => {
   })
 
   it('shows empty state when no environments configured', async () => {
-    // 测试意图：验证环境列表为空时首项呈现 CreateCard，且不展示多余的空态文本
+    // The primary create action stays available in the header even before the first registration.
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([])
     renderPage()
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: '新建环境' })).toHaveClass('create-card')
+      expect(screen.getByRole('heading', { level: 1 }).closest('header')).toContainElement(screen.getByRole('button', { name: '新建环境' }))
     })
     expect(screen.queryByText('当前没有 Environment')).not.toBeInTheDocument()
     // 空列表不是“没有匹配”：搜索框存在也不渲染无匹配空态。
@@ -1069,15 +1069,14 @@ describe('EnvironmentsPage', () => {
   })
 
   /**
-   * 测试意图：验证环境列表为空时，网格首项始终为 CreateCard，子工具栏无重复创建按钮，且不展示多余的通用空态文本块。
+   * An empty list has exactly one create action in the page header.
    */
-  it('places CreateCard as the first grid item with exactly one creation entry without duplicate empty state block', async () => {
+  it('keeps exactly one creation entry in the empty environment page header', async () => {
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([])
     renderPage()
 
-    // 验证整个页面仅有唯一个创建入口（即网格首张 CreateCard，子工具栏无重复创建按钮）
     const createButton = await screen.findByRole('button', { name: '新建环境' })
-    expect(createButton).toHaveClass('create-card')
+    expect(screen.getByRole('heading', { level: 1 }).closest('header')).toContainElement(createButton)
     expect(screen.getAllByRole('button', { name: '新建环境' })).toHaveLength(1)
 
     // 验证列表真正为空时不渲染多余的 StateBlock 文本

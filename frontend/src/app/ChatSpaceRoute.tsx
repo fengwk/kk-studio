@@ -4,7 +4,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { AccountMenu } from '@/features/account/AccountMenu'
 import { useAccount } from '@/features/account/account-context'
 import { CanvasWorkbench } from '@/features/canvas/CanvasWorkbench'
-import { EnvironmentList } from '@/features/environment/ide/EnvironmentList'
+import { SpaceEnvironments } from '@/features/chat-space/SpaceEnvironments'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
 import { IdeBrowserSessionProvider } from '@/features/environment/ide/IdeBrowserSessionProvider'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
@@ -20,6 +20,7 @@ import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
+import { PageLoading } from '@/shared/ui/feedback/PageLoading'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 
 function CanvasPane({ target }: PaneRendererProps<Extract<PaneTarget, { kind: 'canvas' }>>) {
@@ -49,7 +50,7 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
   const closeView = (id: string) => guards.get(id)?.() ?? Promise.resolve(false)
   return <QueryClientProvider client={client}>
     <IdeWorkspaceProvider userId={props.userId} chatSpaceId={props.space.id} verifyingAccess={props.verifyingAccess}>
-      <ChatSpaceShell {...props} renderers={renderers} account={account} environments={EnvironmentList} closeView={closeView}
+      <ChatSpaceShell {...props} renderers={renderers} account={account} environments={SpaceEnvironments} closeView={closeView}
         wrapPanes={(content, remove) => <IdePaneScope guards={guards} remove={remove}>{content}</IdePaneScope>} />
     </IdeWorkspaceProvider>
   </QueryClientProvider>
@@ -124,7 +125,7 @@ function ChatSpaceAccess({ userId, expired }: { userId: string; expired: boolean
       <Button onClick={() => void refreshMembership()}>{t('shared.retry')}</Button>
       {!spaces && settings}
     </>} />
-    : <StateBlock title={t('chatSpace.loading')} />
+    : <PageLoading label={t('chatSpace.loading')} />
   function content() {
     if (!spaces) return verification
     if (spaceId) {

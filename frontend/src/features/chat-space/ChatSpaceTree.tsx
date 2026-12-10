@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { ChevronRight, Folder, GitBranch, MessageCircle, MoreHorizontal, Palette, Plus } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, FolderPlus, GitBranch, MessageCircle, MessageSquarePlus, MoreHorizontal, Palette, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { createUuid } from '@/shared/lib/uuid'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -13,8 +13,8 @@ import { resolveTreeDrop, visibleRows, type TreeDrop, type TreeRow } from './res
 import { freezeTreeCreation, isCreateRejected, type TreeCreation } from './chat-space-action-retry'
 import { bindTreeDrag } from './tree-drag'
 
-function RowIcon({ row }: { row: TreeRow }) {
-  if (row.kind === 'folder') return <Folder aria-hidden="true" />
+function RowIcon({ row, expanded }: { row: TreeRow; expanded?: boolean }) {
+  if (row.kind === 'folder') return expanded ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />
   if (row.kind === 'canvas') return <Palette aria-hidden="true" />
   if (row.kind === 'session') return <MessageCircle aria-hidden="true" />
   return <GitBranch aria-hidden="true" />
@@ -68,7 +68,7 @@ export function ChatSpaceTree({
     if (selectedId === undefined) setLocalSelection(id)
     onSelect?.(id, userInitiated)
   }, [onSelect, selectedId])
-  const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement }>()
+  const [menu, setMenu] = useState<{ id: string | null; anchor: HTMLElement }>()
   const [editing, setEditing] = useState<{ id: string; value: string; error?: string; pending?: boolean; newFolder?: { parentId?: string; frozen?: TreeCreation<string | undefined> } }>()
   const list = useRef<HTMLDivElement>(null)
   const inlineForm = useRef<HTMLFormElement>(null)
@@ -99,7 +99,7 @@ export function ChatSpaceTree({
   useEffect(() => {
     if (!menu) return
     const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Element && !event.target.closest('.chat-space-row-menu')) setMenu(undefined)
+      if (event.target instanceof Node && !menu.anchor.parentElement?.contains(event.target)) setMenu(undefined)
     }
     document.addEventListener('pointerdown', dismiss)
     return () => document.removeEventListener('pointerdown', dismiss)
@@ -185,6 +185,7 @@ export function ChatSpaceTree({
         }
       }
     }
+    if (!target) createButton.current?.focus({ preventScroll: true })
     onFocusRequestHandled?.(focusRequest)
   }, [filter, focusRequest, onFocusRequestHandled, rows, select, selection])
 
@@ -270,30 +271,40 @@ export function ChatSpaceTree({
     event.preventDefault()
     event.stopPropagation()
   }
+  function createItems(parentId?: string): MenuItem[] {
+    return [
+      { icon: <MessageSquarePlus />, label: t('chatSpace.scheduleNewSession'), onSelect: () => createSession(parentId) },
+      { icon: <FolderPlus />, label: t('chatSpace.newFolder'), disabled: editorLocked, onSelect: () => startCreate(parentId) },
+      { icon: <Palette />, label: t('chatSpace.newCanvas'), onSelect: () => { setFilter(''); createCanvas(parentId ?? null) } },
+    ]
+  }
   function menuItems(row: TreeRow): MenuItem[] {
     return [
-      ...(row.kind === 'folder' ? ([['canvas', t('chatSpace.newCanvas')], ['folder', t('chatSpace.newFolder')], ['session', t('chatSpace.scheduleNewSession')]] as const)
-        .map(([kind, label]) => ({ label, disabled: kind === 'folder' && editorLocked, onSelect: () => {
-          if (kind === 'folder') startCreate(row.id)
-          else if (kind === 'session') createSession(row.id)
-          else { setFilter(''); createCanvas(row.id) }
-        } })) : []),
-      { label: t('chatSpace.rename'), disabled: editorLocked, onSelect: () => startRename(row) },
-      { label: t('chatSpace.delete'), onSelect: () => remove(row) },
+      ...(row.kind === 'folder' ? createItems(row.id) : []),
+      { icon: <Pencil />, label: t('chatSpace.rename'), disabled: editorLocked, onSelect: () => startRename(row) },
+      { icon: <Trash2 />, label: t('chatSpace.delete'), onSelect: () => remove(row) },
     ]
   }
 
+  const empty = roots.length === 0 && !editing && !filter.trim()
   return <>
     <div className="chat-space-tree-tools">
-      <TextInput type="search" aria-label={t('chatSpace.filter')} placeholder={t('chatSpace.filter')} value={filter} onChange={event => setFilter(event.target.value)} />
-      <IconButton ref={createButton} className="chat-space-touch" label={t('chatSpace.newFolder')} disabled={editorLocked} onClick={() => startCreate()}><Plus /></IconButton>
-      <IconButton className="chat-space-touch" label={t('chatSpace.scheduleNewSession')} onClick={() => createSession()}><MessageCircle /></IconButton>
-      <IconButton className="chat-space-touch" label={t('chatSpace.newCanvas')} onClick={() => { setFilter(''); createCanvas(null) }}><Palette /></IconButton>
+      <label className="chat-space-tree-filter">
+        <Search aria-hidden="true" />
+        <TextInput className="chat-space-filter-input" type="search" aria-label={t('chatSpace.filter')}
+          placeholder={t('chatSpace.filter')} value={filter} onChange={event => setFilter(event.target.value)} />
+      </label>
+      <div className="chat-space-create-menu">
+        <IconButton ref={createButton} className="chat-space-touch" label={t('chatSpace.newItem')}
+          title={t('chatSpace.newItem')} aria-haspopup="menu" aria-expanded={menu?.id === null}
+          onClick={event => setMenu(menu?.id === null ? undefined : { id: null, anchor: event.currentTarget })}>
+          <Plus aria-hidden="true" />
+        </IconButton>
+        {menu?.id === null && <Menu items={createItems()} onClose={() => setMenu(undefined)} returnFocusTo={menu.anchor} />}
+      </div>
     </div>
-    {roots.length === 0 && !filter.trim() && <div className="chat-space-tree-empty">
-      <p>{t('chatSpace.noSessions')}</p>
-      <Button size="compact" onClick={() => createSession()}>{t('chatSpace.scheduleNewSession')}</Button>
-    </div>}
+    {empty && <p className="chat-space-tree-note">{t('chatSpace.emptyDirectory')}</p>}
+    {rows.length === 0 && filter.trim() && <p className="chat-space-tree-note" role="status">{t('chatSpace.noMatches')}</p>}
     <div className="chat-space-tree" role="tree" aria-label={t('chatSpace.directory')} ref={list}
       onPointerMove={event => {
         if (pointerInsideRef.current || !selected || menu || editing) return
@@ -330,7 +341,7 @@ export function ChatSpaceTree({
           }}
           onClick={event => { if (!editor?.newFolder && !(event.target as Element).closest('button, input, form')) { focus(row.id, true); activate(row, event.currentTarget) } }}>
           <span className="chat-space-row-chevron" aria-hidden="true">{row.children.length > 0 && <ChevronRight />}</span>
-          <RowIcon row={row} />
+          <RowIcon row={row} expanded={rowExpanded} />
           {editor ? <form ref={inlineForm} className="chat-space-inline-name" onKeyDown={event => {
             if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault()

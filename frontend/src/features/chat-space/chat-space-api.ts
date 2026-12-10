@@ -13,6 +13,7 @@ import type {
   ChatSpaceSessionPatchDTO,
   ChatSpaceSessionCreateDTO,
   ChatSpaceTreeDTO,
+  HostDirectoryQuery,
 } from '@/shared/api/generated/contracts'
 import type { TreeDrop, TreeRow } from './resource-tree'
 
@@ -123,6 +124,8 @@ export const listChatSpaceUserDirectory = (spaceId: string, signal?: AbortSignal
   request('GET /api/chat-spaces/{spaceId}/user-directory', { path: { spaceId } }, { signal })
 export const listChatSpaceEnvironments = (spaceId: string, signal?: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId } }, { signal })
+export const browseHostDirectories = (spaceId: string, environmentId: string, body: HostDirectoryQuery, signal?: AbortSignal) =>
+  request('POST /api/chat-spaces/{spaceId}/environments/{environmentId}/directories', { path: { spaceId, environmentId }, body }, { signal })
 export const listChatSpaceAgents = (spaceId: string, signal?: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId } }, { signal })
 export const shareChatSpaceEnvironment = (spaceId: string, id: string) =>

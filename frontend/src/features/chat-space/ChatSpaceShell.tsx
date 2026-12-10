@@ -7,6 +7,7 @@ import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/cont
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Button } from '@/shared/ui/controls/Button'
+import { PageLoading } from '@/shared/ui/feedback/PageLoading'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
@@ -14,14 +15,13 @@ import { CanvasCreationDialog } from './CanvasCreationDialog'
 import { SessionCreationDialog } from './SessionCreationDialog'
 import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
 import { isVersionConflict } from './chat-space-action-retry'
-import type { PaneRenderers, PaneOpenTarget } from './pane-target'
+import type { IdePaneLocation, PaneRenderers, PaneOpenTarget } from './pane-target'
 import { PaneLayout } from './panes'
 import { chatSpaceKeys } from './queries'
 import { indexRows, type TreeDrop, type TreeRow } from './resource-tree'
 import { adaptChatSpaceTree } from './chat-space-tree'
 import { SpaceMenu } from './SpaceMenu'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
-import { SpaceEnvironments } from './SpaceEnvironments'
 import { SchedulesPanel } from './SchedulesPanel'
 import { StatusPanel } from './StatusPanel'
 import { useChatSpaceRealtime } from './useChatSpaceRealtime'
@@ -51,7 +51,7 @@ export type ChatSpaceShellProps = {
   verifyingAccess?: boolean
   renderers: Partial<PaneRenderers>
   account: (unsent: boolean) => ReactNode
-  environments?: ComponentType<{ open: OpenTarget }>
+  environments: ComponentType<{ spaceId: string; userId: string; open: OpenTarget; paneLocation: IdePaneLocation }>
   closeView: (viewId: string) => Promise<boolean>
   wrapPanes: (content: ReactNode, remove: (viewId: string) => void) => ReactNode
   link: { search: string; consume: () => void }
@@ -85,6 +85,7 @@ export function ChatSpaceShell(props: ChatSpaceShellProps) {
       ? <Button variant="secondary" loading={realtime.snapshotRecoveryLoading}
         onClick={realtime.retrySnapshotRecovery}>{t('chatSpace.realtime.retrySnapshot')}</Button>
       : undefined
+    if (title === 'chatSpace.loading' || title === 'chatSpace.realtime.reconnecting') return <PageLoading label={t(title)} />
     return <StateBlock title={t(title)} tone={unavailable || recoveryFailed ? 'danger' : undefined} action={retry} />
   }
   return <Activity mode={props.verifyingAccess ? 'hidden' : 'visible'}>
@@ -349,10 +350,9 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
           }}
           rename={async (row, name) => { await write<unknown>(() => renameTreeRow(space.id, row, name, tree.treeVersion)) }} remove={remove} move={move} />,
         status: <StatusPanel spaces={spaces} onOpenThread={openStatusThread} />,
-        environments: <SpaceEnvironments spaceId={space.id} userId={userId} open={Environments ? open : undefined} />,
+        environments: <Environments paneLocation={panes.idePaneLocation} spaceId={space.id} userId={userId} open={open} />,
+        schedules: <SchedulesPanel spaceId={space.id} userId={userId} tree={tree} />,
       }}
-      schedules={<SchedulesPanel key={space.id} spaceId={space.id} userId={userId} tree={tree} />}
-      environments={Environments && tab === 'directory' && <Environments open={open} />}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
     <main className="chat-space-main" data-recovery-failed={realtime.snapshotRecoveryFailed || undefined} inert={drawer || undefined}>
       {realtime.snapshotRecoveryFailed && <div className="chat-space-realtime-warning" role="alert">

@@ -27,12 +27,17 @@ const branchTree: ChatSpaceTreeDTO = { ...tree, items: [...tree.items, {
 }] }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
+function chooseRootAction(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'New item' }))
+  fireEvent.click(screen.getByRole('menuitem', { name }))
+}
+
 function setupWithoutTree() {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const sockets = new FakeApplicationEventChannelHarness()
   render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
     <ChatSpaceShell userId={id(1)} space={space} spaces={[space]} selectSpace={vi.fn()}
-      goToSettings={vi.fn()} renderers={{}} account={() => null} closeView={async () => true}
+      goToSettings={vi.fn()} renderers={{}} account={() => null} environments={() => null} closeView={async () => true}
       wrapPanes={content => content} link={{ search: '', consume: vi.fn() }} />
   </MemoryRouter></ApplicationEventProvider></QueryClientProvider>)
   return { query, sockets }
@@ -54,7 +59,11 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
   render(<QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
     <ChatSpaceShell userId={id(1)} space={space} spaces={spaces} selectSpace={selectSpace}
       goToSettings={vi.fn()} renderers={renderers} account={() => null} closeView={async () => true}
-      environments={({ open }) => <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>}
+      environments={({ open, paneLocation }) => <>
+        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>
+        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open existing VS Code</button>
+        <output aria-label="Existing VS Code location">{paneLocation(id(40), id(42)) ?? 'none'}</output>
+      </>}
       wrapPanes={content => content} link={{ search, consume }} />
   </MemoryRouter></ApplicationEventProvider></QueryClientProvider>)
   const socket = sockets.latest!
@@ -142,7 +151,8 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     const canvasRow = within(directory).getByRole('treeitem', { name: 'Architecture' })
     expect(canvasRow.querySelector('.lucide-palette')).not.toBeNull()
     expect(screen.getByRole('tab', { name: 'Status' })).toBeInTheDocument()
-    expect(screen.queryByRole('tab', { name: 'Schedules' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Schedules' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Schedules' })).not.toBeInTheDocument()
     expect(screen.getByRole('banner', { name: 'Empty pane' })).toBeInTheDocument()
   })
 
@@ -154,6 +164,9 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(current)
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments/${environmentId}/directories`) {
+        return json({ path: '/project', parent: '/', roots: ['/'], directories: [], hasMore: false })
+      }
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) {
         return json([{ id: environmentId, name: 'Local', ownerId: id(1), sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null }])
       }
@@ -167,7 +180,6 @@ describe('ChatSpaceShell with ChatSpace data', () => {
         sessionAttempts++
         expect(JSON.parse(String(init.body))).toEqual({
           title: 'Planning', environmentId, cwd: '/project', agentId: id(75),
-          contents: [{ type: 'TEXT', text: 'Start here' }],
         })
         const key = new Headers(init.headers).get('Idempotency-Key')
         expect(key).toBeTruthy()
@@ -184,11 +196,12 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     })
     publish = setup(fetchMock).publishSnapshot
     await screen.findByRole('tree', { name: 'Directory' })
-    fireEvent.click(screen.getByRole('button', { name: 'New session' }))
+    chooseRootAction('New session')
     const dialog = await screen.findByRole('dialog', { name: 'New session' })
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Title' }), { target: { value: 'Planning' } })
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Working directory' }), { target: { value: '/project' } })
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'First message (optional)' }), { target: { value: 'Start here' } })
+    fireEvent.focus(within(dialog).getByRole('combobox', { name: 'Working directory' }))
+    fireEvent.click(await within(dialog).findByRole('option', { name: '/project' }))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Create session' })).toBeEnabled())
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create session' }))
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Retry creation' }))
     expect(await screen.findByTestId(`thread-${threadId}`)).toBeInTheDocument()
@@ -205,7 +218,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
     setup(fetchMock)
     await screen.findByRole('tree', { name: 'Directory' })
-    fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
+    chooseRootAction('New folder')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(fetchMock.mock.calls.some(([path]) => String(path).includes('/groups'))).toBe(false)
   })
@@ -248,8 +261,29 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(screen.getByTestId(`canvas-${canvasId}`)).toBeInTheDocument()
   })
 
+  // 已在本页另一窗格显示的 IDE 视图：打开时直接聚焦该窗格，不弹出窗格选择器，也不重复挂载。
+  it('focuses the pane already showing a VS Code view instead of opening it again', async () => {
+    const directory = (setup(), await screen.findByRole('tree', { name: 'Directory' }))
+    fireEvent.click(within(directory).getByRole('treeitem', { name: 'Architecture' }))
+    const canvas = await screen.findByTestId(`canvas-${canvasId}`)
+    fireEvent.click(screen.getByRole('button', { name: 'Open VS Code beside' }))
+    expect(await screen.findByTestId(`vscode-${id(42)}`)).toBeInTheDocument()
+    fireEvent.pointerDown(canvas)
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Environments' }))
+    const location = await screen.findByRole('status', { name: 'Existing VS Code location' })
+    expect(location).toHaveTextContent('other')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open existing VS Code' }))
+    expect(location).toHaveTextContent('current')
+    expect(document.querySelector('dialog.ws-pane-picker')).toBeNull()
+    expect(screen.getAllByTestId(`vscode-${id(42)}`)).toHaveLength(1)
+    expect(screen.getByTestId(`canvas-${canvasId}`)).toBeInTheDocument()
+  })
+
   it('opens a VS Code pane from the environment picker', async () => {
     setup()
+    fireEvent.click(await screen.findByRole('tab', { name: 'Environments' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Open VS Code' }))
     expect(await screen.findByTestId(`vscode-${id(41)}`)).toBeInTheDocument()
   })
@@ -312,12 +346,13 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('filters the ChatSpace directory rows by group or Canvas title', async () => {
     setup()
     const directory = await screen.findByRole('tree', { name: 'Directory' })
-    const filter = screen.getByRole('searchbox', { name: 'Filter by name' })
+    const filter = screen.getByRole('searchbox', { name: 'Search directory' })
     fireEvent.change(filter, { target: { value: 'Architecture' } })
     expect(within(directory).getByRole('treeitem', { name: 'Architecture' })).toBeInTheDocument()
     expect(within(directory).getByRole('treeitem', { name: 'General' })).toBeInTheDocument()
     fireEvent.change(filter, { target: { value: 'missing' } })
     expect(within(directory).queryByRole('treeitem', { name: 'Architecture' })).not.toBeInTheDocument()
+    expect(screen.getByText('No matching items')).toBeVisible()
   })
 
   it('restores and selects an archived ChatSpace from SpaceMenu', async () => {
@@ -412,10 +447,10 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     })
     publish = setup(fetchMock).publishSnapshot
     await screen.findByRole('tree', { name: 'Directory' })
-    fireEvent.click(screen.getByRole('button', { name: 'New canvas' }))
+    chooseRootAction('New canvas')
     const dialog = screen.getByRole('dialog', { name: 'New canvas' })
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Root Canvas' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create canvas' }))
     expect(await screen.findByTestId(`canvas-${rootCanvasId}`)).toBeVisible()
     expect(screen.getByRole('treeitem', { name: 'Root Canvas' })).toHaveAttribute('aria-level', '1')
   })
@@ -437,7 +472,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     })
     publish = setup(fetchMock).publishSnapshot
     await screen.findByRole('tree', { name: 'Directory' })
-    fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
+    chooseRootAction('New folder')
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: 'Plans' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))

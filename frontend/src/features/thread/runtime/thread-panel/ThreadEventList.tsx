@@ -1,5 +1,6 @@
 import type { KeyboardEvent, RefObject } from 'react'
 import { Button } from '@/shared/ui/controls/Button'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import { formatBackendDateSeconds } from '@/shared/lib/date-format'
 import { useI18n } from '@/shared/i18n'
@@ -48,7 +49,7 @@ export function ThreadEventList({
       }
       onKeyDown={onKeyDown}
     >
-      {loading ? <div role="status">{t('ai.runtime.thread.loading')}</div> : null}
+      {loading ? <LoadingIndicator label={t('ai.runtime.thread.loading')} /> : null}
       {error ? <div role="alert"><p>{error}</p>
         {onRetry ? <Button variant="secondary" onClick={onRetry}>{t('ai.runtime.agentTree.retry')}</Button> : null}
       </div> : null}

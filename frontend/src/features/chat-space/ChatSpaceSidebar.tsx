@@ -1,11 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
-import { PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { Activity, CalendarClock, FolderTree, Monitor, PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Tabs } from '@/shared/ui/controls/Tabs'
 
 export const DEFAULT_SIDEBAR_WIDTH = 264
-export type SidebarTab = 'directory' | 'status' | 'environments'
+const destinations = [
+  { id: 'directory', icon: FolderTree },
+  { id: 'status', icon: Activity },
+  { id: 'environments', icon: Monitor },
+  { id: 'schedules', icon: CalendarClock },
+] as const
+export type SidebarTab = typeof destinations[number]['id']
 const minWidth = 200
 const maxWidth = 480
 
@@ -20,18 +26,15 @@ type ChatSpaceSidebarProps = {
   storage: { key: string; initialWidth: number; expanded: ReadonlySet<string> }
   drawer: { open: boolean; close: () => void; closeRef: Ref<HTMLButtonElement> }
   spaceMenu: ReactNode
-  panels: { directory: ReactNode; status?: ReactNode; environments?: ReactNode }
-  schedules?: ReactNode
-  environments: ReactNode
+  panels: Record<SidebarTab, ReactNode>
   account: () => ReactNode
   goToSettings: () => void
-  enabledTabs?: SidebarTab[]
 }
 
 export function ChatSpaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab, onTabChange,
   storage: { key, initialWidth, expanded },
   drawer: { open: drawerOpen, close: closeDrawer, closeRef: drawerCloseRef }, spaceMenu,
-  panels, schedules, environments, account, goToSettings, enabledTabs }: ChatSpaceSidebarProps) {
+  panels, account, goToSettings }: ChatSpaceSidebarProps) {
   const { t } = useI18n()
   const [width, setWidth] = useState(() => clampWidth(initialWidth))
   const resize = useRef<{ x: number; width: number }>(undefined)
@@ -50,22 +53,20 @@ export function ChatSpaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab
   </div>
   return <>
     {drawerOpen && <button type="button" className="chat-space-drawer-backdrop" tabIndex={-1} aria-label={t('chatSpace.collapseSidebar')} onClick={closeDrawer} />}
-    <aside className="chat-space-sidebar" data-collapsed={collapsed || undefined} style={{ width }}>
+    <aside className="chat-space-sidebar" data-collapsed={collapsed || undefined} style={{ '--sidebar-width': `${width}px` } as CSSProperties}>
       <div className="chat-space-sidebar-head">
-        <img className="chat-space-brand" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" aria-hidden="true" width={20} height={20} />
         {spaceMenu}
         <IconButton className="chat-space-desktop-collapse" label={t('chatSpace.collapseSidebar')} onClick={() => onCollapsedChange(true)}><PanelLeftClose /></IconButton>
         <IconButton ref={drawerCloseRef} className="chat-space-mobile-close chat-space-touch" label={t('chatSpace.collapseSidebar')} onClick={closeDrawer}><PanelLeftClose /></IconButton>
       </div>
-      <Tabs tabs={[
-        { id: 'directory', label: t('chatSpace.directory') },
-        ...(panels.status ? [{ id: 'status', label: t('chatSpace.status') }] : []),
-        ...(panels.environments ? [{ id: 'environments', label: t('chatSpace.environments') }] : []),
-      ].filter(item => !enabledTabs || enabledTabs.includes(item.id as SidebarTab))} activeId={tab} onChange={next => onTabChange(next as SidebarTab)} ariaLabel={t('chatSpace.sidebar')} className="chat-space-tabs" panelClassName="chat-space-tab-panel">
+      <Tabs variant="segmented" tabs={destinations.map(({ id, icon: Icon }) => {
+        const title = t(`chatSpace.${id}`)
+        return { id, label: <span className="chat-space-tab-label" title={title}>
+          <Icon aria-hidden="true" /><span>{title}</span>
+        </span> }
+      })} activeId={tab} onChange={next => onTabChange(next as SidebarTab)} ariaLabel={t('chatSpace.sidebar')} className="chat-space-tabs" panelClassName="chat-space-tab-panel">
         {panels[tab]}
       </Tabs>
-      {schedules}
-      {environments && <div className="chat-space-environments">{environments}</div>}
       {footer(false)}
       <div className="chat-space-side-resize" role="separator" data-ui-focus="row" aria-label={t('chatSpace.resizeSidebar')}
         aria-orientation="vertical" aria-valuemin={minWidth} aria-valuemax={maxWidth} aria-valuenow={width} tabIndex={0}

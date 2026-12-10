@@ -124,6 +124,41 @@ describe('IdeViewsDialog', () => {
     expect(workspace.resolveTarget).not.toHaveBeenCalled()
   })
 
+  // 意图：已在当前窗格显示的视图不提供恢复；在本页其他窗格时提供“定位到窗格”；本页没有对应窗格时才提供“恢复”。
+  it('offers focus or resume according to where the view is shown on this page', async () => {
+    const onResumeView = vi.fn()
+    mockWorkspace({
+      views: {
+        'view-focused': localView({ viewId: 'view-focused' }),
+        'view-beside': localView({ viewId: 'view-beside' }),
+        'view-hidden': localView({ viewId: 'view-hidden' }),
+      },
+    })
+    listViewsMock.mockResolvedValueOnce([
+      { viewId: 'view-focused', directoryName: 'a', state: 'OPEN', releaseDeferred: false },
+      { viewId: 'view-beside', directoryName: 'b', state: 'OPEN', releaseDeferred: false },
+      { viewId: 'view-hidden', directoryName: 'c', state: 'OPEN', releaseDeferred: false },
+    ])
+    const paneLocation = (_environmentId: string, viewId: string) =>
+      viewId === 'view-focused' ? 'current' as const : viewId === 'view-beside' ? 'other' as const : undefined
+
+    render(<IdeViewsDialog paneLocation={paneLocation} onResumeView={onResumeView} onClose={vi.fn()} />)
+
+    const focusedRow = (await screen.findByText('view-focused')).closest('li')!
+    expect(within(focusedRow).queryByRole('button', { name: '恢复' })).toBeNull()
+    expect(within(focusedRow).queryByRole('button', { name: '定位到窗格' })).toBeNull()
+    expect(within(focusedRow).getByRole('button', { name: '正常关闭' })).toBeInTheDocument()
+
+    const besideRow = screen.getByText('view-beside').closest('li')!
+    expect(within(besideRow).queryByRole('button', { name: '恢复' })).toBeNull()
+    const locate = within(besideRow).getByRole('button', { name: '定位到窗格' })
+    fireEvent.click(locate)
+    expect(onResumeView).toHaveBeenCalledWith('env-1', 'view-beside', locate)
+
+    const hiddenRow = screen.getByText('view-hidden').closest('li')!
+    expect(within(hiddenRow).getByRole('button', { name: '恢复' })).toBeInTheDocument()
+  })
+
   // 意图：验证当前标签页视图可触发重试、恢复与正常关闭（discard=false），并在关闭失败时展示可忽略的错误反馈。
   it('supports retry, resume, and normal close on current-tab views without discard bypass', async () => {
     const closeEnvironment = vi

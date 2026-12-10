@@ -1,0 +1,70 @@
+.chat-space-sections {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-space-section { display: flex; flex-direction: column; flex: none; min-height: 0; }
+.chat-space-section[data-open] { flex: 1 0 var(--touch-target); }
+.chat-space-section[data-open]:first-of-type { flex-grow: 4; }
+
+.chat-space-section-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: var(--row-h);
+  background: var(--surface);
+  border-block-start: 1px solid var(--border);
+}
+
+.chat-space-section-bar h2 { flex: 1; min-width: 0; margin: 0; font: inherit; }
+.chat-space-section-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 0 var(--space-2) 0 var(--space-1);
+  gap: var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.chat-space-section-toggle:hover { background: var(--hover); }
+.chat-space-section-toggle svg { flex: none; width: 14px; height: 14px; color: var(--fg-muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-space-section-toggle svg { transition: transform var(--duration-fast) var(--ease-standard); }
+}
+.chat-space-section-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
+.chat-space-section-toggle span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chat-space-section-toggle small { font-size: var(--font-size-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.chat-space-section-body:not([hidden]) {
+  display: grid;
+  align-content: start;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  min-width: 0;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-3) var(--space-4);
+}
+.chat-space-section-note {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+}
+.chat-space-section-link { justify-self: start; color: var(--fg); text-decoration: underline; text-decoration-color: var(--border-hover); text-underline-offset: 0.2em; }
+.chat-space-section-link:hover { color: var(--accent); }
+.chat-space-section-body:empty { display: none; }
+@media (pointer: coarse) {
+  .chat-space-section-toggle { min-height: var(--touch-target); }
+}

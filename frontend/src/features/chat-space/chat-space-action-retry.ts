@@ -11,7 +11,7 @@ function isChatSpaceTargetMissing(error: ApiError): boolean {
 
 // Only application responses known to reject these operations release their original request.
 export function isCreateRejected(failure: unknown): boolean {
-  const error = failure instanceof Error ? failure.cause : undefined
+  const error = failure instanceof Error && !(failure instanceof ApiError) ? failure.cause : failure
   return error instanceof ApiError && (isVersionConflict(error) || isChatSpaceTargetMissing(error)
     || (error.status === 400 && error.code === 'validation' && Boolean(error.reason || error.detail))
     || (error.status === 409 && (error.reason === 'FOLDER_NAME_EXISTS' || error.reason === 'IDEMPOTENCY_KEY_REUSED')))

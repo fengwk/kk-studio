@@ -1,102 +1,142 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentService } from '@/shared/api/agent-service'
-import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
-import { SessionCreationDialog } from '@/features/chat-space/SessionCreationDialog'
-import * as chatSpaceApi from '@/features/chat-space/chat-space-api'
-import { ApplicationEventProvider } from '@/shared/app-events'
-import { TempFileError } from '@/platform/mux/tempFile'
-import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
+import type { AgentDTO } from '@/shared/api/generated/contracts'
+import { SessionCreationDialog } from './SessionCreationDialog'
+import * as api from './chat-space-api'
 
-let queryClient: QueryClient
-let sockets: FakeApplicationEventChannelHarness
+const environment = { id: 'env', name: 'Build', ownerId: 'me', ready: true, sharedInSpace: false, status: 'READY' as const }
 
-type UploadTarget = { chatSpaceId: string; environmentId: string; cwd: string; createKey?: string; sessionId?: string }
+const personal: AgentDTO = {
+  id: 'agent', name: 'Coder', driver: 'builtin', archived: false, sharedSpaceCount: 0,
+  tools: [], skills: [], subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
+}
 
 beforeEach(() => {
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
-  sockets = new FakeApplicationEventChannelHarness()
-  vi.spyOn(agentService, 'listAgents').mockResolvedValue([
-    { id: 'agent-id', name: 'Agent', archived: false },
-  ] as never)
-  vi.spyOn(chatSpaceApi, 'listChatSpaceAgents').mockResolvedValue([])
-  vi.spyOn(chatSpaceApi, 'listChatSpaceEnvironments').mockResolvedValue([
-    { id: 'environment-id', name: 'Environment', ownerId: 'user-id', sharedInSpace: false, status: 'READY', ready: true, statusExpiresAt: null },
-  ])
+  vi.spyOn(agentService, 'listAgents').mockResolvedValue([personal])
+  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([])
+  vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([environment])
 })
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-afterEach(() => {
-  cleanup()
-  queryClient.clear()
-  vi.restoreAllMocks()
-})
-
-function renderDialog(onCreate: (body: ChatSpaceSessionCreateDTO, key: string) => Promise<void>) {
-  return render(<MemoryRouter initialEntries={['/spaces/space-id']}><QueryClientProvider client={queryClient}>
-    <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
-      <SessionCreationDialog spaceId="space-id" userId="user-id" onCreate={onCreate} onCancel={vi.fn()} />
-    </ApplicationEventProvider>
+function setup(onCreate = vi.fn()) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<MemoryRouter><QueryClientProvider client={client}>
+    <SessionCreationDialog spaceId="room" userId="me" onCreate={onCreate} onCancel={vi.fn()} />
   </QueryClientProvider></MemoryRouter>)
 }
 
 describe('SessionCreationDialog', () => {
-  it('shows the no-agent hint and links to Agent settings when both catalogs are empty', async () => {
-    vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
-    renderDialog(vi.fn())
-
-    // The empty catalogs give a way to set up an Agent without changing the form labels.
-    expect(await screen.findByRole('alert')).toHaveTextContent('没有可用的 Agent。')
-    expect(screen.getByRole('link', { name: '打开 Agent 设置' })).toHaveAttribute('href', '/settings/agents')
+  it('links to missing prerequisites and leaves the first message and attachments to the composer', async () => {
+    vi.mocked(agentService.listAgents).mockResolvedValue([])
+    vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([])
+    setup()
+    expect(await screen.findByRole('link', { name: '打开 Agent 设置' })).toHaveAttribute('href','/settings/agents')
+    expect(screen.getByRole('link', { name: '打开环境设置' })).toHaveAttribute('href','/settings/environments')
+    expect(screen.getByRole('combobox', { name: '工作目录' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '创建会话' })).toBeDisabled()
+    expect(screen.getByRole('dialog').querySelector('input[type=file]')).toBeNull()
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
   })
 
-  it('uploads with the creation binding and reuses the receipt, key, and frozen request on retries', async () => {
-    const user = userEvent.setup()
-    const uploadCalls: { operationId: string; target: UploadTarget; reconcile: boolean }[] = []
-    const bindSpy = vi.spyOn(await import('@/platform/mux/temp-attachments'), 'bindTempAttachmentUpload')
-      .mockImplementation((_events, target) => async (operationId, _file, _progress, _signal, reconcile) => {
-        uploadCalls.push({ operationId, target, reconcile })
-        if (!reconcile) throw new TempFileError('CONNECTION_LOST')
-        return 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
-      })
-    const onCreate = vi.fn()
-      .mockRejectedValueOnce(new Error('unknown create outcome'))
-      .mockResolvedValue(undefined)
-    renderDialog(onCreate)
-    await waitFor(() => expect(screen.getByLabelText('环境')).toHaveAttribute('data-value', 'environment-id'))
+  it('offers personal Agents first, deduplicates shares, and excludes archived Agents and offline hosts', async () => {
+    let finish!: (agents: AgentDTO[]) => void
+    vi.mocked(agentService.listAgents).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    vi.mocked(api.listChatSpaceAgents).mockResolvedValue([
+      { id: 'shared', name: 'Reviewer', driver: 'local' }, { id: 'both', name: 'Planner', driver: 'builtin' }])
+    vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([
+      { ...environment, id: 'offline', ready: false, status: 'OFFLINE' }, environment])
+    setup()
+    const selector = screen.getByRole('button', { name: 'Agent' })
+    await waitFor(() => expect(screen.getByRole('button', { name: '环境' })).toHaveTextContent('Build (自有)'))
+    expect(selector).toBeDisabled()
+    expect(selector).toHaveAttribute('data-value', '')
+    finish([personal,
+      { ...personal, id: 'both', name: 'Planner', sharedSpaceCount: 1 },
+      { ...personal, id: 'old', name: 'Archived', archived: true }])
+    await waitFor(() => expect(selector).toHaveTextContent('Coder (自有)'))
+    fireEvent.click(selector)
+    expect(screen.getAllByRole('option').map(option => option.textContent))
+      .toEqual(['Coder (自有)', 'Planner (自有)', 'Reviewer (共享)'])
+    fireEvent.click(screen.getByRole('option', { name: 'Reviewer (共享)' }))
+    fireEvent.click(screen.getByRole('button', { name: '环境' }))
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Build (自有)'])
+  })
 
-    const file = new File(['payload'], 'notes.txt', { type: 'text/plain' })
-    fireEvent.change(screen.getByLabelText('附件'), { target: { files: [file] } })
-    const retryUpload = await screen.findByRole('button', { name: '重试上传 notes.txt' })
-    await user.click(retryUpload)
-    await screen.findByText('已上传')
-
-    await user.type(screen.getByLabelText('标题'), 'New session')
-    await user.click(screen.getByRole('button', { name: '创建会话' }))
-    await screen.findByRole('button', { name: '重试创建' })
-    await user.click(screen.getByRole('button', { name: '重试创建' }))
-
-    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2))
-    const firstCall = onCreate.mock.calls[0]!
-    const retryCall = onCreate.mock.calls[1]!
-    expect(retryCall).toEqual(firstCall)
-    expect(retryCall[0]).toMatchObject({
-      title: 'New session',
-      environmentId: 'environment-id',
-      cwd: '/',
-      agentId: 'agent-id',
-      contents: [{ type: 'TEMP_ATTACHMENT', receiptId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }],
+  it('browses pages on the selected host and freezes only the placement on an unknown create outcome', async () => {
+    const browse = vi.spyOn(api, 'browseHostDirectories').mockImplementation(async (_space, _env, query) => {
+      const path = query.path ?? 'D:/home'
+      return { path, parent: 'D:/', roots: ['C:/','D:/'], directories: query.after ? ['项目 A'] : path === 'D:/home' ? ['a'] : [], hasMore: !query.after && path === 'D:/home' }
     })
-    expect(uploadCalls).toHaveLength(2)
-    expect(uploadCalls[1]!.operationId).toBe(uploadCalls[0]!.operationId)
-    expect(uploadCalls.map(call => call.reconcile)).toEqual([false, true])
-    expect(uploadCalls[0]!.target).toMatchObject({
-      chatSpaceId: 'space-id', environmentId: 'environment-id', cwd: '/',
+    const create = vi.fn().mockRejectedValueOnce(new Error('unknown')).mockResolvedValue(undefined)
+    setup(create)
+    fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Design' } })
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '工作目录' })).toBeEnabled())
+    const field = screen.getByRole('combobox', { name: '工作目录' })
+    fireEvent.focus(field)
+    fireEvent.click(await screen.findByRole('button', { name: '更多目录' }))
+    await screen.findByRole('option', { name: '项目 A' })
+    fireEvent.change(field, { target: { value: '项' } })
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: '创建会话' })).toBeDisabled()
+    fireEvent.keyDown(field, { key: 'ArrowDown' })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await screen.findByText('没有子目录')
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(browse).toHaveBeenCalledWith('room','env', { path: 'D:/home', after:'a' },expect.any(AbortSignal))
+    fireEvent.click(screen.getByRole('button', { name: '创建会话' }))
+    fireEvent.click(await screen.findByRole('button', { name: '重试创建' }))
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
+    expect(create.mock.calls[0]).toEqual([{ title:'Design', environmentId:'env', agentId:'agent', cwd:'D:/home/项目 A' },expect.any(String)])
+    expect(create.mock.calls[1]).toEqual(create.mock.calls[0])
+  })
+
+  it('prefers an exact host name and completes a unique prefix with Tab', async () => {
+    vi.spyOn(api, 'browseHostDirectories').mockImplementation(async (_space, _env, query) => {
+      const path = query.path ?? '/work'
+      return { path, parent: '/', roots: ['/'], hasMore: false,
+        directories: path === '/work' ? ['Demo', 'demo'] : path === '/work/demo' ? ['src'] : [] }
     })
-    expect(uploadCalls[1]!.target).toEqual(uploadCalls[0]!.target)
-    expect(uploadCalls[0]!.target.createKey).toBe(firstCall[1])
-    expect(bindSpy).toHaveBeenCalledTimes(2)
+    const create = vi.fn().mockResolvedValue(undefined)
+    setup(create)
+    fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Review' } })
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '工作目录' })).toBeEnabled())
+    const field = screen.getByRole('combobox', { name: '工作目录' })
+    fireEvent.change(field, { target: { value: '/work/demo' } })
+    await screen.findByRole('option', { name: 'Demo' })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(field).toHaveValue('/work/demo/')
+    await screen.findByRole('option', { name: 'src' })
+    fireEvent.change(field, { target: { value: '/work/demo/s' } })
+    fireEvent.keyDown(field, { key: 'Tab' })
+    await waitFor(() => expect(screen.getByRole('button', { name: '创建会话' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '创建会话' }))
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work/demo/src' }), expect.any(String))
+  })
+
+  it('does not reuse a selected path after changing environments or select a failed listing', async () => {
+    vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([environment, { ...environment,id:'other',name:'Other' }])
+    vi.spyOn(api, 'browseHostDirectories').mockImplementation(async (_space, env) => {
+      if (env === 'other') throw new Error('unavailable')
+      return { path: '/home', parent: '/', roots: ['/'], directories: [], hasMore: false }
+    })
+    setup()
+    fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Design' } })
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '工作目录' })).toBeEnabled())
+    fireEvent.focus(screen.getByRole('combobox', { name: '工作目录' }))
+    fireEvent.click(await screen.findByRole('option', { name: '/home' }))
+    expect(screen.getByRole('combobox', { name: '工作目录' })).toHaveValue('/home/')
+    await waitFor(() => expect(screen.getByRole('button', { name: '创建会话' })).toBeEnabled())
+    fireEvent.click(screen.getByLabelText('环境'))
+    fireEvent.click(screen.getByRole('option', { name:/Other/ }))
+    expect(screen.getByRole('combobox', { name: '工作目录' })).toHaveValue('')
+    fireEvent.click(screen.getByRole('combobox', { name: '工作目录' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法浏览此目录')
+    expect(screen.queryByRole('option')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '创建会话' })).toBeDisabled()
   })
 })

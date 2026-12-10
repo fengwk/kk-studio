@@ -360,6 +360,7 @@ describe('ChatSpace routes', () => {
     }
     renderApp(`/spaces/${first}`, sockets, respondToIdeUse)
     await screen.findByRole('button', { name: 'First' })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Environments' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Open VS Code in Dev' }))
     const connectIde = (socket: FakeApplicationEventChannel, connectionId = recent) => {
       respondToIdeUse(socket)

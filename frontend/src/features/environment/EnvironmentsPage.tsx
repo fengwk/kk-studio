@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useState } from 'react'
 import { Badge } from '@/shared/ui/data/Badge'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Box, CircleAlert, Download, SlidersHorizontal } from 'lucide-react'
+import { Archive, Box, CircleAlert, Download, Pencil, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import {
   ENVIRONMENT_STATUS_LABEL_KEY,
   environmentDisplayStatus,
@@ -17,7 +17,8 @@ import { EnvironmentConfigStatusBadge } from '@/features/environment/Environment
 import { EnvironmentManagementModal } from '@/features/environment/EnvironmentManagementModal'
 import { environmentRuntimeQueryOptions } from '@/features/environment/environment-runtime-query'
 import { environmentService } from '@/features/environment/environment-service'
-import { CreateCard } from '@/shared/ui/feedback/CreateCard'
+import { PageHeading } from '@/shared/ui/layout/PageHeading'
+import '@/shared/ui/cards/resource-page.css'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { SearchField } from '@/shared/ui/controls/SearchField'
 import { Button } from '@/shared/ui/controls/Button'
@@ -146,14 +147,17 @@ export function EnvironmentsPage() {
   )
 
   return (
-    <section className="screen active">
-      <div className="subbar environment-toolbar">
+    <section className="screen active resource-page">
+      <PageHeading title={t('settings.sections.environments')} count={environmentsQuery.data?.length}>
         <SearchField
           value={search}
           onChange={setSearch}
           placeholder={t('ai.environment.searchPlaceholder')}
           aria-label={t('ai.environment.searchLabel')}
         />
+        {environmentsQuery.data != null && <Button onClick={() => setEditor({ mode: 'create' })}>
+          <Plus size={16} aria-hidden="true" />{t('ai.environment.create')}
+        </Button>}
         <div className="environment-refresh-slot">
           {environmentsQuery.isRefetchError && (
             <>
@@ -175,8 +179,9 @@ export function EnvironmentsPage() {
             </>
           )}
         </div>
-      </div>
-      <div className="screen-body">
+      </PageHeading>
+      <div className="screen-body resource-page-body">
+        {environmentsQuery.data?.length === 0 && <StateBlock title={t('ai.environment.createDescription')} />}
         {environmentsQuery.data == null && (environmentsQuery.isLoading ? (
           <ResourceCardSkeleton variant="environment" label={t('ai.environment.loading')} />
         ) : environmentsQuery.isError && (
@@ -191,11 +196,6 @@ export function EnvironmentsPage() {
         )}
         {environmentsQuery.data != null && (
           <ResourceGrid>
-            <CreateCard
-              title={t('ai.environment.create')}
-              subtitle={t('ai.environment.createDescription')}
-              onClick={() => setEditor({ mode: 'create' })}
-            />
             {cards.map((environment) => {
               const runtimeQuery = runtimeById.get(environment.id)!
               const displayStatus = environmentDisplayStatus(environment)
@@ -288,17 +288,17 @@ export function EnvironmentsPage() {
                       </Button>
                       <Button variant="secondary" size="compact" aria-label={`${t('ai.environment.form.edit')} ${environment.name}`}
                         onClick={() => setEditor({ mode: 'edit', environment })}>
-                        {t('ai.environment.form.edit')}
+                        <Pencil aria-hidden="true" />{t('ai.environment.form.edit')}
                       </Button>
                       <Button variant="secondary" size="compact" aria-label={`${t('ai.environment.archive')} ${environment.name}`}
                         onClick={() => { setArchiveError(null); setArchiveTarget(environment) }}>
-                        {t('ai.environment.archive')}
+                        <Archive aria-hidden="true" />{t('ai.environment.archive')}
                       </Button>
                       </>}
                       {environment.archivedAt && (
                         <Button variant="secondary" size="compact" danger aria-label={`${t('ai.environment.delete')} ${environment.name}`}
                           onClick={() => { setDeleteError(null); setDeleteTarget(environment) }}>
-                          {t('ai.environment.delete')}
+                          <Trash2 aria-hidden="true" />{t('ai.environment.delete')}
                         </Button>
                       )}
                     </>

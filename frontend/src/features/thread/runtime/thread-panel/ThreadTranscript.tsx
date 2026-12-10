@@ -1,5 +1,6 @@
 import { MessageSquare } from 'lucide-react'
 import { Button } from '@/shared/ui/controls/Button'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import type { RefObject } from 'react'
 import { MessageList } from '@/features/thread/runtime/thread-panel/messages/MessageList'
 import { isVisibleDialogueMessage } from '@/features/thread/runtime/thread-panel/visibility'
@@ -32,7 +33,7 @@ export function ThreadTranscript({
 
   return (
     <div className="thread-dialogue" ref={bodyRef} role="log" aria-label={t('ai.runtime.thread.transcript')} aria-busy={loading}>
-      {loading && <div className="thread-state">{t('ai.runtime.thread.loading')}</div>}
+      {loading && <div className="thread-state"><LoadingIndicator label={t('ai.runtime.thread.loading')} /></div>}
       {hasError && (
         <div className="thread-state danger" role="alert">
           {errorText ?? t('ai.runtime.thread.loadFailed')}

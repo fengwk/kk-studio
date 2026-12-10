@@ -1,0 +1,126 @@
+import { useId, type ReactNode } from 'react'
+import { CalendarClock } from 'lucide-react'
+import type { ChatSpaceScheduleDraftDTO as Draft, ChatSpaceScheduleTargetDTO as Target, ScheduleTriggerDTO } from '@/shared/api/generated/contracts'
+import { useI18n } from '@/shared/i18n'
+import { Button } from '@/shared/ui/controls/Button'
+import { FieldError } from '@/shared/ui/controls/FieldError'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
+import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
+import { Select } from '@/shared/ui/controls/Select'
+import { TextArea } from '@/shared/ui/controls/TextArea'
+import { TextInput } from '@/shared/ui/controls/TextInput'
+import { Dialog } from '@/shared/ui/overlays/Dialog'
+import { PlacementField } from './PlacementField'
+import type { PlacementChoices } from './useSpacePlacementOptions'
+import { HostDirectoryField } from './HostDirectoryField'
+import { repeatTrigger, weekdays } from './schedule-trigger'
+
+const today = () => {
+  const date = new Date()
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+/** Associate the visible label with the native input or Select trigger in either layout. */
+function ScheduleField({ label, wide, required, children }: { label: string; wide?: boolean; required?: boolean; children: (id: string) => ReactNode }) {
+  const id = useId()
+  return <div className="chat-space-schedule-field" data-wide={wide || undefined}>
+    <FieldLabel required={required} htmlFor={id}>{label}</FieldLabel>
+    {children(id)}
+  </div>
+}
+
+export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, agents, environments, threads, groups, onChange, onSave, onCancel, busy, error }: {
+  spaceId: string; draft: Draft; edit: boolean; loading: boolean; unavailable: boolean; agents: PlacementChoices
+  environments: PlacementChoices; threads: { value: string; label: string }[]; groups: { value: string; label: string }[]; onChange: (patch: Partial<Draft>) => void; onSave: () => void; onCancel: () => void; busy: boolean; error: string
+}) {
+  const { t } = useI18n()
+  const target = draft.target
+  const trigger = draft.trigger
+  const triggerChange = (next: ScheduleTriggerDTO) => onChange({ trigger: next })
+  return <Dialog headerIcon={<CalendarClock aria-hidden="true" />} title={t(edit ? 'chatSpace.scheduleEdit' : 'chatSpace.scheduleCreate')} className="chat-space-schedule-editor modal-touch-target"
+    onClose={onCancel} pending={busy} initialFocusSelector="input">
+    <form className="modal-card-form" noValidate onSubmit={event => { event.preventDefault(); onSave() }}>
+      <div className="modal-body">
+        <div className="chat-space-schedule-fields">
+          <ScheduleField required label={t('chatSpace.scheduleTitle')} wide>{id =>
+            <TextInput required id={id} value={draft.title} onChange={event => onChange({ title: event.target.value })} />
+          }</ScheduleField>
+          <ScheduleField required label={t('chatSpace.scheduleMessage')} wide>{id =>
+            <TextArea required id={id} rows={2} value={draft.message} onChange={event => onChange({ message: event.target.value })} />
+          }</ScheduleField>
+          <PlacementField kind="agent" choices={agents} value={draft.agentId} disabled={busy} onChange={agentId => onChange({ agentId })} />
+          <ScheduleField required label={t('chatSpace.scheduleTarget')}>{id =>
+            <Select required id={id} value={target.type} options={[
+              { value: 'NEW_SESSION', label: t('chatSpace.scheduleNewSession') }, { value: 'CONTINUE', label: t('chatSpace.scheduleContinue') },
+              { value: 'BRANCH', label: t('chatSpace.scheduleBranch') },
+            ]} onChange={value => {
+              const type = value as Target['type']
+              onChange({ target: type === 'NEW_SESSION' ? { type, environmentId: environments.options[0]?.value ?? '', cwd: '' } : { type } })
+            }} />
+          }</ScheduleField>
+          {target.type === 'NEW_SESSION' ? <>
+            <PlacementField kind="environment" choices={environments} value={target.environmentId ?? ''} disabled={busy}
+              onChange={environmentId => onChange({ target: { ...target, environmentId, cwd: '' } })} />
+            <ScheduleField label={t('chatSpace.scheduleGroup')}>{id =>
+              <Select id={id} value={target.groupId ?? ''} options={[{ value: '', label: t('chatSpace.scheduleRoot') }, ...groups]}
+                onChange={groupId => onChange({ target: { ...target, groupId: groupId || undefined } })} />
+            }</ScheduleField>
+            <ScheduleField label={t('chatSpace.scheduleCwd')} required wide>{id =>
+              <HostDirectoryField key={target.environmentId} id={id} label={t('chatSpace.scheduleCwd')} spaceId={spaceId}
+                environmentId={environments.options.find(item => item.value === target.environmentId)?.value} value={target.cwd ?? ''}
+                disabled={busy || unavailable || loading} onChange={cwd => onChange({ target: { ...target, cwd } })} />
+            }</ScheduleField>
+          </> : <>
+            <ScheduleField required label={t('chatSpace.scheduleThread')} wide>{id =>
+              <Select required id={id} value={target.threadId ?? ''} options={threads} placeholder={t('chatSpace.scheduleThreadHint')} onChange={threadId => onChange({ target: { ...target, threadId } })} />
+            }</ScheduleField>
+            <p className="chat-space-schedule-note">{t('chatSpace.scheduleContinueHelp')}</p>
+          </>}
+        </div>
+        <div className="chat-space-schedule-fields">
+          <ScheduleField required label={t('chatSpace.scheduleTrigger')} wide={trigger.type === 'ONCE'}>{id =>
+            <Select required id={id} value={trigger.type} options={[{ value: 'REPEAT', label: t('chatSpace.scheduleRepeating') }, { value: 'ONCE', label: t('chatSpace.scheduleOnce') }]}
+              onChange={value => triggerChange(value === 'ONCE' ? { type: 'ONCE', localDate: today(), time: '09:00', catchUpMinutes: trigger.catchUpMinutes ?? 10 } : repeatTrigger('DAILY', trigger.catchUpMinutes ?? 10))} />
+          }</ScheduleField>
+          {trigger.type === 'ONCE' ? <ScheduleField required label={t('chatSpace.scheduleDate')}>{id =>
+            <TextInput required id={id} type="date" value={trigger.localDate ?? ''} onChange={event => triggerChange({ ...trigger, localDate: event.target.value })} />
+          }</ScheduleField> : <ScheduleField required label={t('chatSpace.scheduleFrequency')}>{id =>
+            <Select required id={id} value={trigger.frequency ?? 'DAILY'} options={[
+              { value: 'DAILY', label: t('chatSpace.scheduleDaily') }, { value: 'WEEKDAYS', label: t('chatSpace.scheduleWeekdays') },
+              { value: 'WEEKLY', label: t('chatSpace.scheduleWeekly') }, { value: 'HOURLY', label: t('chatSpace.scheduleHourly') },
+              { value: 'CRON', label: t('chatSpace.scheduleCron') },
+            ]} onChange={value => triggerChange(repeatTrigger(value as NonNullable<ScheduleTriggerDTO['frequency']>, trigger.catchUpMinutes ?? 10))} />
+          }</ScheduleField>}
+          {(trigger.type === 'ONCE' || trigger.frequency === 'DAILY' || trigger.frequency === 'WEEKDAYS' || trigger.frequency === 'WEEKLY') &&
+            <ScheduleField required label={t('chatSpace.scheduleTime')}>{id =>
+              <TextInput required id={id} type="time" value={trigger.time ?? ''} onChange={event => triggerChange({ ...trigger, time: event.target.value })} />
+            }</ScheduleField>}
+          {trigger.type === 'REPEAT' && trigger.frequency === 'WEEKLY' && <ScheduleField required label={t('chatSpace.scheduleWeekday')}>{id =>
+            <Select required id={id} value={trigger.weekday ?? 'MONDAY'} options={weekdays.map(([value, labelKey]) => ({ value, label: t(labelKey) }))}
+              onChange={weekday => triggerChange({ ...trigger, weekday })} />
+          }</ScheduleField>}
+          {trigger.type === 'REPEAT' && trigger.frequency === 'HOURLY' && <ScheduleField required label={t('chatSpace.scheduleMinute')}>{id =>
+            <TextInput required id={id} type="number" min={0} max={59} value={trigger.minute ?? 0} onChange={event => triggerChange({ ...trigger, minute: event.target.value === '' ? undefined : Number(event.target.value) })} />
+          }</ScheduleField>}
+          {trigger.type === 'REPEAT' && trigger.frequency === 'CRON' && <ScheduleField required label={t('chatSpace.scheduleCronFive')}>{id =>
+            <TextInput required id={id} value={trigger.cron ?? ''} placeholder={t('chatSpace.scheduleCronPlaceholder')} onChange={event => triggerChange({ ...trigger, cron: event.target.value })} />
+          }</ScheduleField>}
+          <ScheduleField required label={t('chatSpace.scheduleTimeZone')}>{id =>
+            <TextInput required id={id} value={draft.timeZone} placeholder={t('chatSpace.scheduleTimeZonePlaceholder')} onChange={event => onChange({ timeZone: event.target.value })} />
+          }</ScheduleField>
+          <ScheduleField label={t('chatSpace.scheduleCatchUp')}>{id =>
+            <TextInput id={id} type="number" min={0} max={1440} value={trigger.catchUpMinutes ?? 10} onChange={event => triggerChange({ ...trigger, catchUpMinutes: event.target.value === '' ? undefined : Number(event.target.value) })} />
+          }</ScheduleField>
+          <p className="chat-space-schedule-note">{t('chatSpace.scheduleMissedRuns', { minutes: trigger.catchUpMinutes ?? 10 })}</p>
+        </div>
+        {loading && <LoadingIndicator label={t('chatSpace.loading')} />}
+        {unavailable && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
+        {error && <FieldError role="alert">{error}</FieldError>}
+      </div>
+      <div className="modal-footer">
+        <Button variant="secondary" onClick={onCancel} disabled={busy}>{t('shared.cancel')}</Button>
+        <Button type="submit" loading={busy} disabled={busy || loading || unavailable}>{edit ? t('chatSpace.save') : t('chatSpace.scheduleCreate')}</Button>
+      </div>
+    </form>
+  </Dialog>
+}

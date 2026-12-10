@@ -12,6 +12,7 @@ import {
 } from '@/features/environment/environment-utils'
 import { EnvironmentHostSection } from '@/features/environment/EnvironmentHostSection'
 import { EnvironmentConfigurationSection } from '@/features/environment/EnvironmentConfigurationSection'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import type { EnvironmentDTO } from '@/shared/api/generated/contracts'
 import './environment-management.css'
@@ -73,7 +74,7 @@ export function EnvironmentManagementModal({
                   </div>
                 </div>
                 {eventsQuery.isPending ? (
-                  <StateBlock title={t('ai.environment.events.loading')} />
+                  <LoadingIndicator label={t('ai.environment.events.loading')} />
                 ) : eventsQuery.isError ? (
                   <div className="env-events-failure">
                     <StateBlock tone="danger" title={t('ai.environment.events.loadFailed')} />

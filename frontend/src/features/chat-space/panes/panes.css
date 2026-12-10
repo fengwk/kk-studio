@@ -32,6 +32,13 @@
   overflow: hidden;
 }
 
+.ws-empty-pane {
+  flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--space-3);
+  min-width: 0; padding: var(--space-4); text-align: center; overflow: auto;
+  background: radial-gradient(ellipse at center, var(--wash-2), transparent 65%), var(--stage-bg);
+}
+.ws-empty-pane > svg { width: 2.75rem; height: 2.75rem; padding: var(--space-2); border-radius: var(--radius-md); color: var(--accent); background: var(--accent-soft); }
+.ws-empty-pane strong { color: var(--fg-muted); font-size: var(--font-size-md); font-weight: 500; }
 .ws-pane-header {
   position: relative;
   display: flex;
@@ -41,6 +48,7 @@
   height: var(--control-h);
   padding-inline: var(--space-2);
   border-bottom: 1px solid var(--border);
+  background: var(--surface-overlay);
 }
 
 .ws-pane-header[data-narrow] { height: var(--touch-target); }

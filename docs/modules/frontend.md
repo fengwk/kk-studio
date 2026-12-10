@@ -18,11 +18,11 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 [`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、空间 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。归档前列出仍启用的定时任务；归档不暂停这些任务。当前空间归档或访问资格失效时，工作台切出原空间并提示。
 
-目录与环境视图读取 [ChatSpace API](chat-space.md)。目录同级先列分组，再列会话和 Canvas，两段独立排序。展开会话可打开其任一公开分支；根目录与分组内均可新建 Canvas。结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。空间环境页和 IDE 侧栏共用空间环境列表，可打开自己或共享到本空间的就绪环境。没有可用环境时可打开环境设置；分享自己的 Environment 前先确认宿主账号权限。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
+目录与环境视图读取 [ChatSpace API](chat-space.md)。目录同级先列分组，再列会话和 Canvas，两段独立排序。展开会话可打开其任一公开分支；根目录与分组内均可新建 Canvas。结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。侧栏「环境」按可用环境和共享 Agent 分栏，可在就绪环境打开 VS Code，或查看已有 IDE 窗口。没有可用环境时可打开环境设置；分享自己的 Environment 前先确认宿主账号权限。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
 
-空间成员可在环境页的「共享 Agent」区域选择「共享我的 Agent」，从自己未归档且尚未共享到该空间的 Agent 中选择；没有候选项时可打开 Agent 设置。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
+空间的「共享 Agent」分栏只展示已共享的 Agent。要调整共享，打开 Agent 设置，在自己的 Agent 卡片上选择「管理共享」及目标空间。从空间进入时预选该空间；未归档 Agent 可以共享，已有共享可以取消。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
 
-[`ChatSpaceSidebar`](../../frontend/src/features/chat-space/ChatSpaceSidebar.tsx) 负责侧栏尺寸、折叠状态和页签；`ChatSpaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
+[`ChatSpaceSidebar`](../../frontend/src/features/chat-space/ChatSpaceSidebar.tsx) 提供目录、状态、环境、计划任务四个页签。目录支持按名称搜索，匹配项保留上级路径；搜索框右侧的「＋」在根目录新建会话、目录或画布。状态与环境的各栏独立折叠；展开栏占用剩余高度，内容较长时在栏内滚动；计划任务在页签中列出，创建和编辑在独立表单中完成。四个页签在各宽度下都保留图标。IDE 始终通过 Studio 转发；文件传输路线只在本标签页对应空间的传输建立后显示为 P2P 或 Studio 转发，结束时移除。侧栏支持调整宽度和整体收起；`ChatSpaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
 i18n 文案按同一划分放在 [`catalogs`](../../frontend/src/shared/i18n/catalogs)，key 按业务领域维护固定前缀。
 [`application-contributions.ts`](../../frontend/src/app/application-contributions.ts) 在应用组合边界
 把扩展一次性展开为只读的 dialogs、overlays 与按 id 索引的 toolRenderers；
@@ -119,7 +119,7 @@ Thread 窗格使用绑定的 `threadId` 订阅 `thread-tree`，由服务端解�
 
 ChatSpace 目录由 `{kind:'chat-space-tree',id:spaceId}` 提供，而非 `chat-space` 元数据失效提示。冷载通过 WS 完整树 snapshot 填充 Query cache，不自动 HTTP bootstrap；订阅/重连使用本地 `treeVersion` 作为 `afterTreeVersion`。后端若保有 actor/space 精确基线，返回聚合 delta `{fromCursor,groups,items,removedGroupIds,removedItemIds}`，前端只在 `fromCursor` 与本地 cursor 一致时应用；cursor 缺失或不连续时发起重新订阅，服务器无法补差时回 `resync`。`snapshot-ref` 触发一次权威 `/tree` HTTP 回读；完整 snapshot 能替换晚到的较旧结果。首棵树到达前，实时连接中断时提示连接状态；`snapshot-ref` 回读失败时可就地重试。正常目录操作与空闲时不做整树 HTTP 重取。`chat-space` 元数据事件仍单独失效读取空间元数据。
 
-工作区侧栏的 Status 面板通过 `GET /api/harness/actor-threads` 读取当前 Actor 最近的执行根，并按可操作的待处理交互、RUNNING、FAILED、COMPLETED 分组；等待我处理同时列出授权交互并支持分页，打开 Thread 行导航至对应会话。Environment wait 不算人工待办。该 HTTP 查询在打开面板、窗口重新获得焦点和点击刷新按钮时重读；读取失败可重试，不轮询，也不依赖目录树 delta。
+工作区侧栏的 Status 面板通过 `GET /api/harness/actor-threads` 读取当前 Actor 最近的执行根，并按可操作的待处理交互、RUNNING、FAILED、COMPLETED 分组；等待我处理同时列出授权交互并支持分页，打开 Thread 行导航至对应会话。Environment wait 不算人工待办。面板复用已登录的事件连接：首次打开读取状态，`actor-threads` 订阅确认、执行变化或重连时重读，`interactions` 推送更新待办。空间成员资格变化时两份列表都重新校验。无需手动刷新或定时轮询；读取失败时可重试。
 
 Schedules 面板编辑 ONCE 或重复排期：DAILY、WEEKDAYS、WEEKLY、HOURLY 和五字段 CRON；本地日期时间按 IANA 时区解释，夏令时不存在的本地时刻跳过，重叠时刻取较早 instant。补跑窗口为 0–1440 分钟，缺省 10；超时/停机后只补最近一次且仅当它仍在窗口内，不追跑更早的所有触发。可编辑 NEW_SESSION（Environment/cwd/可选分组）、CONTINUE（当前 head）或 BRANCH 目标，并指定 Agent 与消息。排期列表显示下次执行，创建/编辑/开关/删除经 HTTP 持久化；手动运行用幂等键提交并刷新该排期的运行记录。
 
@@ -185,9 +185,9 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 
 历史 `TURN_END` 可在原会话新建执行分支；当前 head 为 `TURN_END` 时，`/branch` 按该 head 新建分支。分支选择 Agent 和首条任务，在另一窗格打开，不带走原草稿。
 
-[已完成回合可分叉为新会话](../../frontend/src/features/thread/chat-space/ForkSessionDialog.tsx)。目标默认继承来源空间、Environment 和 cwd，也可选择其他空间及其中的在线 Environment，并输入绝对工作目录。Fork 提交 `POST /api/chat-spaces/{spaceId}/forks`，路径中的 ID 是目标空间。跨空间成功后提供目标空间入口，不替换原窗格。两个创建表单都在结果未知时沿用原请求和 `Idempotency-Key`；明确被拒绝时保留表单以供修改。新 Actor 或 Fork 不继承 YOLO。
+[已完成回合可分叉为新会话](../../frontend/src/features/thread/chat-space/ForkSessionDialog.tsx)。目标默认继承来源空间、Environment 和 cwd，也可选择其他空间及其中的在线 Environment，从该宿主补全工作目录。Fork 提交 `POST /api/chat-spaces/{spaceId}/forks`，路径中的 ID 是目标空间。跨空间成功后提供目标空间入口，不替换原窗格。两个创建表单都在结果未知时沿用原请求和 `Idempotency-Key`；明确被拒绝时保留表单以供修改。新 Actor 或 Fork 不继承 YOLO。
 
-新建会话对话框合并个人未归档 Agent 与空间共享 Agent，默认选择首个可用项；个人与空间 Agent 目录均加载成功且没有可用 Agent 时，保留“没有可用的 Agent。”提示并提供 Agent 设置入口。选择 Environment 与绝对 cwd 后，可将首条消息附件的原字节上传到该宿主的 Temp。附件回执绑定同一个创建键和放置，携带回执的会话创建重试沿用原请求。
+新建会话和[计划任务编辑器](../../frontend/src/features/chat-space/ScheduleEditor.tsx)共用 [PlacementField](../../frontend/src/features/chat-space/PlacementField.tsx)：Agent 先列个人未归档项，再按 ID 补入空间共享项；使用自己的 Agent 无需先共享。新建会话等待两份 Agent 列表都加载成功才选取默认项。Environment 只列就绪项。各自的列表成功返回且没有可用项时，字段下方才提供对应的设置入口；读取失败显示错误。工作目录由内嵌的 [HostDirectoryField](../../frontend/src/features/chat-space/HostDirectoryField.tsx) 补全：聚焦时列出所选 Environment 的宿主目录，可输入路径前缀，也可用方向键选择、Enter 补全；Tab 可接受已选项或已读完所有页的唯一匹配。结果来自宿主而非浏览器，切换环境会清除旧选择。计划任务的新会话目标和 Fork 复用同一字段；未更改的已有放置保持原值。
 隐藏或窄屏位置有在途接受、队列或未发送附件时，
 其控制层保持挂载但不可聚焦、不可响应快捷键，隐藏布局不解除 busy 门禁。缩小布局不改变同一页面内的草稿：
 已就绪附件可直接发送，在途上传继续；若失败，可在恢复 pane 后从附件条重试。附件草稿只在当前页面有效，
@@ -226,7 +226,7 @@ Local 使用当前快照与实时增量显示文本和思考。历史消息只�
 
 空闲时，`/agent` 只切换当前输入区的 Agent 草稿，不保存配置、不分支，也不开启回合。自有 Builtin Agent 可为下一条消息选择 Model/Variant 或 ModelGroup；自有 Local Agent 可分别输入 model 和 effort，留空的字段沿用 Agent 默认。切换 Agent 会清除未发送的覆盖，共享 Agent 不提供覆盖控件。覆盖只随下一次 Start 提交并与待重试请求一同冻结，不修改 Agent 配置，也不会随忙时 Append 发送。
 
-新会话的可选首条消息随 `SessionCreationDialog` 的创建请求提交，不经过已有 Thread 的发送流程。结果未知时，对话框在当前页面内保留请求体和幂等键供手动重试；创建成功后，工作区打开返回的 Thread。
+`SessionCreationDialog` 只提交会话标题、Agent、Environment、工作目录和可选目录分组。结果未知时保留原请求体和幂等键；创建成功后打开返回的 Thread，首条消息和附件与后续消息一样通过 Composer 发送。
 
 已有 Thread 在发送前将冻结的请求体、Idempotency-Key、目标草稿和本地输入草稿写入 `localStorage`；`pending-request-store` 按 `(userId, threadId)` 隔离记录，校验记录结构并回读确认写入，存储不可用或写入失败时不发送。成功回执后按请求身份清除记录；明确未接受时清除记录并把本次输入恢复到该 Thread 的草稿。结果未知时保留同一请求供精确重试；刷新发生在请求途中时，恢复过程将其标记为未知结果。清理与重试均核对 request identity，避免覆盖或删除其他 Pane 的记录；先读后写并非跨标签页原子操作。显式清理未决记录只删除匹配的本地记录，不撤销服务端可能已经接受的请求。`pending-stop-sidecar` 与 `thread-draft-store` 分别管理停止对账与离线草稿，Composer 编辑状态也纳入 `userId` 作用域。Start 冲突时读取最新 Snapshot，由用户确认后再发起新请求。
 
@@ -261,7 +261,7 @@ Thread ID 前 8 位，悬停查看完整值，复制按钮复制完整 ID。
 Status 的执行根和待办展示所属 Chat Space。执行根使用响应中的空间 ID 和名称，待办使用 `source.kind = CHAT_SPACE` 与来源 ID。
 同空间直接打开执行根；跨空间先导航到所属空间，再从该空间的已授权目录打开执行根。标题、会话放置、可选共享 Agent、Temp 上传和归档均取自目标空间，
 失去访问权限后旧入口无法打开 Thread。根面板内交互卡片只按需呈现 `subagent` 入口，不重复显示归属标签。
-Status 在打开、窗口重新获得焦点或手动刷新时读取执行根的 HTTP 快照，不轮询。
+Status 复用账号已登录的应用事件连接。订阅 `actor-threads` 得到确认、收到变更或重连后，回读执行根的 HTTP 快照；空间成员资格改变时同时回读待办。事件不承载状态事实，无须手动刷新或轮询。
 空间元数据查询共用空间缓存前缀，接到空间变更事件时统一回读（目录仍由独立的树事件同步）。已打开 Thread 的 `/agent` 与空间共享列表共用 Agent 查询；
 环境报告 READY 但租约已失效时显示“不可用”。
 审批与问卷的写回仍使用原始 Thread 与 invocation 身份，来源导航不改变它。审批与 Builtin 问卷遇到 409 时与成功提交一样
@@ -414,9 +414,9 @@ Builtin Agent 的工具和子代理在对应区块展开多选；搜索和「已
 价格编辑器一次编辑一套方案，默认显示当前生效方案。规则收起时显示条件和覆盖摘要；服务端按整份草稿试算费率，不保存草稿。
 新建 Model 的 models.dev 候选目录按当前搜索词分页读取。只有管理员可刷新目录；刷新后重取筛选后的第一页，
 不把不带 query 的刷新首页混入列表，翻页游标只与产生它的搜索词配对，迟到响应按请求代际丢弃。
-Catalog 三个目录页共享 `CatalogRuntime` 上下文：页面控制器负责搜索、过滤与查询聚合；
-资源控制器持有编辑器草稿、打开计划、校验、保存与删除确认；查询和写入分别由数据 Hook 承担。
-全局弹窗贡献只从上下文读取控制器，不复制状态。
+Agent、模型与提供商共用 [CatalogPage](../../frontend/src/features/catalog/CatalogPage.tsx) 页壳，各自的卡片和编辑器由同一个页面控制器驱动。页面控制器负责搜索、过滤与查询聚合；
+资源列表非空时，新建操作放在页头；列表为空时，空状态提供同一个入口。资源控制器持有编辑器草稿、打开计划、校验、保存与删除确认；查询和写入分别由数据 Hook 承担。
+全局弹窗从当前页面的上下文读取控制器，没有 Catalog 页面时不渲染资源弹窗。主列表首次读取失败时显示错误和重试入口；已取得列表后，网络故障、超时、限流或服务端暂时失败会保留上次的列表（包括空列表）并显示错误。读取被拒绝或资源不存在会使该列表的缓存失效。后续即使遇到临时故障，也要等读取重新成功才显示数量、卡片和创建操作。
 Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本以及一条运行或待处理状态。从未连接的卡片标为“尚未连接”，可直接打开安装弹窗。
 活动 Environment 卡片提供安装或覆盖、管理、编辑与归档；已归档 Environment 只提供确认删除，且不可恢复。“管理”直接展示宿主、能力、配置与最近事件，并提供更新和卸载。硬删除要求 Environment 已归档且无引用；冲突说明显示在确认框中。
 能力键是完整标识符，按整键换行。事件级别、类型和说明按当前语言显示，原始协议码留在 `title` 提示。
@@ -436,7 +436,7 @@ Daemon 已接受或更新已开始，后续进度与版本仍以运行快照为�
 
 ### IDE 工作区
 
-IDE 侧栏和空间环境页共用 `GET /api/chat-spaces/{spaceId}/environments`：显示本人的环境与共享到本空间的环境，均可在就绪时打开 VS Code。`status`、`ready`、`statusExpiresAt` 与个人环境摘要由同一服务端逻辑计算；工作区根据最早状态截止点安排一次回读，不用客户端时钟推算就绪状态。
+侧栏「环境」与 IDE 工作区共用 `GET /api/chat-spaces/{spaceId}/environments`：显示本人的环境与共享到本空间的环境，均可在就绪时打开 VS Code。`status`、`ready`、`statusExpiresAt` 与个人环境摘要由同一服务端逻辑计算；工作区根据最早状态截止点安排一次回读，不用客户端时钟推算就绪状态。
 侧栏打开与原生 New Window 共用同一窗格打开流程：每次新建放置始终分配独立 `viewId`（不复用既有视图或继承其目录），当前窗格为干净「新会话」时直接打开，否则通过窗格选择器选择目标窗格（不自动拆分，也不移动既有窗格）。
 窗格未放置时不创建服务端视图。iframe 在收到同源、匹配当前 view 与 epoch 的工作台就绪消息前保持隐藏；iframe `load` 只用于计时和会话探测，不撤掉遮罩。拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
 标签页隐藏、工作区成员资格复核或 IDE 绑定对账期间，遮住已有工作台并移出 iframe 的焦点，保留原 iframe 和文档。确认工作区失权，或 IDE 返回 `VIEW_GONE` / `VIEW_OWNED_BY_OTHER_SESSION` 时卸载 iframe。没有明确 IDE 原因的 404 按结果未知对账，不卸载 iframe；服务端确认新绑定并返回新入口时才切换文档。
@@ -448,7 +448,7 @@ BroadcastChannel 只在新文档启动时提示复制标签页，不参与互斥
 视图绑定跟随事件通道的连接身份。前端通过 `ide-use` 登记操作，等待 ACK 并持久化对应 `intentRevision` 后，
 用 `connected` 帧给出的连接身份发起一次 PUT。结果未知时沿用原操作对账；连接换代则用 `recover` 核对原 claim，
 取得已确认绑定后才可 `resume`，不把缺失快照当成未创建的证据。详见 [IDE 开窗与使用证明](ide.md#开窗与使用证明)。
-环境的窗口清单只读，按需刷新并区分本标签页与其他标签页的窗口，不接管其他标签页的绑定。
+环境的窗口清单只读，按需刷新并区分本标签页与其他标签页的窗口，不接管其他标签页的绑定。本标签页的窗口按所在位置提供操作：已在当前窗格显示时不提供打开；在本页其他窗格时「定位到窗格」直接聚焦该窗格；本页没有对应窗格时「恢复」用原 `viewId` 接回，不新建视图。任何入口打开已在本页显示的 IDE 视图都只聚焦已有窗格。环境行分别标出 IDE 路线（Studio 转发）和文件路线：没有文件传输时显示空闲，传输中显示 P2P 直连或 Studio 转发。
 入口 URL 必须是同源 bootstrap 路径（`/ide/{environmentId}/{viewId}/__ide/bootstrap?token=...`），
 前端逐项校验后用普通 iframe 嵌入；Studio 与受管环境属于同一可信浏览器边界，不要求独立域名。
 本地开发环境由 Vite 的 `/ide` 代理通过 `changeOrigin: false, ws: true` 保留 Host 与 Origin
@@ -511,7 +511,7 @@ REFRESH_UNCERTAIN/REAUTH_REQUIRED 要求重新连接，Disconnect 二次确认�
 
 ### 从任务选择页面结构
 
-资源列表采用“标题与搜索 → 新建卡和资源卡”。AI 列表把搜索放在子导航右侧；环境搜索按名称或 ID 筛选卡片，不影响运行状态刷新或已打开的管理弹窗。环境卡片用本地化文字展示连接状态。工作区待处理交互保留独立侧栏入口与计数角标。列表不添加营销副标题或没有数据来源的预览图。卡片只呈现识别资源和作出下一步决定所需的信息，标识符与版本保留在诊断和并发协议，不占主视觉。
+资源目录在页头放置标题、搜索和新建操作；Agent、模型和提供商列表为空时，由空状态提供新建入口。搜索框由共享 `SearchField` 负责样式，页头负责排列操作。环境搜索按名称或 ID 筛选卡片，不影响运行状态刷新或已打开的管理弹窗。环境卡片用本地化文字展示连接状态。工作区待处理交互保留独立侧栏入口与计数角标。列表不添加营销副标题或没有数据来源的预览图。卡片只呈现识别资源和作出下一步决定所需的信息，标识符与版本保留在诊断和并发协议，不占主视觉。
 
 设置分类在桌面左侧显示，窄屏则通过返回箭头旁的选择器切换。返回箭头回到进入设置前的位置，直接打开设置时回到 `/`。
 
@@ -554,7 +554,7 @@ REFRESH_UNCERTAIN/REAUTH_REQUIRED 要求重新连接，Disconnect 二次确认�
 | 正文/辅助文字 | `--fg` / `--fg-muted` |
 | 边框/hover边框 | `--border` / `--border-hover` |
 | 主动作/选择 | `--accent` / `--accent-soft` |
-| 键盘焦点 | `--focus`（全局 1px 轮廓）/ `--focus-offset`（1px 偏移） |
+| 键盘焦点 | `--focus`（全局 1px 轮廓，使用 `--palette-moss-300`，强制颜色模式使用 `Highlight`）/ `--focus-offset`（默认 1px） |
 | 成功/等待/危险/信息 | `--success` / `--warning` / `--danger` / `--info` 及 soft、border |
 
 没有同义别名，也没有 `var(--x, fallback)`：缺失的 token 应补进 `:root`，而不是在使用处兜底。
@@ -562,7 +562,7 @@ REFRESH_UNCERTAIN/REAUTH_REQUIRED 要求重新连接，Disconnect 二次确认�
 
 ### 颜色与卡片
 
-资源卡共享 AI 区域的低对比表面、细边框、12px 圆角、标题图标、元信息与底部动作。新建卡使用同一尺寸语言的虚线边框；没有图像预览事实时显示类型图标和真实元信息，不展示伪缩略图。
+资源卡共享 AI 区域的低对比表面、细边框、统一圆角、标题图标、元信息与底部动作；没有图像预览事实时显示类型图标和真实元信息，不展示伪缩略图。
 同一卡片的元信息共用标签列，标签不拆词，值可截断或换行。提供商卡片的“基础 URL”与编辑表单同名。内容卡、设置、审批与回执共享表面和控件规范，但保留必要密度与状态。subagent 回执用轻量信息染色，不沿用黑底思考块。Canvas 节点和播放器保留图形、连接、媒体职责，不强套资源卡的底部动作结构。
 绿色用于主动作、选中和真实成功，蓝色用于信息，橙色用于等待/提醒，红色用于危险/失败。状态同时使用文字或图标，不能只靠颜色。`READY`、完成和成功只能来自权威事实；已受理、等待与阶段报告不能伪装成目标验收。
 
@@ -573,10 +573,10 @@ REFRESH_UNCERTAIN/REAUTH_REQUIRED 要求重新连接，Disconnect 二次确认�
 Runtime 查看层、执行选择面板、命名与问卷的普通操作复用 Button，文本字段复用 TextInput/TextArea，纯图标动作复用 IconButton；局部样式只保留领域布局与必要密度。窗格标题呈现绑定的资源；Thread 内容区提供当前查看层的身份与返回动作。根 Thread 的 Debug 由 Composer 命令进入，子执行从执行树、回执或压缩卡打开。
 
 一个操作区只有一个突出的主动作。编辑、查看和取消采用次级或无框动作；删除、拒绝等明确使用 danger 语义，不能因外观统一而取消确认、在途禁用或并发围栏。多动作卡使用非交互外壳和独立操作，不嵌套按钮，不让编辑/删除触发进入或新建。
-加载、空态和错误分别说明真实情况。失败保留输入和明确重试；空态给出下一步，不把失败当空数据。成功提示短暂且不重复；需要决定或恢复的错误留在相关操作处。正常数据由单连接推送失效与权威回读更新，不要求用户手动刷新。
-字段错误放在标签之外；有错误时控件用 `aria-invalid` 标记，并通过 `aria-describedby` 引用错误文案的 ID。失败状态块自己提供 `role="alert"`，调用方不重复声明。
+加载、空态和错误分别说明真实情况。加载按范围选用同一套样式：占满视口的应用启动、进入空间、打开设置和等待重连使用 `PageLoading`，品牌标识外圈转动，并延迟淡入以免快速加载时闪烁；页面正文、侧栏面板、弹窗和会话记录使用 `LoadingIndicator`；按钮使用 `loading`；没有缓存的卡片列表使用骨架。`StateBlock` 只表示空态和错误。失败保留输入和明确重试；空态给出下一步，不把失败当空数据。成功提示短暂且不重复；需要决定或恢复的错误留在相关操作处。正常数据由单连接推送失效与权威回读更新，不要求用户手动刷新。
+必填字段用 `FieldLabel required` 显示红色星号，控件本身保留必填语义。字段错误放在标签之外；有错误时控件用 `aria-invalid` 标记，并通过 `aria-describedby` 引用错误文案的 ID。失败状态块自己提供 `role="alert"`，调用方不重复声明。
 Tabs 统一处理图标与文字间距；页签栏放不下时横向滚动，切换后把选中页签完整滚入视野。弹窗底栏统一处理动作间距。Markdown 行内代码与代码块使用带细边框的独立表面，长代码行在块内横向滚动。
-弹层沿用同一 portal、焦点陷阱与焦点归还路径。Escape 自内向外只关闭顶层可关闭界面，尊重输入法和在途门禁；关闭不是停止、提交或清除草稿。隐藏 pane 和调试背后的输入不能接收焦点或快捷键。
+菜单、弹窗的进入、折叠箭头的转动和加载动画只在未要求减少动态效果时播放。布局和焦点不等待动画结束。弹层沿用同一 portal、焦点陷阱与焦点归还路径。Escape 自内向外只关闭顶层可关闭界面，尊重输入法和在途门禁；关闭不是停止、提交或清除草稿。隐藏 pane 和调试背后的输入不能接收焦点或快捷键。
 
 ### 文案与维护
 
@@ -589,8 +589,8 @@ Tabs 统一处理图标与文字间距；页签栏放不下时横向滚动，切
 三层 token（palette、语义、组件）在 [`styles.css`](../../frontend/src/styles.css) 的 `:root`，由 `npm run lint:css` 门禁（见上文[Token 分层与门禁](#token-分层与门禁)）；Canvas 样式由 feature 拥有。
 [`shared/ui`](../../frontend/src/shared/ui) 只提供中性组件：controls（Button、IconButton、Checkbox、
 Select、Switch、NumberInput、SearchField、TextInput、TextArea、TagInput、FieldLabel、Tabs）、cards（ResourceCard、
-ResourceGrid、ResourceCardSkeleton）、overlays（Dialog、ConfirmActionModal）、feedback（Toast、StateBlock、CreateCard）、
-data（Badge、Mono/Code、KeyValue）、layout（Panel、Toolbar），
+ResourceGrid、ResourceCardSkeleton）、overlays（Dialog、ConfirmActionModal）、feedback（Toast、StateBlock、CreateCard、LoadingSpinner／LoadingIndicator、PageLoading）、
+data（Badge、Mono/Code、KeyValue）、layout（PageHeading、Panel、Toolbar），
 以及 markdown 与 media 内容组件；不引入外部 UI 组件库，
 生产代码禁用原生 `<select>`，下拉统一走自研 listbox。
 [`ResourceCardSkeleton`](../../frontend/src/shared/ui/cards/ResourceCardSkeleton.tsx) 只替代没有缓存的首次列表读取：

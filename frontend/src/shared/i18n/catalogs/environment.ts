@@ -178,6 +178,10 @@ export const environmentCatalog = {
     'en-US': 'Environments',
     'zh-CN': '环境列表',
   },
+  'ai.environment.filesIdle': { 'en-US': 'Files · Idle (P2P or relay on transfer)', 'zh-CN': '文件 · 空闲（传输时显示 P2P 或转发）' },
+  'ai.environment.filesP2p': { 'en-US': 'Files · P2P', 'zh-CN': '文件 · P2P 直连' },
+  'ai.environment.filesRelay': { 'en-US': 'Files · Studio relay', 'zh-CN': '文件 · Studio 转发' },
+  'ai.environment.ide.studioRelay': { 'en-US': 'IDE · Studio relay', 'zh-CN': 'IDE · Studio 转发' },
   'ai.environment.ide.open': {
     'en-US': 'Open VS Code in {{name}}',
     'zh-CN': '在 {{name}} 打开 VS Code',
@@ -250,6 +254,7 @@ export const environmentCatalog = {
     'en-US': 'No local connection proof in this tab. Operate from the original tab.',
     'zh-CN': '当前标签页无连接证明，请回到原标签页操作。',
   },
+  'ai.environment.ide.inventory.locate': { 'en-US': 'Focus pane', 'zh-CN': '定位到窗格' },
   'ai.environment.ide.inventory.resume': {
     'en-US': 'Resume',
     'zh-CN': '恢复',

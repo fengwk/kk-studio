@@ -13,6 +13,8 @@ export const chatSpacePanesCatalog = {
   'pane.choice': { 'en-US': '{{letter}}: {{title}}', 'zh-CN': '{{letter}}：{{title}}' },
   'pane.drag': { 'en-US': 'Drag pane {{letter}} to swap', 'zh-CN': '拖动窗格 {{letter}} 交换位置' },
   'pane.resize': { 'en-US': 'Resize panes (double-click to reset)', 'zh-CN': '调整窗格大小（双击重置）' },
+  'pane.browseDirectory': { 'en-US': 'Browse directory', 'zh-CN': '浏览目录' },
+  'pane.openItem': { 'en-US': 'Open a session or canvas', 'zh-CN': '打开会话或画布' },
   'pane.empty': { 'en-US': 'Empty pane', 'zh-CN': '空窗格' },
   'pane.newSession': { 'en-US': 'New session', 'zh-CN': '新会话' },
   'pane.canvas': { 'en-US': 'Canvas', 'zh-CN': '画布' },

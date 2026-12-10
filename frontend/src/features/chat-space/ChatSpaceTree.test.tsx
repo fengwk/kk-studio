@@ -28,19 +28,30 @@ describe('ChatSpaceTree', () => {
     createSession.mockClear()
   })
 
-  it('shows an empty state outside the tree and starts session creation from either action', () => {
+  it('keeps search visible in an empty directory and creates root items from the plus menu', () => {
     renderEmptyTree()
 
-    const emptyMessage = screen.getByText('There are no sessions in this space yet')
+    const emptyMessage = screen.getByText('Empty directory')
     expect(emptyMessage.closest('[role="tree"]')).toBeNull()
     expect(screen.getByRole('tree')).toBeInTheDocument()
 
-    const createButtons = screen.getAllByRole('button', { name: 'New session' })
-    expect(createButtons).toHaveLength(2)
-    fireEvent.click(createButtons[0]!)
+    const search = screen.getByRole('searchbox', { name: 'Search directory' })
+    const add = screen.getByRole('button', { name: 'New item' })
+    expect(add).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(add)
+    const session = screen.getByRole('menuitem', { name: 'New session' })
+    expect(session).toHaveFocus()
+    fireEvent.click(session)
     expect(createSession).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('menu')).toBeNull()
 
-    fireEvent.click(createButtons[1]!)
-    expect(createSession).toHaveBeenCalledTimes(2)
+    fireEvent.change(search, { target: { value: 'missing' } })
+    expect(screen.getByText('No matching items')).toBeVisible()
+    fireEvent.click(add)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New folder' }))
+    expect(search).toHaveValue('')
+    expect(screen.getByRole('textbox', { name: 'New folder' })).toHaveFocus()
+    expect(emptyMessage).not.toBeInTheDocument()
   })
 })

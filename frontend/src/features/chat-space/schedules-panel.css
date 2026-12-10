@@ -1,0 +1,23 @@
+.chat-space-schedules {
+  flex: 1; min-width: 0; min-height: 0; overflow: auto;
+  padding: 0 var(--space-2) var(--space-3); overflow-wrap: anywhere;
+}
+.chat-space-schedule-toolbar { display: flex; margin-block-end: var(--space-2); }
+.chat-space-schedule-row {
+  display: grid; gap: var(--space-2); padding-block: var(--space-2); border-block-start: 1px solid var(--border);
+}
+.chat-space-schedule-row > div { min-width: 0; }
+.chat-space-schedule-row ul { padding-inline-start: var(--space-4); }
+.chat-space-schedule-editor { width: min(36rem, 100%); }
+.chat-space-schedule-fields {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start; gap: var(--space-3) var(--space-4);
+}
+.chat-space-schedule-fields + .chat-space-schedule-fields { padding-block-start: var(--space-4); border-block-start: 1px solid var(--border); }
+.chat-space-schedule-field { display: grid; gap: var(--space-1); min-width: 0; }
+.chat-space-schedule-field > label { font-weight: 500; }
+.chat-space-schedule-field[data-wide], .chat-space-schedule-note { grid-column: 1 / -1; }
+.chat-space-schedule-note { margin: 0; color: var(--fg-muted); font-size: var(--font-size-xs); }
+@media (max-width: 480px) {
+  .chat-space-schedule-fields { grid-template-columns: minmax(0, 1fr); }
+}

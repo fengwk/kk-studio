@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
 import { useAccount } from '@/features/account/account-context'
+import { HostDirectoryField } from '@/features/chat-space/HostDirectoryField'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { ApiError, apiErrorDetail, request } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceForksRequest } from '@/shared/api/generated/contracts'
@@ -99,7 +100,7 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
     const attempt = frozen ?? (canCreate && normalizedTitle && targetSpace ? {
       body: {
         sourceSessionId, sourceThreadId, turnEndEntryId, title: normalizedTitle,
-        environmentId, cwd: cwd.trim(),
+        environmentId, cwd,
       },
       key: createUuid(),
       targetSpace,
@@ -113,37 +114,35 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const environmentOptions = readyEnvironments.map(item => ({ value: item.id, label: item.name }))
 
   return <Dialog title={t('ai.chat.branch.forkSession')}
-    onClose={onClose} pending={mutation.isPending} initialFocusSelector="input">
+    className="modal-touch-target" onClose={onClose} pending={mutation.isPending} initialFocusSelector="input">
     <form className="modal-body turn-cut-form" onSubmit={submit}>
       <div className="turn-cut-field">
-        <FieldLabel htmlFor={inputId}>{t('ai.runtime.branch.sessionName')}</FieldLabel>
+        <FieldLabel required htmlFor={inputId}>{t('ai.runtime.branch.sessionName')}</FieldLabel>
         <TextInput ref={inputRef} id={inputId} value={name} required disabled={disabled}
           aria-invalid={error != null} aria-describedby={error ? `${inputId}-error` : undefined}
           onChange={event => setName(event.target.value)} />
       </div>
       <div className="turn-cut-field">
-        <FieldLabel htmlFor={`${inputId}-space`}>{t('ai.runtime.branch.forkSpace')}</FieldLabel>
+        <FieldLabel required htmlFor={`${inputId}-space`}>{t('ai.runtime.branch.forkSpace')}</FieldLabel>
         <Select id={`${inputId}-space`} aria-label={t('ai.runtime.branch.forkSpace')} value={targetSpaceId}
           options={spaceOptions} disabled={disabled || spaces.isError} placeholder={t('chatSpace.loading')}
           onChange={changeTargetSpace} />
       </div>
       <div className="turn-cut-field">
-        <FieldLabel htmlFor={`${inputId}-environment`}>{t('ai.runtime.branch.forkEnvironment')}</FieldLabel>
+        <FieldLabel required htmlFor={`${inputId}-environment`}>{t('ai.runtime.branch.forkEnvironment')}</FieldLabel>
         <Select id={`${inputId}-environment`} aria-label={t('ai.runtime.branch.forkEnvironment')} value={environmentId}
           options={environmentOptions} disabled={disabled || environments.isError || environmentOptions.length === 0}
           aria-describedby={inheritedEnvironmentOffline ? `${inputId}-environment-error` : undefined}
-          placeholder={t('chatSpace.scheduleChooseEnvironment')} onChange={setEnvironmentId} />
+          placeholder={t('chatSpace.scheduleChooseEnvironment')} onChange={next => { if (next !== environmentId) { setEnvironmentId(next); setCwd('') } }} />
         {inheritedEnvironmentOffline && <FieldError id={`${inputId}-environment-error`} role="alert">
           {t('chatSpace.forkInheritedEnvironmentOffline')}{readyEnvironments.length === 0 ? ` ${t('chatSpace.sessionNoEnvironment')}` : ''}
         </FieldError>}
       </div>
       <div className="turn-cut-field">
-        <FieldLabel htmlFor={`${inputId}-cwd`}>{t('ai.runtime.branch.forkCwd')}</FieldLabel>
-        <TextInput id={`${inputId}-cwd`} value={cwd} disabled={disabled} placeholder="/path/to/project"
-          aria-invalid={!absoluteCwd}
-          aria-describedby={!absoluteCwd ? `${inputId}-cwd-error` : undefined}
-          onChange={event => setCwd(event.target.value)} />
-        {!absoluteCwd && <FieldError id={`${inputId}-cwd-error`}>{t('chatSpace.sessionAbsoluteCwd')}</FieldError>}
+        <FieldLabel required htmlFor={`${inputId}-cwd`}>{t('ai.runtime.branch.forkCwd')}</FieldLabel>
+        <HostDirectoryField key={targetSpaceId + ':' + environmentId} id={`${inputId}-cwd`} label={t('ai.runtime.branch.forkCwd')}
+          spaceId={targetSpaceId} environmentId={readyEnvironments.find(item => item.id === environmentId)?.id}
+          value={cwd} disabled={disabled || environments.isError} onChange={setCwd} />
       </div>
       <p className="chat-space-space-hint">{t('ai.runtime.branch.yoloStartsOff')}</p>
       {needsDraftConfirmation && <Checkbox checked={continueWithoutDraft} onChange={setContinueWithoutDraft}
