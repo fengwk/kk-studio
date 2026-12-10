@@ -15,7 +15,11 @@ it('keeps shared focus on one global outline with forced-color support', () => {
     if (declaration.value !== 'none') rings.push(declaration.value)
   })
   expect(rings).toEqual(['1px solid var(--focus)'])
-  expect(css.toString().match(/--focus: var\(--border\)/g)).toHaveLength(1)
+  const rootFocus: string[] = []
+  css.walkRules(':root', rule => {
+    if (rule.parent?.type === 'root') rule.walkDecls('--focus', decl => { rootFocus.push(decl.value) })
+  })
+  expect(rootFocus).toEqual(['var(--palette-moss-300)'])
   expect(css.toString()).toContain('outline-offset: var(--focus-offset)')
   expect(css.toString()).toMatch(/@media \(forced-colors: active\)[^}]*--focus: Highlight/)
 })

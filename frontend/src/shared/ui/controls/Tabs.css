@@ -50,6 +50,36 @@
   background: var(--accent-soft-hover);
 }
 
+/* Short, adjacent destinations in a resizable panel; labels keep their natural widths. */
+.ui-tabs[data-variant='segmented'] {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--stage-bg);
+}
+
+.ui-tabs[data-variant='segmented'] .ui-tab {
+  flex: 1 1 auto;
+  justify-content: center;
+  height: auto;
+  min-height: var(--control-h-compact);
+  padding-inline: 0;
+  font-size: var(--font-size-xs);
+}
+
+.ui-tabs[data-variant='segmented'] .ui-tab[aria-selected='true'] {
+  background: var(--surface-raised);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  .ui-tabs[data-variant='segmented'] .ui-tab { min-height: var(--touch-target); }
+}
+
 .ui-tab:disabled {
   opacity: 0.45;
   cursor: not-allowed;

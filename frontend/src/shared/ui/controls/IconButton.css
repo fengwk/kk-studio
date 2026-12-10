@@ -4,6 +4,7 @@
   flex: 0 0 var(--control-h);
   display: grid;
   place-items: center;
+  align-self: center;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -39,6 +40,8 @@
 .icon-button svg {
   width: 16px;
   height: 16px;
+  display: block;
+  pointer-events: none;
 }
 
 

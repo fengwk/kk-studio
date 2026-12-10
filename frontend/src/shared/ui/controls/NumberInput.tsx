@@ -16,6 +16,7 @@ export function NumberInput({
   max,
   step = 1,
   disabled = false,
+  required = false,
   invalid = false,
   placeholder,
   className,
@@ -29,6 +30,7 @@ export function NumberInput({
   max?: number
   step?: number
   disabled?: boolean
+  required?: boolean
   /** 校验失败：给出 aria-invalid 与 danger 边框，与其它共享表单控件一致。 */
   invalid?: boolean
   placeholder?: string
@@ -60,6 +62,7 @@ export function NumberInput({
     >
       <input
         id={fieldId}
+        required={required}
         className={['number-input-field', className].filter(Boolean).join(' ')}
         type="text"
         inputMode="numeric"

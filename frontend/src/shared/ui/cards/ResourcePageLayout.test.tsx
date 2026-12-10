@@ -13,7 +13,7 @@ function renderFrame(
   overrides: Partial<Parameters<typeof ResourcePageLayout>[0]> = {},
 ) {
   return render(
-    <ResourcePageLayout
+    <ResourcePageLayout title="Models" total={1} matched={1}
       search=""
       onSearchChange={() => {}}
       busy={false}

@@ -1,13 +1,13 @@
 .field-label-row {
   display: flex;
   align-items: center;
-  white-space: nowrap;
+  min-width: 0;
   gap: var(--space-1);
 }
 
 
-.field-label { display: inline-flex; align-items: baseline; gap: 0; }
-.field-required { color: var(--danger); font-weight: 600; margin-left: 1px; }
+.field-label { color: var(--fg); font-size: var(--font-size-sm); font-weight: 600; line-height: var(--line-height-body); overflow-wrap: anywhere; }
+.field-required::before { content: '*'; color: var(--danger); font-weight: 600; margin-inline-start: var(--space-1); }
 
 .form-group.is-error > span:first-child,
 .form-group.is-error > .field-label,

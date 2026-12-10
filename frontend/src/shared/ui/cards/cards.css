@@ -2,18 +2,18 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px;
-  border: 0;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
   text-align: left;
   overflow: hidden;
-  transition: background var(--duration-base);
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-.resource-card:hover {
-  background: var(--surface-hover);
+.resource-card:focus-within, .resource-card:hover {
+  border-color: var(--border-hover);
 }
 
 .resource-card-head {
@@ -201,6 +201,8 @@
 
 .resource-card-actions {
   margin-top: auto;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border);
   display: flex;
   align-items: center;
   flex-wrap: wrap;

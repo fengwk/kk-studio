@@ -14,6 +14,14 @@
   color: var(--fg-muted);
 }
 
+@media (max-width: 640px) {
+  .page-heading-actions > .searchbox { flex: 1 1 auto; }
+}
+
+@media (pointer: coarse) {
+  .searchbox { height: var(--touch-target); }
+}
+
 .searchbox svg {
   width: 14px;
   height: 14px;

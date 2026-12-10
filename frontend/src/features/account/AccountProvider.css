@@ -1,9 +1,21 @@
 .account-gate {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  overflow: auto;
   padding: var(--space-6);
-  background: var(--stage-bg);
+  background:
+    radial-gradient(ellipse at 23% 36%, var(--accent-soft), transparent 54%),
+    radial-gradient(ellipse at 82% 70%, var(--info-soft), transparent 49%),
+    var(--stage-bg);
+}
+
+.account-gate > * { flex: none; }
+
+@media (max-width: 600px) {
+  .account-gate { padding: var(--space-4); }
 }
 
 .account-content { display: contents; }

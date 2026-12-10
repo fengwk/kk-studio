@@ -12,6 +12,8 @@ export const sharedCatalog = {
   'controls.clear': { 'en-US': 'Clear', 'zh-CN': '清除' },
   'controls.hour': { 'en-US': 'Hour', 'zh-CN': '小时' },
   'controls.minute': { 'en-US': 'Minute', 'zh-CN': '分钟' },
+  'shared.noSearchMatches': { 'en-US': 'No resources match your search.', 'zh-CN': '没有匹配的资源。' },
+  'shared.clearSearch': { 'en-US': 'Clear search', 'zh-CN': '清除搜索' },
   'shared.searchResources': {
     'en-US': 'Search resources...',
     'zh-CN': '搜索资源...',

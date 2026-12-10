@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import './feedback.css'
 
 /**
- * 共享状态块：加载中 / 空态 / 错误态的统一样式，可携带一个恢复动作。
+ * 共享状态块：空态 / 错误态的统一样式，可携带一个恢复动作。加载使用 LoadingIndicator 或 PageLoading。
  * `tone='danger'` 是失败：用 `role="alert"` 主动播报，其余语气保持静态文本。
  */
 export function StateBlock({

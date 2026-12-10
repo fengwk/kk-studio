@@ -7,10 +7,10 @@ describe('FieldLabel', () => {
     const { rerender } = render(<FieldLabel>普通字段</FieldLabel>)
 
     expect(screen.getByText('普通字段')).toBeInTheDocument()
-    expect(screen.queryByText('*')).not.toBeInTheDocument()
+    expect(screen.getByText('普通字段').querySelector('.field-required')).toBeNull()
 
     rerender(<FieldLabel required>必填字段</FieldLabel>)
 
-    expect(screen.getByText('*')).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.getByText('必填字段').querySelector('.field-required')).toHaveAttribute('aria-hidden', 'true')
   })
 })

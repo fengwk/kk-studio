@@ -8,6 +8,7 @@ import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { Select } from '@/shared/ui/controls/Select'
 import { CreateCard } from '@/shared/ui/feedback/CreateCard'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { ResourceCard } from '@/shared/ui/cards/ResourceCard'
@@ -25,7 +26,7 @@ export function UsersPage() {
   const [editor, setEditor] = useState<{ item?: StudioUserDTO } | null>(null)
   const create = t('users.create')
   return <>
-    {users.isPending && <StateBlock title={t('account.loading')} />}
+    {users.isPending && <LoadingIndicator label={t('account.loading')} />}
     {users.isError && <StateBlock tone="danger" title={users.error.message} action={<Button onClick={() => void users.refetch()}>{t('shared.retry')}</Button>} />}
     <ResourceGrid columns="two">
       <CreateCard compact title={create} onClick={() => setEditor({})} />

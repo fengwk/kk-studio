@@ -75,7 +75,7 @@
   --accent-soft: color-mix(in srgb, var(--palette-green-400) 13%, transparent);
   --accent-soft-hover: color-mix(in srgb, var(--palette-green-400) 25%, transparent);
   --accent-deep: var(--palette-green-900);
-  --focus: var(--border);
+  --focus: var(--palette-moss-300);
   --focus-offset: 1px;
 
   /* Status */
@@ -163,6 +163,11 @@
 
 :where([data-ui-focus='row']) {
   --focus-offset: -1px;
+}
+
+/* Interaction feedback still changes state immediately when motion is reduced. */
+@media (prefers-reduced-motion: reduce) {
+  :root { --duration-fast: 0ms; --duration-base: 0ms; }
 }
 
 @media (forced-colors: active) {

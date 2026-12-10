@@ -3,10 +3,13 @@
   inset-inline-end: 0;
   z-index: var(--z-dropdown);
   display: flex;
-  min-width: 180px;
+  min-width: 9rem;
+  width: max-content;
+  max-width: min(20rem, calc(100vw - var(--space-6)));
   flex-direction: column;
   padding: var(--space-1);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-md);
   background: var(--surface-raised);
   box-shadow: var(--shadow-md);
 }
@@ -17,7 +20,10 @@
 }
 
 .ui-menu [role='menuitem'] {
-  min-height: var(--row-h);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
@@ -27,5 +33,14 @@
   cursor: pointer;
 }
 
+.ui-menu-icon { display: grid; place-items: center; flex: none; color: var(--fg-muted); }
+.ui-menu-icon svg { width: 1rem; height: 1rem; }
+@media (pointer: coarse) {
+  .ui-menu [role='menuitem'] { min-height: var(--touch-target); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-menu { animation: menu-appear var(--duration-fast) var(--ease-standard); }
+  @keyframes menu-appear { from { opacity: 0; transform: translateY(-2px); } }
+}
 .ui-menu [role='menuitem']:hover { background: var(--hover); }
 .ui-menu [role='menuitem']:disabled { color: var(--fg-muted); cursor: default; }

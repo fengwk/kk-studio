@@ -24,10 +24,7 @@ export function FieldLabel({
     <>
       {children}
       {required ? (
-        <span className="field-required" aria-hidden="true">
-          {' '}
-          *
-        </span>
+        <span className="field-required" aria-hidden="true" />
       ) : null}
     </>
   )

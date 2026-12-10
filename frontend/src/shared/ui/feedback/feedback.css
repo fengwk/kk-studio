@@ -102,8 +102,64 @@
   min-height: 64px;
 }
 
+.ui-loading-indicator .ui-loading-spinner {
+  color: var(--accent);
+}
+
 .ui-loading-indicator-label {
   user-select: none;
+}
+
+/* 整页加载：延迟淡入，避免快速加载时闪烁；外圈只在未要求减少动态效果时转动。 */
+.ui-page-loading {
+  display: grid;
+  min-height: 100dvh;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  background: var(--stage-bg);
+  color: var(--fg-muted);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
+.ui-page-loading-mark {
+  position: relative;
+  display: grid;
+  width: 3.5rem;
+  height: 3.5rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+}
+
+.ui-page-loading-mark::after {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--border);
+  border-radius: inherit;
+  content: '';
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-page-loading {
+    animation: ui-loading-reveal var(--duration-base) var(--ease-standard) var(--duration-fast) both;
+  }
+
+  .ui-page-loading-mark::after {
+    border-top-color: var(--accent);
+    animation: ui-spin 1.2s linear infinite;
+  }
+}
+
+@keyframes ui-loading-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes ui-spin {

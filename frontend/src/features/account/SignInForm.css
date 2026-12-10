@@ -1,14 +1,113 @@
-.sign-in-form {
+/* The full-page gate gets the illustration; a mid-session sign-in stays compact. */
+.sign-in-entry {
   display: grid;
-  gap: var(--space-4);
-  width: min(100%, 360px);
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1fr);
+  width: min(100%, 49rem);
+  min-height: 25rem;
+  border: 1px solid var(--border-hover);
+  border-radius: calc(var(--radius-lg) * 1.5);
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
 }
 
-.sign-in-form > img {
-  justify-self: center;
-  margin-bottom: var(--space-2);
+.sign-in-atlas {
+  position: relative;
+  display: grid;
+  align-content: center;
+  isolation: isolate;
+  overflow: hidden;
+  border-inline-end: 1px solid var(--border-glass);
+  background:
+    radial-gradient(ellipse at 65% 57%, var(--accent-soft), transparent 65%),
+    linear-gradient(145deg, var(--surface-hover), var(--bg) 55%, var(--accent-deep) 140%);
 }
 
-.sign-in-form :is(input, button) {
-  min-height: var(--touch-target);
+.sign-in-atlas::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(circle, var(--stage-node) .8px, transparent 1px) center / 16px 16px;
+  mask-image: linear-gradient(135deg, transparent 5%, var(--fg) 62%, transparent);
+  opacity: .45;
+}
+
+.sign-in-brand {
+  position: absolute;
+  inset-block-start: var(--space-6);
+  inset-inline-start: var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-md);
+  font-weight: 650;
+  letter-spacing: -.035em;
+}
+
+.sign-in-conversation { width: 100%; max-width: 21rem; justify-self: center; pointer-events: none; }
+.sign-in-message { fill: var(--surface-raised); stroke: var(--border-hover); }
+.sign-in-message-lines { fill: none; stroke: var(--success-muted); stroke-width: 4; stroke-linecap: round; }
+.sign-in-reply { fill: var(--accent); }
+.sign-in-reply-dots { fill: var(--fg-on-accent); }
+
+.sign-in-panel {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  gap: var(--space-6);
+  padding: var(--space-8);
+  background: linear-gradient(145deg, var(--wash-2), transparent 65%);
+}
+
+.sign-in-panel h1 {
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  letter-spacing: -.04em;
+  line-height: 1.2;
+}
+
+.sign-in-form { display: grid; gap: var(--space-4); min-width: 0; width: 100%; }
+.sign-in-form :is(input, button) { min-height: var(--touch-target); }
+.sign-in-form .sign-in-input {
+  padding-inline: var(--space-3);
+  border-color: var(--border-hover);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  font-size: var(--font-size-md);
+}
+.sign-in-form .sign-in-input:focus { border-color: var(--accent); background: var(--stage-bg); }
+.sign-in-form .sign-in-submit {
+  position: relative;
+  margin-block-start: var(--space-1);
+  border-radius: var(--radius-md);
+  font-weight: 650;
+}
+.sign-in-submit > svg:last-child { position: absolute; inset-inline-end: var(--space-4); }
+
+@media (max-width: 640px) {
+  .sign-in-entry { grid-template-columns: minmax(0, 1fr); width: min(100%, 25rem); min-height: 0; }
+  .sign-in-atlas { height: 6.5rem; border-inline-end: 0; border-block-end: 1px solid var(--border-glass); }
+  .sign-in-brand { inset-block-start: 50%; transform: translateY(-50%); }
+  .sign-in-conversation { position: absolute; inset-inline-end: var(--space-2); inset-block-start: 50%; width: 44%; max-width: 9rem; transform: translateY(-50%); }
+  .sign-in-panel { padding: var(--space-6); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sign-in-entry { animation: sign-in-arrive 360ms ease-out both; }
+  .sign-in-reply { animation: sign-in-arrive 420ms ease-out 150ms both; }
+  .sign-in-reply-dots circle { animation: sign-in-dot 600ms ease-in-out 470ms 2; }
+  .sign-in-reply-dots circle:nth-child(2) { animation-delay: 560ms; }
+  .sign-in-reply-dots circle:nth-child(3) { animation-delay: 650ms; }
+  .sign-in-submit > svg:last-child { transition: transform var(--duration-base) ease-out; }
+  .sign-in-submit:is(:hover, :focus-visible):enabled > svg:last-child { transform: translateX(3px); }
+  @keyframes sign-in-arrive {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes sign-in-dot {
+    50% { transform: translateY(-2px); opacity: .65; }
+  }
 }

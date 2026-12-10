@@ -34,7 +34,7 @@ export function IconButton({
     .filter(Boolean)
     .join(' ')
   return (
-    <button type={type} className={classes} aria-label={label} {...rest}>
+    <button type={type} className={classes} aria-label={label} title={label} {...rest}>
       {children}
     </button>
   )

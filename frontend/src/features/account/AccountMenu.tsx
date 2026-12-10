@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { ApiError, request } from '@/shared/api/client'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -18,6 +18,7 @@ export function AccountMenu({ hasUnsentContent = false }: { hasUnsentContent?: b
   const [logoutError, setLogoutError] = useState('')
   const [pending, setPending] = useState(false)
   const { t } = useI18n()
+  const logoutPrompt = useId()
   const passwordLabel = t('account.changePassword')
   const logoutLabel = t('account.signOut')
   if (!user) return null
@@ -38,17 +39,16 @@ export function AccountMenu({ hasUnsentContent = false }: { hasUnsentContent?: b
     </button>
     {open && <Menu placement="above-start" returnFocusTo={trigger} onClose={() => setOpen(false)} items={[
       { label: passwordLabel, onSelect: () => setDialog('password') },
-      { label: logoutLabel, onSelect: () => { if (hasUnsentContent) setDialog('logout'); else void logout() } },
+      { label: logoutLabel, onSelect: () => { setLogoutError(''); setDialog('logout') } },
     ]} />}
     {dialog === 'password' && <PasswordDialog title={passwordLabel} onClose={() => setDialog(null)} />}
-    {dialog === 'logout' && <Dialog title={logoutLabel} pending={pending} onClose={() => setDialog(null)} className="account-dialog">
+    {dialog === 'logout' && <Dialog role="alertdialog" title={logoutLabel} ariaDescribedBy={logoutPrompt} initialFocusSelector="[data-autofocus]" pending={pending} onClose={() => setDialog(null)} className="account-dialog">
       <div className="account-dialog-form">
-        <p>{t('account.signOutWarning')}</p>
+        <p id={logoutPrompt}>{hasUnsentContent ? t('account.signOutWarning') : t('account.signOutConfirm', { username: user.username })}</p>
         {logoutError && <FieldError role="alert">{logoutError}</FieldError>}
-        <div className="account-dialog-actions"><Button onClick={() => setDialog(null)} disabled={pending}>{t('shared.cancel')}</Button><Button variant="primary" danger loading={pending} onClick={() => void logout()}>{logoutLabel}</Button></div>
+        <div className="account-dialog-actions"><Button variant="secondary" data-autofocus onClick={() => setDialog(null)} disabled={pending}>{t('shared.cancel')}</Button><Button variant="primary" danger loading={pending} onClick={() => void logout()}>{logoutLabel}</Button></div>
       </div>
     </Dialog>}
-    {dialog !== 'logout' && logoutError && <FieldError role="alert">{logoutError}</FieldError>}
   </div>
 }
 
@@ -93,7 +93,7 @@ function PasswordDialog({ title, onClose }: { title: string; onClose: () => void
       <AccountInput name="next" label={t('account.newPassword')} type="password" autoComplete="new-password" required error={errors.next} />
       <AccountInput name="confirm" label={t('account.confirmNewPassword')} type="password" autoComplete="new-password" required error={errors.confirm} />
       {errors.overall && <FieldError role="alert">{errors.overall}</FieldError>}
-      <div className="account-dialog-actions"><Button onClick={onClose} disabled={pending}>{t('shared.cancel')}</Button><Button type="submit" variant="primary" loading={pending}>{t('settings.save')}</Button></div>
+      <div className="account-dialog-actions"><Button variant="secondary" onClick={onClose} disabled={pending}>{t('shared.cancel')}</Button><Button type="submit" variant="primary" loading={pending}>{t('settings.save')}</Button></div>
     </form>
   </Dialog>
 }

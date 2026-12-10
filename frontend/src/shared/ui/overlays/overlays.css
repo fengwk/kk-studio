@@ -18,7 +18,7 @@
   display: flex;
   flex-direction: column;
   background: var(--surface);
-  border: 0;
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
@@ -48,7 +48,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 24px;
+  padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--border);
 }
 
@@ -63,8 +63,8 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 24px;
+  gap: var(--space-4);
+  padding: var(--space-5);
 }
 
 /* 弹窗正文段落：去掉浏览器默认 margin，长诊断串可自然换行。 */
@@ -100,6 +100,15 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.modal-header-title > svg {
+  width: 1.125rem; height: 1.125rem; flex: none; color: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modal-card { animation: dialog-appear var(--duration-fast) var(--ease-standard); }
+  @keyframes dialog-appear { from { opacity: 0; transform: translateY(3px); } }
 }
 
 .modal-header-title h2 {

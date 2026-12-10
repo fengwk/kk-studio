@@ -26,7 +26,7 @@
 
 .btn-secondary {
   background: var(--control);
-  color: var(--fg-muted);
+  color: var(--fg);
 }
 
 .btn-secondary.danger {
@@ -56,6 +56,10 @@
 
 .btn-primary.danger:active:not(:disabled) {
   background: color-mix(in srgb, var(--danger-strong) 80%, var(--surface-active));
+}
+
+@media (pointer: coarse) {
+  :is(.settings-route-content, .modal-footer) :is(.btn-primary, .btn-secondary) { min-height: var(--touch-target); }
 }
 
 .btn-primary:disabled,

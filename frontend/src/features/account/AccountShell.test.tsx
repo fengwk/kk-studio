@@ -86,7 +86,9 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     expect(await screen.findByRole('button', { name: '登录' })).toBeInTheDocument()
 
     // Replacing the suggested username signs in with the configured account.
-    expect(screen.getByRole('img', { name: 'KK Studio' })).toBeInTheDocument()
+    expect(screen.getByText('KK Studio', { exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Chat Space' })).toBeVisible()
+    expect(screen.getByRole('form', { name: '登录' })).toBeInTheDocument()
     const username = screen.getByLabelText('用户名')
     expect(username).toHaveValue('kkstudio')
     await user.clear(username)
@@ -100,7 +102,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     act(() => { sessionExpiry.dispatchEvent(new Event('expired')) })
     const relogin = within(await screen.findByRole('dialog', { name: '登录已失效' }))
     expect(relogin.getByLabelText('用户名')).toHaveValue('admin')
-    expect(relogin.queryByRole('img', { name: 'KK Studio' })).not.toBeInTheDocument()
+    expect(relogin.queryByText('KK Studio', { exact: true })).not.toBeInTheDocument()
     await user.type(relogin.getByLabelText('密码'), 'password123')
     await user.click(relogin.getByRole('button', { name: '登录' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '登录已失效' })).toBeNull())
@@ -202,16 +204,27 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
       </AccountContext.Provider>,
     )
 
-    // Direct sign-out without unsent content shows error if signOut throws
+    // Even with no draft, opening or cancelling the confirmation must not sign out.
     await user.click(screen.getByRole('button', { name: 'admin' }))
     await user.click(screen.getByRole('menuitem', { name: '退出登录' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('logout failed')
+    const confirm = screen.getByRole('alertdialog', { name: '退出登录' })
+    expect(within(confirm).getByRole('button', { name: '取消' })).toHaveFocus()
+    expect(confirm).toHaveAccessibleDescription('要在此浏览器上退出 admin 吗？')
+    await user.click(within(confirm).getByRole('button', { name: '取消' }))
+    expect(signOut).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'admin' }))
+    await user.click(screen.getByRole('menuitem', { name: '退出登录' }))
+    const retryDialog = screen.getByRole('alertdialog', { name: '退出登录' })
+    await user.click(within(retryDialog).getByRole('button', { name: '退出登录' }))
+    expect(await within(retryDialog).findByRole('alert')).toHaveTextContent('logout failed')
+    await user.click(within(retryDialog).getByRole('button', { name: '取消' }))
 
     // Change password validations and server error handling
     await user.click(screen.getByRole('button', { name: 'admin' }))
     await user.click(screen.getByRole('menuitem', { name: '修改密码' }))
     const dlg = screen.getByRole('dialog', { name: '修改密码' })
-    expect(dlg).toBeInTheDocument()
+    expect(within(dlg).getByRole('button', { name: '取消' })).toHaveClass('btn-secondary')
+    expect(within(dlg).getByRole('button', { name: '保存' })).toHaveClass('btn-primary')
 
     await user.type(screen.getByLabelText('当前密码'), 'oldpass123')
     await user.type(screen.getByLabelText('新密码'), 'short')
@@ -245,7 +258,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     )
     await user.click(screen.getByRole('button', { name: 'admin' }))
     await user.click(screen.getByRole('menuitem', { name: '退出登录' }))
-    const logoutDlg = await screen.findByRole('dialog', { name: '退出登录' })
+    const logoutDlg = await screen.findByRole('alertdialog', { name: '退出登录' })
     expect(logoutDlg).toHaveTextContent('尚有未发送的内容')
     expect(signOut).toHaveBeenCalledTimes(1)
     const confirmLogout = within(logoutDlg).getByRole('button', { name: '退出登录' })

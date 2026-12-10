@@ -6,6 +6,7 @@ export const accountCatalog = {
   'account.password': { 'en-US': 'Password', 'zh-CN': '密码' },
   'account.signIn': { 'en-US': 'Sign in', 'zh-CN': '登录' },
   'account.signOut': { 'en-US': 'Sign out', 'zh-CN': '退出登录' },
+  'account.signOutConfirm': { 'en-US': 'Sign out of {{username}} on this browser?', 'zh-CN': '要在此浏览器上退出 {{username}} 吗？' },
   'account.signOutWarning': { 'en-US': 'Unsent content will be lost. Sign out?', 'zh-CN': '尚有未发送的内容。退出后将丢失，确定退出？' },
   'account.invalidCredentials': { 'en-US': 'Incorrect username or password.', 'zh-CN': '用户名或密码错误。' },
   'account.sessionExpired': { 'en-US': 'Session expired', 'zh-CN': '登录已失效' },

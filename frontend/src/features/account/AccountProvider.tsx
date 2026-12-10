@@ -7,6 +7,7 @@ import { ApplicationEventProvider } from '@/shared/app-events'
 import type { ApplicationEventChannelFactory } from '@/shared/app-events/channel'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
+import { PageLoading } from '@/shared/ui/feedback/PageLoading'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { AccountContext } from './account-context'
 import { SignInForm } from './SignInForm'
@@ -92,9 +93,9 @@ export function AccountProvider({ children, channelFactory }: PropsWithChildren<
     clearSession()
   }
 
+  if (!user && session.kind === 'loading') return <PageLoading label={t('account.loading')} />
   if (!user) return <main className="account-gate">
     {session.kind === 'signed-out' && <SignInForm signIn={signIn} />}
-    {session.kind === 'loading' && <span role="status">{t('account.loading')}</span>}
     {session.kind === 'error' && <div role="alert">
       <p>{session.message}</p>
       <Button onClick={() => { setSession({ kind: 'loading' }); setAttempt(attempt + 1) }}>{t('shared.retry')}</Button>

@@ -14,6 +14,7 @@ export interface TabsProps {
   onChange: (id: string) => void
   /** tablist 的无障碍名称。 */
   ariaLabel: string
+  variant?: 'segmented'
   className?: string
   panelClassName?: string
   /** 当前 tab 的内容；面板 role/aria-labelledby 由 Tabs 统一接线。 */
@@ -37,6 +38,7 @@ export function Tabs({
   activeId,
   onChange,
   ariaLabel,
+  variant,
   className,
   panelClassName,
   children,
@@ -105,7 +107,7 @@ export function Tabs({
   return (
     <div className={className}>
       {tabs.length > 0 ? (
-        <div className="ui-tabs" role="tablist" aria-label={ariaLabel} onKeyDown={handleKeyDown}>
+        <div className="ui-tabs" role="tablist" data-variant={variant} aria-label={ariaLabel} onKeyDown={handleKeyDown}>
           {tabs.map((tab, index) => {
             const selected = tab.id === activeTab?.id
             return (
