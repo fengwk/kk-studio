@@ -705,7 +705,32 @@ message RegisterAck {
   string route_generation = 1;
 }
 
-// The payload of an ide OPEN (priority 1). OPEN_ACK is empty and is not an HTTP response.
+// First messages on the Studio-opened capabilities stream. A valid empty list still has a body.
+message CapabilityHandshake {
+  oneof body {
+    CapabilityCatalog catalog = 1;
+    CapabilitySelection selection = 2;
+    CapabilitySelectionApplied applied = 3;
+  }
+}
+
+message CapabilityCatalog {
+  repeated CapabilityDescriptor entries = 1;
+}
+
+message CapabilityDescriptor {
+  string name = 1;
+  uint32 version = 2;
+  optional string runtime_build = 3;
+}
+
+message CapabilitySelection {
+  repeated string enabled = 1;
+}
+
+message CapabilitySelectionApplied {}
+
+// The payload of an ide-http OPEN (priority 1). OPEN_ACK is empty and is not an HTTP response.
 message IdeStreamOpen {
   string view_id = 1;
   int64 binding_epoch = 2;
@@ -715,6 +740,9 @@ message IdeStreamOpen {
   bool websocket = 6;
   // Absent means an unknown body length; zero means no HTTP request body.
   optional int64 content_length = 7;
+  // Only the gateway's validated document request sets these values. They do not come from browser headers.
+  optional string studio_origin = 8;
+  optional string static_base = 9;
 }
 
 message IdeStreamHeader {

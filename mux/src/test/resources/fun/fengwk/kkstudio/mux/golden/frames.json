@@ -77,6 +77,15 @@
       "recordHex": "001001050000000000000000000400100000"
     },
     {
+      "name": "window-update-batch-connection",
+      "type": "WINDOW_UPDATE",
+      "flags": 1,
+      "priority": 0,
+      "streamId": 0,
+      "payloadHex": "00004000",
+      "recordHex": "001001050100000000000000000400004000"
+    },
+    {
       "name": "ping",
       "type": "PING",
       "flags": 0,
@@ -234,6 +243,11 @@
     {
       "name": "open-non-ascii-name",
       "recordHex": "000f01010001000000010000000302c3a9",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "batch-window-update-on-stream",
+      "recordHex": "001001050100000000010000000400004000",
       "error": "PROTOCOL_ERROR"
     },
     {
