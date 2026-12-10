@@ -90,7 +90,8 @@ func TestLocalTurnMuxInteropPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &ControlConnection{session: session, control: control, ctx: ctx, ready: make(chan struct{}),
-		localTurns: service, localTurnCalls: make(chan struct{}, 16), environmentID: "11111111-1111-4111-8111-111111111111",
+		catalog:  &p.CapabilityCatalog{Entries: []*p.CapabilityDescriptor{{Name: "local-agent", Version: 1}}},
+		business: make(chan *p.Envelope), localTurns: service, localTurnCalls: make(chan struct{}, 16), environmentID: "11111111-1111-4111-8111-111111111111",
 		instanceID: "22222222-2222-4222-8222-222222222222", generation: "33333333-3333-4333-8333-333333333333"}
 	close(c.ready)
 	go c.acceptPeerStreams()

@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -255,24 +257,33 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 	}
 	environmentConfig := assembly.environmentConfig
 	execTarget := transport.NewExecTarget(assembly.processes)
-	connections := connectionFactory(func(ctx context.Context, observer daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
-		applied := environmentConfig.Current()
-		return transport.Dial(ctx, transport.DialConfig{
-			Applied: applied, Origin: r.studioOrigin, InstanceID: assembly.instanceID,
-			Token: r.token, StudioPublicKey: r.studioKey,
-			Observer: observer, Resolver: assembly.ideService, Temp: assembly.temporaryResources, LocalTurns: assembly.localTurns,
-			Exec: execTarget,
-		})
-	})
-	resourceControl := &runtimeResourceControl{}
 	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade, assembly.temporaryResources))
 	if err != nil {
 		return nil, nil, productionFailure("daemon capability declarations are incomplete", err)
 	}
 	capabilities := make(map[string]daemonruntime.CapabilityExecutor, len(declarations))
+	catalog := make([]*protocol.CapabilityDescriptor, 0, len(declarations)+6)
 	for _, declaration := range declarations {
 		capabilities[declaration.ID] = declaration.Execute
+		catalog = append(catalog, &protocol.CapabilityDescriptor{Name: declaration.ID, Version: 1})
 	}
+	for _, name := range []string{"file", "exec", "local-agent", "lsp", "mcp"} {
+		catalog = append(catalog, &protocol.CapabilityDescriptor{Name: name, Version: 1})
+	}
+	if build, err := installedCodeServerBuild(initial.DistributionDir); err == nil {
+		catalog = append(catalog, &protocol.CapabilityDescriptor{Name: "ide", Version: 1, RuntimeBuild: &build})
+	} else {
+		slog.Debug("managed IDE unavailable for capability negotiation", "error", err)
+	}
+	connections := connectionFactory(func(ctx context.Context, observer daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
+		return transport.Dial(ctx, transport.DialConfig{
+			Applied: environmentConfig.Current(), Origin: r.studioOrigin, InstanceID: assembly.instanceID,
+			Token: r.token, StudioPublicKey: r.studioKey,
+			Observer: observer, Resolver: assembly.ideService, Temp: assembly.temporaryResources, LocalTurns: assembly.localTurns,
+			Exec: execTarget, Capabilities: catalog,
+		})
+	})
+	resourceControl := &runtimeResourceControl{}
 	updateRunner := r.updateRunner
 	if updateRunner == nil {
 		updateRunner = &productionUpdateRunner{current: environmentConfig.Current, processes: assembly.processes}
@@ -304,6 +315,26 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		return nil, nil, productionFailure("daemon runtime could not be initialized", err)
 	}
 	return core, resourceControl, nil
+}
+
+// installedCodeServerBuild identifies the actual runtime selected by the managed launcher.
+func installedCodeServerBuild(distributionDir string) (string, error) {
+	launch, err := ide.ResolveCodeServerLaunch(distributionDir)
+	if err != nil {
+		return "", err
+	}
+	body, err := os.ReadFile(filepath.Join(filepath.Dir(launch.Executable), "..", "package.json"))
+	if err != nil {
+		return "", err
+	}
+	var manifest struct{ Version string }
+	if err := json.Unmarshal(body, &manifest); err != nil {
+		return "", err
+	}
+	if version := strings.TrimSpace(manifest.Version); version != "" {
+		return version, nil
+	}
+	return "", errors.New("managed code-server package has no version")
 }
 
 // The install lock owner arms its private staging directory after the old process exits.

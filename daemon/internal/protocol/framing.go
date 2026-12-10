@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+
+	"github.com/fengwk/kk-studio/daemon/internal/mux"
 )
 
 const MaxFrameSize = 16 << 20
@@ -21,19 +23,7 @@ func EncodeFrame(payload []byte) ([]byte, error) {
 
 // ReadFrame reads one frame without buffering beyond its declared payload.
 func ReadFrame(r io.Reader) ([]byte, error) {
-	var prefix [4]byte
-	if _, err := io.ReadFull(r, prefix[:]); err != nil {
-		return nil, err
-	}
-	n := binary.BigEndian.Uint32(prefix[:])
-	if n < 1 || n > MaxFrameSize {
-		return nil, fmt.Errorf("control message length must be in 1..%d bytes", MaxFrameSize)
-	}
-	payload := make([]byte, int(n))
-	if _, err := io.ReadFull(r, payload); err != nil {
-		return nil, err
-	}
-	return payload, nil
+	return mux.ReadMessage(r, MaxFrameSize)
 }
 
 // WriteFrame writes a single length-prefixed payload.

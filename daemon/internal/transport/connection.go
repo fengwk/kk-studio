@@ -37,10 +37,15 @@ type DialConfig struct {
 	Temp                   *temp.Manager
 	LocalTurns             *localagent.Service
 	Exec                   *ExecTarget
+	Capabilities           []*protocol.CapabilityDescriptor
 }
 
 // Dial establishes a pinned Noise IK session, registers it and opens the sole control stream.
 func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
+	catalog, err := newCapabilityCatalog(c.Capabilities)
+	if err != nil {
+		return nil, err
+	}
 	wsURL, err := daemonWebSocketURL(c.Origin, c.Applied.EnvironmentID)
 	if err != nil {
 		return nil, err
@@ -118,6 +123,7 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 		generation: generation, localKey: localKey,
 		localTurns: c.LocalTurns, localTurnCalls: make(chan struct{}, 16), exec: c.Exec,
 		ctx: connectionCtx, cancel: cancel, temporary: c.Temp,
+		catalog: catalog, business: make(chan *protocol.Envelope),
 	}
 	go connection.acceptPeerStreams()
 	go connection.watchSession()
@@ -183,7 +189,15 @@ type ControlConnection struct {
 	done           chan struct{}
 	ctx            context.Context
 	cancel         context.CancelFunc
-	writeMu        sync.Mutex
+	controlWrite   sync.Mutex
+	capWrite       sync.Mutex
+	controlRead    sync.Once
+	controlEvents  chan controlEvent
+	business       chan *protocol.Envelope
+	catalog        *protocol.CapabilityCatalog
+	capAttempted   bool // owned by acceptPeerStreams
+	selectionMu    sync.RWMutex
+	selected       *capabilitySession
 	closeOnce      sync.Once
 	environmentID  string
 	instanceID     string
@@ -211,36 +225,60 @@ func cancelMuxStreamOnContext(ctx context.Context, stream *mux.Stream) func() {
 	}
 }
 
+type controlEvent struct {
+	envelope *protocol.Envelope
+	err      error
+}
+
 func (c *ControlConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
-	releaseCancellation := cancelMuxStreamOnContext(ctx, c.control)
-	defer releaseCancellation()
+	c.controlRead.Do(func() {
+		c.controlEvents = make(chan controlEvent)
+		go c.readControl(ctx)
+	})
+	select {
+	case <-ctx.Done():
+		_ = c.control.Reset(mux.Cancel)
+		return nil, ctx.Err()
+	case event, ok := <-c.controlEvents:
+		if !ok {
+			return nil, io.EOF
+		}
+		return event.envelope, event.err
+	case envelope := <-c.business:
+		return envelope, nil
+	}
+}
+
+func (c *ControlConnection) readControl(ctx context.Context) {
+	defer close(c.controlEvents)
+	stop := cancelMuxStreamOnContext(ctx, c.control)
+	defer stop()
 	for {
 		envelope, err := c.receiveEnvelope(ctx)
-		if err == nil && envelope.GetMessageType() == protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY {
-			if err := c.replyEnvOperationReceipts(ctx, envelope); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if err == nil && envelope.GetMessageType() == protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT {
-			return nil, errors.New("unexpected env operation receipt result from Studio")
+		if err == nil && !isControlMessage(envelope.GetMessageType()) {
+			err = errors.New("business envelope on control stream")
 		}
 		if err == nil && envelope.GetMessageType() == protocol.MessageType_RELAY_RTC_SIGNAL {
 			if envelope.GetEnvironmentId() != c.environmentID {
-				return nil, errors.New("RTC signal environment mismatch")
+				err = errors.New("RTC signal environment mismatch")
+			} else {
+				c.receiveRTC(envelope.GetRelayRtcSignal())
+				continue
 			}
-			c.receiveRTC(envelope.GetRelayRtcSignal())
+		}
+		if err == nil && envelope.GetMessageType() == protocol.MessageType_IDE_LEASE && !c.CapabilityEnabled("ide") {
+			// Lease rounds can overlap negotiation. Do not apply a lease for an unselected IDE.
 			continue
 		}
-		if err != nil || envelope.GetMessageType() != protocol.MessageType_TEMP_PUBLICATION_RESULT {
-			return envelope, err
+		select {
+		case c.controlEvents <- controlEvent{envelope, err}:
+		case <-ctx.Done():
+			return
+		case <-c.done:
+			return
 		}
-		if envelope.GetEnvironmentId() != c.environmentID {
-			return nil, errors.New("environment mismatch in the Temp publication result")
-		}
-		result := envelope.GetTempPublicationResult()
-		if waiter, ok := c.publications.LoadAndDelete(result.RequestId); ok {
-			waiter.(chan string) <- result.GetReceiptId()
+		if err != nil {
+			return
 		}
 	}
 }
@@ -256,6 +294,9 @@ func (c *ControlConnection) receiveEnvelope(ctx context.Context) (*protocol.Enve
 		}
 		if err := c.control.CloseWrite(); err != nil {
 			return nil, err
+		}
+		if selected := c.activeCapabilities(); selected != nil {
+			_ = selected.stream.Reset(mux.Cancel)
 		}
 		if err := c.session.GoAway(mux.NoError); err != nil {
 			return nil, err
@@ -281,25 +322,22 @@ func (c *ControlConnection) Send(ctx context.Context, envelope *protocol.Envelop
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
+	if !isControlMessage(envelope.GetMessageType()) {
+		return c.sendBusiness(ctx, envelope, binary)
+	}
+	c.controlWrite.Lock()
+	defer c.controlWrite.Unlock()
+	if err := writeEnvelopeFrame(ctx, c.control, binary); err != nil {
 		return err
 	}
-	releaseCancellation := cancelMuxStreamOnContext(ctx, c.control)
-	defer releaseCancellation()
-	c.writeMu.Lock()
-	err = protocol.WriteFrame(c.control, binary)
-	c.writeMu.Unlock()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err == nil && envelope.GetMessageType() == protocol.MessageType_READY {
+	if envelope.GetMessageType() == protocol.MessageType_READY {
 		select {
 		case <-c.ready:
 		default:
 			close(c.ready)
 		}
 	}
-	return err
+	return nil
 }
 
 func (c *ControlConnection) Close() error {
@@ -328,15 +366,14 @@ func (c *ControlConnection) acceptPeerStreams() {
 		}
 		select {
 		case <-c.ready:
-			if stream.Type() == "ide" && stream.Priority() == 1 {
-				go serveIDEMuxStream(c.ctx, stream, c.resolver, c.client)
-			} else if stream.Type() == "agent-turn" && stream.Priority() == 1 && c.localTurns != nil {
-				go serveAgentTurn(c.ctx, stream, c.localTurns)
-			} else if stream.Type() == "relay" && stream.Priority() == relayPriority {
-				go serveRelay(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation, c.serveRelayTempFile, c)
-			} else {
-				_ = stream.Reset(mux.RefusedStream)
-			}
+		default:
+			// READY may already be on the wire while its writer is still returning.
+			c.controlWrite.Lock()
+			c.controlWrite.Unlock()
+		}
+		select {
+		case <-c.ready:
+			c.routePeerStream(stream)
 		default:
 			_ = stream.Reset(mux.RefusedStream)
 		}
