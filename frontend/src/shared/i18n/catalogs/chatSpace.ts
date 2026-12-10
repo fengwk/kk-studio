@@ -119,6 +119,7 @@ export const chatSpaceCatalog = {
   'chatSpace.scheduleRoot': { 'en-US': 'Top level', 'zh-CN': '顶层' },
   'chatSpace.scheduleEdit': { 'en-US': 'Edit schedule', 'zh-CN': '编辑计划任务' },
   'chatSpace.createCanvas': { 'en-US': 'Create canvas', 'zh-CN': '创建画布' },
+  'chatSpace.createFolder': { 'en-US': 'Create folder', 'zh-CN': '创建目录' },
   'chatSpace.createSession': { 'en-US': 'Create session', 'zh-CN': '创建会话' },
   'chatSpace.chooseDirectory': { 'en-US': 'Type or choose a folder', 'zh-CN': '输入路径或选择目录' },
   'chatSpace.noSubfolders': { 'en-US': 'No subfolders', 'zh-CN': '没有子目录' },

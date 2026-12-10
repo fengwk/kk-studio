@@ -11,8 +11,8 @@ import { PageLoading } from '@/shared/ui/feedback/PageLoading'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
-import { CanvasCreationDialog } from './CanvasCreationDialog'
 import { SessionCreationDialog } from './SessionCreationDialog'
+import { TreeCreationDialog } from './TreeCreationDialog'
 import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
 import { isVersionConflict } from './chat-space-action-retry'
 import type { IdePaneLocation, PaneRenderers, PaneOpenTarget } from './pane-target'
@@ -129,7 +129,8 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const [focusTreeToken, setFocusTreeToken] = useState<number | null>(null)
   const [notice, setNotice] = useState<{ title: string; detail?: string | null }>()
   const report = useCallback((title: string) => setNotice({ title }), [])
-  const [canvasGroupId, setCanvasGroupId] = useState<string | null>()
+  const [treeCreation, setTreeCreation] = useState<{ kind: 'folder' | 'canvas'; folderId: string | null }>()
+  const [createdFolderId, setCreatedFolderId] = useState<string>()
   const [sessionCreation, setSessionCreation] = useState<{ groupId?: string }>()
   const [deletion, setDeletion] = useState<{ row: TreeRow; request: TreeDeletion; busy?: boolean; error?: string }>()
   const narrowTrigger = useRef<HTMLButtonElement>(null)
@@ -197,6 +198,11 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     setReveal({ id: resourceId, token: revealSeqRef.current })
     return true
   }, [index])
+
+  // A created folder appears with the next directory snapshot; select and reveal it once it is listed.
+  useEffect(() => {
+    if (createdFolderId && syncSelectionToResource(createdFolderId)) setCreatedFolderId(undefined)
+  }, [createdFolderId, syncSelectionToResource])
 
   useEffect(() => {
     const prev = lastSyncedPaneRef.current
@@ -339,15 +345,13 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
       spaceMenu={<SpaceMenu current={space} spaces={spaces} select={selectSpace} create={openCreateSpace}
         members={refreshSpaces && (() => setMembers(true))} />}
       panels={{
-        directory: <ChatSpaceTree roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow} createCanvas={setCanvasGroupId}
+        directory: <ChatSpaceTree roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow}
+          createCanvas={folderId => setTreeCreation({ kind: 'canvas', folderId })}
+          createFolder={folderId => setTreeCreation({ kind: 'folder', folderId })}
           createSession={groupId => setSessionCreation({ ...(groupId ? { groupId } : {}) })}
-          treeVersion={tree.treeVersion} selectedId={selectedId} onSelect={handleTreeSelect}
+          selectedId={selectedId} onSelect={handleTreeSelect}
           reveal={reveal} onRevealHandled={handleRevealHandled}
           focusRequest={focusTreeToken} onFocusRequestHandled={handleFocusTreeHandled}
-          createDirectory={async ({ name, folderId, expectedTreeVersion }) => {
-            const result = await write(() => createGroup(space.id, { parentId: folderId ?? null, name, expectedTreeVersion }))
-            return result.id
-          }}
           rename={async (row, name) => { await write<unknown>(() => renameTreeRow(space.id, row, name, tree.treeVersion)) }} remove={remove} move={move} />,
         status: <StatusPanel spaces={spaces} onOpenThread={openStatusThread} />,
         environments: <Environments paneLocation={panes.idePaneLocation} spaceId={space.id} userId={userId} open={open} />,
@@ -376,11 +380,17 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
         setSessionCreation(undefined)
         open({ kind: 'thread', threadId: created.threadId })
       }} />}
-    {canvasGroupId !== undefined && <CanvasCreationDialog folderId={canvasGroupId} treeVersion={tree.treeVersion}
-      onCancel={() => setCanvasGroupId(undefined)} onCreate={async ({ folderId, name, expectedTreeVersion, key }) => {
+    {treeCreation && <TreeCreationDialog kind={treeCreation.kind} folderId={treeCreation.folderId} treeVersion={tree.treeVersion}
+      onCancel={() => setTreeCreation(undefined)} onCreate={async ({ folderId, name, expectedTreeVersion, key }) => {
+        if (treeCreation.kind === 'folder') {
+          const group = await write(() => createGroup(space.id, { parentId: folderId, name, expectedTreeVersion }))
+          setTreeCreation(undefined)
+          setCreatedFolderId(group.id)
+          return
+        }
         const canvas = await write(() => createCanvas(space.id, { groupId: folderId, title: name, expectedTreeVersion }, key))
         if (folderId) toggle(folderId, true)
-        setCanvasGroupId(undefined)
+        setTreeCreation(undefined)
         open({ kind: 'canvas', canvasId: canvas.canvasId })
       }} />}
     <ConfirmActionModal pending={Boolean(deletion?.busy)} error={deletion?.error} onClose={() => setDeletion(undefined)} modal={deletion ? {

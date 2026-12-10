@@ -4,6 +4,7 @@ import { setLocale } from '@/shared/i18n'
 import { ChatSpaceTree } from './ChatSpaceTree'
 
 const createSession = vi.fn()
+const createFolder = vi.fn()
 
 function renderEmptyTree() {
   return render(<ChatSpaceTree
@@ -13,9 +14,8 @@ function renderEmptyTree() {
     toggle={vi.fn()}
     open={vi.fn()}
     createCanvas={vi.fn()}
+    createFolder={createFolder}
     createSession={createSession}
-    treeVersion="1"
-    createDirectory={vi.fn(async () => 'created')}
     rename={vi.fn(async () => {})}
     remove={vi.fn()}
     move={vi.fn()}
@@ -26,6 +26,7 @@ describe('ChatSpaceTree', () => {
   beforeEach(() => {
     setLocale('en-US')
     createSession.mockClear()
+    createFolder.mockClear()
   })
 
   it('keeps search visible in an empty directory and creates root items from the plus menu', () => {
@@ -51,7 +52,7 @@ describe('ChatSpaceTree', () => {
     fireEvent.click(add)
     fireEvent.click(screen.getByRole('menuitem', { name: 'New folder' }))
     expect(search).toHaveValue('')
-    expect(screen.getByRole('textbox', { name: 'New folder' })).toHaveFocus()
-    expect(emptyMessage).not.toBeInTheDocument()
+    expect(createFolder).toHaveBeenCalledExactlyOnceWith(null)
+    expect(screen.queryByRole('menu')).toBeNull()
   })
 })

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixture'
-import type { BrowserContext, TestInfo } from '@playwright/test'
+import type { BrowserContext, Locator, TestInfo } from '@playwright/test'
 import { routeApplicationEvents } from './application-events-mux'
 
 import { checks, identity, locales } from './workbench-review/checks'
@@ -234,6 +234,16 @@ async function capture(page: Page, testInfo: TestInfo, file: string) {
   await page.screenshot({ path: testInfo.outputPath(file), fullPage: true })
 }
 
+/** The Schedules create action fills the panel's content width. */
+function spansSchedulePanel(button: Locator) {
+  return button.evaluate(el => {
+    const panel = el.closest('section')!
+    const style = getComputedStyle(panel)
+    const width = panel.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd)
+    return Math.abs(el.getBoundingClientRect().width - width) < 1
+  })
+}
+
 test('shows the mock Status view on desktop and narrow layouts', async ({ browser }, testInfo) => {
   const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false, emptyDirectory: false, emptyEnvironments: false,
     snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
@@ -313,7 +323,7 @@ for (const locale of locales) {
     await page.getByRole('tab', { name: /计划任务|Schedules/ }).click()
     await review.checkpoint('schedule', async () => {
       const button = page.getByRole('tabpanel').getByRole('button', { name: /创建计划任务|创建计划|Create schedule/ })
-      expect(await button.evaluate(el => el.clientWidth < el.parentElement!.clientWidth)).toBe(true)
+      expect(await spansSchedulePanel(button)).toBe(true)
       await button.click()
       await expect(page.getByRole('dialog').locator('button[type=submit]')).toBeInViewport()
     })
@@ -385,7 +395,8 @@ test('shows empty directory and environment guidance', async ({ browser }, testI
     const schedules = page.getByRole('tabpanel', { name: 'Schedules' })
     await expect(schedules.getByText('No schedules yet')).toBeVisible()
     const create = schedules.getByRole('button', { name: 'Create schedule' })
-    expect(await create.evaluate(el => el.clientWidth < el.parentElement!.clientWidth)).toBe(true)
+    expect(await spansSchedulePanel(create)).toBe(true)
+    expect((await create.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     await create.click()
     const editor = page.getByRole('dialog', { name: 'Create schedule' })
     const submit = editor.getByRole('button', { name: 'Create schedule', exact: true })

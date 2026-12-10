@@ -18,7 +18,7 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 [`ChatSpaceRoute`](../../frontend/src/app/ChatSpaceRoute.tsx) 将账号菜单、Canvas、空间 IDE 与 [`ChatSpaceShell`](../../frontend/src/features/chat-space/ChatSpaceShell.tsx) 组合。工作台路径中的 `spaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；OWNER 管理成员、空间名称和归档。归档前列出仍启用的定时任务；归档不暂停这些任务。当前空间归档或访问资格失效时，工作台切出原空间并提示。
 
-目录与环境视图读取 [ChatSpace API](chat-space.md)。目录同级先列分组，再列会话和 Canvas，两段独立排序。展开会话可打开其任一公开分支；根目录与分组内均可新建 Canvas。结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。侧栏「环境」按可用环境和共享 Agent 分栏，可在就绪环境打开 VS Code，或查看已有 IDE 窗口。没有可用环境时可打开环境设置；分享自己的 Environment 前先确认宿主账号权限。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
+目录与环境视图读取 [ChatSpace API](chat-space.md)。目录同级先列分组，再列会话和 Canvas，两段独立排序。展开会话可打开其任一公开分支；根目录与分组内均可新建目录和 Canvas，二者共用命名弹窗 [`TreeCreationDialog`](../../frontend/src/features/chat-space/TreeCreationDialog.tsx)：未收到创建回执时只能重试原请求或取消；新目录出现在目录中后被选中并滚入视野。目录项的重命名在行内完成。结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。侧栏「环境」按可用环境和共享 Agent 分栏，可在就绪环境打开 VS Code，或查看已有 IDE 窗口。没有可用环境时可打开环境设置；分享自己的 Environment 前先确认宿主账号权限。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
 
 空间的「共享 Agent」分栏只展示已共享的 Agent。要调整共享，打开 Agent 设置，在自己的 Agent 卡片上选择「管理共享」及目标空间。从空间进入时预选该空间；未归档 Agent 可以共享，已有共享可以取消。确认共享前，Builtin Agent 提示模型调用使用共享者的 Provider 凭据并计入其配额，成员无法查看系统提示词或模型设置；Local Agent 提示成员可在有权使用的环境中运行其配置。成员可取消自己共享的 Agent；共享或取消后，空间列表和个人 Agent 卡片的共享空间计数都会刷新。
 
@@ -343,7 +343,7 @@ Thread 的待处理卡片读取服务端交互事实：`WAITING_INPUT` 的 Built
 
 ## Canvas 编辑与上传
 
-从目录菜单打开 [`CanvasCreationDialog`](../../frontend/src/features/chat-space/CanvasCreationDialog.tsx)，确认名称后在当前空间的目标目录创建画布。创建成功后直接打开或显示窗格选择层；取消选择不会删除已创建的画布。打开已有画布不做写入。同一 Canvas 可在多个窗格打开，共用文档快照；各视图有自己的选区、视口、草稿和待确认命令。打开请求只指定画布；绑定新视图时分配该画布最小的空闲槽位（0–7），不改变其它已打开的视图。刷新恢复布局中已绑定的槽位；关闭后再次使用同一槽位会恢复该槽位保留的本地数据。
+从目录菜单打开 [`TreeCreationDialog`](../../frontend/src/features/chat-space/TreeCreationDialog.tsx)，确认名称后在当前空间的目标目录创建画布。创建成功后直接打开或显示窗格选择层；取消选择不会删除已创建的画布。打开已有画布不做写入。同一 Canvas 可在多个窗格打开，共用文档快照；各视图有自己的选区、视口、草稿和待确认命令。打开请求只指定画布；绑定新视图时分配该画布最小的空闲槽位（0–7），不改变其它已打开的视图。刷新恢复布局中已绑定的槽位；关闭后再次使用同一槽位会恢复该槽位保留的本地数据。
 空画布提供与左侧“+”相同的添加入口，说明如何添加资源和运行 Function，添加首个节点后引导消失。
 
 [`CanvasCommandQueue`](../../frontend/src/features/canvas/command-queue.ts) 串行提交冻结命令批，

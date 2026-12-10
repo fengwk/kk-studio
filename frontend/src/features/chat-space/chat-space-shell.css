@@ -53,7 +53,6 @@
 .chat-space-row[data-tree-editing]:hover { background: transparent; }
 .chat-space-row[data-tree-editing] > :is(.chat-space-row-chevron, svg) { margin-block-start: var(--space-2); }
 .chat-space-inline-name { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; min-width: 0; }
-.chat-space-inline-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); }
 .chat-space-field-error { display: block; color: var(--danger); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
 .chat-space-row-menu { position: relative; flex: none; }
 .chat-space-row-menu > .chat-space-more { opacity: 0; }
@@ -88,9 +87,6 @@
 .chat-space-space-hint { margin: 0; color: var(--fg-muted); }
 .chat-space-space-asset { gap: var(--space-1); }
 .chat-space-agent-candidate > button { width: 100%; justify-content: flex-start; white-space: normal; overflow-wrap: anywhere; text-align: start; }
-@media (pointer: coarse) {
-  .chat-space-shell .chat-space-inline-actions .chat-space-touch { min-width: var(--touch-target); min-height: var(--touch-target); }
-}
 @media (max-width: 640px) {
   .chat-space-shell { position: relative; }
   .chat-space-mobile-bar { display: flex; flex: none; }

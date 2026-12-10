@@ -214,12 +214,14 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(await screen.findByRole('treeitem', { name: 'Planning' })).toBeInTheDocument()
   })
 
-  it('cancels a new-group editor without sending a mutation', async () => {
+  it('cancels a new folder dialog without sending a mutation', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
     setup(fetchMock)
     await screen.findByRole('tree', { name: 'Directory' })
     chooseRootAction('New folder')
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New folder' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
     expect(fetchMock.mock.calls.some(([path]) => String(path).includes('/groups'))).toBe(false)
   })
 
@@ -473,10 +475,12 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     publish = setup(fetchMock).publishSnapshot
     await screen.findByRole('tree', { name: 'Directory' })
     chooseRootAction('New folder')
-    const input = screen.getByRole('textbox')
-    fireEvent.change(input, { target: { value: 'Plans' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('treeitem', { name: 'Plans' })).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: 'New folder' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Plans' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create folder' }))
+    // The dialog closes and the folder is selected once the directory snapshot lists it.
+    await waitFor(() => expect(screen.getByRole('treeitem', { name: 'Plans' })).toHaveAttribute('aria-selected', 'true'))
+    expect(dialog).not.toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes(`/api/chat-spaces/${spaceId}/groups`))).toBe(true)
     expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/tree'))).toHaveLength(0)
   })

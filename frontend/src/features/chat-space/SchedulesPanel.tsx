@@ -106,7 +106,7 @@ export function SchedulesPanel({ spaceId, userId, tree }: { spaceId: string; use
 
   return <section className="chat-space-schedules">
     <div className="chat-space-schedule-toolbar">
-      <Button variant="secondary" size="compact" onClick={beginCreate} disabled={busy}>
+      <Button variant="secondary" size="compact" className="chat-space-touch" onClick={beginCreate} disabled={busy}>
         <Plus aria-hidden="true" />{t('chatSpace.scheduleCreate')}
       </Button>
     </div>
