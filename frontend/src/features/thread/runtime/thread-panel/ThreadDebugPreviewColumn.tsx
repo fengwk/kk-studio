@@ -3,6 +3,7 @@ import { ThreadModelRequestDebug } from '@/features/thread/runtime/thread-panel/
 import type { DebugInspectorSelection } from '@/features/thread/runtime/thread-panel/ThreadDebugInspector'
 import type { ThreadModelRequestDebugData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { useI18n } from '@/shared/i18n'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 
 /**
  * Debug 预览列：本次调用的请求投影（system prompt、tools、skills、cache）。
@@ -46,7 +47,7 @@ export function ThreadDebugPreviewColumn({
         />
       ) : loading ? (
         <div className="thread-debug-placeholder" data-testid="thread-debug-preview-loading">
-          <p>{t('ai.runtime.debug.previewLoading')}</p>
+          <LoadingIndicator label={t('ai.runtime.debug.previewLoading')} />
         </div>
       ) : error ? (
         <div

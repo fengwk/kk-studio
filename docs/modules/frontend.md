@@ -573,7 +573,7 @@ REFRESH_UNCERTAIN/REAUTH_REQUIRED 要求重新连接，Disconnect 二次确认�
 Runtime 查看层、执行选择面板、命名与问卷的普通操作复用 Button，文本字段复用 TextInput/TextArea，纯图标动作复用 IconButton；局部样式只保留领域布局与必要密度。窗格标题呈现绑定的资源；Thread 内容区提供当前查看层的身份与返回动作。根 Thread 的 Debug 由 Composer 命令进入，子执行从执行树、回执或压缩卡打开。
 
 一个操作区只有一个突出的主动作。编辑、查看和取消采用次级或无框动作；删除、拒绝等明确使用 danger 语义，不能因外观统一而取消确认、在途禁用或并发围栏。多动作卡使用非交互外壳和独立操作，不嵌套按钮，不让编辑/删除触发进入或新建。
-加载、空态和错误分别说明真实情况。加载按范围选用同一套样式：占满视口的应用启动、进入空间、打开设置和等待重连使用 `PageLoading`，品牌标识外圈转动，并延迟淡入以免快速加载时闪烁；页面正文、侧栏面板、弹窗和会话记录使用 `LoadingIndicator`；按钮使用 `loading`；没有缓存的卡片列表使用骨架。`StateBlock` 只表示空态和错误。失败保留输入和明确重试；空态给出下一步，不把失败当空数据。成功提示短暂且不重复；需要决定或恢复的错误留在相关操作处。正常数据由单连接推送失效与权威回读更新，不要求用户手动刷新。
+加载、空态和错误分别说明真实情况。加载按范围选用同一套样式：占满视口的应用启动、进入空间、打开设置和等待重连使用 `PageLoading`，品牌标识外圈转动，并延迟淡入以免快速加载时闪烁；页面正文、侧栏面板、弹窗和会话记录使用 `LoadingIndicator`；行内加载使用 `LoadingSpinner`；按钮使用 `loading`；没有缓存的卡片列表使用骨架。懒加载弹窗在模块加载期间用 `DialogLoading` 在弹窗位置显示加载卡片，不移动焦点。`StateBlock` 只表示空态和错误。失败保留输入和明确重试；空态给出下一步，不把失败当空数据。成功提示短暂且不重复；需要决定或恢复的错误留在相关操作处。正常数据由单连接推送失效与权威回读更新，不要求用户手动刷新。
 必填字段用 `FieldLabel required` 显示红色星号，控件本身保留必填语义。字段错误放在标签之外；有错误时控件用 `aria-invalid` 标记，并通过 `aria-describedby` 引用错误文案的 ID。失败状态块自己提供 `role="alert"`，调用方不重复声明。
 Tabs 统一处理图标与文字间距；页签栏放不下时横向滚动，切换后把选中页签完整滚入视野。弹窗底栏统一处理动作间距。Markdown 行内代码与代码块使用带细边框的独立表面，长代码行在块内横向滚动。
 菜单、弹窗的进入、折叠箭头的转动和加载动画只在未要求减少动态效果时播放。布局和焦点不等待动画结束。弹层沿用同一 portal、焦点陷阱与焦点归还路径。Escape 自内向外只关闭顶层可关闭界面，尊重输入法和在途门禁；关闭不是停止、提交或清除草稿。隐藏 pane 和调试背后的输入不能接收焦点或快捷键。
@@ -589,7 +589,7 @@ Tabs 统一处理图标与文字间距；页签栏放不下时横向滚动，切
 三层 token（palette、语义、组件）在 [`styles.css`](../../frontend/src/styles.css) 的 `:root`，由 `npm run lint:css` 门禁（见上文[Token 分层与门禁](#token-分层与门禁)）；Canvas 样式由 feature 拥有。
 [`shared/ui`](../../frontend/src/shared/ui) 只提供中性组件：controls（Button、IconButton、Checkbox、
 Select、Switch、NumberInput、SearchField、TextInput、TextArea、TagInput、FieldLabel、Tabs）、cards（ResourceCard、
-ResourceGrid、ResourceCardSkeleton）、overlays（Dialog、ConfirmActionModal）、feedback（Toast、StateBlock、CreateCard、LoadingSpinner／LoadingIndicator、PageLoading）、
+ResourceGrid、ResourceCardSkeleton）、overlays（Dialog、DialogLoading、ConfirmActionModal）、feedback（Toast、StateBlock、CreateCard、LoadingSpinner／LoadingIndicator、PageLoading）、
 data（Badge、Mono/Code、KeyValue）、layout（PageHeading、Panel、Toolbar），
 以及 markdown 与 media 内容组件；不引入外部 UI 组件库，
 生产代码禁用原生 `<select>`，下拉统一走自研 listbox。

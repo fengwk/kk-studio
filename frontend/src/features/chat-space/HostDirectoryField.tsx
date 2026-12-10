@@ -4,6 +4,7 @@ import { ArrowUp, Check, Folder, FolderOpen, HardDrive } from 'lucide-react'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { TextInput } from '@/shared/ui/controls/TextInput'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { browseHostDirectories } from './chat-space-api'
 import './host-directory.css'
 
@@ -120,7 +121,7 @@ export function HostDirectoryField({ id, label, spaceId, environmentId, value, o
           <Icon aria-hidden="true" /><span>{name}</span>
         </li>)}
       </ul>
-      {listing.isPending && <p role="status">{t('ai.common.loadingResources')}</p>}
+      {listing.isPending && <LoadingIndicator size="sm" className="host-folder-loading" label={t('ai.common.loadingResources')} />}
       {listing.isError ? <div className="host-folder-feedback" role="alert">{t('chatSpace.directoryFailed')}
         <Button size="compact" variant="secondary" onClick={() => void (listing.isFetchNextPageError ? listing.fetchNextPage() : listing.refetch())}>{t('shared.retry')}</Button>
       </div> : listing.hasNextPage ? <Button variant="secondary" size="compact" disabled={listing.isFetchingNextPage}

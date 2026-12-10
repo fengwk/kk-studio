@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import { ApiError } from '@/shared/api/client'
 import { fetchSessionResource } from '@/shared/api/resource-service'
 import { useI18n } from '@/shared/i18n'
+import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import {
   ResourceOpenInIdeContext,
   ResourceSessionContext,
@@ -58,7 +59,7 @@ function ResourceImage({ sessionId, resourceId, label }: { sessionId: string; re
   }, [sessionId, resourceId])
   if (failed) return <span role="status">{t('ai.resource.previewFailed')}</span>
   return src == null
-    ? <span role="status">{t('ai.resource.loading')}</span>
+    ? <LoadingSpinner label={t('ai.resource.loading')} />
     : <img src={src} alt={label} />
 }
 
@@ -138,7 +139,7 @@ function ResourceLink({ sessionId, resourceId, label, openInIde }: {
           {openingInIde ? t('ai.resource.openInIdePending') : t('ai.resource.openInIde')}
         </button>
       ) : null}
-      {busy ? <span role="status">{t('ai.resource.loading')}</span> : null}
+      {busy ? <LoadingSpinner label={t('ai.resource.loading')} /> : null}
       {openingInIde ? <span role="status">{t('ai.resource.openInIdePending')}</span> : null}
       {error ? <span role="alert">{t('ai.resource.previewFailed')}</span> : null}
       {openError != null ? (
@@ -175,7 +176,7 @@ function ResourcePreview({ blob, label }: { blob: Blob; label: string }) {
   }, [blob, isImage, isText])
   if (isImage) {
     return imageUrl == null
-      ? <span role="status">{t('ai.resource.loading')}</span>
+      ? <LoadingSpinner label={t('ai.resource.loading')} />
       : <img src={imageUrl} alt={label} />
   }
   if (text != null) return <span className="md-resource-text-preview">{text}</span>

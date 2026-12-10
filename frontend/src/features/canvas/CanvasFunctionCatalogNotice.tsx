@@ -1,13 +1,14 @@
 import { useCanvasRuntime } from '@/features/canvas/CanvasRuntimeContext'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 
 /** 在依赖函数目录的操作旁反馈目录状态。 */
 export function CanvasFunctionCatalogNotice({ showMissing = false }: { showMissing?: boolean }) {
   const { modelsQuery } = useCanvasRuntime()
   const { t } = useI18n()
   if (modelsQuery.isPending) {
-    return <p role="status">{t('canvas.catalog.loading')}</p>
+    return <LoadingIndicator size="sm" className="canvas-catalog-loading" label={t('canvas.catalog.loading')} />
   }
   if (modelsQuery.isError) {
     return (

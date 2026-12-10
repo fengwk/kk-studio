@@ -9,6 +9,7 @@ import { FieldError } from '@/shared/ui/controls/FieldError'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { PlacementField } from './PlacementField'
 import { HostDirectoryField } from './HostDirectoryField'
 import { useSpacePlacementOptions } from './useSpacePlacementOptions'
@@ -84,7 +85,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
               environmentId={availableEnv ? environmentId : undefined} value={cwd} onChange={setCwd} disabled={!editable || unavailable} />
           </div>
         </div>
-        {loading && <p className="inline-hint" role="status">{t('ai.common.loadingResources')}</p>}
+        {loading && <LoadingIndicator label={t('ai.common.loadingResources')} />}
         {unavailable && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
         {error && <FieldError role="alert">{error}</FieldError>}
       </div>

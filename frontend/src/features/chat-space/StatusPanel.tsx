@@ -53,7 +53,7 @@ export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; 
     <SidebarSection title={t('chatSpace.waitingForMe')}
       count={threads.isSuccess && waitsLoaded && !interactions.hasMore ? actionable.length : undefined}>
       {threads.isSuccess && <>
-        {interactions.isLoading && <p className="chat-space-section-note">{t('chatSpace.statusLoading')}</p>}
+        {interactions.isLoading && <LoadingIndicator label={t('chatSpace.statusLoading')} />}
         {interactions.isError && <p role="alert" className="chat-space-field-error">{t('shared.requestFailed')}</p>}
         {waitsLoaded && !interactions.hasMore && waiting.length === 0 && actionable.length === 0 && <p className="chat-space-section-note">{t('chatSpace.statusEmpty')}</p>}
         {waiting.map(thread => <ThreadRow key={thread.threadId} thread={thread} onOpen={onOpenThread} />)}

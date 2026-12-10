@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
-import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { useIdeWorkspace, type VsCodeTarget } from './ide-workspace-context'
 import { IdePaneCloseContext } from './ide-pane-close'
@@ -303,10 +303,10 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
               </Button>
             </div>
           ) : (
-            <div className="vscode-loading" role="status">
-              <LoadingSpinner />
-              {t(iframeLoaded ? 'ai.ide.initializingWorkbench' : entryUrl != null ? 'ai.ide.loadingDocument' : 'ai.ide.loading')}
-            </div>
+            <LoadingIndicator
+              className="vscode-loading"
+              label={t(iframeLoaded ? 'ai.ide.initializingWorkbench' : entryUrl != null ? 'ai.ide.loadingDocument' : 'ai.ide.loading')}
+            />
           )
         )}
       </div>

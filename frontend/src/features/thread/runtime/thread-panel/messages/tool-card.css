@@ -114,9 +114,6 @@
 }
 
 .thread-tool-preview-preparing {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   padding: 6px 0;
   color: var(--fg-muted);
   font-size: var(--font-size-xs);

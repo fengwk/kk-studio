@@ -23,6 +23,7 @@
 .host-folder-completions li:hover { background: var(--hover); }
 .host-folder-completions li[aria-selected='true'] { background: var(--accent-soft); }
 .host-folder-completions p, .host-folder-feedback { margin: 0; padding: var(--space-2); color: var(--fg-muted); font-size: var(--font-size-xs); }
+.host-folder-completions .host-folder-loading { min-height: 0; padding: var(--space-2); justify-content: flex-start; font-size: var(--font-size-xs); }
 .host-folder-feedback { display: flex; align-items: center; gap: var(--space-2); }
 @media (pointer: coarse) {
   .host-folder-completions li { min-height: var(--touch-target); }

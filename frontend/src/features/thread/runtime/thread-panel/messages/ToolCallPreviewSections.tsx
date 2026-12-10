@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { useI18n } from '@/shared/i18n'
 import type { EditReviewLossyDecode } from '@/features/thread/runtime/state/mutation-review'
 import { ToolOutputViewport } from '@/features/thread/runtime/thread-panel/messages/ToolOutputViewport'
@@ -114,10 +115,10 @@ export function WriteContentSection({
 export function EditPreparingSection() {
   const { t } = useI18n()
   return (
-    <div className="thread-tool-preview-preparing">
-      <span className="thread-tool-spinner" aria-hidden="true">⏳</span>
-      <span>{t('ai.runtime.mutation.preparing')}</span>
-    </div>
+    <LoadingIndicator
+      className="thread-tool-preview-preparing"
+      label={t('ai.runtime.mutation.preparing')}
+    />
   )
 }
 

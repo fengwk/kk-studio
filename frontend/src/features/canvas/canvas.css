@@ -920,6 +920,12 @@
   color: var(--fg-muted);
 }
 
+.canvas-feature .canvas-catalog-loading {
+  min-height: 0;
+  padding: 0;
+  justify-content: flex-start;
+}
+
 .canvas-feature .canvas-catalog-error {
   display: flex;
   flex-wrap: wrap;

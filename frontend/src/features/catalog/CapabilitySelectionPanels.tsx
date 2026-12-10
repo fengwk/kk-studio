@@ -6,6 +6,7 @@ import { TextInput } from '@/shared/ui/controls/TextInput'
 import { useFieldErrorId } from '@/shared/ui/controls/field-error'
 import type { CapabilityOption } from '@/features/catalog/agent-capability-candidates'
 import { useI18n } from '@/shared/i18n'
+import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import './capability-picker.css'
 
 export interface CapabilityDirectory {
@@ -68,7 +69,7 @@ export function CapabilitySelectionPanel({
               {t('ai.catalog.form.selectedCapabilities')}
             </Button>
           </div>
-          {status === 'loading' ? <div className="inline-hint" role="status">{t('ai.common.loadingResources')}</div> : null}
+          {status === 'loading' ? <LoadingIndicator label={t('ai.common.loadingResources')} /> : null}
           {status === 'error' ? (
             <div className="inline-hint" role="alert">
               {t('ai.common.resourceLoadFailed')}{' '}

@@ -174,8 +174,4 @@ export const sharedCatalog = {
     'en-US': 'Loading resource editor',
     'zh-CN': '正在加载资源编辑器',
   },
-  'ai.common.loadingConfirmDialog': {
-    'en-US': 'Loading confirmation dialog',
-    'zh-CN': '正在加载确认对话框',
-  },
 } satisfies LocaleCatalog
