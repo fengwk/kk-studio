@@ -6,7 +6,7 @@
     <parent>
         <groupId>fun.fengwk.kk-studio</groupId>
         <artifactId>kk-studio-parent</artifactId>
-        <version>3.0.4</version>
+        <version>3.0.5</version>
     </parent>
     <artifactId>kk-studio-mux</artifactId>
     <dependencies>
