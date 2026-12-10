@@ -20,7 +20,7 @@ const maxIDEMetadataBytes = 32 * 1024
 // serveIDEMuxStream handles one OPEN dispatched by a registered, READY session. ctx must be
 // cancelled when the session or exchange is torn down, including while an upstream is idle.
 func serveIDEMuxStream(ctx context.Context, stream *mux.Stream, resolver ViewResolver, client *http.Client) {
-	request, length, err := readIDEMuxRequest(stream)
+	request, length, document, err := readIDEMuxRequest(stream)
 	if err != nil {
 		_ = stream.Reset(mux.RefusedStream)
 		return
@@ -32,7 +32,17 @@ func serveIDEMuxStream(ctx context.Context, stream *mux.Stream, resolver ViewRes
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	up, err := resolver.ResolveView(ctx, request)
+	var up ViewUpstream
+	if document != nil {
+		docResolver, ok := resolver.(ideDocumentResolver)
+		if !ok {
+			_ = stream.Reset(mux.RefusedStream)
+			return
+		}
+		up, err = docResolver.ResolveIDEDocument(ctx, *document)
+	} else {
+		up, err = resolver.ResolveView(ctx, request)
+	}
 	if err != nil {
 		code := mux.RefusedStream
 		if resolverStatus(err) == http.StatusNotFound {
@@ -156,45 +166,56 @@ func bridgeIDEMuxWebSocket(stream *mux.Stream, conn *net.TCPConn, reader io.Read
 
 // readIDEMuxRequest validates OPEN metadata before the caller consults the authoritative view
 // resolver and acknowledges the stream. ContentLength is -1 for an unknown HTTP body size.
-func readIDEMuxRequest(stream *mux.Stream) (ViewRequest, int64, error) {
+func readIDEMuxRequest(stream *mux.Stream) (ViewRequest, int64, *IDEDocumentRequest, error) {
 	if stream.Type() != "ide" || stream.Priority() != 1 {
-		return ViewRequest{}, 0, fmt.Errorf("invalid IDE stream type or priority")
+		return ViewRequest{}, 0, nil, fmt.Errorf("invalid IDE stream type or priority")
 	}
 	payload := stream.Params()
 	var req protocol.IdeStreamOpen
 	if len(payload) == 0 || len(payload) > maxIDEMetadataBytes || proto.Unmarshal(payload, &req) != nil {
-		return ViewRequest{}, 0, fmt.Errorf("invalid IDE request metadata")
+		return ViewRequest{}, 0, nil, fmt.Errorf("invalid IDE request metadata")
 	}
 	if !ideUUID.MatchString(req.ViewId) || req.BindingEpoch <= 0 || !validHeaderName(req.Method) || validateUpstreamPath(req.PathAndQuery) != nil {
-		return ViewRequest{}, 0, fmt.Errorf("invalid IDE request identity, method or path")
+		return ViewRequest{}, 0, nil, fmt.Errorf("invalid IDE request identity, method or path")
 	}
 	length := int64(-1)
 	if req.ContentLength != nil {
 		length = *req.ContentLength
 		if length < 0 {
-			return ViewRequest{}, 0, fmt.Errorf("invalid IDE request body length")
+			return ViewRequest{}, 0, nil, fmt.Errorf("invalid IDE request body length")
 		}
 	}
 	mode := "http"
 	if req.Websocket {
 		if req.Method != http.MethodGet || length > 0 {
-			return ViewRequest{}, 0, fmt.Errorf("invalid IDE WebSocket request")
+			return ViewRequest{}, 0, nil, fmt.Errorf("invalid IDE WebSocket request")
 		}
 		mode = "websocket"
 	}
 	headers := make(http.Header, len(req.Headers))
 	for _, header := range req.Headers {
 		if !validHeaderName(header.Name) {
-			return ViewRequest{}, 0, fmt.Errorf("invalid IDE request header name")
+			return ViewRequest{}, 0, nil, fmt.Errorf("invalid IDE request header name")
 		}
 		for _, value := range header.Values {
 			if hasUnsafeHeaderCharacter(value) {
-				return ViewRequest{}, 0, fmt.Errorf("invalid IDE request header value")
+				return ViewRequest{}, 0, nil, fmt.Errorf("invalid IDE request header value")
 			}
-			headers.Add(header.Name, value)
+			if !isStudioIDEHeader(header.Name) {
+				headers.Add(header.Name, value)
+			}
 		}
 	}
-	return ViewRequest{ViewID: req.ViewId, BindingEpoch: req.BindingEpoch, Mode: mode, Method: req.Method, Path: req.PathAndQuery, Headers: headers}, length, nil
+	request := ViewRequest{ViewID: req.ViewId, BindingEpoch: req.BindingEpoch, Mode: mode, Method: req.Method, Path: req.PathAndQuery, Headers: headers}
+	// The legacy Java "ide" caller has not yet moved document metadata to the typed fields.
+	if req.StudioOrigin == nil && req.StaticBase == nil {
+		return request, length, nil, nil
+	}
+	doc := IDEDocumentRequest{ViewRequest: request, StudioOrigin: req.GetStudioOrigin(), StaticBase: req.GetStaticBase()}
+	if err := doc.ValidateIDEHeaders(); err != nil {
+		return ViewRequest{}, 0, nil, err
+	}
+	return request, length, &doc, nil
 }
 
 // writeIDEMuxResponse sends application response metadata before any response body bytes.
@@ -205,7 +226,9 @@ func writeIDEMuxResponse(out io.Writer, status int, headers http.Header, upgrade
 	}
 	response := &protocol.IdeStreamResponse{Status: uint32(status), WebsocketAccepted: upgraded}
 	for name, values := range headers {
-		response.Headers = append(response.Headers, &protocol.IdeStreamHeader{Name: name, Values: values})
+		if !isStudioIDEHeader(name) {
+			response.Headers = append(response.Headers, &protocol.IdeStreamHeader{Name: name, Values: values})
+		}
 	}
 	if proto.Size(response) > maxIDEMetadataBytes {
 		return fmt.Errorf("IDE response metadata is too large")

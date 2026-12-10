@@ -102,7 +102,7 @@ func (r *Resolver) ResolveView(ctx context.Context, request transport.ViewReques
 		return transport.ViewUpstream{}, NewError("IDE service is unavailable", "UNAVAILABLE")
 	}
 	streamID := r.nextID.Add(1)
-	_, cancel := context.WithCancel(ctx)
+	streamCtx, cancel := context.WithCancel(ctx)
 	binding.streams[streamID] = cancel
 	port, cookie := binding.port, binding.cookie
 	r.mu.Unlock()
@@ -119,7 +119,7 @@ func (r *Resolver) ResolveView(ctx context.Context, request transport.ViewReques
 	}
 	return transport.ViewUpstream{
 		Host: "127.0.0.1", Port: port, Path: path, Headers: headers, Cookie: cookie,
-		Protocols: protocols, Release: release,
+		Context: streamCtx, Protocols: protocols, Release: release,
 	}, nil
 }
 
@@ -171,7 +171,7 @@ func upstreamHeaders(input http.Header) (http.Header, []string, error) {
 				}
 				continue
 			}
-			if _, drop := filteredHeaders[key]; drop {
+			if _, drop := filteredHeaders[key]; drop || strings.HasPrefix(key, "x-kk-studio-") {
 				continue
 			}
 			filtered.Add(name, value)

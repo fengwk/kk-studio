@@ -228,6 +228,18 @@ func (s *Service) HandleCommand(ctx context.Context, command *protocol.IdeComman
 
 // ResolveView authorizes the current view binding and returns a cancellable local upstream.
 func (s *Service) ResolveView(ctx context.Context, request transport.ViewRequest) (transport.ViewUpstream, error) {
+	return s.resolveView(ctx, request, nil)
+}
+
+// ResolveIDEDocument adds trusted bootstrap headers only to a managed root document GET.
+func (s *Service) ResolveIDEDocument(ctx context.Context, request transport.IDEDocumentRequest) (transport.ViewUpstream, error) {
+	if err := request.ValidateIDEHeaders(); err != nil {
+		return transport.ViewUpstream{}, err
+	}
+	return s.resolveView(ctx, request.ViewRequest, &request)
+}
+
+func (s *Service) resolveView(ctx context.Context, request transport.ViewRequest, document *transport.IDEDocumentRequest) (transport.ViewUpstream, error) {
 	if request.BindingEpoch <= 0 {
 		return transport.ViewUpstream{}, NewError("bindingEpoch is invalid", "UNAVAILABLE")
 	}
@@ -245,7 +257,8 @@ func (s *Service) ResolveView(ctx context.Context, request transport.ViewRequest
 		s.mu.Unlock()
 		return transport.ViewUpstream{}, NewError("IDE binding authority has expired", "STALE_BINDING")
 	}
-	if s.manager.Session() == nil {
+	session := s.manager.Session()
+	if session == nil || document != nil && session.ManagementToken == "" {
 		s.mu.Unlock()
 		return transport.ViewUpstream{}, NewError("code-server is not running", "UNAVAILABLE")
 	}
@@ -262,7 +275,11 @@ func (s *Service) ResolveView(ctx context.Context, request transport.ViewRequest
 	s.cancelIdleLocked()
 	s.mu.Unlock()
 	// Wait for the transport's Release after cancellation so idle stop follows actual stream teardown.
-	upstream.Context = streamCtx
+	if document != nil {
+		upstream.Headers.Set(managementTokenHeader, session.ManagementToken)
+		upstream.Headers.Set("X-KK-Studio-Origin", document.StudioOrigin)
+		upstream.Headers.Set("X-KK-Studio-Static-Base", document.StaticBase)
+	}
 	upstream.Release = func() { s.releaseStream(stream) }
 	return upstream, nil
 }
