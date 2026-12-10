@@ -125,6 +125,20 @@ describe('mux wire frame codec', () => {
     }
   })
 
+  it('allows the batch flag only on connection WINDOW_UPDATE', () => {
+    const update: Frame = {
+      type: FrameType.WINDOW_UPDATE, streamId: 0, flags: 1, priority: 0, payload: Uint8Array.of(0, 0, 0, 1),
+    }
+    const encoded = encodeFrame(update)
+    expect(decodeFrame(encoded)).toEqual(update)
+    expectProtocolError(() => encodeFrame({ ...update, streamId: 1 }))
+    const streamUpdate = encoded.slice()
+    streamUpdate[7] = 1
+    expectProtocolError(() => decodeFrame(streamUpdate))
+    encoded[2] = 2
+    expectProtocolError(() => decodeFrame(encoded))
+  })
+
   it('frames records across fragmented and coalesced byte chunks', () => {
     const recordA = encodeRecord(encodeFrame(frameFromGolden(fixtures.frames[0]!)))
     const recordB = encodeRecord(encodeFrame(frameFromGolden(fixtures.frames[1]!)))

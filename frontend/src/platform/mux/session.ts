@@ -1,5 +1,5 @@
 import {
-  decodeFrame, encodeFrame, encodeRecord, ErrorCode, FrameType,
+  BATCH_CREDIT_FLAG, decodeFrame, encodeFrame, encodeRecord, ErrorCode, FrameType,
   FRAME_HEADER_SIZE, isOpenName, MAX_DATA_PAYLOAD_SIZE, MAX_RECORD_BODY_SIZE, RECORD_HEADER_SIZE, RecordDecoder, utf8Decoder,
 } from './frame'
 import type { Frame } from './frame'
@@ -8,6 +8,9 @@ import type { NoiseOptions, NoiseTransport } from './noise'
 
 const STREAM_WINDOW = 262_144
 const CONNECTION_WINDOW = 1_048_576
+const BATCH_PRIORITY = 2
+const BATCH_WINDOW = 256 * 1024
+const TIER_QUANTA = [8, 4, 1].map(weight => weight * MAX_DATA_PAYLOAD_SIZE)
 const MAX_WINDOW = 0x7fff_ffff
 const NOISE_TAG_SIZE = 16
 const MAX_STREAM_ID = 0xffff_ffff
@@ -263,6 +266,8 @@ export class MuxSession {
   private readonly streams = new Map<number, Stream>()
   private readonly pendingOpens = new Set<Stream>()
   private readonly lastScheduled = [0, 0, 0]
+  private tier = 0
+  private tierRemaining = TIER_QUANTA[0]
   private phase: Phase
   private handshake?: NoiseHandshake
   private noise?: NoiseTransport
@@ -281,6 +286,8 @@ export class MuxSession {
   private lastLocalId = 0
   private sendWindow = CONNECTION_WINDOW
   private receiveWindow = CONNECTION_WINDOW
+  private sendBatchWindow = BATCH_WINDOW
+  private receiveBatchWindow = BATCH_WINDOW
   private peerGoAway?: { lastId: number; error: MuxError }
   private localGoAway?: MuxError
   private terminal?: MuxError
@@ -476,7 +483,14 @@ export class MuxSession {
       return
     }
     if (streamId === 0) {
-      this.sendWindow = this.increaseWindow(this.sendWindow, uint32(payload))
+      const increment = uint32(payload)
+      if (message.flags === BATCH_CREDIT_FLAG) {
+        if (this.sendBatchWindow + increment > BATCH_WINDOW) {
+          throw new MuxError(ErrorCode.FLOW_CONTROL_ERROR, 'Batch window overflow')
+        }
+        this.sendBatchWindow += increment
+      }
+      this.sendWindow = this.increaseWindow(this.sendWindow, increment)
       this.wake()
       return
     }
@@ -573,6 +587,11 @@ export class MuxSession {
   private receiveData({ payload, priority }: Frame, stream?: Stream): void {
     this.receiveWindow -= payload.length
     if (this.receiveWindow < 0) throw new MuxError(ErrorCode.FLOW_CONTROL_ERROR, 'Connection window exceeded')
+    const batch = priority === BATCH_PRIORITY
+    if (batch) {
+      this.receiveBatchWindow -= payload.length
+      if (this.receiveBatchWindow < 0) throw new MuxError(ErrorCode.FLOW_CONTROL_ERROR, 'Batch window exceeded')
+    }
     if (stream) {
       if (stream.priority !== priority || stream.receivedFin || (stream.local && !stream.acknowledged)) {
         throw new MuxError(ErrorCode.PROTOCOL_ERROR, 'Unexpected DATA')
@@ -581,7 +600,7 @@ export class MuxSession {
       if (stream.receiveWindow < 0) throw new MuxError(ErrorCode.FLOW_CONTROL_ERROR, 'Stream window exceeded')
       stream.receive(payload)
     }
-    this.credit(0, payload.length)
+    this.credit(0, payload.length, batch ? BATCH_CREDIT_FLAG : 0)
   }
 
   private makeStream(id: number, type: string, params: Uint8Array, priority: number, local: boolean): Stream {
@@ -649,19 +668,26 @@ export class MuxSession {
     return current + increment
   }
 
-  private credit(id: number, increment: number): void {
-    const pending = this.credits.get(id)
+  private credit(id: number, increment: number, flags = 0): void {
+    // The two connection update kinds must never coalesce with each other.
+    const key = flags === BATCH_CREDIT_FLAG ? -1 : id
+    const pending = this.credits.get(key)
     if (pending) {
       new DataView(pending.payload.buffer).setUint32(0, uint32(pending.payload) + increment)
       return
     }
-    const update = frame(FrameType.WINDOW_UPDATE, id, fields([increment]))
-    this.credits.set(id, update)
+    const update = frame(FrameType.WINDOW_UPDATE, id, fields([increment]), 0, flags)
+    this.credits.set(key, update)
     this.enqueue({ frame: update, beforeSend: () => {
-      this.credits.delete(id)
-      const stream = this.streams.get(id)
-      if (stream) stream.receiveWindow += uint32(update.payload)
-      else if (!id) this.receiveWindow += uint32(update.payload)
+      this.credits.delete(key)
+      const size = uint32(update.payload)
+      if (id === 0) {
+        this.receiveWindow += size
+        if (flags === BATCH_CREDIT_FLAG) this.receiveBatchWindow += size
+      } else {
+        const stream = this.streams.get(id)
+        if (stream) stream.receiveWindow += size
+      }
     } })
   }
 
@@ -746,7 +772,11 @@ export class MuxSession {
         const stream = this.chooseData()
         if (!stream) break
         const write = stream.writes[0]
-        const size = Math.min(this.maxDataPayload, this.sendWindow, stream.sendWindow, write.bytes.length - write.offset)
+        const batch = stream.priority === BATCH_PRIORITY
+        const size = Math.min(this.maxDataPayload, this.sendWindow, stream.sendWindow, write.bytes.length - write.offset,
+          this.tierRemaining, batch ? this.sendBatchWindow : Infinity)
+        this.tierRemaining -= size
+        if (batch) this.sendBatchWindow -= size
         this.sendWindow -= size
         stream.sendWindow -= size
         const bytes = write.bytes.subarray(write.offset, write.offset + size)
@@ -771,19 +801,31 @@ export class MuxSession {
 
   private chooseData(): Stream | undefined {
     if (!this.sendWindow) return
+    if (!this.tierRemaining) this.advanceTier()
+    for (let visited = 0; visited < TIER_QUANTA.length; visited++) {
+      const chosen = this.chooseTierStream()
+      if (chosen) {
+        this.lastScheduled[this.tier] = chosen.id
+        return chosen
+      }
+      this.advanceTier()
+    }
+  }
+
+  private advanceTier(): void {
+    this.tier = (this.tier + 1) % TIER_QUANTA.length
+    this.tierRemaining = TIER_QUANTA[this.tier]
+  }
+
+  private chooseTierStream(): Stream | undefined {
+    if (this.tier === BATCH_PRIORITY && !this.sendBatchWindow) return
+    const last = this.lastScheduled[this.tier]
     let chosen: Stream | undefined
     for (const candidate of this.streams.values()) {
-      if (!this.canSend(candidate) || !candidate.sendWindow || !candidate.writes.length) continue
-      if (!chosen || candidate.priority < chosen.priority) {
-        chosen = candidate
-      } else if (candidate.priority === chosen.priority) {
-        const last = this.lastScheduled[candidate.priority]
-        const wraps = candidate.id <= last
-        const chosenWraps = chosen.id <= last
-        if (wraps === chosenWraps ? candidate.id < chosen.id : !wraps) chosen = candidate
-      }
+      if (candidate.priority !== this.tier || !this.canSend(candidate) || !candidate.sendWindow || !candidate.writes.length) continue
+      const wraps = candidate.id <= last
+      if (!chosen || (wraps === (chosen.id <= last) ? candidate.id < chosen.id : !wraps)) chosen = candidate
     }
-    if (chosen) this.lastScheduled[chosen.priority] = chosen.id
     return chosen
   }
 

@@ -13,7 +13,8 @@ class WebRTCCarrier implements MuxTransport {
 
   constructor(private readonly peer: RTCPeerConnection, private readonly channel: RTCDataChannel) {
     this.maxRecordSize = Math.min(peer.sctp!.maxMessageSize, MAX_RECORD_BODY_SIZE + RECORD_HEADER_SIZE)
-    channel.bufferedAmountLowThreshold = BUFFERED_AMOUNT
+    // Reserve a whole record before the session selects its next frame.
+    channel.bufferedAmountLowThreshold = BUFFERED_AMOUNT - this.maxRecordSize
     channel.addEventListener('close', () => this.close())
     channel.addEventListener('error', () => this.close())
     peer.addEventListener('connectionstatechange', () => {
@@ -48,10 +49,13 @@ class WebRTCCarrier implements MuxTransport {
         new DataView(record.buffer, record.byteOffset, RECORD_HEADER_SIZE).getUint16(0) + RECORD_HEADER_SIZE !== record.byteLength) {
       throw new RangeError('Invalid WebRTC record size')
     }
+    if (this.channel.bufferedAmount + this.maxRecordSize > BUFFERED_AMOUNT) {
+      throw new Error('WebRTC send buffer capacity was not reserved')
+    }
     this.channel.send(record.slice())
-    if (this.channel.bufferedAmount > BUFFERED_AMOUNT) {
+    if (this.channel.bufferedAmount + this.maxRecordSize > BUFFERED_AMOUNT) {
       return until(this.channel, 'bufferedamountlow', this.lifetime.signal,
-        () => this.channel.bufferedAmount <= BUFFERED_AMOUNT)
+        () => this.channel.bufferedAmount + this.maxRecordSize <= BUFFERED_AMOUNT)
     }
   }
 
