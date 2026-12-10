@@ -55,15 +55,22 @@ func (s *Session) writeLoop() {
 			}
 		}
 		if request != nil {
-			request.written = len(f.Payload)
-			request.done = true
-			s.wake()
+			request.written += len(f.Payload)
+			if st := s.streams[f.StreamID]; st != nil && request.written < len(request.data) {
+				// Keep a continuous write eligible without waiting for its goroutine.
+				st.ready = s.ready[st.priority].PushBack(st)
+			} else {
+				request.done = true
+				s.wake()
+			}
 		}
 	}
 }
 
-// nextFrame is called under the session mutex. Controls always win over
-// queued DATA. A DATA writer requeues at the tail for each subsequent frame.
+var tierQuantum = [3]int{8 * maxDataPayload, 4 * maxDataPayload, maxDataPayload}
+
+// nextFrame is called under the session mutex. Controls win over DATA;
+// CloseWrite only queues FIN after its stream's writes finish.
 func (s *Session) nextFrame() (*Frame, *dataWrite) {
 	for front := s.controls.Front(); front != nil; front = s.controls.Front() {
 		pending := s.controls.Remove(front).(*control)
@@ -102,10 +109,13 @@ func (s *Session) nextFrame() (*Frame, *dataWrite) {
 				continue
 			}
 		case WindowUpdate:
-			delete(s.updates, f.StreamID)
+			delete(s.updates, creditKey{f.StreamID, f.Flags})
 			inc := int64(binary.BigEndian.Uint32(f.Payload))
 			if f.StreamID == 0 {
 				s.connRecv += inc
+				if f.Flags == batchCredit {
+					s.batchRecv += inc
+				}
 			} else if st := s.streams[f.StreamID]; st != nil {
 				st.recv += inc
 			} else {
@@ -117,26 +127,48 @@ func (s *Session) nextFrame() (*Frame, *dataWrite) {
 	if s.connSend == 0 {
 		return nil, nil
 	}
-	for i := range s.ready {
-		q := &s.ready[i]
-		for e := q.Front(); e != nil; e = e.Next() {
+	for range s.ready {
+		q := &s.ready[s.tier]
+		credit := s.connSend
+		if s.tier == batchPriority {
+			credit = min(credit, s.batchSend)
+		}
+		for e := q.Front(); credit > 0 && e != nil; e = e.Next() {
 			st := e.Value.(*Stream)
 			if st.send == 0 {
 				continue
 			}
+			if s.tierRemaining == 0 {
+				s.tierRemaining = tierQuantum[s.tier]
+			}
 			q.Remove(e)
 			st.ready = nil
 			request := st.pending
-			n := min(int(s.connSend), int(st.send), len(request.data), maxDataPayload, s.wire.maxFramePayload())
+			remaining := request.data[request.written:]
+			n := min(int(credit), int(st.send), len(remaining), maxDataPayload, s.wire.maxFramePayload(), s.tierRemaining)
 			// Reset can return Write while this frame is in carrier I/O.
 			// Keep the frame independent of the caller's write buffer.
-			p := append([]byte(nil), request.data[:n]...)
+			p := append([]byte(nil), remaining[:n]...)
 			st.send -= int64(n)
 			s.connSend -= int64(n)
+			if s.tier == batchPriority {
+				s.batchSend -= int64(n)
+			}
+			s.tierRemaining -= n
+			if s.tierRemaining == 0 {
+				s.advanceTier()
+			}
 			return &Frame{Type: Data, StreamID: st.id, Priority: st.priority, Payload: p}, request
 		}
+		// An inactive tier forfeits any unused portion of its quantum.
+		s.advanceTier()
 	}
 	return nil, nil
+}
+
+func (s *Session) advanceTier() {
+	s.tier = (s.tier + 1) % len(s.ready)
+	s.tierRemaining = 0
 }
 
 func (s *Session) keepalive() {

@@ -116,7 +116,7 @@ func (st *Stream) Read(p []byte) (int, error) {
 				st.discard()
 			}
 			if !st.retired {
-				s.credit(st.id, n)
+				s.credit(st.id, 0, n)
 			}
 			return n, nil
 		}
@@ -135,23 +135,24 @@ func (st *Stream) Write(p []byte) (int, error) {
 	s := st.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	written := 0
-	for len(p) != 0 {
-		if err := st.writable(); err != nil {
-			return written, err
-		}
-		request := &dataWrite{data: p}
-		st.pending = request
-		st.ready = s.ready[st.priority].PushBack(st)
-		s.wake()
-		for !request.done && st.err == nil {
-			_ = s.wait(context.Background())
-		}
-		st.pending = nil
-		written += request.written
-		p = p[request.written:]
+	if len(p) == 0 {
+		return 0, nil
 	}
-	return written, nil
+	if err := st.writable(); err != nil {
+		return 0, err
+	}
+	request := &dataWrite{data: p}
+	st.pending = request
+	st.ready = s.ready[st.priority].PushBack(st)
+	s.wake()
+	for !request.done && st.err == nil {
+		_ = s.wait(context.Background())
+	}
+	st.pending = nil
+	if request.written == len(p) {
+		return request.written, nil
+	}
+	return request.written, st.err
 }
 
 func (st *Stream) writable() error {
